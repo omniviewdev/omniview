@@ -15,13 +15,22 @@ import (
 
 // Run is one run of a fix of a finding, and where it stands.
 type Run struct {
-	FixID  string
+	FixID string
+	// Title is what the check calls the fix, empty until the run has read it and for a fix that has none.
+	Title  string
 	Record string
 	State  State
 	// OfRun is the record of the fix that this run undoes, empty for a fix.
 	OfRun string
-	// CanRollBack says Rollback takes the record of this run. It does not say the rollback will be asked: the ledger
-	// does not know whether the finding is still held, and Rollback refuses one that is not.
+	// Started is when the run was asked for, and Ended when it ended, zero while it has not.
+	Started, Ended time.Time
+	// Unanswered says that no answer came to the write of the run, which may still be made.
+	Unanswered bool
+	// Stayed are the paths that the fix wrote and of which the preview of its rollback showed no change back.
+	Stayed []string
+	// CanRollBack says Rollback takes the record of this run, and that the object was not found gone or replaced when
+	// the runs were read. It does not say the rollback will be asked: the finding may be held no longer, which Rollback
+	// refuses.
 	CanRollBack bool
 }
 
@@ -30,15 +39,56 @@ func (c *Coordinator) Runs(ctx context.Context, f Finding) ([]Run, error) {
 	if err := admit(ctx, f, ""); err != nil {
 		return nil, err
 	}
+	runs, wrote := c.remembered(f)
+	if !slices.ContainsFunc(runs, func(run Run) bool { return run.CanRollBack }) {
+		return runs, nil
+	}
+	// The object can go after its run was decided, which nothing tells the ledger.
+	judged, err := c.judge.Judge(ctx, f.Plugin, f.Connection, f.ID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range runs {
+		runs[i].CanRollBack = runs[i].CanRollBack && !gone(judged, wrote[i])
+	}
+	return runs, nil
+}
+
+// UnderWay is where the run of a finding that is under way stands, empty where none is. It reads the ledger alone: a
+// list asks it of every finding, and [Coordinator.Runs] judges.
+func (c *Coordinator) UnderWay(ctx context.Context, f Finding) (State, error) {
+	if err := admit(ctx, f, ""); err != nil {
+		return "", err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if run := c.ledger.live(f); run != nil {
+		return run.state, nil
+	}
+	return "", nil
+}
+
+// remembered is the runs of a finding as the ledger has them, and the incarnation of the object that each was bound to.
+func (c *Coordinator) remembered(f Finding) ([]Run, []string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	var runs []Run
+	var wrote []string
 	for _, e := range c.ledger {
 		if e.finding == f {
-			runs = append(runs, Run{FixID: e.fixID, Record: e.record, State: e.state, OfRun: e.of, CanRollBack: e.undoable()})
+			var left []string
+			if !e.state.live() {
+				left = e.stayed
+			}
+			runs = append(runs, Run{
+				Stayed: left,
+				FixID:  e.fixID, Title: e.title, Record: e.record, State: e.state, OfRun: e.of, Unanswered: e.unanswered, CanRollBack: e.undoable(),
+				Started: e.started, Ended: e.ended,
+			})
+			wrote = append(wrote, e.bound.incarnation)
 		}
 	}
-	return runs, nil
+	return runs, wrote
 }
 
 // Changed says that a finding changed. It only marks the runs that wait for it and returns.
@@ -122,9 +172,14 @@ func (c *Coordinator) ran(e *entry, snapshot actions.ActionSnapshot) {
 			c.wake()
 			return
 		}
+		// A failure or a cancel is the plugin's answer that it did not write, or an end before the write: nothing of the
+		// run is there to undo. What nobody knows of ends as unknown.
+		// Nothing of a rollback that did not write is named as left: all of it is.
+		e.undo, e.stayed = nil, nil
 		c.decideLocked(e, StateRunFailed)
 		return
 	}
+	e.unanswered = snapshot.Event.Type == sdkaction.EventUnknown
 	// A rollback that completed has written, also when its source was lost meanwhile: nothing of it is verified.
 	if e.of != "" {
 		c.rolledBack(e, snapshot.Event.Type)
@@ -151,11 +206,19 @@ func (c *Coordinator) rolledBack(e *entry, kind sdkaction.EventType) {
 			fixed.undo = nil
 		}
 	}
+	// A rollback that left some of what the fix wrote has not rolled it back.
+	if len(e.stayed) != 0 || e.partial {
+		c.decideLocked(e, StateUnproven)
+		return
+	}
 	c.decideLocked(e, StateRolledBack)
 }
 
 func (c *Coordinator) decideLocked(e *entry, state State) {
 	e.state, e.finished, e.dirty, e.bound.params = state, c.clock.Now(), false, nil
+	if e.ended.IsZero() {
+		e.ended = e.finished
+	}
 	c.changed = true
 	c.wake()
 }
@@ -273,18 +336,24 @@ func old(judged checks.Judgement, e *entry) bool {
 // the params that the run was bound to, shows that the run cleared it.
 func outcome(judged checks.Judgement, e *entry, atDeadline bool) State {
 	now := boundTo(judged)
-	replaced := now.incarnation != "" && e.bound.incarnation != "" && now.incarnation != e.bound.incarnation
 	switch {
-	case judged.State == checks.JudgeGone || replaced:
+	case gone(judged, e.bound.incarnation):
 		return StateGone
 	case judged.State == checks.JudgeClear && proves(judged, now, e):
 		return StateCleared
 	case !atDeadline:
 		return StateVerifying
-	case judged.State == checks.JudgeFires && !old(judged, e):
+	// A write that got no answer may still land: that the check fires does not say the run left it so.
+	case judged.State == checks.JudgeFires && !old(judged, e) && !e.unanswered:
 		return StateNotCleared
 	}
 	return StateUnproven
+}
+
+// gone says a judgement is of no object, or of another one than incarnation names.
+func gone(judged checks.Judgement, incarnation string) bool {
+	now := judged.Reference.Incarnation
+	return judged.State == checks.JudgeGone || now != nil && *now != "" && incarnation != "" && *now != incarnation
 }
 
 func proves(judged checks.Judgement, now bound, e *entry) bool {

@@ -22,6 +22,8 @@ import (
 // Windows admits the window that makes a call. [invocation.AuthenticatedWindows] implements it.
 type Windows interface {
 	AdmitCaller(ctx context.Context) (invocation.WindowIdentity, *invocation.Scope, error)
+	// HostWindow says the principal is of a window that the host made itself, which the page of a browser is not.
+	HostWindow(principal invocation.Principal) bool
 }
 
 // Engine is what the service reads of the checks engine.
@@ -57,6 +59,10 @@ type Config struct {
 	Windows  Windows
 	// Events tells the windows that findings changed. The service stops it when it shuts down.
 	Events *Events
+	// Fixes offers and runs the fixes of findings.
+	Fixes Fixes
+	// Health says what the checks say of the rows of a list. Without it [Service.Marks] answers nothing.
+	Health Health
 }
 
 // Service is the Wails service of checks. Each exported method is bound to the page.
@@ -65,8 +71,8 @@ type Service struct{ config Config }
 // New returns the service over the ports of config.
 func New(config Config) (*Service, error) {
 	if config.Engine == nil || config.Host == nil || config.Settings == nil || config.Packs == nil || config.Windows == nil ||
-		config.Events == nil {
-		return nil, errors.New("checks: the window service needs an engine, its host, settings, packs, windows and what sends an event")
+		config.Events == nil || config.Fixes == nil {
+		return nil, errors.New("checks: the window service needs an engine, its host, settings, packs, windows, fixes and what sends an event")
 	}
 	return &Service{config: config}, nil
 }
@@ -80,7 +86,8 @@ func (s *Service) ServiceShutdown() error {
 // List answers one page of the findings of the connections that are connected, in order from the most severe.
 func (s *Service) List(ctx context.Context, request string) (*ListAnswer, error) {
 	var in listRequest
-	if err := s.admit(ctx, request, &in); err != nil {
+	ctx, err := s.admit(ctx, request, &in)
+	if err != nil {
 		return nil, err
 	}
 	watched := s.config.Host.Watched()
@@ -118,31 +125,46 @@ func (s *Service) List(ctx context.Context, request string) (*ListAnswer, error)
 		answer.Findings = append(answer.Findings, findingAnswer(one, f))
 		last = f
 	}
+	if len(answer.Findings) != 0 {
+		named := make([]*Finding, len(answer.Findings))
+		for i := range answer.Findings {
+			named[i] = &answer.Findings[i]
+		}
+		s.nameFixes(ctx, s.config.Engine.Checks(), named...)
+	}
 	return answer, nil
 }
 
 // Get answers one finding with its subject, its transitions and its evidence.
 func (s *Service) Get(ctx context.Context, request string) (*Detail, error) {
 	var in findingRequest
-	if err := s.admit(ctx, request, &in); err != nil {
+	ctx, err := s.admit(ctx, request, &in)
+	if err != nil {
 		return nil, err
 	}
 	detail, _, _, err := s.detail(in)
-	return detail, err
+	if err != nil {
+		return nil, err
+	}
+	s.nameFixes(ctx, s.config.Engine.Checks(), &detail.Finding)
+	return detail, nil
 }
 
 // Explain answers one finding and the check it came from.
 func (s *Service) Explain(ctx context.Context, request string) (*Explanation, error) {
 	var in findingRequest
-	if err := s.admit(ctx, request, &in); err != nil {
+	ctx, err := s.admit(ctx, request, &in)
+	if err != nil {
 		return nil, err
 	}
 	detail, finding, of, err := s.detail(in)
 	if err != nil {
 		return nil, err
 	}
+	all := s.config.Engine.Checks()
+	s.nameFixes(ctx, all, &detail.Finding)
 	explanation := &Explanation{Detail: *detail, Check: nil}
-	for _, loaded := range s.config.Engine.Checks() {
+	for _, loaded := range all {
 		if loaded.Owner == finding.Plugin && loaded.Data.ID == finding.Check {
 			explanation.Check = &s.checksOf(in.Plugin, in.Connection, of.Provider, []checks.LoadedCheck{loaded})[0]
 			explanation.Check.Docs = s.config.Packs.CheckPackReport(finding.Plugin).Docs[finding.Check]
@@ -155,7 +177,8 @@ func (s *Service) Explain(ctx context.Context, request string) (*Explanation, er
 // Coverage answers what the checks of one connection covered and what they could not.
 func (s *Service) Coverage(ctx context.Context, request string) (*CoverageAnswer, error) {
 	var in connectionRequest
-	if err := s.admit(ctx, request, &in); err != nil {
+	ctx, err := s.admit(ctx, request, &in)
+	if err != nil {
 		return nil, err
 	}
 	answer := coverageAnswer(s.config.Host.Coverage(in.Plugin, in.Connection))
@@ -181,7 +204,8 @@ func browserPage(ctx context.Context) bool {
 // ListChecks answers the loaded checks of a connection's plugin, as the connection runs them.
 func (s *Service) ListChecks(ctx context.Context, request string) (*ChecksAnswer, error) {
 	var in checksRequest
-	if err := s.admit(ctx, request, &in); err != nil {
+	ctx, err := s.admit(ctx, request, &in)
+	if err != nil {
 		return nil, err
 	}
 	var loaded []checks.LoadedCheck
@@ -333,6 +357,8 @@ func coverageAnswer(coverage resource.CheckConnectionCoverage) *CoverageAnswer {
 		Types:       make([]TypeCoverage, len(coverage.Types)),
 		Skipped:     make([]SkippedType, len(coverage.Skipped)),
 		TurnedOff:   append([]string{}, coverage.TurnedOff...),
+		Absent:      append([]string{}, coverage.Absent...),
+		Dimensions:  make([]TypeDimensions, len(coverage.Dimensions)),
 		Rows:        make([]CoverageRow, len(engine.Rows)),
 		Quarantines: make([]Quarantine, len(engine.Quarantines)),
 		Sources:     make([]SourceCoverage, len(coverage.Sources)),
@@ -346,6 +372,9 @@ func coverageAnswer(coverage resource.CheckConnectionCoverage) *CoverageAnswer {
 	}
 	for i, typ := range coverage.Types {
 		answer.Types[i] = TypeCoverage{Type: typ.Type, Reason: string(typ.Reason)}
+	}
+	for i, typ := range coverage.Dimensions {
+		answer.Dimensions[i] = TypeDimensions{Type: typ.Type, Names: append([]string{}, typ.Names...)}
 	}
 	for i, skip := range coverage.Skipped {
 		answer.Skipped[i] = SkippedType{Type: skip.Type, Checks: skip.Checks}

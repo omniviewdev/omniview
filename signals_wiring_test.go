@@ -55,7 +55,7 @@ func TestAConnectionChangeRunsNoSinkUnderTheProfileLock(t *testing.T) {
 			func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 				return ctx, nil
 			},
-			func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil, signalDocuments{}, nil, nil)
+			func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil, signalDocuments{}, nil, nil, nil)
 		require.NoError(t, err)
 		defer signals.close()
 		provider := hubtest.NewStreamFake()
@@ -151,7 +151,7 @@ func TestARemovedConnectionAndAnUninstallReachTheSavedRoutes(t *testing.T) {
 		func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 			return ctx, nil
 		},
-		func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil, documents, nil, nil)
+		func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil, documents, nil, nil, nil)
 	require.NoError(t, err)
 	defer func() { signals.close() }()
 	resources := &toldConnections{}
@@ -166,7 +166,7 @@ func TestARemovedConnectionAndAnUninstallReachTheSavedRoutes(t *testing.T) {
 		func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 			return ctx, nil
 		},
-		func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil, documents, nil, nil)
+		func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil, documents, nil, nil, nil)
 	require.NoError(t, err)
 	told := &toldConnections{}
 	closing.retireOnConnectionChanges(told, func(string, string) func() { return nil })
@@ -180,7 +180,7 @@ func TestARemovedConnectionAndAnUninstallReachTheSavedRoutes(t *testing.T) {
 		func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 			return ctx, nil
 		},
-		func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil, documents, nil, nil)
+		func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil, documents, nil, nil, nil)
 	require.NoError(t, err)
 	defer func() { signals.close() }()
 	err = signals.uninstalls.OnPluginUninstalled(t.Context(), "beta")
@@ -205,7 +205,7 @@ func TestEveryConnectionRetirementReachesTheHub(t *testing.T) {
 			func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
 				return ctx, nil
 			},
-			func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil, signalDocuments{}, nil, nil)
+			func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, nil, signalDocuments{}, nil, nil, nil)
 		require.NoError(t, err)
 		provider := hubtest.NewFake()
 		provider.SetCatalog(sdksignals.Catalog{Descriptors: []sdksignals.Descriptor{{
@@ -334,7 +334,7 @@ func hostSignalsOf(t *testing.T, connected ...access.Key) hostSignals {
 			return ctx, nil
 		},
 		func(context.Context) error { return nil }, func(string, string) {}, func(func(*invocation.Scope)) {}, yes{},
-		&keptDocuments{held: map[string][]byte{}, fail: nil}, nil, nil)
+		&keptDocuments{held: map[string][]byte{}, fail: nil}, nil, nil, nil)
 	require.NoError(t, err)
 	t.Cleanup(signals.close)
 	return signals

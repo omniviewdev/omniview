@@ -6,12 +6,14 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
-// sessionEnded tells each family that keeps something for a session that the session ended.
+// sessionEnded tells each family that keeps something for a session that the session ended, and forgets what the relay keeps for it: the pages of its lists.
 func (r *Relay) sessionEnded(session string) {
+	dropSessionCursors(session)
 	for _, family := range r.hostTools {
 		if ender, ok := family.(toolcatalog.SessionEnder); ok {
 			ender.SessionEnded(session)
@@ -79,7 +81,7 @@ func hostCatalog(families []toolcatalog.Family) ([]ToolInfo, map[string]hostCall
 	return catalog, calls
 }
 
-// refuseHostCalls takes the handler of every host tool that the finished catalog refused as a conflict. An entry that is not offered for another reason (an invalid name or schema) never had a handler of its own, and must not take the name's valid tool's handler with it. A host id has one name, but a name does not say which id it came from: two majors of one area
+// refuseHostCalls takes the handler of every host tool that the finished catalog refused as a conflict. An entry that is not offered for another reason must not take the name's valid tool's handler with it: one that [toolInfo] refused never had a handler of its own, and one that [refuseUnlistable] refused keeps it, which is never run as the relay calls no tool that is refused. A host id has one name, but a name does not say which id it came from: two majors of one area
 // and verb write the same name, and so do two ids that differ only in where an underscore falls between the area and the verb. finalizeCatalog refuses both, and this takes both handlers
 // away, so that a call by name never reaches the handler of the other.
 func refuseHostCalls(catalog []ToolInfo, calls map[string]hostCall) {
@@ -102,7 +104,13 @@ func (r *Relay) callHost(ctx context.Context, t ToolInfo, argsJSON []byte) (tool
 		return toolcatalog.HostResult{Reply: nil, Outcome: sdkaction.OutcomeFailed}, errors.New("host tool is no longer offered")
 	}
 	if !validHostToolJSON(call.input, argsJSON) {
-		return hostSchemaFailure("arguments do not match the tool's schema", sdkaction.OutcomeFailed), nil
+		return hostSchemaFailure(toolShapeRefused, sdkaction.OutcomeFailed), nil
+	}
+	if !t.ReadOnly {
+		// A family writes in one step: from here its agent ends it no more.
+		if err := actions.KeepRunning(ctx); err != nil {
+			return toolcatalog.HostResult{Reply: nil, Outcome: sdkaction.OutcomeCancelled}, err
+		}
 	}
 	reply, err := call.handler(ctx, argsJSON)
 	if err == nil && reply.Reply != nil && !reply.IsError && call.output != nil &&

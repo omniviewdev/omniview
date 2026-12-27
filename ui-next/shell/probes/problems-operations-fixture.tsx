@@ -42,7 +42,9 @@ import { createOperations, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, type Operations 
 import { OperationsBody } from '../panel/operations/OperationsBody';
 import { PROBLEMS_TOOL, PROBLEMS_TOOL_ID, type Condition, type Problems } from '../panel/problems';
 import { ProblemsBody } from '../panel/problems/ProblemsBody';
-import { createProblems } from '../panel/problems/testing';
+import { createProblems, tabOf } from '../panel/problems/testing';
+import { resolvedOf } from '../../plugins/host/problems/resolved';
+import { resolvedWorld } from '../../plugins/host/probes/resolved-world';
 import type { OpenSubject, Subject } from '../panel/subject';
 import { staticPanel } from '../panel/testing';
 import { STATIC_RAIL, StaticShell } from '../testing';
@@ -51,6 +53,8 @@ type Kind = 'problems' | 'operations';
 
 const params = new URLSearchParams(window.location.search);
 const CONTROL = params.get('control') ?? '';
+/** `?resolved=1` adds what resolved under the open problems: for pictures, and counted by no probe. */
+const RESOLVED = params.get('resolved') === null ? undefined : resolvedOf(resolvedWorld(params.get('resolved') ?? ''));
 const TOOL = params.get('tool') ?? PROBLEMS_TOOL_ID;
 const PANEL_OPEN = params.get('open') !== '0';
 const APPLY_READ = params.get('read') === 'apply';
@@ -327,7 +331,7 @@ function Looping(): ReactElement {
     };
   }, []);
 
-  return <OperationsBody operations={operations} open={open} />;
+  return <OperationsBody finding={() => null} operations={operations} open={open} />;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -337,14 +341,14 @@ const TOOLS: readonly ToolInput[] = [{ id: 'terminal', label: 'Terminal', icon: 
 const panel = staticPanel({
   tools: TOOLS,
   open: PANEL_OPEN,
-  badges: badgesOf(problems, operations),
+  badges: badgesOf(tabOf(problems), operations),
   renderTool: (tool) => {
     if (tool === PROBLEMS_TOOL_ID) {
-      return profiled('problems', <ProblemsBody details={() => null} problems={problems} open={open} />);
+      return profiled('problems', <ProblemsBody details={() => null} problems={problems} open={open} resolved={RESOLVED} />);
     }
 
     if (tool === OPERATIONS_TOOL_ID) {
-      return profiled('operations', CONTROL === 'render-loop' ? <Looping /> : <OperationsBody operations={operations} open={open} />);
+      return profiled('operations', CONTROL === 'render-loop' ? <Looping /> : <OperationsBody finding={() => null} operations={operations} open={open} />);
     }
 
     return undefined;
@@ -582,7 +586,7 @@ const api = {
             commits.push({ phase, actualDuration });
           }}
         >
-          {kind === 'problems' ? <ProblemsBody details={() => null} problems={problems} open={open} /> : <OperationsBody operations={operations} open={open} />}
+          {kind === 'problems' ? <ProblemsBody details={() => null} problems={problems} open={open} /> : <OperationsBody finding={() => null} operations={operations} open={open} />}
         </Profiler>
       </ThemeProvider>,
     );
@@ -606,7 +610,7 @@ Reflect.set(window, '__po', api);
 const layouts = hostLayouts();
 const root = createRoot(document.getElementById('root')!);
 root.render(
-  <ThemeProvider>
+  <ThemeProvider themeId={params.get('theme') ?? undefined}>
     <ColumnLayoutsContext.Provider value={layouts}>
       <Profiler
         id="window"

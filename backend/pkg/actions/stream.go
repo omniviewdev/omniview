@@ -107,8 +107,8 @@ type bulkStreamAdmission struct {
 	held      chan struct{} // Closed when the member stalls or is paused, once.
 }
 
-//nolint:funlen // The reservation, its deferred release and the producer's start share one scope.
-func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAction, presentation *resourcev2.ActivityPresentation, parentID string, observer func(ActionSnapshot), publication streamPublication, batch *bulkStreamAdmission) (string, Recording, error) {
+//nolint:funlen,gocognit // The reservation, its deferred release and the producer's start share one scope.
+func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAction, presentation *resourcev2.ActivityPresentation, parentID string, observer func(ActionSnapshot), publication streamPublication, batch *bulkStreamAdmission) (_ string, _ Recording, err error) {
 	ctx, stopOpening := context.WithCancel(ctx)
 	defer stopOpening()
 	validators, err := compileActionEventValidators(action.Request.ExpectedDescriptor)
@@ -133,7 +133,12 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 	defer func() {
 		if !transferred {
 			sent := opening.abort(cancel)
-			h.finishStreamOpening(ctx, reservation, producerDiagnostic, recording, err, sent, nativeReply, action.consent, batch != nil)
+			snapshot := streamOpeningFailure(reservation.request.ID(), err, sent, nativeReply, action.writes())
+			h.finishStreamOpening(ctx, reservation, producerDiagnostic, recording, snapshot, err, sent, action.consent, batch != nil)
+			// The call answers what the record says, as a run that is one call does.
+			if sent && snapshot.Event.Type == sdkaction.EventUnknown {
+				err = MarkOutcomeUnknown(err)
+			}
 		}
 	}()
 
@@ -203,7 +208,7 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 	// ends on native readiness or failure, not on stream termination.
 	readyCtx, span := startActionStage(producerCtx, actionFirstEventSpan)
 	inbox := h.startStreamProducer(ctx, producerCtx, &opening, producerDiagnostic, pluginID, action, dispatch, proof)
-	fence := actionStreamFence{verify: action.Verify, invalidate: action.Invalidate}
+	fence := actionStreamFence{verify: action.Verify, invalidate: action.Invalidate, reads: !action.writes()}
 
 	reservation.ready, nativeReply, err = inbox.awaitReady(ctx, readyCtx, &opening, validators, fence, reservation.request.ID())
 	if err != nil && opening.expired.Load() {
@@ -291,10 +296,8 @@ func (h *Hub) registerTrackedStreamStop(ctx context.Context, caller invocation.R
 	}
 }
 
-func (h *Hub) finishStreamOpening(ctx context.Context, reservation *actionReservation, producerDiagnostic *actionDiagnostic, recording Recording, err error, sent, nativeReply bool, consent *pendingConsent, batch bool) {
-	var snapshot ActionSnapshot
+func (h *Hub) finishStreamOpening(ctx context.Context, reservation *actionReservation, producerDiagnostic *actionDiagnostic, recording Recording, snapshot ActionSnapshot, err error, sent bool, consent *pendingConsent, batch bool) {
 	if reservation.record != nil {
-		snapshot = streamOpeningFailure(reservation.request.ID(), err, sent, nativeReply)
 		if sent {
 			reservation.record(snapshot)
 		} else if batch {
@@ -320,13 +323,13 @@ func (h *Hub) finishStreamOpening(ctx context.Context, reservation *actionReserv
 	}
 }
 
-func streamOpeningFailure(requestID string, err error, sent, nativeReply bool) ActionSnapshot {
+func streamOpeningFailure(requestID string, err error, sent, nativeReply, writes bool) ActionSnapshot {
 	if !sent {
 		return predispatchSnapshot(err, requestID)
 	}
 	var event ActionEventDTO
 	if nativeReply {
-		event = nativeActionFailureEvent(err, requestID)
+		event = nativeActionFailureEvent(err, requestID, writes)
 	} else {
 		event = unobservedActionEvent(err, requestID)
 	}
@@ -402,6 +405,13 @@ func (s *streamEstablishment) checkOpen(ctx, producerCtx context.Context) error 
 		return context.DeadlineExceeded
 	}
 	return nil
+}
+
+// stillOpen reports that nothing has ended the opening, for a second send: a plugin is asked to stop before producerCtx ends.
+func (s *streamEstablishment) stillOpen(ctx, producerCtx context.Context) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.checkOpen(ctx, producerCtx) == nil
 }
 
 func (s *streamEstablishment) beginDispatch(ctx, producerCtx context.Context, action preparedAction, proof *bulkChildProof) error {
@@ -491,6 +501,12 @@ func (h *Hub) produceStream(ctx, producerCtx context.Context, opening *streamEst
 	producerCtx, span := startActionStage(producerCtx, actionDispatchSpan)
 	defer func() { endActionStage(span, retErr) }()
 	err := dispatch.StreamActionPrepared(producerCtx, handedRequest(action.Request), action.Type, events)
+	// The proof is of a stream that the plugin did not begin, so it has sent no event.
+	if again, moved := h.toSendAgain(producerCtx, pluginID, action, err); moved && opening.stillOpen(ctx, producerCtx) {
+		action = again
+		sending := catalogContext(producerCtx, action.Request.Route, action.observation.key.stamp.Revision)
+		err = dispatch.StreamActionPrepared(sending, handedRequest(action.Request), action.Type, events)
+	}
 	if resourcev2.ErrorCode(err) == actionResetRequired {
 		action.Invalidate()
 	}
@@ -737,6 +753,8 @@ func actionEventValidator(event actionStreamEvent, validators actionEventValidat
 type actionStreamFence struct {
 	verify     func(context.Context) error
 	invalidate func()
+	// reads says that the action changes nothing.
+	reads bool
 }
 
 func (h *Hub) runActionStream(ctx context.Context, handle *actionHandle, events <-chan actionStreamEvent, result <-chan error, completed bool, resultErr error, validators actionEventValidators, fence actionStreamFence) {
@@ -811,6 +829,17 @@ func (h *Hub) observeActionStreamEvent(ctx context.Context, handle *actionHandle
 	if safe.Error != nil && safe.Error.Code == actionResetRequired {
 		fence.invalidate()
 	}
+	// Where neither a proof of the plugin nor the class of its error says how the write ended, nobody knows. A run that ends itself as partly done says in its own words what was done.
+	if !fence.reads && safe.Type == sdkaction.EventError && resourcev2.ErrorCode(event.Error) != "PARTIAL_RESULT" && unsettled(event.Error) {
+		lost := unobservedActionEvent(event.Error, handle.request.ID())
+		lost.Activity, lost.Run = safe.Activity, safe.Run
+		// What the plugin said of why stays: it is what a person can act on.
+		if resourcev2.ErrorCode(event.Error) != actionCancelledCode && safe.Error.Detail != "" {
+			lost.Error.Detail = uncertainAction + " " + safe.Error.Detail
+		}
+		safe = lost
+	}
+	safe.wroteNothing = resourcev2.IsWriteRefused(event.Error)
 	outcome, terminal := safe.Type.Outcome()
 	h.runs.update(handle, safe, terminal)
 	if !terminal {

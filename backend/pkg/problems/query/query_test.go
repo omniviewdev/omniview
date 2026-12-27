@@ -102,10 +102,10 @@ func TestEveryKey(t *testing.T) {
 
 func TestRefusedQueries(t *testing.T) {
 	for text, want := range map[string]string{
-		"caused-by:secret": "there is no search key caused-by; text with a colon needs quotes", "group:secret": "there is no search key group; text with a colon needs quotes",
+		"caused-by:": "caused-by takes a value", "group:secret": "there is no search key group; text with a colon needs quotes",
 		"has:secret": "there is no search key has; text with a colon needs quotes", "causes:secret": "there is no search key causes; text with a colon needs quotes",
 		"ns:secret": "there is no search key ns; text with a colon needs quotes", "scope.:secret": "there is no search key scope.; text with a colon needs quotes",
-		"is:secret":       "is takes open, suppressed, resolving, snoozed, stale, unknown or flapping",
+		"is:secret":       "is takes open, suppressed, resolving, snoozed, stale, unknown, flapping, root, symptom or note",
 		"severity:secret": "severity takes trace, debug, info, warning, error or fatal, after >=, >, <=, < or nothing",
 		"severity:>":      "severity takes trace, debug, info, warning, error or fatal, after >=, >, <=, < or nothing",
 		"count:secret":    "count takes a number, after >=, >, <=, < or nothing",
@@ -203,15 +203,39 @@ func TestFacetsCountTheEvaluatedMatches(t *testing.T) {
 	assert.Equal(t, []Count{{"c1", 1}}, answer.Facets.Connection)
 	assert.Equal(t, []Count{{"fixture.widget.crash", 1}}, answer.Facets.Class)
 	assert.Equal(t, []Count{{"scope.zone:a", 1}}, answer.Facets.Scope)
-	// The alert is a fatal that is suppressed: only the open, confirmed error counts.
-	assert.Equal(t, 1, answer.Badge)
-	// And the open, confirmed warning, whatever the query asks for: the stale one of the fixture does not count.
+	// The alert is a fatal that is suppressed, and two could not be confirmed: only the error counts.
+	assert.Equal(t, 1, answer.Open)
+	assert.Equal(t, severity.Error, answer.Worst)
+	// And the warning, whatever the query asks for.
 	r.Publish(problems.Source{Name: "devtools"}, []problems.Record{{Key: "w", Severity: severity.Warning, Title: "A warning."}}, nil)
 	narrow, err := Parse("severity:fatal", now, time.UTC)
 	require.NoError(t, err)
 	answer, err = Search(r.Snapshot(), all(), narrow, "", 1)
 	require.NoError(t, err)
-	assert.Equal(t, 1, answer.Warnings)
+	assert.Equal(t, 2, answer.Open)
+	assert.Equal(t, severity.Error, answer.Worst)
+}
+
+// One number for the tab and the foot of the tool: what the unsearched list has, whatever is asked for beside it.
+func TestTheOpenOnesAreThoseThatTheUnsearchedListHas(t *testing.T) {
+	r := fixture(t)
+	r.Publish(problems.Source{Name: "devtools"}, []problems.Record{
+		{Key: "w", Severity: severity.Warning, Title: "A warning."}, {Key: "i", Severity: severity.Info, Title: "A note."},
+		{Key: "c", Severity: severity.Warning, Title: "It clears.", State: problems.StateResolving},
+	}, nil)
+	const unsearched = "-is:snoozed -is:suppressed -is:note"
+	for _, text := range []string{unsearched, "severity:info", "is:suppressed", "nothing-has-this"} {
+		q, err := Parse(text, now, time.UTC)
+		require.NoError(t, err)
+		answer, err := Search(r.Snapshot(), all(), q, "", 0)
+		require.NoError(t, err)
+		assert.Equal(t, 3, answer.Open, text)
+		assert.Equal(t, 1, answer.Notes, text)
+		if text == unsearched {
+			assert.Equal(t, answer.Total-answer.Unsure, answer.Open)
+		}
+		assert.Equal(t, text == "is:suppressed", answer.PutAway == 1, text)
+	}
 }
 
 // What was evaluated is listed before what was not, whatever its severity, so that a page full of the latter never hides
@@ -320,7 +344,8 @@ func TestSearchAnswersOnlyWhatTheCallerSees(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, answer.Total)
 	assert.Len(t, answer.Rows, 1)
-	assert.Zero(t, answer.Badge)
+	assert.Zero(t, answer.Open)
+	assert.Empty(t, answer.Worst)
 	assert.Zero(t, answer.LeftOut)
 	assert.Equal(t, []Count{{"fatal", 1}}, answer.Facets.Severity)
 	assert.Empty(t, answer.Facets.Connection)

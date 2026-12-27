@@ -240,7 +240,7 @@ func (s *Service) RegisterUserActionStop(owner, id string, caller invocation.Req
 	if !member && (!v.isNativeStreamingAttempt() || target.Action != v.Record.Action.ID) {
 		return errCancellationUnavailable
 	}
-	s.cancellations[id] = taskCancellation{run: stop, caller: principal, actionState: cancellationAvailable}
+	s.cancellations[id] = taskCancellation{run: stop, caller: principal, actionState: cancellationAvailable, ofHost: false}
 	if member { // Its readiness was published long ago.
 		if _, err = s.persistAndPublishLocked(v); err != nil {
 			delete(s.cancellations, id)
@@ -256,7 +256,7 @@ func (v *storedRecord) isNativeStreamingAttempt() bool {
 // BeginUserActionBatch commits a native user's parent and all of its children
 // together. If supplied, cancel is callable only by native Go code.
 func (s *Service) BeginUserActionBatch(owner string, parent sdk.Spec, children []sdk.Spec, cancel func() error) (sdk.Record, []sdk.Record, error) {
-	return s.beginUserActionBatch(owner, parent, children, taskCancellation{run: cancel, caller: invocation.Principal{}, actionState: ""})
+	return s.beginUserActionBatch(owner, parent, children, taskCancellation{run: cancel, caller: invocation.Principal{}, actionState: "", ofHost: false})
 }
 
 // BeginUserActionBatchForCaller grants cancellation of the aggregate to the
@@ -266,7 +266,7 @@ func (s *Service) BeginUserActionBatchForCaller(owner string, caller invocation.
 	if caller.ID() == "" || principal.Kind() != invocation.KindWindow || principal.WindowLifetime().Err() != nil {
 		return sdk.Record{}, nil, errors.New("authenticated batch caller unavailable")
 	}
-	return s.beginUserActionBatch(owner, parent, children, taskCancellation{run: cancel, caller: principal, actionState: ""})
+	return s.beginUserActionBatch(owner, parent, children, taskCancellation{run: cancel, caller: principal, actionState: "", ofHost: false})
 }
 
 func (s *Service) beginUserActionBatch(owner string, parent sdk.Spec, children []sdk.Spec, cancel taskCancellation) (sdk.Record, []sdk.Record, error) {

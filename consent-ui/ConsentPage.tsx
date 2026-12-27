@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState, type ComponentType } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
+import styles from './ConsentPage.module.css';
 import { isScope, readDependentCounts, readLinkedEvidence, readNativeDetails, type DependentCounts, type LinkedEvidence, type NativeDetails, type NativeStage, type Scope } from './NativeArguments';
 
 const REQUEST_PATH = '/__omniview_consent/request';
 const ANSWER_PATH = '/__omniview_consent/answer';
 const TOO_EARLY = 425;
 const RENDERED_PATH = '/__omniview_consent/rendered';
+const PAINTED_PATH = '/__omniview_consent/painted';
 const RESIZE_PATH = '/__omniview_consent/resize';
 const ALIVE_PATH = '/__omniview_consent/alive';
 const privateFetch = { cache: 'no-store', credentials: 'omit', redirect: 'error' } as const;
@@ -20,7 +23,7 @@ const originFields = ['kind', 'checkID', 'checkVersion', 'findingID', 'fixID', '
 const contextFields = ['checkID', 'checkTitle', 'message', 'evidence', 'verification', 'changes', 'omittedChanges', 'previewedAt', 'unchecked', 'serverChanges', 'omittedServerChanges', 'notes', 'warnings'] as const;
 const noteFields = ['text', 'source'] as const;
 // The host's bounds of a fix run's notes, and the SDK's of a preview's warnings.
-const MAX_NOTES = 4;
+const MAX_NOTES = 5;
 const MAX_WARNINGS = 8;
 const MAX_NOTE_LENGTH = 256;
 // access.Borrowed, as Go encodes it.
@@ -123,6 +126,12 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
   readonly origin?: Origin;
   /** The name of the connection does not say which one it is: its id is drawn beside it. */
   readonly showConnectionID?: true;
+  /** RFC 3339: when the object of an agent's change was made, where the host looked. */
+  readonly createdAt?: string;
+  /** RFC 3339: when it was asked. */
+  readonly requestedAt?: string;
+  /** RFC 3339: when the person stopped an equal change of an agent, which may still run. Only the question about that change has one. */
+  readonly stoppedAt?: string;
   /** The plugin whose page asked (a page's apply): the host sets it from the lane the call came on. Only a window's question has one. */
   readonly pageOf?: string;
   /** What that plugin's manifest calls it, beside its id. */
@@ -136,6 +145,8 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
     readonly object?: { readonly kind: string; readonly id: string; readonly scope?: readonly string[] };
     /** Everything the action was given, one entry for each parameter. `filled` marks one the host took from `object`. */
     readonly given?: readonly Given[];
+    /** The types the grant lets the action change on that connection, or read where it only reads, each by the owner's name or its key. Absent: not known. */
+    readonly reach?: readonly string[];
   };
   /** Everything an action uses where its schema fills in some of what was not sent: access.Confirmation.Parameters. */
   readonly parameters?: readonly Given[];
@@ -165,6 +176,8 @@ type OnTheme = (theme: unknown) => void;
 export type ActionConfirmProps = {
   readonly request: Confirmation;
   readonly onDecision: (isApproved: boolean) => void;
+  /** How often the host took no answer yet to a no: each time the question holds its Cancel back for a moment, and says so. */
+  readonly refusedNos?: number;
   /**
    * Say, in CSS pixels, the height at which the page shows all of its content, whatever height the window has now.
    * Say it after each commit that can change it. The host sizes the window to it. A page that never says it keeps
@@ -258,8 +271,9 @@ function isBorrowedObject(value: unknown): boolean {
 }
 
 function isBorrowed(value: unknown): boolean {
-  return isJsonObject(value) && hasOnly(value, [...borrowedFields, 'object', 'given']) && borrowedFields.every(field => isText(value[field])) && value.asksID !== '' && value.ownerID !== ''
+  return isJsonObject(value) && hasOnly(value, [...borrowedFields, 'object', 'given', 'reach']) && borrowedFields.every(field => isText(value[field])) && value.asksID !== '' && value.ownerID !== ''
     && (value.object === undefined || isBorrowedObject(value.object))
+    && (value.reach === undefined || Array.isArray(value.reach) && value.reach.every(name => isText(name) && name !== ''))
     && (value.given === undefined || Array.isArray(value.given) && value.given.every(isGiven));
 }
 
@@ -369,11 +383,14 @@ function decodePrompt(value: unknown): Prompt | undefined {
     // A page asks only through a window, and its plugin is named.
     || (data.pageOf !== undefined && (typeof data.pageOf !== 'string' || data.pageOf === '' || data.kind !== 'window'))
     || (data.pageName !== undefined && (typeof data.pageName !== 'string' || data.pageOf === undefined))
-    // The rows and the lines are of the host's own questions alone.
-    || (data.facts !== undefined && (data.providerDeclared || !Array.isArray(data.facts) || !data.facts.every(isFact)))
+    // The rows are the host's, also beside a plugin's words (what a yes to a read stands for); the lines are of its own questions alone.
+    || (data.facts !== undefined && (!Array.isArray(data.facts) || !data.facts.every(isFact)))
     || (data.detail !== undefined && (data.providerDeclared || typeof data.detail !== 'string'))
     // So is a borrowed connection: a window's question, with both plugins named.
     || (data.borrowed !== undefined && (!isBorrowed(data.borrowed) || data.kind !== 'window' || data.subject === undefined))
+    || (data.createdAt !== undefined && (typeof data.createdAt !== 'string' || Number.isNaN(Date.parse(data.createdAt)) || data.kind !== 'agent' || !data.incarnation))
+    || (data.requestedAt !== undefined && (typeof data.requestedAt !== 'string' || Number.isNaN(Date.parse(data.requestedAt))))
+    || (data.stoppedAt !== undefined && (typeof data.stoppedAt !== 'string' || Number.isNaN(Date.parse(data.stoppedAt)) || data.kind !== 'agent' || stage !== 'exact'))
     || (data.parameters !== undefined && !(Array.isArray(data.parameters) && data.parameters.every(isGiven)))
     || (data.dependentCounts !== undefined && (dependentCounts === undefined || !destroys))
     || (data.linkedEvidence !== undefined && (linkedEvidence === undefined || !destroys))) {
@@ -388,8 +405,8 @@ function decodePrompt(value: unknown): Prompt | undefined {
 
   if (stage === 'end-operations') {
     const { stopping, alsoEnds = '', unsaved, operations = [], discards = [] } = data;
-    // A question about unsaved changes may have no operation: every other has one.
-    return request.kind === 'window' && areEndedOperations(operations) && (operations.length > 0 || unsaved === true) && (stopping === undefined || stopping === true)
+    // A question about unsaved changes, or about what else ends, may have no operation: every other has one.
+    return request.kind === 'window' && areEndedOperations(operations) && (operations.length > 0 || unsaved === true || alsoEnds !== '') && (stopping === undefined || stopping === true)
       && (unsaved === undefined || unsaved === true) && isText(alsoEnds) && Array.isArray(discards) && discards.every(isText)
       ? { challenge, request: { ...request, stage, operations, stopping: stopping === true, alsoEnds, unsaved: unsaved === true, discards } } : undefined;
   }
@@ -490,11 +507,20 @@ function windowSignals() {
       }
     },
     async rendered() {
+      // Fonts that are still on their way change the height, which is then sent as a resize.
       document.documentElement.getBoundingClientRect();
-      await document.fonts?.ready;
       drawn = true;
       send(RENDERED_PATH, height);
       await sent;
+    },
+    // The host answered `rendered` once the window had the size the page asked for. The frame after the next one is drawn has been painted at that size. A window
+    // that is not on the screen draws no frames and the page says nothing, which the host then does not wait for.
+    async painted(lifetime: AbortSignal) {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      if (!lifetime.aborted) {
+        send(PAINTED_PATH, undefined);
+        await sent;
+      }
     },
   };
 }
@@ -514,13 +540,18 @@ export function ConsentPage({ Confirm, onTheme }: { readonly Confirm: ComponentT
   const [state, setState] = useState<PageState>({ phase: 'loading' });
   const [signals] = useState(windowSignals);
   const answered = useRef(false);
+  const [refusedNos, setRefusedNos] = useState(0);
 
   useEffect(() => {
     const lifetime = new AbortController();
     void getPrompt(lifetime.signal, onTheme).then(
       prompt => {
         if (!lifetime.signal.aborted) {
-          setState({ phase: 'confirm', prompt });
+          // The window is hidden and stays so until the page says it drew the question. WebKit is slow with the timers of a page that nobody sees, so the
+          // question is drawn, measured and reported in this turn, and nothing of it is left to a later one.
+          flushSync(() => {
+            setState({ phase: 'confirm', prompt });
+          });
         }
       },
       () => {
@@ -536,14 +567,15 @@ export function ConsentPage({ Confirm, onTheme }: { readonly Confirm: ComponentT
 
   const isConfirming = state.phase === 'confirm';
   const isEnd = isConfirming && state.prompt.request.stage === 'end-operations';
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isConfirming) {
       return undefined;
     }
 
-    // Once per prompt, after its first commit: styles are final and the question is in the document.
+    // Once per prompt, in its first commit: styles are final and the question is in the document, measured by its own effects before this one.
     const lifetime = new AbortController();
     const drawn = signals.rendered();
+    void drawn.then(async () => signals.painted(lifetime.signal)).catch(() => undefined);
     if (isEnd) {
       // A page that lost its question stops here, and the host then asks in another way.
       void drawn.then(async () => live(lifetime.signal, change => {
@@ -558,10 +590,10 @@ export function ConsentPage({ Confirm, onTheme }: { readonly Confirm: ComponentT
 
   if (state.phase !== 'confirm') {
     const hasError = state.phase === 'unavailable' || state.phase === 'unacknowledged';
-    return <p role={hasError ? 'alert' : 'status'}>{statusText[state.phase]}</p>;
+    return <p className={styles.waiting} role={hasError ? 'alert' : 'status'}>{statusText[state.phase]}</p>;
   }
 
-  return <Confirm request={state.prompt.request} onContentHeight={signals.height} onDecision={isApproved => {
+  return <Confirm request={state.prompt.request} refusedNos={refusedNos} onContentHeight={signals.height} onDecision={isApproved => {
     // One answer at a time, and never again a decision the host may have received. The question stays until the host has taken the answer: it may still change.
     if (answered.current) {
       return;
@@ -574,6 +606,9 @@ export function ConsentPage({ Confirm, onTheme }: { readonly Confirm: ComponentT
           setState({ phase: 'sent' });
         } else {
           answered.current = false;
+          if (!isApproved) {
+            setRefusedNos(count => count + 1);
+          }
         }
       },
       () => {
@@ -596,6 +631,11 @@ export function mountConsent(Confirm: ComponentType<ActionConfirmProps>, onTheme
       interaction.preventDefault(); 
     }, true);
   }
+
+  // The faces are fetched with the document, which is loaded before there is a question: the first height is then the last.
+  document.fonts?.forEach(face => {
+    void face.load().catch(() => undefined);
+  });
 
   createRoot(root).render(<ConsentPage Confirm={Confirm} onTheme={onTheme} />);
 }

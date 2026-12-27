@@ -1,3 +1,4 @@
+import type { ActionOrigin } from '../../../packages/omniviewdev-runtime/src/action/types';
 import type { AccessRoute, ActionEffect, ActionScope, ResourceReference, TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
 import type { RunAnswer } from '../activity/run/types';
 import type { Subject } from './subject';
@@ -32,6 +33,8 @@ export type ActivityRecordLike = {
   };
   /** Immutable attribution from the host, not presentation supplied by a producer. */
   readonly actor?: { readonly kind: 'you' } | { readonly kind: 'agent' | 'automation'; readonly sessionLabel?: string | undefined } | undefined;
+  /** Of a run that the host made for a fix of a finding, or to undo one: which finding it is of. */
+  readonly origin?: ActionOrigin | undefined;
   /** Linked attempts share only a root, not an operation ID or a bulk parent. */
   readonly retryRootId?: string | undefined;
   readonly attempt?: number | undefined;
@@ -58,9 +61,12 @@ export type ActivityRecordLike = {
   readonly declined?: boolean | undefined;
   /** A person stopped following it, and its work goes on. */
   readonly unfollowed?: boolean | undefined;
+  /** The provider answered that it did not make the write, before anything of the run was reported: it can be asked again. */
+  readonly refused?: boolean | undefined;
   /** The run waits for the answer to its question. */
   readonly asking?: boolean | undefined;
-  readonly front?: boolean | undefined;
+  /** The place of that question in the host's line, the lowest first. */
+  readonly turn?: number | undefined;
   /** RFC 3339: when that question was answered. The work began then. */
   readonly answeredAt?: string | undefined;
   /** There is a run to read (`ActivityFeed.readRun`), and what a list shows of it. */
@@ -107,7 +113,7 @@ export type QuestionShown = { readonly shown: boolean; readonly another: boolean
 export type NoticeTurns = { readonly mine: readonly string[]; readonly later: readonly string[] };
 
 /** What the host asks before a task is stopped. */
-export type StopAsked = { readonly id: string; readonly apart?: boolean };
+export type StopAsked = { readonly id: string; readonly apart?: boolean; readonly none?: boolean };
 
 /** The records as the window holds them, what a failed observation of the service says, and the two things a tool asks of the service. `getSnapshot` answers the same array until the records change. */
 export type ActivityFeed = {

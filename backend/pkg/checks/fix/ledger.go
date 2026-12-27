@@ -64,26 +64,39 @@ func boundTo(judged checks.Judgement) bound {
 type entry struct {
 	finding Finding
 	fixID   string
+	title   string
 	record  string
 	state   State
 	bound   bound
 	verify  time.Duration
-	// ended is when the run ended, deadline when it has had its time to clear, and finished when the entry was decided.
-	ended, deadline, finished time.Time
+	// started is when the run was asked for, ended when it ended, deadline when it has had its time to clear, and
+	// finished when the entry was decided.
+	started, ended, deadline, finished time.Time
 	// dirty says the finding is to be judged again, and again when, zero while nothing but a change asks.
 	dirty bool
 	again time.Time
 	// lost says the source was lost while the run was running: the finding stays held until the run ends, and what
 	// became of it is not proven.
 	lost bool
+	// unanswered says that no answer came to the write, which may still be made.
+	unanswered bool
+	// revision is what the write of the run was held to.
+	revision string
+	// stayed are the paths that a fix wrote and of which the preview of this rollback of it showed no change back.
+	stayed []string
+	// partial says that the preview of the fix was shortened: nothing shows that a rollback put all of it back.
+	partial bool
 	// undo is what undoes the fix, nil for one that cannot be undone, and of is the record of the fix that a rollback
 	// undoes, empty for a fix.
 	undo *undo
 	of   string
 }
 
-// undoable says a fix has ended and can be undone. A rollback is not undone.
-func (e *entry) undoable() bool { return e.undo != nil && !e.state.live() && e.of == "" }
+// undoable says a fix has ended and can be undone. A rollback is not undone, and nothing is written back to an object
+// that is gone.
+func (e *entry) undoable() bool {
+	return e.undo != nil && !e.state.live() && e.state != StateGone && e.of == ""
+}
 
 // ledger holds the runs, oldest first. It is in memory: a restart forgets them, with the findings. Coordinator.mu guards
 // it.
@@ -96,6 +109,18 @@ func (l ledger) live(f Finding) *entry {
 		return nil
 	}
 	return l[at]
+}
+
+// arrivesNote is what the question of an apply says where an earlier write of the finding got no answer.
+const arrivesNote = "An earlier write for this finding got no answer and may still arrive."
+
+// mayArrive says that a run of the finding of next got no answer to its write, and that the write may still be made: the
+// object still has the revision that it was held to. A finding that cleared, or a conflict that a newer write was
+// answered with, says nothing of that.
+func (l ledger) mayArrive(next *entry) bool {
+	return slices.ContainsFunc(l, func(e *entry) bool {
+		return e != next && e.finding == next.finding && e.unanswered && e.revision == next.revision
+	})
 }
 
 // reserve holds the finding for one run. No run that is remembered gives way yet: what is asked may be declined.

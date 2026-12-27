@@ -103,3 +103,6 @@ export function verdictOf(form: Form, result: TestResult, sent = true): string |
 
   return `The server has nothing under this \u201c${plain(field.display, BOUNDS.label)}\u201d.`;
 }
+
+/** What sharing tells a source's plugin, said where the person's press shares it. */
+export const sharedWords = (plugin: string, whose: string, until = ''): string => `${plugin} is told the names, kinds and scopes of what is in ${whose}, and runs the queries of its charts${until}.`;

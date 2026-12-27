@@ -66,11 +66,17 @@ export function createRunTeller({ operations, notices, take, refused, inSight }:
   let told = NOBODY;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let isAttached = false;
+  /** When this window began to follow the runs. */
+  let since = Infinity;
+  /** When each message of the host's own that was taken up here was told last. */
+  const toldMessages = new Map<string, number>();
   /** Clear and its Undo reach the activity service one after the other. */
   let writes = Promise.resolve();
   let rows: readonly Operation[] = [];
   let rowById: ReadonlyMap<string, Operation> = new Map();
   const drawn = new WeakMap<Operation, RunRow>();
+  /** A message of the host's own: it is told as a run is, by one window. */
+  const ownMessage = (id: string): Operation | undefined => operations.getSnapshot().messages.find((message) => message.id === id && message.source.isHost);
 
   const isVisible = (): boolean => document.visibilityState !== 'hidden';
   const isMuted = (row: Operation): boolean => notices.getSnapshot().muted.some(({ source }) => source === sourceOf(row).toLowerCase());
@@ -231,6 +237,10 @@ export function createRunTeller({ operations, notices, take, refused, inSight }:
 
   /** Whether nobody has to be told of it here: it was seen, dealt with, or is the own work of a plugin that is muted. */
   const isSilent = (row: Operation): boolean => {
+    if (ownMessage(row.id) !== undefined) {
+      return row.unread === undefined;
+    }
+
     const kind = classOf(row);
     return kind === undefined || ((kind === 'failed' || kind === 'unknown') && row.unread === undefined) || isMuted(row);
   };
@@ -238,7 +248,7 @@ export function createRunTeller({ operations, notices, take, refused, inSight }:
   /** Forgets what is no news any more. */
   function sweep(): void {
     for (const id of [...pending.keys()]) {
-      const row = rowsById().get(id);
+      const row = rowsById().get(id) ?? ownMessage(id);
       if (row === undefined || isSilent(row)) {
         pending.delete(id);
       }
@@ -276,7 +286,7 @@ export function createRunTeller({ operations, notices, take, refused, inSight }:
           continue;
         }
 
-        const row = byId.get(id);
+        const row = byId.get(id) ?? ownMessage(id);
         const wait = NOTICE_TIMES.again[one.tries];
         if (later.has(id) && row !== undefined && (inView ? wait !== undefined : classOf(row) !== 'ended')) {
           one.out = false;
@@ -356,13 +366,15 @@ export function createRunTeller({ operations, notices, take, refused, inSight }:
         stalled.delete(id);
       }
 
-      if (active.get(id) === true && !row.active && !isSilent(row)) {
+      // A failure that was over before it was seen going on is news too, when its run began while the window followed: it can be refused at once.
+      const ended = active.get(id) === true || (!active.has(id) && row.startedAt >= since && (classOf(row) === 'failed' || classOf(row) === 'unknown'));
+      if (ended && !row.active && !isSilent(row)) {
         pending.set(id, { of: 'end', due: now + NOTICE_TIMES.gather, tries: 0, out: false });
       }
     }
 
     for (const id of [...pending.keys(), ...asked, ...stalled, ...mine, ...passing, ...reading]) {
-      if (!next.has(id)) {
+      if (!next.has(id) && ownMessage(id) === undefined) {
         pending.delete(id);
         asked.delete(id);
         stalled.delete(id);
@@ -373,7 +385,20 @@ export function createRunTeller({ operations, notices, take, refused, inSight }:
     }
 
     active = next;
+    awaitOwnMessages(now);
     changed();
+  }
+
+  // A message of the host's own says that what the person asked for did not happen, as a quit that was refused: each time it is told it has a toast, in a window
+  // that follows then, as a run that failed has one. A plugin's message has none.
+  function awaitOwnMessages(now: number): void {
+    for (const message of operations.getSnapshot().messages) {
+      const at = message.endedAt ?? message.startedAt;
+      if (message.source.isHost && message.unread !== undefined && at >= since && at > (toldMessages.get(message.id) ?? 0)) {
+        toldMessages.set(message.id, at);
+        pending.set(message.id, { of: 'end', due: now + NOTICE_TIMES.gather, tries: 0, out: false });
+      }
+    }
   }
 
   const onVisible = (): void => {
@@ -427,6 +452,7 @@ export function createRunTeller({ operations, notices, take, refused, inSight }:
       }
 
       isAttached = true;
+      since = Date.now();
       const stops = [
         notices.drawRuns(source),
         operations.subscribe(read),

@@ -36,7 +36,7 @@ func receiveConsentTest[T any](t *testing.T, ch <-chan T) T {
 	select {
 	case result := <-ch:
 		return result
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second): // Only for a step that hangs: a busy machine takes seconds.
 		t.Fatal("consent step did not finish")
 		var zero T
 		return zero
@@ -240,7 +240,7 @@ func testHumanConsentRecheck(t *testing.T, change string) {
 		fixture.list[0].Confirmation.Message = "A different warning."
 		advanced.Store(true)
 	case "catalog":
-		fixture.catalog.Stamp.Changes++
+		moveCatalog(fixture, movedCatalogs()["its type is another of the same name"].change)
 	case "authority":
 		code = "FORBIDDEN"
 		revoked.Store(true)

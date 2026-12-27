@@ -54,7 +54,7 @@ function comparable(p: DataObject): DataObject {
 }
 
 /** The builder of the offers of each kind of protocol. */
-const BUILDERS: Readonly<Record<string, string | undefined>> = { section: 'defineOffer', view: 'defineViewOffer', menu: 'defineMenuOffer', item: 'defineItemOffer' };
+const BUILDERS: Readonly<Record<string, string | undefined>> = { section: 'defineOffer', view: 'defineViewOffer', menu: 'defineMenuOffer', item: 'defineItemOffer', cell: 'defineCellOffer' };
 
 /** The reference of a point the host declares, proven by being the SDK's own data and not by what it says it is. Its wire form is its target, `host/<id>`, and it has no contract locator. */
 function hostPointRef(p: DataObject): { ref: string; shape: DataObject; placement: Placement } | undefined {
@@ -78,9 +78,56 @@ function written(test: Data): Data {
   return out;
 }
 
+/** Whether `requires` of `plugin.yaml` asks `get` for a type of another plugin: the one place that reads what `requires` says. */
+function lentTypes(requires: unknown, outlet: OutletTests): (plugin: string, type: string) => boolean {
+  type Grant = { readonly operations?: unknown; readonly resource_types?: unknown };
+  const written = (requires as { connections?: ReadonlyArray<Grant & { readonly plugin?: unknown; readonly grants?: unknown }> } | null | undefined)?.connections;
+  const connections = Array.isArray(written) ? written : [];
+  return (plugin, type) => connections.filter(one => one?.plugin === plugin).some((one) => {
+    if (one.grants !== undefined && (one.operations !== undefined || one.resource_types !== undefined)) {
+      fail(`requires of plugin.yaml: expected operations and resource_types, or grants, for ${plugin}, not both`);
+    }
+
+    // The short form is one grant. An operation of one grant never reaches a type of another.
+    const grants = (Array.isArray(one.grants) ? one.grants : [one]) as ReadonlyArray<Grant | null>;
+    return grants.some(grant => Array.isArray(grant?.operations) && grant.operations.includes('get') && Array.isArray(grant.resource_types) &&
+      grant.resource_types.some((selector: unknown) => typeof selector === 'string' && outlet.typeMatches(selector, type)));
+  });
+}
+
+/** Every type of another plugin that an offer names as linked, in its `linked`, in where a column's value comes from or in a condition, is one that the plugin asks for: without it the offer shows nothing, or "not shared". */
+function asked(manifest: ReturnType<typeof decodeExtensionManifest>, requires: unknown, outlet: OutletTests): void {
+  const lent = lentTypes(requires, outlet);
+  const hold = (of: string | undefined, types: readonly string[], where: string) => {
+    // A type with `*` is never lent: what is lent is asked type by type.
+    const unasked = of === undefined ? undefined : types.find(type => type.includes('*') || !lent(of, type));
+    if (unasked !== undefined) {
+      fail(`${where}: "${unasked}" is not among the types that requires of plugin.yaml asks get for, of ${of}`);
+    }
+  };
+
+  for (const offer of manifest.offers) {
+    if (offer.kind === 'cell') {
+      if (offer.value.linked) {
+        hold(offer.value.linked.of, [offer.value.linked.kind], `value.linked of offer "${offer.id}"`);
+      }
+    } else if ((offer.kind === 'view' || offer.kind === 'section') && offer.linked) {
+      hold(offer.linked.of, offer.linked.kinds, `linked of offer "${offer.id}"`);
+    }
+  }
+
+  for (const binding of manifest.bindings) {
+    for (const [i, test] of (binding.when ?? []).entries()) {
+      if (test.linked !== undefined) {
+        hold(test.of, [test.linked], `condition ${String(i + 1)} of offer "${binding.offer}"`);
+      }
+    }
+  }
+}
+
 /** Lower only proven point references. The canonical decoder validates external point definitions too:
  * their placement and authority never come from a contributor's guess about a qualified ID. */
-export function compileManifest(installedId: string, descriptor: DataObject, graph: StaticGraph, outlet: OutletTests): { json: string; roles: Role[] } {
+export function compileManifest(installedId: string, descriptor: DataObject, graph: StaticGraph, outlet: OutletTests, requires?: unknown): { json: string; roles: Role[] } {
   closed(descriptor, 'plugin', ['id', 'points', 'offers']);
   if (descriptor.id !== installedId) {
     fail('plugin.id must match plugin.yaml');
@@ -88,6 +135,8 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
 
   const points: DataObject[] = [], offers: DataObject[] = [], bindings: DataObject[] = [];
   const verified = new WeakMap<DataObject, DataObject>();
+  // The placements each offer is bound at: only here is that of a point of another plugin known.
+  const placed = new Map<string, Set<Placement>>();
   const definitions = new Map<string, DataObject>();
 
   function point(value: Data): { ref: string; wire: DataObject; shape: DataObject; placement: Placement } {
@@ -148,7 +197,7 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
       fail(`offer: expected ${expected ?? 'a builder'} for this protocol`);
     }
 
-    closed(offer, 'offer', ['protocol', 'targets', 'label', 'requests', 'linked', 'action', 'order']);
+    closed(offer, 'offer', ['protocol', 'targets', 'label', 'requests', 'linked', 'action', 'value', 'width', 'align', 'order', 'size', 'opens']);
     const wire: DataObject = { id, ...options, ...shape };
     if (action !== undefined) {
       const a = object(action, 'offer.action');
@@ -189,6 +238,7 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
       }
 
       bindings.push({ offer: id, target: p.ref, ...(when ? { when } : {}) });
+      placed.set(id, (placed.get(id) ?? new Set()).add(p.placement));
     }
 
     offers.push(wire);
@@ -196,6 +246,14 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
 
   const json = wireJSON({ schemaVersion: 2, id: installedId, points, offers, bindings });
   const manifest = decodeExtensionManifest(installedId, json, outlet);
+  asked(manifest, requires, outlet);
+  for (const offer of offers) {
+    // A heading is pressed where no resource is chosen: a tab of a resource cannot be opened from it.
+    if (typeof offer.opens === 'string' && !placed.get(offer.opens)?.has('sidebar')) {
+      fail(`opens of offer "${text(offer.id, 'offer.id')}": expected a view offer of this plugin at a sidebar`);
+    }
+  }
+
   const features: Role = { source: 'features.ts', asset: 'extensions.js', exports: [] };
   const views: Role = { source: 'views.tsx', asset: 'views.js', exports: [] };
   for (const offer of manifest.offers) {

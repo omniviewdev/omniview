@@ -140,6 +140,91 @@ export class CatalogRevisionChange {
 }
 
 /**
+ * ColumnLabel is one label of one row. Value is there for ColumnLabelValue alone.
+ */
+export class ColumnLabel {
+    "state": ColumnLabelState;
+    "value"?: string;
+
+    /** Creates a new ColumnLabel instance. */
+    constructor($$source: Partial<ColumnLabel> = {}) {
+        if (!("state" in $$source)) {
+            this["state"] = ColumnLabelState.$zero;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ColumnLabel instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ColumnLabel {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ColumnLabel($$parsedSource as Partial<ColumnLabel>);
+    }
+}
+
+/**
+ * ColumnLabelRow is what the host holds of a row: the incarnation of the object it read, and one label for each asked.
+ */
+export class ColumnLabelRow {
+    "incarnation"?: string;
+    "labels": ColumnLabel[];
+
+    /** Creates a new ColumnLabelRow instance. */
+    constructor($$source: Partial<ColumnLabelRow> = {}) {
+        if (!("labels" in $$source)) {
+            this["labels"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ColumnLabelRow instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ColumnLabelRow {
+        const $$createField1_0 = $$createType2;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("labels" in $$parsedSource) {
+            $$parsedSource["labels"] = $$createField1_0($$parsedSource["labels"]);
+        }
+        return new ColumnLabelRow($$parsedSource as Partial<ColumnLabelRow>);
+    }
+}
+
+/**
+ * ColumnLabelState says what of a label of a row is answered.
+ */
+export enum ColumnLabelState {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * ColumnLabelValue is a label the row has, with its value.
+     */
+    ColumnLabelValue = "value",
+
+    /**
+     * ColumnLabelNone is a label the row does not have.
+     */
+    ColumnLabelNone = "none",
+
+    /**
+     * ColumnLabelUnknown is a label the host cannot tell: it does not hold the row's labels.
+     */
+    ColumnLabelUnknown = "unknown",
+
+    /**
+     * ColumnLabelRefused is a label that may not be told: its type is sensitive or withholds it, it names a credential or is
+     * shaped like one, or it is longer than a label that is recorded ([resourcev2.MaxHistoryLabelValueBytes]).
+     */
+    ColumnLabelRefused = "refused",
+};
+
+/**
  * Concealed is what a page is told of one record: the values it covers, and the names that are the type's own. Each is
  * the steps to it from the root of the body: a member name for each object on the way, and an index for each list.
  */
@@ -168,8 +253,8 @@ export class Concealed {
      * Creates a new Concealed instance from a string or object.
      */
     static createFrom($$source: any = {}): Concealed {
-        const $$createField0_0 = $$createType1;
-        const $$createField1_0 = $$createType1;
+        const $$createField0_0 = $$createType3;
+        const $$createField1_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("covered" in $$parsedSource) {
             $$parsedSource["covered"] = $$createField0_0($$parsedSource["covered"]);
@@ -250,7 +335,7 @@ export class ConnectionProfile {
      * Creates a new ConnectionProfile instance from a string or object.
      */
     static createFrom($$source: any = {}): ConnectionProfile {
-        const $$createField2_0 = $$createType3;
+        const $$createField2_0 = $$createType5;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connection" in $$parsedSource) {
             $$parsedSource["connection"] = $$createField2_0($$parsedSource["connection"]);
@@ -303,7 +388,7 @@ export class ConnectionProfileResult {
      * Creates a new ConnectionProfileResult instance from a string or object.
      */
     static createFrom($$source: any = {}): ConnectionProfileResult {
-        const $$createField1_0 = $$createType4;
+        const $$createField1_0 = $$createType6;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("profile" in $$parsedSource) {
             $$parsedSource["profile"] = $$createField1_0($$parsedSource["profile"]);
@@ -377,6 +462,11 @@ export class ConnectionState {
     "readinessSince"?: string | null;
 
     /**
+     * Pending: the connection is started, and its last check was not done: `login` where the plugin says that a login is under way, such as one that waits for a person in a browser, else `connecting` (connection_health.go).
+     */
+    "pending"?: string;
+
+    /**
      * Per-resource source states (resource key → source state).
      */
     "resources": { [_ in string]?: string };
@@ -430,10 +520,10 @@ export class ConnectionState {
      * Creates a new ConnectionState instance from a string or object.
      */
     static createFrom($$source: any = {}): ConnectionState {
-        const $$createField0_0 = $$createType2;
-        const $$createField7_0 = $$createType6;
-        const $$createField9_0 = $$createType7;
+        const $$createField0_0 = $$createType4;
+        const $$createField7_0 = $$createType8;
         const $$createField10_0 = $$createType9;
+        const $$createField11_0 = $$createType11;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connection" in $$parsedSource) {
             $$parsedSource["connection"] = $$createField0_0($$parsedSource["connection"]);
@@ -442,10 +532,10 @@ export class ConnectionState {
             $$parsedSource["readinessError"] = $$createField7_0($$parsedSource["readinessError"]);
         }
         if ("resources" in $$parsedSource) {
-            $$parsedSource["resources"] = $$createField9_0($$parsedSource["resources"]);
+            $$parsedSource["resources"] = $$createField10_0($$parsedSource["resources"]);
         }
         if ("resourceCounts" in $$parsedSource) {
-            $$parsedSource["resourceCounts"] = $$createField10_0($$parsedSource["resourceCounts"]);
+            $$parsedSource["resourceCounts"] = $$createField11_0($$parsedSource["resourceCounts"]);
         }
         return new ConnectionState($$parsedSource as Partial<ConnectionState>);
     }
@@ -498,7 +588,7 @@ export class ConnectionStatusPayload {
      * Creates a new ConnectionStatusPayload instance from a string or object.
      */
     static createFrom($$source: any = {}): ConnectionStatusPayload {
-        const $$createField4_0 = $$createType6;
+        const $$createField4_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("error" in $$parsedSource) {
             $$parsedSource["error"] = $$createField4_0($$parsedSource["error"]);
@@ -569,7 +659,7 @@ export class EditorSchemaResult {
      * Creates a new EditorSchemaResult instance from a string or object.
      */
     static createFrom($$source: any = {}): EditorSchemaResult {
-        const $$createField8_0 = $$createType11;
+        const $$createField8_0 = $$createType13;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("document" in $$parsedSource) {
             $$parsedSource["document"] = $$createField8_0($$parsedSource["document"]);
@@ -610,9 +700,9 @@ export class FiniteQueryResult {
      * Creates a new FiniteQueryResult instance from a string or object.
      */
     static createFrom($$source: any = {}): FiniteQueryResult {
-        const $$createField0_0 = $$createType13;
-        const $$createField1_0 = $$createType8;
-        const $$createField3_0 = $$createType14;
+        const $$createField0_0 = $$createType15;
+        const $$createField1_0 = $$createType10;
+        const $$createField3_0 = $$createType16;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("rows" in $$parsedSource) {
             $$parsedSource["rows"] = $$createField0_0($$parsedSource["rows"]);
@@ -664,9 +754,9 @@ export class FiniteQueryRow {
      * Creates a new FiniteQueryRow instance from a string or object.
      */
     static createFrom($$source: any = {}): FiniteQueryRow {
-        const $$createField2_0 = $$createType15;
-        const $$createField3_0 = $$createType16;
-        const $$createField6_0 = $$createType18;
+        const $$createField2_0 = $$createType17;
+        const $$createField3_0 = $$createType18;
+        const $$createField6_0 = $$createType20;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField2_0($$parsedSource["reference"]);
@@ -766,8 +856,8 @@ export class GraphHistoryClearRequest {
      * Creates a new GraphHistoryClearRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): GraphHistoryClearRequest {
-        const $$createField0_0 = $$createType19;
-        const $$createField1_0 = $$createType21;
+        const $$createField0_0 = $$createType21;
+        const $$createField1_0 = $$createType23;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField0_0($$parsedSource["target"]);
@@ -1007,7 +1097,7 @@ export class GraphHistoryConnectionClear {
      * Creates a new GraphHistoryConnectionClear instance from a string or object.
      */
     static createFrom($$source: any = {}): GraphHistoryConnectionClear {
-        const $$createField5_0 = $$createType21;
+        const $$createField5_0 = $$createType23;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("also" in $$parsedSource) {
             $$parsedSource["also"] = $$createField5_0($$parsedSource["also"]);
@@ -1048,7 +1138,7 @@ export class GraphHistoryConnectionOlderDetails {
      * Creates a new GraphHistoryConnectionOlderDetails instance from a string or object.
      */
     static createFrom($$source: any = {}): GraphHistoryConnectionOlderDetails {
-        const $$createField2_0 = $$createType23;
+        const $$createField2_0 = $$createType25;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("types" in $$parsedSource) {
             $$parsedSource["types"] = $$createField2_0($$parsedSource["types"]);
@@ -1246,7 +1336,7 @@ export class GraphHistoryOlderDetails {
      * Creates a new GraphHistoryOlderDetails instance from a string or object.
      */
     static createFrom($$source: any = {}): GraphHistoryOlderDetails {
-        const $$createField11_0 = $$createType21;
+        const $$createField11_0 = $$createType23;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("also" in $$parsedSource) {
             $$parsedSource["also"] = $$createField11_0($$parsedSource["also"]);
@@ -1286,8 +1376,8 @@ export class GraphHistoryOlderDetailsDecision {
      * Creates a new GraphHistoryOlderDetailsDecision instance from a string or object.
      */
     static createFrom($$source: any = {}): GraphHistoryOlderDetailsDecision {
-        const $$createField0_0 = $$createType19;
-        const $$createField1_0 = $$createType25;
+        const $$createField0_0 = $$createType21;
+        const $$createField1_0 = $$createType27;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField0_0($$parsedSource["target"]);
@@ -1452,7 +1542,7 @@ export class GraphHistoryRecordedType {
      * Creates a new GraphHistoryRecordedType instance from a string or object.
      */
     static createFrom($$source: any = {}): GraphHistoryRecordedType {
-        const $$createField4_0 = $$createType26;
+        const $$createField4_0 = $$createType28;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("olderDetails" in $$parsedSource) {
             $$parsedSource["olderDetails"] = $$createField4_0($$parsedSource["olderDetails"]);
@@ -1533,7 +1623,7 @@ export class GraphHistoryRecording {
      * Creates a new GraphHistoryRecording instance from a string or object.
      */
     static createFrom($$source: any = {}): GraphHistoryRecording {
-        const $$createField4_0 = $$createType28;
+        const $$createField4_0 = $$createType30;
         const $$createField5_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("types" in $$parsedSource) {
@@ -1735,11 +1825,11 @@ export class GraphQueryInfo {
      * Creates a new GraphQueryInfo instance from a string or object.
      */
     static createFrom($$source: any = {}): GraphQueryInfo {
-        const $$createField3_0 = $$createType29;
-        const $$createField4_0 = $$createType30;
-        const $$createField6_0 = $$createType32;
-        const $$createField9_0 = $$createType34;
-        const $$createField10_0 = $$createType36;
+        const $$createField3_0 = $$createType31;
+        const $$createField4_0 = $$createType32;
+        const $$createField6_0 = $$createType34;
+        const $$createField9_0 = $$createType36;
+        const $$createField10_0 = $$createType38;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("usage" in $$parsedSource) {
             $$parsedSource["usage"] = $$createField3_0($$parsedSource["usage"]);
@@ -1783,7 +1873,7 @@ export class GraphRefreshLinksRequest {
      * Creates a new GraphRefreshLinksRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): GraphRefreshLinksRequest {
-        const $$createField1_0 = $$createType37;
+        const $$createField1_0 = $$createType39;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
@@ -1893,7 +1983,7 @@ export class HostConnectionMetadata {
      * Creates a new HostConnectionMetadata instance from a string or object.
      */
     static createFrom($$source: any = {}): HostConnectionMetadata {
-        const $$createField6_0 = $$createType39;
+        const $$createField6_0 = $$createType41;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("snapshot" in $$parsedSource) {
             $$parsedSource["snapshot"] = $$createField6_0($$parsedSource["snapshot"]);
@@ -1922,7 +2012,7 @@ export class HostEnumerateRequest {
      * Creates a new HostEnumerateRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): HostEnumerateRequest {
-        const $$createField1_0 = $$createType40;
+        const $$createField1_0 = $$createType42;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("request" in $$parsedSource) {
             $$parsedSource["request"] = $$createField1_0($$parsedSource["request"]);
@@ -1951,7 +2041,7 @@ export class HostGetRequest {
      * Creates a new HostGetRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): HostGetRequest {
-        const $$createField1_0 = $$createType41;
+        const $$createField1_0 = $$createType43;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("request" in $$parsedSource) {
             $$parsedSource["request"] = $$createField1_0($$parsedSource["request"]);
@@ -1988,8 +2078,8 @@ export class HostSourceStateEvent {
      * Creates a new HostSourceStateEvent instance from a string or object.
      */
     static createFrom($$source: any = {}): HostSourceStateEvent {
-        const $$createField1_0 = $$createType37;
-        const $$createField3_0 = $$createType42;
+        const $$createField1_0 = $$createType39;
+        const $$createField3_0 = $$createType44;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
@@ -2021,8 +2111,8 @@ export class HostSourceStates {
      * Creates a new HostSourceStates instance from a string or object.
      */
     static createFrom($$source: any = {}): HostSourceStates {
-        const $$createField0_0 = $$createType37;
-        const $$createField1_0 = $$createType43;
+        const $$createField0_0 = $$createType39;
+        const $$createField1_0 = $$createType45;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField0_0($$parsedSource["route"]);
@@ -2179,7 +2269,7 @@ export class ObservedResourceKindHints {
      * Creates a new ObservedResourceKindHints instance from a string or object.
      */
     static createFrom($$source: any = {}): ObservedResourceKindHints {
-        const $$createField0_0 = $$createType7;
+        const $$createField0_0 = $$createType9;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("priorities" in $$parsedSource) {
             $$parsedSource["priorities"] = $$createField0_0($$parsedSource["priorities"]);
@@ -2277,8 +2367,8 @@ export class ObservedResourceResolution {
      * Creates a new ObservedResourceResolution instance from a string or object.
      */
     static createFrom($$source: any = {}): ObservedResourceResolution {
-        const $$createField10_0 = $$createType15;
-        const $$createField11_0 = $$createType37;
+        const $$createField10_0 = $$createType17;
+        const $$createField11_0 = $$createType39;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField10_0($$parsedSource["reference"]);
@@ -2312,8 +2402,8 @@ export class ObservedResourceScope {
      * Creates a new ObservedResourceScope instance from a string or object.
      */
     static createFrom($$source: any = {}): ObservedResourceScope {
-        const $$createField4_0 = $$createType45;
-        const $$createField5_0 = $$createType47;
+        const $$createField4_0 = $$createType47;
+        const $$createField5_0 = $$createType49;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("rankingContext" in $$parsedSource) {
             $$parsedSource["rankingContext"] = $$createField4_0($$parsedSource["rankingContext"]);
@@ -2366,7 +2456,7 @@ export class ObservedResourceSearchResult {
      * Creates a new ObservedResourceSearchResult instance from a string or object.
      */
     static createFrom($$source: any = {}): ObservedResourceSearchResult {
-        const $$createField0_0 = $$createType49;
+        const $$createField0_0 = $$createType51;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("hits" in $$parsedSource) {
             $$parsedSource["hits"] = $$createField0_0($$parsedSource["hits"]);
@@ -2399,7 +2489,7 @@ export class PluginGraphCaller {
      * Creates a new PluginGraphCaller instance from a string or object.
      */
     static createFrom($$source: any = {}): PluginGraphCaller {
-        const $$createField1_0 = $$createType50;
+        const $$createField1_0 = $$createType52;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("subject" in $$parsedSource) {
             $$parsedSource["subject"] = $$createField1_0($$parsedSource["subject"]);
@@ -2438,8 +2528,8 @@ export class ResolveReferenceRequest {
      * Creates a new ResolveReferenceRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): ResolveReferenceRequest {
-        const $$createField0_0 = $$createType37;
-        const $$createField2_0 = $$createType52;
+        const $$createField0_0 = $$createType39;
+        const $$createField2_0 = $$createType54;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField0_0($$parsedSource["route"]);
@@ -2476,7 +2566,7 @@ export class ResolveTargetRequest {
      * Creates a new ResolveTargetRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): ResolveTargetRequest {
-        const $$createField0_0 = $$createType37;
+        const $$createField0_0 = $$createType39;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField0_0($$parsedSource["route"]);
@@ -2525,9 +2615,9 @@ export class ResolvedReference {
      * Creates a new ResolvedReference instance from a string or object.
      */
     static createFrom($$source: any = {}): ResolvedReference {
-        const $$createField0_0 = $$createType15;
-        const $$createField1_0 = $$createType37;
-        const $$createField6_0 = $$createType53;
+        const $$createField0_0 = $$createType17;
+        const $$createField1_0 = $$createType39;
+        const $$createField6_0 = $$createType55;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField0_0($$parsedSource["reference"]);
@@ -2570,8 +2660,8 @@ export class ResolvedTarget {
      * Creates a new ResolvedTarget instance from a string or object.
      */
     static createFrom($$source: any = {}): ResolvedTarget {
-        const $$createField1_0 = $$createType54;
-        const $$createField2_0 = $$createType53;
+        const $$createField1_0 = $$createType56;
+        const $$createField2_0 = $$createType55;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField1_0($$parsedSource["target"]);
@@ -2606,7 +2696,7 @@ export class SchemaFieldsRequest {
      * Creates a new SchemaFieldsRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): SchemaFieldsRequest {
-        const $$createField1_0 = $$createType56;
+        const $$createField1_0 = $$createType58;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("path" in $$parsedSource) {
             $$parsedSource["path"] = $$createField1_0($$parsedSource["path"]);
@@ -2658,8 +2748,8 @@ export class SchemaFieldsResult {
      * Creates a new SchemaFieldsResult instance from a string or object.
      */
     static createFrom($$source: any = {}): SchemaFieldsResult {
-        const $$createField6_0 = $$createType57;
-        const $$createField7_0 = $$createType59;
+        const $$createField6_0 = $$createType59;
+        const $$createField7_0 = $$createType61;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("overlay" in $$parsedSource) {
             $$parsedSource["overlay"] = $$createField6_0($$parsedSource["overlay"]);
@@ -2727,8 +2817,8 @@ export class ShownAnswers {
      * Creates a new ShownAnswers instance from a string or object.
      */
     static createFrom($$source: any = {}): ShownAnswers {
-        const $$createField0_0 = $$createType60;
-        const $$createField1_0 = $$createType62;
+        const $$createField0_0 = $$createType62;
+        const $$createField1_0 = $$createType64;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("labels" in $$parsedSource) {
             $$parsedSource["labels"] = $$createField0_0($$parsedSource["labels"]);
@@ -2737,6 +2827,42 @@ export class ShownAnswers {
             $$parsedSource["resource"] = $$createField1_0($$parsedSource["resource"]);
         }
         return new ShownAnswers($$parsedSource as Partial<ShownAnswers>);
+    }
+}
+
+/**
+ * ShownAsk is one resource a window asks about: the count of the ask in the life of its page, and the label tests.
+ */
+export class ShownAsk {
+    "key": string;
+    "number": number;
+    "tests": LabelTest[];
+
+    /** Creates a new ShownAsk instance. */
+    constructor($$source: Partial<ShownAsk> = {}) {
+        if (!("key" in $$source)) {
+            this["key"] = "";
+        }
+        if (!("number" in $$source)) {
+            this["number"] = 0;
+        }
+        if (!("tests" in $$source)) {
+            this["tests"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ShownAsk instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ShownAsk {
+        const $$createField2_0 = $$createType66;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("tests" in $$parsedSource) {
+            $$parsedSource["tests"] = $$createField2_0($$parsedSource["tests"]);
+        }
+        return new ShownAsk($$parsedSource as Partial<ShownAsk>);
     }
 }
 
@@ -2813,7 +2939,7 @@ export class ShownResource {
      * Creates a new ShownResource instance from a string or object.
      */
     static createFrom($$source: any = {}): ShownResource {
-        const $$createField0_0 = $$createType15;
+        const $$createField0_0 = $$createType17;
         const $$createField2_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
@@ -2852,7 +2978,7 @@ export class SourcePageMetadata {
      * Creates a new SourcePageMetadata instance from a string or object.
      */
     static createFrom($$source: any = {}): SourcePageMetadata {
-        const $$createField1_0 = $$createType8;
+        const $$createField1_0 = $$createType10;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("count" in $$parsedSource) {
             $$parsedSource["count"] = $$createField1_0($$parsedSource["count"]);
@@ -2934,7 +3060,7 @@ export class TargetEditorSchemaResult {
      * Creates a new TargetEditorSchemaResult instance from a string or object.
      */
     static createFrom($$source: any = {}): TargetEditorSchemaResult {
-        const $$createField8_0 = $$createType11;
+        const $$createField8_0 = $$createType13;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("document" in $$parsedSource) {
             $$parsedSource["document"] = $$createField8_0($$parsedSource["document"]);
@@ -2970,7 +3096,7 @@ export class WindowCatalog {
      * Creates a new WindowCatalog instance from a string or object.
      */
     static createFrom($$source: any = {}): WindowCatalog {
-        const $$createField1_0 = $$createType64;
+        const $$createField1_0 = $$createType68;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("writeOnly" in $$parsedSource) {
             $$parsedSource["writeOnly"] = $$createField1_0($$parsedSource["writeOnly"]);
@@ -3002,8 +3128,8 @@ export class WindowSourcePage {
      * Creates a new WindowSourcePage instance from a string or object.
      */
     static createFrom($$source: any = {}): WindowSourcePage {
-        const $$createField0_0 = $$createType66;
-        const $$createField1_0 = $$createType67;
+        const $$createField0_0 = $$createType70;
+        const $$createField1_0 = $$createType71;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("records" in $$parsedSource) {
             $$parsedSource["records"] = $$createField0_0($$parsedSource["records"]);
@@ -3017,70 +3143,74 @@ export class WindowSourcePage {
 
 // Private type creation functions
 const $$createType0 = $Create.Array($Create.Any);
-const $$createType1 = $Create.Array($$createType0);
-const $$createType2 = types$0.Connection.createFrom;
-const $$createType3 = $Create.Nullable($$createType2);
-const $$createType4 = ConnectionProfile.createFrom;
-const $$createType5 = apperror$0.AppError.createFrom;
-const $$createType6 = $Create.Nullable($$createType5);
-const $$createType7 = $Create.Map($Create.Any, $Create.Any);
-const $$createType8 = resourcev2$0.Count.createFrom;
-const $$createType9 = $Create.Map($Create.Any, $$createType8);
-const $$createType10 = EditorSchemaDocument.createFrom;
-const $$createType11 = $Create.Nullable($$createType10);
-const $$createType12 = FiniteQueryRow.createFrom;
-const $$createType13 = $Create.Array($$createType12);
-const $$createType14 = FiniteQuerySource.createFrom;
-const $$createType15 = resourcev2$0.ResourceReference.createFrom;
-const $$createType16 = resourcev2$0.Representation.createFrom;
-const $$createType17 = query$0.ProjectedValue.createFrom;
-const $$createType18 = $Create.Map($Create.Any, $$createType17);
-const $$createType19 = graphquery$0.Target.createFrom;
-const $$createType20 = GraphHistoryCoveredConnection.createFrom;
-const $$createType21 = $Create.Array($$createType20);
-const $$createType22 = GraphHistoryOlderDetails.createFrom;
+const $$createType1 = ColumnLabel.createFrom;
+const $$createType2 = $Create.Array($$createType1);
+const $$createType3 = $Create.Array($$createType0);
+const $$createType4 = types$0.Connection.createFrom;
+const $$createType5 = $Create.Nullable($$createType4);
+const $$createType6 = ConnectionProfile.createFrom;
+const $$createType7 = apperror$0.AppError.createFrom;
+const $$createType8 = $Create.Nullable($$createType7);
+const $$createType9 = $Create.Map($Create.Any, $Create.Any);
+const $$createType10 = resourcev2$0.Count.createFrom;
+const $$createType11 = $Create.Map($Create.Any, $$createType10);
+const $$createType12 = EditorSchemaDocument.createFrom;
+const $$createType13 = $Create.Nullable($$createType12);
+const $$createType14 = FiniteQueryRow.createFrom;
+const $$createType15 = $Create.Array($$createType14);
+const $$createType16 = FiniteQuerySource.createFrom;
+const $$createType17 = resourcev2$0.ResourceReference.createFrom;
+const $$createType18 = resourcev2$0.Representation.createFrom;
+const $$createType19 = query$0.ProjectedValue.createFrom;
+const $$createType20 = $Create.Map($Create.Any, $$createType19);
+const $$createType21 = graphquery$0.Target.createFrom;
+const $$createType22 = GraphHistoryCoveredConnection.createFrom;
 const $$createType23 = $Create.Array($$createType22);
-const $$createType24 = GraphHistoryOlderDetailsQuestion.createFrom;
+const $$createType24 = GraphHistoryOlderDetails.createFrom;
 const $$createType25 = $Create.Array($$createType24);
-const $$createType26 = $Create.Nullable($$createType22);
-const $$createType27 = GraphHistoryRecordedType.createFrom;
-const $$createType28 = $Create.Array($$createType27);
-const $$createType29 = graphquery$0.Usage.createFrom;
-const $$createType30 = graphquery$0.Size.createFrom;
-const $$createType31 = graphquery$0.Setting.createFrom;
-const $$createType32 = $Create.Array($$createType31);
-const $$createType33 = graphquery$0.Skipped.createFrom;
+const $$createType26 = GraphHistoryOlderDetailsQuestion.createFrom;
+const $$createType27 = $Create.Array($$createType26);
+const $$createType28 = $Create.Nullable($$createType24);
+const $$createType29 = GraphHistoryRecordedType.createFrom;
+const $$createType30 = $Create.Array($$createType29);
+const $$createType31 = graphquery$0.Usage.createFrom;
+const $$createType32 = graphquery$0.Size.createFrom;
+const $$createType33 = graphquery$0.Setting.createFrom;
 const $$createType34 = $Create.Array($$createType33);
-const $$createType35 = GraphHistoryRecording.createFrom;
-const $$createType36 = $Create.Nullable($$createType35);
-const $$createType37 = resourcev2$0.AccessRoute.createFrom;
-const $$createType38 = resourcev2$0.ConnectionMetadataSnapshot.createFrom;
-const $$createType39 = $Create.Nullable($$createType38);
-const $$createType40 = resourcev2$0.EnumerateRequest.createFrom;
-const $$createType41 = resourcev2$0.GetRequest.createFrom;
-const $$createType42 = viewdata$0.HostSourceStatus.createFrom;
-const $$createType43 = $Create.Map($Create.Any, $$createType42);
-const $$createType44 = ObservedResourceRankingContext.createFrom;
-const $$createType45 = $Create.Nullable($$createType44);
-const $$createType46 = ObservedResourceKindHints.createFrom;
-const $$createType47 = $Create.Map($Create.Any, $$createType46);
-const $$createType48 = ObservedResourceHit.createFrom;
-const $$createType49 = $Create.Array($$createType48);
-const $$createType50 = $Create.Nullable($$createType19);
-const $$createType51 = resourcev2$0.ScopeEntry.createFrom;
-const $$createType52 = $Create.Array($$createType51);
-const $$createType53 = AuthorityEvidence.createFrom;
-const $$createType54 = resourcev2$0.ReadTarget.createFrom;
-const $$createType55 = resourcecatalog$0.PathSegment.createFrom;
-const $$createType56 = $Create.Array($$createType55);
-const $$createType57 = resourcecatalog$0.TypeOverlay.createFrom;
-const $$createType58 = resourcecatalog$0.FieldInfo.createFrom;
-const $$createType59 = $Create.Array($$createType58);
-const $$createType60 = $Create.Array($Create.Any);
-const $$createType61 = ShownResource.createFrom;
-const $$createType62 = $Create.Nullable($$createType61);
-const $$createType63 = resourcecatalog$0.WriteOnly.createFrom;
-const $$createType64 = $Create.Map($Create.Any, $$createType63);
-const $$createType65 = viewdata$0.ReadRecord.createFrom;
+const $$createType35 = graphquery$0.Skipped.createFrom;
+const $$createType36 = $Create.Array($$createType35);
+const $$createType37 = GraphHistoryRecording.createFrom;
+const $$createType38 = $Create.Nullable($$createType37);
+const $$createType39 = resourcev2$0.AccessRoute.createFrom;
+const $$createType40 = resourcev2$0.ConnectionMetadataSnapshot.createFrom;
+const $$createType41 = $Create.Nullable($$createType40);
+const $$createType42 = resourcev2$0.EnumerateRequest.createFrom;
+const $$createType43 = resourcev2$0.GetRequest.createFrom;
+const $$createType44 = viewdata$0.HostSourceStatus.createFrom;
+const $$createType45 = $Create.Map($Create.Any, $$createType44);
+const $$createType46 = ObservedResourceRankingContext.createFrom;
+const $$createType47 = $Create.Nullable($$createType46);
+const $$createType48 = ObservedResourceKindHints.createFrom;
+const $$createType49 = $Create.Map($Create.Any, $$createType48);
+const $$createType50 = ObservedResourceHit.createFrom;
+const $$createType51 = $Create.Array($$createType50);
+const $$createType52 = $Create.Nullable($$createType21);
+const $$createType53 = resourcev2$0.ScopeEntry.createFrom;
+const $$createType54 = $Create.Array($$createType53);
+const $$createType55 = AuthorityEvidence.createFrom;
+const $$createType56 = resourcev2$0.ReadTarget.createFrom;
+const $$createType57 = resourcecatalog$0.PathSegment.createFrom;
+const $$createType58 = $Create.Array($$createType57);
+const $$createType59 = resourcecatalog$0.TypeOverlay.createFrom;
+const $$createType60 = resourcecatalog$0.FieldInfo.createFrom;
+const $$createType61 = $Create.Array($$createType60);
+const $$createType62 = $Create.Array($Create.Any);
+const $$createType63 = ShownResource.createFrom;
+const $$createType64 = $Create.Nullable($$createType63);
+const $$createType65 = LabelTest.createFrom;
 const $$createType66 = $Create.Array($$createType65);
-const $$createType67 = SourcePageMetadata.createFrom;
+const $$createType67 = resourcecatalog$0.WriteOnly.createFrom;
+const $$createType68 = $Create.Map($Create.Any, $$createType67);
+const $$createType69 = viewdata$0.ReadRecord.createFrom;
+const $$createType70 = $Create.Array($$createType69);
+const $$createType71 = SourcePageMetadata.createFrom;

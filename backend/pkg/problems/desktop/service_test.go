@@ -3,6 +3,7 @@ package desktop_test
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -79,8 +80,22 @@ type reading struct {
 	mu       sync.Mutex
 	read     []desktop.Read
 	checking bool
+	// lagging is the connection whose checks the list is behind, as "plugin/connection".
+	lagging string
 	// rechecked is what the service asked to be called with.
 	rechecked func()
+}
+
+func (r *reading) lags(of string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.lagging = of
+}
+
+func (r *reading) behind(plugin, connection string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.lagging == plugin+"/"+connection
 }
 
 func (r *reading) follow(rechecked func()) func() {
@@ -114,7 +129,7 @@ func newRig(t *testing.T) *rig {
 	t.Helper()
 	r := &rig{checks: &reading{}, registry: problems.New(nil), windows: newWindows(), host: &host{connected: true, serving: true}}
 	service, err := desktop.New(desktop.Config{
-		Registry: r.registry, Windows: r.windows, Host: r.host, Checks: r.checks.now, FollowChecks: r.checks.follow,
+		Registry: r.registry, Windows: r.windows, Host: r.host, Checks: r.checks.now, FollowChecks: r.checks.follow, Behind: r.checks.behind,
 		Emit: func(topic, payload string) {
 			r.mu.Lock()
 			defer r.mu.Unlock()
@@ -167,7 +182,8 @@ func TestSearchGetAndForSubjectServeOnlyWhatStillHolds(t *testing.T) {
 		require.ElementsMatch(t, []string{"it failed", "not read"}, r.titles(t))
 		answer, err := r.service.Search(t.Context(), `{"query":"severity:error"}`)
 		require.NoError(t, err)
-		require.Equal(t, 1, answer.Badge)
+		require.Equal(t, 1, answer.Open)
+		require.Equal(t, "error", answer.Worst)
 		id := answer.Rows[0].ID
 		subject := `{"plugin":"demo","connection":"c1","addressKey":"one"}`
 
@@ -190,7 +206,7 @@ func TestSearchGetAndForSubjectServeOnlyWhatStillHolds(t *testing.T) {
 		require.Empty(t, r.titles(t))
 		gone, err := r.service.Search(t.Context(), `{}`)
 		require.NoError(t, err)
-		require.Zero(t, gone.Badge)
+		require.Zero(t, gone.Open)
 	})
 }
 
@@ -226,6 +242,96 @@ func TestAFoldedSearchSaysWhatARowStandsForAndListsItsMembers(t *testing.T) {
 	plain, err := r.service.Search(t.Context(), `{}`)
 	require.NoError(t, err)
 	require.Len(t, plain.Rows, 2)
+}
+
+// A plugin's page must not read an empty list as clean while the list lacks what the checks of its connection say, and is told to read again once it no longer does, though another connection still keeps the checks from having answered.
+func TestASearchForAConnectionSaysThatTheListIsBehindItsChecks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		one := desktop.Read{Plugin: "p", Connection: "c", Answered: true}
+		r.checks.say(true, one, desktop.Read{Plugin: "q", Connection: "d"})
+		r.checks.lags("p/c")
+		behind := func(query string) bool {
+			answer, err := r.service.Search(t.Context(), query)
+			require.NoError(t, err)
+			return answer.Behind
+		}
+		settle := func() int {
+			r.checks.rechecked()
+			time.Sleep(time.Second)
+			synctest.Wait()
+			return r.sent()
+		}
+
+		require.True(t, behind(`{"checksOf":{"plugin":"p","connection":"c"}}`))
+		require.False(t, behind(`{"checksOf":{"plugin":"q","connection":"d"}}`), "of the connection asked alone")
+		require.False(t, behind(`{}`))
+		told := settle()
+		require.Equal(t, told, settle(), "nothing is told while the list is still behind")
+
+		r.checks.lags("")
+		require.Equal(t, told+1, settle(), "that it has caught up is told")
+		require.Equal(t, told+1, settle(), "once")
+	})
+}
+
+// A plugin's page asks for what its own checks found in some of a connection's scopes: not what a person's check found there, nor another plugin's.
+func TestASearchNarrowedByItsRequest(t *testing.T) {
+	r := newRig(t)
+	record := func(name, namespace, check string) problems.Record {
+		return problems.Record{
+			Key: "other:" + name, Severity: severity.Error, Label: "Cannot start", Title: name + " cannot start.", TargetName: name,
+			Subject: problems.Subject{Kind: problems.SubjectResource, Plugin: "p", Connection: "c", AddressKey: name},
+			Labels:  map[string]string{"scope.namespace": namespace, "check": check},
+		}
+	}
+	r.registry.Publish(problems.Source{Name: "checks", Plugin: "p", Connection: "c"}, []problems.Record{record("web", "shop", "p/start"), record("db", "data", "p/start"), record("mine", "shop", "user/mine"), record("node", "shop", "karpenter/drift")}, nil)
+
+	answer, err := r.service.Search(t.Context(), `{"checksOf":{"plugin":"p","connection":"c"},"scope":{"dimension":"namespace","values":["shop","nowhere"]}}`)
+
+	require.NoError(t, err)
+	require.Len(t, answer.Rows, 1)
+	require.Equal(t, "web", answer.Rows[0].TargetName)
+	require.Equal(t, 1, answer.Total)
+	_, err = r.service.Search(t.Context(), `{"scope":{"dimension":"namespace","values":[]}}`)
+	require.Error(t, err)
+}
+
+// The request of `ctx.findings.connection` (ui-next/plugins/host/checks/connectionFindings.ts): no note, nothing put away and nothing that is only not known, at most 200 rows and the count of all.
+func TestASearchForAPluginsPage(t *testing.T) {
+	r := newRig(t)
+	source := problems.Source{Name: "checks", Plugin: "p", Connection: "c"}
+	records := make([]problems.Record, 0, 205)
+	record := func(name string, level severity.Severity) problems.Record {
+		return problems.Record{
+			Key: "other:" + name, Severity: level, Label: "Cannot start", Title: name + " cannot start.", TargetName: name,
+			Subject: problems.Subject{Kind: problems.SubjectResource, Plugin: "p", Connection: "c", AddressKey: name},
+			Labels:  map[string]string{"check": "p/start"},
+		}
+	}
+	note, suppressed, unsure := record("note", severity.Info), record("suppressed", severity.Error), record("unsure", severity.Error)
+	suppressed.State, unsure.Unknown = problems.StateSuppressed, true
+	records = append(records, note, suppressed, unsure, record("snoozed", severity.Error))
+	for i := range 201 {
+		records = append(records, record("web-"+strconv.Itoa(i), severity.Warning))
+	}
+	r.registry.Publish(source, records, nil)
+	require.NoError(t, r.registry.Snooze(source, "other:snoozed", time.Now().Add(time.Hour)))
+
+	answer, err := r.service.Search(t.Context(), `{"query":"is:open severity:>=warning -is:unknown","limit":200,"fold":true,"checksOf":{"plugin":"p","connection":"c"}}`)
+
+	require.NoError(t, err)
+	require.Len(t, answer.Rows, 200)
+	require.Equal(t, 201, answer.Total)
+	for _, row := range answer.Rows {
+		require.Contains(t, row.TargetName, "web-")
+	}
+
+	// What it asks beside: how many somebody put away.
+	muted, err := r.service.Search(t.Context(), `{"query":"is:snoozed is:suppressed severity:>=warning -is:unknown","limit":1,"checksOf":{"plugin":"p","connection":"c"}}`)
+
+	require.NoError(t, err)
+	require.Equal(t, 2, muted.Total)
 }
 
 func TestAWindowPublishesItsOwnRowsUntilItCloses(t *testing.T) {

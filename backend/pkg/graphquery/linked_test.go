@@ -10,6 +10,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -346,4 +347,24 @@ func linkedLies() []lie {
 			out.Roots[0].Nodes[0].Attributes = json.RawMessage(`{"ready":true,"zone":"a"}`)
 		}),
 	}
+}
+
+// A history reads no more than fifty roots, and only the host may name more, of what no history holds.
+func TestLinkedRefusesMoreThanFiftyRootsOfWhatIsRecorded(t *testing.T) {
+	f := newFixture(t, false)
+	roots := make([]resourcev2.ResourceReference, MaxLinkedRoots+1)
+	for i := range roots {
+		roots[i] = *f.pod("web-0").Reference
+	}
+	request := LinkedRequest{Target: f.connection(), Roots: roots, Types: []string{"nodes"}}
+
+	_, err := f.hub.Linked(f.ctx, f.principal, request)
+	require.ErrorContains(t, err, "from one to 50 resources")
+
+	host := invocation.HostContext(t.Context())
+	admitted, err := invocation.NewBoundary(nil).Admit(host, OperationLinked, invocation.Target{Provider: f.connection().PluginID, Connection: f.connection().Route.Connection})
+	require.NoError(t, err)
+	principal, _ := invocation.PrincipalOf(admitted)
+	_, err = f.hub.Linked(admitted, principal, request)
+	require.ErrorIs(t, err, ErrManyRootsRecorded)
 }

@@ -3,6 +3,7 @@ package viewdata
 import (
 	"encoding/json"
 	"slices"
+	"time"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -94,7 +95,8 @@ type HostRecordRemoval struct {
 	AddressKey string `json:"addressKey"`
 }
 
-// HostSourceViewReset says why a view is to be built again, or that it was closed.
+// HostSourceViewReset says why a view is to be built again, or that it was closed. The reason "revoked" says that what a lent view told is no longer lent: its reader forgets it, and the event's
+// state says why.
 type HostSourceViewReset struct {
 	Reason  string `json:"reason"`
 	Message string `json:"message"`
@@ -118,6 +120,13 @@ type HostSourceStatus struct {
 	// that a view tells its own window and on no other. The status of a session, which every window hears of (HostSourceStateEvent, HostSourceStates), never has it: what the budget of one
 	// window says is not for another.
 	Degraded bool `json:"degraded,omitempty"`
+	// Unanswered is set beside Degraded when the server behind a source that holds its rows has stopped answering: when something of it answered last. It is for the state of the
+	// binding (StateOfSession) and is not sent.
+	Unanswered time.Time `json:"-"`
+	// Answers is the mark of the last refresh of the view's reader that this status answers (Service.Refresh): it is set on a verdict (following, finished, failed) that a view tells
+	// after the host has taken the refresh, and on no earlier one. A reader that waits for the answer of its refresh waits for a status that carries its mark or a later one.
+	// Like Degraded, only the status a view is told carries it; the status of a session never does.
+	Answers uint64 `json:"answers,omitempty"`
 }
 
 // CopyCoverage gives the caller its own mutable envelope and slice of the coverage, without copying the immutable strings: the coordinator stores immutable source coverage.

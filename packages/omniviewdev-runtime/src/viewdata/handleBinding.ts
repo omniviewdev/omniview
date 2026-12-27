@@ -17,19 +17,19 @@ function ownTarget<Target extends { readonly pluginID: string }>(plugin: string,
   return target;
 }
 
-/** The resource that the handle of an object binding names, for the plugin of the binding; `undefined` while the host is asked, and for a binding that has no handle. A handle that opened is asked once; one that did not is asked again by `again`. */
-export function useOpenedHandle(queryClient: QueryClient, plugin: string | undefined, handle: string | undefined): Opened | undefined {
+/** The resource that the handle of an object binding names, for the plugin of the binding, which is one of `of`: its own, or the one that lends it the row (`lent.ts`); `undefined` while the host is asked, and for a binding that has no handle. A handle that opened is asked once; one that did not is asked again by `again`. */
+export function useOpenedHandle(queryClient: QueryClient, plugin: string | undefined, handle: string | undefined, of = plugin): Opened | undefined {
   const [held, setHeld] = React.useState<Opened>();
   const done = held !== undefined && held.handle === handle;
   React.useEffect(() => {
     if (plugin === undefined || handle === undefined || done) return;
     let current = true;
-    queryClient.fetchQuery({ queryKey: ['graph-handle', plugin, handle], queryFn: async () => ownTarget(plugin, await Open(plugin, handle)), staleTime: Infinity }).then(
+    queryClient.fetchQuery({ queryKey: ['graph-handle', plugin, handle, of], queryFn: async () => ownTarget(of!, await Open(plugin, handle)), staleTime: Infinity }).then(
       ({ route, reference }) => { if (current) setHeld({ handle, subject: { route, reference: reference! } }); },
       (error: unknown) => { if (current) setHeld({ handle, error, again: () => { setHeld(undefined); } }); },
     );
     return () => { current = false; };
-  }, [queryClient, plugin, handle, done]);
+  }, [queryClient, plugin, handle, of, done]);
   return done ? held : undefined;
 }
 

@@ -186,6 +186,16 @@ describe('UI Next production bundle', () => {
   });
 
   // Sharing the runtime's whole barrel instead of the curated entry would pull in the old UI.
+  // The window says who reads (`ExtensionView`), `lent.ts` puts its selection there, and `useBinding` asks both, through `lentReader.ts`: with a second copy of it every lent read is refused.
+  test('the build holds one copy of the runtime\'s view data, so the window and a lent binding share who reads', () => {
+    const modules = bundle.chunks.flatMap(chunk => chunk.modules);
+    for (const name of ['lentReader', 'lent', 'useBinding']) {
+      const copies = modules.filter(id => new RegExp(`runtime/(src|dist)/viewdata/${name}\\.`).test(id));
+      assert.deepEqual(copies.map(id => id.slice(id.indexOf('/packages/'))), [`/packages/omniviewdev-runtime/src/viewdata/${name}.ts`], name);
+    }
+    assert.deepEqual(modules.filter(id => /(omniviewdev-runtime|@omniviewdev\/runtime)\/dist\//.test(id)), [], 'no built copy of the runtime, which would hold a second one of each');
+  });
+
   test('the next build holds no module of the previous UI libraries, with the runtime shared through its curated entry', () => {
     const modules = bundle.chunks.flatMap(chunk => chunk.modules);
     assert.ok(modules.some(id => id.endsWith('/packages/omniviewdev-runtime/src/ui/v2.ts')), 'the curated runtime entry is in the build (the shared list serves it)');

@@ -9,6 +9,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/typeselect"
 )
 
 // CheckCoverageReason says why a type that checks read is not fully read.
@@ -56,6 +57,12 @@ type CheckTypeSkip struct {
 	Checks []string
 }
 
+// CheckTypeDimensions is how the objects of a type are scoped.
+type CheckTypeDimensions struct {
+	Type  string
+	Names []string
+}
+
 // CheckConnectionCoverage is what the checks of a connection covered. A type is covered only when the connection is
 // neither off nor unread and Types does not name it.
 //
@@ -80,6 +87,11 @@ type CheckConnectionCoverage struct {
 	Sources []CheckSourceCoverage
 	// Engine is what the engine counted: nothing for a connection it does not watch.
 	Engine checks.Coverage
+	// Absent are the types that checks name and the connection does not have, ordered by name: its catalog lists neither them nor, in Unread, a selector that would hold them. That is known, where every other gap is not. Only while the catalog is
+	// read. Types names them too, as unsupported.
+	Absent []string
+	// Dimensions say how the objects of each type that the catalog lists and a check that is on reads are scoped, in the catalog's order.
+	Dimensions []CheckTypeDimensions
 }
 
 // CheckWatched is a connection whose findings are served, and the id the engine knows it by.
@@ -112,6 +124,8 @@ func (h *CheckHost) Watched() []CheckWatched {
 type CheckRead struct {
 	PluginID, Connection string
 	Answered             bool
+	// Off says that the checks of the connection are turned off, and read nothing of it.
+	Off bool
 }
 
 // Reads lists the connections that are connected and that a check reads, in order. One is answered when every type the
@@ -132,12 +146,29 @@ func (h *CheckHost) Reads() []CheckRead {
 	reads := make([]CheckRead, 0, len(live))
 	for _, key := range live {
 		coverage := h.Coverage(key.pluginID, key.connection)
+		// Checks that are turned off for a connection whose plugin has some: nobody looks there, and that is said.
+		if h.noCheckIsOn(key, &coverage) {
+			reads = append(reads, CheckRead{PluginID: key.pluginID, Connection: key.connection, Answered: true, Off: true})
+		}
 		if coverage.Off || len(coverage.Reads) == 0 {
 			continue
 		}
-		reads = append(reads, CheckRead{PluginID: key.pluginID, Connection: key.connection, Answered: h.answered(key, &coverage)})
+		reads = append(reads, CheckRead{PluginID: key.pluginID, Connection: key.connection, Answered: h.answered(key, &coverage), Off: false})
 	}
 	return reads
+}
+
+// noCheckIsOn says that the plugin of a connection has checks and none of them is on for it: the one switch of the
+// connection is off, or each check is.
+func (h *CheckHost) noCheckIsOn(key ingestConnectionKey, coverage *CheckConnectionCoverage) bool {
+	if coverage.Off {
+		return len(h.engine.Targets(key.pluginID)) != 0
+	}
+	if len(coverage.Reads) != 0 {
+		return false
+	}
+	_, off := h.targets(key, h.tableOf(key).observed)
+	return len(off) != 0
 }
 
 func (h *CheckHost) answered(key ingestConnectionKey, coverage *CheckConnectionCoverage) bool {
@@ -181,6 +212,15 @@ func (h *CheckHost) Findings(pluginID, connection string, query checks.Query) ch
 	return h.engine.Findings(query)
 }
 
+// Undecided counts the checks of a served connection that could not decide of the subject of key.
+func (h *CheckHost) Undecided(pluginID, connection, typ, key string) int {
+	id, served := h.servedID(ingestConnectionKey{pluginID: pluginID, connection: connection})
+	if !served {
+		return 0
+	}
+	return h.engine.Undecided(id, typ, key)
+}
+
 // TypeNames are the names the catalog of a connected connection has for a type: the display name, then the first short
 // names. They are empty for what is not known.
 func (h *CheckHost) TypeNames(pluginID, connection, typ string) [3]string {
@@ -203,6 +243,30 @@ func (h *CheckHost) TypeNames(pluginID, connection, typ string) [3]string {
 		}
 	}
 	return names
+}
+
+// TypeNamed is the one type of a connected connection that has a display name, or "" where none or several have it.
+func (h *CheckHost) TypeNamed(pluginID, connection, name string) string {
+	var catalog *resourcev2.Catalog
+	h.mu.Lock()
+	if c := h.liveLocked(ingestConnectionKey{pluginID: pluginID, connection: connection}); c != nil {
+		// A catalog that is held is never written to.
+		catalog = c.state.catalog
+	}
+	h.mu.Unlock()
+	if catalog == nil || name == "" {
+		return ""
+	}
+	found := ""
+	for i := range catalog.Types {
+		if descriptor := &catalog.Types[i]; descriptor.DisplayName == name {
+			if found != "" && found != descriptor.Type {
+				return ""
+			}
+			found = descriptor.Type
+		}
+	}
+	return found
 }
 
 // CheckSettings is what holds of each of the checks on a connection. While checks do not read the connection none is
@@ -291,6 +355,10 @@ func (h *CheckHost) Coverage(pluginID, connection string) CheckConnectionCoverag
 		nameWanted(types, held.catalog, targets)
 		coverage.TurnedOff = turnedOff(held.catalog, targets, off)
 		coverage.Skipped = checkSkips(held.catalog, held.followers, targets)
+		coverage.Dimensions = typeDimensions(held.catalog, targets)
+		if coverage.Unread == "" {
+			coverage.Absent = absentTypes(held.catalog, targets, off)
+		}
 	}
 	// What the engine counted stands only beside the table it was counted under.
 	if held.applied && held.observed != nil {
@@ -383,9 +451,11 @@ func (h *CheckHost) targets(key ingestConnectionKey, observed *checks.Connection
 	var on, off []checks.Target
 	document := h.store.For(key.pluginID, key.connection)
 	for _, target := range h.engine.Targets(key.pluginID) {
+		chosen := document.Check(target.Check, h.development)
+		target.Severity = chosen.Severity
 		switch {
 		case observed != nil && target.Provider != observed.Provider:
-		case document.Check(target.Check, h.development).Enabled:
+		case chosen.Enabled:
 			on = append(on, target)
 		default:
 			off = append(off, target)
@@ -412,6 +482,45 @@ func turnedOff(catalog *resourcev2.Catalog, on, off []checks.Target) []string {
 	return types
 }
 
+// typeDimensions says how the objects of each type of a catalog that a check that is on reads are scoped.
+func typeDimensions(catalog *resourcev2.Catalog, on []checks.Target) []CheckTypeDimensions {
+	var types []CheckTypeDimensions
+	for i := range catalog.Types {
+		descriptor := &catalog.Types[i]
+		if !slices.ContainsFunc(on, func(target checks.Target) bool { return checkPatternMatches(target.Type, descriptor.Type) }) {
+			continue
+		}
+		names := make([]string, len(descriptor.IdentityDimensions))
+		for j, dimension := range descriptor.IdentityDimensions {
+			names[j] = dimension.Name
+		}
+		types = append(types, CheckTypeDimensions{Type: descriptor.Type, Names: names})
+	}
+	return types
+}
+
+// absentTypes names the types that checks name and a catalog says are not there: it lists neither them nor, in Unread, a selector that would hold them.
+func absentTypes(catalog *resourcev2.Catalog, lists ...[]checks.Target) []string {
+	var types []string
+	for _, targets := range lists {
+		for i := range targets {
+			typ := targets[i].Type
+			if strings.Contains(typ, "*") || slices.ContainsFunc(catalog.Unread, func(selector string) bool { return typeselect.Matches(selector, typ) }) {
+				continue
+			}
+			listed := false
+			for j := 0; j < len(catalog.Types) && !listed; j++ {
+				listed = catalog.Types[j].Type == typ
+			}
+			if !listed {
+				types = append(types, typ)
+			}
+		}
+	}
+	slices.Sort(types)
+	return slices.Compact(types)
+}
+
 // checkSkips names, for each sensitive type that is read, the checks that reach it without naming it.
 func checkSkips(catalog *resourcev2.Catalog, followed map[string]*checkFollower, targets []checks.Target) []CheckTypeSkip {
 	var skips []CheckTypeSkip
@@ -433,6 +542,18 @@ func checkSkips(catalog *resourcev2.Catalog, followed map[string]*checkFollower,
 	}
 	slices.SortFunc(skips, func(a, b CheckTypeSkip) int { return cmp.Compare(a.Type, b.Type) })
 	return skips
+}
+
+// Readers are the checks that are on and read a type: a check's target that matches it. The type of an unread
+// connection is a target as a check writes it.
+func (c *CheckConnectionCoverage) Readers(typ string) []checks.Target {
+	var out []checks.Target
+	for i := range c.Reads {
+		if checkPatternMatches(c.Reads[i].Type, typ) {
+			out = append(out, c.Reads[i])
+		}
+	}
+	return out
 }
 
 // Uncovered says why the checks of the connection do not cover a type, and is empty where they do, which alone lets no
@@ -462,8 +583,8 @@ func (c *CheckConnectionCoverage) Uncovered(typ string) CheckCoverageReason {
 
 // Unjudged counts the checks of a type that are known not to have judged an object of it: the ones that are stopped or
 // refused, or that judged nothing of the type. judged says whether a check has a finding on the object, and so judged it.
-// The engine counts by type and check since the last full pass and holds nothing of an object that no check found
-// anything on: an object that a check missed among others that it judged is not known here.
+// The engine counts by type and check and names no object here: one that a check missed, or cannot decide of, among
+// others that it judged is not known.
 func (c *CheckConnectionCoverage) Unjudged(typ string, judged func(check string) bool) int {
 	count := 0
 	for i := range c.Engine.Rows {

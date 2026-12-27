@@ -25,6 +25,34 @@ function exposedText(node: Node): string {
 const holding = (container: Element, text: string) => [...container.querySelectorAll('*')].filter((element) => [...element.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && child.textContent === text));
 
 describe('MiddleEllipsis', () => {
+  describe('a sentence that is cut', () => {
+    it('keeps an end that begins at a word, so that a number is not cut through, and says the whole text in its tip', () => {
+      const said = 'failed to pull image "ghcr.io/acme/missing:0": failed to resolve reference: unexpected status: 403 Forbidden';
+      const { container } = render(<MiddleEllipsis>{said}</MiddleEllipsis>);
+      const root = container.firstElementChild!;
+      expect(halves(root)[1]).toBe('403 Forbidden');
+      expect(root.getAttribute('data-ov-full')).toBe(said);
+    });
+
+    it('cuts as a name is cut where the word to keep is longer than about sixteen letters, which a narrow cell would cut in turn', () => {
+      for (const said of ['shop-system resolver-76f75df574-abcd', 'Back-off restarting failed container in unit cart-7d9f8b6c5-abcd0']) {
+        const { container, unmount } = render(<MiddleEllipsis>{said}</MiddleEllipsis>);
+        expect(halves(container.firstElementChild!)[1]).toBe(said.slice(-12));
+        unmount();
+      }
+    });
+
+    it('starts at the next word where the word the cut falls in is too long', () => {
+      const { container } = render(<MiddleEllipsis>Waiting for the administrator-of-the-answer to finish</MiddleEllipsis>);
+      expect(halves(container.firstElementChild!)[1]).toBe('to finish');
+    });
+
+    it('leaves a path to the rule of paths, which cuts at a slash and never inside a folder', () => {
+      const { container } = render(<MiddleEllipsis path>/Users/jo/Library/Application Support/clusters.yaml</MiddleEllipsis>);
+      expect(halves(container.firstElementChild!)[1]).toBe('/clusters.yaml');
+    });
+  });
+
   describe('a name that can be cut', () => {
     it('is a span in two halves: the head, which gives way, and the tail, which stays whole', () => {
       const { container } = render(<MiddleEllipsis tail={6}>{NAME}</MiddleEllipsis>);
@@ -312,6 +340,10 @@ describe('MiddleEllipsis while it is cut', () => {
 
       unobserve() {
         observed.push(document.body);
+      }
+
+      disconnect() {
+        // The last name went: nothing of this double is left to stop.
       }
     });
     // The mark is written in the next frame: the frame here is now.

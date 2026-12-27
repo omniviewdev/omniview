@@ -249,6 +249,11 @@
     stroke-width: 2;
   }
 
+  .annotations .halo {
+    stroke: var(--ov-bg-inline);
+    stroke-width: 4;
+  }
+
   .annotations rect {
     fill: var(--_tone);
     fill-opacity: 0.12;
@@ -275,6 +280,14 @@
     cursor: default;
   }
 
+  .words {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
   /* The event's own dashes, painted: engines draw a short dashed border differently. The mark keeps its tone under forced colours, as the plot does. */
   .annotation::before {
     flex: none;
@@ -291,6 +304,16 @@
     block-size: 10px;
     border: 1px solid var(--_tone);
     background-image: none;
+  }
+
+  /* Words about the labels, not an event: no mark and no edge. */
+  .more {
+    border-color: transparent;
+    color: var(--ov-fg-muted);
+  }
+
+  .more::before {
+    content: none;
   }
 
   /* Not on the plot while another event is isolated. */
@@ -349,6 +372,12 @@
       --_system-ink: CanvasText;
 
       background-color: var(--_system-ink);
+    }
+
+    .annotations .halo {
+      --_system-paper: Canvas;
+
+      stroke: var(--_system-paper);
     }
   }
 

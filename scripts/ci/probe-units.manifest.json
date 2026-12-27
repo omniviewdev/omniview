@@ -11,6 +11,10 @@
     "probe": true,
     "controls": ["hover-fade", "hover-thumb-frame", "find-small-close-glyph"]
   },
+  "packages/kit/probes/editor-suggest-probe.mjs": {
+    "probe": true,
+    "controls": ["first-row-marked"]
+  },
   "packages/kit/probes/fonts-probe.mjs": {
     "probe": true,
     "controls": []
@@ -390,7 +394,6 @@
       "count-colour",
       "clip-off",
       "spill",
-      "clear-cover",
       "rail-moved",
       "fit-overflow",
       "no-name",
@@ -667,15 +670,6 @@
       "open-twice",
       "open-given",
       "tooltip-axe",
-      "gutter-covers-text",
-      "gutter-alt-shown",
-      "gutter-marks-never",
-      "gutter-tip-stuck",
-      "gutter-tip-never",
-      "gutter-jump-lost",
-      "gutter-clipboard-dropped",
-      "gutter-reload-forgets",
-      "gutter-axe",
       "where-menu-default-unmarked",
       "where-menu-focus-lost",
       "where-menu-wrong-shell",
@@ -725,11 +719,6 @@
       "paste-bracketed-asks",
       "paste-not-modal",
       "paste-preview-unbounded",
-      "renderer-off-context",
-      "renderer-kill-not-live",
-      "renderer-context-per-show",
-      "renderer-no-release",
-      "renderer-not-sticky",
       "accessible-editable",
       "accessible-escape-swallowed",
       "accessible-rows-not-joined",

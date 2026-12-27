@@ -5,7 +5,9 @@ import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { assertHostActionRequestBudget } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { installDialog } from '../../../shell/palette/testing';
 import { ConnectionNames } from '../connectionName';
-import { ActionParameters } from './ActionParameters';
+import { heldDrafts } from '../../../shell/core/drafts';
+import { ActionParameters, FACTS_AGAIN_MS } from './ActionParameters';
+import { declaredFacts } from './formState';
 import { emptyParameters, needsParameters } from './parameters';
 import type { ActionItemV1 } from './types';
 
@@ -521,6 +523,8 @@ const standing = (replicas: string, most = '8'): Value => ({ kind: 'map', value:
   } },
   grace: { kind: 'map', value: { current: { kind: 'int64', value: '30' } } },
 } } } });
+/** The marks on the slider of the one field that has bounds, as they read. */
+const marks = () => [...document.querySelectorAll('[data-ov-part="now"], [data-ov-part="marks"] > span')].map((mark) => mark.textContent);
 const counts = () => item({
   type: 'object', additionalProperties: false, required: ['replicas'],
   properties: { replicas: { type: 'integer', minimum: '0' }, grace: { type: 'integer', minimum: '0' } },
@@ -530,7 +534,13 @@ it('shows what stands now, sends the required field with it and leaves an option
   const read = vi.fn<(signal: AbortSignal) => Promise<Value>>().mockResolvedValue(standing('3'));
   const onSubmit = vi.fn();
   const view = render(<ActionParameters item={counts()} state={{ version: '1', read }} onSubmit={onSubmit} onCancel={() => undefined} />);
-  expect(await screen.findByText(/Now 3 replicas · 2 to 8 · Set by web-hpa/)).toBeDefined();
+  await waitFor(() => {
+    expect(marks()).toEqual(['now 3', 'min 2', 'max 8']);
+  });
+  // The marks say it once: no line repeats them, and who keeps the bounds is behind the field's mark.
+  expect(screen.queryByText(/Now 3 replicas/)).toBeNull();
+  expect(typed('Replicas')).toHaveAccessibleDescription(/now 3, min 2, max 8/);
+  expect(typed('Replicas')).toHaveAccessibleDescription(/Set by web-hpa/);
   await waitFor(() => {
     expect(typed('Replicas')).toHaveProperty('value', '3');
   });
@@ -538,6 +548,9 @@ it('shows what stands now, sends the required field with it and leaves an option
   expect(screen.getByRole<HTMLInputElement>('slider', { name: 'Replicas' }).max).toBe('8');
   click('Test input');
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: { replicas: { kind: 'int64', value: '3' } } });
+  // Past a bound the line says so, and not what stands again: the mark says that.
+  text('Replicas', '20');
+  expect(screen.getByText('Outside 2 to 8, set by web-hpa')).toBeDefined();
   view.unmount();
   expect(read.mock.calls[0]?.[0].aborted).toBe(true);
 });
@@ -546,7 +559,9 @@ it('shows what stands now, sends the required field with it and leaves an option
 it('keeps the number of a form opened anew, and says the one that stands now', async () => {
   const read = vi.fn<(signal: AbortSignal) => Promise<Value>>().mockResolvedValue(standing('9', '12'));
   render(<ActionParameters item={counts()} typed={{ replicas: '5' }} state={{ version: '1', read }} onSubmit={vi.fn()} onCancel={() => undefined} />);
-  expect(await screen.findByText(/Now 9 replicas/)).toBeDefined();
+  await waitFor(() => {
+    expect(marks()).toEqual(['now 9', 'min 2', 'max 12']);
+  });
   expect(typed('Replicas')).toHaveProperty('value', '5');
 });
 
@@ -579,7 +594,7 @@ it('gets a state from an object that changes faster than the read answers, one r
   expect(screen.getByText(/4 replicas when read/)).toBeDefined();
   expect(read).toHaveBeenCalledTimes(3);
   await answer(2, standing('5'));
-  expect(screen.getByText(/Now 5 replicas/)).toBeDefined();
+  expect(marks()).toEqual(['now 5', 'min 2', 'max 8']);
   expect(typed('Replicas')).toHaveProperty('value', '5');
   expect(read).toHaveBeenCalledTimes(3);
 });
@@ -676,3 +691,242 @@ it('submits a form whose run destroys from no field and no switch, only by its b
   fireEvent.keyDown(typed(/^Grace/), { key: 'Enter' });
   expect(writes.onSubmit).toHaveBeenCalledOnce();
 });
+
+it('draws the lines a form-state read declares before its answer, fills them with it and says Not known of what it left out', async () => {
+  const answer = Promise.withResolvers<Value>();
+  const read = vi.fn(async () => answer.promise);
+  const facts = declaredFacts({ type: 'object', properties: { facts: { type: 'object', required: ['evicted', 'budgets', 'localData', 'unowned'], properties: {
+    unowned: { type: 'object', title: 'No owner' }, evicted: { type: 'object', title: 'Moved' }, budgets: { type: 'object', title: 'Blocked' }, localData: { type: 'object', title: 'Local data' },
+    unsaid: { type: 'object', title: 'Not required, so no line' },
+  } } } });
+  render(<ActionParameters item={item({ type: 'object', properties: { force: { type: 'boolean', default: 'false' } } })} state={{ version: '1', read, facts }} onSubmit={vi.fn()} onCancel={() => undefined} />);
+  const rows = () => [...document.querySelectorAll('[data-ov-part="key-value"] [data-ov-part="row"]')].map((row) => [...row.children].map((cell) => cell.textContent).join(': '));
+  expect(rows()).toEqual(['Moved: …', 'Blocked: …', 'Local data: …', 'No owner: …']);
+
+  const text = (value: string): Value => ({ kind: 'string', value });
+  const fact = (value: string, detail?: string, tone?: string): Value => ({ kind: 'map', value: { value: text(value), ...(detail === undefined ? {} : { detail: text(detail) }), ...(tone === undefined ? {} : { tone: text(tone) }) } });
+  await act(async () => {
+    answer.resolve({ kind: 'map', value: {
+      fields: { kind: 'map', value: {} },
+      facts: { kind: 'map', value: {
+        evicted: fact('9 items'), budgets: fact('2 items', 'guard allows 0', 'error'), localData: fact('<b>1</b>'), undeclared: fact('5'),
+      } },
+    } });
+  });
+  expect(rows()).toEqual(['Moved: 9 items', 'Blocked: 2 itemsguard allows 0', 'Local data: Not known', 'No owner: Not known']);
+  expect(document.querySelector('[data-ov-part="key-value"] [data-ov-role]')?.getAttribute('data-ov-role')).toBe('error');
+});
+
+it('says Not known on every declared line when the read fails, and draws no lines for an action that declares none', async () => {
+  const read = vi.fn(async () => Promise.reject(new Error('forbidden')));
+  const facts = [{ key: 'evicted', label: 'Moved' }];
+  const view = render(<ActionParameters item={item({ type: 'object' })} state={{ version: '1', read, facts }} onSubmit={vi.fn()} onCancel={() => undefined} />);
+  await act(async () => undefined);
+  expect(screen.getByText('Not known')).toBeTruthy();
+  view.unmount();
+  render(<ActionParameters item={item({ type: 'object' })} state={{ version: '1', read }} onSubmit={vi.fn()} onCancel={() => undefined} />);
+  await act(async () => undefined);
+  expect(document.querySelector('[data-ov-part="key-value"]')).toBeNull();
+});
+
+it('reads the lines again while the form stands, not while a press is held, and says Not known when a later read fails', async () => {
+  vi.useFakeTimers();
+  try {
+    const said = (value: string): Value => ({ kind: 'map', value: { fields: { kind: 'map', value: {} }, facts: { kind: 'map', value: { evicted: { kind: 'map', value: { value: { kind: 'string', value } } } } } } });
+    const read = vi.fn<(signal: AbortSignal) => Promise<Value>>().mockResolvedValueOnce(said('60 items')).mockResolvedValueOnce(said('200 items')).mockRejectedValue(new Error('gone'));
+    const facts = [{ key: 'evicted', label: 'Moved' }];
+    const view = render(<ActionParameters item={item({ type: 'object' })} state={{ version: '1', read, facts }} onSubmit={vi.fn()} onCancel={() => undefined} />);
+    const line = () => document.querySelector('[data-ov-part="key-value"] [data-ov-part="value"]')?.textContent;
+    const pass = async () => act(async () => {
+      await vi.advanceTimersByTimeAsync(FACTS_AGAIN_MS);
+    });
+    await act(async () => undefined);
+    expect(line()).toBe('60 items');
+
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Cancel' }));
+    await pass();
+    await pass();
+    expect([read.mock.calls.length, line()]).toEqual([1, '60 items']);
+    fireEvent.pointerUp(window);
+
+    await pass();
+    expect([read.mock.calls.length, line()]).toEqual([2, '200 items']);
+    await pass();
+    expect([read.mock.calls.length, line()]).toEqual([3, 'Not known']);
+
+    // A form that is gone reads nothing more.
+    view.unmount();
+    await pass();
+    expect(read).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('reads once for a form whose read declares no line', async () => {
+  vi.useFakeTimers();
+  try {
+    const read = vi.fn(async (): Promise<Value> => ({ kind: 'map', value: { fields: { kind: 'map', value: {} } } }));
+    render(<ActionParameters item={item({ type: 'object' })} state={{ version: '1', read }} onSubmit={vi.fn()} onCancel={() => undefined} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(FACTS_AGAIN_MS * 4);
+    });
+    expect(read).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+const counted = (value: string): Value => ({ kind: 'map', value: { fields: { kind: 'map', value: {} }, facts: { kind: 'map', value: { evicted: { kind: 'map', value: { value: { kind: 'string', value } } } } } } });
+const countedLine = () => document.querySelector('[data-ov-part="key-value"] [data-ov-part="value"]')?.textContent;
+const passes = async (ms = FACTS_AGAIN_MS) => act(async () => {
+  await vi.advanceTimersByTimeAsync(ms);
+});
+
+/** A form of counted lines whose reads are answered by hand. */
+function counting() {
+  const asked: Array<{ readonly signal: AbortSignal; readonly answer: (value: string) => Promise<void> }> = [];
+  const read = vi.fn(async (signal: AbortSignal) => {
+    const reply = Promise.withResolvers<Value>();
+    asked.push({ signal, answer: async (value) => act(async () => {
+      reply.resolve(counted(value));
+    }) });
+    return reply.promise;
+  });
+  const facts = [{ key: 'evicted', label: 'Moved' }];
+  // One object, as a dialog keeps its action: only the version moves.
+  const action = item({ type: 'object' });
+  const form = (version: string) => <ActionParameters item={action} state={{ version, read, facts }} onSubmit={vi.fn()} onCancel={() => undefined} />;
+  return { asked, read, form, view: render(form('1')) };
+}
+
+it('knows a press that began before the first answer, shows that answer after the release and reads nothing meanwhile', async () => {
+  vi.useFakeTimers();
+  try {
+    const { asked } = counting();
+    fireEvent.pointerDown(document.body, { pointerId: 1 });
+    await asked[0].answer('60 items');
+    expect(countedLine()).toBe('…');
+    await passes(FACTS_AGAIN_MS * 3);
+    expect(asked).toHaveLength(1);
+    fireEvent.pointerUp(window, { pointerId: 1 });
+    expect(countedLine()).toBe('60 items');
+    await passes();
+    expect(asked).toHaveLength(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('keeps an answer that comes during a press for after it, and takes a released key for no released pointer', async () => {
+  vi.useFakeTimers();
+  try {
+    const { asked } = counting();
+    await asked[0].answer('60 items');
+    await passes();
+    fireEvent.keyDown(document.body, { code: 'ShiftLeft', key: 'Shift' });
+    fireEvent.pointerDown(document.body, { pointerId: 1 });
+    await asked[1].answer('200 items');
+    fireEvent.keyUp(document.body, { code: 'ShiftLeft', key: 'Shift' });
+    expect(countedLine()).toBe('60 items');
+    await passes(FACTS_AGAIN_MS * 2);
+    expect(asked).toHaveLength(2);
+    fireEvent.pointerUp(window, { pointerId: 1 });
+    expect(countedLine()).toBe('200 items');
+
+    // A window that loses the focus hears no release: it holds nothing from then on.
+    fireEvent.keyDown(document.body, { code: 'Space', key: ' ' });
+    fireEvent.pointerDown(document.body, { pointerId: 2 });
+    fireEvent.blur(window);
+    await passes();
+    expect(asked).toHaveLength(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('arms the next read after the one under way has settled, and ends none by its clock', async () => {
+  vi.useFakeTimers();
+  try {
+    const { asked, form, view } = counting();
+    await asked[0].answer('60 items');
+    await passes(FACTS_AGAIN_MS - 1000);
+    view.rerender(form('2'));
+    await passes(FACTS_AGAIN_MS * 2);
+    expect(asked).toHaveLength(2);
+    expect(asked[1].signal.aborted).toBe(false);
+    await asked[1].answer('90 items');
+    expect(countedLine()).toBe('90 items');
+
+    // A version that moves on while a read by the clock is under way waits for it too.
+    await passes();
+    view.rerender(form('3'));
+    expect(asked).toHaveLength(3);
+    expect(asked[2].signal.aborted).toBe(false);
+    await asked[2].answer('91 items');
+    expect(asked).toHaveLength(4);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('is busy while its answer is awaited: nothing is sent by a second press or by Enter, and the refusal stands under the fields', () => {
+  const onSubmit = vi.fn();
+  const action = item({ type: 'object', properties: { note: { type: 'string' } } });
+  const form = (sending: boolean, failure?: string) => <ActionParameters item={action} typed={{ note: 'five' }} sending={sending} failure={failure} onSubmit={onSubmit} onCancel={vi.fn()} />;
+  const view = render(form(true));
+  const primary = screen.getByRole('button', { name: 'Test input' });
+  expect([primary.getAttribute('aria-busy'), primary.getAttribute('aria-disabled')]).toEqual(['true', 'true']);
+  fireEvent.click(primary);
+  fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+  expect(onSubmit).not.toHaveBeenCalled();
+  view.rerender(form(false, 'Refused by a rule.'));
+  const notice = screen.getByRole('alert');
+  expect(notice.textContent).toContain('Refused by a rule.');
+  expect(screen.getByRole('textbox').compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  // With the buttons, outside what scrolls: a form that fills the window would otherwise hold the line below what is in view.
+  expect([notice.closest('[data-ov-part="footer"]') === null, notice.closest('[data-ov-part="body"]')]).toEqual([false, null]);
+});
+
+// What is typed in the dialog and not sent is asked about before its window goes; a form as it opened is not.
+it('holds what a person typed as a draft of the window, and nothing for a form that holds only its defaults', () => {
+  const held = () => heldDrafts().map((draft) => draft.title);
+  const view = mount({ type: 'object', properties: { note: { type: 'string' } }, additionalProperties: false });
+  expect(held()).toEqual([]);
+  text('Note', 'by hand');
+  expect(held()).toHaveLength(1);
+  text('Note', '');
+  expect(held()).toEqual([]);
+  text('Note', 'again');
+  view.unmount();
+  expect(held()).toEqual([]);
+});
+
+it('does not hold what the action’s own read filled in', async () => {
+  const action = item({ type: 'object', required: ['note'], properties: { note: { type: 'string' } }, additionalProperties: false });
+  const read = async () => ({ kind: 'map', value: { fields: { kind: 'map', value: { note: { kind: 'map', value: { current: { kind: 'string', value: 'as it is' } } } } } } }) satisfies Value;
+  render(<ActionParameters item={action} state={{ read, version: '1' }} onSubmit={() => undefined} onCancel={() => undefined} />);
+  await waitFor(() => {
+    expect(typed(/^Note/)).toHaveValue('as it is');
+  });
+  expect(heldDrafts()).toEqual([]);
+  text(/^Note/, 'by hand');
+  expect(heldDrafts()).toHaveLength(1);
+});
+
+it.each(['true', 'false'])('does not hold a required switch that starts at %s and was pressed and pressed back', (stated) => {
+  mount({ type: 'object', required: ['force'], properties: { force: { type: 'boolean', default: stated } }, additionalProperties: false });
+  fireEvent.click(screen.getByRole('switch', { name: /^Force/ }));
+  expect(heldDrafts()).toHaveLength(1);
+  fireEvent.click(screen.getByRole('switch', { name: /^Force/ }));
+  expect(heldDrafts()).toEqual([]);
+});
+
+it('does not hold a value that was typed as the default states it', () => {
+  mount({ type: 'object', properties: { note: { type: 'string', default: '"as usual"' } }, additionalProperties: false });
+  text(/^Note/, 'as usual');
+  expect(heldDrafts()).toEqual([]);
+  text(/^Note/, 'as usual, and more');
+  expect(heldDrafts()).toHaveLength(1);
+});
+

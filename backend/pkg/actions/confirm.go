@@ -19,8 +19,10 @@ import (
 )
 
 const (
-	confirmationTimeout    = 2 * time.Minute
-	confirmationQueueLimit = 16
+	confirmationTimeout = 2 * time.Minute
+	// confirmationStayTimeout is the same for an agent whose client stays (WithLongQuestion): it works while nobody is at the screen.
+	confirmationStayTimeout = 15 * time.Minute
+	confirmationQueueLimit  = 16
 	// confirmationPageLimit is the most questions of pages' runs that wait for the person at once, on screen or in the line.
 	confirmationPageLimit = 8
 	// confirmationPagePerWindow is the most of those places that one window holds, through runs and confirming reads together. Without it one window could take the
@@ -163,7 +165,7 @@ type pageWindows struct {
 }
 
 // lane is the line of questions that one approver answers: one is presented at a time, up to confirmationQueueLimit wait behind it, and each
-// ends no later than confirmationTimeout after it was asked, queue included. The person's own press goes first, then a press on a page, then an agent, and an
+// ends no later than its time (questionTime) after it was asked, queue included. The person's own press goes first, then a press on a page, then an agent, and an
 // open question steps back for one that goes before it.
 type lane struct {
 	approver access.Approver
@@ -194,6 +196,8 @@ const (
 // question is one question in a line. One goroutine owns it from its place in the line to the end (lane.run): it alone takes the turn, puts the question to the
 // approver and gives the place back. The lane's lock guards place, shown, down and seen.
 type question struct {
+	// over is when its time ends, by the time of day.
+	over  time.Time
 	rank  rank
 	place uint64
 	turn  chan struct{}
@@ -208,6 +212,12 @@ type question struct {
 	// end ends ctx.
 	end context.CancelFunc
 }
+
+// order is rank and place as one number, the lowest first: who goes next in the line, and the order in which its questions are listed.
+func (q *question) order() uint64 { return uint64(q.rank)<<placeBits | q.place }
+
+// placeBits is the part of an order that is the place: with it an order is a whole number in a window too.
+const placeBits = 48
 
 func newLane(approver access.Approver) *lane {
 	return &lane{
@@ -286,6 +296,39 @@ func (s *seat) release() {
 	if s != nil && s.taken.CompareAndSwap(false, true) {
 		s.line.leave(s.hold)
 	}
+}
+
+// earlierYes is what may answer a question in the line without putting it: a yes the person gave, while it waited, to another question for the same thing.
+type earlierYes struct {
+	// stands is asked when the question's turn comes.
+	stands func() bool
+	// keep holds the person's yes to this question, before the next one's turn.
+	keep func()
+	// stood says that the question was answered by an earlier yes, and no person saw it.
+	stood bool
+}
+
+type earlierYesKey struct{}
+
+func earlierYesOf(ctx context.Context) *earlierYes {
+	yes, _ := ctx.Value(earlierYesKey{}).(*earlierYes)
+	return yes
+}
+
+type longQuestionKey struct{}
+
+// WithLongQuestion has the question of an agent wait for confirmationStayTimeout: its client stays connected and hears that the call goes on. A press, of a page too,
+// keeps confirmationTimeout, since the person is there.
+func WithLongQuestion(ctx context.Context) context.Context {
+	return context.WithValue(ctx, longQuestionKey{}, true)
+}
+
+// questionTime is how long a question may wait, line included.
+func questionTime(ctx context.Context, turn rank) time.Duration {
+	if stays, _ := ctx.Value(longQuestionKey{}).(bool); stays && turn == rankAgent {
+		return confirmationStayTimeout
+	}
+	return confirmationTimeout
 }
 
 type shownKey struct{}
@@ -501,7 +544,7 @@ func (l *lane) advance() {
 	if !here || l.open != nil || len(l.waiting) == 0 {
 		return
 	}
-	q := slices.MinFunc(l.waiting, func(a, b *question) int { return cmp.Or(cmp.Compare(a.rank, b.rank), cmp.Compare(a.place, b.place)) })
+	q := slices.MinFunc(l.waiting, func(a, b *question) int { return cmp.Compare(a.order(), b.order()) })
 	l.waiting = slices.DeleteFunc(l.waiting, func(one *question) bool { return one == q })
 	l.open = q
 	q.shown, q.down = context.WithCancel(q.ctx)
@@ -534,12 +577,13 @@ func (l *lane) part(q *question, hold func()) {
 
 // wait hands the question to a goroutine that owns it, and waits for its answer or the end of its time. The approver may keep the question longer than that.
 func (l *lane) wait(ctx context.Context, now func() time.Time, req *access.Confirmation, turn rank, hold func(), open *openQuestion) string {
-	presentCtx, cancel := context.WithDeadline(ctx, time.Now().Add(confirmationTimeout))
+	life := questionTime(ctx, turn)
+	presentCtx, cancel := context.WithDeadline(ctx, time.Now().Add(life))
 	q := &question{
-		rank: turn, place: 0, turn: make(chan struct{}, 1), ctx: presentCtx, shown: nil, down: nil, seen: false, put: make(chan struct{}), isPut: false, end: cancel,
+		over: req.RequestedAt.Round(0).Add(life), rank: turn, place: 0, turn: make(chan struct{}, 1), ctx: presentCtx, shown: nil, down: nil, seen: false, put: make(chan struct{}), isPut: false, end: cancel,
 	}
 	stopped := func() string {
-		if !now().Round(0).Before(req.RequestedAt.Round(0).Add(confirmationTimeout)) {
+		if !now().Round(0).Before(q.over) {
 			cancel()
 		}
 		return l.stopReason(ctx, q)
@@ -554,6 +598,9 @@ func (l *lane) wait(ctx context.Context, now func() time.Time, req *access.Confi
 			cancel()
 		}()
 		reason = l.run(ctx, now, *req, q, open, stopped)
+		if yes := earlierYesOf(ctx); yes != nil && !yes.stood && reason == confirmationApproved && ctx.Err() == nil {
+			yes.keep()
+		}
 		// The next question's turn comes after this, and a page's own no counts for it.
 		pageAskIn(ctx).answered(reason)
 	}()
@@ -598,9 +645,14 @@ func (l *lane) stopReason(ctx context.Context, q *question) string {
 // run is the life of a question in the line, and returns what became of it.
 func (l *lane) run(ctx context.Context, now func() time.Time, req access.Confirmation, q *question, open *openQuestion, stopped func() string) string {
 	l.join(q)
+	open.turn = q.order()
 	for {
 		if stop := l.awaitTurn(ctx, &req, q, open, stopped); stop != "" {
 			return stop
+		}
+		if yes := earlierYesOf(ctx); yes != nil && yes.stands() {
+			yes.stood = true
+			return confirmationApproved
 		}
 		reason := l.present(ctx, now, &req, q, open)
 		if stop := stopped(); stop != "" {
@@ -645,12 +697,11 @@ func (l *lane) awaitTurn(ctx context.Context, req *access.Confirmation, q *quest
 
 // watch takes the question down when nobody can be at the screen, or could not all the time since it was shown, and ends it when its time is over. What it
 // returns says whether somebody could be there until now.
-func (l *lane) watch(shown context.Context, req *access.Confirmation, down func(), now func() time.Time, cancel func()) func() bool {
+func (l *lane) watch(shown context.Context, over time.Time, down func(), now func() time.Time, cancel func()) func() bool {
 	since, awake := now().Round(0), l.sinceBoot()
 	isWatched := func() bool {
 		return now().Round(0).Sub(since)-(l.sinceBoot()-awake) <= sleepGap && l.here()
 	}
-	over := req.RequestedAt.Round(0).Add(confirmationTimeout)
 	go func() {
 		tick := time.NewTicker(lineTick)
 		defer tick.Stop()
@@ -734,7 +785,7 @@ func (l *lane) present(ctx context.Context, now func() time.Time, req *access.Co
 		close(q.put)
 	}
 	at := time.Now()
-	isWatched := l.watch(shown, req, down, now, q.end)
+	isWatched := l.watch(shown, q.over, down, now, q.end)
 	approved, err := l.approver.Approve(shown, *req)
 	if !isWatched() || shown.Err() != nil {
 		// One that stood for a moment only was not left unanswered.

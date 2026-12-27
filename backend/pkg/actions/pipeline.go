@@ -25,6 +25,10 @@ type Host interface {
 	Finish(context.Context, *error)
 	Acquire(context.Context, string, resourcev2.AccessRoute) (Source, func(), error)
 	Log(context.Context, logging.Level, string, ...logging.Field)
+	// PreviewWithholds says which changes of a dry run of the request are never told: those with a value that may be a
+	// secret, by the object that the dry run was made of. It is asked before the dry run. The answer of what it gives is by
+	// the index of the change, and nil where the object could not be read: then no value is told.
+	PreviewWithholds(context.Context, string, resourcev2.ActionRequest, resourcev2.ResourceType) (func(sdkaction.Preview) []bool, error)
 }
 
 // Hub owns resource action admission, execution and run observation.
@@ -45,6 +49,9 @@ type Hub struct {
 	consentMu        sync.Mutex
 	// bursts is when each window made its last changes, which decides whether the next one is asked.
 	bursts pageBursts
+	// yeses are the confirmed reads that stand for more (read_yes.go), and windowFocused says that the person is at the window of a call.
+	yeses         readYeses
+	windowFocused func(context.Context) bool
 	// unbackedUI says that an enabled plugin runs code in the window and has no backend of its own ([Hub.SetUnbackedUI]).
 	unbackedUI     func() bool
 	pendingConsent sync.WaitGroup
@@ -88,6 +95,11 @@ func (h *Hub) Registry() *Registry { return h.registry }
 
 // SetRecorder configures durable writes before the hub begins serving requests.
 func (h *Hub) SetRecorder(recorder Recorder) { h.recorder = recorder }
+
+// Declared is [Registry.Declared] of the hub's registry.
+func (h *Hub) Declared(plugin string, route resourcev2.AccessRoute, typ, id string) (sdkaction.Descriptor, bool) {
+	return h.registry.Declared(plugin, route, typ, id)
+}
 
 // SetBroker installs the consent broker before the hub begins serving requests.
 func (h *Hub) SetBroker(broker *Broker) { h.broker = broker }
@@ -387,6 +399,11 @@ func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action
 	}
 
 	value, dispatched, replyErr := h.callUnary(send, pluginID, action, prepared, func() { markDispatched(recording) })
+	if again, moved := h.toSendAgain(send, pluginID, action, replyErr); moved {
+		action = again
+		send = catalogContext(send, action.Request.Route, action.observation.key.stamp.Revision)
+		value, dispatched, replyErr = h.callUnary(send, pluginID, action, prepared, func() {})
+	}
 	if !dispatched {
 		// The grant of a borrowed connection could not be made: nothing reached the plugin, as for any refusal before dispatch.
 		if observation != nil {
@@ -405,7 +422,7 @@ func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action
 	}
 	if replyErr != nil {
 		if observation != nil {
-			event := nativeActionFailureEvent(replyErr, observation.requestID)
+			event := nativeActionFailureEvent(replyErr, observation.requestID, action.writes())
 			observation.publish(ctx, event, false, replyErr)
 			if event.Type == sdkaction.EventUnknown {
 				replyErr = MarkOutcomeUnknown(replyErr)
@@ -532,18 +549,26 @@ func OutcomeUnknown(err error) bool {
 	return errors.As(err, &unknown) && unknown.ActionOutcomeUnknown()
 }
 
-func nativeActionFailureEvent(err error, requestID string) ActionEventDTO {
-	if OutcomeUnknown(err) {
+const (
+	// stoppedMayBeDone is what a person reads who stopped a write that may have been made.
+	stoppedMayBeDone = "Stopped. It may have been done."
+	// uncertainAction is what a person reads of an action that may have been made, before why it is not known.
+	uncertainAction = "It is not known whether this was done."
+)
+
+// nativeActionFailureEvent is how a run that was sent to a plugin ended with err. writes says that the action changes something.
+func nativeActionFailureEvent(err error, requestID string, writes bool) ActionEventDTO {
+	if writes && unsettled(err) || !writes && noReply(err) {
 		return unobservedActionEvent(err, requestID)
 	}
-	var reply *resourcev2.ResourceOperationError
-	if !errors.As(err, &reply) || reply == nil || reply.Code == "INTERNAL" || !resourcev2.IsErrorCode(reply.Code) {
-		return unobservedActionEvent(err, requestID)
-	}
-	if reply.Code == "CANCELLED" {
+	if resourcev2.ErrorCode(err) == actionCancelledCode {
 		return cancelledActionEvent()
 	}
-	return failedActionEvent(err, requestID)
+	// Only a call's one reply and a stream that never opened come here: nothing of the run was reported before either.
+	event := failedActionEvent(err, requestID)
+	event.refused = refusedRun(MarkRefused(err))
+	event.wroteNothing = resourcev2.IsWriteRefused(err)
+	return event
 }
 
 func unobservedActionEvent(err error, requestID string) ActionEventDTO {
@@ -557,6 +582,11 @@ func unobservedActionEvent(err error, requestID string) ActionEventDTO {
 		event.Error.Detail = hostactivity.PluginStopped
 	} else if errors.Is(err, context.DeadlineExceeded) || status.Code(err) == codes.DeadlineExceeded {
 		event.Error.Detail = hostactivity.TimedOut
+	} else if errors.As(err, &reply) && reply != nil && reply.Code == actionCancelledCode {
+		// The plugin answers this to a person's Stop.
+		event.Error.Detail = stoppedMayBeDone
+	} else if errors.As(err, &reply) && reply != nil && reply.Code == actionLimitedCode {
+		event.Error.Detail = uncertainAction + " " + apperror.ResourceSentence(reply.Code)
 	}
 	return event
 }

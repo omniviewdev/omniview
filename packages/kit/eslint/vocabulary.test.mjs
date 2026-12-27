@@ -129,6 +129,8 @@ describe('scanTrees on a temporary tree', () => {
   put('packages/kit/probes/mock-measure.mjs', "K8s.connections.defaultScope('prod-eu');\n");
   put('packages/kit/node_modules/x/index.js', 'kubectl\n');
   put('packages/kit/dist/x.js', 'kubectl\n');
+  // What the API reports are built in, which a run of them leaves behind.
+  put('packages/kit/.tool-cache/api-extractor/kit.api.md', 'kubectl\n');
   put('packages/kit/src/notes.txt', 'kubectl\n');
   put('packages/omniviewdev-runtime/pages-v1/index.d.ts', 'export type PodProperties = unknown;\n');
   put('packages/omniviewdev-runtime/src/api.ts', 'export type PodProperties = unknown;\n');

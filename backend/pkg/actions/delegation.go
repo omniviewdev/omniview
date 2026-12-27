@@ -55,6 +55,8 @@ type Loan struct {
 	PluginName, OwnerName string
 	// ChosenKind is what the owner calls the type of the chosen object, empty where nothing was chosen.
 	ChosenKind string
+	// Reach is [access.Borrowed.Reach] of this run, as the owner writes each name.
+	Reach []string
 	// Check refuses a loan whose grant ended, or whose chosen object is gone or replaced. It is asked again as the grant for the
 	// call is made.
 	Check func() error
@@ -97,17 +99,29 @@ func (h *Hub) borrow(ctx context.Context, consumer string, descriptor sdkaction.
 	if chosen := chosenOf(ctx); chosen != nil {
 		reference = &chosen.Reference
 	}
+	// Its owner would say only that the connection is not started.
+	if host, ok := h.host.(interface{ ConnectionMoved(string, string) error }); ok {
+		if err := host.ConnectionMoved(descriptor.ConnectionOwner, connection); err != nil {
+			return ctx, err
+		}
+	}
 	loan, err := h.borrowing.Borrow(ctx, consumer, descriptor, connection, reference)
 	if err != nil {
 		return ctx, err
 	}
 	called := h.connectionName(descriptor.ConnectionOwner, connection)
+	var reach []string
+	for _, name := range loan.Reach {
+		if said := consentText(name, subjectLabelRunes); said != "" {
+			reach = append(reach, said)
+		}
+	}
 	return context.WithValue(loan.Context, loanKey{}, &lentRun{
 		check: loan.Check, record: recordedOwner{owner: descriptor.ConnectionOwner, connectionID: connection, connection: called},
 		kind: consentText(loan.ChosenKind, subjectLabelRunes),
 		plugins: access.Borrowed{
 			Asks: consentText(loan.PluginName, subjectLabelRunes), AsksID: consumer,
-			Owner: consentText(loan.OwnerName, subjectLabelRunes), OwnerID: descriptor.ConnectionOwner, Object: nil, Given: nil,
+			Owner: consentText(loan.OwnerName, subjectLabelRunes), OwnerID: descriptor.ConnectionOwner, Object: nil, Given: nil, Reach: reach,
 		},
 	}), nil
 }

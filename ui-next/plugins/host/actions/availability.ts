@@ -120,8 +120,23 @@ export function actionDisabledReason(
   return providerDisabledReason(availability, target.pluginID, access);
 }
 
+const judged = new WeakSet<ActionTargetV1>();
+
+/**
+ * A target whose conditions the HOST has just judged on a record it holds: what was left open is listed open only so. The window holds no record of it and judges none of its own. The rights arm is not touched.
+ * The mark is on this object alone: nothing that a page hands the window carries it.
+ */
+export function judgedTarget(target: ActionTargetV1): ActionTargetV1 {
+  judged.add(target);
+  return target;
+}
+
 /** `declared` is the plugin's own reason, already attributed: the sentence a failed condition shows. */
 function conditionReason(availability: ActionAvailability, target: ActionTargetV1, declared: string): string | undefined {
+  if (judged.has(target)) {
+    return undefined;
+  }
+
   const { reference, record } = target;
   if (!reference || !record || record.representation.id !== availability.representation ||
       !isMap(record.body) || !sameReference(reference, record.reference)) {

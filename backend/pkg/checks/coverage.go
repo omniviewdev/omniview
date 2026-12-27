@@ -21,22 +21,22 @@ type unknownCounts struct {
 	missing, forbidden, overBudget, unavailable, invalid uint64
 }
 
-// add counts one unknown evaluation. A reason that is not one of the five is counted as invalid: an unknown evaluation
-// is never dropped from the count.
-func (u *unknownCounts) add(reason check.Reason) {
+// of is the count of a reason. A reason that is not one of the five is counted as invalid: an unknown evaluation is never
+// dropped from the count.
+func (u *unknownCounts) of(reason check.Reason) *uint64 {
 	switch reason {
 	case check.ReasonMissing:
-		u.missing++
+		return &u.missing
 	case check.ReasonForbidden:
-		u.forbidden++
+		return &u.forbidden
 	case check.ReasonOverBudget:
-		u.overBudget++
+		return &u.overBudget
 	case check.ReasonUnavailable:
-		u.unavailable++
+		return &u.unavailable
 	case check.ReasonInvalid:
-		u.invalid++
+		return &u.invalid
 	default:
-		u.invalid++
+		return &u.invalid
 	}
 }
 
@@ -68,10 +68,37 @@ func (u unknownCounts) byReason() map[check.Reason]uint64 {
 type coverageRow struct {
 	typ, checkID                            string
 	fired, cleared, skipped, evidenceErrors uint64
-	unknown                                 unknownCounts
-	refused                                 []string
+	// unknown counts the evaluations that could not decide.
+	unknown uint64
+	refused []string
 	// first says no pass of the check over the type has ended.
 	first bool
+	// undecided are the objects that the check could not decide of when it last judged them, by their keys, each with why,
+	// and now counts them by it. A pass that begins keeps them: what it judges takes their places.
+	undecided map[string]check.Reason
+	now       unknownCounts
+}
+
+// cannot marks the object of key as one the check cannot decide of, for reason.
+func (row *coverageRow) cannot(key string, reason check.Reason) {
+	if was, ok := row.undecided[key]; ok {
+		if was == reason {
+			return
+		}
+		*row.now.of(was)--
+	} else if row.undecided == nil {
+		row.undecided = make(map[string]check.Reason)
+	}
+	row.undecided[strings.Clone(key)] = reason
+	*row.now.of(reason)++
+}
+
+// decided says that the check has nothing left undecided of the object of key, or that there is no such object.
+func (row *coverageRow) decided(key string) {
+	if reason, ok := row.undecided[key]; ok {
+		delete(row.undecided, key)
+		*row.now.of(reason)--
+	}
 }
 
 func newCoverageRow(typ, checkID string) *coverageRow {
@@ -83,20 +110,21 @@ func newCoverageRow(typ, checkID string) *coverageRow {
 
 // CoverageRow is what the engine did for one type of a connection and one check that targets it, since the latest pass
 // of that type and check began: the evaluations it made and how each ended, and the subjects it did not reach. The
-// changes that follow a pass add to the counts until the next pass starts them again, so a row says what was done and
-// how it ended, not how many subjects are in each state now.
+// changes that follow a pass add to the counts until the next pass starts them again, so these say what was done and
+// how it ended, not how many subjects are in each state now. Unknown alone does say that.
 type CoverageRow struct {
 	// Type is the type of the subjects.
 	Type string
 	// Check is the id of the check.
 	Check string
-	// Evaluated counts the evaluations. It is Fired, Cleared and every Unknown together.
+	// Evaluated counts the evaluations. It is Fired, Cleared and those that could not decide, together.
 	Evaluated uint64
 	// Fired counts the evaluations that fired.
 	Fired uint64
 	// Cleared counts the evaluations that cleared.
 	Cleared uint64
-	// Unknown counts the evaluations that could not decide, for each reason that was given. A reason with none is absent.
+	// Unknown counts the subjects that the check cannot decide of now, for each reason: those it could not when it last
+	// judged them, however long ago, and not those it has decided since or that are gone. A reason with none is absent.
 	Unknown map[check.Reason]uint64
 	// Skipped counts the subjects a pass did not reach because the check was over its budget.
 	Skipped uint64
@@ -135,7 +163,10 @@ func (s *Store) BeginPass(connection, typ, checkID string) {
 	p := s.partition(connection)
 	key := rowKey{typ: typ, checkID: checkID}
 	row := newCoverageRow(typ, checkID)
-	row.first = p.rows[key] == nil || p.rows[key].first
+	row.first = true
+	if was := p.rows[key]; was != nil {
+		row.first, row.undecided, row.now = was.first, was.undecided, was.now
+	}
 	p.rows[key] = row
 }
 
@@ -234,6 +265,45 @@ func (s *Store) Unlisted(connection, typ string, listed func(key string) bool) {
 	})
 }
 
+// undecidedUnlisted returns the objects of a type that some check cannot decide of and that listed does not name.
+func (s *Store) undecidedUnlisted(connection, typ string, listed func(key string) bool) []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	p := s.parts[connection]
+	if p == nil {
+		return nil
+	}
+	var keys []string
+	for of, row := range p.rows {
+		if of.typ != typ {
+			continue
+		}
+		for key := range row.undecided {
+			if !listed(key) {
+				keys = append(keys, key)
+			}
+		}
+	}
+	return keys
+}
+
+// Undecided counts the checks of a type that could not decide of the object of key when they last judged it.
+func (s *Store) Undecided(connection, typ, key string) int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	p := s.parts[connection]
+	if p == nil {
+		return 0
+	}
+	count := 0
+	for of, row := range p.rows {
+		if _, ok := row.undecided[key]; ok && of.typ == typ {
+			count++
+		}
+	}
+	return count
+}
+
 // Settle is told when the full pass that follows a relist of a type has ended. What the pass reached is confirmed or
 // resolved. What it did not reach stays stale.
 func (s *Store) Settle(connection, typ string) {
@@ -265,10 +335,10 @@ func (s *Store) Coverage(connection string) Coverage {
 		out.Rows = append(out.Rows, CoverageRow{
 			Type:           key.typ,
 			Check:          key.checkID,
-			Evaluated:      row.fired + row.cleared + row.unknown.total(),
+			Evaluated:      row.fired + row.cleared + row.unknown,
 			Fired:          row.fired,
 			Cleared:        row.cleared,
-			Unknown:        row.unknown.byReason(),
+			Unknown:        row.now.byReason(),
 			Skipped:        row.skipped,
 			EvidenceErrors: row.evidenceErrors,
 			Quarantined:    quarantined,

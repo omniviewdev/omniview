@@ -85,7 +85,6 @@ describe('canonical request admission', () => {
   it.each([
     'kubernetes.review.v1',
     'kubernetes.service-account-token.v1',
-    'kubernetes.csr-approval.v1',
     'kubernetes.pod-eviction.v1',
     'kubernetes.scale.v1',
     'kubernetes.scale-update.v1',

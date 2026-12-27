@@ -415,7 +415,7 @@ export function attachPanelTools({ plugins, connections, feed, problems, operati
 }
 
 /**
- * What the tool tabs carry: the Problems tab its count of errors (or a dot for warnings), the Operations tab a dot for an unread failure (ch16 S114). One object for the window: its `of` answers the model's own badge, which keeps its
+ * What the tool tabs carry: the Problems tab how many are open, the Operations tab a dot for an unread failure (ch16 S114). One object for the window: its `of` answers the model's own badge, which keeps its
  * identity while it says the same, and a tab is told whenever either model changes and renders when its own badge did.
  */
 export function badgesOf(problems: Pick<HostProblems, 'getSnapshot' | 'subscribe'>, operations: Operations): ToolBadges {

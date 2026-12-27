@@ -413,13 +413,13 @@ const PT_CONTROLS = {
   'ops-succeeded': /a task that finished is Succeeded in the Operations tool, with no progress and no dot/,
   'ops-dot': /a task that failed while Problems was on screen puts a dot on the Operations tab/,
   'ops-read': /the Operations tool clears the dot once it has shown the failure/,
-  'alert-fires': /a firing alert is a row of the Problems tool and a warning dot on its tab/,
+  'alert-fires': /a firing alert is a row of the Problems tool and counts on its tab, in the tone of a warning/,
   'alert-resolves': /a resolved alert leaves the Problems tool and its tab/,
   'keys-reach': /the keys choose the Problems tool and reach its table and the open button of a row/,
   'keys-open': /Enter on the open button of a Problems row opens the page of its plugin in a tab/,
   'conn-listed': /a connection that could not be reached is a row of Problems, with its words, its plugin and itself/,
   'conn-told': /the host told the window that a start it did not make failed, in its public words/,
-  'conn-count': /the tab of Problems counts the connection that could not be reached as one error/,
+  'conn-count': /the tab of Problems counts what the tool lists, the connection that could not be reached as the worst/,
   'conn-public': /none of the plugin's own words about the failure is anywhere in the window/,
   'conn-refused': /choosing the row of a connection that is still down asks the host again and opens no tab/,
   'conn-toast': /choosing the row of a connection that is still down tells the person in a sticky error toast/,
@@ -498,7 +498,7 @@ const PORTS_CONTROLS = {
   'pid-own': /the process the host names is the ports plugin's own/,
   'killed-row': /a forward whose plugin stopped says Ended and why/,
   'killed-stop': /the Stop of a forward whose plugin stopped is disabled with its reason/,
-  'killed-others': /Open in browser and Copy address of a forward whose plugin stopped are disabled/,
+  'killed-others': /a forward whose plugin stopped offers no Open in browser, and neither Start again nor Copy address can be pressed/,
   'killed-port': /the local port of a forward whose plugin stopped refuses a connection/,
   'route-quiet': /no route of the check failed/,
   'page-clean': /the whole scenario wrote no page error/,
@@ -1509,7 +1509,7 @@ async function checkPanel(page, base, engine) {
   assert.equal(await toggle.getAttribute('aria-pressed'), 'true', `${engine}: the toggle is pressed once it is open`);
   // The host's own tools come first: Terminal, which the panel opens on, then Logs, Ports, Problems and Operations (PF1: the Ports tool, order 25; PT1: the host's singleton tools Problems and Operations, orders 30 and 40); then one tool for each plugin that contributes, in the order of the rail and in the plugin's own words.
   const tools = page.getByRole('tablist', { name: 'Panel tools' }).getByRole('tab');
-  assert.deepEqual((await tools.allTextContents()).map((text) => text.trim()), ['Terminal', 'Logs', 'Ports', 'Problems 2', 'Operations', 'Streams', 'Streams copy'], `${engine}: the strip draws the host's Terminal, Logs, Ports, Problems (with the count of its two errors: this host's plugins that cannot load, by design) and Operations tools, then the tool of each plugin that contributes, in the order of the rail (the first plugin's, then the copy's)`);
+  assert.deepEqual((await tools.allTextContents()).map((text) => text.trim()), ['Terminal', 'Logs', 'Ports', 'Problems 2', 'Activity', 'Streams', 'Streams copy'], `${engine}: the strip draws the host's Terminal, Logs, Ports, Problems (with the count of its two errors: this host's plugins that cannot load, by design) and Operations tools, then the tool of each plugin that contributes, in the order of the rail (the first plugin's, then the copy's)`);
   assert.equal(await tools.first().getAttribute('aria-selected'), 'true', `${engine}: the Terminal tool is on screen`);
   await page.getByText('No terminals', { exact: true }).waitFor();
   await tools.nth(1).click();
@@ -1578,7 +1578,7 @@ async function checkPanelLate(page, base, engine) {
   const tools = page.getByRole('tablist', { name: 'Panel tools' }).getByRole('tab');
   const names = async () => (await tools.allTextContents()).map((text) => text.trim());
   // The copy is ready and the first plugin is not: the strip has the host's tools and the copy's.
-  await page.waitForFunction(() => [...document.querySelectorAll('[role=tablist][aria-label="Panel tools"] [role=tab]')].map((tab) => tab.textContent.trim()).join('|') === 'Terminal|Logs|Ports|Problems 2|Operations|Streams copy', null, { timeout: 30_000 });
+  await page.waitForFunction(() => [...document.querySelectorAll('[role=tablist][aria-label="Panel tools"] [role=tab]')].map((tab) => tab.textContent.trim()).join('|') === 'Terminal|Logs|Ports|Problems 2|Activity|Streams copy', null, { timeout: 30_000 });
   assert.equal(held.length > 0, true, `${engine}: the first plugin's bundle was asked for and is held`);
   // The person is on the copy's tool, with a stream open in it.
   await tools.nth(5).click();
@@ -1595,7 +1595,7 @@ async function checkPanelLate(page, base, engine) {
   released = true;
   for (const route of held.splice(0)) await route.continue();
   await page.waitForFunction(() => document.querySelectorAll('[role=tablist][aria-label="Panel tools"] [role=tab]').length === 7, null, { timeout: 30_000 });
-  assert.deepEqual(await names(), ['Terminal', 'Logs', 'Ports', 'Problems 2', 'Operations', 'Streams', 'Streams copy'], `${engine}: the first plugin took its place in the strip, in the order of the rail, though it finished after the copy`);
+  assert.deepEqual(await names(), ['Terminal', 'Logs', 'Ports', 'Problems 2', 'Activity', 'Streams', 'Streams copy'], `${engine}: the first plugin took its place in the strip, in the order of the rail, though it finished after the copy`);
   assert.equal(await tools.nth(6).getAttribute('aria-selected'), 'true', `${engine}: the copy's tool is still the one on screen`);
   assert.equal(await tools.nth(5).getAttribute('aria-selected'), 'false', `${engine}: and the tool that arrived did not take the panel`);
   assert.equal(await page.getByRole('tab', { name: 'stream-alpha', selected: true }).count(), 1, `${engine}: the stream is still the session on screen`);
@@ -1842,7 +1842,7 @@ async function checkPalette(page, base, engine) {
       'Command: Credentials, Window', // #977
       'Command: Data sources, Window',
       'Command: Dev plugins, Window', // #1011
-      'Command: Operations, Window', // #2045
+      'Command: Activity, Window', // #2045
       'Command: Relationships: show as Graph, Layout', 'Command: Data sources: show as Workbench, Layout', // #1963, #2015: one for each layout that is not on
     ],
     `${engine}: the other commands are the host's, and only those`,
@@ -3555,6 +3555,8 @@ async function checkPluginsPage(browser, engine, binary, work) {
     await target.keyboard.type('Plugins', { delay: 20 });
     const command = palette.getByRole('option', { name: 'Command: Plugins, Window' });
     await command.waitFor();
+    // Rows arrive as their sources answer, and the active one is only settled with the last.
+    await waitForPaletteResponse(palette);
     assert.equal(await command.getAttribute('aria-selected'), 'true', `${engine}: the command Plugins is the active row of the palette`);
     await target.keyboard.press('Enter');
     await palette.waitFor({ state: 'detached' });
@@ -3754,7 +3756,7 @@ async function checkPluginsPage(browser, engine, binary, work) {
         const mine = (await rowsOf(page)).find((entry) => entry.id === OK);
         assert.deepEqual({ state: mine.state, chip: mine.chip, sentence: mine.sentence, busy: mine.busy }, { state: 'running', chip: '', sentence: '', busy: false }, `${engine}: ${says} (the row)`);
         assert.equal(await page.locator('[data-pl-part="head-chip"]').innerText(), 'Running', `${engine}: ${says} (the header's chip says Running: the header always says the state, the list says nothing of a plugin that runs)`);
-        assert.equal(await lane(page), 'Seam Fixture is running The plugin is running. Its pages open as usual.', `${engine}: ${says} (the lane)`);
+        assert.equal(await lane(page), 'Seam Fixture is running', `${engine}: ${says} (the lane)`);
         assert.equal(await primary('Retry').count(), 0, `${engine}: ${says} (no Retry)`);
         assert.equal(await page.getByRole('button', { name: 'Reload', exact: true }).count(), 1, `${engine}: ${says} (Reload is there again)`);
       },
@@ -3856,6 +3858,8 @@ async function checkPluginsPage(browser, engine, binary, work) {
       },
     );
     assert.deepEqual(calls.slice(onCalls), [['SetPluginEnabled', DUP, true], ['ReloadPlugin', DUP]], `${engine}: Enable is two calls of the host: turn it on, then start it`);
+    // The rail is drawn apart from the row, and may follow it.
+    await waitUntil('the rail to list what the rows say', async () => JSON.stringify((await railOf(page)).map((entry) => entry.name)) === JSON.stringify(railFor(await rowsOf(page))), 15_000).catch(() => undefined);
     assert.deepEqual((await railOf(page)).map((entry) => entry.name), railFor(await rowsOf(page)), `${engine}: after Enable the rail lists the plugin again, as its row says`);
     assert.deepEqual((await railOf(second)).map((entry) => entry.name), ['Seam Fixture', 'Seam Fixture Copy'], `${engine}: and so does the second window's`);
 
@@ -5587,7 +5591,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
           id: tab.getAttribute('data-tab-id') ?? '',
           name: tab.getAttribute('aria-label') ?? (tab.textContent ?? '').trim(),
           text: (tab.textContent ?? '').trim(),
-          badge: badge === null ? 'none' : badge.getAttribute('data-kind') === 'dot' ? `dot ${badge.getAttribute('data-tone')}` : 'count',
+          badge: badge === null ? 'none' : `${badge.getAttribute('data-kind')} ${badge.getAttribute('data-tone')}`,
         };
       }),
     );
@@ -5601,10 +5605,11 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
   };
   // What the tool on screen lists: the rows of its table as a person reads them, its footer's count, and the words of its empty state.
   const regionOf = (name) => page.getByRole('region', { name, exact: true }).first();
-  // A problem that ended stays listed for a minute, its label ending "(resolving)": it is no longer counted on the tab, and the row and the footer still hold it.
+  // A problem that ended stays listed for a minute, its label ending "(resolving)": the row, the footer and the tab hold it for as long.
+  // What resolved is under a head of its own, a line with no severity, and is closed: it is no problem.
   const listedRows = async () =>
     regionOf('Problems')
-      .locator('tbody tr[data-ov-index]')
+      .locator('tbody tr[data-ov-index]:has([data-ov-role])')
       .evaluateAll((rows) =>
         rows.map((row) => {
           const cells = [...row.querySelectorAll('td')];
@@ -5628,9 +5633,19 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
     const count = (await listedRows()).length;
     return count === 1 ? '1 problem' : `${String(count)} problems`;
   };
+  /** What the tab of Problems has to say: the number of the footer, in the tone of the worst row. */
+  const tabCounts = async () => {
+    const rows = await listedRows();
+    if (rows.length === 0) {
+      return noProblems;
+    }
+
+    const worst = rows.some((row) => row.role === 'error') ? 'error' : 'warning';
+    return { name: `Problems ${await listedCount()}, worst: ${worst}`, text: `Problems ${String(rows.length)}`, badge: `count ${worst}` };
+  };
   /** The runs of the list, its headings left out. */
   const operationRows = async () =>
-    regionOf('Operations')
+    regionOf('Activity')
       .locator('tbody tr[data-ov-index]:has([data-run])')
       .evaluateAll((rows) =>
         rows.map((row) => {
@@ -5649,7 +5664,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
         }),
       );
   /** The headings of the list with their counts. */
-  const operationParts = async () => regionOf('Operations').locator('tbody tr[data-ov-index]:not(:has([data-run])) td:first-child').allTextContents();
+  const operationParts = async () => regionOf('Activity').locator('tbody tr[data-ov-index]:not(:has([data-run])) td:first-child').allTextContents();
   const footerOf = async () => (await page.locator('[data-shell-part="panelDeck"] [role="status"]').allInnerTexts()).join(' ').replace(/\s+/g, ' ').trim();
   const emptyWords = async () => (await page.locator('[data-shell-part="panelDeck"]').innerText()).split('\n').map((line) => line.trim()).filter((line) => line !== '');
   /** The row of Problems that says `label`: the person chooses it by its first cell, as a click on the row does. */
@@ -5707,14 +5722,14 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
 
     return trail;
   };
-  const reached = (trail, table) => trail.filter((stop) => stop === `tool: ${table.toLowerCase()}` || stop === `region: ${table}` || stop.startsWith('button: Open'));
+  const reached = (trail, table, tool = table.toLowerCase()) => trail.filter((stop) => stop === `tool: ${tool}` || stop === `region: ${table}` || stop.startsWith('button: Open'));
   // What each row says. The words are the producers' own (the plugin's title for an alert, the host's for a connection and for a plugin that stopped) and the host's for what it no longer knows.
   const notResponding = { label: 'Not responding', role: 'error', sentence: 'south: The source is unavailable.', source: 'Seam Connections', target: 'south', open: 'Open south' };
   const quota = { label: 'Quota almost used', role: 'attention', sentence: '', source: 'Seam Fixture', target: '—', open: 'Open Seam Fixture' };
   const stopped = { label: 'Stopped', role: 'error', sentence: `Seam Fixture: ${CRASHED}`, source: 'Seam Fixture', target: 'Seam Fixture', open: 'Open Seam Fixture' };
   const unconfirmed = { label: 'Not confirmed', role: 'attention', sentence: 'Quota almost used. Seam Fixture is not reporting, so it is not known whether this is still true.', source: 'Seam Fixture', target: '—', open: 'Open Seam Fixture' };
   const operation = (title, state, role, progress, bar) => ({ title, source: 'Seam Fixture', target: '', state, role, progress, bar, open: 'Open Seam Fixture' });
-  const nothing = { name: 'Operations', text: 'Operations', badge: 'none' };
+  const nothing = { name: 'Activity', text: 'Activity', badge: 'none' };
   const noProblems = { name: 'Problems', text: 'Problems', badge: 'none' };
   const stoppedNotice = page.getByRole('alert').filter({ hasText: "Couldn't load Seam Fixture" });
   /** The toasts of the window, which its notices layer draws as `toast` parts: the refusal of a choice is told in one, and the person closes it. */
@@ -5743,15 +5758,16 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
     await toggle.click();
     await page.locator('[data-shell-region="panel"]').waitFor({ state: 'visible' });
     await strip.getByRole('tab', { name: 'Streams', exact: true }).waitFor({ timeout: 30_000 });
-    assert.deepEqual((await toolsSay()).map((tool) => tool.name), ['Terminal', 'Logs', 'Ports', 'Problems', 'Operations', 'Streams'], `${engine}: the strip draws the host's five tools and the plugin's, none of them with a count or a dot in its name`);
+    assert.deepEqual((await toolsSay()).map((tool) => tool.name), ['Terminal', 'Logs', 'Ports', 'Problems', 'Activity', 'Streams'], `${engine}: the strip draws the host's five tools and the plugin's, none of them with a count or a dot in its name`);
     assert.deepEqual((await toolsSay()).map((tool) => tool.badge), ['none', 'none', 'none', 'none', 'none', 'none'], `${engine}: and no tab draws a badge`);
     assert.deepEqual(await records(), [], `${engine}: the host holds no activity record before a plugin reports anything`);
     await select('problems');
-    await waitUntil('the Problems tool to say that nothing is wrong', async () => (await emptyWords())[0] === 'No problems found', 10_000);
-    assert.deepEqual(await emptyWords(), ['No problems found'], `${engine}: with two healthy plugins the Problems tool says that none was found`);
+    // The two connections of the fixture were never started: nothing of them was looked at, so the tool claims nothing.
+    await waitUntil('the Problems tool to say that nothing is read', async () => (await emptyWords())[0] === 'Nothing is read', 10_000);
+    assert.deepEqual(await emptyWords(), ['Nothing is read'], `${engine}: with no connection read the Problems tool does not say that none was found`);
     await select('operations');
-    await waitUntil('the Operations tool to say that nothing runs', async () => (await emptyWords())[0] === 'No operations', 10_000);
-    assert.deepEqual(await emptyWords(), ['No operations'], `${engine}: and the Operations tool has no operation`);
+    await waitUntil('the Operations tool to say that nothing runs', async () => (await emptyWords())[0] === 'No activity', 10_000);
+    assert.deepEqual(await emptyWords(), ['No activity'], `${engine}: and the Operations tool has no operation`);
 
     // 2. A LONG OPERATION. A task of a plugin's process begins, is reported at 1 of 4 and at 3 of 4 items, and finishes. The Operations tool is on screen and its row follows each report of the plugin, in the plugin's own count and never one the window worked out;
     // a task that finished with no failure is Succeeded, has no progress left and leaves the tab with no dot (a success is not unread).
@@ -5805,12 +5821,12 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
     await afterwards(
       async () => {
         await say(OK, 'task finish t2 failed The rollout stopped');
-        await waitUntil('the Operations tab to carry the dot of an unread failure', async () => (await tabSays('operations')).name === 'Operations, 1 unread failure', 15_000);
+        await waitUntil('the Operations tab to carry the dot of an unread failure', async () => (await tabSays('operations')).name === 'Activity, 1 unread failure', 15_000);
       },
       [
         'ops-dot',
         async () => {
-          assert.deepEqual(await tabSays('operations'), { name: 'Operations, 1 unread failure', text: 'Operations', badge: 'dot error' }, `${engine}: a task that failed while Problems was on screen puts a dot on the Operations tab (the tab)`);
+          assert.deepEqual(await tabSays('operations'), { name: 'Activity, 1 unread failure', text: 'Activity', badge: 'dot error' }, `${engine}: a task that failed while Problems was on screen puts a dot on the Operations tab (the tab)`);
           assert.equal((await recordOf('Rolling out the release'))?.visibility.read, false, `${engine}: a task that failed while Problems was on screen puts a dot on the Operations tab (the host holds the record unread)`);
           assert.equal(called('MarkRead').length, 0, `${engine}: a task that failed while Problems was on screen puts a dot on the Operations tab (and nothing marked it read while the tool was not shown)`);
         },
@@ -5833,7 +5849,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
       ],
     );
 
-    // 4. ALERTS. A plugin's process reports an alert: it is a row of Problems and a warning dot on its tab while it fires, and when the plugin resolves it the row and the dot go. A second alert stays firing for what follows.
+    // 4. ALERTS. A plugin's process reports an alert: it is a row of Problems and counts on its tab while it fires, and when the plugin resolves it the row and the count go. A second alert stays firing for what follows.
     await select('problems');
     await afterwards(
       async () => {
@@ -5843,9 +5859,9 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
       [
         'alert-fires',
         async () => {
-          assert.deepEqual(await problemRows(), [{ label: 'Some groups are unavailable', role: 'attention', sentence: '', source: 'Seam Fixture', target: '—', open: 'Open Seam Fixture' }], `${engine}: a firing alert is a row of the Problems tool and a warning dot on its tab (the row)`);
-          assert.deepEqual(await tabSays('problems'), { name: 'Problems, 1 warning', text: 'Problems', badge: 'dot warning' }, `${engine}: a firing alert is a row of the Problems tool and a warning dot on its tab (the tab)`);
-          assert.equal(await footerOf(), '1 problem', `${engine}: a firing alert is a row of the Problems tool and a warning dot on its tab (the footer)`);
+          assert.deepEqual(await problemRows(), [{ label: 'Some groups are unavailable', role: 'attention', sentence: '', source: 'Seam Fixture', target: '—', open: 'Open Seam Fixture' }], `${engine}: a firing alert is a row of the Problems tool and counts on its tab, in the tone of a warning (the row)`);
+          assert.deepEqual(await tabSays('problems'), { name: 'Problems 1 problem, worst: warning', text: 'Problems 1', badge: 'count warning' }, `${engine}: a firing alert is a row of the Problems tool and counts on its tab, in the tone of a warning (the tab)`);
+          assert.equal(await footerOf(), '1 problem', `${engine}: a firing alert is a row of the Problems tool and counts on its tab, in the tone of a warning (the footer)`);
         },
       ],
     );
@@ -5859,7 +5875,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
         async () => {
           assert.deepEqual(await problemRows(), [], `${engine}: a resolved alert leaves the Problems tool and its tab (no problem is open)`);
           assert.deepEqual((await listedRows()).map((row) => row.label), ['Some groups are unavailable (resolving)'], `${engine}: a resolved alert leaves the Problems tool and its tab (the tool says that it is resolving)`);
-          assert.deepEqual(await tabSays('problems'), noProblems, `${engine}: a resolved alert leaves the Problems tool and its tab (the tab)`);
+          assert.deepEqual(await tabSays('problems'), await tabCounts(), `${engine}: a resolved alert leaves the Problems tool and its tab (the tab counts what the tool lists)`);
         },
       ],
     );
@@ -5871,7 +5887,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
     // row (a Tab stop: a row is not), where Enter opens the row's subject, the page of its plugin. First the Operations tool, then the Problems tool, each reached from the other.
     await toolTab('problems').focus();
     const operationsTrail = await keysTo('operations', 'ArrowRight');
-    assert.deepEqual(reached(operationsTrail, 'Operations'), ['tool: operations', 'region: Operations', 'button: Open Seam Fixture'], `${engine}: the Operations tool is reached with the keys: an arrow and Enter choose it, and the control key reaches its table and the open button of its first row (${JSON.stringify(operationsTrail)})`);
+    assert.deepEqual(reached(operationsTrail, 'Activity', 'operations'), ['tool: operations', 'region: Activity', 'button: Open Seam Fixture'], `${engine}: the Operations tool is reached with the keys: an arrow and Enter choose it, and the control key reaches its table and the open button of its first row (${JSON.stringify(operationsTrail)})`);
     await page.keyboard.press('Enter');
     await waitUntil('the page of the plugin to open in a tab', async () => (await openTabs()).length === 1, 15_000);
     assert.deepEqual(await openTabs(), [{ title: 'Items', name: 'Items', selected: true }], `${engine}: Enter on the open button of an Operations row opens the page of its plugin in a tab`);
@@ -5943,7 +5959,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
       await page.getByRole('radio', { name: 'All' }).focus();
       const forward = ['All', ...(await walk(nextControl))];
       assert.equal(new Set(forward).size, forward.length, `${engine}: the control key goes through the Operations tool once and out of it (${JSON.stringify(forward)})`);
-      assert.deepEqual(forward.filter((stop) => ['All', 'Search operations', 'Operations', 'run', 'Stop…', 'Open orders-api', 'Close'].includes(stop)), ['All', 'Search operations', 'Operations', 'run', 'Stop…', 'Open orders-api', 'Close'], `${engine}: and it reaches the filters, the list and each command of the operation that is shown (${JSON.stringify(forward)})`);
+      assert.deepEqual(forward.filter((stop) => ['All', 'Search activity', 'Activity', 'run', 'Stop…', 'Open orders-api', 'Close'].includes(stop)), ['All', 'Search activity', 'Activity', 'run', 'Stop…', 'Open orders-api', 'Close'], `${engine}: and it reaches the filters, the list and each command of the operation that is shown (${JSON.stringify(forward)})`);
       await page.getByRole('region', { name: 'Copying orders-api' }).getByRole('button', { name: 'Close' }).focus();
       const back = ['Close', ...(await walk(`Shift+${nextControl}`))];
       assert.deepEqual(back.slice(0, forward.length), [...forward].reverse(), `${engine}: with Shift it goes the same way back`);
@@ -5970,8 +5986,13 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
     await page.getByRole('button', { name: 'Stop Copying ledger-sync' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Stop' }).click();
     await waitUntil('both copies to be canceled', async () => (await operationRows()).filter((row) => row.state === 'Stopped').length === 2, 15_000);
+    // A stop that is no Disconnect is a loss, said by a line; the person's Disconnect, with its hold, takes the line away.
     await callBound(host.base, RESOURCE_SERVICE, 'StopConnection', CONNECTIONS_ID, NORTH_KEY);
     await select('problems');
+    // A line has no status, so it is none of the problem rows: it is read in the tool's words.
+    await waitUntil('a line for north, which was stopped and not disconnected', async () => (await emptyWords()).join('\n').includes('Not seen since'), 15_000);
+    await callBound(host.base, RESOURCE_SERVICE, 'DisconnectConnection', CONNECTIONS_ID, NORTH_KEY, false);
+    await waitUntil('the line for north to go with the Disconnect', async () => !(await emptyWords()).join('\n').includes('Not seen since'), 15_000);
     assert.deepEqual(await problemRows(), [quota], `${engine}: choosing a row of Problems does not take the row away: it is true until the plugin says it is not`);
 
     // 6. A CONNECTION THAT DOES NOT ANSWER, STARTED BY NO WINDOW. The check starts south as an operator of the host would, with a call of its own while the file says `unreachable-path` (not the window's call, and the request of no page: the allow-list of failed requests does not see it).
@@ -5983,18 +6004,20 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
     const toldFrom = statusFrames.length;
     let refused;
     const TOLD = 'the host told the window that a start it did not make failed, in its public words';
+    const heardOfSouth = () => statusFrames.slice(toldFrom).filter((frame) => frame.data?.connectionID === SOUTH_KEY);
     await afterwards(
       async () => {
         refused = await tryBound(host.base, RESOURCE_SERVICE, 'StartConnection', CONNECTIONS_ID, SOUTH_KEY);
-        await waitUntil('the window to be told that the start failed', () => statusFrames.length > toldFrom, 15_000);
+        await waitUntil('the window to be told that the start failed', () => heardOfSouth().some((frame) => frame.data.status === 'FAILED'), 15_000);
       },
       [
         'conn-told',
         async () => {
-          const heard = statusFrames.slice(toldFrom).filter((frame) => frame.data?.connectionID === SOUTH_KEY);
+          const heard = heardOfSouth();
           const held = await southState();
           assert.equal(refused?.status, 422, `${engine}: ${TOLD} (the host refused the start the check made)`);
-          assert.deepEqual(heard.map((frame) => ({ ...frame.data, error: publicOf(frame.data.error) })), [{ pluginID: CONNECTIONS_ID, connectionID: SOUTH_KEY, status: 'FAILED', name: 'south', error: SOUTH_PUBLIC_ERROR }], `${engine}: ${TOLD} (one event, for south, FAILED, with the error in the host's public form)`);
+          assert.deepEqual(heard.map((frame) => frame.data.status), ['PENDING', 'FAILED'], `${engine}: ${TOLD} (one start: it is told when it begins, and once when it failed)`);
+          assert.deepEqual({ ...heard[1].data, error: publicOf(heard[1].data.error) }, { pluginID: CONNECTIONS_ID, connectionID: SOUTH_KEY, status: 'FAILED', name: 'south', error: SOUTH_PUBLIC_ERROR }, `${engine}: ${TOLD} (of south, with the error in the host's public form)`);
           assert.equal(held?.readiness, 'FAILED', `${engine}: ${TOLD} (the host's list says south is FAILED)`);
           assert.deepEqual(publicOf(held?.readinessError), SOUTH_PUBLIC_ERROR, `${engine}: ${TOLD} (and the list carries the same error)`);
           assert.deepEqual(called('ConnectConnection'), [], `${engine}: ${TOLD} (the window made no start)`);
@@ -6018,9 +6041,16 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
       [
         'conn-count',
         async () => {
-          assert.deepEqual(await tabSays('problems'), { name: 'Problems 1 error', text: 'Problems 1', badge: 'count' }, `${engine}: the tab of Problems counts the connection that could not be reached as one error: the alert is a warning`);
+          assert.deepEqual(await tabSays('problems'), await tabCounts(), `${engine}: the tab of Problems counts what the tool lists, the connection that could not be reached as the worst`);
         },
-        ...falsify(() => toolTab('problems'), 'aria-label', 'Problems, 1 warning', 'Problems 1 error'),
+        async () => toolTab('problems').evaluate((tab) => {
+          tab.setAttribute('data-was', tab.getAttribute('aria-label'));
+          tab.setAttribute('aria-label', 'Problems 1 problem, worst: warning');
+        }),
+        async () => toolTab('problems').evaluate((tab) => {
+          tab.setAttribute('aria-label', tab.getAttribute('data-was'));
+          tab.removeAttribute('data-was');
+        }),
       ],
       [
         'conn-public',
@@ -6103,7 +6133,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
         'stopped-listed',
         async () => {
           assert.deepEqual((await problemRows()).filter((row) => row.role === 'error'), [notResponding, stopped], `${engine}: a plugin whose process was killed is a row of Problems and counts as an error on its tab (the errors: the connection's and the plugin's, by their plugins' names)`);
-          assert.deepEqual(await tabSays('problems'), { name: 'Problems 2 errors', text: 'Problems 2', badge: 'count' }, `${engine}: a plugin whose process was killed is a row of Problems and counts as an error on its tab (the tab counts two errors)`);
+          assert.deepEqual(await tabSays('problems'), await tabCounts(), `${engine}: a plugin whose process was killed is a row of Problems and counts as an error on its tab (the tab counts what the tool lists)`);
           assert.equal(await footerOf(), await listedCount(), `${engine}: a plugin whose process was killed is a row of Problems and counts as an error on its tab (the footer)`);
         },
         ...falsify(() => faceOf('Stopped'), 'data-ov-role', 'healthy', stopped.role),
@@ -6118,7 +6148,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
       [
         'ops-unknown-dot',
         async () => {
-          assert.deepEqual(await tabSays('operations'), { name: 'Operations, 1 unread warning', text: 'Operations', badge: 'dot warning' }, `${engine}: a task that was running when its plugin stopped puts a warning dot on the Operations tab`);
+          assert.deepEqual(await tabSays('operations'), { name: 'Activity, 1 unread warning', text: 'Activity', badge: 'dot warning' }, `${engine}: a task that was running when its plugin stopped puts a warning dot on the Operations tab`);
         },
         ...falsify(() => toolTab('operations').locator('[data-shell-part="toolBadge"]'), 'data-tone', 'error', 'warning'),
       ],
@@ -6178,7 +6208,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
         'recovered',
         async () => {
           assert.deepEqual(await problemRows(), [notResponding, unconfirmed], `${engine}: after Retry the plugin runs again and leaves Problems (the rows: the connection's, and the alert, still not confirmed)`);
-          assert.deepEqual(await tabSays('problems'), { name: 'Problems 1 error', text: 'Problems 1', badge: 'count' }, `${engine}: after Retry the plugin runs again and leaves Problems (the tab counts the connection's error alone)`);
+          assert.deepEqual(await tabSays('problems'), await tabCounts(), `${engine}: after Retry the plugin runs again and leaves Problems (the tab counts what the tool lists)`);
           assert.deepEqual(called('RetryFailedPlugin').map((call) => call.args), [[OK]], `${engine}: after Retry the plugin runs again and leaves Problems (one retry, asked of the host)`);
           assert.deepEqual((await openTabs()).map((tab) => tab.title), ['Items'], `${engine}: after Retry the plugin runs again and leaves Problems (its page is in the tab)`);
         },
@@ -6222,12 +6252,12 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
 
     // 10b. A MESSAGE. What the process tells is a row of the Operations tool under the plugin's name, in its own words and nothing drawn of its markup; the tab and the bell say the same of it, until the row was in sight.
     await say(OK, 'message tell error <b>Feed closed</b> | No answer <a href=x>in time</a>');
-    await waitUntil('the Operations tab to carry the dot of a message', async () => (await tabSays('operations')).name === 'Operations, 1 unread error', 15_000);
+    await waitUntil('the Operations tab to carry the dot of a message', async () => (await tabSays('operations')).name === 'Activity, 1 unread error', 15_000);
     const bell = page.locator('[data-notices-part="bell"]');
     assert.match(await bell.getAttribute('aria-label'), /1 error/, `${engine}: the bell counts the message that the tool counts`);
     await select('operations');
-    await waitUntil('the Operations tool to list the message', async () => (await regionOf('Operations').getByText('<b>Feed closed</b>', { exact: true }).count()) === 1, 15_000);
-    const messageRow = regionOf('Operations').locator('tr', { hasText: '<b>Feed closed</b>' });
+    await waitUntil('the Operations tool to list the message', async () => (await regionOf('Activity').getByText('<b>Feed closed</b>', { exact: true }).count()) === 1, 15_000);
+    const messageRow = regionOf('Activity').locator('tr', { hasText: '<b>Feed closed</b>' });
     const said = await messageRow.innerText();
     for (const part of ['Seam Fixture', 'Error', 'No answer <a href=x>in time</a>']) assert.ok(said.includes(part), `${engine}: a message is a row with its plugin, its state and its own words (${part}): ${said}`);
     // As the audit gateway asks: it learns of the message, and of none of its words.
@@ -6261,7 +6291,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
         'conn-cleared',
         async () => {
           assert.deepEqual(await problemRows(), [], `${engine}: a connection that answers again leaves the Problems tool and its count (no problem is open)`);
-          assert.deepEqual(await tabSays('problems'), noProblems, `${engine}: a connection that answers again leaves the Problems tool and its count (the tab)`);
+          assert.deepEqual(await tabSays('problems'), await tabCounts(), `${engine}: a connection that answers again leaves the Problems tool and its count (the tab counts what the tool lists)`);
         },
         async () => {
           await regionOf('Problems').locator('tbody').evaluate((body) => {
@@ -6277,6 +6307,14 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
         },
       ],
     );
+
+    // With both connections read, and once the rows that are clearing have gone, the tool says that none was found, and no more.
+    // north was disconnected above: only a person's Connect starts it again.
+    await callBound(host.base, RESOURCE_SERVICE, 'ConnectConnection', CONNECTIONS_ID, NORTH_KEY);
+    await select('problems');
+    await waitUntil('the Problems tool to say that nothing is wrong', async () => (await emptyWords()).join('\n').includes('No problems found'), 150_000);
+    assert.equal((await emptyWords()).join('\n').includes('connections read'), false, `${engine}: with every connection read the sentence stands alone`);
+    assert.equal((await emptyWords()).join('\n').includes('Nothing is read'), false, `${engine}: and nothing says that nothing is read`);
 
     // 12. NOTHING WENT WRONG THAT THE SCENARIO DID NOT MAKE. No page error and no console error (the browser's own line for a refused request is the allow-list's business), and every process the host named is gone when the host is. The control plants an error
     // of its own, told apart by the words it carries, waits for THAT one and takes away only it: an error the page wrote before, or while the control waited, stays in `errors`, and the check that follows fails on it.
@@ -7596,6 +7634,8 @@ async function settingsPopups(c) {
   let hidden;
   let inside;
   const paint = async (covered) => {
+    // In the middle of its page: a row at the foot draws its tooltip mostly past the sheet, where there is nothing of the sheet to be painted over.
+    await reset.evaluate((button) => button.scrollIntoView({ block: 'center' }));
     await reset.hover();
     await page.waitForFunction((selector) => document.querySelector(selector)?.matches(':popover-open') === true, tipSelector, { timeout: 10_000 });
     facts = await tip.evaluate((element) => {
@@ -13658,7 +13698,7 @@ function takeOut(list, item) {
  * error, the plugin's process still runs, the page answers a press within two seconds and one more forward is refused with the cap's words; Stop all of them returns the host's list to what it was, every local port of the burst refuses a connection and a new forward starts again. With the panel hidden the tool holds no handler of the
  * host's events, and a forward started then shows it again. Then the plugin's process is killed by the pid the host names (its binary loses its execute bit, so that the host's recovery cannot start it again; the signal is a precondition that no control perturbs and no SEAM_REMOVE leaves out: after the binary lost its execute bit (the
  * reading does not depend on it) the host names the pid again, with the start identity it had and the binary this run installed, and nothing is awaited between that reading and the signal): the host finds it on its next health check (up to 30 s) and the row says Stopped and `Its plugin stopped.`, its Stop is disabled with that reason and a
- * press asks the host nothing, Open in browser and Copy address are disabled (the forward must be running), and its local port refuses a connection. After the host has gone every local port the scenario saw a forward on refuses a connection (`listener-left`).
+ * press asks the host nothing, there is no Open in browser, Start again and Copy address are disabled, and its local port refuses a connection. After the host has gone every local port the scenario saw a forward on refuses a connection (`listener-left`).
  * Every negative control of this scenario is made here, in turn, when SEAM_CONTROL asks (`withControls`; PORTS_CONTROLS). No assertion waits for a time but one: each waits for the state it reads (a call the check holds, an event of the host, a row, a count of frames drawn), and `forward-gesture` waits for the time that an activation lapses in, which is what it asserts. What the check itself fails at is the
  * scenario's: no request fails in the phase (the phase's own guard, whose control is `runtime-4xx`), no route of the check fails (`route-quiet`: a held call that cannot be let go is kept with the engine's own error, and its wait and its release say it), and the page raises no error but the one a reload makes of
  * a call it cuts (`page-clean`: from the call of the reload to the commit of the new document, and only a message that says a call was cut; an error at any other time is the scenario's, whatever it says).
@@ -14955,16 +14995,16 @@ async function checkPorts(browser, engine, binary, work) {
         assert.deepEqual(said, [{ disabled: true, reason: 'Its plugin stopped.' }, 0], `${engine}: the Stop of a forward whose plugin stopped is disabled with its reason, and a press asks the host nothing (${JSON.stringify(said)})`);
       },
     );
-    const openEnabled = attributeFault(rowButton(id3, 'open'), 'aria-disabled', null);
+    const againEnabled = attributeFault(rowButton(id3, 'again'), 'aria-disabled', null);
     await asserting(
       'killed-others',
-      openEnabled.perturb,
-      openEnabled.undo,
+      againEnabled.perturb,
+      againEnabled.undo,
       async () => {
         const [row] = await rowsNow();
-        const said = [row?.open, row?.copy];
-        const disabled = { disabled: true, reason: 'The forward must be running.' };
-        assert.deepEqual(said, [disabled, disabled], `${engine}: Open in browser and Copy address of a forward whose plugin stopped are disabled: the forward must be running (${JSON.stringify(said)})`);
+        // An ended forward has nothing to open (#2150): Start again stands where Open in browser stood.
+        const said = [row?.open, await rowButton(id3, 'again').getAttribute('aria-disabled'), row?.copy];
+        assert.deepEqual(said, [null, 'true', { disabled: true, reason: 'The forward must be running.' }], `${engine}: a forward whose plugin stopped offers no Open in browser, and neither Start again nor Copy address can be pressed (${JSON.stringify(said)})`);
       },
     );
     await asserting(
@@ -17070,7 +17110,7 @@ async function checkRename(browser, engine, binary, work) {
       connectionRow.undo,
       async () => says(`${engine}: the palette's row of the connection says the name the person gave it, with the plugin and the state it is in`, async () => rowOf(page, NORTH_KEY).getAttribute('aria-label'), `Connection: ${PERSON}, Seam Connections · Connected`),
     );
-    assert.deepEqual(said, [`Connection: ${PERSON}, Seam Connections · Connected`, `Tab: Items, ${PERSON}`, `Tab: Overview, ${PERSON}`], `${engine}: the palette's rows of the connection and of its two tabs say the name, and none says the name the source gave it (the landing is no page of a connection, so the palette offers no page of one)`);
+    assert.deepEqual(said, [`Connection: Disconnect ${PERSON}, Seam Connections · Connected`, `Connection: ${PERSON}, Seam Connections · Connected`, `Tab: Items, ${PERSON}`, `Tab: Overview, ${PERSON}`], `${engine}: the palette's rows of the connection, of its disconnect and of its two tabs say the name, and none says the name the source gave it (the landing is no page of a connection, so the palette offers no page of one)`);
     await closePalette(page);
     assert.deepEqual(await hostSays(), hostNames(PERSON, 'CONNECTED', 'DISCONNECTED'), `${engine}: the host's own list says the name, and a rename of a connection that is connected leaves it connected`);
 
@@ -17106,7 +17146,8 @@ async function checkRename(browser, engine, binary, work) {
     await page.keyboard.press('Enter');
     const picker = page.locator('[data-ov-scope-picker="popup"]');
     await picker.getByRole('combobox', { name: 'Connections' }).waitFor();
-    assert.deepEqual(await picker.getByRole('option').evaluateAll((options) => options.map((option) => option.querySelector('[data-ov-clip]')?.textContent ?? '')), [PERSON, 'south'], `${engine}: the picker of the connections lists the renamed connection by its name`);
+    assert.deepEqual(await picker.locator('[role="option"]:not([data-ov-scope-picker="action"])').evaluateAll((options) => options.map((option) => option.querySelector('[data-ov-clip]')?.textContent ?? '')), [PERSON, 'south'], `${engine}: the picker of the connections lists the renamed connection by its name`);
+    assert.deepEqual((await picker.locator('[data-ov-scope-picker="action"]').allTextContents()).map((words) => words.trim()), [`Disconnect ${PERSON}`], `${engine}: and its Disconnect row says the name`);
     await page.keyboard.press('Escape');
     await openPalette(page);
     await palette(page).getByRole('option').first().waitFor({ timeout: 15_000 });
@@ -17661,7 +17702,7 @@ async function checkActivityReconnect(browser, getHost, engine) {
     /** The row the Operations tool lists for the check's task: its title and the state it says, or nothing. */
     const rowOfTask = async () => {
       const rows = await page
-        .getByRole('region', { name: 'Operations', exact: true })
+        .getByRole('region', { name: 'Activity', exact: true })
         .first()
         .locator('tbody tr[data-ov-index]')
         .evaluateAll((trs) =>

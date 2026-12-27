@@ -5,6 +5,7 @@ import { keyOf, nameOf } from '../model';
 import type { Routes, Snapshot } from '../reader';
 import type { Binding, Claim, Target } from '../types';
 import styles from './UsedBy.module.css';
+import { sharedWords } from '../words';
 
 // The connections that can read a source, which of them do, and where each of them reads each signal from. A binding tells the source's plugin of a connection's resources, so the host asks a person before it adds one; removing one takes reach
 // away at once, with the values saved with it, so the page asks. Nothing is shown as bound or chosen until the list says so.
@@ -146,7 +147,7 @@ export function UsedBy({ snapshot, provider, datasource, connections, busy, refu
     <SectionCard title="Used by" count={used}>
       <Stack gap={8} pad={12}>
         {refused === undefined ? null : <Notice tone="error" live="alert">{refused}</Notice>}
-        {readers.length === 0 ? <Text tone="muted">No connection can read it.</Text> : null}
+        {readers.length === 0 ? <Text tone="muted">No connection can read it.</Text> : <Text as="p" variant="caption" tone="muted">{sharedWords(nameOf(snapshot.providers.find((each) => each.pluginId === provider.plugin)?.name ?? provider.plugin), 'a ticked connection')}</Text>}
         {readers.length < SEARCH_FROM ? null : <SearchField label="Search connections" value={search} count={needle === '' ? undefined : `${String(shown.length)} of ${String(readers.length)}`} onValueChange={setSearch} />}
         {needle !== '' && shown.length === 0 ? <Text tone="muted">{`No connection matches \u201c${nameOf(search.trim())}\u201d.`}</Text> : null}
         {shown.map((about) => {

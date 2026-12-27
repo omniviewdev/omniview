@@ -132,3 +132,40 @@ func TestOnlyWhatAPluginListsItselfClaimsAFormerID(t *testing.T) {
 		"mine":             {ID: "mine"},
 	}, identities())
 }
+
+// A list that failed says nothing about which connections the plugin has: the policy of agents keeps deciding by those that
+// the host listed last, until a list succeeds.
+func TestIdentitiesStandWhileTheLastListFailed(t *testing.T) {
+	for name, fail := range map[string]func(*testing.T, *controller, *mockProvider, *pluginState){
+		"a load": func(t *testing.T, ctrl *controller, provider *mockProvider, _ *pluginState) {
+			provider.LoadConnectionsFunc = func(context.Context) ([]types.Connection, error) { return nil, errors.New("no") }
+			_, err := ctrl.LoadConnections(testInvocationContext(), "plugin")
+			require.Error(t, err)
+		},
+		"a watched refresh": func(t *testing.T, ctrl *controller, provider *mockProvider, generation *pluginState) {
+			provider.ListConnectionsFunc = func(context.Context) ([]types.Connection, error) { return nil, errors.New("no") }
+			_, err := ctrl.refreshWatchedConnections(testInvocationContext(), "plugin", provider, generation)
+			require.Error(t, err)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctrl, _ := newTestControllerWithEmitter(t)
+			listed := []types.Connection{profileTestConnection("beta", "B"), profileTestConnection("alpha", "A")}
+			provider := connectionOverlayTestProvider(listed...)
+			provider.LoadConnectionsFunc = func(context.Context) ([]types.Connection, error) { return listed, nil }
+			registerMockPlugin(ctrl, "plugin", provider)
+			ctx := testInvocationContext()
+			_, err := ctrl.LoadConnections(ctx, "plugin")
+			require.NoError(t, err)
+			before, err := ctrl.ListConnectionIdentities(ctx)
+			require.NoError(t, err)
+			require.Len(t, before["plugin"], 2)
+
+			fail(t, ctrl, provider, ctrl.plugins["plugin"])
+
+			after, err := ctrl.ListConnectionIdentities(ctx)
+			require.NoError(t, err)
+			assert.ElementsMatch(t, before["plugin"], after["plugin"])
+		})
+	}
+}

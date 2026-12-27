@@ -225,8 +225,8 @@ func TestAReplacementOfTheSourcesOfARunningConnectionStopsItFirstAndAttachesUnde
 	for _, event := range h.statusEvents() {
 		told = append(told, event.Status)
 	}
-	require.Equal(t, []string{"CONNECTED", "CONNECTED", "DISCONNECTED", "CONNECTED"}, told,
-		"the windows are told what the stop told them for any other stop")
+	require.Equal(t, []string{"CONNECTED", "PENDING", "CONNECTED"}, told,
+		"the windows are told that its client is gone, as at any other stop, and that it is being started")
 	requireNoStartFailures(t, h.ctrl, "after a start that stopped the connection first")
 	state := h.binds.CredentialSourcesAttachment(failurePlugin, "c1", h.lifecycleEpoch("c1"))
 	require.Equal(t, CredentialAttachmentCurrent, state, "and the set that was attached is the connection's now")
@@ -399,7 +399,7 @@ func TestTheStopOfAStartIsTheStopOfStopConnection(t *testing.T) {
 	require.Equal(t, []string{"retire c1", "stop c1"}, ownCalls, "the cancellation hook runs before the provider is asked, as it does for any stop")
 	require.Equal(t, ownCalls, startCalls)
 	require.Equal(t, []string{"DISCONNECTED"}, ownTold)
-	require.Equal(t, []string{"DISCONNECTED", "CONNECTED"}, startTold, "the stop, and then the start that went on")
+	require.Equal(t, []string{"PENDING", "CONNECTED"}, startTold, "the stop, and then the start that went on")
 	require.True(t, own.LastRefresh.IsZero())
 	require.False(t, started.LastRefresh.IsZero(), "the start that went on connected the connection again")
 }

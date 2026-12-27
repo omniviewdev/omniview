@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CoverageRow } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import type { Row } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import { CoveredChecks } from '../../../page/coveredChecks';
+import { LateSections } from '../../../page/lateSections';
 import type { OpenSubject } from '../../../shell/panel/subject';
 import { createHostProblems } from '../problems/store';
 import { fakeProblemsService } from '../problems/testing';
@@ -359,3 +360,23 @@ describe('the findings of the object on a detail page', () => {
   });
 });
 
+describe('what stands under the findings', () => {
+  it.each([
+    ['there is something to say', [row()]],
+    ['there is nothing to say', []],
+  ])('is shown once the section has its first read, where %s', async (_, rows) => {
+    const findings = fakeFindingService();
+    findings.ofResources(rows);
+    const problems = createHostProblems(fakeProblemsService(findings).api, (plugin) => plugin, () => undefined);
+    problems.attach();
+    render(
+      <LateSections>
+        <FindingsSlot host={problems} subject={SUBJECT} open={vi.fn<OpenSubject>()} showProblems={() => undefined} />
+        <div data-late=""><p>under them</p></div>
+      </LateSections>,
+    );
+    expect(screen.getByText('under them').closest('[data-waiting] [data-late]')).not.toBeNull();
+    await settle();
+    expect(screen.getByText('under them').closest('[data-waiting] [data-late]')).toBeNull();
+  });
+});

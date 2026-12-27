@@ -55,7 +55,7 @@ const uiNextRoot = uiFlavour === 'next' && !process.env.VITEST ? path.join(__dir
 const managedKit = uiNextRoot && selectedRoots && ownedViteCacheDirectory &&
   process.env.OMNIVIEW_VITE_FEEDBACK && process.env.OMNIVIEW_KIT_HMR === '1';
 // The kit's editor lazy entry resolves its workers and styles next to the built package, not .vite/deps.
-const nextAssets = uiNextRoot ? ['@omniviewdev/kit', '@omniviewdev/kit/examples'] : [];
+const nextAssets = uiNextRoot ? ['@omniviewdev/kit', '@omniviewdev/kit/cells', '@omniviewdev/kit/examples'] : [];
 const buildOutputDirectory = process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY || 'dist';
 // The Wails plugin resolves this specifier from the root in the dev server but from the working
 // directory in a build, so it cannot be relative while the root moves into ui-next/.

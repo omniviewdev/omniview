@@ -122,7 +122,7 @@ func TestNativeDeleteBatchConfirmsOneExactSetAndRecordsPartialOutcome(t *testing
 	require.Equal(t, "resource-delete", confirmation.Stage)
 	require.Equal(t, "omniview/resource.delete.v1", confirmation.Target.Action)
 	require.Empty(t, confirmation.Target.Object)
-	require.Equal(t, &access.Subject{Name: "3 resources", Kind: "Fixture Pod", Meta: "conn-1"}, confirmation.Subject)
+	require.Equal(t, &access.Subject{Name: "3 Fixture Pods", Kind: "Fixture Pod", Meta: "conn-1"}, confirmation.Subject)
 	require.NotContains(t, confirmation.ArgumentsJSON, "never render an entire source body")
 	var display struct {
 		Targets []struct {
@@ -176,7 +176,8 @@ func TestNativeDeleteBatchConfirmsOneExactSetAndRecordsPartialOutcome(t *testing
 	require.NotEmpty(t, requestID)
 	for _, record := range activity.Snapshot().Records {
 		if record.Source.Resource != nil && record.Source.Resource.Reference.Address.ID == "two" {
-			require.Contains(t, record.Presentation.Message, "The delete reply was lost.")
+			require.Contains(t, record.Presentation.Message, "It is not known whether this was deleted. The delete reply was lost.")
+			require.NotContains(t, record.Presentation.Message, "outcome is unknown")
 			require.Contains(t, record.Presentation.Message, requestID)
 			return
 		}

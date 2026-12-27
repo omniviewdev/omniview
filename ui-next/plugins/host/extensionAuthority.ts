@@ -1,10 +1,11 @@
 import type { FilledBy } from './actions/filled';
 import type { ChosenObject } from '../../../packages/omniviewdev-runtime/src/action/hostTypes';
 import type { ShownReading } from '../../../packages/omniviewdev-runtime/src/resource/v2/shown';
-import { HOST_GENERATION, HOST_OWNER, isExtensionOwnerId, isPlacementOf, PLACEMENTS, placementTakes, type Connected } from '@omniviewdev/runtime/internal/extensions-v2';
+import { HOST_GENERATION, HOST_OWNER, isExtensionOwnerId, isPlacementOf, PLACEMENTS, placementTakes, type Connected, type Selector } from '@omniviewdev/runtime/internal/extensions-v2';
 import {
   prepareExtensionSource, type DeclaredExtensionPoint, type ExtensionOffer,
   type ExtensionSource, type PreparedEdge, type PreparedPoint, type PreparedSource,
+  type SourceMark,
 } from './extensionContract';
 import { holdsLink, wantsOf, type LinkedAnswer, type LinkedUse, type LinkedWant } from './extensionLinked';
 import { matchesExtension, projectExtension, sameInput, type ExtensionInput, type ProjectionRule } from './extensionProjection';
@@ -17,7 +18,7 @@ import { ExtensionDiagnostics, recordKey, tell, type ExtensionNames } from './ex
 import { actionOf, commandActionOf, contributedOffers, declaredPoints, linkedOfferOf, pluginOf, type ContributedOffer, type DeclaredPoint, type OfferAction, type PointPlacement, opensLinked } from './extensionDeclarations';
 
 export type { ExtensionSource, DeclaredExtensionPoint } from './extensionContract';
-export type { Arrangement };
+export type { Arrangement, Selector };
 
 type ExtensionPair = { readonly point: string; readonly offer: string };
 
@@ -146,6 +147,8 @@ export type CatalogueEntry = {
   readonly brief?: Brief;
   /** What decides whether it applies where its point is placed (`kind equals Thing and manager equals tools`); absent for an offer that applies wherever the point is. An active extension that has it shows only where it holds. */
   readonly when?: string;
+  /** The types that each `type` and `serves` test of its condition names: a test holds for any of its own. Absent where there is no such test. */
+  readonly selectors?: ReadonlyArray<readonly Selector[]>;
 };
 export type CataloguePoint = {
   readonly point: string;
@@ -254,6 +257,7 @@ function isForeground(offer: ExtensionOffer): boolean {
   switch (offer.kind) {
     case 'section':
     case 'item':
+    case 'cell':
       return false;
     case 'view':
       return true;
@@ -734,6 +738,11 @@ export class ExtensionAuthority {
     return source && { name: nameOf(source), ...(source.row.version ? { version: said(source.row.version) } : {}), generation: source.row.generation, dev: source.row.dev === true };
   }
 
+  /** What the manifest of a source says it is drawn by. */
+  sourceMark(id: string): SourceMark | undefined {
+    return this.#sources.get(id)?.row.mark;
+  }
+
   /** The host started with every extension turned off by `OMNIVIEW_DISABLE_UI_EXTENSIONS`, which wins over the switches: it publishes no source at all. */
   startupOverride(): boolean {
     return this.#startupOff;
@@ -935,10 +944,15 @@ export class ExtensionAuthority {
     }
   }
 
-  eligible(token: ExtensionPlacement, menuScreen?: MenuScreen): readonly ExtensionBinding[] {
+  /** `first`: offers that take their places before the others, as those on screen do (`lease.kept`). */
+  eligible(token: ExtensionPlacement, menuScreen?: MenuScreen, first?: readonly string[]): readonly ExtensionBinding[] {
     const lease = this.#leases.get(token);
     if (!lease || (menuScreen && !isPlacementOf('menu', lease.outlet.placement))) {
       return NO_BINDINGS;
+    }
+
+    if (first) {
+      lease.kept = first;
     }
 
     const snapshot = this.#snapshot(token.point);
@@ -957,6 +971,16 @@ export class ExtensionAuthority {
     const lease = this.#leases.get(token);
     const row = lease && this.#snapshot(token.point).rows.get(offer);
     return row && !this.#hidden(lease, offer) ? this.#unshown(lease, row) : undefined;
+  }
+
+  /** Whether anything offered at a point could hold at an outlet: an offer that a `type` test already rules out there is not one. What a connection serves and what a resource is labelled are not asked. */
+  mayHold(point: string, outlet: Pick<ExtensionOutlet, 'owner' | 'connection' | 'context'>): boolean {
+    return this.#snapshot(point).list.some(({ peer, rule }) => peer.edge.rules?.unshown(rule.when, outlet, this.#served) !== 'away');
+  }
+
+  /** Whether the window knows what every running plugin offers: the switches are told and no manifest is still being read. */
+  read(): boolean {
+    return this.#switches !== undefined && ![...this.#sources.values()].some(source => source.pending !== undefined);
   }
 
   /** How often a person asked to have read again what could not be read, and how often the followers were to be loaded again for it. */
@@ -1356,6 +1380,11 @@ export class ExtensionAuthority {
 
     const weak = linkedOfferOf(row.binding.declaration)?.includeWeak === true;
     return (test) => {
+      // A list is at no one resource: its rows are asked one by one (`contributedColumns.tsx`).
+      if (test.label !== undefined && lease.outlet.placement === 'list-column') {
+        return true;
+      }
+
       if (test.linked !== undefined) {
         // An item that opens what is linked reads the links when its menu is shown, and lists nothing where there are none.
         return opensLinked(row.binding.declaration) || holdsLink(this.linkedAnswer(lease.outlet.visit, row.binding), test.linked, weak, test.of);
@@ -1870,7 +1899,8 @@ export class ExtensionAuthority {
     const action = actionOf(declared);
     // What decides whether it applies: its own condition and, where its contributor's limit can leave it out, that fewer than the limit of the offers before it hold.
     const when = [peer.edge.when, limited ?? ''].filter(part => part !== '').join(' and ');
-    return { point, offer, label: said(declared.label), ...(version ? { version } : {}), ...(action ? { action } : {}), state, sentence, ...(brief === undefined ? {} : { brief }), ...(when === '' ? {} : { when }) };
+    const selectors = (peer.edge.edge.when ?? []).flatMap(test => [test.type ?? test.serves ?? []]).filter(named => named.length > 0);
+    return { point, offer, label: said(declared.label), ...(version ? { version } : {}), ...(action ? { action } : {}), state, sentence, ...(brief === undefined ? {} : { brief }), ...(when === '' ? {} : { when }), ...(selectors.length === 0 ? {} : { selectors }) };
   }
 
   /** Why an offer is not considered: a person turned it off, or all of them. Nothing for one that is on, and for every one while the switches are not known: no row is made then, and the catalogue lists none. */
@@ -1951,8 +1981,8 @@ export class ExtensionAuthority {
       const where = `${owner} › ${said(declaration.label)}`;
       const edges = this.#edges.get(point) ?? new Map<string, Offered>();
       const considered = new Map<Source, LimitOffered[]>();
-      // The cards of a resource are many plugins' at one place, so the limit of the whole place is said of them too.
-      const placed: LimitOffered[] | undefined = declaration.placement === 'resource-section' ? [] : undefined;
+      // The cards of a resource and the columns of a list are many plugins' at one place, so the limit of the whole place is said of them too.
+      const placed: LimitOffered[] | undefined = declaration.placement === 'resource-section' || declaration.placement === 'list-column' ? [] : undefined;
       const entries: CatalogueEntry[] = [];
       // The host's order and no one person's: the catalogue is made for no one place.
       for (const name of this.#inHostOrder(edges)) {
@@ -1976,6 +2006,10 @@ export class ExtensionAuthority {
           state = 'waiting';
           sentence = `${who} is waiting for ${owner} to finish loading its pages.`;
           brief = { problem: 'It is waiting for the owner to finish loading its pages.' };
+        } else if (declaration.placement === 'resource-panel' || declaration.placement === 'connection-panel') {
+          state = 'waiting';
+          sentence = `${who} is waiting: Omniview does not draw panels yet.`;
+          brief = { problem: 'Omniview does not draw panels yet.' };
         } else if (snapshot.limited.has(name)) {
           state = 'over';
           const { edgeWindow } = PLACEMENTS[declaration.placement].caps;
@@ -2018,7 +2052,7 @@ export class ExtensionAuthority {
             state = 'failed';
             sentence = failure.sentence;
             brief = { problem: `It failed: ${failure.message}` };
-          } else if (placed && here.when?.length && (edges.size > surface || [...edges.values()].filter(other => other.source === peer.source).length > limit)) {
+          } else if (declaration.placement === 'resource-section' && here.when?.length && (edges.size > surface || [...edges.values()].filter(other => other.source === peer.source).length > limit)) {
             // It can come to apply once the page is full, and a card on screen keeps its place.
             limited = `the page has room when it comes to apply: a page shows at most ${String(surface)} cards, ${String(limit)} of one plugin, and keeps those on screen`;
           } else if (crowd) {

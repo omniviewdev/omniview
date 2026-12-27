@@ -1,5 +1,5 @@
 import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, focusEntry, followedMenu, latestMenuItems, resolveColumns, useMenu, withheldMenuItems, usePendingVisible, PENDING_DELAY_MS, PENDING_FADE_MS, type CollectionFooterProps, type DataTableColumn, type DataTableLayout, type DataTableRowButtons, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode, type RefObject, lazy, Suspense } from 'react';
+import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode, type RefObject, lazy, Suspense } from 'react';
 import { cleanText } from '../shell/core/fields/text';
 import { fitsUtf8, isPlainObject } from '../shell/core/tabs/json';
 import { LIMITS } from '../shell/core/tabs/types';
@@ -7,11 +7,12 @@ import type { ListFilterCatalog, ListFilterDefinition, ListFilterSource, ListPag
 import { useColumnLayout, useColumnLayoutUnreadable, type ColumnLayoutBinding } from './columnLayout';
 import { chooserColumns, ColumnsSeat, ColumnsSeatContext, columnsReason, OfferedButtonsContext, type ColumnsSeatState } from './ColumnsSeat';
 import { beforeCommands, useFieldColumns } from './fieldColumns';
-import type { LinkedColumns } from './linkedColumns';
+import { laned, laneFirst, type LinkedColumns } from './linkedColumns';
 import { FilterDock } from './FilterDock';
 import { allowedKeyMode, FilterListToolbar, type ListFilterHintFault } from './FilterListToolbar';
 import { keepFilter, keepSearch, keptFilter, keptSearch } from './kept';
 import { FailureTrace } from './FailureTrace';
+import { SignInContext, useReadAfterLogin, withSignIn } from './signIn';
 import styles from './ListPage.module.css';
 import type { RowButtonsSeatProps } from './RowButtonsSeat';
 import { pageButtons } from './pageButtons';
@@ -19,7 +20,7 @@ import type { OfferedRowButton } from './rowButtons';
 import { unplaced } from './unplaced';
 import { ListSummary } from './ListSummary';
 import { filterListSummaryCoverage, hasSummary, listSummaryCoverage, type SummaryCoverage } from './summaryCoverage';
-import { clearListFilterMemory, compileListFilter, EMPTY_LIST_FILTER, listFilterValueLabel, matchListFilter, prepareListFilterMemory, restoreListFilterMemory, type AppliedListFilter, type ListFilterMemoryChange } from './listFilters';
+import { clearListFilterMemory, compileListFilter, EMPTY_LIST_FILTER, keepTaken, takenFilter, listFilterValueLabel, matchListFilter, prepareListFilterMemory, restoreListFilterMemory, type AppliedListFilter, type ListFilterMemoryChange } from './listFilters';
 import type { PageMemory } from './memory';
 import type { OfferedAction } from './offered';
 import { refreshReason } from './refresh';
@@ -57,6 +58,8 @@ type ListMenus<TRow> = {
   readonly selectionHint?: readonly OfferedAction[] | undefined;
   /** Host-only: `data-*` of the table's region, for what marks a place on it (the overlay of the places plugins extend). */
   readonly tableData?: Readonly<Record<`data-${string}`, string | undefined>> | undefined;
+  /** Host-only: which rows the table has mounted (`DataTableProps.onDrawnRows`). */
+  readonly onDrawnRows?: ((keys: readonly string[]) => void) | undefined;
   /** Host-only: the row a person activated (a click on it), for a page that shows it elsewhere, such as a detail beside the list. Rows are no Tab stop, so a page that gives this has a control in the row for the keyboard. */
   readonly onRowActivate?: ((row: TRow) => void) | undefined;
   /** Host-only: the ready row and its key from a table focus or press. The host owns the lifetime of this evidence. */
@@ -170,6 +173,8 @@ type FilterListProps<TRow> = ListShellProps<TRow> & {
   readonly source: ListFilterSource<TRow>;
   /** The host's owner/page identity, independent of the source's acquisition context. */
   readonly ownerKey?: string | undefined;
+  /** What the page's route asks the list to show (`askedListFilter`): applied once for a visit, as a filter the person sees and can clear. */
+  readonly asked?: string | undefined;
   /** Host-only: retain the legacy scope through tab remounts without serializing a migration. */
   readonly legacyFilterScope?: ((kept: unknown) => LegacyFilterScope | undefined) | undefined;
 };
@@ -197,6 +202,8 @@ export function ListPage<TRow>(props: ListPageProps<TRow>) {
   return props.kind === 'filter-list' ? <FilterList {...props} /> : <LegacyList {...props} />;
 }
 
+const outOfDate = (title: string): string => `${title} may be out of date. Showing the last results received. Refresh to update.`;
+
 function LegacyList<TRow>({ definition, source, memory, summary, searchable = true, ...shell }: LegacyListProps<TRow>) {
   const [opened] = useState(() => memory?.read());
   const search = useSearchDraft(SEARCH_DELAY_MS, {
@@ -222,6 +229,9 @@ function LegacyList<TRow>({ definition, source, memory, summary, searchable = tr
     focusList(event.currentTarget);
   };
 
+  // A read that failed beside its rows leaves them as the last that was read: the page says so, and nothing is done to them until a read answers.
+  const old = source.state.kind === 'failed' && source.rows.length > 0;
+
   return (
     <ListLayout
       {...shell}
@@ -230,9 +240,11 @@ function LegacyList<TRow>({ definition, source, memory, summary, searchable = tr
       memory={memory}
       opened={opened}
       rows={view.rows}
-      actionRows={source.rows}
+      actionRows={old ? undefined : source.rows}
       state={view.state}
-      footer={view.footer}
+      stale={old ? { label: outOfDate(definition.title) } : undefined}
+      staleReply={old}
+      footer={old && view.footer !== undefined ? { ...view.footer, status: { text: 'Load failed' } } : view.footer}
       lead={summaryLead(summary, definition, listSummaryCoverage(source), source.rows.length)}
       settled={source.complete && source.state.kind === 'ready'}
       appliedText={text}
@@ -263,7 +275,7 @@ function LegacyList<TRow>({ definition, source, memory, summary, searchable = tr
   );
 }
 
-function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFilterScope, memory, summary, ...shell }: FilterListProps<TRow>) {
+function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFilterScope, memory, asked, summary, ...shell }: FilterListProps<TRow>) {
   const [opened] = useState(() => memory?.read());
   const [remembered, setRemembered] = useState(opened);
   const [customPins, setCustomPins] = useState<readonly string[] | undefined>(() => {
@@ -284,32 +296,44 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
   const readable = access === 'readable' && replied;
   const retained = access === 'stale' && replied;
   const scope = useMemo(() => readable || retained ? JSON.stringify([ownerKey, contextKey]) : undefined, [readable, retained, ownerKey, contextKey]);
+  // A person's filter is of this list in its connection, which `ownerKey` names, and another choice of what is read of it is the same list: it is held under that name. The source's key says what is read
+  // now, and binds what may be done with the rows.
+  const holder = scope === undefined ? undefined : ownerKey ?? 'list';
   const [rejectedAuthority, setRejectedAuthority] = useState<{ readonly scope: string; readonly reason: 'context' | 'incompatible' }>();
   const catalog = definition.filters;
   const pinned = useMemo(() => customPins === undefined
     ? catalog.pinned ?? (catalog.primary === undefined ? NO_PINS : [catalog.primary])
     : customPins.filter((id, index) => customPins.indexOf(id) === index && catalog.fields.some((field) => field.id === id)),
   [catalog, customPins]);
-  const restored = useMemo(() => scope === undefined ? undefined : restoreListFilterMemory(remembered, catalog, scope), [remembered, catalog, scope]);
+  // What the route asks the list to show is taken as soon as the rows have a scope to hold a filter in.
+  const taken = takenFilter(remembered, asked, catalog, holder);
+  if (taken !== undefined) {
+    setRemembered(taken);
+  }
+
+  useLayoutEffect(() => {
+    keepTaken(memory, remembered, asked);
+  }, [asked, memory, remembered]);
+  const restored = useMemo(() => holder === undefined ? undefined : restoreListFilterMemory(remembered, catalog, holder), [remembered, catalog, holder]);
   const legacy = restored?.kind === 'ready' && restored.legacy === true;
   const binding = useMemo(() => legacy ? legacyFilterScope?.(remembered) : undefined, [legacy, legacyFilterScope, remembered]);
   const heldLegacyScope = useSyncExternalStore(binding?.subscribe ?? NO_LEGACY_SCOPE.subscribe, binding?.getSnapshot ?? NO_LEGACY_SCOPE.getSnapshot);
   // Only a committed readable view may claim legacy criteria that no previous visit bound.
   useLayoutEffect(() => {
-    if (binding !== undefined && readable && scope !== undefined && heldLegacyScope === undefined) {
-      binding.bind(scope);
+    if (binding !== undefined && readable && holder !== undefined && heldLegacyScope === undefined) {
+      binding.bind(holder);
     }
-  }, [binding, readable, scope, heldLegacyScope]);
+  }, [binding, readable, holder, heldLegacyScope]);
   // A standalone page without a tab store only needs a render-derived binding for its own lifetime.
-  if (legacy && binding === undefined && localLegacyScope === undefined && readable && scope !== undefined) {
-    setLocalLegacyScope(scope);
+  if (legacy && binding === undefined && localLegacyScope === undefined && readable && holder !== undefined) {
+    setLocalLegacyScope(holder);
   }
 
   const legacyScope = binding === undefined ? localLegacyScope : heldLegacyScope;
   const authorityRefusal = rejectedAuthority !== undefined && rejectedAuthority.scope === scope ? rejectedAuthority.reason : undefined;
   const refusal = authorityRefusal ?? (restored?.kind === 'unavailable' ? restored.reason
-    : legacy && legacyScope !== undefined && legacyScope !== scope ? 'context' : undefined);
-  const query = restored?.kind === 'ready' && (!legacy || legacyScope === scope) ? restored.query : undefined;
+    : legacy && legacyScope !== undefined && legacyScope !== holder ? 'context' : undefined);
+  const query = restored?.kind === 'ready' && (!legacy || legacyScope === holder) ? restored.query : undefined;
   const clauses = query?.clauses;
   const selectable = shell.selection !== undefined;
   const appliedFilter = useMemo(() => !selectable || clauses === undefined || clauses.length === 0 ? null : JSON.stringify(clauses), [selectable, clauses]);
@@ -393,16 +417,16 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
       }
     }
 
-    setRejectedAuthority({ scope: context, reason: accepted.reason });
+    setRejectedAuthority({ scope: scope ?? context, reason: accepted.reason });
     return false;
   };
 
   // Read at the point of a write to preserve sort, scroll and other members changed since mount.
-  const commit = scope === undefined ? undefined : (next: AppliedListFilter) => {
+  const commit = holder === undefined ? undefined : (next: AppliedListFilter) => {
     const current = memory === undefined ? remembered : memory.read();
-    const result = prepareListFilterMemory(current, catalog, scope, next);
+    const result = prepareListFilterMemory(current, catalog, holder, next);
     if (result.kind === 'rejected' && result.reason === 'invalid') {
-      verifyAuthority(current, scope);
+      verifyAuthority(current, holder);
     }
 
     return save(result);
@@ -414,7 +438,7 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
     }
 
     const current = memory === undefined ? remembered : memory.read();
-    if (scope === undefined || !verifyAuthority(current, scope)) {
+    if (holder === undefined || !verifyAuthority(current, holder)) {
       return 'Some saved filters are no longer available.';
     }
 
@@ -498,7 +522,7 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
     : `${String(shown.length)} of ${String(rows.length)}${match?.coverage !== 'complete' || match.unavailable ? ' loaded' : ''}`;
   // The mark is for rows that are on screen, none of them for an empty reply. With nothing to keep, or beside a failure that is the page's body, there is nothing out of date to point at: the page says so itself.
   const stale = access === 'stale' && shown !== undefined && state.kind !== 'error'
-    ? { label: `${definition.title} may be out of date. Showing the last results received. Refresh to update.` }
+    ? { label: outOfDate(definition.title) }
     : undefined;
   const list = (
     <ListLayout
@@ -527,8 +551,8 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
           setToolbarSeat(seat => ({ ...seat, n: seat.n + 1 }));
         }
       }}
-      verifyFilter={scope === undefined || actionRows === undefined || (!selectable && shell.withMenus === undefined) ? undefined
-        : () => verifyAuthority(memory === undefined ? remembered : memory.read(), scope)}
+      verifyFilter={holder === undefined || actionRows === undefined || (!selectable && shell.withMenus === undefined) ? undefined
+        : () => verifyAuthority(memory === undefined ? remembered : memory.read(), holder)}
       refreshAvailability={access === 'denied' ? 'denied' : refusal !== undefined ? 'blocked'
         : failure?.retry !== undefined || access === 'readable' || access === 'stale' ? 'allowed' : 'unavailable'}
       toolbar={refusal !== undefined || keyRevoked || (scope !== undefined && (query === undefined || plan === undefined || commit === undefined)) || (scope === undefined && state.kind !== 'loading') ? undefined : (
@@ -610,21 +634,21 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
   const { settled, actionRows, ...collection }: typeof given = skeleton && given.state.kind !== 'loading'
     ? { ...given, state: LOADING, settled: false, actionRows: undefined } : given;
   // The person's layout for this list's scope: the page is drawn again only when THAT scope's content changes. It decides which columns are drawn, and so which sort can be in force.
-  const { layout, onLayoutChange } = useColumnLayout(columnLayout);
+  const { layout, onLayoutChange, names } = useColumnLayout(columnLayout);
   // The columns the table declares are the page's own and the field columns the layout names (built from their ids: no key is listed for them, and none is for a patch of the rows). `fields.available` is the
   // Columns chooser's way to ask which keys the rows hold: one pass over the rows when it is called, never for a render.
   const fields = useFieldColumns(definition.columns, catalog, layout, source.rows);
   const [chosenSort, setChosenSort] = useState<DataTableSort | undefined>(() => keptSort(fields.columns, opened));
   // What the Columns command in the toolbar lane reads (it is drawn by the lane, which is made before the columns are known): the table's columns, the person's layout, and the keys the rows could offer, asked only when the command opens.
   const unreadable = useColumnLayoutUnreadable(columnLayout);
-  const columns = useMemo(() => beforeCommands(fields.columns, linked?.columns(layout) ?? []), [fields.columns, linked, layout]);
+  const columns = useMemo(() => laneFirst(beforeCommands(fields.columns, linked?.columns(layout) ?? [])), [fields.columns, linked, layout]);
   const listed = useMemo(() => chooserColumns(columns, definition.columns, catalog), [columns, definition.columns, catalog]);
   const offered = fields.available;
   // The chooser lists an offered column once, however many times it is declared or offered.
   const available = useCallback(() => [...offered().columns.map(({ id, key, group }) => ({ id, header: key, group })), ...(linked?.offered() ?? [])], [offered, linked]);
   const seat = useMemo<ColumnsSeatState | undefined>(
-    () => (columnLayout === undefined ? undefined : { columns: listed, layout, onLayoutChange, available, reason: onLayoutChange === undefined ? columnsReason(unreadable) : undefined }),
-    [columnLayout, listed, layout, onLayoutChange, available, unreadable],
+    () => (columnLayout === undefined ? undefined : { columns: listed, layout, onLayoutChange, available, names, reason: onLayoutChange === undefined ? columnsReason(unreadable) : undefined }),
+    [columnLayout, listed, layout, onLayoutChange, available, names, unreadable],
   );
   const page = useRef<HTMLDivElement>(null);
   // Rows on screen that nothing vouches for (a stale reply's last rows): the table is there, so the list restores its scroll and records it as it does for a readable one.
@@ -633,10 +657,12 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
   const availability = collection.compact === true ? (actionRows === undefined && !kept ? 'suspended' : 'readable') : undefined;
   const scroll = useScrollMemory({ root: page, memory, opened, label: definition.title, settled, availability });
   // The sort the person chose stays in the page's state and memory while its column is hidden, and is in force again when the column is shown: only a column that is drawn can be the one the rows are sorted by.
-  const sort = sortInForce(resolveColumns(fields.columns, layout), chosenSort, definition.defaultSort);
+  const sort = sortInForce(resolveColumns(columns, layout), chosenSort, definition.defaultSort);
   // The list's Refresh reads the linked columns again with the rows.
   const { refresh: readRows } = source;
   const refresh = useMemo(() => linked?.refreshing(readRows) ?? readRows, [linked, readRows]);
+  const signIn = useContext(SignInContext);
+  useReadAfterLogin(signIn, source.state, refresh);
   const feedback = useRefreshFeedback({
     title: definition.title, refresh,
     // A list that is still stale when the felt time ends was not brought up to date: it is not acknowledged as updated.
@@ -646,12 +672,12 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
   });
   const failedRefresh = feedback.operation?.state === 'failed';
   const recovery = collection.compact === true && collection.state.kind === 'error' ? collection.state.onRetry : undefined;
-  // Keep the native button focused during handoff. A terminal denial cannot start or retry a refresh. A list whose reply is stale can always ask again, whatever it draws (rows kept, an empty state, a skeleton, the failure): only the person's own refresh under way holds
-  // the command, so that being stale, and what the source reports of it (`refreshing`, loading), is never a reason against the one command that ends it.
-  const disabledReason = refreshAvailability === 'denied' ? 'Access denied'
-    : (asks ? refreshReason(feedback.felt, false) : refreshReason(feedback.felt || source.refreshing, source.state.kind === 'loading' || (collection.compact === true && collection.state.kind === 'loading')))
-      ?? (refreshAvailability === 'blocked' || (refreshAvailability === 'unavailable' && !failedRefresh) ? 'Data is unavailable' : undefined);
-  const showFeedback = refreshAvailability === 'allowed' || (refreshAvailability === 'unavailable' && (feedback.felt || failedRefresh));
+  // Keep the native button focused during handoff. A list whose reply is stale, or that was refused, can always ask again, whatever it draws (rows kept, an empty state, a skeleton, the failure): only the person's own refresh under way holds the command, so that
+  // being stale or refused, and what the source reports of it (`refreshing`, loading), is never a reason against the one command that ends it. A right given back is told to nobody, and nothing here asks again by itself.
+  const disabledReason = (asks || refreshAvailability === 'denied' ? refreshReason(feedback.felt, false)
+    : refreshReason(feedback.felt || source.refreshing, source.state.kind === 'loading' || (collection.compact === true && collection.state.kind === 'loading')))
+    ?? (refreshAvailability === 'blocked' || (refreshAvailability === 'unavailable' && !failedRefresh) ? 'Data is unavailable' : undefined);
+  const showFeedback = refreshAvailability === 'allowed' || (refreshAvailability !== 'blocked' && (feedback.felt || failedRefresh));
   const staleSaid = useStaleAnnouncement(collection.stale);
   const utility: PageHeaderCommands['utility'] = {
     id: 'refresh',
@@ -684,7 +710,7 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
     <ListCollection
       {...collection}
       {...menus}
-      diagnostics={source.state.kind === 'failed' && source.state.traceId !== undefined
+      diagnostics={source.state.kind === 'failed' && signIn?.title === undefined && source.state.traceId !== undefined
         ? <FailureTrace key={source.state.traceId} traceId={source.state.traceId} message={collection.state.kind === 'error' ? undefined : source.state.message} />
         : undefined}
       definition={definition}
@@ -723,9 +749,10 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
 
 function ListCollection<TRow>({
   definition, rows, actionRows, scope, revoked, onShowAll, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
-  state, commands, operation, stale, sort, onSortChange, columns, layout, onLayoutChange, columnsSlot, quickFilters, toolbar, footer, compact, lead, diagnostics, extendRowMenu, offeredRowButtons, extendMenu, menuRevision, tableData, onRowActivate, onRowFocus, onSelected, selectionHint, onCopyValue, onRowMenuNotice,
+  state, commands, operation, stale, sort, onSortChange, columns, layout, onLayoutChange, columnsSlot, quickFilters, toolbar, footer, compact, lead, diagnostics, extendRowMenu, offeredRowButtons, extendMenu, menuRevision, tableData, onRowActivate, onRowFocus, onSelected, selectionHint, onCopyValue, onRowMenuNotice, onDrawnRows,
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
+  const signIn = useContext(SignInContext);
   const menuScope = actionRows === undefined ? undefined : scope;
   const hasOptions = options !== undefined && actionRows !== undefined;
   const enabled = hasOptions && options.actions.length !== 0;
@@ -793,10 +820,16 @@ function ListCollection<TRow>({
   // The column is the table's: where the page shows no table (a failure) there is none to keep. While the rows load the table is drawn with its header, so the column is there.
   const selection = drawn && state.kind !== 'error' ? {
     selected: selected.checked,
+    view,
     label: (row: TRow) => `Select ${rowName(definition.rowLabel, row) ?? identityName(nameColumn, row) ?? definition.nouns.one}`,
     onToggle: (row: TRow) => {
       if (canSelect()) {
         selected.toggle(row);
+      }
+    },
+    onRange: (some: readonly TRow[], checked: boolean) => {
+      if (canSelect()) {
+        selected.set(some, checked);
       }
     },
     all: allState === undefined ? undefined : {
@@ -1026,8 +1059,9 @@ function ListCollection<TRow>({
         rows,
         getRowKey,
         columns,
-        layout,
+        layout: laned(layout, columns[0]?.id),
         onLayoutChange,
+        onDrawnRows,
         lines: definition.lines,
         rowGlyph: definition.rowGlyph,
         sort,
@@ -1049,18 +1083,20 @@ function ListCollection<TRow>({
       }}
       footer={{
         ...(footer ?? HIDDEN_COUNT), noun: definition.nouns.one, plural: definition.nouns.other, selection: selectionFooter,
-        status: footer?.status ?? (selectionStatus === undefined ? undefined : {
-          text: selectionStatus,
-          // One press drops the search and the filters that keep selected rows out of sight.
-          action: selectionStatus !== hiddenReason || (appliedText === '' && appliedFilter === null) || onShowAll === undefined ? undefined : { label: 'Show', onSelect: (event: MouseEvent<HTMLElement>) => {
-            // The command leaves with the sentence. The rows that it brings back take the focus, so that the next key is theirs: an Escape in the search would be the search's.
-            focusRows(event.currentTarget.closest('[data-ov-view]'));
-            onShowAll();
-          } },
-        }),
+        // Rows that are there stay while the login is not done, and say so quietly. Beside a refused one they are read again only after a sign-in.
+        status: signIn?.title !== undefined && state.kind === 'ready' ? { text: signIn.title, busy: true }
+          : signIn !== undefined && stale !== undefined ? { text: 'Load failed', action: { label: signIn.label, onSelect: signIn.onSelect } } : footer?.status ?? (selectionStatus === undefined ? undefined : {
+            text: selectionStatus,
+            // One press drops the search and the filters that keep selected rows out of sight.
+            action: selectionStatus !== hiddenReason || (appliedText === '' && appliedFilter === null) || onShowAll === undefined ? undefined : { label: 'Show', onSelect: (event: MouseEvent<HTMLElement>) => {
+              // The command leaves with the sentence. The rows that it brings back take the focus, so that the next key is theirs: an Escape in the search would be the search's.
+              focusRows(event.currentTarget.closest('[data-ov-view]'));
+              onShowAll();
+            } },
+          }),
       }}
       hideFooter={footer === undefined}
-      state={state}
+      state={withSignIn(state, signIn)}
     />
     {chosen === undefined ? null : (
       <Suspense fallback={null}>

@@ -112,7 +112,9 @@ type subscription struct {
 type taskCancellation struct {
 	run         func() error
 	caller      invocation.Principal
-	actionState string // Nonempty only for a native attempt's process-local grant.
+	actionState string // Nonempty only for a process-local grant: of a native attempt, or of an agent's write.
+	// ofHost says that no window started the run: each window of the host stops it, by a question that the host asks.
+	ofHost bool
 }
 
 type activityStore interface {
@@ -135,7 +137,11 @@ type Service struct {
 	// stopWaits are the questions of stops that are open in a window of the host's.
 	stopWaits map[*stopWait]struct{}
 	// asking holds the tasks whose question is open, each with the id of its question.
-	asking      map[string]string
+	asking map[string]string
+	// refusals names the runs that the provider refused before anything of them was reported. In memory only: the window that started one is told while it waits.
+	refusals map[string]bool
+	// turns holds the place of each of those questions in the line.
+	turns       map[string]uint64
 	emit        func(string, Change)
 	loadFailure *LoadFailure
 	stopping    bool
@@ -149,6 +155,12 @@ type Service struct {
 	hostWindows invocation.HostWindows
 	// alertsChanged is told of each change of an alert, see [Service.OnAlertsChange]. It is read under mu.
 	alertsChanged func()
+	// runsChanged is told of each change of a run that [Service.AwayRuns] may show, see [Service.OnRunsChange], and awaySince is from when on
+	// the system tells of those, see [Service.HoldNotices].
+	runsChanged func()
+	awaySince   time.Time
+	// toOpen is what a window is to open: see [Service.AskToOpen].
+	toOpen *askedToOpen
 
 	// runs are the details of activities by record ID, held apart from the records: see takeRunLocked. runsWrite orders the writes of
 	// their file and is taken before mu.
@@ -216,6 +228,7 @@ func NewService(root *appstate.ScopedRoot, emit func(string, Change), options ..
 		runs:          map[string]heldRun{},
 		runRevision:   uint64(time.Now().UnixMicro()), // Above that of every earlier host.
 		asking:        map[string]string{},
+		refusals:      map[string]bool{},
 		told:          map[[sha256.Size]byte]toldMessage{},
 		repeats:       map[string]repeated{},
 		pages:         map[string]string{},
@@ -456,6 +469,9 @@ func (s *Service) publishLocked(removed []string, records ...*storedRecord) {
 	s.endStopWaitsLocked()
 	if s.alertsChanged != nil && (len(removed) > 0 || slices.ContainsFunc(records, func(v *storedRecord) bool { return v.Record.Alert != nil })) {
 		s.alertsChanged()
+	}
+	if len(removed) > 0 || slices.ContainsFunc(records, func(v *storedRecord) bool { return v.Record.Task != nil && !active(v.Record) }) {
+		s.tellRunsChangedLocked()
 	}
 	if s.emit == nil {
 		return
@@ -831,7 +847,7 @@ func (s *Service) beginOwnedTask(owner string, spec sdk.Spec, cancel func() erro
 		s.dropRunLocked(id)
 	}
 	if err == nil && cancel != nil {
-		s.cancellations[r.ID] = taskCancellation{run: cancel, caller: invocation.Principal{}, actionState: ""}
+		s.cancellations[r.ID] = taskCancellation{run: cancel, caller: invocation.Principal{}, actionState: "", ofHost: false}
 	}
 	return r, err
 }
@@ -952,6 +968,15 @@ func (s *Service) FinishOwnedTask(owner string, req sdk.FinishTaskRequest) (sdk.
 	return s.finishOwnedTask(owner, req, false)
 }
 
+// MarkRunRefused says of an active run of owner that the provider refused it, before its end is recorded: the records from then on say so.
+func (s *Service) MarkRunRefused(owner, id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if v, err := s.ownedLocked(owner, id); err == nil && active(v.Record) {
+		s.refusals[id] = true
+	}
+}
+
 // FinishSkippedActionChild observes a batch target that never dispatched. Its
 // SDK outcome remains cancelled; the host view distinguishes it from work
 // the provider started and later stopped.
@@ -1006,6 +1031,10 @@ func (s *Service) finishOwnedTask(owner string, req sdk.FinishTaskRequest, skipp
 	}
 	v.Record.Task.State = req.State
 	why := ""
+	asked := s.cancellations[req.ID]
+	if asked.ofHost && asked.actionState == cancellationRequested && (req.State == stateCancelled || req.State == stateUnknown) {
+		v.Record.Presentation.Details = StoppedByPerson // The record of an agent's run has no message (validateAgentActor).
+	}
 	switch req.State {
 	case stateCancelled:
 		if v.NativeAction != nil && (v.Record.Task.Cancellation == cancellationRequested || s.cancellations[req.ID].actionState == cancellationRequested) &&
@@ -1030,11 +1059,48 @@ func (s *Service) finishOwnedTask(owner string, req sdk.FinishTaskRequest, skipp
 	}
 	delete(s.cancellations, req.ID)
 	delete(s.asking, req.ID)
+	delete(s.turns, req.ID)
 	return cloneRecord(r), nil
 }
 
-// questionOf is the question that a task waits for the answer to, or none.
-func (s *Service) questionOf(id string) string {
+// AgentWriteBegan says that the write of an agent runs, and lets a person stop it, in the windows of the host only.
+func (s *Service) AgentWriteBegan(owner, id string, stop func() error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, err := s.ownedLocked(owner, id)
+	if err != nil {
+		return err
+	}
+	if _, offered := s.cancellations[id]; offered || s.stopping || !active(v.Record) || v.Actor == nil || v.Actor.Kind != actorAgent {
+		return errCancellationUnavailable
+	}
+	s.cancellations[id] = taskCancellation{run: stop, caller: invocation.Principal{}, actionState: cancellationAvailable, ofHost: true}
+	v = detach(v)
+	v.Record.Task.State = stateRunning
+	if _, err = s.persistAndPublishLocked(v); err != nil {
+		delete(s.cancellations, id)
+	}
+	return err
+}
+
+// RetitleAgentTask gives the row of an agent's write the title of what the agent was found to want.
+func (s *Service) RetitleAgentTask(owner, id, title string) (sdk.Record, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, err := s.ownedLocked(owner, id)
+	if err != nil {
+		return sdk.Record{}, err
+	}
+	if !active(v.Record) || v.Actor == nil || v.Actor.Kind != actorAgent {
+		return sdk.Record{}, errors.New("task is not active")
+	}
+	v = detach(v)
+	v.Record.Presentation.Title = title
+	return s.persistAndPublishLocked(v)
+}
+
+// QuestionOf is the question that a task waits for the answer to, or none.
+func (s *Service) QuestionOf(id string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.asking[id]
@@ -1052,8 +1118,16 @@ func (s *Service) askingTask() string {
 	return ""
 }
 
-// SetOwnedTaskAsking tells the windows that a task waits for the answer to a question, by its id, or with none that it no longer does. No file has it.
-func (s *Service) SetOwnedTaskAsking(owner, id, question string) error {
+// turnLocked is the place in the line of the question that a task waits for the answer to, or 0.
+func (s *Service) turnLocked(r sdk.Record) uint64 {
+	if !active(r) || s.asking[r.ID] == "" {
+		return 0
+	}
+	return s.turns[r.ID]
+}
+
+// SetOwnedTaskAsking tells the windows that a task waits for the answer to a question, by its id and its turn in the line, or with none that it no longer does. No file has it.
+func (s *Service) SetOwnedTaskAsking(owner, id, question string, turn uint64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v, err := s.ownedLocked(owner, id)
@@ -1065,13 +1139,19 @@ func (s *Service) SetOwnedTaskAsking(owner, id, question string) error {
 	}
 	if question == "" {
 		delete(s.asking, id)
+		delete(s.turns, id)
 		if s.answered == nil {
 			s.answered = make(map[string]string)
 		}
 		s.answered[id] = now()
 	} else {
 		s.asking[id] = question
+		if s.turns == nil {
+			s.turns = make(map[string]uint64)
+		}
+		s.turns[id] = turn
 	}
+	s.tellRunsChangedLocked()
 	_, err = s.commitProgressLocked(v)
 	return err
 }

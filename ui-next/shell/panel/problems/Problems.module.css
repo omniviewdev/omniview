@@ -47,6 +47,17 @@
     color: var(--ov-fg-muted);
   }
 
+  /* No open problem, said over what resolved: one line with no space of its own, its words where those of the rows begin. */
+  .noneOpen {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    margin: 0;
+    padding-block: var(--ov-spacing-4);
+    padding-inline: var(--ov-spacing-12);
+    color: var(--ov-fg-muted);
+  }
+
   .refusal {
     color: var(--ov-fg-muted);
   }
@@ -55,6 +66,55 @@
     max-block-size: 40%;
     overflow: auto;
     padding-inline: var(--ov-spacing-8);
+    color: var(--ov-fg-muted);
+  }
+
+  /* One that resolved is no alarm: the glyph of its severity keeps its shape and loses its colour. */
+  .gone {
+    display: flex;
+    align-items: baseline;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .gone svg {
+    color: var(--ov-fg-muted);
+  }
+
+  .word {
+    flex: 0 1 auto;
+    min-inline-size: 3em;
+    overflow: hidden;
+  }
+
+  .when {
+    flex: none;
+    color: var(--ov-fg-muted);
+  }
+
+  .more {
+    flex: 0 1000 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .head {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: default;
+  }
+
+  .lineText {
+    margin-inline-start: var(--ov-spacing-8);
     color: var(--ov-fg-muted);
   }
 

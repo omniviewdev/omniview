@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 
+	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
@@ -18,6 +19,7 @@ func (c *controller) HoldConnection(pluginID, connectionID string) func() {
 		return func() {}
 	}
 	c.emitHeld(key, true)
+	c.tellStopped(pluginID, connectionID)
 	return func() {
 		c.held.Delete(key)
 		c.emitHeld(key, false)
@@ -33,6 +35,45 @@ func (c *controller) emitHeld(key heldConnection, held bool) {
 // ReleaseConnection lets the connection be started again.
 func (c *controller) ReleaseConnection(pluginID, connectionID string) {
 	c.held.Delete(heldConnection{pluginID, connectionID})
+}
+
+// CancelStart ends the start of the connection that runs now: a stop waits for it, and a login that waits for a person can take a minute.
+func (c *controller) CancelStart(pluginID, connectionID string) {
+	running, _ := c.starting.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
+	if cancel, runs := running.(context.CancelFunc); runs {
+		cancel()
+	}
+}
+
+// StartRuns says that a start of the connection runs now.
+func (c *controller) StartRuns(pluginID, connectionID string) bool {
+	_, runs := c.starting.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
+	return runs
+}
+
+// FirstStartRuns says that a start runs, or follows, of a connection that is not up.
+func (c *controller) FirstStartRuns(pluginID, connectionID string) bool {
+	_, expected := c.expected.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
+	return (expected || c.StartRuns(pluginID, connectionID)) && !c.connectionStarted(pluginID, connectionID)
+}
+
+// ExpectStart says that a start of the connection follows, from now until it begins: no reader hears between the two that it is disconnected.
+// The function that it answers ends what is left where no start followed.
+func (c *controller) ExpectStart(pluginID, connectionID string) func() {
+	key, mine := connectionCallKey{plugin: pluginID, connection: connectionID}, new(int)
+	c.expected.Store(key, mine)
+	return func() {
+		if c.expected.CompareAndDelete(key, mine) {
+			c.emitConnectionSync(pluginID)
+		}
+	}
+}
+
+// tellStarting tells every window that a connection is being started, and what the start replaces is gone.
+func (c *controller) tellStarting(pluginID, connectionID string) {
+	c.emitConnectionStatus(ConnectionStatusPayload{
+		PluginID: pluginID, ConnectionID: connectionID, Status: string(types.ConnectionStatusPending), Name: "", Error: nil, Since: nil,
+	})
 }
 
 func (c *controller) connectionHeld(pluginID, connectionID string) bool {
@@ -60,19 +101,55 @@ func (s *ServiceWrapper) DisconnectConnection(ctx context.Context, pluginID stri
 	if inUseOnly && !ran {
 		return false, nil
 	}
-	// Held before it is stopped, so that no start gets between the two.
+	return true, s.holdAndStop(ctx, pluginID, connectionID)
+}
+
+// holdAndStop holds the connection before it is stopped, so that no start gets between the two.
+func (s *ServiceWrapper) holdAndStop(ctx context.Context, pluginID, connectionID string) error {
 	undo := s.Ctrl.HoldConnection(pluginID, connectionID)
-	if _, err = s.Ctrl.StopConnection(s.realmContext(ctx), pluginID, connectionID); err != nil {
+	s.Ctrl.CancelStart(pluginID, connectionID)
+	if _, err := s.Ctrl.StopConnection(s.realmContext(ctx), pluginID, connectionID); err != nil {
 		undo()
-		return false, err
+		return err
 	}
-	return true, nil
+	return nil
+}
+
+// CancelConnection is a person's Cancel of a start. One that did not begin, such as while the question about it stands, is taken back and nothing else
+// ends. One that runs is ended as Disconnect ends it, and the person is asked where more than the start ends.
+func (s *ServiceWrapper) CancelConnection(ctx context.Context, pluginID string, connectionID string) error {
+	if !s.Ctrl.StartRuns(pluginID, connectionID) {
+		took, agreed := s.signIns.takeBack(connectionKey{pluginID, connectionID})
+		if agreed {
+			return s.holdAndStop(ctx, pluginID, connectionID) // Between its stop and its start: nothing is up, and the start is refused then.
+		}
+		if !took {
+			return resource.NewError(applyConflictCode, "The start has already ended.")
+		}
+		return nil
+	}
+	if s.PrepareRestart != nil {
+		release, err := s.PrepareRestart(ctx, pluginID, connectionID, "Disconnect", "disconnect")
+		if err != nil {
+			return err
+		}
+		defer release()
+	}
+	return s.holdAndStop(ctx, pluginID, connectionID)
 }
 
 // ConnectConnection is a person's Connect: it ends the hold of their Disconnect, and starts the connection.
 func (s *ServiceWrapper) ConnectConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
+	defer s.Ctrl.ExpectStart(pluginID, connectionID)()
 	s.Ctrl.ReleaseConnection(pluginID, connectionID)
-	return s.Ctrl.StartConnection(s.realmContext(ctx), pluginID, connectionID)
+	return s.startFresh(ctx, pluginID, connectionID, false)
+}
+
+// StartOverConnection is ConnectConnection for a connection whose login is not done yet: that login ends, and another begins.
+func (s *ServiceWrapper) StartOverConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
+	defer s.Ctrl.ExpectStart(pluginID, connectionID)()
+	s.Ctrl.ReleaseConnection(pluginID, connectionID)
+	return s.startFresh(ctx, pluginID, connectionID, true)
 }
 
 // ConnectionHeldPayload is EventConnectionHeld's: whether the host holds the connection.

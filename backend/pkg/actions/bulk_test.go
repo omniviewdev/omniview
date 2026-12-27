@@ -348,16 +348,15 @@ func TestBulkStopsAfterLossAndReportsKnownFailure(t *testing.T) {
 	require.NoError(t, err)
 	parent = f.terminal(t, parent)
 	require.Equal(t, string(sdkaction.OutcomeFailed), parent.Task.State)
-	require.Contains(t, parent.Presentation.Message, "1 succeeded")
-	require.Contains(t, parent.Presentation.Message, "1 failed")
 	require.Contains(t, parent.Presentation.Message, "1 unknown")
 	require.Contains(t, parent.Presentation.Message, "1 skipped")
 	require.Equal(t, "Restart deployments 4 objects", parent.Presentation.Title)
-	// Why the first of them failed comes before the tally: a place that has room for a part of the message shows the reason.
+	// Why the first of them failed comes first: a place that has room for a part of the message shows the reason.
 	for _, record := range f.activity.Snapshot().Records {
 		if record.ParentID == parent.ID && record.Source.Resource.Reference.Address.ID == "deployment-1" {
 			require.NotEmpty(t, record.Presentation.Details)
-			require.True(t, strings.HasPrefix(parent.Presentation.Message, record.Presentation.Details+" 1 succeeded"), parent.Presentation.Message)
+			said := strings.TrimSuffix(record.Presentation.Details, ".") + " (deployment-1). 1 unknown"
+			require.True(t, strings.HasPrefix(parent.Presentation.Message, said), parent.Presentation.Message)
 		}
 	}
 	require.Equal(t, map[string]string{
@@ -620,7 +619,7 @@ func TestBulkCancelsUnaryButAwaitsNativeReply(t *testing.T) {
 			return resourcev2.Value{}, ctx.Err()
 		case <-reply:
 		}
-		return resourcev2.Value{}, resourcev2.NewError("CANCELLED", "The provider stopped the action.")
+		return resourcev2.Value{}, resourcev2.WriteRefused(resourcev2.NewError("CANCELLED", "The provider stopped the action."))
 	}
 	f.provider.stop = func(ctx context.Context, id string) (bool, error) {
 		session, _ := resourcev2.SessionFromContext(ctx)
@@ -892,12 +891,12 @@ func TestABatchSaysWhatGoesOnBesideWhatWasNotSent(t *testing.T) {
 	stalls := stallsFirst(recovered)
 	f.provider.stream = func(ctx context.Context, request resourcev2.ActionRequest, out chan<- actionStreamEvent) error {
 		if request.Reference.Address.ID == "deployment-1" {
-			return resourcev2.NewError("TIMEOUT", "No answer. Nothing was sent.")
+			return resourcev2.WriteRefused(resourcev2.NewError("TIMEOUT", "No answer. Nothing was sent."))
 		}
 		return stalls(ctx, request, out)
 	}
 	parent := f.terminal(t, receiveConsentTest(t, f.start(f.ctx)).record)
-	require.Equal(t, "No answer. Nothing was sent. 1 succeeded, 1 failed, 0 denied, 0 cancelled, 0 unknown, 0 skipped. 1 still running when the batch ended.", parent.Presentation.Message)
+	require.Equal(t, "No answer. Nothing was sent (deployment-1). 1 still running when the batch ended.", parent.Presentation.Message)
 	record := hostactivity.Record{Record: parent}
 	question := (&Stops{hub: f.hub}).confirmation(stopTarget(&record), &record)
 	require.Equal(t, "Stop “Restart deployments 3 objects”?", question.Title, "one question mark")
@@ -910,7 +909,7 @@ func TestStalledMembersTakeNoPlaceOfTheirWindow(t *testing.T) {
 	f.provider.stream = followsUntilLeft(&sent, resourcev2.ActivityBlocked, "Stalled")
 	parent := f.terminal(t, receiveConsentTest(t, f.start(f.ctx)).record)
 	require.EqualValues(t, maxBulkTargets, sent.Load())
-	require.Contains(t, parent.Presentation.Message, "0 failed")
+	require.NotContains(t, parent.Presentation.Message, "failed", "a count of none is not said")
 }
 
 // A paused member stands still until somebody resumes it.
@@ -1007,7 +1006,7 @@ func TestBulkStreamSkipsRemainingChildrenAfterInterruption(t *testing.T) {
 		outcome  sdkaction.Outcome
 	}{
 		{"unknown terminal", actionStreamEvent{Type: sdkaction.EventUnknown, Data: nil, Error: nil, Activity: nil}, nil, sdkaction.OutcomeUnknown},
-		{"cancellation error", actionStreamEvent{Type: sdkaction.EventError, Data: nil, Error: &resourcev2.ResourceOperationError{Code: "CANCELLED"}, Activity: nil}, nil, sdkaction.OutcomeFailed},
+		{"cancellation error", actionStreamEvent{Type: sdkaction.EventError, Data: nil, Error: &resourcev2.ResourceOperationError{Code: "CANCELLED"}, Activity: nil}, nil, sdkaction.OutcomeUnknown},
 		{"missing terminal", actionStreamEvent{}, nil, sdkaction.OutcomeUnknown},
 		{"transport interrupted", actionStreamEvent{}, status.Error(codes.Unavailable, "Stream interrupted."), sdkaction.OutcomeUnknown},
 		{"transport cancelled", actionStreamEvent{}, status.Error(codes.Canceled, "Stream cancelled."), sdkaction.OutcomeUnknown},
@@ -1049,7 +1048,12 @@ func TestBulkStreamSkipsRemainingChildrenAfterInterruption(t *testing.T) {
 
 			require.EqualValues(t, 1, dispatches.Load())
 			require.Equal(t, string(tc.outcome), parent.Task.State)
-			require.Contains(t, parent.Presentation.Message, "1 "+string(tc.outcome))
+			// The one that failed stands with why, and its number in the headline; every other outcome is counted here.
+			if tc.outcome == sdkaction.OutcomeFailed {
+				require.Contains(t, parent.Presentation.Message, "(deployment-0).")
+			} else {
+				require.Contains(t, parent.Presentation.Message, "1 "+string(tc.outcome))
+			}
 			require.Contains(t, parent.Presentation.Message, "2 skipped")
 			require.Equal(t, map[string]string{
 				"deployment-0": string(tc.outcome), "deployment-1": "cancelled", "deployment-2": "cancelled",

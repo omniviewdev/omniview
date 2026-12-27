@@ -175,6 +175,7 @@ export type ActionOutcome = {
 export interface ActionPresentation {
     // (undocumented)
     agent?: boolean;
+    agentOnly?: boolean;
     // (undocumented)
     palette?: boolean;
     // (undocumented)
@@ -333,7 +334,9 @@ export type Binding = ResourcesBinding | ObjectBinding | HandleBinding | SchemaB
 // Warning: (ae-forgotten-export) The symbol "GraphFeed" needs to be exported by the entry point v2.d.ts
 //
 // @public
-export type BindingData<B extends Binding | PluginGraphBinding | undefined> = B extends PluginGraphBinding ? {
+export type BindingData<B extends Binding | LentBinding | PluginGraphBinding | undefined> = B extends LentBinding ? B extends {
+    readonly source: 'resources';
+} ? readonly HostRecord[] : HostRecord | undefined : B extends PluginGraphBinding ? {
     readonly [Read in PluginGraphRead]: Read extends GraphFeedRead ? GraphFeed<Read> : GraphAnswers[Read];
 }[B['read']] | undefined : B extends ResourcesBinding ? readonly HostRecord[] : B extends ObjectBinding | HandleBinding ? HostRecord | undefined : B extends SchemaBinding ? SchemaAnswer | undefined : B extends CountsBinding ? CountsAnswer | undefined : B extends ReadBinding ? Value | undefined : undefined;
 
@@ -509,6 +512,51 @@ export enum ConnectionAutoConnectTrigger {
 }
 
 // @public
+export type ConnectionFindingsOfV1 = {
+    readonly connection: string;
+    readonly scope?: {
+        readonly dimension: string;
+        readonly values: readonly string[];
+    } | undefined;
+};
+
+// @public
+export type ConnectionFindingsV1 = {
+    readonly state: 'loading';
+} | {
+    readonly state: 'unavailable';
+} | {
+    readonly state: 'ready';
+    readonly checked: true;
+    readonly total: number;
+    readonly muted: number;
+    readonly mutedTargets?: readonly MutedTargetV1[] | undefined;
+    readonly findings: readonly ConnectionFindingV1[];
+} | {
+    readonly state: 'ready';
+    readonly checked: false;
+    readonly why?: string | undefined;
+    readonly notChecked: readonly NotCheckedV1[];
+    readonly total: number;
+    readonly muted: number;
+    readonly mutedTargets?: readonly MutedTargetV1[] | undefined;
+    readonly findings: readonly ConnectionFindingV1[];
+};
+
+// @public
+export type ConnectionFindingV1 = {
+    readonly id: string;
+    readonly check: string;
+    readonly title: string;
+    readonly severity: 'warning' | 'error' | 'fatal';
+    readonly sentence: string;
+    readonly name: string;
+    readonly target?: GraphResourceTarget | undefined;
+    readonly members: number;
+    readonly stale: boolean;
+};
+
+// @public
 class ConnectionKey {
     constructor($$source?: Partial<ConnectionKey>);
     static createFrom($$source?: any): ConnectionKey;
@@ -597,6 +645,7 @@ export interface ConnectionReadiness {
     phase: ConnectionReadinessPhase;
     // (undocumented)
     retry: () => Promise<void>;
+    retryByPress?: () => Promise<void>;
 }
 
 // @public (undocumented)
@@ -854,6 +903,10 @@ export type FieldPath = readonly string[];
 export type FindingsHostV1 = {
     readonly subscribe: (target: GraphResourceTarget, listener: () => void) => () => void;
     readonly getSnapshot: (target: GraphResourceTarget) => FindingsV1 | undefined;
+    readonly connection?: {
+        readonly subscribe: (of: ConnectionFindingsOfV1, listener: () => void) => () => void;
+        readonly getSnapshot: (of: ConnectionFindingsOfV1) => ConnectionFindingsV1 | undefined;
+    };
 };
 
 // @public
@@ -2117,6 +2170,7 @@ export interface HostSourcePage {
 
 // @public (undocumented)
 export interface HostSourceStatus {
+    answers?: number;
     // (undocumented)
     continuity?: SourceContinuity;
     // (undocumented)
@@ -2165,6 +2219,19 @@ interface LastSignal {
     // (undocumented)
     readonly result: SignalResult;
 }
+
+// @public
+export type LentBinding = {
+    readonly of: string;
+    readonly source: 'object';
+    readonly handle?: string;
+} | {
+    readonly of: string;
+    readonly source: 'resources';
+    readonly type: string;
+    readonly scope?: QueryScope;
+    readonly updates?: 'ifSupported' | 'none';
+};
 
 declare namespace link$0 {
     export {
@@ -2243,6 +2310,7 @@ export interface LogSelectionResult {
 // @public
 export interface LogSession {
     readonly close: () => Promise<void>;
+    readonly continuation?: (() => LogSessionContinuation | undefined) | undefined;
     readonly getSnapshot: () => LogSessionSnapshot;
     readonly id: string;
     readonly pause: () => void;
@@ -2274,6 +2342,12 @@ export interface LogSessionCause {
 }
 
 // @public
+export interface LogSessionContinuation {
+    readonly missing: boolean;
+    readonly request: LogSessionOpenRequest;
+}
+
+// @public
 export interface LogSessionDimension {
     // (undocumented)
     readonly key: string;
@@ -2291,6 +2365,7 @@ export interface LogSessionOpenRequest {
     readonly connection: string;
     readonly follow?: boolean | undefined;
     readonly limit?: number | undefined;
+    readonly opening?: string | undefined;
     readonly origins: readonly LogSessionOrigin[];
     readonly plugin: string;
     readonly previous?: boolean | undefined;
@@ -2571,6 +2646,12 @@ export interface MetricTargetReference {
 }
 
 // @public
+export type MutedTargetV1 = {
+    readonly target: GraphResourceTarget;
+    readonly count: number;
+};
+
+// @public
 export type NamedResource<Resource extends ReadResource> = Resource & {
     readonly reference: ReadReference;
 };
@@ -2594,6 +2675,12 @@ export interface NativeQueryDescriptor {
     // (undocumented)
     language: string;
 }
+
+// @public
+export type NotCheckedV1 = {
+    readonly type: string;
+    readonly why: string;
+};
 
 // @public
 export const notedGroups: (groups: readonly DiffGroup[], note: string) => readonly DiffGroup[];
@@ -3808,7 +3895,10 @@ export type UnobservedPopulations = {
 export function unobservedSet(populations: readonly GraphPopulation[]): UnobservedPopulations;
 
 // @public
-export function useBinding<B extends Binding | PluginGraphBinding | undefined>(binding: B, projection?: BindingProjection): BindingResult<BindingData<B>>;
+export function useBinding<B extends Binding | LentBinding | PluginGraphBinding | undefined>(binding: B, projection?: BindingProjection): BindingResult<BindingData<B>>;
+
+// @public
+export function useConnectionFindings(host: FindingsHostV1 | undefined, of: ConnectionFindingsOfV1 | undefined): ConnectionFindingsV1;
 
 // @public
 export function useConnectionMetadata(input: UseConnectionMetadataOptions): ConnectionMetadataState & {

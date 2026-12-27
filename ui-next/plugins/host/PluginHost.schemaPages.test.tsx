@@ -13,6 +13,7 @@ import { neighbourhood, node } from '../../graph/testing';
 import { installPopover } from '../../shell/notices/testing';
 import { recordedState } from '../../shell/settings/model/testing';
 import { openSession, SESSION_VERSION } from '../../shell/session';
+import { outlivesPlugin } from '../../shell/core/drafts';
 import { acme, answering, startedOn, widgetPage, WIDGETS } from '../testing';
 import type { TabsStore } from '../../shell/core/tabs';
 import { PluginManager } from '@omniviewdev/runtime/api';
@@ -26,6 +27,8 @@ import { ServesGate } from './ServesGate';
 import { fakeFindingService } from './checks/testing';
 import type { ConnectionsApi } from './connections/api';
 import type { GraphSource } from './graphHost';
+import { ColumnLayoutsContext, createColumnLayouts } from '../../page/columnLayout';
+import { fakeBackend } from '../../page/columnLayout/testing';
 import { unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
@@ -135,7 +138,8 @@ const answer = (method: string, args: readonly unknown[]): unknown => {
       return Promise.resolve(wire.covered()).then((covered) => ({ covered, declared: wire.declared(body) }));
     }
 
-    case 'ShownResource': return { labels: (args[5] as unknown[]).map(() => 'yes'), resource: wire.shown.get(args[2] as string) ?? null };
+    case 'ColumnLabels': return (args[4] as readonly string[]).map(() => ({ labels: (args[3] as readonly string[]).map(() => ({ state: 'value', value: 'general' })) }));
+    case 'ShownResource': return (args[3] as ReadonlyArray<{ readonly key: string; readonly tests: unknown[] }>).map(({ key, tests }) => ({ labels: tests.map(() => 'yes'), resource: wire.shown.get(key) ?? null }));
     default: return {};
   }
 };
@@ -260,7 +264,7 @@ const at = (type: string, page = 'omniview.schema'): PageLink => ({ plugin: 'acm
 /** The route of the host's page of the object `id` of `type`, in the bay `east`. */
 const objectAt = (type: string, id = 'alpha', params: Readonly<Record<string, string>> = { 'scope.bay': '=east' }): PageLink => ({ plugin: 'acme', page: 'omniview.schema-object', connection: 'north', params: { type, id, ...params } });
 
-function show(link: HostRoute, client = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } }), graph?: PluginHostProps['graph'], problemsService?: PluginHostProps['problemsService'], authority?: ExtensionAuthority, session?: PluginHostProps['session']) {
+function show(link: HostRoute, client = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } }), graph?: PluginHostProps['graph'], problemsService?: PluginHostProps['problemsService'], authority?: ExtensionAuthority, session?: PluginHostProps['session'], layouts?: ReturnType<typeof createColumnLayouts>) {
   // The window mounts one host of menus, which the menu of a tree's row is drawn in.
   const connections: ConnectionsApi = {
     ...unusedVerbs,
@@ -276,9 +280,11 @@ function show(link: HostRoute, client = new QueryClient({ defaultOptions: { quer
   );
   const view = render(
     <MenuHost>
-      <QueryClientProvider client={client}>
-        {authority === undefined ? host : <><ServesGate authority={authority} /><ExtensionAuthorityContext.Provider value={authority}>{host}</ExtensionAuthorityContext.Provider></>}
-      </QueryClientProvider>
+      <ColumnLayoutsContext.Provider value={layouts}>
+        <QueryClientProvider client={client}>
+          {authority === undefined ? host : <><ServesGate authority={authority} /><ExtensionAuthorityContext.Provider value={authority}>{host}</ExtensionAuthorityContext.Provider></>}
+        </QueryClientProvider>
+      </ColumnLayoutsContext.Provider>
     </MenuHost>,
   );
   return { view, client, user: userEvent.setup() };
@@ -389,6 +395,28 @@ describe('the schema list of a type no page claims', () => {
     await rows([record('cogs', 'beta', map({}))]);
     expect(headers(await table('Cog'))).toEqual(['Name', 'Bay']);
     expect(opens()[0]?.projection).toEqual({ noBody: true, displayName: true });
+  });
+
+  it('draws a ticked column of another plugin on the list the host makes of a type', async () => {
+    const offer: unknown = { id: 'pool', label: 'Pool', kind: 'cell', protocol: 'host/column@1', requests: [], value: { label: 'pool' } };
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([{
+      id: 'gears', name: 'Gears', generation: 'one', ordinaryReady: false,
+      manifest: JSON.stringify({ schemaVersion: 2, id: 'gears', points: [], offers: [offer], bindings: [{ offer: 'pool', target: 'host/list-column', when: [{ type: [{ provider: 'acme', type: 'sprockets' }] }] }] }),
+    }]);
+    const backend = fakeBackend({ version: 1, lists: { 'acme/type:acme/sprockets': { columns: [{ id: 'name' }, { id: 'offer:gears/pool@label' }] } } });
+    const layouts = createColumnLayouts({ backend, lifecycle: { onHide: () => () => undefined }, report: vi.fn() });
+    layouts.activate();
+    backend.answer();
+
+    show(at('sprockets'), undefined, undefined, undefined, authority, undefined, layouts);
+    await rows([record('sprockets', 'alpha', map({}))]);
+
+    const region = await table('Sprocket');
+    await waitFor(() => {
+      expect(cellsOf(region, 'alpha').join('|')).toContain('general');
+    }, LONG);
+    expect(within(region).getByRole('columnheader', { name: 'Pool, from Gears' })).toBeInTheDocument();
   });
 
   it('draws no hinted value of a record that its source read only partly', async () => {
@@ -963,6 +991,48 @@ describe('an edit on the schema page of one object', () => {
     await press(user, 'Save');
     await says(refusal);
     expect(sent('Run')).toEqual([]);
+  });
+
+  // The draft is on a tab, and the tab is what a close of it, a close of the window and a quit ask about.
+  it('marks its tab while the draft holds a change, also over a plugin that loads again, and not once it is put away', async () => {
+    const { user } = await openValve();
+    const marked = () => screen.queryByRole('tab', { name: /unsaved changes/, hidden: true });
+    const editor = await editYaml(user);
+    expect(marked()).toBeNull();
+    type(editor, 'label: old', 'label: new');
+    expect(marked()).not.toBeNull();
+    type(editor, 'label: new', 'label: old');
+    expect(marked()).toBeNull();
+    type(editor, 'label: old', 'label: new');
+    await pluginIs('loading');
+    await pluginIs('ready');
+    await object(valve(VALVE));
+    expect(marked()).not.toBeNull();
+    await press(user, 'Cancel');
+    await discardIt(user);
+    expect(marked()).toBeNull();
+  });
+
+  // The mark has to be set again while the tab is behind another one, where `Activity` runs no layout effect.
+  it('keeps the mark of a tab behind another one over a plugin that loads again, and says that the draft outlives its plugin', async () => {
+    let tabs: TabsStore | undefined;
+    const session = startedOn(entries)!;
+    const { user } = show(objectAt('valves'), undefined, undefined, undefined, undefined, { ...session, attach: (parts) => {
+      tabs = parts.tabs as TabsStore;
+      return session.attach(parts);
+    } });
+    await object(valve(VALVE));
+    const tab = tabs!.getSnapshot().active!;
+    await typedLabel(user);
+    fireEvent.click(screen.getByRole('button', { name: 'New tab', hidden: true }));
+    await waitFor(() => {
+      expect(tabs!.getSnapshot().active).not.toBe(tab);
+    });
+    await pluginIs('loading');
+    await pluginIs('ready');
+    expect(tabs!.getSnapshot().tabs[tab]?.flags.unsaved).toBe(true);
+    // A restart of the plugin does not take the draft with it, so it is not asked about for that.
+    expect(outlivesPlugin(tab)).toBe(true);
   });
 
   it('says a save of an object that changed in the host\'s words', async () => {
@@ -2671,6 +2741,20 @@ describe('the host\'s points and actions on its page of an object', { timeout: 3
     const [plugin, request] = vi.mocked(runDeleteBatch).mock.calls[0];
     expect(plugin).toBe('acme');
     expect(request).toMatchObject({ route: { connection: 'north' }, targets: [{ reference: { incarnation: 'alpha-1', address: { id: 'alpha', type: 'valves' } } }] });
+  });
+
+  it('goes back to the type\'s list once the object that was deleted from its page is gone', async () => {
+    deletable();
+    const { user } = show(objectAt('valves'), undefined, undefined, undefined, await offered());
+    await object(revisioned(whole('valves', 'alpha', PUMP)));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }, LONG));
+    await waitFor(() => {
+      expect(runDeleteBatch).toHaveBeenCalledTimes(1);
+    }, LONG);
+    const state = { phase: 'not-found', freshness: 'live', coverage: 'complete', asOf: '2026-12-21T01:00:00Z', source: { owner: 'sessions', key: 'k' } };
+    await tell('viewdata/batch', { events: [{ viewId: `view-${String(wire.views)}`, viewGeneration: 'one', sequence: '3', kind: 'status', status: { state: 'following', mode: 'snapshotAndUpdates', count: { kind: 'exact', value: '0' } }, state }] });
+    expect(await table('Valve')).toBeVisible();
+    expect(screen.queryByRole('heading', { level: 1, name: 'alpha' })).not.toBeInTheDocument();
   });
 
   it('draws no card before the values of the object are drawn, so that they push none', async () => {

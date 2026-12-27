@@ -36,9 +36,11 @@ const sourceResetReopen = "reopen"
 
 type queuedSourceViewEvent struct {
 	event viewdata.Event
-	// fields and projection are what the view's reader takes of each record (see sourceView.projection). The worker sets them when it takes the event off the queue.
+	// fields and projection are what the view's reader takes of each record (see sourceView.projection), and lent is what a contributor's view lends. The worker sets them when it
+	// takes the event off the queue.
 	fields     sourceFieldMask
 	projection viewdata.Projection
+	lent       *lentRead
 	// Capture whether names are told with the binding under the session lock so sizing and delivery agree.
 	named      bool
 	bytes      int
@@ -128,6 +130,8 @@ type sourceView struct {
 	snapshotMode        string
 	// resync says that the window was not told what the view made while it could not be reached, so the worker builds the view again (resyncLater).
 	resync bool
+	// refreshes counts the refreshes of the view's reader that the host has taken. The session's lock guards it.
+	refreshes uint64
 	// announce says that what the budget of the view's window says of the view changed, so the worker tells the window the view's status again (announceLater).
 	announce bool
 	// Only the owner's window queue reads and advances these, under its lock.
@@ -136,6 +140,8 @@ type sourceView struct {
 	// when the worker builds it, and the session's own members are never touched, so the view of a reader that names none is told whole bodies.
 	projection viewdata.Projection
 	fields     sourceFieldMask
+	// lent is set for the view of a contributor, and does not change after publication: what the view tells is a copy as the owner lends it (lent_view.go).
+	lent *lentRead
 	// loaded ends the pause that the view's first load puts on background reads (pageLoading). A view that no window opened has none.
 	loaded func()
 	// hidden is the clock of the reader's panel (visibleView): a panel that stays hidden for viewdata.HiddenPause has its view closed.
@@ -394,6 +400,10 @@ func (v *sourceView) leaveLocked() {
 func (v *sourceView) statusNowLocked() viewdata.HostSourceStatus {
 	status := v.session.status
 	status.Degraded = v.degraded() || v.session.quietUntoldLocked()
+	status.Unanswered = v.session.unansweredLocked()
+	if status.State == sourceStateFollowing || status.State == sourceStateFinished || status.State == sourceStateFailed {
+		status.Answers = v.refreshes
+	}
 	if v.part != nil && status.Count.Kind == sourceCountExact {
 		_, rows := v.rowsLocked()
 		count := strconv.Itoa(rows)
@@ -414,8 +424,11 @@ func (v *sourceView) objectStateLocked(status viewdata.HostSourceStatus) *viewda
 		return nil
 	}
 	state := viewdata.StateOfSession(v.viewKey, status, v.session.confirmedAt())
-	state.Phase = object.phase
-	if state.Phase == viewdata.PhaseUnavailable {
+	// An object that is there, of a server that stopped answering, stays unavailable.
+	if object.phase != viewdata.PhaseReady || status.Unanswered.IsZero() {
+		state.Phase = object.phase
+	}
+	if object.phase == viewdata.PhaseUnavailable {
 		state.Freshness = viewdata.FreshnessStale
 		state.Error = viewdata.NewStateError(sourceReadUnavailableCode, "The source did not confirm the requested object.")
 	}
@@ -768,6 +781,48 @@ func (mask sourceFieldMask) and(other sourceFieldMask) sourceFieldMask {
 	return both
 }
 
+// cut takes out of a decoded value what the mask does not take, as the decoder does of a packed one (decodeSourceBody).
+func (mask sourceFieldMask) cut(value *resourcev2.Value) {
+	if mask == nil {
+		return
+	}
+	switch value.Kind {
+	case packedSourceMapKind:
+		for name, member := range value.Map {
+			next, selected := mask[name]
+			if !selected || !next.reaches(member) {
+				delete(value.Map, name)
+				continue
+			}
+			next.cut(&member)
+			value.Map[name] = member
+		}
+	case packedSourceListKind:
+		end := 0
+		for i := range value.List {
+			next, selected := mask.element(i)
+			if !selected || !next.reaches(value.List[i]) {
+				var null resourcev2.Value
+				null.Kind = packedSourceNullKind
+				value.List[i] = null
+				continue
+			}
+			next.cut(&value.List[i])
+			end = i + 1
+		}
+		value.List = value.List[:end]
+	default:
+		var none resourcev2.Value
+		none.Kind, none.Map = packedSourceMapKind, map[string]resourcev2.Value{}
+		*value = none
+	}
+}
+
+// reaches says whether the value can hold what the mask names, as within does of a packed one.
+func (mask sourceFieldMask) reaches(value resourcev2.Value) bool {
+	return mask == nil || value.Kind == packedSourceMapKind || value.Kind == packedSourceListKind
+}
+
 // Count the encoder's output without retaining a second copy of the value.
 type sourceJSONBytes int
 
@@ -790,17 +845,12 @@ type sourceCovers struct {
 	places resourcecatalog.WriteOnly
 }
 
-// of lists what is to be covered of a record, judged by the whole of it: what names a value secret may lie beside it and be
-// drawn by no column. A nil receiver covers nothing, and reads nothing.
-func (c *sourceCovers) of(member sourceMember) ([][]string, error) {
+// of takes out of body what is to be covered and names it; a nil receiver covers nothing.
+func (c *sourceCovers) of(body *resourcev2.Value) []string {
 	if c == nil {
-		return nil, nil
+		return nil
 	}
-	whole, err := decodeSourceBody(member, nil)
-	if err != nil {
-		return nil, err
-	}
-	return coveredFields(whole, c.fields, c.places), nil
+	return coverFields(body, c.fields, c.places)
 }
 
 // coversOf is nil for a reader that did not ask to have covered what may be secret. A type whose schema the host has not
@@ -834,6 +884,9 @@ func (item *queuedSourceViewEvent) materialize(ctrl *controller, pluginID, owner
 		status := event.Status.CopyCoverage()
 		event.Status = &status
 	}
+	if item.lent != nil {
+		item.lent.clean(&event)
+	}
 	if len(item.members) == 0 {
 		return event, nil
 	}
@@ -842,26 +895,60 @@ func (item *queuedSourceViewEvent) materialize(ctrl *controller, pluginID, owner
 		event.MemberRevisions = make([]string, len(item.members))
 	}
 	covers := item.coversOf(ctrl, pluginID)
-	for i, member := range item.members {
-		// The whole body is let go before the cut one is made.
-		secret, err := covers.of(member)
-		if err != nil {
-			return event, err
-		}
-		record, err := materializeSourceRecord(member, item.fields)
-		if err != nil {
-			return event, err
-		}
-		covered := leaveOut(&record.Body, secret)
-		row, err := item.viewRecord(owner, targetID, member, resourcev2.Record{
+	// What is lent and what is covered is judged by the whole record: what names a value secret may lie beside it and be drawn by no column. Any other reader's is cut as it is decoded.
+	whole := item.lent != nil || covers != nil
+	mask := item.fields
+	if whole {
+		mask = nil
+	}
+	read := func(member sourceMember) (resourcev2.Record, error) {
+		record, err := materializeSourceRecord(member, mask)
+		return resourcev2.Record{
 			Reference: record.Reference, Body: record.Body, Representation: item.binding,
 			Coverage: record.Coverage, SourceRevision: record.SourceRevision, Derived: nil,
-		})
+		}, err
+	}
+	// The records of a lent view are withheld together, so that the schema is read once for them, and before anything else looks at a body.
+	var lent []resourcev2.Record
+	var masked [][]string
+	if item.lent != nil {
+		lent = make([]resourcev2.Record, len(item.members))
+		var err error
+		for i, member := range item.members {
+			if lent[i], err = read(member); err != nil {
+				return event, err
+			}
+		}
+		if lent, masked, err = item.lent.withhold(ctrl, item.binding.ID, lent); err != nil {
+			return event, err
+		}
+	}
+	for i, member := range item.members {
+		var record resourcev2.Record
+		var err error
+		if lent != nil {
+			record = lent[i]
+		} else if record, err = read(member); err != nil {
+			return event, err
+		}
+		covered := covers.of(&record.Body)
+		if whole {
+			item.fields.cut(&record.Body)
+		}
+		row, err := item.viewRecord(owner, targetID, member, record)
 		if err != nil {
 			return event, err
 		}
-		row.Visuals = ctrl.visualsOf(row.AddressKey)
+		if item.lent != nil {
+			// What the owner's plugin and the host made of the object beside its body is not lent.
+			row.DisplayName, row.Facts = "", nil
+		} else {
+			row.Visuals = ctrl.visualsOf(row.AddressKey)
+		}
 		row.Covered = covered
+		if masked != nil {
+			row.Covered = slices.Concat(masked[i], covered)
+		}
 		records = append(records, row)
 		if event.MemberRevisions != nil {
 			event.MemberRevisions[i] = member.header.memberRevision
@@ -1076,6 +1163,7 @@ func (v *sourceView) failSnapshotLocked(message string) {
 			Count:      resourcev2.Count{Kind: sourceCountUnknown, Value: nil},
 			Error:      &resourcev2.ResourceOperationError{Err: nil, Code: scopeCodeResourceLimit, Title: "", Message: message, Suggestions: nil},
 			Degraded:   false,
+			Answers:    v.refreshes,
 		},
 		state:        nil,
 		bytes:        viewdata.ControlBytes,
@@ -1136,6 +1224,9 @@ func (v *sourceView) sourceViewRecordSize(member sourceMember, binding resourcev
 	output += facts
 	name := h.toldName(v.projection, v.session.searchNamed)
 	output += h.output + (len(binding.ID)+len(binding.Revision)+len(name))*jsonByteExpansion
+	if v.lent != nil && v.lent.marked.Load() {
+		output *= lentGrowth
+	}
 	return output, output <= limit
 }
 
@@ -1541,6 +1632,9 @@ func (v *sourceView) close() {
 func (v *sourceView) stop(unsubscribe bool) {
 	// The pause of the reader's panel ends with its view, on every path that closes it.
 	v.hidden.Stop()
+	if v.lent != nil {
+		v.lent.cancel()
+	}
 	v.mu.Lock()
 	v.unsubscribed = v.unsubscribed || unsubscribe
 	if !v.closed {
@@ -1700,7 +1794,7 @@ func (v *sourceView) emitLoop() {
 				break drain
 			}
 			revision, targetID := v.deliveryRevision, v.targetID
-			item.fields, item.projection = v.fields, v.projection
+			item.fields, item.projection, item.lent = v.fields, v.projection, v.lent
 			v.mu.Unlock()
 			func() {
 				// The event gives back what it holds (its members, its provenance and its transient charge) when the window has been told it, or it is let go.

@@ -77,7 +77,7 @@ const hostCredentialWords: Record<string, { readonly title: string; readonly det
 /** The words of the classes that the host alone raises, outside the credential store: the person's answer in the confirmation window, a window that could not be asked, and a run refused because what it runs on is ending. */
 const hostClassWords: Record<string, { readonly title: string; readonly detail: string }> = {
   DECLINED: { title: 'Declined', detail: 'The request was not approved.' },
-  CONFIRMATION_UNAVAILABLE: { title: 'Confirmation unavailable', detail: 'Omniview could not ask for a confirmation.' },
+  CONFIRMATION_UNAVAILABLE: { title: 'Confirmation unavailable', detail: 'The question could not be shown.' },
   ENDING: { title: 'Not started', detail: 'The action did not run: what it runs on is ending.' },
 };
 

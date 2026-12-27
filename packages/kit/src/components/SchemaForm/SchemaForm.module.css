@@ -79,23 +79,6 @@
     line-height: var(--ov-lh-16);
   }
 
-  .stands {
-    display: flex;
-    align-items: center;
-    gap: var(--ov-spacing-8);
-    min-height: var(--ov-control-height);
-  }
-
-  .word {
-    color: var(--ov-fg-muted);
-    font-size: var(--ov-fs-12);
-    line-height: var(--ov-lh-16);
-  }
-
-  .word[data-ov-unsaid] {
-    visibility: hidden;
-  }
-
   /* The sentence of an error on a group: the words and the role carry it, the colour only repeats it. */
   .message {
     margin: 0;
@@ -181,7 +164,7 @@
   .slider {
     align-self: stretch;
     min-width: 0;
-    min-height: var(--ov-control-height);
+    min-height: calc(var(--ov-control-height) + var(--ov-lh-16));
   }
 
   /* A field the form does not edit: its name, and why, as muted text. It is never an input. */

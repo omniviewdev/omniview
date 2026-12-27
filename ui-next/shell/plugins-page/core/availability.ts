@@ -22,7 +22,7 @@ const reloadable = (installed: Installed, state: State): boolean => installed.en
 
 /** What can be done to the plugin now. `op` is the work this page has under way on it. */
 export function actionsOf(installed: Installed, state: State, op: Operation | null): Actions {
-  const working = op !== null ? 'Wait for the running operation to finish.' : state.busy ? 'Wait for it to finish.' : undefined;
+  const working = op !== null ? 'Wait for the running activity to finish.' : state.busy ? 'Wait for it to finish.' : undefined;
   const gate = (allowed: boolean, why: string): Availability => (working !== undefined ? { available: false, reason: working } : allowed ? CAN : { available: false, reason: why });
   const refused = state.cause === 'id-refused';
   if (state.cause === 'interrupted') {

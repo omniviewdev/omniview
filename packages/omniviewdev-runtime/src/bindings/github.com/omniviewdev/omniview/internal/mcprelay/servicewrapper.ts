@@ -102,11 +102,11 @@ export function ListTools(scope: $models.Scope): $CancellablePromise<$models.Too
 }
 
 /**
- * RemoveConnectionRule deletes the saved rule of a connection that is gone. It can only take a restriction away, so it always
- * asks.
+ * RemoveConnectionRule deletes the saved rule of a connection that is gone, or of a loan from or to a plugin that is. It
+ * can only take a restriction away, so it always asks.
  */
-export function RemoveConnectionRule(pluginID: string, connectionID: string): $CancellablePromise<void> {
-    return $Call.ByID(935472922, pluginID, connectionID);
+export function RemoveConnectionRule(scope: $models.Scope): $CancellablePromise<void> {
+    return $Call.ByID(935472922, scope);
 }
 
 /**
@@ -139,6 +139,15 @@ export function SaveUserPreset(name: string): $CancellablePromise<void> {
  */
 export function SetAgentContent(pluginID: string, enabled: boolean): $CancellablePromise<void> {
     return $Call.ByID(823224834, pluginID, enabled);
+}
+
+/**
+ * SetAgentReach sets what agents may do on one connection, or on every connection that has no choice of its own when scope is empty, as
+ * one change: the person is asked once, in the host's own window, where it gives agents more, and it is in force at once where it does not.
+ * It is admitted from the person's own native window alone.
+ */
+export function SetAgentReach(scope: $models.Scope, reach: $models.Reach): $CancellablePromise<void> {
+    return $Call.ByID(1999973816, scope, reach);
 }
 
 export function SetBlockConnectionsByDefault(block: boolean): $CancellablePromise<void> {

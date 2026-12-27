@@ -393,10 +393,14 @@ func (c *controller) GetPortForwardSession(
 		telemetryutil.ConnectionID(index.connectionID),
 	)
 
-	return provider.GetPortForwardSession(
+	session, err := provider.GetPortForwardSession(
 		c.getConnectedCtx(invocation.HostContext(ctx), index.pluginID, index.connectionID),
 		sessionID,
 	)
+	if err != nil {
+		return nil, inHostWords(err)
+	}
+	return session, nil
 }
 
 //nolint:nonamedreturns // The deferred span records the returned error.
@@ -433,7 +437,7 @@ func (c *controller) CountSessions(pluginID, connectionID string) int {
 		if kept := c.held[id]; kept != nil && kept.ended {
 			continue
 		}
-		if session.pluginID == pluginID && session.connectionID == connectionID {
+		if pluginID == "" && connectionID == "" || session.pluginID == pluginID && session.connectionID == connectionID {
 			count++
 		}
 	}
@@ -606,6 +610,10 @@ func (c *controller) startForward(
 			"connection_id", connectionID,
 			"errorClass", telemetryutil.ErrorClass(err),
 		)
+		// The page of a first start shows the sentence of its own plugin, but where that gave a reason: the window has the words for it.
+		if attempt != nil || reasonOf(err) != networker.ReasonUnspecified {
+			return nil, inHostWords(err)
+		}
 		return nil, err
 	}
 
@@ -750,7 +758,7 @@ func (c *controller) closeForward(
 		telemetryutil.RecordError(span, err)
 		c.logger.Errorw(ctx, "port forward close failed", "pluginID", index.pluginID,
 			"sessionID", sessionID, "errorClass", telemetryutil.ErrorClass(err))
-		return nil, err
+		return nil, inHostWords(err)
 	}
 
 	c.mu.Lock()

@@ -10,6 +10,7 @@ import { createHostDocument } from '../../../shell/settings/hostDocument';
 import { LAYOUT_DOCUMENT } from '../../../shell/settings/layoutReset';
 import { memoryLayoutHost } from '../layout/testing';
 import { incarnate, info, neighbourhood, node, recording } from '../../../graph/testing';
+import { activity } from '../../../shell/activity';
 import { NOT_LIVE } from '../../../shell/core/history/NotLive';
 import type { KindNames } from './model';
 import type { RelationshipsRequest } from './read';
@@ -174,6 +175,44 @@ describe('what is drawn', () => {
     expect(within(screen.getByRole('region', { name: 'Uses' })).getByText('2+')).toBeInTheDocument();
   });
 
+  it('says how many there are of each kind that a bound cut, a kind with none listed too, and asks for the count of a cut answer alone', async () => {
+    const count = (type: string, n: number, relationship = 'uses', atLeast = false) => ({ relationship, sense: 'forward', direction: 'down', type, count: { n, atLeast } }) as const;
+    const whole = await open(neighbourhood([alpha, ...gadgets(2)], uses(2)));
+    expect(whole.binding.asked.filter(({ counts }) => counts)).toEqual([]);
+    expect(screen.queryByRole('region', { name: 'Not all shown' })).toBeNull();
+    whole.view.unmount();
+
+    // Two relationships hold the gadgets, and each gadget is counted under one of them. The section lists the only widget.
+    const nodes = [alpha, ...gadgets(2), node('widgets', 'beta', 1)];
+    const edges = [...uses(3), link(0, 1, 'owns')];
+    const byRelationship = [count('gadgets', 500), count('gadgets', 12, 'owns'), count('sprockets', 40, 'uses', true), count('widgets', 1)];
+    const { binding } = await open({ ...neighbourhood(nodes, edges, {}, ['nodes']), counts: { total: { n: 553, atLeast: true }, byRelationship } });
+
+    const rows = within(screen.getByRole('region', { name: 'Not all shown' })).getAllByRole('listitem');
+    expect(rows.map((row) => row.textContent)).toEqual(['Gadget512 in all, 2 shown', 'Sprocket40+ in all, none shown']);
+    expect(binding.asked.filter(({ counts }) => counts)).toEqual([expect.objectContaining({ counts: true, maxNodes: 1, links: 'off', up: 1, down: 1 })]);
+    expect(screen.getByRole('region', { name: 'Not all shown' })).toHaveTextContent('The count is not complete, so there can be more.');
+
+    // The view is read again, as it is when the window comes back: what was counted stands.
+    act(() => {
+      binding.sayState(stateOf({ phase: 'loading', freshness: 'stale' }));
+    });
+    expect(screen.getByRole('region', { name: 'Not all shown' })).toHaveTextContent('512 in all, 2 shown');
+  });
+
+  it('says that it is not known how many there are when the host counts nothing, and when the count does not explain the cut', async () => {
+    const cut = neighbourhood([alpha, ...gadgets(2)], uses(2), {}, ['nodes']);
+    const { binding } = await open(cut);
+    const block = () => screen.getByRole('region', { name: 'Not all shown' });
+    expect(block()).toHaveTextContent('How many there are is not known.');
+
+    // A link that a key makes is in no count: the count of what is declared is whole.
+    act(() => {
+      binding.say({ ...cut, counts: { total: { n: 2, atLeast: false }, byRelationship: [{ relationship: 'uses', sense: 'forward', direction: 'down', type: 'gadgets', count: { n: 2, atLeast: false } }] } });
+    });
+    expect(block()).toHaveTextContent('How many there are is not known.');
+  });
+
   it('does not say it was cut for the depth it was asked for', async () => {
     await open(neighbourhood([alpha, ...gadgets(1)], uses(1), {}, ['depth']));
 
@@ -232,6 +271,31 @@ describe('the one-step relationship graph', () => {
     layouts.dispose();
   });
 
+  it('keeps no seat for a graph once nothing is related, also where something is still not read', async () => {
+    const { user, binding } = await open(neighbourhood([alpha, ...gadgets(1)], uses(1)));
+    await user.click(showGraph());
+    expect(graph()).toBeInTheDocument();
+    act(() => {
+      binding.say(neighbourhood([alpha], [], { unread: [{ connection: 'north', type: 'sprockets', reason: 'refused' }] }));
+    });
+    expect(screen.queryByRole('group', { name: /^Relationship graph/ })).toBeNull();
+    expect(screen.getByRole('list', { name: 'Not read' })).toBeInTheDocument();
+    // An empty box as high as the graph would stand over it.
+    expect(document.querySelector('[data-graph-seat]')).toBeNull();
+  });
+
+  it('keeps its switch over the list while the answer is paused or read again, and stands the list on its own there', async () => {
+    const answer = neighbourhood([alpha, ...gadgets(1)], uses(1));
+    const { binding } = await open(answer);
+    for (const withheld of [stateOf({ freshness: 'paused' }), stateOf({ phase: 'loading', freshness: 'stale', coverage: 'unknown' })]) {
+      act(() => {
+        binding.say(answer, withheld);
+      });
+      expect(showList()).toBeChecked();
+      expect(screen.getByRole('list', { name: 'Uses' }).closest('[data-graph-seat]')).toBeNull();
+    }
+  });
+
   it('keeps the grouped list first, draws both directions of just its rows and returns to all rows from the keyboard', async () => {
     const owner = node('widgets', 'owner', -1);
     const privateNode = { ...node('gadgets', 'withheld', 1), stub: { plugin: 'other', type: 'gadgets' } };
@@ -248,7 +312,7 @@ describe('the one-step relationship graph', () => {
     showList().focus();
     await user.keyboard('{ArrowLeft}');
     expect(showGraph()).toBeChecked();
-    expect(graph()).toHaveAccessibleName(/Ownership.*alpha.*8 resources.*8 relationships/);
+    expect(graph()).toHaveAccessibleName(/centred on alpha.*8 resources.*8 relationships/);
     expect(screen.queryByRole('list', { name: 'Owns' })).toBeNull();
     expect(section()).not.toHaveTextContent(/withheld|second step/);
     expect(screen.getByRole('img', { name: /Not permitted/ })).toBeInTheDocument();
@@ -273,6 +337,148 @@ describe('the one-step relationship graph', () => {
     expect(binding.refreshed()).toBe(0);
     expect(bound).toHaveLength(1);
     expect(named()).toBe(1);
+  });
+
+  it('draws what is related by no ownership in a column before the object, with lines of right angles between the two', async () => {
+    const { user } = await open(neighbourhood([alpha, ...gadgets(3)], [link(1, 0, 'uses'), link(2, 0, 'uses'), link(3, 0, 'uses')]));
+    await user.click(showGraph());
+    const lines = [...graph().querySelectorAll('[data-ov-part="line"]')].map((line) => line.getAttribute('d')!);
+    expect(lines).toHaveLength(3);
+    for (const line of lines) {
+      // Without the relationships in the ranks the four cards share a column, and each line is a curve out of it and back.
+      expect(line).not.toContain('C');
+      const xs = [...line.matchAll(/[MLQ ](-?[\d.]+),/g)].map(([, x]) => Number(x));
+      expect(xs).toEqual(xs.toSorted((a, b) => a - b));
+    }
+  });
+
+  it('draws the relationships of the object, and none between two of its neighbours, so that no line goes round the outside', async () => {
+    // Three of each of two kinds use the object, and each of the one kind uses one of the other: too few of a kind to stack.
+    const pairs = [0, 1, 2];
+    const answer = neighbourhood([alpha, ...gadgets(3), ...pairs.map((index) => node('widgets', `w${String(index)}`, 1))], [
+      ...pairs.flatMap((index) => [link(index + 1, 0, 'uses'), link(index + 4, 0, 'uses')]),
+      ...pairs.map((index) => link(index + 4, index + 1, 'uses')),
+    ]);
+    const { user } = await open(answer);
+    await user.click(showGraph());
+    expect(graph()).toHaveAccessibleName(/7 resources and 6 relationships/);
+    const lines = [...graph().querySelectorAll('[data-ov-part="line"]')].map((line) => line.getAttribute('d')!);
+    expect(lines).toHaveLength(6);
+    const ys = lines.flatMap((line) => [...line.matchAll(/,(-?[\d.]+)/g)].map(([, y]) => Number(y)));
+    // The first card begins at 0, and a line keeps 8 from a card.
+    expect(Math.min(...ys)).toBeGreaterThanOrEqual(-8);
+  });
+
+  it.each([['is there too', true], ['is not in the answer', false]])('stacks four or more of one kind by the object where their owner %s, and draws no line of the owner to them', async (_, isOwned) => {
+    const answer = (count: number) => neighbourhood([alpha, node('widgets', 'owner', 1), ...gadgets(count)], [
+      link(1, 0, 'uses'), ...Array.from({ length: count }, (_none, index) => link(index + 2, 0, 'uses')),
+      ...(isOwned ? Array.from({ length: count }, (_none, index) => link(1, index + 2, 'owns')) : []),
+    ]);
+    const { user, binding } = await open(answer(20));
+    await user.click(showGraph());
+    const drawn = () => ({ cards: graph().querySelectorAll('[data-ov-form][data-ov-id]').length, lines: graph().querySelectorAll('[data-ov-part="line"]').length });
+    expect(drawn()).toEqual({ cards: 3, lines: 2 });
+
+    act(() => {
+      binding.say(answer(3));
+    });
+    expect(drawn()).toEqual({ cards: 5, lines: 4 });
+  });
+
+  it('gives what the object refers to a card with its whole name, after the object, and docks nothing on it', async () => {
+    const { user } = await open(neighbourhood([alpha, node('gadgets', 'orders-config', 1), node('gadgets', 'orders-secret', 1), node('widgets', 'orders', 1)], [link(0, 1, 'uses'), link(0, 2, 'uses'), link(0, 3, 'uses')]));
+    await user.click(showGraph());
+    expect(graph().querySelectorAll('[data-ov-docked]')).toHaveLength(0);
+    expect(graph().querySelectorAll('[data-ov-part="line"]')).toHaveLength(3);
+    for (const name of ['orders-config', 'orders-secret', 'orders']) {
+      expect(within(graph()).getByText(name, { exact: true })).toBeInTheDocument();
+    }
+  });
+
+  describe('the state of the resources', () => {
+    const stated = (id: string, statusRole?: string) => ({ ...node('gadgets', id, 1), ...(statusRole === undefined ? {} : { attributes: { status: 'an older word', statusRole } }) });
+    const around = (held: ReadonlyArray<ReturnType<typeof stated>>, edge: Parameters<typeof link>[3] = {}) => neighbourhood([alpha, ...held], held.map((_, index) => link(index + 1, 0, 'uses', edge)));
+    const named = (name: RegExp) => within(graph()).getByRole('img', { name });
+    const askedStates = ({ binding }: Awaited<ReturnType<typeof open>>) => binding.asked.filter(({ attributes }) => attributes !== undefined);
+    /** The graph of a connection that the host records. */
+    const recorded = async (answer: ReturnType<typeof around>) => {
+      const double = await open(answer);
+      act(() => {
+        double.binding.sayInfo(info({ recording: recording() }));
+      });
+      await double.user.click(showGraph());
+      return double;
+    };
+
+    it('is said in the words of its meaning by a card that the read has it of, and by no other', async () => {
+      await recorded(around([stated('bad', 'error'), stated('odd', 'no such role'), stated('mute')]));
+      expect(named(/^bad\b/)).toHaveAccessibleName(/, Error/);
+      expect(named(/^odd\b/)).toHaveAccessibleName('odd, Gadget, Exists');
+      expect(named(/^mute\b/)).toHaveAccessibleName('mute, Gadget, Exists');
+      expect(graph()).not.toHaveTextContent('an older word');
+    });
+
+    it('is read apart from the relationships, for the graph alone and where the host records the kind alone', async () => {
+      const list = await open(around([stated('bad', 'error')]));
+      act(() => {
+        list.binding.sayInfo(info({ recording: recording() }));
+      });
+      expect(askedStates(list)).toEqual([]);
+      await list.user.click(showGraph());
+      expect(askedStates(list)).toMatchObject([{ attributes: ['statusRole'] }]);
+      expect(list.binding.asked).toHaveLength(2);
+      list.view.unmount();
+
+      // Not recorded, and recorded but answered by a walk of the connection: naming a fact would make the host list whole kinds.
+      for (const [recordingNow, edge] of [[undefined, {}], [recording({ connected: false }), {}], [recording(), { origin: 'live' as const }]] as const) {
+        const double = await open(around([stated('bad', 'error')], edge));
+        act(() => {
+          double.binding.sayInfo(info({ recording: recordingNow }));
+        });
+        await double.user.click(showGraph());
+        expect(named(/^bad\b/)).toHaveAccessibleName('bad, Gadget, Exists');
+        expect(askedStates(double)).toEqual([]);
+        double.view.unmount();
+      }
+    });
+
+    it('is the worst of its members on a stack, with how many, and changes without moving a card or opening the stack', async () => {
+      const five = (role: string) => around([...['a', 'b', 'c', 'd'].map((id) => stated(id, 'healthy')), stated('e', role)]);
+      const { binding } = await recorded(five('healthy'));
+      const places = () => [...graph().querySelectorAll<HTMLElement>('[data-ov-form][data-ov-id]')].map(({ dataset, style }) => [dataset.ovId, style.cssText]);
+      const before = places();
+      expect(before).toHaveLength(2);
+      expect(graph()).not.toHaveTextContent(/1 of 5/);
+
+      act(() => {
+        binding.say(five('error'));
+      });
+      expect(graph()).toHaveTextContent(/1 of 5/);
+      expect(places()).toEqual(before);
+    });
+
+    it('stays while an answer that lost to a newer one is read again, and is asked for again with the page\'s Refresh', async () => {
+      const { binding, refreshes } = await recorded(around([stated('bad', 'error')]));
+      act(() => {
+        binding.sayState(stateOf({ phase: 'unavailable', freshness: 'stale', error: { code: 'UNAVAILABLE', class: 'offline', reason: 'population_changed', message: 'Resources changed while the graph was being read.' } }));
+      });
+      expect(named(/^bad\b/)).toHaveAccessibleName(/, Error/);
+      const before = binding.refreshed();
+      act(() => {
+        refreshes.ask();
+      });
+      expect(binding.refreshed() - before).toBe(2);
+    });
+
+    it('is not said of a resource that is gone, nor of any once nothing keeps the answer current', async () => {
+      const { binding } = await recorded(around([stated('bad', 'error'), { ...stated('gone', 'healthy'), state: 'removed' as const }]));
+      expect(named(/^bad\b/)).toHaveAccessibleName(/, Error/);
+      expect(named(/^gone\b/)).not.toHaveAccessibleName(/Healthy/);
+      act(() => {
+        binding.sayState(stateOf({ freshness: 'stale' }));
+      });
+      expect(named(/^bad\b/)).toHaveAccessibleName('bad, Gadget, Exists');
+    });
   });
 
   it('selects and opens only the exact live row, retaining its actions and marks across observations', async () => {
@@ -368,10 +574,12 @@ describe('the one-step relationship graph', () => {
       expect(screen.queryByRole('group', { name: /^Relationship graph/ })).toBeNull();
       expect(rowsOf('Owns')).toHaveLength(1);
       expect(showGraph()).toBeChecked();
+      // It takes the graph's own seat, which has one size: the card neither shrinks nor grows while the graph is away.
+      expect(screen.getByRole('list', { name: 'Owns' }).closest('[data-graph-seat]')).not.toBeNull();
       act(() => {
         binding.say(answer()); 
       });
-      expect(graph()).toBeInTheDocument();
+      expect(graph().closest('[data-graph-seat]')).not.toBeNull();
       expect(screen.queryByRole('list', { name: 'Owns' })).toBeNull();
     }
 
@@ -603,6 +811,73 @@ describe('a read that failed', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     expect(section()?.textContent).toBe(shown);
+  });
+
+  // The host says so while it has not listed a kind yet, and tells the window when it has: nothing failed.
+  const notObserved = stateOf({ phase: 'unavailable', freshness: 'stale', coverage: 'unknown', error: { code: 'UNAVAILABLE', class: 'offline', reason: 'not_observed', message: 'The graph has no current listing for this resource type.' } });
+  const failedReads = () => activity.getSnapshot().recent.filter((work) => work.outcome === 'failed').length;
+
+  it('says nothing of a kind that is not read yet, and draws the answer the host gives by itself when it is', async () => {
+    const before = failedReads();
+    const double = await open(undefined, { state: notObserved });
+
+    expect(section()).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(activity.getSnapshot().running).toEqual([]);
+    expect(failedReads()).toBe(before);
+
+    await act(async () => {
+      double.binding.say(neighbourhood([alpha, ...gadgets(1)], uses(1)), stateOf());
+    });
+    expect(section()).not.toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(double.binding.refreshed()).toBe(0);
+  });
+
+  // The host may have refused or let go of its watch of the read: then nothing tells the window, and only its own ask takes one again.
+  it('asks again every half minute while it waits, and no more once it has an answer', async () => {
+    vi.useFakeTimers();
+    try {
+      const double = await open(undefined, { state: notObserved });
+      const after = async (ms: number) => act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+
+      await after(29_999);
+      expect(double.binding.refreshed()).toBe(0);
+      await after(1);
+      expect(double.binding.refreshed()).toBe(1);
+      await after(30_000);
+      expect(double.binding.refreshed()).toBe(2);
+
+      await act(async () => {
+        double.binding.say(neighbourhood([alpha, ...gadgets(1)], uses(1)), stateOf());
+      });
+      await after(120_000);
+      expect(double.binding.refreshed()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the answer it has while the kind is not read for a moment', async () => {
+    const double = await open(neighbourhood([alpha, ...gadgets(1)], uses(1)));
+    const shown = section()?.textContent;
+
+    await act(async () => {
+      double.binding.sayState(notObserved);
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(section()?.textContent).toBe(shown);
+  });
+
+  it('says the failure of a kind that the host has stopped reading', async () => {
+    const double = await open(undefined, { state: notObserved });
+
+    await act(async () => {
+      double.binding.sayInfo(info({ recording: recording({ types: [{ type: 'widgets', state: 'stopped', partial: false }] }) }));
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('not_observed');
   });
 
   it('shows the host diagnosis and searchable reason instead of generic connection advice', async () => {

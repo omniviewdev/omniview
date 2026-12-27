@@ -719,7 +719,7 @@ func TestApplyDryRunRefusalAsksNoOneAndWritesNothing(t *testing.T) {
 	} {
 		problem := requireAppError(t, run())
 		require.Equal(t, "INVALID_REQUEST", problem.Code)
-		require.Equal(t, "The plugin refused the edited object.", problem.Detail)
+		require.Equal(t, unnamedRefusal, problem.Detail)
 		require.True(t, problem.NotDispatched)
 	}
 	require.Empty(t, f.asked)

@@ -27,6 +27,7 @@ type firstListing struct{}
 
 func (firstListing) Connected(string, string) bool                         { return true }
 func (firstListing) Findings(string, string, checks.Query) checks.Snapshot { return checks.Snapshot{} }
+func (firstListing) TypeNamed(string, string, string) string               { return "" }
 func (firstListing) TypeNames(string, string, string) [3]string            { return [3]string{} }
 func (firstListing) Coverage(string, string) resource.CheckConnectionCoverage {
 	return resource.CheckConnectionCoverage{Types: []resource.CheckTypeCoverage{
@@ -40,7 +41,7 @@ func (firstListing) Coverage(string, string) resource.CheckConnectionCoverage {
 // rows are left out: they are of the run and its time zone.
 func recordedAs(t *testing.T, file string, service *desktop.Service) {
 	t.Helper()
-	answer, err := service.Search(t.Context(), `{"query":"-is:snoozed -is:suppressed","limit":500,"fold":true}`)
+	answer, err := service.Search(t.Context(), `{"query":"-is:snoozed -is:suppressed -is:note","limit":500,"fold":true}`)
 	require.NoError(t, err)
 	for i := range answer.Rows {
 		answer.Rows[i].FirstSeen, answer.Rows[i].LastSeen = time.Time{}, time.Time{}
@@ -67,7 +68,7 @@ func TestTheAnswerWhileTheChecksHaveNotFirstAnswered(t *testing.T) {
 		checking := &reading{}
 		service, err := desktop.New(desktop.Config{
 			Registry: list, Windows: &windows{scope: invocation.NewScope(invocation.KindWindow)}, Host: &host{connected: true, serving: true},
-			Checks: checking.now, FollowChecks: checking.follow, Emit: func(string, string) {},
+			Checks: checking.now, FollowChecks: checking.follow, Behind: source.Behind, Emit: func(string, string) {},
 		})
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, service.ServiceShutdown()) })

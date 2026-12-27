@@ -150,6 +150,44 @@ export { Detail as detail };
 | `view` | `detail-tab` or `sidebar` | A Body | Only a `detail-tab` view or an `overview-section` offer may declare `linked`. |
 | `item` | `status-bar` or `top-bar`, the points the host declares (`hostPoints.statusBar`, `hostPoints.topBar`) | A feature that watches and emits `ItemV1` (status bar) or `TopItemV1` (top bar), built with `defineItemOffer`; its action is `info`, `command` (a command is a second export, `<id>Command`: see [A command on an item](#a-command-on-an-item)) or `openView` (see [A view from an item](#a-view-from-an-item)) | Only the host declares these points, and the protocol of each is published by the placement catalogue: an offer names it and defines nothing, and a plugin declares no point and no protocol under `host`. |
 | `view`, `menu`, `section` | `resource-tab`, `resource-item`, `resource-section`, the host's points of a resource (`hostPoints.resourceTab`, `.resourceItem`, `.resourceSection`) | A Body, an action, or a feature returning `{ label, value }`, built with `defineViewOffer`, `defineMenuOffer` or `defineOffer` at the point | See [The host's points of a resource](#the-hosts-points-of-a-resource). |
+| `view` | `resource-panel`, `connection-panel`, the host's points for a panel (`hostPoints.resourcePanel`, `.connectionPanel`) | A Body in a frame of the host's, built with `defineViewOffer` at the point | See [Panels](#panels). Not drawn yet. |
+| `cell` | `list-column`, the host's point of a list (`hostPoints.listColumn`) | Data alone, built with `defineCellOffer`: no code of yours | See [Columns on another plugin's lists](#columns-on-another-plugins-lists). Not drawn yet. |
+
+### Panels
+
+A panel on the page of a resource, or on the Overview of a connection, of a plugin that need not be yours. **Omniview does not draw them yet:** the manifest is taken, and the Extensions page lists each offer as waiting.
+
+```ts
+const pools = types({ provider: 'kubernetes', type: 'k8s:karpenter.sh/nodepools' });
+const karpenter = types({ provider: 'kubernetes', type: 'k8s:karpenter.sh/*' });
+
+const limits = defineViewOffer(hostPoints.resourcePanel, { label: 'Limits', size: 'small', when: [{ type: pools }] });
+const fleet = defineViewOffer(hostPoints.connectionPanel, { label: 'Karpenter', size: 'medium', when: [{ serves: karpenter }], opens: 'about' });
+```
+
+- `label` is the heading, 1 to 24 UTF-16 units. `size` is the height of the body: `small`, `medium` or `large`, 5, 10 or 15 rows. Longer content scrolls inside.
+- A panel of a resource names the types of its pages, first in `when`, as a column does. A panel of a connection names no resource, and its `when` says which connections it is on (`serves`, or the fields `plugin` and `connection`).
+- `opens` is the id of a view offer of your own at a sidebar: the heading offers it, in the same connection. Where the view is bound to more than one sidebar, the heading opens the one of the page's plugin.
+- `requests` may be left out. `order` places the panel among the others, as at every host point.
+
+### Columns on another plugin's lists
+
+A column on the list of a type that need not be yours. **Omniview does not draw them yet:** the manifest is taken, and the Extensions page lists each offer as waiting.
+
+```ts
+const when = [{ type: types({ provider: 'acme', type: 'widgets:/cogs' }) }] as const;
+const pool = defineCellOffer(hostPoints.listColumn, { label: 'Pool', value: { label: 'acme.io/pool' }, when });
+const claim = defineCellOffer(hostPoints.listColumn, { label: 'Claim', width: 'wide', when, value: { linked: { of: 'acme', kind: 'widgets:acme.io/claims' } } });
+```
+
+An offer names where its value comes from. It has no export, takes no `requests`, and no module of yours is loaded for it. A value that only your own backend could work out is not offered.
+
+| Value | What it is | Rules |
+|---|---|---|
+| `{ label }` | A label of the row's own resource | A label key: no space. |
+| `{ linked: { of?, kind } }` | The names of what the row is linked to | `kind` is one type, not a pattern, of your own plugin, or, with `of`, of the plugin whose lists the column is on: then every `type` selector names that plugin, and `requires` in `plugin.yaml` asks `get` for `kind` (the build refuses the offer otherwise). It counts among the 64 types your plugin reads links of. |
+
+`label` is the header, 1 to 24 UTF-16 units, with no control or format character. `when` must test the `type`, first; it may then test a `label` of the row and what the connection `serves`, up to four tests, and nothing of what a row is linked to. `width` is `narrow` (88 px), `normal` (144) or `wide` (200), `normal` where there is none; `align: 'end'` and `order` (0 to 100) are the rest. A person ticks a column before it shows. One plugin has at most 8 columns on a type, and a list shows at most 24. **The offer's id is what a person's saved columns keep:** an offer under another id is another column.
 
 ### The host's points of a resource
 
@@ -242,7 +280,7 @@ Every builder returns data, preserving literal types. Inference is frozen with `
 
 **Views.** A Body is a synchronous function component taking `ViewProps<O>`: `input`, `graph` (`ctx.graph` for your plugin), on the page of a resource `anchor`, and `linked` only if the offer declares it. `graph.linked({ target: anchor, types })` answers what a key links to that resource of your plugin's own resources, read as your offer's `when: { linked }` is: of now, by keys, without recorded facts, ten at most. It is the only read offered from `anchor`, and it stops when the page's visit ends. It is drawn as a component under a local boundary and is **never called** to find a label. It receives no `CustomPageContextV1`, `setParams` or connection handle, and not the owner's `LinkProvider` (an `href` resolved under it could disclose the owner's connection); local controls are fine, navigating as the host is not. Use the host's React and kit: no portals into the owner's chrome, global styles or listeners, Wails, network, raw runtime APIs or externally actionable links. Name components freely and export them under the offer keys (`export { Detail as detail }`; a legal ID that is not a JS identifier is `export { Body as 'deployment-status' }`).
 
-**Linked resources.** A view or a section offer may declare `linked: { of?, kinds, relationships?, includeWeak? }`. Without `of`, `kinds` are types of your own plugin. The host joins the keys of the page's resource with your resources and answers each offer on its own: `linked` (a view's prop, a section's second argument) is `{ state: 'unavailable' | 'loading' | 'failed' | 'not-recorded' }` or `{ state: 'ready', rows, coverage, truncated }`. A row carries the `handle` that opens the resource and no address (a row of your own plugin's is also read with your `useBinding`, `{ source: 'object', plugin, handle }`; a lent row is not read); `relationship` and `sense` say how it is linked. The links are those that keys make. Where the page is of your own plugin, the relationships that your plugin declares between its types are among them too, as for a lent type (below). An empty `ready` with `coverage.partial` is not "none": something that could hold a link is not listed yet. A row that you were shown stays while its type is not listed again, and leaves once it is and the row is not in the answer. A condition of `when` may be `{ linked: kind }`, which holds unless the host says there is no such link; it holds on a detail page only. At most 64 types and 32 selections over a plugin's offers and conditions. The rows of an offer are the first ten over all its `kinds` together, so a kind with many can push another out (`truncated` says that there are more): where you need to see each kind, ask one kind per offer.
+**Linked resources.** A view or a section offer may declare `linked: { of?, kinds, relationships?, includeWeak? }`. Without `of`, `kinds` are types of your own plugin. The host joins the keys of the page's resource with your resources and answers each offer on its own: `linked` (a view's prop, a section's second argument) is `{ state: 'unavailable' | 'loading' | 'failed' | 'not-recorded' }` or `{ state: 'ready', rows, coverage, truncated }`. A row carries the `handle` that opens the resource and no address (a row of your own plugin's is also read with your `useBinding`, `{ source: 'object', plugin, handle }`; a lent row is read with `{ of, source: 'object', handle }` ([Reading what the page's plugin lends you](#reading-what-the-pages-plugin-lends-you))); `relationship` and `sense` say how it is linked. The links are those that keys make. Where the page is of your own plugin, the relationships that your plugin declares between its types are among them too, as for a lent type (below). An empty `ready` with `coverage.partial` is not "none": something that could hold a link is not listed yet. A row that you were shown stays while its type is not listed again, and leaves once it is and the row is not in the answer. A condition of `when` may be `{ linked: kind }`, which holds unless the host says there is no such link; it holds on a detail page only. At most 64 types and 32 selections over a plugin's offers and conditions. The rows of an offer are the first ten over all its `kinds` together, so a kind with many can push another out (`truncated` says that there are more): where you need to see each kind, ask one kind per offer.
 
 **Types of the page's plugin.** With `of`, a view or a section offer reads what the page's resource is linked to among the types of the plugin whose page it is on, though your plugin owns none of them, and need own no type and no connection at all. A condition names them the same way: `{ linked: 'acme:/cogs', of: 'acme' }`.
 
@@ -325,13 +363,44 @@ export default definePlugin({ id: 'my-plugin', offers: { tools, alerts } });
 
 A view or feature that imports `@omniviewdev/runtime/ui/v2` is not linked to the entry the owners' pages share. The host links one frozen copy for each load of the contributor in a window, in which:
 
-- every hook that takes a plugin ID (`useConnections`, `useConnectionReadiness`, `useConnectionMetadata`, `useResourceTypes`, `useResolvedResourceTarget`, `useResources`), the `ownerPluginID` of the metric hooks (`useMetricCatalog`, `useMetricObservation`, `useTableMetricObservation`: the measurements of your own resources), the `request.plugin` of `openLogSession`, the plugin of every subject of `useSignalCatalog`, `useSignalQuery` and `useSignalEvents`, the `ownerPluginID` of `useTableSignalDemand` and the `plugin` of `openSignalLogs` is **your plugin**, whatever you pass or leave out; naming the owner or any other reads your own backend all the same. Reads use the window's query cache, in the partition of your plugin ID;
+- but for [what the page's plugin lends you](#reading-what-the-pages-plugin-lends-you), every hook that takes a plugin ID (`useConnections`, `useConnectionReadiness`, `useConnectionMetadata`, `useResourceTypes`, `useResolvedResourceTarget`, `useResources`), the `ownerPluginID` of the metric hooks (`useMetricCatalog`, `useMetricObservation`, `useTableMetricObservation`: the measurements of your own resources), the `request.plugin` of `openLogSession`, the plugin of every subject of `useSignalCatalog`, `useSignalQuery` and `useSignalEvents`, the `ownerPluginID` of `useTableSignalDemand` and the `plugin` of `openSignalLogs` is **your plugin**, whatever you pass or leave out; naming the owner or any other reads your own backend all the same. Reads use the window's query cache, in the partition of your plugin ID;
 - `listConnections({ plugin? })` is `useConnections` for code that is not a component (a command): asked once, as your plugin;
 - the pure helpers (`isCancelledError`, `jsonToValue`, `parseAppError`, `valueToJSON`) and a frozen `ErrorTypes` are passed through;
 - `extensionRootOf`, `pluginData` (an owner's own saved data), `callAction` and `runAction` (running an action of the backend), `openResource` (a view opens a row with `Link`, above) and `telemetry` are absent, and a build that imports any of them is refused by name (a type-only import goes through). The host tells every window and session `plugin/data/changed` (`{ pluginID, key }`) after any plugin's write, so code in a window can see THAT a plugin wrote a key, and when, and never the value. The owner's connection ID is a fact only when its point publishes it;
 - a plugin with no backend (the capability `ui` alone) has nothing to read: the call fails with "It has no backend, so it has no data to read.", which the host attributes to your offer;
 - when your load is withdrawn (reload, update, uninstall, the window going) the copy answers "Its load was withdrawn, so it can read nothing more.", so does every function a hook handed you (`connect`, `retry`, `refresh`, `refetch`), and a log session you opened and the signal reads of your views are closed. A view that merely unmounts keeps no hook running; close a session you opened in the effect that opened it;
 - the host counts your calls per load (how many, how many were refused or failed, the latest by name and time) for the Extensions page. A failure a hook hands you as state (`error`, `phase: 'error'`) is yours to show and is not counted.
+
+## Reading what the page's plugin lends you
+
+In a contributed view, `useBinding` with `of` reads objects of the page's plugin, though your plugin serves none of them and has no connection. A tab is on the page of a resource and reads all three below; a view of the sidebar is on a connection and has no resource of its own, so it reads `resources` (`object` with no `handle` fails there with `UNSUPPORTED`):
+
+```ts
+// The page's own resource.
+const own = useBinding({ of: 'acme', source: 'object' });
+// The resource of a row of `linked` that this view was given.
+const claim = useBinding(row && { of: 'acme', source: 'object', handle: row.handle });
+// The resources of one type, in the connection of the page.
+const cogs = useBinding({ of: 'acme', source: 'resources', type: 'acme:/cogs' });
+```
+
+- Your manifest requires the type of that plugin (`requires.connections`) with `get` for an object and `enumerate` for resources, and that plugin exports it. No connection and no address is named: they are the page's, which the window's runtime writes. The host's Go side holds the type, the operation, the two plugins and the person, not which page the window is on. A member that a lent binding does not have (`connection`, `subject`, `plugin`, `representation`) is refused. `scope` and `updates` are taken for `resources`. A `handle` that is written and is no text is refused, and is not read as the page's own resource. `resources` with no `scope` are all of the connection, also where the person chose fewer in the owner's sidebar.
+- You are given a copy. What the owner's schema marks write-only is `[withheld]`, so is a text that is itself a copy of an object where the schema marks any place. What the owner's own page would cover (a value whose name, shape or place says that it may be secret, a serialized object kept as text) is `null`, and the record's `covered` names it by its JSON pointer: do not read such a `null` as absent, and a record with more such values than the host lists has an empty body and partial coverage. A record has no display name, no facts and no visuals, and the plugin's own sentences of a failure or a limit are replaced by the host's. A type that is sensitive or hidden from agents is never lent, even where the owner exports it. With the Kubernetes plugin that is so for ConfigMaps as well as for Secrets.
+- The read is of the person: what they may not read, you may not. It joins the source that the owner's own views read, so it costs the owner's plugin nothing more, and it follows the object as they do. A plugin holds at most 16 lent views in a window.
+- Each read has one state. **A value that is not `ready` says nothing about the object: do not draw it as off or as none.**
+
+| State | `state.phase` | `state.error.reason` |
+|---|---|---|
+| Loading | `loading`, `idle` | |
+| Ready | `ready` | |
+| Not shared with your plugin: not required, not exported, sensitive, or `of` is not the page's plugin | `denied` | `not_lent` |
+| The owner is not running | `unavailable` | `not_running` |
+| The person has no access | `denied` | |
+| The object is gone, or another has its address | `not-found`, `replaced` | |
+| Failed | `failed`, `unavailable` | |
+
+- When the lending ends while the view is open (a plugin is stopped or updated, the requirement or the export is gone, the type became sensitive), what was told is forgotten and the state says why. `refresh` asks again.
+- A section offer (a card) is a function, not a component, and cannot read this way: it has the facts of its point and `linked`. A sidebar view is on no resource's page, and reads nothing with `of`.
 
 ## Build, install and develop
 
@@ -358,7 +427,7 @@ with `omniviewBundleV1()` in the plugin's `ui/vite.config.ts` (a version of `@om
 
 Answer "why is my contribution not showing" in the app, in this order.
 
-1. **Extensions page** (palette: Extensions). Lists the points of every running plugin by owner, with the extensions at each in host order, each in a state and two lines: what is wrong and what to do about it; for an active one with a condition, "Shows when …". The details are its times (a slow step says so), a failure's stage and time, its backend calls and the generation it came from, and what a menu item does (shows information, opens a view, or runs a command that asks first). A search and state filters; a switch per extension. It says only a running plugin's extensions are listed and lists installed plugins that are not running, with the reason.
+1. **Extensions page** (palette: Extensions). Lists the points of every running plugin by owner, with the extensions at each in host order, each in a state and two lines: what is wrong and what to do about it; for an active one with a condition, "Shows when …". For a plugin linked to its source tree, it also says when no open connection serves a type that a condition names (`In none of 2 open connections: acme:cogs/cog`), which is how a misspelled type shows; the tip lists every type, with "not known" where a catalog could not be read. The details are its times (a slow step says so), a failure's stage and time, its backend calls and the generation it came from, and what a menu item does (shows information, opens a view, or runs a command that asks first). A search and state filters; a switch per extension. It says only a running plugin's extensions are listed and lists installed plugins that are not running, with the reason.
 2. **Slot overlay** (palette: Show extension slots, `Mod+Shift+E`). Numbers every place a plugin may extend the window with a badge and keeps a legend (`Extension slots · N`) that says who fills each place, and with which condition, or that it is empty. Hover a row and its place lights.
 3. **Problems** (the bottom panel) lists each refusal, failure and slow step as `<plugin>/<offer>` at `<owner>/<point>`, with the message of a thrown `Error` (one line of at most 200 characters; any other thrown value is called a non-Error value).
 4. **Plugins page**: each plugin's card says what it declares and what it adds, and why it cannot say (not running, or its manifest was refused).

@@ -10,7 +10,40 @@ import { Create as $Create } from "@wailsio/runtime";
 import * as json$0 from "../../../../../../../encoding/json/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as healthsource$0 from "../healthsource/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as action$0 from "../../../../../plugin-sdk/pkg/action/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as resourcev2$0 from "../../../../../plugin-sdk/pkg/resource/v2/models.js";
+
+/**
+ * ApplyAnswer is what came of an apply or a rollback: the activity record of the run, or what the finding offers now
+ * when the offer that was named is not the one that stands.
+ */
+export class ApplyAnswer {
+    "record"?: string;
+    "fresh"?: OffersAnswer | null;
+
+    /** Creates a new ApplyAnswer instance. */
+    constructor($$source: Partial<ApplyAnswer> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ApplyAnswer instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ApplyAnswer {
+        const $$createField1_0 = $$createType1;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("fresh" in $$parsedSource) {
+            $$parsedSource["fresh"] = $$createField1_0($$parsedSource["fresh"]);
+        }
+        return new ApplyAnswer($$parsedSource as Partial<ApplyAnswer>);
+    }
+}
 
 /**
  * Check is one loaded check as a connection runs it.
@@ -109,10 +142,10 @@ export class Check {
      * Creates a new Check instance from a string or object.
      */
     static createFrom($$source: any = {}): Check {
-        const $$createField9_0 = $$createType0;
-        const $$createField14_0 = $$createType1;
-        const $$createField15_0 = $$createType1;
-        const $$createField16_0 = $$createType0;
+        const $$createField9_0 = $$createType2;
+        const $$createField14_0 = $$createType3;
+        const $$createField15_0 = $$createType3;
+        const $$createField16_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("needs" in $$parsedSource) {
             $$parsedSource["needs"] = $$createField9_0($$parsedSource["needs"]);
@@ -165,8 +198,8 @@ export class ChecksAnswer {
      * Creates a new ChecksAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): ChecksAnswer {
-        const $$createField0_0 = $$createType3;
-        const $$createField1_0 = $$createType5;
+        const $$createField0_0 = $$createType5;
+        const $$createField1_0 = $$createType7;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("checks" in $$parsedSource) {
             $$parsedSource["checks"] = $$createField0_0($$parsedSource["checks"]);
@@ -198,6 +231,16 @@ export class CoverageAnswer {
      * TurnedOff are the types that checks target and every one of those checks is off.
      */
     "turnedOff": string[];
+
+    /**
+     * Absent are the types that checks name and the connection does not have. Types names them too, as unsupported.
+     */
+    "absent": string[];
+
+    /**
+     * Dimensions say how the objects of each type that is read are scoped.
+     */
+    "dimensions": TypeDimensions[];
     "passes": number;
     "stale": boolean;
     "rows": CoverageRow[];
@@ -222,6 +265,12 @@ export class CoverageAnswer {
         if (!("turnedOff" in $$source)) {
             this["turnedOff"] = [];
         }
+        if (!("absent" in $$source)) {
+            this["absent"] = [];
+        }
+        if (!("dimensions" in $$source)) {
+            this["dimensions"] = [];
+        }
         if (!("passes" in $$source)) {
             this["passes"] = 0;
         }
@@ -245,12 +294,14 @@ export class CoverageAnswer {
      * Creates a new CoverageAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): CoverageAnswer {
-        const $$createField2_0 = $$createType7;
-        const $$createField3_0 = $$createType9;
-        const $$createField4_0 = $$createType0;
-        const $$createField7_0 = $$createType11;
-        const $$createField8_0 = $$createType13;
+        const $$createField2_0 = $$createType9;
+        const $$createField3_0 = $$createType11;
+        const $$createField4_0 = $$createType2;
+        const $$createField5_0 = $$createType2;
+        const $$createField6_0 = $$createType13;
         const $$createField9_0 = $$createType15;
+        const $$createField10_0 = $$createType17;
+        const $$createField11_0 = $$createType19;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("types" in $$parsedSource) {
             $$parsedSource["types"] = $$createField2_0($$parsedSource["types"]);
@@ -261,14 +312,20 @@ export class CoverageAnswer {
         if ("turnedOff" in $$parsedSource) {
             $$parsedSource["turnedOff"] = $$createField4_0($$parsedSource["turnedOff"]);
         }
+        if ("absent" in $$parsedSource) {
+            $$parsedSource["absent"] = $$createField5_0($$parsedSource["absent"]);
+        }
+        if ("dimensions" in $$parsedSource) {
+            $$parsedSource["dimensions"] = $$createField6_0($$parsedSource["dimensions"]);
+        }
         if ("rows" in $$parsedSource) {
-            $$parsedSource["rows"] = $$createField7_0($$parsedSource["rows"]);
+            $$parsedSource["rows"] = $$createField9_0($$parsedSource["rows"]);
         }
         if ("quarantines" in $$parsedSource) {
-            $$parsedSource["quarantines"] = $$createField8_0($$parsedSource["quarantines"]);
+            $$parsedSource["quarantines"] = $$createField10_0($$parsedSource["quarantines"]);
         }
         if ("sources" in $$parsedSource) {
-            $$parsedSource["sources"] = $$createField9_0($$parsedSource["sources"]);
+            $$parsedSource["sources"] = $$createField11_0($$parsedSource["sources"]);
         }
         return new CoverageAnswer($$parsedSource as Partial<CoverageAnswer>);
     }
@@ -332,8 +389,8 @@ export class CoverageRow {
      * Creates a new CoverageRow instance from a string or object.
      */
     static createFrom($$source: any = {}): CoverageRow {
-        const $$createField5_0 = $$createType16;
-        const $$createField9_0 = $$createType0;
+        const $$createField5_0 = $$createType20;
+        const $$createField9_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("unknown" in $$parsedSource) {
             $$parsedSource["unknown"] = $$createField5_0($$parsedSource["unknown"]);
@@ -376,10 +433,10 @@ export class Detail {
      * Creates a new Detail instance from a string or object.
      */
     static createFrom($$source: any = {}): Detail {
-        const $$createField0_0 = $$createType17;
-        const $$createField1_0 = $$createType18;
-        const $$createField2_0 = $$createType20;
-        const $$createField3_0 = $$createType22;
+        const $$createField0_0 = $$createType21;
+        const $$createField1_0 = $$createType22;
+        const $$createField2_0 = $$createType24;
+        const $$createField3_0 = $$createType26;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("finding" in $$parsedSource) {
             $$parsedSource["finding"] = $$createField0_0($$parsedSource["finding"]);
@@ -447,8 +504,8 @@ export class Explanation {
      * Creates a new Explanation instance from a string or object.
      */
     static createFrom($$source: any = {}): Explanation {
-        const $$createField0_0 = $$createType23;
-        const $$createField1_0 = $$createType24;
+        const $$createField0_0 = $$createType27;
+        const $$createField1_0 = $$createType28;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("detail" in $$parsedSource) {
             $$parsedSource["detail"] = $$createField0_0($$parsedSource["detail"]);
@@ -519,6 +576,12 @@ export class Finding {
     "state": string;
 
     /**
+     * Fixes are the ids of the fixes that the check declares, and FixState where the last run of one stands.
+     */
+    "fixes"?: string[];
+    "fixState"?: string;
+
+    /**
      * StaleCause says why a live finding is not confirmed.
      */
     "staleCause"?: string;
@@ -583,12 +646,165 @@ export class Finding {
      * Creates a new Finding instance from a string or object.
      */
     static createFrom($$source: any = {}): Finding {
-        const $$createField7_0 = $$createType26;
+        const $$createField7_0 = $$createType30;
+        const $$createField12_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("part" in $$parsedSource) {
             $$parsedSource["part"] = $$createField7_0($$parsedSource["part"]);
         }
+        if ("fixes" in $$parsedSource) {
+            $$parsedSource["fixes"] = $$createField12_0($$parsedSource["fixes"]);
+        }
         return new Finding($$parsedSource as Partial<Finding>);
+    }
+}
+
+/**
+ * FixOffer is one fix of a finding as a window is told it. It holds no param: a window names the fix and the offer.
+ */
+export class FixOffer {
+    "id": string;
+    "title": string;
+
+    /**
+     * Kind is "action" or "manual".
+     */
+    "kind": string;
+    "effect"?: string;
+
+    /**
+     * Rollback is "bound", "none" where the check says why in RollbackReason, or "unavailable" where the host does.
+     */
+    "rollback"?: string;
+    "rollbackReason"?: string;
+
+    /**
+     * Offer names what is offered, for an apply. It is empty when the fix cannot be applied, and Reason says why.
+     */
+    "offer"?: string;
+    "reason"?: string;
+    "detail"?: string;
+
+    /**
+     * VerifySeconds is how long the check has to clear after the fix ran.
+     */
+    "verifySeconds"?: number;
+
+    /** Creates a new FixOffer instance. */
+    constructor($$source: Partial<FixOffer> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FixOffer instance from a string or object.
+     */
+    static createFrom($$source: any = {}): FixOffer {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new FixOffer($$parsedSource as Partial<FixOffer>);
+    }
+}
+
+/**
+ * FixRun is one run of a fix of a finding, and where it stands.
+ */
+export class FixRun {
+    "fix": string;
+
+    /**
+     * Title is what the check calls the fix, empty until the run has read it and for a fix that has none.
+     */
+    "title"?: string;
+    "record": string;
+    "state": string;
+
+    /**
+     * OfRun is the record of the fix that this run undoes.
+     */
+    "ofRun"?: string;
+    "canRollBack": boolean;
+
+    /**
+     * Unanswered says that no answer came to the write of the run, which may still be made.
+     */
+    "unanswered"?: boolean;
+
+    /**
+     * Stayed are the paths that the fix wrote and of which the preview of its rollback showed no change back.
+     */
+    "stayed"?: string[];
+
+    /**
+     * StartedAt is when the run was asked for, and EndedAt when it ended.
+     */
+    "startedAt"?: string | null;
+    "endedAt"?: string | null;
+
+    /** Creates a new FixRun instance. */
+    constructor($$source: Partial<FixRun> = {}) {
+        if (!("fix" in $$source)) {
+            this["fix"] = "";
+        }
+        if (!("record" in $$source)) {
+            this["record"] = "";
+        }
+        if (!("state" in $$source)) {
+            this["state"] = "";
+        }
+        if (!("canRollBack" in $$source)) {
+            this["canRollBack"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FixRun instance from a string or object.
+     */
+    static createFrom($$source: any = {}): FixRun {
+        const $$createField7_0 = $$createType2;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("stayed" in $$parsedSource) {
+            $$parsedSource["stayed"] = $$createField7_0($$parsedSource["stayed"]);
+        }
+        return new FixRun($$parsedSource as Partial<FixRun>);
+    }
+}
+
+/**
+ * FixesAnswer is the runs of a finding that are remembered, oldest first.
+ */
+export class FixesAnswer {
+    "runs": FixRun[];
+
+    /** Creates a new FixesAnswer instance. */
+    constructor($$source: Partial<FixesAnswer> = {}) {
+        if (!("runs" in $$source)) {
+            this["runs"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FixesAnswer instance from a string or object.
+     */
+    static createFrom($$source: any = {}): FixesAnswer {
+        const $$createField0_0 = $$createType32;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("runs" in $$parsedSource) {
+            $$parsedSource["runs"] = $$createField0_0($$parsedSource["runs"]);
+        }
+        return new FixesAnswer($$parsedSource as Partial<FixesAnswer>);
     }
 }
 
@@ -619,12 +835,127 @@ export class ListAnswer {
      * Creates a new ListAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): ListAnswer {
-        const $$createField0_0 = $$createType27;
+        const $$createField0_0 = $$createType33;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("findings" in $$parsedSource) {
             $$parsedSource["findings"] = $$createField0_0($$parsedSource["findings"]);
         }
         return new ListAnswer($$parsedSource as Partial<ListAnswer>);
+    }
+}
+
+/**
+ * Mark is what the checks say of one row of a list: the worst open finding and the names of the checks that found, or
+ * why no finding does not mean that nothing is wrong.
+ */
+export class Mark {
+    "worst": string;
+    "open": number;
+    "titles": string[];
+
+    /**
+     * Why is the word for why the row is not checked: empty where it is.
+     */
+    "why": string;
+
+    /**
+     * Unjudged counts the checks of the type that could not judge it, and Unconfirmed the findings that may be old.
+     */
+    "unjudged": number;
+    "unconfirmed": number;
+
+    /**
+     * Snoozed and Suppressed count the findings that a person put away. SnoozedUntil is empty where the snooze ends when
+     * the finding says something else.
+     */
+    "snoozed": number;
+    "snoozedUntil": string;
+    "suppressed": number;
+    "causes": healthsource$0.Cause[];
+
+    /** Creates a new Mark instance. */
+    constructor($$source: Partial<Mark> = {}) {
+        if (!("worst" in $$source)) {
+            this["worst"] = "";
+        }
+        if (!("open" in $$source)) {
+            this["open"] = 0;
+        }
+        if (!("titles" in $$source)) {
+            this["titles"] = [];
+        }
+        if (!("why" in $$source)) {
+            this["why"] = "";
+        }
+        if (!("unjudged" in $$source)) {
+            this["unjudged"] = 0;
+        }
+        if (!("unconfirmed" in $$source)) {
+            this["unconfirmed"] = 0;
+        }
+        if (!("snoozed" in $$source)) {
+            this["snoozed"] = 0;
+        }
+        if (!("snoozedUntil" in $$source)) {
+            this["snoozedUntil"] = "";
+        }
+        if (!("suppressed" in $$source)) {
+            this["suppressed"] = 0;
+        }
+        if (!("causes" in $$source)) {
+            this["causes"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Mark instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Mark {
+        const $$createField2_0 = $$createType2;
+        const $$createField9_0 = $$createType35;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("titles" in $$parsedSource) {
+            $$parsedSource["titles"] = $$createField2_0($$parsedSource["titles"]);
+        }
+        if ("causes" in $$parsedSource) {
+            $$parsedSource["causes"] = $$createField9_0($$parsedSource["causes"]);
+        }
+        return new Mark($$parsedSource as Partial<Mark>);
+    }
+}
+
+/**
+ * MarksAnswer is the marks of the rows asked, in their order. Why is that of the type: a type that no check looks at
+ * has no marks to offer.
+ */
+export class MarksAnswer {
+    "why": string;
+    "rows": Mark[];
+
+    /** Creates a new MarksAnswer instance. */
+    constructor($$source: Partial<MarksAnswer> = {}) {
+        if (!("why" in $$source)) {
+            this["why"] = "";
+        }
+        if (!("rows" in $$source)) {
+            this["rows"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new MarksAnswer instance from a string or object.
+     */
+    static createFrom($$source: any = {}): MarksAnswer {
+        const $$createField1_0 = $$createType37;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("rows" in $$parsedSource) {
+            $$parsedSource["rows"] = $$createField1_0($$parsedSource["rows"]);
+        }
+        return new MarksAnswer($$parsedSource as Partial<MarksAnswer>);
     }
 }
 
@@ -657,6 +988,92 @@ export class NotLoaded {
     static createFrom($$source: any = {}): NotLoaded {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new NotLoaded($$parsedSource as Partial<NotLoaded>);
+    }
+}
+
+/**
+ * OffersAnswer is what a finding offers now. There are no fixes when its check could not be asked, and State and
+ * Unproven say why.
+ */
+export class OffersAnswer {
+    "state": string;
+    "unproven"?: string;
+    "fixes": FixOffer[];
+
+    /** Creates a new OffersAnswer instance. */
+    constructor($$source: Partial<OffersAnswer> = {}) {
+        if (!("state" in $$source)) {
+            this["state"] = "";
+        }
+        if (!("fixes" in $$source)) {
+            this["fixes"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new OffersAnswer instance from a string or object.
+     */
+    static createFrom($$source: any = {}): OffersAnswer {
+        const $$createField2_0 = $$createType39;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("fixes" in $$parsedSource) {
+            $$parsedSource["fixes"] = $$createField2_0($$parsedSource["fixes"]);
+        }
+        return new OffersAnswer($$parsedSource as Partial<OffersAnswer>);
+    }
+}
+
+/**
+ * PreviewAnswer is one offer with what its action would change.
+ */
+export class PreviewAnswer {
+    "fix": FixOffer;
+    "changes": action$0.Change[];
+    "warnings": string[];
+    "blockers": string[];
+
+    /** Creates a new PreviewAnswer instance. */
+    constructor($$source: Partial<PreviewAnswer> = {}) {
+        if (!("fix" in $$source)) {
+            this["fix"] = (new FixOffer());
+        }
+        if (!("changes" in $$source)) {
+            this["changes"] = [];
+        }
+        if (!("warnings" in $$source)) {
+            this["warnings"] = [];
+        }
+        if (!("blockers" in $$source)) {
+            this["blockers"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PreviewAnswer instance from a string or object.
+     */
+    static createFrom($$source: any = {}): PreviewAnswer {
+        const $$createField0_0 = $$createType38;
+        const $$createField1_0 = $$createType41;
+        const $$createField2_0 = $$createType2;
+        const $$createField3_0 = $$createType2;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("fix" in $$parsedSource) {
+            $$parsedSource["fix"] = $$createField0_0($$parsedSource["fix"]);
+        }
+        if ("changes" in $$parsedSource) {
+            $$parsedSource["changes"] = $$createField1_0($$parsedSource["changes"]);
+        }
+        if ("warnings" in $$parsedSource) {
+            $$parsedSource["warnings"] = $$createField2_0($$parsedSource["warnings"]);
+        }
+        if ("blockers" in $$parsedSource) {
+            $$parsedSource["blockers"] = $$createField3_0($$parsedSource["blockers"]);
+        }
+        return new PreviewAnswer($$parsedSource as Partial<PreviewAnswer>);
     }
 }
 
@@ -715,7 +1132,7 @@ export class SkippedType {
      * Creates a new SkippedType instance from a string or object.
      */
     static createFrom($$source: any = {}): SkippedType {
-        const $$createField1_0 = $$createType0;
+        const $$createField1_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("checks" in $$parsedSource) {
             $$parsedSource["checks"] = $$createField1_0($$parsedSource["checks"]);
@@ -796,9 +1213,9 @@ export class Subject {
      * Creates a new Subject instance from a string or object.
      */
     static createFrom($$source: any = {}): Subject {
-        const $$createField0_0 = $$createType28;
-        const $$createField1_0 = $$createType29;
-        const $$createField2_0 = $$createType26;
+        const $$createField0_0 = $$createType42;
+        const $$createField1_0 = $$createType43;
+        const $$createField2_0 = $$createType30;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField0_0($$parsedSource["route"]);
@@ -886,7 +1303,7 @@ export class SuppressionsAnswer {
      * Creates a new SuppressionsAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): SuppressionsAnswer {
-        const $$createField0_0 = $$createType31;
+        const $$createField0_0 = $$createType45;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("suppressions" in $$parsedSource) {
             $$parsedSource["suppressions"] = $$createField0_0($$parsedSource["suppressions"]);
@@ -951,36 +1368,82 @@ export class TypeCoverage {
     }
 }
 
+/**
+ * TypeDimensions is how the objects of a type are scoped.
+ */
+export class TypeDimensions {
+    "type": string;
+    "names": string[];
+
+    /** Creates a new TypeDimensions instance. */
+    constructor($$source: Partial<TypeDimensions> = {}) {
+        if (!("type" in $$source)) {
+            this["type"] = "";
+        }
+        if (!("names" in $$source)) {
+            this["names"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TypeDimensions instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TypeDimensions {
+        const $$createField1_0 = $$createType2;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("names" in $$parsedSource) {
+            $$parsedSource["names"] = $$createField1_0($$parsedSource["names"]);
+        }
+        return new TypeDimensions($$parsedSource as Partial<TypeDimensions>);
+    }
+}
+
 // Private type creation functions
-const $$createType0 = $Create.Array($Create.Any);
-const $$createType1 = $Create.Map($Create.Any, $Create.Any);
-const $$createType2 = Check.createFrom;
-const $$createType3 = $Create.Array($$createType2);
-const $$createType4 = NotLoaded.createFrom;
+const $$createType0 = OffersAnswer.createFrom;
+const $$createType1 = $Create.Nullable($$createType0);
+const $$createType2 = $Create.Array($Create.Any);
+const $$createType3 = $Create.Map($Create.Any, $Create.Any);
+const $$createType4 = Check.createFrom;
 const $$createType5 = $Create.Array($$createType4);
-const $$createType6 = TypeCoverage.createFrom;
+const $$createType6 = NotLoaded.createFrom;
 const $$createType7 = $Create.Array($$createType6);
-const $$createType8 = SkippedType.createFrom;
+const $$createType8 = TypeCoverage.createFrom;
 const $$createType9 = $Create.Array($$createType8);
-const $$createType10 = CoverageRow.createFrom;
+const $$createType10 = SkippedType.createFrom;
 const $$createType11 = $Create.Array($$createType10);
-const $$createType12 = Quarantine.createFrom;
+const $$createType12 = TypeDimensions.createFrom;
 const $$createType13 = $Create.Array($$createType12);
-const $$createType14 = SourceCoverage.createFrom;
+const $$createType14 = CoverageRow.createFrom;
 const $$createType15 = $Create.Array($$createType14);
-const $$createType16 = $Create.Map($Create.Any, $Create.Any);
-const $$createType17 = Finding.createFrom;
-const $$createType18 = Subject.createFrom;
-const $$createType19 = Transition.createFrom;
-const $$createType20 = $Create.Array($$createType19);
-const $$createType21 = Evidence.createFrom;
-const $$createType22 = $Create.Array($$createType21);
-const $$createType23 = Detail.createFrom;
-const $$createType24 = $Create.Nullable($$createType2);
-const $$createType25 = resourcev2$0.Part.createFrom;
-const $$createType26 = $Create.Nullable($$createType25);
-const $$createType27 = $Create.Array($$createType17);
-const $$createType28 = resourcev2$0.AccessRoute.createFrom;
-const $$createType29 = resourcev2$0.ResourceReference.createFrom;
-const $$createType30 = Suppression.createFrom;
-const $$createType31 = $Create.Array($$createType30);
+const $$createType16 = Quarantine.createFrom;
+const $$createType17 = $Create.Array($$createType16);
+const $$createType18 = SourceCoverage.createFrom;
+const $$createType19 = $Create.Array($$createType18);
+const $$createType20 = $Create.Map($Create.Any, $Create.Any);
+const $$createType21 = Finding.createFrom;
+const $$createType22 = Subject.createFrom;
+const $$createType23 = Transition.createFrom;
+const $$createType24 = $Create.Array($$createType23);
+const $$createType25 = Evidence.createFrom;
+const $$createType26 = $Create.Array($$createType25);
+const $$createType27 = Detail.createFrom;
+const $$createType28 = $Create.Nullable($$createType4);
+const $$createType29 = resourcev2$0.Part.createFrom;
+const $$createType30 = $Create.Nullable($$createType29);
+const $$createType31 = FixRun.createFrom;
+const $$createType32 = $Create.Array($$createType31);
+const $$createType33 = $Create.Array($$createType21);
+const $$createType34 = healthsource$0.Cause.createFrom;
+const $$createType35 = $Create.Array($$createType34);
+const $$createType36 = Mark.createFrom;
+const $$createType37 = $Create.Array($$createType36);
+const $$createType38 = FixOffer.createFrom;
+const $$createType39 = $Create.Array($$createType38);
+const $$createType40 = action$0.Change.createFrom;
+const $$createType41 = $Create.Array($$createType40);
+const $$createType42 = resourcev2$0.AccessRoute.createFrom;
+const $$createType43 = resourcev2$0.ResourceReference.createFrom;
+const $$createType44 = Suppression.createFrom;
+const $$createType45 = $Create.Array($$createType44);

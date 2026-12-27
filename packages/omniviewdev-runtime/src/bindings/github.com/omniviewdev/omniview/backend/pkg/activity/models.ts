@@ -85,6 +85,35 @@ export class NoticeTurns {
 }
 
 /**
+ * OpenedRun is what a window is to open because a person pressed a notification of the system.
+ */
+export class OpenedRun {
+    "open": boolean;
+
+    /**
+     * Run is empty where the notification was of many: the list opens.
+     */
+    "run"?: string;
+
+    /** Creates a new OpenedRun instance. */
+    constructor($$source: Partial<OpenedRun> = {}) {
+        if (!("open" in $$source)) {
+            this["open"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new OpenedRun instance from a string or object.
+     */
+    static createFrom($$source: any = {}): OpenedRun {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new OpenedRun($$parsedSource as Partial<OpenedRun>);
+    }
+}
+
+/**
  * QuestionShown says what became of the wish to see the question of a run.
  */
 export class QuestionShown {
@@ -162,6 +191,11 @@ export class Record {
     "declined"?: boolean;
 
     /**
+     * Refused says that the provider answered that it did not make the write, before anything of the run was reported: it can be asked again. Its saved state is "failed". It is held in memory only.
+     */
+    "refused"?: boolean;
+
+    /**
      * Unfollowed says that a person stopped following the run, whose work goes on. Its saved state is "cancelled".
      */
     "unfollowed"?: boolean;
@@ -173,9 +207,9 @@ export class Record {
     "asking"?: boolean;
 
     /**
-     * Front says that this question is the one on the screen, and not one that waits for its turn. It is held in memory only.
+     * Turn is the place of that question in the line, the lowest first: the host's order, which no list makes again. It is held in memory only.
      */
-    "front"?: boolean;
+    "turn"?: number;
 
     /**
      * AnsweredAt is when the question before the run was answered: the work began then. It is held in memory only.
@@ -248,7 +282,7 @@ export class Record {
         const $$createField16_0 = $$createType11;
         const $$createField17_0 = $$createType13;
         const $$createField22_0 = $$createType15;
-        const $$createField29_0 = $$createType17;
+        const $$createField30_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("source" in $$parsedSource) {
             $$parsedSource["source"] = $$createField2_0($$parsedSource["source"]);
@@ -278,7 +312,7 @@ export class Record {
             $$parsedSource["typeTarget"] = $$createField22_0($$parsedSource["typeTarget"]);
         }
         if ("run" in $$parsedSource) {
-            $$parsedSource["run"] = $$createField29_0($$parsedSource["run"]);
+            $$parsedSource["run"] = $$createField30_0($$parsedSource["run"]);
         }
         return new Record($$parsedSource as Partial<Record>);
     }
@@ -426,11 +460,15 @@ export class StopAnswer {
 
 /**
  * StopQuestion is what the window puts to the person before a run is stopped, in its own words. ID is for the yes, which is good once. Apart says that the
- * question is asked in a window of the host's: the window draws none and answers with ID at once.
+ * question is asked in a window of the host's: the window draws none and answers with ID at once. None says that there is nothing to ask, as the stop ends only
+ * the watching of work that goes on: ID is empty, and the window stops the run at once.
+ * The host cannot tell the press of a person from a call of other code in the window, so such code can end the watching too, of the run of any window. The row says
+ * so, and no work is interrupted.
  */
 export class StopQuestion {
     "id": string;
     "apart"?: boolean;
+    "none"?: boolean;
 
     /** Creates a new StopQuestion instance. */
     constructor($$source: Partial<StopQuestion> = {}) {

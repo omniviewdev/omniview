@@ -1,12 +1,12 @@
 {
   "id": "host/ui-contribution@1",
   "native": "@omniviewdev/runtime/ui/pages/v1",
-  "revision": 19,
+  "revision": 23,
   "kind": [
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:991fa66224d3eff0d6a5d3eb35803f030c73ab279c4945b31a1aa65116acf894",
+  "digest": "sha256:9016dbf9f95c191407f04a9cfa2815ee6237f45cd12def53455f65b6e24e2f89",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -99,6 +99,10 @@
     {
       "key": "export:DetailDonutSection",
       "since": 0
+    },
+    {
+      "key": "export:DetailEvent",
+      "since": 20
     },
     {
       "key": "export:DetailIdentity",
@@ -487,6 +491,10 @@
     {
       "key": "export:PanelV1",
       "since": 0
+    },
+    {
+      "key": "export:PickFolderResultV1",
+      "since": 21
     },
     {
       "key": "export:PortForwardEndReasonV1",
@@ -1193,6 +1201,10 @@
       "since": 0
     },
     {
+      "key": "member:CustomPageContextV1.settings.pickFolder",
+      "since": 21
+    },
+    {
       "key": "member:CustomPageV1.Body",
       "since": 0
     },
@@ -1523,6 +1535,26 @@
     {
       "key": "member:DetailDonutSection.title",
       "since": 0
+    },
+    {
+      "key": "member:DetailEvent.endMs",
+      "since": 20
+    },
+    {
+      "key": "member:DetailEvent.id",
+      "since": 20
+    },
+    {
+      "key": "member:DetailEvent.label",
+      "since": 20
+    },
+    {
+      "key": "member:DetailEvent.startMs",
+      "since": 20
+    },
+    {
+      "key": "member:DetailEvent.tone",
+      "since": 20
     },
     {
       "key": "member:DetailIdentity.facets",
@@ -2733,6 +2765,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailState.reread",
+      "since": 22
+    },
+    {
       "key": "member:DetailState.retry",
       "since": 0
     },
@@ -2763,6 +2799,10 @@
     {
       "key": "member:DetailState[kind=failed].message",
       "since": 0
+    },
+    {
+      "key": "member:DetailState[kind=failed].reread",
+      "since": 22
     },
     {
       "key": "member:DetailState[kind=failed].retry",
@@ -2849,6 +2889,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailTabContent.events",
+      "since": 20
+    },
+    {
       "key": "member:DetailTabContent.fill",
       "since": 0
     },
@@ -2875,6 +2919,10 @@
     {
       "key": "member:DetailTabContent[kind=custom].kind",
       "since": 0
+    },
+    {
+      "key": "member:DetailTabContent[kind=overview].events",
+      "since": 20
     },
     {
       "key": "member:DetailTabContent[kind=overview].kind",
@@ -3073,6 +3121,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailView.tabs.events",
+      "since": 20
+    },
+    {
       "key": "member:DetailView.tabs.fill",
       "since": 0
     },
@@ -3099,6 +3151,10 @@
     {
       "key": "member:DetailView.tabs[kind=custom].kind",
       "since": 0
+    },
+    {
+      "key": "member:DetailView.tabs[kind=overview].events",
+      "since": 20
     },
     {
       "key": "member:DetailView.tabs[kind=overview].kind",
@@ -3405,6 +3461,10 @@
       "since": 0
     },
     {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=action].mark",
+      "since": 23
+    },
+    {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=action].metadata",
       "since": 0
     },
@@ -3467,6 +3527,10 @@
     {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].label",
       "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].mark",
+      "since": 23
     },
     {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].metadata",
@@ -3579,6 +3643,10 @@
     {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].label",
       "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].mark",
+      "since": 23
     },
     {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].metadata",
@@ -4141,6 +4209,10 @@
       "since": 0
     },
     {
+      "key": "member:ListSourceState.reread",
+      "since": 22
+    },
+    {
       "key": "member:ListSourceState.retry",
       "since": 0
     },
@@ -4155,6 +4227,10 @@
     {
       "key": "member:ListSourceState[kind=failed].message",
       "since": 0
+    },
+    {
+      "key": "member:ListSourceState[kind=failed].reread",
+      "since": 22
     },
     {
       "key": "member:ListSourceState[kind=failed].retry",

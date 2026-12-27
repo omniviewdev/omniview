@@ -1,3 +1,4 @@
+import type { Fit, Incompatibility } from '../../../plugins/loader/failure';
 // What the Plugins page knows of an installed plugin, and where each fact comes from. The page draws state the host says and nothing it guesses (decision: a fact the host or the page would have to guess is a gap in
 // what the producer says, and is catalogued in docs/ui-next/status/PL1.md, never worked around): the manifest facts and the phase come from the host's inventory (`PluginManager.ListPlugins`), the interface half from the
 // window's plugin store (the same entries the rail reads), the moves between phases from the host's events, and the work in flight from this page's own calls.
@@ -43,6 +44,10 @@ export type InventoryEntry = {
   readonly undeclaredCapabilities?: readonly string[] | null | undefined;
   /** The optional connection requirements the last start left out (`PluginInfo.refusedRequirements`): the owner's id and the host's own code. */
   readonly refusedRequirements?: ReadonlyArray<{ readonly plugin: string; readonly code: string }> | null | undefined;
+  /** Why the host refused the plugin, which way its `contract.json` does not fit, and that it was judged and fits (`PluginInfo`). */
+  readonly incompatible?: unknown;
+  readonly unfit?: unknown;
+  readonly fits?: boolean | undefined;
   readonly metadata: {
     readonly name: string;
     readonly version: string;
@@ -94,6 +99,10 @@ export type Installed = {
   readonly undeclaredCapabilities: readonly string[];
   /** The rule the host says the plugin's id breaks, when it refused the plugin for its id: the host's sentence of the rule, bounded. The page words the refusal from it and offers no Retry. */
   readonly idRefusal?: string | undefined;
+  /** Why the host refused it for another version of Omniview (`readIncompatibility`). */
+  readonly incompatible?: Incompatibility | undefined;
+  /** Its `contract.json` was judged and everything it uses is here. */
+  readonly fits?: true | undefined;
   /** The host holds the plugin back on an installation that was cut off (`InventoryEntry.interrupted`). */
   readonly interrupted?: string | undefined;
   /** `InventoryEntry.interruptedProcess`; a `pid` of 0 where the host could not read which process. */
@@ -161,6 +170,10 @@ export type State = {
   readonly waitsFor?: string | undefined;
   /** The host refused it because it needs a newer Omniview: no update of the plugin is offered for that. */
   readonly needsOmniview?: true | undefined;
+  /** Which way its own `contract.json` does not fit: what the box and its buttons both go by. */
+  readonly fit?: Fit | undefined;
+  /** The one it waits for uses something this Omniview does not have. */
+  readonly ownerLacks?: true | undefined;
   /** The status lane's sentence, in the host's words. For a failure it is the sentence the rail's tip says. */
   readonly sentence: string;
   /** Whether the state is a fault (the error glyph) and not a plugin on its way. */

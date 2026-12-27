@@ -174,7 +174,7 @@ func TestSourceViewReopensOnlyUnderTheCurrentBrowserSocket(t *testing.T) {
 		requireClass(err, "UNAVAILABLE", "an old socket cannot use its own view after replacement")
 		err = service.Sync(call(foreign, old.client), opened.ViewID)
 		requireClass(err, "FORBIDDEN", "a different socket cannot claim the document")
-		err = service.Refresh(newCtx, opened.ViewID)
+		_, err = service.Refresh(newCtx, opened.ViewID)
 		requireClass(err, "NOT_FOUND", "the fresh scope does not adopt an old view")
 		select {
 		case closedOwner := <-retired:

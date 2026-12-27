@@ -2,6 +2,8 @@ import type { RunAnswer } from '../../activity/run/types';
 import type { MutedPlugins, Unseen } from '../../activity/unseen';
 import type { ActivityFeed, ActivityRecordLike, ActivitySeverity, SourceResolver, TaskState } from '../activity';
 import type { ToolBadge } from '../badge';
+import type { ReactNode } from 'react';
+import type { FindingRef } from '../problems/types';
 import type { Subject } from '../subject';
 
 // What the Operations tool says of the host's tasks (ch16 S122: "an `H.dataView` over the record store"). The model turns the feed's records (`../activity`) into rows that already hold every word and every
@@ -23,7 +25,12 @@ export type BatchParent = {
   readonly states: Readonly<Record<OperationState | 'skipped', number>>;
   /** How many of its members are stalled, where any is. The batch does not wait for them. */
   readonly stalled?: number;
+  /** How many of its members are only watched no longer, where any is: `cancelled` counts them too, and their work goes on. */
+  readonly unfollowed?: number;
 };
+
+/** Draws the sheet of a finding: mounting it is opening it, and `close` takes it away. */
+export type DrawFinding = (finding: FindingRef, close: () => void) => ReactNode;
 
 export type Operation = {
   /** Stable row key: the first attempt ID for a linked run, even when history no longer holds it. */
@@ -42,9 +49,9 @@ export type Operation = {
   readonly ofAction?: boolean;
   /** Where the yes of a run that did not succeed came from, as the host kept it: a fact beside its cause, never the cause. */
   readonly note?: string;
-  /** A person stopped following it, and its work goes on. */
+  /** A person stopped watching it, and its work goes on. */
   readonly unfollowed?: boolean;
-  /** A stop ends only the following of its work, which goes on. */
+  /** A stop ends only the watching of what it has begun, which goes on. */
   readonly leavesWork?: boolean;
   /** It is what a plugin, or Omniview, told, and not a run: how bad it says it is, and how often it was told. Its `state` is `failed` for an error and `unknown` for a warning, as what needs a look. */
   readonly told?: { readonly severity: ActivitySeverity; readonly times: number; /** Nobody has seen it, whether or not that counts. */ readonly isNew: boolean; /** What it may share a line with (`foldsOf`): whoever told it, how bad it is, and by which way, for what a page says proves nothing. */ readonly pile?: string };
@@ -52,12 +59,14 @@ export type Operation = {
   readonly pile?: { readonly count: number; readonly isOpen: boolean };
   /** A plugin's own work: neither a person nor an agent started it. */
   readonly own: boolean;
+  /** It only reads, no person started it by a press on it or answered a question for it, and its record warns of nothing. */
+  readonly reads?: boolean;
   /** The connection of the work, when the window knows it. */
   readonly connection?: Extract<Subject, { readonly kind: 'connection' }> | undefined;
   /** Its question is open: a person has to answer before it begins. */
   readonly asks?: boolean;
-  /** Its question is the one on the screen: the others that ask wait for their turn. */
-  readonly front?: boolean;
+  /** The place of its question in the host's line, the lowest first. */
+  readonly turn?: number;
   /** Its producer says how it stands (`Operations.readRun`): the phase it is in, and what is wrong in it. */
   readonly run?: ActivityRecordLike['run'];
   /** Another attempt can be started explicitly. This never describes a request to cancel work. */
@@ -93,6 +102,8 @@ export type Operation = {
   readonly unread: 'error' | 'warning' | undefined;
   /** Where the row goes (the object when a page shows it, else the connection when the window knows it, else the plugin); `undefined` for the host's own work, which has no page. */
   readonly subject: Subject | undefined;
+  /** Of a run that a fix of a finding made, or one that undoes it: the finding, which its sheet opens by. */
+  readonly origin?: { readonly kind: 'fix' | 'rollback'; readonly finding: FindingRef };
   /** What the producer says of the state (a failure's cause), else why the host says it ended so. */
   readonly message: string | undefined;
   /** The text it came in, where `message` says it in other words. */
@@ -165,7 +176,7 @@ export type Operations = {
   readonly attach: () => () => void;
   /** The names or connections the window knows changed: every row is made again from the records; a row that comes out the same keeps its object. */
   readonly refresh: () => void;
-  /** Has the host ready its question for a stop, whose yes is `cancel`. `true`: a window of the host's asks it, and nothing is drawn here. Never rejects. */
+  /** Has the host ready its question for a stop, whose yes is `cancel`. `true`: nothing is drawn here, as a window of the host's asks it or there is nothing to ask. Never rejects. */
   readonly askStop: (id: string, attemptId?: string) => Promise<boolean>;
   /** Asks the host to stop this attempt. Never rejects: a failure goes to `fail`, with a way to ask again. */
   readonly cancel: (id: string, attemptId?: string) => Promise<void>;

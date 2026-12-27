@@ -2,7 +2,7 @@ import { compileSchema, createFormStore, sameValue, type FormStore, type Json, t
 import { modelOf, type SettingsModel } from './adapter';
 import { MATERIAL_FIELDS, materialResetBlock } from './material';
 import { createPluginPages, type SettingsPlugins } from './pluginPages';
-import { HOST_SCOPE, type HostSnapshot, type SettingsClient, type SettingsScope } from './types';
+import { HOST_SCOPE, type HostSnapshot, type PickOutcome, type SettingsClient, type SettingsScope } from './types';
 
 export type { PluginPage, PluginInventory } from './pluginPages';
 
@@ -50,6 +50,8 @@ export type ScopeSession = {
   readonly announcements: Announcements;
   /** Asks the host whether one value of one setting of this scope would be accepted, without touching the form. The answer a plugin's page gets of `validate`. */
   readonly validate: (fieldId: string, value: Json, values?: Readonly<Record<string, Json>>) => Promise<{ readonly valid: boolean; readonly message?: string | undefined }>;
+  /** Adds a path that the person chooses in the window's dialog to the list `fieldId`. Undefined where the window has no dialog, or the field is no list of paths that takes one. */
+  readonly browse?: ((fieldId: string) => (() => Promise<PickOutcome>) | undefined) | undefined;
   /** Stops listening to the host, abandons what is in flight and disposes the form. */
   readonly dispose: () => void;
 };
@@ -60,6 +62,8 @@ export type SessionOptions = {
   readonly client: SettingsClient;
   /** The clock the session and its form run on: the page's in a page (`clock.ts`), a manual one in a test. The session waits before it asks the host again when a question was lost, and the form debounces and times its checks. */
   readonly scheduler: Scheduler;
+  /** Makes what holds one form's draft in the window (`core/drafts.ts`): a value typed and not applied is asked about before the window goes. Absent: nothing is held, as where no window can go. */
+  readonly draftHold?: (() => (title: string | undefined) => void) | undefined;
 };
 
 const LOADING: Loading = Object.freeze({ phase: 'loading' });
@@ -79,10 +83,11 @@ const RETRY_WAITS = [500, 1000, 2000, 4000, 8000] as const;
 /** Whether the form draws a setting of the host's category `id`: a page of Settings that is only a command or an editor of its own (the layout's) has none, so a commit that wrote to it tells the form nothing. */
 const draws = (model: SettingsModel, id: string): boolean => model.pages.some((page) => page.id === id && page.fields.length > 0);
 
-function createScopeSession({ client, scheduler }: SessionOptions, scope: SettingsScope): ScopeSession & { changed: (categories?: readonly string[]) => void } {
+function createScopeSession({ client, scheduler, draftHold }: SessionOptions, scope: SettingsScope): ScopeSession & { changed: (categories?: readonly string[]) => void } {
   let state: SessionState = LOADING;
   // A stale form can be hidden before its in-flight writes have finished. Keep ownership until their results settle.
   let ownedForm: FormStore | undefined;
+  const holdSettings = draftHold?.();
   let disposed = false;
   let generation = 0;
   let wantsRefresh = false;
@@ -152,6 +157,15 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
 
   const waiting = (): readonly string[] => [...new Set([...hostWaiting, ...unapplied])];
 
+  /** A value that the host saved and could not take into effect waits for a restart, as one that declares so does. */
+  const takenOrNot = (id: string, taken: boolean): void => {
+    if (taken) {
+      unapplied.delete(id);
+    } else {
+      unapplied.add(id);
+    }
+  };
+
   const check: RemoteValidator = async ({ id, value }) => {
     if (disposed || state.phase !== 'ready') {
       throw new Error('Settings unavailable.');
@@ -219,12 +233,7 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
         applied[id] = value;
       }
 
-      // The host saved it and could not take it into effect: it waits for a restart, as one that declares so does.
-      if (result.applied && !result.uncertain) {
-        unapplied.delete(id);
-      } else {
-        unapplied.add(id);
-      }
+      takenOrNot(id, result.applied && !result.uncertain);
     }
 
     hostWaiting = after.pendingRestart;
@@ -477,6 +486,7 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
     schemaKey = '';
     ownedForm?.dispose();
     ownedForm = undefined;
+    holdSettings?.(undefined);
 
     applied = {};
     baseline = {};
@@ -532,6 +542,9 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
       },
     );
     ownedForm = form;
+    form.subscribe(() => {
+      holdSettings?.(form.getSnapshot().fields.some((field) => field.dirty || field.secret?.changed === true) ? 'Settings' : undefined);
+    });
     setState({ phase: 'ready', model, form });
     return true;
   }
@@ -630,6 +643,24 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
     resetMaterial,
     changedSinceOpen,
     revertToOpen,
+    browse: (fieldId) => {
+      const { browse } = client;
+      if (browse === undefined || state.phase !== 'ready' || !state.model.browsable.includes(fieldId)) {
+        return undefined;
+      }
+
+      const id = state.model.wireKeys[fieldId] ?? fieldId;
+      return async () => {
+        const outcome = await browse(scope, id).catch(() => 'failed' as const);
+        // The host tells every window of the change; this one asks at once, so that the row never waits for a lost event.
+        if (outcome === 'added' || outcome === 'saved') {
+          takenOrNot(fieldId, outcome === 'added');
+          void refresh(0);
+        }
+
+        return outcome;
+      };
+    },
     validate: async (fieldId, value, values = {}) => check({ id: fieldId, value, values, signal: new AbortController().signal }),
     refresh: () => {
       retries = 0;
@@ -667,6 +698,7 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
       deadlines.clear();
       ownedForm?.dispose();
       ownedForm = undefined;
+      holdSettings?.(undefined);
       replacement = undefined;
 
       listeners.clear();

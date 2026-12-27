@@ -76,8 +76,10 @@ type pass struct {
 	now time.Time
 	// gen is the number of the list that a Snapshot pass is, and restale holds the objects whose findings it confirms
 	// although they did not change, because the source lost its place since.
-	gen      uint32
-	restale  map[digest]struct{}
+	gen     uint32
+	restale map[digest]struct{}
+	// woke says that this list ended the hold that a sleep had put on the type.
+	woke     bool
 	accounts map[*checkRun]*account
 	// out collects what modeEvery and modeJudge found.
 	out []eval.Evaluation
@@ -325,7 +327,7 @@ func (p *pass) judge(ctx context.Context, w *worker, s *Subject, n need, seen ui
 		}
 		count++
 		evals := w.evals[start:len(w.evals):len(w.evals)]
-		w.verdicts = append(w.verdicts, Verdict{Subject: s, Check: run.fc, Evaluations: evals})
+		w.verdicts = append(w.verdicts, Verdict{Subject: s, Check: run.fc, Evaluations: evals, OnePart: p.mode == modeJudge && p.part != nil})
 		p.record(a, evals, spent)
 	}
 	return count, nil
@@ -348,7 +350,8 @@ func (p *pass) fired(s *Subject, run *checkRun) []resourcev2.Part {
 // not compile against it.
 func (p *pass) unavailable(run *checkRun) eval.Evaluation {
 	result := check.Result{
-		Outcome: check.OutcomeUnknown, Reason: check.ReasonInvalid, Detail: detailCompile, Message: "", Evidence: nil, Cost: 0,
+		Outcome: check.OutcomeUnknown, Reason: check.ReasonInvalid, Detail: detailCompile, Message: "", Evidence: nil,
+		Reasons: nil, Cost: 0,
 	}
 	if p.ts.envErr != nil && run.c.NeedsBody() {
 		result.Reason, result.Detail = check.ReasonUnavailable, detailSchema

@@ -207,6 +207,21 @@ func (g *GraphIngest) capped() []graphhistory.Environment {
 	return environments
 }
 
+// askRefused has the recording of a connection ask again for the types it was refused, and says whether there is any.
+func (g *GraphIngest) askRefused(pluginID, connection string) bool {
+	if g == nil || g.ctrl == nil {
+		return false
+	}
+	g.mu.Lock()
+	held := g.connections[ingestConnectionKey{pluginID: pluginID, connection: connection}]
+	g.mu.Unlock()
+	if held == nil || !held.askRefused() {
+		return false
+	}
+	held.wake()
+	return true
+}
+
 // connectionReady says that a connection is connected: what is recorded of it is decided from now on.
 func (g *GraphIngest) connectionReady(pluginID, connection string) {
 	if g == nil || g.ctrl == nil {
@@ -219,13 +234,19 @@ func (g *GraphIngest) connectionReady(pluginID, connection string) {
 		return
 	}
 	held := g.connections[key]
-	if held == nil {
+	known := held != nil
+	if !known {
 		held = g.newConnection(key)
 		g.connections[key] = held
 		g.work.Add(1)
 		go held.run()
 	}
 	g.mu.Unlock()
+	// A new client is asked for everything, also for what the one before it refused. A connection that is new to the ingest has refused nothing, and its sources
+	// are asking already.
+	if known {
+		held.askRefused()
+	}
 	held.wake()
 	g.stateChangedOf(key)
 }

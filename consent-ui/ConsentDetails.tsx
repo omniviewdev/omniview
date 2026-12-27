@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import type { ActionConfirmProps, EndedOperation, TitlePart } from './ConsentPage';
 import type { DependentCounts, LinkedEvidence, LinkedResource, NativeDetails } from './NativeArguments';
 
@@ -14,14 +14,14 @@ const stageCopy: Readonly<Record<ActionConfirmProps['request']['stage'], { reado
   'action-batch': { label: 'Exact action batch', note: 'Same parameters for every target' },
   'resource-delete': { label: 'Resource deletion', note: 'Provider defaults' },
   command: { label: 'Extension command' },
-  'end-operations': { label: 'Running operations' },
+  'end-operations': { label: 'Running activity' },
   settings: { label: 'Host settings change' },
   'plugin-install': { label: 'Plugin installation from a file', note: 'Its code will run' },
   credential: { label: 'Copy bearer credential to clipboard', note: 'Anyone with it can use the relay as its policy allows' },
 };
 const REQUEST_DETAILS = 'Request details (may include provider text)';
 // A run of no-break spaces shows too: it sets text apart as the page's own layout would. One alone is how a number holds to its unit.
-const HIDDEN_OR_MARKER = /[⟦\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]|[\u00a0\u2007\u202f]{2,}/gu;
+const HIDDEN_OR_MARKER = /[⟦\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]|[\u00a0\u2007\u202f]{2,}/gu;
 
 export function visibleText(value: string, preserveLineFeeds = false): string {
   // Escape the marker itself, so literal text cannot look like an escaped
@@ -33,6 +33,56 @@ export function visibleText(value: string, preserveLineFeeds = false): string {
 
     return Array.from(found, character => `⟦U+${character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}⟧`).join('');
   });
+}
+
+/** How long ago that was. */
+function agoText(at: string): string {
+  const minutes = Math.floor((Date.now() - Date.parse(at)) / 60_000);
+  if (minutes < 60) {
+    return minutes < 1 ? 'just now' : `${String(minutes)} min ago`;
+  }
+
+  const hours = Math.floor(minutes / 60);
+  return hours < 48 ? `${String(hours)} h ago` : `${String(Math.floor(hours / 24))} days ago`;
+}
+
+/** What a question says of a change that the person stopped a few minutes ago. */
+export function stoppedText(stoppedAt: string): string {
+  return `You stopped this ${agoText(stoppedAt)} · May still run`;
+}
+
+const NOT_CHECKED = 'Not checked which one';
+
+/** What the row of the types that a grant lets a borrowed action reach is called. It bounds the lent connection only, which is said with it: what the action does by another route is not in it. */
+export const reachLabel = (effect: string) => effect === 'read' ? 'May read' : 'May change';
+
+/** Which object an agent's change is for, where the name alone does not say it: another one may have the name by now. */
+export function whichText({ kind, stage, target, incarnation, createdAt }: ActionConfirmProps['request']): string | undefined {
+  if (createdAt !== undefined) {
+    return `Created ${agoText(createdAt)}`;
+  }
+
+  return kind === 'agent' && stage === 'exact' && target.Object !== '' && target.Action !== 'create' && incarnation === '' ? NOT_CHECKED : undefined;
+}
+
+/** How long ago an agent asked, once that is more than the time that any other question has. */
+export function useAskedText({ kind, requestedAt }: ActionConfirmProps['request']): string | undefined {
+  const [now, setNow] = useState(Date.now);
+  const isTimed = kind === 'agent' && requestedAt !== undefined;
+  useEffect(() => {
+    if (!isTimed) {
+      return undefined;
+    }
+
+    const timer = setInterval(() => {
+      setNow(Date.now());
+    }, 10_000);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [isTimed]);
+  const minutes = isTimed ? Math.floor((now - Date.parse(requestedAt)) / 60_000) : 0;
+  return minutes < 2 ? undefined : `${String(minutes)} min ago`;
 }
 
 /** A title, of text that is escaped. `unseen` is a class that draws nothing: a screen reader then hears the marks around each value. Each value in it is an element of its own, in the code face: no sign in it ends it, and its direction moves no word around it. */
@@ -390,6 +440,8 @@ function RunsWith({ parameters }: { readonly parameters: ActionConfirmProps['req
 
 export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>) {
   const isAgent = request.kind === 'agent';
+  const which = whichText(request);
+  const asked = useAskedText(request);
   const stage = stageCopy[request.stage];
   // Effect classification does not attest who authored the display text.
   const hasHostProse = request.stage === 'settings' || request.stage === 'credential' || request.stage === 'resource-delete' || request.stage === 'plugin-install';
@@ -402,6 +454,18 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
   return (
     <>
       <dl>
+        {request.stoppedAt !== undefined && <>
+          <dt>Stopped</dt>
+          <dd><strong>{stoppedText(request.stoppedAt)}</strong></dd>
+        </>}
+        {which !== undefined && <>
+          <dt>Object</dt>
+          <dd>{which}</dd>
+        </>}
+        {asked !== undefined && <>
+          <dt>Asked</dt>
+          <dd>{asked}</dd>
+        </>}
         <dt>Approval stage</dt>
         <dd><strong>{stage.label}</strong>{stage.note !== undefined && <><br />{stage.note}</>}</dd>
         <dt>Action ID</dt>
@@ -425,6 +489,12 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
           <dd><bdi>{visibleText(request.borrowed.asks)}</bdi> <code><bdi>{visibleText(request.borrowed.asksID)}</bdi></code></dd>
           <dt>Owner of the connection</dt>
           <dd><bdi>{visibleText(request.borrowed.owner)}</bdi> <code><bdi>{visibleText(request.borrowed.ownerID)}</bdi></code></dd>
+          {request.borrowed.reach !== undefined && request.borrowed.reach.length > 0 && <>
+            <dt>{reachLabel(request.effect)} on this connection</dt>
+            <dd>
+              <ul aria-label={`${reachLabel(request.effect)} on this connection, all`}>{request.borrowed.reach.map((name, index) => <li key={index}><bdi>{visibleText(name)}</bdi></li>)}</ul>
+            </dd>
+          </>}
           <dt>{request.effect === 'read' ? 'Objects read' : 'Objects changed'}</dt>
           <dd>Unknown: Omniview checks neither which nor how many</dd>
         </>}
@@ -454,7 +524,7 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
           <dt>Tool ID</dt>
           <dd><bdi>{visibleText(request.mcpName)}</bdi></dd>
         </>}
-        {(!details && (request.incarnation || (request.stage === 'exact' && request.target.Object))) && <>
+        {(!details && (request.incarnation || (!isAgent && request.stage === 'exact' && request.target.Object))) && <>
           <dt>Incarnation</dt>
           <dd><bdi>{visibleText(request.incarnation) || 'Not pinned'}</bdi></dd>
         </>}

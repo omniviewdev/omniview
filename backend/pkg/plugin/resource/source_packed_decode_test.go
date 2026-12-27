@@ -256,6 +256,10 @@ func TestSourceBodyIsCutToWhatTheReaderNames(t *testing.T) {
 		plain, err := viewdata.NewPlainRecord(resourcev2.Record{Body: cut})
 		require.NoError(t, err)
 		require.Equal(t, tc.want, string(plain.Body), tc.fields)
+		whole, err := decodeSourceBody(sourceMember{body: body}, nil)
+		require.NoError(t, err)
+		sourceFields(viewdata.Projection{Fields: tc.fields}).cut(&whole)
+		require.Equal(t, cut, whole, "a record that is judged whole is cut alike: %v", tc.fields)
 	}
 	_, scalar := packSourceTestValue(t, word("whole"))
 	for _, projection := range []viewdata.Projection{{NoBody: true}, {Fields: []string{"/name"}}} {

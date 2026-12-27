@@ -87,8 +87,9 @@ func (s *Service) viewRecordLocked(stored storedRecord, principal invocation.Pri
 			stored.Actor != nil && stored.Actor.Kind == actorYou,
 		Unfollowed: stored.Record.Task != nil && stored.Record.Task.State == stateCancelled && stored.Record.Presentation.Message == WorkGoesOn &&
 			strings.HasPrefix(stored.Owner, "native:"),
+		Refused:    s.refusals[stored.Record.ID],
 		Asking:     s.asking[stored.Record.ID] != "" && active(stored.Record),
-		Front:      active(stored.Record) && s.asking[stored.Record.ID] != "" && s.asking[stored.Record.ID] != QuestionInLine,
+		Turn:       s.turnLocked(stored.Record),
 		AnsweredAt: s.answered[stored.Record.ID],
 		Count:      s.repeats[stored.Record.ID].count,
 		RepeatedAt: s.repeats[stored.Record.ID].at,
@@ -105,6 +106,9 @@ func (s *Service) viewRecordLocked(stored storedRecord, principal invocation.Pri
 		if who == asReply && actor.SessionID != "" && s.hostWindows != nil && s.hostWindows.HostWindow(principal) {
 			out.Actor.SessionLabel = actor.SessionID[:actorLabelBytes]
 		}
+	}
+	if cancel := s.cancellations[out.ID]; cancel.ofHost && active(stored.Record) && s.offeredLocked(cancel, principal) {
+		out.Task.Cancellation, out.Task.CancelEffect = cancel.actionState, cancelEffectStop
 	}
 	if meta := stored.NativeAction; meta != nil {
 		out.RetryRootID, out.Attempt = meta.RetryRootID, meta.Attempt

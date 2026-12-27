@@ -148,6 +148,20 @@ func (s *DatasourceSignIns) Lends(pluginID string) bool {
 	return s.pm.takesBuiltinCredentials(pluginID)
 }
 
+// Bound is the id of the credential that is bound to the slot of the datasource, and "" for none.
+func (s *DatasourceSignIns) Bound(ctx context.Context, pluginID, datasource, slot string) (string, error) {
+	bindings, err := s.pm.CredentialBindings(keycustody.WithoutPrompts(ctx), pluginID, datasource)
+	if err != nil {
+		return "", signInError(err)
+	}
+	for _, binding := range bindings {
+		if !binding.Damaged && binding.Slot == slot {
+			return string(binding.Credential), nil
+		}
+	}
+	return "", nil
+}
+
 // Saved says what the credential is, when the slot of the plugin takes it.
 func (s *DatasourceSignIns) Saved(ctx context.Context, pluginID, slot, id string) (hubsignals.SavedSignIn, error) {
 	var none hubsignals.SavedSignIn

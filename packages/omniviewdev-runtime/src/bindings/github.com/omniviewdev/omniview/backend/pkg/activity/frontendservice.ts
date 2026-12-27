@@ -153,7 +153,7 @@ export function SnapshotWithText(): $CancellablePromise<$models.Snapshot> {
 
 /**
  * StopRun stops a run for a person who said yes to its question ([FrontendService.AskStop]) in the host's own interface, in whichever window that is. Without a
- * question that the host holds it stops nothing. A run that has ended meanwhile is answered as it is: nothing went wrong.
+ * question that the host holds it stops nothing, but for a run whose stop has none ([StopQuestion.None]). A run that has ended meanwhile is answered as it is: nothing went wrong.
  */
 export function StopRun(id: string, question: string): $CancellablePromise<$models.StopAnswer> {
     return $Call.ByID(459196426, id, question).then(($result: any) => {
@@ -183,6 +183,15 @@ export function TakeNotices(ids: string[], question: boolean, visible: boolean, 
 }
 
 /**
+ * TakeOpened is asked by a window as it opens, and each time the host says that there is something to open. It is answered once.
+ */
+export function TakeOpened(): $CancellablePromise<$models.OpenedRun> {
+    return $Call.ByID(610414679).then(($result: any) => {
+        return $$createType9($result);
+    });
+}
+
+/**
  * Unsubscribe removes a view, never cancels work or immediately retires producers.
  */
 export function Unsubscribe(id: string): $CancellablePromise<void> {
@@ -205,3 +214,4 @@ const $$createType5 = $models.QuestionShown.createFrom;
 const $$createType6 = $models.StopAnswer.createFrom;
 const $$createType7 = $models.Subscription.createFrom;
 const $$createType8 = $models.NoticeTurns.createFrom;
+const $$createType9 = $models.OpenedRun.createFrom;

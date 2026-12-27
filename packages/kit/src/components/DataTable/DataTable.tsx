@@ -2,6 +2,7 @@ import { useCallback, useId, useMemo, useRef, useState, type FocusEvent, type Mo
 import { dataAttributes } from '../../shared/dataAttributes';
 import { useVirtualRows } from '../../table/useVirtualRows';
 import { useTableFit, type FitColumn } from '../TableFit/useTableFit';
+import { ColumnWidths } from './columnWidth';
 import { toggled } from '../../tree/tree';
 import styles from './DataTable.module.css';
 import { headerReorder } from './headerReorder';
@@ -10,10 +11,12 @@ import { TableBody } from './TableBody';
 import { TableHeader } from './TableHeader';
 import type { DataTableColumn, DataTableDirection, DataTableLayout, DataTableProps, DataTableSort } from './types';
 import { heightOf, useMeasure, widthOf } from './useMeasure';
+import { useDrawnRows } from './useDrawnRows';
 import { useNestRows } from './useNestRows';
 import { useNestView } from './useNestView';
 import { useResize } from './useResize';
 import { useRowModel, type SortedRow } from './useRowModel';
+import { useRowRange } from './useRowRange';
 import { useRowArrows } from './useRowArrows';
 import { useRowFocusKept } from './useRowFocusKept';
 import { useRowTabStop } from './useRowTabStop';
@@ -90,6 +93,9 @@ function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSele
       // The row's commands make room for the menu button that stands with them.
       width: menu === 'shared' && trailing && column.width !== undefined ? column.width + MENU_ROOM + buttonsRoom(buttons) : column.width,
       user: widthGiven(widths, column, trailing),
+      draws: !!column.head,
+      // A header whose word is not drawn draws no mark either.
+      mark: column.mark !== undefined && !(column.hideHeader === true && !sorts),
       lead: index === identity ? (column.lead ?? 0) + NEST_ROOM : column.lead,
       trail: column.trail,
       trailing,
@@ -142,6 +148,7 @@ export function DataTable<TRow>({
   rowGlyph,
   groupStart,
   nest,
+  onDrawnRows,
   ...rest
 }: DataTableProps<TRow>) {
   const regionRef = useRef<HTMLDivElement>(null);
@@ -173,6 +180,7 @@ export function DataTable<TRow>({
   useRowArrows(regionRef, keysRef);
   // A nested table keeps the place of its focus itself (`useNestView`).
   useRowFocusKept(regionRef, nested === undefined ? sorted : NO_ROWS);
+  useDrawnRows(onDrawnRows, sorted, items, nested);
   // The column that draws the chevron and the indent: the identity, or the first where the table names none.
   const identity = nested === undefined ? -1 : Math.max(0, visible.findIndex((column) => column.fit === 'id'));
 
@@ -213,6 +221,9 @@ export function DataTable<TRow>({
   // The pins are one object for the table, with the same identity until the pinned set changes.
   const pinKey = plan.pinned.map((pinned) => (pinned ? '1' : '0')).join('');
   const pins = useMemo<Pins>(() => ({ pinned: pinKey.split('').map((bit) => bit === '1'), edge: pinKey.lastIndexOf('1'), end: plan.end }), [pinKey, plan.end]);
+
+  // Only a table with a column that draws its own header tells its widths: what stands in such a column reads them.
+  const drawsWidths = useMemo(() => (visible.some((column) => !!column.head) ? new Map(fitted.map((column, slot) => [column.id, plan.widths[slot] ?? 0])) : undefined), [visible, fitted, plan.widths]);
 
   const offset = (slot: number) => `${plan.offsets[slot] ?? 0}px`;
   // What the pinned columns cover at each edge, while the table scrolls. The browser scrolls a focused control into the region, and only a scroll padding keeps it from stopping under them.
@@ -268,6 +279,11 @@ export function DataTable<TRow>({
 
   // A press gives its control the focus in the same task as its mousedown, so the flag lasts that long: a table that moves under the pointer loses the click, and `:focus-visible` does not tell a press from a key on a text field.
   const onPress = (event: MouseEvent<HTMLDivElement>) => {
+    // A Shift press takes rows, not the text between the two presses.
+    if (event.shiftKey && (event.target as Element).closest('td[data-ov-kind="select"]') !== null) {
+      event.preventDefault();
+    }
+
     pressedRef.current = true;
     setTimeout(() => {
       pressedRef.current = false;
@@ -289,6 +305,9 @@ export function DataTable<TRow>({
     const end = left + region.clientWidth - coverEnd;
     region.scrollLeft += box.right > end ? Math.min(Math.ceil(box.right - end), box.left - left - coverStart) : Math.min(box.left - left - coverStart, 0);
   };
+
+  const range = useRowRange(regionRef, sorted, selection, selectReason === undefined, sort);
+  const pick = range.pick;
 
   const open = nest?.open;
   const onOpenChange = nest?.onOpenChange;
@@ -313,6 +332,13 @@ export function DataTable<TRow>({
     }
 
     const control = target.closest(INTERACTIVE);
+    const index = Number(element.getAttribute('data-ov-index'));
+    // The row's own checkbox is the one control the table handles: one handler for every row's. With Shift its cell is the box too, and opens nothing.
+    if (control?.hasAttribute('data-ov-select') === true || (event.shiftKey && target.closest('td[data-ov-kind="select"]') !== null)) {
+      pick(index, event.shiftKey);
+      return;
+    }
+
     // The row of a nested table is focusable itself: that is not a control of it.
     if (control !== null && control !== element && element.contains(control)) {
       // One handler for every row's buttons, as for every row's checkbox.
@@ -321,16 +347,11 @@ export function DataTable<TRow>({
         buttons?.onPress(original, pressed, control);
       }
 
-      // The row's own checkbox is the one control the table handles: one handler for every row's. While the selection is unavailable it does nothing.
-      if (control.hasAttribute('data-ov-select') && selectReason === undefined) {
-        selection?.onToggle(original);
-      }
-
       return;
     }
 
     onRowActivate?.(original, event);
-  }, [sorted, selectReason, selection, onRowActivate, buttons, open, onOpenChange]);
+  }, [sorted, pick, onRowActivate, buttons, open, onOpenChange]);
 
   const { totalSize } = windowed;
   const body = useMemo(() => (
@@ -409,6 +430,7 @@ export function DataTable<TRow>({
       }}
       onBlurCapture={onRowFocus === undefined ? undefined : onRegionBlur}
       onFocus={onFocus}
+      onKeyDown={range.onKeyDown}
       onMouseDownCapture={onPress}
     >
       <span ref={probeRef} className={styles.probe} aria-hidden="true" />
@@ -444,7 +466,7 @@ export function DataTable<TRow>({
           ))}
         </colgroup>
         {header}
-        {body}
+        {drawsWidths === undefined ? body : <ColumnWidths.Provider value={drawsWidths}>{body}</ColumnWidths.Provider>}
       </table>
     </div>
   );

@@ -106,11 +106,13 @@ export interface HostSourceStatus {
    * state of a session never does.
    */
   degraded?: boolean;
+  /** The mark of the last refresh of the view's reader that this verdict (following, finished, failed) answers. A status told before the host took that refresh carries an earlier mark, or none. */
+  answers?: number;
 }
 export interface HostRecordRemoval { key: string; addressKey: string }
 export interface HostSourceViewReset {
-  /** `reopen`: the view tells nothing more, and its binding is to be opened again. */
-  reason: 'overflow' | 'sourceReset' | 'resync' | 'closed' | 'reopen';
+  /** `reopen`: the view tells nothing more, and its binding is to be opened again. `revoked`: what the view lent is no longer lent; nothing of what it told is kept, and `state` says why. */
+  reason: 'overflow' | 'sourceReset' | 'resync' | 'closed' | 'reopen' | 'revoked';
   message: string;
   /** New opened identity on authority replacement, with the event's route and targetId. */
   provider?: string;

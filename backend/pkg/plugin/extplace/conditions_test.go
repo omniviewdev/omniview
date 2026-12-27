@@ -81,9 +81,20 @@ func offerWith(t *testing.T, entry Entry, id string, test map[string]any) []byte
 	if id == "owner" {
 		points = append(points, point)
 	}
+	when := []any{test}
+	// A cell says where its value comes from, and names a type whatever else it tests, as a panel of a resource does; a panel says its size.
+	if entry.Cell != nil {
+		offer["value"] = cellValue(entry.Cell)
+	}
+	if entry.Panel != nil {
+		offer["size"] = entry.Panel.Sizes[0]
+	}
+	if _, typed := test[testType]; !typed && (entry.Cell != nil || entry.Panel != nil && entry.Names != "") {
+		when = append(when, typeTest())
+	}
 	written, err := json.Marshal(map[string]any{
 		"schemaVersion": 2, "id": id, "points": points, "offers": []any{offer},
-		"bindings": []any{map[string]any{"offer": "x", "target": target, "when": []any{test}}},
+		"bindings": []any{map[string]any{"offer": "x", "target": target, "when": when}},
 	})
 	require.NoError(t, err)
 	return written

@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/omniviewdev/omniview/backend/pkg/textfold"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
 // The bounds of the words of a query.
@@ -34,6 +35,9 @@ type entryWords struct {
 	categories       []string
 	// unlistable says that the ids of the entry alone are past the budget of a row.
 	unlistable bool
+	// destructive says that the entry destroys something, which a word that only says the same as another never finds alone
+	// ([scoreWords]).
+	destructive bool
 	// aliases are the kind, each short name and each plural of the kind, one name each.
 	aliases []field
 	// keywords is one text of all of them, and context the summary, the categories, the plugin id and the type id: the
@@ -249,7 +253,8 @@ func wordsOfEntry(e *Entry) entryWords {
 	fields, all := w.fields()
 	terms = rightSized(terms)
 	out := entryWords{
-		title: fields[0], name: fields[1], keywords: fields[2], context: fields[3], aliases: slices.Clone(fields[named:]),
+		destructive: e.Effect == sdkaction.EffectDestructive,
+		title:       fields[0], name: fields[1], keywords: fields[2], context: fields[3], aliases: slices.Clone(fields[named:]),
 		all: all, terms: terms, each: make([]uint64, len(terms)), letters: 0,
 		plugin: textfold.Fold(e.Plugin), kindType: "", categories: nil, unlistable: neverFits(e),
 	}
@@ -269,7 +274,8 @@ func wordsOfEntry(e *Entry) entryWords {
 // stopWords are the words of a sentence that name nothing.
 func stopWord(word string) bool {
 	switch word {
-	case "the", "a", "an", "to", "of", "in", "on", "for", "my", "all", "and", "with", "from", "this", "that":
+	case "the", "a", "an", "to", "of", "in", "on", "for", "my", "all", "and", "with", "from", "this", "that",
+		"what", "why", "did", "does":
 		return true
 	}
 	return false

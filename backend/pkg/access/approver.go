@@ -293,6 +293,8 @@ type Confirmation struct {
 	Title           string            `json:"title"`
 	Message         string            `json:"message"`
 	Label           string            `json:"label"`
+	// StoppedAt is when a person stopped an equal change of an agent, which may still run. The host sets it, on the question about that change alone.
+	StoppedAt *time.Time `json:"stoppedAt,omitempty"`
 	// TypedName is what a person types before the yes works, of a deletion that takes much with it, and of a plugin's destructive action on many; empty where nothing is typed. The host sets it.
 	TypedName        string `json:"typedName,omitempty"`
 	Effect           string `json:"effect"`
@@ -300,6 +302,8 @@ type Confirmation struct {
 	DescriptorDigest string `json:"descriptorDigest"`
 	Generation       string `json:"generation"`
 	Incarnation      string `json:"incarnation"`
+	// CreatedAt is when the object of an agent's change was made, where the host read that before it asked.
+	CreatedAt *time.Time `json:"createdAt,omitempty"`
 	// GrantID is the id of the grant of the automation that asks. The host sets it from the admitted caller, for a question of kind automation, and it is
 	// absent from every other question, so that the JSON of those is what it always was.
 	GrantID string   `json:"grantID,omitempty"`
@@ -368,6 +372,10 @@ type Borrowed struct {
 	// Given is everything the action was given, a parameter for each, in the order of their names. Its descriptor names no
 	// object, so this and Object are all that the host can say of what the run is about.
 	Given []Given `json:"given,omitempty"`
+	// Reach is the types that the grant lets the action change on the connection, or read where it only reads: by the owner's
+	// name for each, or its key where the host has none. It is read from the grant and the owner's catalog, never from the
+	// action's words. Which objects of them a run touches, and how many, nothing bounds. Empty: not known.
+	Reach []string `json:"reach,omitempty"`
 }
 
 // BorrowedObject is the object of a borrowed run as the host holds it on the lent connection.

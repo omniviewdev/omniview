@@ -106,13 +106,15 @@ type Record struct {
 	Unanswered bool `json:"unanswered,omitempty"`
 	// Declined says that the run never began, because the person who started it said no to its question. Its saved state is "denied".
 	Declined bool `json:"declined,omitempty"`
+	// Refused says that the provider answered that it did not make the write, before anything of the run was reported: it can be asked again. Its saved state is "failed". It is held in memory only.
+	Refused bool `json:"refused,omitempty"`
 	// Unfollowed says that a person stopped following the run, whose work goes on. Its saved state is "cancelled".
 	Unfollowed bool        `json:"unfollowed,omitempty"`
 	Run        *RunSummary `json:"run,omitempty"`
 	// Asking says that the run waits for the answer to its question. It is held in memory only.
 	Asking bool `json:"asking,omitempty"`
-	// Front says that this question is the one on the screen, and not one that waits for its turn. It is held in memory only.
-	Front bool `json:"front,omitempty"`
+	// Turn is the place of that question in the line, the lowest first: the host's order, which no list makes again. It is held in memory only.
+	Turn uint64 `json:"turn,omitempty"`
 	// AnsweredAt is when the question before the run was answered: the work began then. It is held in memory only.
 	AnsweredAt string `json:"answeredAt,omitempty"`
 	// Count is how often a message was told within a minute of the time before, where that is more than once. It is held in memory only.
@@ -537,7 +539,7 @@ func (f *FrontendService) ShowQuestion(ctx context.Context, id string) (Question
 	if _, err := f.caller(ctx); err != nil || f.Front == nil {
 		return none, err
 	}
-	shown, another := f.Front(f.Service.questionOf(id))
+	shown, another := f.Front(f.Service.QuestionOf(id))
 	if shown || !another {
 		return QuestionShown{Shown: shown, Another: false, Other: ""}, nil
 	}
@@ -557,10 +559,14 @@ func (f *FrontendService) RequestCancellation(ctx context.Context, id string) (R
 }
 
 // StopQuestion is what the window puts to the person before a run is stopped, in its own words. ID is for the yes, which is good once. Apart says that the
-// question is asked in a window of the host's: the window draws none and answers with ID at once.
+// question is asked in a window of the host's: the window draws none and answers with ID at once. None says that there is nothing to ask, as the stop ends only
+// the watching of work that goes on: ID is empty, and the window stops the run at once.
+// The host cannot tell the press of a person from a call of other code in the window, so such code can end the watching too, of the run of any window. The row says
+// so, and no work is interrupted.
 type StopQuestion struct {
 	ID    string `json:"id"`
 	Apart bool   `json:"apart,omitempty"`
+	None  bool   `json:"none,omitempty"`
 }
 
 // StopVerdict is what became of a question: yes, or another one where the host holds it no more, or neither when the person said no.
@@ -569,8 +575,9 @@ type StopVerdict struct {
 	Question *StopQuestion
 }
 
-// StopCaller is the window that asks to stop a run: whether the host made it, and whether the run was started in another window.
-type StopCaller struct{ OfHost, Elsewhere bool }
+// StopCaller is the window that asks to stop a run: whether the host made it, and whether the run was started in another window. Watching says that the stop
+// ends only the watching of work that goes on. It is the host's own finding from the action it pinned, and never what a window says.
+type StopCaller struct{ OfHost, Elsewhere, Watching bool }
 
 // StopJudge has the person asked before a run is stopped. ctx carries the principal of the window, and ends with the run.
 type StopJudge interface {
@@ -586,7 +593,7 @@ type StopAnswer struct {
 
 // AskStop answers the question that comes before a stop, to a window that may stop the run. It stops nothing, in no build.
 func (f *FrontendService) AskStop(ctx context.Context, id string) (StopQuestion, error) {
-	none := StopQuestion{ID: "", Apart: false}
+	none := StopQuestion{ID: "", Apart: false, None: false}
 	if _, err := f.caller(ctx); err != nil {
 		return none, err
 	}
@@ -599,7 +606,7 @@ func (f *FrontendService) AskStop(ctx context.Context, id string) (StopQuestion,
 }
 
 // StopRun stops a run for a person who said yes to its question ([FrontendService.AskStop]) in the host's own interface, in whichever window that is. Without a
-// question that the host holds it stops nothing. A run that has ended meanwhile is answered as it is: nothing went wrong.
+// question that the host holds it stops nothing, but for a run whose stop has none ([StopQuestion.None]). A run that has ended meanwhile is answered as it is: nothing went wrong.
 func (f *FrontendService) StopRun(ctx context.Context, id, question string) (StopAnswer, error) {
 	if _, err := f.caller(ctx); err != nil {
 		return StopAnswer{Record: nil, Question: nil}, err
@@ -618,7 +625,7 @@ func (f *FrontendService) stopRun(ctx context.Context, windows invocation.Authen
 	none := StopAnswer{Record: nil, Question: nil}
 	current := func() bool { return windows.CallerCurrent(ctx, principal) }
 	record, by, err := f.Service.stoppable(id, principal, current)
-	if err != nil || f.Stops == nil || question == "" {
+	if err != nil || f.Stops == nil || question == "" && !by.Watching {
 		return none, errCancellationUnavailable
 	}
 	if record.Task.Cancellation == cancellationRequested {

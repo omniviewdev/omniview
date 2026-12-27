@@ -48,6 +48,13 @@ export function Cancel(id: string): $CancellablePromise<void> {
 }
 
 /**
+ * ForgetPageReads drops the yeses that the window's pages hold for reads (read_yes.go): a tab of it closed, or one moved elsewhere.
+ */
+export function ForgetPageReads(): $CancellablePromise<void> {
+    return $Call.ByID(2359478992);
+}
+
+/**
  * Get carries one admitted descriptor as JSON text, using the same catalog as List.
  */
 export function Get(pluginID: string, route: $models.CatalogRoute, typ: string, actionID: string): $CancellablePromise<string> {

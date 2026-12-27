@@ -30,7 +30,7 @@ vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource
   StopConnection: transport.stop,
 }));
 import { useConnectionReadiness } from '../hooks/connection/useConnectionReadiness';
-import { resetConnectionReadinessForTests } from './connectionReadiness';
+import { getConnectionReadinessGeneration, requireConnectionReady, withConnectionReady, resetConnectionReadinessForTests } from './connectionReadiness';
 
 const options = { pluginID: 'kubernetes', connectionID: 'cluster' };
 const answer = (value: string) => ({ status: value, connection: { id: 'cluster', name: 'dead-east' }, error: '', details: '' });
@@ -98,6 +98,79 @@ describe('a connection whose server stops answering', () => {
     expect(result.current.message).toBe('dead-east does not answer since 14:05.');
   });
 
+  it('ends nothing of a page that was connected: the same connection goes on, with its sentence, and goes on again when the server answers', async () => {
+    const { result } = await connectedPage();
+    const generation = getConnectionReadinessGeneration(options.pluginID, options.connectionID);
+
+    emit(lost(new Date(2026, 11, 7, 14, 5)));
+    expect(result.current).toMatchObject({ phase: 'connected', message: 'dead-east does not answer since 14:05.' });
+    transport.check.mockRejectedValue(connectionRefused);
+    await act(() => result.current.retry());
+    expect(result.current.phase).toBe('connected');
+    expect(getConnectionReadinessGeneration(options.pluginID, options.connectionID)).toBe(generation);
+
+    emit({ pluginID: 'kubernetes', connectionID: 'cluster', status: 'CONNECTED' });
+    expect(result.current).toMatchObject({ phase: 'connected', message: undefined });
+    expect(getConnectionReadinessGeneration(options.pluginID, options.connectionID)).toBe(generation);
+  });
+
+  it('sends nothing to a server that does not answer', async () => {
+    await connectedPage();
+    emit(lost(new Date(2026, 11, 7, 14, 5)));
+    transport.check.mockRejectedValue(connectionRefused);
+
+    await expect(requireConnectionReady(options.pluginID, options.connectionID)).rejects.toThrow('dead-east does not answer since 14:05.');
+  });
+
+  // The window asks on focus, on wake and before an action, and may hear of an outage before the host has found it out.
+  it.each([
+    ['the check is refused', () => { transport.check.mockRejectedValue(connectionRefused); }],
+    ['the check times out', () => { transport.check.mockResolvedValue({ ...answer('TIMEOUT'), error: 'No answer.' }); }],
+    ['the check finds no route', () => { transport.check.mockResolvedValue({ ...answer('CONNECTION_ERROR'), error: 'No route.' }); }],
+  ])('ends nothing of a connected page when its own check is the first to find no server: %s', async (_name, fails) => {
+    const { result } = await connectedPage();
+    const generation = getConnectionReadinessGeneration(options.pluginID, options.connectionID);
+
+    fails();
+    const asked = transport.check.mock.calls.length;
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    expect(transport.check.mock.calls.length).toBeGreaterThan(asked);
+    // The host may say so later, or never.
+    expect(result.current.phase).toBe('connected');
+    await expect(requireConnectionReady(options.pluginID, options.connectionID)).rejects.toThrow();
+    emit(lost(new Date(2026, 11, 7, 14, 5)));
+    expect(result.current.phase).toBe('connected');
+    expect(getConnectionReadinessGeneration(options.pluginID, options.connectionID)).toBe(generation);
+
+    transport.check.mockResolvedValue(answer('CONNECTED'));
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    expect(result.current).toMatchObject({ phase: 'connected', message: undefined });
+    await expect(requireConnectionReady(options.pluginID, options.connectionID)).resolves.toBeUndefined();
+  });
+
+  it('does not tell what it sent before the silence to be sent again: the answer it got is the answer', async () => {
+    await connectedPage();
+
+    await expect(withConnectionReady(options.pluginID, options.connectionID, async () => {
+      emit(lost(new Date(2026, 11, 7, 14, 5)));
+      return 'deleted';
+    })).resolves.toBe('deleted');
+  });
+
+  it('has nothing to hold for a page that never read, and holds nothing once the server answered that the person may not', async () => {
+    transport.check.mockResolvedValue(answer('DISCONNECTED'));
+    const { result } = renderHook(() => useConnectionReadiness(options));
+    await waitFor(() => expect(result.current.phase).toBe('disconnected'));
+    emit(lost(new Date(2026, 11, 7, 14, 5)));
+    expect(result.current.phase).toBe('error');
+
+    emit({ pluginID: 'kubernetes', connectionID: 'cluster', status: 'CONNECTED' });
+    const generation = getConnectionReadinessGeneration(options.pluginID, options.connectionID);
+    emit({ pluginID: 'kubernetes', connectionID: 'cluster', status: 'FORBIDDEN' });
+    expect(result.current.phase).toBe('forbidden');
+    expect(getConnectionReadinessGeneration(options.pluginID, options.connectionID)).not.toBe(generation);
+  });
+
   it('gives the date of a time that is not today', async () => {
     const { result } = await connectedPage();
 
@@ -142,4 +215,66 @@ describe('a connection whose server stops answering', () => {
 
     expect(result.current.message).toBe('The server\'s certificate is not trusted.');
   });
+});
+
+describe('a start that the host tells', () => {
+  const told = (status: string) => ({ pluginID: 'kubernetes', connectionID: 'cluster', status });
+  const list = () => act(async () => { for (const listener of transport.listeners.get('kubernetes/connection/sync') ?? []) listener({ data: [] }); });
+
+  it('is shown by a page of a connection that was disconnected, until the host says how it ended', async () => {
+    const { result } = await connectedPage();
+    emit(told('DISCONNECTED'));
+    expect(result.current.phase).toBe('disconnected');
+
+    emit(told('PENDING'));
+    expect(result.current.phase).toBe('connecting');
+
+    // It was taken back, which no status tells.
+    transport.check.mockResolvedValue(answer('DISCONNECTED'));
+    await list();
+    await waitFor(() => expect(result.current.phase).toBe('disconnected'));
+  });
+
+  it('leaves the start of this window to its own answer', async () => {
+    const { result } = await connectedPage();
+    emit(told('DISCONNECTED'));
+    let fail!: (reason: unknown) => void;
+    transport.start.mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+    let started!: Promise<unknown>;
+    act(() => { started = result.current.connect().catch(() => undefined); });
+    await waitFor(() => expect(transport.start).toHaveBeenCalled());
+
+    emit(told('PENDING'));
+    await act(async () => { fail(certificate); await started; });
+    expect(result.current.phase).toBe('error');
+    expect(result.current.message).toBe(certificate.detail);
+  });
+
+  it('ends what a silent connection still showed, and leaves the start of this window its answer', async () => {
+    const { result } = await connectedPage();
+    emit(lost(new Date()));
+    expect(result.current.phase).toBe('connected');
+    let answered!: (value: unknown) => void;
+    transport.start.mockReturnValue(new Promise((resolve) => { answered = resolve; }));
+    let started!: Promise<unknown>;
+    act(() => { started = result.current.connect(); });
+    await waitFor(() => expect(transport.start).toHaveBeenCalled());
+
+    emit(told('PENDING'));
+    expect(result.current.phase).toBe('connecting');
+    await act(async () => { answered(answer('CONNECTED')); await started; });
+    expect(result.current.phase).toBe('connected');
+  });
+});
+
+it('starts the connection at a press of Retry, where asking again only checks it', async () => {
+  transport.check.mockResolvedValue(answer('DISCONNECTED'));
+  transport.start.mockReset().mockResolvedValue(answer('CONNECTED'));
+  const { result } = renderHook(() => useConnectionReadiness(options));
+  await waitFor(() => expect(result.current.phase).toBe('disconnected'));
+  await act(() => result.current.retry());
+  expect(transport.start).not.toHaveBeenCalled();
+  await act(() => result.current.retryByPress!());
+  expect(transport.start).toHaveBeenCalledTimes(1);
+  expect(result.current.phase).toBe('connected');
 });

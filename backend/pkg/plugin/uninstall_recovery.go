@@ -206,6 +206,8 @@ func (pm *pluginManager) publishUninstallRecovery(record *plugintypes.PluginReco
 	}
 	state := record.ToStateRecord()
 	state.Phase = lifecycle.PhaseStopped
+	// The marker is read strictly, so an older app could not finish an uninstall whose marker held this.
+	state.UnfitReleases = nil
 	// Only what is written: what a read finds out of the marker is left empty.
 	var written uninstallRecovery
 	written.Version, written.ProfileRoot, written.ProfileIdentity, written.PluginsIdentity = 1, home.root, home.profile, home.plugins

@@ -26,6 +26,9 @@ type Finding struct {
 	// Message and the values of the evidence are text of the subject: draw them as text.
 	Message string `json:"message"`
 	State   string `json:"state"`
+	// Fixes are the ids of the fixes that the check declares, and FixState where the last run of one stands.
+	Fixes    []string `json:"fixes,omitempty"`
+	FixState string   `json:"fixState,omitempty"`
 	// StaleCause says why a live finding is not confirmed.
 	StaleCause   string     `json:"staleCause,omitempty"`
 	StaleAt      *time.Time `json:"staleAt,omitempty"`
@@ -179,6 +182,12 @@ type SourceCoverage struct {
 	Connection string `json:"connection,omitempty"`
 }
 
+// TypeDimensions is how the objects of a type are scoped.
+type TypeDimensions struct {
+	Type  string   `json:"type"`
+	Names []string `json:"names"`
+}
+
 // CoverageAnswer is what the checks of a connection covered.
 type CoverageAnswer struct {
 	// Off says no check runs on the connection.
@@ -188,11 +197,15 @@ type CoverageAnswer struct {
 	Types   []TypeCoverage `json:"types"`
 	Skipped []SkippedType  `json:"skipped"`
 	// TurnedOff are the types that checks target and every one of those checks is off.
-	TurnedOff   []string      `json:"turnedOff"`
-	Passes      uint64        `json:"passes"`
-	Stale       bool          `json:"stale"`
-	Rows        []CoverageRow `json:"rows"`
-	Quarantines []Quarantine  `json:"quarantines"`
+	TurnedOff []string `json:"turnedOff"`
+	// Absent are the types that checks name and the connection does not have. Types names them too, as unsupported.
+	Absent []string `json:"absent"`
+	// Dimensions say how the objects of each type that is read are scoped.
+	Dimensions  []TypeDimensions `json:"dimensions"`
+	Passes      uint64           `json:"passes"`
+	Stale       bool             `json:"stale"`
+	Rows        []CoverageRow    `json:"rows"`
+	Quarantines []Quarantine     `json:"quarantines"`
 	// Sources are the sources of signals that keep something from the checks.
 	Sources []SourceCoverage `json:"sources"`
 }

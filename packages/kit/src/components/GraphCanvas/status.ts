@@ -86,10 +86,10 @@ function rollupsOf(model: GraphModel, shaped: ShapedGraph, leaves: ReadonlySet<s
       }
     }
 
-    // With no status at all, as with live status off, the fold has nothing to say of its members.
-    if (worded && (role !== undefined || observed < total)) {
-      // Work under way and a problem are true of the fold when one member has them. Any other role is said of it only when each member has a verdict.
-      const said = role === 'progress' || role === 'attention' || role === 'error' || judged === total ? role : undefined;
+    // Work under way and a problem are true of the fold when one member has them. Any other role is said of it only when each member has a verdict.
+    const said = role === 'progress' || role === 'attention' || role === 'error' || judged === total ? role : undefined;
+    // With no status at all, as with live status off, the fold has nothing to say of its members. Nor has it where some have no verdict and the others no problem: "0 of 5" would vouch for them all.
+    if (worded && (said !== undefined || observed < total)) {
       rollups.set(id, said === undefined ? { affected, observed, total } : { role: said, affected, observed, total });
     }
   }

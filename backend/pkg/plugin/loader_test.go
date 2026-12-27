@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -1015,4 +1016,79 @@ func TestStartPluginFailsOnAReportedCapabilityTheHostDoesNotKnowAndNamesNoCapabi
 	resourceCtrl.mu.Lock()
 	defer resourceCtrl.mu.Unlock()
 	assert.Empty(t, resourceCtrl.startCalls, "no controller starts for a plugin that is refused")
+}
+
+// The rules of agents are shown as those of a plugin that is gone only when it is: one that this launch did not load is
+// installed still.
+func TestAPluginIsInstalledByItsRecordOrItsDirectory(t *testing.T) {
+	pm := newTestManager(t)
+	require.False(t, pm.Installed("widgets"))
+	require.NoError(t, pm.pluginsRoot.MkdirAll("widgets", 0o755))
+	require.True(t, pm.Installed("widgets"), "not loaded, as by a safe start")
+	pm.records["gadgets"] = &plugintypes.PluginRecord{}
+	require.True(t, pm.Installed("gadgets"))
+}
+
+type firstInstalls []string
+
+func (f *firstInstalls) OnPluginUninstalled(context.Context, string) error { return nil }
+
+func (f *firstInstalls) OnPluginFirstInstall(_ context.Context, id string) error {
+	*f = append(*f, id)
+	return nil
+}
+
+// What was saved for an ID whose plugin went with nobody told is forgotten before a plugin is installed under it, and not
+// when the plugin there is replaced.
+func TestOnlyAFirstInstallationForgetsWhatWasSavedForItsID(t *testing.T) {
+	pm := newTestManager(t)
+	var told firstInstalls
+	pm.AddUninstallObserver(&told)
+	require.NoError(t, pm.pluginsRoot.MkdirAll("widgets", 0o755))
+
+	require.NoError(t, pm.forgetBeforeFirstInstall(t.Context(), "widgets"))
+	require.NoError(t, pm.forgetBeforeFirstInstall(t.Context(), "gadgets"))
+
+	require.Equal(t, firstInstalls{"gadgets"}, told)
+}
+
+// forgetNothing is a FirstInstallObserver whose saved state cannot be forgotten.
+type forgetNothing struct{ firstInstalls }
+
+func (f *forgetNothing) OnPluginFirstInstall(ctx context.Context, id string) error {
+	return errors.Join(f.firstInstalls.OnPluginFirstInstall(ctx, id), errors.New("the disk refused"))
+}
+
+type noDevServer struct{ managedDevServers }
+
+// An installation from an archive and one of a source directory both have what was saved for the ID forgotten first, and
+// install nothing where that fails.
+func TestEveryFirstInstallationForgetsBeforeItInstalls(t *testing.T) {
+	manifest := "id: widgets\nversion: 1.0.0\ncapabilities: [ui]\n"
+	for name, install := range map[string]func(*testing.T, *pluginManager) error{
+		"an archive": func(t *testing.T, pm *pluginManager) error {
+			archive := writeTestTarball(t, []tarEntry{{name: "plugin.yaml", mode: 0o644, body: manifest}, {name: "assets/entry.js", mode: 0o644, body: "x"}})
+			_, err := pm.installPluginArchive(t.Context(), archive, "widgets", "1.0.0", "", archiveVerification{}, nil)
+			return err
+		},
+		"a source directory": func(t *testing.T, pm *pluginManager) error {
+			dir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "plugin.yaml"), []byte(manifest), 0o600))
+			pm.devServerMgr = noDevServer{}
+			_, err := pm.InstallDevPluginFromPath(dir)
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pm := newTestManager(t)
+			observer := &forgetNothing{}
+			pm.AddUninstallObserver(observer)
+
+			err := install(t, pm)
+
+			require.ErrorContains(t, err, "the disk refused")
+			require.Equal(t, firstInstalls{"widgets"}, observer.firstInstalls)
+			require.False(t, pm.Installed("widgets"))
+		})
+	}
 }

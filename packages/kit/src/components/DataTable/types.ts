@@ -1,6 +1,8 @@
 import type { MouseEvent, ReactNode } from 'react';
 import type { DataAttributes } from '../../shared/dataAttributes';
+import type { FacetVisual } from '../FacetLabel';
 import type { IconName } from '../Icon';
+import type { StatusIndicator } from '../Status/roles';
 import type { TextRun } from '../TableFit/sample';
 
 export type { TextRun } from '../TableFit/sample';
@@ -62,6 +64,19 @@ export type DataTableColumn<TRow> = {
    * table scrolls sideways it stays at the end edge, so the buttons of a row stay in reach when the page is narrowed (by a quick view beside it).
    */
   readonly hideHeader?: boolean | undefined;
+  /**
+   * What the header draws in place of its word: a time axis (`AxisHead`). The word stays the column's name, and the column cannot be sorted.
+   * A `LaneCell` in such a column takes the column's drawn width. With `fit: 'flex'` and a `width` the column takes that much and its share of the room.
+   * Keep the element the same while nothing about it changes, as the list of columns is.
+   */
+  readonly head?: ReactNode;
+  /**
+   * Whose the column is, where it is another's than the page's: that owner's mark before the word of the header, in a box of 16 px from the start, so that an image that arrives or fails moves nothing. A `fixed` column with a
+   * mark is as wide as the wider of its `width` and its header, which is measured before the table is first painted. Decoration: `note` says the name.
+   */
+  readonly mark?: Exclude<FacetVisual, StatusIndicator> | undefined;
+  /** What the header does not say of the column (whose it is): the tip of the header cell is the word and this, and so is its name for assistive technology ("Pool, from Acme"). */
+  readonly note?: string | undefined;
   readonly fit: DataTableFit;
   /** The person cannot hide this column. The identity column (the first with `fit: 'id'`) and the trailing commands column are required without saying so. */
   readonly required?: boolean | undefined;
@@ -93,6 +108,16 @@ export type DataTableSelection<TRow> = {
   readonly selected: ReadonlySet<string>;
   /** A row's checkbox was used. */
   readonly onToggle: (row: TRow) => void;
+  /**
+   * Shift took a range of the rows as they are shown: all of them are now `selected`, or none. With the pointer it runs from the last box used to the one now used, and takes what that box would
+   * take; with the keys (Shift and an arrow) it grows and shrinks from the row where Shift began. Without it, Shift changes nothing.
+   */
+  readonly onRange?: ((rows: readonly TRow[], selected: boolean) => void) | undefined;
+  /**
+   * What chooses and groups the rows (a search, a filter, a scope), as one comparable text: another one forgets where a range started, as another sort does. Shift then takes the one row, which
+   * becomes the start. So does a start that is no longer checked or is not shown, and a range that would now hold a row that was not between its two ends when the start was taken.
+   */
+  readonly view?: string | undefined;
   /** The accessible name of a row's checkbox: "Select" and the row's name. */
   readonly label: (row: TRow) => string;
   /** The checkbox of the header, when the table has a select-all. Without it the header cell stays empty (no invented select-all). */
@@ -239,4 +264,11 @@ export type DataTableProps<TRow> = {
    * line. Groups are read in the order the rows are given: a table that is sorted has none, and the rule is not drawn.
    */
   readonly groupStart?: ((row: TRow) => boolean) | undefined;
+  /**
+   * Told the keys (`getRowKey`) of the rows that are mounted, in the order they are drawn: after the first commit that draws rows, and after each commit that draws other rows or the same ones in another order. A commit that leaves
+   * them as they are (a patch of a row, a selection, a width, a scroll inside the window already mounted) says nothing. The rows mounted are those in view and a few on each side. What reads a value for the rows on screen asks by these.
+   * A table that goes says an empty list.
+   * Keep one function: it is told of changes, not of itself.
+   */
+  readonly onDrawnRows?: ((keys: readonly string[]) => void) | undefined;
 } & DataAttributes;

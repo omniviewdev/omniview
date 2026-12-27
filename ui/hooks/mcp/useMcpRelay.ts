@@ -151,8 +151,8 @@ export const useMcpRelay = (scope: McpScope = GLOBAL_SCOPE) => {
   });
 
   const removeConnectionRule = useMutation({
-    mutationFn: async (input: { pluginID: string; connectionID: string }) =>
-      McpRelayClient.RemoveConnectionRule(input.pluginID, input.connectionID),
+    mutationFn: async (input: { pluginID: string; ownerID: string; connectionID: string }) =>
+      McpRelayClient.RemoveConnectionRule(input),
     ...mutationOptions('Failed to remove the saved rule'),
   });
 

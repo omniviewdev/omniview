@@ -21,6 +21,8 @@ var (
 	errSettingsNotLoaded = errors.New("mcp relay is not initialised")
 	errSettingsStale     = errors.New("mcp relay settings changed while awaiting approval; try again")
 	errSettingsWindow    = errors.New("mcp relay settings approval requires an authenticated native window")
+	// errQuestionUnshown is the refusal of a change whose question the person never saw. It is a sentence of the settings page's.
+	errQuestionUnshown = errors.New("the question could not be shown")
 	// errSettingsUnchanged is what a change answers when it leaves the document as it is: updateKey says so to updateSettings, which
 	// then saves nothing.
 	errSettingsUnchanged = errors.New("mcp relay settings are as the change makes them")
@@ -141,6 +143,9 @@ func (s *ServiceWrapper) approveSettingsLocked(ctx context.Context, request acce
 	}
 	if r.stopped || r.lifecycleCtx.Err() != nil || !s.Windows.CallerCurrent(ctx, principal) {
 		return context.Canceled
+	}
+	if !allowed && reason == string(errConsentUnavailable) {
+		return errQuestionUnshown
 	}
 	if !allowed {
 		return fmt.Errorf("mcp relay settings approval %s", reason)
@@ -292,7 +297,6 @@ func (s *ServiceWrapper) updateSettingsLocked(ctx context.Context, change settin
 		if saveErr := r.save(r.cfg); saveErr != nil {
 			return false, fmt.Errorf("%w: %w", errNotSaved, saveErr)
 		}
-		r.unsaved = false
 	}
 	if err != nil {
 		return false, err
@@ -325,7 +329,6 @@ func (s *ServiceWrapper) updateSettingsLocked(ctx context.Context, change settin
 		if err = r.save(next); err != nil {
 			return false, err
 		}
-		r.unsaved = false
 	}
 	r.adoptPolicyLocked(next)
 	r.projectPolicyLocked(r.configRevision, false)

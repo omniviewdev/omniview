@@ -115,7 +115,7 @@ export default defineConfig({
     emptyOutDir: true,
     license: { fileName: 'licenses.md' },
     lib: {
-      // `index` is shared with plugins, `examples` is development-only, `theme` is the DOM-free authoring API, `tree` is the DOM-free tree model, and `splitter` is the resize engine of a separator, free of React.
+      // `index` is shared with plugins, `examples` is development-only, `theme` is the DOM-free authoring API, `tree` is the DOM-free tree model, `splitter` is the resize engine of a separator, free of React, and `cells` is the table's cells on a shared axis, loaded when a page asks for them.
       // Markdown implementation chunks are lazy; the separately built editor runtime has its own stylesheet.
       entry: {
         index: path.join(root, 'src/entry.ts'),
@@ -123,6 +123,7 @@ export default defineConfig({
         theme: path.join(root, 'src/themeCompiler.ts'),
         tree: path.join(root, 'src/tree/index.ts'),
         splitter: path.join(root, 'src/splitter/index.ts'),
+        cells: path.join(root, 'src/cells/index.ts'),
       },
       formats: ['es'],
       fileName: (_format, name) => `${name}.js`,
@@ -132,7 +133,7 @@ export default defineConfig({
       // React is the host's: a plugin and the host must render with one copy. The examples are written as a consumer writes
       // them, from "@omniviewdev/kit", and stay external so they render the same parts as the root entry. The font placeholder is
       // listed so that Vite does not warn about a URL it is meant to leave alone (scripts/kitFonts.ts).
-      external: ['react', 'react-dom', 'react/jsx-runtime', 'react/compiler-runtime', '@omniviewdev/kit', new RegExp(`^${FONT_URL_PLACEHOLDER}`)],
+      external: ['react', 'react-dom', 'react/jsx-runtime', 'react/compiler-runtime', '@omniviewdev/kit', '@omniviewdev/kit/cells', new RegExp(`^${FONT_URL_PLACEHOLDER}`)],
     },
     // The host minifies; the package stays readable and diffable. No source maps ship (strategy P2 D2.2).
     minify: false,
@@ -141,7 +142,7 @@ export default defineConfig({
   },
   test: {
     // The examples import the kit by its public name; under test that name is the source entry.
-    alias: { '@omniviewdev/kit': path.join(root, 'src/index.ts') },
+    alias: { '@omniviewdev/kit/cells': path.join(root, 'src/cells/index.ts'), '@omniviewdev/kit': path.join(root, 'src/index.ts') },
     fsModuleCachePath: testCaches.fsModuleCachePath,
     // Each file gets a fresh VM. Use processes, not threads: age and log tests change the process time zone.
     pool: 'vmForks',

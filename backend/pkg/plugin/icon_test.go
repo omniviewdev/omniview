@@ -81,12 +81,15 @@ func TestSVGDocument(t *testing.T) {
 		"<svg\n>",
 		`<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd"><svg/>`,
 		"<!-- one --><!-- two --><?xml-stylesheet href='x'?><svg/>",
+		`<!DOCTYPE svg SYSTEM "a>b[1].dtd"><svg/>`,
 	} {
 		require.True(t, svgDocument([]byte(document)), document)
 	}
 	for _, document := range []string{
 		"", "<svg", "<html><svg/></html>", "<svgfoo/>", "<svg2/>", "not a picture", "<!-- unterminated <svg/>", "<?xml unterminated <svg/>",
 		`<!DOCTYPE svg [<!ENTITY a "aaaa">]><svg/>`, "<!DOCTYPE svg", "<div><svg/></div>",
+		// A `>` in a quoted literal does not close the doctype: the subset after it is still one, and the `<svg` in the literal is not the document.
+		`<!DOCTYPE svg SYSTEM "><svg " [<!ENTITY a "aaaa">]><svg/>`, `<!DOCTYPE svg SYSTEM '><svg ' [<!ENTITY a "aaaa">]><svg/>`, `<!DOCTYPE svg SYSTEM "><svg/>`,
 	} {
 		require.False(t, svgDocument([]byte(document)), document)
 	}
@@ -157,6 +160,29 @@ func TestBackendOnlyPluginHasItsDeclaredIcon(t *testing.T) {
 	row := requireIcon(t, pm, "flux", "image/svg+xml", []byte(iconSVG))
 	require.False(t, row.Metadata.HasUICapabilities(), "the fixture has no interface")
 	require.True(t, strings.HasPrefix(row.IconURL, "/_/plugins/flux/icon?v="), row.IconURL)
+}
+
+// An icon with colours of its own for each scheme is addressed so that the window says which it is drawn in, and is answered with a file that no longer
+// asks the system: the feature of the scheme asked for holds, the other does not, wherever the file asks it.
+func TestPluginIconWithColoursForBothSchemesIsAnsweredForTheOneAskedFor(t *testing.T) {
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg"><style>path{fill:#111}@media (prefers-color-scheme: dark){path{fill:#eee}}` +
+		`@media screen and (Prefers-Color-Scheme:light),print{path{fill:#222}}</style><path d="M0 0h1v1z"/></svg>`
+	pm := newTestManager(t)
+	_, err := pm.InstallPluginFromPath(iconPackage(t, "flux", "assets/icon.svg", tarEntry{name: "assets/icon.svg", mode: 0644, body: svg}))
+	require.NoError(t, err)
+	image, err := pm.PluginIcon("flux")
+	require.NoError(t, err)
+	require.Equal(t, IconAddress("flux", image.Version)+"&r=1&scheme=auto", listedPlugin(t, pm, "flux").IconURL, "the address names the rewrite as well as the file: both are kept for good")
+
+	dark := string(IconForScheme(image, "dark"))
+	require.Contains(t, dark, "@media (min-width:0px){path{fill:#eee}}")
+	require.Contains(t, dark, "@media screen and (max-width:0px),print{path{fill:#222}}")
+	light := string(IconForScheme(image, "light"))
+	require.Contains(t, light, "@media (max-width:0px){path{fill:#eee}}")
+	require.Contains(t, light, "@media screen and (min-width:0px),print{path{fill:#222}}")
+	for _, scheme := range []string{"", "auto", "sepia"} {
+		require.Equal(t, svg, string(IconForScheme(image, scheme)), scheme)
+	}
 }
 
 func mustGetPlugin(t *testing.T, pm *pluginManager, id string) plugintypes.PluginInfo {

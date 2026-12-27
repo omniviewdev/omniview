@@ -101,7 +101,7 @@ func builtCatalogue(t *testing.T, corpus relevanceCorpus) []*Entry {
 		}
 		answer := source.types[key]
 		if plugin.Health {
-			answer.Features = resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeatureHealth}}
+			answer.Features.Traits = append(answer.Features.Traits, resourcev2.FeatureHealth)
 		}
 		metrics, logs := plugin.Metrics, plugin.Logs
 		answer.Metrics = func(typ string) bool { return slices.Contains(metrics, typ) }

@@ -297,6 +297,7 @@ func TestTelemetryRepliesThroughTheRelayObeyTheSize(t *testing.T) {
 	metrics := &fakeMetricReader{response: &sdkmetric.QueryResponse{Success: true, Results: []sdkmetric.MetricResult{
 		{TimeSeries: &sdkmetric.TimeSeries{MetricID: "cpu", DataPoints: somePoints(10000)}},
 	}}}
+	h.relay.Catalog().Wait() // The fill reads the connections of a relay that listens.
 	h.relay.connections = &laneHTTPConnections{
 		fakeConnections: &fakeConnections{
 			Service:     service,
@@ -342,6 +343,7 @@ func TestLogsThroughTheRelayObeyTheSize(t *testing.T) {
 	service, tools := logsTools(t, ResourceReaders{Logs: v1, LogsV2: v2})
 	require.Len(t, tools, 1)
 	h := newHarness(t)
+	h.relay.Catalog().Wait() // The fill reads the connections of a relay that listens.
 	h.relay.connections = &laneHTTPConnections{
 		fakeConnections: &fakeConnections{
 			Service:     service,
@@ -387,6 +389,7 @@ func TestGroupedRepliesThroughTheRelayObeyTheSize(t *testing.T) {
 	h, _, _ := newNativeRelayHarness(t, &generatedNativeSource{actions: true, typeCount: 40}, nil)
 	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, "alpha_resource_read", ToolOverride{Confirm: new(true)}))
 	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, "alpha_resource_discover", ToolOverride{Confirm: new(true)}))
+	startRoute(t, h)
 	session := h.connect(t, nil)
 	var types []int
 	for _, size := range replySizes() {
@@ -412,7 +415,7 @@ func TestGroupedRepliesThroughTheRelayObeyTheSize(t *testing.T) {
 		collection, err := h.presenter.call(t.Context(), t, session, &mcp.CallToolParams{
 			Name: "alpha_resource_read", Arguments: map[string]any{"connection_id": "route-a", "operation": "enumerate", "resource_type": "opaque/items",
 				"arguments": map[string]any{"limit": 500}},
-		}, true, true)
+		}, true)
 		require.NoError(t, err)
 		require.False(t, collection.IsError, "%v", collection.Content)
 		require.LessOrEqual(t, wireSize(t, collection), size, "the collection at %d", size)

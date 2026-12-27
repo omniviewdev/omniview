@@ -214,7 +214,7 @@ export function releaseChangeBlocked(row: RowView | undefined, registry?: Regist
   }
 
   if (row.op !== null || row.state.busy) {
-    return 'Wait for the current plugin operation to finish.';
+    return 'Wait for the current plugin activity to finish.';
   }
 
   // An archive install loads the selected package. Never start a disabled plugin by replacing it.

@@ -996,3 +996,34 @@ describe('the page\'s stylesheet', () => {
     expect(said).toContain('overflow: hidden;');
   });
 });
+
+describe('a connection whose login was refused', () => {
+  it('has a button beside its row that signs in and opens nothing', async () => {
+    const onSignIn = vi.fn();
+    const { user, onOpenConnection } = mount({ onSignIn, groups: [group('acme', 'Acme', [connection('north', 'north'), connection('south', 'south', { word: 'Needs sign-in', role: 'attention', signIn: 'Sign in' })])] });
+    const button = screen.getByRole('button', { name: 'Sign in' });
+    expect(button).toHaveAccessibleDescription('south');
+    await user.click(button);
+    expect(onSignIn).toHaveBeenCalledExactlyOnceWith('acme', 'south');
+    expect(onOpenConnection).not.toHaveBeenCalled();
+  });
+});
+
+describe('a connection whose start is under way', () => {
+  it('has a button beside its row that cancels, once the start takes long', () => {
+    vi.useFakeTimers();
+    try {
+      const onCancel = vi.fn();
+      const { onOpenConnection } = mount({ onCancel, groups: [group('acme', 'Acme', [connection('north', 'north', { word: 'Connecting…', role: 'progress', busy: true })])] });
+      expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(2_500);
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(onCancel).toHaveBeenCalledExactlyOnceWith('acme', 'north');
+      expect(onOpenConnection).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

@@ -159,11 +159,6 @@ func TestDeclaredNamesAreTheSchemasOwnAndNoKeyOfAValue(t *testing.T) {
 	}
 }
 
-// coverFields covers the fields of a body that is told whole.
-func coverFields(body *resourcev2.Value, fields [][]string, places resourcecatalog.WriteOnly) []string {
-	return leaveOut(body, coveredFields(*body, fields, places))
-}
-
 // A list is told a covered value of none of its columns, judged by what lies beside it though no column draws that.
 func TestAListFieldThatMayBeSecretIsLeftOutByTheWholeRecord(t *testing.T) {
 	body := coveredObject(map[string]resourcev2.Value{"spec": coveredObject(map[string]resourcev2.Value{

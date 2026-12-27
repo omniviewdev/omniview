@@ -1,16 +1,16 @@
-// The Overview's side of the Pods cluster check (HM3c, plugin PR #287): the page a connection opens on is the cluster Overview, and it must say what kubectl alone says of the cluster. This file reads a snapshot of the
+// The Overview's side of the Pods cluster check (HM3c, plugin PR #287): the page a connection opens on is the cluster Overview, and its numbers must say what kubectl alone says of the cluster. Needs attention is what the plugin's checks found
+// (C6), and is held to the faults written in problems.mjs (`compareAttention`), never to kubectl and never to what the Problems tool answered. This file reads a snapshot of the
 // page's DOM into a model, makes the expected model from kubectl's output, compares the two, and holds the rules of the page while it loads. Pure functions only (no process, no browser), so `overview.test.mjs` proves each
 // failure mode without a cluster. The browser part is `checkOverview` and `readOverviewDom` in parity.mjs; kubectl is read there too.
 //
-// What the page is (the plugin's `ui/src/overview/`: model.ts, view.tsx, cells.tsx, assess.ts, facts.ts; the host's `ui-next/page/DetailPage.tsx` draws it): two tabs, the plugin's landing, titled Kubernetes (the press on the connection in its table
-// opens the Overview in a NEW tab and leaves it where it is, landing.mjs), and then the Overview, titled Overview and on screen; one h1, the connection's NAME; the sidebar's Overview entry current; and up to three sections (the page draws no summary line: Needs attention and the Workloads table carry it), in this order:
-//   attention  (`data-detail-section=attention`, only when something fails) a count beside the title, then one row for each group of failing objects of one kind that share a word: `3 Pods in CrashLoopBackOff` over the first
-//              two names and `and 1 more` (one object: its name, its namespace and what more is known of it, `crashloop · checkout · 1 restart`)
+// What the page is (the plugin's `ui/src/overview/`: model.ts, view.tsx, cells.tsx, assess.ts, facts.ts; the host's `ui-next/page/DetailPage.tsx` draws it): one tab, which the press on the connection in the landing's table turns from the landing into
+// the Overview (#2148), titled Overview and on screen; one h1, the connection's NAME; the sidebar's Overview entry current; and up to three sections (the page draws no summary line: Needs attention and the Workloads table carry it), in this order:
+//   attention  (`data-detail-section=attention`, always) a count beside the title when something is found, then one row for what one check says of one object: the check's title over `name · namespace`, its objects as the row's value. With
+//              nothing found, one row that says `No findings`, which no row of Workloads beside it may contradict. The section keeps its height: a place that no row fills is drawn blank, which is no row.
 //   workloads  a table of the kinds Pods, Deployments, StatefulSets, DaemonSets, Jobs and CronJobs: Status (`Needs attention`, `Healthy`, `Loading`), Total, Failing (`None failing`, `3`, `3+`, `Not checked`, a dash)
 //   cluster    Kubernetes version, Nodes (`1 · 1 ready`), Namespaces, API server (the address without credentials or query)
-// The expected page is made from kubectl and the kubeconfig and from no rule of the plugin: each kind fails by a rule written here, in the simple form (a Job whose Failed condition is True, a workload with fewer ready than wanted,
-// a Node whose Ready is not True, a Pod by kubectl's own STATUS word), so the two agree only when the plugin's rules do.
-import { LANDING_TAB } from './landing.mjs';
+// The expected Workloads and Cluster are made from kubectl and the kubeconfig and from no rule of the plugin: each kind fails by a rule written here, in the simple form (a Job whose Failed condition is True, a workload with fewer ready
+// than wanted, a Pod by kubectl's own STATUS word), so the two agree only when the plugin's rules do.
 import { DERIVED_ID } from './lane.mjs';
 
 export const OVERVIEW_TAB = 'Overview';
@@ -21,19 +21,8 @@ export const WORKLOAD_KINDS = ['Pods', 'Deployments', 'StatefulSets', 'DaemonSet
 /** The rows of the Cluster section, in its order. */
 export const CLUSTER_LABELS = ['Kubernetes version', 'Nodes', 'Namespaces', 'API server'];
 
-// The kinds Needs attention can speak of: the table's six (CronJobs have no rule, so they never fail), the claims and the Nodes. `one` is the word of a row of one object (`1 Job failed`).
-const KINDS = [
-  { label: 'Pods', one: 'Pod', namespaced: true },
-  { label: 'Deployments', one: 'Deployment', namespaced: true },
-  { label: 'StatefulSets', one: 'StatefulSet', namespaced: true },
-  { label: 'DaemonSets', one: 'DaemonSet', namespaced: true },
-  { label: 'Jobs', one: 'Job', namespaced: true },
-  { label: 'CronJobs', one: 'CronJob', namespaced: true },
-  { label: 'PersistentVolumeClaims', one: 'PersistentVolumeClaim', namespaced: true },
-  { label: 'Nodes', one: 'Node', namespaced: false },
-];
-const NOUNS = new Map(KINDS.flatMap((kind) => [[kind.label, kind], [kind.one, kind]]));
-const KIND = new Map(KINDS.map((kind) => [kind.label, kind]));
+// The word for one object of each kind of the Workloads table.
+const KIND = new Map([['Pods', 'Pod'], ['Deployments', 'Deployment'], ['StatefulSets', 'StatefulSet'], ['DaemonSets', 'DaemonSet'], ['Jobs', 'Job'], ['CronJobs', 'CronJob']]);
 
 /** The page groups digits as the platform does for English: `1,234`. */
 const grouped = (value) => value.toLocaleString('en-US');
@@ -60,31 +49,10 @@ export function readFigure(text) {
   return { text, kind: 'other' };
 }
 
-// One row of Needs attention: `<count> <noun> <phrase>` over what it names. A row of one object names it, its namespace (a Node has none) and what more is known (`3 restarts`); a row of several names the first two and
-// says how many more (`bad-image, crashloop and 1 more`). A row that is not about a kind (`Pods can't be listed`, `1 API group is unavailable`) has no kind.
-function readAttentionRow([title, detail = '']) {
-  const found = new RegExp(`^${NUMBER} (\\S+) (.+)$`).exec(title);
-  const kind = found === null ? undefined : NOUNS.get(found[2]);
-  if (found === null || kind === undefined) {
-    return { title, detail, kind: null };
-  }
-
-  const count = numberOf(found[1]);
-  const row = { title, detail, count, noun: found[2], kind: kind.label, phrase: found[3] };
-  if (count === 1) {
-    const [name, ...rest] = detail.split(' · ');
-    const extra = kind.namespaced ? rest.slice(1) : rest;
-    return { ...row, names: [name], ...(kind.namespaced && rest.length > 0 ? { namespace: rest[0] } : {}), ...(extra.length > 0 ? { extra } : {}), more: 0 };
-  }
-
-  const named = new RegExp(`^(.*?)(?: and ${NUMBER} more)?$`).exec(detail);
-  return { ...row, names: named[1] === '' ? [] : named[1].split(', '), more: named[2] === undefined ? 0 : numberOf(named[2]) };
-}
-
 /**
  * A snapshot of the page (`readOverviewDom` of parity.mjs) as a model:
  *   tabs        the strip's tabs: `{ title, name, selected }`            headings  the texts of the page's headings of level 1      current  the sidebar's current entries, by name
- *   attention   `{ count, rows }`, null when the page draws no such section; a row is `{ title, detail, kind, count, phrase, names, more, namespace?, extra? }`
+ *   attention   `{ count, rows }`, null when the page draws no such section; a row is `{ title, detail }`
  *   workloads   `[{ kind, status, total, failing }]` (the two figures through `readFigure`), null when the page draws no such section
  *   cluster     `[{ label, value, loading }]`, null when the page draws no such section                                           sections  the ids of the sections the page draws, in order
  * A page that draws no Overview (the plugin's landing, a list of Pods) is a page with no sections, never an Overview with nothing in it.
@@ -99,7 +67,7 @@ export function readOverview(dom) {
     tabs: dom.tabs,
     headings: dom.headings,
     current: dom.current,
-    attention: attention === undefined ? null : { count: count === null ? null : numberOf(count[1]), rows: attention.rows.map(readAttentionRow) },
+    attention: attention === undefined ? null : { count: count === null ? null : numberOf(count[1]), rows: attention.rows.filter(([title]) => title !== '').map(([title, detail = '']) => ({ title, detail })) },
     workloads: workloads === undefined ? null : workloads.rows.map(([kind, status, total, failing]) => ({ kind, status, total: readFigure(total), failing: readFigure(failing) })),
     cluster: cluster === undefined ? null : cluster.rows.map(([label, value]) => ({ label, value, loading: /\bLoading\b/.test(value) })),
     sections: dom.sections.map((candidate) => candidate.id),
@@ -176,32 +144,26 @@ function podFails({ status, ready }) {
 const conditionIs = (object, type, status) => (object.status?.conditions ?? []).some((condition) => condition.type === type && condition.status === status);
 const idOf = ({ metadata }) => (metadata.namespace === undefined || metadata.namespace === '' ? metadata.name : `${metadata.namespace}/${metadata.name}`);
 
-/** How long a claim may be Pending before it fails: five minutes. */
-const STUCK_AFTER_MS = 5 * 60_000;
-
-// What makes an object of a kind fail, in the simple form: a Job whose Failed condition is True; a Deployment or a StatefulSet with fewer replicas ready than wanted (one when it says nothing); a DaemonSet with fewer ready
-// than it wants on nodes; a Node whose Ready condition is not True (or is not there); a claim that is Lost or has been Pending too long.
+// What makes an object of a kind of the table fail, in the simple form: a Job whose Failed condition is True; a Deployment or a StatefulSet with fewer replicas ready than wanted (one when it says nothing); a DaemonSet with fewer ready
+// than it wants on nodes. A CronJob fails by none.
 const RULES = {
   Deployments: (object) => (object.status?.readyReplicas ?? 0) < (object.spec?.replicas ?? 1),
   StatefulSets: (object) => (object.status?.readyReplicas ?? 0) < (object.spec?.replicas ?? 1),
   DaemonSets: (object) => object.status?.desiredNumberScheduled !== undefined && (object.status.numberReady ?? 0) < object.status.desiredNumberScheduled,
   Jobs: (object) => conditionIs(object, 'Failed', 'True'),
-  PersistentVolumeClaims: (object, now) => object.status?.phase === 'Lost' || (object.status?.phase === 'Pending' && now - Date.parse(object.metadata.creationTimestamp) > STUCK_AFTER_MS),
-  Nodes: (object) => !conditionIs(object, 'Ready', 'True'),
 };
 
 /**
  * The page kubectl says. `pods` are the rows of `kubectl get pods -A --no-headers` (`parseKubectlTable`: `{ name: 'namespace/name', ready, status }`), `objects` the items of `kubectl get deployments,statefulsets,
- * daemonsets,jobs,cronjobs,persistentvolumeclaims -A -o json` and of `kubectl get nodes,namespaces -o json` together (each has its `kind`), `version` the server's `gitVersion` (`kubectl version -o json`), `server` the
- * kubeconfig's server for the context, and `now` the time in milliseconds. Returns
- *   totals        how many objects of each kind of the Workloads table there are
- *   failing        for each kind that can fail, the sorted ids (`namespace/name`, a Node's name) of the objects that fail
- *   failingCount   how many fail, in all (what the section's count says)
- *   cluster        the rows of the Cluster section, `[label, value]`
+ * daemonsets,jobs,cronjobs -A -o json` and of `kubectl get nodes,namespaces -o json` together (each has its `kind`), `version` the server's `gitVersion` (`kubectl version -o json`) and `server` the kubeconfig's server
+ * for the context. Returns
+ *   totals    how many objects of each kind of the Workloads table there are
+ *   failing   for each kind of the table, the sorted ids (`namespace/name`) of the objects that fail
+ *   cluster   the rows of the Cluster section, `[label, value]`
  */
-export function expectedOverview({ pods, objects, version, server, now }) {
+export function expectedOverview({ pods, objects, version, server }) {
   const ofKind = (kind) => objects.filter((object) => object.kind === kind);
-  const failing = Object.fromEntries(KINDS.map(({ label, one }) => [label, label === 'Pods' ? pods.filter(podFails).map((pod) => pod.name) : ofKind(one).filter((object) => RULES[label]?.(object, now) === true).map(idOf)]));
+  const failing = Object.fromEntries(WORKLOAD_KINDS.map((label) => [label, label === 'Pods' ? pods.filter(podFails).map((pod) => pod.name) : ofKind(KIND.get(label)).filter((object) => RULES[label]?.(object) === true).map(idOf)]));
   for (const ids of Object.values(failing)) {
     ids.sort();
   }
@@ -212,11 +174,9 @@ export function expectedOverview({ pods, objects, version, server, now }) {
     throw new Error(`the kubeconfig's server ${JSON.stringify(server)} is not an http or https address: the check cannot say what the API server row must read`);
   }
 
-  const total = Object.values(failing).reduce((sum, ids) => sum + ids.length, 0);
   return {
-    totals: Object.fromEntries(WORKLOAD_KINDS.map((label) => [label, label === 'Pods' ? pods.length : ofKind(KIND.get(label).one).length])),
+    totals: Object.fromEntries(WORKLOAD_KINDS.map((label) => [label, label === 'Pods' ? pods.length : ofKind(KIND.get(label)).length])),
     failing,
-    failingCount: total,
     cluster: [
       ['Kubernetes version', shortVersion(version)],
       ['Nodes', `${grouped(nodes.length)} · ${grouped(nodes.filter((node) => conditionIs(node, 'Ready', 'True')).length)} ready`],
@@ -228,13 +188,13 @@ export function expectedOverview({ pods, objects, version, server, now }) {
 
 // --- the page against kubectl -----------------------------------------------------------------------------------------------------------------------------------------
 
-// The window: two tabs, the plugin's landing, titled Kubernetes, and then the Overview, titled Overview and on screen; one heading, the connection's NAME (`context`: what kubectl calls the current context) and never its ID; the sidebar's Overview entry,
+// The window: one tab, the landing's turned into the Overview, titled Overview and on screen; one heading, the connection's NAME (`context`: what kubectl calls the current context) and never its ID; the sidebar's Overview entry,
 // and no other, current.
 function compareIdentity(read, { context, id }) {
   const problems = [];
   const { tabs, headings } = read;
-  if (!(tabs.length === 2 && tabs[0].title === LANDING_TAB && tabs[1].title === OVERVIEW_TAB && tabs[1].selected)) {
-    problems.push(`tab: the window's tabs are [${tabs.map((tab) => `${JSON.stringify(tab.title)}${tab.selected ? ' on screen' : ''}`).join(', ')}], wanted two tabs: the plugin's landing, titled ${JSON.stringify(LANDING_TAB)}, then one titled ${JSON.stringify(OVERVIEW_TAB)}, on screen`);
+  if (!(tabs.length === 1 && tabs[0].title === OVERVIEW_TAB && tabs[0].selected)) {
+    problems.push(`tab: the window's tabs are [${tabs.map((tab) => `${JSON.stringify(tab.title)}${tab.selected ? ' on screen' : ''}`).join(', ')}], wanted one tab, titled ${JSON.stringify(OVERVIEW_TAB)}, on screen: the landing's tab becomes the connection's`);
   }
 
   const name = JSON.stringify(context);
@@ -257,62 +217,8 @@ function compareIdentity(read, { context, id }) {
   return problems;
 }
 
-// Needs attention: its count is the number of objects that fail, the counts of its rows add up to it, and to the number of each kind; a row names no more than it counts and says how many more; every name a row shows is
-// an object that fails (a row of one object names its namespace too); and where every row of a kind shows all its names, every object of that kind that fails is named by one. A row that is not about a kind is a
-// problem: the cluster of the check has no read that fails and no API group that cannot answer.
-function compareAttention(attention, expected) {
-  const problems = [];
-  if (attention.count !== expected.failingCount) {
-    problems.push(`attention: the section says ${attention.count === null ? 'no count' : String(attention.count)} failing, kubectl lists ${String(expected.failingCount)}`);
-  }
-
-  for (const row of attention.rows.filter((candidate) => candidate.kind === null)) {
-    problems.push(`attention: the row "${row.title}" is not about an object kubectl lists as failing`);
-  }
-
-  const rows = attention.rows.filter((candidate) => candidate.kind !== null);
-  const counted = rows.reduce((sum, row) => sum + row.count, 0);
-  if (counted !== expected.failingCount) {
-    problems.push(`attention: the rows count ${String(counted)} objects, kubectl lists ${String(expected.failingCount)}`);
-  }
-
-  for (const row of rows) {
-    if (row.names.length + row.more !== row.count) {
-      problems.push(`attention: the row "${row.title}" counts ${String(row.count)} and names ${String(row.names.length)} and says ${String(row.more)} more`);
-    }
-  }
-
-  for (const { label, one } of KINDS) {
-    const failing = expected.failing[label];
-    const ofKind = rows.filter((row) => row.kind === label);
-    const sum = ofKind.reduce((total, row) => total + row.count, 0);
-    if (sum !== failing.length) {
-      problems.push(`attention: the rows count ${String(sum)} ${label}, kubectl lists ${String(failing.length)} failing`);
-    }
-
-    // The name of an object is the last part of its id; a row of one object also names its namespace, which is held too.
-    const shown = (row, name) => (row.count === 1 && row.namespace !== undefined ? `${row.namespace}/${name}` : name);
-    const fails = (row, name) => (row.count === 1 && row.namespace !== undefined ? failing.includes(shown(row, name)) : failing.some((id) => id.split('/').pop() === name));
-    for (const row of ofKind) {
-      for (const name of row.names.filter((candidate) => !fails(row, candidate))) {
-        problems.push(`named: the row "${row.title}" names ${JSON.stringify(shown(row, name))}, which kubectl does not list as failing`);
-      }
-    }
-
-    if (ofKind.every((row) => row.more === 0)) {
-      for (const id of failing) {
-        if (!ofKind.some((row) => row.names.some((name) => fails(row, name) && (shown(row, name) === id || id.split('/').pop() === name)))) {
-          problems.push(`named: no row names the failing ${one} ${id}`);
-        }
-      }
-    }
-  }
-
-  return problems;
-}
-
-// The Workloads table: the six kinds in its order; for each, the Total is the number kubectl lists, the Status is Needs attention when an object of the kind fails and Healthy when none does, and the Failing figure is
-// their number or None failing.
+// The Workloads table: the six kinds in its order; for each, the Total is the number kubectl lists, the Status is Needs attention when an object of the kind fails, Healthy when there are some and none does and a dash when there is none, and
+// the Failing figure is their number or None failing.
 function compareWorkloads(workloads, expected) {
   const problems = [];
   const kinds = workloads.map((entry) => entry.kind);
@@ -328,7 +234,8 @@ function compareWorkloads(workloads, expected) {
     }
 
     const failing = expected.failing[kind].length;
-    const status = failing > 0 ? 'Needs attention' : 'Healthy';
+    // None of a kind is not healthy: its row says no state, only the dash.
+    const status = failing > 0 ? 'Needs attention' : expected.totals[kind] === 0 ? '—' : 'Healthy';
     const figure = failing > 0 ? grouped(failing) : 'None failing';
     if (entry.status !== status) {
       problems.push(`status: ${kind}: the page says ${JSON.stringify(entry.status)}, wanted ${JSON.stringify(status)} (kubectl lists ${String(failing)} failing)`);
@@ -358,19 +265,62 @@ function compareCluster(cluster, expected) {
 }
 
 /**
- * The page against kubectl, once it has settled: the problems as readable lines, each starting with the rule that found it (tab, heading, sidebar, sections, attention, named, workloads, total, status,
- * failing, cluster, and the two rules of a row of the page in any frame, loading and healthy); empty when the page says what kubectl says. A page that draws no Overview fails the rules that see it and is never skipped.
+ * Needs attention (the `attention` of a reading) against the faults the cluster holds (`FIXTURE_PROBLEMS` of problems.mjs, or none): each is one row, the check's title over `name · namespace`, the section counts them, and there is no
+ * other row. With none, the one row says that there are no findings: a section that is still looking, or that did not check, does not. Returns readable lines, empty when it says so.
+ */
+export function compareAttention(attention, expected) {
+  if (attention === null) {
+    return ['attention: the page draws no Needs attention'];
+  }
+
+  const problems = [];
+  const left = attention.rows.filter((row) => expected.length > 0 || row.title !== 'No findings');
+  if (expected.length === 0 && left.length === attention.rows.length) {
+    problems.push('attention: it does not say "No findings"');
+  }
+
+  for (const { title, name, namespace } of expected) {
+    const detail = `${name} · ${namespace}`;
+    const found = left.filter((row) => row.title === title && row.detail === detail);
+    for (const row of found) {
+      left.splice(left.indexOf(row), 1);
+    }
+
+    if (found.length === 0) {
+      problems.push(`attention: missing: ${JSON.stringify(title)} of ${detail}`);
+    } else if (found.length > 1) {
+      problems.push(`attention: listed ${String(found.length)} times: ${JSON.stringify(title)} of ${detail}`);
+    }
+  }
+
+  problems.push(...left.map((row) => `attention: a row too many: ${row.title} (${row.detail})`));
+  const count = expected.length === 0 ? null : expected.length;
+  if (problems.length === 0 && attention.count !== count) {
+    problems.push(`attention: the section counts ${String(attention.count)}, wanted ${String(count)}`);
+  }
+
+  return problems;
+}
+
+/**
+ * The page against kubectl, once it has settled: the problems as readable lines, each starting with the rule that found it (tab, heading, sidebar, sections, workloads, total, status, failing, cluster, and the two rules of a row of the
+ * page in any frame, loading and healthy); empty when the page says what kubectl says. A page that draws no Overview fails the rules that see it and is never skipped. What needs attention is `compareAttention`'s.
  *   read       `readOverview` of a snapshot                  expected   `expectedOverview`                  context, id   the connection's NAME (the context kubectl calls current) and the ID the host lists for it
  */
 export function compareOverview(read, expected, { context, id } = {}) {
   const problems = compareIdentity(read, { context, id });
-  const wanted = expected.failingCount > 0 ? ['attention', 'workloads', 'cluster'] : ['workloads', 'cluster'];
-  if (JSON.stringify(read.sections) !== JSON.stringify(wanted)) {
-    problems.push(`sections: the page draws ${read.sections.length === 0 ? 'no section' : read.sections.join(', ')}, wanted ${wanted.join(', ')}`);
+  const wanted = ['attention', 'cluster', 'workloads'];
+  // Pods by state and the recent warnings stand under these where they have something to say; nothing here is held to kubectl.
+  const drawn = read.sections.filter((section) => section !== 'pod-states' && section !== 'warnings');
+  if (JSON.stringify(drawn) !== JSON.stringify(wanted)) {
+    problems.push(`sections: the page draws ${drawn.length === 0 ? 'no section' : drawn.join(', ')}, wanted ${wanted.join(', ')}`);
   }
 
-  if (read.attention !== null) problems.push(...compareAttention(read.attention, expected));
   if (read.workloads !== null) problems.push(...compareWorkloads(read.workloads, expected));
+  if (read.attention?.rows.some((row) => row.title === 'No findings')) {
+    problems.push(...(read.workloads ?? []).filter((entry) => entry.status === 'Needs attention').map((entry) => `attention: it says "No findings" beside ${entry.kind}, which need attention`));
+  }
+
   if (read.cluster !== null) problems.push(...compareCluster(read.cluster, expected));
   return [...problems, ...frameProblems(read)];
 }

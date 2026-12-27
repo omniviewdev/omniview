@@ -91,7 +91,7 @@ func TestThePluginsOperationsAndDraftsAreOneQuestion(t *testing.T) {
 	done := prepareEnd(t, endings, Ending{Scope: EndScope{PluginID: plugin, ConnectionID: ""}, Verb: "Update plugin", Do: "update", Certain: false}, nil)
 
 	question := receiveConsentTest(t, window.shown)
-	require.Equal(t, "Update plugin “"+plugin+"”, stop 1 running operation and discard the changes in “web”?", question.Title)
+	require.Equal(t, "Update plugin “"+plugin+"”, stop 1 running activity and discard the changes in “web”?", question.Title)
 	require.Equal(t, "Stop, discard and update", question.Label)
 	require.Len(t, question.Operations, 1)
 	window.answer <- false

@@ -109,7 +109,7 @@ describe('who told it', () => {
     operations.refresh();
     expect(['own', 'page', 'page2', 'process'].map((id) => row(id).source.name)).toEqual(['Omniview', 'Unknown plugin', 'Unknown plugin', 'host (Omniview)']);
     expect(Object.fromEntries(operations.getSnapshot().rows.map(({ id, source }) => [id, source.name]))).toEqual({ 'own run': 'Omniview', 'own checks': 'Omniview', run: 'host (Omniview)', 'page run': 'Unknown plugin', 'old host': 'Unknown plugin' });
-    render(<OperationsBody operations={operations} open={vi.fn()} />);
+    render(<OperationsBody finding={() => null} operations={operations} open={vi.fn()} />);
     const marked = [...document.querySelectorAll('[data-ov-glyph="badge-check"]')].map((mark) => mark.closest('tr')?.querySelector('[data-run]')?.textContent);
     expect(new Set(marked)).toEqual(new Set(['Own run', 'Own checks', 'Own message']));
   });
@@ -151,11 +151,11 @@ describe('in the list', () => {
   const mount = (records: readonly ActivityRecordLike[]) => {
     const made = setup(records);
     const open = vi.fn();
-    render(<OperationsBody operations={made.operations} open={open} />);
+    render(<OperationsBody finding={() => null} operations={made.operations} open={open} />);
     return { ...made, open };
   };
 
-  const region = () => within(screen.getByRole('region', { name: 'Operations' }));
+  const region = () => within(screen.getByRole('region', { name: 'Activity' }));
   const rowOf = (title: string) => region().getByText(title).closest('tr')!;
 
   it('stands with the runs, with its plugin, its state, its text, how often and when', () => {
@@ -211,8 +211,8 @@ describe('in the list', () => {
 describe('a plugin that tells much', () => {
   const list = (records: readonly ActivityRecordLike[]) => {
     const made = setup(records);
-    render(<OperationsBody operations={made.operations} open={vi.fn()} />);
-    const region = within(screen.getByRole('region', { name: 'Operations' }));
+    render(<OperationsBody finding={() => null} operations={made.operations} open={vi.fn()} />);
+    const region = within(screen.getByRole('region', { name: 'Activity' }));
     const names = () => [...document.querySelectorAll<HTMLElement>('[data-run]')].map((name) => name.dataset.run);
     return { ...made, region, names };
   };
@@ -302,7 +302,7 @@ describe('a plugin that tells much', () => {
 it('is seen as every row is, also where it does not count', async () => {
   const { operations, markRead } = setup([message('info', { severity: 'info' }), message('done', { severity: 'success' })]);
   expect([operations.getSnapshot().unread.errors, operations.getSnapshot().unread.warnings, operations.getSnapshot().badge]).toEqual([0, 0, undefined]);
-  render(<OperationsBody operations={operations} open={vi.fn()} />);
+  render(<OperationsBody finding={() => null} operations={operations} open={vi.fn()} />);
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ top: 10, bottom: 20 } as DOMRect);
   await wait(2500);
   expect(new Set(markRead.mock.calls.flat(2))).toEqual(new Set(['info', 'done']));

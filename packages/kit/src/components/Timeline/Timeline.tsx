@@ -9,7 +9,7 @@ import type { StatusRole } from '../Status/roles';
 import { StatusGlyph, statusPaintClass } from '../Status/StatusGlyph';
 import { tip } from '../TooltipHost';
 import styles from './Timeline.module.css';
-import { niceTicks } from './ticks';
+import { evenTicks, niceTicks } from './ticks';
 import type { PlaybackStep } from './usePlaybackStep';
 import { useTimelineTravel } from './useTimelineTravel';
 
@@ -25,6 +25,8 @@ export type TimelineSpan = {
   readonly tone?: ChipTone | DataColor | undefined;
   /** `bar` (default): a stretch of work. `hatch`: a wait, stripes of the colour. `bracket`: a window, drawn as a line through the middle of the row with a wall at each end, on the line of the ticks it counts and of the marks of the row. A mark that stands at its end caps it. */
   readonly shape?: 'bar' | 'hatch' | 'bracket' | undefined;
+  /** A word or a number written in the span ("10%", "0"), for a `bar` and a `hatch` that has ended: the span is then as high as a line, and pale. Words that do not fit before the first mark on the span are left out whole. It is for the eye: say it in `label` too. */
+  readonly text?: string | undefined;
   /** It is still going on past `to`: from `to` the bar fades out toward the end of the domain. */
   readonly open?: boolean | undefined;
 };
@@ -86,6 +88,8 @@ export type TimelineProps = {
   readonly domain: readonly [number, number];
   /** The text of a tick: its number, with no unit ("30"). The unit is `unit`, drawn once, after the last tick. */
   readonly format: (value: number) => string;
+  /** The distance between two ticks, from the start of the domain: 6 for a day in hours. Default, and where it gives more than seven ticks: round steps of 1, 2 and 5. */
+  readonly tickEvery?: number | undefined;
   /** The unit of the axis ("s", "MiB"), drawn once after the last tick and never on every tick. */
   readonly unit?: string | undefined;
   readonly rows: readonly TimelineRow[];
@@ -124,12 +128,12 @@ type Axis = {
 };
 
 /** A value as a position on the axis, 0 to 100. A domain that is not a range, and a value that is not a number, are at 0. */
-function axisOf(start: number, end: number): Axis {
+function axisOf(start: number, end: number, every?: number): Axis {
   const range = end - start;
   const scale: Scale = range > 0 && Number.isFinite(range)
     ? (value) => (Number.isNaN(value) ? 0 : Math.min(100, Math.max(0, ((value - start) / range) * 100)))
     : () => 0;
-  return { start, end, scale, ticks: niceTicks(start, end) };
+  return { start, end, scale, ticks: evenTicks(start, end, every) ?? niceTicks(start, end) };
 }
 
 type Cadence = { readonly from: number; readonly size: number; readonly gaps: number };
@@ -164,7 +168,8 @@ type Ends = { readonly caps: ReadonlyArray<Cap | undefined>; readonly edges: rea
  * What stands at the end of each window (`bracket`) of a row: the window's cap, the larger of the marks at its end, and for each mark whether it is at the end of a window. A place is compared on the axis, after the cut
  * to the domain, so that a window and a mark that the domain cuts to its end are at one place; a window's end is its later side whichever is given first.
  */
-function endsOf({ marks, spans }: TimelineRow, scale: Scale): Ends | undefined {
+/** Also a `LaneCell`'s: a window and the mark that caps it look the same in a cell. */
+export function endsOf({ marks, spans }: Pick<TimelineRow, 'marks' | 'spans'>, scale: Scale): Ends | undefined {
   if (!marks?.length || !spans?.some((span) => span.shape === 'bracket')) {
     return undefined;
   }
@@ -374,6 +379,10 @@ const Lane = memo(function Lane({ row, axis, hasMeta, hasValue, interactive, sel
             const { from: start, to: end } = spans[index]!;
             const travel = distance > 0 && span.open && (span.shape ?? 'bar') === 'bar' && Math.max(span.from, span.to) === cursor;
             const chosen = own(span.id), Span = chosen ? 'button' : 'span';
+            const worded = span.text !== undefined && (span.shape ?? 'bar') !== 'bracket' && span.open !== true;
+            // The words have the room up to the first mark that stands on the span.
+            const first = worded ? Math.min(...(row.marks ?? []).map((mark) => scale(mark.at)).filter((at) => at >= start && at <= end)) : Number.POSITIVE_INFINITY;
+            const room = Number.isFinite(first) && end > start ? round(((first - start) / (end - start)) * 100) : undefined;
             return (
               <Fragment key={span.id === undefined ? index : `id:${span.id}`}>
                 <Span
@@ -388,6 +397,7 @@ const Lane = memo(function Lane({ row, axis, hasMeta, hasValue, interactive, sel
                   data-ov-shape={span.shape ?? 'bar'}
                   data-ov-tone={span.tone}
                   data-ov-open={span.open === true ? 'true' : undefined}
+                  data-ov-text={worded ? 'true' : undefined}
                   data-ov-capped={ends?.caps[index]}
                   data-ov-travel={travel ? 'bar' : undefined}
                   style={{
@@ -398,7 +408,9 @@ const Lane = memo(function Lane({ row, axis, hasMeta, hasValue, interactive, sel
                     '--_before': spanReach?.get(index)?.before,
                     '--_after': spanReach?.get(index)?.after,
                   }}
-                />
+                >
+                  {!worded ? null : <span className={styles.words} style={{ '--_room': room }} aria-hidden="true" data-ov-part="words"><span className={styles.plate}>{span.text}</span></span>}
+                </Span>
                 {span.open === true && end < 100 ? (
                   <span
                     className={styles.tail} data-ov-part="tail" data-ov-tone={span.tone}
@@ -410,7 +422,8 @@ const Lane = memo(function Lane({ row, axis, hasMeta, hasValue, interactive, sel
             );
           })}
           {row.marks?.map((mark, index) => {
-            const chosen = own(mark.id), Mark = chosen ? 'button' : 'span';
+            const chosen = own(mark.id), Mark = chosen ? 'button' : 'span', at = scale(mark.at);
+            const onBar = spans.some((span, bar) => row.spans?.[bar]?.shape !== 'bracket' && span.from <= at && at <= span.to);
             return (
               <Mark
                 key={mark.id === undefined ? index : `id:${mark.id}`}
@@ -423,8 +436,9 @@ const Lane = memo(function Lane({ row, axis, hasMeta, hasValue, interactive, sel
                 className={styles.mark}
                 data-ov-part="mark"
                 data-ov-tone={mark.tone}
+                data-ov-plate={onBar && mark.icon !== undefined ? 'true' : undefined}
                 data-ov-edge={ends?.edges[index] ? 'end' : undefined}
-                style={{ '--_at': round(scale(mark.at)), '--_layer': items ? spans.length + 1 : undefined, '--_before': markReach?.get(index)?.before, '--_after': markReach?.get(index)?.after }}
+                style={{ '--_at': round(at), '--_layer': items ? spans.length + 1 : undefined, '--_before': markReach?.get(index)?.before, '--_after': markReach?.get(index)?.after }}
               >
                 {mark.icon === undefined ? null : <Icon name={mark.icon} size={12} />}
               </Mark>
@@ -463,9 +477,9 @@ const Lane = memo(function Lane({ row, axis, hasMeta, hasValue, interactive, sel
  * @category Charts & metrics
  * @icon calendar-clock
  */
-export function Timeline({ label, caption, domain, format, unit, rows, now, live = false, playback, selectedId, selectedItem, onSelect, labelWidth = 130, metaWidth = 160, ...rest }: TimelineProps) {
+export function Timeline({ label, caption, domain, format, tickEvery, unit, rows, now, live = false, playback, selectedId, selectedItem, onSelect, labelWidth = 130, metaWidth = 160, ...rest }: TimelineProps) {
   const [start, end] = domain;
-  const axis = useMemo(() => axisOf(start, end), [start, end]);
+  const axis = useMemo(() => axisOf(start, end, tickEvery), [start, end, tickEvery]);
   const { scale, ticks } = axis;
   const hasMeta = rows.some((row) => row.meta !== undefined);
   const hasStatus = rows.some((row) => row.status !== undefined);

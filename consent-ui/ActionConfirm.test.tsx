@@ -70,8 +70,9 @@ const requestURL = '/__omniview_consent/request';
 const answerURL = '/__omniview_consent/answer';
 const renderedURL = '/__omniview_consent/rendered';
 const resizeURL = '/__omniview_consent/resize';
+const paintedURL = '/__omniview_consent/painted';
 // The page tells the host it drew the prompt, and how tall it is; those calls are not part of the decision exchange.
-const exchange = (fetch: Mock<typeof globalThis.fetch>) => fetch.mock.calls.filter(([url]) => url !== renderedURL && url !== resizeURL);
+const exchange = (fetch: Mock<typeof globalThis.fetch>) => fetch.mock.calls.filter(([url]) => url !== renderedURL && url !== resizeURL && url !== paintedURL);
 const findLegacyDialog = async () => screen.findByRole('dialog', { name: 'Allow action request?' });
 // The next consent page is the window itself. Its technical rows sit in a disclosure that starts collapsed.
 const findPrompt = async () => screen.findByRole('alertdialog');
@@ -184,6 +185,58 @@ for (const { flavour, Confirm, denyLabel, allowLabel, find, open, escape } of [
       expect(rawParameters.textContent).toBe(parameters);
       expect(prompt.queryByRole('img')).toBeNull();
       expect(exchange(fetch)).toHaveLength(1);
+    });
+
+    it('says that the person stopped the same change of an agent, and that it may still run', async () => {
+      for (const [ago, words] of [[20_000, 'just now'], [61_000, '1 min ago'], [9 * 60_000 + 30_000, '9 min ago']] as const) {
+        privateChannel(Response.json({ challenge, request: { ...request, stoppedAt: new Date(Date.now() - ago).toISOString() } }));
+        render(<ConsentPage Confirm={Confirm} />);
+        expect(factOf(within(await find()), 'Stopped')).toHaveTextContent(`You stopped this ${words} · May still run`);
+        await leave();
+      }
+
+      // Only the question of an agent's change has it, and it is a time.
+      for (const wrong of [{ stoppedAt: 'yesterday' }, { stoppedAt: 5 }, { stoppedAt: new Date().toISOString(), kind: 'window' }, { stoppedAt: new Date().toISOString(), stage: 'group' }]) {
+        privateChannel(Response.json({ challenge, request: { ...request, ...wrong } }));
+        render(<ConsentPage Confirm={Confirm} />);
+        await screen.findByText('No action request is available. Close this window.');
+        await leave();
+      }
+    });
+
+    it('says of which object an agent speaks, or that nobody looked', async () => {
+      const cases = [
+        [{ incarnation: 'one', createdAt: new Date(Date.now() - 3 * 86_400_000 - 5000).toISOString() }, 'Created 3 days ago'],
+        [{ incarnation: 'one', createdAt: new Date(Date.now() - 5 * 60_000 - 5000).toISOString() }, 'Created 5 min ago'],
+        [{ incarnation: '' }, 'Not checked which one'],
+      ] as const;
+      for (const [which, words] of cases) {
+        privateChannel(Response.json({ challenge, request: { ...request, ...which } }));
+        render(<ConsentPage Confirm={Confirm} />);
+        expect((await find()).textContent).toContain(words);
+        await leave();
+      }
+
+      for (const other of [{ incarnation: 'one' }, { incarnation: '', target: { ...request.target, Action: 'create' } }, { incarnation: '', kind: 'window' }]) {
+        privateChannel(Response.json({ challenge, request: { ...request, ...other } }));
+        render(<ConsentPage Confirm={Confirm} />);
+        expect((await find()).textContent).not.toMatch(/Created \d|Not checked which one/u);
+        await leave();
+      }
+    });
+
+    it('says how long ago an agent asked, where that is more than two minutes', async () => {
+      const at = (ago: number) => ({ requestedAt: new Date(Date.now() - ago).toISOString() });
+      privateChannel(Response.json({ challenge, request: { ...request, ...at(14 * 60_000 + 5000) } }));
+      render(<ConsentPage Confirm={Confirm} />);
+      expect(factOf(within(await find()), 'Asked')).toHaveTextContent('14 min ago');
+      await leave();
+      for (const soon of [at(60_000), { ...at(14 * 60_000), kind: 'window' }]) {
+        privateChannel(Response.json({ challenge, request: { ...request, ...soon } }));
+        render(<ConsentPage Confirm={Confirm} />);
+        expect(within(await find()).queryAllByText('Asked')).toHaveLength(0);
+        await leave();
+      }
     });
 
     it('exposes hidden characters in identifiers, prose and raw parameters without rounding', async () => {
@@ -727,7 +780,8 @@ it('preserves legacy exact deletion requests with an explicitly unpinned incarna
 
   const dialog = within(await findDialog());
   expect(dialog.getByText('Exact action')).toBeVisible();
-  expect(dialog.getByText('Incarnation').nextElementSibling).toHaveTextContent('Not pinned');
+  expect(dialog.getAllByText('Not checked which one')).not.toHaveLength(0);
+  expect(dialog.queryByText('Not pinned')).toBeNull();
 });
 
 it.each([
@@ -876,8 +930,8 @@ describe('next consent window', () => {
     // Each part of its scope is a line of its own, so that no value of one passes for another.
     expect(factOf(prompt, 'Zone')).toHaveTextContent(/^west$/);
     expect(factOf(prompt, 'Rack')).toHaveTextContent(/^r1$/);
-    // Which object it was filled from is not which ones the action changes: that stays unknown beside it.
-    expect(factOf(prompt, 'Changes')).toHaveTextContent(/^Unknown$/);
+    // Which object it was filled from is not which ones the action may change: that stands beside it. Here the host has no types.
+    expect(factOf(prompt, 'May change')).toHaveTextContent(/^UnknownOn this connection$/);
     const lines = (name: string) => parameterLines(prompt.getByRole('region', { name }));
     expect(lines('Parameters taken from the object')).toEqual([['Node', 'uid-1']]);
     // A value that says the host's words stands under the other heading.
@@ -963,7 +1017,7 @@ describe('next consent window', () => {
     const borrowed = { asks: 'Acme', asksID: 'acme', owner: 'Widgets', ownerID: 'widgets', object: { kind: 'Node', id, scope: ['changes=none', 'path=a=b'] }, given: [{ name: 'node', value: id, filled: true as const }] };
     const { prompt } = await show({ borrowed, subject: { name: 'Production', kind: 'Connection', meta: 'Production' }, argumentsJSON: '{"input":{"kind":"map","value":{}}}' });
     expect(factOf(prompt, 'Object')).toHaveTextContent(id);
-    expect(prompt.getAllByText('Changes', { selector: 'dt' })).toHaveLength(1);
+    expect(prompt.getAllByText('May change', { selector: 'dt' })).toHaveLength(1);
     expect(factOf(prompt, 'Scope: changes')).toHaveTextContent(/^none$/);
     expect(factOf(prompt, 'Path')).toHaveTextContent(/^a=b$/);
     // Nothing was given beside what was taken: no heading says that something was.
@@ -996,7 +1050,7 @@ describe('next consent window', () => {
     // Ahead of Details: what the action was given is all that says which object it changes. One line for each parameter,
     // which no value can break in two, and a long one is cut.
     expect(prompt.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
-    expect(factOf(prompt, 'Changes')).toHaveTextContent(/^Unknown$/);
+    expect(factOf(prompt, 'May change')).toHaveTextContent(/^UnknownOn this connection$/);
     expect(parameterLines(prompt.getByRole('region', { name: 'Parameters given' })))
       .toEqual([['Node', 'ip-10-0-1-7⟦U+000A⟧force: true'], ['Labels', `["${'a'.repeat(298)}…104 more characters`]]);
     // Named as given also where the host filled nothing.
@@ -1009,11 +1063,49 @@ describe('next consent window', () => {
     const read = await findPrompt();
     expect(factOf(within(read), 'Plugin')).toHaveTextContent(`${'a'.repeat(128)} acme`);
     expect(factOf(within(read), 'Owned by')).toHaveTextContent(/^widgets$/);
-    expect(factOf(within(read), 'Reads')).toHaveTextContent(/^Unknown$/);
+    expect(factOf(within(read), 'May read')).toHaveTextContent(/^UnknownOn this connection$/);
     expect(factOf(within(read), 'Parameters')).toHaveTextContent(/^None$/);
     expect(within(read).queryByRole('region', { name: 'Parameters given' })).toBeNull();
     fireEvent.click(within(read).getByRole('button', { name: 'Details' }));
     expect(factOf(within(read), 'Objects read')).toHaveTextContent('Unknown: Omniview checks neither which nor how many');
+  });
+
+  it.each([
+    { effect: 'write', row: 'May change' }, { effect: 'destructive', row: 'May change' }, { effect: 'read', row: 'May read' },
+  ] as const)('names what the grant lets a borrowed $effect action reach, four at most, and all of it in Details', async ({ effect, row }) => {
+    const reach = ['Nodes', 'NodeClaims', 'NodePools', 'Node\u202E, Secrets', 'Releases', 'k8s:flux/*', 'x'.repeat(200)];
+    const borrowed = { asks: 'Acme', asksID: 'acme', owner: 'Widgets', ownerID: 'widgets', reach: reach.slice(0, 3), object: { kind: 'Node', id: 'ip-10-0-1-7' }, given: [] };
+    const shown = { effect, borrowed, subject: { name: 'Production', kind: 'Connection', meta: 'Production' }, argumentsJSON: '{"input":{"kind":"map","value":{}}}' };
+    const few = await show(shown);
+    // What the grant bounds is the lent connection, not all that the action may do: that is said under the types.
+    expect(factOf(few.prompt, row)).toHaveTextContent(/^Nodes, NodeClaims, NodePoolsOn this connection$/);
+    expect(factOf(few.prompt, row).closest('header')).not.toBeNull();
+    await leave();
+
+    const { prompt } = await show({ ...shown, borrowed: { ...borrowed, reach } });
+    expect(factOf(prompt, row)).toHaveTextContent(/^Nodes, NodeClaims, NodePools, Node⟦U\+202E⟧, Secrets \+3On this connection$/);
+    // Each name is an element of its own, so that one with a comma is not read as two of the host's.
+    expect([...factOf(prompt, row).querySelectorAll('bdi')].map(name => name.textContent)).toEqual(['Nodes', 'NodeClaims', 'NodePools', 'Node⟦U+202E⟧, Secrets']);
+    fireEvent.click(prompt.getByRole('button', { name: 'Details' }));
+    const all = prompt.getByRole('list', { name: `${row} on this connection, all` });
+    expect(within(all).getAllByRole('listitem').map(item => item.textContent)).toEqual(['Nodes', 'NodeClaims', 'NodePools', 'Node⟦U+202E⟧, Secrets', 'Releases', 'k8s:flux/*', 'x'.repeat(200)]);
+    // The sentence of what Omniview does not check stands as it did.
+    expect(factOf(prompt, effect === 'read' ? 'Objects read' : 'Objects changed')).toHaveTextContent('Unknown: Omniview checks neither which nor how many');
+  });
+
+  it('lists what a borrowed action may reach in the current window too', async () => {
+    const borrowed = { asks: 'Acme', asksID: 'acme', owner: 'Widgets', ownerID: 'widgets', reach: ['Nodes', 'NodeClaims'] };
+    privateChannel(Response.json({ request: { ...userRequest, subject: { name: 'Production', kind: 'Connection', meta: 'cluster-1' }, borrowed }, challenge }));
+    render(<ConsentPage Confirm={CurrentActionConfirm} />);
+    const dialog = within(await findLegacyDialog());
+    expect(within(dialog.getByRole('list', { name: 'May change on this connection, all' })).getAllByRole('listitem').map(item => item.textContent)).toEqual(['Nodes', 'NodeClaims']);
+  });
+
+  it.each([{ reach: 'Nodes' }, { reach: [''] }, { reach: [1] }])('draws no question whose types are not names: %o', async wrong => {
+    const borrowed = { asks: 'Acme', asksID: 'acme', owner: 'Widgets', ownerID: 'widgets', ...wrong };
+    privateChannel(Response.json({ request: { ...userRequest, subject: { name: 'Production', kind: 'Connection', meta: 'cluster-1' }, borrowed }, challenge }));
+    render(<ConsentPage Confirm={NextActionConfirm} />);
+    expect(await screen.findByText('No action request is available. Close this window.')).toBeVisible();
   });
 
   it('falls back to the action and to Allow when the action declares no wording', async () => {
@@ -1090,6 +1182,29 @@ describe('next consent window', () => {
     await person().click(allow);
     await screen.findByText('Decision sent.');
     expectDecision(fetch, true);
+  });
+
+  it('begins that moment anew when a line comes without a press, since the buttons move', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    vi.stubGlobal('jest', { advanceTimersByTime: vi.advanceTimersByTime.bind(vi) });
+    const { fetch, prompt } = await show({ kind: 'agent', requestedAt: new Date(Date.now() - 115_000).toISOString() });
+    const allow = prompt.getByRole('button', { name: 'Restart Pods' }), waits = (time: number) => {
+      act(() => {
+        vi.advanceTimersByTime(time);
+      });
+    };
+
+    waits(9999);
+    expect(allow).not.toHaveAttribute('aria-disabled');
+    waits(1);
+    expect(prompt.getByText('2 min ago')).toBeVisible();
+    expect(allow).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(allow);
+    waits(ARMING_MS - 1);
+    expect(allow).toHaveAttribute('aria-disabled', 'true');
+    expect(exchange(fetch)).toHaveLength(1);
+    waits(1);
+    expect(allow).not.toHaveAttribute('aria-disabled');
   });
 
   it('counts that moment only while the window is seen and has the focus', async () => {
@@ -1386,6 +1501,11 @@ describe('next consent window', () => {
     expect(within(factOf(prompt, 'Shared with')).getByText(name)).toBeInTheDocument();
   });
 
+  it('draws what the host says a yes stands for beside a plugin\'s own question', async () => {
+    const { prompt } = await show({ providerDeclared: true, facts: [{ label: 'Covers', values: [{ text: 'Every read like this', note: 'of orders' }] }] });
+    expect(factOf(prompt, 'Covers')).toHaveTextContent('Every read like thisof orders');
+  });
+
   it('draws a change as what was and what is, with an arrow of the host\'s own', async () => {
     const { prompt } = await show({ stage: 'settings', providerDeclared: false, facts: [{ label: 'Changes', values: [{ text: 'yes', was: 'no', note: 'Skip verify' }] }] });
     expect(factOf(prompt, 'Changes')).toHaveTextContent('nois nowyesSkip verify');
@@ -1553,13 +1673,15 @@ describe('a question with none of the new members', () => {
                     "Details"
         footer class="_footer"
           div class="FormActions-module_root" data-ov-part="actions" role="group"
-            button class="command-module_root" data-ov-part="cancel" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="secondary" tabindex="0" type="button"
+            button aria-describedby="id-5" aria-disabled="true" class="command-module_root" data-ov-part="cancel" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="secondary" tabindex="0" type="button"
               "Cancel"
-            button aria-describedby="id-5" aria-disabled="true" class="command-module_root" data-ov-part="primary" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="primary" tabindex="0" type="button"
-              "Restart Pods"
               span hidden="" id="id-5"
+                "Wait a moment to enable Cancel"
+            button aria-describedby="id-6" aria-disabled="true" class="command-module_root" data-ov-part="primary" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="primary" tabindex="0" type="button"
+              "Restart Pods"
+              span hidden="" id="id-6"
                 "Wait a moment to enable Restart Pods"
-        div class="TooltipHost-module_root" id="id-6" popover="manual" role="tooltip""
+        div class="TooltipHost-module_root" id="id-7" popover="manual" role="tooltip""
     `);
   });
 
@@ -1709,13 +1831,15 @@ describe('a question with none of the new members', () => {
                 "Type delete to confirm"
               input autocapitalize="off" autocomplete="off" class="control-module_face TextInput-module_input" data-ov-mono="true" data-ov-width="fill" id="id-6" spellcheck="false" type="text" value=""
           div class="FormActions-module_root" data-ov-part="actions" role="group"
-            button class="command-module_root" data-ov-part="cancel" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="secondary" tabindex="0" type="button"
+            button aria-describedby="id-8" aria-disabled="true" class="command-module_root" data-ov-part="cancel" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="secondary" tabindex="0" type="button"
               "Cancel"
-            button aria-describedby="id-8" aria-disabled="true" class="command-module_root" data-ov-part="primary" data-ov-size="standard" data-ov-tone="danger" data-ov-variant="primary" tabindex="0" type="button"
-              "Allow"
               span hidden="" id="id-8"
+                "Wait a moment to enable Cancel"
+            button aria-describedby="id-9" aria-disabled="true" class="command-module_root" data-ov-part="primary" data-ov-size="standard" data-ov-tone="danger" data-ov-variant="primary" tabindex="0" type="button"
+              "Allow"
+              span hidden="" id="id-9"
                 "Wait a moment to enable Allow"
-        div class="TooltipHost-module_root" id="id-9" popover="manual" role="tooltip""
+        div class="TooltipHost-module_root" id="id-10" popover="manual" role="tooltip""
     `);
   });
 
@@ -2454,7 +2578,7 @@ describe('the next window for a fix run’s notes and warnings', () => {
 
   const note = { text: 'a', source: 'host' };
   it.each([
-    ['five notes', { notes: [note, note, note, note, note] }],
+    ['six notes', { notes: [note, note, note, note, note, note] }],
     ['a note over the bound', { notes: [{ text: 'n'.repeat(257), source: 'host' }] }],
     ['a note that is only text', { notes: ['a'] }],
     ['a note of another source', { notes: [{ text: 'a', source: 'plugin' }] }],
@@ -2883,7 +3007,8 @@ const sizeCall = (url: string, height?: number) => [url, {
   headers: { 'Content-Type': 'application/json' }, body: height === undefined ? '{}' : JSON.stringify({ height }),
 }];
 const windowCalls = (fetch: Mock<typeof globalThis.fetch>) => fetch.mock.calls.filter(([url]) => url === renderedURL || url === resizeURL);
-const urls = (fetch: Mock<typeof globalThis.fetch>) => fetch.mock.calls.map(([url]) => url);
+// Without `painted`, which follows two frames after `rendered`, whenever the test's clock draws them.
+const urls = (fetch: Mock<typeof globalThis.fetch>) => fetch.mock.calls.map(([url]) => url).filter(url => url !== paintedURL);
 
 it('tells the host once that the prompt is drawn, and not before there is a prompt', async () => {
   fakeClock();
@@ -2917,6 +3042,70 @@ it('still offers the decision when the host rejects the rendered signal', async 
   expectDecision(fetch, false);
 });
 
+// The host shows the window when what the page drew is on the screen: the page says so after the host has heard what it drew, and two frames later, when the
+// window has the size it was given and has been painted at it.
+it('says it is painted after the host took the rendered signal and two frames were drawn', async () => {
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) => frames.push(frame));
+  let take: () => void = () => undefined;
+  const fetch = vi.fn<typeof globalThis.fetch>(async url => (
+    url === requestURL ? Response.json({ request, challenge })
+      : url === renderedURL ? new Promise<Response>(resolve => {
+        take = () => {
+          resolve(new Response(null, { status: 204 }));
+        };
+      }) : new Response(null, { status: 204 })
+  ));
+  vi.stubGlobal('fetch', fetch);
+  const painted = () => fetch.mock.calls.filter(([url]) => url === paintedURL);
+  const frame = async () => act(async () => {
+    for (const next of frames.splice(0)) {
+      next(0);
+    }
+  });
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+  await findPrompt();
+  await frame();
+  await frame();
+  expect(painted()).toEqual([]);
+  await act(async () => {
+    take();
+  });
+  await frame();
+  expect(painted()).toEqual([]);
+  await frame();
+  await waitFor(() => {
+    expect(painted()).toHaveLength(1);
+  });
+});
+
+// The host takes no answer as its window appears: the page of the current app holds its no back for the moment too, as the next one does.
+it('greys Deny for a moment when the host took no answer yet, and sends the press after it', async () => {
+  fakeClock();
+  let early = 1;
+  const fetch = vi.fn<typeof globalThis.fetch>(async url => (
+    url === requestURL ? Response.json({ request, challenge }) : new Response(null, { status: url === answerURL && early-- > 0 ? 425 : 204 })
+  ));
+  vi.stubGlobal('fetch', fetch);
+  const answers = () => fetch.mock.calls.filter(([url]) => url === answerURL);
+  render(<ConsentPage Confirm={CurrentActionConfirm} />);
+  await findLegacyDialog();
+  const deny = screen.getByRole('button', { name: 'Deny' });
+
+  await person().click(deny);
+  await waitFor(() => {
+    expect(deny).toBeDisabled();
+  });
+  await person().click(deny);
+  expect(answers()).toHaveLength(1);
+
+  await armed();
+  expect(deny).not.toBeDisabled();
+  await person().click(deny);
+  await screen.findByText('Decision sent.');
+  expect(answers()).toHaveLength(2);
+});
+
 describe('window height', () => {
   const reporter: { say?: ActionConfirmProps['onContentHeight'] } = {};
   // A page that reports 333 as soon as it is drawn, and whatever else the test says later.
@@ -2930,8 +3119,8 @@ describe('window height', () => {
     }}>Cancel</button>;
   }
 
-  async function drawn(Confirm: typeof Reports | typeof NextActionConfirm | typeof CurrentActionConfirm = Reports) {
-    const fetch = privateChannel(Response.json({ request, challenge }));
+  async function drawn(Confirm: typeof Reports | typeof NextActionConfirm | typeof CurrentActionConfirm = Reports, wire: ActionConfirmProps['request'] = request) {
+    const fetch = privateChannel(Response.json({ request: wire, challenge }));
     render(<ConsentPage Confirm={Confirm} />);
     await waitFor(() => {
       expect(urls(fetch)).toContain(renderedURL); 
@@ -2985,27 +3174,25 @@ describe('window height', () => {
     await waitFor(() => {
       expect(urls(fetch)).toEqual([requestURL, renderedURL, resizeURL]); 
     });
-    expect(fetch.mock.calls.at(-1)).toEqual(sizeCall(resizeURL, 480));
+    expect(windowCalls(fetch).at(-1)).toEqual(sizeCall(resizeURL, 480));
   });
 
-  it('puts the height it has when fonts are ready into the rendered signal', async () => {
+  // The window is hidden until the page says it is drawn, and a hidden page's fonts may be long in coming: the page says it with the height it has, at once.
+  it('says it is drawn without waiting for the fonts, and sends the height they change as a resize', async () => {
     let fontsReady: () => void = () => undefined;
     Object.defineProperty(document, 'fonts', {
-      configurable: true, value: { ready: new Promise<void>(resolve => {
+      configurable: true, value: { forEach: () => undefined, ready: new Promise<void>(resolve => {
         fontsReady = () => {
           resolve();
         };
       }) },
     });
-    const fetch = privateChannel(Response.json({ request, challenge }));
-    render(<ConsentPage Confirm={Reports} />);
-    await screen.findByRole('button', { name: 'Cancel' });
-    // Fonts change where lines break: the page says so before they are in, and the host hears only the last.
+    const fetch = await drawn();
+    expect(windowCalls(fetch)).toEqual([sizeCall(renderedURL, 333)]);
     reporter.say?.(350);
-    expect(windowCalls(fetch)).toEqual([]);
     fontsReady();
     await waitFor(() => {
-      expect(windowCalls(fetch)).toEqual([sizeCall(renderedURL, 350)]); 
+      expect(windowCalls(fetch)).toEqual([sizeCall(renderedURL, 333), sizeCall(resizeURL, 350)]);
     });
   });
 
@@ -3061,6 +3248,28 @@ describe('window height', () => {
       });
       // The page less the scroller's slack, and the 260 px of a header that has none of them.
       expect(windowCalls(await drawn(NextActionConfirm))).toEqual([sizeCall(renderedURL, 460)]);
+    });
+
+    it.each([
+      ['alone', {}],
+      ['under what the person stopped', { stoppedAt: new Date(Date.now() - 5 * 60_000).toISOString() }],
+    ])('gives the line that says how long ago an agent asked its room as it comes, %s', async (_, more) => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+      layout({ collapsed: 40, open: 400 });
+      const line = 20;
+      vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(function scrollHeight(this: Element) {
+        return this.localName === 'header' ? this.querySelectorAll('dt').length * line : 0;
+      });
+      const fetch = await drawn(NextActionConfirm, { ...request, ...more, requestedAt: new Date(Date.now() - 115_000).toISOString() });
+      const opened = (JSON.parse(windowCalls(fetch)[0][1]?.body as string) as { readonly height: number }).height;
+      expect(screen.queryByText('2 min ago')).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(10_000);
+      });
+      await screen.findByText('2 min ago');
+      await waitFor(() => {
+        expect(windowCalls(fetch).slice(1)).toEqual([sizeCall(resizeURL, opened + line)]);
+      });
     });
 
     it('reports the height its content needs, and a new one each time the details open or close', async () => {

@@ -350,32 +350,259 @@ func TestGraphLiveStatusWordAndRoleThroughWatch(t *testing.T) {
 	})
 }
 
+// A later round must still check the boundary that chose the edge. A walk of one moment ends there, and a lenient one goes on without the edge.
 func TestGraphLiveCannotJoinAnOldEdgeWithANewerListing(t *testing.T) {
+	for _, operation := range []string{graphquery.OperationPath, graphquery.OperationNeighbourhood, graphquery.OperationLinked} {
+		t.Run(operation, func(t *testing.T) {
+			set := liveTestSources(t, false)
+			children := set.list(t, "children", 1)
+			set.list(t, "owners", 2)
+			target := set.target(set.workers, "member-00000")
+			ctx := set.context(t, operation)
+			walk, err := NewGraphLive(set.ctrl, nil).newWalk(ctx, graphquery.LiveRequest{
+				Target: target, Operation: operation, Attributes: []string{"phase"}, Up: 1, Down: 1,
+			})
+			require.NoError(t, err)
+			defer walk.close()
+			root, err := nodeAt(target.Reference.Address)
+			require.NoError(t, err)
+			require.NoError(t, walk.expandLevel(ctx, []liveNode{root}, true, true))
+			require.NotEmpty(t, walk.graph.steps(root.ref, 1, nil))
+			require.Len(t, walk.populations, 1)
+			set.changeChild(children, 0, true)
+			set.waitChanged(walk.populations[0])
+			require.NoError(t, walk.addTarget(ctx, "owners", nil, true))
+
+			err = walk.load(ctx)
+
+			if operation != graphquery.OperationPath {
+				require.NoError(t, err)
+				assert.True(t, walk.moved)
+				assert.Empty(t, walk.graph.steps(root.ref, 1, nil), "the edge went with the member that held it")
+				return
+			}
+			require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err))
+			require.Equal(t, graphquery.ReadPopulationChanged, graphquery.ReadReasonOf(err))
+		})
+	}
+}
+
+// changeChild has the plugin say that a child was removed, or that it changed.
+func (s *currentDataset) changeChild(children scriptedSourceOpen, id int, removed bool) {
+	row := liveDatasetRow(children, "children", id)
+	change := resourcev2.SourceChange{Kind: resourcev2.SourceChangeUpsert, Observation: &row}
+	if removed {
+		change = resourcev2.SourceChange{Kind: resourcev2.SourceChangeRemove, Reference: &row.Record.Reference}
+	}
+	sourceSend(children.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{change}}})
+}
+
+func (s *currentDataset) waitChanged(population graphPopulation) {
+	for s.ctrl.sources.graphPopulationCurrent(population) == nil {
+		<-population.changed
+	}
+}
+
+// linkedWhile asks for what is linked to two children, the second of which may not be there, and has the plugin say something before the round that lists the owners.
+func (s *currentDataset) linkedWhile(t *testing.T, change func()) graphquery.LiveLinked {
+	t.Helper()
+	ctx, request := s.changing(t, graphquery.OperationLinked, change)
+	request.Up, request.Down, request.MaxNodes, request.Attributes = 1, 1, 10, []string{"phase"}
+	roots := []resourcev2.ResourceReference{*s.target(s.workers, "member-00000").Reference, *s.target(s.workers, "member-00001").Reference}
+	out, err := NewGraphLive(s.ctrl, nil).Linked(ctx, request, roots, []string{"owners"})
+	require.NoError(t, err)
+	return out
+}
+
+// changing is a request about the first child during which the plugin says something: once the children were listed, when the walk first names an owner.
+func (s *currentDataset) changing(t *testing.T, operation string, change func()) (context.Context, graphquery.LiveRequest) {
+	t.Helper()
+	ctx := s.context(t, operation)
+	interest, err := s.ctrl.sources.acquire(ctx, "p1", s.workers, "ifSupported")
+	require.NoError(t, err)
+	t.Cleanup(func() { s.ctrl.sources.releaseInterest(interest) })
+	require.NoError(t, s.ctrl.sources.attachReadInterest(interest))
+	population, err := s.ctrl.sources.graphPopulation(ctx, interest, func(sourceMember) error { return nil })
+	require.NoError(t, err)
+	changed := false
+	t.Cleanup(func() { assert.True(t, changed) })
+	return ctx, graphquery.LiveRequest{
+		Operation: operation, Target: s.target(s.workers, "member-00000"),
+		Admit: func(_ context.Context, ref resourcev2.ResourceReference) error {
+			if ref.Address.Type == "owners" && !changed {
+				changed = true
+				change()
+				s.waitChanged(population)
+			}
+			return nil
+		},
+	}
+}
+
+// moveChild has the plugin say that the first child uses another owner.
+func (s *currentDataset) moveChild(children scriptedSourceOpen, owner string) {
+	row := liveDatasetRow(children, "children", 0)
+	row.Record.Body.Map["other"] = parityString(owner)
+	sourceSend(children.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeUpsert, Observation: &row}}}})
+}
+
+func addressesOf(nodes []graphquery.Node) []string {
+	var names []string
+	for i := range nodes {
+		address := nodes[i].Resource.Reference.Address
+		names = append(names, address.Type+"/"+address.ID)
+	}
+	return names
+}
+
+// The card of a resource with many neighbours is read while one of them changes. It is of the last round that was read, its facts too.
+func TestGraphLiveNeighbourhoodAnswersFromItsLastRoundWhenAListingChanges(t *testing.T) {
+	for name, c := range map[string]struct {
+		change func(*currentDataset, scriptedSourceOpen)
+		want   []string
+	}{
+		"another version of the root": {func(s *currentDataset, children scriptedSourceOpen) { s.changeChild(children, 0, false) }, []string{"children/member-00000", "owners/member-00000", "owners/member-00001"}},
+		"the root uses another":       {func(s *currentDataset, children scriptedSourceOpen) { s.moveChild(children, "member-00002") }, []string{"children/member-00000", "owners/member-00000", "owners/member-00002"}},
+		"the root is gone":            {func(s *currentDataset, children scriptedSourceOpen) { s.changeChild(children, 0, true) }, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			set := liveTestSources(t, false)
+			set.list(t, "owners", 3)
+			children := set.list(t, "children", 2)
+			ctx, request := set.changing(t, graphquery.OperationNeighbourhood, func() { c.change(set, children) })
+			request.Up, request.Down, request.Attributes = 1, 1, []string{"phase"}
+
+			out, err := NewGraphLive(set.ctrl, nil).Neighbourhood(ctx, request)
+
+			if c.want == nil {
+				require.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(err))
+				return
+			}
+			require.NoError(t, err)
+			assert.ElementsMatch(t, c.want, addressesOf(out.Nodes))
+			assert.Len(t, out.Edges, len(c.want)-1)
+			for i := range out.Nodes {
+				assert.Equal(t, graphquery.NodeLive, out.Nodes[i].State)
+				assert.Contains(t, string(out.Nodes[i].Attributes), "phase")
+			}
+		})
+	}
+}
+
+// A root that others only point at declares nothing itself: it is listed for its facts alone. Gone by the last round, it is not answered as if it were there.
+func TestGraphLiveNeighbourhoodOfARootThatOthersPointAtAndThatIsGoneIsNotFound(t *testing.T) {
 	set := liveTestSources(t, false)
-	children := set.list(t, "children", 1)
-	set.list(t, "owners", 2)
-	target := set.target(set.workers, "member-00000")
-	ctx := set.context(t, graphquery.OperationLinked)
-	walk, err := NewGraphLive(set.ctrl, nil).newWalk(ctx, graphquery.LiveRequest{
-		Target: target, Operation: graphquery.OperationLinked, Attributes: []string{"phase"}, Up: 1, Down: 1,
-	})
+	owners := set.list(t, "owners", 2)
+	set.list(t, "children", 2)
+	ctx := set.context(t, graphquery.OperationNeighbourhood)
+	root := set.target(set.pools, "member-00000")
+	walk, err := NewGraphLive(set.ctrl, nil).newWalk(ctx, graphquery.LiveRequest{Operation: graphquery.OperationNeighbourhood, Target: root, Up: 1, Down: 1, Attributes: []string{"phase"}})
 	require.NoError(t, err)
 	defer walk.close()
-	root, err := nodeAt(target.Reference.Address)
+	node, err := nodeAt(root.Reference.Address)
 	require.NoError(t, err)
-	require.NoError(t, walk.expandLevel(ctx, []liveNode{root}, true, true))
-	require.NotEmpty(t, walk.graph.steps(root.ref, 1, nil))
-	require.Len(t, walk.populations, 1)
-	first := walk.populations[0]
-	gone := liveDatasetRow(children, "children", 0).Record.Reference
-	sourceSend(children.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeRemove, Reference: &gone}}}})
-	for set.ctrl.sources.graphPopulationCurrent(first) == nil {
-		<-first.changed
+	require.NoError(t, walk.addTarget(ctx, "owners", nil, false))
+	require.NoError(t, walk.load(ctx))
+	require.NotNil(t, walk.observed[node.ref])
+	gone := liveDatasetRow(owners, "owners", 0).Record.Reference
+	sourceSend(owners.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeRemove, Reference: &gone}}}})
+	set.waitChanged(walk.populations[0])
+	require.NoError(t, walk.levels(ctx, node, 1, 1))
+
+	_, err = walk.answer(ctx, node)
+
+	require.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(err))
+}
+
+// What a resource links to beyond the first level is read of the one that the last round names, not only of the one that the first did.
+func TestGraphLiveNeighbourhoodGoesOnFromAResourceThatAChangeBrought(t *testing.T) {
+	set := liveTestSources(t, false)
+	set.types = append(set.types, "rooms")
+	set.provider.GetRelationshipsFunc = func(_ context.Context, _ resourcev2.AccessRoute, typ string) ([]resourcev2.RelationshipDescriptor, error) {
+		switch typ {
+		case "children":
+			return []resourcev2.RelationshipDescriptor{ingestDeclared(resourcev2.RelUses, "owners", resourcev2.EdgeOutgoing, ingestFieldPath("other"))}, nil
+		case "owners":
+			return []resourcev2.RelationshipDescriptor{ingestDeclared(resourcev2.RelUses, "rooms", resourcev2.EdgeOutgoing, ingestFieldPath("room"))}, nil
+		}
+		return nil, nil
 	}
-	require.NoError(t, walk.addTarget(ctx, "owners", nil, true))
-	err = walk.load(ctx)
-	require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err), "a later round must still check the boundary that chose the edge")
-	require.Equal(t, graphquery.ReadPopulationChanged, graphquery.ReadReasonOf(err))
+	set.listRows(t, "owners", 3, func(open scriptedSourceOpen, typ string, id int) resourcev2.SourceObservation {
+		row := liveDatasetRow(open, typ, id)
+		row.Record.Body.Map["room"] = parityString(row.Record.Reference.Address.ID)
+		return row
+	})
+	children := set.list(t, "children", 1)
+	ctx, request := set.changing(t, graphquery.OperationNeighbourhood, func() { set.moveChild(children, "member-00002") })
+	request.Down = 2
+
+	out, err := NewGraphLive(set.ctrl, nil).Neighbourhood(ctx, request)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"children/member-00000", "owners/member-00002", "rooms/member-00002"}, addressesOf(out.Nodes))
+}
+
+// Something always changes in a busy connection. An answer is of the last round that was read.
+func TestGraphLiveLinkedAnswersFromItsLastRoundWhenAListingChanges(t *testing.T) {
+	for name, c := range map[string]struct {
+		listed      int
+		change      func(*currentDataset, scriptedSourceOpen)
+		first, last bool
+	}{
+		"another version of a child": {2, func(s *currentDataset, children scriptedSourceOpen) { s.changeChild(children, 0, false) }, true, true},
+		"a child is gone":            {2, func(s *currentDataset, children scriptedSourceOpen) { s.changeChild(children, 0, true) }, false, true},
+		// What it holds was not read: to answer it would say that it is linked to nothing.
+		"a child came that was not there when the read began": {1, func(s *currentDataset, children scriptedSourceOpen) { s.changeChild(children, 1, false) }, true, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			set := liveTestSources(t, false)
+			set.list(t, "owners", 2)
+			children := set.list(t, "children", c.listed)
+
+			out := set.linkedWhile(t, func() { c.change(set, children) })
+
+			for i, found := range []bool{c.first, c.last} {
+				assert.Equal(t, found, out.Roots[i].Found)
+				assert.Equal(t, found, len(out.Roots[i].Edges) > 0)
+			}
+		})
+	}
+}
+
+// A member of a type that declares no field and says its links itself can say none in its next version.
+func TestGraphLiveLinkedDropsTheLinkThatAMemberNoLongerSays(t *testing.T) {
+	set := liveTestSources(t, false)
+	set.provider.GetRelationshipsFunc = func(_ context.Context, _ resourcev2.AccessRoute, typ string) ([]resourcev2.RelationshipDescriptor, error) {
+		if typ == "children" {
+			return nil, nil
+		}
+		return []resourcev2.RelationshipDescriptor{ingestDeclared(resourcev2.RelUses, "children", resourcev2.EdgeOutgoing, ingestFieldPath("favourite"))}, nil
+	}
+	set.provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		catalog, err := set.catalog(ctx, request)
+		catalog.Types[1].Links = []string{resourcev2.LinkRelationOwns}
+		return catalog, err
+	})
+	set.list(t, "owners", 2)
+	child := func(open scriptedSourceOpen, typ string, id int) resourcev2.SourceObservation {
+		row := liveDatasetRow(open, typ, id)
+		row.Derived = &resourcev2.DerivedFacts{Links: []resourcev2.DerivedLink{{
+			Relation: resourcev2.LinkRelationOwns, Direction: resourcev2.EdgeIncoming, UID: "uid-member-00000",
+			Target: resourcev2.ResourceReference{Address: set.target(set.pools, "member-00000").Reference.Address},
+		}}}
+		return row
+	}
+	children := set.listRows(t, "children", 2, child)
+
+	out := set.linkedWhile(t, func() {
+		row := child(children, "children", 0)
+		row.Derived = nil
+		sourceSend(children.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeUpsert, Observation: &row}}}})
+	})
+
+	assert.Empty(t, out.Roots[0].Edges)
+	assert.Zero(t, out.Roots[0].Count.N)
+	assert.NotEmpty(t, out.Roots[1].Edges)
 }
 
 func TestGraphLiveFindOmitsNamesThatCannotBeContinued(t *testing.T) {

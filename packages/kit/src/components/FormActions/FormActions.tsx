@@ -21,6 +21,8 @@ export type FormAction = {
 export type FormCancel = {
   readonly label: string;
   readonly onSelect: () => void;
+  /** Why the way out is closed for a moment, as a command's. A form that can never be left is broken: set it only where the reason ends by itself. */
+  readonly disabledReason?: string | undefined;
 };
 
 export type FormActionsProps = {
@@ -112,6 +114,7 @@ export function FormActions({ primary, secondary, cancel, tone = 'neutral', lead
       {cancel === undefined ? null : (
         <Button
           data-ov-part="cancel"
+          disabledReason={cancel.disabledReason}
           onClick={() => {
             cancel.onSelect();
           }}

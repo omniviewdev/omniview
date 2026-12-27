@@ -130,7 +130,7 @@ func TestSDKParityOverTheSamplePack(t *testing.T) {
 	}
 	runnable, fixtures, beyond := split(t, pack)
 	// C7 gives the engine the other kinds, and must take their fixtures from this list.
-	want := []string{"fixtures/host-down.yaml", "fixtures/out-of-memory.yaml", "fixtures/several-problems.yaml"}
+	want := []string{"fixtures/out-of-memory.yaml", "fixtures/several-problems.yaml"}
 	if !slices.Equal(beyond, want) {
 		t.Fatalf("fixtures the engine cannot run = %q, want %q", beyond, want)
 	}

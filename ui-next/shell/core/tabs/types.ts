@@ -107,11 +107,16 @@ export type TabContext = {
   readonly resourceKey?: string | undefined;
 };
 
+/** The picture of the plugin that added a view to another's sidebar: its image on the window's own origin, else its brand's mark. */
+export type TabMark = { readonly image?: string | undefined; readonly brand?: string | undefined };
+
 /** What a plugin says about a route (ch16 DM1: the closed set `describe(route)` returns). The host reads nothing else. */
 export type Description = {
   /** The page's own name: `{name} · {Kind}` for an object (TI1), at most three words for a page (S17). */
   readonly title: string;
   readonly icon?: string | undefined;
+  /** The host's word on an extension view (`describeView`), read for no other route: the tab draws it in place of `icon`, which stays its fallback. */
+  readonly mark?: TabMark | undefined;
   /** What the page is about, for the glyph of its tab (`VisualSubject`). Absent: the tab draws its `icon`. */
   readonly subject?: VisualSubject | undefined;
   /** Where the page belongs, for the tab's tooltip and its short label (`TabContext`). Absent: the host says none. */
@@ -121,6 +126,10 @@ export type Description = {
   readonly path?: readonly CrumbInput[] | undefined;
   /** The plugin's qualifiers, most to least preferred: from them the model builds the qualifier of a tab that would read like another (TI1). */
   readonly facets?: readonly string[] | undefined;
+  /**
+   * What the page itself said to tell it from another that reads alike, in a person's words: it comes before `facets`, whose words can be ids of the route. `''`: the page said that it has none. Absent: the page has not said yet, and a tab keeps what its page said before.
+   */
+  readonly qualifier?: string | undefined;
   /** What the plugin is called, for the tooltip and as the last facet. Absent for a host page. */
   readonly pluginName?: string | undefined;
   /** `none`: a fresh blank view, so every open is a new tab (S26). */
@@ -179,6 +188,8 @@ export type Face = {
   readonly scope?: Scope | undefined;
   readonly path: readonly Crumb[];
   readonly facets: readonly string[];
+  /** What the page said to tell it from another (`Description.qualifier`), before `facets`. */
+  readonly qualifier?: string | undefined;
   readonly pluginName: string;
   readonly singleton: boolean;
   readonly identity: 'key' | 'none';
@@ -186,6 +197,8 @@ export type Face = {
   readonly subject?: VisualSubject | undefined;
   /** Where the tab belongs (`TabContext`). */
   readonly context?: TabContext | undefined;
+  /** Whose the view is, where another plugin added it (`Description.mark`). */
+  readonly mark?: TabMark | undefined;
 };
 
 /** Where the page on screen is: all a page host needs to draw a tab's page. It changes when the route does, not when a title does. */
@@ -319,6 +332,8 @@ export const LIMITS = Object.freeze({
   closed: 25,
   /** A scope label (ch16 S10). */
   scopeLabel: 24,
+  /** What a page says to tell it from another. */
+  qualifier: 80,
   /** Facets read from a description. */
   facets: 4,
   /** Titles listed for Back and Forward (ch16 S50). */
@@ -486,6 +501,7 @@ export type StripItem = {
   readonly identity: Identity;
   readonly icon: string;
   readonly subject?: VisualSubject | undefined;
+  readonly mark?: TabMark | undefined;
   /** Where the tab belongs: always an object, empty for a tab the host says nothing of. */
   readonly context: TabContext;
   /** The scope's label, for the face's muted text. */

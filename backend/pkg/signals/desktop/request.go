@@ -418,7 +418,7 @@ func isMember(name string) bool {
 		"signal", "selection", "tail", "follow", "previous", "rules", "defaultsOnly", "text", memberWhere, "key", memberValues, "not",
 		memberInclude, memberExclude, memberStates, memberTransport,
 		"datasource", "credentialSlot", "settings", "metric", "label", "matchers", "recipe", "evaluator", "expression", "params", "about", "source",
-		"signIn", "credential", "material", "share", "found":
+		"signIn", "credential", "material", "share", "found", "front":
 		return true
 	}
 	return false

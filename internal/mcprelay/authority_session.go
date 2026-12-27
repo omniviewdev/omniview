@@ -19,6 +19,8 @@ type authoritySession struct {
 	// admit, for the session, a read that no request of the session makes, as it admits one that a request makes: a subscription
 	// that is admitted again after the policy changed. The first call of Session sets it, under the authority's lock.
 	receipt *authorityCall
+	// recent are the entries of the catalog that the session called lately (catalog_search.go).
+	recent recentEntries
 }
 
 // Session binds authenticated bearer possession to the SDK's actual native
@@ -54,7 +56,8 @@ func (a *Authority) Session(ctx context.Context, server *mcp.ServerSession) (con
 	scope := invocation.ForAgent(session.id)
 	sessionCtx, cancel := context.WithCancel(scope.Context(ctx))
 	call := &authorityCall{principal: scope.Principal(), ctx: sessionCtx, cancel: cancel,
-		credential: a.credential, session: session.id, id: uuid.NewString(), epoch: a.epoch, sessionLifetime: session.ctx}
+		credential: a.credential, session: session.id, id: uuid.NewString(), epoch: a.epoch, sessionLifetime: session.ctx,
+		entry: calledFrom(ctx).entry}
 	a.calls[call.principal.Owner()] = call
 	stop := context.AfterFunc(session.ctx, cancel)
 	context.AfterFunc(sessionCtx, func() { stop(); a.forget(call) })

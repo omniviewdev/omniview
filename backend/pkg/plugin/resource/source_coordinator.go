@@ -67,6 +67,8 @@ type HostSourceViewRequest struct {
 	point bool
 	// loaded says that the first snapshot of the view was given to its window, or that the view closed before. openView sets it.
 	loaded func()
+	// lent is set for a view that a plugin reads of another's connection (lent_view.go).
+	lent *lentRead
 }
 type HostSourceStates struct {
 	Route resourcev2.AccessRoute               `json:"route"`
@@ -143,7 +145,7 @@ type sourceCoordinator struct {
 
 // sourceStatusOf is the status of a state and a mode, and nothing else.
 func sourceStatusOf(state, mode string) viewdata.HostSourceStatus {
-	return viewdata.HostSourceStatus{State: state, Mode: mode, Continuity: "", Coverage: nil, Count: resourcev2.Count{Kind: "", Value: nil}, Error: nil, Degraded: false}
+	return viewdata.HostSourceStatus{State: state, Mode: mode, Continuity: "", Coverage: nil, Count: resourcev2.Count{Kind: "", Value: nil}, Error: nil, Degraded: false, Unanswered: time.Time{}, Answers: 0}
 }
 
 func newSourceCoordinator(c *controller) *sourceCoordinator {
@@ -921,13 +923,13 @@ func (sc *sourceCoordinator) detachViewLocked(v *sourceView) {
 }
 
 func (sc *sourceCoordinator) release(s *sourceSession, v *sourceView) {
-	sc.releaseInterest(sc.unlinkView(s, v))
+	sc.releaseInterest(sc.unlinkView(s, v, true))
 }
 
-// unlinkView takes a view out of the coordinator and out of its session, closes it, and returns the interest that held it, which the caller releases. The owner of
+// unlinkView takes a view out of the coordinator and out of its session, closes it (unsubscribe says that its reader wants nothing more of it), and returns the interest that held it, which the caller releases. The owner of
 // the view reads the session on through its other interests, and the owners that read the session through other views are not touched: the session keeps what it
 // keeps for the owner's search only while the owner has a view.
-func (sc *sourceCoordinator) unlinkView(s *sourceSession, v *sourceView) *sourceInterest {
+func (sc *sourceCoordinator) unlinkView(s *sourceSession, v *sourceView, unsubscribe bool) *sourceInterest {
 	s.mu.Lock()
 	sc.mu.Lock()
 	interest := sc.viewInterests[v.id]
@@ -939,7 +941,7 @@ func (sc *sourceCoordinator) unlinkView(s *sourceSession, v *sourceView) *source
 		s.closeSearchSourceLocked(v.owner)
 	}
 	s.mu.Unlock()
-	v.stop(true)
+	v.stop(unsubscribe)
 	return interest
 }
 
@@ -1091,7 +1093,7 @@ func (c *controller) EndSourcePage(owner string) {
 	}
 	go func() {
 		for _, v := range views {
-			sc.unlinkView(v.session, v)
+			sc.unlinkView(v.session, v, true)
 		}
 		sc.releaseInterests(interests)
 	}()
@@ -1191,10 +1193,15 @@ func (c *controller) openAdmitted(ctx context.Context, pluginID string, request 
 		return viewdata.Opened{}, resourcev2.NewError("RESET_REQUIRED", "Source binding changed while opening the view.")
 	}
 	s.ticket = ticket
-	// The page of one object does not make the rows of a list that its window may never open searchable there.
-	searchAllowed := ticket.search.has(owner) && (interest.part == nil || interest.part.object == nil)
+	// The page of one object does not make the rows of a list that its window may never open searchable there, and neither does what a contributor reads.
+	searchAllowed := ticket.search.has(owner) && (interest.part == nil || interest.part.object == nil) && request.lent == nil
 	sc.mu.Lock()
-	if err = sc.takeViewLocked(ctx, interest); err != nil {
+	err = sc.takeViewLocked(ctx, interest)
+	if err == nil && request.lent != nil && sc.lentFullLocked(owner, request.lent.contributor.Plugin()) {
+		sc.delivery.ReleaseView(owner)
+		err = errLentLimit
+	}
+	if err != nil {
 		sc.mu.Unlock()
 		s.unlockAdmitted()
 		sc.releaseInterest(interest)
@@ -1249,9 +1256,16 @@ func (sc *sourceCoordinator) publishViewLocked(interest *sourceInterest, request
 	v.projection, v.fields = request.projection, sourceFields(request.projection)
 	v.loaded = request.loaded
 	v.part = interest.part
+	if v.lent = request.lent; v.lent != nil {
+		v.lent.view = v
+	}
 	cursor := rand.Text()
 	v.cursors.Current = cursor
 	sc.views[id] = v
+	if v.lent != nil {
+		// A catalog that came between the view's first read of the schema and here found no view to tell (`recheckLent`).
+		v.lent.moved.Add(1)
+	}
 	if sc.viewInterests == nil {
 		sc.viewInterests = make(map[string]*sourceInterest)
 	}
@@ -1378,29 +1392,34 @@ func (c *controller) syncView(ctx context.Context, pluginID, id string) (retErr 
 
 // refreshView reads the session of a view again whenever its reader asks.
 func (c *controller) refreshView(ctx context.Context, pluginID, id string) error {
-	return c.refreshViewFor(ctx, pluginID, id, false)
+	_, err := c.refreshViewFor(ctx, pluginID, id, false)
+	return err
 }
 
 // refreshViewFor is refreshView for a reader that may be served by a read other readers share: when shared, a read of the session that began within the last
-// sourceRunRefreshInterval, and has not failed, serves the reader (the service's Refresh asks it so).
+// sourceRunRefreshInterval, and has not failed, serves the reader (the service's Refresh asks it so). It answers the mark that the verdict of the read carries (HostSourceStatus.Answers).
 //
 //nolint:nonamedreturns // Deferred span completion observes the returned error.
-func (c *controller) refreshViewFor(ctx context.Context, pluginID, id string, shared bool) (retErr error) {
+func (c *controller) refreshViewFor(ctx context.Context, pluginID, id string, shared bool) (mark uint64, retErr error) {
 	ctx, span := tracer.Start(ctx, telemetrykeys.SpanViewdataRefresh)
 	defer func() { endSourceCall(span, retErr, "") }()
 	for range sourceRefreshAdmissions {
 		v, target, err := c.admitSourceView(ctx, pluginID, id, viewdata.OperationRefresh)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		if v == nil {
-			return resourcev2.NewError("NOT_FOUND", "Source view not found.")
+			return 0, resourcev2.NewError("NOT_FOUND", "Source view not found.")
 		}
-		if err = v.session.refreshViewFor(ctx, v, target, shared); !errors.Is(err, errSourceViewRebound) {
-			return err
+		if mark, err = v.session.refreshViewFor(ctx, v, target, shared); !errors.Is(err, errSourceViewRebound) {
+			// The service's Refresh is a person's: what the connection refused is asked again, after the page's own read.
+			if shared {
+				c.askRefused(pluginID, target.Route.Connection, true)
+			}
+			return mark, err
 		}
 	}
-	return resourcev2.NewError("RESET_REQUIRED", "Source binding changed during the refresh.")
+	return 0, resourcev2.NewError("RESET_REQUIRED", "Source binding changed during the refresh.")
 }
 
 //nolint:nonamedreturns // Deferred span completion observes the returned error.

@@ -3,7 +3,7 @@ import { activityClient, ActivityProvider, useActivities } from '@omniviewdev/ru
 import type { ReportCategory } from './palette';
 import { createGraphReads, NetworkerClient, PluginManager, ResourceClient, WindowClient } from '@omniviewdev/runtime/api';
 import { window as windowModels } from '@omniviewdev/runtime/models';
-import { Events, onEventsReconnect, Window } from '@omniviewdev/runtime/runtime';
+import { Application, Events, onEventsReconnect, Window } from '@omniviewdev/runtime/runtime';
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { MAIN_WINDOW, type WindowState, type WindowStorageOptions } from '../../shell/session/window';
 import { isNativeWindow, loadNotices, loadSession, noticesStorage, resolveWindowName, SUPPLIED_SLOT, takeSuppliedSession, windowStorage, withoutTabs, type LoadedNotices, type LoadedSession } from '../../shell';
@@ -30,6 +30,7 @@ import { createWindowLayouts } from './layout/windowLayouts';
 import { loadAppTerminalChannels } from '../../shell/panel/terminal/terminalChannel';
 import { listenForLifecycle } from './lifecycle';
 import { PluginHost } from './PluginHost';
+import type { PressedRuns } from '../../shell/activity/pressed';
 import { hostUpdateClient } from '../../shell/updates/hostUpdateClient';
 import { MountedDocument } from '../../MountedDocument';
 import type { GraphSource } from './graphHost';
@@ -39,7 +40,7 @@ import { CrashNoticeBinding } from './hostCrashClient';
 import { hostAgentAccess } from '../../shell/settings/agentAccessService';
 import { type WebviewNoticeSource } from './webviewNotice';
 import { PluginStore } from './pluginStore';
-import { askStop, markRead, stopRun } from '../../../packages/omniviewdev-runtime/src/activity/client';
+import { askStop, markRead, stopRun, takeOpened } from '../../../packages/omniviewdev-runtime/src/activity/client';
 import * as PageContextBinding from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/agentcontext/desktop/service';
 import type { PageSharingHost } from './context/publisher';
 import type { PortForwardNetwork } from './portForward';
@@ -52,6 +53,10 @@ import { createScopeValues, productionReader, productionWatcher } from './scopes
 import { loadScopesWithin, scopesStorage, type WindowScopes } from './windowScopes';
 import { ServesGate } from './ServesGate';
 import { followSources } from './followSources';
+import type { SourceChanges } from './sourceChangedNotice';
+import type { LeftOpenApi } from '../../shell/activity/leftopen/model';
+import { listedOf } from '../../shell/activity/leftopen/host';
+import * as LeftOpenService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/leftopen/desktop/service';
 
 /**
  * Hands what the runtime's activity provider holds to the feed the Problems and Operations tools read (`shell/panel/activity.ts`): its records, and its `unavailable`, the sentence for why it cannot observe the host's activity service
@@ -75,6 +80,13 @@ function ActivityTap({ control }: { readonly control: ActivityFeedControl }) {
 function closeWindow(): void {
   Window.Close().catch((error: unknown) => {
     console.warn('[window] the window could not be closed', error);
+  });
+}
+
+/** A quit of the person: the host asks about what it would cut off. */
+function quitApp(): void {
+  Application.Quit().catch((error: unknown) => {
+    console.warn('[app] the app could not quit', error);
   });
 }
 
@@ -142,6 +154,14 @@ const networker: PortForwardNetwork = {
     }),
 };
 
+/** The notifications of the system that a person presses (`os_notices.go`). The event names no run: the window that is meant asks. */
+const pressedRuns: PressedRuns = {
+  take: takeOpened,
+  subscribe: (listener) => Events.On('activity/opened', () => {
+    listener();
+  }),
+};
+
 /** The host's webview notices (`internal/telemetry/webview_health.go`) as the window hears them: the runtime's event. */
 const webviewNoticeSource: WebviewNoticeSource = (handler) => Events.On('webview/notice', ({ data }) => {
   handler(data);
@@ -149,6 +169,17 @@ const webviewNoticeSource: WebviewNoticeSource = (handler) => Events.On('webview
 
 // Taking them is once for the installation: the host answers the main window alone, which keeps the history of notices.
 const takeUnreadSetups = async () => (await PluginManager.TakeUnreadSetups()) ?? {};
+
+/** What the person left open, as the host keeps it (`leftopen/desktop`), and its event, which carries a revision and nothing of an entry. */
+const leftOpenHost: LeftOpenApi = {
+  list: async () => listedOf(await LeftOpenService.List()),
+  dismiss: async (id) => LeftOpenService.Dismiss(id),
+  subscribe: (changed) => Events.On('leftopen:changed', changed),
+};
+
+const sourceChanges: SourceChanges = (heard) => Events.On('signals/changed', ({ data }) => {
+  heard(data);
+});
 
 /**
  * The host's crash notice (`internal/telemetry/crashsend`, event `crash/notice`) as the window hears it. The host tells the main window only, and a page that loads later asks for the open notice, so the other windows ask for none. Review and Report a problem open the
@@ -272,6 +303,7 @@ const toastDuration = appToastDuration();
 export function PluginHostScreen() {
   const [store] = useState(() => new PluginStore());
   const [onCloseWindow] = useState(() => (isNativeWindow() ? closeWindow : undefined));
+  const [onQuit] = useState(() => (isNativeWindow() ? quitApp : undefined));
   const [windows] = useState(() => (isNativeWindow() ? windowService : undefined));
   const [openSettingsWindow] = useState(() => (isNativeWindow() ? showSettingsWindow : undefined));
   const [openReportWindow] = useState(() => (isNativeWindow() ? showReportWindow : undefined));
@@ -427,6 +459,7 @@ export function PluginHostScreen() {
                   }}
                   onRetryInventory={inventory.retry}
                   onCloseWindow={onCloseWindow}
+                  onQuit={onQuit}
                   windows={windows}
                   openSettingsWindow={openSettingsWindow}
                   openReportWindow={openReportWindow}
@@ -442,7 +475,10 @@ export function PluginHostScreen() {
                   networker={networker}
                   graph={graphSource}
                   webviewNotices={webviewNoticeSource}
+                  pressedRuns={pressedRuns}
                   crashNotices={crashNoticeHost}
+                  sourceChanges={sourceChanges}
+                  leftOpen={leftOpenHost}
                   unreadSetups={takeUnreadSetups}
                   earlierTabs={loaded.earlierTabs}
                   agentAccess={hostAgentAccess}

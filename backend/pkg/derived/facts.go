@@ -2,6 +2,8 @@ package derived
 
 import (
 	"errors"
+	"hash/maphash"
+	"maps"
 	"slices"
 	"strings"
 	"unsafe"
@@ -479,4 +481,41 @@ func factsBytes(values map[string]resourcev2.FactValue) int {
 		}
 	}
 	return size
+}
+
+// Hash writes the facts that s retains into h: the same for two sets that retain the same facts.
+func (s *FactSet) Hash(h *maphash.Hash) {
+	if s == nil {
+		return
+	}
+	hashFacts(h, s.facts)
+	maphash.WriteComparable(h, len(s.parts))
+	for i := range s.parts {
+		maphash.WriteComparable(h, [2]string{s.parts[i].Category, s.parts[i].Name})
+		hashFacts(h, s.parts[i].facts)
+	}
+	maphash.WriteComparable(h, len(s.links))
+	for i := range s.links {
+		l := &s.links[i]
+		maphash.WriteComparable(h, [3]string{l.Relation, l.TargetKey, l.UID})
+		maphash.WriteComparable(h, l.Direction)
+		hashFacts(h, l.facts)
+	}
+}
+
+func hashFacts(h *maphash.Hash, facts []fact) {
+	maphash.WriteComparable(h, len(facts))
+	for _, f := range facts {
+		maphash.WriteComparable(h, f.name)
+		maphash.WriteComparable(h, f.value.kind)
+		maphash.WriteComparable(h, f.value.text)
+		maphash.WriteComparable(h, f.value.num)
+		maphash.WriteComparable(h, len(f.value.list))
+		for _, item := range f.value.list {
+			maphash.WriteComparable(h, item)
+		}
+		for _, key := range slices.Sorted(maps.Keys(f.value.dict)) {
+			maphash.WriteComparable(h, [2]string{key, f.value.dict[key]})
+		}
+	}
 }

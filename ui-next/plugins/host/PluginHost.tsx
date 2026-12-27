@@ -31,6 +31,7 @@ import {
   LOGS_TOOL,
   LOGS_TOOL_ID,
   LogsBody,
+  sessionLogKeep,
   nativeSave,
   normaliseRoute,
   platformOf,
@@ -79,10 +80,11 @@ import { createActivityFeed, type ActivityFeed, type SourceResolver } from '../.
 import type { ToolBadges } from '../../shell/panel/badge';
 import { createRunTeller, type RunTeller } from '../../shell/activity/notice/source';
 import { readTextsOnOpen } from '../../shell/activity/texts';
+import { followPresses, type PressedRuns } from '../../shell/activity/pressed';
 import { mutedOf } from '../../shell/activity/unseen';
-import { followRunNames } from '../../shell/activity/page/route';
+import { followRunNames, OPERATIONS_PAGE } from '../../shell/activity/page/route';
 import { isInSight } from '../../shell/activity/useSeen';
-import { createOperations, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, OPERATIONS_WORDS, type Operations } from '../../shell/panel/operations';
+import { createOperations, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, OPERATIONS_WORDS, type DrawFinding, type Operations } from '../../shell/panel/operations';
 import { PROBLEMS_TOOL, PROBLEMS_TOOL_ID } from '../../shell/panel/problems/tool';
 import type { ProblemsApi } from './problems/api';
 import { createHostProblems, type HostProblems } from './problems/store';
@@ -96,15 +98,18 @@ import { UpdatesHost } from '../../shell/updates/UpdatesHost';
 import type { PluginUpdate } from '../../shell/updates/types';
 import { MAIN_WINDOW } from '../../shell/session/window';
 import { FIND_MORE_THEMES_EVENT } from '../../shell/settings/useFindMoreThemes';
+import { createLeftOpen, type LeftOpen, type LeftOpenApi } from '../../shell/activity/leftopen/model';
 import { operationsPage } from '../../shell/activity/page';
 import { credentialsPage } from '../../shell/credentials-page';
 import { dataSourcesPage } from '../../shell/data-sources-page';
-import { liveProblems, openable, readNodes } from '../../../packages/omniviewdev-runtime/src/ui/contract/admit';
+import { liveProblems, openable, readNodes, unconnected } from '../../../packages/omniviewdev-runtime/src/ui/contract/admit';
 import { currentIn, leafOf, readTarget, type LeafTarget } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
+import { openLogSession } from '@omniviewdev/runtime/ui/v2';
 import type { ColumnLayoutsHostV1, ConnectionSettingsV1, ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, DetailPageDefinition, DetailSource, FilterListPageV1, FrameV1, ListFilterSource, ListPageV1, ListSource, PageV1, PanelHostV1, ScopeDimensionV1, ScopeSelectionV1, ShellScopeFace, SidebarContextV1, SidebarNodeV1, SidebarV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { canRetry } from '../loader/failure';
+import { canRetry, needsNewerOmniview } from '../loader/failure';
 import { provideNoConnectionGate } from '../loader/noConnectionGate';
 import { providePageApplyGate, providePageFront, providePageRuns } from '../loader/pageApplyGate';
+import { forgetReadsOfPagesLeft } from './pageLeft';
 import { pageFrontOf, type PageFrontWindow } from './pageFront';
 import { ActionDialogs } from './actions/ActionDialogs';
 import { useBulkActions } from './actions/bulk';
@@ -114,6 +119,7 @@ import { createActionHost, type ActionHost, type WindowActionHost } from './acti
 import { ListActionPublication, useListActionPage } from './actions/pages';
 import { useActionChords } from './actions/project/chords';
 import type { KeymapBindings } from '../../shell/chords/bindings';
+import { useQuitChord } from '../../shell/chords/useQuitChord';
 import { useInstalledKeymap } from '../../shell/chords/windowBindings';
 import { HostCommandsContext, type BindableCommand } from './actions/hostCommands';
 import { createOperationRetry } from './actions/project/operations';
@@ -151,7 +157,7 @@ import { useChromeBindings } from './placements/useChromeBindings';
 import { useChromeItems } from './placements/hostItems';
 import { createHostPalette, type HostPalette, type ReportCategory, type HostPaletteDeps } from './palette';
 import { cardOfSession, newSessionOf, panelPluginsOf, routeAddressOf, sessionV1, toolOf } from './panel';
-import { usePageLife } from './pageLife';
+import { usePageLife, type PageLife } from './pageLife';
 import { panelHostsOf, type PanelHosts } from './panelHost';
 import { hostPageGraph, pageGraphsOf, useGraphShow, windowGraphOf, type Graphs, type GraphSource, type OpenGraph, type PageGraphSource } from './graphHost';
 import { createRefreshes } from './relationships/refreshes';
@@ -164,6 +170,7 @@ import type { UnreadSetups } from './unreadSetupNotice';
 import type { PageSharingClient } from './context/PageSharing';
 import type { AgentAccessClient } from '../../shell/settings/model/agentAccess';
 import { watchCrashNotices, type CrashNoticeHost } from './crashNotice';
+import { watchSourceChanges, type SourceChanges } from './sourceChangedNotice';
 import { watchWebviewNotices, type WebviewNoticeSource } from './webviewNotice';
 import { createResourceShells } from './resourceShells';
 import { resolveIdentifier } from './graphIdentifierSource';
@@ -175,17 +182,21 @@ import { createTerminalExtensionMenu, type TerminalExtensionMenu } from './termi
 import { TerminalMenuContent } from './TerminalMenuContent';
 import { attachPanelTools, badgesOf, cancelFailed, createProblemActionOwners, questionNotShown, resolverOf, subjectOpener, type ProblemActionOwners } from './panelTools';
 import { createExternalOpener, ExternalOpenContext, type ExternalOpen } from './externalOpener';
+import { createFolderPicker, FolderPickerContext, pickFolder, type FolderPicker } from './folderPicker';
 import { openExternal } from './openExternal';
 import { connectedOf, portNamesOf } from './portNames';
 import { countPresses, lastPress } from './presses';
 import { windowActivation, type PortForwardNetwork, type PortForwarding } from './portForward';
 import { useGuardedHeader } from './pageFailures';
-import { linkedPageOf, useDetailCommands, useHostDeleteEntry } from './detailResource';
+import { linkedPageOf, useDetailCommands, useReturnOnceDeleted, useHostDeleteEntry } from './detailResource';
 import { usePageMemory, type TabPageMemory } from './pageMemory';
 import { ownData } from './detailScope';
 import { askedRecord } from './inspectRecord';
 import { Inspectors } from './inspectors';
 import { useLinkedColumns } from './linkedColumns';
+import { useContributedColumns } from './useContributedColumns';
+import { useRowMarks } from './useRowMarks';
+import { createDrawnRows } from '../../page/drawnRows';
 import { ListWithMenus } from './ListWithMenus';
 import { useListSelectionCommands } from './listSelectionCommands';
 import { useCustomMenus } from './pageMenus';
@@ -257,6 +268,8 @@ export type PluginHostProps = {
   readonly onRetryInventory: () => void;
   /** Closes the window, where the app has one of its own: what Command W does with no tab open, on a Mac. Absent in a browser tab. */
   readonly onCloseWindow?: (() => void) | undefined;
+  /** Quits the app; absent where the window is a browser tab. */
+  readonly onQuit?: (() => void) | undefined;
   /** Shows the host's own Settings window, where the app has native windows: the gear, the palette's Settings and the chord ask it, and a custom page asks it for its own plugin's page (`CustomPageContextV1.settings`), by a target (`/settings?section=plugins&plugin=<id>`). Absent in a browser tab, where Settings is a sheet in the window. */
   readonly openSettingsWindow?: ((target?: string) => Promise<unknown>) | undefined;
   /** Shows the host's own Report a problem window, where the app has native windows: the palette's Report a problem and Report slowness ask it. Absent in a browser tab, which has no such window. */
@@ -317,10 +330,16 @@ export type PluginHostProps = {
   readonly pageGraph?: PageGraphSource | undefined;
   /** The host's word that the window's webview is unresponsive or keeps crashing (`webviewNotice.ts`): shown as notices, with Reload window for a page that stopped answering. Absent: the window hears none (a test of another part). */
   readonly webviewNotices?: WebviewNoticeSource | undefined;
+  /** The notifications of the system that a person presses. Absent: the window hears of none. */
+  readonly pressedRuns?: PressedRuns | undefined;
   /** The host's update service (`shell/updates`). Absent: the window shows nothing of updates. */
   readonly updates?: UpdateClient | undefined;
   /** The host's word that Omniview quit unexpectedly last time (`crashNotice.ts`): shown as a notice per the consent level, with Review, Send and Don't send, or the safe start after a crash loop. Absent: the window shows none (a test of another part). */
   readonly crashNotices?: CrashNoticeHost | undefined;
+  /** The data sources that this window saved, as the host says them. */
+  readonly sourceChanges?: SourceChanges | undefined;
+  /** The host's list of what was left open. Absent: the window has none, and Activity has no filter for it. */
+  readonly leftOpen?: LeftOpenApi | undefined;
   /** The built-ins with a setup that is not read, each answered one time (`unreadSetupNotice.ts`). Absent: the window says nothing of them. */
   readonly unreadSetups?: (() => Promise<UnreadSetups>) | undefined;
   /** Whether an earlier Omniview left open tabs that this window does not open, answered one time (`takeEarlierTabs`): the same notice says so. */
@@ -408,12 +427,13 @@ type Host = {
   /** The Problems and Operations tools of the bottom panel: their models, fed by what the window already holds (`panelTools.ts`), the badges their tabs carry, and the answer to "what is this plugin or connection called". */
   /** Opens an address outside the app for a page (`externalOpener.ts`). */
   readonly external: ExternalOpen;
+  readonly folders: FolderPicker;
   readonly problems: HostProblems;
   readonly problemActionOwners: ProblemActionOwners;
   readonly operations: Operations;
   readonly runs: RunTeller;
   /** What the host's page of the operations is given: one object for the window. */
-  readonly operationsPage: { readonly model: Operations; readonly open: OpenSubject };
+  readonly operationsPage: { readonly model: Operations; readonly open: OpenSubject; readonly finding: DrawFinding; readonly leftOpen?: LeftOpen | undefined };
   /** What the status bar reads of them, and what its rows open. */
   readonly activity: ActivityBinding;
   readonly toolBadges: ToolBadges;
@@ -733,7 +753,7 @@ function createWarmup({ plugins, tabs, contributions, connections, selection, co
  * The tab model, the panel, the rail's choice and the command palette of a window, over its plugins, from the session when there is one. They live as long as the window does. A part the session has
  * nothing for starts as it does with no session: no tab (the empty window), a closed panel, no rail entry chosen.
  */
-function createHost(plugins: PluginSource, panel: PanelStore | undefined, session: LoadedSession | undefined, onCloseWindow: (() => void) | undefined, saved: LoadedNotices | undefined, openSettingsWindow: ((target?: string) => Promise<unknown>) | undefined, terminalOptions: TerminalsOptions | undefined, connectionsApi: ConnectionsApi | undefined, activity: ActivityFeed | undefined, networker: PortForwardNetwork | undefined, userActivation: (() => boolean | undefined) | undefined, portsOptions: Partial<PortsDeps> | undefined, windows: WindowService | undefined, authority: ExtensionAuthority | null, scopes: WindowScopes | undefined, graph: GraphSource | undefined, pageGraph: PageGraphSource, resourceSearch: ObservedResourceTransport | undefined, themePreview: ThemePreview | undefined, bindings: Pick<KeymapBindings, 'getSnapshot' | 'subscribe' | 'validateAction' | 'setAction'>, openReportWindow: ((category: ReportCategory) => Promise<unknown>) | undefined, toastDuration: HostValue<number> | undefined, updates: Updates | undefined, problemsService: ProblemsApi | undefined, pageLayouts: PageLayoutStore | undefined, sourceNeeds: HostPaletteDeps['sourceNeeds']): Host {
+function createHost(plugins: PluginSource, panel: PanelStore | undefined, session: LoadedSession | undefined, onCloseWindow: (() => void) | undefined, saved: LoadedNotices | undefined, openSettingsWindow: ((target?: string) => Promise<unknown>) | undefined, terminalOptions: TerminalsOptions | undefined, connectionsApi: ConnectionsApi | undefined, activity: ActivityFeed | undefined, networker: PortForwardNetwork | undefined, userActivation: (() => boolean | undefined) | undefined, portsOptions: Partial<PortsDeps> | undefined, windows: WindowService | undefined, authority: ExtensionAuthority | null, scopes: WindowScopes | undefined, graph: GraphSource | undefined, pageGraph: PageGraphSource, resourceSearch: ObservedResourceTransport | undefined, themePreview: ThemePreview | undefined, bindings: Pick<KeymapBindings, 'getSnapshot' | 'subscribe' | 'validateAction' | 'setAction'>, openReportWindow: ((category: ReportCategory) => Promise<unknown>) | undefined, toastDuration: HostValue<number> | undefined, updates: Updates | undefined, problemsService: ProblemsApi | undefined, pageLayouts: PageLayoutStore | undefined, sourceNeeds: HostPaletteDeps['sourceNeeds'], onQuit: (() => void) | undefined, leftOpenApi?: LeftOpenApi): Host {
   // Where a choice of a row of the panel, or of a sidebar's own, goes.
   const opening = () => ({ tabs: navigation.tabs, resourceRoute: (resource: LinkedResource) => resourceRoute(plugins, resource), contributions, connections, notices: notices.store, resolve, platform: platformOf(navigator) });
   const frames = new PageFrames();
@@ -752,7 +772,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   } });
   const restored = session?.restore({ contributions });
   const store = panel ?? createPanelStore({ initial: restored?.panel });
-  const logs = createLogStreams(store);
+  const logs = createLogStreams(store, { keep: { ...sessionLogKeep(window), open: openLogSession } });
   const tabs = withWindows(createTabsStore({ contributions, initial: restored?.tabs }), store, windows);
   frames.follow(tabs);
   const navigation = createTabNavigation(tabs, windows === undefined ? undefined : async unsaved => windows.confirmDiscard(await windows.name(), unsaved));
@@ -774,6 +794,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
       };
   countPresses();
   const external = createExternalOpener({ open: portsOptions?.openExternal ?? openExternal, lastPress, userActivation: userActivation ?? windowActivation, focused: () => document.hasFocus() });
+  const folders = createFolderPicker({ pick: pickFolder, userActivation: userActivation ?? windowActivation, lastPress, focused: () => document.hasFocus() });
   const connections = makeConnections(connectionsApi, tabs, plugins, route => {
     const owner = ownerOf(route.plugin);
     return owner?.phase === 'ready' && sidebarScope(owner, route, known.current?.store.getSnapshot()) !== undefined
@@ -787,6 +808,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   };
 
   tabs.subscribe(showPage);
+  forgetReadsOfPagesLeft(tabs);
   connections?.store.subscribe(showPage);
   // A connection that points elsewhere has the tabs taken off its objects (`moves.ts`).
   connections?.store.onMoves((moves) => {
@@ -800,7 +822,11 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   const parts = createTabContextStore();
   parts.attach(tabs);
   const pageContext = createPageContext({ tabs, plugins, connections: connections?.store, scopes: scopes?.saved.store, parts, frames, panel: store, actions: () => actions });
-  const actions = createActionHost({ plugins, tabs, facts: pageContext.facts, connections: connections?.store, contributors: authority ?? undefined, native: windows !== undefined });
+  // A window with no activity service (a test, a part that reports nothing) has a feed with no records.
+  const feed = activity ?? createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined }).feed;
+  const actions = createActionHost({ plugins, tabs, facts: pageContext.facts, connections: connections?.store, contributors: authority ?? undefined, native: windows !== undefined, runs: activity, unheard: (title) => {
+    notices.store.notify({ severity: 'warning', title, detail: 'Outcome unknown', initiator: 'user' });
+  } });
   const verbs = connections === undefined || connectionsApi === undefined ? undefined : createConnectionVerbs({ store: connections.store, api: connectionsApi, reach: async (plugin, key) => (await import('./connections/reach')).reachOf(tabs, store, windows, connectionsApi.ends)(plugin, key) });
   // A forward's connection is named by what the window knows of its connections, and an address is opened with the window's own way; what a test gives wins.
   const ports = createPorts(store, { openExternal, names: portNamesOf(connections?.store, names), ...portsOptions });
@@ -860,7 +886,6 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   const graphs: Graphs = { window: graph === undefined ? undefined : windowGraphOf(graph, openGraph), page: pageGraphsOf(pageGraph, openGraph, () => graph?.recorded.getSnapshot().weakLinks === true, actions.store), findings: pageFindingsOf(problems) };
   const terminalMenu = shells && authority ? createTerminalExtensionMenu({ shells, panel: store, sessions: terminals.sessions, authority, actions, tabs, notices: notices.store, name: (plugin) => contributorName(plugins.getSnapshot(), authority, plugin) }) : undefined;
   // The Problems and Operations tools read the window's producers: its plugins, its connections and the activity service's records. Without a feed there are none of the last (a window of a test, or of a part that reports nothing).
-  const feed = activity ?? createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined }).feed;
   const operations = createOperations({ feed, resolve, muted: mutedOf(notices.store), retry: createOperationRetry(actions), fail: (failure) => {
     cancelFailed(notices.store, failure);
   }, unanswerable: (title, another) => {
@@ -944,7 +969,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     rail: createRailChoice(restored?.rail ?? null),
     contributions,
     opened: new Published<string>(),
-    palette: createHostPalette({ tabs: navigation.tabs, tabNavigation: navigation, plugins, contributions, nodes, frames, names, connections, verbs, resources, identifiers, actions, bindings, filterButton, panel: store, platform: platformOf(navigator), onCloseWindow, openSettings: settings.open, pageLayouts, sourceNeeds, updates, ...(openReportWindow === undefined ? {} : { openReport: (category: ReportCategory) => {
+    palette: createHostPalette({ onQuit, tabs: navigation.tabs, tabNavigation: navigation, plugins, contributions, nodes, frames, names, connections, verbs, resources, identifiers, actions, bindings, filterButton, panel: store, platform: platformOf(navigator), onCloseWindow, openSettings: settings.open, pageLayouts, sourceNeeds, updates, ...(openReportWindow === undefined ? {} : { openReport: (category: ReportCategory) => {
       void openReportWindow(category); 
     } }), themePreview, remembered: (plugin) => sidebarPageRoute(ownerOf(plugin), routes.get(plugin)), panelHosts, terminalScreenReader: { toggle: terminals.screenReader.toggle, say: notices.announcer.polite.announce }, terminalAccessibleView: terminals.openAccessibleView, terminalPanes: true, newTerminal: terminals.newSession.start, slots: authority === null ? undefined : { overlay: slots, say: notices.announcer.polite.announce } }),
     notices: { ...notices, runs },
@@ -958,12 +983,27 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     deletes,
     actions,
     external,
+    folders,
     problems,
     problemActionOwners: createProblemActionOwners(),
     operations,
     runs,
     activity: { operations, open: subjectOpener(opening(), 'activity'), clearFailed },
-    operationsPage: { model: operations, open: subjectOpener(opening(), 'operations') },
+    // The host answers its own windows alone: a page in a browser is refused, so it keeps no list and asks for none.
+    operationsPage: {
+      model: operations,
+      open: subjectOpener(opening(), 'operations'),
+      // The sheet of the finding that a fix run was for, fetched when one is first opened.
+      finding: (finding, close) => (
+        <Suspense fallback={null}>
+          <FindingSheet host={problems} finding={finding} open={openers.operations} close={close} />
+        </Suspense>
+      ),
+      leftOpen: leftOpenApi === undefined || !isNativeWindow() ? undefined : createLeftOpen({ api: leftOpenApi, actions, fail: (entry, error) => {
+        console.error(`[left-open] ${entry.id} was not dismissed`, error);
+        notices.store.notify({ severity: 'error', title: `Couldn't dismiss ${entry.object.name}`, initiator: 'user' });
+      } }),
+    },
     toolBadges: badgesOf(problems, operations),
     railBadges: railBadgesOf({ connections }),
     feed,
@@ -988,7 +1028,7 @@ function sidebarOf(contribution: ContributionV1, nodes: readonly SidebarNodeV1[]
   return { label: (bare ? pluginScope?.label : undefined) ?? label, title: (bare ? pluginScope?.title : undefined) ?? title,
     nodes: group ? [...nodes, group.node] : nodes,
     ...trees,
-    auxiliary: group && { group: group.node.id, leaves: group.leaves.map(leaf => leaf.node.id) }, current, accent: contribution.plugin.accent };
+    auxiliary: group && { group: group.node.id, leaves: group.leaves.map(leaf => leaf.node.id), theirs: group.theirs }, current, accent: contribution.plugin.accent };
 }
 
 /** The parameters of a route that name its object. */
@@ -1014,9 +1054,9 @@ type FrameInputs = {
   /** The plugins the person took off the rail (`RailControls.hidden`): the shell lists them in the rail's overflow menu and does not draw them on the rail. */
   readonly hidden: ReadonlySet<string>;
   readonly railPlugin: string | undefined;
-  /** The main tree of the sidebar on the rail: what its hook answered that opens something, else the contribution's skeleton (but for a page read in no connection: `bare`). */
+  /** The main tree of the sidebar on the rail: what its hook answered that opens something, else the contribution's skeleton (on a page read in no connection, `bare`: none under a hook, and without one the entries that need no connection). */
   readonly opened: readonly SidebarNodeV1[];
-  /** The sidebar is that of a page read in no connection (KL5): what the hook answered for it is the whole sidebar, with no skeleton under it, and none is drawn while it answers none. */
+  /** The sidebar is that of a page read in no connection (KL5): it is called what `pluginScope` says, and none is drawn while it has no entry. */
   readonly bare: boolean;
   /** The other trees of that sidebar, and what a command of a pane's header does. */
   readonly panes: readonly DrawnPane[];
@@ -1089,7 +1129,7 @@ function registrationOf({ entries, coming, waiting, held, route, lane, inspector
     // The entry that stays selected while an object is open is the list it belongs to.
     const ordinary = route?.kind !== 'extension-view' && route?.plugin === shown.id ? route : undefined;
     const onScreen = ordinary && contribution.pages[pageOf(contribution, ordinary)];
-    // The window draws a page that is read in no connection with the rail and no tree (an empty `role=tree` is an axe fault) while no hook answers one.
+    // The window draws a page that is read in no connection with the rail and no tree (an empty `role=tree` is an axe fault) while there is no entry for one.
     if (bare && opened.length === 0 && !group && panes.length === 0) {
       return undefined;
     }
@@ -1188,6 +1228,8 @@ type EmptyInputs = Pick<FrameInputs, 'entries' | 'coming'> &
     /** The window's plugin store and what it knows of the connections of its plugins (HM1, HM2): the empty window is Home, which reads them itself, as the Home tab does. Absent connections: the window has no connection API, and Home lists none. */
     readonly plugins: PluginSource;
     readonly connections: HostConnections | undefined;
+    /** The window's problems, of which Home shows what resolved. */
+    readonly findings: Omit<FindingsSlotProps, 'subject'>;
     /** Opens the Plugins page: what an installation with no plugin offers. */
     readonly onBrowse: () => void;
   };
@@ -1199,7 +1241,7 @@ function emptyTileOf(entries: readonly PluginEntry[], coming: boolean) {
 }
 
 /** What the island shows while there is no tab: the plugins' own states, in the host's words; and once they have settled, the empty window (decision A17). */
-function emptyOf({ entries, coming, inventory, onRetryInventory, onOpen, onBrowse, plugins, connections }: EmptyInputs): ReactNode {
+function emptyOf({ entries, coming, inventory, onRetryInventory, onOpen, onBrowse, plugins, connections, findings }: EmptyInputs): ReactNode {
   // A state that is not loading is the window's first meaningful state when no tab is open (`useReportSettled`): no tab waits for it, but the window's startup marks do.
   if (entries.length === 0) {
     if (inventory === 'failed') {
@@ -1237,7 +1279,7 @@ function emptyOf({ entries, coming, inventory, onRetryInventory, onOpen, onBrows
 
   return (
     <>
-      <NoTabs plugins={plugins} connections={connections} onOpen={onOpen} />
+      <NoTabs plugins={plugins} connections={connections} onOpen={onOpen} problems={findings} />
       <Settled />
     </>
   );
@@ -1363,7 +1405,9 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   const host = { entry, route, tabs, tabId, connections: connections?.store };
   // The host's own list says what Delete is called and looks like; with no entry in it the page offers none.
   const deleteEntry = useHostDeleteEntry(actions);
-  const { bind, ask } = usePageResourceDelete(deletes, plugins, host, readIn, deleteEntry !== undefined);
+  // The host's generic list declares no plural: what it counts as `× <name>` is said as the host says it.
+  const many = pageId === SCHEMA_LIST_PAGE ? undefined : page.definition.nouns.other;
+  const { bind, ask } = usePageResourceDelete(deletes, plugins, host, readIn, deleteEntry !== undefined, many);
   const graph = graphs.page(entry.id);
   const context = useMemo<ContextV1>(() => ({ plugin: entry.id, graph, findings: graphs.findings(entry.id), route: { page: pageId, connection, params: NO_PARAMS }, panel: panelHost, ...(connectionSettings === undefined ? {} : { settings: { connection: connectionSettings } }), ...(chosen === undefined ? {} : { scope: chosen }), ...(ask === undefined ? {} : { deleteResources: ask }) }), [entry.id, graph, graphs, pageId, connection, panelHost, connectionSettings, chosen, ask]);
   const view = page.usePage(context);
@@ -1377,10 +1421,20 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   );
   // A list opens with the columns the person chose, or, if the host is slow to say what they are, with the declared ones after a moment (`FIRST_READ_MS`): until then the page before it stays, as it does for a plugin that loads.
   const choosing = useColumnLayoutWait(columnLayout);
+  // Which rows of the list are on screen: what is read of those alone, for menus and columns, asks here.
+  const [drawn] = useState(() => createDrawnRows(page.definition.getRowKey));
+  useLayoutEffect(() => {
+    drawn.list(source.rows, view.record);
+  }, [drawn, source.rows, view.record]);
   // The columns that count what each row is linked to, where the window reads the graph and the page vouches for its rows.
-  const linked = useLinkedColumns(graphs.window, entry.id, readIn, view.record, source.rows);
+  const linked = useLinkedColumns(graphs.window, entry.id, readIn, view.record, source.rows, drawn);
+  // What the checks found on each row, which a person ticks as one narrow lane.
+  const marked = useRowMarks({ pluginID: entry.id, readIn, resourceType: page.resourceType, recordOf: view.record, columnLayout, drawn, linked });
+  // The columns that other plugins add to lists of this type, after the linked ones.
+  const contributed = useContributedColumns({ window: graphs.window, entries, pluginID: entry.id, readIn, resourceType: page.resourceType, recordOf: view.record, rows: source.rows, columnLayout, memory, linked: marked, drawn });
+  const waiting = choosing || contributed.waiting;
   // The tab shows this page in place of the one before it when it draws more than its skeleton (`useReportSettled`), and not before.
-  useReportSettled(!choosing && listSettled(source, page.kind === 'filter-list'));
+  useReportSettled(!waiting && listSettled(source, page.kind === 'filter-list'));
   // Keyed by the plugin's generation, so a plugin that reloads never reads what the old one offered.
   const listKey = useMemo(() => readIn === undefined ? undefined : JSON.stringify([entry.id, entry.generation ?? '', readIn, pageId, page.resourceType ?? '', chosen ?? null]), [entry.id, entry.generation, readIn, pageId, page.resourceType, chosen]);
   const { refresh, refreshing, state } = source;
@@ -1489,7 +1543,9 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
       rememberOffered(listKey, selectionOptions?.actions.map(({ id, label, icon, tone }) => ({ id, label, icon, tone })) ?? []);
     }
   }, [listKey, vouched, selectionOptions]);
-  const ownerKey = useMemo(() => page.kind === 'filter-list' ? JSON.stringify([entry.id, pageId]) : undefined, [entry.id, pageId, page.kind]);
+  // The list a person's filter is of: the plugin's page in this connection (`ui-next/page/ListPage.tsx`).
+  const listConnection = 'params' in route ? route.params.connection : undefined;
+  const ownerKey = useMemo(() => page.kind === 'filter-list' ? JSON.stringify([entry.id, pageId, listConnection]) : undefined, [entry.id, pageId, page.kind, listConnection]);
   const withMenus: NonNullable<ListPageProps<TRow>['withMenus']> = (rows, draw, scope, visibleRows, verifyFilter) => (
     <>
       {actionPage.bind === undefined ? null : <ListActionPublication bind={actionPage.bind} clear={actionPage.clear} rows={visibleRows} scope={scope} verifyFilter={verifyFilter} />}
@@ -1497,7 +1553,7 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
         <ListDeleteBinding rows={visibleRows} chosen={chosen} scope={scope}
           bind={bindDelete} clear={clearDelete} verifyFilter={verifyFilter} />
       )}
-      <ListWithMenus definition={page.definition} rows={rows} visibleRows={visibleRows} readIn={readIn} menuScope={scope} host={host} entries={entries} view={view}
+      <ListWithMenus definition={page.definition} rows={rows} visibleRows={visibleRows} readIn={readIn} menuScope={scope} host={host} entries={entries} view={view} drawn={drawn}
         plugins={plugins} context={context} verifyFilter={verifyFilter}>
         {menus => (
           <ListActionHeader own={menus.commands} target={actionPage.header?.target} capture={actionPage.header?.capture ?? ABSENT.getSnapshot}>
@@ -1518,7 +1574,7 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
     frames.publish(routeKey(route), lastAbout.current === undefined ? frame : { ...frame, about: lastAbout.current });
   }, [frames, route, frame, typeTarget, generation]);
 
-  if (choosing) {
+  if (waiting) {
     return <><SelectionCleared /><StatePage title={page.definition.title} state={{ kind: 'loading' }} /></>;
   }
 
@@ -1528,10 +1584,11 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
     }
 
     return <ListPage kind="filter-list" definition={page.definition} source={source} memory={memory} ownerKey={ownerKey} selectionHint={selectionHint} legacyFilterScope={memory.legacyFilterScope}
-      selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} onSelected={onSelected} linked={linked} columnLayout={columnLayout} summary={view.summary} />;
+      asked={'params' in route && typeof route.params.filter === 'string' ? route.params.filter : undefined}
+      selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} onSelected={onSelected} linked={contributed.columns} columnLayout={columnLayout} summary={view.summary} onDrawnRows={drawn.report} />;
   }
 
-  return <ListPage definition={page.definition} source={source} memory={memory} selectionHint={selectionHint} selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} onSelected={onSelected} linked={linked} columnLayout={columnLayout} summary={view.summary} />;
+  return <ListPage definition={page.definition} source={source} memory={memory} selectionHint={selectionHint} selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} onSelected={onSelected} linked={contributed.columns} columnLayout={columnLayout} summary={view.summary} onDrawnRows={drawn.report} />;
 }
 
 /** A readable scope gets its own evidence identity, even if it returns after being withdrawn. */
@@ -1654,7 +1711,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   useDraftFlag(tabs, tabId, location, unsaved);
   const { state, view } = source;
   useReportSettled(detailSettled(source));
-  const { guardedCommands, menuRevision, onMenuNotice, source: shown, gone, operationFallback } = useDetailCommands({ actions, entry, tabId, location, connection: readIn, selection, chosen, deletes, bind }, evidence);
+  const { guardedCommands, menuRevision, onMenuNotice, source: shown, gone, requested, operationFallback } = useDetailCommands({ actions, entry, tabId, location, connection: readIn, selection, chosen, deletes, bind }, evidence);
   const { definition } = page;
   // What the person arranged for this kind of page (the order and hiding of its tabs and sections) is filed under the type the page shows, else under the page: the same scope as the list of the type.
   const windowLayouts = useContext(ColumnLayoutsContext);
@@ -1689,6 +1746,9 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
       },
     }
     : undefined;
+  const listPage = list !== undefined && (listKind === 'list' || listKind === 'filter-list') ? list.page : undefined;
+  const listRoute = useMemo((): Route | undefined => (listPage === undefined ? undefined : { plugin: entry.id, contribution: listPage, params: readIn === undefined ? {} : { connection: readIn } }), [entry.id, listPage, readIn]);
+  useReturnOnceDeleted(requested, gone, { tabs, tabId, route, list: listRoute });
   const pluginName = entry.contribution.plugin.name;
   // Published frames carry labels. The footer reads the tab's description instead, which retains the list crumb's actual route.
   const name = useConnectionName(scope, names, entry.id, connection);
@@ -1823,7 +1883,7 @@ function ConnectionFace({ pluginId, pluginName, route, page, frames, names, conn
     }
 
     // The visual of the page's header is its header's to say (`RouteTile`).
-    frames.publish(routeKey(route), { tab: { title: face.title, icon: page.icon }, drawn: frames.get(routeKey(route))?.drawn, path, scope: scope.length === 0 ? undefined : scope });
+    frames.publish(routeKey(route), { tab: { title: face.title, icon: page.icon }, drawn: frames.get(routeKey(route))?.drawn, qualifier: frames.get(routeKey(route))?.qualifier, path, scope: scope.length === 0 ? undefined : scope });
   }, [frames, route, face.title, page.icon, path, name, followed, generation]);
 
   return null;
@@ -1958,6 +2018,7 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
     [tabs, entry.id, contribution, pageId, connection, standing, newTabs],
   );
   const external = useContext(ExternalOpenContext);
+  const folders = useContext(FolderPickerContext);
   const openAddress = useMemo<NonNullable<CustomPageContextV1['openExternal']>>(
     () => async (address) => (standing() === undefined || external === null ? { ok: false, reason: 'not-in-front' } : external(address)),
     [external, standing],
@@ -1970,9 +2031,10 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
           settingsControl.open(pluginTarget(entry.id));
         }
       },
+      ...(folders === null ? {} : { pickFolder: async (setting: string) => (standing() === undefined ? 'failed' : folders(entry.id, setting)) }),
       connection: connectionSettings,
     }),
-    [settingsControl, entry.id, standing, connectionSettings],
+    [settingsControl, entry.id, standing, connectionSettings, folders],
   );
   // The quick view: a call that finds the page gone does nothing, and a record that is not admitted draws nothing and takes the one on screen away, so that the region never says more than the page's last call.
   const inspector = useMemo<NonNullable<CustomPageContextV1['inspector']>>(
@@ -2058,7 +2120,7 @@ type HostPageProps = {
   readonly actions: WindowActionHost;
   readonly activity: ActivityFeed;
   /** The window's operations, for the host's page of them. */
-  readonly operations: { readonly model: Operations; readonly open: OpenSubject };
+  readonly operations: { readonly model: Operations; readonly open: OpenSubject; readonly finding: DrawFinding; readonly leftOpen?: LeftOpen | undefined };
   /** Whoever holds `key` is about to open `route` (`createWarmup`): the pointer resting on a link of a page says so, and what the link opens is read ahead. */
   readonly intent: Warmup['intent'];
   /** What the host's own Findings section of a detail page reads the list of problems with, and how what it lists is opened. */
@@ -2149,14 +2211,14 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
   return <>
     {owner && scope !== undefined && pageRoute && useFacts ? (
       <SidebarFacts plugin={owner.id} generation={owner.generation} visit={visit} route={pageRoute} useOutletContext={useFacts} open={host.sidebarOpen}
-        panelHost={host.panelHosts(owner.id, route.connection === undefined ? undefined : panelConnection)} graph={host.graphs.page(owner.id)} connections={host.connectionsHosts(owner.id)} selection={host.scopes?.selection} dimensions={owner.contribution.scopes} readIn={route.connection === undefined ? undefined : panelConnection} provide={provide} clear={clear} />
+        panelHost={host.panelHosts(owner.id, route.connection === undefined ? undefined : panelConnection, owner)} graph={host.graphs.page(owner.id)} connections={host.connectionsHosts(owner.id)} selection={host.scopes?.selection} dimensions={owner.contribution.scopes} readIn={route.connection === undefined ? undefined : panelConnection} provide={provide} clear={clear} />
     ) : null}
     <ViewFrame label="View content">
       <div hidden={entry?.phase !== 'ready'}>
         {loading ? <LoadingRegion label={label ?? 'view'} /> : (
           <ExtensionView surface="sidebar" placement={placement} binding={binding} why={why} unserved={!binding && unshown === 'unserved'} onReread={unread ? () => {
             authority?.retryServed();
-          } : undefined} reads={binding && { graph: host.graphs.page(pluginOf(binding.offer)) }} onBack={tabs.canBack(tabId) ? () => {
+          } : undefined} reads={binding && { graph: host.graphs.page(pluginOf(binding.offer)) }} page={route.connection === undefined ? undefined : JSON.stringify({ plugin: route.plugin, connection: route.connection })} onBack={tabs.canBack(tabId) ? () => {
             tabs.back(tabId, { origin: visit });
           } : undefined} />
         )}
@@ -2175,7 +2237,7 @@ function useMovedPage(store: ConnectionsStore | undefined, entries: readonly Plu
 /**
  * Gives the header of a tab's page the glyph of its tab, where the page names none: a list, a page the plugin draws itself, a state the host draws for it, a page of the host's own.
  * `face` is given for the page the tab is at: a page the tab left and holds while the next one loads is given none, and keeps the one it had.
- * The tab in turn takes the visual that the header names itself, as the logo of a chart, until that header names another one or none: for a page that the plugin draws whole. A list and an object say the visual of their tab themselves, which this never touches.
+ * The tab in turn takes the visual that the header names itself, as the logo of a chart, and the words that tell it apart, until that header names others or none: for a page that the plugin draws whole. A list and an object say the visual of their tab themselves, which this never touches.
  */
 function RouteTile({ store, frames, route, entries, plugin, face, children }: { readonly store: ConnectionsStore | undefined; readonly frames: PageFrames; readonly route: TabRoute; readonly entries: readonly PluginEntry[]; readonly plugin: string; readonly face: Face | undefined; readonly children: ReactNode }) {
   const moved = useMovedPage(store, entries, route);
@@ -2188,16 +2250,17 @@ function RouteTile({ store, frames, route, entries, plugin, face, children }: { 
   const title = drawn?.title ?? '';
   const icon = drawn?.icon;
   const generation = useRouteGeneration(frames, route);
-  const onVisual = useCallback((visual: string | undefined, before: string | undefined) => {
+  const [onVisual, onQualifier] = useMemo(() => (['drawn', 'qualifier'] as const).map((what) => (value: string | undefined, before: string | undefined) => {
     const key = routeKey(route);
     const held = frames.get(key);
-    if (generation !== 0 && (visual !== undefined || held?.drawn === before)) {
-      frames.publish(key, { path: [], tab: { title, icon: icon !== undefined && isIconName(icon) ? icon : 'box' }, ...held, drawn: visual });
+    if (generation !== 0 && (value !== undefined || held?.[what] === before)) {
+      // A page that takes its words back says that it has none, so that the tab does not keep them as those of a page that has not said yet.
+      frames.publish(key, { path: [], tab: { title, icon: icon !== undefined && isIconName(icon) ? icon : 'box' }, ...held, [what]: value ?? (what === 'qualifier' ? '' : undefined) });
     }
-  }, [frames, route, title, icon, generation]);
+  }), [frames, route, title, icon, generation]);
 
   return (
-    <PageTileProvider tile={pageTile(entries, plugin, drawn)} onVisual={onVisual}>
+    <PageTileProvider tile={pageTile(entries, plugin, drawn)} onVisual={onVisual} onQualifier={onQualifier}>
       <PageLiveMetrics>{moved ?? children}</PageLiveMetrics>
     </PageTileProvider>
   );
@@ -2235,6 +2298,11 @@ function FailedPluginPage({ tabs, tabId, location, title, retry }: Pick<HostPage
   return <StatePage title={title} state={{ kind: 'failed', message: 'This page failed to display.', retry }} />;
 }
 
+/** A page's own handle of the panel. The plugin's load is one of its inputs: a tab is drawn before its plugin is ready, and the plugin can load again under it. */
+function usePagePanelHost(panelHosts: PanelHosts, plugin: string, connection: string | undefined, entry: PluginEntry | undefined, life: PageLife) {
+  return useMemo(() => panelHosts.forPage(panelHosts(plugin, connection, entry), plugin, connection, life), [panelHosts, plugin, connection, entry, life]);
+}
+
 /**
  * One tab's page: the plugin's, in its own boundary and with its links, or the state the plugin is in. A tab whose plugin the host does not have is pending while the list of plugins is on its
  * way (a tab restored from a session is drawn before any plugin is known), says the list could not be read when it could not, and says the plugin is not installed, or is turned off, when the
@@ -2246,9 +2314,8 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
   // What the page asks of the bottom panel is bound to the connection it is read in, which is the route's or, when the route names none, the plugin's only one (`usePanelConnection`).
   const panelConnection = usePanelConnection(connections, route);
   const life = usePageLife();
-  // The shared handle is another one when what it holds changed.
-  const shared = panelHosts(route.plugin, panelConnection);
-  const panelHost = useMemo(() => panelHosts.forPage(shared, route.plugin, panelConnection, life), [panelHosts, shared, route.plugin, panelConnection, life]);
+  const entry = entries.find((candidate) => candidate.id === route.plugin);
+  const panelHost = usePagePanelHost(panelHosts, route.plugin, panelConnection, entry, life);
   // The links of the page open where the page is: its plugin, and the connection it is read in. The handler changes only when the page moves.
   const connection = connectionOf(route);
   // The page's links to a RESOURCE find the page that shows it from the plugins the page was drawn with, so the handler is another one when they change, and the links below it are drawn again.
@@ -2288,13 +2355,12 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
       <PlacementBoundary placement={`host page ${hosted.id}`} resetKey={hosted.id} fallback={(retry) => <PlaceholderPage title={hosted.title} state={{ kind: 'failed', message: 'This page failed to display.', retry }} />}>
         {/* The links of a page of the host open as those of a plugin's page do: through the tab model, with the address they show. They name a page of the host (`host`) and its parameters. */}
         <LinkProvider handler={handler}>
-          <hosted.Page tabs={tabs} tabId={tabId} plugins={source} onRetry={onRetry} connections={connections} openPlugin={openPlugin} canOpenPlugin={canOpenPlugin} slots={slots} runs={operations} openSettings={settings.open} />
+          <hosted.Page tabs={tabs} tabId={tabId} plugins={source} onRetry={onRetry} connections={connections} openPlugin={openPlugin} canOpenPlugin={canOpenPlugin} slots={slots} runs={operations} openSettings={settings.open} problems={findings} />
         </LinkProvider>
       </PlacementBoundary>
     );
   }
 
-  const entry = entries.find((candidate) => candidate.id === route.plugin);
   if (entry?.phase !== 'ready') {
     return <UnavailableOwner entry={entry} plugin={route.plugin} pluginName={pluginName} inventory={inventory} onRetry={onRetry} onRetryInventory={onRetryInventory} />;
   }
@@ -2383,7 +2449,7 @@ function UnavailableOwner({ entry, plugin, pluginName, inventory, onRetry, onRet
       />
     );
     // A plugin built for another Omniview has a way on: its page leads to the update. No update of one that needs a newer Omniview helps, and its sentence says what does.
-    return (entry.failure.kind !== 'incompatible' && entry.failure.cause !== 'incompatible') || entry.failure.incompatibility?.minOmniview !== undefined ? page : (
+    return (entry.failure.kind !== 'incompatible' && entry.failure.cause !== 'incompatible') || needsNewerOmniview(entry.failure.incompatibility) ? page : (
       <Suspense fallback={page}>
         <FirstStart fallback={page} outdated={entry} />
       </Suspense>
@@ -2451,6 +2517,9 @@ const PageSharing = lazy(async () => import('./context/PageSharing'));
 /** The body of the Problems tool and the list it draws: fetched when the tool is first drawn. */
 const ProblemsTool = lazy(async () => import('./problems/ProblemsTool'));
 const NothingChosen = lazy(async () => import('./NothingChosen'));
+
+/** The sheet of one finding, as the Operations tool and its page open it. */
+const FindingSheet = lazy(async () => ({ default: (await import('./checks/FindingDetail')).FindingDetail }));
 
 /** The same for the Operations tool. */
 const OperationsTool = lazy(async () => ({ default: (await import('../../shell/panel/operations/OperationsBody')).OperationsBody }));
@@ -2630,18 +2699,20 @@ function WindowProviders({ actions, pageContext, commands, navigation, children 
   );
 }
 
-export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, openSettingsWindow, openReportWindow, panel: given, session, savedNotices, toastDuration, terminals: terminalOptions, connections: connectionsApi, resourceSearch, activity, networker, userActivation, ports: portsOptions, windows, scopes, graph, pageGraph = hostPageGraph, webviewNotices, crashNotices, unreadSetups, earlierTabs, agentAccess, pageSharing, rail: arrangement, updates: updateClient, problemsService, sourceNeeds }: PluginHostProps) {
+export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, onQuit, openSettingsWindow, openReportWindow, panel: given, session, savedNotices, toastDuration, terminals: terminalOptions, connections: connectionsApi, resourceSearch, activity, networker, userActivation, ports: portsOptions, windows, scopes, graph, pageGraph = hostPageGraph, pressedRuns, webviewNotices, crashNotices, sourceChanges, unreadSetups, earlierTabs, agentAccess, pageSharing, rail: arrangement, updates: updateClient, problemsService, sourceNeeds, leftOpen: leftOpenApi }: PluginHostProps) {
   const entries = useSyncExternalStore(plugins.subscribe, plugins.getSnapshot);
   const tabLabels = useTabLabelsSetting();
   const themePreview = useThemePreview();
   const authority = useContext(ExtensionAuthorityContext);
   // The window's keymap is its person's bindings from the moment the window starts until it is gone: the Keyboard page and the hooks only read them.
   const keymapBindings = useInstalledKeymap();
+  // Linux and Windows have no application menu to quit from: the palette and Control Q do.
+  useQuitChord(onQuit);
   const [updates] = useState(() => (updateClient === undefined ? undefined : createUpdates(updateClient, { modalOpen: hostModalOpen })));
   // Only the main window of the app owns the update dialog and its notices; a browser has one window.
   const isMainWindow = useCallback(async () => windows === undefined || (await windows.name()) === MAIN_WINDOW, [windows]);
   const pageLayouts = useContext(ColumnLayoutsContext)?.pages;
-  const [host] = useState(() => createHost(plugins, given, session, onCloseWindow, savedNotices, openSettingsWindow, terminalOptions, connectionsApi, activity, networker, userActivation, portsOptions, windows, authority, scopes, graph, pageGraph, resourceSearch, themePreview, keymapBindings, openReportWindow, toastDuration, updates, problemsService, pageLayouts, sourceNeeds));
+  const [host] = useState(() => createHost(plugins, given, session, onCloseWindow, savedNotices, openSettingsWindow, terminalOptions, connectionsApi, activity, networker, userActivation, portsOptions, windows, authority, scopes, graph, pageGraph, resourceSearch, themePreview, keymapBindings, openReportWindow, toastDuration, updates, problemsService, pageLayouts, sourceNeeds, onQuit, leftOpenApi));
   const [platform] = useState(() => platformOf(navigator));
   // A link at load waits for its plugin; each distinct link opens once. Where it stands is the host's (an external store), not state of this component: opening it is the effect's whole job.
   const { tabs, frames, names, nodes, routes, opened } = host;
@@ -2814,6 +2885,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
 
   // What an earlier launch left behind: the host's crash notice, once and for the window it is for.
   useEffect(() => (crashNotices === undefined ? undefined : watchCrashNotices(crashNotices, host.notices.store)), [crashNotices, host]);
+  useEffect(() => (sourceChanges === undefined ? undefined : watchSourceChanges(sourceChanges, host.notices.store)), [sourceChanges, host]);
   useEffect(() => {
     // Loaded apart from the entry chunk: nearly every window has nothing to tell.
     if (unreadSetups !== undefined) {
@@ -2928,9 +3000,17 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   const verifiedTree = sidebarLocation?.kind !== 'extension-view' || (shown?.phase === 'ready' && sidebarScope(shown, sidebarLocation, knownConnections) !== undefined);
   // Whether the trees are read in a connection, so that an object an entry names is one of it: not on a page that is read in none, nor where a route names none and the plugin has several. A plugin with none has nowhere else to look.
   const bound = !bare && (railConnection !== undefined || !knownConnections?.connections.some((row) => row.plugin === railPlugin));
-  // A page that is read in no connection (the landing) has no skeleton under its sidebar (KL5): the skeleton's entries are pages of a connection and there is none to open them in, so what the plugin's hook answers for the page is the sidebar.
+  // On a page that is read in no connection (the landing) the sidebar of a plugin with a hook is what the hook answers for the page, with no skeleton under it (KL5). A plugin with no hook has its declared entries that need no connection, as a further tree has.
   const contributed = shown?.phase === 'ready' ? shown.contribution : undefined;
-  const mainNodes = useMemo(() => (contributed === undefined ? [] : openable((verifiedTree ? published : undefined) ?? (bare ? [] : contributed.sidebar.nodes), contributed.pages, bound)), [contributed, verifiedTree, published, bare, bound]);
+  const mainNodes = useMemo(() => {
+    if (contributed === undefined) {
+      return [];
+    }
+
+    const { nodes: declared, useNodes } = contributed.sidebar;
+    const skeleton = !bare ? declared : useNodes === undefined ? unconnected(declared, contributed.pages) : [];
+    return openable((verifiedTree ? published : undefined) ?? skeleton, contributed.pages, bound);
+  }, [contributed, verifiedTree, published, bare, bound]);
   const mountedScope: FrameV1['scope'] = route?.kind === 'extension-view' && route.connection !== undefined
     ? [{ label: 'Connection', role: 'connection', icon: 'server', text: knownConnections?.connections.find(row => row.plugin === route.plugin && row.key === route.connection)?.name ?? 'Choose connection' }]
     : undefined;
@@ -2975,6 +3055,12 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
           },
           onDisconnect: host.verbs === undefined ? undefined : (key) => {
             void host.verbs?.disconnect(route.plugin, key);
+          },
+          onSignIn: (key) => {
+            void hostConnections.store.startOver(route.plugin, key);
+          },
+          onCancel: (key) => {
+            void hostConnections.store.cancel(route.plugin, key);
           },
         }),
     hostName,
@@ -3184,11 +3270,11 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
       host.notices.store.notify({ severity: 'warning', title: TEXT_SIZE_UNSAVED, initiator: 'user' });
     }
   }, [unsavedTextSize, host]);
-  // Native menu events reach every window and bypass keyboard routing. Only the focused window runs them, and not behind a workspace modal. The zoom items are `TextZoom`'s.
+  // A native menu's command bypasses keyboard routing. The host sends it to the window it was chosen in alone, which may not say it has the focus: the menu bar can hold it. Nothing runs behind a workspace modal. The zoom items are `TextZoom`'s.
   useEffect(
     () =>
       windows?.on('menu/command', (id) => {
-        if (typeof id !== 'string' || id.startsWith('host.view.zoom') || !document.hasFocus() || host.palette.store.getSnapshot().open || host.terminals.modal.open() || updates?.getSnapshot().open === true ||
+        if (typeof id !== 'string' || id.startsWith('host.view.zoom') || host.palette.store.getSnapshot().open || host.terminals.modal.open() || updates?.getSnapshot().open === true ||
             host.settings.getSnapshot().open || host.actions.runner.getSnapshot() !== null) {
           return;
         }
@@ -3231,6 +3317,9 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   useEffect(() => readTextsOnOpen(host.notices.centre, host.panel, () => {
     host.feed.readTexts?.();
   }), [host]);
+  useEffect(() => (pressedRuns === undefined ? undefined : followPresses(pressedRuns, (id) => {
+    host.tabs.open({ route: { plugin: HOST_PLUGIN, contribution: OPERATIONS_PAGE, params: id === undefined ? {} : { id } } }, { how: 'smart', source: 'notification' });
+  })), [host, pressedRuns]);
   // The overlay's chord, from anywhere in the window but over a modal: what it comes to is said to the window's live region.
   const slotGuards = useMemo(() => ({ blocked: () => host.palette.store.getSnapshot().open || host.terminals.modal.open() || host.settings.getSnapshot().open || updates?.getSnapshot().open === true, say: host.notices.announcer.polite.announce }), [host, updates]);
   useSlotsChord(host.slots, slotGuards);
@@ -3287,7 +3376,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
           return (
             <PlacementBoundary placement="problems tool" fallback={(retry) => <ErrorBody title="Couldn't show Problems" onRetry={retry} />}>
               <Suspense fallback={null}>
-                <ProblemsTool problems={host.problems} open={host.openers.problems} />
+                <ProblemsTool problems={host.problems} open={host.openers.problems} connections={host.connections} />
               </Suspense>
             </PlacementBoundary>
           );
@@ -3296,7 +3385,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         return toolId === OPERATIONS_TOOL_ID ? (
           <PlacementBoundary placement="operations tool" fallback={(retry) => <ErrorBody title={`Couldn't show ${OPERATIONS_WORDS.name}`} onRetry={retry} />}>
             <Suspense fallback={null}>
-              <OperationsTool operations={host.operations} open={host.openers.operations} />
+              <OperationsTool operations={host.operations} open={host.openers.operations} finding={host.operationsPage.finding} leftOpen={host.operationsPage.leftOpen} />
             </Suspense>
           </PlacementBoundary>
         ) : undefined;
@@ -3328,7 +3417,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   );
 
   const paneHooks = (tree?: string): SidebarHookProps | undefined => (shown === undefined || railRoute === undefined ? undefined : {
-    plugin: shown.id, route: railRoute, open: host.sidebarOpen, tree, panelHost: panelHosts(shown.id, bare ? undefined : railConnection), graph: host.graphs.page(shown.id), connections: host.connectionsHosts(shown.id),
+    plugin: shown.id, route: railRoute, open: host.sidebarOpen, tree, panelHost: panelHosts(shown.id, bare ? undefined : railConnection, shown), graph: host.graphs.page(shown.id), connections: host.connectionsHosts(shown.id),
     selection: host.scopes?.selection, dimensions: contributed?.scopes, readIn: bare ? undefined : railConnection,
   });
   const sidebarLayouts = shown === undefined ? undefined : layouts?.sidebarOf(shown.id);
@@ -3354,7 +3443,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         {verifiedTree && shown?.phase === 'ready' && railRoute !== undefined && sidebar?.useNodes !== undefined ? (
           <PlacementBoundary key={shown.id} placement={`${shown.id} sidebar`} plugin={shown.id} fallback={() => <NoNodes plugin={shown.id} nodes={sidebarNodes} />}>
             <Suspense fallback={null}>
-              <NodesSource plugin={shown.id} route={railRoute} useNodes={sidebar.useNodes} nodes={sidebarNodes} pages={shown.contribution.pages} bound={bound} open={host.sidebarOpen} panelHost={panelHosts(shown.id, bare ? undefined : railConnection)} graph={host.graphs.page(shown.id)} connections={host.connectionsHosts(shown.id)} selection={host.scopes?.selection} dimensions={shown.contribution.scopes} readIn={bare ? undefined : railConnection} />
+              <NodesSource plugin={shown.id} route={railRoute} useNodes={sidebar.useNodes} nodes={sidebarNodes} pages={shown.contribution.pages} bound={bound} open={host.sidebarOpen} panelHost={panelHosts(shown.id, bare ? undefined : railConnection, shown)} graph={host.graphs.page(shown.id)} connections={host.connectionsHosts(shown.id)} selection={host.scopes?.selection} dimensions={shown.contribution.scopes} readIn={bare ? undefined : railConnection} />
             </Suspense>
           </PlacementBoundary>
         ) : null}
@@ -3362,7 +3451,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         {panes.map((pane) => pane.header)}
         {mount.scope !== undefined && shown?.phase === 'ready' && railRoute !== undefined && sidebar?.useOutletContext !== undefined ? (
           <SidebarFacts plugin={shown.id} generation={shown.generation} visit={origin} route={railRoute} useOutletContext={sidebar.useOutletContext} open={host.sidebarOpen}
-            panelHost={panelHosts(shown.id, bare ? undefined : railConnection)} graph={host.graphs.page(shown.id)} connections={host.connectionsHosts(shown.id)} selection={host.scopes?.selection} dimensions={shown.contribution.scopes} readIn={bare ? undefined : railConnection} provide={mount.provide} clear={mount.clear} />
+            panelHost={panelHosts(shown.id, bare ? undefined : railConnection, shown)} graph={host.graphs.page(shown.id)} connections={host.connectionsHosts(shown.id)} selection={host.scopes?.selection} dimensions={shown.contribution.scopes} readIn={bare ? undefined : railConnection} provide={mount.provide} clear={mount.clear} />
         ) : null}
         <PrefetchHost prefetcher={host.warmup.prefetcher} resolve={host.warmup.resolve} Scope={ResourcePrefetchScope} />
         <Shell
@@ -3376,7 +3465,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
                   inventory={inventory} pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''} onRetry={onRetry} onRetryInventory={onRetryInventory} /> : null
                 : (
                   // An edit of the page's object is held above every state of the page.
-                  <ExternalOpenContext.Provider value={host.external}><ObjectEditorHold>
+                  <ExternalOpenContext.Provider value={host.external}><FolderPickerContext.Provider value={host.folders}><ObjectEditorHold tab={{ store: userTabs, id: tab.id, location: tab.location }}>
                     <HostPage
                       entries={entries}
                       route={tab.location.route}
@@ -3407,8 +3496,9 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
                       operations={host.operationsPage}
                       intent={host.warmup.intent}
                       findings={host.findings}
+                     
                     />
-                  </ObjectEditorHold></ExternalOpenContext.Provider>
+                  </ObjectEditorHold></FolderPickerContext.Provider></ExternalOpenContext.Provider>
                 )}
             </RouteTile>
           )}
@@ -3416,7 +3506,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
             <PageTileProvider tile={emptyTileOf(entries, coming)}>
               {emptyOf({ entries, coming, inventory, onRetryInventory, onOpen: open, onBrowse: () => {
                 userTabs.open({ route: { ...PLUGINS_ROUTE, params: { source: 'registry' } } }, { how: 'smart', source: 'home' });
-              }, plugins, connections: hostConnections })}
+              }, plugins, connections: hostConnections, findings: host.findings })}
             </PageTileProvider>
           )}
           onChoose={choose}

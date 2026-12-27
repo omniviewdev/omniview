@@ -5,13 +5,13 @@ import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'v
 import type * as WailsRuntime from '@wailsio/runtime';
 
 // The real readiness store, registry, store and hook: only the transport is a stand-in. What the host tells the window comes through the one topic, as it does.
-const mocks = vi.hoisted(() => ({ on: vi.fn(), open: vi.fn(), sync: vi.fn(), refresh: vi.fn(), visible: vi.fn(), close: vi.fn(), check: vi.fn(), catalog: vi.fn(), resolveTarget: vi.fn(), openHandle: vi.fn() }));
+const mocks = vi.hoisted(() => ({ on: vi.fn(), open: vi.fn(), sync: vi.fn(), refresh: vi.fn(), visible: vi.fn(), close: vi.fn(), check: vi.fn(), catalog: vi.fn(), resolveTarget: vi.fn(), openHandle: vi.fn(), metadata: vi.fn(), refreshMetadata: vi.fn() }));
 vi.mock('@wailsio/runtime', async (importOriginal) => ({ ...(await importOriginal<typeof WailsRuntime>()), Events: { On: mocks.on } }));
 vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper', () => ({
   CheckConnection: mocks.check, StartConnection: vi.fn(), StopConnection: vi.fn(),
 }));
 vi.mock('../resource/v2/plugin-graph-client', () => ({ Open: mocks.openHandle }));
-vi.mock('../resource/v2/client', () => ({ Catalog: mocks.catalog, ResolveTarget: mocks.resolveTarget, Enumerate: vi.fn() }));
+vi.mock('../resource/v2/client', () => ({ Catalog: mocks.catalog, ResolveTarget: mocks.resolveTarget, Enumerate: vi.fn(), GetConnectionMetadata: mocks.metadata, RefreshConnectionMetadata: mocks.refreshMetadata }));
 vi.mock('./client', async (importOriginal) => ({ ...(await importOriginal<object>()), Open: mocks.open, Sync: mocks.sync, Refresh: mocks.refresh, Visible: mocks.visible, Close: mocks.close }));
 const graphView = vi.hoisted(() => ({ open: vi.fn<(request: { binding: string }, read: string) => Promise<unknown>>() }));
 vi.mock('./graph', () => ({ openGraphView: graphView.open }));
@@ -22,13 +22,18 @@ import { PluginContext } from '../context/plugins/PluginContext';
 import { PanelVisibility } from '../context/visibility/PanelVisibilityContext';
 import { useConnectionReadiness } from '../hooks/connection/useConnectionReadiness';
 import { useResources } from '../hooks/resource/useResources';
+import { useConnectionMetadata } from '../hooks/connection/useConnectionMetadata';
+import { useResolvedResourceTarget } from '../hooks/resource/useResolvedResourceTarget';
 import { setFrontendSpanRecorder, type FrontendSpanRecorder } from '../telemetry/frontendSpans';
 import type { HostRecord, HostSourceStatus, ViewDataEvent } from '../resource/v2/host';
 import type { GraphMatches } from '../resource/v2/graph-history';
-import type { GraphFeed, HandleBinding, ObjectBinding, PluginGraphBinding, ResourcesBinding } from './binding';
+import type { GraphFeed, HandleBinding, LentBinding, ObjectBinding, PluginGraphBinding, ResourcesBinding } from './binding';
 import { VIEW_LINGER_MS } from './limits';
 import { registryFor } from './registry';
 import type { DataState } from './state';
+import { LiveSignalsScope } from '../signals/live';
+import './lent';
+import { LentReaderContext, type LentReader } from './lentReader';
 import { useBinding, type BindingResult } from './useBinding';
 
 const route = { connection: 'c' };
@@ -89,6 +94,81 @@ afterEach(async () => {
   await vi.advanceTimersByTimeAsync(VIEW_LINGER_MS + 1);
   client.clear();
   vi.useRealTimers();
+});
+
+describe('what a page shows of a server that does not answer', () => {
+  it('keeps the rows through the loss of the connection, and tells the page since when they are old until the server answers', async () => {
+    const said: number[] = [];
+    const onOld = vi.fn((since: number) => {
+      said.push(since);
+      return () => { said.splice(said.indexOf(since), 1); };
+    });
+    const scoped = ({ children }: { children: React.ReactNode }) => wrapper({ children: React.createElement(LiveSignalsScope, { cadence: 'normal', onOld }, children) });
+    const view = renderHook(() => useBinding(binding), { wrapper: scoped });
+    await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(1); });
+    await snapshot('one', [row('a')]);
+    expect(said).toEqual([]);
+    const published = view.result.current.publication;
+    expect(published).toBeDefined();
+
+    const unanswered: DataState = { ...live, phase: 'unavailable', freshness: 'stale', asOf: '2026-12-16T01:05:00Z', error: { code: 'UNAVAILABLE', class: 'offline', message: 'This data cannot be reached right now.' } };
+    await tell({ viewGeneration: 'one', sequence: '3', kind: 'status', status: following, state: unanswered });
+    await act(async () => { handlers.get('connection/status')?.({ data: { pluginID: 'plugin', connectionID: 'c', status: 'FAILED', error: { type: 'omniview:resource/unavailable', code: 'UNAVAILABLE', title: 'Unavailable', status: 503, detail: 'The source is unavailable.' }, since: '2026-12-16T01:05:15Z' } }); });
+    expect(view.result.current.data.map((record) => record.key)).toEqual(['a']);
+    expect(view.result.current.state.phase).toBe('unavailable');
+    expect(said).toEqual([Date.parse('2026-12-16T01:05:00Z')]);
+
+    await act(async () => { handlers.get('connection/status')?.({ data: { pluginID: 'plugin', connectionID: 'c', status: 'CONNECTED' } }); });
+    await tell({ viewGeneration: 'one', sequence: '4', kind: 'status', status: following, state: live });
+    expect(view.result.current.data.map((record) => record.key)).toEqual(['a']);
+    expect(view.result.current.state.phase).toBe('ready');
+    expect(said).toEqual([]);
+    expect(mocks.open).toHaveBeenCalledTimes(1);
+    // The host vouches for the rows again, under a new name: a list that gave the old one up when nothing answered takes them as current.
+    const renewed = view.result.current.publication;
+    expect(renewed).toBeDefined();
+    expect(renewed).not.toBe(published);
+    await tell({ viewGeneration: 'one', sequence: '5', kind: 'changes', upserts: [row('b')], state: live });
+    expect(view.result.current.publication).toBe(renewed);
+  });
+});
+
+describe('once a server that did not answer answers again', () => {
+  const connection = async (data: Record<string, unknown>) => {
+    await act(async () => { handlers.get('connection/status')?.({ data: { pluginID: 'plugin', connectionID: 'c', ...data } }); });
+    await advance(20);
+  };
+  const silent = () => connection({ status: 'FAILED', error: { type: 'omniview:resource/unavailable', code: 'UNAVAILABLE', title: 'Unavailable', status: 503, detail: 'The source is unavailable.' }, since: '2026-12-16T01:05:15Z' });
+  const back = () => connection({ status: 'CONNECTED' });
+
+  it('reads again what failed meanwhile, which asks only once', async () => {
+    const view = renderHook(() => ({ readiness: useConnectionReadiness({ pluginID: 'plugin', connectionID: 'c' }), target: useResolvedResourceTarget({ pluginID: 'plugin', route, type: 'items' }) }), { wrapper });
+    await waitFor(() => { expect(view.result.current.target.data).toBeDefined(); });
+    mocks.resolveTarget.mockRejectedValue(new Error('no answer'));
+    await act(async () => { await view.result.current.target.refetch(); });
+    await silent();
+    expect(view.result.current.target.isError).toBe(true);
+
+    mocks.resolveTarget.mockReset().mockResolvedValue({ targetId: 'target', target, authority: { continuity: 'connectionLocal', limitations: [] }, catalogRevision: 'catalog-1' });
+    await back();
+    await waitFor(() => { expect(view.result.current.target.data?.targetId).toBe('target'); });
+  });
+
+  it('reads again what it read only once, and the facts of the connection, and nothing that the host keeps current', async () => {
+    mocks.metadata.mockReset().mockResolvedValue({ pluginID: 'plugin', connectionID: 'c', supported: true });
+    mocks.refreshMetadata.mockReset().mockResolvedValue({ pluginID: 'plugin', connectionID: 'c', supported: true });
+    const once: ResourcesBinding = { ...binding, updates: 'none' };
+    renderHook(() => ({ kept: useBinding(binding), read: useBinding(once), facts: useConnectionMetadata('plugin', 'c') }), { wrapper });
+    await advance(20);
+    expect(mocks.open).toHaveBeenCalledTimes(2);
+    await silent();
+    expect(mocks.refresh).not.toHaveBeenCalled();
+
+    await back();
+    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+    expect(mocks.refreshMetadata).toHaveBeenCalledWith('plugin', 'c');
+    expect(mocks.open).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('what the host is told of the panel', () => {
@@ -972,5 +1052,152 @@ describe('a retry of a failed read', () => {
     mocks.check.mockResolvedValue({ status: 'DISCONNECTED', connection: { id: 'c' }, error: '', details: '' });
     await act(async () => { await expect(view.result.current.read.refresh()).rejects.toThrow(); });
     expect(view.result.current.connection.phase).toBe('disconnected');
+  });
+});
+
+describe('what a contributed view reads of the plugin whose page it is on', () => {
+  const page = { plugin: 'plugin', connection: 'c', reference: object.subject.reference };
+  const reader = { contributor: 'peer', page: JSON.stringify(page) };
+  const opens = () => mocks.open.mock.calls.map(([request]) => ({ ...(request as { binding: string; contributor?: string }), binding: JSON.parse((request as { binding: string }).binding) as Record<string, unknown> }));
+  /** A view of the contributor `by` on the page, as the host renders one. */
+  const viewOf = (by: LentReader | undefined) => ({ children }: { children: React.ReactNode }) => wrapper({ children: React.createElement(LentReaderContext.Provider, { value: by }, children) });
+  const lent = (asked: unknown) => () => useBinding(asked as LentBinding);
+  const refusal = (code: string) => ({ type: 'resource', title: 'Not shared', status: code === 'OWNER_UNAVAILABLE' ? 503 : 403, detail: 'The words of a plugin.', code });
+
+  /** `ready` for a view of the contributor. */
+  it('names the limit on open reads where the host refuses one over it', async () => {
+    mocks.open.mockRejectedValue({ ...refusal('RESOURCE_LIMIT'), status: 429, detail: 'This plugin has 16 reads open here, the most it may.' });
+    const view = renderHook(lent({ of: 'plugin', source: 'object' }), { wrapper: viewOf(reader) });
+
+    await waitFor(() => { expect(view.result.current.state.error?.message).toBe('This plugin has 16 reads open here, the most it may.'); }, { timeout: 4000 });
+  });
+
+  async function readyAs<T>(render: () => T, records: HostRecord[] = [row('a')]) {
+    const view = renderHook(render, { wrapper: viewOf(reader) });
+    await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(1); });
+    await snapshot('one', records);
+    return view;
+  }
+
+  it('asks for the resource of the page, in the connection of the page, as the contributor, and reads its data', async () => {
+    const view = await readyAs(lent({ of: 'plugin', source: 'object' }), [row('a')]);
+
+    expect(opens()).toEqual([{ binding: { source: 'object', plugin: 'plugin', subject: { route, reference: page.reference }, binding: 'omniview.binding/v1' }, contributor: 'peer' }]);
+    expect(view.result.current.data).toMatchObject({ key: 'a' });
+    expect(view.result.current.state.phase).toBe('ready');
+  });
+
+  it('lists one type in the connection of the page', async () => {
+    const view = await readyAs(lent({ of: 'plugin', source: 'resources', type: 'items' }), [row('a'), row('b')]);
+
+    expect(opens()[0]).toMatchObject({ binding: { source: 'resources', plugin: 'plugin', connection: 'c', type: 'items' }, contributor: 'peer' });
+    expect((view.result.current.data as HostRecord[]).map((record) => record.key)).toEqual(['a', 'b']);
+  });
+
+  it('is never the view of the owner’s page', async () => {
+    renderHook(lent({ of: 'plugin', source: 'object' }), { wrapper: viewOf(reader) });
+    renderHook(() => useBinding(object), { wrapper });
+
+    await waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(2); });
+    expect(opens().map((open) => open.contributor)).toEqual(['peer', undefined]);
+  });
+
+  it.each([
+    ['a connection that it names', { of: 'plugin', source: 'resources', type: 'items', connection: 'second' }],
+    ['a subject that it names', { of: 'plugin', source: 'object', subject: { route: { connection: 'second' }, reference: page.reference } }],
+    ['a plugin beside of', { of: 'plugin', source: 'object', plugin: 'plugin' }],
+    ['a representation', { of: 'plugin', source: 'object', representation: 'raw' }],
+    ['a source that is not lent', { of: 'plugin', source: 'schema', type: 'items' }],
+    ['no owner', { of: '', source: 'object' }],
+  ])('refuses %s, and asks the host for nothing', async (_name, asked) => {
+    const view = renderHook(lent(asked), { wrapper: viewOf(reader) });
+    await advance(100);
+
+    expect(mocks.open).not.toHaveBeenCalled();
+    expect(view.result.current.state).toMatchObject({ phase: 'failed', error: { code: 'UNSUPPORTED' } });
+  });
+
+  it('says not lent of another plugin than the page’s, and asks the host for nothing', async () => {
+    const view = renderHook(lent({ of: 'another', source: 'object' }), { wrapper: viewOf(reader) });
+    await advance(100);
+
+    expect(mocks.open).not.toHaveBeenCalled();
+    expect(view.result.current.state).toMatchObject({ phase: 'denied', error: { reason: 'not_lent' } });
+    expect(view.result.current.data).toBeUndefined();
+  });
+
+  it('reads the resources of the connection where no resource is shown, and has no object there', async () => {
+    const sidebar = viewOf({ contributor: 'peer', page: JSON.stringify({ plugin: 'plugin', connection: 'c' }) });
+    const object = renderHook(lent({ of: 'plugin', source: 'object' }), { wrapper: sidebar });
+    await advance(100);
+    expect(mocks.open).not.toHaveBeenCalled();
+    expect(object.result.current.state.phase).toBe('failed');
+
+    const resources = renderHook(lent({ of: 'plugin', source: 'resources', type: 'items' }), { wrapper: sidebar });
+    await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(1); });
+    await snapshot('one', [row('a')]);
+    expect(opens()).toEqual([expect.objectContaining({ contributor: 'peer', binding: expect.objectContaining({ source: 'resources', plugin: 'plugin', connection: 'c', type: 'items' }) as unknown })]);
+    expect(resources.result.current.data).toHaveLength(1);
+  });
+
+  it.each([undefined, null, '', 1, () => 'row-1'])('refuses a handle that is %s, and does not read the resource of the page for it', async (handle) => {
+    const view = renderHook(lent({ of: 'plugin', source: 'object', handle }), { wrapper: viewOf(reader) });
+    await advance(100);
+    expect(mocks.open).not.toHaveBeenCalled();
+    expect(view.result.current.state.phase).toBe('failed');
+  });
+
+  it('reads nothing where the view is on no connection, and nothing for a page that is no contributor', async () => {
+    const sidebar = renderHook(lent({ of: 'plugin', source: 'object' }), { wrapper: viewOf({ contributor: 'peer' }) });
+    const ownPage = renderHook(lent({ of: 'plugin', source: 'object' }), { wrapper });
+    await advance(100);
+
+    expect(mocks.open).not.toHaveBeenCalled();
+    expect(sidebar.result.current.state.phase).toBe('failed');
+    expect(ownPage.result.current.state.phase).toBe('failed');
+  });
+
+  it.each([
+    // The same code as the host's end of a lending: one for a plugin to compare.
+    ['GRANT_DENIED', 'denied', 'not_lent'],
+    ['OWNER_UNAVAILABLE', 'unavailable', 'not_running'],
+    ['FORBIDDEN', 'denied', undefined],
+  ])('tells a refusal %s apart, in the host’s words', async (code, phase, reason) => {
+    mocks.open.mockRejectedValue(refusal(code));
+    const view = renderHook(lent({ of: 'plugin', source: 'object' }), { wrapper: viewOf(reader) });
+
+    await waitFor(() => { expect(view.result.current.state.phase).toBe(phase); });
+    expect(view.result.current.state.error?.reason).toBe(reason);
+    expect(view.result.current.state.error?.code).toBe(code);
+    expect(view.result.current.state.error?.message).not.toContain('plugin’s');
+    expect(view.result.current.state.error?.message).not.toContain('words of a plugin');
+  });
+
+  it('forgets what it was told when the host ends the lending, and asks again only when it is told to', async () => {
+    const view = await readyAs(lent({ of: 'plugin', source: 'object' }), [row('a', 'secret')]);
+
+    await tell({ viewGeneration: 'one', sequence: '9', kind: 'reset', reset: { reason: 'revoked', message: 'This is not shared with this plugin.' }, state: { ...live, phase: 'denied', freshness: 'stale', coverage: 'unknown', error: { code: 'GRANT_DENIED', class: 'denied', message: 'This is not shared with this plugin.', reason: 'not_lent' } } });
+
+    expect(view.result.current.data).toBeUndefined();
+    expect(view.result.current.state).toMatchObject({ phase: 'denied', error: { reason: 'not_lent' } });
+    await advance(60_000);
+    expect(mocks.open).toHaveBeenCalledTimes(1);
+    mocks.open.mockRejectedValue(refusal('GRANT_DENIED'));
+    await act(async () => { await view.result.current.refresh().catch(() => undefined); });
+    await waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(2); });
+    expect(view.result.current.state).toMatchObject({ phase: 'denied', error: { reason: 'not_lent' } });
+  });
+
+  it('opens a linked row’s handle as the contributor, and reads it only in the connection of the page', async () => {
+    mocks.openHandle.mockResolvedValue({ pluginID: 'plugin', route, reference: page.reference });
+    await readyAs(lent({ of: 'plugin', source: 'object', handle: 'row-1' }));
+    expect(mocks.openHandle).toHaveBeenCalledWith('peer', 'row-1');
+    expect(opens()[0]).toMatchObject({ contributor: 'peer', binding: { plugin: 'plugin', subject: { route } } });
+
+    mocks.open.mockClear();
+    mocks.openHandle.mockResolvedValue({ pluginID: 'plugin', route: { connection: 'second' }, reference: page.reference });
+    const elsewhere = renderHook(lent({ of: 'plugin', source: 'object', handle: 'row-2' }), { wrapper: viewOf(reader) });
+    await waitFor(() => { expect(elsewhere.result.current.state.phase).toBe('not-found'); });
+    expect(mocks.open).not.toHaveBeenCalled();
   });
 });

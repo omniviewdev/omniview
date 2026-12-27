@@ -149,7 +149,8 @@ export function candidatesOf(wire: readonly WireCandidate[] | null | undefined):
   return (wire ?? [])
     .slice(0, MAX_CANDIDATES)
     .flatMap((entry): CandidateFacts[] => {
-      const key = plain(entry.key, BOUNDS.candidate);
+      // What a recipe asks the issuer for, so it is kept as declared: cleaning would change it, and the host would not find it.
+      const key = exactly(entry.key, BOUNDS.candidate);
       if (key === '' || seen.has(key)) {
         return [];
       }
@@ -159,7 +160,7 @@ export function candidatesOf(wire: readonly WireCandidate[] | null | undefined):
       return [
         {
           key,
-          label: plain(entry.identityLabel, BOUNDS.label) || key,
+          label: plain(entry.identityLabel, BOUNDS.label) || plain(key, BOUNDS.label),
           provenance: plain(entry.provenance, BOUNDS.label),
           tier,
           claims: (entry.targetClaims ?? []).slice(0, MAX_CLAIMS).map((claim) => ({ kind: plain(claim.kind, BOUNDS.slot), value: plain(claim.value, BOUNDS.label) })).filter((claim) => claim.kind !== '' || claim.value !== ''),

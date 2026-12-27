@@ -1,10 +1,11 @@
 import { facetsOf, nameOf, titleOf } from '../../page';
 import type { IconName } from '@omniviewdev/kit';
 import { readTarget } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
-import type { Contributions, Description, Route, RouteInput } from '../../shell';
+import { LIMITS, type Contributions, type Description, type Route, type RouteInput } from '../../shell';
 import type { TabRoute } from '../../shell/core/tabs';
 import type { ContributionV1, CustomPageV1, DetailPageDefinition, FrameV1, OverviewPageDefinition, PageV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { clipText } from '../../page/sectionClip';
+import { line } from '../../shell/core/notices/text';
 import { CELL_LIMITS } from '../../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { skeletonOf } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
 import { failureWords } from '../loader/failure';
@@ -164,7 +165,7 @@ export type PluginChoice = {
 
 /** What a mounted page publishes: the frame its hook answered, and what the host read off its view of the resource it is about (`PageAbout`), which the tab's context says (`TabContext.resourceType`, `resourceKey`). */
 /** What a page published of itself. `list` is where the part of the path before the page's own name leads. */
-export type PageFrame = FrameV1 & { readonly about?: PageAbout | undefined; readonly list?: Route | undefined; /** The visual that the header of the page names (`RouteTile`): the tab of a page that the plugin draws whole has it. */ readonly drawn?: string | undefined };
+export type PageFrame = FrameV1 & { readonly about?: PageAbout | undefined; readonly list?: Route | undefined; /** The visual that the header of the page names (`RouteTile`): the tab of a page that the plugin draws whole has it. */ readonly drawn?: string | undefined; /** What that header says to tell the page from another (`qualifier`); `''` once it says none any more. */ readonly qualifier?: string | undefined };
 
 export type ContributionsDeps = {
   readonly plugins: PluginSource;
@@ -374,6 +375,8 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
         const about = typeof key === 'string' ? names.named(route.plugin, key) : undefined;
         const face = {
           ...describeCustom(contribution.plugin.name, route, found, found.scope === 'plugin' ? about : name, frame?.drawn),
+          // A plugin's words, one clean line: only what tells the tab apart is made of them, never its title.
+          ...(frame?.qualifier === undefined ? {} : { qualifier: line(frame.qualifier, LIMITS.qualifier) }),
           context: tabContextOf({
             entry, connection: found.scope === 'plugin' ? undefined : connection, connectionName: name,
             ...(found.definition === undefined ? {} : { resource: { kind: found.definition.kind, name: nameOf(found.definition, route.params) } }),

@@ -41,6 +41,8 @@ export type EditSheetProps = {
   readonly gone: boolean;
   readonly name: string;
   readonly refresh: () => void;
+  /** Whether the draft holds a change that would be lost with the sheet: the question of `Cancel`, asked also of whatever takes the page away. */
+  readonly onDraft: (unsaved: boolean) => void;
   /** The draft is thrown away. `unsure`: a write was on its way and the host has not said what came of it. */
   readonly onClose: (unsure: boolean) => void;
   /** The host answered that the object was written, fenced by `revision`. `elsewise` says of the stored object where the server holds something else than was sent. */
@@ -228,7 +230,7 @@ const frameOf = (inside: HTMLElement | null): HTMLElement | null | undefined => 
 /** What the person made of a draft, to be put back. */
 type Drafted = { readonly typed: string | undefined; readonly formDraft: unknown; readonly kept: Kept; readonly reviewed: readonly Edit[] | undefined };
 
-export function EditSheet({ plugin, connection, type, base, latest, gone, name, refresh, onClose, onSaved }: EditSheetProps) {
+export function EditSheet({ plugin, connection, type, base, latest, gone, name, refresh, onDraft, onClose, onSaved }: EditSheetProps) {
   const schema = useVouchedSchema(plugin, connection, type.type);
   const readOnly = type.presentation?.readOnlyPaths ?? [];
   // What is write-only is taken when the draft begins: the draft is made of the record without those values, and its changes are saved around them.
@@ -335,6 +337,10 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
   const mine = useDrawing(plugin, connection, type, incarnation, places, mineRecord);
   // Everything the person changed is in the object already: there is nothing to send, and a write of the whole object would only undo what moved since.
   const already = !saving && lost === undefined && rebased?.conflicts.length === 0 && rebased.document === (latest && exactBody(latest.record));
+  const unsaved = edited && !already;
+  useLayoutEffect(() => {
+    onDraft(unsaved);
+  }, [onDraft, unsaved]);
   /** A form is drawn: each conflict stands at its field. Over the text they are a list. */
   const atFields = mode === 'form' && form !== undefined;
 
@@ -562,7 +568,7 @@ export function EditSheet({ plugin, connection, type, base, latest, gone, name, 
 
   // One behaviour for Cancel, Escape and Close: a changed draft is asked about.
   const leave = (): void => {
-    if (edited && !already) {
+    if (unsaved) {
       setAsking(true);
     } else {
       close();

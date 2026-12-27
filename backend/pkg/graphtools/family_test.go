@@ -539,6 +539,19 @@ func TestAgentGraphsNeverIncludeTheFactsOfAnEdge(t *testing.T) {
 	require.NotContains(t, string(encoded), "classified")
 }
 
+// What follows a line break can be the rest of a credential: such a label is hidden whole.
+func TestAnEdgeLabelOfTwoLinesThatHoldsACredentialIsHidden(t *testing.T) {
+	for _, label := range []string{"Bearer s3cr3tHEAD\rvalueTAIL", "Bearer s3cr3tHEAD\nvalueTAIL", "Bearer s3cr3tHEAD\u2028valueTAIL"} {
+		_, links, ok := newMapper().graph([]graphquery.Node{{Resource: graphquery.Resource{
+			PluginID: "acme", Subject: resourcev2.Subject{Reference: new(podArg("web-0").Reference)},
+		}}}, []graphquery.Edge{{Label: label}})
+		require.True(t, ok)
+		require.Len(t, links, 1)
+		require.NotContains(t, links[0].Label, "HEAD", "%q", label)
+		require.NotContains(t, links[0].Label, "TAIL", "%q", label)
+	}
+}
+
 func TestAgentEdgeLabelsCannotReassembleCredentials(t *testing.T) {
 	split := credentialName[:7] + "\u202e" + credentialName[7:]
 	_, links, ok := newMapper().graph([]graphquery.Node{{Resource: graphquery.Resource{

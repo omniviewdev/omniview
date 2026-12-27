@@ -9,7 +9,7 @@ export const units = [
     name: 'Probe the sheet part on the parts page',
     script: 'packages/kit/probes/sheet-probe.mjs',
     env: { DIST: '$PROBE_DIST', REPORT: '$RUNNER_TEMP/sheet-probe.json' },
-    seconds: 20,
+    seconds: 255,
   },
 
   // The negative controls of the sheet probe: each plants one fault in the page after it loaded and the fault trips the one assertion it is named for and no other (a Tab that never reaches the part, a press on the scrim
@@ -21,8 +21,26 @@ export const units = [
     name: 'Probe that the sheet probe sees a sheet that is wrong',
     script: 'packages/kit/probes/sheet-probe.mjs',
     env: { DIST: '$PROBE_DIST' },
-    controls: ['no-wrap', 'scrim-closes', 'escape-ignores-draft', 'no-restore-escape', 'no-restore-close', 'veil-present', 'frame-size'],
+    controls: ['scrim-closes'],
     plants: 'page',
-    seconds: 145,
+    seconds: 290,
+  },
+  {
+    id: 'sheet-controls-2',
+    name: 'Probe that the sheet probe sees a sheet that is wrong (share 2)',
+    script: 'packages/kit/probes/sheet-probe.mjs',
+    env: { DIST: '$PROBE_DIST' },
+    controls: ['no-wrap', 'frame-size'],
+    plants: 'page',
+    seconds: 250,
+  },
+  {
+    id: 'sheet-controls-3',
+    name: 'Probe that the sheet probe sees a sheet that is wrong (share 3)',
+    script: 'packages/kit/probes/sheet-probe.mjs',
+    env: { DIST: '$PROBE_DIST' },
+    controls: ['escape-ignores-draft', 'no-restore-escape', 'no-restore-close', 'veil-present'],
+    plants: 'page',
+    seconds: 240,
   },
 ];

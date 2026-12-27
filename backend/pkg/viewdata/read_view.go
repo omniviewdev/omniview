@@ -255,7 +255,7 @@ func (v *readView) denialLocked() []Item {
 func (u *readUpstream) denialStatus(sentence string) HostSourceStatus {
 	return HostSourceStatus{
 		State: string(SessionFailed), Mode: modeSnapshot, Continuity: "", Coverage: nil, Count: resourcev2.Count{Kind: countUnknown, Value: nil},
-		Error: &resourcev2.ResourceOperationError{Code: codeForbidden, Message: sentence, Err: nil, Title: "", Suggestions: nil}, Degraded: false,
+		Error: &resourcev2.ResourceOperationError{Code: codeForbidden, Message: sentence, Err: nil, Title: "", Suggestions: nil, Fields: nil}, Degraded: false, Answers: 0,
 	}
 }
 
@@ -264,7 +264,7 @@ func (u *readUpstream) denialStatus(sentence string) HostSourceStatus {
 func (u *readUpstream) statusLocked() HostSourceStatus {
 	run := u.runStatusLocked()
 	status := HostSourceStatus{
-		State: string(SessionFinished), Mode: modeSnapshot, Continuity: "", Coverage: nil, Count: resourcev2.Count{Kind: countUnknown, Value: nil}, Error: nil, Degraded: false,
+		State: string(SessionFinished), Mode: modeSnapshot, Continuity: "", Coverage: nil, Count: resourcev2.Count{Kind: countUnknown, Value: nil}, Error: nil, Degraded: false, Answers: 0,
 	}
 	switch run.State {
 	case RunLoading:

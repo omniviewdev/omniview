@@ -511,7 +511,7 @@ func TestConnectingAgainAsksARefusedSourceAgain(t *testing.T) {
 		require.Contains(t, rig.why(), "denied")
 		require.Len(t, rig.source.Sessions(), 1)
 
-		rig.start(t, "p1", checkRigConnection)
+		rig.again(t, "p1", checkRigConnection)
 		rig.pass(5 * time.Second)
 
 		require.Len(t, rig.source.Sessions(), 2)

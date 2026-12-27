@@ -2,9 +2,11 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { bound, connection, createTwin, fakeConnections, filled, refusal, stored, type Twin } from '../credentials-page/testing';
+import { heldDrafts } from '../core/drafts';
+import { NEW_DRAFT, typedIn } from './state';
 import { createDataSourcesPage, type DataSourcesPageDeps } from './DataSourcesPage';
 import { FIXED, NATIVE, PASSED, PLAIN, source, tabStrip, TYPED, world } from './testing';
-import type { Form, Health } from './types';
+import type { Datasource, Form, Health, TestResult } from './types';
 
 beforeAll(() => {
   const dialog = HTMLDialogElement.prototype as unknown as { showModal?: () => void; close?: () => void };
@@ -39,6 +41,12 @@ function credentials(...boundTo: string[]): Twin {
   });
 }
 
+/** The titles of the drafts that were taken into hold from here on. */
+function heldSince(): () => string[] {
+  const before = new Set(heldDrafts().map((draft) => draft.id));
+  return () => heldDrafts().filter((draft) => !before.has(draft.id)).map((draft) => draft.title);
+}
+
 const EAST = connection('beta', 'b-1', 'East');
 
 async function open(client: DataSourcesPageDeps['client'], { twin = credentials(), listed = [EAST], limit }: { twin?: Twin; listed?: Array<ReturnType<typeof connection>>; limit?: DataSourcesPageDeps['limit'] } = {}) {
@@ -48,7 +56,7 @@ async function open(client: DataSourcesPageDeps['client'], { twin = credentials(
   const element = <page.Page {...({ connections: { store: connections.source }, tabs: window.tabs } as unknown as Parameters<typeof page.Page>[0])} />;
   const view = render(element);
   await flush();
-  return { view, twin, again: () => render(element), closeTab: window.close };
+  return { view, twin, again: () => render(element), closeTab: window.close, marked: window.marked };
 }
 
 const click = async (name: string | RegExp, scope: Pick<typeof screen, 'getByRole'> = screen) => {
@@ -155,8 +163,9 @@ describe('the Data sources page', () => {
     ]);
     expect(screen.getByText('2.9 cores')).toBeTruthy();
     await click('Next');
-    fireEvent.click(screen.getByRole('checkbox', { name: 'East' }));
-    expect(screen.getByText('Metrics server will be told the names of the resources in East, to find their data.')).toBeTruthy();
+    // The only connection there is comes ticked, and the step says what its plugin is told: the press is the yes.
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'East' }).checked).toBe(true);
+    expect(screen.getByText('Alpha is told the names, kinds and scopes of what is in East, and runs the queries of its charts, until you stop sharing.')).toBeTruthy();
     await click('Save source');
     expect(client.setUp.mock.calls[0]?.slice(2, 4)).toEqual([{ credential: 'cr-a' }, [{ about: { plugin: 'beta', connection: 'b-1' }, values: [] }]]);
     expect(describedBy(card('Metrics server'))).toEqual(['metrics.example', 'Test passed', 'East']);
@@ -199,6 +208,63 @@ describe('the Data sources page', () => {
     await click('Sources');
     await click('Discard');
     expect(screen.queryByRole('group', { name: 'Not saved yet' })).toBeNull();
+  });
+
+  // The page keeps what was typed for the life of the window, so the window asks about it before it goes.
+  it('holds a new source that was typed for as a draft, and not a product alone or a draft that was dropped', async () => {
+    const { client } = world();
+    const { view } = await open(client);
+    const added = heldSince();
+    await click('Metrics server');
+    expect(added()).toEqual([]);
+    type(/^Address|^URL/, 'https://metrics.example');
+    expect(added()).toEqual(['Metrics server']);
+    // The tab may go: what was typed stays with the window.
+    view.unmount();
+    expect(added()).toEqual(['Metrics server']);
+  });
+
+  // Compared with what the draft started with: what was typed and removed again, or switched on and off, is nothing to ask about.
+  it('holds no draft of a new source once everything typed was removed again, tested meanwhile or not', async () => {
+    const { client } = world();
+    await open(client);
+    const added = heldSince();
+    await click('Metrics server');
+    type(/^Address|^URL/, 'https://metrics.example');
+    type(/^User name/, 'ada');
+    await click('Test');
+    await click('Back');
+    expect(added()).toEqual(['Metrics server']);
+    type(/^Address|^URL/, '');
+    type(/^User name/, '');
+    expect(added()).toEqual([]);
+    type(/^Name/, '');
+    expect(added()).toEqual([]);
+    // A switch that was turned on and off again holds what one nobody touched does.
+    expect(typedIn({ ...NEW_DRAFT, values: new Map([['allow_insecure_http', 'false']]) })).toBe(typedIn(NEW_DRAFT));
+  });
+
+  it('lets a dropped draft of a source go', async () => {
+    const { client } = world();
+    await open(client);
+    const added = heldSince();
+    await addAt();
+    await click('Sources');
+    await click('Discard');
+    expect(added()).toEqual([]);
+  });
+
+  it('holds a changed source as a draft, and not one that is only opened for a change', async () => {
+    const { client } = world({ saved: [source('ds-1', 'Main')] });
+    await open(client, { twin: credentials('ds-1') });
+    const added = heldSince();
+    await click('Main');
+    await click('Edit');
+    expect(added()).toEqual([]);
+    type(/^Address/, 'https://moved.example');
+    expect(added()).toEqual(['Main']);
+    type(/^Address/, 'https://a.example');
+    expect(added()).toEqual([]);
   });
 
   it('says why a test failed, and lets it be saved all the same as not tested', async () => {
@@ -498,6 +564,33 @@ describe('the Data sources page', () => {
     expect(screen.getByRole('heading', { name: 'Connect your first source' })).toBeTruthy();
   });
 
+  // A close of the tab forgets a typed secret, so the tab asks: the mark is what every close asks about.
+  it('marks its tab while a secret is typed, and only then', async () => {
+    const { client } = world();
+    const { marked, view } = await open(client);
+    const added = heldSince();
+    await addAt();
+    expect(marked()).toBe(false);
+    expect(added()).toEqual(['Metrics server']);
+    await signInWith('new:core.bearer/v1');
+    fireEvent.change(screen.getByLabelText(/token/i, { selector: 'input' }), { target: { value: 'typed-secret' } });
+    expect(marked()).toBe(true);
+    // The tab speaks for the draft: it is not asked about twice.
+    expect(added()).toEqual([]);
+    view.unmount();
+    expect(marked()).toBe(true);
+  });
+
+  it('takes the mark back when the secret is forgotten', async () => {
+    const { client } = world();
+    const { marked } = await open(client);
+    await addAt();
+    await signInWith('new:core.bearer/v1');
+    fireEvent.change(screen.getByLabelText(/token/i, { selector: 'input' }), { target: { value: 'typed-secret' } });
+    await click('Sources');
+    expect(marked()).toBe(false);
+  });
+
   it('forgets a typed secret when the wizard is left and when the tab is closed', async () => {
     const { client } = world();
     const { view, again, closeTab } = await open(client);
@@ -566,6 +659,8 @@ describe('the Data sources page', () => {
     const { view } = await open(client);
     await addAt('Metrics server', address);
     const field = () => screen.getByRole<HTMLInputElement>('textbox', { name: /^Address/ });
+    fireEvent.blur(field());
+    await flush();
     expect(describedBy(field()).join(' ')).toContain(problem);
     expect(screen.getByRole('button', { name: 'Test' }).getAttribute('aria-disabled')).toBe('true');
     expect(view.container.textContent).not.toContain('hunter');
@@ -667,3 +762,123 @@ describe('the Data sources page', () => {
     expect(screen.getByRole('button', { name: 'Test' }).getAttribute('aria-disabled')).not.toBe('true');
   });
 });
+
+describe('the form of a new source', () => {
+  const plainRefused = (datasource: Datasource): TestResult | null => datasource.settings.some((each) => each.name === 'allow_insecure_http' && each.value === 'true') ? null : { ok: false, issues: [{ field: 'url', code: 'invalid' }, { field: 'allow_insecure_http', code: 'invalid' }] };
+  // What a button that is off says of itself is no red: it stands hidden beside the button.
+  const red = () => screen.queryByText(/does not accept|Turn this on|Start with|not an address/, { ignore: '[hidden]' });
+  const address = () => screen.getByRole('textbox', { name: /^Address/ });
+  const plain = () => screen.getByRole('radiogroup', { name: 'Allow plain HTTP' });
+  const atTheAddress = () => (plain().compareDocumentPosition(screen.getByRole('textbox', { name: /^Name/ })) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
+  it('offers the plain HTTP switch at an address of this computer, with nothing red, and leaves it there once on', async () => {
+    const { client } = world({ refusal: plainRefused });
+    await open(client);
+    await addAt('Metrics server', 'http://127.0.0.1:9090');
+    await flush();
+    fireEvent.blur(address());
+    await flush();
+    expect(red()).toBeNull();
+    expect(atTheAddress()).toBe(true);
+
+    fireEvent.click(within(plain()).getByRole('radio', { name: 'On' }));
+    await flush();
+
+    expect(atTheAddress()).toBe(true);
+    expect(screen.getByRole('button', { name: 'Test' }).getAttribute('aria-disabled')).not.toBe('true');
+  });
+
+  it('says nothing red of an address before its field is left', async () => {
+    const { client } = world({ refusal: plainRefused });
+    await open(client);
+    await addAt('Metrics server', 'http://metrics.example');
+    await flush();
+    expect(red()).toBeNull();
+    // Elsewhere the switch keeps its place among the settings.
+    expect(atTheAddress()).toBe(false);
+
+    fireEvent.blur(address());
+    await flush();
+
+    expect(red()?.textContent).toContain('Turn this on for this address, or change the address.');
+  });
+
+  it('ticks none of two connections', async () => {
+    const { client } = world();
+    await open(client, { listed: [EAST, connection('beta', 'b-2', 'West')] });
+    await addAt();
+    await click('Test');
+    await click('Next');
+
+    expect(screen.getAllByRole<HTMLInputElement>('checkbox').map((box) => box.checked)).toEqual([false, false]);
+  });
+
+  it('keeps a connection unticked, also through another type', async () => {
+    const { client } = world();
+    await open(client);
+    await addAt();
+    await click('Test');
+    await click('Next');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'East' }));
+    await click('Back');
+    await click('Back');
+    await click('Back');
+    await click('Metrics cloud');
+    await click('Metrics server');
+    await click('Next');
+    type(/^Address/, 'https://metrics.example');
+    await click('Test');
+    await click('Next');
+
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'East' }).checked).toBe(false);
+  });
+
+  it('shows the plain HTTP switch once in the edit of a saved source, at its address', async () => {
+    const local = { ...source('ds-1', 'Main', 'metrics', 'http://127.0.0.1:9090', ''), settings: [{ name: 'url', value: 'http://127.0.0.1:9090' }, { name: 'allow_insecure_http', value: 'true' }] };
+    const { client } = world({ saved: [local] });
+    await open(client);
+    fireEvent.click(card('Main'));
+    await flush();
+
+    await click('Edit');
+
+    expect(screen.getAllByRole('radiogroup', { name: 'Allow plain HTTP' })).toHaveLength(1);
+  });
+
+  it.each([
+    ['http://prometheus:9090', true],
+    ['http://prom.lan:9090', true],
+    ['http://prom.local', true],
+    ['http://prom.internal', true],
+    ['http://172.20.0.5', true],
+    ['http://[fd00::1]:9090', true],
+    ['http://metrics.example', false],
+    ['http://172.32.0.5', false],
+    ['http://169.254.169.254', false],
+    ['http://8.8.8.8', false],
+  ])('puts the switch at the address %s where it is of this computer or a private network: %s', async (at, expected) => {
+    const { client } = world({ refusal: plainRefused });
+    await open(client);
+    await addAt('Metrics server', at);
+    await flush();
+
+    expect(atTheAddress()).toBe(expected);
+  });
+
+  it('ticks the only connection of the product that is chosen, not the one of the product before', async () => {
+    const other: Form = { ...TYPED, types: [{ ...TYPED.types![0], id: 'other', name: 'Other metrics' }] };
+    const gamma = { pluginId: 'gamma', name: 'Gamma', connections: [{ connection: 'default', name: 'Built in' }] };
+    const { client } = world({ providers: [FIXED, gamma], formOf: { gamma: other } });
+    await open(client, { listed: [connection('alpha', 'a-1', 'One of alpha'), connection('gamma', 'g-1', 'One of gamma')] });
+    await click('Metrics server');
+    await click('Back');
+    await click('Other metrics');
+    await click('Next');
+    type(/^Address/, 'https://metrics.example');
+    await click('Test');
+    await click('Next');
+
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'One of alpha' }).checked).toBe(true);
+  });
+});
+

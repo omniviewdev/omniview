@@ -62,7 +62,7 @@ describe('countsOf: the centre\'s segmented control (S80)', () => {
 
 describe('activityOf (S90, S94)', () => {
   it('is at rest with nothing running', () => {
-    expect(activityOf([])).toEqual({ count: 0, running: 0, queued: 0, paused: 0, worst: '', text: 'Operations', tooltip: 'Nothing is running', bar: undefined, cancel: undefined });
+    expect(activityOf([])).toEqual({ count: 0, running: 0, queued: 0, paused: 0, worst: '', text: 'Activity', tooltip: 'Nothing is running', bar: undefined, cancel: undefined });
   });
 
   it('says one operation by its title, with its own track, and a Cancel beside it when it can be cancelled', () => {
@@ -92,7 +92,7 @@ describe('activityOf (S90, S94)', () => {
 
   it('says several as a count, and draws no Cancel: it is for one', () => {
     const activity = activityOf([running({ id: 'a', title: 'A', actions: [cancel] }), running({ id: 'b', title: 'B', actions: [cancel] })]);
-    expect(activity).toMatchObject({ count: 2, text: '2 operations', tooltip: 'A\nB' });
+    expect(activity).toMatchObject({ count: 2, text: '2 activities', tooltip: 'A\nB' });
     expect(activity.cancel).toBeUndefined();
   });
 

@@ -11,8 +11,8 @@ export type OnScreen = {
 
 /** Whether the open dialog says how this run failed. A dialog knows its action and not its record. */
 function isFailureOf(dialog: ActionDialog | null, record: ActivityRecordLike | undefined): boolean {
-  // A form that a run sent back says at its fields why it was refused.
-  const says = dialog?.kind === 'failure' || (dialog?.kind === 'parameters' && dialog.refused !== undefined);
+  // A form that a run sent back says at its fields why it was refused; one that still waits takes the refusal that its run's record now holds.
+  const says = dialog?.kind === 'failure' || (dialog?.kind === 'parameters' && (dialog.refused !== undefined || dialog.failure !== undefined || (dialog.sending === true && record?.refused === true)));
   if (!says || record === undefined || dialog.about.items.length !== 1) {
     return false;
   }

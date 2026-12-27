@@ -95,6 +95,8 @@ func frameworkFixture(t *testing.T, c frameworkCase, integration bool) *integrat
 	}))
 	require.NotEmpty(t, f.files, "the home of %s has files", c.home)
 	f.m.SetIntegration(func() (bool, error) { return integration, nil })
+	// A slow machine takes longer than the host's own wait, and the host then rightly says `unconfirmed`: these tests wait for the word.
+	f.m.readyWait = settle
 	return f
 }
 

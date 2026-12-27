@@ -1,12 +1,18 @@
 import type { ToolBadge } from '../badge';
 import type { Fixes, ProblemsSnapshot } from './types';
+import { PROBLEM_NOUNS } from './words';
 
-/** What is listed while nothing is searched: what a person silenced or snoozed is found by searching for it. */
-export const UNSEARCHED = '-is:snoozed -is:suppressed';
+const NOT_PUT_AWAY = '-is:snoozed -is:suppressed';
+
+/** What is listed while nothing is searched: what a person silenced or snoozed is found by searching for it, and a note is no problem. */
+export const UNSEARCHED = `${NOT_PUT_AWAY} -is:note`;
+
+/** The search of the notes, which their chip asks for. */
+export const NOTES = `is:note ${NOT_PUT_AWAY}`;
 
 /** What the tool says before the host has answered. */
 export const NOTHING: ProblemsSnapshot = {
-  rows: [], unsure: [], total: 0, unsureTotal: 0, leftOut: 0, severities: [], categories: [], query: '', answered: '', refusal: undefined, failed: false, loaded: false, checking: undefined, badge: undefined,
+  rows: [], unsure: [], total: 0, unsureTotal: 0, putAway: 0, leftOut: 0, severities: [], categories: [], query: '', answered: '', refusal: undefined, failed: false, loaded: false, checking: undefined, open: 0, notes: 0, off: [],
 };
 
 export function sameFixes(a: Fixes | undefined, b: Fixes | undefined): boolean {
@@ -25,13 +31,13 @@ export function sameFixes(a: Fixes | undefined, b: Fixes | undefined): boolean {
   });
 }
 
-const noun = (count: number, one: string): string => `${String(count)} ${count === 1 ? one : `${one}s`}`;
-
-/** The tab's badge (S114; the mock, shell-panel.js 2511): the errors as a count; with no error, the warnings as a dot; an info never. Each says its words, because the tab's name carries them. */
-export function badgeOf(errors: number, warnings: number): ToolBadge | undefined {
-  if (errors > 0) {
-    return { kind: 'count', count: errors, label: noun(errors, 'error') };
+/** What the tool's tab carries: how many problems are open, which is what the foot of the tool says, in the tone of the worst. The words say the worst too: a colour alone tells nobody who does not see it. */
+export function badgeOf(open: number, worst: string): ToolBadge | undefined {
+  if (open === 0) {
+    return undefined;
   }
 
-  return warnings > 0 ? { kind: 'dot', tone: 'warning', label: noun(warnings, 'warning') } : undefined;
+  const count = `${String(open)} ${open === 1 ? PROBLEM_NOUNS.one : PROBLEM_NOUNS.other}`;
+  const tone = worst === 'fatal' || worst === 'error' ? 'error' : worst === 'warning' ? 'warning' : undefined;
+  return { kind: 'count', count: open, tone, label: tone === undefined ? count : `${count}, worst: ${tone}` };
 }

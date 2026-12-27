@@ -2,6 +2,7 @@ import { memo, type ReactNode } from 'react';
 import bars from '../../shared/placeholder.module.css';
 import { Icon } from '../Icon';
 import { menuTrigger } from '../Menu';
+import { CellColumn } from './columnWidth';
 import styles from './DataTable.module.css';
 import type { DataTableColumn, DataTableRowButton } from './types';
 
@@ -121,7 +122,8 @@ function RowImpl<TRow>({ row, index, selected, selectLabel, selectReason, select
       )}
       {columns.map((column, position) => {
         const slot = position + shift;
-        const drawn = position === identity && level !== undefined ? <Nested level={level} expandable={expanded !== undefined}>{column.cell(row)}</Nested> : column.cell(row);
+        const own = column.head ? <CellColumn.Provider value={[column.id, rowKey]}>{column.cell(row)}</CellColumn.Provider> : column.cell(row);
+        const drawn = position === identity && level !== undefined ? <Nested level={level} expandable={expanded !== undefined}>{own}</Nested> : own;
         return (
           <td
             key={column.id}
@@ -130,6 +132,8 @@ function RowImpl<TRow>({ row, index, selected, selectLabel, selectReason, select
             // The cell of a flexible column takes the width the planner gives it and clips (the mock's `.fx`). This is NOT `data-ov-clip`: that is
             // the cut signal the tip host reads (a part that cuts its own text names the text a tip may show), and a cell is not such a part.
             data-ov-flexible={column.fit === 'fixed' ? undefined : ''}
+            // Another's column has the width its owner gave it and not the width of its values: it clips them, and the tip has the whole of a cut one.
+            data-ov-clip={column.mark === undefined ? undefined : ''}
             data-ov-pin={slot === pins.end ? 'end' : pins.pinned[slot] ? slot : undefined}
             data-ov-edge={pins.edge === slot ? '' : undefined}
           >

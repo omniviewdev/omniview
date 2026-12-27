@@ -1,9 +1,11 @@
 package actions
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,6 +21,29 @@ import (
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
+
+// accessGroup is the declared group of the actions that hand out access (`sdkaction.Descriptor.Group`).
+const accessGroup = "access"
+
+// handsOut reports an action whose yes no form, sheet or dialog of the window stands for: a read, which gives something out, and an action of the access group
+// that declares no parameters or is closed to agents, as a token request. Another of the group, as running a command, is asked once, by its form's button.
+func handsOut(descriptor *sdkaction.Descriptor) bool {
+	return descriptor.Effect == sdkaction.EffectRead || descriptor.Group == accessGroup && (!hasParameters(descriptor) || closedToAgents(descriptor))
+}
+
+// closedToAgents reports a declaration that says no agent may run the action. One that says nothing is not taken to say it.
+func closedToAgents(descriptor *sdkaction.Descriptor) bool {
+	return descriptor.Presentation != nil && descriptor.Presentation.Agent != nil && !*descriptor.Presentation.Agent
+}
+
+func hasParameters(descriptor *sdkaction.Descriptor) bool {
+	return descriptor.ParamsSchema != nil && len(descriptor.ParamsSchema.Properties) > 0
+}
+
+// mustAskApart reports an action that needs a yes and hands out ([handsOut]).
+func mustAskApart(descriptor *sdkaction.Descriptor) bool {
+	return DescriptorRequiresConfirmation(*descriptor) && handsOut(descriptor)
+}
 
 // Who is asked before an admitted action runs is decided here and nowhere else.
 type asked uint8
@@ -54,6 +79,10 @@ func (h *Hub) whoIsAsked(ctx context.Context, descriptor *sdkaction.Descriptor) 
 	// The rails hold on every lane, as script in the window can call any of them: a burst is asked apart, and so is what needs a yes while a plugin with no process of its own runs code in the window.
 	// Where a rail holds, the person is asked once, apart: no dialog first. A change counts when it runs, not when it is only asked about.
 	if needsYes && h.unbacked() {
+		return askApart
+	}
+	// What hands something out is asked in the host's own window, which script in the window cannot press: a call that says it was approved is asked as any other.
+	if needsYes && handsOut(descriptor) {
 		return askApart
 	}
 	if descriptor.Effect != sdkaction.EffectRead {
@@ -110,6 +139,12 @@ func (h *Hub) unbacked() bool { return h.unbackedUI != nil && h.unbackedUI() }
 // SetUnbackedUI tells the hub how to know that an enabled plugin runs code in the window with no backend of its own: such code has no access of its own, so while one is there, what needs a yes is asked apart.
 func (h *Hub) SetUnbackedUI(unbacked func() bool) { h.unbackedUI = unbacked }
 
+// FormStands reports whether a press on a form of the host's own, in this window, may be taken as the person's yes: the rails of every lane hold. It counts one change of
+// the window's burst. It is for the host's services that ask their own questions; the hub's own lanes hold the same rails in [Hub.whoIsAsked].
+func (h *Hub) FormStands(window invocation.Principal) bool {
+	return !h.unbacked() && h.bursts.count(window, h.registry.now())
+}
+
 type approvedDigestKey struct{}
 
 type shownEvidenceKey struct{}
@@ -122,9 +157,20 @@ type resentKey struct{}
 // apartKey marks a call that answers a question said to be asked apart.
 type apartKey struct{}
 
-// stampKey is what of a source's stamp says which connection, and which system and credential behind it, a question was about.
-func stampKey(stamp Stamp) string {
-	return strconv.FormatUint(stamp.Epoch, 10) + "/" + strconv.FormatUint(stamp.AuthorityChanges, 10) + "/" + stamp.Binding
+// stampKey is what of a source's stamp says which connection, and which system behind it, a question about request was about. What came to its catalog or
+// left it says nothing of that: the action and its type are compared themselves, and the type's authority with them. An action that names no type has no
+// authority of its own to compare, so any change of the authorities counts.
+func stampKey(stamp Stamp, request *resourcev2.ActionRequest) string {
+	key := strconv.FormatUint(stamp.Epoch, 10) + "/" + stamp.Binding
+	if typ, _ := registryTypeIdentity(*request); typ == "" {
+		key += "/" + strconv.FormatUint(stamp.AuthorityChanges, 10)
+	}
+	return key
+}
+
+// sameSource says that a yes given under one stamp is about the same start of the plugin and the connection, and the same system, as another.
+func sameSource(asked, now Stamp, request *resourcev2.ActionRequest) bool {
+	return asked.Generation == now.Generation && stampKey(asked, request) == stampKey(now, request)
 }
 
 // approvedCall says that the window sent the call as the person's yes.
@@ -141,7 +187,7 @@ func approvedFor(ctx context.Context, descriptor *sdkaction.Descriptor) bool {
 		if _, page := ctx.Value(pageLaneKey{}).(pageLaneMark); page {
 			return true
 		}
-		return descriptor.ParamsSchema != nil && len(descriptor.ParamsSchema.Properties) > 0
+		return hasParameters(descriptor)
 	}
 	digest, err := sdkaction.DescriptorDigest(*descriptor)
 	return err == nil && digest == bound
@@ -178,6 +224,22 @@ func saidYes(ctx context.Context) string {
 		return startedFromPage
 	}
 	return ""
+}
+
+// askedAnew is on a question that takes the place of one the person said yes to: what it was about is declared otherwise now, or is on another system.
+const askedAnew = "Changed since you were asked"
+
+// askedReconnected is on one that comes again only because the connection was started anew.
+const askedReconnected = "Reconnected since you were asked"
+
+// whyAskedAgain compares the declarations and the stamps ([stampKey]) of two questions, which begin with the start of the connection.
+func whyAskedAgain(sameDeclaration bool, before, now string) string {
+	_, before, _ = strings.Cut(before, "/")
+	_, now, _ = strings.Cut(now, "/")
+	if sameDeclaration && before == now {
+		return askedReconnected
+	}
+	return askedAnew
 }
 
 // errAsked is the refusal of a run that needs the person's yes and has none. The window reads the question beside it and not the error.
@@ -316,28 +378,29 @@ func dependentsLine(counts *access.DependentCounts, typeName func(string) string
 		total = "At least " + total
 	}
 	// One type that is all of them is said by its name; else they are resources.
-	noun := "resource"
+	named := ""
 	if typeName != nil && counts.OmittedTypes == 0 && len(counts.ByType) == 1 && counts.ByType[0].N == n {
-		if named := typeName(counts.ByType[0].Type); named != "" {
-			noun = named
-		}
+		named = typeName(counts.ByType[0].Type)
 	}
-	if n == 1 {
-		return total + " " + noun + " depends on it."
+	switch {
+	case n == 1:
+		return total + " " + cmp.Or(named, "resource") + " depends on it."
+	case named == "":
+		return total + " resources depend on it."
 	}
-	return total + " " + plural(noun) + " depend on it."
+	return counted(total, named) + " depend on it."
 }
 
-// plural is the English plural of a type's display name.
-func plural(noun string) string {
-	lower := strings.ToLower(noun)
-	switch {
-	case strings.HasSuffix(lower, "s"), strings.HasSuffix(lower, "x"), strings.HasSuffix(lower, "ch"), strings.HasSuffix(lower, "sh"):
-		return noun + "es"
-	case strings.HasSuffix(lower, "y") && len(lower) > 1 && !strings.ContainsRune("aeiou", rune(lower[len(lower)-2])):
-		return noun[:len(noun)-1] + "ies"
+// takesPlainS is a name that ends in a letter whose plural is a plain "s".
+var takesPlainS = regexp.MustCompile(`(?i)[a-gi-rt-w]$`)
+
+// counted is several of one type, said as the window says it (`counted.ts`; both are held to `testdata/counted.json`). A type gives the host no plural: a name that
+// takes a plain "s" gets one, and every other is counted as it is.
+func counted(count, noun string) string {
+	if takesPlainS.MatchString(noun) {
+		return count + " " + noun + "s"
 	}
-	return noun + "s"
+	return count + " × " + noun
 }
 
 // questionsPerWindow bounds the questions a window holds unanswered; the oldest goes first. A question older than questionLife is no longer answered.

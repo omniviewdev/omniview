@@ -112,7 +112,7 @@ function barOf(list: readonly RecordView[]): ActivityBar | undefined {
   return Object.freeze({ kind: 'determinate', fraction: total > 0 ? current / total : 0, text: `${figure(sampledCurrent)} of ${figure(sampledTotal)} ${unit}` });
 }
 
-const REST: Activity = Object.freeze({ count: 0, running: 0, queued: 0, paused: 0, worst: '', text: 'Operations', tooltip: 'Nothing is running', bar: undefined, cancel: undefined });
+const REST: Activity = Object.freeze({ count: 0, running: 0, queued: 0, paused: 0, worst: '', text: 'Activity', tooltip: 'Nothing is running', bar: undefined, cancel: undefined });
 
 /** The status area's widget (S94): one operation's title and track with a Cancel beside it (never nested in the widget), or a count and the worst severity. */
 export function activityOf(active: readonly RecordView[]): Activity {
@@ -140,7 +140,7 @@ export function activityOf(active: readonly RecordView[]): Activity {
     queued,
     paused,
     worst,
-    text: one ? name(only.title, 24) : `${String(active.length)} operations`,
+    text: one ? name(only.title, 24) : `${String(active.length)} activities`,
     tooltip: one ? `${only.title}${only.text === '' ? '' : `\n${only.text}`}` : active.map((record) => record.title).join('\n'),
     bar: barOf(active),
     cancel: cancel === undefined ? undefined : Object.freeze({ id: only.id, label: cancel.label, disabled: cancel.disabled }),

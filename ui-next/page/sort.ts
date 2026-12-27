@@ -1,4 +1,5 @@
 import type { DataTableColumn, DataTableSort } from '@omniviewdev/kit';
+import { OFFERED_COLUMN } from './linkedColumns';
 
 // The sort of a list (K3a). The page holds the sort in force and hands it to the kit's table, which sorts by the keys the columns declare (a stable sort: a tie keeps the order the rows were given in, a row with no key is
 // last in either direction). What the page decides is which sort that is: what the person chose, else what the definition says it opens in, and only ever a column that sorts. These are those decisions, pure, and
@@ -22,7 +23,7 @@ export function sortInForce<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>,
   return fallback !== undefined && sortsBy(columns, fallback.column) ? fallback : undefined;
 }
 
-/** The sort the person chose, read back from what the host held for the page: nothing unless it is a column and a direction, of a column that sorts now. */
+/** The sort the person chose, read back from what the host held for the page: nothing unless it is a column and a direction, of a column that sorts now or of one that another plugin adds, which may come after the page does. */
 export function keptSort<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, kept: unknown): DataTableSort | undefined {
   const sort = typeof kept === 'object' && kept !== null && 'sort' in kept ? kept.sort : undefined;
   if (typeof sort !== 'object' || sort === null || !('column' in sort) || !('direction' in sort)) {
@@ -30,7 +31,7 @@ export function keptSort<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, ke
   }
 
   const { column, direction } = sort;
-  return typeof column === 'string' && (direction === 'ascending' || direction === 'descending') && sortsBy(columns, column) ? { column, direction } : undefined;
+  return typeof column === 'string' && (direction === 'ascending' || direction === 'descending') && (sortsBy(columns, column) || column.startsWith(OFFERED_COLUMN)) ? { column, direction } : undefined;
 }
 
 /** What the page writes once the person chose `sort`: what the host held, with the sort set in it, so that whatever else the host keeps for the tab stays. A value that is no record is started again. */

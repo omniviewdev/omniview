@@ -17,7 +17,7 @@ import type { LinkedWant } from './extensionLinked';
 import { contributedMenu, lentTo, menuScreen, sidebarActs, supersedeOthers, type Contributed, type LinkedObject, type MenuActs } from './extensionMenu';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { ExtensionMenuNavigationContext, menuDestination, tabPlacementOf } from './extensionMenuNavigation';
-import { contributorName, contributorSignature } from './notices';
+import { contributorMark, contributorName, contributorSignature } from './notices';
 import type { PluginEntry } from './pluginStore';
 import { ANCHOR, type Graphs } from './graphHost';
 import type { DetailPlacesProps } from './resourcePlaces';
@@ -118,8 +118,8 @@ function tabFaces(owner: readonly TabsItem[], lanes: readonly Lane[], page: stri
     }
 
     const plugin = pluginOf(binding.offer);
-    const note = plugin === page ? undefined : `From ${contributorSignature(entries, scope.authority, plugin)}`;
-    return { binding, scope, point, subject, id, label: bindingLabel(binding, all, labels), note };
+    const theirs = plugin === page ? undefined : { note: `From ${contributorSignature(entries, scope.authority, plugin)}`, mark: contributorMark(entries, scope.authority, plugin) };
+    return { binding, scope, point, subject, id, label: bindingLabel(binding, all, labels), ...theirs };
   }));
 }
 
@@ -351,7 +351,7 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
       }
     }} />}>
       <TabPanel id={strip.id} selected={selectedId} data-extension-slot={selected ? undefined : places}>
-        {selected ? <ExtensionView key={`${selected.point.placement.generation}/${selected.binding.generation}`} placement={selected.point.placement} binding={selected.binding} surface={selected.scope.owner === HOST_OWNER ? 'resource-tab' : undefined} reads={reads} />
+        {selected ? <ExtensionView key={`${selected.point.placement.generation}/${selected.binding.generation}`} placement={selected.point.placement} binding={selected.binding} surface={selected.scope.owner === HOST_OWNER ? 'resource-tab' : undefined} reads={reads} page={subject} />
           : strip.panel(strip.overview && (outleted
             ? <OwnerCards key={strip.selected} scope={scope} overview={overview} strip={strip}>{cards?.(strip)}</OwnerCards>
             : <Fragment key={strip.selected}>{cards?.(strip)}</Fragment>))}

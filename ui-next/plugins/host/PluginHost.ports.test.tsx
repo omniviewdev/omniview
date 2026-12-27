@@ -115,6 +115,8 @@ function changing(initial: readonly PluginEntry[]) {
 type MountOptions = {
   readonly link?: HostRoute;
   readonly networker?: PortForwardNetwork | undefined;
+  /** The window is first drawn while the plugin still loads, as a restored tab is. */
+  readonly loading?: boolean;
   /** What the window knows of the plugin's connections: absent, the window has no connection data. */
   readonly connections?: ConnectionsApi | undefined;
   /** Whether a user action is under way, as the window is told: inside one unless the test says otherwise. `'window'` gives the host no reading, so that it asks the window's own engine. */
@@ -147,7 +149,7 @@ function mount(options: MountOptions = {}) {
     },
   });
   const entries: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution }];
-  const plugins = changing(entries);
+  const plugins = changing(options.loading === true ? [{ id: 'acme', name: 'Acme plugin', phase: 'loading' }] : entries);
   // A window opened on a link has no session of its own: the link opens its first tab. Any other starts from a session with one tab, in no connection.
   const props: PluginHostProps = {
     plugins,
@@ -596,5 +598,40 @@ describe('the forwards the window counts (PF2)', () => {
       plugins.set([...entries, { id: 'beta', name: 'Beta plugin', phase: 'loading' }]);
     });
     await isFull(ports);
+  });
+});
+
+// A restored tab is drawn before its plugin has loaded, and a plugin can load again under a tab that stands: what the handle holds is what the plugin that runs NOW can do, never what was read while it did not.
+describe('the terminal member of a page\'s handle, around the load of its plugin', () => {
+  const loading: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme plugin', phase: 'loading' }];
+
+  it('is there once the plugin is ready, on a page that was drawn before it was', async () => {
+    const { seen, plugins, entries } = mount({ link: link('north'), connections: listing(known('north')).api, loading: true });
+    await act(async () => Promise.resolve());
+    act(() => {
+      plugins.set(entries);
+    });
+
+    expect((await handle(seen)).terminal).toBeDefined();
+    await waitFor(() => {
+      expect(seen.sidebar.at(-1)?.panel?.terminal).toBeDefined();
+    });
+  });
+
+  it('is that of the load that runs, after the plugin was loaded again under the page', async () => {
+    const { seen, plugins, entries } = mount({ link: link('north'), connections: listing(known('north')).api });
+    const first = (await handle(seen)).terminal;
+    expect(first).toBeDefined();
+    act(() => {
+      plugins.set(loading);
+    });
+    seen.page.length = 0;
+    act(() => {
+      plugins.set(entries.map((entry) => ({ ...entry })));
+    });
+
+    const next = (await handle(seen)).terminal;
+    expect(next).toBeDefined();
+    expect(next).not.toBe(first);
   });
 });

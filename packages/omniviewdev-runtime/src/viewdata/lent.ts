@@ -1,0 +1,62 @@
+import type { Binding, HandleBinding, LentBinding, ObjectBinding, ResourcesBinding } from './binding';
+import { lentLoaded, type LentPage, type LentReader } from './lentReader';
+import { failedState, ownState, type DataState } from './state';
+
+// A contributor's read of the plugin whose page it is on. The host says who reads and which page it is on (`LentReaderContext`, around a contributed view), and no entry that a plugin imports exports this module: what the plugin's code writes names a plugin, a type and a handle, and never a connection
+// or an address.
+
+/** What a lent binding comes to: the binding of the owner's data that the host is asked for, or why nothing is asked. */
+export type LentSelection =
+  | { readonly binding: Binding; readonly contributor: string; readonly connection: string; readonly refused?: undefined }
+  | { readonly refused: DataState; readonly binding?: undefined; readonly contributor?: undefined; readonly connection?: undefined };
+
+const members: Readonly<Record<LentBinding['source'], Readonly<Record<string, true>>>> = {
+  object: { of: true, source: true, handle: true },
+  resources: { of: true, source: true, type: true, scope: true, updates: true },
+};
+
+const notLentState: DataState = Object.freeze(ownState('denied', undefined, Object.freeze({ code: 'GRANT_DENIED', class: 'denied', message: 'This is not shared with this plugin.', reason: 'not_lent' })));
+
+const refusal = (message: string): LentSelection => ({ refused: Object.freeze(failedState('UNSUPPORTED', undefined, message)) });
+
+/** What the data of a binding (`dataOf`) that names `of` comes to for this reader. A member that a lent binding does not have is refused, and not left out: a connection that is named is never read as the page's. */
+export function lentSelection(asked: object, reader: LentReader): LentSelection {
+  const written = asked as Partial<Record<string, unknown>>;
+  const { of, source } = written;
+  if (typeof of !== 'string' || of === '' || (source !== 'object' && source !== 'resources')) {
+    return refusal('A lent binding names the plugin whose page this is (of), and reads an object or resources.');
+  }
+
+  const other = Object.keys(written).find((name) => !Object.hasOwn(members[source], name));
+  if (other !== undefined) {
+    return refusal(`A lent ${source} binding has no member ${JSON.stringify(other)}.`);
+  }
+
+  const page = reader.page === undefined ? undefined : JSON.parse(reader.page) as LentPage;
+  if (page === undefined) {
+    return refusal('This view is on no connection, so there is nothing of another plugin to read.');
+  }
+
+  // Said without a word about the other plugin: whether it exists or shares anything is not told.
+  if (of !== page.plugin) {
+    return { refused: notLentState };
+  }
+
+  const read = (binding: Binding): LentSelection => ({ binding, contributor: reader.contributor, connection: page.connection });
+  if (source === 'resources') {
+    const { type, scope, updates } = written as Extract<LentBinding, { source: 'resources' }>;
+    return read({ source, plugin: of, connection: page.connection, type, ...(scope === undefined ? {} : { scope }), ...(updates === undefined ? {} : { updates }) } satisfies ResourcesBinding);
+  }
+
+  // A handle that is written and names nothing is the author's mistake: it is not read as the page's own resource.
+  if (Object.hasOwn(written, 'handle')) {
+    const { handle } = written;
+    return typeof handle === 'string' && handle !== '' ? read({ source, plugin: of, handle } satisfies HandleBinding) : refusal('The handle of a lent object is the text that a row of linked carries.');
+  }
+
+  return page.reference === undefined
+    ? refusal('No resource is shown here: name one by the handle of a row, or read resources.')
+    : read({ source, plugin: of, subject: { route: { connection: page.connection }, reference: page.reference } } satisfies ObjectBinding);
+}
+
+lentLoaded.select = lentSelection;

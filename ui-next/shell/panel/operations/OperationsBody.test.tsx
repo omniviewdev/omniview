@@ -63,7 +63,7 @@ function mount(records: readonly ActivityRecordLike[] = [], options: { readonly 
         commits.phases.push(phase);
       }}
     >
-      <OperationsBody operations={operations} open={opener} />
+      <OperationsBody finding={() => null} operations={operations} open={opener} />
     </Profiler>
   );
   const wrap = (opener: OpenSubject) => (options.strict === true ? <StrictMode>{tree(opener)}</StrictMode> : tree(opener));
@@ -95,7 +95,7 @@ function mount(records: readonly ActivityRecordLike[] = [], options: { readonly 
 const COLUMNS = ['operation', 'state', 'progress', 'target', 'source', 'started', 'actions'] as const;
 type Column = (typeof COLUMNS)[number];
 
-const region = (): HTMLElement => screen.getByRole('region', { name: 'Operations' });
+const region = (): HTMLElement => screen.getByRole('region', { name: 'Activity' });
 
 /** The rows of the list, its header and its headings left out, as the names they show. */
 const titles = (): Array<string | null | undefined> => [...region().querySelectorAll('[data-run] > :first-child')].map((name) => name.textContent);
@@ -139,11 +139,11 @@ afterEach(() => {
 describe('with no operation', () => {
   it('says so, and lists the first one when it comes', () => {
     const { push } = mount();
-    expect(screen.getByText('No operations')).toBeInTheDocument();
+    expect(screen.getByText('No activity')).toBeInTheDocument();
     push([other('a', 'alert')]);
-    expect(screen.getByText('No operations')).toBeInTheDocument();
+    expect(screen.getByText('No activity')).toBeInTheDocument();
     push([task('t', { title: 'First' })]);
-    expect(screen.queryByText('No operations')).not.toBeInTheDocument();
+    expect(screen.queryByText('No activity')).not.toBeInTheDocument();
     expect(titles()).toEqual(['First']);
   });
 });
@@ -154,9 +154,9 @@ describe('when the activity service cannot be observed', () => {
   it('says so in place of "No operations" when the tool holds no row: its title and the feed\'s sentence, as an alert, and no table', () => {
     mount([], { error: SENTENCE });
     const alert = screen.getByRole('alert');
-    expect(within(alert).getByText('Couldn\'t read operations')).toBeInTheDocument();
+    expect(within(alert).getByText('Couldn\'t read activity')).toBeInTheDocument();
     expect(within(alert).getByText(SENTENCE)).toBeInTheDocument();
-    expect(screen.queryByText('No operations')).not.toBeInTheDocument();
+    expect(screen.queryByText('No activity')).not.toBeInTheDocument();
     expect(screen.queryByText('Operations you start and background work from plugins appear here.')).not.toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
@@ -164,7 +164,7 @@ describe('when the activity service cannot be observed', () => {
   it('is not an alert while the service can be observed: the empty state is a status', () => {
     mount([]);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('No operations');
+    expect(screen.getByRole('status')).toHaveTextContent('No activity');
   });
 
   it('says what the feed says, whatever the sentence is: nothing of it is the tool\'s', () => {
@@ -174,13 +174,13 @@ describe('when the activity service cannot be observed', () => {
 
   it('comes in place of the empty state when the service fails with no row, and goes back to it when the service can be observed again', () => {
     const { push } = mount([]);
-    expect(screen.getByText('No operations')).toBeInTheDocument();
+    expect(screen.getByText('No activity')).toBeInTheDocument();
     push([], SENTENCE);
-    expect(screen.queryByText('No operations')).not.toBeInTheDocument();
+    expect(screen.queryByText('No activity')).not.toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent(SENTENCE);
     push([]);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByText('No operations')).toBeInTheDocument();
+    expect(screen.getByText('No activity')).toBeInTheDocument();
   });
 
   it('keeps the rows listed when the service fails after it worked: a failed read is not the end of what the window saw', () => {
@@ -188,7 +188,7 @@ describe('when the activity service cannot be observed', () => {
     const { push } = mount(records);
     push(records, SENTENCE);
     expect(titles()).toEqual(['Reindexing the catalogue', 'Exporting the report']);
-    expect(screen.queryByText('No operations')).not.toBeInTheDocument();
+    expect(screen.queryByText('No activity')).not.toBeInTheDocument();
   });
 
   it('lists the rows of a window that mounted after the service failed, when the feed holds some', () => {
@@ -388,7 +388,7 @@ describe('what a person asks for', () => {
 
   it('is every word of the search, in the name, the place or the cause', async () => {
     const { user } = mount(some());
-    const field = screen.getByRole('searchbox', { name: 'Search operations' });
+    const field = screen.getByRole('searchbox', { name: 'Search activity' });
     await user.type(field, 'north ANSWER');
     expect(titles()).toEqual(['Restart web']);
     await user.type(field, ' zebra');
@@ -514,6 +514,20 @@ describe('a press', () => {
     expect(stop).not.toBeInTheDocument();
     expect(region.getByText('Stop…').closest('[aria-hidden="true"]')).not.toBeNull();
     expect(region.getByRole('button', { name: 'Retry' })).toHaveAccessibleDescription('a');
+  });
+
+  it('that only ends the watching says so, in the row and beside it, and is one press', async () => {
+    const run: ActivityRecordLike = { ...stoppable('a', 'running', 1), task: { state: 'running', cancellation: 'available', cancelEffect: 'detach' } };
+    const { push, operations, cancel, user } = mount([run]);
+    vi.spyOn(operations, 'askStop').mockResolvedValue(true);
+    expect(screen.getByRole('button', { name: 'Stop watching a' })).toBeInTheDocument();
+    await user.click(press('a'));
+    const region = within(screen.getByRole('region', { name: 'a' }));
+    await user.click(region.getByRole('button', { name: 'Stop watching' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(cancel).toHaveBeenCalledOnce();
+    push([{ ...run, unfollowed: true, finishedAt: run.createdAt, task: { state: 'cancelled', cancellation: 'acknowledged' } }]);
+    expect(region.getByText('Stop watching').closest('[aria-hidden="true"]'), 'its place is kept as wide').not.toBeNull();
   });
 });
 
@@ -1059,5 +1073,39 @@ describe('work of the window itself', () => {
     } finally {
       own.finish('failed');
     }
+  });
+});
+
+describe('an operation that a fix of a finding made', () => {
+  const origin = { kind: 'fix' as const, checkID: 'fixture/check', checkVersion: '1', findingID: 'f-1', fixID: 'scale' };
+  const of = (id: string, kind: 'fix' | 'rollback') => ({ ...task(id, { source: { pluginID: 'alpha', connectionID: 'c-1' } }), origin: { ...origin, kind } });
+  const feed = (records: readonly ActivityRecordLike[]) => {
+    const control = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined });
+    const operations = createOperations({ feed: control.feed, resolve: names().resolve });
+    operations.attach();
+    control.push(records);
+    return operations;
+  };
+
+  it('is marked in the list, and opens the finding from its run by the plugin, connection and id that the host recorded', async () => {
+    const finding = vi.fn((_of: { id: string }, close: () => void) => <button type="button" onClick={close}>Close the sheet</button>);
+    const open = vi.fn<OpenSubject>();
+    render(<OperationsBody operations={feed([of('a', 'fix'), of('b', 'rollback'), task('c')])} open={open} finding={finding} />);
+    const user = userEvent.setup();
+
+    const listed = screen.getByRole('button', { name: /Task a.*Fix/ });
+    expect(screen.getByRole('button', { name: /Task b.*Rollback/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /finding/ })).toBeNull();
+    await user.click(listed);
+    const opener = screen.getByRole('button', { name: 'Fix for a finding: Task a' });
+    await user.click(opener);
+
+    expect(finding).toHaveBeenCalledWith({ plugin: 'alpha', connection: 'c-1', id: 'f-1' }, expect.any(Function));
+    expect(open).not.toHaveBeenCalled();
+    expect(opener).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Close the sheet' }));
+    expect(screen.queryByRole('button', { name: 'Close the sheet' })).toBeNull();
+    // The run stays shown behind the sheet.
+    expect(opener).toBeInTheDocument();
   });
 });

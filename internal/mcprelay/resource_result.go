@@ -15,6 +15,8 @@ import (
 type ResourceRecord struct {
 	viewdata.HostRecord
 	Derived *derived.EntityFacts `json:"derived,omitempty"`
+	// LeftOut says, of a record of a list that is named alone, why its values are not here.
+	LeftOut string `json:"leftOut,omitempty"`
 }
 
 // describeRecords makes the records that leave for an agent: it pairs them with what the store derived of them, in one
@@ -81,7 +83,9 @@ type ResourceEventsResult struct {
 	Route     resourcev2.AccessRoute       `json:"route"`
 	Reference resourcev2.ResourceReference `json:"reference"`
 	Events    []resourcev2.ResourceEvent   `json:"events"`
-	Cut       *cutNotice                   `json:"cut,omitempty"`
+	// More says that the source has events that are not here.
+	More string     `json:"more,omitempty"`
+	Cut  *cutNotice `json:"cut,omitempty"`
 }
 
 type ResourceHealthResult struct {

@@ -918,3 +918,33 @@ describe('Sheet: the focus when it opens', () => {
     expect(document.activeElement).toBe(other);
   });
 });
+
+describe('a sheet that holds its top edge', () => {
+  it('keeps the frame where its top stands from then on, so that what it gains it gains downwards', () => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ top: 214 } as DOMRect);
+    const sheet = (holdTop: boolean) => <Sheet title="Scale" onClose={() => undefined} holdTop={holdTop}>Body</Sheet>;
+    const view = render(sheet(false));
+    const frame = () => document.querySelector<HTMLElement>('[data-ov-part="frame"]')!;
+    expect(frame().hasAttribute('data-ov-held')).toBe(false);
+    view.rerender(sheet(true));
+    expect([frame().hasAttribute('data-ov-held'), frame().style.marginBlockStart]).toEqual([true, '214px']);
+    vi.restoreAllMocks();
+  });
+
+  // The edge was measured in a window of another size: held there, the frame of a smaller one has its footer under the window.
+  it('takes the edge anew, from where the sheet is centred, when the window is resized', () => {
+    const top = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ top: 214 } as DOMRect);
+    const view = render(<Sheet title="Scale" onClose={() => undefined} holdTop>Body</Sheet>);
+    // Held is held until the sheet goes: a caller that no longer asks for it leaves a frame that still hangs from its edge.
+    view.rerender(<Sheet title="Scale" onClose={() => undefined} holdTop={false}>Body</Sheet>);
+    const frame = document.querySelector<HTMLElement>('[data-ov-part="frame"]')!;
+    top.mockImplementation(function measured(this: Element) {
+      // Held, it says where it hangs; let go, where it is centred.
+      const box: Partial<DOMRect> = { top: (this as HTMLElement).dataset.ovHeld === undefined ? 40 : 214 };
+      return box as DOMRect;
+    });
+    fireEvent(window, new Event('resize'));
+    expect([frame.hasAttribute('data-ov-held'), frame.style.marginBlockStart]).toEqual([true, '40px']);
+    vi.restoreAllMocks();
+  });
+});

@@ -22,6 +22,7 @@ const vendor = vi.hoisted(() => {
     }),
     setModel: vi.fn(),
     layout: vi.fn(),
+    trigger: vi.fn(),
     focus: vi.fn(),
     dispose: vi.fn(),
   };
@@ -42,7 +43,8 @@ vi.mock('./platform', () => ({
   waitForStyles: async () => undefined,
 }));
 vi.mock('./presentation', () => ({ createPresentation: vi.fn() }));
-vi.mock('./languages', () => ({ languageOf: vendor.languageOf, attachSurface: vendor.attachSurface }));
+vi.mock('./languages', () => ({ languageOf: vendor.languageOf }));
+vi.mock('./surfaces', () => ({ attachSurface: vendor.attachSurface }));
 
 function fakeLease(text: string) {
   return {
@@ -62,9 +64,10 @@ const props = (more: Partial<CodeEditorProps> = {}): CodeEditorProps => ({ uri: 
 function surface(input: CodeEditorProps, glyph?: Parameters<typeof createSource>[3]) {
   const lease = fakeLease(input.value);
   vendor.leases.push(lease);
-  const made = createSource(document.createElement('div'), {}, vi.fn(), glyph);
+  const container = document.createElement('div');
+  const made = createSource(container, {}, vi.fn(), glyph);
   made.update(input, true);
-  return { made, lease };
+  return { made, lease, container };
 }
 
 const options = () => vendor.widget.updateOptions.mock.calls.flatMap((call: Array<{ quickSuggestions?: unknown }>) => (call[0]?.quickSuggestions === undefined ? [] : [call[0]]));
@@ -214,6 +217,40 @@ describe('the completions of the source editor', () => {
     expect(options()).toHaveLength(1);
     made.update(props(), true);
     expect(options()).toEqual([expect.objectContaining({ acceptSuggestionOnEnter: 'smart' }), { quickSuggestions: false, acceptSuggestionOnEnter: 'on' }]);
+  });
+
+  it('marks no row where only what is chosen may be written, whoever offers it, and marks the first again after that', () => {
+    const { made } = surface(props({ language: 'yaml', suggestions: 'chosen' }));
+    expect(options()).toEqual([expect.objectContaining({ suggest: { selectionMode: 'never' }, quickSuggestions: { other: 'on', comments: 'off', strings: 'on' } })]);
+    made.update(props({ completion: () => [], suggestions: 'chosen' }), true);
+    expect(options()).toHaveLength(1);
+    vendor.actions.find(({ id }) => id === 'ov-editor-suggest')?.run();
+    expect(vendor.widget.trigger).toHaveBeenCalledWith('ov-editor', 'editor.action.triggerSuggest', { auto: true });
+    made.update(props({ completion: () => [], suggestions: 'first' }), true);
+    expect(options()[1]).toMatchObject({ suggest: { selectionMode: 'always' }, acceptSuggestionOnEnter: 'smart' });
+  });
+
+  it.each([
+    ['Macintosh', ['cursorDown', 'cursorUp', 'cursorPageDown', 'cursorPageUp', 'cursorBottom', 'cursorTop', 'scrollPageDown', 'scrollPageUp', 'cursorDown', 'cursorUp']],
+    ['X11; Linux', ['cursorDown', 'cursorUp', 'cursorPageDown', 'cursorPageUp', 'scrollLineDown', 'scrollLineUp', undefined, undefined]],
+  ])('leaves the keys that mark a row to the caret until the list is shown, on %s', (system, moves) => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(system);
+    vendor.actions.length = 0;
+    const { container } = surface(props({ language: 'yaml', suggestions: 'chosen' }));
+    const keys = vendor.actions.filter(({ id }) => id.startsWith('ov-editor-list-'));
+    const pressed = () => keys.map(({ run }) => {
+      vendor.widget.trigger.mockClear();
+      run();
+      return (vendor.widget.trigger.mock.calls as unknown[][])[0]?.[1];
+    });
+
+    expect(keys.every(({ precondition }) => precondition.includes('!suggestWidgetHasFocusedSuggestion'))).toBe(true);
+    const list = container.appendChild(document.createElement('div'));
+    list.className = 'suggest-widget';
+    expect(pressed()).toEqual(moves);
+    list.classList.add('visible');
+    expect(pressed()).toEqual(['selectNextSuggestion', 'selectPrevSuggestion', 'selectNextPageSuggestion', 'selectPrevPageSuggestion', 'selectNextSuggestion', 'selectPrevSuggestion', 'selectNextPageSuggestion', 'selectPrevPageSuggestion', 'selectNextSuggestion', 'selectPrevSuggestion'].slice(0, moves.length));
+    vi.restoreAllMocks();
   });
 });
 

@@ -477,6 +477,13 @@ export class HostSourceStatus {
      */
     "degraded"?: boolean;
 
+    /**
+     * Answers is the mark of the last refresh of the view's reader that this status answers (Service.Refresh): it is set on a verdict (following, finished, failed) that a view tells
+     * after the host has taken the refresh, and on no earlier one. A reader that waits for the answer of its refresh waits for a status that carries its mark or a later one.
+     * Like Degraded, only the status a view is told carries it; the status of a session never does.
+     */
+    "answers"?: number;
+
     /** Creates a new HostSourceStatus instance. */
     constructor($$source: Partial<HostSourceStatus> = {}) {
         if (!("state" in $$source)) {
@@ -514,7 +521,8 @@ export class HostSourceStatus {
 }
 
 /**
- * HostSourceViewReset says why a view is to be built again, or that it was closed.
+ * HostSourceViewReset says why a view is to be built again, or that it was closed. The reason "revoked" says that what a lent view told is no longer lent: its reader forgets it, and the event's
+ * state says why.
  */
 export class HostSourceViewReset {
     "reason": string;
@@ -579,6 +587,12 @@ export class OpenRequest {
      */
     "expectedProvider"?: string | null;
     "expectedAuthority"?: string | null;
+
+    /**
+     * Contributor names the plugin that reads what another plugin lends it, where the window opens the view for a contribution to that plugin's page. Empty is the reader's own binding.
+     * Only a list and an object are lent. The window says who the contributor is, as it says the plugin of a binding: it is what the lending is asked about, and no proof.
+     */
+    "contributor"?: string;
 
     /** Creates a new OpenRequest instance. */
     constructor($$source: Partial<OpenRequest> = {}) {

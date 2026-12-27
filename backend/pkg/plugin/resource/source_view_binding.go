@@ -41,17 +41,26 @@ func (a *ViewArm) Open(ctx context.Context, binding viewdata.Binding, reader vie
 	if reader.TargetID != "" && (reader.ExpectedProvider == nil || reader.ExpectedAuthority == nil) {
 		return viewdata.Opened{}, resourcev2.NewError("INVALID_REQUEST", "A request that names the label of a resolved target (\"targetId\") must give its \"expectedProvider\" and \"expectedAuthority\".")
 	}
+	var lent *lentRead
+	if reader.Contributor != "" {
+		var err error
+		if lent, err = a.c.lentReadOf(ctx, binding, reader.Contributor); err != nil {
+			return viewdata.Opened{}, lentError(err)
+		}
+	}
 	switch b := binding.(type) {
 	case viewdata.ResourcesBinding:
-		return a.openResources(ctx, b, reader)
+		opened, err := a.openResources(ctx, b, reader, lent)
+		return lentOpened(opened, err, lent)
 	case viewdata.ObjectBinding:
-		return a.openObject(ctx, b, reader)
+		opened, err := a.openObject(ctx, b, reader, lent)
+		return lentOpened(opened, err, lent)
 	case viewdata.GraphBinding, viewdata.ReadBinding, viewdata.SchemaBinding:
 	}
 	return viewdata.Opened{}, resourcev2.NewError("UNSUPPORTED", "Source sessions do not read the source of this binding.")
 }
 
-func (a *ViewArm) openResources(ctx context.Context, b viewdata.ResourcesBinding, reader viewdata.Reader) (viewdata.Opened, error) {
+func (a *ViewArm) openResources(ctx context.Context, b viewdata.ResourcesBinding, reader viewdata.Reader, lent *lentRead) (viewdata.Opened, error) {
 	resolved, err := a.c.ResolveTarget(ctx, b.Plugin, ResolveTargetRequest{
 		Route: resourcev2.AccessRoute{Connection: b.Connection}, Type: b.Type, Representation: b.Representation, Scope: b.Scope,
 	})
@@ -61,13 +70,13 @@ func (a *ViewArm) openResources(ctx context.Context, b viewdata.ResourcesBinding
 	// The key of the view is the key of the binding as resolved: a representation left empty, and a dimension left out, are the catalog's own words once resolved. Two bindings that
 	// the catalog reads as one target are of one key, as they read one session.
 	b.Representation, b.Scope = resolved.Target.Representation, resolved.Target.Scope
-	return a.open(ctx, b.Plugin, b, resolved, string(b.Updates), reader, false)
+	return a.open(ctx, b.Plugin, b, resolved, string(b.Updates), reader, false, lent)
 }
 
 // openObject reads the one record the reference names when the type declares the dimension that selects its id (a point read, admitted for that record alone), and the
 // collection that holds it otherwise, admitted for the whole collection: a selection-only dimension that the type does not declare so stays unrestricted, as an opaque id never
 // implies a selection.
-func (a *ViewArm) openObject(ctx context.Context, b viewdata.ObjectBinding, reader viewdata.Reader) (viewdata.Opened, error) {
+func (a *ViewArm) openObject(ctx context.Context, b viewdata.ObjectBinding, reader viewdata.Reader, lent *lentRead) (viewdata.Opened, error) {
 	if b.Subject.Part != nil {
 		return viewdata.Opened{}, resourcev2.NewError("UNSUPPORTED", "Binding field \"subject.part\" names a part of a resource, which the host does not read yet.")
 	}
@@ -88,7 +97,7 @@ func (a *ViewArm) openObject(ctx context.Context, b viewdata.ObjectBinding, read
 	if err != nil {
 		return viewdata.Opened{}, err
 	}
-	return a.open(ctx, b.Plugin, b, resolved, string(viewdata.UpdatesIfSupported), reader, point)
+	return a.open(ctx, b.Plugin, b, resolved, string(viewdata.UpdatesIfSupported), reader, point, lent)
 }
 
 // objectScope is the query scope that reads the object that address names, as the type's declared dimensions say it, and whether it is a point read. A type that declares the
@@ -335,7 +344,7 @@ func (o *sourceObject) selectChanges(touched map[string]*sourceMember) int {
 }
 
 // open opens the coordinator's view of the resolved target. The label of the records is the reader's own when it gave one, and the one the resolution made otherwise.
-func (a *ViewArm) open(ctx context.Context, pluginID string, binding viewdata.Binding, resolved ResolvedTarget, updates string, reader viewdata.Reader, point bool) (viewdata.Opened, error) {
+func (a *ViewArm) open(ctx context.Context, pluginID string, binding viewdata.Binding, resolved ResolvedTarget, updates string, reader viewdata.Reader, point bool, lent *lentRead) (viewdata.Opened, error) {
 	if reader.ExpectedProvider != nil && *reader.ExpectedProvider != resolved.Target.Provider ||
 		reader.ExpectedAuthority != nil && *reader.ExpectedAuthority != resolved.Target.Authority {
 		return viewdata.Opened{}, resourcev2.NewError("RESET_REQUIRED", "The resolved target is no longer current for this route.")
@@ -353,7 +362,33 @@ func (a *ViewArm) open(ctx context.Context, pluginID string, binding viewdata.Bi
 	if label == "" {
 		label = resolved.TargetID
 	}
-	return a.c.openView(ctx, pluginID, HostSourceViewRequest{TargetID: label, Target: resolved.Target, Updates: updates, binding: binding, projection: reader.Projection, point: point})
+	if lent != nil {
+		if err := lent.prime(ctx, a.c, resolved.Target.Representation); err != nil {
+			return viewdata.Opened{}, err
+		}
+	}
+	return a.c.openView(ctx, pluginID, HostSourceViewRequest{TargetID: label, Target: resolved.Target, Updates: updates, binding: binding, projection: reader.Projection, point: point, loaded: nil, lent: lent})
+}
+
+// lentOpened is what the window of a lent view is answered: a failure without the words of the owner's plugin, and a target that names no connection of the owner.
+func lentOpened(opened viewdata.Opened, err error, lent *lentRead) (viewdata.Opened, error) {
+	if lent == nil {
+		return opened, err
+	}
+	opened.Target.Route = resourcev2.AccessRoute{Connection: ""}
+	return opened, lentError(err)
+}
+
+// lentFailure is err as the window of the view of the id is told it: of a lent view, without the words of the owner's plugin.
+func (a *ViewArm) lentFailure(id string, err error) error {
+	sc := a.c.sources
+	sc.mu.Lock()
+	v := sc.views[id]
+	sc.mu.Unlock()
+	if v == nil || v.lent == nil {
+		return err
+	}
+	return lentError(err)
 }
 
 // pluginOf is the plugin whose session the view of the id reads, and false when the coordinator holds no such view.
@@ -374,16 +409,23 @@ func (a *ViewArm) Sync(ctx context.Context, id string) error {
 	if !ok {
 		return resourcev2.NewError("NOT_FOUND", "Source view not found.")
 	}
-	return a.c.syncView(ctx, pluginID, id)
+	return a.lentFailure(id, a.c.syncView(ctx, pluginID, id))
 }
 
 // Refresh reads the session of the view again, which tells every reader of the session its snapshot again, at most once in sourceRunRefreshInterval.
 func (a *ViewArm) Refresh(ctx context.Context, id string) error {
+	_, err := a.RefreshMarked(ctx, id)
+	return err
+}
+
+// RefreshMarked is Refresh that also answers the mark which the verdict of the read carries (viewdata.HostSourceStatus.Answers).
+func (a *ViewArm) RefreshMarked(ctx context.Context, id string) (uint64, error) {
 	pluginID, ok := a.pluginOf(id)
 	if !ok {
-		return resourcev2.NewError("NOT_FOUND", "Source view not found.")
+		return 0, resourcev2.NewError("NOT_FOUND", "Source view not found.")
 	}
-	return a.c.refreshViewFor(ctx, pluginID, id, true)
+	mark, err := a.c.refreshViewFor(ctx, pluginID, id, true)
+	return mark, a.lentFailure(id, err)
 }
 
 // Close closes the view. A view that is not the caller's, or does not exist, is no error and no effect.
@@ -401,7 +443,16 @@ func (a *ViewArm) Visible(ctx context.Context, id string, visible bool) error {
 	if !ok {
 		return resourcev2.NewError("NOT_FOUND", "Source view not found.")
 	}
-	return a.c.visibleView(ctx, pluginID, id, visible)
+	err := a.c.visibleView(ctx, pluginID, id, visible)
+	if err == nil {
+		sc := a.c.sources
+		sc.mu.Lock()
+		if v := sc.views[id]; v != nil && v.lent != nil {
+			v.lent.away.Store(!visible)
+		}
+		sc.mu.Unlock()
+	}
+	return err
 }
 
 // Pull answers the pull of a page of a browser: the events that the delivery of its window holds for the views it names.

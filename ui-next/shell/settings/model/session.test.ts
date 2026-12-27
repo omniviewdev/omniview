@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { committed, deferred, manualClock, SENTINEL, type ManualClock } from '../../core/fields/testing';
 import type { FieldState } from '../../core/fields';
+import { draftHold, heldDrafts } from '../../core/drafts';
 import { createSettingsSession, type ScopeSession, type SettingsSession } from './session';
 import { category, fakeHost, hostSnapshot, setting, type FakeHost } from './testing';
 import { HOST_SCOPE, type HostCommit, type HostSetting, type HostSnapshot, type SettingsClient } from './types';
@@ -105,6 +106,32 @@ describe('loading', () => {
     expect(fieldOf(session, 'editor.fontSize').value).toBe(20);
     expect(host.calls.snapshot).toBe(3);
     session.dispose();
+  });
+});
+
+// A value that was typed and not applied is nowhere but in the field: it is asked about before a quit.
+describe('a value that is typed and not applied', () => {
+  it('is held as a draft of the window until it is applied, put back or the session goes', async () => {
+    const held = () => heldDrafts().map((draft) => draft.title);
+    const provider = { id: 'provider', name: 'Provider', description: '', icon: '' };
+    const host = fakeHost();
+    host.plugin(provider, [setting('name', 'text', 'Name', '', 'original')]);
+    const clock = manualClock();
+    const session = createSettingsSession({ client: host.client, scheduler: clock.scheduler, draftHold });
+    await clock.flush();
+    const { form } = ready(session.plugins.getSnapshot().entries.find((entry) => entry.pluginId === provider.id)!.session);
+    expect(held()).toEqual([]);
+    form.setValue('name', 'typed');
+    expect(held()).toEqual(['Settings']);
+    form.revert('name');
+    expect(held()).toEqual([]);
+    form.setValue('name', 'typed');
+    await form.commit('name');
+    await clock.flush();
+    expect(held()).toEqual([]);
+    form.setValue('name', 'again');
+    session.dispose();
+    expect(held()).toEqual([]);
   });
 });
 

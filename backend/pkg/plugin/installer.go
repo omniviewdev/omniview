@@ -155,6 +155,9 @@ func (pm *pluginManager) installDevPluginFromPath(path string, review *localPlug
 	if err = pm.settleOwedBeforeInstall(pm.installBaseContext(), metadata.ID); err != nil {
 		return info, apperror.Internal(err, "Stored credentials of the plugin could not be erased").WithInstance(metadata.ID)
 	}
+	if err = pm.forgetBeforeFirstInstall(pm.installBaseContext(), metadata.ID); err != nil {
+		return info, apperror.Internal(err, earlierNotForgotten).WithInstance(metadata.ID)
+	}
 	// Linking over a plugin that runs replaces it, as an update does.
 	if pm.prepareReplace != nil {
 		release, endErr := pm.prepareReplace(pm.installBaseContext(), metadata.ID, "Link plugin", "link")
@@ -619,6 +622,7 @@ func (pm *pluginManager) installPluginVersionLocked(
 	pm.installLogger().Debugw(ctx, "installing plugin from downloaded archive", "pluginID", pluginID, "version", version)
 	meta, err = pm.installPluginArchive(ctx, tmpPath, pluginID, version, channel, verification, check)
 	if err != nil {
+		pm.rememberRefusal(ctx, pluginID, version, verification.digest, err)
 		pm.emitter.Emit(EventUpdateError, UpdateErrorPayload{PluginID: pluginID, Error: err.Error()})
 		return meta, err
 	}
@@ -643,6 +647,7 @@ func (pm *pluginManager) installAutomaticUpdate(ctx context.Context, pluginID, v
 		return meta, err
 	}
 	update.drop()
+	pm.rememberRefusal(ctx, pluginID, version, update.verification.digest, err)
 	if errors.Is(err, errPluginInUse) {
 		err = errPluginNeverIdle
 	}
@@ -744,6 +749,9 @@ func (pm *pluginManager) installPluginArchive(
 	}
 	if err = pm.settleOwedBeforeInstall(ctx, metadata.ID); err != nil {
 		return nil, apperror.Internal(err, "Stored credentials of the plugin could not be erased").WithInstance(metadata.ID)
+	}
+	if err = pm.forgetBeforeFirstInstall(ctx, metadata.ID); err != nil {
+		return nil, apperror.Internal(err, earlierNotForgotten).WithInstance(metadata.ID)
 	}
 
 	statePublished, err := pm.installArchiveCandidate(ctx, path, metadata, version, channel, verification, check)

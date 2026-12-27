@@ -41,3 +41,19 @@ void ovHoldUntilPainted(void *pointer) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, holdLimitMilliseconds * NSEC_PER_MSEC), dispatch_get_main_queue(), restore);
     }
 }
+
+// ovEndPathPanel runs on the native thread.
+void ovEndPathPanel(void *pointer) {
+    NSWindow *window = (__bridge NSWindow *)pointer;
+    NSWindow *sheet = window.attachedSheet;
+    // NSOpenPanel is one too. A sheet of another kind asks something else, and is left.
+    if (![sheet isKindOfClass:NSSavePanel.class]) return;
+    [(NSSavePanel *)sheet cancel:nil];
+    if (window.attachedSheet == sheet) [window endSheet:sheet returnCode:NSModalResponseCancel];
+}
+
+// ovPresent runs on the native thread.
+bool ovPresent(void *pointer) {
+    NSWindow *window = (__bridge NSWindow *)pointer;
+    return NSApp.hidden || window.visible || window.miniaturized;
+}

@@ -9,11 +9,14 @@ import { memoryStorage } from '../../shell/session/testing';
 import type { ConnectionVerbResultV1, ContributionV1, CustomPageContextV1, InspectRecordV1, SidebarContextV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../testing';
 import type { ConnectionsApi, StateRecord } from './connections/api';
+import type * as folderPicker from './folderPicker';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
 import { NO_ROUTE, type HostRoute } from './route';
 
 // jsdom makes no press that is a person's: each look is at a new one.
+const { pickFolder } = vi.hoisted(() => ({ pickFolder: vi.fn<(plugin: string, setting: string) => Promise<string>>() }));
+vi.mock('./folderPicker', async (original) => ({ ...(await original<typeof folderPicker>()), pickFolder }));
 vi.mock('./presses', () => {
   let presses = 0;
   return { countPresses: () => undefined, lastPress: () => {
@@ -695,6 +698,37 @@ describe('a plugin whose sidebar answers on its landing', () => {
   });
 });
 
+// A plugin with no hook has its declared entries, and on a page that is read in no connection those of them that need none.
+describe('a plugin with no sidebar hook on a page that is read in no connection', () => {
+  const sidebar: ContributionV1['sidebar'] = {
+    ...acme().sidebar,
+    nodes: [...acme().sidebar.nodes, { id: 'all', label: 'Everything', icon: 'server' }],
+  };
+  const tree = async () => within(await screen.findByRole('navigation', { name: 'Acme navigation' }));
+
+  it('draws the declared entries that need no connection, and no other', async () => {
+    const { user } = mount(entry(true, sidebar), { link: link(undefined) });
+    await heading();
+
+    const entries = await tree();
+    expect(entries.getAllByRole('treeitem').map((item) => item.textContent)).toEqual(['Everything']);
+    await user.click(entries.getByRole('treeitem', { name: 'Everything' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Acme all' })).toBeInTheDocument();
+    expect(entries.getByRole('treeitem', { name: 'Everything' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('shows them when its rail entry is pressed on another plugin\'s page', async () => {
+    const other: PluginEntry = { id: 'other', name: 'Other plugin', phase: 'ready', contribution: acme({ plugin: { name: 'Other' } }) };
+    const entries: readonly PluginEntry[] = [other, entry(true, sidebar)];
+    const { user } = mount(entry(true, sidebar), { plugins: { getSnapshot: () => entries, subscribe: () => () => undefined }, session: saved(['o', 'other', 'widgets', 'Widgets']) });
+
+    await user.click(await within(await screen.findByRole('group', { name: 'Plugins' })).findByRole('button', { name: 'Acme' }));
+
+    expect(await (await tree()).findByRole('treeitem', { name: 'Everything' })).toBeInTheDocument();
+    expect(faces()).toEqual(['Widgets']);
+  });
+});
+
 // A custom page changes its own parameters in place (KL7): `context.setParams`, a link, an entry of the sidebar, and Back and Forward all move the tab to the same page with other parameters, and the Body, with what it keeps in state, is the same one before and after.
 describe('a custom page that changes its own parameters', () => {
   const navigated = () => entry(true, { ...acme().sidebar, useNodes: useNavigator });
@@ -861,6 +895,21 @@ describe('a custom page that changes its own parameters', () => {
     });
     expect(await screen.findByRole('heading', { name: 'Acme all' })).toBeInTheDocument();
     expect(openSettingsWindow).toHaveBeenCalledExactlyOnceWith('/settings?section=plugins&plugin=acme');
+  });
+
+  it('asks for a folder for a setting of its own plugin, and not from a page that has left', async () => {
+    pickFolder.mockResolvedValue('added');
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const { user } = mount(navigated(), { link: { plugin: 'acme', page: 'settings', connection: NORTH, params: {} }, userActivation: () => true });
+    expect(await screen.findByText(`Connection: ${NORTH}`)).toBeInTheDocument();
+    const left = given.settings?.pickFolder;
+    expect(await left?.('folders')).toBe('added');
+    expect(pickFolder).toHaveBeenCalledExactlyOnceWith('acme', 'folders');
+
+    await user.click(screen.getByRole('link', { name: 'Show south' }));
+    expect(await screen.findByText(`Connection: ${SOUTH}`)).toBeInTheDocument();
+    expect(await left?.('folders')).toBe('failed');
+    expect(pickFolder).toHaveBeenCalledTimes(1);
   });
 
   it('opens an address outside the app through the host for a press, and not from a page that has left or while no press is under way', async () => {

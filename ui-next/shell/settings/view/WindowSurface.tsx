@@ -13,7 +13,7 @@ export type WindowSurfaceProps = {
   readonly page: PageMemory;
   /** Hides the window: Close, Escape and the close chord. The window is kept, not destroyed (`HideSettings`). */
   readonly onClose: () => void;
-  /** Counts up each time the host asks for a page: the body starts again on the page the memory names. */
+  /** Counts up each time the host asks for a page: the body goes to the page the memory names. */
   readonly request: number;
   /** False while the host has the window hidden: nothing is laid out or painted. */
   readonly visible: boolean;
@@ -40,7 +40,7 @@ export function WindowSurface({ session, page, onClose, request, visible }: Wind
       </div>
       <div className={styles.body}>
         <SettingsWindowShown value={visible}>
-          <Body key={request} session={session} page={page} headingLevel="h2" />
+          <Body request={request} session={session} page={page} headingLevel="h2" />
         </SettingsWindowShown>
       </div>
     </div>

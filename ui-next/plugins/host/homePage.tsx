@@ -1,11 +1,14 @@
 import { useMenu, type MenuItem } from '@omniviewdev/kit';
-import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { copyToClipboard, dispositionOf, platformOf, type ModifierEvent } from '../../shell';
 import type { OpenHow } from '../../shell/core/tabs';
 import type { ConnectionsState, HostConnections, RecentConnection } from './connections';
 import type { PluginSource } from './contributions';
+import type { OpenSubject } from '../../shell/panel/subject';
 import { Home, type HomeAnnouncement, type HomeConnectionRow, type HomeProps } from './Home';
 import { homeConnectionsOf, homeEntriesOf } from './homeModel';
+import type HomeResolved from './problems/HomeResolved';
+import type { HostProblems } from './problems/store';
 import { HOME_PAGE_ID, type HostPageDefinition, type HostPageProps } from './hostPages';
 
 // Home as a page of the host (HM1, HM2; ch16 S8, S9, S34: "Home is an ordinary tab and several may exist"): the same content the empty window shows (decision A17), in a tab. `HomeContent` is that one content: both draw it, so they
@@ -25,6 +28,16 @@ const NO_RECENTS = {
   getSnapshot: (): readonly RecentConnection[] => NO_USES,
 };
 
+/** What Home asks of the window's problems, to show what resolved. */
+export type HomeProblems = {
+  readonly host: HostProblems;
+  readonly open: OpenSubject;
+  /** Shows the Problems tool. */
+  readonly showProblems: () => void;
+};
+
+const unsubscribed = (): (() => void) => () => undefined;
+
 const PLATFORM = platformOf(navigator);
 
 /** Why Open is refused on a row whose start is under way: said on the item itself, where the person looks, and not by an item that does nothing. */
@@ -40,6 +53,8 @@ type HomeContentProps = {
   readonly empty: boolean;
   /** A plugin was chosen: its id, and the click or key that chose it. */
   readonly onOpenPlugin: HomeProps['onOpenPlugin'];
+  /** Absent: the window has no list of problems. */
+  readonly problems?: HomeProblems | undefined;
 };
 
 /**
@@ -51,7 +66,7 @@ type HomeContentProps = {
  *
  * THE HANDLERS ARE THE SAME BETWEEN RENDERS (`useCallback`), as Home's rows are drawn again when one changes (`Home.tsx`, WHAT IT COSTS).
  */
-export function HomeContent({ plugins, connections, empty, onOpenPlugin }: HomeContentProps) {
+export function HomeContent({ plugins, connections, empty, onOpenPlugin, problems }: HomeContentProps) {
   const entries = useSyncExternalStore(plugins.subscribe, plugins.getSnapshot);
   const source = connections?.store ?? NO_CONNECTIONS;
   const state = useSyncExternalStore(source.subscribe, source.getSnapshot);
@@ -59,6 +74,18 @@ export function HomeContent({ plugins, connections, empty, onOpenPlugin }: HomeC
   const used = useSyncExternalStore(lately.subscribe, lately.getSnapshot);
   const offered = useMemo(() => homeEntriesOf(entries), [entries]);
   const model = useMemo(() => homeConnectionsOf(entries, state.connections, used), [entries, state.connections, used]);
+  const host = problems?.host;
+  const some = useSyncExternalStore(host?.subscribe ?? unsubscribed, () => host?.getSnapshot().resolved);
+  // The section's code comes when there is something to say. One that does not arrive leaves Home as it is, and is asked for again.
+  const [Card, setCard] = useState<typeof HomeResolved>();
+  useEffect(() => {
+    if (some) {
+      import('./problems/HomeResolved').then((module) => {
+        const { default: card } = module;
+        setCard(() => card);
+      }).catch(() => undefined);
+    }
+  }, [some]);
   const [said, setSaid] = useState<HomeAnnouncement | undefined>(undefined);
 
   const go = useCallback(
@@ -73,6 +100,13 @@ export function HomeContent({ plugins, connections, empty, onOpenPlugin }: HomeC
     },
     [go],
   );
+  const signIn = useCallback((plugin: string, key: string): void => {
+    // A start never rejects: why it failed is what the row then says.
+    void connections?.store.startOver(plugin, key);
+  }, [connections]);
+  const cancel = useCallback((plugin: string, key: string): void => {
+    void connections?.store.cancel(plugin, key);
+  }, [connections]);
   const retry = useCallback((): void => {
     void connections?.store.refresh();
   }, [connections]);
@@ -133,13 +167,16 @@ export function HomeContent({ plugins, connections, empty, onOpenPlugin }: HomeC
       announcement={said}
       onOpenPlugin={onOpenPlugin}
       onOpenConnection={open}
+      onSignIn={signIn}
+      onCancel={cancel}
       onRetry={retry}
+      resolved={some && Card && <Card problems={problems!} />}
     />
   );
 }
 
-function HomePage({ plugins, connections, openPlugin }: HostPageProps) {
-  return <HomeContent plugins={plugins} connections={connections} empty={false} onOpenPlugin={openPlugin} />;
+function HomePage({ plugins, connections, openPlugin, problems }: HostPageProps) {
+  return <HomeContent plugins={plugins} connections={connections} empty={false} onOpenPlugin={openPlugin} problems={problems} />;
 }
 
 /** The Home page, registered with the window's host pages (`PluginHost.tsx`). */

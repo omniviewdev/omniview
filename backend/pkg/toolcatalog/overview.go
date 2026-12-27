@@ -49,13 +49,13 @@ func byEntries(kinds map[string]int) []OverviewKind {
 }
 
 // overviewOf counts the visible entries of s by plugin, lane, effect and resource kind, within its budget.
-func overviewOf(s *Snapshot, access Access) *Overview {
+func overviewOf(s *Snapshot, access Access, done <-chan struct{}) *Overview {
 	out := &Overview{
 		Plugins: []OverviewPlugin{}, Lanes: make(map[Lane]int), Effects: make(map[sdkaction.Effect]int), Kinds: []OverviewKind{},
 		Complete: false, Reading: false, Cut: false,
 	}
 	visible, unlistable := map[string]bool{}, false
-	view := access.view(visible)
+	view := until(done, access.view(visible))
 	plugins := map[string]bool{}
 	kinds := map[string]int{}
 	for _, entry := range s.Entries {

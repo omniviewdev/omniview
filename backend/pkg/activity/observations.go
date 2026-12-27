@@ -385,6 +385,24 @@ func (s *Service) mayStopLocked(v *storedRecord, cancel taskCancellation, princi
 		(cancel.allowed(v.NativeAction.isBatch(), principal, current) || byHost && s.offeredLocked(cancel, principal) && current())
 }
 
+// stopLeavesAllLocked says whether a stop keeps no work from being done: what the run started goes on by itself, and of a batch every member was sent. It is what
+// the host found when it started the run ([Service.StopLeavesWork]), so a run that it knows nothing of is one whose work a stop interrupts.
+func (s *Service) stopLeavesAllLocked(v *storedRecord) bool {
+	if !s.leaves[v.Record.ID] || v.NativeAction == nil {
+		return false
+	}
+	unsent := v.NativeAction.BatchSize
+	if unsent == 0 {
+		return true
+	}
+	for _, member := range s.state.Records {
+		if member.Record.ParentID == v.Record.ID && member.NativeAction != nil && member.NativeAction.BatchChild && member.Record.Task.State != stateStarting {
+			unsent--
+		}
+	}
+	return unsent == 0
+}
+
 // stoppable is the record that a window of the host may stop, before anybody is asked.
 func (s *Service) stoppable(id string, principal invocation.Principal, current func() bool) (Record, StopCaller, error) {
 	s.mu.Lock()
@@ -392,7 +410,8 @@ func (s *Service) stoppable(id string, principal invocation.Principal, current f
 	v, ok := s.state.Records[id]
 	cancel := s.cancellations[id]
 	by := StopCaller{
-		OfHost: s.hostWindows != nil && s.hostWindows.HostWindow(principal), Elsewhere: cancel.caller.Owner() != "" && !cancel.matchesWindow(principal),
+		OfHost: s.hostWindows != nil && s.hostWindows.HostWindow(principal), Elsewhere: cancel.ofHost || cancel.caller.Owner() != "" && !cancel.matchesWindow(principal),
+		Watching: ok && s.stopLeavesAllLocked(&v),
 	}
 	if !ok || !s.mayStopLocked(&v, cancel, principal, current, true) {
 		return Record{}, by, errCancellationUnavailable
@@ -469,7 +488,7 @@ func (s *Service) restoreFailedActionStop(id string) error {
 func (s *Service) withdrawActionStopLocked(v *storedRecord) {
 	id := v.Record.ID
 	cancel := s.cancellations[id]
-	s.cancellations[id] = taskCancellation{run: nil, caller: invocation.Principal{}, actionState: ""}
+	s.cancellations[id] = taskCancellation{run: nil, caller: invocation.Principal{}, actionState: "", ofHost: false}
 	if cancel.actionState != "" {
 		s.publishWithdrawnLocked(v)
 	}
@@ -479,14 +498,14 @@ func (c taskCancellation) matchesWindow(principal invocation.Principal) bool {
 	return c.caller.Owner() != "" && c.caller == principal && c.caller.WindowLifetime().Err() == nil
 }
 
-// offeredLocked says whether a window is shown the stop of a run that a window started: the one that started it, and every window of the host.
+// offeredLocked says whether a window is shown the stop of a run that a window or an agent started: the one that started it, and every window of the host.
 func (s *Service) offeredLocked(c taskCancellation, principal invocation.Principal) bool {
-	return c.matchesWindow(principal) || c.caller.Owner() != "" && s.hostWindows != nil && s.hostWindows.HostWindow(principal)
+	return c.matchesWindow(principal) || (c.ofHost || c.caller.Owner() != "") && s.hostWindows != nil && s.hostWindows.HostWindow(principal)
 }
 
 func (c taskCancellation) allowed(batch bool, principal invocation.Principal, current func() bool) bool {
 	if c.caller.Owner() == "" {
-		return current == nil || !batch
+		return !c.ofHost && (current == nil || !batch)
 	}
 	return current != nil && c.matchesWindow(principal) && current()
 }
@@ -560,6 +579,7 @@ func (s *Service) retire(owner string) error {
 		}
 		delete(s.cancellations, id)
 		delete(s.asking, id)
+		delete(s.turns, id)
 	}
 	return nil
 }

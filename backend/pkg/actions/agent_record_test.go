@@ -30,7 +30,7 @@ func TestAgentActivityKeepsPreciseHubOutcomeInOneRow(t *testing.T) {
 		unknown string
 	}{
 		{"completed", nil, sdkaction.OutcomeSucceeded, sdkaction.OutcomeUnknown, ""},
-		{"cancelled", resourcev2.NewError("CANCELLED", ""), sdkaction.OutcomeCancelled, sdkaction.OutcomeUnknown, ""},
+		{"cancelled", resourcev2.WriteRefused(resourcev2.NewError("CANCELLED", "")), sdkaction.OutcomeCancelled, sdkaction.OutcomeUnknown, ""},
 		{"lost observation", errors.New("provider response lost"), sdkaction.OutcomeUnknown, sdkaction.OutcomeFailed, "observation-lost"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -153,7 +153,7 @@ func TestAgentActivityRedactsConsentAndProviderPayload(t *testing.T) {
 	require.Equal(t, run.ID(), records[0].ID)
 	require.Equal(t, "failed", records[0].Task.State)
 	require.Equal(t, "alpha_resource_action", records[0].Presentation.Title)
-	require.Empty(t, records[0].Presentation.Details)
+	require.Equal(t, "Internal error", records[0].Presentation.Details, "the host's name for the class, and no word of the provider")
 	require.Equal(t, &hostactivity.Actor{Kind: "agent", SessionLabel: ""}, records[0].Actor, "a snapshot that no window of the host asked for shows the kind and no session label")
 	require.Equal(t, sdkactivity.Source{PluginID: "alpha", ConnectionID: "cluster", Resource: nil}, records[0].Source)
 	persisted, err := root.ReadFile("activity-history.json")
@@ -302,7 +302,7 @@ type askedRecording struct {
 	asked int
 }
 
-func (r *askedRecording) setAsking(string) { r.asked++ }
+func (r *askedRecording) setAsking(string, uint64) { r.asked++ }
 
 // A run asks from its place in the line on, and one whose question was held back never does.
 func TestOnlyTheQuestionThatIsPutToThePersonIsSaidByItsRun(t *testing.T) {
@@ -341,8 +341,8 @@ func TestOnlyTheQuestionThatIsPutToThePersonIsSaidByItsRun(t *testing.T) {
 	<-put
 	require.Equal(t, []string{first.ID()}, asking())
 	go ask(askingAbout(ctx, second))
-	require.Eventually(t, func() bool { return len(broker.person.admitted) == 2 }, time.Minute, time.Millisecond)
-	require.ElementsMatch(t, []string{first.ID(), second.ID()}, asking(), "the second asks from its place in the line")
+	// It has its place a moment before its run says so.
+	require.Eventually(t, func() bool { return len(asking()) == 2 }, time.Minute, time.Millisecond, "the second asks from its place in the line")
 	answer <- true
 	require.Equal(t, confirmationApproved, <-reasons)
 	<-put

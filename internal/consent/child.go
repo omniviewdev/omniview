@@ -202,12 +202,21 @@ func openConsentWindow(app *application.App, d *dialog) *application.WebviewWind
 	}
 	d.onRaise = func() {
 		application.InvokeAsync(func() {
-			if d.canShow() && view.IsVisible() {
-				view.Focus()
+			if view.IsVisible() {
+				d.bringForward(func() { offerClose(view, true) }, func() { view.Focus() })
 			}
 		})
 	}
 	view.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) { d.revoke() })
+	d.onDrawn = func() {
+		// Before the page is answered: a covered window has its size when the page waits for it to be painted.
+		application.InvokeSync(func() {
+			offerClose(view, false)
+			if d.canShow() && d.isCovered() {
+				d.given = placeWindow(app, view, d.placement(), d.contentHeight())
+			}
+		})
+	}
 	prepareNativeWindow(view, d)
 	go showConsentWhenReady(app, view, d)
 	return view
@@ -219,7 +228,7 @@ func openConsentWindow(app *application.App, d *dialog) *application.WebviewWind
 // close hook, the Deny button or Quit.
 func consentWindowOptions() application.WebviewWindowOptions {
 	options := application.WebviewWindowOptions{
-		Name: "action-consent", Title: "Omniview — Action Confirmation", URL: consentStartURL,
+		Name: "action-consent", Title: windowTitle, URL: consentStartURL,
 		Width: windowWidth, Height: windowHeight, MinWidth: windowMinWidth, MinHeight: windowMinHeight,
 		Hidden: true, AlwaysOnTop: true, DefaultContextMenuDisabled: true,
 		BackgroundColour:      application.NewRGB(backgroundRed, backgroundGreen, backgroundBlue),
@@ -264,20 +273,43 @@ func consentWindowsOptions() application.WindowsWindow {
 }
 
 // showConsentWhenReady shows the window only once its page has the prompt and
-// has drawn it, so nothing blank or half-styled ever flashes.
+// has drawn it, or painted it where the window can wait unseen on the screen, so
+// that nothing blank or half-styled ever flashes.
 func showConsentWhenReady(app *application.App, view *application.WebviewWindow, d *dialog) {
-	if !d.awaitRendered() {
+	var cover func()
+	if coversWindow {
+		cover = func() {
+			application.InvokeAsync(func() {
+				// The window that was uncovered meanwhile stays as it is.
+				if d.isCovered() {
+					view.SetTitle(d.title())
+					coverWindow(view)
+				}
+			})
+		}
+	}
+	if !d.awaitShowable(cover) {
 		return
 	}
 	application.InvokeAsync(func() {
 		// Recheck once queued to the main thread: a revoked document must
 		// not flash onto the screen after the window began to close.
 		if d.canShow() {
-			placeWindow(app, view, d.placement(), d.contentHeight())
+			d.given = placeWindow(app, view, d.placement(), d.contentHeight())
 			// No smaller than it is shown: its facts and its commands stay in view together.
 			view.SetMinSize(windowMinWidth, view.Bounds().Height)
-			view.Show()
-			view.Focus()
+			// A page that has not drawn has no Cancel: the window then has its own way to say no.
+			if !d.isDrawn() {
+				offerClose(view, true)
+			}
+			d.show(func() {
+				if coversWindow {
+					view.SetTitle(d.title())
+					uncoverWindow(view)
+				}
+				view.Show()
+				view.Focus()
+			})
 		}
 	})
 }
@@ -286,7 +318,7 @@ func showConsentWhenReady(app *application.App, view *application.WebviewWindow,
 // it over the host window that asked, so it is shown once, at its final size
 // and place. Without an anchor the window stays centered on the screen where it
 // was created, and without a reported height it keeps the default one.
-func placeWindow(app *application.App, view *application.WebviewWindow, anchor *application.Rect, content int) {
+func placeWindow(app *application.App, view *application.WebviewWindow, anchor *application.Rect, content int) givenSize {
 	frame := view.Bounds()
 	around := center(frame)
 	if anchor != nil {
@@ -307,22 +339,36 @@ func placeWindow(app *application.App, view *application.WebviewWindow, anchor *
 	case height != frame.Height:
 		view.Center()
 	}
+	return givenSize{width: frame.Width, height: height, before: frame.Height}
+}
+
+// givenSize is the size that the host gave the window, and the height it had before: some platforms still say that one for a moment.
+type givenSize struct{ width, height, before int }
+
+// byHand says that the window has another size than the host gave it, so a person sized it. A scaled screen can round by one.
+func (g givenSize) byHand(frame application.Rect) bool {
+	near := func(a, b int) bool { return a-b <= 1 && b-a <= 1 }
+	return !near(frame.Width, g.width) || !near(frame.Height, g.height) && !near(frame.Height, g.before)
 }
 
 // fitToContent resizes the shown window to the latest height its page asked
 // for, keeping its top edge where the user sees it. A window not shown yet takes
-// the height when it is shown.
+// the height when it is shown, and one that a person sized keeps its size.
 func fitToContent(app *application.App, view *application.WebviewWindow, d *dialog) {
 	content := d.contentHeight()
 	if content == 0 || !view.IsVisible() {
 		return
 	}
 	frame := view.Bounds()
+	if d.given.byHand(frame) {
+		return
+	}
 	top, height := fitted(frame.Y, content, workAreaAt(app, center(frame)))
 	if height == frame.Height && top == frame.Y {
 		return
 	}
 	view.SetSize(frame.Width, height)
+	d.given.height, d.given.before = height, frame.Height
 	// Platforms differ in which edge a resize keeps. The top is the one that stays.
 	view.SetPosition(frame.X, top)
 }

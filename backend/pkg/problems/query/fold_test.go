@@ -71,7 +71,7 @@ func TestTheProblemsOfOneOwnerAreOneRowAndCountOnce(t *testing.T) {
 	// The totals and the chips count problems, not rows.
 	assert.Equal(t, 9, answer.Total)
 	assert.Equal(t, []Count{{"error", 9}}, answer.Facets.Severity)
-	assert.Equal(t, 9, answer.Badge)
+	assert.Equal(t, 9, answer.Open)
 }
 
 func TestAFoldedRowIsOneRowOfAPageAndKeepsItsPlace(t *testing.T) {

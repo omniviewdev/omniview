@@ -408,9 +408,10 @@ func TestStreamAction_NormalizesTerminalFailureAfterReady(t *testing.T) {
 	require.Empty(t, emitter.WaitForEvent(t, "action/stream/"+id, 2*time.Second).Data)
 	event, err := ctrl.AttachStreamAction(testInvocationContext(), id)
 	require.NoError(t, err)
-	assert.Equal(t, sdkaction.EventError, event.Event.Type)
+	// An unclassified failure of a write says nothing of it.
+	assert.Equal(t, sdkaction.EventUnknown, event.Event.Type)
 	require.NotNil(t, event.Event.Error)
-	assert.Equal(t, "PROVIDER_ERROR", event.Event.Error.Code)
+	assert.Equal(t, "ACTIVITY_OBSERVATION_LOST", event.Event.Error.Code)
 	assert.NotContains(t, event.Event.Error.Error(), "secret")
 	assert.True(t, event.Terminal)
 }

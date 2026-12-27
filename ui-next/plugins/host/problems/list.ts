@@ -1,6 +1,6 @@
 import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import type { Row, SearchAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
-import { badgeOf, NOTHING, sameFixes, UNSEARCHED } from '../../../shell/panel/problems/model';
+import { NOTHING, sameFixes, UNSEARCHED } from '../../../shell/panel/problems/model';
 import { checkingLabel } from '../../../shell/panel/problems/tool';
 import type { Condition, FacetCount, Fixes, Problems, ProblemsSnapshot } from '../../../shell/panel/problems/types';
 import { conditionOfRow, sourceNameOf } from './condition';
@@ -37,7 +37,7 @@ export function createProblemsList(host: HostProblems): Problems {
     const connection = several && key !== '' ? host.nameOfConnection(plugin, key) : undefined;
     const opened = !member && row.group !== undefined && open.has(row.group);
     const said = JSON.stringify([
-      row.severity, row.label, row.title, name, row.targetName, row.state, row.stale, row.subject, row.source, row.key, row.group, row.members, row.typeName, row.labels?.owner, opened, connection,
+      row.severity, row.label, row.title, name, row.targetName, row.state, row.stale, row.subject, row.source, row.key, row.group, row.members, row.typeName, row.labels?.owner, opened, connection, row.fixable,
     ]);
     const fixes = row.source === 'alerts' && row.key.startsWith('alert:') ? host.offered().get(row.key.slice('alert:'.length)) : undefined;
     const id = member ? `member:${row.id}` : row.id;
@@ -98,7 +98,6 @@ export function createProblemsList(host: HostProblems): Problems {
     }
 
     made = next;
-    const badge = badgeOf(answer?.badge ?? 0, answer?.warnings ?? 0);
     const after: ProblemsSnapshot = {
       rows: unchanged(snapshot.rows, rows, sameRow),
       unsure: unchanged(snapshot.unsure, unsure, sameRow),
@@ -113,7 +112,10 @@ export function createProblemsList(host: HostProblems): Problems {
       failed,
       loaded: snapshot.loaded || answer !== undefined,
       checking: checkingNow(),
-      badge: JSON.stringify(badge) === JSON.stringify(snapshot.badge) ? snapshot.badge : badge,
+      putAway: answer?.putAway ?? 0,
+      open: answer?.open ?? 0,
+      notes: answer?.notes ?? 0,
+      off: unchanged(snapshot.off, (answer?.reads ?? []).filter((one) => one.off === true).map((one) => `${one.plugin}\n${one.connection}`), (a, b) => a === b),
     };
     if ((Object.keys(after) as Array<keyof ProblemsSnapshot>).every((member) => after[member] === snapshot[member])) {
       return;
@@ -157,6 +159,10 @@ export function createProblemsList(host: HostProblems): Problems {
         answered = asked;
         refusal = undefined;
         failed = false;
+        // Of a list that nobody looks at any more, the tab has asked for itself since.
+        if (listeners.size > 0) {
+          host.counted(found);
+        }
       } catch (error) {
         if (asked !== query || !current()) {
           return;
@@ -169,12 +175,14 @@ export function createProblemsList(host: HostProblems): Problems {
         }
 
         refusal = envelope.detail;
+        host.recount();
       }
 
       show();
     },
     () => {
       failed = true;
+      host.recount();
       show();
     },
   );
@@ -186,7 +194,7 @@ export function createProblemsList(host: HostProblems): Problems {
       if (unfollow === undefined) {
         unfollow = host.follow(() => {
           void read();
-        }, show);
+        }, show, () => answer !== undefined && refusal === undefined && !failed);
         // What was offered and named while nobody looked, and then what the host says now.
         show();
         void read();

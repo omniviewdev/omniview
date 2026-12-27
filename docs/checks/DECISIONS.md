@@ -366,10 +366,10 @@ C1 moved the pack format, the validator, the CEL profile and the evaluator into 
 | Follow-up | Where |
 | --- | --- |
 | Programs multiply by distinct fact declarations (8.5 KB each, about 100 MB at the limits): share the program and cache only the refusal and advice for each facts key | SDK |
-| The reason of an `explains` link keeps its placeholders unfilled | C7 |
+| A finding keeps the reasons of its `explains` filled, as its last firing gave them; the linker fills a link from them | C7 |
 | The pack decoder rounds `9007199254740993.0` | SDK |
 | `eval.Request.Fired` has no cap | SDK |
 | `FactReader` cannot say that an input is withheld | SDK |
-| The port answers no `related`, `history`, `findings` or `detector` binding; `sdk_parity_test.go` lists the fixtures that wait for one | C7 |
+| The port answers no `related`, `history`, `findings` or `detector` binding. A `related` binding that only `explains` names loads all the same: no evaluation reads it, `checks/causes` does, to link findings; `sdk_parity_test.go` lists the fixtures that wait for one | C7 |
 | `CoverageRow.Refused` has no surface yet | C4 |
 | Cross-check links (`eval.DeclaredLinks`) are not called by the host | C7 |

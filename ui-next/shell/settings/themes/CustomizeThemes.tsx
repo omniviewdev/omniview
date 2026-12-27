@@ -5,6 +5,7 @@ import * as ThemeService from '../../../../packages/omniviewdev-runtime/src/bind
 import { useThemePreview, type ThemePreview } from '../../../appearance';
 import { exportUserTheme, ThemeExportError } from '../../../themeExport';
 import { isNativeWindow } from '../../core/native';
+import { useHeldDraft } from '../../useHeldDraft';
 import { ThemePaletteEditor } from './ThemePaletteEditor';
 import { ThemeRoles } from './ThemeRoles';
 import { compileDraft, newFamily, type DraftEdits, type HexColor, type UserTheme } from './themeDraft';
@@ -106,7 +107,8 @@ function ThemeEditor({ base, catalog, onClose }: { readonly base: EffectiveTheme
 
       const next = (listed ?? []).map(asTheme);
       setRecords(next);
-      setDraft(startDraft(base, next));
+      // Read again when its hidden page is shown: what is being edited stays.
+      setDraft((current) => current ?? startDraft(base, next));
     }, (failure: unknown) => {
       if (active) {
         setError(errorMessage(failure, 'open'));
@@ -122,6 +124,8 @@ function ThemeEditor({ base, catalog, onClose }: { readonly base: EffectiveTheme
   const result = useMemo(() => family && variant ? compileDraft(family, variant.id, resolveParent) : undefined, [family, variant, resolveParent]);
   const definition = result?.ok ? result.definition : result?.draft;
   const dirty = draft !== undefined && (draft.family !== draft.original || draft.invalid.size > 0);
+  // A value that was typed and typed back is no change to ask about, though the draft is another object.
+  useHeldDraft(dirty && (draft.invalid.size > 0 || JSON.stringify(draft.family) !== JSON.stringify(draft.original)) ? `Theme ${draft.family.name}` : undefined);
   const busyReason = busy ? 'Wait for the theme operation to finish.' : undefined;
   const saveReason = busyReason ?? (!family ? 'Personal themes are not ready.' : family.name.trim() === '' ? 'Enter a theme name.'
     : draft?.invalid.size ? 'Correct or revert the invalid color fields.' : result && !result.ok ? 'Resolve this variant’s contrast or theme errors before saving.'

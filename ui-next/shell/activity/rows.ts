@@ -3,7 +3,7 @@ import { byNeed, type Folds, type Needs } from '../core/notices';
 import type { Operation, OperationsSnapshot } from '../panel/operations/types';
 import { rankOf } from './order';
 import { piled } from './piles';
-import { isOpenFailure, listed, nameOf, tally, windowWorkOf } from './model';
+import { isOpenFailure, isQuietRead, listed, nameOf, tally, windowWorkOf } from './model';
 
 /** The kinds of run a person can ask for. */
 export type Kind = 'all' | 'asks' | 'running' | 'failed' | 'unknown' | 'ended' | 'messages' | 'background';
@@ -35,11 +35,11 @@ export function headingOf(section: Section['section'], count: number): Section {
 }
 
 /** Work of the window itself, which nobody asked for. */
-const isBackground = (row: Operation): boolean => windowWorkOf(row) !== undefined;
+const isWindowWork = (row: Operation): boolean => windowWorkOf(row) !== undefined;
 
 const isKind = (row: Operation, kind: Kind): boolean => {
   // It is with the person's own only while it needs a look.
-  if (kind !== 'background' && isBackground(row) && !isOpenFailure(row)) {
+  if (kind !== 'background' && isWindowWork(row) && !isOpenFailure(row)) {
     return false;
   }
 
@@ -50,7 +50,7 @@ const isKind = (row: Operation, kind: Kind): boolean => {
 
   switch (kind) {
     case 'messages': return false;
-    case 'background': return isBackground(row);
+    case 'background': return isWindowWork(row) || isQuietRead(row);
     case 'all': return true;
     case 'asks': return row.active && row.asks === true;
     case 'running': return row.active && row.asks !== true;

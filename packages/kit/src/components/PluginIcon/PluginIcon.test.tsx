@@ -4,6 +4,7 @@ import { fireEvent, render } from '@testing-library/react';
 import { Profiler, type ComponentType } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { ThemeProvider } from '../../theme/ThemeProvider';
 import { STATUS_ROLES } from '../Status/roles';
 import { PluginIcon, type PluginIconProps, type PluginIconTone } from './PluginIcon';
 import * as examples from './PluginIcon.examples';
@@ -37,6 +38,43 @@ describe('PluginIcon', () => {
     expect(glyph?.getAttribute('data-ov-glyph')).toBe('package');
     expect(glyph?.getAttribute('data-ov-size')).toBe('20');
     expect(root.querySelectorAll('svg')).toHaveLength(1);
+  });
+
+  it('asks for a picture that has both schemes in the scheme of the theme, and leaves every other address as it is', () => {
+    const icons = (themeId: string) => (
+      <ThemeProvider themeId={themeId}>
+        <PluginIcon src="/_/plugins/example/icon?v=1&scheme=auto" fallback="package" />
+        <PluginIcon src="/_/plugins/plain/icon?v=2" fallback="package" />
+      </ThemeProvider>
+    );
+    const { container, rerender } = render(icons('light'));
+    const asked = () => [...container.querySelectorAll('img')].map((img) => img.getAttribute('src'));
+    expect(asked()).toEqual(['/_/plugins/example/icon?v=1&scheme=light', '/_/plugins/plain/icon?v=2']);
+    rerender(icons('void'));
+    expect(asked()).toEqual(['/_/plugins/example/icon?v=1&scheme=dark', '/_/plugins/plain/icon?v=2']);
+  });
+
+  it('draws the glyph for an image that is no text, under a theme as without one', () => {
+    const { container } = render(
+      <ThemeProvider themeId="light">
+        <PluginIcon src={4 as unknown as string} fallback="package" />
+      </ThemeProvider>,
+    );
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('package');
+  });
+
+  it('asks in the scheme of the document’s theme from outside the provider’s tree, as a menu’s layer is', () => {
+    const window = (themeId: string) => (
+      <>
+        <ThemeProvider themeId={themeId}>{null}</ThemeProvider>
+        <PluginIcon src="/_/plugins/example/icon?v=1&scheme=auto" fallback="package" />
+      </>
+    );
+    const { container, rerender } = render(window('light'));
+    expect(container.querySelector('img')?.getAttribute('src')).toBe('/_/plugins/example/icon?v=1&scheme=light');
+    rerender(window('void'));
+    expect(container.querySelector('img')?.getAttribute('src')).toBe('/_/plugins/example/icon?v=1&scheme=dark');
   });
 
   it('draws the plugin\'s own image in the box, decoded off the main thread, with no commit when it loads', () => {

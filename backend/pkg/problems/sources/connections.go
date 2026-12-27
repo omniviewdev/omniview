@@ -28,6 +28,8 @@ const (
 	readLimit   = 10 * time.Second
 	retryAfter  = time.Second
 	retryAtMost = time.Minute
+	// maxGone bounds the plugins that stopped by themselves and are remembered.
+	maxGone = 100
 	// maxDoublings keeps the pause from running past what a duration holds.
 	maxDoublings = 16
 
@@ -120,6 +122,9 @@ type ConnectionsConfig struct {
 	// States reads of one plugin what GetAllConnectionStates answers a window.
 	States     func(ctx context.Context, plugin string) ([]resource.ConnectionState, error)
 	PluginName func(plugin string) string
+	// TurnedOff says that the person turned the plugin off, whose connections are then left off and not lost, or that it
+	// is installed no more. It may be nil, and is asked with no lock held.
+	TurnedOff func(plugin string) (off, uninstalled bool)
 	// Read is told after each read that was published, so that what names connections can be worded again. It may be nil.
 	Read func()
 }
@@ -134,6 +139,8 @@ type Connections struct {
 	mu      sync.Mutex
 	listed  map[string][]string
 	plugins map[string]*readPlugin
+	// gone are the connections of the plugins that stopped by themselves, which the person may still turn off.
+	gone map[string][]string
 }
 
 // readPlugin is what was last read of one plugin, and where its next read stands.
@@ -145,13 +152,14 @@ type readPlugin struct {
 	retry    *time.Timer
 
 	records []problems.Record
+	// cooling are those that are well again or on their way, true for the ones that are well.
 	cooling map[string]bool
 	names   map[string]string
 }
 
 // NewConnections reads the connections now and after each Changed.
 func NewConnections(config ConnectionsConfig) *Connections {
-	c := &Connections{config: config, run: newRunner(), plugins: map[string]*readPlugin{}} //nolint:exhaustruct // Nothing has been read yet.
+	c := &Connections{config: config, run: newRunner(), plugins: map[string]*readPlugin{}, gone: map[string][]string{}} //nolint:exhaustruct // Nothing has been read yet.
 	c.run.serve(c.read)
 	return c
 }
@@ -201,11 +209,35 @@ func idKey(plugin, connection string) string {
 // read takes the list of the host and has each plugin of it read, one read of a plugin at a time.
 func (c *Connections) read(ctx context.Context) {
 	listed := c.config.Listed()
+	// Asked once of each plugin that lists nothing now, and not under the lock.
+	off, uninstalled := c.askTurnedOff(listed)
 	c.mu.Lock()
 	c.listed = listed
+	for plugin, ids := range c.gone {
+		switch {
+		case len(listed[plugin]) != 0 || uninstalled[plugin]:
+			delete(c.gone, plugin)
+		case off[plugin]:
+			for _, id := range ids {
+				c.config.Registry.Watching(plugin, id, problems.PluginOff, now())
+			}
+			delete(c.gone, plugin)
+		}
+	}
 	// A plugin with no connection listed, a stopped one among them, has no row.
 	for plugin, held := range c.plugins {
 		if len(listed[plugin]) == 0 {
+			// A plugin that stopped says nothing of what a person did with its connections: not read, and no more.
+			missing := problems.NotReadable
+			switch {
+			case off[plugin]:
+				missing = problems.PluginOff
+			case !uninstalled[plugin] && len(c.gone) < maxGone:
+				c.gone[plugin] = slices.Collect(maps.Keys(held.names))
+			}
+			for id := range held.names {
+				c.config.Registry.Watching(plugin, id, missing, now())
+			}
 			held.stop()
 			delete(c.plugins, plugin)
 		}
@@ -262,6 +294,7 @@ func (c *Connections) readPlugin(ctx context.Context, plugin string, held *readP
 		err    error
 	}
 	answered := make(chan answer, 1)
+	asked := now()
 	go func() {
 		states, err := c.config.States(limited, plugin)
 		answered <- answer{states, err}
@@ -273,14 +306,21 @@ func (c *Connections) readPlugin(ctx context.Context, plugin string, held *readP
 	case <-limited.Done():
 		got.err, late = limited.Err(), true
 	}
+	off := got.err == nil && slices.ContainsFunc(got.states, func(state resource.ConnectionState) bool {
+		return state.Readiness != types.ConnectionStatusConnected && !state.Held
+	}) && c.turnedOff(plugin)
 	c.mu.Lock()
 	current := c.plugins[plugin] == held
 	if current {
 		if got.err != nil {
 			held.failures++
+			for _, id := range c.listed[plugin] {
+				c.config.Registry.Watching(plugin, id, problems.NotReadable, asked)
+			}
 		} else {
 			held.failures = 0
 			held.take(c.config.PluginName(plugin), plugin, got.states)
+			c.watched(plugin, got.states, off, asked)
 		}
 		c.publish()
 	}
@@ -311,6 +351,55 @@ func (c *Connections) readPlugin(ctx context.Context, plugin string, held *readP
 	}
 }
 
+// askTurnedOff asks of each plugin that was read, or stopped by itself, and lists no connection now.
+func (c *Connections) askTurnedOff(listed map[string][]string) (map[string]bool, map[string]bool) {
+	off, uninstalled := map[string]bool{}, map[string]bool{}
+	if c.config.TurnedOff == nil {
+		return off, uninstalled
+	}
+	c.mu.Lock()
+	asked := slices.Concat(slices.Collect(maps.Keys(c.plugins)), slices.Collect(maps.Keys(c.gone)))
+	c.mu.Unlock()
+	for _, plugin := range asked {
+		if len(listed[plugin]) == 0 {
+			off[plugin], uninstalled[plugin] = c.config.TurnedOff(plugin)
+		}
+	}
+	return off, uninstalled
+}
+
+// turnedOff says that the person turned off a plugin whose states were just read. No lock is held.
+func (c *Connections) turnedOff(plugin string) bool {
+	if c.config.TurnedOff == nil {
+		return false
+	}
+	off, _ := c.config.TurnedOff(plugin)
+	return off
+}
+
+// watched tells the list which connections were read, before what was read of them is published. mu is held.
+func (c *Connections) watched(plugin string, states []resource.ConnectionState, off bool, asked time.Time) {
+	for i := range states {
+		missing := problems.NotConnected
+		switch {
+		case states[i].Readiness == types.ConnectionStatusConnected:
+			missing = problems.Watched
+		case states[i].Held:
+			// A person disconnected it (the controller's hold): that is no loss.
+			missing = problems.LeftOff
+		case off:
+			missing = problems.PluginOff
+		case states[i].Readiness == types.ConnectionStatusPending:
+			// While a start runs, what was chosen stands: how it ends says whether this is a loss.
+			missing = problems.NotReadable
+		}
+		c.config.Registry.Watching(plugin, states[i].Connection.ID, missing, asked)
+	}
+}
+
+// now is the wall clock, as the list reads it: a sleep of the machine moves it.
+func now() time.Time { return time.Now().Round(0) }
+
 // take words what a plugin answered.
 func (p *readPlugin) take(pluginName, plugin string, states []resource.ConnectionState) {
 	p.records, p.cooling, p.names = nil, map[string]bool{}, map[string]string{}
@@ -326,7 +415,7 @@ func (p *readPlugin) take(pluginName, plugin string, states []resource.Connectio
 		// One that is well again or on its way cools down; one that was stopped is gone.
 		switch state.Readiness { //nolint:exhaustive // Every other word is as a connection that is not connected.
 		case types.ConnectionStatusConnected, types.ConnectionStatusPending:
-			p.cooling[key] = true
+			p.cooling[key] = state.Readiness == types.ConnectionStatusConnected
 			continue
 		case types.ConnectionStatusFailed:
 		default:
@@ -365,7 +454,10 @@ func (c *Connections) publish() {
 		}
 	}
 	slices.SortFunc(records, func(a, b problems.Record) int { return strings.Compare(a.Key, b.Key) })
-	c.run.publish(c.config.Registry, sourceOf(ConnectionsSource), records, func(key string) bool { return cooling[key] })
+	c.run.publish(c.config.Registry, sourceOf(ConnectionsSource), records, func(key string) (bool, bool) {
+		connected, cools := cooling[key]
+		return cools, connected
+	})
 }
 
 // unread is the row of a plugin whose connections could not be read: what is not checked is said, and never reads as

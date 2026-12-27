@@ -9,6 +9,6 @@ import type { HostConnections } from './connections';
 /** A chunk that cannot be read leaves the card as it is: the way in is not the page. */
 const Gap = lazy(async (): Promise<typeof Window> => import('../../shell/data-sources-page/needs/window').catch(() => ({ default: ({ drawn }) => <>{drawn}</> })));
 
-export function sourceGapOf(plugin: string, connection: string | undefined, connections: HostConnections | undefined, tabs: TabsStore, tabId: TabId): ((section: DetailChartSection, drawn: ReactNode) => ReactNode) | undefined {
-  return connection === undefined || connections === undefined ? undefined : (section, drawn) => <Gap about={{ plugin, connection }} connections={connections.store} tabs={tabs} tabId={tabId} section={section} drawn={drawn} />;
+export function sourceGapOf(plugin: string, connection: string | undefined, connections: HostConnections | undefined, tabs: TabsStore, tabId: TabId): ((section: DetailChartSection, drawn: ReactNode, waited: boolean) => ReactNode) | undefined {
+  return connection === undefined || connections === undefined ? undefined : (section, drawn, waited) => <Gap about={{ plugin, connection }} connections={connections.store} tabs={tabs} tabId={tabId} section={section} drawn={drawn} waited={waited} />;
 }

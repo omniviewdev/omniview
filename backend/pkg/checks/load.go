@@ -35,6 +35,8 @@ func (l *library) load(plugin string, packs []check.Pack) []check.Issue {
 	issues = append(issues, unsupported(plugin, packs, l.kinds)...)
 	loaded, more := compile(plugin, packs, l.kinds)
 	issues = append(issues, more...)
+	loaded, more = readable(plugin, packs, loaded, l.kinds)
+	issues = append(issues, more...)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	previous := l.byPlugin[plugin]
@@ -93,14 +95,44 @@ func ownerOf(plugin string, c *check.Check) string {
 // the format to refuse.
 func computable(c *check.Check, kinds []check.Kind) bool {
 	answered := true
-	for _, binding := range c.Bind {
+	for name, binding := range c.Bind {
 		kind, ok := binding.Kind()
 		if !ok {
 			return true
 		}
-		answered = answered && slices.Contains(kinds, kind)
+		answered = answered && (slices.Contains(kinds, kind) || explaining(c, name, kind))
 	}
 	return answered
+}
+
+// explaining says that a binding is one that the explains of its check reach their findings by. No port answers it: the
+// linker reads it, where nothing else uses it (see readable).
+func explaining(c *check.Check, name string, kind check.Kind) bool {
+	return kind == check.KindRelated && slices.ContainsFunc(c.Explains, func(e check.Explain) bool { return e.Via == name })
+}
+
+// readable drops the checks of loaded that have a related binding in their verdict where the port answers none: whether
+// one does only the compiled check says.
+func readable(plugin string, packs []check.Pack, loaded []*eval.Check, kinds []check.Kind) ([]*eval.Check, []check.Issue) {
+	if slices.Contains(kinds, check.KindRelated) {
+		return loaded, nil
+	}
+	var issues []check.Issue
+	decides := func(read eval.Read) bool {
+		kind, _ := read.Binding.Kind()
+		return kind == check.KindRelated && !read.LinkOnly
+	}
+	kept := slices.DeleteFunc(loaded, func(c *eval.Check) bool {
+		if !slices.ContainsFunc(c.Reads(eval.Params{}), decides) {
+			return false
+		}
+		issues = append(issues, check.Issue{
+			Check: labelOf(plugin, packs, c.Data(), kinds), Field: "bind",
+			Message: "unsupported binding kind " + string(check.KindRelated), AuthorOnly: false,
+		})
+		return true
+	})
+	return kept, issues
 }
 
 // unsupported is the refusals of the checks that the engine cannot compute.
@@ -116,8 +148,8 @@ func unsupported(plugin string, packs []check.Pack, kinds []check.Kind) []check.
 				continue
 			}
 			refused := make(map[check.Kind]struct{})
-			for _, binding := range c.Bind {
-				if kind, _ := binding.Kind(); !slices.Contains(kinds, kind) {
+			for name, binding := range c.Bind {
+				if kind, _ := binding.Kind(); !slices.Contains(kinds, kind) && !explaining(c, name, kind) {
 					refused[kind] = struct{}{}
 				}
 			}

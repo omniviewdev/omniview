@@ -14,6 +14,7 @@ import (
 // The sentences of what a window is refused of its datasources.
 const (
 	sentenceNotConfirmed = "The change was not confirmed."
+	sentenceCancelled    = "Test cancelled."
 	sentenceSignInUnread = "Omniview could not read which sign-in this data source has, so it did not ask you. Try again."
 	sentenceTooSoon      = "Omniview did not ask: this was refused or not answered a moment ago. Wait a minute, then try again."
 	sentenceBusy         = "Another operation on this connection is running."
@@ -112,6 +113,8 @@ type saveRequest struct {
 	PluginID   string            `json:"pluginId"`
 	Connection string            `json:"connection"`
 	Datasource datasourceRequest `json:"datasource"`
+	// Front says that the call is the press of a button of the host's own form. Refusal does not read it.
+	Front bool `json:"front"`
 }
 
 type deleteRequest struct {
@@ -220,6 +223,7 @@ func (s *Service) SaveDatasource(ctx context.Context, request string) (*SaveAnsw
 	}
 	var ask signals.ConfigureRequest
 	ask.Save = in.Datasource.sdk()
+	call.front = s.front(ctx, call.caller, in.Front)
 	response, err := call.do(ctx, in.PluginID, in.Connection, ask)
 	if err != nil {
 		return nil, err
@@ -249,6 +253,7 @@ func (s *Service) TestDatasource(ctx context.Context, request string) (*TestAnsw
 	}
 	var ask signals.ConfigureRequest
 	ask.Test = in.Datasource.sdk()
+	call.front = s.front(ctx, call.caller, in.Front)
 	response, err := call.do(ctx, in.PluginID, in.Connection, ask)
 	if err != nil {
 		return nil, err
@@ -347,6 +352,8 @@ type datasourceCall struct {
 	caller  invocation.Principal
 	// current says whether the window is still the one that called, which the hub asks after the person has answered.
 	current func() error
+	// front is set where the call is taken as the press of the host's own form.
+	front bool
 }
 
 // datasources admits the window that calls, and then reads its request.
@@ -372,11 +379,23 @@ func (c *datasourceCall) do(ctx context.Context, plugin, connection string, requ
 	if told := c.service.config.Names; told != nil {
 		names = func(key access.Key) (string, string, error) { return told(ctx, key.Plugin, key.Connection) }
 	}
-	response, err := c.service.config.Hub.Configure(ctx, c.caller, hub.ConfigCall{Plugin: plugin, Request: request, Current: c.current, Names: names})
-	if err != nil {
+	response, err := c.service.config.Hub.Configure(ctx, c.caller, hub.ConfigCall{Plugin: plugin, Request: request, Current: c.current, Names: names, Front: c.front, Changed: c.service.changed(ctx)})
+	switch {
+	case err != nil && request.Test != nil:
+		return response, testError(err)
+	case err != nil:
 		return response, datasourceError(err)
 	}
 	return response, nil
+}
+
+// testError is [datasourceError] for a test, of which a no leaves no change unmade.
+func testError(err error) error {
+	// One that was not asked again so soon is a no of the same kind, and keeps its own sentence.
+	if errors.Is(err, hub.ErrNotConfirmed) && !errors.Is(err, hub.ErrAskedTooSoon) {
+		return sessionError(hub.ClassDenied, sentenceCancelled)
+	}
+	return datasourceError(err)
 }
 
 // datasourceError is a failure of the hub as a window is told it. What became of a save, a second operation and a person's no are told apart from their class.

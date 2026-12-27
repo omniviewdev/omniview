@@ -45,7 +45,8 @@ func (e *Engine) Reads(connection string) []Read {
 				continue
 			}
 			for _, read := range run.c.Reads(run.params) {
-				if read.Reason == "" {
+				// What only links findings is no part of a verdict: the linker reads it.
+				if read.Reason == "" && !read.LinkOnly {
 					reads = append(reads, Read{
 						Check: run.fc.ID, Type: ts.typ, Name: read.Name, Binding: read.Binding, Window: read.Window,
 					})

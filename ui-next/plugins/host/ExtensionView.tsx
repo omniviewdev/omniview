@@ -16,6 +16,7 @@ import { ContributorLinksContext, ExtensionAuthorityContext, type ContributorLin
 import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
 import { recordKey } from './extensionDiagnostics';
 import { linkedOfferOf, pluginOf } from './extensionDeclarations';
+import { LentReaderContext } from '../../../packages/omniviewdev-runtime/src/viewdata/lentReader';
 import { linkedFor, linkedTargetOf, type LinkedAnswer } from './extensionLinked';
 import { loadExtensionBody, EXTENSION_DEADLINE_MS, type ExtensionBody } from './extensionRoleLoader';
 
@@ -25,6 +26,8 @@ type Props = {
   readonly binding: ExtensionBinding | undefined;
   /** What the Body reads the graph through (`ViewProps`), made by the page for the view's contributor and held for as long as both are what they are. */
   readonly reads?: ViewGraphV2 | undefined;
+  /** The connection the view stands on, with the resource that the page shows where it shows one (a `LentPage`, as text): what its `useBinding` reads with `of`. */
+  readonly page?: string | undefined;
   /** Why the view is not here, where the host knows: said in place of the general advice. */
   readonly why?: string | undefined;
   /** What Retry does where the reason is one that the host can try again. */
@@ -236,7 +239,7 @@ export class ExtensionView extends Component<Props, State> {
 
     const { mount } = this.state;
     const live = mount && this.current(mount.visit.demand) ? mount.visit : null;
-    const { onBack, binding, placement, surface, reads, why, onReread } = this.props;
+    const { onBack, binding, placement, surface, reads, why, onReread, page } = this.props;
     const Body = mount?.Body;
     const linked = live ? linkedOfferOf(live.demand.binding.declaration) : undefined;
     const unavailable = (
@@ -246,17 +249,19 @@ export class ExtensionView extends Component<Props, State> {
     return (
       <section aria-label={live ? live.demand.binding.declaration.label : 'Extension view'} ref={this.region} tabIndex={-1}>
         {live && Body ? (
-          <PlacementBoundary placement={surface ?? 'detail-tab'} plugin={pluginOf(live.demand.binding.offer)} onError={this.failed} fallback={() => {
-            // Drawn while the DOM is still the Body's: if focus is inside it, the region takes the focus back once the Body is gone (`componentDidUpdate`).
-            this.recoverFocus ||= this.region.current?.contains(document.activeElement) === true;
-            return unavailable;
-          }}>
-            <Suspense key={live.demand.generation} fallback={<Loading visit={live} onTimeout={this.expire} onShown={this.rendered} />}>
-              <LiveBody authority={live.authority} demand={live.demand} onCommit={this.committed} body={linked
-                ? <LinkedBody authority={live.authority} demand={live.demand} offer={linked} reads={reads} Body={Body} />
-                : <Body input={live.demand.input} {...reads} />} />
-            </Suspense>
-          </PlacementBoundary>
+          <LentReaderContext.Provider value={{ contributor: pluginOf(live.demand.binding.offer), page }}>
+            <PlacementBoundary placement={surface ?? 'detail-tab'} plugin={pluginOf(live.demand.binding.offer)} onError={this.failed} fallback={() => {
+              // Drawn while the DOM is still the Body's: if focus is inside it, the region takes the focus back once the Body is gone (`componentDidUpdate`).
+              this.recoverFocus ||= this.region.current?.contains(document.activeElement) === true;
+              return unavailable;
+            }}>
+              <Suspense key={live.demand.generation} fallback={<Loading visit={live} onTimeout={this.expire} onShown={this.rendered} />}>
+                <LiveBody authority={live.authority} demand={live.demand} onCommit={this.committed} body={linked
+                  ? <LinkedBody authority={live.authority} demand={live.demand} offer={linked} reads={reads} Body={Body} />
+                  : <Body input={live.demand.input} {...reads} />} />
+              </Suspense>
+            </PlacementBoundary>
+          </LentReaderContext.Provider>
         ) : live ? <Loading key={live.demand.generation} visit={live} /> : unavailable}
       </section>
     );

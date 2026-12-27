@@ -1,9 +1,12 @@
 /** The classes of a failure that say that a server gave no answer: whatever else a connection failed on, its server answered or was never asked. */
 const SILENT = /^(UNAVAILABLE|TIMEOUT|CONNECTION_ERROR)$/;
 
+/** Whether the class of a failure says that nothing answered. */
+export const noAnswer = (code: string | undefined): boolean => SILENT.test(code ?? '');
+
 /** Whether a connection that failed with `code` is said not to answer: one that went silent since it worked, or a start that got no answer in time. A start that failed otherwise keeps its own words. */
 export function isSilent(code: string | undefined, since: number | undefined): boolean {
-  return SILENT.test(code ?? '') && (since !== undefined || code === 'TIMEOUT');
+  return noAnswer(code) && (since !== undefined || code === 'TIMEOUT');
 }
 
 /** When something happened (milliseconds since the epoch), in local time: hours of 24, with the date when it is not of today. */

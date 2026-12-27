@@ -141,7 +141,7 @@ describe('the Coverage tab', () => {
     const use = within(screen.getByRole('region', { name: 'Metrics for West' })).getByRole('button', { name: 'Use here' });
     expect(document.getElementById(use.getAttribute('aria-describedby')!)?.textContent).toBe('Main');
     await press(use);
-    expect(client.addBinding).toHaveBeenCalledWith({ plugin: 'beta', connection: 'b-2' }, { plugin: 'alpha', connection: 'default' }, 'ds-1', undefined);
+    expect(client.addBinding).toHaveBeenCalledWith({ plugin: 'beta', connection: 'b-2' }, { plugin: 'alpha', connection: 'default' }, 'ds-1', undefined, true);
     expect(cell('Metrics for West: Main')).toBeTruthy();
     await press(within(screen.getByRole('region', { name: 'Metrics for West' })).getByRole('button', { name: 'Open' }));
     expect(screen.getByRole('tab', { name: /^Sources/ }).getAttribute('aria-selected')).toBe('true');

@@ -1,16 +1,16 @@
-import { Button, Chip, DataView, IconButton, MissingValue, SearchField, menuTrigger, tip, useMenu, type DataTableColumn, type MenuSource } from '@omniviewdev/kit';
+import { type IconName, Button, Chip, DataView, IconButton, MissingValue, SearchField, menuTrigger, tip, useMenu, type DataTableColumn, type MenuSource } from '@omniviewdev/kit';
 import { createContext, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type FocusEvent, type ReactElement, type ReactNode } from 'react';
 import { HOST_SCOPES, useHostColumns } from '../../../page/columnLayout';
 import { PanelEmpty } from '../PanelEmpty';
 import type { OpenSubject } from '../subject';
 import { TargetCell } from '../TargetCell';
 import { ToolColumn } from '../ToolColumn';
-import { ConditionCell } from './ConditionCell';
-import { sameFixes, UNSEARCHED } from './model';
+import { ConditionCell, LineContext } from './ConditionCell';
+import { NOTES, sameFixes, UNSEARCHED } from './model';
 import styles from './Problems.module.css';
-import { PROBLEMS_EMPTY, PROBLEMS_EMPTY_ICON, OPEN_ICON } from './tool';
-import type { Condition, FacetCount, FindingRef, Problems, ProblemsSnapshot } from './types';
-import { DETAILS_ICON, detailsLabel, leftOutLabel, membersLabel, NO_CONNECTION, NO_MATCH, NO_PAGE, NO_TARGET, openLabel, problemCount, PROBLEM_NOUNS, PROBLEMS_LABEL, READ_FAILED, RETRY_LABEL, SEARCH_LABEL, UNSURE_LABEL } from './words';
+import { NOTHING_READ, PROBLEMS_EMPTY, connectionsRead, PROBLEMS_EMPTY_ICON, OPEN_ICON } from './tool';
+import type { Condition, Coverage, FacetCount, FindingRef, Problems, ProblemsSnapshot, Resolved } from './types';
+import { DETAILS_ICON, detailsLabel, FIX_ICON, fixLabel, leftOutLabel, membersLabel, MIXED_NOUNS, NO_CONNECTION, NO_MATCH, NO_PAGE, NO_TARGET, NOTE_NOUNS, NOTES_CHIP, openLabel, problemCount, PROBLEM_NOUNS, PROBLEMS_LABEL, READ_FAILED, RETRY_LABEL, SEARCH_LABEL, UNSURE_LABEL } from './words';
 
 // The body of the Problems tool (ch16 S121; the mock's shell-panel.js 2211-2238): the problems of now as one table, the Condition (a status of the severity, with the source's own word), the Source (the plugin),
 // the Target (what it is about, with the connection's glyph where it is about one), and its commands: Open and any available fixes. Above it, the search (the host's query language, sent as it is typed and judged by the
@@ -71,7 +71,11 @@ function DetailsButton({ condition }: { readonly condition: Condition }) {
     return null;
   }
 
-  return <IconButton icon={DETAILS_ICON} label={detailsLabel(condition)} variant="ghost" size="row" data-problem-command="details" data-problem={condition.key} onClick={() => details?.(condition)} />;
+  // A finding with a fix has one button all the same, which says that there is one.
+  const label = condition.fixable === true ? fixLabel(condition) : detailsLabel(condition);
+  return (
+    <IconButton icon={condition.fixable === true ? FIX_ICON : DETAILS_ICON} label={label} variant="ghost" size="row" data-problem-command="details" data-problem={condition.key} {...tip(label)} onClick={() => details?.(condition)} />
+  );
 }
 
 /** The button of a folded row, in the place of the Open of a row of one. */
@@ -152,9 +156,31 @@ function Facet({ problems, name, facet, query }: { readonly problems: Problems; 
   );
 }
 
+/** The search that the notes of a list took the place of, which outlives the tool's body. */
+const BEFORE_NOTES = new WeakMap<Problems, string>();
+
+/** The one chip of the notes, with how many are open: it lists them in the place of the search, and a second press goes back to that. */
+function NotesFacet({ problems, notes, query }: { readonly problems: Problems; readonly notes: number; readonly query: string }) {
+  const pressed = ` ${query} `.includes(' is:note ');
+  return (
+    <button type="button" tabIndex={0} className={styles.facet} aria-pressed={pressed} onClick={() => {
+      if (pressed) {
+        problems.search(BEFORE_NOTES.get(problems) ?? '');
+      } else {
+        BEFORE_NOTES.set(problems, query);
+        problems.search(NOTES);
+      }
+    }}>
+      <Chip size="small" tone="muted">{`${NOTES_CHIP} ${String(notes)}`}</Chip>
+    </button>
+  );
+}
+
 /** The search and what its matches can be narrowed by, and why the host would not run the text as it is. */
 function Search({ problems, snapshot }: { readonly problems: Problems; readonly snapshot: ProblemsSnapshot }) {
-  const { query, refusal, severities, categories, failed, rows, unsure } = snapshot;
+  const { query, refusal, severities, categories, failed, rows, unsure, notes } = snapshot;
+  // Also while it is pressed, so that there is a way back when the last note goes.
+  const noted = notes > 0 || ` ${query} `.includes(' is:note ');
   // Of an empty list that could not be read, the empty state says so.
   const stale = failed && (rows.length > 0 || unsure.length > 0);
   const [draft, setDraft] = useState(query);
@@ -170,7 +196,8 @@ function Search({ problems, snapshot }: { readonly problems: Problems; readonly 
       <SearchField label={SEARCH_LABEL} value={draft} invalid={refusal !== undefined} onValueChange={(value) => {
         setDraft(value); setAsked(value); problems.search(value); 
       }} />
-      {severities.map((facet) => <Facet key={facet.value} problems={problems} name="severity" facet={facet} query={query} />)}
+      {severities.map((facet) => (noted && facet.value === 'info' ? null : <Facet key={facet.value} problems={problems} name="severity" facet={facet} query={query} />))}
+      {noted ? <NotesFacet problems={problems} notes={notes} query={query} /> : null}
       {categories.map((facet) => <Facet key={facet.value} problems={problems} name="category" facet={facet} query={query} />)}
       <span role="status" className={styles.refusal}>{refusal ?? (stale ? READ_FAILED : '')}</span>
       {failed ? <Button size="compact" variant="secondary" onClick={problems.retry}>{RETRY_LABEL}</Button> : null}
@@ -207,7 +234,7 @@ function Unsure({ rows, total }: { readonly rows: readonly Condition[]; readonly
  * The columns, made once: a cell is a function of its row alone (the table renders a cell again only when its row changes), and `open` is reached through the context. The identity column is the Condition, the only flexible
  * one: it takes the room the three fixed columns leave (the mock's pinned column collapsed to 14 to 37 px). `text` is what the table measures to fit it, and `lead` the glyph and its gap before it (16 and 4 px).
  */
-const COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = [
+const COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = linesAside([
   { id: 'condition', header: 'Condition', fit: 'id', lead: 20, cell: (row) => <ConditionCell condition={row} />, text: (row) => row.label },
   {
     id: 'source',
@@ -228,11 +255,11 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = [
     cell: (row) => (row.target === undefined ? <MissingValue name={NO_TARGET} /> : <TargetCell name={row.target} subject={row.subject} />),
   },
   { id: 'open', header: 'Actions', hideHeader: true, fit: 'fixed', width: 48, cell: (row) => <FirstButton condition={row} /> },
-];
+]);
 
 const COMMAND_COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = [
   ...COLUMNS.slice(0, -1),
-  { id: 'open', header: 'Actions', hideHeader: true, fit: 'fixed', width: 72, cell: (row) => <ProblemCommands condition={row} /> },
+  ...linesAside([COLUMNS[0], { id: 'open', header: 'Actions', hideHeader: true, fit: 'fixed', width: 72, cell: (row) => <ProblemCommands condition={row} /> }]).slice(1),
 ];
 
 /** The columns while a row says which connection it is of: a column of its own, so that the name is read whole beside a long target. */
@@ -248,11 +275,20 @@ function withConnection(columns: ReadonlyArray<DataTableColumn<Condition>>): Rea
       </span>
     )),
   };
-  return [...columns.slice(0, 2), connection, ...columns.slice(2)];
+  return [...columns.slice(0, 2), ...linesAside([columns[0], connection]).slice(1), ...columns.slice(2)];
 }
 
 const NAMED_COLUMNS = withConnection(COLUMNS);
 const NAMED_COMMAND_COLUMNS = withConnection(COMMAND_COLUMNS);
+
+const NO_ROWS: readonly Condition[] = [];
+/** What a table with no list of what resolved reads. */
+const NOTHING_RESOLVED = { subscribe: (): (() => void) => () => undefined, getSnapshot: (): undefined => undefined };
+
+/** A row that is no problem fills the first column alone. */
+function linesAside(columns: ReadonlyArray<DataTableColumn<Condition>>): ReadonlyArray<DataTableColumn<Condition>> {
+  return columns.map((column, index) => (index === 0 ? column : { ...column, cell: (row: Condition): ReactNode => (row.line === undefined ? column.cell(row) : null) }));
+}
 
 const keyOf = (row: Condition): string => row.key;
 
@@ -279,12 +315,29 @@ type ProblemsBodyProps = {
   readonly open: OpenSubject;
   /** Draws the sheet of a row's finding: mounting is opening, and `close` takes it away. */
   readonly details: (condition: Condition, finding: FindingRef, close: () => void) => ReactNode;
+  /** What resolved. Absent: no group is drawn. */
+  readonly resolved?: Resolved | undefined;
+  /** How much is looked at. Absent: the window has no connections. */
+  readonly coverage?: Coverage | undefined;
 };
 
-export function ProblemsBody({ problems, open, details }: ProblemsBodyProps): ReactElement {
+export function ProblemsBody({ problems, open, details, resolved, coverage }: ProblemsBodyProps): ReactElement {
+  const unreadMenu = useMenu(() => (coverage?.unread ?? []).map(({ id, label, state, run }) => ({ kind: 'action' as const, id, label, metadata: state, disabled: run === undefined, onSelect: () => {
+    run?.();
+  } })));
   const snapshot = useSyncExternalStore(problems.subscribe, problems.getSnapshot);
-  const { rows, unsure, total, unsureTotal, leftOut, query, answered, failed, loaded, checking } = snapshot;
+  const { rows, unsure, total, unsureTotal, putAway, open: openTotal, severities, leftOut, query, answered, failed, loaded, checking } = snapshot;
+  const gone = useSyncExternalStore(resolved?.subscribe ?? NOTHING_RESOLVED.subscribe, resolved?.getSnapshot ?? NOTHING_RESOLVED.getSnapshot);
+  // What resolved is listed under the open ones, in the same table and the same scroll: of the whole list, so not beside a search.
+  // One that is open again, while what resolved was read before that, stands once: as open.
+  const all = query === '' ? (gone?.listed ?? NO_ROWS) : NO_ROWS;
+  const stillOpen = new Set(all.length === 0 ? [] : [...rows, ...unsure].map((row) => row.key));
+  const under = stillOpen.size === 0 ? all : all.filter((row) => !stillOpen.has(row.key));
+  // The columns are those of the open rows: they look the same with what resolved under them.
   const named = rows.some((row) => row.connection !== undefined);
+  const commands = rows.some((row) => (row.fixes?.length ?? 0) > 0 || row.finding !== undefined);
+  const shown = named ? under : under.map((row) => (row.connection === undefined || row.resolved === undefined ? row : { ...row, more: [row.more, row.connection].filter(Boolean).join(' \u00b7 ') }));
+  const listed = under.length === 0 ? rows : [...rows, ...shown];
   // The chooser knows the column of connections whether or not a row names one now.
   const columns = useHostColumns(HOST_SCOPES.problems, NAMED_COLUMNS, 'tools');
   const fixMenu = useMenu((key): MenuSource | undefined => {
@@ -368,6 +421,31 @@ export function ProblemsBody({ problems, open, details }: ProblemsBodyProps): Re
     </div>
   );
 
+  // Asked for from elsewhere: the table is scrolled until the head of the group is under its header.
+  const reveal = gone?.reveal === true && under.length > 0 && !columns.waiting;
+  useLayoutEffect(() => {
+    const region = reveal ? body.current?.querySelector<HTMLElement>('[data-ov-scroll-region]') : null;
+    if (region) {
+      region.scrollTop = rows.length * Math.max(region.querySelector<HTMLElement>('tbody tr[aria-rowindex]')?.offsetHeight ?? 0, 24);
+      resolved?.revealed();
+    }
+  }, [reveal, rows.length, resolved]);
+
+  // All of what resolved is of the whole list: a search that hides it is taken away.
+  const asked = gone?.reveal === true;
+  useLayoutEffect(() => {
+    if (asked && query !== '') {
+      problems.search('');
+    }
+  }, [asked, query, problems]);
+
+  // The foot counts out of all that is open, as the tab does. A search can also find what somebody put away, or notes, which are none of those: then it counts what it found, and says of notes that they are.
+  const found = total - unsureTotal;
+  // Of the evaluated matches, those of severity `info` are the notes.
+  const notesFound = severities.find((facet) => facet.value === 'info')?.count ?? 0;
+  const among = putAway > 0 || notesFound > 0 ? found : openTotal;
+  const nouns = notesFound === 0 ? PROBLEM_NOUNS : notesFound === found ? NOTE_NOUNS : MIXED_NOUNS;
+
   // Nothing is said before the first answer.
   if (!loaded && !failed) {
     return frame(null);
@@ -379,9 +457,15 @@ export function ProblemsBody({ problems, open, details }: ProblemsBodyProps): Re
       return null;
     }
 
+    // Over what resolved it is one line: the group keeps its room.
+    // With something beside it, or under it, it is one line.
+    const say = (icon: IconName, title: string, beside?: ReactNode): ReactNode => (under.length === 0 && beside === undefined
+      ? <PanelEmpty icon={icon} title={title} />
+      : <p className={styles.noneOpen} role="status">{title}{beside}</p>);
+
     // Not known comes first: what could not be evaluated is listed below it.
     if (checking !== undefined && query === '' && !failed) {
-      return <PanelEmpty icon="loader" title={checking} />;
+      return say('loader', checking);
     }
 
     // What could not be evaluated is listed below: neither sentence of emptiness stands beside it.
@@ -389,13 +473,41 @@ export function ProblemsBody({ problems, open, details }: ProblemsBodyProps): Re
       return null;
     }
 
+    const partly = coverage && coverage.read < coverage.total
+      ? <Button size="compact" variant="ghost" {...menuTrigger(unreadMenu)}>{connectionsRead(coverage.read, coverage.total)}</Button>
+      : undefined;
     if (query !== '') {
-      return <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={NO_MATCH} />;
+      return say(PROBLEMS_EMPTY_ICON, NO_MATCH, partly);
     }
 
-    return failed
-      ? <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={READ_FAILED} />
-      : <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={PROBLEMS_EMPTY} />;
+    if (failed) {
+      return say(PROBLEMS_EMPTY_ICON, READ_FAILED);
+    }
+
+    // Not known is never none: the sentence claims what was looked at, and says how much that was.
+    if (coverage?.pending === true) {
+      return coverage.retry === undefined ? null : say(PROBLEMS_EMPTY_ICON, READ_FAILED, <Button size="compact" variant="secondary" onClick={coverage.retry}>{RETRY_LABEL}</Button>);
+    }
+
+    if (coverage !== undefined && (coverage.failed || (coverage.read === 0 && coverage.total > 0))) {
+      return say(PROBLEMS_EMPTY_ICON, NOTHING_READ);
+    }
+
+    return say(PROBLEMS_EMPTY_ICON, PROBLEMS_EMPTY, partly);
+  };
+
+  const activate = (row: Condition, event: Parameters<OpenSubject>[1]): void => {
+    if (row.line !== undefined) {
+      if (row.line.open !== undefined) {
+        resolved?.toggle(row.key);
+      }
+    } else if (row.group !== undefined) {
+      problems.toggle(row.group.id);
+    } else if (row.finding !== undefined) {
+      showDetails(row);
+    } else if (row.subject !== undefined) {
+      open(row.subject, event);
+    }
   };
 
   // While the host's first read of the person's choices is out (at most `FIRST_READ_MS`) the table is not drawn: it is never drawn with the columns it declares and then moved.
@@ -404,40 +516,32 @@ export function ProblemsBody({ problems, open, details }: ProblemsBodyProps): Re
       <FixMenuContext value={fixMenu}>
         <DetailsContext value={showDetails}>
           <ToggleContext value={problems.toggle}>
-            {frame(
-              <div className={styles.view}>
-                <Search problems={problems} snapshot={snapshot} />
-                {nothing()}
-                {columns.waiting || rows.length === 0 ? null : (
-                  <DataView<Condition>
-                    label={PROBLEMS_LABEL}
-                    table={{
-                      rows,
-                      getRowKey: keyOf,
-                      columns: rows.some((row) => (row.fixes?.length ?? 0) > 0 || row.finding !== undefined)
-                        ? (named ? NAMED_COMMAND_COLUMNS : COMMAND_COLUMNS)
-                        : (named ? NAMED_COLUMNS : COLUMNS),
-                      layout: columns.layout,
-                      onLayoutChange: columns.onLayoutChange,
-                      lines: 1,
-                      rowsAreImmutable: true,
-                      onRowActivate: (row, event) => {
-                        if (row.group !== undefined) {
-                          problems.toggle(row.group.id);
-                        } else if (row.finding !== undefined) {
-                          showDetails(row);
-                        } else if (row.subject !== undefined) {
-                          open(row.subject, event);
-                        }
-                      },
-                    }}
-                    footer={{ shown: problemCount(rows), total: { kind: 'exact', value: total - unsureTotal }, noun: PROBLEM_NOUNS.one, plural: PROBLEM_NOUNS.other }}
-                  />
-                )}
-                <Unsure rows={unsure} total={unsureTotal} />
-                {leftOut > 0 ? <p className={styles.leftOut}>{leftOutLabel(leftOut)}</p> : null}
-              </div>,
-            )}
+            <LineContext value={resolved?.toggle ?? null}>
+              {frame(
+                <div className={styles.view}>
+                  <Search problems={problems} snapshot={snapshot} />
+                  {nothing()}
+                  {columns.waiting || listed.length === 0 ? null : (
+                    <DataView<Condition>
+                      label={PROBLEMS_LABEL}
+                      table={{
+                        rows: listed,
+                        getRowKey: keyOf,
+                        columns: commands ? (named ? NAMED_COMMAND_COLUMNS : COMMAND_COLUMNS) : (named ? NAMED_COLUMNS : COLUMNS),
+                        layout: columns.layout,
+                        onLayoutChange: columns.onLayoutChange,
+                        lines: 1,
+                        rowsAreImmutable: true,
+                        onRowActivate: activate,
+                      }}
+                      footer={{ shown: problemCount(rows), total: { kind: 'exact', value: among }, noun: nouns.one, plural: nouns.other }}
+                    />
+                  )}
+                  <Unsure rows={unsure} total={unsureTotal} />
+                  {leftOut > 0 ? <p className={styles.leftOut}>{leftOutLabel(leftOut)}</p> : null}
+                </div>,
+              )}
+            </LineContext>
           </ToggleContext>
           {opened?.finding === undefined ? null : details(opened, opened.finding, () => {
             setOpened(null);

@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/internal/bootstrap"
 	"github.com/omniviewdev/omniview/internal/devcontract"
@@ -43,7 +44,9 @@ type UpdateService struct {
 	listActiveWork func() []ActiveWork
 	// prepareEnd asks about the operations that a restart would cut off and stops them. An error means that the app must go on running; the
 	// returned function admits operations again when the restart did not happen.
-	prepareEnd        func(context.Context) (func(), error)
+	// listed is the active work of the last list given out, which a yes to restart despite it was about.
+	listed            []ActiveWork
+	prepareEnd        func(ctx context.Context, said actions.AlsoEnds) (func(), error)
 	modeChanged       chan struct{}
 	stopSubscriptions []func()
 	// emit and focusMain reach the windows.
@@ -453,6 +456,14 @@ func (s *UpdateService) Cancel() error {
 
 // ActiveWork lists the work that a restart would end.
 func (s *UpdateService) ActiveWork() []ActiveWork {
+	work := s.activeWork()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.listed = work
+	return work
+}
+
+func (s *UpdateService) activeWork() []ActiveWork {
 	if s.listActiveWork == nil {
 		return []ActiveWork{}
 	}
@@ -754,14 +765,19 @@ func (s *UpdateService) DeleteChannelData(channel, stateIdentity string) error {
 
 // Restart applies the prepared update. Active work blocks it unless the caller confirms.
 func (s *UpdateService) Restart(restartDespiteActiveWork bool) error {
-	if !restartDespiteActiveWork && len(s.ActiveWork()) > 0 {
+	if !restartDespiteActiveWork && len(s.activeWork()) > 0 {
 		return errActiveWorkBlocksRestart
 	}
 	if !s.flow.TryLock() {
 		return errUpdateOperationRunning
 	}
 	defer s.flow.Unlock()
+	var said actions.AlsoEnds
 	s.mu.Lock()
+	if restartDespiteActiveWork {
+		// The yes was to the list this host gave out: what was opened since is asked about.
+		said = namedIn(s.listed)
+	}
 	restarting, ready, switching, release := s.restarting, s.ready, s.switchTarget != "", s.available.release
 	gaveUp := s.gaveUp
 	s.mu.Unlock()
@@ -780,7 +796,7 @@ func (s *UpdateService) Restart(restartDespiteActiveWork bool) error {
 		if s.prepareEnd == nil {
 			return nil
 		}
-		allowed, endErr := s.prepareEnd(ctx)
+		allowed, endErr := s.prepareEnd(ctx, said)
 		if endErr != nil {
 			return apperror.ForResource(endErr, "")
 		}
@@ -927,6 +943,13 @@ func removeProfileContents(root *os.Root) error {
 
 // restartGivenUp is what a person is told after a declined restart: the updater starts no second one in this process.
 const restartGivenUp = "Quit and open Omniview to install the update"
+
+// replaces says that the update's helper runs: it waits for this process to end, swaps the app and starts the new one.
+func (s *UpdateService) replaces() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.helper
+}
 
 // abandonRestart gives up a restart whose swap helper is running and whose quit the person declined: the helper waits only so long for this
 // process to end, so the app goes on as before and what the restart held runs again. The update is installed after the app is opened again.

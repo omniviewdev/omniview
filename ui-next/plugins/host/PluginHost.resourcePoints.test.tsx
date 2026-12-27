@@ -53,6 +53,8 @@ const host = vi.hoisted(() => ({
   actions: [] as unknown[],
   /** While it is set, what the host answers waits for it. */
   gate: undefined as Promise<void> | undefined,
+  /** While it is set, every ask of the host fails. */
+  failing: false,
 }));
 vi.mock('@wailsio/runtime', async (original) => {
   const actual = await original<typeof Wails>();
@@ -77,6 +79,10 @@ vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/shown', () => ({
   askShown: async (...args: unknown[]) => {
     host.asks.push(args);
     await host.gate;
+    if (host.failing) {
+      throw new Error('discovery failed');
+    }
+
     const [, , key, , tests] = args as [string, string, string, number, ReadonlyArray<{ readonly label: string }>];
     // A label that starts with `no-` is one the resource does not have.
     return { labels: tests.map(({ label }) => (label.startsWith('no-') ? 'no' : host.label)), resource: host.held.get(key) ?? null };
@@ -232,6 +238,16 @@ async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly
   };
 
   let rows: readonly Row[] = ROWS;
+  let listState: ReturnType<ListPageV1<Row>['usePage']>['source']['state'] = { kind: 'ready' };
+  const sayList = (next: typeof listState) => {
+    act(() => {
+      listState = next;
+      for (const notify of listeners) {
+        notify();
+      }
+    });
+  };
+
   const leave = (name: string) => {
     act(() => {
       rows = rows.filter((row) => row.name !== name);
@@ -280,7 +296,8 @@ async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly
     usePage: (): ListPageViewV1<Row> => {
       notices = useNotices().store;
       const listed = useSyncExternalStore(subscribe, () => rows);
-      const source = useMemo(() => ({ state: { kind: 'ready' as const }, rows: listed, complete: true, refreshing: false, refresh: async () => undefined }), [listed]);
+      const state = useSyncExternalStore(subscribe, () => listState);
+      const source = useMemo(() => ({ state, rows: listed, complete: true, refreshing: false, refresh: async () => undefined }), [state, listed]);
       return { frame: { tab: { title: 'Items', icon: 'box' }, path: ['Owner', 'Items'] }, source, record: (row) => recordOfRow(row.name), typeTarget: { provider: 'acme', authority: 'saved', type: 'items', scope: [] } };
     },
   };
@@ -325,7 +342,7 @@ async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly
     });
   }
 
-  return { authority, tabs, show, say, arrive, leave, disconnect, notices: () => notices };
+  return { authority, tabs, show, say, arrive, leave, disconnect, sayList, notices: () => notices };
 }
 
 const tabNames = () => screen.getAllByRole('tab').filter((tab) => tab.closest('[data-page-slot]') !== null).map((tab) => tab.textContent);
@@ -355,6 +372,7 @@ afterAll(() => {
 beforeEach(async () => {
   provideKeymapBindings(window, (await memoryBindings()).bindings);
   host.held.clear();
+  host.failing = false;
   hold('first', 'Wheel');
   for (const row of ROWS) {
     hold(row.name);
@@ -644,40 +662,95 @@ describe('the host\'s points on the page of a resource', () => {
 });
 
 describe('the host\'s points on the rows of a list', () => {
-  it('asks the host of one row only when a person shows intent, and its items are told that row', async () => {
-    const { notices } = await mount('list');
-    await act(async () => undefined);
-    expect(host.asks).toEqual([]);
-    fireEvent.pointerOver(rowOf('row-7'));
+  it('has the plugins\' items in a row\'s menu at the first press: the drawn rows are read with the list', async () => {
+    await mount('list');
     await waitFor(() => {
-      expect(host.asks).toHaveLength(1);
+      expect(host.asks.map((ask) => ask[2])).toContain('key-row-3');
     });
-    expect(host.asks[0].slice(0, 3)).toEqual(['owner', 'west', 'key-row-7']);
     await act(async () => undefined);
-    openRow('row-7');
+    openRow('row-3');
     expect(menuNames()).toEqual(['Describe bolt', 'Show cog face', 'Purge cog', 'Describe cog']);
+    // Only the rows the table draws are read, not the list.
+    expect(host.asks.length).toBeLessThan(ROWS.length);
+  });
+  it('holds nothing of the rows of a list that may not be acted on, though its source still gives them', async () => {
+    const { sayList } = await mount('list');
+    await read('row-3');
+
+    sayList({ kind: 'failed', message: 'Access to Items denied' });
+
+    const keys = (calls: readonly unknown[][]) => [...new Set(calls.map((call) => call[2]))].sort();
+    await waitFor(() => {
+      expect(keys(host.released)).toEqual(keys(host.asks));
+    });
+  });
+
+  it('tells a contributor\'s item the row it was chosen on', async () => {
+    const { notices } = await mount('list');
+    await read('row-7');
+    expect(host.asks.find((ask) => ask[2] === 'key-row-7')?.slice(0, 3)).toEqual(['owner', 'west', 'key-row-7']);
+    openRow('row-7');
     await userEvent.click(screen.getByRole('menuitem', { name: 'Describe cog' }));
     await waitFor(() => {
       expect(told(notices())).toContainEqual(['cogs', 'About Held row-7 row-7']);
     });
   });
 
-  it('takes the focus of a row for intent, as the keyboard gives it', async () => {
+  it('asks nothing of the rows of a type that nothing offered at a row holds for', async () => {
+    const other = contributor('other', [{ id: 'tell', label: 'Describe other', kind: 'menu', protocol: 'host/resource-item@1', requests: [], action: { kind: 'info' } }],
+      [{ target: 'host/resource-item', offer: 'tell', when: [{ type: [{ provider: 'acme', type: 'others' }] }] }]);
+    const { leave } = await mount('list', [other]);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      // A row the table draws anew is what would be read next.
+      leave('row-0');
+      await act(async () => vi.advanceTimersByTimeAsync(1000));
+      expect(host.asks).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps a row whose read failed apart from one the host holds nothing of: its menu reads it again', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    host.failing = true;
     await mount('list');
-    act(() => {
-      screen.getByRole('button', { name: 'row-3' }).focus();
-    });
+    // Asked, and once more: then the row is left as not read.
     await waitFor(() => {
-      expect(host.asks.map((ask) => ask[2])).toEqual(['key-row-3']);
+      expect(host.asks.filter((ask) => ask[2] === 'key-row-3')).toHaveLength(2);
     });
     await act(async () => undefined);
-    fireEvent.contextMenu(screen.getByRole('button', { name: 'row-3' }));
-    expect(menuNames()).toContain('Describe cog');
+    host.failing = false;
+    openRow('row-3');
+    expect(menuNames()).toEqual(['Reading\u2026']);
+    await waitFor(() => {
+      expect(menuNames()).toEqual(['Describe bolt', 'Show cog face', 'Purge cog', 'Describe cog']);
+    });
+    expect(logged).toHaveBeenCalledWith('Failed to ask the labels of a resource', expect.any(Error));
+    logged.mockRestore();
+  });
+
+  it('says that a row could not be read where the read its menu asks for fails too', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    host.failing = true;
+    await mount('list');
+    await waitFor(() => {
+      expect(host.asks.filter((ask) => ask[2] === 'key-row-3')).toHaveLength(2);
+    });
+    await act(async () => undefined);
+    openRow('row-3');
+    await waitFor(() => {
+      expect(menuNames()).toEqual(['Could not be read']);
+    });
+    expect(screen.getByRole('menuitem', { name: 'Could not be read' }).getAttribute('aria-disabled')).toBe('true');
+    expect(host.asks.filter((ask) => ask[2] === 'key-row-3').length).toBeGreaterThan(2);
+    expect(logged).toHaveBeenCalledWith('Failed to ask the labels of a resource', expect.any(Error));
+    logged.mockRestore();
   });
 
   it('takes the open menu with what the host holds no more', async () => {
     await mount('list');
-    await rest('row-2');
+    await read('row-2');
     openRow('row-2');
     expect(menuNames()).toContain('Describe cog');
     host.held.delete('key-row-2');
@@ -689,11 +762,7 @@ describe('the host\'s points on the rows of a list', () => {
 
   it('opens a row\'s own page with the contributor\'s tab selected', async () => {
     const { tabs } = await mount('list');
-    fireEvent.pointerOver(rowOf('row-5'));
-    await waitFor(() => {
-      expect(host.asks).toHaveLength(1);
-    });
-    await act(async () => undefined);
+    await read('row-5');
     openRow('row-5');
     await userEvent.click(screen.getByRole('menuitem', { name: 'Show cog face' }));
     expect(await screen.findByRole('tab', { name: 'Cog face', selected: true })).toBeTruthy();
@@ -702,9 +771,8 @@ describe('the host\'s points on the rows of a list', () => {
   });
 });
 
-/** Waits past the rest a pointer takes on a row before it is asked about. */
-const rest = async (name: string) => {
-  fireEvent.pointerOver(rowOf(name));
+/** Waits until the host has been asked about a row the table draws, and its answer is in. */
+const read = async (name: string) => {
   await waitFor(() => {
     expect(host.asks.map((ask) => ask[2])).toContain(`key-${name}`);
   });
@@ -716,7 +784,7 @@ const item = (name: string) => screen.getByRole('menuitem', { name });
 describe('an item that opens a tab, on a page that is not yet complete', () => {
   it('selects the tab when the record of the page comes after the page, and says nothing before', async () => {
     const { arrive, notices } = await mount('list', [cogs, bolts], { late: true });
-    await rest('row-5');
+    await read('row-5');
     openRow('row-5');
     await userEvent.click(item('Show cog face'));
     await screen.findByText('Owner overview');
@@ -729,16 +797,17 @@ describe('an item that opens a tab, on a page that is not yet complete', () => {
 
   it('selects the tab when the host answers of the record after the page is drawn, and says nothing before', async () => {
     const { arrive, notices } = await mount('list', [cogs, bolts], { late: true });
-    await rest('row-5');
+    await read('row-5');
     openRow('row-5');
     await userEvent.click(item('Show cog face'));
     await screen.findByText('Owner overview');
     // The list and its row are gone: the page asks anew when its record comes, and the answer waits.
     const { promise, resolve } = Promise.withResolvers<void>();
     host.gate = promise;
+    host.asks.length = 0;
     arrive();
     await waitFor(() => {
-      expect(host.asks).toHaveLength(2);
+      expect(host.asks.map((ask) => ask[2])).toContain('key-row-5');
     });
     expect(told(notices())).toEqual([]);
     await act(async () => {
@@ -764,6 +833,16 @@ const ACTIONS = [{ id: 'restart', label: 'Restart', description: '', icon: '', s
 const GUARDED = [{ ...ACTIONS[0], availability: { provider: { operation: 'restart', resource: 'items' } } }];
 
 describe('a tab from another plugin', () => {
+  it('shows whose it is by the plugin\'s mark, the image it declares also where it has no page; the page\'s own tabs have none', async () => {
+    await mount('detail', [cogs, { ...bolts, mark: { image: '/assets/bolts/icon.svg' } }], { others: [{ id: 'cogs', phase: 'ready', name: 'Cog Works', contribution: acme({ rail: { label: 'Cog Works', icon: 'server' } }), generation: 'cogs-life' }] });
+    const mark = (name: string) => screen.getByRole('tab', { name }).querySelector('[data-ov-size="16"]');
+    await screen.findByRole('tab', { name: 'Bolt face' });
+    expect(mark('Bolt face')?.querySelector('img')?.getAttribute('src')).toBe('/assets/bolts/icon.svg');
+    // Cog Works is listed in the rail: its mark is the rail's.
+    expect(mark('Cog face')?.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('server');
+    expect(screen.getByRole('tab', { name: 'Overview' }).querySelector('[data-ov-size]')).toBeNull();
+  });
+
   it('says whose it is, by the name the window has for the plugin, in its tip and its description; the page\'s own tabs say nothing', async () => {
     await mount('detail', [cogs, bolts], { others: [{ id: 'cogs', phase: 'ready', name: 'Cog Works', contribution: acme({ plugin: { ...acme().plugin, name: 'Signed as another' } }), generation: 'cogs-life' }] });
     const tab = await screen.findByRole('tab', { name: 'Cog face' });
@@ -777,15 +856,8 @@ describe('a tab from another plugin', () => {
 describe('a row menu that opens before the host has answered', () => {
   it('has one row that says it is reading, and then the plugins\' items in the same menu with the focus where it was', async () => {
     host.actions = ACTIONS;
-    await mount('list');
-    // Reads the actions of the type, so that the next menu has them from the start.
-    await rest('row-1');
-    openRow('row-1');
-    await waitFor(() => {
-      expect(menuNames()).toContain('Drain');
-    });
-    await userEvent.keyboard('{Escape}');
     const answer = holdAnswers();
+    await mount('list');
     openRow('row-3');
     expect(menuNames()).toEqual(['Restart', 'Drain', 'Reading…']);
     expect(item('Reading…').getAttribute('aria-disabled')).toBe('true');
@@ -802,12 +874,12 @@ describe('a row menu that opens before the host has answered', () => {
   });
 
   it('asks of the row when it opens, and its items are told that row', async () => {
-    const { notices } = await mount('list');
     const answer = holdAnswers();
+    const { notices } = await mount('list');
     openRow('row-7');
     expect(menuNames()).toEqual(['Reading…']);
     await waitFor(() => {
-      expect(host.asks.map((ask) => ask[2])).toEqual(['key-row-7']);
+      expect(host.asks.map((ask) => ask[2])).toContain('key-row-7');
     });
     await answer();
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Describe cog' }));
@@ -817,9 +889,9 @@ describe('a row menu that opens before the host has answered', () => {
   });
 
   it('leaves a menu of that row with the list\'s own Copy alone when the host holds nothing of it', async () => {
-    await mount('list');
     host.held.delete('key-row-2');
     const answer = holdAnswers();
+    await mount('list');
     openRow('row-2');
     expect(menuNames()).toEqual(['Reading…']);
     await answer();
@@ -830,15 +902,9 @@ describe('a row menu that opens before the host has answered', () => {
 
   it('takes the row away and keeps the menu when there is nothing to add', async () => {
     host.actions = ACTIONS;
-    await mount('list');
-    await rest('row-1');
-    openRow('row-1');
-    await waitFor(() => {
-      expect(menuNames()).toContain('Drain');
-    });
-    await userEvent.keyboard('{Escape}');
     host.held.delete('key-row-2');
     const answer = holdAnswers();
+    await mount('list');
     openRow('row-2');
     expect(menuNames()).toEqual(['Restart', 'Drain', 'Reading…']);
     await answer();
@@ -851,19 +917,13 @@ describe('a row menu that opens before the host has answered', () => {
 describe('a row menu that the host is slow or unable to fill', () => {
   it('draws what comes to a menu that opened upward above the owner\'s actions, so that those do not move', async () => {
     host.actions = ACTIONS;
+    const answer = holdAnswers();
     await mount('list');
-    await rest('row-1');
-    openRow('row-1');
-    await waitFor(() => {
-      expect(menuNames()).toContain('Drain');
-    });
-    await userEvent.keyboard('{Escape}');
     vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(800);
     vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(600);
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function measure(this: Element) {
       return this.getAttribute('role') === 'menu' ? new DOMRect(0, 0, 200, 24 * this.querySelectorAll('[role="menuitem"]').length) : new DOMRect(0, 0, 200, 24);
     });
-    const answer = holdAnswers();
     fireEvent.contextMenu(rowOf('row-3'), { button: 2, clientX: 40, clientY: 590 });
     expect(menuNames()).toEqual(['Reading…', 'Restart', 'Drain']);
     await answer();
@@ -881,7 +941,7 @@ describe('a row menu that the host is slow or unable to fill', () => {
       [...tested.map((offer) => ({ target: 'host/resource-item', offer, when: four(`no-${offer}`) })),
         { target: 'host/resource-item', offer: 'zz-beyond', when: four('beyond') }, { target: 'host/resource-item', offer: 'bare' }]);
     await mount('list', [cogs, bolts, crowd]);
-    await rest('row-2');
+    await read('row-2');
     openRow('row-2');
     await waitFor(() => {
       expect(menuNames()).toEqual(expect.arrayContaining(['Describe bolt', 'Describe cog']));
@@ -895,14 +955,8 @@ describe('a row menu that the host is slow or unable to fill', () => {
     ['leaves only Copy in a menu that has nothing else', [], []],
   ])('stops reading when the host does not answer: it %s, and a late answer adds nothing', async (_what, actions, left) => {
     host.actions = actions;
-    await mount('list');
-    await rest('row-1');
-    openRow('row-1');
-    await waitFor(() => {
-      expect(menuNames()).toContain('Describe cog');
-    });
-    await userEvent.keyboard('{Escape}');
     const answer = holdAnswers();
+    await mount('list');
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const shown = () => (screen.queryByRole('menu') ? menuNames() : null);
     openRow('row-3');
@@ -922,7 +976,7 @@ describe('an item of the host\'s menu that opens its own plugin\'s view in the s
       await openHeader();
     }],
     ['the menu of a row', 'list', async () => {
-      await rest('row-1');
+      await read('row-1');
       openRow('row-1');
     }],
   ] as const)('is offered in %s, where the window has that sidebar, and opens it', async (_where, kind, open) => {
@@ -939,7 +993,7 @@ describe('a row menu of the host\'s points', () => {
     host.actions = [{ id: 'restart', label: 'Restart', description: '', icon: '', streaming: false, scope: 'instance', effect: 'write' },
       { id: 'drain', label: 'Drain', description: '', icon: '', streaming: false, scope: 'instance', effect: 'destructive' }];
     await mount('list');
-    await rest('row-1');
+    await read('row-1');
     openRow('row-1');
     await waitFor(() => {
       expect(menuNames()).toEqual(['Restart', 'Describe bolt', 'Show cog face', 'Purge cog', 'Describe cog', 'Drain']);
@@ -948,7 +1002,7 @@ describe('a row menu of the host\'s points', () => {
 
   it('draws a command that destroys as the owner\'s own are drawn', async () => {
     await mount('list', [cogs, tags]);
-    await rest('row-1');
+    await read('row-1');
     openRow('row-1');
     expect(item('Wipe cog').hasAttribute('data-ov-destructive')).toBe(true);
     expect(item('Purge cog').hasAttribute('data-ov-destructive')).toBe(false);
@@ -956,7 +1010,7 @@ describe('a row menu of the host\'s points', () => {
 
   it('stays open when a label goes, with that plugin\'s item off in its place', async () => {
     await mount('list', [cogs, tags]);
-    await rest('row-1');
+    await read('row-1');
     openRow('row-1');
     const before = menuNames();
     expect(before).toContain('Tagged cog');
@@ -974,55 +1028,49 @@ describe('a row menu of the host\'s points', () => {
     });
   });
 
-  it('asks only of a row the pointer rests on, not of one it crosses', async () => {
-    await mount('list');
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    try {
-      for (const name of ['row-1', 'row-2', 'row-3']) {
-        fireEvent.pointerOver(rowOf(name));
-        await act(async () => vi.advanceTimersByTimeAsync(20));
-      }
-
-      await act(async () => vi.advanceTimersByTimeAsync(200));
-      expect(host.asks.map((ask) => ask[2])).toEqual(['key-row-3']);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it('asks nothing of a row of another connection', async () => {
     await mount('list', [cogs, bolts], { recordOfRow: (name) => recordOf(name, name === 'row-1' ? { connection: 'east' } : {}) });
-    // The focus asks at once, so that nothing of the row is still on its way when the next is asked.
-    act(() => {
-      screen.getByRole('button', { name: 'row-1' }).focus();
-    });
-    await rest('row-2');
-    expect(host.asks.map((ask) => ask[2])).toEqual(['key-row-2']);
+    await read('row-2');
+    expect(host.asks.map((ask) => ask[2])).not.toContain('key-row-1');
   });
 
   it('has no item for a row whose key another object stands at', async () => {
     host.held.set('key-row-1', { reference: { address: { provider: 'acme', authority: 'saved', type: 'items', scope: [], id: 'row-1' }, incarnation: 'uid-other' }, name: 'Another', scope: [] });
     await mount('list');
-    await rest('row-1');
+    await read('row-1');
     openRow('row-1');
     expect(screen.queryByRole('menuitem', { name: 'Describe cog' })).toBeNull();
   });
 
-  it('lets go of the row the pointer left for another', async () => {
-    await mount('list');
-    await rest('row-1');
+  it('lets go of a row the table draws no more', async () => {
+    const { leave } = await mount('list');
+    await read('row-1');
     expect(host.released).toEqual([]);
-    await rest('row-2');
+    leave('row-1');
     await waitFor(() => {
       expect(host.released.map((release) => release[2])).toEqual(['key-row-1']);
     });
+  });
+
+  it('reads the rows a scroll brings, and lets go of those it passes', async () => {
+    await mount('list');
+    await read('row-1');
+    const region = rowOf('row-1').closest<HTMLElement>('[role="region"]')!;
+    act(() => {
+      region.scrollTop = 2000;
+      fireEvent.scroll(region);
+    });
+    await read('row-80');
+    expect(host.released.map((release) => release[2])).toContain('key-row-1');
+    openRow('row-80');
+    expect(menuNames()).toContain('Describe cog');
   });
 
   it('ends with its row, and with it the question of a command chosen there', async () => {
     const cancel = vi.fn(async () => undefined);
     host.confirm.mockReturnValue(Object.assign(new Promise<boolean>(() => undefined), { cancel }));
     const { leave } = await mount('list');
-    await rest('row-1');
+    await read('row-1');
     openRow('row-1');
     await userEvent.click(item('Purge cog'));
     await waitFor(() => {
@@ -1440,8 +1488,8 @@ describe('a backend action added as a row button', () => {
   });
 
   it('offers another plugin\'s item, says it is reading at a row the host has not read, and runs it from there', async () => {
-    const { notices } = await added('Describe cog · cogs');
     const answer = holdAnswers();
+    const { notices } = await added('Describe cog · cogs');
 
     await press('Describe cog · cogs for row-7');
 
@@ -1455,7 +1503,7 @@ describe('a backend action added as a row button', () => {
 
   it('runs another plugin\'s item at once on a row the host has read', async () => {
     const { notices } = await added('Describe cog · cogs');
-    await rest('row-3');
+    await read('row-3');
 
     await press('Describe cog · cogs for row-3');
 

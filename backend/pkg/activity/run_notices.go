@@ -20,7 +20,13 @@ type runNotice struct {
 	// starter is the window that a person started the run in.
 	starter              invocation.Principal
 	end, question, stall noticeTurn
+	// taken says that the system tells of the end just now. passed is what it did not tell and left to the windows: the id of a question,
+	// or [passedEnd].
+	taken  bool
+	passed string
 }
+
+const passedEnd = "end"
 
 // noticeTurn is whose turn it is to tell of one thing.
 type noticeTurn struct {
@@ -46,7 +52,7 @@ func (s *Service) StartedIn(id string, window invocation.Principal) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.state.Records[id]; ok && window.Kind() == invocation.KindWindow {
-		s.setRunNoticeLocked(id, runNotice{starter: window, end: noticeTurn{asked: time.Time{}, passed: false, told: false}, question: noticeTurn{asked: time.Time{}, passed: false, told: false}, stall: noticeTurn{asked: time.Time{}, passed: false, told: false}})
+		s.setRunNoticeLocked(id, runNotice{starter: window, end: noticeTurn{asked: time.Time{}, passed: false, told: false}, question: noticeTurn{asked: time.Time{}, passed: false, told: false}, stall: noticeTurn{asked: time.Time{}, passed: false, told: false}, taken: false, passed: ""})
 	}
 }
 
@@ -57,7 +63,7 @@ func (s *Service) setRunNoticeLocked(id string, notice runNotice) {
 	s.runNotices[id] = notice
 }
 
-// takeNotices gives each run to one window in sight, once for its end, once for its question and once for the first time it stalled: the window that started it, else the one
+// takeNotices gives each run, and each telling of a message of the host's own, to one window in sight, once for its end, once for its question and once for the first time it stalled: the window that started it, else the one
 // that has the focus, else any. While no window is in sight nobody is given it.
 func (s *Service) takeNotices(ids []string, question bool, view windowView, window invocation.Principal) NoticeTurns {
 	turns := NoticeTurns{Mine: []string{}, Later: []string{}}
@@ -66,7 +72,8 @@ func (s *Service) takeNotices(ids []string, question bool, view windowView, wind
 	now := time.Now()
 	for _, id := range ids {
 		stored, ok := s.state.Records[id]
-		if !ok || stored.Record.Task == nil {
+		// A run, or a message of the host's own.
+		if !ok || stored.Record.Task == nil && (stored.Record.Kind != kindMessage || stored.Owner != hostOwner) {
 			continue
 		}
 		running := active(stored.Record)
@@ -81,6 +88,10 @@ func (s *Service) takeNotices(ids []string, question bool, view windowView, wind
 			turn = &notice.stall
 		}
 		if turn.told {
+			continue
+		}
+		if notice.taken || s.heldLocked(&stored) {
+			turns.Later = append(turns.Later, id)
 			continue
 		}
 		if turn.asked.IsZero() {

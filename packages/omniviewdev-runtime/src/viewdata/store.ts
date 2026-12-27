@@ -13,7 +13,7 @@ import { noteAdmittedAuthority } from '../resource/v2/admittedAuthority';
 import { membershipFailureFromStatus, openSourceDenial, retiredSourceSnapshots, sourceSyncFailure, unknownSourceCount, type SourceMembershipFailure } from './failure';
 import { freshAnswers } from './freshness';
 import { hiddenPausePassed } from './limits';
-import { failedState, loadingState, ownState, withdraws, type DataState } from './state';
+import { failedState, loadingState, ownState, withdraws, refusedState, type DataState } from './state';
 import { backoff, mayPass, retryWait } from './retry';
 import { openingTraces, rejection, sourceSpan, tracedState, type SyncMode, type SyncReason, type SyncSpan } from './trace';
 
@@ -532,6 +532,8 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
     return pending;
   }
   let snapshot: SourceViewSnapshot = { records: new Map(), complete: false, state: loadingState, answers: 0 };
+  /** Set while the host says of a readable snapshot that its server does not answer. */
+  let silenced = false;
   const fresh = freshAnswers();
   /** A change edited the records in place since the last update: the map is the same object, and what the readers hold is not. */
   let recordsEdited = false;
@@ -556,7 +558,17 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
   let timer: ReturnType<typeof setTimeout> | undefined;
   let attempts: number[] = [];
   const listeners = new Set<() => void>();
+  /** How often the view was found gone, or may have been (its events connected again): what it was waited to be told before is not coming. */
+  let lost = 0;
+  /** What waits for the view to be told something, or to close. */
+  const waiting = new Set<() => void>();
+  const wake = () => {
+    for (const resolve of waiting) resolve();
+    waiting.clear();
+  };
   let membershipFailure: SourceMembershipFailure | undefined;
+  /** Why the host ended what this view was lent: it stands over what the failure of the membership alone would say. */
+  let revoked: DataState | undefined;
   let unsubscribe: (() => void) | undefined;
   let reconnectVersion = 0;
   let recovery: Promise<void> | undefined;
@@ -601,9 +613,9 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
    */
   function stateNow(status: HostSourceStatus | undefined): DataState {
     const held = hostState ?? loadingState;
-    return membershipFailure ? failedState(membershipFailure.statusError.code, held)
+    return revoked ?? (membershipFailure ? failedState(membershipFailure.statusError.code, held)
       : status?.state === 'closed' ? ownState('idle', held)
-        : awaitingGeneration ? ownState('loading', held) : held;
+        : awaitingGeneration ? ownState('loading', held) : held);
   }
 
   function update(patch: Partial<SourceViewSnapshot>, kind?: 'snapshotEnd' | 'changes' | 'reset', viewSyncFailed = false, answered = false) {
@@ -614,7 +626,7 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
     const following = status?.mode === 'snapshotAndUpdates' && status.state === 'following' && !status.error;
     const finished = status?.mode === 'snapshot' && status.state === 'finished' && !status.error;
     const healthyBoundary = kind === 'snapshotEnd' && !viewSyncFailed && (following || finished);
-    if (healthyBoundary) membershipFailure = undefined;
+    if (healthyBoundary) membershipFailure = revoked = undefined;
     if (status && hostState?.phase === 'not-found') patch.read = undefined;
     if (membershipFailure) {
       // Only an accepted healthy boundary can reestablish membership after access or sync loss.
@@ -661,6 +673,13 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
       }
     }
     state = Object.freeze(replaceEqualDeep(snapshot.state, state));
+    // A snapshot whose server stopped answering, and that the host vouches for again without reading it anew, is told under another name: a list that gave the old name up as stale takes it as current.
+    if (next.readableGeneration === undefined || kind === 'snapshotEnd') silenced = false;
+    else if (state.phase === 'unavailable') silenced = true;
+    else if (silenced && state.phase === 'ready') {
+      silenced = false;
+      next.readableGeneration = `${next.readableGeneration}+`;
+    }
     const edited = recordsEdited;
     recordsEdited = false;
     const answers = fresh.applied({ accepted: answered && !membershipFailure, changed: edited || next.records !== snapshot.records || next.read !== snapshot.read, phase: state.phase });
@@ -675,6 +694,7 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
     const urgent = (membershipFailure !== undefined && membershipFailure !== priorFailure) ||
       (kind === 'reset' && (status?.state === 'snapshotting' || (status?.state === 'closed' && patch.records === emptyMembers)));
     notify(urgent, healthyBoundary && initialDelivery && snapshot.records.size === 1);
+    wake();
   }
 
   function fail(message: string, cause?: unknown, code = sourceSyncFailure) {
@@ -811,6 +831,13 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
     if (closed || failed || !unsubscribe || event.viewId !== opened.viewId || snapshot.status?.state === 'closed') return;
     // Reset is a control event: overflow can discard events preceding it.
     if (event.kind === 'reset') {
+      if (event.reset?.reason === 'revoked') {
+        // The host closed the view, and nothing it told is kept. A refresh opens the binding again, which asks the host again whether it is lent.
+        void stopView();
+        revoked = event.state;
+        fail(event.reset.message ?? 'Not shared', undefined, 'GRANT_DENIED');
+        return;
+      }
       if (event.reset?.reason === 'reopen') {
         void reopen().catch(() => {});
         return;
@@ -971,6 +998,7 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
     generation = rejectedGeneration = witnessedGeneration = undefined;
     awaitingGeneration = true;
     failed = false;
+    revoked = undefined;
     attempts = [];
     beginSync('reset', 'reconnect', attempt);
     update({ ...withdrawLoading(), viewGeneration: undefined, status: { state: 'snapshotting', mode: opened.mode, count: unknownSourceCount } }, 'reset');
@@ -1008,7 +1036,9 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
           if (delay === undefined) {
             void stopView();
             if (delay === undefined && pending) pending.reason = 'exhausted';
-            fail('Could not reopen this source view.', error, openSourceDenial(error)?.cause.code);
+            const denial = openSourceDenial(error);
+            if (denial?.notLent) revoked = refusedState(parseAppError(error), denial);
+            fail('Could not reopen this source view.', error, denial?.cause.code);
             throw error;
           }
           if (replacement) resetForReopen(attempt + 2);
@@ -1030,12 +1060,60 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
 
   function reopen(reason: 'missing' | 'reconnect' | 'refresh' = 'missing') {
     if (closed) return Promise.resolve();
+    // Also where no new view is opened for it (a view that stands failed or refused).
+    lost++;
+    wake();
     if (recovery && reason !== 'reconnect') return recovery;
     if (reason !== 'refresh' && (failed || snapshot.status?.state === 'failed' || snapshot.state.phase === 'denied' || snapshot.state.phase === 'failed')) return Promise.resolve();
     reconnectVersion++;
     resetForReopen();
     wakeRetry?.();
     return recovery ??= recoverLatest(reason === 'refresh' ? reconnectVersion : undefined).finally(() => { recovery = undefined; });
+  }
+
+  /** Asks the host to read again. Answers the mark that the verdict of that read carries, or none where the view was opened again instead. */
+  async function readAgain(): Promise<number | void> {
+    if (recovery || !unsubscribe || snapshot.status?.state === 'closed') return reopen('refresh');
+    const view = opened;
+    const wasFailed = failed;
+    witnessedGeneration = undefined;
+    roots?.publish();
+    failed = false;
+    attempts = [];
+    const refresh = sourceSpan(pluginID, resourceType, 'snapshot', 'other');
+    refresh.operation = 'refresh';
+    pending = refresh;
+    try {
+      const mark = await refresh.call('Refresh', () => ViewData.Refresh(view.viewId));
+      // A view whose pull the host refused is read again once the host has accepted its refresh.
+      resumePulling(view.viewId);
+      return mark;
+    } catch (error) {
+      if (closed || view !== opened || recovery) return recovery;
+      if (parseAppError(error).code === 'NOT_FOUND') return reopen('refresh');
+      failed = wasFailed;
+      if (pending === refresh) {
+        pending = undefined;
+        refresh.end('refresh', rejection(error));
+        // Keep the last rows and the host's verdict. A retry that was itself
+        // refused gives an existing error a new trace, not a new membership.
+        if (terminal && snapshot.state.error && terminal.traceId !== refresh.traceId) {
+          terminal = { traceId: refresh.traceId };
+          update({});
+        }
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Waits for the verdict of the read that answers a refresh: a status that carries its mark. The host tells the verdict of the read before once more first, and its word that it reads may never arrive, so nothing else is taken for the
+   * answer. A view that closes or fails, and one found gone since `before` was read of `lost` (the read that was asked for may have gone with it), is waited for no longer.
+   */
+  async function answered(mark: number, before: number) {
+    while (!closed && !failed && lost === before && snapshot.status?.state !== 'closed' && (snapshot.status?.answers ?? 0) < mark) {
+      await new Promise<void>((resolve) => { waiting.add(resolve); });
+    }
   }
 
   listen(opened);
@@ -1056,41 +1134,18 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
       return snapshot.records.size;
     },
     async refresh() {
-      if (recovery || !unsubscribe || snapshot.status?.state === 'closed') return reopen('refresh');
-      const view = opened;
-      const wasFailed = failed;
-      witnessedGeneration = undefined;
-      roots?.publish();
-      failed = false;
-      attempts = [];
-      const refresh = sourceSpan(pluginID, resourceType, 'snapshot', 'other');
-      refresh.operation = 'refresh';
-      pending = refresh;
-      try {
-        await refresh.call('Refresh', () => ViewData.Refresh(view.viewId));
-        // A view whose pull the host refused is read again once the host has accepted its refresh.
-        resumePulling(view.viewId);
-      } catch (error) {
-        if (closed || view !== opened || recovery) return recovery;
-        if (parseAppError(error).code === 'NOT_FOUND') return reopen('refresh');
-        failed = wasFailed;
-        if (pending === refresh) {
-          pending = undefined;
-          refresh.end('refresh', rejection(error));
-          // Keep the last rows and the host's verdict. A retry that was itself
-          // refused gives an existing error a new trace, not a new membership.
-          if (terminal && snapshot.state.error && terminal.traceId !== refresh.traceId) {
-            terminal = { traceId: refresh.traceId };
-            update({});
-          }
-        }
-        throw error;
-      }
+      // A view that stands refused or failed shows nothing new while the host reads again, so only the answer says that the read is over.
+      const refused = withdraws(snapshot.state);
+      // Read before the request: the view can be lost while the host takes it.
+      const before = lost;
+      const mark = await readAgain();
+      if (refused && mark) await answered(mark, before);
     },
     visible: visibility.visible,
     close() {
       if (closing) return closing;
       closed = true;
+      wake();
       stopReconnect();
       wakeRetry?.();
       pending = undefined;

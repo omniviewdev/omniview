@@ -3,7 +3,8 @@ import { useMemo, useState, useSyncExternalStore } from 'react';
 import type { HostPageProps } from '../../../plugins/host/hostPages';
 import { OPERATIONS_WORDS } from '../../panel/operations/tool';
 import { OperationsBody } from '../../panel/operations/OperationsBody';
-import type { Operation, Operations } from '../../panel/operations/types';
+import type { DrawFinding, Operation, Operations } from '../../panel/operations/types';
+import type { FindingRef } from '../../panel/problems/types';
 import type { OpenSubject } from '../../panel/subject';
 import { usePageLocation } from '../../tabs/drawn';
 import { runOfBatch } from '../run/model';
@@ -15,10 +16,11 @@ import { useSeen } from '../useSeen';
 import styles from './OperationsPage.module.css';
 import { runOf } from './route';
 
-function RunPage({ id, operations, open }: { readonly id: string; readonly operations: Operations; readonly open: OpenSubject }) {
+function RunPage({ id, operations, open, finding }: { readonly id: string; readonly operations: Operations; readonly open: OpenSubject; readonly finding: DrawFinding }) {
+  const [opened, setOpened] = useState<FindingRef | null>(null);
   const { rows, messages } = useSyncExternalStore(operations.subscribe, operations.getSnapshot);
   const [stopping, setStopping] = useState<Operation>();
-  const commands = useRunCommands(operations, open, setStopping);
+  const commands = useRunCommands(operations, open, setStopping, setOpened);
   const row = [...rows, ...messages].find((one) => one.id === id);
   const [page, setPage] = useState<HTMLDivElement | null>(null);
   useSeen(operations, page);
@@ -34,6 +36,9 @@ function RunPage({ id, operations, open }: { readonly id: string; readonly opera
       {stopping === undefined ? null : <StopQuestion row={stopping} ended={hasEnded(stopping, rows)} operations={operations} onClose={() => {
         setStopping(undefined);
       }} />}
+      {opened === null ? null : finding(opened, () => {
+        setOpened(null);
+      })}
     </div>
   );
 }
@@ -45,5 +50,5 @@ export default function OperationsPage({ tabs, tabId, runs }: HostPageProps) {
     return null;
   }
 
-  return id === undefined ? <OperationsBody operations={runs.model} open={runs.open} /> : <RunPage key={id} id={id} operations={runs.model} open={runs.open} />;
+  return id === undefined ? <OperationsBody operations={runs.model} open={runs.open} finding={runs.finding} leftOpen={runs.leftOpen} /> : <RunPage key={id} id={id} operations={runs.model} open={runs.open} finding={runs.finding} />;
 }

@@ -5,8 +5,10 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,6 +24,7 @@ import (
 	v2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
+	"github.com/omniviewdev/plugin-sdk/pkg/typeselect"
 	sdklifecycle "github.com/omniviewdev/plugin-sdk/pkg/v1/lifecycle"
 )
 
@@ -262,10 +265,16 @@ func (pm *pluginManager) startRequiredOwners(meta config.PluginMeta) error {
 func (pm *pluginManager) startRequiredOwner(meta config.PluginMeta, id string, opts *LoadPluginOptions) error {
 	// An owner that runs a committed installation is not loaded again: an update of it whose cleanup is still pending refuses a load.
 	if err := pm.ensureOwnerRuns(id, opts); err != nil {
-		if facts, refused := plugintypes.IncompatibilityOf(err); refused {
+		var refused *plugintypes.IncompatibleError
+		if errors.As(err, &refused) {
 			// An owner that waits itself passes on what it waits for: that update is the one that starts them all.
+			waitsFor := cmp.Or(refused.WaitsFor, id)
+			if refused.Unfit != nil {
+				// What the owner lacks is the owner's to list.
+				return unfitRefusal(&plugintypes.Unfit{Fit: refused.Unfit.Fit, Lacks: nil, More: 0}, waitsFor)
+			}
 			return &plugintypes.IncompatibleError{Incompatibility: plugintypes.Incompatibility{
-				PluginProtocol: plugintypes.CurrentProtocolVersion, Accepted: plugintypes.AcceptedProtocols(), Wire: false, WaitsFor: cmp.Or(facts.WaitsFor, id), MinOmniview: facts.MinOmniview,
+				PluginProtocol: plugintypes.CurrentProtocolVersion, Accepted: plugintypes.AcceptedProtocols(), Wire: false, WaitsFor: waitsFor, MinOmniview: refused.MinOmniview,
 			}}
 		}
 		return ownerUnavailable()
@@ -357,6 +366,10 @@ func (pm *pluginManager) retireConnectionSharing(id string) {
 }
 
 func (pm *pluginManager) detachConnectionSharing(id string) callbackServer {
+	// Every end of a plugin passes here: the windows that read through it, or for it, are told no more.
+	if lent, ok := pm.controllerFor(capability.Resource).(interface{ RevokeLent(string) }); ok {
+		lent.RevokeLent(id)
+	}
 	if pm.sharing == nil {
 		return nil
 	}
@@ -414,10 +427,12 @@ func (pm *pluginManager) MayBorrow(consumer string, descriptor sdkaction.Descrip
 	return err
 }
 
-// loanParties is what the manifests of a window's loan say: what they call the two plugins, and the grant between them.
+// loanParties is what the manifests of a window's loan say: what they call the two plugins, the grant between them, and what
+// the one asks of the other.
 type loanParties struct {
 	asks, owner string
 	grant       config.ConnectionGrant
+	requirement config.ConnectionRequirement
 }
 
 // loanOf answers the parties of a window's loan, or refuses it: both plugins run, the grant can be made, and an action that
@@ -437,6 +452,7 @@ func (pm *pluginManager) loanOf(consumer string, descriptor sdkaction.Descriptor
 		for _, requirement := range borrower.Requires.Connections {
 			if requirement.Plugin == descriptor.ConnectionOwner {
 				asked, writes = true, writes || slices.Contains(requirement.Operations, "update")
+				parties.requirement = requirement
 			}
 		}
 	}
@@ -460,6 +476,47 @@ func lentKind(grant config.ConnectionGrant, catalog v2.Catalog, address v2.Resou
 		}
 	}
 	return "", false
+}
+
+// lentReach is [access.Borrowed.Reach]: the types that grant lends to an action of effect on the connection whose catalog this
+// is, by name: the borrower's manifest does not choose which of them a question names first. A read reaches what it may get or enumerate, every other effect what it may update.
+// A type that the catalog does not list stands by its key, as does a group of which it lists none.
+func lentReach(grant config.ConnectionGrant, catalog v2.Catalog, requirement config.ConnectionRequirement, effect sdkaction.Effect) []string {
+	operations := []string{"update"}
+	if effect == sdkaction.EffectRead {
+		operations = []string{"get", "enumerate"}
+	}
+	// A grant is all of its requirement or nothing, so what it lends of a group is what the requirement asks.
+	if !slices.ContainsFunc(operations, func(operation string) bool { return slices.Contains(requirement.Operations, operation) }) {
+		return nil
+	}
+	shared := actions.SharedTypeNames(catalog.Types)
+	var reach []string
+	said := make(map[string]bool)
+	for _, pattern := range requirement.ResourceTypes {
+		listed := false
+		for i := range catalog.Types {
+			typ := &catalog.Types[i]
+			if !typeselect.Overlaps(pattern, typ.Type) {
+				continue
+			}
+			listed = true
+			if said[typ.Type] || resource.NeverLent(*typ) || !slices.ContainsFunc(operations, func(operation string) bool { return grant.Allows(operation, typ.Type) }) {
+				continue
+			}
+			said[typ.Type] = true
+			name := cmp.Or(typ.DisplayName, typ.Type)
+			if shared[typ.Type] && typ.DisplayName != "" {
+				name += " (" + typ.Type + ")"
+			}
+			reach = append(reach, name)
+		}
+		if !listed {
+			reach = append(reach, pattern)
+		}
+	}
+	slices.SortFunc(reach, func(a, b string) int { return cmp.Compare(strings.ToLower(a), strings.ToLower(b)) })
+	return reach
 }
 
 // Borrow is [actions.Borrowing.Borrow]: the loan of one window's run, pinned before the person is asked as an agent's is.
@@ -512,6 +569,8 @@ func (pm *pluginManager) Borrow(
 	}
 	loan.Context = connshare.WithOwnerPin(lent, observed)
 	loan.PluginName, loan.OwnerName = parties.asks, parties.owner
+	// The grant for the call is made on the catalog and the plugins read here, or not at all, so it reaches no more than this says.
+	loan.Reach = lentReach(parties.grant, catalog, parties.requirement, descriptor.Effect)
 	return loan, nil
 }
 

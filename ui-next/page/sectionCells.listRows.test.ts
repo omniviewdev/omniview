@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
-import { listRows } from './sectionCells';
+import { keyValueRows, listRows, tableColumns } from './sectionCells';
+
+describe('an id', () => {
+  const ids = [`${'x'.repeat(600)}a`, `${'x'.repeat(600)}b`];
+
+  it('is never cut, so two ids never become one', () => {
+    expect(listRows(ids.map((id) => ({ id, title: { kind: 'text', text: 't' } }))).map((row) => row.id)).toEqual(ids);
+    expect(keyValueRows(ids.map((id) => ({ id, label: 'l', cell: { kind: 'text', text: 't' } }))).map((row) => row.id)).toEqual(ids);
+    expect(tableColumns(ids.map((id) => ({ id, header: 'h', cell: () => undefined }))).map((column) => column.id)).toEqual(ids);
+  });
+});
 
 describe('a list row with a state and a time', () => {
   const state = { kind: 'status', label: 'Ready', role: 'healthy' };
@@ -14,6 +24,21 @@ describe('a list row with a state and a time', () => {
   it('has none without a time, or without a state', () => {
     for (const row of listRows([{ id: 'a', lead: state, title }, { id: 'b', title, meta: at }])) {
       expect(row).not.toHaveProperty('panel');
+    }
+  });
+});
+
+describe('the title of a list row that is only words', () => {
+  const titleOf = (title: Record<string, unknown>): unknown => listRows([{ id: 'a', title }])[0]?.title;
+
+  // A cell of its own says its words in a tip wherever the pointer rests on it, over the row below. The row's title line clips the words and says them only where they are cut.
+  it('is given to the row as its words, which the row says in a tip only where they are cut', () => {
+    expect(titleOf({ kind: 'text', text: 'A long name' })).toBe('A long name');
+  });
+
+  it('stays a cell where it says something of its own: a tip, or the code face', () => {
+    for (const title of [{ kind: 'text', text: 'v1', tip: 'v1.2.3-build' }, { kind: 'text', text: 'a/b', mono: true }, { kind: 'ref', text: 'api' }]) {
+      expect(typeof titleOf(title)).toBe('object');
     }
   });
 });

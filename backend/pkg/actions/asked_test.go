@@ -379,6 +379,23 @@ func TestAServersRefusalOfADeleteIsAnOutcome(t *testing.T) {
 	}
 }
 
+// A plugin that says that the outcome is not known is believed, whatever class its error names.
+func TestAnUnknownOutcomeIsNoRefusalWhateverItsClass(t *testing.T) {
+	for _, code := range []string{"FORBIDDEN", "PERMISSION_DENIED", "UNAUTHORIZED", "INVALID_INPUT", "CONFLICT", "NOT_FOUND"} {
+		marked := MarkRefused(MarkOutcomeUnknown(resourcev2.NewError(code, "namespace default may not be deleted")))
+		require.False(t, refused(apperror.ForResource(marked, "r")), code)
+		require.Empty(t, refusalReason(marked), code)
+		f := newWailsDeleteFixture(t)
+		f.reply = marked
+		done := f.start(wailsTestDeleteToken())
+		receiveConsentTest(t, f.prompt)
+		f.decision <- true
+		reply := receiveConsentTest(t, done)
+		require.NoError(t, reply.err)
+		require.Equal(t, deleteUncertain, reply.result.Delete.Outcomes[0].Status, code)
+	}
+}
+
 // A rail holds a delete: the window that asks is told so, with nothing else asked yet, so that it takes its own early dialog away before the host's window asks.
 func TestADeleteUnderARailIsSaidToTheWindowFirstAndThenAskedApart(t *testing.T) {
 	f := newWailsDeleteFixture(t)
@@ -633,7 +650,7 @@ func TestWindowQuestion(t *testing.T) {
 	require.Equal(t, "Dependents not known.", dependentsLine(&none, nil), "not known is not said as none")
 	named := func(string) string { return "Entry" }
 	three := &access.DependentCounts{Total: &access.DependentNumber{N: 3}, ByType: []access.DependentCount{{Type: "a::v1::Entry", DependentNumber: access.DependentNumber{N: 3}}}}
-	require.Equal(t, "3 Entries depend on it.", dependentsLine(three, named))
+	require.Equal(t, "3 × Entry depend on it.", dependentsLine(three, named))
 	require.Equal(t, "3 resources depend on it.", dependentsLine(three, nil))
 	three.OmittedTypes = 1
 	require.Equal(t, "3 resources depend on it.", dependentsLine(three, named))
@@ -654,10 +671,25 @@ func TestABatchesYesDoesNotFollowAConnectionThatMoved(t *testing.T) {
 	asked, err := rig.service.RunAsking(rig.window, pipelineGuardPlugin, laneBulk, encoded)
 	require.NoError(t, err)
 	require.NotNil(t, asked.Question)
-	rig.fixture.catalog.Stamp.AuthorityChanges++
+	rig.fixture.catalog.Stamp.Binding = "another"
 	again, err := rig.service.RunApproved(rig.window, pipelineGuardPlugin, laneBulk, encoded, asked.Question.ID)
 	require.NoError(t, err)
 	require.NotNil(t, again.Question, "asked again of the connection as it is now")
+	require.Equal(t, askedAnew, again.Question.Warning)
+	require.Empty(t, asked.Question.Warning)
+}
+
+// A connection that was only started anew asks again too, and nothing that the person saw has changed.
+func TestABatchesYesAfterAReconnectSaysThatOnly(t *testing.T) {
+	rig := newBulkAskedRig(t)
+	encoded := `{"requests":[` + rig.encoded(t) + `]}`
+	asked, err := rig.service.RunAsking(rig.window, pipelineGuardPlugin, laneBulk, encoded)
+	require.NoError(t, err)
+	rig.fixture.catalog.Stamp.Epoch++
+	again, err := rig.service.RunApproved(rig.window, pipelineGuardPlugin, laneBulk, encoded, asked.Question.ID)
+	require.NoError(t, err)
+	require.NotNil(t, again.Question)
+	require.Equal(t, askedReconnected, again.Question.Warning)
 }
 
 // A declaration that changed under the question may ask for more than the question showed: the yes is asked again.
@@ -670,6 +702,7 @@ func TestADeletesYesDoesNotFollowADeclarationThatChanged(t *testing.T) {
 	again, err := f.service.RunApproved(f.caller, wailsTestDeletePlugin, laneDelete, encoded, asked.Question.ID)
 	require.NoError(t, err)
 	require.NotNil(t, again.Question)
+	require.Equal(t, askedAnew, again.Question.Warning)
 	require.Equal(t, "opaque", again.Question.TypedName)
 	require.Zero(t, f.dispatched.Load())
 }
@@ -819,4 +852,82 @@ func TestACountThatDidNotComeIsSaidNotToBeKnown(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "Dependents not known.", asked.Question.Dependents)
 	require.Empty(t, asked.Question.Warning, "it is no warning")
+}
+
+// A read's yes hands something out, and no form and no sheet stands for it: a call that says "yes" with no question behind it is asked, on every lane.
+func TestAReadThatNeedsAYesIsAskedThoughTheCallSaysYes(t *testing.T) {
+	for _, lane := range []string{laneUnary, laneRead, laneRun, laneFront} {
+		t.Run(lane, func(t *testing.T) {
+			rig := newAskedRig(t, sdkaction.EffectRead, true)
+
+			_, err := rig.service.RunApproved(rig.window, pipelineGuardPlugin, lane, rig.encoded(t), "")
+
+			require.NoError(t, err)
+			require.Equal(t, 1, rig.apart)
+		})
+	}
+}
+
+// An action of the access group hands out a credential or widens who holds one, as the token request does: a write with no form, which a page's "yes" with no
+// question behind it ran unasked.
+func TestAnAccessActionThatNeedsAYesIsAskedThoughTheCallSaysYes(t *testing.T) {
+	for _, lane := range []string{laneUnary, laneRun, laneFront} {
+		t.Run(lane, func(t *testing.T) {
+			rig := newAskedRig(t, sdkaction.EffectWrite, true)
+			rig.fixture.list[0].Group, rig.fixture.list[0].ParamsSchema = "access", nil
+			rig.request.Input = resourcev2.Value{Kind: "null"}
+
+			_, err := rig.service.RunApproved(rig.window, pipelineGuardPlugin, lane, rig.encoded(t), "")
+
+			require.NoError(t, err)
+			require.Equal(t, 1, rig.apart)
+		})
+	}
+}
+
+// Where the action takes parameters, as Run Command does, its form's button is the one question: what script gains by it, a shell in the Pod gives already.
+func TestAnAccessActionWithAFormIsAskedOnce(t *testing.T) {
+	for _, lane := range []string{laneUnary, laneRun, laneFront} {
+		t.Run(lane, func(t *testing.T) {
+			rig := newAskedRig(t, sdkaction.EffectDestructive, true)
+			rig.fixture.list[0].Group, rig.fixture.list[0].Presentation = "access", nil
+
+			_, err := rig.service.RunApproved(rig.window, pipelineGuardPlugin, lane, rig.encoded(t), "")
+
+			require.NoError(t, err)
+			require.Zero(t, rig.apart, "the form's button was the yes")
+		})
+	}
+}
+
+// A batch is held to the same rule: no yes of the window's stands for a batch of an access action with no form.
+func TestABatchOfAnAccessActionIsAskedApart(t *testing.T) {
+	rig := newBulkAskedRig(t)
+	rig.fixture.list[0].Group, rig.fixture.list[0].ParamsSchema = "access", nil
+	rig.request.Input = resourcev2.Value{Kind: "null"}
+	body := `{"requests":[` + rig.encoded(t) + `]}`
+
+	answer, err := rig.service.RunAsking(rig.window, pipelineGuardPlugin, laneBulk, body)
+	require.NoError(t, err)
+	require.Nil(t, answer.Question, "no dialog of the window asks it")
+	require.Equal(t, 1, rig.apart)
+
+	_, err = rig.service.RunApproved(rig.window, pipelineGuardPlugin, laneBulk, body, "")
+	require.NoError(t, err)
+	require.Equal(t, 2, rig.apart)
+}
+
+// An access action closed to agents is asked apart though it takes parameters: a schema a later plugin gives the token request does not take its question away.
+func TestAnAccessActionClosedToAgentsIsAskedThoughItHasAForm(t *testing.T) {
+	for _, lane := range []string{laneUnary, laneRun, laneFront} {
+		t.Run(lane, func(t *testing.T) {
+			rig := newAskedRig(t, sdkaction.EffectWrite, true)
+			rig.fixture.list[0].Group, rig.fixture.list[0].Presentation = "access", &sdkaction.Presentation{Agent: new(false)}
+
+			_, err := rig.service.RunApproved(rig.window, pipelineGuardPlugin, lane, rig.encoded(t), "")
+
+			require.NoError(t, err)
+			require.Equal(t, 1, rig.apart)
+		})
+	}
 }

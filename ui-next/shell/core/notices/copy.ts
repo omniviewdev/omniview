@@ -114,7 +114,7 @@ export function headline(phrase: Phrase): string {
       return line(`${String(phrase.count)} ${plural(noun)} ${outcome}`, LIMITS.title);
     }
 
-    return line(phrase.kind === 'operation' ? `${String(phrase.count)} ${phrase.source === 'host' ? '' : `${phrase.sourceName} `}operations ${outcome}` : `${String(phrase.count)} notifications from ${phrase.sourceName}`, LIMITS.title);
+    return line(phrase.kind === 'operation' ? `${String(phrase.count)} ${phrase.source === 'host' ? '' : `${phrase.sourceName} `}activities ${outcome}` : `${String(phrase.count)} notifications from ${phrase.sourceName}`, LIMITS.title);
   }
 
   if (phrase.state === 'succeeded' && phrase.doneTitle !== '') {

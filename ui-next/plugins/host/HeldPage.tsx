@@ -1,6 +1,9 @@
-import { Activity, use, useEffect, useReducer, useSyncExternalStore, type ReactNode } from 'react';
+import { Activity, use, useCallback, useEffect, useMemo, useReducer, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { ConnectedContext, SignInContext } from '../../page';
 import { PageSurfaceContext, useSuspendedModals } from '../../shell/tabs/modals';
 import type { HostConnections } from './connections';
+import { CONNECTING, LOGGING_IN, loginActOf } from './connections/words';
+import { useLongStart } from './longStart';
 import type HeldView from './Held';
 import type { HeldHeader } from './Held';
 
@@ -24,6 +27,28 @@ export function HeldPage({ connections, plugin, connection, header, children }: 
   'use no memo'; // One read and one comparison: the compiler's cache is more of the entry bundle than it saves.
   const entry = useSyncExternalStore(connections?.store.subscribe ?? NEVER, () => connections?.store.getSnapshot().connections.find((candidate) => candidate.plugin === plugin && candidate.key === connection));
   const held = entry?.held === true ? entry : undefined;
+  const store = connections?.store;
+  // It stays needed while a start runs: the host can ask first, and a login takes its time.
+  const [last, setLast] = useState<ReturnType<typeof loginActOf>>();
+  const label = entry?.state === 'connecting' ? last : entry && loginActOf(entry);
+  if (last !== label) {
+    setLast(label);
+  }
+
+  const waits = entry?.loggingIn === true;
+  const start = useCallback(() => {
+    // A start never rejects: why it failed is what the connection then says.
+    if (connection !== undefined) {
+      void store?.startOver(plugin, connection);
+    }
+  }, [store, plugin, connection]);
+  const cancel = useCallback(() => {
+    if (connection !== undefined) {
+      void store?.cancel(plugin, connection);
+    }
+  }, [store, plugin, connection]);
+  const long = useLongStart(entry?.state === 'connecting' && label === undefined);
+  const signIn = useMemo(() => long ? { label: 'Cancel', onSelect: cancel, title: CONNECTING.word, hint: entry?.reason } : label && { label, onSelect: start, title: waits ? LOGGING_IN.word : undefined }, [long, label, waits, start, cancel, entry?.reason]);
   useSuspendedModals(use(PageSurfaceContext), held === undefined);
   const [, fetched] = useReducer((count: number) => count + 1, 0);
   useEffect(() => {
@@ -36,7 +61,7 @@ export function HeldPage({ connections, plugin, connection, header, children }: 
   }, []);
   return (
     <>
-      <Activity mode={held === undefined ? 'visible' : 'hidden'}>{children}</Activity>
+      <Activity mode={held === undefined ? 'visible' : 'hidden'}><ConnectedContext value={entry?.state === 'connected'}><SignInContext value={signIn}>{children}</SignInContext></ConnectedContext></Activity>
       {held === undefined || Held === undefined ? null : <Held entry={held} store={connections?.store} header={header} />}
     </>
   );

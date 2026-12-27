@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 )
@@ -41,13 +43,49 @@ func TestCoverageCountsWhatEveryEvaluationDecided(t *testing.T) {
 		t.Fatalf("row %+v", row)
 	}
 
-	// A pass starts the counts again.
+	// A pass starts the counts of what was done again, not what is undecided: that stays until it is judged or gone.
 	fx.store.BeginPass(storeConnection, storeType, rule.ID)
 	fx.apply(clearOn(storeSubject(storeConnection, "subject-2"), rule))
 	row = fx.store.Coverage(storeConnection).Rows[0]
-	if row.Evaluated != 1 || row.Cleared != 1 || row.Skipped != 0 || row.EvidenceErrors != 0 || row.Unknown != nil {
+	if row.Evaluated != 1 || row.Cleared != 1 || row.Skipped != 0 || row.EvidenceErrors != 0 || !maps.Equal(row.Unknown, wantUnknown) {
 		t.Fatalf("row after a new pass began: %+v", row)
 	}
+	fx.apply(clearOn(storeSubject(storeConnection, "subject-3"), rule))
+	fx.store.Gone(storeConnection, "subject-4")
+	fx.store.Gone(storeConnection, "subject-5")
+	if row = fx.store.Coverage(storeConnection).Rows[0]; row.Unknown != nil {
+		t.Fatalf("row with nothing left undecided: %+v", row)
+	}
+}
+
+// An object with parts is undecided while the check could not decide of one of them: judging one part alone and deciding it says nothing of the others.
+func TestAnObjectStaysUndecidedUntilAllOfItIsDecided(t *testing.T) {
+	fx := newStoreFixture(t)
+	rule := storeCheck("rule-one")
+	subject := storeSubject(storeConnection, "subject-1")
+	unknown := func() map[check.Reason]uint64 { return fx.store.Coverage(storeConnection).Rows[0].Unknown }
+	one := func() map[check.Reason]uint64 {
+		counts := make(map[check.Reason]uint64)
+		counts[check.ReasonMissing] = 1
+		return counts
+	}()
+	first, second := partOf("container", "a"), partOf("container", "b")
+
+	fx.apply(judged(subject, rule, clearing(rule, first), undecided(rule, second, check.ReasonMissing, "")))
+	require.Equal(t, one, unknown())
+
+	alone := judged(subject, rule, clearing(rule, first))
+	alone.OnePart = true
+	fx.apply(alone)
+	require.Equal(t, one, unknown())
+
+	fx.apply(judged(subject, rule, clearing(rule, first), clearing(rule, second)))
+	require.Nil(t, unknown())
+
+	fx.apply(judged(subject, rule, undecided(rule, first, check.ReasonMissing, ""), undecided(rule, second, check.ReasonForbidden, "")))
+	require.Equal(t, one, unknown(), "one object, by the first reason")
+	fx.store.Gone(storeConnection, subject.Key)
+	require.Nil(t, unknown())
 }
 
 func TestCoverageRowsAreOrderedAndPassesCount(t *testing.T) {

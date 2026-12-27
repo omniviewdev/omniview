@@ -26,6 +26,9 @@ func mutationTarget(pluginID string, request resourcev2.MutationRequest) invocat
 
 func (c *controller) prepareDeleteBatch(ctx context.Context, pluginID string, requests []resourcev2.MutationRequest) (_ actions.NativeDeletePlan, retErr error) {
 	first := requests[0]
+	if err := (actionHost{c}).ConnectionMoved(pluginID, first.Route.Connection); err != nil {
+		return actions.NativeDeletePlan{}, err
+	}
 	provider, generation, ctx, release, err := c.operationGeneration(ctx, pluginID, first.Route)
 	if err != nil {
 		return actions.NativeDeletePlan{}, err
@@ -50,6 +53,7 @@ func (c *controller) prepareDeleteBatch(ctx context.Context, pluginID string, re
 		return actions.NativeDeletePlan{}, err
 	}
 	var stamp actions.Stamp
+	unread := ctx
 	address := first.Reference.Address
 	ctx, descriptor, err := c.admitBoundOperationCatalog(ctx, pluginID, generation, first.Route, catalog, read, address.Authority, address.Provider, first, expected, &stamp)
 	if err != nil {
@@ -76,7 +80,8 @@ func (c *controller) prepareDeleteBatch(ctx context.Context, pluginID string, re
 		return actions.NativeDeletePlan{}, err
 	}
 	return actions.NativeDeletePlan{
-		Context: ctx, Lifetime: generation.ctx, Generation: generation.generationID, Digest: digest, DisplayName: descriptor.DisplayName, DeletesContents: descriptor.DeletesContents, Revision: stamp.Changes, Evidence: review.Evidence,
+		// Each target is read and sent under the revision that offers it then.
+		Context: unread, Lifetime: generation.ctx, Generation: generation.generationID, Digest: digest, DisplayName: descriptor.DisplayName, DeletesContents: descriptor.DeletesContents, Revision: stamp.Changes, Evidence: review.Evidence,
 		TypeName: func(typ string) string {
 			for _, declared := range catalog.Types {
 				if declared.Type == typ && declared.DisplayName != "" {
@@ -144,33 +149,40 @@ func deleteRelationshipObservation(ctx context.Context, source actionCatalogSour
 // recheckDeleteTarget reads one target again right before its DELETE, for the host to compare with what its question showed of it.
 func (c *controller) recheckDeleteTarget(ctx context.Context, source actionCatalogSource, stamp actions.Stamp, digest string, request resourcev2.MutationRequest) (actions.DeleteRecheck, error) {
 	var none actions.DeleteRecheck
-	requests := []resourcev2.MutationRequest{request}
 	ctx = context.WithValue(ctx, sourceEpochKey{}, source.admission.epoch)
-	ctx = resourcev2.WithCatalogRevision(ctx, stamp.Revision)
-	if err := invocation.Recheck(ctx); err != nil {
-		return none, err
-	}
-	catalog, err := currentDeleteCatalog(ctx, source, stamp)
+	now, err := c.offeredAgain(ctx, source, stamp, digest, request)
 	if err != nil {
 		return none, err
 	}
-	descriptor, err := verifyDeleteDescriptor(catalog, digest, requests[0])
-	if err != nil {
-		return none, err
+	review, err := c.readDeleteTarget(ctx, source, now, request)
+	// A plugin answers a read under a catalog of before with the class of an object that was replaced.
+	replaced := resourcev2.ErrorCode(err) == scopeCodeResetRequired || err == nil && resourcev2.ErrorCode(review.Lost[0]) == scopeCodeResetRequired
+	if !replaced && (err != nil || source.checkStamp(ctx, now.stamp) == nil) {
+		return review, err
 	}
+	again, lookErr := c.offeredAgain(ctx, source, stamp, digest, request)
+	if lookErr != nil {
+		return none, lookErr
+	}
+	if replaced && again.stamp.Revision != now.stamp.Revision {
+		return c.readDeleteTarget(ctx, source, again, request)
+	}
+	return review, err
+}
+
+// readDeleteTarget reads one target as now offers its deletion.
+func (c *controller) readDeleteTarget(ctx context.Context, source actionCatalogSource, now offered, request resourcev2.MutationRequest) (actions.DeleteRecheck, error) {
+	var none actions.DeleteRecheck
+	ctx = resourcev2.WithCatalogRevision(ctx, now.stamp.Revision)
 	// The review admits every target after the first, as before the question.
-	ctx, err = c.admit(ctx, "resource.Mutate", mutationTarget(source.plugin, requests[0]))
+	ctx, err := c.admit(ctx, "resource.Mutate", mutationTarget(source.plugin, request))
 	if err != nil {
 		return none, err
 	}
-	if _, err = resourcev2.AdmitCatalogOperation(catalog, requests[0]); err != nil {
+	if _, err = resourcev2.AdmitCatalogOperation(now.catalog, request); err != nil {
 		return none, err
 	}
-	review, err := c.prepareDeleteEvidence(ctx, source, catalog, descriptor, requests, true)
-	if err != nil {
-		return none, err
-	}
-	return review, source.checkStamp(ctx, stamp)
+	return c.prepareDeleteEvidence(ctx, source, now.catalog, now.descriptor, []resourcev2.MutationRequest{request}, true)
 }
 
 func (c *controller) reauthorizeDeleteScope(ctx context.Context, source actionCatalogSource, request resourcev2.MutationRequest, descriptor resourcev2.ResourceType) (context.Context, error) {
@@ -195,18 +207,28 @@ func (c *controller) dispatchBatchDelete(ctx context.Context, source actionCatal
 		}
 	}()
 	ctx = context.WithValue(ctx, sourceEpochKey{}, source.admission.epoch)
-	ctx = resourcev2.WithCatalogRevision(ctx, stamp.Revision)
-	descriptor, err := recheckDelete(ctx, source, stamp, digest, request)
+	unread := ctx
+	now, err := c.offeredAgain(unread, source, stamp, digest, request)
 	if err != nil {
 		return reference, err
 	}
-	ctx, err = c.reauthorizeDeleteScope(ctx, source, request, descriptor)
+	ctx = resourcev2.WithCatalogRevision(ctx, now.stamp.Revision)
+	ctx, err = c.reauthorizeDeleteScope(ctx, source, request, now.descriptor)
 	if err != nil {
 		return reference, err
 	}
-	if err = commit(ctx, func() error { return source.checkStamp(ctx, stamp) }); err != nil {
+	// Another target may have had the host take over a new catalog just now.
+	if err = commit(ctx, func() error {
+		if source.checkStamp(ctx, now.stamp) == nil {
+			return nil
+		}
+		var moved error
+		now, moved = c.offeredAgain(unread, source, stamp, digest, request)
+		return moved
+	}); err != nil {
 		return reference, err
 	}
-	record, err := c.dispatchMutation(ctx, source, mutator, request, descriptor)
+	ctx = resourcev2.WithCatalogRevision(ctx, now.stamp.Revision)
+	record, err := c.dispatchOnceMore(ctx, unread, source, mutator, now, request)
 	return record.Reference, err
 }

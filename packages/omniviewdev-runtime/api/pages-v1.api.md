@@ -178,7 +178,10 @@ export type CustomPageContextV1 = ContextV1 & {
     readonly setParams: (next: Readonly<Record<string, string>>, options?: SetParamsOptionsV1) => void;
     readonly openPage?: ((target: OpenPageTargetV1, options?: OpenPageOptionsV1) => void) | undefined;
     readonly openExternal?: ((address: string) => Promise<OpenExternalResultV1>) | undefined;
-    readonly settings?: { readonly open: () => void } | undefined;
+    readonly settings?: {
+        readonly open: () => void;
+        readonly pickFolder?: ((setting: string) => Promise<PickFolderResultV1>) | undefined;
+    } | undefined;
     readonly inspector?: { readonly show: (record: InspectRecordV1 | null) => void; readonly hasRoom?: (() => boolean) | undefined } | undefined;
     readonly extensions?: {
         readonly menu: (outlet: MenuOutlet, scopeKey: string, own: readonly MenuItem[], about?: string) => readonly MenuItem[] | MenuSource;
@@ -249,6 +252,15 @@ export type DetailDonutSection = DetailSectionBase & {
     readonly center?: string | undefined;
     readonly centerNote?: string | undefined;
     readonly legend?: 'column' | 'row' | undefined;
+};
+
+// @public
+export type DetailEvent = {
+    readonly id: string;
+    readonly label: string;
+    readonly startMs: number;
+    readonly endMs?: number | undefined;
+    readonly tone?: 'info' | 'warning' | 'error' | undefined;
 };
 
 // @public
@@ -366,7 +378,8 @@ export type DetailState =
 | { readonly kind: 'ready' }
 | { readonly kind: 'not-found'; readonly title?: string | undefined; readonly message?: string | undefined }
 | { readonly kind: 'denied'; readonly traceId?: string; readonly message?: string | undefined }
-| { readonly kind: 'failed'; readonly traceId?: string; readonly message?: string | undefined; readonly retry?: (() => void) | undefined };
+/** `retry` and `reread` are as those of a list (`ListSourceState`). */
+| { readonly kind: 'failed'; readonly traceId?: string; readonly message?: string | undefined; readonly retry?: (() => void) | undefined; readonly reread?: (() => void) | undefined };
 
 // @public
 export type DetailStatsSection = DetailSectionBase & {
@@ -388,6 +401,7 @@ export type DetailTabContent =
 | {
     readonly kind: 'overview';
     readonly sections: readonly DetailSection[];
+    readonly events?: readonly DetailEvent[] | undefined;
     readonly outlets?: readonly DetailOutlet[] | undefined;
 }
 | {
@@ -609,9 +623,11 @@ export type ListSourceState =
 | { readonly kind: 'ready' }
 /**
 * A read failed. With no rows the failure is the page's body; beside rows they stay and the page keeps listing them. `retry` is
-* given only when asking again can help; without it the page draws no Retry (a button that does nothing is a stub).
+* given only when asking again can help; without it the page draws no Retry (a button that does nothing is a stub). It is a
+* person's press. `reread` is what the host calls by itself, once the login is done and the connection is up: it reads, and never starts a
+* connection. Absent: `retry`, else the source's `refresh`. A source whose `retry` may start the connection gives it. An older host ignores it.
 */
-| { readonly kind: 'failed'; readonly traceId?: string; readonly message?: string | undefined; readonly retry?: (() => void) | undefined };
+| { readonly kind: 'failed'; readonly traceId?: string; readonly message?: string | undefined; readonly retry?: (() => void) | undefined; readonly reread?: (() => void) | undefined };
 
 // @public
 export type ListSummaryV1 = {
@@ -1045,6 +1061,9 @@ export type PanelV1 = {
         readonly logs?: PanelSessionsV1 & { readonly useMenuOutlet?: never };
     }) | undefined;
 };
+
+// @public
+export type PickFolderResultV1 = 'added' | 'saved' | 'there' | 'cancelled' | 'failed' | 'busy' | 'unavailable';
 
 // @public
 export type PortForwardEndReasonV1 =

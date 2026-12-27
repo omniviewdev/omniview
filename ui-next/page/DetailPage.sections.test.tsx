@@ -312,6 +312,30 @@ describe('admission is complete and inert', () => {
   });
 });
 
+describe('rows whose ids have one long beginning', () => {
+  // A history key names the provider, the authority and the type before the object's own name: siblings differ only past 128 units.
+  const key = '["omniview.address.v1","plant","local:0b9c1f6e-2f4a-4f0e-9a57-5d1d1c0a7b11","plant/lathes",[["bay","the-north-bay-of-hall-two"]],';
+  const list = (names: readonly string[], note?: string): DetailSection => ({
+    id: 'used', kind: 'list', title: 'Used by',
+    rows: [...(note === undefined ? [] : [{ id: 'incomplete', title: text(note) }]), ...names.map((name) => ({ id: `${key}"${name}"]`, title: text(name) }))],
+  });
+  const titles = () => within(section('used')).getAllByRole('listitem').map((row) => row.textContent);
+
+  it('shows the rows of the newer answer and none of the older', () => {
+    const many = ['lathe-1', 'lathe-2', 'press-1', 'press-2', 'press-3', 'press-4', 'press-5', 'saw-1'];
+    const few = ['lathe-1', 'saw-1'];
+    // A first, partial answer leads with a note that the whole one does not have, so no row keeps its place.
+    const { rerender } = render(page([list(many, 'More may use this')]));
+    expect(titles()).toEqual(['More may use this', ...many]);
+
+    rerender(page([list(few)]));
+    expect(titles()).toEqual(few);
+
+    rerender(page([list(many)]));
+    expect(titles()).toEqual(many);
+  });
+});
+
 describe('a long text', () => {
   const image = `registry.example.io/orders/orders-api@sha256:${'0123456789abcdef'.repeat(4)}`;
 
@@ -1025,6 +1049,8 @@ describe('the charts of an Overview (kit wave B)', () => {
     // A refresh gives the section anew.
     rerender(page([details, { ...withAction, series: trend.series.map((one) => ({ ...one, points: [...one.points] })) }, other]));
     expect(card().getByRole('radio', { name: 'Table' })).toBeChecked();
+    // A command may come with the rows of its section: at the lane's own size the heading does not grow under it.
+    expect(card().getByRole('button', { name: 'Open metrics' })).toHaveAttribute('data-ov-size', 'row');
     fireEvent.click(card().getByRole('button', { name: 'Open metrics' }));
     expect(onSelect).toHaveBeenCalledOnce();
   });
@@ -1077,6 +1103,56 @@ describe('the charts of an Overview (kit wave B)', () => {
       fireEvent.click(within(section('trend')).getByRole('radio', { name: 'Table' }));
       fireEvent.click(within(section('trend')).getByRole('radio', { name: 'Chart' }));
       expect(reading('trend')).toMatch(/ · Out 2 MB\/s$/);
+    });
+  });
+
+  describe('the events of its charts', () => {
+    const release = { id: 'release', label: 'Release 42', startMs: start + 1_800_000 };
+    const warning = { id: 'warning', label: 'Checks failed', startMs: start + 3_600_000, tone: 'warning' } as const;
+    const other = { ...trend, id: 'other', title: 'Errors' } satisfies DetailSection;
+    const withEvents = (sections: readonly DetailSection[], events: unknown) => {
+      const view = { ...viewOf(sections), tabs: { overview: { kind: 'overview', sections, events } } } as unknown as DetailView;
+      return <DetailPage definition={definition} params={{ name: 'lathe-4' }} source={{ ...sourceOf(sections), view }} />;
+    };
+
+    const event = (id: string, name: RegExp) => within(section(id)).getByRole('button', { name });
+    const lines = (id: string) => section(id).querySelectorAll('[data-ov-part="annotations"] line[data-ov-tone]').length;
+
+    it('draws each on every chart, with its time, and one that is chosen alone on all of them', () => {
+      const cell = vi.fn((row: Bay): Cell => ({ kind: 'text', text: row.name }));
+      const table: DetailSection = { id: 'bays', kind: 'table', title: 'Bays', columns: [{ id: 'name', header: 'Name', cell }], rows: BAYS, getRowKey: (row: Bay) => row.key };
+      const sections = [trend, other, table];
+      const { rerender } = render(withEvents(sections, [release, warning]));
+      expect([lines('trend'), lines('other')]).toEqual([2, 2]);
+      expect(event('trend', /^\d\d:\d\d Release 42$/)).toBeInTheDocument();
+      cell.mockClear();
+
+      fireEvent.click(event('trend', /Release 42$/));
+      expect([lines('trend'), lines('other')]).toEqual([1, 1]);
+      expect(event('other', /Release 42$/)).toHaveAttribute('aria-pressed', 'true');
+      expect(cell).not.toHaveBeenCalled();
+
+      // It is gone, and is not chosen when it is there again.
+      rerender(withEvents(sections, [warning]));
+      expect([lines('trend'), lines('other')]).toEqual([1, 1]);
+      rerender(withEvents(sections, [release, warning]));
+      expect([lines('trend'), lines('other')]).toEqual([2, 2]);
+    });
+
+    it('names them in the table too, and says when some are left out', () => {
+      const many = Array.from({ length: 13 }, (_, index) => ({ ...release, id: String(index), label: `Release ${String(index)}` }));
+      render(withEvents([trend], many));
+      expect(section('trend')).toHaveTextContent('Earlier events not shown');
+      fireEvent.click(within(section('trend')).getByRole('radio', { name: 'Table' }));
+      expect(section('trend')).toHaveTextContent(/\d\d:\d\d Release 12/);
+      expect(section('trend')).not.toHaveTextContent('Release 0');
+    });
+
+    it.each([[undefined], ['release'], [[null, { ...release, startMs: 'noon' }]]])('draws the charts as they are for %j', (events) => {
+      render(withEvents([trend], events));
+      expect(section('trend').querySelector('[data-ov-part="line"]')).not.toBeNull();
+      expect(section('trend').querySelector('[data-ov-part="annotations"]')).toBeNull();
+      expect(screen.queryByRole('alert')).toBeNull();
     });
   });
 

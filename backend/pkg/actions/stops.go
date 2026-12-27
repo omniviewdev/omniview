@@ -55,17 +55,20 @@ func stopTarget(record *hostactivity.Record) invocation.Target {
 }
 
 func (s *Stops) question(ctx context.Context, window invocation.Principal, record *hostactivity.Record, by hostactivity.StopCaller) hostactivity.StopQuestion {
+	if by.Watching {
+		return hostactivity.StopQuestion{ID: "", Apart: false, None: true}
+	}
 	// A served page has no window of the host's to be asked in: it stops only what it started, on the yes of its dialog.
 	apart := by.OfHost && (by.Elsewhere || s.hub.unbacked() || s.hub.bursting(ctx))
 	id := s.asked.add(window, record.Source.PluginID, laneStop, record.ID, &questionSlot{question: nil, digest: "", shown: nil, stamp: "", apart: apart})
-	return hostactivity.StopQuestion{ID: id, Apart: apart}
+	return hostactivity.StopQuestion{ID: id, Apart: apart, None: false}
 }
 
 // AskStop answers the question to put to the person. ctx carries the principal of the window.
 func (s *Stops) AskStop(ctx context.Context, record *hostactivity.Record, by hostactivity.StopCaller) (hostactivity.StopQuestion, error) {
 	ctx, window, err := s.admit(ctx, record)
 	if err != nil {
-		return hostactivity.StopQuestion{ID: "", Apart: false}, err
+		return hostactivity.StopQuestion{ID: "", Apart: false, None: false}, err
 	}
 	defer s.hub.host.Finish(ctx, &err)
 	return s.question(ctx, window, record, by), nil
@@ -79,6 +82,9 @@ func (s *Stops) AnswerStop(ctx context.Context, record *hostactivity.Record, by 
 		return none, err
 	}
 	defer func() { s.hub.host.Finish(ctx, &err) }()
+	if by.Watching {
+		return hostactivity.StopVerdict{Yes: true, Question: nil}, nil // It changes nothing, so it is no change of its window either.
+	}
 	held, answered := s.asked.take(window, question, record.Source.PluginID, laneStop, record.ID)
 	if !answered {
 		again := s.question(ctx, window, record, by)
@@ -118,10 +124,6 @@ func (s *Stops) confirmation(target invocation.Target, record *hostactivity.Reco
 	c.TitleParts = []access.TitlePart{{Text: "Stop ", Value: false, Name: ""}, {Text: name, Value: true, Name: ""}, {Text: "?", Value: false, Name: ""}}
 	if task := record.Task; task != nil && task.CancelEffect == string(sdkaction.CancellationDetach) {
 		c.Message = "What has begun goes on."
-		if record.BatchSize == 0 {
-			c.Title, c.Message, c.Label = "Stop following “"+name+"”?", hostactivity.WorkGoesOn, "Stop following"
-			c.TitleParts[0].Text = "Stop following "
-		}
 	}
 	c.Subject = &access.Subject{Name: name, Kind: "", Meta: "", Scope: nil, ScopeUnknown: false}
 	if resource := record.Source.Resource; resource != nil {

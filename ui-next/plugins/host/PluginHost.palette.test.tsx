@@ -684,7 +684,7 @@ describe('the connection a row says, through the window', () => {
     await user.click(screen.getByRole('button', { name: /^Search/ }));
     expect(within(screen.getByRole('dialog')).getByText('north')).toBeInTheDocument();
     await user.keyboard('operations');
-    expect(await screen.findByRole('option', { name: /Operations/ })).toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: /Activity/ })).toBeInTheDocument();
   });
 
   it('says the name the page\'s lane gives, in its chips and its rows, and the key the route carries is in nothing the palette draws', async () => {

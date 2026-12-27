@@ -168,22 +168,38 @@ func judgeMember(
 	return beneath, covered, refers
 }
 
-// coveredFields lists every value of a whole body that may be secret at or beneath the fields, each the steps to one
-// from the root, as a pointer of a projection has them: `*` is each item of a list. It judges them by the whole body, and
+// coverFields takes out of body every value that may be secret at or beneath the fields, each the steps to one from the
+// root, with `*` for each item of a list, and answers their RFC 6901 pointers. It judges them by the whole body, and
 // reads nothing of it beside the way to each field and what the field holds.
-func coveredFields(body resourcev2.Value, fields [][]string, places resourcecatalog.WriteOnly) [][]string {
+func coverFields(body *resourcev2.Value, fields [][]string, places resourcecatalog.WriteOnly) []string {
+	// Every field is judged before any is emptied: what one value is depends on what stands beside it.
 	// The path is one for all the fields: nothing is made for a value that holds nothing to cover, which most of a list's are.
 	found := concealer{found: nil, path: make([]string, 0, maxFieldSteps)}
 	for _, steps := range fields {
-		found.field(body, steps, places.Paths, places.Everything, false)
+		found.field(*body, steps, places.Paths, places.Everything, false)
 	}
-	return found.found
+	var covered []string
+	for _, path := range found.found {
+		setNull(body, path)
+		covered = append(covered, coveredPointer(path))
+	}
+	return covered
+}
+
+// coveredPointer is the RFC 6901 pointer of the steps to a covered value.
+func coveredPointer(steps []string) string {
+	var pointer strings.Builder
+	for _, step := range steps {
+		pointer.WriteByte('/')
+		pointer.WriteString(strings.ReplaceAll(strings.ReplaceAll(step, "~", "~0"), "/", "~1"))
+	}
+	return pointer.String()
 }
 
 // maxFieldSteps is as deep as the field of a list commonly lies. A deeper one makes the path grow.
 const maxFieldSteps = 8
 
-// field reads the values at the steps beneath value, which lies as deep as the path is long.
+// field finds the values to cover at or beneath the steps from value, which lies as deep as the path is long.
 func (c *concealer) field(value resourcev2.Value, steps []string, places [][]resourcecatalog.WriteOnlyStep, secret, reference bool) {
 	step, depth := steps[0], len(c.path)
 	if member, ok := value.Map[step]; ok {
@@ -191,16 +207,17 @@ func (c *concealer) field(value resourcev2.Value, steps []string, places [][]res
 		c.stepInto(member, step, steps[1:], beneath, covered, refers)
 		return
 	}
-	if step == anyElement {
-		for i := range value.List {
-			beneath, covered := judgeItem(value.List, i, places, depth, secret, reference)
-			c.stepInto(value.List[i], strconv.Itoa(i), steps[1:], beneath, covered, reference)
+	first, end := 0, len(value.List)
+	if step != anyElement {
+		i, err := strconv.Atoi(step)
+		if err != nil || i < 0 || i >= end {
+			return
 		}
-		return
+		first, end = i, i+1
 	}
-	if i, err := strconv.Atoi(step); err == nil && i >= 0 && i < len(value.List) {
+	for i := first; i < end; i++ {
 		beneath, covered := judgeItem(value.List, i, places, depth, secret, reference)
-		c.stepInto(value.List[i], step, steps[1:], beneath, covered, reference)
+		c.stepInto(value.List[i], strconv.Itoa(i), steps[1:], beneath, covered, reference)
 	}
 }
 
@@ -212,21 +229,6 @@ func (c *concealer) stepInto(value resourcev2.Value, step string, rest []string,
 	c.path = append(c.path, step)
 	c.field(value, rest, places, secret, reference)
 	c.path = c.path[:len(c.path)-1]
-}
-
-// leaveOut empties the values at the paths of a body that its caller owns, and answers their RFC 6901 pointers.
-func leaveOut(body *resourcev2.Value, paths [][]string) []string {
-	var covered []string
-	for _, path := range paths {
-		setNull(body, path)
-		var pointer strings.Builder
-		for _, step := range path {
-			pointer.WriteByte('/')
-			pointer.WriteString(strings.ReplaceAll(strings.ReplaceAll(step, "~", "~0"), "/", "~1"))
-		}
-		covered = append(covered, pointer.String())
-	}
-	return covered
 }
 
 // setNull replaces the value at path of a tree that its caller owns by nothing.

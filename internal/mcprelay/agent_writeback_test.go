@@ -84,6 +84,7 @@ func TestATextThatStartsLikeADocumentIsNotReadAsOne(t *testing.T) {
 
 // serveResources makes the relay serve the resources of one connection from service.
 func serveResources(h *harness, service resource.Service, observer catalogObserver) {
+	h.relay.Catalog().Wait() // The fill reads the connections of a relay that listens.
 	h.relay.connections = &laneHTTPConnections{
 		fakeConnections: &fakeConnections{Service: service, connections: map[string][]sdktypes.Connection{"fixture": {{ID: "route-a", Name: "Fixture"}}}},
 		observer:        observer,

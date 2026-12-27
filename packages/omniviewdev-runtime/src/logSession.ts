@@ -130,6 +130,11 @@ type SourceRecord = {
   marked: boolean;
   /** The number (`LogLine.seq`) of the latest line of this source that the session accepted, 0 for none: a removed source whose latest line is older than the oldest line held has no line held. */
   lastSeq: number;
+  /** The time of its latest line, as `latest` of the session is, and whether that line came live and yet more than a minute behind the latest of all. */
+  latest: number;
+  lagging: boolean;
+  /** `latest` of the session when the source was first heard of, or when it last stopped streaming: up to then it is known to have had nothing more. */
+  left: number;
   view: LogSessionSource | undefined;
 };
 
@@ -174,6 +179,13 @@ function sessionRequest(id: string, request: LogSessionOpenRequest, several: boo
     },
   };
 }
+
+/** The number of the origin `system` on the wire. */
+const SYSTEM = ORIGINS.indexOf('system');
+/** How far one source of a session may be behind another unnoticed: a session is read on from that much earlier. */
+const BEHIND_MS = 60_000;
+/** How far back a session is read on for a source that is known to be behind. */
+const REACH_MS = 10 * 60_000;
 
 /**
  * Opens a log session and returns its store at once, `starting`; failures arrive as the state `failed`, not as exceptions (a request that is not well formed throws). The session id is reserved and both topics are subscribed before the call is made.
@@ -232,6 +244,8 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
   let changed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The latest time a source wrote a line at, in microseconds since the Unix epoch by the clock of its node; 0 for none. The log engine's own lines have the time of another clock. */
+  let latest = 0;
   const listeners = new Set<() => void>();
   let isReadableNotified = false;
   let topics: SessionTopics | undefined;
@@ -386,6 +400,9 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     if (record.state !== state) {
       const was = goesLive(record);
       const opens = !isOpening(record.state) && isOpening(state);
+      if (record.state === 'streaming') {
+        record.left = latest;
+      }
       record.state = state;
       if (state === 'removed') {
         removed.add(record);
@@ -436,6 +453,9 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
       heard,
       marked: false,
       lastSeq: 0,
+      latest: 0,
+      lagging: false,
+      left: latest,
       view: undefined,
     };
     sources.set(next.id, record);
@@ -702,6 +722,13 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
         }
         const text = typeof raw.text === 'string' ? raw.text : '';
         const replay = raw.replay === true;
+        if (typeof raw.ts === 'number' && raw.ts > 0 && raw.origin !== SYSTEM) {
+          latest = Math.max(latest, raw.ts);
+          if (lastRecord !== undefined) {
+            lastRecord.latest = Math.max(lastRecord.latest, raw.ts);
+            lastRecord.lagging = !replay && raw.ts < latest - BEHIND_MS * 1000;
+          }
+        }
         // A flagged line is a replay on its way, and starts the wait for the `caught_up` that follows it, however the source stood before (a restart replays again).
         if (replay && lastRecord !== undefined && lastRecord.replay !== 'replaying') {
           setReplay(lastRecord, 'replaying');
@@ -891,6 +918,10 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
   // A row of the catalog for a source the session lists gets that source's object; one for a source it does not list is asked for its own, and nothing of it is kept.
   const catalog = createCatalog({ plugin, connection, id, several, ready, isClosed: () => closed, visualOf: (source) => (sources.has(source.id) ? visuals.of(source) : visuals.describe(source)) });
 
+  if (request.opening !== undefined) {
+    buffer.push({ source: '', timestamp: '', text: request.opening, level: undefined, origin: 'system', replay: false });
+  }
+
   // Open. Both topics are subscribed before the call leaves (output the host sends while it is still answering is kept, bounded), and the store takes them over at once: lines and events reach it from the first.
   try {
     const encoded = encodeRequestJSON(wire, [plugin, connection]);
@@ -972,5 +1003,32 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     resume,
     close,
     sources: catalog,
+    continuation: () => {
+      if (!request.origins.every((origin) => origin.reference !== undefined && origin.route !== undefined)) {
+        return undefined;
+      }
+      const { tailBudget, sinceSeconds: _seconds, sinceTime, sourceVisual: _visual, opening: _opening, origins, ...rest } = request;
+      const kept = {
+        ...rest,
+        origins: origins.map(({ resourceKey: key, resourceId, reference, route }) => ({ resourceKey: key, resourceId, reference, route })),
+      };
+      // With no line yet, or before the resource has said that it knows Since, a session that was itself read on begins where it began.
+      if (latest === 0 || supportedOptions.since === undefined) {
+        return { request: { ...kept, ...(sinceTime === undefined ? { tailBudget } : { sinceTime }) }, missing: false };
+      }
+      // A node whose clock is ahead writes lines from the future, and a read from there would leave out every other source until then: it begins at this machine's now at the latest.
+      const newest = Math.min(Math.floor(latest / 1000), Date.now());
+      let from = newest;
+      for (const record of sources.values()) {
+        // A source that streams and is quiet is not behind. One whose clock is, that still replays, or that has lost its stream, is.
+        const isReplaying = record.lagging || record.replay === 'replaying';
+        if (isOpening(record.state) && (isReplaying || record.state !== 'streaming')) {
+          const at = isReplaying && record.latest > 0 ? record.latest : Math.max(record.latest, record.left);
+          from = Math.min(from, at > 0 ? Math.floor(at / 1000) : sinceTime?.getTime() ?? 0);
+        }
+      }
+      const missing = from < newest - REACH_MS;
+      return { request: { ...kept, sinceTime: new Date((missing ? newest - REACH_MS : from) - BEHIND_MS) }, missing };
+    },
   };
 }

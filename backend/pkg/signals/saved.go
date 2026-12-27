@@ -950,6 +950,8 @@ type BindCall struct {
 	Names   ConnectionNames
 	// Current says whether the window is still the one that called, which is asked after the person has answered.
 	Current func() error
+	// Front has the meaning of [ConfigCall.Front]: the form says what is shared, and its press is the yes.
+	Front bool
 }
 
 // routesFor admits a window that reads or changes the saved routes of the subject's connection, and of the others that it names.
@@ -1021,7 +1023,7 @@ func (h *Hub) addBinding(ctx context.Context, caller invocation.Principal, call 
 	if err != nil {
 		return err
 	}
-	if err = h.confirm(target, question); err != nil {
+	if err = h.confirm(target, question, call.Front); err != nil {
 		return err
 	}
 	if !h.policy.Permits(caller, binding.Subject) {

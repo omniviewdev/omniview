@@ -157,6 +157,18 @@ export class Incompatibility {
      */
     "minOmniview"?: HostVersion | null;
 
+    /**
+     * Contract marks a refusal by the contract.json of this plugin, or of the one it waits for. Which way it does not
+     * fit, and what it lacks, are on the plugin's inventory entry (PluginInfo.unfit), not here: these facts hold no names.
+     */
+    "contract"?: boolean;
+
+    /**
+     * Fit is which way, one of the check's three words (too-new, too-old, missing), so that the window says the right
+     * thing before it has read the inventory again.
+     */
+    "fit"?: string;
+
     /** Creates a new Incompatibility instance. */
     constructor($$source: Partial<Incompatibility> = {}) {
         if (!("pluginProtocol" in $$source)) {
@@ -255,6 +267,34 @@ export class KeptPluginFiles {
 }
 
 /**
+ * Lack is one thing a plugin uses that this build does not offer: a surface, or an item of one. Needs and Has are the
+ * revisions where the plugin needs a later one. The names are of the format of facts, which holds no free text.
+ */
+export class Lack {
+    "surface": string;
+    "item"?: string;
+    "needs"?: number;
+    "has"?: number;
+
+    /** Creates a new Lack instance. */
+    constructor($$source: Partial<Lack> = {}) {
+        if (!("surface" in $$source)) {
+            this["surface"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Lack instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Lack {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Lack($$parsedSource as Partial<Lack>);
+    }
+}
+
+/**
  * PluginInfo is the host-owned, frontend-safe plugin inventory descriptor.
  */
 export class PluginInfo {
@@ -294,6 +334,17 @@ export class PluginInfo {
      * Incompatible is set on a plugin the host refused because its process speaks a plugin protocol the host does not run: the two numbers the window words itself, and no text.
      */
     "incompatible"?: Incompatibility | null;
+
+    /**
+     * Unfit says how the plugin, or the one it waits for, does not fit this build, where its contract.json is why.
+     */
+    "unfit"?: Unfit | null;
+
+    /**
+     * Fits says that the plugin's contract.json was judged when it was loaded and everything it uses is here. False is
+     * not a refusal: it was not judged.
+     */
+    "fits"?: boolean;
 
     /**
      * UndeclaredCapabilities lists the capabilities the running process reports and its manifest does not declare. The host does not activate them. The names come from the host's own capability list, never from plugin text, and the window words the notice itself.
@@ -376,10 +427,11 @@ export class PluginInfo {
         const $$createField13_0 = $$createType6;
         const $$createField17_0 = $$createType8;
         const $$createField18_0 = $$createType10;
-        const $$createField19_0 = $$createType5;
-        const $$createField20_0 = $$createType12;
-        const $$createField21_0 = $$createType14;
+        const $$createField19_0 = $$createType12;
+        const $$createField21_0 = $$createType5;
+        const $$createField22_0 = $$createType14;
         const $$createField23_0 = $$createType16;
+        const $$createField25_0 = $$createType18;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("metadata" in $$parsedSource) {
             $$parsedSource["metadata"] = $$createField1_0($$parsedSource["metadata"]);
@@ -396,17 +448,20 @@ export class PluginInfo {
         if ("incompatible" in $$parsedSource) {
             $$parsedSource["incompatible"] = $$createField18_0($$parsedSource["incompatible"]);
         }
+        if ("unfit" in $$parsedSource) {
+            $$parsedSource["unfit"] = $$createField19_0($$parsedSource["unfit"]);
+        }
         if ("undeclaredCapabilities" in $$parsedSource) {
-            $$parsedSource["undeclaredCapabilities"] = $$createField19_0($$parsedSource["undeclaredCapabilities"]);
+            $$parsedSource["undeclaredCapabilities"] = $$createField21_0($$parsedSource["undeclaredCapabilities"]);
         }
         if ("refusedRequirements" in $$parsedSource) {
-            $$parsedSource["refusedRequirements"] = $$createField20_0($$parsedSource["refusedRequirements"]);
+            $$parsedSource["refusedRequirements"] = $$createField22_0($$parsedSource["refusedRequirements"]);
         }
         if ("idRefused" in $$parsedSource) {
-            $$parsedSource["idRefused"] = $$createField21_0($$parsedSource["idRefused"]);
+            $$parsedSource["idRefused"] = $$createField23_0($$parsedSource["idRefused"]);
         }
         if ("interruptedProcess" in $$parsedSource) {
-            $$parsedSource["interruptedProcess"] = $$createField23_0($$parsedSource["interruptedProcess"]);
+            $$parsedSource["interruptedProcess"] = $$createField25_0($$parsedSource["interruptedProcess"]);
         }
         return new PluginInfo($$parsedSource as Partial<PluginInfo>);
     }
@@ -468,6 +523,44 @@ export class RefusedRequirement {
     }
 }
 
+/**
+ * Unfit is why a plugin's contract.json does not fit this build. It is apart from Incompatibility because it holds names,
+ * and the facts that travel with `plugin/unloaded` hold none.
+ */
+export class Unfit {
+    /**
+     * Fit is the check's word (contract.Fit: too-new, too-old, missing).
+     */
+    "fit": string;
+
+    /**
+     * Lacks are the first of what this build does not offer, and More the number of the rest.
+     */
+    "lacks"?: Lack[];
+    "more"?: number;
+
+    /** Creates a new Unfit instance. */
+    constructor($$source: Partial<Unfit> = {}) {
+        if (!("fit" in $$source)) {
+            this["fit"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Unfit instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Unfit {
+        const $$createField1_0 = $$createType20;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("lacks" in $$parsedSource) {
+            $$parsedSource["lacks"] = $$createField1_0($$parsedSource["lacks"]);
+        }
+        return new Unfit($$parsedSource as Partial<Unfit>);
+    }
+}
+
 // Private type creation functions
 const $$createType0 = ProtocolRange.createFrom;
 const $$createType1 = HostVersion.createFrom;
@@ -480,9 +573,13 @@ const $$createType7 = ExtensionSource.createFrom;
 const $$createType8 = $Create.Nullable($$createType7);
 const $$createType9 = Incompatibility.createFrom;
 const $$createType10 = $Create.Nullable($$createType9);
-const $$createType11 = RefusedRequirement.createFrom;
-const $$createType12 = $Create.Array($$createType11);
-const $$createType13 = IDRefusal.createFrom;
-const $$createType14 = $Create.Nullable($$createType13);
-const $$createType15 = InterruptedProcess.createFrom;
+const $$createType11 = Unfit.createFrom;
+const $$createType12 = $Create.Nullable($$createType11);
+const $$createType13 = RefusedRequirement.createFrom;
+const $$createType14 = $Create.Array($$createType13);
+const $$createType15 = IDRefusal.createFrom;
 const $$createType16 = $Create.Nullable($$createType15);
+const $$createType17 = InterruptedProcess.createFrom;
+const $$createType18 = $Create.Nullable($$createType17);
+const $$createType19 = Lack.createFrom;
+const $$createType20 = $Create.Array($$createType19);

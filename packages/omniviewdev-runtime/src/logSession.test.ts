@@ -129,12 +129,81 @@ const forbidden = (): Error => new Error(JSON.stringify({ type: 'omniview:resour
 describe('the entry', () => {
   it('hands back the store, the reader, the controls and the catalog calls, and starts as starting', () => {
     const { session } = open();
-    expect(Object.keys(session).sort()).toEqual(['close', 'getSnapshot', 'id', 'pause', 'read', 'resume', 'sources', 'stats', 'subscribe']);
+    expect(Object.keys(session).sort()).toEqual(['close', 'continuation', 'getSnapshot', 'id', 'pause', 'read', 'resume', 'sources', 'stats', 'subscribe']);
     expect(session.id).toMatch(UUID);
     expect(session.getSnapshot()).toEqual({ id: session.id, state: 'starting', paused: false, cause: undefined, endMessage: undefined, stalled: undefined, sources: [], dimensions: undefined, summary: undefined, options: {} });
     expect(session.stats()).toEqual({ received: 0, dropped: 0, held: 0, live: undefined });
     expect(Object.keys(session.sources).sort()).toEqual(['facetValues', 'list', 'select']);
     void session.close();
+  });
+
+  it('says how to read on from its latest line, as plain data without the record or a function, and reads its own tail where the resource knows no Since', async () => {
+    const reference = { address: { provider: 'k8s', authority: 'a', type: 'k8s:/pods', scope: [], id: 'web-0' } };
+    const route = { connection: 'conn-1' };
+    const origins = [{ resourceKey: 'k8s:/pods', resourceId: 'web-0', resourceData: { kind: 'string', value: 'a password' } as const, reference, route }];
+    const kept = [{ resourceKey: 'k8s:/pods', resourceId: 'web-0', reference, route }];
+    transport.supported.mockResolvedValue([{ resource: 'k8s:/pods', dimensions: [], limit_ceiling: 10, options: [{ kind: 'since', label: 'Since' }] }]);
+    const { session, created } = open({ origins, tailBudget: 1000, sinceSeconds: 60, limit: 5, sourceVisual: () => undefined });
+    await created();
+    expect(session.continuation?.()).toEqual({ request: { plugin: expect.any(String) as string, connection: 'conn-1', origins: kept, limit: 5, tailBudget: 1000 }, missing: false });
+    emit(session.id, 'lines', frame([entry(1, 'a')], [line(1, 'x'), line(1, 'older', { ts: 1_763_000_000_000_000 }), line(1, 'no time', { ts: 0 })]));
+    expect(session.continuation?.()).toEqual({ request: { plugin: expect.any(String) as string, connection: 'conn-1', origins: kept, limit: 5, sinceTime: new Date(1_763_999_940_123) }, missing: false });
+    // The log engine's own line has the clock of this machine, and a source that is a little behind the others has a minute.
+    emit(session.id, 'lines', frame([], [line(1, 'removed', { origin: 3, ts: 1_764_000_090_000_000 })]));
+    expect(session.continuation?.()?.request.sinceTime).toEqual(new Date(1_763_999_940_123));
+    expect(JSON.stringify(session.continuation?.())).not.toContain('a password');
+
+    transport.supported.mockResolvedValue([]);
+    const other = open({ origins });
+    await other.created();
+    emit(other.session.id, 'lines', frame([entry(1, 'a')], [line(1, 'x')]));
+    expect(other.session.continuation?.()?.request).not.toHaveProperty('sinceTime');
+    expect(open().session.continuation?.(), 'an origin with no reference').toBeUndefined();
+    transport.supported.mockResolvedValue([{ resource: 'k8s:/pods', dimensions: [], limit_ceiling: 10, options: [{ kind: 'since', label: 'Since' }] }]);
+    const again = open({ origins, sinceTime: new Date(1_763_000_000_000), opening: 'Followed again' });
+    expect(again.session.continuation?.(), 'before the resource has said what it knows').toMatchObject({ request: { sinceTime: new Date(1_763_000_000_000) } });
+    await again.created();
+    expect(again.session.read(10).lines).toMatchObject([{ text: 'Followed again', source: '', timestamp: '', origin: 'system' }]);
+    expect(again.session.continuation?.(), 'nothing was written since').toMatchObject({ request: { sinceTime: new Date(1_763_000_000_000) } });
+    expect(again.session.continuation?.()?.request).not.toHaveProperty('opening');
+  });
+
+  it('reads on from the source that is behind the others, and says when that is further back than it reads', async () => {
+    const origins = [{ resourceKey: 'k8s:/pods', resourceId: 'web', reference: { address: { provider: 'k8s', authority: 'a', type: 'k8s:/pods', scope: [], id: 'web' } }, route: { connection: 'conn-1' } }];
+    transport.supported.mockResolvedValue([{ resource: 'k8s:/pods', dimensions: [], limit_ceiling: 10, options: [{ kind: 'since', label: 'Since' }] }]);
+    const { session, created } = open({ origins });
+    await created({ sources: [info('a', 'streaming'), info('b', 'streaming'), info('quiet', 'streaming')] });
+    const now = 1_764_000_000_000;
+    const at = (n: number, seconds: number, over: Reply = {}): Reply => line(n, 'x', { ts: (now - seconds * 1000) * 1000, ...over });
+    const from = (): number => (now - (session.continuation?.()?.request.sinceTime?.getTime() ?? 0)) / 1000;
+    emit(session.id, 'lines', frame([entry(1, 'a'), entry(2, 'b'), entry(3, 'quiet')], [at(3, 3000), at(1, 0)]));
+    expect(from(), 'a source that has written nothing for long is not behind').toBe(60);
+    emit(session.id, 'lines', frame([], [at(2, 300)]));
+    expect(from(), 'its lines come live with the time of a clock that is behind').toBe(360);
+    expect(session.continuation?.()?.missing).toBe(false);
+    emit(session.id, 'lines', frame([], [at(2, 10)]));
+    expect(from()).toBe(60);
+    sourceState(session, info('b', 'reconnecting'));
+    emit(session.id, 'lines', frame([], [at(1, -200)]));
+    expect(from(), 'its stream broke when the others were at 0').toBe(60);
+    sourceState(session, info('quiet', 'reconnecting'));
+    emit(session.id, 'lines', frame([], [at(1, -900)]));
+    expect(from(), 'from when the first of them broke, which is 900 s before the latest line, as far as it reads').toBe(60 + 600 - 900);
+    expect(session.continuation?.()?.missing).toBe(true);
+    sourceState(session, info('b', 'streaming'));
+    sourceState(session, info('quiet', 'streaming'));
+    expect(from()).toBe(60 - 900);
+    expect(session.continuation?.()?.missing).toBe(false);
+  });
+
+  it('never reads on from the future, where a node whose clock is ahead has written', async () => {
+    vi.useFakeTimers({ now: 1_764_000_000_000, toFake: ['Date'] });
+    const origins = [{ resourceKey: 'k8s:/pods', resourceId: 'web', reference: { address: { provider: 'k8s', authority: 'a', type: 'k8s:/pods', scope: [], id: 'web' } }, route: { connection: 'conn-1' } }];
+    transport.supported.mockResolvedValue([{ resource: 'k8s:/pods', dimensions: [], limit_ceiling: 10, options: [{ kind: 'since', label: 'Since' }] }]);
+    const { session, created } = open({ origins });
+    await created({ sources: [info('ahead', 'streaming'), info('right', 'streaming')] });
+    emit(session.id, 'lines', frame([entry(1, 'ahead'), entry(2, 'right')], [line(1, 'x', { ts: (Date.now() + 3_600_000) * 1000 }), line(2, 'x', { ts: (Date.now() - 1000) * 1000 })]));
+    expect(session.continuation?.()).toMatchObject({ request: { sinceTime: new Date(Date.now() - 61_000) }, missing: false });
   });
 
   it('works with every member taken off the object, as useSyncExternalStore takes them', async () => {

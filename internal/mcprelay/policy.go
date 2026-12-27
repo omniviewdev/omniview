@@ -114,7 +114,9 @@ type Config struct {
 	LegacyConnections map[string]map[string]ConnectionPolicy `json:"legacyConnections,omitempty"`
 	Context           ContextPolicy                          `json:"context"`
 	Response          ResponsePolicy                         `json:"response"`
-	AgentContent      map[string]bool                        `json:"agentContent"` // a plugin's content is on unless its entry says off; only those are held
+	// PluginReach is the person's choice for the tools of a plugin that run on no connection. A plugin without one follows the default.
+	PluginReach  map[string]Reach `json:"pluginReach,omitempty"`
+	AgentContent map[string]bool  `json:"agentContent"` // a plugin's content is on unless its entry says off; only those are held
 	// Quarantine holds the saved grants that are kept and not applied (QuarantinedGrant).
 	Quarantine []QuarantinedGrant `json:"quarantine,omitempty"`
 	// fromEarlier says that this start took over what a person changed in v0.36.0, which turned the server off or restricted
@@ -301,6 +303,7 @@ func (c Config) clone() Config {
 	out.Global.ToolOverrides = cloneOverrides(c.Global.ToolOverrides)
 	out.PluginEnabled = maps.Clone(c.PluginEnabled)
 	out.AgentContent = maps.Clone(c.AgentContent)
+	out.PluginReach = maps.Clone(c.PluginReach)
 	out.UserPresets = make(map[string]UserPreset, len(c.UserPresets))
 	for name, preset := range c.UserPresets {
 		out.UserPresets[name] = UserPreset{Tools: slices.Clone(preset.Tools), Owners: maps.Clone(preset.Owners)}
@@ -675,6 +678,9 @@ func (c *Config) earlierView() Config {
 				}
 				row.narrow(c.Connections[ownerID][id], view.Global.Preset)
 				row.narrow(loan, view.Global.Preset)
+				if !c.PluginOn(ownerID) {
+					row.Access = actions.AccessBlocked
+				}
 				if loan.Preset == actions.PresetReadOnly && cmp.Or(row.Preset, view.Global.Preset) != actions.PresetNone {
 					row.Preset = actions.PresetReadOnly
 				}
@@ -758,11 +764,18 @@ func (c *Config) hasRow(scope Scope) bool {
 }
 
 // BorrowAllowed reports whether an agent may use connection id of owner through consumer, a plugin that borrows it. The person
-// must expose the connection for the consumer under that owner, and must not have blocked it as the owner's own connection: the
-// owner's block wins over anything set for the borrower. The manifest grant and the person's sharing grant, which
+// must expose the connection for the consumer under that owner, and agents must not be kept out of it on the owner
+// (ownerClosed): that wins over anything set for the borrower. The manifest grant and the person's sharing grant, which
 // BorrowedConnections answers, come before this.
 func (c *Config) BorrowAllowed(consumer, owner, id string) bool {
-	return c.scopeAccess(Scope{PluginID: consumer, OwnerID: owner, ConnectionID: id}) && c.ConnectionAccess(owner, id)
+	scope := Scope{PluginID: consumer, OwnerID: owner, ConnectionID: id}
+	return c.scopeAccess(scope) && !c.ownerClosed(scope)
+}
+
+// ownerClosed says that the scope is a loan of a connection that agents are kept out of on the plugin that lends it: the
+// connection is closed to them there, or that plugin is off for agents.
+func (c *Config) ownerClosed(scope Scope) bool {
+	return scope.OwnerID != "" && (!c.PluginOn(scope.OwnerID) || !c.ConnectionAccess(scope.OwnerID, scope.ConnectionID))
 }
 
 // connectionAllowed is the access of a connection in a scope, with the owner's own block for a borrowed one.
@@ -831,11 +844,11 @@ func (c *Config) confirmOperation(pluginID, connectionID string, policyTool, ope
 }
 
 // Listed reports whether the tool is offered to MCP clients at all:
-// plugin-scoped tools follow the global state; connection-scoped tools are
+// tools that run on no connection follow the person's choice for them (offered); connection-scoped tools are
 // listed when any accessible connection enables them.
 func (c *Config) Listed(t ToolInfo, allowedConnections []string) bool {
 	if t.Scope != ScopeConnection {
-		return c.GlobalEnabled(t)
+		return c.offered(t)
 	}
 	for _, connectionID := range allowedConnections {
 		if t.Resource != nil && t.Resource.Route.Connection != connectionID {
@@ -1077,6 +1090,13 @@ func (c *Config) resetToReadOnly(reads []ToolInfo) resetChange {
 			c.restrictRows(plugin, rows, reads, &change)
 		}
 	}
+	for plugin, reach := range c.PluginReach {
+		if reach == ReachChange {
+			c.PluginReach[plugin] = ReachRead
+			change.Wider++
+			change.Connections++
+		}
+	}
 	// The rows that a loan is still to carry carry no preset that gives more than read-only, only the choices go.
 	for _, rows := range c.LegacyConnections {
 		for id, row := range rows {
@@ -1094,44 +1114,55 @@ func (c *Config) resetToReadOnly(reads []ToolInfo) resetChange {
 // person's left out: nothing is given that the rule did not give before. reads are the listed tools that read-only gives. It says whether
 // anything changed.
 func (c *Config) endGrants(pluginID, connectionID string, reads []ToolInfo) bool {
-	changed := false
+	return c.endRows(pluginID, connectionID, reads, false)
+}
+
+// endRows is endGrants, gone saying that the plugin is uninstalled.
+func (c *Config) endRows(pluginID, connectionID string, reads []ToolInfo, gone bool) bool {
 	// A row of a connection decides the tools of the plugin that runs them on a connection.
-	end := func(plugin string, rows map[string]ConnectionPolicy) {
-		row, ok := rows[connectionID]
-		if !ok {
-			return
-		}
-		before := row
-		if row.Access == actions.AccessAllowed {
-			row.Access, row.AllowedOver = actions.AccessInherit, nil
-		}
-		overrides, removed := restrictingOnly(row.ToolOverrides)
-		row.ToolOverrides = overrides
-		switch global := c.Global.Preset; {
-		case row.Preset == "" || row.Preset == actions.PresetNone || row.Preset == global || global == actions.PresetAll:
-			// It is no more than a connection nothing was said of has.
-		case row.Preset == actions.PresetAll || global == actions.PresetNone:
-			// Every other one is no more than this.
-			row.Preset = ""
-		case global == actions.PresetReadOnly && !c.widerThanReadOnly(row.Preset, reads):
-		default:
-			// Neither holds the other: what both give stays, of which only the reads can be told.
-			both := slices.DeleteFunc(slices.Clone(reads), func(t ToolInfo) bool {
-				return t.PluginID != plugin || t.Scope != ScopeConnection || global != actions.PresetReadOnly && !slices.Contains(c.presetToolsOf(t)(global), t.MCPName)
-			})
-			row.ToolOverrides = c.turnOn(row.ToolOverrides, row.Preset, both)
-			row.Preset, row.NoneFrom = actions.PresetNone, ""
-		}
-		if removed || row.Access != before.Access || row.Preset != before.Preset {
-			rows[connectionID], changed = row, true
-		}
-	}
-	end(pluginID, c.Connections[pluginID])
-	end(pluginID, c.LegacyConnections[pluginID])
+	changed := c.endRow(pluginID, c.Connections[pluginID], connectionID, reads, gone)
+	changed = c.endRow(pluginID, c.LegacyConnections[pluginID], connectionID, reads, gone) || changed
 	for consumer, owners := range c.BorrowedConnections {
-		end(consumer, owners[pluginID])
+		changed = c.endRow(consumer, owners[pluginID], connectionID, reads, gone) || changed
 	}
 	return changed
+}
+
+// endRow is endRows for the one row of rows, which decides tools of plugin.
+func (c *Config) endRow(plugin string, rows map[string]ConnectionPolicy, connectionID string, reads []ToolInfo, gone bool) bool {
+	row, ok := rows[connectionID]
+	if !ok {
+		return false
+	}
+	before := row
+	if row.Access == actions.AccessAllowed {
+		row.Access, row.AllowedOver = actions.AccessInherit, nil
+	}
+	overrides, removed := restrictingOnly(row.ToolOverrides)
+	row.ToolOverrides, row.NoneAnswered = overrides, nil
+	switch global := c.Global.Preset; {
+	case row.Preset == "" || row.Preset == actions.PresetNone:
+		// It refuses, or says nothing.
+	case row.Preset == actions.PresetAll || row.Preset == global || global == actions.PresetNone || gone && global != actions.PresetAll:
+		// It is no less than the default, or would outlive it: the connection follows the default. Of a plugin that is gone only
+		// what is narrower than a default of all can be told, its tools being gone.
+		row.Preset = ""
+	case global == actions.PresetAll:
+		// Less than the default: it stays for what it refuses.
+	case global == actions.PresetReadOnly && !c.widerThanReadOnly(row.Preset, reads):
+	default:
+		// Neither holds the other: what both give stays, of which only the reads can be told.
+		both := slices.DeleteFunc(slices.Clone(reads), func(t ToolInfo) bool {
+			return t.PluginID != plugin || t.Scope != ScopeConnection || global != actions.PresetReadOnly && !slices.Contains(c.presetToolsOf(t)(global), t.MCPName)
+		})
+		row.ToolOverrides = c.turnOn(row.ToolOverrides, row.Preset, both)
+		row.Preset, row.NoneFrom = actions.PresetNone, ""
+	}
+	if !removed && len(before.NoneAnswered) == 0 && row.Access == before.Access && row.Preset == before.Preset {
+		return false
+	}
+	rows[connectionID] = row
+	return true
 }
 
 // restrictingOnly is the choices for single tools without those that turn one on or waive its confirmation, and whether there were any.

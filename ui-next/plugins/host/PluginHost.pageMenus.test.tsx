@@ -975,7 +975,7 @@ it.each([false, true])('admits the first tracked row action on cold readiness an
   if (replaced) {
     set([observedRow(ROWS[0], 'new-incarnation', 'west', '3')]);
     expect(await screen.findByRole('dialog', { name: / failed$/ })).toHaveTextContent(
-      'This resource was replaced by another one with the same name, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Operations.',
+      'This resource was replaced by another one with the same name, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Activity.',
     );
     expect(cancel).toHaveBeenCalledOnce();
   } else {
@@ -1578,7 +1578,7 @@ async function showOperations(report: (current: number) => void) {
   report(0);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Panel' }));
-  await user.click(screen.getByRole('tab', { name: 'Operations' }));
+  await user.click(screen.getByRole('tab', { name: 'Activity' }));
   const progress = await screen.findByRole('progressbar', { name: 'Restart' });
   expect(progress).toHaveAttribute('aria-valuetext', '0 of 100 items');
   return progress;

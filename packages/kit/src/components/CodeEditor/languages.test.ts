@@ -95,7 +95,7 @@ const item = (more: Partial<EditorCompletionItem> = {}): EditorCompletionItem =>
 /** The module as it is before anything is registered: what it registers is the window's, for as long as the module lives, so each test asks for a module of its own. A static import cannot do that. */
 async function fresh() {
   vi.resetModules();
-  return import('./languages');
+  return { ...await import('./languages'), ...await import('./surfaces') };
 }
 
 beforeEach(() => {

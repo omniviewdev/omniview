@@ -1,4 +1,5 @@
 import type { LogFeed, LogFeedDimension, LogFeedSnapshot, LogFeedSource } from '@omniviewdev/kit';
+import type { LogSessionContinuation } from '@omniviewdev/runtime/ui/v2';
 import type { RouteInput, TabContext } from '../../core/tabs';
 import type { ResourceIdentity } from '../resourceSubject';
 import type { LogSourceCatalog, LogSourceSelection } from './catalog';
@@ -90,6 +91,8 @@ export type LogFeedHandle = Omit<LogFeed, 'getSnapshot'> & {
   readonly getSnapshot: () => LogFeedStatus;
   readonly close: () => Promise<void> | void;
   readonly sources?: LogSourceCatalog | undefined;
+  /** How the log is read on, as plain data; absent, or none, for a stream that cannot be read on. */
+  readonly continuation?: (() => LogSessionContinuation | undefined) | undefined;
 };
 
 /**

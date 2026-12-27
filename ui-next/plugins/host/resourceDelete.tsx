@@ -56,15 +56,17 @@ type DeleteOrigin = {
   readonly stillReady: (targets: readonly SnapshotTarget[]) => boolean;
   readonly watch: (notify: () => void) => () => void;
   readonly refresh: () => void;
+  /** The plural of the targets' type, as the page names it. */
+  readonly many?: string | undefined;
   readonly selection?: DeleteSelection | undefined;
 };
 
 export type ResourceDeletes = {
   readonly subscribeReceipts: (listener: () => void) => () => void;
   readonly wasRequested: (owner: Owner, connection: string, key: string) => boolean;
-  /** Whether a delete of the object is on its way: pressed, and not yet answered. */
+  /** Whether the object is being deleted: the yes to the host's question is given, and the host has not answered. */
   readonly isRunning: (owner: Owner, connection: string, key: string) => boolean;
-  /** What of the plugin's is on its way: another set each time that it changes. */
+  /** What of the plugin's is on its way, pressed and not yet answered: another set each time that it changes. */
   readonly running: (owner: Owner) => ReadonlySet<string> | undefined;
   readonly ask: (origin: DeleteOrigin, input: readonly ResourceDeleteTargetV1[]) => void;
   readonly unavailable: (detail?: string) => void;
@@ -258,13 +260,30 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
   const requested = new WeakMap<Owner, Set<string>>();
   const sending = new WeakMap<Owner, ReadonlySet<string>>();
   const wasRequested = (owner: Owner, connection: string, key: string) => requested.get(owner)?.has(receiptKey(connection, key)) === true;
+  // Of what is sent, what has the person's yes: nothing is deleted while the host's question is open.
+  const confirmed = new WeakMap<Owner, Set<string>>();
   const running = (owner: Owner) => sending.get(owner);
-  const isRunning = (owner: Owner, connection: string, key: string) => running(owner)?.has(receiptKey(connection, key)) === true;
+  const isSent = (owner: Owner, connection: string, key: string) => running(owner)?.has(receiptKey(connection, key)) === true;
+  const isRunning = (owner: Owner, connection: string, key: string) => confirmed.get(owner)?.has(receiptKey(connection, key)) === true;
   const changed = () => {
     for (const listener of listeners) {
       listener();
     }
   };
+
+  function confirm({ owner, connection }: DeleteOrigin, targets: readonly SnapshotTarget[], yes: boolean) {
+    const next = confirmed.get(owner) ?? new Set<string>();
+    for (const { key } of targets) {
+      if (yes) {
+        next.add(receiptKey(connection, key));
+      } else {
+        next.delete(receiptKey(connection, key));
+      }
+    }
+
+    confirmed.set(owner, next);
+    changed();
+  }
 
   function mark({ owner, connection }: DeleteOrigin, targets: readonly SnapshotTarget[], on: boolean) {
     const next = new Set(sending.get(owner));
@@ -273,6 +292,7 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
         next.add(receiptKey(connection, key));
       } else {
         next.delete(receiptKey(connection, key));
+        confirmed.get(owner)?.delete(receiptKey(connection, key));
       }
     }
 
@@ -300,7 +320,9 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
       const result = await runBuiltinDelete(actions, origin.owner.id, {
         route: { connection: origin.connection },
         targets: targets.map(({ reference }) => ({ reference })),
-      }, origin.current, origin.watch).catch(cause => {
+      }, origin.current, origin.watch, yes => {
+        confirm(origin, targets, yes);
+      }, origin.many).catch(cause => {
         const error = parseAppError(cause);
         if (error.notDispatched) {
           if ((error.status === 404 || error.status === 409) && origin.current()) {
@@ -321,7 +343,7 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
           origin.refresh();
           notices.notify({
             title: 'Deletion outcome unverified', severity: 'warning', initiator: 'user', source: origin.owner.id,
-            detail: 'Check Operations and refresh the affected resources before trying again.',
+            detail: 'Check Activity and refresh the affected resources before trying again.',
           });
         }
 
@@ -418,7 +440,8 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
   }
 
   function ask(origin: DeleteOrigin, input: readonly ResourceDeleteTargetV1[]) {
-    if (!origin.current() || input.length === 0) {
+    // A press while a question is open is for that question, whatever it was on.
+    if (!origin.current() || input.length === 0 || actions.runner.front()) {
       return;
     }
 
@@ -447,8 +470,14 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
           return;
         }
 
-        if (isRunning(origin.owner, origin.connection, target.key)) {
-          refuse('A selected resource is still being deleted.');
+        if (isSent(origin.owner, origin.connection, target.key)) {
+          // Before the yes, nothing has failed and nothing is said: the question is on its way, or with the person.
+          if (isRunning(origin.owner, origin.connection, target.key)) {
+            refuse('A selected resource is still being deleted.');
+          } else {
+            actions.runner.raise(origin.owner.id);
+          }
+
           return;
         }
 
@@ -487,7 +516,7 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
 }
 
 /** Bind a native request to the tab, visit, load, and connection that supplied committed delete evidence. */
-export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginSource, host: PlaceHost, connection: string | undefined, offered: boolean) {
+export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginSource, host: PlaceHost, connection: string | undefined, offered: boolean, many?: string) {
   const { entry, route, tabs, tabId, connections } = host;
   const held = useRef<PageEvidence | null>(null);
   // Whether the host lists a delete now. A plugin that kept `ask` from when it did is answered, not ignored.
@@ -554,7 +583,7 @@ export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginS
     };
 
     deletes.ask({
-      owner: entry, connection, current, stillReady, selection,
+      many, owner: entry, connection, current, stillReady, selection,
       watch(notify) {
         onEvidence.current = notify;
         const offPlace = place.watch(notify);
@@ -576,7 +605,7 @@ export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginS
         });
       },
     }, targets);
-  }, [entry, route, tabs, tabId, connections, connection, plugins, deletes]);
+  }, [entry, route, tabs, tabId, connections, connection, plugins, deletes, many]);
   return { bind, ask: connection === undefined || connections === undefined || !offered ? undefined : ask };
 }
 
