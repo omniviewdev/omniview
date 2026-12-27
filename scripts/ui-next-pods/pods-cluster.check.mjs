@@ -5,10 +5,12 @@
 //
 //   OMNIVIEW_CHECK_BASE_URL   http://127.0.0.1:<port> of the host under test
 //   OMNIVIEW_CHECK_KUBECONFIG the cluster's kubeconfig, for the kubectl oracle
-//   OMNIVIEW_CHECK_MODE       parity (default): the Overview a press on the connection in the plugin's landing opens says what kubectl says (HM3c, plugin #287: the connection's name, Needs attention, the Workloads table, the Cluster rows, and no zero in any frame while it loads: overview.mjs), and the landing then lists that connection Connected with the server's version (KL3, plugin #289: landing.mjs); the Pods list, opened from the Overview through the sidebar, and `kubectl get pods -A` agree, and follow a live change; the Pod detail page opened from the list prints what kubectl says; the generic detail page of a Deployment (K2c-2) opened from the Deployments list prints its Details rows as kubectl says, and one deleted while its page is open is titled "was deleted"; the Logs command of a Pod
+//   OMNIVIEW_CHECK_MODE       parity (default): the Overview a press on the connection in the plugin's landing opens says what kubectl says (HM3c, plugin #287: the connection's name, the Workloads table, the Cluster rows, and no zero in any frame while it loads: overview.mjs), and the landing then lists that connection Connected with the server's version (KL3, plugin #289: landing.mjs); the Pods list, opened from the Overview through the sidebar, and `kubectl get pods -A` agree, and follow a live change; the Pod detail page opened from the list prints what kubectl says; the generic detail page of a Deployment (K2c-2) opened from the Deployments list prints its Details rows as kubectl says, and one deleted while its page is open is titled "was deleted"; the Logs command of a Pod
 //                             opens a session in the Logs tool with the lines `kubectl logs --timestamps` prints, and closing its tab closes the SDK's session; pressed twice on a running Pod it shows its one session (A22)
 //                             a press on a column header sorts a list (K3a): the Pods list by Restarts and the Deployments list by Age, twice each, against `kubectl get <kind> -A -o json` (sort.mjs)
 //                             a Pod that declares a port offers Forward port in its page's menu (PF3-k8s, plugin #288), and the forward started from it is listed in the Ports tool as `localhost:<port> → :8080/TCP`, the host the plugin states (parity.mjs, `checkForward`)
+//                             problems-none: before the fixture, the Problems tool and Needs attention hold nothing wrong with the new cluster (problems.mjs)
+//                             problems: after the fixture, past the longest wait of the checks, both say its four faults, each once, and nothing else
 //                             control-fixture-absent: both checks, the Pods list's and the Overview's, must report FIXTURE_MISSING (cluster without the fixture)
 //                             control-plugin-absent:  the Pods check must report PAGE_MISMATCH with no rows and the Overview check OVERVIEW_MISMATCH with no tab (host without the plugin: the first-start screen, "No plugins yet")
 //                             control-bundle-absent:  the Pods check must report PAGE_MISMATCH with no rows and the Overview check OVERVIEW_MISMATCH with no section (plugin installed without assets/: "Couldn't load Kubernetes"), and the failure must be found from the empty
@@ -24,18 +26,19 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { isAgreement, diffNames, ParityError } from './oracle.mjs';
-import { checkCounts, checkDeploymentDetail, checkDeploymentGone, checkDetail, checkForward, checkLogs, checkLogsRate, checkLogsTwice, checkOverview, checkParity, checkSort, checkUnavailableGroup, expectedLane, kubectl, launchBrowser, openPods, openWindow, oraclePods, settle } from './parity.mjs';
+import { checkCounts, checkDeploymentDetail, checkDeploymentGone, checkDetail, checkForward, checkLogs, checkLogsRate, checkLogsTwice, checkOverview, checkParity, checkProblems, checkSort, checkUnavailableGroup, expectedLane, kubectl, launchBrowser, openPods, openWindow, oraclePods, settle } from './parity.mjs';
 import { compareDrawn, compareLane, readDrawn } from './lane.mjs';
 import { compareEnded, compareTabName } from './logs.mjs';
 import { compareFacts } from './unavailable.mjs';
 import { opposite } from './sort.mjs';
+import { FIXTURE_PROBLEMS } from './problems.mjs';
 
 const baseURL = process.env.OMNIVIEW_CHECK_BASE_URL;
 const kubeconfig = process.env.OMNIVIEW_CHECK_KUBECONFIG;
 const mode = process.env.OMNIVIEW_CHECK_MODE ?? 'parity';
 assert.ok(baseURL, 'OMNIVIEW_CHECK_BASE_URL is required');
 assert.ok(kubeconfig, 'OMNIVIEW_CHECK_KUBECONFIG is required');
-assert.ok(['parity', 'control-fixture-absent', 'control-plugin-absent', 'control-bundle-absent', 'control-group-absent', 'unavailable-group'].includes(mode), `unknown OMNIVIEW_CHECK_MODE ${mode}`);
+assert.ok(['parity', 'problems-none', 'problems', 'control-fixture-absent', 'control-plugin-absent', 'control-bundle-absent', 'control-group-absent', 'unavailable-group'].includes(mode), `unknown OMNIVIEW_CHECK_MODE ${mode}`);
 
 let browser;
 before(async () => {
@@ -124,6 +127,18 @@ if (mode === 'control-fixture-absent') {
     assert.equal(error.detail.page.state, 'error', error.message);
     assert.match(error.detail.page.status ?? '', /Couldn't load Kubernetes/, 'the page must be stopped at the plugin');
   });
+} else if (mode === 'problems-none') {
+  // Before the fixture: the checks that are on find nothing wrong with a new cluster, and say that they looked.
+  test('a new cluster has no problem, no note and nothing that could not be evaluated, and Needs attention says that nothing needs attention', async () => {
+    const { problems } = await checkProblems({ browser, baseURL, kubeconfig, expected: [] });
+    assert.deepEqual(problems, []);
+  });
+} else if (mode === 'problems') {
+  // After the fixture, past the longest wait of the checks: its four faults in the Problems tool and in Needs attention, each once, and no other; the claim that waits for its first Pod is none of them.
+  test('the Problems tool and Needs attention say the fixture\'s four faults, each once, and nothing else', async () => {
+    const { problems } = await checkProblems({ browser, baseURL, kubeconfig, expected: FIXTURE_PROBLEMS });
+    assert.deepEqual(problems, []);
+  });
 } else if (mode === 'control-group-absent') {
   // The same check, on the cluster the main check ran on: no API group that cannot answer is registered, so the check must stop at the group before it opens a page, as FIXTURE_MISSING does for the fixture.
   test('negative control: a cluster without the API group that cannot answer fails the check at the group', async () => {
@@ -151,8 +166,6 @@ if (mode === 'control-fixture-absent') {
     assert.deepEqual(read.tabs.map((tab) => tab.title), ['Overview'], 'one tab: the landing\'s, turned into the Overview by the press on the connection');
     assert.deepEqual(read.headings, [identity.context], 'the one heading is the connection\'s NAME, and not the ID the host lists for it');
     assert.deepEqual(read.current, ['Overview'], 'the sidebar\'s Overview entry is the current one');
-    assert.equal(read.attention.count, expected.failingCount, 'Needs attention counts the objects kubectl lists as failing');
-    assert.ok(read.attention.rows.some((row) => row.kind === 'Jobs' && row.names.includes('broken-migration')), 'Needs attention names the fixture\'s failing Job');
     assert.deepEqual(landing, { name: identity.context, status: 'Connected', version: new Map(expected.cluster).get('Kubernetes version') }, 'the landing lists the connection of the current context, Connected, with the version kubectl says the server is');
   });
 
