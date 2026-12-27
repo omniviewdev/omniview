@@ -129,7 +129,7 @@ if (mode === 'control-fixture-absent') {
   });
 } else if (mode === 'problems-none') {
   // Before the fixture: the checks that are on find nothing wrong with a new cluster, and say that they looked.
-  test('a new cluster has no problem, no note and nothing that could not be evaluated, and Needs attention says that nothing needs attention', async () => {
+  test('a new cluster has no problem, no note and nothing that could not be evaluated, and Needs attention says that there are no findings', async () => {
     const { problems } = await checkProblems({ browser, baseURL, kubeconfig, expected: [] });
     assert.deepEqual(problems, []);
   });

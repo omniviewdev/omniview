@@ -6,7 +6,7 @@
 // What the page is (the plugin's `ui/src/overview/`: model.ts, view.tsx, cells.tsx, assess.ts, facts.ts; the host's `ui-next/page/DetailPage.tsx` draws it): one tab, which the press on the connection in the landing's table turns from the landing into
 // the Overview (#2148), titled Overview and on screen; one h1, the connection's NAME; the sidebar's Overview entry current; and up to three sections (the page draws no summary line: Needs attention and the Workloads table carry it), in this order:
 //   attention  (`data-detail-section=attention`, always) a count beside the title when something is found, then one row for what one check says of one object: the check's title over `name · namespace`, its objects as the row's value. With
-//              nothing found, one row that says `Nothing needs attention`. The section keeps its height: a place that no row fills is drawn blank, which is no row.
+//              nothing found, one row that says `No findings`, which no row of Workloads beside it may contradict. The section keeps its height: a place that no row fills is drawn blank, which is no row.
 //   workloads  a table of the kinds Pods, Deployments, StatefulSets, DaemonSets, Jobs and CronJobs: Status (`Needs attention`, `Healthy`, `Loading`), Total, Failing (`None failing`, `3`, `3+`, `Not checked`, a dash)
 //   cluster    Kubernetes version, Nodes (`1 · 1 ready`), Namespaces, API server (the address without credentials or query)
 // The expected Workloads and Cluster are made from kubectl and the kubeconfig and from no rule of the plugin: each kind fails by a rule written here, in the simple form (a Job whose Failed condition is True, a workload with fewer ready
@@ -266,7 +266,7 @@ function compareCluster(cluster, expected) {
 
 /**
  * Needs attention (the `attention` of a reading) against the faults the cluster holds (`FIXTURE_PROBLEMS` of problems.mjs, or none): each is one row, the check's title over `name · namespace`, the section counts them, and there is no
- * other row. With none, the one row says that nothing needs attention: a section that is still looking, or that did not check, does not. Returns readable lines, empty when it says so.
+ * other row. With none, the one row says that there are no findings: a section that is still looking, or that did not check, does not. Returns readable lines, empty when it says so.
  */
 export function compareAttention(attention, expected) {
   if (attention === null) {
@@ -274,9 +274,9 @@ export function compareAttention(attention, expected) {
   }
 
   const problems = [];
-  const left = attention.rows.filter((row) => expected.length > 0 || row.title !== 'Nothing needs attention');
+  const left = attention.rows.filter((row) => expected.length > 0 || row.title !== 'No findings');
   if (expected.length === 0 && left.length === attention.rows.length) {
-    problems.push('attention: it does not say "Nothing needs attention"');
+    problems.push('attention: it does not say "No findings"');
   }
 
   for (const { title, name, namespace } of expected) {
@@ -317,6 +317,10 @@ export function compareOverview(read, expected, { context, id } = {}) {
   }
 
   if (read.workloads !== null) problems.push(...compareWorkloads(read.workloads, expected));
+  if (read.attention?.rows.some((row) => row.title === 'No findings')) {
+    problems.push(...(read.workloads ?? []).filter((entry) => entry.status === 'Needs attention').map((entry) => `attention: it says "No findings" beside ${entry.kind}, which need attention`));
+  }
+
   if (read.cluster !== null) problems.push(...compareCluster(read.cluster, expected));
   return [...problems, ...frameProblems(read)];
 }

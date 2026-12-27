@@ -51,14 +51,14 @@ test('control a row counted twice is reported: listed twice, or one row that cou
 
 test('a new cluster: no row, no note, nothing under "Couldn\'t evaluate", and a list that says so', () => {
   assert.deepEqual(compareProblems(empty(), []), []);
-  assert.deepEqual(compareAttention(attention([['Nothing needs attention', 'Everything checked']], null), []), []);
+  assert.deepEqual(compareAttention(attention([['No findings', '']], null), []), []);
 });
 
 test('control an empty list that says "Checking", or nothing at all, is never a cluster with no problem', () => {
   assert.deepEqual(compareProblems(empty({ said: 'Checking kind-x' }), []), ['problems: the empty list says "Checking kind-x", wanted "No problems found"']);
   assert.deepEqual(compareProblems(empty({ said: null }), []), ['problems: the empty list says nothing, wanted "No problems found"']);
   assert.match(compareAttention(attention([['Looking for problems', '']], null), []).join('\n'), /^attention: a row too many: Looking for problems/m);
-  assert.match(compareAttention(attention([['Not checked', 'Checks are off']], null), []).join('\n'), /^attention: it does not say "Nothing needs attention"$/m);
+  assert.match(compareAttention(attention([['Not checked', 'Checks are off']], null), []).join('\n'), /^attention: it does not say "No findings"$/m);
 });
 
 test('control a problem, a note or a type that could not be judged on a new cluster are each reported', () => {

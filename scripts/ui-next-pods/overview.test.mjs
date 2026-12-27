@@ -346,6 +346,11 @@ test('control cluster: a row that is missing, one that still says Loading and a 
   assert.match(problemsOf(seeded((dom) => (dom.sections = dom.sections.filter((entry) => entry.id !== 'cluster')))).join('\n'), /^sections: the page draws attention, workloads, wanted attention, cluster, workloads$/m);
 });
 
+test('control attention: "No findings" beside a kind that the table says needs attention is reported', () => {
+  const problems = problemsOf(seeded((dom) => (dom.sections.find((entry) => entry.id === 'attention').rows = [['No findings', '']])));
+  assert.match(problems.join('\n'), /^attention: it says "No findings" beside Pods, which need attention$/m);
+});
+
 test('a blank place of Needs attention, which keeps the section at its height, is no row', () => {
   assert.deepEqual(problemsOf(seeded((dom) => dom.sections.find((entry) => entry.id === 'attention').rows.push(['', '']))), []);
 });
