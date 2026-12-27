@@ -107,7 +107,11 @@ export class ExtensionWindow {
     // Ordinary page discovery never waits for extension metadata to be decoded.
     void this.authority.replaceSources(sources).then(() => {
       for (const id of settled) {
-        this.installed.delete(id);
+        // Another install that began while the list was read took it out of `installed`: it is still updating.
+        if (!this.installed.delete(id)) {
+          continue;
+        }
+
         this.installing.delete(id);
         this.authority.setUpdating(id, false);
       }

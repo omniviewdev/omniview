@@ -324,7 +324,7 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
   }
 
   // The view's own code failed here: a build that replaces it does not run by itself.
-  const [failed, setFailed] = useState<Pick<Selection, 'scope' | 'point' | 'offer'>>();
+  const [failed, setFailed] = useState<Pick<Selection, 'scope' | 'point' | 'offer'> & { readonly why: string }>();
 
   const resolve = useCallback((qualifiedPoint: string, offer: string) => {
     const [at, point] = lanes.find(([, lane]) => lane?.placement.point === qualifiedPoint) ?? [];
@@ -399,9 +399,10 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
     }} />}>
       <TabPanel id={strip.id} selected={selectedId} data-extension-slot={(selected ?? coming) ? undefined : places}>
         {contributing(authority, selected?.binding, selected ? <ExtensionView key={`${selected.point.placement.generation}/${selected.binding.generation}`} placement={selected.point.placement} binding={selected.binding} surface={selected.scope.owner === HOST_OWNER ? 'resource-tab' : undefined} reads={reads} page={subject}
-          held={failed?.scope === selected.scope && failed.point === selected.binding.point && failed.offer === selected.binding.offer}
-          onFailed={() => {
-            setFailed({ scope: selected.scope, point: selected.binding.point, offer: selected.binding.offer });
+          // Of a plugin in development a new build is a person's save: it runs.
+          held={failed?.scope === selected.scope && failed.point === selected.binding.point && failed.offer === selected.binding.offer && authority?.sourceInfo(pluginOf(selected.binding.offer))?.dev !== true ? failed.why : undefined}
+          onFailed={(why) => {
+            setFailed({ scope: selected.scope, point: selected.binding.point, offer: selected.binding.offer, why });
           }}
           onDrawn={() => {
             setFailed(undefined);

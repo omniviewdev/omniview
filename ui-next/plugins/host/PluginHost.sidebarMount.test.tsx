@@ -1218,7 +1218,7 @@ describe('a sidebar entry that asks what its connection serves', () => {
   });
 
   /** The contributor is replaced by another build, as the host does it: for a while its list has none of it. */
-  const update = async (authority: ExtensionAuthority, generation: string) => {
+  const update = async (authority: ExtensionAuthority, generation: string, dev = false) => {
     act(() => {
       authority.setUpdating(peer, true);
       authority.retireSource(peer);
@@ -1226,7 +1226,7 @@ describe('a sidebar entry that asks what its connection serves', () => {
     });
     expect(busy()).not.toBeNull();
     expect(seen()).toBe(false);
-    await act(async () => authority.replaceSources([capableOwner, { ...capablePeer, generation }]));
+    await act(async () => authority.replaceSources([capableOwner, { ...capablePeer, generation, dev }]));
     act(() => {
       authority.setUpdating(peer, false);
     });
@@ -1249,9 +1249,10 @@ describe('a sidebar entry that asks what its connection serves', () => {
     expect(await screen.findByText('View unavailable')).toBeVisible();
     readRole.mockClear();
     await update(authority, 'peer-again');
-    expect(await screen.findByText('View unavailable')).toBeVisible();
+    expect(await screen.findByText(/Retry runs it with the plugin as it is now/)).toBeVisible();
     expect(readRole).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    // A linked plugin's build is a person's save: it runs without a Retry.
+    await update(authority, 'peer-saved', true);
     expect(await screen.findByText(managerBody)).toBeVisible();
   });
 

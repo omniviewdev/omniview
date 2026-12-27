@@ -36,10 +36,10 @@ type Props = {
   readonly onReread?: (() => void) | undefined;
   /** Told once the view's Body is drawn. */
   readonly onDrawn?: (() => void) | undefined;
-  /** The view's own code failed here before: nothing of it runs until a person's Retry, also not a newer build mounted in the same place. */
-  readonly held?: boolean | undefined;
+  /** The view's own code failed here before, in these words: nothing of it runs until a person's Retry, also not a newer build mounted in the same place. */
+  readonly held?: string | undefined;
   /** The view's code did not load, did not draw in time, or threw while it drew. */
-  readonly onFailed?: (() => void) | undefined;
+  readonly onFailed?: ((why: string) => void) | undefined;
   /** The view is away because its connection does not serve what it asks: no one withdrew it, so it starts again when the connection does. */
   readonly unserved?: boolean | undefined;
 } & ({ readonly surface: 'sidebar'; readonly onBack?: (() => void) | undefined; readonly by?: never; readonly refreshes?: never }
@@ -294,7 +294,7 @@ export class ExtensionView extends Component<Props, State> {
     const Body = mount?.Body;
     const linked = live ? linkedOfferOf(live.demand.binding.declaration) : undefined;
     const unavailable = (
-      <Unavailable authority={this.context} binding={binding} surface={surface} why={why} by={by} onBack={onBack} onRetry={onReread ?? this.retry}
+      <Unavailable authority={this.context} binding={binding} surface={surface} why={why ?? this.props.held} by={by} onBack={onBack} onRetry={onReread ?? this.retry}
         retryReason={onReread === undefined && (!binding || !placement) ? 'This view is not currently available.' : undefined} />
     );
     return (
@@ -322,11 +322,18 @@ export class ExtensionView extends Component<Props, State> {
 
   /** The contributor's view threw while it rendered. Its own `message`, as one line, is the one thing read of what it threw: it is recorded, attributed to `<plugin>/<offer>`, and drawn by `Unavailable`. */
   private readonly failed = (error: unknown) => {
+    const binding = this.live?.demand.binding;
     this.live?.authority.diagnostics.failed(this.live.demand.binding, 'render', error);
     this.retire();
     this.setState({ mount: null });
-    this.props.onFailed?.();
+    this.told(binding);
   };
+
+  /** Says that the view's own code failed, with what was recorded of it: the place keeps the words for the builds that follow. */
+  private told(binding: ExtensionBinding | undefined): void {
+    const sentence = binding && this.context?.diagnostics.getSnapshot().records.get(recordKey(binding))?.failure?.sentence;
+    this.props.onFailed?.(`${sentence ?? 'Its view failed before.'} Retry runs it with the plugin as it is now.`);
+  }
 
   private readonly visibilityChanged = () => {
     const hidden = document.hidden;
@@ -385,7 +392,7 @@ export class ExtensionView extends Component<Props, State> {
     if (this.current(demand)) {
       this.live?.authority.diagnostics.failed(demand.binding, 'render', undefined, `It did not finish rendering within ${String(EXTENSION_DEADLINE_MS / 1000)} s.`);
       this.withdraw();
-      this.props.onFailed?.();
+      this.told(demand.binding);
     }
   };
 
@@ -419,7 +426,7 @@ export class ExtensionView extends Component<Props, State> {
 
   /** A start nobody asked for: of this mount, or of a binding that arrived. */
   private autostart(): void {
-    if (!this.props.held) {
+    if (this.props.held === undefined) {
       this.start();
     }
   }
@@ -455,7 +462,7 @@ export class ExtensionView extends Component<Props, State> {
     }, () => {
       if (this.current(demand)) {
         this.withdraw();
-        this.props.onFailed?.();
+        this.told(demand.binding);
       }
     });
   }

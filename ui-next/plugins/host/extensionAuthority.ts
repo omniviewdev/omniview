@@ -1518,7 +1518,13 @@ export class ExtensionAuthority {
     }
 
     source.pending = undefined;
-    if (source.refused || this.#sources.get(source.row.id) !== source) {
+    if (this.#sources.get(source.row.id) !== source) {
+      return;
+    }
+
+    // Refused while it was being read: the reading has ended all the same.
+    if (source.refused) {
+      this.#changed();
       return;
     }
 
