@@ -31,8 +31,11 @@ var minimumForm = regexp.MustCompile(`^\d{1,6}\.\d{1,6}\.\d{1,6}$`)
 // refusedLine finds the line in the manifest loader's refusal.
 var refusedLine = regexp.MustCompile(`line \d+`)
 
-// unknownKeys is what an otherwise readable plugin.yaml holds that this host does not know: nothing for any other
-// fault, a key of an earlier format included.
+// A min_ide_version that this release is older than needs no other proof, and is read before the manifest loader is
+// asked: a later app may name a capability or a form that no loader here takes.
+
+// unknownKeys is what a plugin.yaml that the loader refuses still says: the release that it needs, or, of an otherwise
+// readable one, the keys that this host does not know. Nothing for any other fault, a key of an earlier format included.
 type unknownKeys struct {
 	meta config.PluginMeta
 	// lacks are the keys that can be repeated, maxLacks at most, and more the number of the rest.
@@ -44,6 +47,17 @@ type unknownKeys struct {
 
 func unknownKeysOf(raw []byte) (unknownKeys, bool) {
 	var found, none unknownKeys
+	var typed struct {
+		ID      string `yaml:"id"`
+		Name    string `yaml:"name"`
+		Minimum string `yaml:"min_ide_version"`
+	}
+	if yaml.Unmarshal(raw, &typed) == nil && minimumForm.MatchString(typed.Minimum) {
+		if found.needed = neededHost(typed.Minimum); found.needed != nil {
+			found.meta.ID, found.meta.Name = typed.ID, typed.Name
+			return found, true
+		}
+	}
 	ignored, err := found.meta.LoadRunning(bytes.NewReader(raw))
 	if err != nil {
 		return none, false
@@ -61,20 +75,11 @@ func unknownKeysOf(raw []byte) (unknownKeys, bool) {
 			found.lacks = append(found.lacks, plugintypes.Lack{Surface: "plugin.yaml", Item: "key:" + path, Needs: 0, Has: 0})
 		}
 	}
-	if len(found.lacks) == 0 && found.more == 0 {
-		return none, false
-	}
-	var typed struct {
-		Minimum string `yaml:"min_ide_version"`
-	}
-	if yaml.Unmarshal(raw, &typed) == nil && minimumForm.MatchString(typed.Minimum) {
-		found.needed = neededHost(typed.Minimum)
-	}
-	return found, true
+	return found, len(found.lacks) != 0 || found.more != 0
 }
 
-// laterManifest is the refusal of the start of an installed plugin whose plugin.yaml cannot be read for keys that this
-// host does not know, or nil.
+// laterManifest is the refusal of the start of an installed plugin whose plugin.yaml cannot be read because it is of a
+// later Omniview, or has keys that this host does not know: nil for any other.
 func (pm *pluginManager) laterManifest(id string) *plugintypes.IncompatibleError {
 	root, err := pm.openPluginBundleRoot(id, "", false)
 	if err != nil {
