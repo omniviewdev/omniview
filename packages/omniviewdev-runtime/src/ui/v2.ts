@@ -43,24 +43,37 @@ export function useUnsaved(title: string, unsaved: boolean): void {
 /** What `useDraft` answers: the value, what changes it (as the setter of `useState` does), and what goes back to the opening value and lets go of what was kept: call it when the form is sent or cancelled. */
 export type Draft<T> = readonly [value: T, set: (next: T | ((previous: T) => T)) => void, clear: () => void];
 
+/** What `useDraft` is told beside the title and the opening value. */
+export type DraftOptions<T> = {
+  /**
+   * The thing on the page that the form is for, by a short name that a person knows it by: a port, a row, an object. **Required wherever a page has several** things that one form can be for (a form on each row, a sheet for one port of many, a page that shows
+   * one thing after another by `setParams`): without it they share one value, and what was typed for one is sent to another.
+   */
+  readonly of?: string;
+  /** Reads what an earlier load of the plugin kept, so that a new version decides what it can use: answer `undefined` to drop it, which the window says. */
+  readonly parse?: (kept: unknown) => T | undefined;
+};
+
 /**
  * State for what a person types in a form, which the host keeps: it is there again when the form is drawn again, after another section or tab was shown, the tab was hidden or the window minimized, a view was drawn anew, and the plugin was updated,
- * reloaded, saved in development or stopped. It is kept for this window's tab, this plugin, this place (the page and its object, and the contribution for a contributed view) and `title`: `title` is fixed text that names the form, never built from
- * what is typed, and two forms of one place with one title share one value. A page keeps its place while it changes its own parameters (`setParams`), so one that shows one thing after another that way says which in the title.
+ * reloaded, saved in development or stopped. It is kept for this window's tab, this plugin, this place (the page and its object, and the contribution for a contributed view), `title` and `of`: `title` is fixed text that names the form, never built from
+ * what is typed, and `of` the thing the form is for. Two forms of one place with one title and one `of` share one value, and a plugin in development is warned of it. A page keeps its place while it changes its own parameters (`setParams`).
  *
  * `initial` is what the form opens with, read once, as by `useState`. While the value differs from it the host keeps it and the tab is marked unsaved, whether the form is drawn or not; set back to it, or `clear`, ends that. It asks before the tab or its
  * window is closed, naming the form and the object, and before the plugin is disabled or uninstalled. It does not ask for a move within the tab, an update or a reload, and an automatic update does not wait. A removed connection takes what was typed for it.
  *
- * The value is plain JSON, in memory only: never on disk or in a log, and no other plugin can read it. Do not keep a password or a token with it: it stays after its form closes. `parse` reads what an earlier load of the plugin kept, so that a new version
- * decides what it can use: answer `undefined` to drop it. Without `parse` it is used only if it has the shape of `initial` (the same types and keys). A value of more than 1,048,576 characters of JSON is not kept: it is the component's alone, as with
- * `useState`, and held as `useUnsaved` holds.
+ * Call `clear` when the form is sent or cancelled. A change from a form that is gone, or from a load of the plugin that has ended, does nothing, save the `clear` of a form that wrote the value last.
+ *
+ * The value is plain JSON, in memory only: never on disk or in a log, and no other plugin can read it. Do not keep a password or a token with it: it stays after its form closes. Without `parse` it is kept only while it has the shape of `initial` (the same
+ * types and keys). A value that is not kept is the form's alone, as with `useState`, and held as `useUnsaved` holds: one of another shape without `parse`, one of more than 1,048,576 characters of JSON, and one that would take the window's kept values
+ * over 8,388,608.
  *
  * The host replaces the function in the entry it serves; anywhere else it is `useState`. A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the name, so a plugin tests for it.
  */
-export function useDraft<T>(title: string, initial: T, parse?: (kept: unknown) => T | undefined): Draft<T> {
+export function useDraft<T>(title: string, initial: T, options?: DraftOptions<T>): Draft<T> {
   // Only a host that draws the plugin has anywhere to keep it.
   void title;
-  void parse;
+  void options;
   const [opening] = useState(initial);
   const [value, setValue] = useState(opening);
   return [value, setValue, useCallback(() => setValue(() => opening), [opening])];

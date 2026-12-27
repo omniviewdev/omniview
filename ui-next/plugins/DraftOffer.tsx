@@ -10,10 +10,12 @@ export function DraftOffer({ offer, children }: { readonly offer: string; readon
   return <DraftPlace value={value}>{children}</DraftPlace>;
 }
 
-/** On the notice of a view that failed: what is kept for it comes back with the next try, and may be what it fails on. */
+/** On the notice of a view or a page that failed: what is kept for it here comes back with the next try, and may be what it fails on. What was typed at another place stays. */
 export function DiscardTyped({ plugin, offer }: { readonly plugin: string; readonly offer: string | undefined }) {
-  const tab = useContext(DraftPlace)?.tab;
-  const own = useCallback((draft: Kept) => draft.tab === tab && draft.plugin === plugin && draft.offer === offer, [tab, plugin, offer]);
+  const place = useContext(DraftPlace);
+  const tab = place?.tab;
+  const page = place?.page ?? '';
+  const own = useCallback((draft: Kept) => draft.tab === tab && draft.page === page && draft.plugin === plugin && draft.offer === offer, [tab, page, plugin, offer]);
   return useSyncExternalStore(watchKept, () => anyKept(own)) ? (
     <Button size="compact" onClick={() => {
       dropDrafts(own);

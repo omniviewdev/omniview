@@ -34,7 +34,7 @@ describe('what the host says of a plugin that stopped', () => {
   it.each([['reloaded', 2], ['crashed', 2], ['disabled', 0], ['uninstalled', 0]] as const)('keeps what the window kept of a plugin\'s typing unless it is taken away: %s', (cause, left) => {
     const events = fakeEvents();
     listenForLifecycle(plugins(), events.source);
-    const draft = { offer: undefined, tab: undefined, connection: undefined, text: '"north"', value: 'north', by: new AbortController().signal, name: 'New view', writer: '' };
+    const draft = { offer: undefined, tab: undefined, page: '', connection: undefined, text: '"north"', value: 'north', by: new AbortController().signal, name: 'New view', writer: '' };
     // Its own form, and a form of another plugin on its page.
     keepDraft('own', { ...draft, plugin: 'acme', owner: 'acme' });
     keepDraft('other', { ...draft, plugin: 'peer', owner: 'acme' });

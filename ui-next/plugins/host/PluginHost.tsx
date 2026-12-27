@@ -79,6 +79,7 @@ import { activePageIn, activePlaceIn, createTabContextStore, type TabContextStor
 import { draftLost, outlivesPlugin, tabsKeeping, tabsWithForms, takeAgreed, watchDrafts, watchLostDrafts } from '../../shell/core/drafts';
 import { dropConnectionDrafts, forgetTabs, placeIn, samePlace } from '../../shell/core/keptDrafts';
 import { DraftPlace, type DraftPlaceValue } from '../draftPlace';
+import { DiscardTyped } from '../DraftOffer';
 import type { PaletteState } from '../../shell/core/palette';
 import { createActivityFeed, type ActivityFeed, type SourceResolver } from '../../shell/panel/activity';
 import type { ToolBadges } from '../../shell/panel/badge';
@@ -2438,7 +2439,13 @@ function FailedPluginPage({ tabs, tabId, location, title, retry }: Pick<HostPage
       live = false;
     };
   }, [tabs, tabId, location]);
-  return <StatePage title={title} state={{ kind: 'failed', message: 'This page failed to display.', retry }} />;
+  return (
+    <>
+      {/* What the window keeps for the page comes back with the retry, and may be what it fails on. */}
+      <DiscardTyped plugin={location.route.plugin} offer={undefined} />
+      <StatePage title={title} state={{ kind: 'failed', message: 'This page failed to display.', retry }} />
+    </>
+  );
 }
 
 /** A page's own handle of the panel. The plugin's load is one of its inputs: a tab is drawn before its plugin is ready, and the plugin can load again under it. */

@@ -764,6 +764,12 @@ export interface Dimension {
 export type Draft<T> = readonly [value: T, set: (next: T | ((previous: T) => T)) => void, clear: () => void];
 
 // @public
+export type DraftOptions<T> = {
+    readonly of?: string;
+    readonly parse?: (kept: unknown) => T | undefined;
+};
+
+// @public
 enum Duration {
     $zero = 0,
     // (undocumented)
@@ -4063,7 +4069,7 @@ export type UseConnectionsOptions = {
 };
 
 // @public
-export function useDraft<T>(title: string, initial: T, parse?: (kept: unknown) => T | undefined): Draft<T>;
+export function useDraft<T>(title: string, initial: T, options?: DraftOptions<T>): Draft<T>;
 
 // @public
 export function useFindings(host: FindingsHostV1 | undefined, target: GraphResourceTarget | undefined): FindingsV1;
