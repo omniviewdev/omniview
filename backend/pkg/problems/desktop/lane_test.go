@@ -60,6 +60,11 @@ type lane struct {
 	otherLanes
 }
 
+// The host lane plans nothing: a hub's own plan takes what only the resource controller prepares.
+func (lane) RunPlanned(context.Context, string, resourcev2.ActionRequest) (actions.PlannedOutcome, error) {
+	return actions.PlannedOutcome{}, actions.ErrNothingWritten
+}
+
 func windowCall(t *testing.T) context.Context {
 	t.Helper()
 	window := &laneWindow{Window: nil, id: 7}

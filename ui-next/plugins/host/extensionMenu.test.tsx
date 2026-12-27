@@ -648,7 +648,7 @@ describe('a named backend action', () => {
       runner.getSnapshot()?.dismiss();
     });
     expect(cancel).toHaveBeenCalled();
-    expect(runner.getSnapshot()).toBeNull();
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'result', message: 'Cancelled. Nothing more is written. If you had approved it, Activity says what was written.' });
     runner.dispose();
     store.dispose();
   });

@@ -341,6 +341,8 @@ function publicIssue(error: unknown, plugin = 'The plugin'): RunIssue {
   return code === 'RESET_REQUIRED' ? new CatalogResetIssue() : new RunIssue(failed);
 }
 
+const planCancelled = 'Cancelled. Nothing more is written. If you had approved it, Activity says what was written.';
+
 /** The host's title and sentence for a refused plan, with why: the reasons of a plugin's blockers are quoted as the plugin's. */
 function plannedRefusal(error: unknown, plugin: string): RunIssue {
   const { code, title, detail, suggestions = [] } = parseAppError(error);
@@ -1498,10 +1500,13 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
         if (planned !== undefined) {
           const { action } = shown.ref;
           const about = { items: [item], subject: options?.subject };
-          // The host asks in its own window about what was planned: this window sends no yes, and can only withdraw.
+          // The host asks in its own window about what was planned: this window sends no yes, and can only withdraw. It hears
+          // neither of the yes nor of the writes, so a Cancel says what holds whenever it came.
           show({ id, about, kind: 'planning', dismiss: () => {
             intent.withdraw(new RunIssue(cancelled, false));
-            show(null);
+            show({ id, about, kind: 'result', message: planCancelled, text: undefined, dismiss: () => {
+              dismiss(id);
+            } });
           } });
           setPending(new Set([actionPendingKey(item)]));
           // The host may write once the person has said yes in its window: a withdrawal after that says to check Activity.

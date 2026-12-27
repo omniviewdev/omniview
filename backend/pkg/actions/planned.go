@@ -40,6 +40,8 @@ const (
 	stageActionPlan = "action-plan"
 
 	planAlreadySo = "Already so. Nothing was changed."
+	// maxSaidLeft is the most objects left out of a plan that writes nothing that are named one by one.
+	maxSaidLeft = 8
 	planMoreToDo  = "There is more to do. Choose it again to see what."
 )
 
@@ -210,7 +212,7 @@ func (h *Hub) planRounds(ctx context.Context, run *plannedRun) (PlannedOutcome, 
 		if !pass.writes() {
 			pass.release()
 			if round == 0 {
-				outcome.Message = planAlreadySo
+				outcome.Message = nothingToWrite(run.lent.plugins.Asks, pass.left)
 			}
 			return outcome, sent, nil
 		}
@@ -225,7 +227,8 @@ func (h *Hub) planRounds(ctx context.Context, run *plannedRun) (PlannedOutcome, 
 			return outcome, sent, nil
 		case err != nil:
 			return outcome, sent, err
-		case written < len(pass.targets):
+		// A person who cancelled is asked nothing more.
+		case written < len(pass.targets), windowOf(ctx).Err() != nil:
 			return outcome, sent, nil
 		}
 	}
@@ -586,7 +589,7 @@ func (h *Hub) askAndWrite(ctx context.Context, run *plannedRun, pass *plannedPas
 		Sequence: 1, Event: plannedEvent(sdkaction.EventReady),
 		Terminal: false, ResultUnavailable: false,
 	})
-	written := h.writePlanned(writeCtx, run, approval, now, parent, children)
+	written := h.writePlanned(writeCtx, windowOf(ctx), run, approval, now, parent, children)
 	return record(), written, nil
 }
 
@@ -632,9 +635,10 @@ func (h *Hub) plannedQuestion(
 }
 
 // writePlanned writes the targets in the plan's order, each once, and records what became of each. It answers how many
-// are now as the plan said.
+// are now as the plan said. window is the call that pressed: once it is over, by Cancel or a window that went, what is
+// being written runs to its end and nothing more is sent.
 func (h *Hub) writePlanned(
-	ctx context.Context, run *plannedRun, approval *batchApproval, now *plannedPass, parent Recording, children []Recording,
+	ctx, window context.Context, run *plannedRun, approval *batchApproval, now *plannedPass, parent Recording, children []Recording,
 ) int {
 	var tally batchTally
 	written, stop := 0, false
@@ -642,7 +646,7 @@ func (h *Hub) writePlanned(
 	reasons := batchReasons{total: len(children), names: nil, order: nil}
 	for i := range children {
 		child := children[i]
-		if i >= len(now.targets) || stop || ctx.Err() != nil {
+		if i >= len(now.targets) || stop || ctx.Err() != nil || window.Err() != nil {
 			markBatchSkipped(child)
 			tally.skipped++
 			continue
@@ -691,9 +695,31 @@ func (h *Hub) writePlanned(
 		stop = one
 	}
 	tally.reason = reasons.String()
-	tally.stopped = ctx.Err() != nil || h.consentLifetime.Err() != nil
+	tally.stopped = ctx.Err() != nil || window.Err() != nil || h.consentLifetime.Err() != nil
 	tally.finish(parent, parent.Current().Presentation.Title)
 	return written
+}
+
+// nothingToWrite is what the window is told of a plan that writes nothing: that all is already so, only where the plan
+// left no chosen object out, and else why each was left, a reason as the plugin's own words.
+func nothingToWrite(plugin string, left []access.PlannedLeft) string {
+	if len(left) == 0 {
+		return planAlreadySo
+	}
+	said := []string{"Nothing was changed."}
+	for i := range left {
+		if i == maxSaidLeft {
+			said = append(said, "And "+strconv.Itoa(len(left)-i)+" more.")
+			break
+		}
+		object := left[i].Kind + " " + visibleText(left[i].ID)
+		if left[i].Reason == "" {
+			said = append(said, object+" is not in the plan.")
+			continue
+		}
+		said = append(said, object+": "+plugin+" says: “"+strings.NewReplacer("“", `"`, "”", `"`).Replace(visibleText(left[i].Reason))+"”")
+	}
+	return strings.Join(said, " ")
 }
 
 // plannedLines are the question's lines of one target as its record keeps them.

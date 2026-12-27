@@ -2,7 +2,6 @@ import type { MenuItem, MenuSource } from '@omniviewdev/kit';
 import type { Away } from './serverAway';
 import { HOST_OWNER } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
-import { HOST_OWNER } from '@omniviewdev/runtime/internal/extensions-v2';
 import { matches } from '../../../packages/omniviewdev-runtime/src/ui/extensions/typeselect';
 
 import type { NoticesStore } from '../../shell';

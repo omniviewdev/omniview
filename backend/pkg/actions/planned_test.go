@@ -565,3 +565,31 @@ func TestTheRecordOfALostWriteSaysWhatWasTried(t *testing.T) {
 	}
 	require.True(t, said, "no record says what was tried: %+v", service.Snapshot().Records)
 }
+
+// Cancel ends the window's call. The yes keeps what is being written, and nothing more is sent.
+func TestACallThatEndsWhileWritingSendsNoMore(t *testing.T) {
+	r := newPlannedRig(t, sdkaction.SelectMany, "a", "b", "c")
+	window, cancel := context.WithCancel(r.windows.caller(1))
+	defer cancel()
+	call, done1 := FollowCaller(window)
+	defer done1()
+	r.store.beforeWrite = func(*heldObject) { cancel() }
+	done := r.chooseAs(call, t, "a", "b", "c")
+	r.asks(t, done)
+	r.person.answer <- true
+	end := <-done
+	require.NoError(t, end.err)
+	require.Len(t, r.store.writes(), 1)
+}
+
+func TestAPlanThatOnlySkipsSaysWhy(t *testing.T) {
+	r := newPlannedRig(t, sdkaction.SelectMany, "a")
+	r.planner.answer = func(_ int, in resourcev2.ActionRequest) (resourcev2.ActionPlan, error) {
+		return resourcev2.ActionPlan{Skipped: []resourcev2.PlanSkip{{Reference: in.Chosen[0], Reason: "It is paused"}}}, nil
+	}
+	end := <-r.choose(t, "a")
+	require.NoError(t, end.err)
+	require.Contains(t, end.outcome.Message, "Nothing was changed.")
+	require.Contains(t, end.outcome.Message, "says: “It is paused”")
+	require.NotContains(t, end.outcome.Message, "Already so")
+}
