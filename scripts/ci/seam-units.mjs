@@ -36,7 +36,7 @@ export const units = [
   // Scenario w, the Ports tool (PF1, PF2): the port forwards the host lists, with Stop, the disabled Open and Copy port, and the bounds of `ctx.panel.ports.forward` (a user action, a cap of 64, a bounded id) on a host of its own. It took 62 s on the laptop (load 3, both engines; 32 s before PF2: the 1,000 forwards and the 9 s the lapsed call must be left alone), so 75 s here; the first CI run gives the real one.
   { id: 'ports', phases: ['ports'], seconds: 75 },
   // Scenario x, extension points on the real host (EX3): the extension pair, built by the real packager, on a host of its own: the contributor installed from a local archive is drawn at the owner's points, fenced by generation across an update, a reload and an uninstall, and gone with either side. It took 8 to 10 s on the laptop (the host's start and the build of the pair are in it; load 11 to 24, both engines, 12 runs), so 20 s here; the first nightly figure gives the real one.
-  { id: 'extensions', phases: ['extensions'], seconds: 20 },
+  { id: 'extensions', phases: ['extensions'], seconds: 75 },
   // Scenario y, a person's own name for a connection (LH3b): the connections fixture with its landing, on a host of its own, renamed while connected with four tabs, a second window and a third whose plugin is still loading open, refused two names, reloaded, restarted and reset. It took 7 to 9 s of phase in both engines on the laptop (load 4 to 29), so 12 s here; the first nightly figure gives the real one.
   { id: 'rename', phases: ['rename'], seconds: 12 },
   // Scenario z, the activity provider across the page's events socket (INV422), on the shared host: a proxy cuts and refuses the page's events socket while the host begins a task; once the socket is back the Operations tool lists the task, the page's own session answers its Heartbeat, no request fails, and the end of the task reaches the row. It took 3.6 to 4.1 s of phase in both engines on the laptop (load 5), so 8 s here; the first nightly figure gives the real one.
@@ -46,11 +46,11 @@ export const units = [
   // Scenario ab, the settings each connection of a plugin holds (LH5): the connections fixture written with `connectionSettings` on a host of its own; a read, a write, a refused note, a clear and a change of the plugin-level note through `context.settings.connection`, with a second window that hears each with no reload. Measured by the first run.
   { id: 'connection-settings', phases: ['connection-settings'], seconds: 10 },
   // Scenario ac, the signals a plugin's page reads (S6): the signals fixture with its process on a host of its own; a value, a history, a table's rows, a log and the events, each drawn from what the process answers, then one more event and another load, which the process makes every 10 and 15 s. Measured by the first run.
-  { id: 'signals', phases: ['signals'], seconds: 30 },
+  { id: 'signals', phases: ['signals'], seconds: 40 },
 
   // The negative controls. Scenario k (a plugin's unload and the Logs sessions) and the watch over failed requests with m (the identity of a Logs session).
-  { id: 'controls-kept', runs: ['double-close', 'new-view', 'failed-ended', 'close-twice', 'page-error'], seconds: 55 },
-  { id: 'controls-identity', runs: ['second-stream', 'scope-lone', 'scope-kept', 'same-name', 'runtime-4xx'], seconds: 40 },
+  { id: 'controls-kept', runs: ['double-close', 'new-view', 'failed-ended', 'close-twice', 'page-error'], seconds: 135 },
+  { id: 'controls-identity', runs: ['second-stream', 'scope-lone', 'scope-kept', 'same-name', 'runtime-4xx'], seconds: 125 },
   // Scenario s, Settings: each control runs the part it belongs to alone. `reach`, `reconnect` and `slots` are the three that take more than a few seconds (the slots part opens 100 windows).
   {
     id: 'controls-settings',
@@ -71,17 +71,17 @@ export const units = [
   },
   { id: 'controls-settings-slow', runs: ['settings-reach', 'settings-reconnect', 'settings-slots'], seconds: 100 },
   // The scenarios that have a table of controls of their own, each made by one run of the whole table.
-  { id: 'controls-process', runs: ['process'], seconds: 50 },
-  { id: 'controls-failed-load', runs: ['failed-load'], seconds: 40 },
+  { id: 'controls-process', runs: ['process'], seconds: 90 },
+  { id: 'controls-failed-load', runs: ['failed-load'], seconds: 60 },
   { id: 'controls-plugins-page', runs: ['plugins-page'], seconds: 60 },
   { id: 'controls-connections-problems', runs: ['connections', 'problems-operations'], seconds: 80 },
   { id: 'controls-ports', runs: ['ports'], seconds: 90 },
   // The controls of scenario x: one run of the whole table (15 controls). It took 12 s on the laptop with its process, so 25 s here.
-  { id: 'controls-extensions', runs: ['extensions'], seconds: 25 },
+  { id: 'controls-extensions', runs: ['extensions'], seconds: 70 },
   // The controls of scenario y: one run of the whole table (7 controls, each proved in three runs of its assertion). It took 7 to 12 s in both engines on the laptop, so 12 s here; the first nightly figure gives the real one.
   { id: 'controls-rename', runs: ['rename'], seconds: 12 },
   // The control of scenario ab: one run of its one control (proved in three runs of its assertion). The phase's own figure plus the control's three runs; the first nightly figure gives the real one.
-  { id: 'controls-connection-settings', runs: ['connection-settings'], seconds: 12 },
+  { id: 'controls-connection-settings', runs: ['connection-settings'], seconds: 30 },
   // The control of scenario z: one run of its one control (proved in three runs of its assertion). The phase took 3.6 to 5.1 s on the laptop, and the host's start on the runner is about 15 s, so 20 s here; the first nightly figure gives the real one.
   { id: 'controls-activity-reconnect', runs: ['activity-reconnect'], seconds: 20 },
   // The controls of r6 and r7, one run of each table: the first is the runner's (`control terminal-reconnect: detected (50 s)`, which the laptop measured the same), the second has no runner figure yet (the CI step that was to run it failed to start it) and is the laptop's (26 s, its four controls with the host's start).
