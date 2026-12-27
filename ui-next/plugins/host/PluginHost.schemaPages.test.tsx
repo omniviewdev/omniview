@@ -746,7 +746,7 @@ describe('the schema page of one object', () => {
     expect(screen.getByText(/^Deleting for \d+/)).toBeVisible();
   });
 
-  const leavingPump = (gone: string) => {
+  const leavingPump = async (gone: string) => {
     wire.types = [addressed('pumps', 'Pump', { presentation: { ...TYPES.find(({ type }) => type === 'pumps')!.presentation, leavingField: ['gone'] } }), ...TYPES.filter(({ type }) => type !== 'pumps')];
     show(objectAt('pumps'), undefined, related().sources);
     return object(whole('pumps', 'alpha', map({ ...(PUMP as { readonly value: Record<string, Value> }).value, gone: text(gone) })));
