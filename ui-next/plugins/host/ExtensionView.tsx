@@ -212,7 +212,7 @@ function Unavailable({ authority, binding, surface, why, by, onBack, onRetry, re
   // A panel says who did not load and no more: what went wrong is on the Extensions page.
   if (surface === 'resource-panel' || surface === 'connection-panel') {
     return (
-      <div className={styles.panelLine} role="status">
+      <div className={styles.panelLine} role="status" data-unavailable="">
         {by} did not load
         <Button size="compact" onClick={onRetry} disabledReason={retryReason}>Retry</Button>
       </div>

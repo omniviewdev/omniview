@@ -832,6 +832,16 @@ it('notifies an open menu of actual detail membership changes and retires the ol
   unsubscribe();
 });
 
+it('draws a card for each outlet that one offer is bound to, each with what its outlet says', async () => {
+  const twice = { ...peer, manifest: JSON.stringify({ ...JSON.parse(peer.manifest) as Record<string, unknown>, bindings: [...edges, { target: 'owner/a-facts', offer: 'usage' }] }) };
+  const both = view('first', scope, true);
+  const overview = both.tabs.main as { outlets: unknown[] };
+  overview.outlets.push({ point: 'a-facts', context: { used: 9, capacity: 10 } });
+  await mount(both, 'detail', twice);
+  expect(await screen.findByText('0/3')).toBeVisible();
+  expect(await screen.findByText('9/10')).toBeVisible();
+});
+
 it('draws the owner\'s outlet card with its words in every frame of the contributor\'s update', async () => {
   const { authority } = await mount(view('first', scope, true));
   await screen.findByText('0/3');

@@ -457,7 +457,7 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
       }
     }} />}>
       <TabPanel id={strip.id} selected={selectedId} alone={strip.bare} data-extension-slot={(selected ?? coming) ? undefined : places}>
-        <Still authority={authority} plugin={choice && pluginOf(choice.offer)}>
+        <Still authority={authority} plugin={choice && pluginOf(choice.offer)} shows={choice && `${choice.point} ${choice.offer}`}>
           {contributing(authority, selected?.binding, selected ? <ExtensionView key={`${selected.point.placement.generation}/${selected.binding.generation}`} placement={selected.point.placement} binding={selected.binding} surface={selected.scope.owner === HOST_OWNER ? 'resource-tab' : undefined} reads={reads} page={subject}
           // Of a plugin in development a new build is a person's save: it runs.
             held={failed?.scope === selected.scope && failed.point === selected.binding.point && failed.offer === selected.binding.offer && authority?.sourceInfo(pluginOf(selected.binding.offer))?.dev !== true ? failed.why : undefined}

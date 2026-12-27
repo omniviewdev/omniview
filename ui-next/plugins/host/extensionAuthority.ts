@@ -1660,7 +1660,12 @@ export class ExtensionAuthority {
 
   #withdraw(source: Source, dirty: Set<string>): void {
     for (const leaving of this.#leaving) {
-      leaving(source.row.id);
+      // Whatever a listener does, what goes is taken away.
+      try {
+        leaving(source.row.id);
+      } catch (error) {
+        console.error('[extensions] a listener for a plugin that goes failed', error);
+      }
     }
 
     this.#ending.push(source.life);

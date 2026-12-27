@@ -41,27 +41,29 @@ function Cards({ scope, overview: { requests, duplicate }, strip }: { readonly s
     }
   }
 
-  // The card of a plugin that is updated or started again keeps its place while there is none to draw.
-  const [offers, setOffers] = useState<readonly string[]>([]);
+  // The card of a plugin that is updated or started again keeps its place while there is none to draw. A place is of an outlet and an offer: one offer may be at several.
+  const [stood, setStood] = useState<ReadonlyArray<{ readonly key: string; readonly offer: string }>>([]);
   const { authority } = scope;
   const subscribe = useCallback((notify: () => void) => authority.subscribeCatalogue(notify), [authority]);
-  const staying = useSyncExternalStore(subscribe, () => offers.filter(offer => authority.standing(pluginOf(offer)) === 'starting').join('\n'));
-  const places = cards.map(card => card.row.offer);
-  for (const [at, offer] of offers.entries()) {
-    if (!places.includes(offer) && staying.split('\n').includes(offer)) {
-      places.splice(at, 0, offer);
+  const staying = useSyncExternalStore(subscribe, () => stood.filter(place => authority.standing(pluginOf(place.offer)) === 'starting').map(place => place.key).join('\n'));
+  const drawn = new Map(cards.map(card => [`${card.point.placement.point} ${card.row.offer}`, card]));
+  const places = [...drawn].map(([key, card]) => ({ key, offer: card.row.offer }));
+  const kept = staying.split('\n');
+  for (const [at, place] of stood.entries()) {
+    if (!drawn.has(place.key) && kept.includes(place.key)) {
+      places.splice(at, 0, place);
     }
   }
 
-  if (places.join('\n') !== offers.join('\n')) {
-    setOffers(places);
+  if (places.length !== stood.length || places.some((place, at) => place.key !== stood[at].key)) {
+    setStood(places);
   }
 
   const labels = cards.map(c => c.row);
   return <DetailFocus id={strip.id} selected={strip.selected}>
-    {places.map((offer) => {
-      const card = cards.find(one => one.row.offer === offer);
-      return <Still key={offer} authority={authority} plugin={pluginOf(offer)}>
+    {places.map(({ key, offer }) => {
+      const card = drawn.get(key);
+      return <Still key={key} authority={authority} plugin={pluginOf(offer)}>
         {card && <DetailFact key={`${card.point.placement.generation}/${card.row.generation}`} scope={scope} placement={card.point.placement} binding={card.row} label={bindingLabel(card.row, labels)} refreshes={strip.refreshes} />}
       </Still>;
     })}
