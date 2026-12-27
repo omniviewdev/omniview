@@ -33,18 +33,28 @@ type Cell = {
     readonly kind: 'cell';
 } & Published;
 
+// @public
+const CELLS: Readonly<{
+    readonly 'host/column@1': Readonly<{
+        readonly label: 24;
+        readonly sources: readonly ["label", "linked"];
+        readonly widths: readonly ["narrow", "normal", "wide"];
+    }>;
+}>;
+
 // @public (undocumented)
 export function checkManifest(value: unknown, installedId: string, outlet: OutletTests | undefined, unit?: Unit): asserts value is ExtensionManifest;
 
 // Warning: (ae-forgotten-export) The symbol "LabelValueV1" needs to be exported by the entry point wire.d.ts
 // Warning: (ae-forgotten-export) The symbol "LinkedValueV1" needs to be exported by the entry point wire.d.ts
-// Warning: (ae-forgotten-export) The symbol "ReadValueV1" needs to be exported by the entry point wire.d.ts
 //
 // @public (undocumented)
-type ColumnValueV1 = LabelValueV1 | LinkedValueV1 | ReadValueV1;
+type ColumnValueV1 = LabelValueV1 | LinkedValueV1;
 
+// Warning: (ae-forgotten-export) The symbol "CELLS" needs to be exported by the entry point wire.d.ts
+//
 // @public (undocumented)
-type ColumnWidthV1 = (typeof PLACEMENTS)['list-column']['cell']['widths'][number];
+type ColumnWidthV1 = (typeof CELLS)['host/column@1']['widths'][number];
 
 // @public
 export function commandExportOf(offer: ExtensionOffer): string | undefined;
@@ -218,7 +228,7 @@ type Fields = Readonly<Record<string, 'string' | 'number' | 'list'>>;
 type FilledFactV1 = 'id' | 'key' | 'incarnation' | `scope.${string}`;
 
 // @public
-export const HOST_GENERATION = "36ae33eca93e327d";
+export const HOST_GENERATION = "f4ddf1faf5b4fa09";
 
 // @public
 export const HOST_OWNER = "host";
@@ -346,19 +356,6 @@ export const HOST_POINTS: Readonly<{
         }>;
         readonly placement: "list-column";
     }>;
-    readonly resourceMark: Readonly<{
-        readonly owner: "host";
-        readonly id: "resource-mark";
-        readonly label: "Resource mark";
-        readonly protocol: Readonly<{
-            readonly id: "host/resource-mark@1";
-            readonly published: true;
-            readonly kind: "cell";
-            readonly fields: Readonly<{}>;
-            readonly optional: readonly [];
-        }>;
-        readonly placement: "resource-mark";
-    }>;
 }>;
 
 // @public
@@ -387,6 +384,7 @@ type Item = {
 // @public
 type LabelValueV1 = {
     readonly label: string;
+    readonly linked?: never;
 };
 
 // @public
@@ -406,6 +404,7 @@ type LinkedValueV1 = {
         readonly of?: string;
         readonly kind: string;
     };
+    readonly label?: never;
 };
 
 // @public
@@ -473,7 +472,7 @@ export type Outlet = {
 // @public
 export type OutletTests = {
     readonly cellRefusal: (offer: Readonly<Record<string, unknown>>, source: string) => readonly [at: string, expected: string] | undefined;
-    readonly cellBindingRefusal: (offerId: string, when: readonly Comparison[] | undefined) => readonly [at: string, expected: string] | undefined;
+    readonly cellBindingRefusal: (offer: Readonly<Record<string, unknown>>, when: readonly Comparison[] | undefined) => readonly [at: string, expected: string] | undefined;
     readonly typeMatches: (selector: string, type: string) => boolean;
     readonly refusalOf: (test: Readonly<Record<string, unknown>>, seen: Set<string>, target: string, bound: Placement | undefined, kind: PlacementKind) => string | undefined;
     readonly untestable: (test: object, target: string, placement: Placement) => string | undefined;
@@ -808,11 +807,6 @@ export const PLACEMENTS: Readonly<{
         }>;
         readonly facts: Readonly<{}>;
         readonly optional: readonly [];
-        readonly cell: Readonly<{
-            readonly label: 24;
-            readonly sources: readonly ["label", "linked", "read"];
-            readonly widths: readonly ["narrow", "normal", "wide"];
-        }>;
     } & {
         readonly actions: readonly [];
         readonly linked: false;
@@ -826,34 +820,6 @@ export const PLACEMENTS: Readonly<{
         readonly orderable: false;
         readonly hideable: false;
     }>;
-    readonly 'resource-mark': Readonly<{
-        readonly placement: "resource-mark";
-        readonly kind: "cell";
-    } & {
-        readonly hostPoint: Readonly<{
-            readonly id: "resource-mark";
-            readonly protocol: "host/resource-mark@1";
-        }>;
-        readonly facts: Readonly<{}>;
-        readonly optional: readonly [];
-        readonly cell: Readonly<{
-            readonly label: 24;
-            readonly sources: readonly ["read"];
-            readonly widths: readonly [];
-        }>;
-    } & {
-        readonly actions: readonly [];
-        readonly linked: false;
-        readonly scoped: false;
-        readonly caps: Readonly<{
-            readonly surface: 24;
-            readonly contributor: 4;
-            readonly edgeWindow: 64;
-        }>;
-        readonly load: "chosen";
-        readonly orderable: false;
-        readonly hideable: false;
-    }>;
 }>;
 
 // @public
@@ -862,7 +828,7 @@ export const PLACEMENTS_BY_KIND: Readonly<{
     menu: readonly ["context-menu", "resource-item"];
     view: readonly ["detail-tab", "sidebar", "settings-editor", "settings-page", "resource-tab"];
     item: readonly ["status-bar", "top-bar"];
-    cell: readonly ["list-column", "resource-mark"];
+    cell: readonly ["list-column"];
 }>;
 
 // @public
@@ -962,13 +928,6 @@ export const PUBLISHED_PROTOCOLS: Readonly<{
         readonly fields: Readonly<{}>;
         readonly optional: readonly [];
     }>;
-    readonly 'host/resource-mark@1': Readonly<{
-        readonly id: "host/resource-mark@1";
-        readonly published: true;
-        readonly kind: "cell";
-        readonly fields: Readonly<{}>;
-        readonly optional: readonly [];
-    }>;
 }>;
 
 // @public
@@ -984,12 +943,6 @@ export type ReadExtensionManifest = {
     readonly left: (why?: boolean) => string;
     readonly points: ReadonlySet<string>;
     readonly rules: OutletTests;
-};
-
-// @public
-type ReadValueV1 = {
-    readonly read: string;
-    readonly member: string;
 };
 
 // @public (undocumented)

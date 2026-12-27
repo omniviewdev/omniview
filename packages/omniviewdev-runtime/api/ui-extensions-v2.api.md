@@ -45,16 +45,27 @@ type CellOffer<T extends CellPoint, A> = Omit<A, 'when'> & {
     }];
 };
 
-// @public (undocumented)
-type CellOptions<T extends CellPoint> = T['id'] extends 'resource-mark' ? MarkOfferV1 : ColumnOfferV1;
-
 // Warning: (ae-forgotten-export) The symbol "HostPointOf" needs to be exported by the entry point v2.d.ts
 //
 // @public (undocumented)
 type CellPoint = HostPointOf<'cell'>;
 
 // @public
-export type CellWhenV1 = readonly [TypeConditionV2, ...ReadonlyArray<ServesConditionV2 | LabelConditionV2 | TypeConditionV2>];
+const CELLS: Readonly<{
+    readonly 'host/column@1': Readonly<{
+        readonly label: 24;
+        readonly sources: readonly ["label", "linked"];
+        readonly widths: readonly ["narrow", "normal", "wide"];
+    }>;
+}>;
+
+// @public (undocumented)
+type CellTest = ServesConditionV2 | LabelConditionV2;
+
+// Warning: (ae-forgotten-export) The symbol "CellTest" needs to be exported by the entry point v2.d.ts
+//
+// @public
+export type CellWhenV1 = readonly [TypeConditionV2] | readonly [TypeConditionV2, CellTest] | readonly [TypeConditionV2, CellTest, CellTest] | readonly [TypeConditionV2, CellTest, CellTest, CellTest];
 
 // Warning: (ae-forgotten-export) The symbol "Declaration" needs to be exported by the entry point v2.d.ts
 //
@@ -198,12 +209,12 @@ export type ColumnOfferV1 = {
 };
 
 // @public (undocumented)
-export type ColumnValueV1 = LabelValueV1 | LinkedValueV1 | ReadValueV1;
+export type ColumnValueV1 = LabelValueV1 | LinkedValueV1;
 
-// Warning: (ae-forgotten-export) The symbol "PLACEMENTS" needs to be exported by the entry point v2.d.ts
+// Warning: (ae-forgotten-export) The symbol "CELLS" needs to be exported by the entry point v2.d.ts
 //
 // @public (undocumented)
-export type ColumnWidthV1 = (typeof PLACEMENTS)['list-column']['cell']['widths'][number];
+export type ColumnWidthV1 = (typeof CELLS)['host/column@1']['widths'][number];
 
 // @public
 export type CommandConfirmV1 = {
@@ -276,11 +287,10 @@ type Context<P extends Protocol> = Omit<Values<P['fields']>, OptionalKeys<P>> & 
 // @public (undocumented)
 type Declaration<A, K extends PropertyKey> = Only<Required<A>, K>;
 
-// Warning: (ae-forgotten-export) The symbol "CellOptions" needs to be exported by the entry point v2.d.ts
 // Warning: (ae-forgotten-export) The symbol "CellOffer" needs to be exported by the entry point v2.d.ts
 //
 // @public
-export function defineCellOffer<const T extends CellPoint, const A extends CellOptions<NoInfer<T>>>(point: T, options: A & Declaration<NoInfer<A>, keyof CellOptions<NoInfer<T>>>): CellOffer<T, A>;
+export function defineCellOffer<const T extends CellPoint, const A extends ColumnOfferV1>(point: T, options: A & Declaration<NoInfer<A>, keyof ColumnOfferV1>): CellOffer<T, A>;
 
 // Warning: (ae-forgotten-export) The symbol "ItemOptions" needs to be exported by the entry point v2.d.ts
 // Warning: (ae-forgotten-export) The symbol "CheckItem" needs to be exported by the entry point v2.d.ts
@@ -1339,19 +1349,6 @@ const HOST_POINTS: Readonly<{
         }>;
         readonly placement: "list-column";
     }>;
-    readonly resourceMark: Readonly<{
-        readonly owner: "host";
-        readonly id: "resource-mark";
-        readonly label: "Resource mark";
-        readonly protocol: Readonly<{
-            readonly id: "host/resource-mark@1";
-            readonly published: true;
-            readonly kind: "cell";
-            readonly fields: Readonly<{}>;
-            readonly optional: readonly [];
-        }>;
-        readonly placement: "resource-mark";
-    }>;
 }>;
 
 // Warning: (ae-forgotten-export) The symbol "Kind" needs to be exported by the entry point v2.d.ts
@@ -1522,19 +1519,6 @@ export const hostPoints: Readonly<{
         }>;
         readonly placement: "list-column";
     }>;
-    readonly resourceMark: Readonly<{
-        readonly owner: "host";
-        readonly id: "resource-mark";
-        readonly label: "Resource mark";
-        readonly protocol: Readonly<{
-            readonly id: "host/resource-mark@1";
-            readonly published: true;
-            readonly kind: "cell";
-            readonly fields: Readonly<{}>;
-            readonly optional: readonly [];
-        }>;
-        readonly placement: "resource-mark";
-    }>;
 }>;
 
 // @public (undocumented)
@@ -1606,6 +1590,7 @@ export type LabelConditionV2 = {
 // @public
 export type LabelValueV1 = {
     readonly label: string;
+    readonly linked?: never;
 };
 
 // @public
@@ -1656,6 +1641,7 @@ export type LinkedValueV1 = {
         readonly of?: string;
         readonly kind: string;
     };
+    readonly label?: never;
 };
 
 // Warning: (ae-forgotten-export) The symbol "Placement" needs to be exported by the entry point v2.d.ts
@@ -1667,14 +1653,6 @@ type LinkFree = {
 
 // @public (undocumented)
 type Literal<S extends string> = string extends S ? never : S;
-
-// @public
-export type MarkOfferV1 = {
-    readonly label: string;
-    readonly value: ReadValueV1;
-    readonly when: CellWhenV1;
-    readonly order?: number;
-};
 
 // @public (undocumented)
 type Match<F extends Fields, Requested extends Key<F>> = {
@@ -1734,7 +1712,7 @@ export const menuOutlet: OutletBuilder<PointRef<Extract<OwnerProtocol, {
 }>>>;
 
 // @public
-type NamingPointId = 'status-bar' | 'top-bar' | 'resource-tab' | 'resource-item' | 'resource-section' | 'list-column' | 'resource-mark';
+type NamingPointId = 'status-bar' | 'top-bar' | 'resource-tab' | 'resource-item' | 'resource-section' | 'list-column';
 
 // @public (undocumented)
 type NonEmpty<T> = readonly [T, ...T[]];
@@ -2186,11 +2164,6 @@ const PLACEMENTS: Readonly<{
         }>;
         readonly facts: Readonly<{}>;
         readonly optional: readonly [];
-        readonly cell: Readonly<{
-            readonly label: 24;
-            readonly sources: readonly ["label", "linked", "read"];
-            readonly widths: readonly ["narrow", "normal", "wide"];
-        }>;
     } & {
         readonly actions: readonly [];
         readonly linked: false;
@@ -2199,34 +2172,6 @@ const PLACEMENTS: Readonly<{
             readonly surface: 24;
             readonly contributor: 8;
             readonly edgeWindow: 128;
-        }>;
-        readonly load: "chosen";
-        readonly orderable: false;
-        readonly hideable: false;
-    }>;
-    readonly 'resource-mark': Readonly<{
-        readonly placement: "resource-mark";
-        readonly kind: "cell";
-    } & {
-        readonly hostPoint: Readonly<{
-            readonly id: "resource-mark";
-            readonly protocol: "host/resource-mark@1";
-        }>;
-        readonly facts: Readonly<{}>;
-        readonly optional: readonly [];
-        readonly cell: Readonly<{
-            readonly label: 24;
-            readonly sources: readonly ["read"];
-            readonly widths: readonly [];
-        }>;
-    } & {
-        readonly actions: readonly [];
-        readonly linked: false;
-        readonly scoped: false;
-        readonly caps: Readonly<{
-            readonly surface: 24;
-            readonly contributor: 4;
-            readonly edgeWindow: 64;
         }>;
         readonly load: "chosen";
         readonly orderable: false;
@@ -2390,25 +2335,12 @@ const PUBLISHED_PROTOCOLS: Readonly<{
         readonly fields: Readonly<{}>;
         readonly optional: readonly [];
     }>;
-    readonly 'host/resource-mark@1': Readonly<{
-        readonly id: "host/resource-mark@1";
-        readonly published: true;
-        readonly kind: "cell";
-        readonly fields: Readonly<{}>;
-        readonly optional: readonly [];
-    }>;
 }>;
 
 // Warning: (ae-forgotten-export) The symbol "PUBLISHED_PROTOCOLS" needs to be exported by the entry point v2.d.ts
 //
 // @public
 type PublishedProtocol = (typeof PUBLISHED_PROTOCOLS)[keyof typeof PUBLISHED_PROTOCOLS];
-
-// @public
-export type ReadValueV1 = {
-    readonly read: string;
-    readonly member: string;
-};
 
 // @public (undocumented)
 type RequestTargets = {
@@ -2739,6 +2671,7 @@ export type ViewProps<O extends Offer> = O extends {
 // dist/ui-v2/ui/extensions/v2.d.ts:152:9 - (ae-forgotten-export) The symbol "Scalar" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/extensions/v2.d.ts:167:5 - (ae-forgotten-export) The symbol "Selectors" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/extensions/v2.d.ts:182:5 - (ae-forgotten-export) The symbol "NamingPointId" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:227:5 - (ae-forgotten-export) The symbol "PLACEMENTS" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/extensions/v2.d.ts:234:5 - (ae-forgotten-export) The symbol "NonEmpty" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/extensions/v2.d.ts:286:5 - (ae-forgotten-export) The symbol "Conditions" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/extensions/v2.d.ts:321:5 - (ae-forgotten-export) The symbol "CheckedTargets" needs to be exported by the entry point v2.d.ts
@@ -2747,14 +2680,14 @@ export type ViewProps<O extends Offer> = O extends {
 // dist/ui-v2/ui/extensions/v2.d.ts:353:5 - (ae-forgotten-export) The symbol "Match" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/extensions/v2.d.ts:353:5 - (ae-forgotten-export) The symbol "ResourceTest" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/extensions/v2.d.ts:357:5 - (ae-forgotten-export) The symbol "CheckedAction" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:524:5 - (ae-forgotten-export) The symbol "ItemAction" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:627:13 - (ae-forgotten-export) The symbol "ViewKeys" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:637:5 - (ae-forgotten-export) The symbol "Literal" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:641:5 - (ae-forgotten-export) The symbol "PluginPoints" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:643:5 - (ae-forgotten-export) The symbol "Offers" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:645:5 - (ae-forgotten-export) The symbol "PluginOffers" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:688:5 - (ae-forgotten-export) The symbol "Signal" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:738:5 - (ae-forgotten-export) The symbol "GraphHostV1" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:511:5 - (ae-forgotten-export) The symbol "ItemAction" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:605:13 - (ae-forgotten-export) The symbol "ViewKeys" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:615:5 - (ae-forgotten-export) The symbol "Literal" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:619:5 - (ae-forgotten-export) The symbol "PluginPoints" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:621:5 - (ae-forgotten-export) The symbol "Offers" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:623:5 - (ae-forgotten-export) The symbol "PluginOffers" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:666:5 - (ae-forgotten-export) The symbol "Signal" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:716:5 - (ae-forgotten-export) The symbol "GraphHostV1" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/graphHost.d.ts:19:5 - (ae-forgotten-export) The symbol "GraphResourceTarget" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/graphHost.d.ts:30:5 - (ae-forgotten-export) The symbol "GraphPageActionRun" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/graphHost.d.ts:79:5 - (ae-forgotten-export) The symbol "GraphByHandleV1" needs to be exported by the entry point v2.d.ts
