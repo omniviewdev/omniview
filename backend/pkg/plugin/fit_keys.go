@@ -39,15 +39,15 @@ type unknownKeys struct {
 }
 
 func unknownKeysOf(raw []byte) (unknownKeys, bool) {
-	var found unknownKeys
+	var found, none unknownKeys
 	ignored, err := found.meta.LoadRunning(bytes.NewReader(raw))
 	if err != nil {
-		return unknownKeys{}, false
+		return none, false
 	}
 	for _, path := range ignored {
 		top, _, _ := strings.Cut(path, ".")
 		if _, retired := config.RetiredKey(top); retired {
-			return unknownKeys{}, false
+			return none, false
 		}
 		switch {
 		case path == "min_ide_version":
@@ -58,7 +58,7 @@ func unknownKeysOf(raw []byte) (unknownKeys, bool) {
 		}
 	}
 	if len(found.lacks) == 0 && found.more == 0 {
-		return unknownKeys{}, false
+		return none, false
 	}
 	var typed struct {
 		Minimum string `yaml:"min_ide_version"`
