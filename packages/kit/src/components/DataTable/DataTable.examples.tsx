@@ -453,3 +453,44 @@ export const NestedLarge = () => {
     </Stack>
   );
 };
+
+type Repository = { readonly name: string; readonly staging: string; readonly production: string };
+
+const BOARD: readonly Repository[] = [
+  { name: 'payments-api', staging: 'Expire stale intents', production: '4 changes wait' },
+  { name: 'checkout', staging: 'Add refund endpoint', production: 'Add refund endpoint' },
+  { name: 'storefront', staging: 'Same as production', production: 'Show coupon banner' },
+];
+const repositoryKey = (row: Repository) => row.name;
+
+/**
+ * A board of repositories by environments, with a panel that shows one cell's deployment: `chosen` marks that cell. It selects no row, and the button in
+ * each cell is what chooses. The columns are a new list only when what is chosen changes.
+ */
+export const Chosen = () => {
+  const [chosen, setChosen] = useState('payments-api production');
+  const columns = useMemo<ReadonlyArray<DataTableColumn<Repository>>>(
+    () => [
+      { id: 'name', header: 'Repository', fit: 'id', cell: (row) => row.name, text: (row) => row.name },
+      ...(['staging', 'production'] as const).map((environment): DataTableColumn<Repository> => ({
+        id: environment,
+        header: environment,
+        fit: 'flex',
+        cell: (row) => (
+          <Button variant="ghost" onClick={() => {
+            setChosen(`${row.name} ${environment}`);
+          }}>{row[environment]}</Button>
+        ),
+        text: (row) => row[environment],
+        chosen: (row) => `${row.name} ${environment}` === chosen,
+      })),
+    ],
+    [chosen],
+  );
+  return (
+    <Stack gap={8}>
+      <DataTable label="Environments" rows={BOARD} getRowKey={repositoryKey} columns={columns} maxHeight={240} />
+      <span>Shown: {chosen}</span>
+    </Stack>
+  );
+};

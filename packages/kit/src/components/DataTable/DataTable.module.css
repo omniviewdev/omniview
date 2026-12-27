@@ -611,7 +611,7 @@
     cursor: default;
   }
 
-  .table[data-ov-activatable] .row:not([data-ov-selected]):hover > .cell {
+  .table[data-ov-activatable] .row:not([data-ov-selected]):hover > .cell:not([aria-current]) {
     background-image: linear-gradient(var(--ov-hover-row), var(--ov-hover-row));
   }
 
@@ -677,6 +677,30 @@
   .region:focus-within .row[data-ov-selected] > .cell[data-ov-pin] {
     background-color: var(--ov-selection-active);
     background-image: var(--_ov-selection-indicator, none), var(--_group-line, none);
+  }
+
+  /* The one cell shown elsewhere (`DataTableColumn.chosen`) is filled as a selected row is, pinned or not. In a selected row the fill is the row's too, so there it has a line round it. */
+  .row > .cell[aria-current] {
+    background-color: var(--ov-selection-inactive);
+    color: var(--ov-fg);
+  }
+
+  .region:focus-within .row > .cell[aria-current] {
+    background-color: var(--ov-selection-active);
+    background-image: var(--_ov-selection-indicator, none), var(--_group-line, none);
+  }
+
+  .row[data-ov-selected] > .cell[aria-current] {
+    outline: 1px solid var(--ov-border-control);
+    outline-offset: -1px;
+  }
+
+  /* Forced colours draw no fill: a line of the text's colour, under the focus ring of a nested row. */
+  @media (forced-colors: active) {
+    .row:not([data-ov-nest]:focus-visible) > .cell[aria-current] {
+      outline: 1px solid var(--ov-fg);
+      outline-offset: -1px;
+    }
   }
 
   /* The edge of a pinned group is a line, where the columns pass under it: the start group's shows only while the region is scrolled sideways, the end group's

@@ -95,6 +95,12 @@ export type DataTableColumn<TRow> = {
   readonly trail?: number | undefined;
   /** What the cell shows for a row. It must be a function of the row alone: a cell renders again only when its row changes. */
   readonly cell: (row: TRow) => ReactNode;
+  /**
+   * Whether the row's cell in this column is the one shown elsewhere, in a panel beside the table: it has the fill of a selected row and `aria-current`.
+   * Nothing else changes: it selects no row, takes no focus and no key, and the controls in the cell stay what they are. Like `cell` it is a function of the row:
+   * when what is chosen changes, give the table a new list of columns, and the rows in view render again.
+   */
+  readonly chosen?: ((row: TRow) => boolean) | undefined;
   /** The value the column sorts by. A column without one cannot be sorted. A missing value (`undefined`) is last in either direction. */
   readonly sortKey?: ((row: TRow) => string | number | undefined) | undefined;
   readonly sortKind?: DataTableSortKind | undefined;
