@@ -341,6 +341,10 @@ describe('MiddleEllipsis while it is cut', () => {
       unobserve() {
         observed.push(document.body);
       }
+
+      disconnect() {
+        // The last name went: nothing of this double is left to stop.
+      }
     });
     // The mark is written in the next frame: the frame here is now.
     vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) => {
