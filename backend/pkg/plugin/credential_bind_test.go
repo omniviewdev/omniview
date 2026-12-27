@@ -1316,6 +1316,13 @@ func TestACrashWhoseBindLossIsSeenFirstIsRecoveredOnceAndItsReportWaitsForNothin
 			<-release
 		}
 	})
+	// The watch over the process may see the same crash first: its report is held until the loss of the bind was.
+	pm.crashReported = func() {
+		select {
+		case <-told:
+		case <-t.Context().Done():
+		}
+	}
 	before := goroutinesByCreator()
 	// Set before the load, for the reason TestACrashedProcessIsRetiredWithoutWaitingForIt gives.
 	ctx, cancel := context.WithCancel(t.Context())
