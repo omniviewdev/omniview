@@ -810,7 +810,11 @@ describe('the host\'s points on the rows of a list', () => {
 
     openRow('row-3');
     const live = ['Describe bolt', 'Show cog face', 'Purge cog', 'Describe cog'];
-    expect(menuNames()).toEqual(live);
+    // A menu says "Reading…" where the host has yet to answer of the row, which was let go with the rows.
+    const all = async () => waitFor(() => {
+      expect(menuNames()).toEqual(live);
+    });
+    await all();
     if (when === 'open') {
       failed();
       await act(async () => undefined);
@@ -821,8 +825,7 @@ describe('the host\'s points on the rows of a list', () => {
     expect(dimmed('Describe cog')).toBe(false);
 
     sayList({ kind: 'ready' });
-    await act(async () => undefined);
-    expect(menuNames()).toEqual(live);
+    await all();
     expect(dimmed('Purge cog')).toBe(false);
   });
 
