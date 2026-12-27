@@ -26,9 +26,11 @@ const (
 	// LendingOwn is the contributor's own plugin.
 	LendingOwn     LendingReason = "own"
 	LendingGranted LendingReason = "granted"
-	// LendingNotLent is what the owner does not export and what is never lent. It is one reason, so that a borrower does
-	// not learn which types of an owner are sensitive.
-	LendingNotLent    LendingReason = "not-lent"
+	// LendingNotLent is what the owner does not offer: what it does not export and what is never lent. It is one reason,
+	// so that a borrower does not learn which types of an owner are sensitive.
+	LendingNotLent LendingReason = "not-lent"
+	// LendingNotAsked is what the borrower was not allowed: what its manifest does not ask, and what the owner offers of
+	// a required connection that is not granted as a whole.
 	LendingNotAsked   LendingReason = "not-asked"
 	LendingNotRunning LendingReason = "not-running"
 	LendingNotRead    LendingReason = "not-read"
@@ -44,8 +46,9 @@ type Lending struct {
 type Terms struct {
 	// Running says that the owner and the contributor run as the ones the call is of.
 	Running bool
-	// Asked says that the contributor's manifest names the type, and Exported that the owner's exports cover it.
-	Asked, Exported bool
+	// Asked says that the contributor's manifest asks the operation on the type, Exported that the owner's exports hold
+	// that pair, and Granted that the grant of the two manifests allows it.
+	Asked, Exported, Granted bool
 	// Listed says that the owner's catalog of the connection has been read and says what the type holds, and NeverLent
 	// that its descriptor there marks it sensitive or hidden from agents.
 	Listed, NeverLent bool
@@ -59,7 +62,7 @@ func Judge(contributor string, owner Key, terms Terms) Lending {
 		return Lending{State: Lent, Reason: LendingOwn}
 	case !terms.Running:
 		return refused(LendingNotRunning)
-	case !terms.Asked:
+	case !terms.Asked, terms.Exported && !terms.Granted:
 		return refused(LendingNotAsked)
 	case !terms.Exported:
 		return refused(LendingNotLent)
@@ -104,7 +107,7 @@ func (p *Policy) MayReadEach(ctx context.Context, contributor invocation.Princip
 	case plugin == "":
 		return answer(refused)
 	case plugin == owner.Plugin:
-		return answer(Judge(plugin, owner, Terms{Running: false, Asked: false, Exported: false, Listed: false, NeverLent: false}))
+		return answer(Judge(plugin, owner, Terms{Running: false, Asked: false, Exported: false, Granted: false, Listed: false, NeverLent: false}))
 	case p.lenders == nil:
 		return answer(refused)
 	}

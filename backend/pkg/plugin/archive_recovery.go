@@ -633,6 +633,7 @@ func (pm *pluginManager) reconcileArchiveRecoveries() (map[string]bool, error) {
 			record.ErrorCount, record.InstalledAt = state.ErrorCount, state.InstalledAt
 			record.ReleaseChannel = state.ReleaseChannel
 			record.ArchiveProvenance = state.ArchiveProvenance
+			record.UnfitReleases = state.UnfitReleases
 		}
 		pm.describeHeld(record, recovery)
 		pm.recordsMu.Lock()

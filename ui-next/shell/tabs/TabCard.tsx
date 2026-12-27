@@ -22,6 +22,7 @@ export function TabCard({ store, id }: { readonly store: TabsStore; readonly id:
       data-shell-part="tabCard"
       title={identity.title}
       glyph={<TabGlyph item={item} />}
+      note={item.note}
       plugin={plugin === undefined ? undefined : { name: plugin.name, icon: plugin.icon?.glyph, tone: plugin.icon?.tone, brand: plugin.icon?.brand }}
       connection={connection === undefined ? undefined : { name: connection.name, visual: connection.visual }}
       path={identity.place}
