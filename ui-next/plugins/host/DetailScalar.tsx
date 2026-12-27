@@ -136,8 +136,9 @@ export function DetailFact({ scope, placement, binding, label, by, refreshes }: 
   useLayoutEffect(() => observation.start(retry), [observation, attempt, retry, linked, refreshes]);
   const invocation = useSyncExternalStore(observation.subscribe, observation.snapshot);
   // What a screen reader calls the card says whose it is, as the card does.
-  const named = by === undefined ? label : `${label}, ${by}`;
-  return <SectionCard title={label} meta={besides(label, by)} pad><div ref={body} tabIndex={-1}>{invocation
+  const meta = by === undefined ? undefined : besides(label, by);
+  const named = meta === undefined ? label : `${label}, ${meta}`;
+  return <SectionCard title={label} meta={meta} pad><div ref={body} tabIndex={-1}>{invocation
     ? <ScalarAnswer key={invocation.demand.generation} scope={scope} invocation={invocation} label={named} onRetry={again} />
     : invocation === null ? <span role="status" aria-label={named} aria-atomic="true">Information unavailable. <Button size="compact" onClick={again}>Retry</Button></span>
       : <div className={styles.result} role="group" aria-label={named} aria-busy="true" />}
