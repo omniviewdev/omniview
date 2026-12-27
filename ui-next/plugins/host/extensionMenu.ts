@@ -9,7 +9,6 @@ import type { NoticesStore } from '../../shell';
 import type { ActionHost } from './actions/host';
 import { projectExtensionAction, type LentConnection } from './actions/project/extension';
 import type { ActionItemV1 } from './actions/types';
-import type { Filling } from './actions/filled';
 import { subscribeDetailTarget } from './detailMenuTarget';
 import { bindingLabel } from './detailPlacements';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand } from './extensionAuthority';
@@ -43,8 +42,8 @@ export type MenuOpening = {
 };
 
 export type ExtensionActionHost = Pick<ActionHost, 'store' | 'runner'>;
-/** A backend action as an item of a menu has it: what runs, and the object the host fills parameters from, where the item says so. */
-type BackendItem = { readonly item: ActionItemV1; readonly filling?: Filling; readonly planned?: ResourceReference };
+/** A backend action as an item of a menu has it: what runs, and the object it is planned on, where the action accepts chosen objects. */
+type BackendItem = { readonly item: ActionItemV1; readonly planned?: ResourceReference };
 type BackendActions = {
   /** `lent` is the connection of the page's plugin, where the menu is on one: an action that runs on it by a grant joins too. `object` is what the menu is on. */
   readonly resolve: (binding: ExtensionBinding, lent?: LentConnection, object?: LinkedObject) => BackendItem | undefined;
@@ -510,17 +509,16 @@ export function backendActionActs(authority: ExtensionAuthority, { store, runner
         return undefined;
       }
 
-      const { pluginID, id, fill, filler, requires } = action;
-      // The host fills only an action on a lent connection: its question says where each value came from.
-      const item = (fill ? undefined : projectExtensionAction(store.items({ pluginID, route: { connection: '' } }), pluginID, id)) ?? (lent === undefined ? undefined
+      const { pluginID, id, requires } = action;
+      const item = projectExtensionAction(store.items({ pluginID, route: { connection: '' } }), pluginID, id) ?? (lent === undefined ? undefined
         : projectExtensionAction(store.items({ pluginID, route: { connection: lent.connection }, owner: lent.owner }), pluginID, id, lent));
       const accepts = item?.descriptor.accepts;
       if (item === undefined || accepts === undefined) {
-        return item && (fill ? filler?.(item, fill, lent, object) : { item });
+        return item && { item };
       }
 
-      // An action that accepts objects is offered on one of an accepted type of the lent connection, and nowhere else. The host plans it: nothing is filled.
-      const reference = !fill && lent && object?.plugin === lent.owner && object.connection === lent.connection ? object.reference() : undefined;
+      // An action that accepts objects is offered on one of an accepted type of the lent connection, and nowhere else. The host plans it.
+      const reference = lent && object?.plugin === lent.owner && object.connection === lent.connection ? object.reference() : undefined;
       const planned = reference && chosenReference(reference);
       if (!planned || !accepts.types.includes(planned.address.type) || !asksUpdate(requires, lent?.owner, planned.address.type)) {
         return undefined;
@@ -529,15 +527,8 @@ export function backendActionActs(authority: ExtensionAuthority, { store, runner
       return { item, planned };
     },
     retained: store.current,
-    // The authority too: an item that fills can be offered once its chunk has come.
-    subscribe: (listener) => {
-      const stop = store.subscribe(listener), heard = authority.subscribeCatalogue(listener);
-      return () => {
-        stop();
-        heard();
-      };
-    },
-    async run(binding, demand, { item, filling, planned }) {
+    subscribe: store.subscribe,
+    async run(binding, demand, { item, planned }) {
       const release = () => {
         authority.endDemand(demand); 
       };
@@ -555,7 +546,7 @@ export function backendActionActs(authority: ExtensionAuthority, { store, runner
 
         handedOff = true;
         await runner.runAction(item, {
-          current: allowed, signal: demand.signal, release, ...filling, planned: planned && [planned], onPage: planned && current,
+          current: allowed, signal: demand.signal, release, planned: planned && [planned], onPage: planned && current,
           ...(origin === undefined ? {} : { authorize: origin.verify }),
         });
       } finally {

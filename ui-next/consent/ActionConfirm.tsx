@@ -149,7 +149,6 @@ function titleInRoom(parts: Request['titleParts']) {
 }
 
 type Request = ActionConfirmProps['request'];
-type Borrowed = NonNullable<ActionConfirmProps['request']['borrowed']>;
 type Parameters = NonNullable<Request['parameters']>;
 
 const opWord = { add: 'Add', replace: 'Replace', remove: 'Remove' } as const;
@@ -331,14 +330,6 @@ function ScopeRows({ parts }: { readonly parts: readonly ScopePart[] | undefined
   );
 }
 
-/** The scope of the object that a lent run was filled from, which the host writes as "<dimension>=<value>". */
-function scopeOfObject({ scope = [] }: NonNullable<Borrowed['object']>): Scope {
-  return scope.map(entry => {
-    const at = entry.indexOf('=');
-    return at < 0 ? { dimension: entry, value: '' } : { dimension: entry.slice(0, at), value: entry.slice(at + 1) };
-  });
-}
-
 /** The scopes of several targets as one: each value of a dimension once. */
 function joined(scopes: readonly Scope[]): readonly ScopePart[] {
   const parts = new Map<string, Set<string>>();
@@ -420,7 +411,6 @@ function FactLine({ label, value: { text, was, note = '', help = '', warn = '', 
 }
 
 // What an action on a borrowed connection was given. Its descriptor names no object, so this is all the host can say of what it is about.
-// What the host filled stands under a heading of its own, apart from the rest: no value given to the action can pass for one of them.
 function Given({ parameters, lent }: { readonly parameters: Parameters; readonly lent: boolean }) {
   const headingId = useId();
   const labels = parameters.map(parameter => parameter.label ?? worded(parameter.name));
@@ -432,16 +422,11 @@ function Given({ parameters, lent }: { readonly parameters: Parameters; readonly
   }
 
   const called = parameters.map((parameter, at) => ({ ...parameter, label: labels[at], alike: (often.get(alike(labels[at])) ?? 0) > 1 || !/^[ -~]*$/.test(labels[at]) }));
-  const taken = called.filter(parameter => parameter.filled);
-  const given = called.filter(parameter => !parameter.filled && parameter.unset !== true);
+  const given = called.filter(parameter => parameter.unset !== true);
   const unset = called.filter(parameter => parameter.unset === true);
   return (
     <section className={styles.why} aria-labelledby={headingId}>
       <div id={headingId}><Text as="h2" variant="title">Parameters</Text></div>
-      {taken.length > 0 && <>
-        <Text as="h3" variant="body">Taken by Omniview from the object</Text>
-        <ParameterRows label="Parameters taken from the object" parameters={taken} />
-      </>}
       {given.length > 0 && <>
         {lent && <Text as="h3" variant="body">Given to the action</Text>}
         <ParameterRows label="Parameters given" parameters={given} />
@@ -573,10 +558,9 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
   const hostID = request.typeTarget?.id ?? (request.stage === 'plugin-install' ? request.target.Object : pluginID);
   const connectionID = request.showConnectionID === true ? request.target.Connection : '';
   const scope = subject?.scopeUnknown === true ? undefined : subject?.scope !== undefined ? joined([subject.scope])
-    : borrowed?.object !== undefined ? joined([scopeOfObject(borrowed.object)])
-      : batch !== undefined ? joined(batch.targets.map(({ reference }) => reference.address.scope)) : scopeOfTarget(request.target.Scope)
-        // An action on a type names no object: that its scope takes any id is not a fact of a target.
-        ?.filter(({ dimension, values }) => values !== 'all' || dimension !== request.typeTarget?.idDimension);
+    : batch !== undefined ? joined(batch.targets.map(({ reference }) => reference.address.scope)) : scopeOfTarget(request.target.Scope)
+      // An action on a type names no object: that its scope takes any id is not a fact of a target.
+      ?.filter(({ dimension, values }) => values !== 'all' || dimension !== request.typeTarget?.idDimension);
   const message = request.message.trim();
   // What a person types before the request can be approved. Of their own question it is the word that the host asks for, and nothing where it asks for none. Of any other destructive one it is the name of its one subject.
   // A name that cannot be typed as it is drawn gives way to a word of the host's own, never one that a plugin wrote: a batch has no one name, and a question with no subject (an agent's) has none to ask for.
@@ -614,13 +598,7 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
           {askedText !== undefined && <Row icon="clock" label="Asked">{askedText}</Row>}
           {borrowed !== undefined ? <>
             <Row icon="blocks" label="Plugin"><Plugin name={borrowed.asks} id={borrowed.asksID} /></Row>
-            {borrowed.object !== undefined && (
-              <Row icon="box" label="Object">
-                <Text variant="title"><Named text={borrowed.object.id} /></Text>
-                {borrowed.object.kind !== '' && <span className={styles.line}><Text variant="caption" tone="muted"><bdi>{visibleText(borrowed.object.kind)}</bdi></Text></span>}
-              </Row>
-            )}
-            {/* Which objects a borrowed action touches, and how many, nothing bounds: the object above is not its whole reach. */}
+            {/* Which objects a borrowed action touches, and how many, nothing bounds. */}
             <Row icon="target" label={reachLabel(request.effect)}>
               <Reach names={borrowed.reach ?? []} />
               <span className={styles.line}><Text variant="caption" tone="muted">On this connection</Text></span>

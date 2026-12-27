@@ -409,10 +409,8 @@ type Borrowed struct {
 	AsksID  string `json:"asksID"`
 	Owner   string `json:"owner"`
 	OwnerID string `json:"ownerID"`
-	// Object is the object that the host filled parameters from, nil where it filled none.
-	Object *BorrowedObject `json:"object,omitempty"`
 	// Given is everything the action was given, a parameter for each, in the order of their names. Its descriptor names no
-	// object, so this and Object are all that the host can say of what the run is about.
+	// object, so this is all that the host can say of what the run is about.
 	Given []Given `json:"given,omitempty"`
 	// Reach is the types that the grant lets the action change on the connection, or read where it only reads: by the owner's
 	// name for each, or its key where the host has none. It is read from the grant and the owner's catalog, never from the
@@ -420,21 +418,10 @@ type Borrowed struct {
 	Reach []string `json:"reach,omitempty"`
 }
 
-// BorrowedObject is the object of a borrowed run as the host holds it on the lent connection.
-type BorrowedObject struct {
-	// Kind is what the owner calls the object's type.
-	Kind string `json:"kind"`
-	ID   string `json:"id"`
-	// Scope is "<dimension>=<value>" for each dimension of the object's scope.
-	Scope []string `json:"scope,omitempty"`
-}
-
 // Given is one parameter of a borrowed run as its question says it.
 type Given struct {
 	Name  string `json:"name"`
 	Value string `json:"value"`
-	// Filled says that the host took the value from [Borrowed.Object].
-	Filled bool `json:"filled,omitempty"`
 	// Default says that nothing was sent for it and the action uses this value, which its schema states.
 	Default bool `json:"default,omitempty"`
 	// Label is the title that the action's schema gives the parameter, where it gives one: what the form called it.
