@@ -7,7 +7,7 @@
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:c7cc71f2d5eccf6888b33282cf4068b7f8c39cd752ccc9a8e777d4e98deb6b62",
+  "digest": "sha256:3adc9b6a7ca25e2ce023f7806f48df8b1a2abad0a64aa9cc5ce01e383d19fdb8",
   "items": [
     {
       "key": "export:AccessChip",
@@ -5790,6 +5790,10 @@
       "since": 0
     },
     {
+      "key": "member:DataTableColumn.chosen",
+      "since": 68
+    },
+    {
       "key": "member:DataTableColumn.defaultHidden",
       "since": 0
     },
@@ -8776,6 +8780,10 @@
     {
       "key": "member:GraphSceneNode.rollup.affected",
       "since": 0
+    },
+    {
+      "key": "member:GraphSceneNode.rollup.moving",
+      "since": 69
     },
     {
       "key": "member:GraphSceneNode.rollup.observed",
@@ -12718,16 +12726,8 @@
       "since": 7
     },
     {
-      "key": "member:PaneStackPane.mark",
-      "since": 68
-    },
-    {
       "key": "member:PaneStackPane.note",
       "since": 7
-    },
-    {
-      "key": "member:PaneStackPane.onPress",
-      "since": 68
     },
     {
       "key": "member:PaneStackPane.status",
@@ -17284,10 +17284,6 @@
     {
       "key": "member:TreeProps.holdFocus",
       "since": 0
-    },
-    {
-      "key": "member:TreeProps.inset",
-      "since": 69
     },
     {
       "key": "member:TreeProps.label",
