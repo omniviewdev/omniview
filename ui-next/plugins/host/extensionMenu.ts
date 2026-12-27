@@ -75,6 +75,8 @@ export type MenuActs = {
   readonly name: (contributor: string) => string;
   /** The object the menu is of; absent where the surface does not know its reference, which then offers no item that opens what is linked. */
   readonly linked?: LinkedObject | undefined;
+  /** Why nothing is to be pressed for now: the server of the object's connection does not answer, and nothing is sent to it. */
+  readonly away?: string | undefined;
   /** Whether the window has a page for a resource: what it has none for is not to be chosen. */
   readonly opens?: ExtensionMenuNavigation['opensResource'];
 };
@@ -321,7 +323,7 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
     const backend = actionItems?.get(binding)?.item;
     return {
       id: `extension:${binding.point}:${binding.offer}`, kind: 'action', label, metadata,
-      disabled: withdrawn.has(binding) ? 'No longer applies.' : busy(binding) ? 'Running…' : backend?.disabledReason,
+      disabled: withdrawn.has(binding) ? 'No longer applies.' : busy(binding) ? 'Running…' : acts.away ?? backend?.disabledReason,
       destructive: backend ? backend.descriptor.effect === 'destructive' : commandActionOf(binding.declaration)?.confirm?.destructive === true,
       onSelect: () => {
         choose(binding);

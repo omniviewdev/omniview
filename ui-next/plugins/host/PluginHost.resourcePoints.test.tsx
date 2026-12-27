@@ -57,6 +57,8 @@ const host = vi.hoisted(() => ({
   failing: false,
   /** Whether the window's connection answers, and who is told when that changes. */
   phase: 'connected',
+  /** Whether the connection's server stopped answering while the connection stays connected. */
+  silent: false,
   phases: new Set<() => void>(),
 }));
 vi.mock('@wailsio/runtime', async (original) => {
@@ -107,7 +109,9 @@ vi.mock('../../../packages/omniviewdev-runtime/src/hooks/connection/useConnectio
     };
   };
 
-  return { useConnectionReadiness: () => ({ phase: useSyncExternalStore(subscribe, () => host.phase) }) };
+  return {
+    useConnectionReadiness: () => ({ phase: useSyncExternalStore(subscribe, () => host.phase), silent: useSyncExternalStore(subscribe, () => host.silent) }),
+  };
 });
 vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useConnectionGeneration', () => ({ useConnectionGeneration: () => 1 }));
 vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useConnectionQueryGuard', () => ({
@@ -396,6 +400,7 @@ beforeEach(async () => {
   host.held.clear();
   host.failing = false;
   host.phase = 'connected';
+  host.silent = false;
   hold('first', 'Wheel');
   for (const row of ROWS) {
     hold(row.name);
@@ -607,6 +612,23 @@ describe('the host\'s points on the page of a resource', () => {
     await waitFor(() => {
       expect(screen.queryByRole('tab', { name: 'Cog face' })).toBeNull();
     });
+  });
+
+  it('shows the items of other plugins as not to be pressed while the server does not answer, and keeps the header\'s button', async () => {
+    const { disconnect, say } = await chosen();
+    act(() => {
+      host.silent = true;
+      for (const notify of host.phases) {
+        notify();
+      }
+    });
+    await openHeader();
+    expect(screen.getByRole('menuitem', { name: 'Purge cog' }).getAttribute('aria-disabled')).toBe('true');
+    await userEvent.keyboard('{Escape}');
+    say({ state: { kind: 'failed', message: 'No answer.' } });
+    disconnect();
+    await act(async () => undefined);
+    expect(screen.getByRole('button', { name: /^More actions for/ })).toBeTruthy();
   });
 
   it('keeps the tab while the host holds nothing of the object, and takes it away when the page says that it is gone', async () => {
