@@ -16,7 +16,7 @@ import { ContributorLinksContext, ExtensionAuthorityContext, type ContributorLin
 import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
 import { recordKey } from './extensionDiagnostics';
 import { linkedOfferOf, pluginOf } from './extensionDeclarations';
-import { LentReaderContext } from '../../../packages/omniviewdev-runtime/src/viewdata/lentReader';
+import { LentReaderContext, type LentRow } from '../../../packages/omniviewdev-runtime/src/viewdata/lentReader';
 import { linkedFor, linkedTargetOf, type LinkedAnswer } from './extensionLinked';
 import { loadExtensionBody, EXTENSION_DEADLINE_MS, type ExtensionBody } from './extensionRoleLoader';
 import styles from './DetailOutlets.module.css';
@@ -77,9 +77,30 @@ function linksOf(authority: ExtensionAuthority, demand: ExtensionDemand, offer: 
   };
 }
 
+/** The links of a view to the rows another plugin lent it (`row.target`): a press opens the row where the host holds it. */
+function LentLinks({ rows, around, children }: { readonly rows: ReadonlyMap<string, LentRow>; readonly around: LinkHandler; readonly children: ReactNode }) {
+  const resources = useContext(ContributorLinksContext);
+  const links = useMemo((): LinkHandler => ({
+    ...around,
+    linked: handle => {
+      const row = rows.get(handle);
+      if (row === undefined) {
+        return around.linked?.(handle);
+      }
+
+      const href = resources?.hrefOf(row);
+      // The address of another plugin's resource names its connection, which the contributor is not told: the link has none, and the press opens the page.
+      return href === undefined ? 'No page shows it.' : { href: '#', open: activation => {
+        resources!.onOpen(row, activation);
+      } };
+    },
+  }), [around, resources, rows]);
+  return <LinkProvider handler={links}>{children}</LinkProvider>;
+}
+
 /** What the page's resource is linked to, as far as this offer reads it: rows by their handles, and no address, lease or owner context. */
-function LinkedBody({ authority, demand, offer, reads, Body }: {
-  readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly offer: OfferLinkedV2; readonly reads: (Partial<ViewGraphV2> & { readonly refreshes?: number }) | undefined; readonly Body: ExtensionBody;
+function LinkedBody({ authority, demand, offer, reads, lentRows, Body }: {
+  readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly offer: OfferLinkedV2; readonly reads: (Partial<ViewGraphV2> & { readonly refreshes?: number }) | undefined; readonly lentRows: ReadonlyMap<string, LentRow>; readonly Body: ExtensionBody;
 }) {
   const subscribe = useCallback((notify: () => void) => authority.subscribeLinked(notify), [authority]);
   const answer = useSyncExternalStore(subscribe, () => authority.linkedOf(demand));
@@ -87,7 +108,7 @@ function LinkedBody({ authority, demand, offer, reads, Body }: {
   const resources = useContext(ContributorLinksContext);
   // Another handler when the rows change, so that every link of the view is drawn again, one that the contributor memoised too.
   const links = linksOf(authority, demand, offer, answer, resources);
-  return <LinkProvider handler={links}><Body input={demand.input} linked={linked} {...reads} /></LinkProvider>;
+  return <LentLinks rows={lentRows} around={links}><Body input={demand.input} linked={linked} {...reads} /></LentLinks>;
 }
 
 /**
@@ -217,6 +238,8 @@ export class ExtensionView extends Component<Props, State> {
   private paused?: ExtensionBinding;
   private updatedView?: ExtensionDemand;
   private live?: Visit;
+  /** Where each row another plugin lent the view is, by the handle the row was given (`LentReader.rows`). */
+  private readonly lentRows = new Map<string, LentRow>();
 
   componentDidMount(): void {
     document.addEventListener('visibilitychange', this.visibilityChanged);
@@ -270,7 +293,7 @@ export class ExtensionView extends Component<Props, State> {
     return (
       <section aria-label={live ? live.demand.binding.declaration.label : 'Extension view'} ref={this.region} tabIndex={-1}>
         {live && Body ? (
-          <LentReaderContext.Provider value={{ contributor: pluginOf(live.demand.binding.offer), page }}>
+          <LentReaderContext.Provider value={{ contributor: pluginOf(live.demand.binding.offer), page, rows: this.lentRows }}>
             <PlacementBoundary placement={surface ?? 'detail-tab'} plugin={pluginOf(live.demand.binding.offer)} onError={this.failed} fallback={() => {
               // Drawn while the DOM is still the Body's: if focus is inside it, the region takes the focus back once the Body is gone (`componentDidUpdate`).
               this.recoverFocus ||= this.region.current?.contains(document.activeElement) === true;
@@ -278,8 +301,8 @@ export class ExtensionView extends Component<Props, State> {
             }}>
               <Suspense key={live.demand.generation} fallback={<Loading visit={live} panel={panel} onTimeout={this.expire} onShown={this.rendered} />}>
                 <LiveBody authority={live.authority} demand={live.demand} onCommit={this.committed} body={linked
-                  ? <LinkedBody authority={live.authority} demand={live.demand} offer={linked} reads={given} Body={Body} />
-                  : <Body input={live.demand.input} {...given} />} />
+                  ? <LinkedBody authority={live.authority} demand={live.demand} offer={linked} reads={given} lentRows={this.lentRows} Body={Body} />
+                  : <LentLinks rows={this.lentRows} around={isolatedLinks}><Body input={live.demand.input} {...given} /></LentLinks>} />
               </Suspense>
               {/* After the view: what is drawn before it hides this (`.unsaid`). */}
               {panel && <div className={`${styles.panelLine} ${styles.unsaid}`}><MissingValue state="unknown" reason="The panel drew nothing." /></div>}
@@ -332,6 +355,7 @@ export class ExtensionView extends Component<Props, State> {
   private retire(): void {
     const live = this.live;
     this.live = undefined;
+    this.lentRows.clear();
     if (live) {
       live.demand.signal.removeEventListener('abort', this.withdraw);
       live.authority.endDemand(live.demand);

@@ -1,5 +1,6 @@
 import type { Binding, HandleBinding, LentBinding, ObjectBinding, ResourcesBinding } from './binding';
-import { lentLoaded, type LentPage, type LentReader } from './lentReader';
+import { lentLoaded, type LentPage, type LentReader, type LentRow } from './lentReader';
+import type { HostRecord } from '../resource/v2/host';
 import { failedState, ownState, type DataState } from './state';
 
 // A contributor's read of the plugin whose page it is on. The host says who reads and which page it is on (`LentReaderContext`, around a contributed view), and no entry that a plugin imports exports this module: what the plugin's code writes names a plugin, a type and a handle, and never a connection
@@ -59,4 +60,41 @@ export function lentSelection(asked: object, reader: LentReader): LentSelection 
     : read({ source, plugin: of, subject: { route: { connection: page.connection }, reference: page.reference } } satisfies ObjectBinding);
 }
 
+// One copy of each row and of each list, so that what is read stays the same object while the host says the same.
+const targeted = new WeakMap<object, unknown>();
+
+function rowTargeted(record: HostRecord, plugin: string, connection: string, rows: Map<string, LentRow>): HostRecord {
+  const handle = `lent:${record.addressKey}`;
+  rows.set(handle, { plugin, connection, reference: record.record.reference });
+  let copy = targeted.get(record) as HostRecord | undefined;
+  if (copy === undefined) {
+    targeted.set(record, copy = { ...record, target: { linked: handle } });
+  }
+
+  return copy;
+}
+
+/** The data of a lent read with each row's `target`, which a link of the view takes (`<ResourceRef target={row.target}>`). The data itself where nothing keeps the rows of this reader. */
+export function lentTargets<Data>(data: Data, lending: LentSelection, { rows }: LentReader): Data {
+  if (data === undefined || rows === undefined || lending.binding === undefined) {
+    return data;
+  }
+
+  const { plugin } = lending.binding as { readonly plugin: string };
+  const { connection } = lending;
+  if (!Array.isArray(data)) {
+    return rowTargeted(data as HostRecord, plugin, connection, rows) as Data;
+  }
+
+  const records = data as readonly HostRecord[];
+  const copies = records.map(record => rowTargeted(record, plugin, connection, rows));
+  let list = targeted.get(records) as readonly HostRecord[] | undefined;
+  if (list === undefined) {
+    targeted.set(records, list = copies);
+  }
+
+  return list as Data;
+}
+
 lentLoaded.select = lentSelection;
+lentLoaded.targets = lentTargets;
