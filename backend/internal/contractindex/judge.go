@@ -29,19 +29,34 @@ var remembered = answers{ //nolint:gochecknoglobals // The memory of Judge.
 // for an index that cannot be read. The caller does not change the report.
 func Judge(plugin contract.Plugin, facts, manifest []byte) contract.VerifyReport {
 	key := answerKey(plugin, facts, manifest)
-	remembered.mu.Lock()
-	defer remembered.mu.Unlock()
-	if report, found := remembered.byKey[key]; found {
+	if report, found := remembered.get(key); found {
 		return report
 	}
+	// Outside the lock: plugins start beside each other, and judging one twice does no harm.
 	report := judge(plugin, facts, manifest)
-	if len(remembered.order) == maxRemembered {
-		delete(remembered.byKey, remembered.order[0])
-		remembered.order = append(remembered.order[:0], remembered.order[1:]...)
-	}
-	remembered.byKey[key] = report
-	remembered.order = append(remembered.order, key)
+	remembered.put(key, report)
 	return report
+}
+
+func (a *answers) get(key [sha256.Size]byte) (contract.VerifyReport, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	report, found := a.byKey[key]
+	return report, found
+}
+
+func (a *answers) put(key [sha256.Size]byte, report contract.VerifyReport) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if _, found := a.byKey[key]; found {
+		return
+	}
+	if len(a.order) == maxRemembered {
+		delete(a.byKey, a.order[0])
+		a.order = append(a.order[:0], a.order[1:]...)
+	}
+	a.byKey[key] = report
+	a.order = append(a.order, key)
 }
 
 // answerKey is the hash of what Judge is given. Each part is behind its length, and no facts is not empty facts.

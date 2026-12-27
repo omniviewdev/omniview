@@ -26,7 +26,7 @@ type Props = {
   readonly binding: ExtensionBinding | undefined;
   /** What the Body reads the graph through (`ViewProps`), made by the page for the view's contributor and held for as long as both are what they are. */
   readonly reads?: ViewGraphV2 | undefined;
-  /** The resource that the page shows, where the view stands on the page of one: what its `useBinding` reads with `of`. */
+  /** The connection the view stands on, with the resource that the page shows where it shows one (a `LentPage`, as text): what its `useBinding` reads with `of`. */
   readonly page?: string | undefined;
   /** Why the view is not here, where the host knows: said in place of the general advice. */
   readonly why?: string | undefined;

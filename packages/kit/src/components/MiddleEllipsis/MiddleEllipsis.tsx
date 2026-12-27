@@ -53,7 +53,9 @@ function wordTail(characters: readonly string[], wanted: number): number | undef
 /** On the root of a name in two halves while it is cut: the halves are drawn, and the name lies over them for a selection to take whole. */
 const CUT = 'data-ov-cut';
 
+// One observer while there is a name to measure, and none when the last is gone.
 let watcher: ResizeObserver | undefined;
+let observed = 0;
 
 /** Is the name cut, along the axis its text runs in: its width, or its height where it stands upright (a Matrix column). The hidden copy of the whole name gives the root that size whichever way it is drawn. */
 function overflows(target: Element): boolean {
@@ -115,8 +117,14 @@ export function EllipsisName({ children, tail, path, clipTip = true, ...rest }: 
     watcher ??= new ResizeObserver(measure);
     const watched = watcher;
     watched.observe(element);
+    observed += 1;
     return () => {
       watched.unobserve(element);
+      observed -= 1;
+      if (observed === 0) {
+        watched.disconnect();
+        watcher = undefined;
+      }
     };
   }, [children]);
   if (characters.length < SPLIT_FROM) {

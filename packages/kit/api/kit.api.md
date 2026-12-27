@@ -322,6 +322,61 @@ export type CanvasNode = {
 };
 
 // @public
+export function CapacityMap(input: CapacityMapProps): ReactElement;
+
+// @public (undocumented)
+export type CapacityMapGroup = {
+    readonly id: string;
+    readonly label: string;
+    readonly hue?: DataColor | undefined;
+    readonly note?: string | undefined;
+    readonly aside?: ReactNode;
+    readonly units: readonly CapacityMapUnit[];
+};
+
+// @public
+export type CapacityMapPart = {
+    readonly id: string;
+    readonly label: string;
+    readonly value: number;
+    readonly hue?: DataColor | undefined;
+    readonly faint?: boolean | undefined;
+    readonly marked?: boolean | undefined;
+};
+
+// @public (undocumented)
+export type CapacityMapProps = {
+    readonly label: string;
+    readonly groups: readonly CapacityMapGroup[];
+    readonly step: number;
+    readonly form?: 'tiles' | 'strip' | undefined;
+    readonly selectedId?: string | undefined;
+    readonly onSelect?: ((id: string) => void) | undefined;
+    readonly cardOf?: ((id: string) => ReactNode) | undefined;
+} & DataAttributes;
+
+// @public (undocumented)
+export type CapacityMapState = {
+    readonly label: string;
+    readonly tone: ChipTone;
+    readonly icon?: IconName | undefined;
+    readonly passing?: boolean | undefined;
+};
+
+// @public (undocumented)
+export type CapacityMapUnit = {
+    readonly id: string;
+    readonly label: string;
+    readonly size: number;
+    readonly used?: number | undefined;
+    readonly parts?: readonly CapacityMapPart[] | undefined;
+    readonly valueText: string;
+    readonly hue?: DataColor | undefined;
+    readonly state?: CapacityMapState | undefined;
+    readonly dim?: boolean | undefined;
+};
+
+// @public
 export function CardGrid<T>(input: CardGridProps<T>): JSX.Element | null;
 
 // @public

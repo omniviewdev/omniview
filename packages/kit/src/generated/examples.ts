@@ -10,6 +10,7 @@ import * as barChartModule from '../components/BarChart/BarChart.examples';
 import * as barListModule from '../components/BarList/BarList.examples';
 import * as brandMarkModule from '../components/BrandMark/BrandMark.examples';
 import * as buttonModule from '../components/Button/Button.examples';
+import * as capacityMapModule from '../components/CapacityMap/CapacityMap.examples';
 import * as cardGridModule from '../components/CardGrid/CardGrid.examples';
 import * as cellViewModule from '../components/CellView/CellView.examples';
 import * as changeListModule from '../components/ChangeList/ChangeList.examples';
@@ -156,6 +157,7 @@ export const partExamples = {
   BarList: barListModule,
   BrandMark: brandMarkModule,
   Button: buttonModule,
+  CapacityMap: capacityMapModule,
   CardGrid: cardGridModule,
   CellView: cellViewModule,
   ChangeList: changeListModule,

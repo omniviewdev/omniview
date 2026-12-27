@@ -25,6 +25,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/instance"
 	"github.com/omniviewdev/omniview/internal/themepack"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 )
 
 // Only the transaction holding the original marker identity may cross its
@@ -382,6 +383,10 @@ func (pm *pluginManager) restoreArchiveRuntime(
 	record := plugintypes.NewPluginRecord(recovery.ID, previous.Metadata, previous.Phase)
 	restoreArchiveRecordFields(record, previous, revision)
 	record.InstalledAt = installedAt
+	// Why it does not run is not in the journal: the record of before the update has it.
+	if original != nil {
+		record.Incompatible, record.Unfit = original.Incompatible, original.Unfit
+	}
 	pm.recordsMu.Lock()
 	pm.records[recovery.ID] = record
 	pm.recordsMu.Unlock()
@@ -646,8 +651,14 @@ func (pm *pluginManager) ownerUpdateNeeded(cause error, owner, title string) *ap
 	}
 	pm.recordsMu.RUnlock()
 	detail := fmt.Sprintf("This plugin needs the “%s” update first.", name)
-	if facts, refused := plugintypes.IncompatibilityOf(cause); refused && facts.MinOmniview != nil {
-		detail = fmt.Sprintf("This plugin needs “%s”, which needs a newer Omniview.", name)
+	var refused *plugintypes.IncompatibleError
+	if errors.As(cause, &refused) {
+		switch {
+		case refused.MinOmniview != nil:
+			detail = fmt.Sprintf("This plugin needs “%s”, which needs a newer Omniview.", name)
+		case refused.Unfit != nil:
+			detail = fmt.Sprintf("This plugin needs “%s”, which %s.", name, contract.Fit(refused.Unfit.Fit).Words())
+		}
 	}
 	return apperror.WrapWithDetail(cause, apperror.TypePluginOwnerUpdateNeeded, http.StatusUnprocessableEntity, title, detail)
 }

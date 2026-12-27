@@ -31,7 +31,7 @@ const MOST_MEMBERS = 65_536;
 const MOST_DEPTH = 128;
 
 /**
- * What a caller wrote, taken once as data alone: of an object its own enumerable data members, in a record with no prototype, and of a list the elements that are such members; no function. No getter is run, no member of a prototype is read, and
+ * What a caller wrote, taken once as data alone: of an object its own enumerable data members, in a record with no prototype (one that is a function is `undefined`), and of a list the elements that are such members; no function. No getter is run, no member of a prototype is read, and
  * nothing of the caller's is left to answer for the copy when it is hashed or serialised (a `toJSON`), so that what is decided, hashed and sent is the one same value.
  */
 export function dataOf(value: unknown): unknown {
@@ -49,7 +49,12 @@ export function dataOf(value: unknown): unknown {
       // Of a list, its elements alone: any other member of one is nothing it lists.
       if (list !== undefined && String(Number(name) >>> 0) !== name) continue;
       const member = Object.getOwnPropertyDescriptor(held, name);
-      if (member === undefined || !('value' in member) || typeof member.value === 'function') continue;
+      if (member === undefined || !('value' in member)) continue;
+      if (typeof member.value === 'function') {
+        // Written, and no data: the name stays, so that what reads the copy does not take the member for one that nobody wrote.
+        if (list === undefined) record[name] = undefined;
+        continue;
+      }
       const taken = take(member.value, depth + 1);
       if (list === undefined) record[name] = taken;
       else list.push(taken);
