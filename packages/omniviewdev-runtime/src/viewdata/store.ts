@@ -614,8 +614,12 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
     const held = hostState ?? loadingState;
     return revoked ?? (membershipFailure ? failedState(membershipFailure.statusError.code, held)
       : status?.state === 'closed' ? ownState('idle', held)
-        : awaitingGeneration ? ownState('loading', held) : held);
+        // What was said to be old stays old until something newer is told: a view that is opened again has said nothing yet.
+        : awaitingGeneration && !old(held) ? ownState('loading', held) : held);
   }
+
+  /** Rows of a server that did not answer, as of when they were read. */
+  const old = (state: DataState) => state.phase === 'unavailable' && state.asOf !== undefined;
 
   function update(patch: Partial<SourceViewSnapshot>, kind?: 'snapshotEnd' | 'changes' | 'reset', viewSyncFailed = false, answered = false) {
     const priorFailure = membershipFailure;
@@ -828,6 +832,11 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
 
   function accept(event: NativeSourceViewEvent) {
     if (closed || failed || !unsubscribe || event.viewId !== opened.viewId || snapshot.status?.state === 'closed') return;
+    // A view that only says that it has nothing, and no time of what it had, confirms nothing and takes nothing away: the old rows stand as old. Its refusals, and a view with rows of its own, are told as they are.
+    if (hostState && old(hostState) && snapshot.records.size > 0 && !staging?.size && (event.kind === 'snapshotEnd' || event.kind === 'status') &&
+        (event.state?.phase === 'failed' || event.state?.phase === 'unavailable') && !event.state.asOf) {
+      return;
+    }
     // Reset is a control event: overflow can discard events preceding it.
     if (event.kind === 'reset') {
       if (event.reset?.reason === 'revoked') {
