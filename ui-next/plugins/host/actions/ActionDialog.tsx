@@ -2,11 +2,10 @@ import { FormActions, KeyValue, Notice, Text } from '@omniviewdev/kit';
 import { useId } from 'react';
 import type { ConnectionNames } from '../connectionName';
 import { ActionParameters } from './ActionParameters';
-import { ActionSheet } from './ActionPlace';
+import { ActionSheet, useActionTitle } from './ActionPlace';
 import { QuestionDialog } from './QuestionDialog';
 import type { ActionDialog as Dialog, ResultFacts } from './run';
 import { drawnText, wordedKeys } from '../../../consent/words';
-import { actionTitle } from './title';
 import styles from './ActionDialogs.module.css';
 
 export type ActionDialogProps = { readonly dialog: Dialog; readonly pluginName?: ((id: string) => string) | undefined; readonly names?: ConnectionNames | undefined };
@@ -27,7 +26,7 @@ function factRows(facts: ResultFacts) {
 function Outcome({ dialog, names }: { readonly dialog: Extract<Dialog, { readonly kind: 'result' | 'failure' }>; readonly names: ConnectionNames | undefined }) {
   const messageId = useId();
   const { about } = dialog;
-  const title = actionTitle(about.items[0], about.items.length, about.subject);
+  const title = useActionTitle(about.items, about.items.length, about.subject);
   const failed = dialog.kind === 'failure';
   return (
     <ActionSheet
@@ -48,21 +47,24 @@ function Outcome({ dialog, names }: { readonly dialog: Extract<Dialog, { readonl
   );
 }
 
-/** The run of an action on chosen objects, from the press to its end. The host's question opens in its own window; closing this one stops the run. The sentences are near one length, so that the sheet stays as it is when one takes another's place. */
-function planningSays(writing: Extract<Dialog, { readonly kind: 'planning' }>['writing']): string {
-  return writing === undefined
-    ? 'Working out what would change. Omniview asks in its own window, then writes what you approve. Cancel stops what is not yet written.'
-    : `Writing ${String(writing.at)} of ${String(writing.of)}. Omniview writes what you approved, one object after another. Cancel stops what is not yet written.`;
+/** The run of an action on chosen objects, from the press to its end. The host's question opens in its own window; closing this one stops the run. One line says where it is, so that the sheet stays as it is from one to the next. */
+function planningSays({ asked, writing }: Extract<Dialog, { readonly kind: 'planning' }>): string {
+  if (writing !== undefined) {
+    return `Writing ${String(writing.at)} of ${String(writing.of)}…`;
+  }
+
+  return asked === true ? 'Waiting for your yes in Omniview’s window…' : 'Working out what would change…';
 }
 
 function Planning({ dialog, names }: { readonly dialog: Extract<Dialog, { readonly kind: 'planning' }>; readonly names: ConnectionNames | undefined }) {
   const messageId = useId();
   const { about } = dialog;
+  const title = useActionTitle(about.items, about.items.length, about.subject);
   return (
-    <ActionSheet title={actionTitle(about.items[0], about.items.length, about.subject)} items={about.items} names={names} describedBy={messageId} onClose={dialog.dismiss}
+    <ActionSheet title={title} items={about.items} names={names} describedBy={messageId} onClose={dialog.dismiss}
       footer={<FormActions cancel={{ label: 'Cancel', onSelect: dialog.dismiss }} autoFocus="cancel" />}>
       <div id={messageId}>
-        <Text>{dialog.stopping ? 'Cancelling…' : planningSays(dialog.writing)}</Text>
+        <Text>{dialog.stopping ? 'Cancelling…' : planningSays(dialog)}</Text>
       </div>
     </ActionSheet>
   );

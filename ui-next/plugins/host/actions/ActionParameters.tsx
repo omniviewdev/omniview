@@ -10,9 +10,9 @@ import {
 import { placeRefusal, refusalText, type FieldRefusal, type Refused } from './refusal';
 import { fillOf, liveOf, parseFormFacts, parseFormState, type Fact, type FormState } from './formState';
 import { createHeld } from './held';
-import { ActionSheet } from './ActionPlace';
+import { ActionSheet, useActionTitle } from './ActionPlace';
 import type { ConnectionNames } from '../connectionName';
-import { actionTitle, actionVerb } from './title';
+import { actionVerb } from './title';
 import { defaultOf, schemaAdditional, schemaFields } from './schemaModel';
 import { useHeldDraft } from '../../../shell/useHeldDraft';
 import { worded } from '../../../consent/words';
@@ -433,7 +433,8 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
 
   const block = previewBlock(step);
   // What was sent waits for its answer; what was typed and not sent is asked about before the window goes.
-  useHeldDraft(!sending && typedInto(draft, schema, fill) ? actionTitle(item, targets, subject) : undefined);
+  const title = useActionTitle(items, targets, subject);
+  useHeldDraft(!sending && typedInto(draft, schema, fill) ? title : undefined);
 
   /** Act on the draft the form reported, and on no other: what is read here is what is previewed or dispatched. */
   const act = (mode: Intent, value: SchemaFormObject) => {
@@ -507,7 +508,7 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
   const revisionError = problem?.kind === 'refused' ? problem.revision : errors?.[pointerOf([EXPECTED_SOURCE_REVISION])];
   return (
     <ActionSheet
-      title={actionTitle(item, targets, subject)}
+      title={title}
       items={items}
       names={names}
       meta={autoPreview ? 'Preview' : undefined}
@@ -537,7 +538,7 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
               disabledReason: sending ? AWAITED : blocked ?? (undrawn ? UNDRAWN : undefined),
             }] : undefined}
             primary={again === undefined ? {
-              label: actionVerb(item, targets, subject),
+              label: actionVerb(items[0], targets, subject),
               onSelect: () => {
                 request('continue');
               },
