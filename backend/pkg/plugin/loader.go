@@ -902,13 +902,12 @@ func (pm *pluginManager) createBackend(
 		// level and fields reach pluginlog as structure.
 		JSONFormat: true,
 	})
-	process := &processStart{ended: make(chan struct{}, 1)}
-	process.record = func(pid int) {
+	process := &processStart{pid: 0, ended: make(chan struct{}, 1), record: func(pid int) {
 		if recordErr := pm.recordBackendProcess(id, location, pid); recordErr != nil {
 			// A process is not always readable while it starts; it is recorded again once it has answered, and the load fails if it cannot be then.
 			telemetryutil.LogError(pm.lifecycleCtx(id), pm.logger, logging.LevelWarn, "the plugin's process could not be recorded as it started", recordErr, "pluginID", id)
 		}
-	}
+	}}
 	processLogger.RegisterSink(process)
 	pluginClient := goplugin.NewClient(&goplugin.ClientConfig{
 		HandshakeConfig: sdk.HandshakeConfig(metadata.ID),
