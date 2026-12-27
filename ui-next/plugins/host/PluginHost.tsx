@@ -2215,7 +2215,7 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
         {loading ? <LoadingRegion label={label ?? 'view'} /> : (
           <ExtensionView surface="sidebar" placement={placement} binding={binding} why={why} unserved={!binding && unshown === 'unserved'} onReread={unread ? () => {
             authority?.retryServed();
-          } : undefined} reads={binding && { graph: host.graphs.page(pluginOf(binding.offer)) }} onBack={tabs.canBack(tabId) ? () => {
+          } : undefined} reads={binding && { graph: host.graphs.page(pluginOf(binding.offer)) }} page={route.connection === undefined ? undefined : JSON.stringify({ plugin: route.plugin, connection: route.connection })} onBack={tabs.canBack(tabId) ? () => {
             tabs.back(tabId, { origin: visit });
           } : undefined} />
         )}

@@ -120,7 +120,7 @@ export interface TypeCount {
 
 /**
  * What a contributed view reads of the plugin whose page it is on (`of`), which lends it the type: the page's own resource (`object` with no `handle`), the resource of a row that the page's links gave the view (`handle`), or the resources of one type in the page's
- * connection (`resources`). It names no connection and no address: they are the page's. The manifest of the contributor requires the type of that plugin, with `get` for an object and `enumerate` for resources, and the plugin exports it. What is told is a copy
+ * connection (`resources`). A view of the sidebar is on a connection and on no resource: it reads `resources`. It names no connection and no address: they are the page's. The manifest of the contributor requires the type of that plugin, with `get` for an object and `enumerate` for resources, and the plugin exports it. What is told is a copy
  * without what the owner's schema marks write-only, a text that is a copy of an object, the display name and the facts. `useBinding` of a contributor's runtime reads it, and no other.
  *
  * Its state says which of these holds: `loading`; `ready`; `denied` with `error.reason` `not_lent` (not shared with this plugin); `denied` with no reason (the person has no access); `unavailable` with `error.reason` `not_running`; `not-found` or `replaced` (the object is
