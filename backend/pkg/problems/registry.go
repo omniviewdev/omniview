@@ -517,11 +517,7 @@ func (r *Registry) upsert(held map[string]*item, record Record, said *Record, no
 		owner = r.collated(record.Labels[ownerLabel])
 	}
 	record.Order = orderOf(&record, r.collated(record.SourceName), r.collated(record.TargetName), owner)
-	record.Words = textfold.Fold(strings.Join([]string{
-		record.Label, record.Title, record.SourceName, record.TargetName, record.ConnectionName,
-	}, "\n"))
-	record.Target = textfold.Fold(record.TargetName)
-	record.ClassLower = strings.ToLower(record.Class)
+	record.index()
 	it.said, it.saidAt, it.raw, it.marks = record, now, raw, marksOf(said)
 	r.moved[id] = true
 	// A snooze that a change ends does so whether or not the record is one that shows it.
@@ -561,6 +557,13 @@ func (r *Registry) clear(id identity, it *item, now time.Time) {
 func (r *Registry) collated(name string) []byte {
 	defer r.buffer.Reset()
 	return slices.Clone(r.collator.KeyFromString(&r.buffer, name))
+}
+
+// index writes what a search reads of the texts of a record.
+func (r *Record) index() {
+	r.Words = textfold.Fold(strings.Join([]string{r.Label, r.Title, r.SourceName, r.TargetName, r.ConnectionName}, "\n"))
+	r.Target = textfold.Fold(r.TargetName)
+	r.ClassLower = strings.ToLower(r.Class)
 }
 
 // remove takes one record out of the list. mu is held.

@@ -1740,6 +1740,7 @@ func main() {
 	// An agent reads the list of problems as a window does, of what it may see.
 	problemTools := problemstools.New(problemstools.Config{
 		Registry: problemList, Host: checkHost, Connections: pageHost, Types: pageHost, Reads: problemReads, Checks: checkHost.Engine().Checks,
+		Listed: func() map[string][]string { return resource.ListedConnections(resourceController) },
 	})
 	hostFamilies := []toolcatalog.HostTools{devTools.MCPTools(), graphTools, contexttools.New(pageView), problemTools}
 	hostCatalog := actions.NewHostCatalog(hostFamilies...)

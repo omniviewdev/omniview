@@ -32,6 +32,8 @@ type Thing struct {
 	// State is a word of the host, which the window words.
 	State              string
 	Plugin, Connection string
+	// Type is the id of the type of what is named, empty where none is known and for what is no object.
+	Type string
 }
 
 // Link says that the record To is under the record From, or under Thing where that is set.
@@ -213,6 +215,10 @@ func causeEnd(link *Link) (causeKey, bool) {
 	}
 	thing.TypeName, thing.Name = clip(oneLine(thing.TypeName), maxNameBytes), clip(oneLine(thing.Name), maxNameBytes)
 	thing.State = clip(oneLine(thing.State), maxWordBytes)
+	// An id is never cut: a type that is longer than it can be is not known.
+	if len(thing.Type) > maxLabelValueBytes {
+		thing.Type = ""
+	}
 	out.thing = thing
 	return out, true
 }

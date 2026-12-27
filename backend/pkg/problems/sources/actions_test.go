@@ -190,6 +190,30 @@ func TestAFailedRunIsAProblemAndGoesWhenItIsDismissed(t *testing.T) {
 	})
 }
 
+// The row of a connection that the host lists no such thing as goes to the plugin, and still says whose it is.
+func TestARunOfAConnectionThatIsNotListedKeepsWhichItIsOf(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		state, err := appstate.New(appstate.WithRoot(t.TempDir()))
+		require.NoError(t, err)
+		r := rigOver(t, state.RootDir())
+		source := sources.NewActions(sources.ActionsConfig{
+			Registry: r.list, Runs: r.service.TroubledRuns, PluginName: func(string) string { return "Fixture" },
+			ConnectionName: func(string, string) (string, bool) { return "", false },
+			TypeNames:      func(string, string, string) [3]string { return [3]string{"Widget"} },
+			CheckTitle:     func(string) string { return "" },
+		})
+		r.service.OnTroubleChange(source.Changed)
+		t.Cleanup(source.Close)
+		settle()
+		r.end(r.begin("Restart", "w1", nil), "failed", "No.")
+
+		got := r.only()
+		assert.Equal(t, problems.SubjectPlugin, got.Subject.Kind)
+		assert.Empty(t, got.Subject.Connection)
+		assert.Equal(t, "c1", got.Unlisted)
+	})
+}
+
 func TestAnUnknownOutcomeIsSaidAsUnknown(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := rigOf(t)

@@ -50,9 +50,13 @@ func (gate) Budget() agentout.Budget {
 }
 
 // host is what the list, the checks and the connections say: every connection is connected and read.
-type host struct{ reading []desktop.Read }
+type host struct {
+	reading []desktop.Read
+	// down are the connections that are not connected.
+	down map[string]bool
+}
 
-func (host) Connected(string, string) bool       { return true }
+func (h host) Connected(_, c string) bool        { return !h.down[c] }
 func (host) Serves(string, string) bool          { return true }
 func (host) PluginName(id string) (string, bool) { return "Demo", id == plugin }
 func (host) Name(_, connection string) (string, bool) {
@@ -78,7 +82,7 @@ type world struct {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	w := &world{registry: problems.New(nil), host: host{reading: []desktop.Read{
+	w := &world{registry: problems.New(nil), host: host{down: nil, reading: []desktop.Read{
 		{Plugin: plugin, Connection: open, Answered: true, Off: false}, {Plugin: plugin, Connection: shut, Answered: true, Off: false},
 	}}}
 	t.Cleanup(w.registry.Close)
@@ -120,6 +124,7 @@ func (w *world) call(t *testing.T, g gate, tool int, arguments string) (map[stri
 	t.Helper()
 	family := tools.New(tools.Config{
 		Registry: w.registry, Host: w.host, Connections: w.host, Types: w.host, Reads: w.host.reads,
+		Listed: func() map[string][]string { return map[string][]string{plugin: {open, shut}} },
 		Checks: func() []checks.LoadedCheck {
 			return []checks.LoadedCheck{{Owner: plugin, Data: check.Check{ID: "demo/failed"}}}
 		},

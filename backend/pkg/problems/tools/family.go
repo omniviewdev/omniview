@@ -1,11 +1,14 @@
 // Package tools is the host's family of tools that tell an agent what is wrong: the list of problems as the window
 // arranges it, causes first, of what the agent may see. Both tools only read.
 //
-// What an agent may see is decided before the list is arranged, so that nothing of what it may not see is in a row, a
-// name or a count: a problem of a connection that the agent may not be told of is not in the list at all, and neither is
-// one of a resource that it may not read or whose values are withheld from agents. A cause that it may not see is left
-// out without a trace, and the problems under it stand by themselves. What a plugin words is shown only where its content
-// is on. What a page of a window reported is not given: anything on a page can say it.
+// An agent searches, counts and reads one list: the list cleared of what it may not see, which is queried and arranged
+// only then, so that no row, name, count or search tells of what was taken out. What cannot be told is left out: a
+// problem of a connection that the host does not list or that the agent may not be told of, of a resource whose type is
+// not known or whose values are withheld from agents, and of no plugin unless the host's own checks say it. Of a
+// connection that the agent may see and not read, only the row of the connection itself stays. A cause that is left out
+// leaves no trace, and the problems under it stand by themselves. The texts that stay are redacted and cut as they are
+// shown, and what a plugin words is gone where its content is off. What a page of a window reported is not given:
+// anything on a page can say it.
 package tools
 
 import (
@@ -59,6 +62,7 @@ const scopeNote = "Only what is listed under read was looked at: of anything els
 const (
 	checksSource      = "checks"
 	connectionsSource = "connections"
+	actionsSource     = "actions"
 	// windowSource begins the name of what a page of a window said.
 	windowSource = "window:"
 )
@@ -86,6 +90,8 @@ type Config struct {
 	Types       agentcontext.Types
 	// Reads lists the connections the checks read.
 	Reads func() ([]desktop.Read, bool)
+	// Listed are the connections that the host lists, by plugin, connected or not.
+	Listed func() map[string][]string
 	// Checks lists the loaded checks: whose words a finding's are.
 	Checks func() []checks.LoadedCheck
 }
@@ -182,43 +188,35 @@ func refused(sentence string) toolcatalog.HostResult {
 	return toolcatalog.HostResult{Reply: toolcatalog.ErrorReply("%s", sentence), Outcome: sdkaction.OutcomeFailed}
 }
 
-// view is what one call sees: the list at one revision, and what the gate of the call allows of it.
+// view is what one call sees: the list at one revision, cleared of what the gate of the call does not allow.
 type view struct {
 	f        *Family
 	gate     agentcontext.Gate
+	served   query.Access
 	snapshot problems.Snapshot
-	access   query.Access
+	// access is that of the cleared list: every record of it, and the sources whose losses may be told.
+	access query.Access
 	// room is that of the body of the reply.
 	room int
+	// told are the answers of tells, by plugin and connection.
+	told map[[2]string]bool
+	// quiet are the records whose words are taken out: the person lets no agent see what their plugin words.
+	quiet map[*problems.Record]bool
 	// owners are the plugins of the loaded checks, by their ids, read when first asked for.
 	owners map[string]string
 }
 
 func (f *Family) view(ctx context.Context, gate agentcontext.Gate) *view {
-	v := &view{f: f, gate: gate, snapshot: f.config.Registry.Snapshot(), access: query.Access{Record: nil, Source: nil}, room: agentout.BodyBytesFrom(ctx), owners: nil}
-	served := desktop.AccessOf(f.config.Host)
-	type pair struct{ plugin, connection string }
-	told := map[pair]bool{}
-	// tells says whether the agent may be told of a plugin and a connection of its own.
-	tells := func(plugin, connection string) bool {
-		of := pair{plugin, connection}
-		if answer, known := told[of]; known {
-			return answer
-		}
-		answer := v.tells(plugin, connection)
-		told[of] = answer
-		return answer
+	v := &view{ //nolint:exhaustruct // The list is cleared below.
+		f: f, gate: gate, served: desktop.AccessOf(f.config.Host), room: agentout.BodyBytesFrom(ctx),
+		told: map[[2]string]bool{}, quiet: map[*problems.Record]bool{},
 	}
+	v.snapshot = f.config.Registry.Snapshot().Cleared(v.clear, v.thing)
 	v.access = query.Access{
+		Record: func(*problems.Record) bool { return true },
 		Source: func(source problems.Source) bool {
-			return !strings.HasPrefix(source.Name, windowSource) && served.Source(source) && tells(source.Plugin, source.Connection)
-		},
-		Record: func(r *problems.Record) bool {
-			if strings.HasPrefix(r.Source.Name, windowSource) || !served.Record(r) {
-				return false
-			}
-			plugin, connection := ownerOf(r)
-			return tells(plugin, connection) && v.reads(r, plugin, connection)
+			return !strings.HasPrefix(source.Name, windowSource) && v.served.Source(source) && v.tells(source.Plugin, source.Connection) &&
+				(source.Connection == "" || v.gate.ReadsResources(source.Plugin, source.Connection))
 		},
 	}
 	return v
@@ -226,51 +224,75 @@ func (f *Family) view(ctx context.Context, gate agentcontext.Gate) *view {
 
 // ownerOf is the plugin and the connection that a record is of.
 func ownerOf(r *problems.Record) (string, string) {
-	return cmp.Or(r.Subject.Plugin, r.Source.Plugin), cmp.Or(r.Subject.Connection, r.Source.Connection)
+	return cmp.Or(r.Subject.Plugin, r.Source.Plugin), cmp.Or(r.Subject.Connection, r.Unlisted, r.Source.Connection)
 }
 
 // tells says whether the agent may be told of a plugin, and of a connection of its own where one is named. The host is
 // asked what it holds before the gate is asked anything of the pair.
 func (v *view) tells(plugin, connection string) bool {
-	if plugin == "" {
-		return connection == ""
+	of := [2]string{plugin, connection}
+	if answer, known := v.told[of]; known {
+		return answer
 	}
-	if _, known := v.f.config.Connections.PluginName(plugin); !known || !v.gate.PluginOn(plugin) {
-		return false
+	answer := false
+	switch _, known := v.f.config.Connections.PluginName(plugin); {
+	case plugin == "":
+		answer = connection == ""
+	case !known || !v.gate.PluginOn(plugin):
+	case connection == "":
+		answer = true
+	default:
+		_, owned := v.f.config.Connections.Name(plugin, connection)
+		answer = owned && v.gate.Sees(plugin, connection)
 	}
-	if connection == "" {
-		return true
-	}
-	_, owned := v.f.config.Connections.Name(plugin, connection)
-	return owned && v.gate.Sees(plugin, connection)
+	v.told[of] = answer
+	return answer
 }
 
-// reads says whether the agent may read what a record that is told of is about.
-func (v *view) reads(r *problems.Record, plugin, connection string) bool {
-	reference := r.Subject.Reference
-	if connection == "" || reference == nil && r.Source.Name != checksSource {
-		return true
-	}
-	if !v.gate.ReadsResources(plugin, connection) {
+// theirs says whether a record is one the agent may be given.
+func (v *view) theirs(r *problems.Record) bool {
+	if strings.HasPrefix(r.Source.Name, windowSource) || !v.served.Record(r) {
 		return false
 	}
-	if reference == nil {
+	plugin, connection := ownerOf(r)
+	// Of no plugin, only the host's own checks say something that no page can say.
+	if plugin == "" {
+		return connection == "" && r.Source.Name == checksSource
+	}
+	if !v.tells(plugin, connection) {
+		return false
+	}
+	reference := r.Subject.Reference
+	if connection != "" && !v.gate.ReadsResources(plugin, connection) {
+		// What a run, an alert or a check says of such a connection can name what it holds.
+		return r.Source.Name == connectionsSource && reference == nil
+	}
+	// A run and a resource are of an object, whose type has to be told.
+	if r.Source.Name != actionsSource && r.Subject.Kind != problems.SubjectResource && reference == nil {
 		return true
 	}
-	// A type that the host holds no declaration of is unknown, and is withheld.
-	declared, held := v.f.config.Types.HeldType(plugin, connection, reference.Address.Type)
+	return reference != nil && connection != "" && v.reads(plugin, connection, reference.Address.Type)
+}
+
+// reads says whether the values of a type of a connection may be given to the agent: a type that the host holds no
+// declaration of is unknown, and is withheld.
+func (v *view) reads(plugin, connection, typ string) bool {
+	if typ == "" {
+		return false
+	}
+	declared, held := v.f.config.Types.HeldType(plugin, connection, typ)
 	return held && !v.gate.Withholds(declared)
 }
 
-// content says whether the agent may be shown what was worded of a record: the plugin's content is on, and for a finding
-// also that of the plugin whose check it is.
-func (v *view) content(r *problems.Record) bool {
+// words says whether the agent may be shown what was worded of a record: the plugin's content is on, and for what is of
+// a check also that of the plugin whose check it is.
+func (v *view) words(r *problems.Record) bool {
 	plugin, _ := ownerOf(r)
 	if plugin != "" && !v.gate.PluginContent(plugin) {
 		return false
 	}
 	id := r.Labels["check"]
-	if r.Source.Name != checksSource || id == "" {
+	if id == "" {
 		return true
 	}
 	if v.owners == nil {
@@ -282,6 +304,73 @@ func (v *view) content(r *problems.Record) bool {
 	// A check that is not loaded has no known owner, and is not named.
 	owner, loaded := v.owners[id]
 	return loaded && v.gate.PluginContent(owner)
+}
+
+// clear says whether a record is in the agent's list, and words its copy as the agent is shown it: what is searched is
+// what is shown, so that no search finds what an answer hides.
+func (v *view) clear(r *problems.Record) bool {
+	if !v.theirs(r) {
+		return false
+	}
+	worded := v.words(r)
+	plugin, connection := ownerOf(r)
+	name := ""
+	if connection != "" {
+		name, _ = v.f.config.Connections.Name(plugin, connection)
+	}
+	r.ConnectionName = shown(name, maxName)
+	r.SourceName, r.TargetName = shown(r.SourceName, maxName), shown(r.TargetName, maxName)
+	labels := map[string]string{}
+	if worded {
+		r.Label, r.Title = shown(r.Label, maxLabel), shown(r.Title, maxTitle)
+		r.Class, r.Category = shown(r.Class, maxLabel), shown(r.Category, maxLabel)
+		for i := range r.TypeNames {
+			r.TypeNames[i] = shown(r.TypeNames[i], maxLabel)
+		}
+		for key, value := range r.Labels {
+			labels[key] = shown(value, maxName)
+		}
+	} else {
+		v.quiet[r] = true
+		r.Label, r.Title, r.Class, r.Category, r.TypeNames = "", "", "", "", [3]string{}
+		// The owner's name is that of an object, and says what a row of its members is about.
+		if owner := r.Labels["owner"]; owner != "" {
+			labels["owner"] = shown(owner, maxName)
+		}
+	}
+	r.Labels = labels
+	return true
+}
+
+// thing is [view.clear] for a cause that is no problem: a thing that several problems name, and a sign-in that
+// connections share.
+func (v *view) thing(from problems.Source, thing *problems.Thing) bool {
+	of := problems.Source{Name: from.Name, Plugin: thing.Plugin, Connection: thing.Connection, Window: ""}
+	if strings.HasPrefix(from.Name, windowSource) || !v.served.Source(of) {
+		return false
+	}
+	// The name of a sign-in is that of a profile of the person's, which no agent is told.
+	if thing.Plugin == "" {
+		thing.Name = ""
+		return thing.Connection == ""
+	}
+	if thing.Connection == "" || !v.tells(thing.Plugin, thing.Connection) || !v.gate.ReadsResources(thing.Plugin, thing.Connection) ||
+		!v.reads(thing.Plugin, thing.Connection, thing.Type) {
+		return false
+	}
+	thing.Name = shown(thing.Name, maxName)
+	if v.gate.PluginContent(thing.Plugin) {
+		thing.TypeName = shown(thing.TypeName, maxLabel)
+	} else {
+		thing.TypeName = ""
+	}
+	return true
+}
+
+// content says whether the words of a record are in the list: for a thing that stands as a cause, by its plugin.
+func (v *view) content(r *problems.Record) bool {
+	plugin, _ := ownerOf(r)
+	return !v.quiet[r] && (plugin == "" || v.gate.PluginContent(plugin))
 }
 
 // shown is a text of a plugin or of a cluster as one line, redacted and cut.
@@ -335,34 +424,25 @@ type row struct {
 // idOf is the id of one problem as an agent names it.
 func idOf(r *problems.Record) string { return problems.CauseID(r) }
 
-// signIn says that a record stands for a sign-in that connections share: the one thing of no plugin. Its name is that of
-// a profile of the person's, which no agent is told.
-func signIn(r *problems.Record) bool {
-	plugin, _ := ownerOf(r)
-	return plugin == "" && r.Source.Name == connectionsSource
-}
-
 func (v *view) causeOf(of *problems.Cause) *cause {
 	head := of.Head
-	out := &cause{ID: idOf(head), Name: shown(cmp.Or(head.TargetName, head.Title), maxName), Check: "", Why: "", Probable: of.Weak, PartOf: of.Part}
+	// The texts of the cleared list are those that are shown.
+	out := &cause{ID: idOf(head), Name: cut(cmp.Or(head.TargetName, head.Title), maxName), Check: "", Why: "", Probable: of.Weak, PartOf: of.Part}
 	if of.Thing != nil {
 		out.ID = ""
 	}
-	if signIn(head) {
-		out.Name = ""
-	}
 	if v.content(head) {
-		out.Check, out.Why = shown(head.Label, maxLabel), shown(of.Reason, maxReason)
+		out.Check, out.Why = head.Label, shown(of.Reason, maxReason)
 	}
 	return out
 }
 
-// rowOf is a record as an agent is shown it.
+// rowOf is a record of the cleared list as an agent is shown it.
 func (v *view) rowOf(r *problems.Record, causes *problems.Causes) row {
 	plugin, connection := ownerOf(r)
 	out := row{
-		ID: idOf(r), Severity: string(r.Severity), Check: "", Message: "", Target: shown(r.TargetName, maxName),
-		Type: shown(r.TypeNames[0], maxLabel), Plugin: cut(plugin, maxLabel), Connection: "", State: string(r.State), SnoozedUntil: "",
+		ID: idOf(r), Severity: string(r.Severity), Check: "", Message: "", Target: r.TargetName,
+		Type: r.TypeNames[0], Plugin: cut(plugin, maxLabel), Connection: "", State: string(r.State), SnoozedUntil: "",
 		Unknown: r.Unknown || r.Stale, Under: 0, Members: 0, Cause: nil, Hidden: false,
 	}
 	if connection != "" {
@@ -370,12 +450,9 @@ func (v *view) rowOf(r *problems.Record, causes *problems.Causes) row {
 		out.Connection = shown(name, maxName)
 	}
 	if v.content(r) {
-		out.Check, out.Message = shown(r.Label, maxLabel), shown(r.Title, maxTitle)
+		out.Check, out.Message = r.Label, r.Title
 	} else {
-		out.Hidden, out.Type = true, ""
-	}
-	if signIn(r) {
-		out.Target, out.Message = "", ""
+		out.Hidden = true
 	}
 	if r.State == problems.StateSnoozed {
 		if until, _ := v.f.config.Registry.SnoozeOf(r.Source, r.Key); !until.IsZero() {
@@ -441,48 +518,68 @@ type searchAnswer struct {
 	Rows    []row `json:"rows"`
 }
 
-// notRead says what was looked at, and what was not of what the agent may be told.
-func (v *view) notRead(leftOut int) ([]string, []string) {
+// lineOf is a connection as read and notRead name it.
+func (v *view) lineOf(plugin, connection string) string {
+	name, _ := v.f.config.Connections.Name(plugin, connection)
+	return shown(cmp.Or(name, connection), maxName) + " (" + cut(plugin, maxLabel) + ")"
+}
+
+// looked says of the connections that the agent may be told of which the list speaks of in full, and why each other does
+// not.
+func (v *view) looked() ([]string, []string, bool) {
 	read, missed := []string{}, []string{}
-	named := func(plugin, connection string) (string, bool) {
-		if !v.access.Source(problems.Source{Name: "connections", Plugin: plugin, Connection: connection, Window: ""}) || !v.gate.ReadsResources(plugin, connection) {
-			return "", false
-		}
-		name, _ := v.f.config.Connections.Name(plugin, connection)
-		return shown(cmp.Or(name, connection), maxName) + " (" + cut(plugin, maxLabel) + ")", true
+	said := map[problems.Connection]bool{}
+	readable := func(plugin, connection string) bool {
+		return v.access.Source(problems.Source{Name: connectionsSource, Plugin: plugin, Connection: connection, Window: ""})
 	}
 	lost, _ := v.f.config.Registry.Lost()
-	gone := map[problems.Connection]bool{}
 	for _, one := range lost {
-		gone[one] = true
-		if name, ok := named(one.Plugin, one.ID); ok {
-			missed = append(missed, name+": the connection is lost")
+		if readable(one.Plugin, one.ID) {
+			said[one] = true
+			missed = append(missed, v.lineOf(one.Plugin, one.ID)+": the connection is lost")
 		}
 	}
 	reads, checking := v.f.config.Reads()
 	for _, one := range reads {
-		name, ok := named(one.Plugin, one.Connection)
-		switch {
-		case !ok || gone[problems.Connection{Plugin: one.Plugin, ID: one.Connection}]:
+		connection := problems.Connection{Plugin: one.Plugin, ID: one.Connection}
+		if said[connection] || !readable(one.Plugin, one.Connection) || !v.f.config.Host.Connected(one.Plugin, one.Connection) {
+			continue
+		}
+		said[connection] = true
+		switch of := v.lineOf(one.Plugin, one.Connection); {
 		case one.Off:
-			missed = append(missed, name+": checks are turned off")
+			missed = append(missed, of+": checks are turned off")
 		case !one.Answered:
-			missed = append(missed, name+": not all is read yet")
-		case v.f.config.Host.Connected(one.Plugin, one.Connection):
-			read = append(read, name)
+			missed = append(missed, of+": not all is read yet")
 		default:
-			missed = append(missed, name+": not connected")
+			read = append(read, of)
 		}
 	}
+	// Every connection that the agent may be told of and that is not connected, whatever it may read of it.
+	for plugin, ids := range v.f.config.Listed() {
+		for _, id := range ids {
+			connection := problems.Connection{Plugin: plugin, ID: id}
+			if !said[connection] && v.tells(plugin, id) && !v.f.config.Host.Connected(plugin, id) {
+				said[connection] = true
+				missed = append(missed, v.lineOf(plugin, id)+": not connected")
+			}
+		}
+	}
+	return read, missed, checking
+}
+
+// notRead says what was looked at, and what was not of what the agent may be told.
+func (v *view) notRead(leftOut int) ([]string, []string) {
+	read, missed, checking := v.looked()
 	if checking && len(read)+len(missed) == 0 {
 		missed = append(missed, "Connections are still being read.")
 	}
-	unread := v.snapshot.Unread(v.access.Source)
-	for reason, count := range unread {
-		missed = append(missed, "The causes of "+strconv.Itoa(count)+" problems are not known: "+shown(reason, maxName))
+	// No numbers: they would count what the agent may not be told of.
+	for reason := range v.snapshot.Unread(v.access.Source) {
+		missed = append(missed, "The causes of some problems are not known: "+shown(reason, maxName))
 	}
 	if leftOut > 0 {
-		missed = append(missed, strconv.Itoa(leftOut)+" problems are not listed: the list is full.")
+		missed = append(missed, "Some problems are not listed: the list is full.")
 	}
 	slices.Sort(read)
 	slices.Sort(missed)
@@ -501,7 +598,8 @@ func (v *view) find(text, group string) (query.Answer, error) {
 	if err != nil {
 		return query.Answer{}, err
 	}
-	asked.Fold, asked.Causes, asked.Group, asked.Whole = true, true, group, true
+	// The members of one owner are listed one by one, those of a cause folded as the list folds them.
+	asked.Fold, asked.Causes, asked.Group, asked.Whole = group == "" || problems.IsGroup(group), true, group, true
 	return query.Search(v.snapshot, v.access, asked, "", math.MaxInt)
 }
 
@@ -532,7 +630,7 @@ func (v *view) rowsOf(found query.Answer, limit int) []row {
 		case fold.Count > 1:
 			// What one check says of the things of one owner: the row is of none of them alone.
 			one.ID, one.Members, one.State = cmp.Or(fold.Group, record.Group), fold.Count, string(fold.State)
-			one.Message, one.Target, one.SnoozedUntil = "", shown(record.Labels["owner"], maxName), ""
+			one.Message, one.Target, one.SnoozedUntil = "", record.Labels["owner"], ""
 		case fold.Under > 0:
 			one.ID, one.Under = fold.Group, fold.Under
 			if fold.Worst.Rank() > record.Severity.Rank() {
@@ -620,7 +718,10 @@ func (v *view) opened(id string) (*row, []*cause, []*problems.Record, *problems.
 		return &one, nil, group.Members, causes, true
 	}
 	// A row of several of one owner: they are what is under it.
-	found, err := v.find("", id)
+	found, err := v.find(unsearched, id)
+	if err == nil && len(found.Rows) == 0 {
+		found, err = v.find("", id)
+	}
 	if err != nil || len(found.Rows) == 0 {
 		return nil, nil, nil, nil, false
 	}
