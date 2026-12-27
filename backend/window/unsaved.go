@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 )
 
 // A window says what it holds unsaved: its tabs with unsaved changes, and beside them what is typed in a dialog or a form on no tab, each under an
@@ -76,10 +78,12 @@ func frontTitle(session string) string {
 		if tab.ID != saved.Tabs.Active {
 			continue
 		}
-		if title := []rune(tab.Face.Title); len(title) > maxCalledTitle {
+		// A plugin words the title: nothing in it may break the line or turn the words around.
+		clean := apperror.CleanDisplayText(tab.Face.Title)
+		if title := []rune(clean); len(title) > maxCalledTitle {
 			return string(title[:maxCalledTitle]) + "…"
 		}
-		return tab.Face.Title
+		return clean
 	}
 	return ""
 }

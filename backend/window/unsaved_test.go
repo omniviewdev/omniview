@@ -192,6 +192,9 @@ func TestAWindowIsCalledByItsTabInFront(t *testing.T) {
 	save(`{"version":2,"tabs":{"version":2,"active":"b","tabs":[{"id":"b","face":{"title":"` + strings.Repeat("ü", 80) + `"}}]}}`)
 	require.Equal(t, "The window with “"+strings.Repeat("ü", 60)+"…”", Called(h.service, name))
 
+	save(`{"tabs":{"active":"b","tabs":[{"id":"b","face":{"title":"web\nPods\u202e\u0007 now"}}]}}`)
+	require.Equal(t, "The window with “web Pods now”", Called(h.service, name), "no line break, control or direction character")
+
 	save(`{"tabs":{"active":"b","tabs":[{"id":"b"}]}}`)
 	require.Equal(t, "Another Omniview window", Called(h.service, name), "a tab whose face was not saved")
 	save(`"not a session"`)
