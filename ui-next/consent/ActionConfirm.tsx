@@ -1,6 +1,6 @@
 import { Badge, Button, Chip, Disclosure, Field, FormActions, Icon, MissingValue, Status, Text, TextInput, TooltipHost, formatTime, type IconName } from '@omniviewdev/kit';
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { CONSENT_ALLOW, CONSENT_TITLE, breakableAfterDots, ConsentDetails, cut, dependentsFact, dependentsRollup, isolatedText, linkedFact, linkedRollup, stoppedText, Titled, useAskedText, visibleText, whichText, type Fact } from '../../consent-ui/ConsentDetails';
+import { CONSENT_ALLOW, CONSENT_TITLE, breakableAfterDots, ConsentDetails, cut, dependentsFact, dependentsRollup, isolatedText, linkedFact, linkedRollup, reachLabel, stoppedText, Titled, useAskedText, visibleText, whichText, type Fact } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps, Change, RunContext } from '../../consent-ui/ConsentPage';
 import { useSafeFocus } from '../../consent-ui/safeFocus';
 import { scopeOfTarget, type DependentCounts, type Scope, type ScopePart } from '../../consent-ui/NativeArguments';
@@ -20,6 +20,7 @@ const EXPLAINS = '\n\n';
 // How many types or scopes a fact names beside its number, and how many parts of a scope have a row. The details name them all.
 const NAMED_LIMIT = 2;
 const SCOPE_LIMIT = 3;
+const REACH_LIMIT = 4;
 // The columns that a title of about three lines holds, those that its values share, and the least that one gets.
 const TITLE_ROOM = 100;
 const TITLE_VALUES_ROOM = 72;
@@ -73,6 +74,23 @@ function HostId({ id }: { readonly id: string }) {
 /** What is not known says so, with a glyph of its own. */
 function Known({ fact: { text, isUnknown } }: { readonly fact: Fact }) {
   return isUnknown ? <span className={styles.unknown}><Icon name="circle-help" />{text}</span> : <span className={styles.number}>{text}</span>;
+}
+
+// The types that the grant lets a borrowed action reach: the first few, and how many more the details name. Each is an element of its own, so that a name with a comma is not read as two.
+function Reach({ names }: { readonly names: readonly string[] }) {
+  if (names.length === 0) {
+    return <Known fact={{ text: 'Unknown', isUnknown: true }} />;
+  }
+
+  return (
+    <span>
+      {names.slice(0, REACH_LIMIT).map((name, at) => {
+        const { text, hidden } = cut(name, NAME_LIMIT);
+        return <Fragment key={at}>{at > 0 && ', '}<bdi>{visibleText(text)}</bdi><Cutoff hidden={hidden} /></Fragment>;
+      })}
+      {names.length > REACH_LIMIT && ` +${String(names.length - REACH_LIMIT)}`}
+    </span>
+  );
 }
 
 // Of a person's own question, what a plugin's action reaches is a row only where it is known: nothing there was read and failed. The host's own deletion says what it could not learn. The details say both.
@@ -602,8 +620,8 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
                 {borrowed.object.kind !== '' && <span className={styles.line}><Text variant="caption" tone="muted"><bdi>{visibleText(borrowed.object.kind)}</bdi></Text></span>}
               </Row>
             )}
-            {/* A borrowed action has no preview and names no object, so which ones it reaches is never known. That is said in Details, and here only where a yes cannot be undone. */}
-            {isDestructive && <Row icon="target" label="Changes"><Known fact={{ text: 'Unknown', isUnknown: true }} /></Row>}
+            {/* Which objects a borrowed action touches, and how many, nothing bounds: the object above is not its whole reach. */}
+            <Row icon="target" label={reachLabel(request.effect)}><Reach names={borrowed.reach ?? []} /></Row>
           </> : target !== '' && (
             <Row icon="box" label="Target">
               <Text variant="title"><Named text={target} /></Text>

@@ -542,6 +542,7 @@ func TestAPersonsBorrowedRunListsAndUpdatesTheOwnersConnectionThroughTheBroker(t
 	require.NoError(t, <-rig.read)
 	require.Equal(t, "enumerate", <-rig.sent)
 	require.Equal(t, "update ip-10-0-1-7", <-rig.sent)
+	require.Equal(t, []string{"Items"}, (<-rig.asked).Borrowed.Reach)
 }
 
 // What was observed of the owner's connection before its configuration changed is not what a grant is made on.
