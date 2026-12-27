@@ -54,6 +54,7 @@ const VALUES = [
   'typeVisualKey',
   'unobservedSet',
   'useBinding',
+  'useConnectionFindings',
   'useConnectionMetadata',
   'useConnectionReadiness',
   'useConnections',
@@ -84,7 +85,7 @@ const VALUES = [
 const ONLY_HERE: readonly string[] = [
   'addressKey', 'axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'graphAttributes', 'graphHintAttributes', 'graphLensChoices', 'graphLenses', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions',
   'membersOf', 'notedGroups', 'offeredGraphLenses', 'projectGraph', 'recordedOfVersion', 'roleOf', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'useGraphSignalDemand', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost',
-  'useFindings', 'callAction', 'connectionVisualKey', 'coverageUnitsOf', 'describedVisualKey', 'detailStateOf', 'extensionRootOf', 'folderVisualKey', 'listConnections', 'listSourceStateOf', 'openLogSession', 'openResource', 'openSignalLogs', 'pluginData', 'populationOf',
+  'useConnectionFindings', 'useFindings', 'callAction', 'connectionVisualKey', 'coverageUnitsOf', 'describedVisualKey', 'detailStateOf', 'extensionRootOf', 'folderVisualKey', 'listConnections', 'listSourceStateOf', 'openLogSession', 'openResource', 'openSignalLogs', 'pluginData', 'populationOf',
   'resourceVisualKey',
   'runAction',
   'scopeKeyOf', 'sortedScope', 'telemetry', 'typeVisualKey', 'unobservedSet', 'useBinding', 'useConnectionMetadata', 'useSignalCatalog', 'useSignalEvents', 'useSignalQuery', 'useTableSignalDemand', 'useVisual', 'useWatchedVisual', 'visualSource',
