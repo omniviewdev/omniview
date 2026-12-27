@@ -83,9 +83,8 @@ vi.mock('@omniviewdev/runtime/api', async (original) => ({
   },
 }));
 
-vi.mock('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper', async (original) => ({
-  ...await original<Record<string, unknown>>(),
-  ColumnLabels: async (_plugin: string, _connection: string, _type: string, labels: readonly string[], keys: readonly string[]) => {
+vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/column-labels', () => ({
+  columnLabels: async (_plugin: string, _connection: string, _type: string, labels: readonly string[], keys: readonly string[]) => {
     wire.calls.push({ labels: [...labels], keys: [...keys] });
     if (wire.calls.length > 40) {
       // A list that asks for ever: the test sees the calls, and the window is left to run.
@@ -429,7 +428,7 @@ describe('with the module of the columns', () => {
       expect(within(cellOf('epsilon')).getByRole('img')).toHaveAccessibleName('Pool: Could not be read.');
     });
     expect(cellOf('alpha')).toHaveTextContent('general');
-    expect(within(cellOf('alpha')).getByText('general').getAttribute('data-ov-tip')).toMatch(/^Read \d/);
+    expect(within(cellOf('alpha')).getByText('general').getAttribute('data-ov-tip')).toMatch(/^\S+ · Read \d/);
   });
 
   it('sorts by the column, none and not known last, and draws the rows once in that order at the next visit', async () => {
@@ -622,7 +621,7 @@ describe('with the module of the columns', () => {
 
     show([{ name: 'alpha', revision: '2' }, ...rows.slice(1)]);
     await waitFor(() => {
-      expect(within(cellsOf('alpha')[9]).getByText('v-l9').getAttribute('data-ov-tip')).toMatch(/^Read \d/);
+      expect(within(cellsOf('alpha')[9]).getByText('v-l9').getAttribute('data-ov-tip')).toMatch(/^\S+ · Read \d/);
     });
     expect(within(cellsOf('alpha')[1]).getByText('v-l1')).not.toHaveAttribute('data-ov-tip');
   });
@@ -751,6 +750,6 @@ describe('with the module of the columns', () => {
     });
 
     expect(within(cellOf('beta')).queryByRole('img')).toBeNull();
-    expect(within(cellOf('beta')).getByText('—').getAttribute('data-ov-tip')).toMatch(/^Read \d/);
+    expect(within(cellOf('beta')).getByText('—').getAttribute('data-ov-tip')).toMatch(/^No Claim · Read \d/);
   });
 });

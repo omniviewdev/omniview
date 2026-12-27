@@ -2,12 +2,12 @@ import { MiddleEllipsis, MissingValue, PendingValue, Text, type DataTableColumn,
 import { HOST_OWNER, type ExtensionOffer } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { Fragment, useEffect, useSyncExternalStore, type RefObject } from 'react';
-import * as resources from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper';
+import { columnLabels } from '../../../packages/omniviewdev-runtime/src/resource/v2/column-labels';
 import { FIRST_READ_MS } from '../../page/columnLayout/store';
 import { OFFERED_COLUMN, type LinkedColumns } from '../../page/linkedColumns';
 import { cleanText } from '../../shell/core/fields/text';
 import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
-import { clock, LinkedReads, linkedRows, signal, subjectOf, useLinked, type LinkedRows, type LinkedSubject } from './linkedCells';
+import { LinkedReads, linkedRows, signal, subjectOf, OldValue, useLinked, type LinkedRows, type LinkedSubject } from './linkedCells';
 import { contributorMark, contributorName } from './notices';
 import type { ContributedList } from './useContributedColumns';
 
@@ -95,7 +95,7 @@ function LinkedNames({ rows, subject, type, header }: { readonly rows: LinkedRow
   }
 
   if (answer.n === 0 && answer.stale && !answer.indexing && !answer.atLeast) {
-    return <Text tone="muted" data-ov-tip={`Read ${clock(answer.readAt)}`}>—</Text>;
+    return <OldValue text="—" said={`No ${header}`} readAt={answer.readAt} />;
   }
 
   if (answer.n === 0 || answer.first === undefined) {
@@ -109,9 +109,7 @@ function LinkedNames({ rows, subject, type, header }: { readonly rows: LinkedRow
   const more = answer.n - 1;
   const text = `${cleanText(answer.first, 256)}${more > 0 ? ` +${String(more)}` : ''}${answer.atLeast || answer.indexing ? '+' : ''}`;
   // What was read before changes overtook the next read is shown as old, as a label is.
-  return answer.stale
-    ? <Text tone="muted" data-ov-tip={`Read ${clock(answer.readAt)}`}>{text}</Text>
-    : <MiddleEllipsis data-ov-tip={text}>{text}</MiddleEllipsis>;
+  return answer.stale ? <OldValue text={text} readAt={answer.readAt} /> : <MiddleEllipsis data-ov-tip={text}>{text}</MiddleEllipsis>;
 }
 
 type Store<TRow> = {
@@ -142,8 +140,11 @@ function OfferedCell<TRow>({ store, row, offer, links, recordOf }: {
 
     default: {
       // A label with an empty value is a value, and a cell is never blank.
-      const value = words === '' ? <Text tone="muted">(empty)</Text> : <MiddleEllipsis>{words}</MiddleEllipsis>;
-      return staleSince === 0 ? value : <Text tone="muted" data-ov-tip={`Read ${clock(staleSince)}`}>{words === '' ? '(empty)' : words}</Text>;
+      if (staleSince !== 0) {
+        return <OldValue text={words === '' ? '(empty)' : words} readAt={staleSince} />;
+      }
+
+      return words === '' ? <Text tone="muted">(empty)</Text> : <MiddleEllipsis>{words}</MiddleEllipsis>;
     }
   }
 }
@@ -441,7 +442,7 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
       late.resolve();
     }, LATE_MS);
     await Promise.race([
-      resources.ColumnLabels(pluginID, connection, type, labels, keys).then((answered) => {
+      columnLabels(pluginID, connection, type, labels, keys).then((answered) => {
         if (!live) {
           return;
         }
@@ -509,7 +510,6 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
     return batch;
   }
 
-  /** One call at a time, for as long as rows wait to be asked. */
   /** A list waits for the layout's time from its first rows with a ticked column: for the order, and for a connection to say what it serves. */
   function startWait() {
     if (rows.length > 0 && ticked.length > 0 && wait === undefined) {
@@ -527,6 +527,7 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
     columnLayout?.store.name(columnLayout.scope, new Map(shownOffers().filter(({ id }) => now.has(id)).map(({ id, header, binding }) => [id, `${header}, from ${cleanText(contributorName(latest.current.entries, authority, contributorOf(binding)), 80)}`])));
   }
 
+  /** One call at a time, for as long as rows wait to be asked. */
   async function run() {
     scheduled = false;
     if (live && ticked.length > 0) {

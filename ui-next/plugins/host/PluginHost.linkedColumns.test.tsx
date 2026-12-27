@@ -161,6 +161,6 @@ it.each([[1, '1 · gadget-1'], [0, '0']])('shows a count of %i from before chang
     link.again();
   });
 
-  expect(screen.getAllByText(shownAs)[0].closest('[data-ov-tip]')?.getAttribute('data-ov-tip')).toMatch(/^Read \d/);
+  expect(screen.getAllByText(shownAs)[0].closest('[data-ov-tip]')?.getAttribute('data-ov-tip')).toMatch(new RegExp(`^${shownAs} · Read \\d`));
   layouts.dispose();
 });

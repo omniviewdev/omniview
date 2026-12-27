@@ -14,8 +14,11 @@ import type { WindowGraph } from './graphHost';
 /** A row as its page vouches for it: what a read of its links is made with. */
 export type LinkedSubject = { readonly route: AccessRoute; readonly reference: ResourceReference };
 
-/** The time of day, as a cell says when an old value was read. */
-export const clock = (at: number): string => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+/** A value read before what would have replaced it was read: muted, cut like any value, and said in the tip before when it was read. `said`: what the tip says where the drawn text is a mark. */
+export function OldValue({ text, said = text, readAt }: { readonly text: string; readonly said?: string; readonly readAt: number }) {
+  const tip = `${said} · Read ${new Date(readAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  return <Text as="p" tone="muted"><MiddleEllipsis data-ov-tip={tip}>{text}</MiddleEllipsis></Text>;
+}
 
 /** How long after a read that changes overtook it is made again, and the longest it waits as that goes on. */
 const REREAD_MS = 2000;
@@ -278,7 +281,7 @@ function LinkedCell({ rows, subject, type, header }: { readonly rows: Rows; read
   }
 
   // What was read before changes overtook the next read is shown as old.
-  const old = 'stale' in answer && answer.stale ? `Read ${clock(answer.readAt)}` : undefined;
+  const oldSince = 'stale' in answer && answer.stale ? answer.readAt : undefined;
 
   if (!('missing' in answer) && answer.n === 0) {
     // Zero is told only where the read says that there is none: a lower bound of nothing is no count.
@@ -287,7 +290,7 @@ function LinkedCell({ rows, subject, type, header }: { readonly rows: Rows; read
     }
 
     if (!answer.atLeast) {
-      return old === undefined ? '0' : <Text tone="muted" data-ov-tip={old}>0</Text>;
+      return oldSince === undefined ? '0' : <OldValue text="0" readAt={oldSince} />;
     }
   }
 
@@ -298,7 +301,7 @@ function LinkedCell({ rows, subject, type, header }: { readonly rows: Rows; read
 
   const count = `${String(answer.n)}${answer.atLeast || answer.indexing ? '+' : ''}`;
   const text = answer.first === undefined ? count : `${count} · ${answer.first}`;
-  return old === undefined ? <MiddleEllipsis data-ov-tip={text}>{text}</MiddleEllipsis> : <Text tone="muted" data-ov-tip={old}>{text}</Text>;
+  return oldSince === undefined ? <MiddleEllipsis data-ov-tip={text}>{text}</MiddleEllipsis> : <OldValue text={text} readAt={oldSince} />;
 }
 
 export function subjectOf<TRow>(recordOf: ListPageViewV1<TRow>['record'], row: TRow): LinkedSubject | undefined {
