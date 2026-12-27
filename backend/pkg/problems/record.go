@@ -109,6 +109,9 @@ type Record struct {
 	thing bool
 }
 
+// ListedAfter says that the record came into the list after a revision.
+func (r *Record) ListedAfter(revision uint64) bool { return r.born > revision }
+
 // The bounds of a record. A longer text is cut. An id is never cut: a record whose key or whose ids are longer than they
 // can be is left out and counted as lost. All of it together, the subject's data and the labels among it, is within
 // maxRecordBytes, and one that cannot be is left out too.

@@ -7,7 +7,7 @@ import type { HostProblems } from './store';
 
 // A row of the host's list as the window draws it, in the Problems tool and on the page of the object it is of.
 
-function subjectOf({ subject }: Row): Subject | undefined {
+export function subjectOf({ subject }: Row): Subject | undefined {
   const { kind, plugin = '', connection = '', page = '', reference } = subject;
   switch (kind) {
     case 'plugin':
@@ -56,16 +56,34 @@ function manyOf(one: string): string {
   return /[^aeiou]y$/i.test(one) ? `${one.slice(0, -1)}ies` : `${one}${/(?:s|x|z|ch|sh)$/i.test(one) ? 'es' : 's'}`;
 }
 
+const THING_WORDS: Readonly<Record<string, string>> = { missing: 'Missing', incomplete: 'Incomplete' };
+
+/** The name of a cause that is no problem, with what is wrong with it: `Missing Secret`. */
+const thingLabel = (state: string | undefined, type: string): string => (state !== undefined && Object.hasOwn(THING_WORDS, state) ? `${THING_WORDS[state]} ${type}` : type);
+
 /** A row of the list; `open` says of one that stands for several that they are listed under it, and `connection` is the name of its connection where the row is to say it. */
 export function conditionOfRow(row: Row, sourceName: string, fixes: Fixes | undefined, open = false, connection?: string): Condition {
   const plugin = row.subject.plugin ?? '';
+  const named = row.label === undefined || row.label === '' ? row.title : row.label;
   const shared = {
     severity: row.severity as Severity,
-    label: row.label === undefined || row.label === '' ? row.title : row.label,
+    // A cause that is no problem is named by its type: what is wrong with it is said with it.
+    label: thingLabel(row.thing?.state, named),
     source: { id: plugin === '' ? HOST_SOURCE : plugin, name: sourceName },
     state: row.stale === true ? 'not confirmed' as const : STATES[row.state],
+    ...(row.cause === undefined || row.cause === null ? {} : { cause: {
+      ...(row.cause.id === undefined || row.cause.id === '' ? {} : { id: row.cause.id }), name: row.cause.name, label: row.cause.label === undefined ? undefined : thingLabel(row.cause.state, row.cause.label), probable: row.cause.probable === true, part: row.cause.part === true, reason: row.cause.reason,
+    } }),
   };
+  const head = row.under === undefined || row.group === undefined ? undefined : {
+    id: row.group, count: row.under, owner: '', things: '', open, under: true, ...(row.underWorst === undefined || row.underWorst === '' ? {} : { worst: row.underWorst as Severity }),
+  };
+  // A cause that is no problem has nothing of its own to open.
+  if (row.thing !== undefined && row.thing !== null) {
+    return { ...shared, key: row.id, title: row.title === '' ? shared.label : row.title, target: row.targetName, ...(connection === undefined ? {} : { connection }), subject: undefined, group: head };
+  }
   // A row of several has no page, sheet or fix of its own: each of its members has.
+
   if (row.group !== undefined && row.members !== undefined) {
     const owner = row.labels?.owner ?? '';
     const things = manyOf(row.typeName ?? '');
@@ -89,6 +107,7 @@ export function conditionOfRow(row: Row, sourceName: string, fixes: Fixes | unde
     ...(connection === undefined ? {} : { connection }),
     subject: subjectOf(row),
     ...(fixes === undefined ? {} : { fixes }),
+    ...(head === undefined ? {} : { group: head }),
     ...(finding === undefined ? {} : { finding }),
     ...(row.fixable === true && finding !== undefined ? { fixable: true } : {}),
   };
