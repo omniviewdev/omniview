@@ -134,7 +134,7 @@ import { createPageContext, PageContextSourceContext, readInOf, type PageContext
 import { admitPageApply, takenBackSentence, type PageApplyWindow } from './pageApply';
 import { createRowRecords, SelectionCleared, useSelectionClearedAfterCommit, useSelectionPublisher } from './pageSelection';
 import { choiceOfList } from './context/connection';
-import { askedPage, askedParams, connectionOf, iconOfPage, createContributions, describeCustom, describeDetail, describeOverview, HOME_PAGE, objectOf, OVERVIEW_SUBJECT, overviewAsDetail, pageOf, panelConnectionOf, readsNoConnection, routeKey, textParamsOf, type PluginChoice, type PluginSource } from './contributions';
+import { askedPage, askedParams, connectionOf, iconOfOverview, iconOfPage, createContributions, describeCustom, describeDetail, describeOverview, HOME_PAGE, objectOf, OVERVIEW_SUBJECT, overviewAsDetail, pageOf, panelConnectionOf, readsNoConnection, routeKey, textParamsOf, type PluginChoice, type PluginSource } from './contributions';
 import { pageTile } from './pageTile';
 import { createBurst, MAX_NEW_TABS, NEW_TAB_WINDOW_MS } from './openLimits';
 import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
@@ -1845,18 +1845,19 @@ function OverviewContribution({ entry, route, page: pageId, frames, names, tabs,
   const name = useConnectionName(scope, names, entry.id, connection);
   const params = useMemo(() => ({ [OVERVIEW_SUBJECT]: name ?? '' }), [name]);
   const outlets = useOwnerOutlets({ entry, route, tabs, tabId, source, layout, connections: connections?.store }, entries, headingOf(detail, params), graphs.page);
-  const face = useMemo(() => describeOverview(pluginName, route, definition, name), [pluginName, route, definition, name]);
+  const icon = iconOfOverview(entry.contribution, pageId, definition);
+  const face = useMemo(() => describeOverview(pluginName, route, definition, name, icon), [pluginName, route, definition, name, icon]);
   const path = useMemo(() => (face.path ?? []).map((crumb) => (typeof crumb === 'string' ? crumb : crumb.label)), [face]);
   // Before the first paint, so the scope lane is there with the page; a frame equal to the one held changes nothing.
   const generation = useRouteGeneration(frames, route);
   useLayoutEffect(() => {
-    frames.publish(routeKey(route), { tab: { title: face.title, icon: definition.tile.icon }, path, scope });
-  }, [frames, route, face, definition.tile.icon, path, scope, generation]);
+    frames.publish(routeKey(route), { tab: { title: face.title, icon }, path, scope });
+  }, [frames, route, face, icon, path, scope, generation]);
 
   return (
     <>
       {outlets.follower}
-      <DetailPage definition={detail} params={params} source={source} memory={memory} guardedCommands={guardedCommands} renderStrip={outlets.renderStrip} extendMenu={outlets.extendMenu} layout={layout} />
+      <DetailPage lone definition={detail} params={params} source={source} memory={memory} guardedCommands={guardedCommands} renderStrip={outlets.renderStrip} extendMenu={outlets.extendMenu} layout={layout} />
     </>
   );
 }

@@ -141,6 +141,11 @@
     white-space: nowrap;
   }
 
+  /* The heading takes the focus of a page that was just opened, and no Tab stops at it: it draws no ring. */
+  .title:focus {
+    outline: none;
+  }
+
   .row[data-ov-tile] .title {
     grid-column: 2;
   }

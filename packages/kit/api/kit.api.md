@@ -5747,6 +5747,7 @@ export function TabPanel(input: TabPanelProps): ReactElement;
 export type TabPanelProps = {
     readonly id: string;
     readonly selected: string;
+    readonly alone?: boolean | undefined;
     readonly children?: ReactNode;
 } & DataAttributes;
 

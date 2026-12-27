@@ -315,6 +315,8 @@ export type TabPanelProps = {
   readonly id: string;
   /** The id of the selected tab: the panel is labelled by it. */
   readonly selected: string;
+  /** No strip is drawn over this panel, as the page has nothing to choose between: it is then no tab's panel. It stays the same element where a strip comes. */
+  readonly alone?: boolean | undefined;
   readonly children?: ReactNode;
 } & DataAttributes;
 
@@ -323,9 +325,9 @@ export type TabPanelProps = {
  * whose first content is not a control (text, a status line, a skeleton) could not be reached from the keyboard otherwise, and the tabs pattern asks for the stop in that case (WAI-ARIA
  * Authoring Practices, Tabs). A panel that starts with a control has one stop more than it needs, and that is the pattern's own example.
  */
-export function TabPanel({ id, selected, children, ...rest }: TabPanelProps): ReactElement {
+export function TabPanel({ id, selected, alone, children, ...rest }: TabPanelProps): ReactElement {
   return (
-    <div {...dataAttributes(rest)} id={panelId(id)} className={styles.panel} role="tabpanel" aria-labelledby={tabId(id, selected)} tabIndex={0} data-ov-scroll-region="" data-ov-part="tab-panel">
+    <div {...dataAttributes(rest)} id={panelId(id)} className={styles.panel} role={alone === true ? undefined : 'tabpanel'} aria-labelledby={alone === true ? undefined : tabId(id, selected)} tabIndex={0} data-ov-scroll-region="" data-ov-part="tab-panel">
       {children}
     </div>
   );

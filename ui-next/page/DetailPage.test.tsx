@@ -1,4 +1,4 @@
-import { MenuHost, PageLiveProvider, VisualSourceProvider, type TileVisual, type VisualSource } from '@omniviewdev/kit';
+import { MenuHost, PageLiveProvider, VisualSourceProvider, type TileVisual, type VisualSource, focusEntry } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -147,6 +147,16 @@ describe('the frame (one scroll region)', () => {
     expect(body?.getAttribute('data-ov-part')).toBe('view-frame-body');
     expect(body?.contains(screen.getByRole('heading', { level: 1 }))).toBe(false);
     expect(body?.contains(screen.getByRole('tablist'))).toBe(false);
+  });
+
+  it('draws no strip for the one tab of a page that takes no other: the heading is where the keyboard enters, and the panel is no tab\'s', () => {
+    const { container } = render(<DetailPage lone definition={{ ...definition, tabs: [definition.tabs[0]] }} params={params} source={source({ kind: 'ready' })} />);
+
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(screen.queryByRole('tabpanel')).toBeNull();
+    expect(container.querySelector('[data-ov-part="tab-panel"]')).not.toHaveAttribute('aria-labelledby');
+    expect(focusEntry(container.firstElementChild!)).toBe(true);
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
   });
 
   it('draws the same chrome while the object loads, so that nothing of it moves when the object arrives', () => {
