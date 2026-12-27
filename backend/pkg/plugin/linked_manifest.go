@@ -70,19 +70,19 @@ func (pm *pluginManager) readLinkedManifestAnew(id string) error {
 	if held.IsDataOnly() && !declared.IsDataOnly() {
 		return refusedManifest(id, "Its plugin.yaml now declares code. Link the folder again to allow it.")
 	}
-	// Nothing was built for a backend that the link had none of: the reload would stop the plugin and load none.
+	// Nothing was built for a backend that the link had none of: the reload would stop the plugin and load none. A link of
+	// themes, which its installation pins (startupMetadata), thus gets no build started by an edit either.
 	if !held.HasBackendCapabilities() && declared.HasBackendCapabilities() {
 		return refusedManifest(id, "Its plugin.yaml now declares a backend. Link the folder again.")
 	}
-	// The provenance is of the binary that was built, which a reload leaves as it is.
+	// The provenance is of the binary that was built, which a reload leaves as it is. So the source's bytes, which may
+	// claim another, are never written: what is, is what was decoded.
 	declared.StateIsolation = held.StateIsolation
 	if reflect.DeepEqual(held, declared) {
 		return nil
 	}
-	if declared.StateIsolation != nil {
-		if manifest, err = yaml.Marshal(declared); err != nil {
-			return refusedManifest(id, "Its plugin.yaml could not be written.")
-		}
+	if manifest, err = yaml.Marshal(declared); err != nil {
+		return refusedManifest(id, "Its plugin.yaml could not be written.")
 	}
 	temporary := filepath.Join(id, linkedManifestTemp)
 	if err = pm.pluginsRoot.WriteFile(temporary, manifest, pluginManifestFileMode); err != nil {

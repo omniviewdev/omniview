@@ -25,9 +25,13 @@ func TestAReloadOfALinkedPluginReadsItsManifestAnew(t *testing.T) {
 	_, err := pm.InstallDevPluginFromPath(source)
 	require.NoError(t, err)
 
-	editSource(t, source, "id: flux\nversion: 0.9.0\ncapabilities: [ui]\n")
+	// What a build says of its binary is the build's to write: a source that claims it is not believed.
+	editSource(t, source, "id: flux\nversion: 0.9.0\ncapabilities: [ui]\nstate_isolation: {schema_version: 1, capability: made-up, sdk_module: m, sdk_revision: r}\n")
 	info, err := pm.ReloadPlugin("flux")
 	require.NoError(t, err)
+	written, err := pm.pluginsRoot.ReadFile(filepath.Join("flux", pluginMetaFile))
+	require.NoError(t, err)
+	assert.NotContains(t, string(written), "made-up")
 	assert.Equal(t, "0.9.0", info.Metadata.Version)
 	assert.Equal(t, string(lifecycle.PhaseRunning), info.Phase)
 
