@@ -262,6 +262,7 @@ func restoreArchiveRecordFields(record *plugintypes.PluginRecord, previous *plug
 	record.InstalledAt = previous.InstalledAt
 	record.ReleaseChannel = previous.ReleaseChannel
 	record.ArchiveProvenance = previous.ArchiveProvenance
+	record.UnfitReleases = previous.UnfitReleases
 	if revision != "" {
 		record.Revision = revision
 	}
@@ -834,6 +835,8 @@ func (pm *pluginManager) installArchiveCandidate(
 	var previous *plugintypes.PluginStateRecord
 	if original != nil {
 		state := original.ToStateRecord()
+		// The recovery journal refuses members it does not know, so an older app could not read one that holds this.
+		state.UnfitReleases = nil
 		previous = &state
 	}
 	pm.recordsMu.RUnlock()

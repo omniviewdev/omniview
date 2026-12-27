@@ -21,6 +21,9 @@ import { ServesGate } from './ServesGate';
 import { connectionComing } from './sidebarMount';
 import { pluginSource, unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
+// The list of all tabs is a lazy chunk of the strip's: its load is not counted against a wait below.
+import '../../shell/tabs/AllTabs';
+import { TabCard } from '../../shell/tabs/TabCard';
 import type { PluginEntry } from './pluginStore';
 import { NO_ROUTE, parseRoute } from './route';
 import type { WindowService } from './windows';
@@ -564,7 +567,11 @@ describe('the owner-hosted sidebar location', () => {
 
   it('draws a contributor’s own mark on its entries and their tabs, and keeps the glyph for one that has no picture', async () => {
     const image = `/_/plugins/${peer}/icon?v=1`;
-    const marked = await workspace({ mark: { image }, documents: [saved('T', [view()])] });
+    // The faces do not fit, so that the list of all tabs has its button (jsdom lays nothing out).
+    const wide = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(900);
+    const narrow = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300);
+    // Two tabs: a strip of one has no list.
+    const marked = await workspace({ mark: { image }, documents: [saved('T', [view()]), saved('other', [list])] });
     expect((await marked.expand()).querySelector('img')).toHaveAttribute('src', image);
     expect(item('Deployments').querySelector('img')).toBeNull();
     // Whose the entry is, for one that does not see the mark and one that does: a mark is no proof of who made it.
@@ -572,6 +579,16 @@ describe('the owner-hosted sidebar location', () => {
     expect(item('Tool Manager')).toHaveAttribute('data-ov-tip', `From ${peer}`);
     expect(item('Deployments')).not.toHaveAttribute('aria-description');
     expect(screen.getByRole('tab', { name: /^Tool Manager/ }).querySelector('img')).toHaveAttribute('src', image);
+    expect(screen.getByRole('tab', { name: /^Tool Manager/ })).toHaveAttribute('aria-description', `From ${peer}`);
+    // And where the tab is said at more length: its card, and its row in the list of all tabs.
+    const card = render(<TabCard store={marked.tabs} id="T" />);
+    expect(card.container).toHaveTextContent(`From ${peer}`);
+    card.unmount();
+    fireEvent.click(await screen.findByRole('button', { name: 'All tabs' }));
+    const row = await screen.findByLabelText(/^Tool Manager/, { selector: '[data-tab-row]' });
+    expect(row).toHaveAttribute('aria-description', `From ${peer}`);
+    wide.mockRestore();
+    narrow.mockRestore();
     marked.page.unmount();
     const bare = await (await workspace({ documents: [saved('T', [view()])] })).expand();
     expect(bare.querySelector('img')).toBeNull();

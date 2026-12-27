@@ -2582,13 +2582,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 63,
+      "revision": 64,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:3f23bde6cfdea3abcd050c5144a90169e15fe08bc6bbad6c9a1eb976eb5cb2ec",
+      "digest": "sha256:74ccb305fffad89f3785b506cb60c5ba547a32247e12e3ab9c30881c7b5c22f6",
       "items": [
         {
           "key": "export:AccessChip",
@@ -5292,11 +5292,11 @@
         },
         {
           "key": "export:SectionPart",
-          "since": 63
+          "since": 64
         },
         {
           "key": "export:SectionPartProps",
-          "since": 63
+          "since": 64
         },
         {
           "key": "export:SegmentedControl",

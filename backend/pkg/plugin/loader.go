@@ -428,6 +428,9 @@ func newLoadRecord(id string, metadata config.PluginMeta, opts *LoadPluginOption
 		record.InstalledAt = opts.ExistingState.InstalledAt
 		record.ReleaseChannel = opts.ExistingState.ReleaseChannel
 		record.ArchiveProvenance = opts.ExistingState.ArchiveProvenance
+		if opts.archive == nil || opts.archiveRestore {
+			record.UnfitReleases = opts.ExistingState.UnfitReleases
+		}
 	}
 	if opts != nil && opts.archive != nil && opts.archive.Previous != nil && !opts.archiveRestore {
 		// Replacing package bytes does not change the user's enablement choice.
