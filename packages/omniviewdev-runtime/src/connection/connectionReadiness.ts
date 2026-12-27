@@ -26,8 +26,9 @@ export const READINESS_FRESH_MS = 30_000;
 const HEAL_EVERY_MS = 5_000;
 
 /**
- * A server that stopped answering is asked again, while a page shows the connection, this long after its last answer, for this long after it went silent, and at the slower pace after that; each wait up to a fifth
- * longer at random. A window starts no two such checks within the spacing, however many connections are silent.
+ * A server that stopped answering is asked again, while a page shows the connection, this long after its last answer, for this long after it went silent, and at the slower pace after that, or after a check that
+ * took as long as the first pace: it may have run a program that waits for a person. Each wait is up to a fifth longer at random. A window starts no two such checks within the spacing, however many connections are
+ * silent.
  */
 const PROBE_MS = 5_000;
 const PROBE_SLOW_MS = 15_000;
@@ -86,6 +87,8 @@ type Entry = {
   pending?: () => void;
   /** The wait before a silent server is asked again. */
   probe?: ReturnType<typeof setTimeout>;
+  /** Set when the last such check took as long as the first pace. */
+  slow?: boolean;
   /**
    * Set once something else than silence failed the connection, such as a sign-in or the program that signs in, or a check waits for a login: no check is repeated by itself until the connection answers, since one
    * may run a program that asks a person.
@@ -104,7 +107,7 @@ let idleEntries = 0;
 let resets = 0;
 let cancelEvents: (() => void)[] = [];
 let generation = 0;
-/** The last turn that a check of a silent server took. */
+/** When (`performance.now`) the next check of a silent server may start. */
 let probeTurn = 0;
 let eventsLink: EventsLink = 'unknown';
 let actionEventsEpoch = 0;
@@ -171,8 +174,7 @@ function probeLater(entry: Entry, now = false) {
     entry.probe = undefined;
   }
   if (entry.probe !== undefined || !probed(entry)) return;
-  const at = Date.now();
-  const wait = now ? 0 : (at - entry.silentSince! < PROBE_SOON_FOR_MS ? PROBE_MS : PROBE_SLOW_MS) * (1 + Math.random() / 5);
+  const wait = now ? 0 : (entry.slow || Date.now() - entry.silentSince! >= PROBE_SOON_FOR_MS ? PROBE_SLOW_MS : PROBE_MS) * (1 + Math.random() / 5);
   const ask = () => {
     entry.probe = undefined;
     if (entries.get(entry.key) !== entry || !probed(entry)) return;
@@ -180,9 +182,16 @@ function probeLater(entry: Entry, now = false) {
     void run(entry, 'check', 'resume').catch(() => {}).finally(() => { probeLater(entry); });
   };
   entry.probe = setTimeout(() => {
-    // Its turn is taken once it is due, so that the long wait of one connection holds back no other.
-    probeTurn = Math.max(Date.now(), probeTurn + PROBE_SPACING_MS);
-    entry.probe = setTimeout(ask, probeTurn - Date.now());
+    if (entries.get(entry.key) !== entry || !probed(entry)) {
+      entry.probe = undefined;
+      return;
+    }
+    // A turn is given once the check is due, never while it waits: the waits of others hold nothing back.
+    const due = performance.now();
+    const turn = Math.max(due, probeTurn);
+    probeTurn = turn + PROBE_SPACING_MS;
+    if (turn === due) ask();
+    else entry.probe = setTimeout(ask, turn - due);
   }, wait);
 }
 
@@ -317,6 +326,12 @@ function recoverPlugin(pluginID: string) {
 
 /** The network is back: the silent servers are asked at once, each in its turn. */
 function probeNow() {
+  // What was queued goes: its turns are given anew, from now.
+  for (const entry of entries.values()) {
+    clearTimeout(entry.probe);
+    entry.probe = undefined;
+  }
+  probeTurn = 0;
   for (const entry of entries.values()) probeLater(entry, true);
 }
 
@@ -461,6 +476,9 @@ function run(entry: Entry, kind: Operation['kind'], background: boolean | 'resum
     publish(entry, { phase: kind === 'start' ? 'connecting' : 'checking', connection: entry.snapshot.connection });
   }
   if (kind === 'start') entry.starts.add(version);
+  const asked = performance.now();
+  /** How long a check took is kept before what it found is published, which starts the next wait. */
+  const timed = () => { if (kind === 'check') entry.slow = performance.now() - asked >= PROBE_MS; };
   const promise = Promise.resolve().then(() => {
     if (entry.version !== version) throw new Error('Connection readiness changed before the operation began.');
     return kind === 'start'
@@ -469,6 +487,7 @@ function run(entry: Entry, kind: Operation['kind'], background: boolean | 'resum
   })
     .then((status) => {
       if (entry.version === version) {
+        timed();
         entry.heardAt = Date.now();
         entry.actionEventsEpoch = startedEventsEpoch;
         // A check that waits, such as for a login, says nothing against what is connected: the pages keep what they show.
@@ -482,6 +501,7 @@ function run(entry: Entry, kind: Operation['kind'], background: boolean | 'resum
       return status;
     }, (error: unknown) => {
       if (entry.version === version) {
+        timed();
         entry.heardAt = Date.now();
         publish(entry, unanswered(failureSnapshot(error, entry.snapshot.connection, entry.silentSince), parseAppError(error).code));
       }

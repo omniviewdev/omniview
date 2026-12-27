@@ -53,7 +53,8 @@ async function connectedPage() {
 }
 
 beforeEach(() => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
+  // `performance` too: how long a check took is read from it.
+  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
   vi.setSystemTime(new Date(2026, 11, 7, 15, 0));
   transport.check.mockReset().mockResolvedValue(answer('CONNECTED'));
 });
@@ -379,6 +380,40 @@ describe('a connection that is asked again while its server does not answer', ()
     show('new');
     await advance(600);
     expect(transport.check.mock.calls).toEqual([['kubernetes', 'new']]);
+  });
+
+  const online = () => act(async () => { window.dispatchEvent(new Event('online')); await vi.advanceTimersByTimeAsync(20); });
+
+  it('is asked at once when the network is back during a wait', async () => {
+    await silenced();
+    await advance(1000);
+    expect(transport.check).not.toHaveBeenCalled();
+    await online();
+    expect(transport.check).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks the first of many at once when the network is back, and the rest half a second apart', async () => {
+    const ids = Array.from({ length: 100 }, (_, at) => `c${at}`);
+    renderHook(() => ids.map((connectionID) => useConnectionReadiness({ pluginID: 'kubernetes', connectionID })));
+    await advance(20);
+    transport.check.mockReset().mockResolvedValue(answer('UNAVAILABLE'));
+    for (const connectionID of ids) emit({ ...lost(new Date()), connectionID });
+    await advance(1000);
+    await online();
+    expect(transport.check).toHaveBeenCalledTimes(1);
+    await advance(1000);
+    expect(transport.check).toHaveBeenCalledTimes(3);
+  });
+
+  it('waits 15 s after a check that took 5 s or more: it may have run a program that waits for a person', async () => {
+    await silenced();
+    transport.check.mockImplementation(() => new Promise((resolve) => { setTimeout(() => { resolve(answer('UNAVAILABLE')); }, 6000); }));
+    await advance(11_100);
+    expect(transport.check).toHaveBeenCalledTimes(1);
+    await advance(14_800);
+    expect(transport.check).toHaveBeenCalledTimes(1);
+    await advance(300);
+    expect(transport.check).toHaveBeenCalledTimes(2);
   });
 
   it('asks many silent connections one after another, half a second apart', async () => {
