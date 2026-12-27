@@ -43,6 +43,8 @@ type lentStore struct {
 	written   []resourcev2.MutationRequest
 	fail      map[string]error
 	writeOnly bool
+	// secret are the places of an object that the host's rule covers.
+	secret [][]string
 	// beforeWrite runs on the object a write is about to be judged against.
 	beforeWrite func(*heldObject)
 	// sending is told of a write as it arrives, before anything of it is judged.
@@ -96,7 +98,7 @@ func (s *lentStore) prepare(ctx context.Context, owner string, request resourcev
 	plan := ApplyPlan{
 		Context: ctx, Lifetime: context.Background(), DisplayName: "Node", Stored: held.body,
 		StoredRevision: strconv.Itoa(held.revision),
-		Covered:        func(resourcev2.Value) ([][]string, error) { return nil, nil },
+		Covered:        func(resourcev2.Value) ([][]string, error) { return s.secret, nil },
 		Recheck:        func(context.Context, resourcev2.MutationRequest) error { return nil },
 		Release:        func() {},
 		Dispatch: func(_ context.Context, sent resourcev2.MutationRequest) (resourcev2.Record, error) {

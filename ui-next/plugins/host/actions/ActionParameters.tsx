@@ -8,7 +8,7 @@ import {
   emptyParameters, EXPECTED_SOURCE_REVISION, pointerOf, readParameters, requiresSourceRevision, type ParameterIssue,
 } from './parameters';
 import { placeRefusal, refusalText, type FieldRefusal, type Refused } from './refusal';
-import { fillOf, liveOf, parseFormFacts, parseFormState, type Fact, type FormState } from './formState';
+import { chosenOnly, fillOf, liveLeft, liveOf, parseFormFacts, parseFormState, type Fact, type FormState } from './formState';
 import { createHeld } from './held';
 import { ActionSheet, useActionTitle } from './ActionPlace';
 import type { ConnectionNames } from '../connectionName';
@@ -195,6 +195,7 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
   const [draft, setDraft] = useState(refused?.draft ?? typed ?? EMPTY);
   const read = state?.read;
   const version = state?.version;
+  const host = state?.host === true;
   // The newest answer, and whether the object had changed again before it arrived; `fresh` is the last one that arrived in time, which alone fills fields.
   const [answer, setAnswer] = useState<{ readonly stands: FormState; readonly facts: Readonly<Record<string, Fact>>; readonly of: string | undefined; readonly round: number; readonly old: boolean }>();
   const declared = state?.facts;
@@ -203,7 +204,8 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
   // Where nothing can be sent (the object is gone, the action withdrawn), nothing is said to stand.
   // An answer is old from the moment the object moves on from the version it was read for, not only once the next one arrives.
   const old = answer !== undefined && (answer.old || answer.of !== version);
-  const live = useMemo(() => (blocked === undefined && answer !== undefined ? liveOf(answer.stands, old) : undefined), [answer, blocked, old]);
+  const said = useMemo(() => (blocked === undefined && answer !== undefined ? liveOf(answer.stands, old) : undefined), [answer, blocked, old]);
+  const live = useMemo(() => (schema === undefined ? said : liveLeft(schema, said)), [schema, said]);
   const fill = useMemo(() => fresh && schema && fillOf(fresh, schema), [fresh, schema]);
   // One read is in flight at a time, so that an object that changes faster than the read answers is not left with none: the next is made once this one answered,
   // for the version the object has then.
@@ -276,7 +278,7 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
 
     read(abort.signal).then(
       (value) => {
-        const stands = parseFormState(value, schema);
+        const stands = parseFormState(value, schema, host);
         if (stands === undefined) {
           nothingNew();
         } else {
@@ -289,7 +291,7 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
       abort.abort();
       clearTimeout(timer);
     };
-  }, [read, asked, schema, declared, round, counts, held]);
+  }, [read, host, asked, schema, declared, round, counts, held]);
   /** The plugin's map against the form that draws `value`. */
   const refusalOf = (map: Refused['fields'], value: SchemaFormObject): SubmissionProblem => ({
     kind: 'refused',
@@ -437,11 +439,16 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
   useHeldDraft(!sending && typedInto(draft, schema, fill) ? title : undefined);
 
   /** Act on the draft the form reported, and on no other: what is read here is what is previewed or dispatched. */
-  const act = (mode: Intent, value: SchemaFormObject) => {
+  /** The draft as it is sent: what was left as it stood is not in it. */
+  const sent = (value: SchemaFormObject) => (schema === undefined ? value : chosenOnly(value, schema, fill));
+
+  const act = (mode: Intent, typedValue: SchemaFormObject) => {
     // Nothing is sent while the last send waits for its answer, by the button or by Enter in a field.
     if (sending) {
       return;
     }
+
+    const value = sent(typedValue);
 
     const input = readInput(value);
     if (input === undefined) {
@@ -547,7 +554,7 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
             } : {
               label: 'Open again',
               onSelect: () => {
-                again?.(draft);
+                again?.(sent(draft));
               },
               disabledReason: again === null ? 'Not ready yet.' : undefined,
             }}

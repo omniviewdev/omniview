@@ -20,6 +20,7 @@ type RunResults = {
   chosen: { value: Value };
   plan: { record?: ActivityRecord; message?: string; sent?: readonly string[] };
   'plan-stop': { value: Value };
+  'plan-form': { value: Value };
   read: { value: Value };
   run: ActionAnswer;
   front: ActionAnswer;

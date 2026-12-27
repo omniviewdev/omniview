@@ -29,6 +29,7 @@ const native = vi.hoisted(() => ({
   runBulkAction: vi.fn(),
   retryAction: vi.fn(),
   PlanAction: vi.fn(),
+  PlannedForm: vi.fn(),
   StopPlan: vi.fn(),
 }));
 vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({ ...await original<Record<string, unknown>>(), ...native }));
@@ -2370,6 +2371,31 @@ describe('a Cancel of a run on chosen objects', () => {
       expect(native.PlanAction).toHaveBeenCalledOnce();
     });
     expect(about()).toEqual([reference]);
+    runner.dispose();
+  });
+
+  it('has the host read what stands in the chosen objects for a form that names paths, and says of each such field where it cannot', async () => {
+    const limit = item({ ...replace.descriptor, paramsSchema: { type: 'object', properties: { cpu: { type: 'string', path: '/spec/cpu' }, note: { type: 'string' } } } });
+    const stands = { kind: 'map', value: { fields: { kind: 'map', value: {} } } };
+    native.PlannedForm.mockReturnValueOnce(Object.assign(Promise.resolve({ value: stands }), { cancel: vi.fn() }));
+    const { runner } = setup(true);
+    const other = { ...reference, address: { ...reference.address, id: 'other' } };
+    void runner.runAction(limit, { planned: [reference, other], current: () => true }).catch(() => undefined);
+    await vi.waitFor(() => {
+      expect(runner.getSnapshot()).toMatchObject({ kind: 'parameters', state: { host: true } });
+    });
+    const form = runner.getSnapshot();
+    if (form?.kind !== 'parameters' || form.state === undefined) {
+      throw new Error('no form');
+    }
+
+    await expect(form.state.read(new AbortController().signal)).resolves.toBe(stands);
+    expect(native.PlannedForm.mock.calls).toEqual([['fixture', expect.objectContaining({ action: limit.ref.action, expectedDescriptor: limit.descriptor, chosen: [reference, other] })]]);
+    const refused = Promise.reject(new Error('no loan'));
+    refused.catch(() => undefined);
+    native.PlannedForm.mockReturnValueOnce(Object.assign(refused, { cancel: vi.fn() }));
+    await expect(form.state.read(new AbortController().signal)).resolves.toEqual(
+      { kind: 'map', value: { fields: { kind: 'map', value: { cpu: { kind: 'map', value: { stands: { kind: 'string', value: 'unknown' } } } } } } });
     runner.dispose();
   });
 

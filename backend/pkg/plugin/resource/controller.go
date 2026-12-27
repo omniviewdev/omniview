@@ -157,6 +157,8 @@ type Controller interface {
 	SetChangeListConsent(bool)
 	// RunPlanned runs an action that accepts chosen objects: the plugin plans it, the person is asked, and the host writes it (apply.go).
 	RunPlanned(context.Context, string, resource.ActionRequest) (actions.PlannedOutcome, error)
+	// PlannedForm answers what stands in the chosen objects for the fields of such an action's form.
+	PlannedForm(context.Context, string, resource.ActionRequest) (resource.Value, error)
 	// SetTraceStageFilter configures action stage tracing during native composition.
 	SetTraceStageFilter(actions.TraceStageFilter)
 	// SetDependents installs the counter of what depends on the target of a destructive action, which the delete review and the confirmations of the actions read, during native composition.

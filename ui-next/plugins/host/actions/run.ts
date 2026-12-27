@@ -2,7 +2,7 @@ import { valueToJSONText, type ActivityRecord } from '@omniviewdev/runtime';
 import { addressKey, ErrorTypes, parseAppError, type AccessRoute, type AppErrorProviderAccess, type ResourceReference, type Value } from '@omniviewdev/runtime/ui/v2';
 import { declaredFacts, type DeclaredFact } from './formState';
 import {
-  AttachStreamAction, CancelStreamAction, ListenStreamAction, onPlanProgress, PlanAction, StopPlan, StreamAction,
+  AttachStreamAction, CancelStreamAction, ListenStreamAction, onPlanProgress, PlanAction, PlannedForm, StopPlan, StreamAction,
   assertHostActionRequestBudget, callHostAction, previewAction, retryAction, runBulkAction, startResourceAction,
   watchHostActionReadiness, withHostActionConnectionReady,
   type ActionQuestion, type ActionSnapshot, type Approval, type ChosenObject, type DeleteBatchRequest, type DeleteBatchResult, type HostActionBudgetRequest, type HostActionRequest,
@@ -147,6 +147,8 @@ export type FormStateSource = {
   readonly version: string | undefined;
   /** The lines the read says it answers about what the action would hit (`declaredFacts`). */
   readonly facts?: readonly DeclaredFact[] | undefined;
+  /** Whether the host reads it from the chosen objects, and not the plugin: it then says why it shows no value (`parseFormState`). */
+  readonly host?: boolean | undefined;
   readonly read: (signal: AbortSignal) => Promise<Value>;
 };
 
@@ -407,6 +409,45 @@ function formStateOf(item: ActionItemV1): FormStateSource | undefined {
     version: versionOf(item),
     facts: declaredFacts(descriptor.outputSchema),
     read: async (signal) => callHostAction({ pluginID: target.pluginID, request: requestFor(read, emptyParameters(descriptor)), signal }),
+  };
+}
+
+/**
+ * What stands in the chosen objects of a run that accepts them, for the parameters that name a path: the host's own read, which runs no code of the plugin that
+ * declares the action. A read that fails says of each such field that it is not known.
+ */
+function plannedFormOf(item: ActionItemV1, items: readonly ActionItemV1[]): FormStateSource | undefined {
+  const { descriptor, ref: { target: { pluginID, route } } } = item;
+  const named = Object.entries(descriptor.paramsSchema?.properties ?? {}).filter(([, property]) => property.path !== undefined).map(([name]) => name);
+  if (named.length === 0) {
+    return undefined;
+  }
+
+  const chosen = items.flatMap(({ ref: { target: { reference } } }) => (reference === undefined ? [] : [reference]));
+  const unknown = (): Value => ({
+    kind: 'map',
+    value: { fields: { kind: 'map', value: Object.fromEntries(named.map(name => [name, { kind: 'map', value: { stands: { kind: 'string', value: 'unknown' } } }])) } },
+  });
+  return {
+    version: undefined,
+    host: true,
+    read: async (signal) => {
+      signal.throwIfAborted();
+      const call = PlannedForm(pluginID, { route, action: item.ref.action, input: emptyParameters(descriptor), expectedDescriptor: descriptor, chosen });
+      const stop = () => {
+        void call.cancel();
+      };
+
+      signal.addEventListener('abort', stop, { once: true });
+      try {
+        return (await call).value;
+      } catch {
+        signal.throwIfAborted();
+        return unknown();
+      } finally {
+        signal.removeEventListener('abort', stop);
+      }
+    },
   };
 }
 
@@ -971,7 +1012,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
       signal.addEventListener('abort', abort, { once: true });
       show({
         id, about, kind: 'parameters', item, blocked, validateInput, preview, refused, keep, edit, dismiss: cancel, draft: typed,
-        state: about.items.length === 1 ? formStateOf(item) : undefined,
+        state: item.descriptor.accepts !== undefined ? plannedFormOf(item, about.items) : about.items.length === 1 ? formStateOf(item) : undefined,
         submit: value => {
           if (dialog?.id !== id || dialog.kind !== 'parameters' || !admit(value)) {
             return;

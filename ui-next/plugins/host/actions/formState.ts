@@ -1,4 +1,4 @@
-import type { SchemaFormLive } from '@omniviewdev/kit';
+import type { SchemaFormLive, SchemaFormObject } from '@omniviewdev/kit';
 import type { Schema, SchemaProperty, Value } from '@omniviewdev/runtime/ui/v2';
 import { pointerOf } from './parameters';
 
@@ -12,6 +12,8 @@ export type FieldState = {
   readonly maximum?: string | undefined;
   readonly unit?: string | undefined;
   readonly setBy?: string | undefined;
+  /** Why the host shows no value of a chosen object (the host's own form state alone, `Descriptor.accepts`). */
+  readonly stands?: keyof typeof STANDS | undefined;
 };
 export type FormState = Readonly<Record<string, FieldState>>;
 
@@ -21,6 +23,11 @@ export type FormState = Readonly<Record<string, FieldState>>;
  */
 export type DeclaredFact = { readonly key: string; readonly label: string };
 export type Fact = { readonly value: string; readonly detail?: string | undefined; readonly tone?: 'error' | 'warning' | undefined };
+
+/** What the host says of a field whose value in the chosen objects it has none to show of. */
+const STANDS = { unset: 'Now not set', differs: 'Differs', unknown: 'Not known' } as const;
+/** What a field that shows what stands is called while it is empty: nothing is sent for it. */
+const LEFT = 'Stays as is';
 
 const MOST_FACTS = 8;
 const MOST_VALUE = 64;
@@ -72,7 +79,7 @@ const lineOf = (value: Value, most: number): string | undefined =>
 const above = (minimum: string, maximum: string, whole: boolean): boolean => (whole ? BigInt(minimum) > BigInt(maximum) : Number(minimum) > Number(maximum));
 
 /** One field's entry, or nothing for one that the property cannot show. */
-function fieldOf(entry: Value, type: SchemaProperty['type']): FieldState | undefined {
+function fieldOf(entry: Value, type: SchemaProperty['type'], host: boolean): FieldState | undefined {
   const members = mapOf(entry);
   if (members === undefined) {
     return undefined;
@@ -96,6 +103,13 @@ function fieldOf(entry: Value, type: SchemaProperty['type']): FieldState | undef
       case 'setBy':
         taken = read.setBy = lineOf(value, MOST_SET_BY);
         break;
+      case 'stands':
+        if (!host) {
+          continue;
+        }
+
+        taken = read.stands = value.kind === 'string' && Object.hasOwn(STANDS, value.value) ? value.value as keyof typeof STANDS : undefined;
+        break;
       // A member of a later SDK says nothing here.
       default:
         continue;
@@ -109,8 +123,8 @@ function fieldOf(entry: Value, type: SchemaProperty['type']): FieldState | undef
   return read.minimum !== undefined && read.maximum !== undefined && above(read.minimum, read.maximum, type === 'integer') ? undefined : read;
 }
 
-/** The read's result against the action's parameters; nothing for a result that is not form state. A field the schema does not declare is left out. */
-export function parseFormState(result: Value, schema: Schema): FormState | undefined {
+/** The read's result against the action's parameters; nothing for a result that is not form state. A field the schema does not declare is left out. `host`: the host read it from the chosen objects. */
+export function parseFormState(result: Value, schema: Schema, host = false): FormState | undefined {
   const fields = mapOf(mapOf(result)?.fields);
   if (fields === undefined || Object.keys(fields).length > MOST_FIELDS) {
     return undefined;
@@ -124,7 +138,7 @@ export function parseFormState(result: Value, schema: Schema): FormState | undef
       continue;
     }
 
-    const field = fieldOf(entry, property.type);
+    const field = fieldOf(entry, property.type, host);
     if (field === undefined) {
       return undefined;
     }
@@ -178,8 +192,8 @@ const safe = (text: string | undefined): number | undefined => {
   return Number.isSafeInteger(value) ? value : undefined;
 };
 
-function statusOf({ current, minimum, maximum, unit, setBy }: FieldState, old: boolean): string | undefined {
-  const parts: string[] = [];
+function statusOf({ current, minimum, maximum, unit, setBy, stands }: FieldState, old: boolean): string | undefined {
+  const parts: string[] = stands === undefined ? [] : [STANDS[stands]];
   if (current !== undefined) {
     let said = typeof current === 'boolean' ? (current ? 'on' : 'off') : current.replace(new RegExp(UNPLAIN, 'gu'), ' ');
     said = said.length > SAID_CURRENT ? `${said.slice(0, SAID_CURRENT)}…` : said;
@@ -228,16 +242,60 @@ export function liveOf(state: FormState, old: boolean): Readonly<Record<string, 
   }));
 }
 
+/** The parameters that show what stands in the chosen objects, and that may be left alone. */
+const leftable = (schema: Schema): readonly string[] =>
+  Object.entries(schema.properties ?? {}).filter(([name, property]) => property.path !== undefined && schema.required?.includes(name) !== true).map(([name]) => name);
+
+/** What an empty field is called, by JSON Pointer, beside what the form says of each field. */
+export function liveLeft(schema: Schema, live: Readonly<Record<string, SchemaFormLive>> | undefined): Readonly<Record<string, SchemaFormLive>> | undefined {
+  const names = leftable(schema);
+  if (names.length === 0) {
+    return live;
+  }
+
+  return { ...live, ...Object.fromEntries(names.map(name => [pointerOf([name]), { ...live?.[pointerOf([name])], unset: LEFT }])) };
+}
+
 /**
- * The values that stand in the fields a person must send: a required field starts with what stands, and an optional one stays empty, so that nothing is sent that
- * nobody chose. A choice that the value is not one of is not taken.
+ * The draft without the fields the person left alone: one that shows what stands is not sent while it says what stood, or nothing, so that no run writes back
+ * a value nobody chose, which may no longer stand by then.
+ */
+export function chosenOnly(draft: SchemaFormObject, schema: Schema, fill: Readonly<Record<string, string | boolean>> | undefined): SchemaFormObject {
+  const left = new Set(leftable(schema).filter((name) => {
+    const value = draft[name];
+    const stood = fill?.[pointerOf([name])];
+    // Only a scalar stands in such a field.
+    return value === '' || (typeof value !== 'object' && value !== undefined && String(value) === String(stood));
+  }));
+  return left.size === 0 ? draft : Object.fromEntries(Object.entries(draft).filter(([name]) => !left.has(name)));
+}
+
+/** Whether a field may start with `current`: not with one its own property would refuse, which would hold the form back for what nobody typed. */
+function fits(current: string | boolean, property: SchemaProperty): boolean {
+  switch (property.type) {
+    case 'string':
+      return typeof current === 'string' && (property.enum === undefined || property.enum.includes(current)) && [...current].length >= Number(property.minLength ?? 0);
+    case 'integer':
+    case 'number':
+      return (property.minimum === undefined || !above(property.minimum, current as string, property.type === 'integer')) &&
+        (property.maximum === undefined || !above(current as string, property.maximum, property.type === 'integer'));
+    case 'boolean':
+    case 'object':
+    case 'array':
+      return true;
+  }
+}
+
+/**
+ * The values that stand in the fields: a required field starts with what stands, and so does one that shows what stands in the chosen objects, which is not
+ * sent while it is left alone (`chosenOnly`). Any other optional field stays empty, so that nothing is sent that nobody chose.
  */
 export function fillOf(state: FormState, schema: Schema): Readonly<Record<string, string | boolean>> {
   const fill: Array<[string, string | boolean]> = [];
-  for (const name of schema.required ?? []) {
+  for (const name of [...(schema.required ?? []), ...leftable(schema)]) {
     const current = Object.hasOwn(state, name) ? state[name]?.current : undefined;
     const property = schema.properties?.[name];
-    if (current === undefined || (property?.type === 'string' && property.enum !== undefined && !property.enum.includes(current as string))) {
+    if (current === undefined || property === undefined || !fits(current, property)) {
       continue;
     }
 

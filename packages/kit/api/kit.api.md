@@ -4946,6 +4946,7 @@ export type SchemaFormLive = {
     readonly start?: string | undefined;
     readonly outside?: string | undefined;
     readonly note?: string | undefined;
+    readonly unset?: string | undefined;
 };
 
 // @public
