@@ -10,7 +10,7 @@ Progress is counted in slices that run on real data in the real host (first: the
 
 ## The rule
 
-`main` ships exactly one product: the new UI in `ui-next/` and `packages/kit`. Every build holds it unless it asks for the old shell with `OMNIVIEW_UI=current` (`scripts/ui-flavour.test.mjs` asserts both). `ui/` stays until 0.37.1 and is then removed. No build ever holds both.
+`main` ships exactly one product: the new UI in `ui-next/` and `packages/kit`. Every build holds it unless it asks for the old shell with `OMNIVIEW_UI=current` (`scripts/ui-flavour.test.mjs` asserts both). `ui/` is removed in 0.37. No build ever holds both.
 
 ## Where things are
 
