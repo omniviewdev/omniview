@@ -2,6 +2,7 @@ import { addressKey, typeVisualKey, type HostRecord, type ResourceReference, typ
 import { HOST_OWNER } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ListPageDefinition } from '@omniviewdev/runtime/ui/pages/v1';
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { identityName, rowName } from '../../../page/rowName';
 import type { ListSelectionAction, ListSelectionBatch } from '../../../page/selection';
 import type { ActivityFeed } from '../../../shell/panel/activity';
 import type { PluginSource } from '../contributions';
@@ -22,7 +23,8 @@ import type { ActionStore } from './store';
 import type { ActionItemV1 } from './types';
 
 // The actions other plugins offer to a list's rows that accept several of them (`accepts.selection: 'many'`), beside the page's own in the selection bar. Each stands for as long as it is offered to the list, and
-// is dimmed with a reason where the chosen rows cannot all take it. The bar reads nothing: a row the window holds no reading of is not known. On a press the host checks each object itself and asks.
+// is dimmed with a reason where the chosen rows cannot all take it. Where one is offered at the host's point of a resource, the chosen rows are read, also those the table never drew. On a press the host checks each
+// object itself and asks.
 
 /** The most objects a run on chosen objects takes (the host's bound). */
 export const MAX_LENT_TARGETS = 64;
@@ -54,36 +56,24 @@ function steady(read: () => readonly Candidate[]): () => readonly Candidate[] {
   };
 }
 
-/** Keeps what the window already read of the chosen rows for as long as they are chosen: the table lets go of a row it no longer draws. Nothing is asked that no row asked. */
+/**
+ * Has the chosen rows read for as long as they are chosen, also those the table does not draw. A row already read is not asked about again, and what one turn wants is asked in one call (`askShown`).
+ */
 function createKeeper(authority: ExtensionAuthority) {
   const held = new Map<string, () => void>();
-  let chosen = NO_NEEDS;
-  let stop: (() => void) | undefined;
-  const keep = () => {
+  return (needs: ReadonlySet<string>) => {
     for (const [need, release] of held) {
-      if (!chosen.has(need)) {
+      if (!needs.has(need)) {
         held.delete(need);
         release();
       }
     }
 
-    for (const need of chosen) {
-      if (!held.has(need) && authority.wanted(need)) {
+    for (const need of needs) {
+      if (!held.has(need)) {
         held.set(need, authority.want(need));
       }
     }
-  };
-
-  return (needs: ReadonlySet<string>) => {
-    chosen = needs;
-    if (needs.size === 0) {
-      stop?.();
-      stop = undefined;
-    } else {
-      stop ??= authority.subscribeSlots(keep);
-    }
-
-    keep();
   };
 }
 
@@ -101,7 +91,7 @@ function objectOf<TRow>(row: TRow, recordOf: (row: TRow) => HostRecord | undefin
 type Options<TRow> = {
   readonly host: PlaceHost;
   readonly plugins: PluginSource;
-  readonly definition: Pick<ListPageDefinition<TRow>, 'rowOutlet' | 'nouns'>;
+  readonly definition: Pick<ListPageDefinition<TRow>, 'columns' | 'nouns' | 'rowLabel' | 'rowOutlet'>;
   readonly readIn: string | undefined;
   readonly typeTarget: TypeActionTarget | undefined;
   readonly recordOf: ((row: TRow) => HostRecord | undefined) | undefined;
@@ -202,18 +192,22 @@ export function useLentSelectionActions<TRow>({ host, plugins, definition, readI
     keep?.(latest.current(some));
   }, [keep]);
 
-  /** Why these rows cannot all take the action: a row that cannot is said before one that is not known. */
+  /** Why these rows cannot all take the action: a row that cannot is said first, and one still being read last. */
   const refusal = useCallback(({ binding, types, requires }: Candidate, some: Iterable<TRow>): string | undefined => {
     if (!authority || readIn === undefined || recordOf === undefined) {
       return undefined;
     }
 
-    const { one } = definition.nouns;
-    let unknown = false;
+    const { one, other } = definition.nouns;
+    const failed = `Not known for every selected ${one}: it could not be read.`;
+    let replaced = false;
+    let unread = false;
+    let unchecked = false;
+    let reading = false;
     for (const row of some) {
       const object = objectOf(row, recordOf, readIn);
       if (object === undefined) {
-        unknown = true;
+        unread = true;
         continue;
       }
 
@@ -224,23 +218,51 @@ export function useLentSelectionActions<TRow>({ host, plugins, definition, readI
 
       let holds: boolean | undefined;
       if (binding.placement === 'resource-item') {
-        // The host's reading of the object, as the row's menu tells it: none, or one of another object at the row's key, is not known.
-        const reading = authority.heldReading(needOf(entry.id, readIn, named.key));
-        holds = reading && reading.reference.incarnation === named.incarnation
-          ? authority.answers(binding, { owner: HOST_OWNER, connection: readIn, context: resourceFacts(entry.id, readIn, named.key, reading) }) : undefined;
+        // The host's reading of the object, as the row's menu tells it: nothing yet, none, or one of another object at the row's key.
+        const held = authority.heldReading(needOf(entry.id, readIn, named.key));
+        if (held === undefined) {
+          reading = true;
+          continue;
+        }
+
+        if (held === null) {
+          unread = true;
+          continue;
+        }
+
+        if (held.reference.incarnation !== named.incarnation) {
+          replaced = true;
+          continue;
+        }
+
+        holds = authority.answers(binding, { owner: HOST_OWNER, connection: readIn, context: resourceFacts(entry.id, readIn, named.key, held) });
+        // What the host could not say of a resource it read: a label it was not told.
+        unread ||= holds === undefined;
       } else {
         const outlet = rowOutletOf(entry.id, definition, row);
         holds = outlet?.point === binding.point && authority.answers(binding, { owner: entry.id, connection: readIn, context: outlet.context });
+        // At the owner's own point only an open menu asks what a row's facts do not say.
+        unchecked ||= holds === undefined;
       }
 
       if (holds === false) {
         return `It does not apply to every selected ${one}.`;
       }
-
-      unknown ||= holds === undefined;
     }
 
-    return unknown ? `Not known for every selected ${one}.` : undefined;
+    if (replaced) {
+      return `A selected ${one} was replaced since it was listed.`;
+    }
+
+    if (unread) {
+      return failed;
+    }
+
+    if (unchecked) {
+      return `It cannot be checked for a selection. Use the menu of each ${one}.`;
+    }
+
+    return reading ? `Reading the selected ${other}…` : undefined;
   }, [authority, readIn, recordOf, definition, entry.id]);
 
   const press = useCallback((candidate: Candidate, batch: ListSelectionBatch<TRow>) => {
@@ -273,8 +295,10 @@ export function useLentSelectionActions<TRow>({ host, plugins, definition, readI
     };
 
     const { rowKeys, clear } = batch;
+    // One object is named in the question, as from its row's menu.
+    const subject = objects.size === 1 ? rowName(definition.rowLabel, some[0]) ?? identityName(definition.columns.find(column => column.fit === 'id')?.text, some[0]) : undefined;
     triggerAction(runner, item, {
-      current: stands, watch, signal: authority.contributorOf(binding)?.signal, planned: [...objects.values()],
+      current: stands, watch, signal: authority.contributorOf(binding)?.signal, planned: [...objects.values()], subject,
       recorded: record => {
         clearOnSuccess(activity, record.id, stands, notify => {
           const stopRows = batch.watch(notify);
@@ -288,7 +312,7 @@ export function useLentSelectionActions<TRow>({ host, plugins, definition, readI
         });
       },
     });
-  }, [authority, runner, recordOf, readIn, entry, route, tabs, tabId, connections, plugins, read, away, refusal, activity]);
+  }, [authority, runner, recordOf, readIn, entry, route, tabs, tabId, connections, plugins, read, away, refusal, activity, definition]);
 
   const lent = useMemo(() => {
     if (!authority || candidates.length === 0) {

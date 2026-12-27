@@ -1325,10 +1325,6 @@ type ListProps = {
   readonly connectionSettings?: ConnectionSettingsV1 | undefined;
 };
 
-/**
- * Whether a list draws more than its skeleton, so that the page it replaces can go (`useReportSettled`): rows, a failure, the whole set when it has none, and of a source that gives evidence its reply or its refusal. A source that is read in part and has nothing yet is loading
- * (`deriveListView`, `FilterList`), and a page that waits for it shows the page before, not an empty body.
- */
 /** Two subscriptions as one. */
 function both(first: ((changed: () => void) => () => void) | undefined, second: (changed: () => void) => () => void) {
   return (changed: () => void) => {
@@ -1341,6 +1337,10 @@ function both(first: ((changed: () => void) => () => void) | undefined, second: 
   };
 }
 
+/**
+ * Whether a list draws more than its skeleton, so that the page it replaces can go (`useReportSettled`): rows, a failure, the whole set when it has none, and of a source that gives evidence its reply or its refusal. A source that is read in part and has nothing yet is loading
+ * (`deriveListView`, `FilterList`), and a page that waits for it shows the page before, not an empty body.
+ */
 function listSettled<TRow>(source: ListSource<TRow>, filtering: boolean): boolean {
   if (source.rows.length > 0 || source.state.kind === 'failed') {
     return true;

@@ -121,7 +121,7 @@ An action on a borrowed connection that changes objects declares `Accepts` (the 
 | | Rule |
 |---|---|
 | Where it is offered | Only on an object of an accepted type on the lent connection, with an incarnation, where `requires` asks `update` for that type. One object per press from an object's menu. |
-| Several chosen rows | With `many`, the action also stands in the selection bar of the owner's list, for at most 64 rows. It can be pressed only when every chosen row is of an accepted type and meets the offer's `when`; otherwise it is dimmed with the reason. Nothing is read for the bar: a chosen row that has not been read on screen is "not known". Your plan has a line for each object. |
+| Several chosen rows | With `many`, the action also stands in the selection bar of the owner's list, for at most 64 rows. It can be pressed only when every chosen row is of an accepted type and meets the offer's `when`; otherwise it is dimmed with the reason. Where your offer is at `host/resource-item`, the chosen rows are read for it. Your plan has a line for each object. |
 | Who does what | The plugin plans: the changes to make, what it skips and why, warnings and blockers. The host reads each object itself, asks the person in its own window and writes. The plugin writes nothing. |
 | A plan that cannot run | A blocker is shown to the person as the plugin's words. If an object or the plan changes while the question is open, nothing is written and the person presses again. |
 | Cancel | Stops the run: nothing more is written. Where nothing was sent, the question just closes. Else the person sees each change that was written, and each object for which that is not known. |

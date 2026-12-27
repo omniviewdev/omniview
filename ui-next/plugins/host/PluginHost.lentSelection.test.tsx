@@ -36,6 +36,12 @@ const host = vi.hoisted(() => ({
   asked: new Set<string>(),
   /** The keys the window asks about no more. */
   released: new Set<string>(),
+  /** The keys whose ask fails, and those the host does not answer. */
+  unreadable: new Set<string>(),
+  silent: new Set<string>(),
+  /** The keys asked in one turn of the window, which the client sends as one call (`askShown`), for each such turn. */
+  calls: [] as string[][],
+  turn: undefined as string[] | undefined,
   plan: vi.fn(),
   lent: new Map<string, unknown[]>(),
 }));
@@ -47,6 +53,22 @@ vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/shown', () => ({
   askShown: async (...args: unknown[]) => {
     const [, , key, , tests] = args as [string, string, string, number, ReadonlyArray<{ readonly label: string }>];
     host.asked.add(key);
+    if (!host.turn) {
+      host.calls.push(host.turn = []);
+      queueMicrotask(() => {
+        host.turn = undefined;
+      });
+    }
+
+    host.turn.push(key);
+    if (host.unreadable.has(key)) {
+      throw new Error('the object could not be read');
+    }
+
+    if (host.silent.has(key)) {
+      return new Promise(() => undefined);
+    }
+
     const held = host.held.get(key) as { readonly reference: Record<string, unknown> } | undefined;
     return { labels: tests.map(() => (host.unlabelled.has(key) ? 'no' : 'yes')), resource: held && host.replaced.has(key) ? { ...held, reference: { ...held.reference, incarnation: 'uid-other' } } : held ?? null };
   },
@@ -127,12 +149,14 @@ type Mounted = {
   readonly count?: number; readonly contributors?: readonly ExtensionSource[]; readonly typeOf?: (name: string) => string; readonly activity?: ActivityFeed;
   /** The owner's own menu point of a row, and the tag its row publishes there. */
   readonly tagOf?: (name: string) => string;
+  /** The page's own name of a row. */
+  readonly labelOf?: (name: string) => string;
 };
 
 const rowPoint = { kind: 'menu', protocol: 'owner/actions@1', fields: { tag: 'string' } } as const;
 const NO_SHELLS: readonly never[] = [];
 
-async function mount({ count = 6, contributors = [cogs], typeOf = () => 'items', activity, tagOf }: Mounted = {}) {
+async function mount({ count = 6, contributors = [cogs], typeOf = () => 'items', activity, tagOf, labelOf }: Mounted = {}) {
   const authority = new ExtensionAuthority();
   const points = tagOf === undefined ? [] : [{ ...rowPoint, id: 'actions', label: 'Item actions', placement: 'context-menu', contract: { package: '@unit/points', version: '1.0.0', export: 'actions' } }];
   await authority.replaceSources([...contributors, { id: 'owner', generation: 'owner-life', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 2, id: 'owner', points, offers: [], bindings: [] }) }]);
@@ -165,6 +189,7 @@ async function mount({ count = 6, contributors = [cogs], typeOf = () => 'items',
     definition: {
       title: 'Items', nouns: { one: 'Item', other: 'Items' }, lines: 1, getRowKey: row => row.key, searchText: row => row.name,
       columns: [{ id: 'name', header: 'Name', fit: 'id', text: row => row.name, cell: row => <button type="button">{row.name}</button> }],
+      ...(labelOf === undefined ? {} : { rowLabel: (row: Row) => labelOf(row.name) }),
       ...(tagOf === undefined ? {} : { rowOutlet: (row: Row) => ({ point: 'actions', context: { tag: tagOf(row.name) } }) }),
     },
     usePage: (): ListPageViewV1<Row> => {
@@ -235,6 +260,9 @@ beforeEach(() => {
   host.replaced.clear();
   host.asked.clear();
   host.released.clear();
+  host.unreadable.clear();
+  host.silent.clear();
+  host.calls.length = 0;
   host.lent.clear();
   host.lent.set('cogs', [protect]);
   host.plan.mockReset().mockReturnValue(Object.assign(Promise.resolve({ record: { id: 'run-1' } }), { cancel: async () => undefined }));
@@ -247,7 +275,7 @@ afterEach(() => {
 });
 
 const PROTECT = 'Protect · cogs';
-const NOT_KNOWN = 'Not known for every selected Item.';
+const NOT_KNOWN = 'Not known for every selected Item: it could not be read.';
 const DOES_NOT_APPLY = 'It does not apply to every selected Item.';
 
 describe('an action of another plugin that accepts several objects, in the selection bar', () => {
@@ -292,6 +320,18 @@ describe('an action of another plugin that accepts several objects, in the selec
     expect(screen.getByRole('heading', { name: 'Protect: 2 resources' })).toBeTruthy();
   });
 
+  it('names the one chosen row in the question, as from its menu', async () => {
+    host.plan.mockReturnValue(Object.assign(new Promise(() => undefined), { cancel: async () => undefined }));
+    await mount({ labelOf: name => `the ${name}` });
+    await read('row-0');
+    select('the row-0');
+    await waitFor(() => {
+      expect(why(PROTECT)).toBeUndefined();
+    });
+    fireEvent.click(action(PROTECT));
+    expect(await screen.findByRole('heading', { name: 'Protect the row-0' })).toBeTruthy();
+  });
+
   it('is dimmed, not taken away, where one chosen row does not meet the condition of the offer', async () => {
     host.unlabelled.add('key-row-1');
     await mount();
@@ -324,15 +364,54 @@ describe('an action of another plugin that accepts several objects, in the selec
     });
   });
 
-  it('reads no row for the bar: a chosen row that the host was not asked about is not known', async () => {
+  it('reads the chosen rows the table never drew, in one call, and can be pressed once they are read', async () => {
     // More rows than the table draws.
     await mount({ count: 60 });
     await read('row-0', 'row-1');
-    const asked = [...host.asked];
-    expect(asked).not.toContain('key-row-59');
+    const drawn = new Set(host.asked);
+    expect(drawn).not.toContain('key-row-59');
+    host.calls.length = 0;
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all loaded rows' }));
+    await waitFor(() => {
+      expect(why(PROTECT)).toBeUndefined();
+    });
+    // The rows not read before, and no other.
+    expect(host.calls.map(call => call.length)).toEqual([60 - drawn.size]);
+    expect(host.asked.size).toBe(60);
+  });
+
+  it('says that it reads the chosen rows while the host has not answered', async () => {
+    host.silent.add('key-row-59');
+    await mount({ count: 60 });
+    await read('row-0');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all loaded rows' }));
+    await waitFor(() => {
+      expect(why(PROTECT)).toBe('Reading the selected Items…');
+    });
+  });
+
+  it('says that a chosen row could not be read where the read failed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    host.unreadable.add('key-row-59');
+    await mount({ count: 60 });
+    await read('row-0');
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select all loaded rows' }));
     await waitFor(() => {
       expect(why(PROTECT)).toBe(NOT_KNOWN);
+    });
+  });
+
+  it('reads no chosen row for the bar where no action for several is on it, or one that the row itself can tell', async () => {
+    const single = contributor('one', [offer('mark', 'Mark')], [bound('mark')]);
+    host.lent.set('one', [accepting('mark', 'Mark', { accepts: { types: ['items'], selection: 'one' } })]);
+    const atRow: ExtensionOffer = { id: 'protect', label: 'Protect', ...rowPoint, requests: ['tag'], action: { kind: 'action', id: 'protect' } };
+    const tagged = contributor('cogs', [atRow], [{ target: 'owner/actions', offer: 'protect', when: [{ field: 'tag', equals: 'gold' }] }]);
+    await mount({ contributors: [single, tagged], count: 60, tagOf: () => 'gold' });
+    await read('row-0');
+    const asked = [...host.asked];
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all loaded rows' }));
+    await waitFor(() => {
+      expect(why(PROTECT)).toBeUndefined();
     });
     await act(async () => {
       await new Promise(resolve => setTimeout(resolve, 300));
@@ -365,13 +444,20 @@ describe('an action of another plugin that accepts several objects, in the selec
     expect(why(PROTECT)).toBeUndefined();
   });
 
-  it('is dimmed with the reason past 64 chosen rows', async () => {
+  it('is dimmed with the reason past 64 chosen rows, and reads none of them', async () => {
     await mount({ count: 65 });
     await read('row-0');
+    const asked = [...host.asked];
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select all loaded rows' }));
     await waitFor(() => {
       expect(why(PROTECT)).toBe('Select at most 64 resources for this action.');
     });
+    // The footer has one sentence, which names whose limit it is.
+    expect(screen.getByText('Protect · cogs: Select at most 64 resources for this action.')).toBeTruthy();
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 300));
+    });
+    expect([...host.asked]).toEqual(asked);
   });
 
   it('is not there for an action that takes one object, another type, or a type that the plugin does not ask to change', async () => {
@@ -402,7 +488,7 @@ describe('an action of another plugin that accepts several objects, in the selec
       expect(why(PROTECT)).toBeUndefined();
     });
     select('row-1');
-    expect(why(PROTECT)).toBe(NOT_KNOWN);
+    expect(why(PROTECT)).toBe('A selected Item was replaced since it was listed.');
   });
 
   it('judges an offer at the owner\'s own point of a row by what each chosen row publishes there, with nothing read', async () => {

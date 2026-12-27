@@ -1085,11 +1085,6 @@ export class ExtensionAuthority {
     return all;
   }
 
-  /** Whether someone stands at a resource (`want`): what is read of it is held. */
-  wanted(need: string): boolean {
-    return this.#wants.has(need);
-  }
-
   /** What the host read of a wanted resource, where the window holds it. */
   heldReading(need: string): ShownReading | null | undefined {
     return this.#readings.get(need);
