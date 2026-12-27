@@ -134,8 +134,8 @@ func (p *graphPopulation) consume(ctx context.Context, snapshot *sourceReadSnaps
 	})
 }
 
-// graphPopulationMoved holds a population that a walk read to the session it was read from, which must still be one the caller may read and the listing that it was. It says whether the
-// members of the listing changed since.
+// graphPopulationMoved holds a population that a walk read to the session it was read from, which must still be open and one the caller may read. It says whether the members
+// changed since, one of them or all in a new listing.
 func (sc *sourceCoordinator) graphPopulationMoved(p graphPopulation) (bool, error) {
 	s := p.interest.session
 	s.mu.Lock()

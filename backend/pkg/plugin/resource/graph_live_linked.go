@@ -276,6 +276,7 @@ func (l *GraphLive) Linked(ctx context.Context, request graphquery.LiveRequest, 
 				return none, nodeErr
 			}
 			front = append(front, node)
+			w.expanded[node.key] = true
 			if w.keyReaders[node.address.Type] != nil {
 				// The hub joins the keys with the types of other connections, whichever types of this one are asked for.
 				w.keyed[node.key] = true
@@ -356,7 +357,7 @@ func (w *liveWalk) chooseLinked(ctx context.Context, roots []resourcev2.Resource
 	var cuts liveCauses
 	work := liveCountWork{reached: make(map[graphhistory.Ref]bool, len(roots)), steps: 0, cut: false}
 	for i := range roots {
-		if w.present(roots[i]) {
+		if w.answers(roots[i]) {
 			ref := refOf(roots[i].Address)
 			work.reached[ref] = true
 			w.contributes(ref)
@@ -366,7 +367,7 @@ func (w *liveWalk) chooseLinked(ctx context.Context, roots []resourcev2.Resource
 	for i := range roots {
 		slot := &out.Roots[i]
 		slot.Nodes, slot.Edges = []graphquery.Node{}, []graphquery.Edge{}
-		if !w.present(roots[i]) {
+		if !w.answers(roots[i]) {
 			continue
 		}
 		slot.Found = true
@@ -390,11 +391,21 @@ func (w *liveWalk) chooseLinked(ctx context.Context, roots []resourcev2.Resource
 		if len(uncounted) > 0 {
 			rest = append(rest, graphquery.LiveRest{Node: i, AddressKeys: uncounted})
 		}
+		count.AtLeast = count.AtLeast || w.keyless[root]
 		slot.Count = count
 		cuts |= listCuts(count, len(slot.Nodes))
 	}
 	out.Truncation = cuts.truncation()
 	return out, rest, listed, nil
+}
+
+// answers says whether a root of a linked read is there, and was when the read began: what a root that came later holds was not read, and to answer it would say that nothing is linked to it.
+func (w *liveWalk) answers(root resourcev2.ResourceReference) bool {
+	if !w.present(root) {
+		return false
+	}
+	observed := w.observed[refOf(root.Address)]
+	return observed != nil && w.expanded[observed.key]
 }
 
 // listCuts says which bounds cut the list of one root that lists so many of what it counted.

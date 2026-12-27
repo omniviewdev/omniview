@@ -403,45 +403,97 @@ func (s *currentDataset) waitChanged(population graphPopulation) {
 	}
 }
 
-// Something always changes in a busy connection. Reading the first owner's facts takes a further round, and the child that linked it is gone by then.
+// linkedWhile asks for what is linked to two children, the second of which may not be there, and has the plugin say something before the round that lists the owners.
+func (s *currentDataset) linkedWhile(t *testing.T, change func()) graphquery.LiveLinked {
+	t.Helper()
+	ctx := s.context(t, graphquery.OperationLinked)
+	interest, err := s.ctrl.sources.acquire(ctx, "p1", s.workers, "ifSupported")
+	require.NoError(t, err)
+	defer s.ctrl.sources.releaseInterest(interest)
+	require.NoError(t, s.ctrl.sources.attachReadInterest(interest))
+	population, err := s.ctrl.sources.graphPopulation(ctx, interest, func(sourceMember) error { return nil })
+	require.NoError(t, err)
+	changed := false
+	request := graphquery.LiveRequest{
+		Operation: graphquery.OperationLinked, Target: s.target(s.workers, "member-00000"), Up: 1, Down: 1, MaxNodes: 10, Attributes: []string{"phase"},
+		Admit: func(_ context.Context, ref resourcev2.ResourceReference) error {
+			// An owner is named before it is listed.
+			if ref.Address.Type == "owners" && !changed {
+				changed = true
+				change()
+				s.waitChanged(population)
+			}
+			return nil
+		},
+	}
+	roots := []resourcev2.ResourceReference{*s.target(s.workers, "member-00000").Reference, *s.target(s.workers, "member-00001").Reference}
+	out, err := NewGraphLive(s.ctrl, nil).Linked(ctx, request, roots, []string{"owners"})
+	require.NoError(t, err)
+	require.True(t, changed)
+	return out
+}
+
+// Something always changes in a busy connection. An answer is of the last round that was read.
 func TestGraphLiveLinkedAnswersFromItsLastRoundWhenAListingChanges(t *testing.T) {
-	for name, removed := range map[string]bool{"another version of the child": false, "the child is gone": true} {
+	for name, c := range map[string]struct {
+		listed      int
+		change      func(*currentDataset, scriptedSourceOpen)
+		first, last bool
+	}{
+		"another version of a child": {2, func(s *currentDataset, children scriptedSourceOpen) { s.changeChild(children, 0, false) }, true, true},
+		"a child is gone":            {2, func(s *currentDataset, children scriptedSourceOpen) { s.changeChild(children, 0, true) }, false, true},
+		// What it holds was not read: to answer it would say that it is linked to nothing.
+		"a child came that was not there when the read began": {1, func(s *currentDataset, children scriptedSourceOpen) { s.changeChild(children, 1, false) }, true, false},
+	} {
 		t.Run(name, func(t *testing.T) {
 			set := liveTestSources(t, false)
 			set.list(t, "owners", 2)
-			children := set.list(t, "children", 2)
-			roots := []resourcev2.ResourceReference{*set.target(set.workers, "member-00000").Reference, *set.target(set.workers, "member-00001").Reference}
-			ctx := set.context(t, graphquery.OperationLinked)
-			interest, err := set.ctrl.sources.acquire(ctx, "p1", set.workers, "ifSupported")
-			require.NoError(t, err)
-			defer set.ctrl.sources.releaseInterest(interest)
-			require.NoError(t, set.ctrl.sources.attachReadInterest(interest))
-			population, err := set.ctrl.sources.graphPopulation(ctx, interest, func(sourceMember) error { return nil })
-			require.NoError(t, err)
-			changed := false
-			request := graphquery.LiveRequest{
-				Operation: graphquery.OperationLinked, Target: set.target(set.workers, "member-00000"), Up: 1, Down: 1, MaxNodes: 10, Attributes: []string{"phase"},
-				Admit: func(_ context.Context, ref resourcev2.ResourceReference) error {
-					// An owner is named before it is listed: the round that lists the owners comes after this change.
-					if ref.Address.Type == "owners" && !changed {
-						changed = true
-						set.changeChild(children, 0, removed)
-						set.waitChanged(population)
-					}
-					return nil
-				},
+			children := set.list(t, "children", c.listed)
+
+			out := set.linkedWhile(t, func() { c.change(set, children) })
+
+			for i, found := range []bool{c.first, c.last} {
+				assert.Equal(t, found, out.Roots[i].Found)
+				assert.Equal(t, found, len(out.Roots[i].Edges) > 0)
 			}
-
-			out, err := NewGraphLive(set.ctrl, nil).Linked(ctx, request, roots, []string{"owners"})
-
-			require.NoError(t, err)
-			require.True(t, changed)
-			assert.Equal(t, !removed, out.Roots[0].Found)
-			assert.Equal(t, removed, len(out.Roots[0].Edges) == 0)
-			assert.True(t, out.Roots[1].Found)
-			assert.NotEmpty(t, out.Roots[1].Edges)
 		})
 	}
+}
+
+// A member of a type that declares no field and says its links itself can say none in its next version.
+func TestGraphLiveLinkedDropsTheLinkThatAMemberNoLongerSays(t *testing.T) {
+	set := liveTestSources(t, false)
+	set.provider.GetRelationshipsFunc = func(_ context.Context, _ resourcev2.AccessRoute, typ string) ([]resourcev2.RelationshipDescriptor, error) {
+		if typ == "children" {
+			return nil, nil
+		}
+		return []resourcev2.RelationshipDescriptor{ingestDeclared(resourcev2.RelUses, "children", resourcev2.EdgeOutgoing, ingestFieldPath("favourite"))}, nil
+	}
+	set.provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		catalog, err := set.catalog(ctx, request)
+		catalog.Types[1].Links = []string{resourcev2.LinkRelationOwns}
+		return catalog, err
+	})
+	set.list(t, "owners", 2)
+	child := func(open scriptedSourceOpen, typ string, id int) resourcev2.SourceObservation {
+		row := liveDatasetRow(open, typ, id)
+		row.Derived = &resourcev2.DerivedFacts{Links: []resourcev2.DerivedLink{{
+			Relation: resourcev2.LinkRelationOwns, Direction: resourcev2.EdgeIncoming, UID: "uid-member-00000",
+			Target: resourcev2.ResourceReference{Address: set.target(set.pools, "member-00000").Reference.Address},
+		}}}
+		return row
+	}
+	children := set.listRows(t, "children", 2, child)
+
+	out := set.linkedWhile(t, func() {
+		row := child(children, "children", 0)
+		row.Derived = nil
+		sourceSend(children.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeUpsert, Observation: &row}}}})
+	})
+
+	assert.Empty(t, out.Roots[0].Edges)
+	assert.Zero(t, out.Roots[0].Count.N)
+	assert.NotEmpty(t, out.Roots[1].Edges)
 }
 
 func TestGraphLiveFindOmitsNamesThatCannotBeContinued(t *testing.T) {
