@@ -63,8 +63,8 @@ export { detailStateOf, listSourceStateOf } from '../viewdata/state';
 export type { BindingDetailState, BindingListState, DataCoverage, DataFreshness, DataPhase, DataState, DataTruncation } from '../viewdata/state';
 // What the plugin's own checks found on one of its own resources (`ContextV1.findings`): what the Findings section of its page shows, narrowed to the plugin's checks, without evidence, and with the states that keep "not checked" and "could not judge"
 // apart from "nothing found". It reads and never writes. A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the name and a context without the member.
-export { useFindings } from './findings';
-export type { FindingsHostV1, FindingsV1, FindingV1 } from './findings';
+export { useConnectionFindings, useFindings } from './findings';
+export type { ConnectionFindingsOfV1, ConnectionFindingsV1, ConnectionFindingV1, FindingsHostV1, FindingsV1, FindingV1, NotCheckedV1 } from './findings';
 
 /** Returns an opaque handle only for the original record of a currently following native collection view. */
 export function extensionRootOf(record: HostRecord): ExtensionRootV1 | undefined {
