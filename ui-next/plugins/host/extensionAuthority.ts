@@ -1,7 +1,7 @@
 import type { FilledBy } from './actions/filled';
 import type { ChosenObject } from '../../../packages/omniviewdev-runtime/src/action/hostTypes';
 import type { ShownReading } from '../../../packages/omniviewdev-runtime/src/resource/v2/shown';
-import { HOST_GENERATION, HOST_OWNER, isExtensionOwnerId, isPlacementOf, PLACEMENTS, placementTakes, type Connected, type Selector } from '@omniviewdev/runtime/internal/extensions-v2';
+import { HOST_GENERATION, HOST_OWNER, isExtensionOwnerId, isPlacementOf, PLACEMENTS, placementTakes, type Connected, type Selector, type Placement } from '@omniviewdev/runtime/internal/extensions-v2';
 import {
   prepareExtensionSource, type DeclaredExtensionPoint, type ExtensionOffer,
   type ExtensionSource, type PreparedEdge, type PreparedPoint, type PreparedSource,
@@ -1141,8 +1141,7 @@ export class ExtensionAuthority {
 
         // A closed panel is told nothing, so nothing is read for it; what its conditions test is read, as its heading stands on the answer.
         const closed = panelPlaced(lease.outlet.placement) && !lease.demands.has(row.binding);
-        const linked = linkedOfferOf(declaration);
-        uses.push({ contributor: pluginOf(row.binding.offer), load: row.binding.contributorGeneration, linked: closed && linked ? { ...linked, kinds: [] } : linked, when: row.rule.when });
+        uses.push({ contributor: pluginOf(row.binding.offer), load: row.binding.contributorGeneration, linked: linkedOfferOf(declaration), closed, when: row.rule.when });
       }
     }
 

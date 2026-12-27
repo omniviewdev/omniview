@@ -26,9 +26,10 @@ const NONE: readonly ExtensionBinding[] = Object.freeze([]);
 export type Heading = { readonly offer: string; readonly label: string; readonly rows: number; readonly opens: string | undefined };
 
 function headingOf(binding: ExtensionBinding, all: readonly ExtensionBinding[]): Heading {
-  const declared: { readonly size?: keyof typeof ROWS | undefined; readonly opens?: string | undefined } = binding.declaration;
+  const { declaration } = binding;
   // A panel's offer has a size: the decoder refuses one without it.
-  return { offer: binding.offer, label: bindingLabel(binding, all), rows: ROWS[declared.size ?? 'small'], opens: declared.opens };
+  const size = 'size' in declaration ? declaration.size : undefined;
+  return { offer: binding.offer, label: bindingLabel(binding, all), rows: ROWS[size ?? 'small'], opens: 'opens' in declaration ? declaration.opens : undefined };
 }
 
 const same = (a: Heading, b: Heading): boolean => a.offer === b.offer && a.label === b.label && a.rows === b.rows && a.opens === b.opens;
@@ -135,7 +136,7 @@ function Panel({ scope, heading, entries, subject, refreshes, graphOf, placement
   return <SectionCard title={heading.label} meta={by} mark={contributorMark(entries, scope.authority, plugin)} rows={framed ? heading.rows : undefined}
     collapse={framed ? { open, onOpenChange } : undefined}
     actions={<>
-      {binding && opening && <IconButton icon="arrow-up-right" label={`Open ${by}`} variant="ghost" size="row" {...tip(`Open ${by}`)} onClick={opening} />}
+      {binding && opening && <IconButton icon="external-link" label={`Open ${by}`} variant="ghost" size="row" {...tip(`Open ${by}`)} onClick={opening} />}
       {onHide && <IconButton icon="ellipsis" label={`More for ${heading.label}`} variant="ghost" size="row" {...menuTrigger(menu)} />}
     </>}>
     {!open ? null : binding && placement ? <PanelView scope={scope} placement={placement} binding={binding} subject={subject} refreshes={refreshes} by={by} graphOf={graphOf} />
