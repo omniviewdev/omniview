@@ -12,6 +12,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/problems"
+	"github.com/omniviewdev/omniview/backend/pkg/problems/query"
 	"github.com/omniviewdev/omniview/backend/pkg/problems/sources"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -60,13 +61,8 @@ func (r *runsRig) listen() {
 		CheckTitle: func(check string) string {
 			return map[string]string{"fixture-plugin/widget.paused": "Paused widget"}[check]
 		},
-		Finding: func(plugin, connection, finding string) (*problems.Record, bool) {
-			seen, ok := r.list.Seen(findings(plugin, connection), "f:"+finding)
-			return seen.Record, ok
-		},
 	})
 	r.service.OnTroubleChange(source.Changed)
-	r.t.Cleanup(r.list.Subscribe(func(uint64) { source.ListChanged() }))
 	r.t.Cleanup(source.Close)
 	settle()
 }
@@ -602,42 +598,81 @@ func TestRunsThatEndedBeforeTheyWereFirstListedAreHistory(t *testing.T) {
 	})
 }
 
-// A failed fix beside its finding is one trouble: the badge counts errors, and counts the finding.
-func TestAFailedFixDoesNotCountASecondTimeWhileItsFindingIsCounted(t *testing.T) {
+// badge is what the Problems tab counts, as the window's search of the list says it.
+func (r *runsRig) badge() int {
+	r.t.Helper()
+	asked, err := query.Parse("-is:snoozed -is:suppressed -is:note", time.Now(), time.UTC)
+	require.NoError(r.t, err)
+	asked.Causes = true
+	every := query.Access{Record: func(*problems.Record) bool { return true }, Source: func(problems.Source) bool { return true }}
+	found, err := query.Search(r.list.Snapshot(), every, asked, "", 100)
+	require.NoError(r.t, err)
+	return found.Open
+}
+
+func fixOf(finding string) *access.Origin {
+	return &access.Origin{
+		Kind: "fix", CheckID: "fixture-plugin/widget.paused", CheckVersion: "1", FindingID: finding, FixID: "resume",
+		EvidenceHash: strings.Repeat("b", 64),
+	}
+}
+
+// A failed fix beside its finding is one trouble, whatever the finding's severity. It is a row of its own while the
+// finding is snoozed, and when it is gone.
+func TestAFailedFixAndItsFindingAreCountedOnce(t *testing.T) {
+	for _, level := range []severity.Severity{severity.Error, severity.Warning} {
+		synctest.Test(t, func(t *testing.T) {
+			r := rigOf(t)
+			of := findings("fixture-plugin", "c1")
+			r.list.Publish(of, []problems.Record{{Key: "f:finding-1", Severity: level, Title: "The widget is paused"}}, nil)
+			r.end(r.begin("Resume", "w1", fixOf("finding-1")), "failed", "Refused.")
+			require.Len(t, r.open(), 2, "both rows stand")
+
+			assert.Equal(t, 1, r.badge(), level)
+
+			require.NoError(t, r.list.Snooze(of, "f:finding-1", time.Time{}))
+			assert.Equal(t, 1, r.badge(), "the run alone")
+
+			r.list.Publish(of, nil, []string{"f:finding-1"})
+			settle()
+			assert.Equal(t, 1, r.badge(), "the finding is gone")
+			for _, record := range r.open() {
+				assert.Equal(t, severity.Error, record.Severity)
+			}
+		})
+	}
+}
+
+func TestASnoozedStalledFixStaysSnoozedThroughItsProgress(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := rigOf(t)
-		of := findings("fixture-plugin", "c1")
-		finding := func(level severity.Severity) {
-			r.list.Publish(of, []problems.Record{{Key: "f:finding-1", Severity: level, Title: "The widget is paused"}}, nil)
-			settle()
-		}
-		row := func() *problems.Record {
-			for _, record := range r.open() {
-				if record.Source.Name == sources.ActionsSource {
-					return record
-				}
-			}
-			t.Fatal("no row of the run")
-			return nil
-		}
-		finding(severity.Error)
-		origin := &access.Origin{
-			Kind: "fix", CheckID: "fixture-plugin/widget.paused", CheckVersion: "1", FindingID: "finding-1", FixID: "resume",
-			EvidenceHash: strings.Repeat("b", 64),
-		}
-		r.end(r.begin("Resume", "w1", origin), "failed", "Refused.")
+		run := r.begin("Resume", "w1", fixOf("finding-1"))
+		r.report(run, resourcev2.ActivityBlocked, "Stalled", "1 of 3 replaced")
+		record := r.only()
+		require.Equal(t, "Fix stalled", record.Label)
+		seen, ok := r.list.Seen(record.Source, record.Key)
+		require.True(t, ok)
+		require.NoError(t, r.list.SnoozeSeen(seen, time.Time{}, true))
 
-		assert.Equal(t, severity.Warning, row().Severity)
+		r.report(run, resourcev2.ActivityBlocked, "Stalled", "2 of 3 replaced")
 
-		// A finding that the badge does not count leaves the run to say it.
-		finding(severity.Warning)
-		assert.Equal(t, severity.Error, row().Severity)
-		finding(severity.Error)
-		assert.Equal(t, severity.Warning, row().Severity)
+		assert.Equal(t, problems.StateSnoozed, r.only().State)
+	})
+}
 
-		r.list.Publish(of, nil, []string{"f:finding-1"})
-		settle()
-		assert.Equal(t, severity.Error, row().Severity)
+// A time to come was written by a wrong clock, and is no time: later failures are listed.
+func TestAListingTimeToComeHidesNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		state, err := appstate.New(appstate.WithRoot(t.TempDir()))
+		require.NoError(t, err)
+		root := state.RootDir()
+		require.NoError(t, root.WriteFile("activity-problems.json", []byte(`{"version":1,"since":"2999-01-01T00:00:00Z"}`), 0o600))
+		r := rigOver(t, root)
+		r.listen()
+
+		r.end(r.begin("Restart", "w1", nil), "failed", "no")
+
+		assert.Len(t, r.open(), 1)
 	})
 }
 

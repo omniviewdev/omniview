@@ -64,7 +64,9 @@ func readTroubleFile(root activityStore) (string, error) {
 	if err = json.Unmarshal(data, &saved); err != nil {
 		return "", err
 	}
-	if _, err = time.Parse(time.RFC3339Nano, saved.Since); err != nil || saved.Version != troubleFileVersion {
+	// A time to come was written by a wrong clock: it would hide every failure until then.
+	at, err := time.Parse(time.RFC3339Nano, saved.Since)
+	if err != nil || at.After(time.Now()) || saved.Version != troubleFileVersion {
 		return "", errors.New("unsupported record of since when failed runs are listed")
 	}
 	return saved.Since, nil
