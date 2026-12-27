@@ -536,7 +536,9 @@ describe('the host\'s points on the page of a resource', () => {
 
   it.each([
     ['another object is shown', async ({ answers }) => answers(recordOf('first', { incarnation: 'uid-other' }))],
-    ['the object is deleted', async ({ say }) => say({ state: { kind: 'not-found', message: 'Gone.' }, recorded: false })],
+    ['the object is deleted', async ({ say }) => {
+      say({ state: { kind: 'not-found', message: 'Gone.' }, recorded: false });
+    }],
     ['its offer is turned off', async ({ authority }) => {
       act(() => {
         authority.setSwitches({ enabled: true, disabled: new Set(['cogs/face']) });
@@ -814,7 +816,7 @@ describe('the host\'s points on the rows of a list', () => {
     await read('row-2');
     openRow('row-2');
     expect(menuNames()).toContain('Describe cog');
-    const held = host.held.get('key-row-2') as { readonly reference: object };
+    const held = host.held.get('key-row-2') as { readonly reference: Record<string, unknown> };
     host.held.delete('key-row-2');
     const asked = host.asks.length;
     changed();
