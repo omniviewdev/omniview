@@ -3,6 +3,7 @@ package devoutputs
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -451,12 +452,15 @@ func TestJournalDropsTheRetiredWorkerRecord(t *testing.T) {
 	}
 }
 
-// A workspace linked before the host's end-to-end suite went holds a record of
-// its dependency tree. The package is gone, so the record is dropped on reading.
-func TestJournalDropsTheRecordOfTheRemovedSuite(t *testing.T) {
+// A workspace that used the host's end-to-end suite holds records of trees in
+// it. With the package gone they stay readable, and a restore deletes the trees.
+func TestRestoreDeletesTheTreesOfTheRemovedSuite(t *testing.T) {
 	ctx := context.Background()
 	w, repo := outputFixture(t)
-	stage, err := Prepare(ctx, w, repo, Distribution)
+	consumer := filepath.Join(repo, "e2e")
+	manifest := filepath.Join(consumer, "package.json")
+	writeOutput(t, manifest, "{}")
+	stage, err := Prepare(ctx, w, consumer, Distribution)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -464,23 +468,16 @@ func TestJournalDropsTheRecordOfTheRemovedSuite(t *testing.T) {
 	if err = Publish(ctx, stage); err != nil {
 		t.Fatal(err)
 	}
-	s := stage.s
-	consumer := filepath.Join(s.repos["omniview"], "e2e")
-	target := filepath.Join(consumer, modulesDirectory)
-	err = locked(ctx, s, func(j *journal) error {
-		entry := *j.Entries[stage.key]
-		entry.Spec = specification{Kind: modules, Consumer: consumer, Target: target, Repository: repo, Relative: "e2e/node_modules", Mode: treeMode}
-		j.Entries[keyOf(entry.Spec)] = &entry
-		return save(s, j)
-	})
-	if err != nil {
+	if err = os.Remove(manifest); err != nil {
 		t.Fatal(err)
 	}
-	j, err := readJournal(s)
-	if err != nil {
-		t.Fatal("journal with the removed package's record was refused", err)
+	if _, err = Inspect(ctx, w, []Request{ModuleRequest(consumer)}); err != nil {
+		t.Fatal("inspection of a plan that names the removed package was refused", err)
 	}
-	if len(j.Entries) != 1 || j.Entries[stage.key] == nil {
-		t.Fatalf("entries after reading: %v", j.Entries)
+	if err = Restore(ctx, w); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = os.Stat(filepath.Join(consumer, "dist")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the removed package's tree stayed: %v", err)
 	}
 }
