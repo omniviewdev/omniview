@@ -59,6 +59,9 @@ func TestAWindowSeesACauseAndWhatIsUnderIt(t *testing.T) {
 		head := now.Rows[0]
 		assert.Equal(t, 2, head.Under)
 		assert.Equal(t, 2, now.UnderTotal)
+		searched, err := r.service.Search(t.Context(), `{"fold":true,"causes":true,"query":"web-a"}`)
+		require.NoError(t, err)
+		assert.Equal(t, 2, searched.OpenUnder, "what is under a head is of the whole list, whatever is searched for")
 		assert.Equal(t, 1, now.Total)
 		assert.Zero(t, head.Members)
 
@@ -146,5 +149,20 @@ func TestARowThatCameLaterStaysWhenItsCauseArrives(t *testing.T) {
 		r.registry.Publish(demo(), append(records, failed("c", "web-c")), nil)
 		r.registry.Link(demo(), under("f:a", "f:b", "f:c"), nil)
 		assert.Equal(t, []string{"node-7 3", "web-a 0", "web-b 0"}, drawn())
+	})
+}
+
+func TestARowSaysThatItIsPartOfItsOwnerAndNotBecauseOfIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.registry.Publish(demo(), []problems.Record{failed("owner", "web"), failed("a", "web-a")}, nil)
+		to := func(key string) problems.Ref { return problems.Ref{Source: demo(), Key: key} }
+		r.registry.Link(demo(), []problems.Link{{To: to("f:a"), From: to("f:owner"), Kind: problems.LinkPartOf}}, nil)
+
+		of, err := r.service.ForSubject(t.Context(), `{"plugin":"demo","connection":"c1","addressKey":"web-a"}`)
+		require.NoError(t, err)
+		require.Len(t, of.Rows, 1)
+		require.NotNil(t, of.Rows[0].Cause)
+		assert.True(t, of.Rows[0].Cause.Part)
 	})
 }

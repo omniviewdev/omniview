@@ -423,8 +423,12 @@ type RowCause struct {
 	Label string `json:"label,omitempty"`
 	// Probable is of a cause that is not sure, under which nothing is counted.
 	Probable bool `json:"probable,omitempty"`
+	// Part says the row is part of it, its owner, and not because of it.
+	Part bool `json:"part,omitempty"`
 	// Reason says why the link holds, as whoever declared it worded it.
 	Reason string `json:"reason,omitempty"`
+	// State is that of a cause that is no problem: the word of the host for what it is in.
+	State string `json:"state,omitempty"`
 }
 
 // RowThing is what a cause that is no problem is: its type, and a word of the host for what it is in.
@@ -440,9 +444,11 @@ type NotRead struct {
 }
 
 func causeOf(cause *problems.Cause) *RowCause {
-	out := &RowCause{ID: "", Name: cause.Head.TargetName, Label: cause.Head.Label, Probable: cause.Weak, Reason: cause.Reason}
+	out := &RowCause{ID: "", Name: cause.Head.TargetName, Label: cause.Head.Label, Probable: cause.Weak, Part: cause.Part, Reason: cause.Reason, State: ""}
 	if cause.Thing == nil {
 		out.ID = idOf(cause.Head)
+	} else {
+		out.State = cause.Thing.State
 	}
 	if out.Name == "" {
 		out.Name = cause.Head.Title
@@ -578,6 +584,8 @@ type SearchAnswer struct {
 	PutAway int `json:"putAway"`
 	// Open counts the open problems of the whole list, whatever was asked for: what the tool's tab says.
 	Open int `json:"open"`
+	// OpenUnder counts those of the whole list that are under a cause, which Open does not.
+	OpenUnder int `json:"openUnder,omitempty"`
 	// Worst is the worst severity of the open ones, and is empty when there is none.
 	Worst string `json:"worst"`
 	// Notes counts the rows that a search of the notes lists, the stale ones among them.
@@ -665,7 +673,7 @@ func (s *Service) Search(ctx context.Context, encoded string) (*SearchAnswer, er
 	}
 	return &SearchAnswer{
 		UnderTotal: found.UnderTotal, CausesNotRead: notRead(snapshot.Unread(access.Source)), Behind: behind,
-		Rows: rows, Cursor: found.Cursor, Total: found.Total, Unsure: found.Unsure, PutAway: found.PutAway, Open: found.Open, Worst: string(found.Worst),
+		Rows: rows, Cursor: found.Cursor, Total: found.Total, Unsure: found.Unsure, PutAway: found.PutAway, Open: found.Open, OpenUnder: found.OpenUnder, Worst: string(found.Worst),
 		Notes:    found.Notes,
 		LeftOut:  found.LeftOut,
 		Revision: found.Revision,
