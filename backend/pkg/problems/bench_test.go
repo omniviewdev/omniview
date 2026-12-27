@@ -1,9 +1,17 @@
 package problems
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"runtime"
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
+
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 )
 
 // One change among 20,000 records of a source.
@@ -52,4 +60,71 @@ func BenchmarkAllThatIsLinkedRecovers(b *testing.B) {
 		r.Close()
 		b.StartTimer()
 	}
+}
+
+// heldBy is the heap that a list of 20,000 open records of one source holds, the records that make gives it, with what
+// the list arranged of them.
+func heldBy(make20k func(i int) Record) uint64 {
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	r := New(nil)
+	defer r.Close()
+	func() {
+		records := make([]Record, openRecords)
+		for i := range records {
+			records[i] = make20k(i)
+		}
+		r.Publish(checks, records, nil)
+		r.Snapshot()
+	}()
+	runtime.GC()
+	runtime.ReadMemStats(&after)
+	runtime.KeepAlive(r)
+	return after.HeapAlloc - min(before.HeapAlloc, after.HeapAlloc)
+}
+
+const openRecords = 20_000
+
+func bare(i int) Record { return record("k" + strconv.Itoa(i)) }
+
+// likeAFinding is a record with what one of a check's finding says.
+func likeAFinding(i int) Record {
+	id := "pod-" + strconv.Itoa(i)
+	sum := sha256.Sum256([]byte(id))
+	digest := hex.EncodeToString(sum[:])
+	uid := digest[:36]
+	return Record{
+		Key: "finding:" + digest, Severity: severity.Warning, Category: "reliability", Class: "workloads.pod.restarts",
+		Label: "Pod reports more than five container restarts in total", Title: "The container app restarted " + strconv.Itoa(i%97) + " times.",
+		SourceName: "Kubernetes", TargetName: id, ConnectionName: "production-east", TypeNames: [3]string{"Pod", "po", ""},
+		Labels:         map[string]string{"check": "kubernetes/pod.restarts", "type": "core::v1::Pod", "scope.namespace": "shop"},
+		EvidenceDigest: digest,
+		Subject: Subject{
+			Kind: SubjectResource, Plugin: "kubernetes", Connection: "production-east",
+			AddressKey: "kubernetes/cluster-one/core::v1::Pod/shop/" + id,
+			Reference: &resourcev2.ResourceReference{
+				Address:     resourcev2.ResourceAddress{Provider: "kubernetes", Authority: "cluster-one", Type: "core::v1::Pod", ID: id},
+				Incarnation: &uid,
+			},
+		},
+	}
+}
+
+func BenchmarkRegistryMemory(b *testing.B) {
+	for name, make20k := range map[string]func(int) Record{"bare": bare, "like-a-finding": likeAFinding} {
+		b.Run(name, func(b *testing.B) {
+			var held uint64
+			for b.Loop() {
+				held = heldBy(make20k)
+			}
+			b.ReportMetric(float64(held)/openRecords, "B/record")
+			b.ReportMetric(float64(held)/(1<<20), "MiB")
+		})
+	}
+}
+
+// The list's bound of memory, held for records that say little: a record that is shown as it was said is held once.
+func TestTwentyThousandOpenRecordsAreHeldWithinTheBound(t *testing.T) {
+	require.Less(t, heldBy(bare), uint64(32<<20))
 }
