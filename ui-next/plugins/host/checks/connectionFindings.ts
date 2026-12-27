@@ -42,11 +42,6 @@ const findingOf = (row: Row): ConnectionFindingV1 => {
 
 /** Why a type was not checked, or not all of it, by the plugin's checks that are on; nothing where all of them judged it. */
 function whyOf(coverage: CoverageAnswer, checks: readonly Check[], type: string): string | undefined {
-  // No check of the plugin on it is on: a person's check can keep the type on.
-  if (checks.length === 0 || coverage.turnedOff.includes(type)) {
-    return 'turned-off';
-  }
-
   const unread = coverage.types.find((one) => one.type === type)?.reason;
   if (unread !== undefined) {
     return unread;
@@ -86,16 +81,18 @@ function whyOf(coverage: CoverageAnswer, checks: readonly Check[], type: string)
   return pending ? 'not-yet' : nothing === checks.length ? 'could-not-judge' : stopped ? 'quarantined' : undecided || nothing > 0 ? 'undecided' : undefined;
 }
 
-/** The types of the plugin's checks that were not checked, in the order of their ids, so that the list does not move between two reads. */
-function notCheckedOf(coverage: CoverageAnswer, checks: readonly Check[]): readonly NotCheckedV1[] {
+/**
+ * The types that were not checked among those that the plugin's checks that are on look at, in the order of their ids, so that the list does not move between two reads; `undefined` where they look at none. A type whose checks are all off is not
+ * one of them, shipped so or switched off, nor one that the connection does not have, which holds nothing: neither is a gap.
+ */
+function notCheckedOf(coverage: CoverageAnswer, checks: readonly Check[]): readonly NotCheckedV1[] | undefined {
   const on = checks.filter((check) => check.enabled);
-  const types = new Set([
-    ...checks.map((check) => check.type).filter((type) => !type.includes('*')),
-    ...[coverage.types, coverage.rows, coverage.skipped].flatMap((list) => list.map((one) => one.type)).concat(coverage.turnedOff).filter((type) => checks.some((check) => judges(check.type, type))),
-  ]);
-  // What the connection does not have holds nothing: that is known.
   const absent = new Set(coverage.absent);
-  return Object.freeze([...types].filter((type) => !absent.has(type)).sort().flatMap((type) => {
+  const types = [...new Set([
+    ...on.map((check) => check.type).filter((type) => !type.includes('*')),
+    ...[coverage.types, coverage.rows, coverage.skipped].flatMap((list) => list.map((one) => one.type)),
+  ])].filter((type) => !absent.has(type) && on.some((check) => judges(check.type, type))).sort();
+  return types.length === 0 ? undefined : Object.freeze(types.flatMap((type) => {
     const why = whyOf(coverage, on.filter((check) => judges(check.type, type)), type);
     return why === undefined ? [] : [Object.freeze({ type, why })];
   }));
@@ -117,12 +114,14 @@ async function readConnection(api: FindingApi, plugin: string, { connection, sco
   const { off, unread = '' } = coverage;
   // What keeps the types from being read leaves none to name.
   const unreadWhy = off ? 'off' : unread !== '' ? unread : undefined;
-  const notChecked = unreadWhy === undefined && checks.length > 0 ? notCheckedOf(coverage, checks) : [];
+  const gaps = unreadWhy === undefined && checks.length > 0 ? notCheckedOf(coverage, checks) : [];
+  const notChecked = gaps ?? [];
   // An empty answer reads as clean only where the list holds what the checks of this connection say now: it may have left those they read since the coverage was read, not have answered again, or wait for a rebuild. The next read says which. Another
   // connection says nothing of this one, and may never answer.
   const mine = answer.reads.find((one) => one.plugin === plugin && one.connection === connection);
   const unsure = notChecked.length === 0 && answer.total === 0 && muted.total === 0 && !(mine?.answered === true && !mine.off && !answer.behind);
-  const why = unreadWhy ?? (listed.notLoaded.length > 0 ? 'not-loaded' : checks.length === 0 ? 'no-check' : answer.leftOut > 0 ? 'left-out' : unsure ? 'not-yet' : undefined);
+  // Nothing looked at is never nothing wrong.
+  const why = unreadWhy ?? (listed.notLoaded.length > 0 ? 'not-loaded' : checks.length === 0 ? 'no-check' : answer.leftOut > 0 ? 'left-out' : gaps === undefined ? 'nothing-checked' : unsure ? 'not-yet' : undefined);
   return Object.freeze(why === undefined && notChecked.length === 0
     ? { state: 'ready', checked: true, ...found }
     : { state: 'ready', checked: false, why, notChecked, ...found });

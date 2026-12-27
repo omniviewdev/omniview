@@ -174,13 +174,40 @@ describe('useConnectionFindings', () => {
     expect(answer()).toEqual({ state: 'ready', checked: false, why: undefined, notChecked: [{ type: TYPE, why }], total: 0, muted: 0, findings: [] });
   });
 
-  it('does not count a type that the connection does not have, which holds nothing', async () => {
+  const OFF = 'group::v1::Gadget';
+  const ABSENT = 'group::v1::Sprocket';
+  const other = { id: 'fixture/other', type: OFF, enabled: false };
+  const gone = { id: 'fixture/gone', type: ABSENT };
+  const without = { types: [{ type: ABSENT, reason: 'unsupported' }], absent: [ABSENT] };
+
+  it.each([
+    ['a check that ships off', [{ id: 'fixture/check' }, { ...other, maturity: 'incubating' }], { turnedOff: [OFF] }],
+    ['a check that the person turned off', [{ id: 'fixture/check' }, { ...other, maturity: 'stable' }], { turnedOff: [OFF] }],
+    ['a type that the connection does not have, which holds nothing', [{ id: 'fixture/check' }, gone], without],
+    ['both kinds beside one that was judged', [{ id: 'fixture/check' }, other, gone], { ...without, turnedOff: [OFF] }],
+  ])('counts no gap for %s', async (_, checks, coverage) => {
     const { handle } = host((findings) => {
-      findings.covers({ types: [{ type: TYPE, reason: 'unsupported' }], rows: [], absent: [TYPE] });
+      findings.runsChecks(checks);
+      findings.covers({ rows: [judged()], ...coverage });
     });
     const { answer } = await reading(handle);
 
     expect(answer()).toEqual({ state: 'ready', checked: true, total: 0, muted: 0, findings: [] });
+  });
+
+  it.each([
+    ['every check is off', [{ id: 'fixture/check', enabled: false }, other], { turnedOff: [TYPE, OFF] }],
+    ['the connection has none of the types', [gone], without],
+    ['what is not off is not there', [other, gone], { ...without, turnedOff: [OFF] }],
+    ['every check of the plugin is off, while a person’s keeps the type on', [{ id: 'fixture/check', enabled: false }], {}],
+  ])('is not checked where nothing was looked at: %s', async (_, checks, coverage) => {
+    const { handle } = host((findings) => {
+      findings.runsChecks(checks);
+      findings.covers({ rows: [], ...coverage });
+    });
+    const { answer } = await reading(handle);
+
+    expect(answer()).toEqual({ state: 'ready', checked: false, why: 'nothing-checked', notChecked: [], total: 0, muted: 0, findings: [] });
   });
 
   it('names the types in the order of their ids', async () => {
@@ -223,7 +250,6 @@ describe('useConnectionFindings', () => {
     ['a type that may not be listed', { types: [{ type: TYPE, reason: 'denied' }], rows: [] }, 'denied'],
     ['a type that the host does not follow', { types: [{ type: TYPE, reason: 'unsupported' }], rows: [] }, 'unsupported'],
     ['a check that ran out of budget after it judged some', { rows: [judged({ cleared: 500, skipped: 500 })] }, 'undecided'],
-    ['a type whose checks are all turned off', { turnedOff: [TYPE], rows: [] }, 'turned-off'],
     ['a type that no check has judged yet', { rows: [] }, 'not-yet'],
     ['a type whose first pass has not ended', { rows: [judged({ cleared: 0, first: true })] }, 'not-yet'],
     ['a check that was stopped', { rows: [judged({ quarantined: true })] }, 'could-not-judge'],
@@ -254,17 +280,14 @@ describe('useConnectionFindings', () => {
     expect(answer()).toEqual({ state: 'ready', checked: false, why, notChecked: [], total: 0, muted: 0, findings: [] });
   });
 
-  it.each([
-    ['every check of the plugin on it is off, while a person’s keeps the type on', { enabled: false }, [{ type: TYPE, why: 'turned-off' }], undefined],
-    ['no check of the plugin is for this provider', { refusals: ['provider'] }, [], 'no-check'],
-  ])('is not checked where %s', async (_, check, notChecked, why) => {
+  it('is not checked where no check of the plugin is for this provider', async () => {
     const { handle } = host((findings) => {
-      findings.runsChecks([{ id: 'fixture/check', ...check }]);
+      findings.runsChecks([{ id: 'fixture/check', refusals: ['provider'] }]);
       findings.covers({ rows: [] });
     });
     const { answer } = await reading(handle);
 
-    expect(answer()).toEqual({ state: 'ready', checked: false, why, notChecked, total: 0, muted: 0, findings: [] });
+    expect(answer()).toEqual({ state: 'ready', checked: false, why: 'no-check', notChecked: [], total: 0, muted: 0, findings: [] });
   });
 
   it('reads once for two readers, again at a change, and no longer when the last has left', async () => {
