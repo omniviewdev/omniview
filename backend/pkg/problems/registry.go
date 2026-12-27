@@ -83,6 +83,10 @@ type Registry struct {
 	sleptMono time.Duration
 	lost      map[Source]int
 	snoozes   map[identity]snooze
+	// covered are the records that the snooze of a cause hides with it, by that cause, and unmuted those that a whole
+	// group of which came back, under the change under way.
+	covered map[coverKey]identity
+	unmuted map[identity]bool
 	// gone counts the removals of connections and of plugins, for [Registry.Seen].
 	gone map[removal]uint64
 	// links are what each source linked. linked holds them in the order of their sources, and heading, by each
@@ -127,7 +131,7 @@ type Registry struct {
 func New(db Database) *Registry {
 	r := &Registry{ //nolint:exhaustruct // The zero values are those of an empty list.
 		db: db, room: maxRecords, kept: maxSnoozes, past: maxResolved, sources: map[Source]map[string]*item{}, history: map[identity][]time.Time{}, lost: map[Source]int{},
-		snoozes: map[identity]snooze{}, gone: map[removal]uint64{}, cooling: map[identity]time.Time{}, flaps: map[identity]time.Time{},
+		snoozes: map[identity]snooze{}, covered: map[coverKey]identity{}, unmuted: map[identity]bool{}, gone: map[removal]uint64{}, cooling: map[identity]time.Time{}, flaps: map[identity]time.Time{},
 		moved: map[identity]bool{}, resolved: map[identity]*Resolved{}, watches: map[Connection]*watch{}, held: map[identity]*item{}, reopened: map[identity]bool{}, seed: maphash.MakeSeed(),
 		links: map[Source]*linkSet{}, heading: map[identity][]*heldLink{}, orphaned: map[identity]bool{}, unkept: map[identity]bool{},
 		// As the window orders names: numbers by value, and neither case nor accents count.
@@ -195,6 +199,7 @@ func (r *Registry) settle(now time.Time) bool {
 			r.hurry(id, now)
 		}
 	}
+	r.noteUnder(now)
 	for id, until := range r.cooling {
 		if !until.After(now) {
 			r.resolve(id, now)
@@ -205,8 +210,7 @@ func (r *Registry) settle(now time.Time) bool {
 	ended := false
 	for id, held := range r.snoozes {
 		if !held.until.IsZero() && !held.until.After(now) {
-			delete(r.snoozes, id)
-			r.moved[id] = true
+			r.drop(id)
 			ended = true
 		}
 	}
@@ -268,10 +272,11 @@ func (r *Registry) show(now time.Time, changed bool) {
 			held = &s
 		}
 		clears := r.history[id]
-		next := present(it, clears, held, now)
+		_, hidden := r.mutedBy(id)
+		next := present(it, clears, held, hidden, now)
 		if was := it.shown; was != nil {
 			next.freed = was.freed
-			if putAway(was) && !putAway(&next) {
+			if putAway(was) && !putAway(&next) && !r.unmuted[id] {
 				next.freed = r.revision + 1
 			}
 		}
@@ -287,6 +292,7 @@ func (r *Registry) show(now time.Time, changed bool) {
 			r.changed = true
 		}
 	}
+	clear(r.unmuted)
 	if r.changed || changed {
 		r.changed = false
 		r.revision++
@@ -525,11 +531,12 @@ func (r *Registry) upsert(held map[string]*item, record Record, said *Record, no
 	it.said, it.saidAt, it.raw, it.marks = record, now, raw, marksOf(said)
 	r.moved[id] = true
 	// A snooze that a change ends does so whether or not the record is one that shows it.
-	if s, ok := r.snoozes[id]; ok && s.changes() && s.fingerprint != s.against(it.marks) {
-		delete(r.snoozes, id)
-		return true
+	ended := false
+	if s, ok := r.snoozes[id]; ok && (s.changes() && s.fingerprint != s.against(it.marks) || worse(record.Severity, s.rank)) {
+		r.drop(id)
+		ended = true
 	}
-	return false
+	return r.heard(id, record.Severity, it.marks.words) || ended
 }
 
 // clear starts the cooldown of a record that its source no longer says. mu is held.

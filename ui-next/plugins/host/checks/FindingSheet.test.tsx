@@ -586,8 +586,18 @@ describe('what hides a finding', () => {
     findings.lists({ state: 'snoozed' });
     lists([row(), OTHER]);
 
-    expect(await within(sheet).findByText('Snoozed: hidden from the list.')).toBeInTheDocument();
+    expect(await within(sheet).findByText('Snoozed until it changes.')).toBeInTheDocument();
     expect(button('Show again')).toBeInTheDocument();
+  });
+
+  it('says until when a snoozed problem is hidden', async () => {
+    const { user, findings, lists } = mount();
+    const sheet = await openSheet(user);
+
+    findings.lists({ state: 'snoozed', snoozedUntil: '2026-12-31T10:00:00Z' });
+    lists([row(), OTHER]);
+
+    expect(await within(sheet).findByText(`Snoozed until ${new Date('2026-12-31T10:00:00Z').toLocaleString()}.`)).toBeInTheDocument();
   });
 });
 

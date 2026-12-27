@@ -93,6 +93,29 @@ describe('what resolved, in the Problems tool', () => {
     expect(await violationsOf(container)).toEqual([]);
   });
 
+  it('draws a cause and what resolved with it as one line that says how many, in the tool and on Home', async () => {
+    const user = userEvent.setup();
+    const { service, host, open } = world();
+    service.resolves({ rows: [resolved('a', { row: row('a', { under: 100 }) })] });
+    const tool = render(
+      <MenuHost>
+        <ProblemsTool problems={host} open={open} />
+      </MenuHost>,
+    );
+    await user.click(await screen.findByRole('button', { name: /^Resolved/ }));
+    expect(screen.getByText('100 under it')).toBeDefined();
+    // It opens nothing under it: what was under it resolved with it.
+    expect(screen.queryByRole('button', { name: /under Label a/ })).toBeNull();
+    tool.unmount();
+
+    render(
+      <MenuHost>
+        <HomeContent plugins={PLUGINS} connections={undefined} empty={false} onOpenPlugin={vi.fn()} problems={{ host, open, showProblems: vi.fn() }} />
+      </MenuHost>,
+    );
+    expect(await screen.findByText(/item a \u00b7 100 under it/)).toBeDefined();
+  });
+
   it('keeps the open list as it is without what resolved: no column of connections for those alone', async () => {
     const { service, host, open } = world();
     service.holds([row('o', { state: 'open' })]);

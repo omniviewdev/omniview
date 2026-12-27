@@ -7,7 +7,7 @@ import type { OpenSubject, Subject } from '../../../shell/panel/subject';
 import type { ModifierEvent } from '../../../shell/core/tabs';
 import { subjectOf } from '../problems/condition';
 import type { HostProblems } from '../problems/store';
-import { underIt } from '../../../shell/panel/problems/words';
+import { snoozedWords, underIt } from '../../../shell/panel/problems/words';
 import styles from './FindingDetail.module.css';
 import { useHeldDraft } from '../../../shell/useHeldDraft';
 import { FixSection, latestRun } from './FixSection';
@@ -55,7 +55,7 @@ function Banners({ snapshot, fromRow, retry }: { readonly snapshot: FindingSnaps
     }
 
     if (problem?.state === 'snoozed') {
-      notice('snoozed', 'info', 'Snoozed: hidden from the list.');
+      notice('snoozed', 'info', `${snoozedWords(problem.snoozedUntil)}.`);
     }
   }
 

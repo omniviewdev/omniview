@@ -38,6 +38,13 @@ For a window that asks for causes, a problem that has one is counted under it: t
 number of problems under it, and asks for those when it is opened. A search narrows what is under a cause as it narrows the list. Where the cause does
 not match, is snoozed, suppressed or not yours to see, the problems under it are rows of their own.
 
+Snoozing a cause also snoozes the problems under it at that moment, 1,000 at most (past that the cause alone), and the
+question says how many. Failed and stalled runs are left as rows. A problem that comes under the cause later is a row.
+One that was snoozed with its cause shows again when it says another thing, gets worse or gets a cause that none of
+them had, and all of them do when the snooze of the cause ends. Any snooze ends when its problem gets worse.
+
+What resolved together with its cause is one line, with the number that was under it.
+
 A cause that is no problem of its own, such as a thing that several problems name as missing, is found by its own words:
 its name and its kind. It is a row then also where none of the problems under it matches, and it is a `root`.
 

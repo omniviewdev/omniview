@@ -179,7 +179,7 @@ func TestASnoozeOfWhatAPluginWordedEndsWhenItSaysAnotherThing(t *testing.T) {
 func TestTheQuestionSaysWhatEndsTheSnooze(t *testing.T) {
 	until := "2000-01-01T01:00:00Z"
 	for name, one := range map[string]struct{ open, timed string }{
-		"checks":      {"until what it says changes.", "until " + until + "."},
+		"checks":      {"until what it says changes.", "until " + until + ", or until it gets worse."},
 		"alerts":      {"until what it says changes.", "until " + until + ", or until its title or severity changes."},
 		"devtools":    {"until what it says changes.", "until " + until + ", or until what it says changes."},
 		"connections": {"until it fails in another way.", "until " + until + ", or until it fails in another way."},

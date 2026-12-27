@@ -80,6 +80,7 @@ export function conditionOfRow(row: Row, sourceName: string, fixes: Fixes | unde
     label: thingLabel(row.thing?.state, named),
     source: { id: plugin === '' ? HOST_SOURCE : plugin, name: sourceName },
     state: row.stale === true ? 'not confirmed' as const : STATES[row.state],
+    ...(row.snoozedUntil === undefined ? {} : { snoozedUntil: row.snoozedUntil }),
     ...(row.cause === undefined || row.cause === null ? {} : { cause: {
       ...(row.cause.id === undefined || row.cause.id === '' ? {} : { id: row.cause.id }), name: row.cause.name, label: row.cause.label === undefined ? undefined : thingLabel(row.cause.state, row.cause.label), probable: row.cause.probable === true, part: row.cause.part === true, reason: row.cause.reason,
     } }),

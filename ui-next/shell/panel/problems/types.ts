@@ -27,6 +27,8 @@ export type Condition = {
   readonly subject: Subject | undefined;
   /** Where the problem stands when it is not simply open: clearing, silenced by a rule, snoozed, or what was seen before and cannot be confirmed now. */
   readonly state?: 'resolving' | 'suppressed' | 'snoozed' | 'not confirmed' | undefined;
+  /** Of a snoozed one, when it shows again: absent for one that does when what it says changes. */
+  readonly snoozedUntil?: string | undefined;
   /** Catalog commands offered for this problem. They never replace Open. */
   readonly fixes?: Fixes | undefined;
   /** The finding the row is of, or names: it has a sheet. */
@@ -42,6 +44,8 @@ export type Condition = {
   readonly cause?: { readonly id?: string | undefined; readonly name: string; readonly label?: string | undefined; readonly probable: boolean; readonly part: boolean; readonly reason?: string | undefined } | undefined;
   /** Of a cause that draws nothing under it, how many problems of it are rows of the list. */
   readonly inList?: number | undefined;
+  /** Of one that resolved with what was under it: how many. */
+  readonly under?: number | undefined;
   /** A row listed two steps in: under a folded row that is itself under a head. */
   readonly deep?: boolean | undefined;
   /** A row listed under its group. */

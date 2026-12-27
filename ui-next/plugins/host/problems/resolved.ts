@@ -170,8 +170,9 @@ export function createResolved(host: HostProblems): Resolved {
       const said = JSON.stringify([row, when, often, name, named]);
       let held = made.get(row.id);
       if (held?.said !== said) {
+        const under = row.under === undefined ? {} : { under: row.under };
         // What resolved has nothing to fix: its button says Details, also where its check declares a fix.
-        held = { said, row: { ...conditionOfRow(row, name, undefined, false, named), fixable: undefined, resolved: when, times: often, more: often } };
+        held = { said, row: { ...conditionOfRow(row, name, undefined, false, named), ...under, fixable: undefined, resolved: when, times: often, more: often } };
       }
 
       next.set(row.id, held);

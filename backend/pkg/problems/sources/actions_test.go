@@ -144,7 +144,8 @@ func (r *runsRig) dismiss(record sdk.Record) {
 func (r *runsRig) open() []*problems.Record {
 	var out []*problems.Record
 	for _, record := range r.list.Snapshot().Records {
-		if record.State != problems.StateResolving {
+		// One that is snoozed stays so while it clears.
+		if record.State != problems.StateResolving && record.State != problems.StateSnoozed {
 			out = append(out, record)
 		}
 	}

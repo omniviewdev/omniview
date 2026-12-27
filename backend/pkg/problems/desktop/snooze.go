@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -37,6 +39,8 @@ type snoozeArguments struct {
 	Target     string `json:"target,omitempty"`
 	Connection string `json:"connection,omitempty"`
 	Until      string `json:"until,omitempty"`
+	// Under is how many problems under this one the yes is also about.
+	Under int `json:"under,omitempty"`
 }
 
 type snooze struct{ service *Service }
@@ -100,6 +104,43 @@ func stalledRun(r *problems.Record) bool {
 	return r.Source.Name == "actions" && r.Class == "action.stuck"
 }
 
+// under are the problems that are hidden with a cause: those that the list draws under it. A run is what a person did
+// and is no sign of the cause: it stays a row.
+func (s snooze) under(of *problems.Record) []*problems.Record {
+	below := problems.Below(s.service.config.Registry.Snapshot(), AccessOf(s.service.config.Host).Record, of)
+	return slices.DeleteFunc(below, func(r *problems.Record) bool { return r.Source.Name == runsSource })
+}
+
+// sameProblems says that two lists are of one set of records.
+func sameProblems(a, b []*problems.Record) bool {
+	return slices.EqualFunc(a, b, func(x, y *problems.Record) bool { return x.Source == y.Source && x.Key == y.Key })
+}
+
+// problemCount is a number of problems, in words.
+func problemCount(n int) string {
+	if n == 1 {
+		return "1 problem"
+	}
+	return strconv.Itoa(n) + " problems"
+}
+
+// words is the question of the yes: what is hidden or shown again, how far, and until when.
+func words(what, thing string, r *problems.Record, until time.Time, tied bool, under int) string {
+	if under == 0 || under > problems.MaxMuted {
+		message := fmt.Sprintf("%s: this one %s is hidden %s.", what, thing, ends(r, until, tied))
+		if under > 0 {
+			message += " The " + problemCount(under) + " under it are not hidden."
+		}
+		return message
+	}
+	verb := "is"
+	if under > 1 {
+		verb = "are"
+	}
+	return fmt.Sprintf("%s: this %s and the %s under it %s hidden %s. One under it that says another thing or gets worse shows again.",
+		what, thing, problemCount(under), verb, ends(r, until, tied))
+}
+
 // ends says in the question what ends the snooze: what the list compares it with, its time, or both.
 func ends(r *problems.Record, until time.Time, tied bool) string {
 	change := "what it says changes"
@@ -115,7 +156,7 @@ func ends(r *problems.Record, until time.Time, tied bool) string {
 	case until.IsZero():
 		return "until " + change
 	case !tied:
-		return "until " + until.Format(time.RFC3339)
+		return "until " + until.Format(time.RFC3339) + ", or until it gets worse"
 	}
 	return "until " + until.Format(time.RFC3339) + ", or until " + change
 }
@@ -176,9 +217,20 @@ func (s snooze) Prepare(_ context.Context, encoded []byte) (actions.HubCall, err
 	r := seen.Record
 	subject, kind := about(r)
 	connection := shown(r.Subject.Connection)
+	var under []*problems.Record
+	var muted int
+	if in.Clear {
+		muted = s.service.config.Registry.MutedWith(r.Source, r.Key)
+	} else {
+		under = s.under(r)
+		muted = len(under)
+		if muted > problems.MaxMuted {
+			muted = 0
+		}
+	}
 	arguments := snoozeArguments{
 		Problem: clean(r.Title), Severity: string(r.Severity), Check: clean(r.Label), Source: clean(r.SourceName),
-		Target: clean(r.TargetName), Connection: connection, Until: "",
+		Target: clean(r.TargetName), Connection: connection, Until: "", Under: muted,
 	}
 	// The label is quoted: it is what a source wrote, within a sentence of the host's.
 	what := shown(r.Label)
@@ -208,14 +260,19 @@ func (s snooze) Prepare(_ context.Context, encoded []byte) (actions.HubCall, err
 		thing = noun
 	}
 	tied := author != "" || failedConnection(r) || stalledRun(r)
-	message := what + ": this one " + thing + " is hidden " + ends(r, time.Time{}, tied) + "."
+	if !until.IsZero() {
+		arguments.Until = until.Format(time.RFC3339)
+	}
+	var message string
 	switch {
 	case in.Clear:
 		title = "Show this " + noun + " again?"
 		message = what + ": the snooze of this one " + thing + " ends now."
-	case !until.IsZero():
-		arguments.Until = until.Format(time.RFC3339)
-		message = fmt.Sprintf("%s: this one %s is hidden %s.", what, thing, ends(r, until, tied))
+		if muted > 0 {
+			message = what + ": the snooze of this " + thing + " and of the " + problemCount(muted) + " under it ends now."
+		}
+	default:
+		message = words(what, thing, r, until, tied, len(under))
 	}
 	details, err := json.Marshal(arguments)
 	if err != nil {
@@ -234,8 +291,16 @@ func (s snooze) Prepare(_ context.Context, encoded []byte) (actions.HubCall, err
 			if in.Clear {
 				written = s.service.config.Registry.UnsnoozeSeen(seen)
 			} else {
+				// The yes is to what is under it as it was said: with another number of them it is asked again.
+				now := s.under(r)
+				switch {
+				case len(under) > problems.MaxMuted && len(now) > problems.MaxMuted:
+					now = nil
+				case !sameProblems(under, now):
+					return actions.ErrNothingWritten
+				}
 				// What another words it words as it likes: its row is hidden only while it says what was asked about.
-				written = s.service.config.Registry.SnoozeSeen(seen, until, tied)
+				written = s.service.config.Registry.SnoozeSeen(seen, until, tied, now...)
 			}
 			if errors.Is(written, problems.ErrNoRecord) || errors.Is(written, problems.ErrChanged) {
 				return actions.ErrNothingWritten

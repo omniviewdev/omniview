@@ -94,8 +94,7 @@ func (r *Registry) forget(of removal, matches func(snooze) bool) error {
 		r.unlink(of)
 		for id, held := range r.snoozes {
 			if matches(held) {
-				delete(r.snoozes, id)
-				r.moved[id] = true
+				r.drop(id)
 			}
 		}
 		return true

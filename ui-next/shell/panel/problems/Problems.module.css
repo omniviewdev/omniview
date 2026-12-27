@@ -102,6 +102,16 @@
     color: var(--ov-fg-muted);
   }
 
+  /* Of one that resolved, how many were under it gives way before the word does, and the time stays whole. */
+  .under {
+    color: var(--ov-fg-muted);
+    flex: 0 100 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .more {
     flex: 0 1000 auto;
     min-inline-size: 0;
