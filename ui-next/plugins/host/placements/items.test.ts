@@ -40,6 +40,8 @@ async function until(done: () => boolean, what: string): Promise<void> {
   const signal = testSignal;
   while (!done()) {
     if (signal.aborted) {
+      // Vitest has already failed the test with its timeout, which names nothing, and drops what is thrown now: what was waited for is written out.
+      process.stderr.write(`never: ${what}\n`);
       throw new Error(`never: ${what}`);
     }
 
