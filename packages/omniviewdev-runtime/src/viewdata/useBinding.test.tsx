@@ -1137,6 +1137,7 @@ describe('what a contributed view reads of the plugin whose page it is on', () =
   });
 
   it.each([
+    // The same code as the host's end of a lending: one for a plugin to compare.
     ['GRANT_DENIED', 'denied', 'not_lent'],
     ['OWNER_UNAVAILABLE', 'unavailable', 'not_running'],
     ['FORBIDDEN', 'denied', undefined],
@@ -1146,6 +1147,7 @@ describe('what a contributed view reads of the plugin whose page it is on', () =
 
     await waitFor(() => { expect(view.result.current.state.phase).toBe(phase); });
     expect(view.result.current.state.error?.reason).toBe(reason);
+    expect(view.result.current.state.error?.code).toBe(code);
     expect(view.result.current.state.error?.message).not.toContain('plugin’s');
     expect(view.result.current.state.error?.message).not.toContain('words of a plugin');
   });

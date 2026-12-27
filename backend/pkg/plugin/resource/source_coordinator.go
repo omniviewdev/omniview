@@ -1262,6 +1262,10 @@ func (sc *sourceCoordinator) publishViewLocked(interest *sourceInterest, request
 	cursor := rand.Text()
 	v.cursors.Current = cursor
 	sc.views[id] = v
+	if v.lent != nil {
+		// A catalog that came between the view's first read of the schema and here found no view to tell (`recheckLent`).
+		v.lent.moved.Add(1)
+	}
 	if sc.viewInterests == nil {
 		sc.viewInterests = make(map[string]*sourceInterest)
 	}

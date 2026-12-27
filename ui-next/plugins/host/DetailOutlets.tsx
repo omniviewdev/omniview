@@ -47,7 +47,7 @@ function useViewReads(graphOf: Graphs['page'], contributor: string | undefined, 
   return useMemo(() => (contributor === undefined ? undefined : viewReads(graphOf, contributor, subject, shown)), [graphOf, contributor, subject, shown]);
 }
 
-/** The resource of the page, as a view of a contributor reads what the page's plugin lends it: the same object for as long as `subject` (as text) is the same. */
+/** What a view of a contributor reads the graph through on the page: rooted at the page's resource where the page has one (`subject`, as text). */
 function viewReads(graphOf: Graphs['page'], contributor: string, subject: string | undefined, shown: (() => boolean) | undefined) {
   if (subject === undefined) {
     return { graph: graphOf(contributor) };
