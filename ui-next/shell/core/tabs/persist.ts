@@ -13,10 +13,8 @@ import { LIMITS, STATE_VERSION, type Contributions, type KeepAlive, type Persist
 /** One step of a migration: a document of version N to a document of version N + 1. Pure, and it must say its new version. */
 export type Migration = (value: Record<string, unknown>) => Record<string, unknown>;
 
-/** Version 2 adds tagged locations. The version 1 ordinary page representation is unchanged. */
-export const MIGRATIONS: Readonly<Record<number, Migration>> = Object.freeze({
-  1: (value: Record<string, unknown>) => ({ ...value, version: 2 }),
-});
+/** The steps from older versions of the tab document, keyed by the version they start from. No release wrote one before the current version. */
+export const MIGRATIONS: Readonly<Record<number, Migration>> = Object.freeze({});
 
 export type MigrateOptions = {
   readonly current?: number | undefined;
@@ -134,8 +132,8 @@ export function restoreTabs(raw: unknown, options: RestoreOptions): RestoreResul
 
   const wanted = migrated.value.active;
   const selected = kept.find((tab) => tab.id === wanted);
-  // Version 2 can save a background-only window. When a selected tab is corrupt, never promote a background mount to issue demand on restore.
-  const noSelection = wanted === null && isPlainObject(raw) && raw.version === STATE_VERSION;
+  // A background-only window can be saved. When a selected tab is corrupt, never promote a background mount to issue demand on restore.
+  const noSelection = wanted === null;
   const active = selected?.id ?? (noSelection ? null : (kept.find((tab) => tab.location.route.kind === undefined)?.id ?? null));
   if (typeof wanted === 'string' && active !== wanted) {
     problems.push('the tab on screen is not one of the tabs');

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkInvariants, createPanelStore, RESTORED_CAUSE, type PanelStore } from '../core/panel';
 import { createTabsStore, STATE_VERSION as TABS_VERSION, type TabsStore } from '../core/tabs';
 import { cloudPage, FIXTURE_PLUGINS, makeWorld, stackPage, type World } from '../core/tabs/testing';
-import { createRailChoice, loadSession, MIGRATIONS, QUARANTINE_PREFIX, SESSION_VERSION, withoutTabs, type Lifecycle, type LoadedSession, type RailChoice, type Restored, type SessionOptions, type SessionStorage } from './index';
+import { createRailChoice, loadSession, QUARANTINE_PREFIX, SESSION_VERSION, withoutTabs, type Lifecycle, type LoadedSession, type RailChoice, type Restored, type SessionOptions, type SessionStorage } from './index';
 import { flag, memoryStorage, type Flag, type Memory } from './testing';
 
 // The session: loaded before the window draws, restored into the two models, saved one burst at a time, and never the reason the window does not start. The cases are the ones the assignment of
@@ -150,22 +150,6 @@ describe('a window that is saved and comes back', () => {
     second.screenReader.set(false);
     await settle();
     expect(JSON.parse(memory.writes[1] ?? '')).toMatchObject({ terminalScreenReader: false });
-  });
-
-  it('brings a session saved by the first release (version 1, no screen reader choice) back with the mode off, and writes the current version from the next change on', async () => {
-    const memory = memoryStorage(JSON.stringify({ version: 1, tabs: { version: 1, active: null, tabs: [] }, rail: 'cloud', panel: { version: 1, open: true, height: 301, tool: 'logs', active: {}, sessions: [] } }));
-    const { log, messages } = notes();
-    const life = live(await loadSession(memory.storage, optionsOf(log)));
-    expect(life.restored).toMatchObject({ rail: 'cloud', terminalScreenReader: false });
-    expect(life.screenReader.getSnapshot()).toBe(false);
-    expect(messages()).toEqual([]);
-    expect(memory.kept.size).toBe(0);
-    await settle(1000);
-    expect(memory.writes).toEqual([]);
-
-    life.screenReader.set(true);
-    await settle();
-    expect(JSON.parse(memory.writes[0] ?? '')).toMatchObject({ version: SESSION_VERSION, rail: 'cloud', terminalScreenReader: true });
   });
 
   it('writes one document for a burst of changes of the tabs, the panel and the rail, 400 ms after the last, and nothing for a change that comes back', async () => {
@@ -423,8 +407,8 @@ describe('a session that cannot be used is kept aside and the window starts empt
   const unusable: ReadonlyArray<readonly [string, string, string]> = [
     ['is not JSON', '{"version":1,"tabs":', 'unreadable'],
     ['is not a document', '"just words"', 'unreadable'],
-    ['has no version', JSON.stringify({ tabs: { version: 1, tabs: [] } }), 'unreadable'],
-    ['was saved by a newer version', JSON.stringify({ version: SESSION_VERSION + 1, tabs: { version: 1, active: null, tabs: [] }, rail: 'cloud', panel: { version: 1 } }), 'foreign-version'],
+    ['has no version', JSON.stringify({ tabs: { version: TABS_VERSION, tabs: [] } }), 'unreadable'],
+    ['was saved by a newer version', JSON.stringify({ version: SESSION_VERSION + 1, tabs: { version: TABS_VERSION, active: null, tabs: [] }, rail: 'cloud', panel: { version: 1 } }), 'foreign-version'],
   ];
 
   it.each(unusable)('a session that %s', async (_name, text, reason) => {
@@ -490,7 +474,7 @@ describe('a session that cannot be used is kept aside and the window starts empt
   });
 
   it('keeps the text aside when tabs were listed and none can be read, and not when the list is empty', async () => {
-    const damaged = JSON.stringify({ version: SESSION_VERSION, tabs: { version: 1, active: 'a', tabs: [{ id: 'a', route: 5 }, 'junk'] }, rail: null, panel: { version: 1 } });
+    const damaged = JSON.stringify({ version: SESSION_VERSION, tabs: { version: TABS_VERSION, active: 'a', tabs: [{ id: 'a', route: 5 }, 'junk'] }, rail: null, panel: { version: 1 } });
     const memory = memoryStorage(damaged);
     live(await loadSession(memory.storage, optionsOf(notes().log)));
     await settle(0);
@@ -502,7 +486,7 @@ describe('a session that cannot be used is kept aside and the window starts empt
     const route = { plugin: 'cloud', contribution: 'instances', params: {} };
     const text = JSON.stringify({
       version: SESSION_VERSION,
-      tabs: { version: 1, active: 'b', tabs: [{ id: 'a', route }, { id: 'broken', route: 5 }, { id: 'b', route: { ...route, contribution: 'buckets' } }] },
+      tabs: { version: TABS_VERSION, active: 'b', tabs: [{ id: 'a', route }, { id: 'broken', route: 5 }, { id: 'b', route: { ...route, contribution: 'buckets' } }] },
       rail: null,
       panel: { version: 1 },
     });
@@ -568,7 +552,7 @@ describe('a place that cannot be read', () => {
     await settle(1);
     const loaded = await loading;
     const life = live(loaded);
-    slow.release(JSON.stringify({ version: SESSION_VERSION, tabs: { version: 1, active: null, tabs: [] }, rail: 'cloud', panel: { version: 1 } }));
+    slow.release(JSON.stringify({ version: SESSION_VERSION, tabs: { version: TABS_VERSION, active: null, tabs: [] }, rail: 'cloud', panel: { version: 1 } }));
     life.tabs.open(cloudPage('instances'));
     await settle(2000);
     expect(life.restored).toEqual({ tabs: undefined, panel: undefined, rail: undefined, terminalScreenReader: false });
@@ -579,15 +563,14 @@ describe('a place that cannot be read', () => {
 
 describe('a session of an older version', () => {
   it('is migrated before it is read, and is saved at the version this build writes', async () => {
-    // Version 0 of the wrapper held the rail's choice under `railPlugin`; the step from version 1 is the real one, which adds the Terminal's screen reader choice, off.
-    const old = JSON.stringify({ version: 0, tabs: { version: 1, active: null, tabs: [] }, railPlugin: 'stack', panel: { version: 1 } });
+    // An invented history: version 1 of the wrapper held the rail's choice under `railPlugin`.
+    const old = JSON.stringify({ version: 1, tabs: { version: TABS_VERSION, active: null, tabs: [] }, railPlugin: 'stack', panel: { version: 1 } });
     const memory = memoryStorage(old);
     const steps = {
-      0: (value: Record<string, unknown>) => {
+      1: (value: Record<string, unknown>) => {
         const { railPlugin, ...rest } = value;
-        return { ...rest, version: 1, rail: railPlugin };
+        return { ...rest, version: SESSION_VERSION, rail: railPlugin };
       },
-      ...MIGRATIONS,
     };
     const { log, messages } = notes();
     const life = live(await loadSession(memory.storage, optionsOf(log, { steps })));

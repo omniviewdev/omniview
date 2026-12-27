@@ -279,9 +279,9 @@ describe('the host-only mounted location', () => {
     expect(tab(receiver, id).pageState).toBeNull();
   });
 
-  it('keeps legacy ordinary histories and repairs malformed tagged entries without treating them as pages', () => {
+  it('keeps ordinary histories and repairs malformed tagged entries without treating them as pages', () => {
     const { contributions } = fixture();
-    const old = { version: 1, active: 'old', tabs: [{ id: 'old', route: detail, history: { entries: [list, detail], index: 1 } }] };
+    const old = { version: STATE_VERSION, active: 'old', tabs: [{ id: 'old', route: detail, history: { entries: [list, detail], index: 1 } }] };
     expect(restored(old, contributions).state.tabs.old?.history).toEqual(old.tabs[0]?.history);
     const bad = { ...view, contribution: 'home', params: { connection: 'guessed' } };
     const read = restored({ version: STATE_VERSION, active: 'a', tabs: [

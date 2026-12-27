@@ -157,7 +157,7 @@ describe('a window restored from a session that holds connection keys', () => {
     };
   };
 
-  const saved = (): string => JSON.stringify({ version: SESSION_VERSION, tabs: { version: 1, active: 't1', tabs: [keyedTab('t1', 'widgets', 'Widgets'), keyedTab('t2', 'gadgets', 'Gadgets')] }, rail: null, panel: { version: 1 } });
+  const saved = (): string => JSON.stringify({ version: SESSION_VERSION, tabs: { version: 2, active: 't1', tabs: [keyedTab('t1', 'widgets', 'Widgets'), keyedTab('t2', 'gadgets', 'Gadgets')] }, rail: null, panel: { version: 1 } });
   const restoredFrom = (text: string) => openSession(memoryStorage(text).storage, text, { log: vi.fn(), now: () => 1_700_000_000_000 });
 
   it('draws no key while the plugin is loading: the tabs are drawn as they were left, without the key a build before the names saved in them', () => {
@@ -183,7 +183,7 @@ describe('a window restored from a session that holds connection keys', () => {
   it('keeps the name a session saved with the names: drawn while the plugin loads, with no page drawn yet', () => {
     const route = { plugin: 'acme', contribution: 'widgets', params: { connection: KEY } };
     const tab = { ...keyedTab('t1', 'widgets', 'Widgets'), face: { title: 'Widgets', icon: 'box', scope: { id: KEY, label: NAME }, path: [{ label: 'Acme' }, { label: NAME }, { label: 'Widgets' }], facets: [NAME], pluginName: 'Acme', singleton: false, identity: 'key' }, route, history: { entries: [route], index: 0 } };
-    const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: 1, active: 't1', tabs: [tab] }, rail: null, panel: { version: 1 } });
+    const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: 2, active: 't1', tabs: [tab] }, rail: null, panel: { version: 1 } });
     mount([entryLoading()], { session: restoredFrom(text) });
 
     expect(tabs()[0]?.getAttribute('aria-label') ?? '').toContain(NAME);
@@ -201,7 +201,7 @@ describe('a window restored from a session that holds connection keys', () => {
     const entry = { ...entryReady(), contribution: acme({ pages: { ...acme().pages, widgets: widgetPage('Widgets', named), sprocket: quiet } }) };
     const text = JSON.stringify({
       version: SESSION_VERSION,
-      tabs: { version: 1, active: 't1', tabs: [keyedTab('t1', 'widgets', 'Widgets'), keyedTab('t2', 'sprocket', 'alpha · Sprocket', { name: 'alpha' })] },
+      tabs: { version: 2, active: 't1', tabs: [keyedTab('t1', 'widgets', 'Widgets'), keyedTab('t2', 'sprocket', 'alpha · Sprocket', { name: 'alpha' })] },
       rail: null,
       panel: { version: 1 },
     });
@@ -283,7 +283,7 @@ describe('a connection the host\'s list names', () => {
   const session = () => {
     const text = JSON.stringify({
       version: SESSION_VERSION,
-      tabs: { version: 1, active: 't1', tabs: [savedTab('t1', 'widgets', 'Widgets'), savedTab('t2', 'gadgets', 'Gadgets'), savedTab('t3', 'sprocket', 'alpha · Sprocket', { name: 'alpha' })] },
+      tabs: { version: 2, active: 't1', tabs: [savedTab('t1', 'widgets', 'Widgets'), savedTab('t2', 'gadgets', 'Gadgets'), savedTab('t3', 'sprocket', 'alpha · Sprocket', { name: 'alpha' })] },
       rail: null,
       panel: { version: 1 },
     });
@@ -368,7 +368,7 @@ describe('a page about a connection of its plugin', () => {
   };
 
   it('keeps what the saved tabs said while the host has not read the connections, and says the name the list gives once it has', async () => {
-    const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: 1, active: 't1', tabs: [savedTab('t1', KEY, NAME), savedTab('t2', SOUTH_KEY, 'south')] }, rail: null, panel: { version: 1 } });
+    const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: 2, active: 't1', tabs: [savedTab('t1', KEY, NAME), savedTab('t2', SOUTH_KEY, 'south')] }, rail: null, panel: { version: 1 } });
     const read = Promise.withResolvers<Record<string, StateRecord[]>>();
     const connections: ConnectionsApi = { ...unusedVerbs, states: async () => read.promise, start: async () => Promise.resolve({ status: 'CONNECTED' }), onStatus: () => () => undefined, onSync: () => () => undefined };
     mount([{ ...entryReady(), contribution: acme({ pages: { ...acme().pages, about } }) }], { session: openSession(memoryStorage(text).storage, text, { log: vi.fn(), now: () => 1_700_000_000_000 }), connections });
