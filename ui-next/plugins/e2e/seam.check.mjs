@@ -15912,18 +15912,21 @@ async function checkExtensions(browser, engine, binary, work) {
     await page.evaluate(() => {
       const lost = [];
       Reflect.set(window, '__tabLost', lost);
-      new MutationObserver(() => {
+      const watch = new MutationObserver(() => {
         const tab = [...document.querySelectorAll('[role="tablist"][aria-label="Item sections"] [role="tab"]')].find((each) => each.textContent.includes('Peer item'));
         if (tab?.getAttribute('aria-selected') !== 'true') lost.push(tab === undefined ? 'not listed' : 'not chosen');
-      }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+      });
+      watch.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+      Reflect.set(window, '__tabWatch', watch);
     });
     await install(pair.archives.first, 'the first archive, an update under a tab at a point of the host');
-    // The new build at the tab, or the tab lost: then the assertion below says so.
-    const itemSettled = async () => waitUntil('the new build at the chosen tab, or the tab lost', async () => (await itemDrawn('one').count()) > 0 || (await page.evaluate(() => Reflect.get(window, '__tabLost').length)) > 0, 30_000);
+    // The new build drawn at the tab, or the tab lost: then the assertion below says so. A reload draws the same build again, so what was drawn before it is marked, and is not what is waited for.
+    const itemSettled = async () => waitUntil('the new build at the chosen tab, or the tab lost', async () => ((await page.locator('[data-before-reload]').count()) === 0 && (await itemDrawn('one').count()) > 0) || (await page.evaluate(() => Reflect.get(window, '__tabLost').length)) > 0, 30_000);
     await itemSettled();
-    const beforeReload = await issue(PEER, 'the update under the host tab');
+    await issue(PEER, 'the update under the host tab');
+    await itemDrawn('one').evaluateAll((drawnOnes) => drawnOnes.forEach((element) => element.setAttribute('data-before-reload', '')));
     await callBound(host.base, PLUGIN_SERVICE, 'ReloadPlugin', PEER);
-    await waitUntil('the reload to be read by the host', async () => (await readable(beforeReload)) === false, 30_000);
+    await issue(PEER, 'the reload under the host tab');
     await itemSettled();
     await asserting(
       'hosted-tab-held',
@@ -15931,6 +15934,7 @@ async function checkExtensions(browser, engine, binary, work) {
       async () => page.evaluate(() => Reflect.get(window, '__tabLost').pop()),
       async () => assert.deepEqual([await page.evaluate(() => [...new Set(Reflect.get(window, '__tabLost'))]), await itemTab.getAttribute('aria-selected')], [[], 'true'], `${engine}: a tab at a point of the host on a real object's page stays the chosen one over an update and a reload of its plugin`),
     );
+    await page.evaluate(() => Reflect.get(window, '__tabWatch').disconnect());
     await install(pair.archives.second, 'the second archive again, after the host tab');
     await itemDrawn('two').waitFor({ timeout: 30_000 });
     // Back to the list, and to the thing the check was on.
