@@ -4274,7 +4274,8 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
   const chip = (target, name) => target.getByRole('button', { name: `Connection: ${name}`, exact: true });
   const focused = async (target) => target.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName ?? '');
   // A choice of another connection made in the top row leads to a page, and a page that comes on screen takes the focus from the top row (`usePageEntry`): it is in the island, on the page's selected view tab, and not lost.
-  const onPage = async (target) => target.evaluate(() => (document.activeElement?.closest('[data-shell-region="island"]') ? `${document.activeElement.getAttribute('role')}: ${document.activeElement.textContent}` : ''));
+  /** Where the focus is on the page: the name of the Overview's scroll area when the focus is on it, which is the keyboard entry of a page that draws no strip (one tab is nothing to choose between). */
+  const onOverview = async (target) => target.evaluate(() => (document.activeElement?.matches('[data-shell-region="island"] [data-ov-part="view-frame-body"]') ? document.activeElement.getAttribute('aria-label') : document.activeElement?.tagName ?? ''));
   /**
    * Every row Home draws, as a person reads it, in the order of the NAMES whatever section a row is in (Recent takes the connections used last, most recent first, and the connections section the rest: where a row is does not say which
    * connection it is): the name, the word of the state at the end, the second line, and whether a start is under way. A row's second line is the plugin's description of the connection, or, when a start failed, the host's reason, which takes
@@ -4713,13 +4714,13 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     await picker(page).waitFor({ state: 'detached', timeout: 30_000 });
     await chip(page, 'south').waitFor({ timeout: 30_000 });
     await page.locator('[data-shell-region="island"] tbody tr').nth(2).waitFor({ timeout: 30_000 });
-    await waitUntil('the focus to be on the page', async () => (await onPage(page)) === 'tab: Overview', 5_000).catch(() => undefined);
+    await waitUntil('the focus to be on the page', async () => (await onOverview(page)) === 'Overview content', 5_000).catch(() => undefined);
     await asserting(
       'chip-focus',
       async () => page.evaluate(() => document.activeElement?.blur()),
-      async () => page.locator('[data-shell-region="island"] [role="tab"][aria-selected="true"]').filter({ visible: true }).focus(),
+      async () => page.locator('[data-shell-region="island"] [data-ov-part="view-frame-body"]').filter({ visible: true }).focus(),
       async () => {
-        assert.equal(await onPage(page), 'tab: Overview', `${engine}: the picker closes and the focus is on the page of the connection that was chosen, on its selected view`);
+        assert.equal(await onOverview(page), 'Overview content', `${engine}: the picker closes and the focus is on the page of the connection that was chosen, on its selected view`);
       },
     );
     assert.deepEqual(await itemsShown(page), southRows, `${engine}: the rows of the tab are south's`);
@@ -4954,7 +4955,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     assert.deepEqual(await keysDrawn(landed), [], `${engine}: the key of a connection is in nothing the overview draws: no text, no accessible name, no tooltip`);
     assert.deepEqual(await crumbsOf(landed), ['Seam Connections', 'north'], `${engine}: the footer path is the plugin and the connection, by name`);
     assert.equal(await landed.locator('[data-detail-part="header"] nav').count(), 0, `${engine}: the overview header does not repeat the footer path`);
-    assert.deepEqual(await landed.getByRole('tablist', { name: 'Overview sections' }).getByRole('tab').allTextContents(), ['Overview'], `${engine}: the page's own strip is the one tab the plugin declared`);
+    assert.equal(await landed.getByRole('tablist', { name: 'Overview sections' }).count(), 0, `${engine}: the plugin declares one tab, which is nothing to choose between: the overview draws no strip`);
     await asserting(
       'overview-sidebar',
       async () => plant(landed, '[role="tree"]', '<div role="treeitem" aria-selected="true" aria-label="Items" data-decoy></div>'),
@@ -5314,8 +5315,8 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     await picker(fourth).waitFor({ state: 'detached', timeout: 30_000 });
     await chip(fourth, 'south').waitFor({ timeout: 30_000 });
     await fourth.locator('[data-shell-region="island"] tbody tr').nth(2).waitFor({ timeout: 30_000 });
-    await waitUntil('the focus to be on the page', async () => (await onPage(fourth)) === 'tab: Overview', 5_000).catch(() => undefined);
-    assert.equal(await onPage(fourth), 'tab: Overview', `${engine}: the start that works closes the picker with the focus on the page of the connection that was chosen`);
+    await waitUntil('the focus to be on the page', async () => (await onOverview(fourth)) === 'Overview content', 5_000).catch(() => undefined);
+    assert.equal(await onOverview(fourth), 'Overview content', `${engine}: the start that works closes the picker with the focus on the page of the connection that was chosen`);
     assert.deepEqual(await itemsShown(fourth), southRows, `${engine}: and the tab went to south`);
     assert.deepEqual(await readiness(), { north: 'CONNECTED', south: 'CONNECTED' }, `${engine}: the host says both are connected`);
     await strip(fourth).getByRole('tab', { name: 'Home', exact: true }).click();
