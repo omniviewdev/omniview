@@ -3,7 +3,7 @@ import { Count, PanelBody, SectionCard, Text, type PanelRead } from '@omniviewde
 type Limit = { readonly name: string; readonly used: number; readonly limit: number };
 
 // Fixed reads in place of the runtime's: one that has data, and one that was refused.
-const READY: PanelRead<readonly Limit[]> = { data: [{ name: 'CPU', used: 12, limit: 100 }], state: { phase: 'ready', coverage: 'complete', asOf: '2026-12-27T14:02:00Z' } };
+const READY: PanelRead<readonly Limit[]> = { data: [{ name: 'CPU', used: 12, limit: 100 }], state: { phase: 'ready', freshness: 'live', coverage: 'complete', asOf: '2026-12-27T14:02:00Z' } };
 const DENIED: PanelRead<readonly Limit[] | undefined> = { data: undefined, state: { phase: 'denied', error: { message: 'You may not read NodePools.' } } };
 
 /** A panel of a fixed height over a read: the content once there is data, a dash and what there is none of, or the picture of why there is nothing. */

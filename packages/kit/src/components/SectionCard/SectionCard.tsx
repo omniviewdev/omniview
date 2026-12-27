@@ -1,7 +1,8 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import commandStyles from '../../shared/command.module.css';
-import { PanelFrameContext } from '../../shared/panelFrame';
+import { PanelFrameContext, type PanelNote } from '../../shared/panelFrame';
+import { Button } from '../Button';
 import { Count } from '../Count';
 import type { FacetVisual } from '../FacetLabel';
 import { useExpanded, type ExpandState } from '../Disclosure/useExpanded';
@@ -95,7 +96,8 @@ export function SectionCard({ title, level = 2, count, meta, actions, pad, colla
   const by = mark !== undefined && meta !== undefined && meta !== '' ? meta : undefined;
   const whose = by === undefined ? '' : `, from ${by}`;
   // What a body of a fixed height says of its data in the lane (`PanelBody`).
-  const [note, setNote] = useState<string>();
+  const [note, setNote] = useState<PanelNote>();
+  const said = hasBody ? note : undefined;
   const frame = useMemo(() => ({ title, by, note: setNote }), [title, by]);
   return (
     <div {...dataAttributes(rest)} className={styles.root} data-ov-part="section-card">
@@ -115,14 +117,17 @@ export function SectionCard({ title, level = 2, count, meta, actions, pad, colla
               {meta}
             </span>
           ) : null}
-          {note === undefined || !hasBody ? null : (
+          {said === undefined ? null : (
             <span className={styles.meta} data-ov-part="note">
-              {note}
+              {said.text}
             </span>
           )}
         </Line>
-        {drawn(actions) || collapse !== undefined ? (
+        {drawn(actions) || collapse !== undefined || said?.retry !== undefined ? (
           <div className={styles.actions} data-ov-part="actions">
+            {said?.retry === undefined ? null : (
+              <Button size="row" variant="ghost" onClick={said.retry}>Retry</Button>
+            )}
             {actions}
             {collapse === undefined ? null : (
               <button

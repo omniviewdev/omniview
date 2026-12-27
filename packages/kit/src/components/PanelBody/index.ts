@@ -1,2 +1,2 @@
-export { PanelBody } from './PanelBody';
-export type { PanelBodiesProps, PanelBodyProps, PanelLinked, PanelRead, PanelSource } from './PanelBody';
+export { PanelBody, absent, notKnown } from './PanelBody';
+export type { PanelBodiesProps, PanelBodyProps, PanelRead, PanelReadState, Selected } from './PanelBody';
