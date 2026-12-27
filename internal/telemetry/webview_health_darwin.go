@@ -10,11 +10,11 @@ import (
 )
 
 // WatchWindow records the end of window's WebKit content process and reloads the window. Call
-// it for every window, as the window is made; called is what a dialog calls it. ended lets go of what the page held. Wails has asked
+// it for every window, as the window is made; called says what a dialog calls it. ended lets go of what the page held. Wails has asked
 // for a reload already by then; the one after ended, which comes even if ended panics, makes sure
 // that no page goes on which ended could have taken something from. So a crash loop reloads here too,
 // and asks besides, unless the window is not on screen.
-func (w *WebviewHealth) WatchWindow(window application.Window, called string, ended func(application.Window)) {
+func (w *WebviewHealth) WatchWindow(window application.Window, called func() string, ended func(application.Window)) {
 	if w == nil {
 		return
 	}
@@ -28,7 +28,7 @@ func (w *WebviewHealth) WatchWindow(window application.Window, called string, en
 			func() { ended(window) }, window.Reload, func() {
 				window.Reload()
 				if window.IsVisible() {
-					askToReload(window, called, window.Reload)
+					askToReload(window, called(), window.Reload)
 				}
 			})
 	})

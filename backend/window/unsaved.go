@@ -2,6 +2,7 @@ package window
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,8 +27,9 @@ const (
 	maxUnsavedTitle  = 256
 )
 
-// Called is what a person is told the window of this name is, at the start of a sentence.
-func Called(name string) string {
+// Called is what a person is told the window of this name is, at the start of a sentence. A window that has no name of its
+// own is told by the title of its tab in front, as far as the window has saved it.
+func Called(s *Service, name string) string {
 	switch name {
 	case MainWindowName:
 		return "Omniview’s main window"
@@ -36,7 +38,50 @@ func Called(name string) string {
 	case ReportWindowName:
 		return "The report window"
 	}
+	s.mu.Lock()
+	var saved string
+	if entry, ok := s.registry.get(name); ok {
+		saved = entry.states[sessionSlot]
+	}
+	s.mu.Unlock()
+	if title := frontTitle(saved); title != "" {
+		return "The window with “" + title + "”"
+	}
 	return "Another Omniview window"
+}
+
+// sessionSlot is the slot of a window that holds its session (ui-next, shell/session).
+const sessionSlot = "session"
+
+// maxCalledTitle is the most characters of a tab's title that name its window.
+const maxCalledTitle = 60
+
+// frontTitle is the title of the tab on screen in a saved session, or nothing when the session does not say one.
+func frontTitle(session string) string {
+	var saved struct {
+		Tabs struct {
+			Active string `json:"active"`
+			Tabs   []struct {
+				ID   string `json:"id"`
+				Face struct {
+					Title string `json:"title"`
+				} `json:"face"`
+			} `json:"tabs"`
+		} `json:"tabs"`
+	}
+	if json.Unmarshal([]byte(session), &saved) != nil {
+		return ""
+	}
+	for _, tab := range saved.Tabs.Tabs {
+		if tab.ID != saved.Tabs.Active {
+			continue
+		}
+		if title := []rune(tab.Face.Title); len(title) > maxCalledTitle {
+			return string(title[:maxCalledTitle]) + "…"
+		}
+		return tab.Face.Title
+	}
+	return ""
 }
 
 // UnsavedNames names what these tabs held in one line, those with no title counted: "Unsaved: web, api and 2 more".

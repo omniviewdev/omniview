@@ -13,9 +13,9 @@ import (
 )
 
 // WatchWindow records the end of window's WebKitGTK web process and loads its page again (PageProcessEnded). Call it for
-// every window, as the window is made; called is what a dialog calls it. ended lets go of what the page held. Wails 3.1
+// every window, as the window is made; called says what a dialog calls it. ended lets go of what the page held. Wails 3.1
 // does not pass the signal on, so it is taken from the window's view, which there is one of from the first load on.
-func (w *WebviewHealth) WatchWindow(window application.Window, called string, ended func(application.Window)) {
+func (w *WebviewHealth) WatchWindow(window application.Window, called func() string, ended func(application.Window)) {
 	if w == nil {
 		return
 	}
@@ -26,7 +26,7 @@ func (w *WebviewHealth) WatchWindow(window application.Window, called string, en
 	page := &deadPage{
 		owed:  false,
 		shown: func() bool { v := view(); return v != nil && webkitgtk.OnScreen(v) },
-		ask:   func(reload func()) { askToReload(window, called, reload) },
+		ask:   func(reload func()) { askToReload(window, called(), reload) },
 		load: func() {
 			if v := view(); v != nil {
 				webkitgtk.Reload(v)

@@ -2031,7 +2031,7 @@ func main() {
 		endPage := func(w application.Window) {
 			if lost := window.DropUnsaved(windowService, w.Name()); len(lost) != 0 {
 				if told := activityService.Tell(resourcev2.ActivityPresentation{
-					Title: window.Called(w.Name()) + " stopped", Message: window.UnsavedNames(lost),
+					Title: window.Called(windowService, w.Name()) + " stopped", Message: window.UnsavedNames(lost),
 					Details: "", Progress: nil, Metrics: nil, Actions: nil, Run: nil,
 				}); told != nil {
 					log.Warnw(context.Background(), "cannot tell what a page lost", "error", told)
@@ -2039,7 +2039,9 @@ func main() {
 			}
 			resourceUIRealm.EndPage(w)
 		}
-		watchPage := func(w application.Window) { webviewHealth.WatchWindow(w, window.Called(w.Name()), endPage) }
+		watchPage := func(w application.Window) {
+			webviewHealth.WatchWindow(w, func() string { return window.Called(windowService, w.Name()) }, endPage)
+		}
 		watchPage(mainWindow)
 		app.Window.OnCreate(watchPage)
 		wailslog.OnProcessFailed(webviewHealth.ProcessFailed)

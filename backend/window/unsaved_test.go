@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -174,4 +175,26 @@ func TestAPageThatIsGoneHoldsNothingUnsaved(t *testing.T) {
 	require.False(t, h.service.holdClose(name), "it closes without a question")
 	require.Empty(t, DropUnsaved(h.service, name), "told once")
 	require.Equal(t, 3, told)
+}
+
+// A window with no name of its own is told by its tab in front, as the window saved it.
+func TestAWindowIsCalledByItsTabInFront(t *testing.T) {
+	h := newTestHarness(t, "", 0)
+	name := h.open(t, KindWorkspace, nil)
+	save := func(session string) {
+		require.NoError(t, h.service.SaveState(context.Background(), name, "session", session))
+	}
+	require.Equal(t, "Another Omniview window", Called(h.service, name), "nothing saved yet")
+
+	save(`{"version":2,"tabs":{"version":2,"active":"b","tabs":[{"id":"a","face":{"title":"Home"}},{"id":"b","face":{"title":"web · Pods"}}]}}`)
+	require.Equal(t, "The window with “web · Pods”", Called(h.service, name))
+
+	save(`{"version":2,"tabs":{"version":2,"active":"b","tabs":[{"id":"b","face":{"title":"` + strings.Repeat("ü", 80) + `"}}]}}`)
+	require.Equal(t, "The window with “"+strings.Repeat("ü", 60)+"…”", Called(h.service, name))
+
+	save(`{"tabs":{"active":"b","tabs":[{"id":"b"}]}}`)
+	require.Equal(t, "Another Omniview window", Called(h.service, name), "a tab whose face was not saved")
+	save(`"not a session"`)
+	require.Equal(t, "Another Omniview window", Called(h.service, name))
+	require.Equal(t, "Omniview’s main window", Called(h.service, MainWindowName))
 }
