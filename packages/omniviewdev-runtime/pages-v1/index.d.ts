@@ -292,6 +292,9 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 // Asking the person for a folder is minor, on the terms of the open verbs (LH1): a custom page's `settings` gains ONE NEW optional member that the HOST fills in, `pickFolder`. (1) Nothing that exists is removed, renamed or given another meaning. (2) Every bundle written before it is admitted and drawn as before. (3) A host that predates it leaves
 // the member absent, which a plugin that uses it tests for. It names a setting of the page's own plugin and of no other, and it answers what came of it, never a path.
 //
+// `reread` of a failed source (`ListSourceState`, `DetailState`) is minor: an optional member that an older host ignores. A host that has it never calls the `retry` of a source that gives `reread` by itself, which the runtime tells a plugin by
+// `useConnectionReadiness().retryByPress`: where that is absent, a page's `retry` must not start a connection, for the host calls it when a login ends.
+//
 // Confirmed resource deletion adds optional members only. An older host leaves `context.deleteResources` absent and ignores list and detail answers about deletion. The host binds the action to the owner's current page and connection, asks before sending any mutation, and reports each outcome. Acceptance does not mean the resource disappeared.
 //
 // The log feed of a set of sources (LOGS-MS S4b) is minor, on the terms of the panel handle: what a plugin hands over to `ctx.panel.logs.open` says more, and every member it says it with is NEW and optional. `LogFeedSourceV1` gains `label`, `state`, `message`, `replay`, `selected`, `pinned`, `waitingReason` and `code`;

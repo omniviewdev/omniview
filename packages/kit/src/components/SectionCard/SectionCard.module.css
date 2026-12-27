@@ -49,6 +49,15 @@
     min-width: 0;
   }
 
+  /* The owner's mark keeps its box, and sits in the middle of the title line rather than on its baseline. */
+  .mark {
+    display: inline-flex;
+    flex: none;
+    align-self: center;
+    width: 16px;
+    height: 16px;
+  }
+
   .heading {
     min-width: 0;
     margin: 0;
@@ -71,6 +80,21 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+
+  /* Beside an owner's mark the title takes its width first and the owner's name what is left, so that the name is cut first, down to a few letters. The group is the grid of a `Line`. */
+  .lane > [data-ov-part='group']:has(> .mark) {
+    grid-template-columns: max-content minmax(0, max-content) minmax(min(7ch, 100%), 1fr);
+  }
+
+  /* A panel of a fixed height keeps its heading on one line, so that a command that comes does not make the card higher. */
+  .root[data-ov-framed] > .lane {
+    flex-wrap: nowrap;
+  }
+
+  .root[data-ov-framed] > .lane > [data-ov-part='group'] {
+    flex-basis: 0;
+  }
+
 
   .actions {
     display: flex;
@@ -100,5 +124,11 @@
 
   .body[data-ov-pad='true'] {
     padding: var(--ov-spacing-12);
+  }
+
+  .body[data-ov-rows] {
+    box-sizing: content-box;
+    height: calc(var(--_rows, 0) * var(--ov-row-height));
+    overflow: auto;
   }
 }

@@ -7,7 +7,9 @@
 package contractindex
 
 import (
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"io/fs"
 	"slices"
 	"sync"
@@ -32,6 +34,21 @@ var merged = sync.OnceValues(func() (contract.Index, error) { //nolint:gocheckno
 	}
 	index.Surfaces = slices.Concat(index.Surfaces, sdk.Surfaces)
 	return index, nil
+})
+
+// Build names this build's offer, as the hash of its index: two builds that offer the same have one name. It is empty
+// where the index cannot be read.
+var Build = sync.OnceValue(func() string { //nolint:gochecknoglobals // The once of the hash.
+	index, err := Index()
+	if err != nil {
+		return ""
+	}
+	document, err := contract.MarshalIndex(index)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(document)
+	return hex.EncodeToString(sum[:])
 })
 
 // Index is the host's surfaces and the SDK's. It is built once; a caller does not change it.

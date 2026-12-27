@@ -39,6 +39,15 @@ export const entries = {
       'Use ProgressBar for one measured share, and StackBar for amounts with a legend.',
     ],
   },
+  PanelBody: {
+    summary: 'The body of a panel over data that is read late: the content, or one picture of why there is none.',
+    guidance: [
+      'Put it in a SectionCard with rows, and pass it what useBinding returned as read. It draws loading, not shared, not known, failed with Retry, and the content; the card keeps its height through all of them.',
+      'Let select answer the value, absent where the data says the thing is not there, or notKnown. Do not write `?? absent` for a value you could not see: none is believed only in a read that is all there, and a record with a value left out proves nothing.',
+      'Give empty as what there is none of, such as “No limits”. children draws a value; returning nothing draws not known.',
+      'When the data was read, Partial and Retry stand under the content, so nothing above them moves.',
+    ],
+  },
   LoadingRegion: {
     summary: 'The placeholder of a region whose content waits for data and has no table: static bars after 250 ms.',
     guidance: [

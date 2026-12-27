@@ -5,7 +5,7 @@ import { Activity } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ListPageDefinition, ListSource } from '@omniviewdev/runtime/ui/pages/v1';
 import { ListPage } from './ListPage';
-import { SignInContext } from './signIn';
+import { ConnectedContext, SignInContext } from './signIn';
 import { FELT_MS, REFRESH_LIMIT_MS } from './useRefreshFeedback';
 import { SEARCH_DELAY_MS } from './useSearchDraft';
 
@@ -356,18 +356,26 @@ describe('ListPage: the states of the body', () => {
     expect(screen.queryByText('The source is unavailable.')).toBeNull();
   });
 
-  it('reads once more what failed during a login, when the login is done', () => {
-    const retry = vi.fn();
-    const shown = (title: string | undefined, over: Parameters<typeof page>[0]) => <SignInContext value={title === undefined ? undefined : { label: 'Start over', onSelect: vi.fn(), title }}>{page({ rows: [], complete: false, ...over })}</SignInContext>;
-    const failed = { state: { kind: 'failed' as const, message: 'The operation could not be completed.', retry } };
+  // A source of an older plugin has no reading of its own.
+  it.each(['reread', 'retry', 'refresh'] as const)('reads once more what failed during a login, when the login is done and the connection is up: by %s', (by) => {
+    const calls = { reread: vi.fn(), retry: vi.fn(), refresh: vi.fn(async () => undefined) };
+    const { reread, retry, refresh } = calls;
+    const shown = (title: string | undefined, over: Parameters<typeof page>[0], up = false) => (
+      <ConnectedContext value={up}>
+        <SignInContext value={title === undefined ? undefined : { label: 'Start over', onSelect: vi.fn(), title }}>{page({ rows: [], complete: false, refresh, ...over })}</SignInContext>
+      </ConnectedContext>
+    );
+    const failed = { state: { kind: 'failed' as const, message: 'The operation could not be completed.', ...(by === 'refresh' ? {} : { retry }), ...(by === 'reread' ? { reread } : {}) } };
     const { rerender } = render(shown('Logging in', { state: { kind: 'loading' } }));
     rerender(shown('Logging in', failed));
-    expect(retry).not.toHaveBeenCalled();
     rerender(shown(undefined, failed));
-    expect(retry).toHaveBeenCalledOnce();
-    rerender(shown(undefined, { state: { kind: 'loading' } }));
-    rerender(shown(undefined, failed));
-    expect(retry).toHaveBeenCalledOnce();
+    expect(calls[by]).not.toHaveBeenCalled();
+    rerender(shown(undefined, failed, true));
+    expect(calls[by]).toHaveBeenCalledOnce();
+    rerender(shown(undefined, { state: { kind: 'loading' } }, true));
+    rerender(shown(undefined, failed, true));
+    expect(calls[by]).toHaveBeenCalledOnce();
+    expect(reread.mock.calls.length + retry.mock.calls.length + refresh.mock.calls.length).toBe(1);
   });
 
   it('says that its connection logs in, in the place of rows that do not come', () => {

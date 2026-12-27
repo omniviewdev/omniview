@@ -686,8 +686,8 @@ func TestABorrowedConnectionTheOwnerBlockedIsRefusedAsOneThatDoesNotExist(t *tes
 	lent := map[string][]sdktypes.Connection{"gadgets/widgets": {{ID: "c1", Name: "Widgets one"}, {ID: "c2", Name: "Widgets two"}}}
 	h, hub := newHubHarnessLending(t, hubDeclared(), lent)
 	enableTools(t, h, "gadgets_borrow")
-	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "widgets", "", "c1", actions.AccessBlocked))
 	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "gadgets", "widgets", "c1", actions.AccessAllowed))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "widgets", "", "c1", actions.AccessBlocked))
 	hub.forgetRoutes()
 	rediscover(h.relay)
 	session := h.connect(t, nil)

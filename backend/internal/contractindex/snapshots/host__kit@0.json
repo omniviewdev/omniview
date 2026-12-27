@@ -7,7 +7,7 @@
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:a1013664c065aa4a81194dd266545822993905a5e96dc55965d0823a893662d4",
+  "digest": "sha256:33aabb0f2de4500c40806445d8ba602cd11fc030920cacc9e9b811a71a8cf590",
   "items": [
     {
       "key": "export:AccessChip",
@@ -159,27 +159,27 @@
     },
     {
       "key": "export:CapacityMap",
-      "since": 60
+      "since": 61
     },
     {
       "key": "export:CapacityMapGroup",
-      "since": 60
+      "since": 61
     },
     {
       "key": "export:CapacityMapPart",
-      "since": 60
+      "since": 61
     },
     {
       "key": "export:CapacityMapProps",
-      "since": 60
+      "since": 61
     },
     {
       "key": "export:CapacityMapState",
-      "since": 60
+      "since": 61
     },
     {
       "key": "export:CapacityMapUnit",
-      "since": 60
+      "since": 61
     },
     {
       "key": "export:CardGrid",
@@ -2214,6 +2214,26 @@
       "since": 7
     },
     {
+      "key": "export:PanelBodiesProps",
+      "since": 60
+    },
+    {
+      "key": "export:PanelBody",
+      "since": 60
+    },
+    {
+      "key": "export:PanelBodyProps",
+      "since": 60
+    },
+    {
+      "key": "export:PanelRead",
+      "since": 60
+    },
+    {
+      "key": "export:PanelReadState",
+      "since": 60
+    },
+    {
       "key": "export:PathTree",
       "since": 0
     },
@@ -2716,6 +2736,10 @@
     {
       "key": "export:SelectWidth",
       "since": 0
+    },
+    {
+      "key": "export:Selected",
+      "since": 60
     },
     {
       "key": "export:SensitiveValue",
@@ -3506,6 +3530,10 @@
       "since": 0
     },
     {
+      "key": "export:absent",
+      "since": 60
+    },
+    {
       "key": "export:adjacentChange",
       "since": 0
     },
@@ -3700,6 +3728,10 @@
     {
       "key": "export:menuTrigger",
       "since": 0
+    },
+    {
+      "key": "export:notKnown",
+      "since": 60
     },
     {
       "key": "export:observedBandsOf",
@@ -4403,51 +4435,51 @@
     },
     {
       "key": "member:CapacityMapGroup.aside",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:CapacityMapGroup.hue",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:CapacityMapGroup.id",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:CapacityMapGroup.label",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:CapacityMapGroup.note",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:CapacityMapGroup.units",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:CapacityMapPart.faint",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:CapacityMapPart.hue",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:CapacityMapPart.id",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:CapacityMapPart.label",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:CapacityMapPart.marked",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:CapacityMapPart.value",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:CapacityMapProps.cardOf",
@@ -4455,79 +4487,79 @@
     },
     {
       "key": "member:CapacityMapProps.form",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:CapacityMapProps.groups",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:CapacityMapProps.label",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:CapacityMapProps.onSelect",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:CapacityMapProps.selectedId",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:CapacityMapProps.step",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:CapacityMapState.icon",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:CapacityMapState.label",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:CapacityMapState.passing",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:CapacityMapState.tone",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:CapacityMapUnit.dim",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:CapacityMapUnit.hue",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:CapacityMapUnit.id",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:CapacityMapUnit.label",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:CapacityMapUnit.parts",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:CapacityMapUnit.size",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:CapacityMapUnit.state",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:CapacityMapUnit.used",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:CapacityMapUnit.valueText",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:CardGridContent.getKey",
@@ -12682,6 +12714,70 @@
       "since": 7
     },
     {
+      "key": "member:PanelBodiesProps.children",
+      "since": 60
+    },
+    {
+      "key": "member:PanelBodiesProps.read",
+      "since": 60
+    },
+    {
+      "key": "member:PanelBodiesProps.select",
+      "since": 60
+    },
+    {
+      "key": "member:PanelBodyProps.children",
+      "since": 60
+    },
+    {
+      "key": "member:PanelBodyProps.read",
+      "since": 60
+    },
+    {
+      "key": "member:PanelBodyProps.select",
+      "since": 60
+    },
+    {
+      "key": "member:PanelRead.data",
+      "since": 60
+    },
+    {
+      "key": "member:PanelRead.refresh",
+      "since": 60
+    },
+    {
+      "key": "member:PanelRead.state",
+      "since": 60
+    },
+    {
+      "key": "member:PanelReadState.asOf",
+      "since": 60
+    },
+    {
+      "key": "member:PanelReadState.coverage",
+      "since": 60
+    },
+    {
+      "key": "member:PanelReadState.error",
+      "since": 60
+    },
+    {
+      "key": "member:PanelReadState.error.message",
+      "since": 60
+    },
+    {
+      "key": "member:PanelReadState.freshness",
+      "since": 60
+    },
+    {
+      "key": "member:PanelReadState.phase",
+      "since": 60
+    },
+    {
+      "key": "member:PanelReadState.truncated",
+      "since": 60
+    },
+    {
       "key": "member:PathTreeColumn.align",
       "since": 0
     },
@@ -14598,12 +14694,20 @@
       "since": 0
     },
     {
+      "key": "member:SectionCardProps.mark",
+      "since": 60
+    },
+    {
       "key": "member:SectionCardProps.meta",
       "since": 0
     },
     {
       "key": "member:SectionCardProps.pad",
       "since": 0
+    },
+    {
+      "key": "member:SectionCardProps.rows",
+      "since": 60
     },
     {
       "key": "member:SectionCardProps.title",

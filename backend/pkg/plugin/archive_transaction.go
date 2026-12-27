@@ -784,6 +784,10 @@ func (pm *pluginManager) installArchiveCandidate(
 		return false, packageVerificationError(nil,
 			fmt.Sprintf("The registry offered version %q, but the signed archive contains version %q.", version, metadata.Version))
 	}
+	// What was unpacked is what would run. A refusal here has stopped nothing.
+	if err = pm.admitFit(ctx, candidate, metadata); err != nil {
+		return false, err
+	}
 	pm.emitter.Emit(EventInstallStarted, metadata)
 	families, err := pm.preflightArchive(*metadata, candidate, &themeEntries)
 	if err != nil {
