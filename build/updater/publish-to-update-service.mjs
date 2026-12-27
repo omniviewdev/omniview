@@ -110,17 +110,16 @@ export async function recentChanges(gitSha, token, signal = AbortSignal.timeout(
 export async function releaseComposition(channel, version, rawOverrides) {
   const overrides = parseBuildOverrides(rawOverrides, channel);
   const files = new URL('../../', import.meta.url);
-  const [source, mod, kit] = await Promise.all([
+  const [source, mod] = await Promise.all([
     channel === 'stable' ? '' : readFile(new URL('internal/version/version.go', files), 'utf8'),
     overrides.sdk ? '' : readFile(new URL('go.mod', files), 'utf8'),
-    overrides.ui || channel === 'feature-ui-next' ? '' : readFile(new URL('packages/kit/package.json', files), 'utf8'),
   ]);
   const baseline = channel === 'stable' ? version.split('+')[0]
     : /^const sourceCompatibilityVersion = \"(\d+\.\d+\.\d+)\"/m.exec(source)?.[1];
   const sdk = overrides.sdk || { version: /^\s*github\.com\/omniviewdev\/plugin-sdk\s+(v\S+)/m.exec(mod)?.[1] };
-  // The UI is built from this checkout. The update service takes a full version for it, which is the kit's.
-  const ui = channel === 'feature-ui-next' ? { source: 'workspace' } : overrides.ui || { version: kit && JSON.parse(kit).version };
-  if (!baseline || !(sdk.version || sdk.sha) || !(ui.version || ui.sha || ui.source)) {
+  // The UI is built from this checkout, and its kit is published under the release's own version.
+  const ui = channel === 'feature-ui-next' ? { source: 'workspace' } : overrides.ui || { version };
+  if (!baseline || !(sdk.version || sdk.sha)) {
     throw new Error('cannot determine desktop build inputs from the release checkout');
   }
   return { baseline, sdk, ui };
