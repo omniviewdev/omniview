@@ -14,7 +14,7 @@ afterEach(() => {
 const planned = {
   dangers: ['Values of Secret token are not shown: they may be secret'],
   targets: [
-    { kind: 'Node', id: 'ip-10-0-1-4', chosen: true, changes: [{ path: '/metadata/annotations/keep', op: 'add', before: '', after: '"yes\u202eon"' }] },
+    { kind: 'Node', id: 'ip-10-0-1-4', chosen: true, changes: [{ path: '/metadata/annotations/keep', name: 'annotation keep', op: 'add', before: '', after: '"yes\u202eon"' }] },
     { kind: 'Secret', id: 'token', chosen: false, changes: [{ path: '/data/key', op: 'replace', before: '', after: '' }] },
   ],
   left: [{ kind: 'Node', id: 'ip-10-0-1-9' }, { kind: 'Node', id: 'ip-10-0-1-8', reason: 'Already protected' }],
@@ -47,7 +47,7 @@ describe('a question about a plan', () => {
     expect(changes.getByText(/If one is not written, the rest are not tried/)).toBeVisible();
     const [node, secret] = within(changes.getByRole('list', { name: 'Objects' })).getAllByRole('listitem').filter(item => item.parentElement?.getAttribute('aria-label') === 'Objects');
     expect(node).toHaveTextContent('Node ip-10-0-1-4');
-    expect(node).toHaveTextContent('/metadata/annotations/keep: nothing → "yes⟦U+202E⟧on"');
+    expect(node).toHaveTextContent('annotation keep: nothing → "yes⟦U+202E⟧on"');
     expect(node).not.toHaveTextContent('you did not choose it');
     expect(secret).toHaveTextContent('you did not choose it');
     expect(secret).toHaveTextContent('/data/key: not shown → not shown');
@@ -58,6 +58,17 @@ describe('a question about a plan', () => {
     expect(changes.getByText(/also has access of its own, which this list does not cover/)).toBeVisible();
     // The details say nothing about objects that the host does not know.
     expect(screen.queryByText(/checks neither which nor how many/)).toBeNull();
+  });
+
+  it('cuts a long value, keeps the whole in its tip, and says no parameters of a plan', async () => {
+    const long = 'x'.repeat(200);
+    ask({ parameters: [], planned: { targets: [{ kind: 'Node', id: 'a', chosen: true, changes: [{ path: '/spec/note', name: 'spec.note', op: 'add', after: long }] }] } });
+
+    const changes = await screen.findByRole('region', { name: 'What changes' });
+    expect(changes).toHaveTextContent(`spec.note: nothing → ${'x'.repeat(120)}…`);
+    expect(changes).not.toHaveTextContent(long);
+    expect(within(changes).getByTitle(long)).toBeVisible();
+    expect(screen.queryByText('Parameters')).toBeNull();
   });
 
   it.each([

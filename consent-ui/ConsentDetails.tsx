@@ -445,7 +445,17 @@ const objectOf = ({ kind, id, scope = [] }: { readonly kind: string; readonly id
 </>;
 
 /** A side of a change that the host has and does not show is empty. */
-const valueOf = (value: string | undefined) => value === undefined || value === '' ? <em>not shown</em> : <code><bdi>{visibleText(value)}</bdi></code>;
+const valueOf = (value: string | undefined) => {
+  if (value === undefined || value === '') {
+    return <em>not shown</em>;
+  }
+
+  // A long value is cut, and whole in the tip.
+  const { text, hidden } = cut(value, PLANNED_VALUE_LIMIT);
+  return <code title={hidden === 0 ? undefined : visibleText(value)}><bdi>{visibleText(text)}{hidden === 0 ? '' : '…'}</bdi></code>;
+};
+
+const PLANNED_VALUE_LIMIT = 120;
 
 /** Every object that a plan writes, with every line of what changes there, what is left, and what the plugin warns of. Nothing of it is cut or folded away. */
 export function PlannedChanges({ planned: { targets, left = [], dangers = [], stops, warnings = [], ownAccess }, plugin }: { readonly planned: Planned; readonly plugin: string }) {
@@ -462,12 +472,12 @@ export function PlannedChanges({ planned: { targets, left = [], dangers = [], st
             {objectOf(target)}
             {!target.chosen && <> · <strong>Also changes: you did not choose it</strong></>}
             {target.changes === undefined || target.changes.length === 0 ? <div>Already so</div> : <ul>
-              {target.changes.map(({ path, before, after, op }) => (
+              {target.changes.map(({ path, name, before, after, op }) => (
                 <li key={path}>
-                  <code><bdi>{visibleText(path)}</bdi></code>{': '}
+                  <code><bdi>{visibleText(name ?? path)}</bdi></code>{': '}
                   {op === 'add' ? <em>nothing</em> : valueOf(before)}
                   {' → '}
-                  {op === 'remove' ? <em>removed</em> : valueOf(after)}
+                  {op === 'remove' ? <strong>removed</strong> : valueOf(after)}
                 </li>
               ))}
             </ul>}

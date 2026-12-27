@@ -653,7 +653,7 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
               <Plugin name={pageName} id={pageOf} />
             </>}
           </Row>}
-          {(allParameters ?? (borrowed === undefined ? undefined : []))?.length === 0 && <Row icon="sliders-horizontal" label="Parameters">None</Row>}
+          {request.stage !== 'action-plan' && (allParameters ?? (borrowed === undefined ? undefined : []))?.length === 0 && <Row icon="sliders-horizontal" label="Parameters">None</Row>}
         </dl>
       </header>
       <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || message !== '' || titled.whole.length > 0 || parameters !== undefined || context !== undefined || hasReach || request.stage === 'action-plan' ? 0 : undefined}>

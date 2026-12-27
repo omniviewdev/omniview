@@ -86,7 +86,9 @@ type EvidenceRow struct {
 
 // Change is a redacted change shown to the approver. Values are JSON text.
 type Change struct {
-	Path   string `json:"path"`
+	Path string `json:"path"`
+	// Name is the host's reading of Path as a person says it, for the lines of a plan.
+	Name   string `json:"name,omitempty"`
 	Op     string `json:"op"`
 	Before string `json:"before,omitempty"`
 	After  string `json:"after,omitempty"`

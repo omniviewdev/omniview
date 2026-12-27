@@ -484,6 +484,7 @@ func plannedRows(apply ApplyPlan, draft resourcev2.Value, changes []resourcev2.P
 		}
 		rows = append(rows, row)
 	}
+	namePlanned(rows)
 	return rows, nil
 }
 
@@ -513,7 +514,7 @@ func plannedLeft(kind string, reference resourcev2.ResourceReference, reason str
 	}
 }
 
-// planDangers adds what the host says before the list: something removed, a value that is not shown, a right of access,
+// planDangers adds what the host says before the list: a value that is not shown, a right of access,
 // or no replicas. rows are what the question shows of the changes.
 func planDangers(dangers []string, address resourcev2.ResourceAddress, kind string, rows []access.Change, changes []resourcev2.PlanChange) []string {
 	named := kind + " " + address.ID
@@ -529,11 +530,10 @@ func planDangers(dangers []string, address resourcev2.ResourceAddress, kind stri
 	if strings.Contains(address.Type, "rbac.authorization.k8s.io") {
 		add("Changes a right of access: " + named)
 	}
+	// A removal has its own line in the list, and no second one here.
 	for i := range changes {
 		change := &changes[i]
 		switch {
-		case change.Op == resourcev2.PlanRemove:
-			add("Removes " + change.Path + " from " + named)
 		case change.Path == "/spec/replicas" && change.Value != nil && (change.Value.Int == "0" || change.Value.Uint == "0"):
 			add("Sets the replicas of " + named + " to 0")
 		}
@@ -791,7 +791,7 @@ func plannedLines(rows []access.Change) string {
 		if before == "" {
 			before = "not shown"
 		}
-		lines.WriteString(visibleText(row.Path) + ": " + before + " -> " + after + "\n")
+		lines.WriteString(row.Name + ": " + before + " -> " + after + "\n")
 	}
 	// The record's own redaction takes out what looks secret, as of every run's words.
 	text := lines.String()
