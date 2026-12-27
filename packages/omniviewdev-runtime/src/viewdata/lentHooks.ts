@@ -73,8 +73,10 @@ export function useObject(row: ObjectRow | null | undefined, projection?: Bindin
 }
 
 /** The objects of one type in the page's connection. The type is one that `requires` asks `enumerate` for. */
-export function useObjects<const T extends Readable<'enumerate'>>(
-  type: T & (T extends { readonly type: `${string}*${string}` } ? never : unknown),
+export function useObjects<const T extends TypeValue>(
+  // A type that `plugin.yaml` asks no `enumerate` for is refused in words that say so.
+  type: T & (T extends Readable<'enumerate'> ? unknown : 'requires of plugin.yaml asks no enumerate for this type')
+    & (T extends { readonly type: `${string}*${string}` } ? never : unknown),
   options?: ObjectsOptions,
 ): BindingResult<readonly HostRecord[]> {
   const reader = React.useContext(LentReaderContext);

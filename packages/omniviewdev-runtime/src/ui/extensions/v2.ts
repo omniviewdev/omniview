@@ -291,7 +291,6 @@ type TabFor<Opener, Opened> = Opener extends { readonly id: 'host/resource-panel
 type OwnViewKeys<R extends Offers, Opener> = {
   [K in keyof R]: TabFor<Opener, R[K]['protocol']> extends true ? K : R[K]['protocol'] extends PublishedProtocol ? never : R[K]['protocol']['kind'] extends 'view' ? K : never
 }[keyof R];
-// openView is local to this descriptor. The build checks the destination point and owner against the actual bindings.
 // What an offer opens is another offer of the same descriptor, a view: of a panel, one that needs no resource or its tab of the page's resource. The build checks the destination against the actual bindings.
 type PluginOffers<R extends Offers> = ClosedMap<R> & {
   // The editor can mark only the offer here, so the member that it says is missing is the sentence.

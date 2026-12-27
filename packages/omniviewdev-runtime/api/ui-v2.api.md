@@ -4131,7 +4131,7 @@ export function useObject(row: ObjectRow | null | undefined, projection?: Bindin
 // Warning: (ae-forgotten-export) The symbol "Readable" needs to be exported by the entry point v2.d.ts
 //
 // @public
-export function useObjects<const T extends Readable<'enumerate'>>(type: T & (T extends {
+export function useObjects<const T extends TypeValue>(type: T & (T extends Readable<'enumerate'> ? unknown : 'requires of plugin.yaml asks no enumerate for this type') & (T extends {
     readonly type: `${string}*${string}`;
 } ? never : unknown), options?: ObjectsOptions): BindingResult<readonly HostRecord[]>;
 

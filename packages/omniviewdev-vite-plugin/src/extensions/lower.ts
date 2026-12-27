@@ -74,7 +74,7 @@ function factTest(refuse: Refuse, requests: readonly Data[], [field, value]: [st
     return { field, equals: value };
   }
 
-  const list = 'a list fact is written { includes: \'…\' }';
+  const list = 'a fact is tested for one value; what a list fact includes is written { includes: \'…\' }';
   const { includes } = record(refuse, value, key, list, ['includes']);
   return includes === undefined ? refuse(key, list) : { field, includes };
 }

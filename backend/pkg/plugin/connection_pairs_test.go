@@ -48,8 +48,6 @@ func (pairController) ObserveCatalog(ctx context.Context, plugin string, route v
 	return catalog, observation, err
 }
 
-func (pairController) HeldIncarnation(string, string, string) (string, bool) { return "uid", true }
-
 // runningPair is a manager that runs the guest beside the owner.
 func runningPair(t *testing.T, guest, owner config.PluginMeta) *pluginManager {
 	t.Helper()

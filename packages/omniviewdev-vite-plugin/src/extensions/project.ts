@@ -4,10 +4,14 @@ import ts from 'typescript';
 import { inNodeModules, samePath, slashed } from '../paths';
 import { fail, inside, SDK, type Data, type LiteralExport, type Role, type Watch } from './data';
 
+const CHECKS_FILE = '__omniview_extensions_v1_checks__.ts';
+
 function diagnostic(d: ts.Diagnostic): never {
   const position = d.file && d.start !== undefined ? d.file.getLineAndCharacterOfPosition(d.start) : undefined;
   const where = d.file && position ? `${d.file.fileName}:${position.line + 1}:${position.character + 1}: ` : '';
-  return fail(`${where}TS${d.code}: ${ts.flattenDiagnosticMessageText(d.messageText, '\n')}`);
+  // A line of the generated check names nothing an author wrote: what it holds is said in its comment.
+  const said = d.file && position && d.file.fileName.endsWith(`/${CHECKS_FILE}`) ? d.file.text.split('\n')[position.line]?.split(' // ')[1] : undefined;
+  return fail(`${said ? `${said} ` : where}TS${d.code}: ${ts.flattenDiagnosticMessageText(d.messageText, '\n')}`);
 }
 
 /** Solution-style tsconfigs are common. Use the actual project containing the descriptor. */
@@ -147,9 +151,9 @@ function signatureChecks(roles: readonly Role[]): string {
           : `type ${handler} = ${offer} extends { readonly protocol: { readonly kind: 'item' } } ? ItemWatchV1<${offer}> : ${offer} extends { readonly action: { readonly kind: 'command' } } ? (input: OfferInput<${offer}>, context: CommandContextV1) => OfferResult<${offer}> : (input: OfferInput<${offer}>, ...second: ${offer} extends { readonly linked: object } ? [linked: LinkedV2] : [signal: AbortSignal]) => OfferResult<${offer}> | PromiseLike<OfferResult<${offer}>>;`]),
         // A panel is also given the count of the person's Refresh. Spelled out, not the runtime's `PanelProps`: this check compiles against the plugin's own runtime, which may be older than that name.
         ...(view ? [`type ${handler} = (props: ${offer} extends { readonly protocol: { readonly id: 'host/resource-panel@1' | 'host/connection-panel@1' } } ? ViewProps<${offer}> & { readonly refreshes: number } : ViewProps<${offer}>) => ReactElement | null;`] : []),
-        `export type Callable${i} = Fits<IsAny<${impl}> extends true ? false : ${impl} extends ${handler} ? true : false>;`,
+        `export type Callable${i} = Fits<IsAny<${impl}> extends true ? false : ${impl} extends ${handler} ? true : false>; // ${role.source}: ${name} is not what offer "${id}" calls: ${view ? `type its props ViewProps<Offers['${id}']>` : command ? `an ItemCommandV1<Offers['${id}']> answers { ok: true, message? } or { ok: false, reason }` : `it takes OfferInput<Offers['${id}']> and answers OfferResult<Offers['${id}']> (a command: { ok: true, message? } or { ok: false, reason }; the watch of an item is ItemWatchV1<Offers['${id}']>)`}.`,
         `type ${result} = ${view ? `ReturnType<${impl}>` : `Awaited<ReturnType<${impl}>>`};`,
-        `export type Result${i} = Fits<IsAny<${result}> extends true ? false : ${view ? 'true' : `ExactResult<${result}, ${command ? 'CommandResultV1' : `Awaited<OfferResult<${offer}>>`}>`}>;`);
+        `export type Result${i} = Fits<IsAny<${result}> extends true ? false : ${view ? 'true' : `ExactResult<${result}, ${command ? 'CommandResultV1' : `Awaited<OfferResult<${offer}>>`}>`}>; // ${role.source}: ${name} does not return the result of offer "${id}": a command answers { ok: true, message? } or { ok: false, reason }, information { text }, a card { label, value }.`);
       i++;
     }
   }
@@ -181,7 +185,7 @@ function importedFiles(root: string, program: ts.Program, entries: readonly stri
 
 export function checkAuthor(root: string, descriptor: string, config: ts.ParsedCommandLine, proofs: readonly LiteralExport[], roles: readonly Role[], watch: Watch): ts.Program {
   // As TypeScript will name it: it is found among the program's files by this name.
-  const file = slashed(path.join(root, 'src/__omniview_extensions_v1_checks__.ts'));
+  const file = slashed(path.join(root, 'src', CHECKS_FILE));
   if (existsSync(file)) {
     fail('reserved compiler check filename already exists');
   }

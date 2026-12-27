@@ -359,7 +359,9 @@ class DataModule {
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && !node.questionDotToken && !node.typeArguments?.length) {
       const name = this.sdkNames.get(node.expression.text);
       if (!name || !Object.hasOwn(builders, name)) {
-        fail('only named SDK builders can initialize metadata');
+        const source = node.getSourceFile();
+        const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+        fail(`${path.basename(this.file)}:${line}: ${node.expression.text} is no builder of the SDK, and only its builders can initialize metadata: an offer is written defineOffer(point, { … })`);
       }
 
       const builder = name as Builder;

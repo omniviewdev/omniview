@@ -98,6 +98,16 @@ function factSet(value: Data, requests?: readonly Data[]): DataObject {
   };
 }
 
+/** An offer whose set of facts is of other types than its `when.type` names never applies. */
+function neverApplies({ offers, bindings }: ReturnType<typeof decodeExtensionManifest>, outlet: OutletTests): string[] {
+  return offers.flatMap((offer) => {
+    const set = 'facts' in offer ? offer.facts : undefined;
+    const named = bindings.filter(binding => binding.offer === offer.id).flatMap(binding => binding.when ?? []).flatMap(test => test.type ?? []);
+    const meets = named.length === 0 || !set || named.some(one => set.types.some(of => of.provider === one.provider && (outlet.typeMatches(one.type, of.type) || outlet.typeMatches(of.type, one.type))));
+    return meets ? [] : [`offer "${offer.id}": when.type names no type of its set of facts ${set.protocol}, so it never applies.`];
+  });
+}
+
 /** What an author is told of offers that request facts of a set: it builds, and behaves in a way that is easy to miss. */
 function factWarnings({ offers }: ReturnType<typeof decodeExtensionManifest>): string[] {
   return offers.flatMap((offer) => {
@@ -277,6 +287,10 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
     if (action !== undefined) {
       const a = object(action, 'offer.action');
       if (a.kind === 'openView') {
+        if (a.point === undefined || a.offer === undefined) {
+          fail(`offer "${id}": action: openView names a point and an offer; to open a view of your own, write opens: 'its offer id' and no action`);
+        }
+
         const dest = reference(a.point);
         if (dest.shape.kind !== 'view') {
           fail('action.point: expected a published view point');
@@ -339,5 +353,5 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
     }
   }
 
-  return { json, roles: [features, views].filter(role => role.exports.length > 0), warnings: factWarnings(manifest) };
+  return { json, roles: [features, views].filter(role => role.exports.length > 0), warnings: [...neverApplies(manifest, outlet), ...factWarnings(manifest)] };
 }

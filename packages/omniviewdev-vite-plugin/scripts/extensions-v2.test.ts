@@ -437,7 +437,7 @@ test('an item offer is bound to the SDK\'s own point of the host with its own bu
   await assert.rejects(compile(root), /features\.ts:\d+:\d+: TS23\d\d/); // The status bar's answer is a text; an icon and a tip are the top bar's.
   // And without that type: the packager holds the export to it, as it holds any other.
   write(featureFile, `export const pulse = (_input: unknown, emit: (value: { text: number }) => void) => { emit({ text: 5 }); };`);
-  await assert.rejects(compile(root), /__omniview_extensions_v1_checks__\.ts:\d+:\d+: TS2344/);
+  await assert.rejects(compile(root), /features\.ts: pulse is not what offer "pulse" calls.*TS2344/);
   write(featureFile, `export const pulse = (_input: unknown, emit: (value: { text: string } | undefined) => void) => { emit(undefined); };`);
   await compile(root);
 });
@@ -469,7 +469,7 @@ test('a form the manifest cannot say is refused with a sentence, and nothing is 
     [when({}), 'when: it names no test; leave it out'],
     [when({ labels: {} }), 'when.labels: it names nothing; leave the key out'],
     [when({ labels: { ready: true } }), "when.labels.ready: write 'true' for the value, or { exists: true } for any value"],
-    [when({ facts: { tags: ['on'] } }), "when.facts.tags: a list fact is written { includes: '…' }"],
+    [when({ facts: { tags: ['on'] } }), "when.facts.tags: a fact is tested for one value; what a list fact includes is written { includes: '…' }"],
     [when({ facts: { other: 'x' } }), 'when.facts.other: requests does not list "other"'],
     [when({ labels: { a: '1', b: '2', c: '3' }, facts: { d: 1, e: 2 } }), 'when: at most 4 tests, and this one makes 5'],
     [when({ linked: { provider: 'acme', type: 'widgets:/cogs' } }), 'when.linked: "widgets:/cogs" is a type of another plugin: name it with types({ owner, provider, type })'],
@@ -685,9 +685,9 @@ test('an item that carries a command exports it under its id and the word Comman
   write(featureFile, code(`export const sweepCommand: ItemCommandV1<typeof plugin.offers.sweep> = async () => ({ok: 'yes'});`));
   await assert.rejects(compile(root), /features\.ts:\d+:\d+: TS2322/);
   write(featureFile, code(`export const sweepCommand = async (_input: unknown, emit: (value: { text: string }) => void) => { emit({ text: 'Swept' }); return {ok: true}; };`));
-  await assert.rejects(compile(root), /__omniview_extensions_v1_checks__\.ts:\d+:\d+: TS2344/);
+  await assert.rejects(compile(root), /features\.ts: sweepCommand is not what offer "sweep" calls.*TS2344/);
   write(featureFile, code(`export const sweepCommand = async (_input: unknown) => ({ok: true, note: 'Swept'});`));
-  await assert.rejects(compile(root), /__omniview_extensions_v1_checks__\.ts:\d+:\d+: TS2344/); // What it answers beyond an outcome is refused, as for a menu's command.
+  await assert.rejects(compile(root), /features\.ts: sweepCommand (is not what|does not return the result of) offer "sweep".*TS2344/); // What it answers beyond an outcome is refused, as for a menu's command.
   // The name of the command is an export of the item, so no other offer has it.
   write(descriptor, items(sweep, `sweepCommand: defineOffer(hostPoints.topBar,{label:'Count',requests:[]})`));
   write(featureFile, code(command));
