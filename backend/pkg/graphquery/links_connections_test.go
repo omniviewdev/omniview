@@ -1,6 +1,7 @@
 package graphquery
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory/graphhistorytest"
 	"github.com/omniviewdev/omniview/backend/pkg/hostgraph"
@@ -444,4 +446,27 @@ func TestANodeOfTheHostIsJoinedToALiveResourceOnlyForACallerThatReadsIt(t *testi
 		}
 		assert.Equal(t, want, jsonOf(t, read(t, w, "")))
 	})
+	t.Run("the reach holds another connection alone", func(t *testing.T) {
+		scoped := func(hosted bool) *hubWorld {
+			w := world(t, kept)
+			for i := range w.src.hosted {
+				w.src.hosted[i].Scope = hostgraph.ConnectionScope("kubernetes", w.src.hosted[i].Name)
+			}
+			if !hosted {
+				w.src.hosted = nil
+			}
+			w.hub.policy = linkPolicy(accesstest.NewSources(w.sources...), access.WithHost(oneConnection{environment: w.hostEnv}))
+			return w
+		}
+		assert.Equal(t, jsonOf(t, read(t, scoped(false), "")), jsonOf(t, read(t, scoped(true), "")))
+	})
+}
+
+// oneConnection is the host's own source of a person that records one connection, and none of the estate.
+type oneConnection struct{ environment graphhistory.Environment }
+
+func (h oneConnection) ObserveHost(context.Context) (access.Observation, error) {
+	return access.Observation{Provider: access.HostPlugin, Types: []access.Observed{{
+		Type: hostgraph.ConnectionType, Authority: access.HostAuthority, Environment: h.environment, Scopes: []string{hostgraph.ConnectionScope("kubernetes", "another")},
+	}}, Unobserved: nil}, nil
 }

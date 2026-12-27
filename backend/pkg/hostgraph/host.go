@@ -64,6 +64,8 @@ type Gate interface {
 	// Observing says that the populations the host observes changed: one was written, ended or stopped, or the host lost its place. It is said once for what a pass or a reset
 	// changed, and it never waits and reads nothing, so that whatever follows what a reader may read can follow it.
 	Observing()
+	// Relisted is called when a population that the host observes already was listed with other members: what the caller of [Host.Keyed] joined with them may be another.
+	Relisted()
 }
 
 // Observed is a type of the host environment that the host observes now, and the scopes of it that it listed.
@@ -147,6 +149,8 @@ type Host struct {
 	doubted, readBack uint64
 	// observedChanged says that what the host observes changed since the gate was told.
 	observedChanged bool
+	// relisted says that a population that was observed was listed with other members since the gate was told.
+	relisted bool
 }
 
 // New returns the host of the writers, recording into sink. It refuses writers that cannot be written together: a name that is not "omniview/" and a word, no
@@ -160,7 +164,7 @@ func New(sink graphhistory.Sink, gate Gate, log logging.Logger, writers ...Write
 		poke: make(chan struct{}, 1), stops: make(chan stopRequest), finished: make(chan struct{}),
 		mu: sync.Mutex{}, env: "", state: make([]state, len(writers)), pendingAll: true, pending: make(map[string]struct{}), closing: make([]map[string]struct{}, len(writers)),
 		sent: make([]map[string]graphhistory.Instant, len(writers)), epoch: 0, asked: make(map[graphhistory.Population]time.Time), answered: make(map[graphhistory.Population]time.Time),
-		accounts: make([]map[string]account, len(writers)), deferred: make([]map[string]Listing, len(writers)), doubted: 1, readBack: 0, observedChanged: false,
+		accounts: make([]map[string]account, len(writers)), deferred: make([]map[string]Listing, len(writers)), doubted: 1, readBack: 0, observedChanged: false, relisted: false,
 	}, nil
 }
 
@@ -872,7 +876,9 @@ func (h *Host) write(epoch uint64, index int, population graphhistory.Population
 	if h.state[index].listed == nil {
 		h.state[index].listed = make(map[string][sha256.Size]byte)
 	}
-	if _, was := h.state[index].listed[population.Scope]; !was {
+	if _, was := h.state[index].listed[population.Scope]; was {
+		h.relisted = true
+	} else {
 		h.observedChanged = true
 	}
 	h.state[index].listed[population.Scope] = digest
@@ -979,14 +985,17 @@ func (h *Host) noteInvalid(ctx context.Context, index int, name, scope string, l
 	}
 }
 
-// announce tells the gate that what the host observes changed, once for what a pass or a reset changed.
+// announce tells the gate that what the host observes changed, and that it listed other members, once each for what a pass or a reset changed.
 func (h *Host) announce() {
 	h.mu.Lock()
-	changed := h.observedChanged
-	h.observedChanged = false
+	changed, relisted := h.observedChanged, h.relisted
+	h.observedChanged, h.relisted = false, false
 	h.mu.Unlock()
 	if changed {
 		h.gate.Observing()
+	}
+	if relisted {
+		h.gate.Relisted()
 	}
 }
 

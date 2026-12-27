@@ -53,6 +53,11 @@ func (g graphHostGate) Holds(ctx context.Context, population graphhistory.Popula
 
 func (g graphHostGate) Observing() { g.ingest.watchHostReach() }
 
+// Relisted tells the watches that follow links, as a change of the live key index does: a resource that no history holds is joined with the host's nodes when it is read, and no commit says so.
+func (g graphHostGate) Relisted() {
+	g.ingest.watchLinksChanged(access.HostPlugin, access.HostConnection, nil, true)
+}
+
 func (g graphHostGate) Failed(err error) { g.ingest.fail(err) }
 
 // attachHost makes the writers of the host environment and starts them with the ingest: they end with it, and Shutdown waits for them. It is called once, by the

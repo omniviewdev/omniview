@@ -508,6 +508,41 @@ func TestConnectionWriterRecordsTheKeysOfWhatAConnectionReachesAsKeysItHolds(t *
 	assert.Equal(t, "acme/east", holders[0].Ref.Name, "a key of a connection finds the connection, and what else holds it")
 }
 
+// The host answers with the keys that it listed last, and says when a connection that it lists already has others: no population begins or ends then.
+func TestTheHostSaysThatAConnectionItListsHasOtherKeys(t *testing.T) {
+	r := newConnectionRig(t)
+	of := func(cluster string) hostgraph.PluginConnections {
+		return hostgraph.PluginConnections{Plugin: "acme", Connections: []hostgraph.Connection{
+			{ID: "east", Name: "East", Keys: []graphhistory.Key{{Kind: "acme.cluster", Value: cluster}}}, {ID: "west", Name: "West"},
+		}}
+	}
+	r.source.set(of("cluster-1"))
+	r.start(t)
+	r.waitEvents(t, 2)
+	r.settle()
+	node := hostgraph.Node{Type: hostgraph.ConnectionType, Scope: scope("acme", "east"), Name: "acme/east", Keys: []graphhistory.Key{{Kind: "acme.cluster", Value: "cluster-1"}}}
+	assert.Equal(t, []hostgraph.Node{node}, r.host.Keyed(), "the connections that carry a key")
+	assert.Zero(t, r.gate.relisted.Load(), "a connection that begins changes what the host observes, which it says")
+
+	r.host.WakeTopic("acme")
+	r.settle()
+	assert.Zero(t, r.gate.relisted.Load(), "nothing changed")
+
+	r.source.set(of("cluster-2"))
+	r.host.WakeTopic("acme")
+	r.waitEvents(t, 1)
+	r.settle()
+	node.Keys = []graphhistory.Key{{Kind: "acme.cluster", Value: "cluster-2"}}
+	assert.Equal(t, []hostgraph.Node{node}, r.host.Keyed())
+	assert.EqualValues(t, 1, r.gate.relisted.Load())
+
+	r.source.set(pluginOf("acme", "west"))
+	r.host.WakeTopic("acme")
+	r.waitEvents(t, 2)
+	r.settle()
+	assert.Empty(t, r.host.Keyed(), "a connection that ended is not joined")
+}
+
 func TestConnectionWriterCountsTheKeysTheSourceWithheldAndRecordsNoValueOfThem(t *testing.T) {
 	r := newConnectionRig(t)
 	r.source.set(hostgraph.PluginConnections{Plugin: "acme", Total: 0, Removed: false, Connections: []hostgraph.Connection{
