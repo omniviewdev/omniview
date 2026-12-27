@@ -10,6 +10,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -40,6 +41,8 @@ const (
 type held struct {
 	session networker.PortForwardSession
 	options networker.PortForwardSessionOptions
+	// admitted is the object that it forwards to, as it was admitted, for a start again.
+	admitted resource.AdmittedReference
 	// missing: the plugin did not list it when it was last asked. Its close may be on its way, so one answer is no end.
 	missing bool
 	ended   bool
@@ -77,13 +80,13 @@ func (c *controller) tell(event string, session *networker.PortForwardSession) {
 }
 
 // keepLocked files a forward that started, and has its plugin asked for as long as it holds one that runs. c.mu is held.
-func (c *controller) keepLocked(pluginID string, session networker.PortForwardSession, options networker.PortForwardSessionOptions) {
+func (c *controller) keepLocked(pluginID string, session networker.PortForwardSession, options networker.PortForwardSessionOptions, admitted resource.AdmittedReference) {
 	if c.held == nil {
 		c.held = map[string]*held{}
 		c.watching = map[string]bool{}
 	}
 	options.LocalPort = session.LocalPort
-	c.held[session.ID] = &held{session: session, options: options, missing: false, ended: false, gone: false, restart: nil}
+	c.held[session.ID] = &held{session: session, options: options, admitted: admitted, missing: false, ended: false, gone: false, restart: nil}
 	if !c.watching[pluginID] {
 		c.watching[pluginID] = true
 		go c.watchEnds(pluginID)
@@ -319,7 +322,7 @@ func (c *controller) RestartPortForwardSession(ctx context.Context, sessionID st
 	if session.State != networker.SessionStateFailed && session.State != networker.SessionStateStopped {
 		return nil, conflict("Forward is running", "The forward has not ended.")
 	}
-	started, err := c.startForward(ctx, index.pluginID, index.connectionID, kept.options, attempt)
+	started, err := c.startForward(resource.RenewReference(ctx, kept.admitted), index.pluginID, index.connectionID, kept.options, attempt)
 	if err != nil {
 		return nil, err
 	}

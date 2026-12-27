@@ -584,8 +584,11 @@ func (c *controller) startForward(
 	)
 	// Read before anything is looked up: what is admitted or found from here on may be of the connection as it was before a move.
 	closes := c.closesOf(pluginID, connectionID)
-	ctx, err := c.admitted(ctx, pluginID, connectionID, opts)
+	ctx, opts, err := c.admitted(ctx, pluginID, connectionID, opts)
 	if err != nil {
+		if attempt != nil && apperror.ForResource(err, "").Code == "RESET_REQUIRED" {
+			err = resourcev2.NewError("RESET_REQUIRED", "The connection is changing. Try again.")
+		}
 		return nil, err
 	}
 
@@ -666,32 +669,39 @@ func (c *controller) startForward(
 	return session, nil
 }
 
-// admitted is ctx with what the resource that is forwarded was admitted for, where the start names one by its reference.
+// admitted is ctx with what the resource that is forwarded was admitted for, where the start names one by its reference, and the options with the reference as admitted.
 func (c *controller) admitted(
 	ctx context.Context,
 	pluginID, connectionID string,
 	opts networker.PortForwardSessionOptions,
-) (context.Context, error) {
-	var reference *resourcev2.ResourceReference
-	var route *resourcev2.AccessRoute
+) (context.Context, networker.PortForwardSessionOptions, error) {
+	var target networker.PortForwardResourceConnection
 	switch connection := opts.Connection.(type) {
 	case networker.PortForwardResourceConnection:
-		reference, route = connection.Reference, connection.Route
+		target = connection
 	case *networker.PortForwardResourceConnection:
 		if connection != nil {
-			reference, route = connection.Reference, connection.Route
+			target = *connection
 		}
 	}
-	if reference == nil {
-		return ctx, nil
+	if target.Reference == nil {
+		return ctx, opts, nil
 	}
 	if c.referenceAdmitter == nil {
-		return nil, resourcev2.NewError("UNSUPPORTED", "Resource reference admission is unavailable.")
+		return nil, opts, resourcev2.NewError("UNSUPPORTED", "Resource reference admission is unavailable.")
 	}
-	if route == nil || route.Connection != connectionID {
-		return nil, resourcev2.NewError("INVALID_REQUEST", "Resource route does not match the selected connection.")
+	if target.Route == nil || target.Route.Connection != connectionID {
+		return nil, opts, resourcev2.NewError("INVALID_REQUEST", "Resource route does not match the selected connection.")
 	}
-	return c.referenceAdmitter(ctx, "networker.StartResourcePortForwardingSession", pluginID, *route, *reference)
+	ctx, err := c.referenceAdmitter(ctx, "networker.StartResourcePortForwardingSession", pluginID, *target.Route, *target.Reference)
+	if err != nil {
+		return nil, opts, err
+	}
+	if admitted, ok := resource.AdmittedReferenceOf(ctx); ok {
+		target.Reference = &admitted.Reference
+		opts.Connection = target
+	}
+	return ctx, opts, nil
 }
 
 // file keeps a forward that the plugin made. One that is not wanted any more is closed instead, before a window hears of it: its connection moved (closes counts
@@ -736,7 +746,8 @@ func (c *controller) file(
 	if attempt != nil {
 		attempt.started = session.ID
 	}
-	c.keepLocked(of.pluginID, *session, opts)
+	admitted, _ := resource.AdmittedReferenceOf(pctx.Context)
+	c.keepLocked(of.pluginID, *session, opts, admitted)
 	c.mu.Unlock()
 	return nil
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -670,4 +671,59 @@ func TestARefusedStartHasTheReasonOfThePlugin(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The authority of a reference ends with the process of its plugin.
+func TestAForwardOfAnObjectStartsAgainInTheNextProcess(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, _, _ := watched(t)
+		authority := "first"
+		var refused error
+		c.SetReferenceAdmitter(func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, reference resourcev2.ResourceReference) (context.Context, error) {
+			if refused != nil {
+				return ctx, refused
+			}
+			if was, renews := resource.RenewedReferenceOf(ctx); renews {
+				require.Equal(t, "the system of "+reference.Address.Authority, was.System.ID)
+				reference.Address.Authority = authority
+			}
+			if reference.Address.Authority != authority {
+				return ctx, resourcev2.NewError("RESET_REQUIRED", "Reference authority is no longer current for this route.")
+			}
+			return resource.WithAdmittedReference(ctx, resource.AdmittedReference{
+				Reference: reference, System: resourcev2.NativeAuthorityHint{Scheme: "s", ID: "the system of " + authority, Continuity: ""},
+			}), nil
+		})
+		uid := "uid-1"
+		reference := resourcev2.ResourceReference{Incarnation: &uid, Address: resourcev2.ResourceAddress{Provider: "p", Authority: "first", Type: "pod", ID: "pod", Scope: []resourcev2.ScopeEntry{}}}
+		started, err := c.StartResourcePortForwardingSession(t.Context(), "p", "c", networker.PortForwardSessionOptions{
+			ConnectionType: networker.PortForwardConnectionTypeResource,
+			Connection:     networker.PortForwardResourceConnection{Reference: &reference, Route: &resourcev2.AccessRoute{Connection: "c"}},
+		})
+		require.NoError(t, err)
+		for _, next := range []string{"second", "third"} {
+			require.NoError(t, c.OnPluginStop("p", config.PluginMeta{}))
+			authority = next
+			plugin := &tunnels{states: map[string]networker.SessionState{}}
+			c.mu.Lock()
+			c.clients["p"] = plugin
+			c.mu.Unlock()
+
+			refused = resourcev2.NewError("RESET_REQUIRED", "Observation authority retired.")
+			_, err = c.RestartPortForwardSession(t.Context(), started.ID, 0)
+			require.Equal(t, "The connection is changing. Try again.", apperror.ForResource(err, "").Detail, "words for a person")
+			refused = nil
+
+			started, err = c.RestartPortForwardSession(t.Context(), started.ID, 0)
+			require.NoError(t, err)
+			sent, ok := plugin.started[0].Connection.(networker.PortForwardResourceConnection)
+			require.True(t, ok)
+			require.Equal(t, next, sent.Reference.Address.Authority)
+			require.Equal(t, "uid-1", *sent.Reference.Incarnation)
+		}
+		require.Equal(t, "first", reference.Address.Authority, "the caller's own is not written to")
+		_, err = c.ClosePortForwardSession(started.ID, 0)
+		require.NoError(t, err)
+		pass()
+	})
 }
