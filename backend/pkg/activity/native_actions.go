@@ -263,15 +263,16 @@ func (s *Service) BeginUserActionBatch(owner string, parent sdk.Spec, children [
 
 // BeginUserActionBatchForCaller grants cancellation of the aggregate to the
 // same authenticated window principal that admitted the batch.
-func (s *Service) BeginUserActionBatchForCaller(owner string, caller invocation.Request, parent sdk.Spec, children []sdk.Spec, cancel func() error) (sdk.Record, []sdk.Record, error) {
+// origins, where given, are those of the children in their order.
+func (s *Service) BeginUserActionBatchForCaller(owner string, caller invocation.Request, parent sdk.Spec, children []sdk.Spec, cancel func() error, origins ...*access.Origin) (sdk.Record, []sdk.Record, error) {
 	principal := caller.Principal()
 	if caller.ID() == "" || principal.Kind() != invocation.KindWindow || principal.WindowLifetime().Err() != nil {
 		return sdk.Record{}, nil, errors.New("authenticated batch caller unavailable")
 	}
-	return s.beginUserActionBatch(owner, parent, children, taskCancellation{run: cancel, caller: principal, actionState: "", ofHost: false})
+	return s.beginUserActionBatch(owner, parent, children, taskCancellation{run: cancel, caller: principal, actionState: "", ofHost: false}, origins...)
 }
 
-func (s *Service) beginUserActionBatch(owner string, parent sdk.Spec, children []sdk.Spec, cancel taskCancellation) (sdk.Record, []sdk.Record, error) {
+func (s *Service) beginUserActionBatch(owner string, parent sdk.Spec, children []sdk.Spec, cancel taskCancellation, origins ...*access.Origin) (sdk.Record, []sdk.Record, error) {
 	if !strings.HasPrefix(owner, "native:") || parent.ParentID != "" {
 		return sdk.Record{}, nil, errors.New("action batch requires a native owner and no parent")
 	}
@@ -316,7 +317,11 @@ func (s *Service) beginUserActionBatch(owner string, parent sdk.Spec, children [
 			return sdk.Record{}, nil, errors.New("action batch child does not match its parent's source")
 		}
 		r.ParentID = root.ID
-		staged[i+1] = storedRecord{Record: r, Owner: owner, Actor: actor, Origin: nil, PreImage: nil, NativeAction: childMetadata}
+		var origin *access.Origin
+		if i < len(origins) {
+			origin = cloneOrigin(origins[i])
+		}
+		staged[i+1] = storedRecord{Record: r, Owner: owner, Actor: actor, Origin: origin, PreImage: nil, NativeAction: childMetadata}
 	}
 	var pending [maxActionBatchChildren + 1]*storedRecord
 	for i := range staged {

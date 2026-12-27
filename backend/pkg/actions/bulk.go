@@ -531,42 +531,51 @@ func (h *Hub) runBulkChildren(ctx context.Context, pluginID string, requests []r
 			tally.skipped++
 			continue
 		}
-		snapshot, sent := h.runBulkChild(ctx, pluginID, request, child, pin, approval)
-		if snapshot.Event.Type == sdkaction.EventProgress {
-			tally.goesOn++
-			continue
-		}
-		outcome := snapshotOutcome(snapshot)
-		var code string
-		if err := snapshot.Event.Error; err != nil {
-			code = err.Code
-		}
-		if !sent && deniedBeforeDispatch(code) {
-			outcome = sdkaction.OutcomeDenied
-		}
-		if !sent && outcome == sdkaction.OutcomeCancelled {
-			tally.skipped++
-		} else {
-			tally.add(outcome)
-		}
-		if outcome == sdkaction.OutcomeFailed || outcome == sdkaction.OutcomeDenied {
-			// A plugin's own last words where it had some, else the cause; a denial keeps its cause beside the message.
-			said := child.Current().Presentation
-			if why := cmp.Or(said.Message, said.Details); why != "" {
-				reasons.add(request.Reference.Address.ID, why)
-			}
-		}
-		// A lost reply may still represent running work, and cancellation
-		// after dispatch does not roll back any effects. Skip the rest.
-		// A member that was ended from outside did not stop the batch, whose own stop ends ctx.
-		stop = outcome == sdkaction.OutcomeUnknown || code == actionResetRequired || sent && code == actionCancelledCode
+		snapshot, sent := h.runBulkChild(ctx, pluginID, request, nil, child, pin, approval)
+		stop = countMember(&tally, &reasons, child, request.Reference.Address.ID, snapshot, sent)
 	}
 	tally.reason = reasons.String()
 	tally.stopped = ctx.Err() != nil || h.consentLifetime.Err() != nil
 	tally.finish(parent, title)
 }
 
-func (h *Hub) runBulkChild(ctx context.Context, pluginID string, input resourcev2.ActionRequest, recording Recording, pin bulkPin, approval *batchApproval) (ActionSnapshot, bool) {
+// countMember counts how one member of a batch ended, and says whether the rest are not to be sent.
+func countMember(tally *batchTally, reasons *batchReasons, child Recording, name string, snapshot ActionSnapshot, sent bool) bool {
+	if snapshot.Event.Type == sdkaction.EventProgress {
+		tally.goesOn++
+		return false
+	}
+	outcome := snapshotOutcome(snapshot)
+	var code string
+	if err := snapshot.Event.Error; err != nil {
+		code = err.Code
+	}
+	if !sent && deniedBeforeDispatch(code) {
+		outcome = sdkaction.OutcomeDenied
+	}
+	if !sent && outcome == sdkaction.OutcomeCancelled {
+		tally.skipped++
+	} else {
+		tally.add(outcome)
+	}
+	if outcome == sdkaction.OutcomeFailed || outcome == sdkaction.OutcomeDenied {
+		// A plugin's own last words where it had some, else the cause; a denial keeps its cause beside the message.
+		said := child.Current().Presentation
+		if why := cmp.Or(said.Message, said.Details); why != "" {
+			reasons.add(name, why)
+		}
+	}
+	// A lost reply may still represent running work, and cancellation
+	// after dispatch does not roll back any effects. Skip the rest.
+	// A member that was ended from outside did not stop the batch, whose own stop ends ctx.
+	return outcome == sdkaction.OutcomeUnknown || code == actionResetRequired || sent && code == actionCancelledCode
+}
+
+// revision, where set, is the one that the write is held to.
+func (h *Hub) runBulkChild(
+	ctx context.Context, pluginID string, input resourcev2.ActionRequest, revision *string, recording Recording, pin bulkPin,
+	approval *batchApproval,
+) (ActionSnapshot, bool) {
 	ctx, diagnostic, err := h.beginActionDiagnostic(ctx, "resource.Action.BulkChild", pluginID, input)
 	if err != nil {
 		return finishBulkChildPredispatch(ctx, recording, err), false
@@ -593,6 +602,7 @@ func (h *Hub) runBulkChild(ctx context.Context, pluginID string, input resourcev
 		return finishBulkChildPredispatch(admitted, recording, err), false
 	}
 	defer cleanup()
+	action.Request.ExpectedRevision = revision
 	request, _ := invocation.FromContext(admitted)
 	proof := &bulkChildProof{
 		approval: approval, runFence: approval.childFence(recording.ID()),

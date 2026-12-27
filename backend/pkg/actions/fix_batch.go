@@ -1,0 +1,387 @@
+package actions
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// Several findings of one fix are asked about once: the road of an action on chosen objects, with the plan made by the
+// host from a dry run of each finding's own action. Each is then written by that action, held to the revision that the
+// dry run after the yes answered, and recorded with its own origin.
+
+// MaxFixes is the most findings that one question fixes.
+const MaxFixes = resourcev2.MaxPlanTargets
+
+const (
+	noFixesToRun   = "Nothing can be fixed now."
+	tooManyToList  = "It would change more than can be listed."
+	fixesAskedMore = "They kept changing. Choose it again."
+)
+
+// FixMember is one finding's run of a [Hub.RunFixes].
+type FixMember struct {
+	Request resourcev2.ActionRequest
+	// Run is as [Hub.RunFix] takes it. Fence runs for this member just before its write, after the yes.
+	Run FixRun
+	// Began is told the record of the run, before anything of it is written.
+	Began    func(record string)
+	Observer func(ActionSnapshot)
+}
+
+// FixSkipped is a finding that the question says is not fixed, and why.
+type FixSkipped struct {
+	Reference resourcev2.ResourceReference
+	Reason    string
+}
+
+// FixPass makes the members of a run as the findings are now. It is called once for each question, and once more after
+// each yes, which holds only where both answer the same.
+type FixPass func(context.Context) ([]FixMember, []FixSkipped, error)
+
+// FixesOutcome is how a run of several fixes ended: the record of the last question, and what the host says where there
+// is none.
+type FixesOutcome struct {
+	Record  string
+	Message string
+}
+
+// fixTarget is one member with what its dry run answered.
+type fixTarget struct {
+	member FixMember
+	fix    *fixRun
+	shown  access.PlannedTarget
+	// request is the member's with the revision of the dry run, which the write is held to.
+	request resourcev2.ActionRequest
+}
+
+type fixPass struct {
+	targets []fixTarget
+	left    []access.PlannedLeft
+	pin     bulkPin
+	// group is what the batch is admitted as, and question the first member's, as the single run's would be.
+	question    access.Confirmation
+	displayName string
+}
+
+// RunFixes asks once about several fixes of one action on one connection, and runs those that the person said yes to,
+// one after another. A member whose dry run fails is left out and named; after the yes each is made and previewed again,
+// and where anything differs the person is asked again.
+func (h *Hub) RunFixes(ctx context.Context, plugin string, build FixPass) (_ FixesOutcome, retErr error) {
+	var outcome FixesOutcome
+	if !h.changeListConsent {
+		return outcome, resourcev2.NewError("UNSUPPORTED", "A fix runs only where the consent window shows what it changes.")
+	}
+	window := windowOf(ctx)
+	ctx = context.WithValue(ctx, approvedKey{}, false)
+	asking, left := context.WithCancel(ctx)
+	defer left()
+	defer context.AfterFunc(window, left)()
+	for round := range maxPlanRounds {
+		pass, err := h.fixesPass(asking, plugin, build)
+		if err != nil {
+			return outcome, err
+		}
+		if len(pass.targets) == 0 {
+			outcome.Message = noFixesToRun
+			if len(pass.left) == 1 {
+				outcome.Message += " " + pass.left[0].Reason
+			}
+			return outcome, nil
+		}
+		planProgress(ctx, 0, 0)
+		record, err := h.askAndFix(asking, window, plugin, build, pass, round > 0, round != maxPlanRounds-1)
+		if record != "" {
+			outcome.Record = record
+		}
+		if !errors.Is(err, errPlanMoved) || window.Err() != nil {
+			return outcome, err
+		}
+	}
+	outcome.Message = fixesAskedMore
+	return outcome, nil
+}
+
+// fixesPass is the members as they are now, each with its dry run.
+func (h *Hub) fixesPass(ctx context.Context, plugin string, build FixPass) (*fixPass, error) {
+	members, skipped, err := build(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(members) > MaxFixes {
+		return nil, resourcev2.NewError("INVALID_REQUEST", "Too many findings for one question.")
+	}
+	pass := &fixPass{}
+	if len(members) != 0 {
+		requests, err := fixRequests(ctx, members)
+		if err != nil {
+			return nil, err
+		}
+		_, pin, displayName, release, err := h.checkBulkSet(ctx, plugin, requests, bulkPin{})
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		if err = h.checkBulkProviderAccess(ctx, plugin, requests, pin.ActionObservation); err != nil {
+			return nil, err
+		}
+		pass.pin, pass.displayName = pin, displayName
+	}
+	for _, one := range skipped {
+		pass.left = append(pass.left, plannedLeft(pass.displayName, one.Reference, one.Reason))
+	}
+	for i := range members {
+		if err := h.previewMember(ctx, plugin, &members[i], pass); err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			pass.left = append(pass.left, plannedLeft(pass.displayName, members[i].Request.Reference,
+				apperror.ForResource(err, "").Detail))
+		}
+	}
+	return pass, nil
+}
+
+// fixRequests holds the members to one action on one connection and type, each on another object.
+func fixRequests(ctx context.Context, members []FixMember) ([]resourcev2.ActionRequest, error) {
+	requests := make([]resourcev2.ActionRequest, len(members))
+	seen := map[string]bool{}
+	var common string
+	for i := range members {
+		request := members[i].Request
+		if members[i].Run.Origin.Validate() != nil || members[i].Run.Fence == nil || !fixable(&request) {
+			return nil, resourcev2.NewError("INVALID_REQUEST", "Only a finite change of one resource, with a dry run and a fence, runs as a fix.")
+		}
+		digest, _, err := validateBulkMember(ctx, request)
+		if err != nil {
+			return nil, err
+		}
+		key, err := resourcev2.AddressKey(request.Reference.Address)
+		if err != nil {
+			return nil, err
+		}
+		if i == 0 {
+			common = digest
+		} else if digest != common || !sameBulkRouteAndType(members[0].Request, request) || seen[key] {
+			return nil, resourcev2.NewError("INVALID_REQUEST", "The fixes must run one action on different objects of one type.")
+		}
+		seen[key] = true
+		requests[i] = request
+	}
+	return requests, nil
+}
+
+// fixContext is the context of one member, as [Hub.RunFix] makes that of its run.
+func fixContext(ctx context.Context, run *FixRun) context.Context {
+	ctx = WithRunContext(WithOrigin(ForFix(ctx), run.Origin), run.Context)
+	return context.WithValue(ctx, fixHooksKey{}, fixHooks{fence: run.Fence, final: run.Final, notes: run.Notes, shortened: run.Shortened})
+}
+
+// previewMember adds one member to the pass by the dry run of its action.
+func (h *Hub) previewMember(ctx context.Context, plugin string, member *FixMember, pass *fixPass) error {
+	admitted, err := h.admitBulkChild(fixContext(ctx, &member.Run), plugin, member.Request)
+	if err != nil {
+		return err
+	}
+	action, cleanup, err := h.prepareBulkAction(admitted, plugin, member.Request, pass.pin, func(action preparedAction) error {
+		return h.validateActionDispatch(action.Context, plugin, action, false)
+	})
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	fix, err := h.prepareFix(action.Context, plugin, &action, &member.Run.Origin)
+	if err != nil {
+		return err
+	}
+	if fix.reason.OmittedChanges != 0 {
+		return resourcev2.NewError("UNSUPPORTED", tooManyToList)
+	}
+	descriptor := action.Request.ExpectedDescriptor
+	parameters, err := QuestionParameters(descriptor, action.Request.Input)
+	if err != nil {
+		return err
+	}
+	notes := make([]string, len(fix.reason.Notes))
+	for i, note := range fix.reason.Notes {
+		notes[i] = note.Text
+	}
+	address := action.Request.Reference.Address
+	pass.targets = append(pass.targets, fixTarget{
+		member: *member, fix: fix, request: action.Request,
+		shown: access.PlannedTarget{
+			Kind: consentText(action.Type.DisplayName, subjectLabelRunes), ID: address.ID, Scope: plannedScope(address), Chosen: true,
+			Changes: fix.reason.Changes, Parameters: parameters, Notes: notes,
+		},
+	})
+	if len(pass.targets) == 1 {
+		stamp, err := sourceStamp(action.Context, action.source)
+		if err != nil {
+			return err
+		}
+		if pass.question, err = h.actionQuestion(action.Context, plugin, &action, nil, stamp); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// askAndFix asks about one pass and writes it. asking ends what is done before the writes.
+func (h *Hub) askAndFix(
+	asking, window context.Context, plugin string, build FixPass, pass *fixPass, again, more bool,
+) (string, error) {
+	confirmation, requests := fixQuestion(pass, again)
+	admitted, err := h.admitBulkChild(asking, plugin, requests[0])
+	if err != nil {
+		return "", err
+	}
+	origins := make([]*access.Origin, len(pass.targets))
+	for i := range pass.targets {
+		origins[i] = &pass.targets[i].member.Run.Origin
+	}
+	admitted = context.WithValue(admitted, batchOriginsKey{}, origins)
+	// The question ends with the plugin's process.
+	parent, children, approval, err := h.confirmBatch(admitted, pass.pin.key.stamp.Generation, confirmation, requests, nil)
+	if parent == nil {
+		return "", err
+	}
+	record := parent.Current().ID
+	if err != nil {
+		return record, err
+	}
+	defer approval.end()
+	// The yes was to what was shown: each is made and previewed again, and the writes are those of the second.
+	now, err := h.fixesPass(approval.ctx, plugin, build)
+	if err == nil && !sameFixes(pass, now) {
+		err = errPlanMoved
+	}
+	var writeCtx context.Context
+	if err == nil {
+		writeCtx, err = approval.commit()
+	}
+	if err != nil {
+		if more && errors.Is(err, errPlanMoved) {
+			takenOver(parent, children)
+		} else {
+			finishBatchRefusal(approval.ctx, parent, children, err)
+		}
+		return record, err
+	}
+	writeCtx, cancel := context.WithCancel(writeCtx)
+	defer cancel()
+	defer context.AfterFunc(asking, cancel)()
+	parent.Observe(ActionSnapshot{Sequence: 1, Event: plannedEvent(sdkaction.EventReady), Terminal: false, ResultUnavailable: false})
+	h.writeFixes(writeCtx, window, plugin, now, approval, parent, children)
+	return record, nil
+}
+
+// fixQuestion is the question about a pass, which has at least one target.
+func fixQuestion(pass *fixPass, again bool) (access.Confirmation, []resourcev2.ActionRequest) {
+	first := &pass.targets[0]
+	confirmation := pass.question
+	descriptor := first.request.ExpectedDescriptor
+	planned := &access.Planned{
+		Dangers: nil, Targets: make([]access.PlannedTarget, len(pass.targets)), Left: pass.left,
+		Stops: false, Warnings: nil, OwnAccess: false, Again: again,
+	}
+	requests := make([]resourcev2.ActionRequest, len(pass.targets))
+	for i := range pass.targets {
+		target := &pass.targets[i]
+		planned.Targets[i], requests[i] = target.shown, target.request
+		for _, warning := range target.fix.reason.Warnings {
+			if !slices.Contains(planned.Warnings, warning) {
+				planned.Warnings = append(planned.Warnings, warning)
+			}
+		}
+	}
+	name := first.request.Reference.Address.ID
+	if len(requests) > 1 {
+		name = "(" + strconv.Itoa(len(requests)) + " selected)"
+		subject := invocation.Target{
+			Provider: confirmation.Target.Provider, Connection: first.request.Route.Connection,
+			ResourceType: first.request.Reference.Address.Type, Object: first.request.Reference.Address.ID,
+			Action: first.request.Action, Scope: nil,
+		}
+		confirmation.Subject = resourceSubject(subject, pass.displayName, len(requests))
+	}
+	title := descriptor.Label
+	if text := descriptor.Confirmation; text != nil {
+		title = cmp.Or(text.Title, title)
+		confirmation.Message = strings.ReplaceAll(text.Message, namePlaceholder, name)
+	}
+	SetPlainTitle(&confirmation, title, descriptor.Label, name)
+	// Many at once take their count, as a batch does.
+	if descriptor.Effect == sdkaction.EffectDestructive && len(requests) > manyTargets {
+		confirmation.TypedName = strconv.Itoa(len(requests))
+	}
+	reason := first.fix.reason
+	confirmation.ArgumentsJSON, confirmation.Parameters, confirmation.Stage = "{}", nil, stageActionPlan
+	confirmation.Planned, confirmation.Origin = planned, nil
+	confirmation.Context = &access.RunContext{CheckID: reason.CheckID, CheckTitle: reason.CheckTitle, SuggestedBy: reason.SuggestedBy}
+	return confirmation, requests
+}
+
+// sameFixes says whether a yes to first holds for now: the same objects, the same changes and params, and the same
+// words. A newer revision alone asks nothing.
+func sameFixes(first, now *fixPass) bool {
+	if len(first.targets) != len(now.targets) || !reflect.DeepEqual(first.left, now.left) {
+		return false
+	}
+	for i := range first.targets {
+		a, b := &first.targets[i], &now.targets[i]
+		if !reflect.DeepEqual(a.shown, b.shown) || !reflect.DeepEqual(a.request.Reference.Address, b.request.Reference.Address) ||
+			!reflect.DeepEqual(a.request.Input, b.request.Input) || !slices.Equal(a.fix.reason.Warnings, b.fix.reason.Warnings) {
+			return false
+		}
+	}
+	return true
+}
+
+// writeFixes writes each member of the pass that the yes holds for, in order, and records what became of it.
+func (h *Hub) writeFixes(
+	ctx, window context.Context, plugin string, pass *fixPass, approval *batchApproval, parent Recording, children []Recording,
+) {
+	var tally batchTally
+	reasons := batchReasons{total: len(children), names: nil, order: nil}
+	stop := false
+	for i, child := range children {
+		if i >= len(pass.targets) || stop || ctx.Err() != nil || window.Err() != nil || h.consentLifetime.Err() != nil {
+			markBatchSkipped(child)
+			tally.skipped++
+			continue
+		}
+		target := &pass.targets[i]
+		planProgress(ctx, i+1, len(children))
+		target.member.Began(child.Current().ID)
+		member := fixContext(ctx, &target.member.Run)
+		var snapshot ActionSnapshot
+		sent := false
+		err := h.runHook(member, target.request.Action, target.member.Run.Fence)
+		if final := target.member.Run.Final; err == nil && final != nil {
+			err = h.runHook(member, target.request.Action, final)
+		}
+		if err != nil {
+			snapshot = finishBulkChildPredispatch(member, child, err)
+		} else {
+			// The revision is the host's to set, on the request as resolved.
+			request := target.request
+			request.ExpectedRevision = nil
+			snapshot, sent = h.runBulkChild(member, plugin, request, target.request.ExpectedRevision, child, pass.pin, approval)
+		}
+		target.member.Observer(snapshot)
+		stop = countMember(&tally, &reasons, child, target.request.Reference.Address.ID, snapshot, sent)
+	}
+	tally.reason = reasons.String()
+	tally.stopped = ctx.Err() != nil || window.Err() != nil || h.consentLifetime.Err() != nil
+	tally.finish(parent, parent.Current().Presentation.Title)
+}

@@ -399,6 +399,10 @@ type PlannedTarget struct {
 	Chosen bool `json:"chosen"`
 	// Changes are empty where the object already holds what the plan would write.
 	Changes []Change `json:"changes,omitempty"`
+	// Parameters are what the object's own action is run with, and Notes what the host and the check say of it: of a
+	// fix of several findings only.
+	Parameters []Given  `json:"parameters,omitempty"`
+	Notes      []string `json:"notes,omitempty"`
 }
 
 // PlannedLeft is a chosen object that a plan leaves as it is. Reason is the plugin's, empty where it said nothing of it.
