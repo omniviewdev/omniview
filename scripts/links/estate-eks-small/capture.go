@@ -23,7 +23,7 @@ import (
 //   - aws/catalog.json: what the AWS plugin declares in its catalog of keys, of the kinds it adds and of its connection, for each type that declares keys or records its lists, with the descriptors
 //     that the host's planner reads, so that the planner is tried on the plugin's own descriptors;
 //   - kubernetes/keys.json: the declaration golden of the Kubernetes plugin, which that plugin's own test keeps equal to its key table and to the rule of each API group;
-//   - manifest.json: the commit and the SDK of each plugin that made them.
+//   - manifest.json: the commit and the SDK of each plugin that made them, as a note: -check prints what it ran on and does not compare it.
 //
 // The files hold what the plugins give and never a value written by hand. The exchanges that answer the plugin beside the fixture's own (aws/exchanges) are the one thing a person writes, each marked handwritten.
 
@@ -69,7 +69,7 @@ func captureCatalog(catalog resource.Catalog) catalogCapture {
 	return captured
 }
 
-// captureFiles are the files of a capture by their path under the directory of the captures.
+// captureFiles are the files of a capture by their path under the directory of the captures, but the manifest. kubernetesKeys is nil when the Kubernetes plugin was not asked.
 func captureFiles(catalog resource.Catalog, listings []listing, kubernetesKeys []byte) (map[string][]byte, error) {
 	files := make(map[string][]byte, len(listings)+extraCaptureFiles)
 	for _, listed := range listings {
@@ -84,7 +84,9 @@ func captureFiles(catalog resource.Catalog, listings []listing, kubernetesKeys [
 		return nil, err
 	}
 	files[filepath.Join("aws", "catalog.json")] = out.Bytes()
-	files[filepath.Join("kubernetes", "keys.json")] = kubernetesKeys
+	if kubernetesKeys != nil {
+		files[filepath.Join(pluginKubernetes, "keys.json")] = kubernetesKeys
+	}
 	return files, nil
 }
 
@@ -107,7 +109,35 @@ func kubernetesDeclarations(ctx context.Context, checkout string) ([]byte, error
 	return raw, nil
 }
 
-func checkCaptures(captures string, files map[string][]byte, diagnostics io.Writer) error {
+// reportRevision says which commit of a plugin a check ran on.
+func reportRevision(ctx context.Context, output io.Writer, plugin, checkout string) error {
+	commit, dirty, err := revisionOf(ctx, checkout)
+	if err != nil {
+		return err
+	}
+	changed := ""
+	if dirty {
+		changed = ", with uncommitted changes"
+	}
+	fmt.Fprintf(output, "the %s plugin is at %s (SDK %s)%s\n", plugin, commit, sdkVersion(checkout), changed)
+	return nil
+}
+
+// reportRevisions says which commit of each plugin that was given a check ran on.
+func reportRevisions(ctx context.Context, o options, output io.Writer) error {
+	for _, plugin := range []struct{ name, checkout string }{{pluginAWS, o.awsPlugin}, {pluginKubernetes, o.kubernetesPlugin}} {
+		if plugin.checkout == "" {
+			continue
+		}
+		if err := reportRevision(ctx, output, plugin.name, plugin.checkout); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkCaptures compares the files with those of a directory. update is the flags that would rewrite them.
+func checkCaptures(captures string, files map[string][]byte, update string, diagnostics io.Writer) error {
 	var differ []string
 	for _, name := range slices.Sorted(maps.Keys(files)) {
 		want, err := os.ReadFile(filepath.Join(captures, name))
@@ -121,7 +151,7 @@ func checkCaptures(captures string, files map[string][]byte, diagnostics io.Writ
 		}
 	}
 	if len(differ) > 0 {
-		fmt.Fprintln(diagnostics, "the plugins give something other than the captures hold; run with -update to rewrite them")
+		fmt.Fprintf(diagnostics, "the plugins give something other than the captures hold; run with %s to rewrite them\n", update)
 		return errors.New(strings.Join(differ, "\n"))
 	}
 	return nil
@@ -142,8 +172,7 @@ func updateCaptures(o options, files map[string][]byte, output io.Writer) error 
 	return nil
 }
 
-// captureManifest is the manifest of the captures: the commit and the SDK of each plugin that made them, and where the tests of the host find each plugin's declarations. It is made by -update and by -check alike, so
-// that captures made by another commit of a plugin than the one checked are a difference.
+// captureManifest is the manifest of the captures: the commit and the SDK of each plugin that made them, and where the tests of the host find each plugin's declarations. -update writes it.
 func captureManifest(ctx context.Context, o options, types []string, output io.Writer) ([]byte, error) {
 	made := manifest{}
 	for _, plugin := range []struct{ name, checkout string }{{pluginAWS, o.awsPlugin}, {pluginKubernetes, o.kubernetesPlugin}} {
