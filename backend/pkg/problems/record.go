@@ -301,3 +301,7 @@ func incarnation(reference *resourcev2.ResourceReference) string {
 	}
 	return *reference.Incarnation
 }
+
+// Note says that a record is no problem: it says what may break later, or what is weakly secured. One that could not be
+// evaluated is not known to say either.
+func (r *Record) Note() bool { return r.Severity == severity.Info && !r.Unknown }
