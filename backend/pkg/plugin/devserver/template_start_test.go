@@ -33,8 +33,8 @@ func TestTheSDKsResourceTemplateStartsAndListsItsType(t *testing.T) {
 	}
 	// A shell inside a managed workspace would take the build another way.
 	t.Setenv("OMNIVIEW_WORKSPACE_ID", "")
-	// The build is in it, and on a cold cache (a -race run cannot reuse its packages) that takes minutes.
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	// The build is in it, and on a cold cache (a -race run cannot reuse its packages) that takes minutes. Below the ten minutes of the package, so that a stuck build fails this test alone.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	t.Cleanup(cancel)
 	folder := filepath.Join(t.TempDir(), "notes")
 	command := ovplugin.NewCommand()
