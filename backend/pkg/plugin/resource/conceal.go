@@ -18,7 +18,8 @@ import (
 // person asks for it. A page asks ConcealedValues and keeps no rule of its own. A value may be secret when
 //   - the type's schema marks its place: writeOnly, x-sensitive, or a password, binary or byte format;
 //   - the name of a member on the way to it is one of a secret, by the rule of the host's other projections, but for
-//     the name of a secret where a reference holds it (namesSecret);
+//     the name of a secret where a reference holds it (namesSecret), and a text that is one of the closed list its own
+//     place has in the type's schema (resourcecatalog.ClosedPlaces): such a text is a setting, as required or optional;
 //   - it is the value of an entry whose name or key is a secret's, or the argument after a flag that is one;
 //   - it is text that holds a serialized object, whose members no rule of names or places has read; or
 //   - it is text with the shape of a credential.
@@ -66,7 +67,7 @@ func errUnreadSchema() error {
 
 func coveredOf(body resourcev2.Value, places resourcecatalog.WriteOnly) ([][]string, error) {
 	found := concealer{found: [][]string{}, path: nil}
-	found.walk(body, places.Paths, 0, places.Everything, false)
+	found.walk(body, place{marked: places.Paths, closed: places.Closed}, 0, places.Everything, false)
 	if len(found.found) > maxCovered {
 		return nil, resourcev2.NewError("RESOURCE_LIMIT", "This record has more values to cover than the host lists.")
 	}
@@ -114,51 +115,58 @@ type concealer struct {
 	path  []string
 }
 
-// walk reads the members and the items of a value that lies depth steps from the root, where places lead on from. With
-// secret, everything it holds may be. With reference, the value refers to a secret: it names one, and holds none in the
-// members that do the naming.
-func (c *concealer) walk(value resourcev2.Value, places [][]resourcecatalog.WriteOnlyStep, depth int, secret, reference bool) {
-	// The list and the members are both read whatever the kind says, so that no value goes past unread.
-	c.items(value.List, places, depth, secret, reference)
-	c.members(value.Map, places, depth, secret, reference)
+// place is what a type's schema says of where a walk of a record stands.
+type place struct {
+	marked [][]resourcecatalog.WriteOnlyStep // the marked places that lead on from here
+	closed *resourcecatalog.ClosedPlaces     // the closed lists here and beneath
 }
 
-func (c *concealer) items(list []resourcev2.Value, places [][]resourcecatalog.WriteOnlyStep, depth int, secret, reference bool) {
+// walk reads the members and the items of a value that lies depth steps from the root, at a place. With
+// secret, everything it holds may be. With reference, the value refers to a secret: it names one, and holds none in the
+// members that do the naming.
+func (c *concealer) walk(value resourcev2.Value, at place, depth int, secret, reference bool) {
+	// The list and the members are both read whatever the kind says, so that no value goes past unread.
+	c.items(value.List, at, depth, secret, reference)
+	c.members(value.Map, at, depth, secret, reference)
+}
+
+func (c *concealer) items(list []resourcev2.Value, at place, depth int, secret, reference bool) {
 	for i := range list {
-		beneath, covered := judgeItem(list, i, places, depth, secret, reference)
+		beneath, covered := judgeItem(list, i, at, depth, secret, reference)
 		c.value(list[i], strconv.Itoa(i), beneath, depth+1, covered, reference)
 	}
 }
 
-// judgeItem says whether the item at i of a list may be secret, and which places of the schema lead on into it.
-func judgeItem(list []resourcev2.Value, i int, places [][]resourcecatalog.WriteOnlyStep, depth int, secret, reference bool) ([][]resourcecatalog.WriteOnlyStep, bool) {
-	beneath, marked := resourcecatalog.Under(places, depth, "", true)
+// judgeItem says whether the item at i of a list may be secret, and what the schema says of its place.
+func judgeItem(list []resourcev2.Value, i int, at place, depth int, secret, reference bool) (place, bool) {
+	beneath, marked := resourcecatalog.Under(at.marked, depth, "", true)
 	flagged := i > 0 && agentout.FlagNamesNext(list[i-1].String)
 	// The items of a list of references are references, and a text that a reference lists is none of its names.
-	return beneath, secret || marked || flagged || reference && len(list[i].Map) == 0
+	return place{marked: beneath, closed: at.closed.Item()}, secret || marked || flagged || reference && len(list[i].Map) == 0
 }
 
-func (c *concealer) members(members map[string]resourcev2.Value, places [][]resourcecatalog.WriteOnlyStep, depth int, secret, reference bool) {
+func (c *concealer) members(members map[string]resourcev2.Value, at place, depth int, secret, reference bool) {
 	for name, member := range members {
-		beneath, covered, refers := judgeMember(members, name, member, places, depth, secret, reference)
+		beneath, covered, refers := judgeMember(members, name, member, at, depth, secret, reference)
 		c.value(member, name, beneath, depth+1, covered, refers)
 	}
 }
 
-// judgeMember says whether a member may be secret, by its name, its place and what stands beside it, which places of the
-// schema lead on into it, and whether it refers to a secret.
+// judgeMember says whether a member may be secret, by its name, its place and what stands beside it, what the schema
+// says of its place, and whether it refers to a secret.
 func judgeMember(
-	members map[string]resourcev2.Value, name string, member resourcev2.Value, places [][]resourcecatalog.WriteOnlyStep,
-	depth int, secret, reference bool,
-) ([][]resourcecatalog.WriteOnlyStep, bool, bool) {
-	beneath, marked := resourcecatalog.Under(places, depth, name, false)
+	members map[string]resourcev2.Value, name string, member resourcev2.Value, at place, depth int, secret, reference bool,
+) (place, bool, bool) {
+	under, marked := resourcecatalog.Under(at.marked, depth, name, false)
+	beneath := place{marked: under, closed: at.closed.Member(name)}
 	covered := secret || marked ||
 		name == "value" && (agentout.NamesPairValue(members[memberName].String) || agentout.NamesPairValue(members[memberKey].String)) ||
 		namedPayload(name, member)
 	if reference {
 		covered = covered || !namesInReference(name, member.String)
 	} else {
-		covered = covered || secretMemberName(name, depth) && !namesSecret(name, member)
+		listed := member.Kind == valueKindString && beneath.closed.Lists(member.String)
+		covered = covered || secretMemberName(name, depth) && !namesSecret(name, member) && !listed
 	}
 	// What a reference holds is judged member by member.
 	refers := !reference && refersToSecret(name) && len(member.Map) > 0
@@ -197,7 +205,7 @@ func coveredPointer(steps []string) string {
 
 // coveredAt lists the values to cover at or beneath the field at steps of body.
 func coveredAt(body resourcev2.Value, steps []string, places resourcecatalog.WriteOnly) [][]string {
-	value, beneath, secret, reference := body, places.Paths, places.Everything, false
+	value, beneath, secret, reference := body, place{marked: places.Paths, closed: places.Closed}, places.Everything, false
 	for depth, step := range steps {
 		if member, ok := value.Map[step]; ok {
 			beneath, secret, reference = judgeMember(value.Map, step, member, beneath, depth, secret, reference)
@@ -236,12 +244,12 @@ func setNull(value *resourcev2.Value, path []string) {
 	}
 }
 
-func (c *concealer) value(value resourcev2.Value, step string, places [][]resourcecatalog.WriteOnlyStep, depth int, secret, reference bool) {
+func (c *concealer) value(value resourcev2.Value, step string, at place, depth int, secret, reference bool) {
 	c.path = append(c.path, step)
 	defer func() { c.path = c.path[:len(c.path)-1] }()
 	switch {
 	case len(value.List) > 0 || len(value.Map) > 0:
-		c.walk(value, places, depth, secret, reference)
+		c.walk(value, at, depth, secret, reference)
 	// Nothing, or yes and no, is no secret; an empty text and an empty group hold nothing to cover.
 	case value.Kind == packedSourceNullKind || value.Kind == valueKindBool || value.Kind == packedSourceListKind || value.Kind == packedSourceMapKind:
 	case value.Kind == valueKindString:
@@ -288,6 +296,11 @@ func namesSecrets(name string, member resourcev2.Value) bool {
 		}
 	}
 	return true
+}
+
+// secretTextName says that a name alone covers a text under it, which a closed list may free.
+func secretTextName(name string) bool {
+	return sensitiveMemberName(normalizedMemberName(name)) || agentout.SecretKey(name)
 }
 
 // namesSecret says that a member holds the name of a secret, as a secretName does.
