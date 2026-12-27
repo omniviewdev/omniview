@@ -134,6 +134,37 @@ describe('what a page shows of a server that does not answer', () => {
   });
 });
 
+describe('a source that is opened again of a server that does not answer', () => {
+  it('keeps what it held, as old, while the new view says nothing and when it says that it failed', async () => {
+    const said: number[] = [];
+    const onOld = (since: number) => {
+      said.push(since);
+      return () => { said.splice(said.indexOf(since), 1); };
+    };
+    const scoped = ({ children }: { children: React.ReactNode }) => wrapper({ children: React.createElement(LiveSignalsScope, { cadence: 'normal', onOld }, children) });
+    const view = renderHook(() => useBinding(binding), { wrapper: scoped });
+    await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(1); });
+    await snapshot('one', [row('a')]);
+    const unanswered: DataState = { ...live, phase: 'unavailable', freshness: 'stale', asOf: '2026-12-16T01:05:00Z', error: { code: 'UNAVAILABLE', class: 'offline', message: 'This data cannot be reached right now.' } };
+    await tell({ viewGeneration: 'one', sequence: '3', kind: 'status', status: following, state: unanswered });
+    const stands = () => {
+      expect(view.result.current.state).toMatchObject({ phase: 'unavailable', asOf: unanswered.asOf });
+      expect(view.result.current.data).toHaveLength(1);
+      expect(said).toEqual([Date.parse(unanswered.asOf!)]);
+    };
+    stands();
+
+    mocks.open.mockResolvedValue({ viewId: 'again', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target });
+    await tell({ viewGeneration: 'one', sequence: '4', kind: 'reset', reset: { reason: 'reopen' } } as never);
+    await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(2); });
+    stands();
+
+    const failed: DataState = { phase: 'failed', freshness: 'stale', coverage: 'unknown', source: live.source, error: { code: 'INTERNAL', class: 'internal', message: 'This data could not be read.' } };
+    await tell({ viewId: 'again', viewGeneration: 'two', sequence: '1', kind: 'snapshotEnd', status: { state: 'failed', mode: 'snapshotAndUpdates', count: { kind: 'exact', value: '0' } }, state: failed } as never);
+    stands();
+  });
+});
+
 describe('once a server that did not answer answers again', () => {
   const connection = async (data: Record<string, unknown>) => {
     await act(async () => { handlers.get('connection/status')?.({ data: { pluginID: 'plugin', connectionID: 'c', ...data } }); });
