@@ -7,29 +7,68 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/knownnames"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 // connectionRedaction keeps, in each plugin's store, what a diagnostics bundle hides of its connections (knownnames).
-type connectionRedaction struct{ mu sync.Mutex }
+type connectionRedaction struct {
+	mu sync.Mutex
+	// words is what each plugin was last seen to call its types.
+	words map[string][]string
+}
 
 // keepKnownNames adds what a plugin's connections are known by, as it just listed them, to what is kept of them. A file
 // that cannot be written leaves a bundle without the new names, and is logged.
 func (c *controller) keepKnownNames(ctx context.Context, pluginID string, listed []types.Connection) {
 	c.redaction.mu.Lock()
 	defer c.redaction.mu.Unlock()
-	if err := c.writeKnownNames(pluginID, listed); err != nil {
+	c.keepKnown(ctx, pluginID, func(old knownnames.File) (knownnames.File, bool) {
+		return knownnames.Merge(old, listed, time.Now())
+	})
+}
+
+// keepKnownWords keeps what a catalog of the plugin calls its types: a connection that is named so is hidden only as the
+// value of a connection.
+func (c *controller) keepKnownWords(ctx context.Context, pluginID string, catalog resourcev2.Catalog) {
+	words := make([]string, 0, len(catalog.Types))
+	for i := range catalog.Types {
+		words = append(words, catalog.Types[i].DisplayName)
+		words = append(words, strings.FieldsFunc(catalog.Types[i].Type, func(r rune) bool { return r == ':' || r == '.' || r == '/' })...)
+	}
+	slices.Sort(words)
+	words = slices.Compact(words)
+
+	c.redaction.mu.Lock()
+	defer c.redaction.mu.Unlock()
+	if slices.Equal(c.redaction.words[pluginID], words) {
+		return
+	}
+	if c.redaction.words == nil {
+		c.redaction.words = map[string][]string{}
+	}
+	c.redaction.words[pluginID] = words
+	c.keepKnown(ctx, pluginID, func(old knownnames.File) (knownnames.File, bool) {
+		return knownnames.MergeWords(old, words)
+	})
+}
+
+// keepKnown changes the plugin's file by merge. redaction.mu is held.
+func (c *controller) keepKnown(ctx context.Context, pluginID string, merge func(knownnames.File) (knownnames.File, bool)) {
+	if err := c.writeKnown(pluginID, merge); err != nil {
 		c.logger.Warnw(ctx, "connection names for redaction not kept", "pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
 	}
 }
 
-func (c *controller) writeKnownNames(pluginID string, listed []types.Connection) error {
+func (c *controller) writeKnown(pluginID string, merge func(knownnames.File) (knownnames.File, bool)) error {
 	root, err := c.pluginStoreFn(pluginID)
 	if err != nil {
 		return err
@@ -50,7 +89,7 @@ func (c *controller) writeKnownNames(pluginID string, listed []types.Connection)
 			logging.Default().Debugw(context.Background(), "connection names for redaction were damaged", "pluginID", pluginID)
 		}
 	}
-	next, changed := knownnames.Merge(old, listed, time.Now())
+	next, changed := merge(old)
 	if !changed {
 		return nil
 	}

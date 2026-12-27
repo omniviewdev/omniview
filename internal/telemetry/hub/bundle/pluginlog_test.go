@@ -11,8 +11,18 @@ import (
 
 	"github.com/hashicorp/go-hclog"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
+	collogpb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
+	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
+	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
 
 	"github.com/omniviewdev/omniview/internal/knownnames"
+	"github.com/omniviewdev/omniview/internal/telemetry/hub"
+	"github.com/omniviewdev/omniview/internal/telemetry/hub/store"
 )
 
 // The token of each spelling is its own, so that a leak names its source. It is in two halves for the spellings that part it.
@@ -114,12 +124,18 @@ func TestAPluginsLogHoldsNoLineOfItsNeighbour(t *testing.T) {
 		return `{"@level":"info","@message":"` + marker + `","@timestamp":"` + now.Add(-time.Minute).Format(time.RFC3339Nano) + `"}` + "\n"
 	}
 	logs := filepath.Join(dir, "logs")
-	writeFile(t, filepath.Join(logs, "plugin.kubernetes.log"), line("own-live"))
-	writeFile(t, filepath.Join(logs, "plugin.kubernetes-"+now.Add(-2*time.Minute).Format("2006-01-02T15-04-05.000")+".log"), line("own-rotated"))
-	writeFile(t, filepath.Join(logs, "plugin.kubernetes-tools.log"), line("neighbour-live"))
-	writeFile(t, filepath.Join(logs, "plugin.kubernetes-tools-"+now.Format("2006-01-02T15-04-05.000")+".log"), line("neighbour-rotated"))
+	writeFile(t, filepath.Join(logs, "plugin.acme.log"), line("own-live"))
+	writeFile(t, filepath.Join(logs, "plugin.acme-"+now.Add(-2*time.Minute).Format("2006-01-02T15-04-05.000")+".log"), line("own-rotated"))
+	writeFile(t, filepath.Join(logs, "plugin.acme-tools.log"), line("neighbour-live"))
+	writeFile(t, filepath.Join(logs, "plugin.acme-tools-"+now.Format("2006-01-02T15-04-05.000")+".log"), line("neighbour-rotated"))
 
-	log := bundledLog(t, dir, now, "logs/plugin.kubernetes.jsonl")
+	opts := baseOptions(dir, now)
+	opts.Report.Plugin = "acme"
+	built, err := Build(context.Background(), opts)
+	require.NoError(t, err)
+	var archive bytes.Buffer
+	require.NoError(t, built.WriteZip(&archive))
+	log := string(zipEntries(t, archive.Bytes())["logs/plugin.acme.jsonl"])
 
 	require.Contains(t, log, "own-live")
 	require.Contains(t, log, "own-rotated")
@@ -141,9 +157,9 @@ func TestAnOldLineOfTheHostsLogIsRedactedAsOneOfNow(t *testing.T) {
 
 // A bare account number is replaced as one within an ARN is; an id, a time and a fraction are not one.
 func TestABareAccountNumberIsReplaced(t *testing.T) {
-	r := newRedactor(LocalIdentity{UserName: "", HomeDir: "", HostName: ""}, nil, knownnames.Known{Names: nil, PluginIDs: nil, Complete: true})
-	require.Equal(t, "account <account> denied, <account> <account>, <account>.dkr.ecr.us-east-1", r.String(
-		"account 123456789012 denied, 123456789012 210987654321, 123456789012.dkr.ecr.us-east-1"))
+	r := newRedactor(LocalIdentity{UserName: "", HomeDir: "", HostName: ""}, nil, knownnames.Known{Names: nil, Words: nil, Keys: nil, Complete: true})
+	require.Equal(t, "account <account> denied, <account> <account>, <account>.reg.example", r.String(
+		"account 123456789012 denied, 123456789012 210987654321, 123456789012.reg.example"))
 	require.Equal(t, "role <account>.", r.String("role 123456789012."))
 	for _, kept := range []string{
 		"at 1766790000123 ms", "ratio 3.141592653589 of", "0.000123456789 s", "id abc123456789012", "12345678901 and 1234567890123",
@@ -192,14 +208,14 @@ func TestTheHostsNamesOfItsConnectionsAreHiddenWithoutAPlugin(t *testing.T) {
 	require.True(t, built.Manifest().NamesMayBeLeft)
 }
 
-// A connection can be called what every log says: a cluster after the plugin that serves it, a user "admin".
+// A connection can be called what every log says: after the plugin that serves it, or "admin".
 func TestAnOrdinaryNameLeavesThePluginAndTheOtherWordsAlone(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	dir, _ := fixture(t, now)
-	writeFile(t, filepath.Join(dir, "plugins", "demo", "store", knownnames.FileName), `{"version":1,"names":{"demo":0,"admin":0,"info":0}}`)
+	writeFile(t, filepath.Join(dir, "plugins", "demo", "store", knownnames.FileName), `{"version":1,"names":{"demo":0,"admin":0,"info":0},"keys":["yard"]}`)
 	writeFile(t, filepath.Join(dir, "logs", "omniview.log"),
 		`{"level":"info","ts":`+strconv.FormatInt(now.Add(-time.Minute).Unix(), 10)+
-			`,"msg":"old-marker demo asked the admin, cluster=demo","context":"admin","account":123456789012,"bytes":137438953472}`+"\n")
+			`,"msg":"old-marker demo asked the admin, yard=demo","yard":"admin","account":123456789012,"bytes":137438953472}`+"\n")
 	opts := baseOptions(dir, now)
 	opts.LiteralSource = func(context.Context) []string { return []string{"admin", "demo"} }
 
@@ -209,9 +225,47 @@ func TestAnOrdinaryNameLeavesThePluginAndTheOtherWordsAlone(t *testing.T) {
 	require.NoError(t, built.WriteZip(&archive))
 	log := string(zipEntries(t, archive.Bytes())["logs/host.jsonl"])
 
-	require.Contains(t, log, `"msg":"old-marker demo asked the admin, cluster=<redacted>"`)
-	require.Contains(t, log, `"context":"<redacted>"`)
+	require.Contains(t, log, `"msg":"old-marker demo asked the admin, yard=<redacted>"`)
+	require.Contains(t, log, `"yard":"<redacted>"`)
 	require.Contains(t, log, `"level":"info"`)
 	require.Contains(t, log, `"account":"<account>"`)
 	require.Contains(t, log, `"bytes":137438953472`)
+}
+
+// Events and traces are filtered by an exporter whose scrubber does not know the names.
+func TestConnectionNamesDoNotLeaveInEventsOrTraces(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	dir, _ := fixture(t, now)
+	writeFile(t, filepath.Join(dir, "plugins", "demo", "store", knownnames.FileName), `{"version":1,"names":{"coyote-kept":0}}`)
+	said := "dial coyote-kept as coyote-live failed"
+	st, err := store.Open(store.DefaultOptions(filepath.Join(dir, "telemetry", hub.StoreDirName)))
+	require.NoError(t, err)
+	st.WriteTraces(store.SpansToOTLP([]sdktrace.ReadOnlySpan{tracetest.SpanStub{
+		Name: "frontend.resource.call",
+		SpanContext: trace.NewSpanContext(trace.SpanContextConfig{
+			TraceID: trace.TraceID{7, 7}, SpanID: trace.SpanID{7}, TraceFlags: trace.FlagsSampled,
+		}),
+		StartTime: now.Add(-time.Minute), EndTime: now.Add(-time.Minute).Add(2 * time.Second),
+		Status: sdktrace.Status{Code: codes.Error, Description: said},
+		Events: []sdktrace.Event{{Name: "exception", Time: now.Add(-time.Minute), Attributes: []attribute.KeyValue{attribute.String("exception.message", said)}}},
+	}.Snapshot()}))
+	st.WriteLogs(&collogpb.ExportLogsServiceRequest{ResourceLogs: []*logspb.ResourceLogs{{ScopeLogs: []*logspb.ScopeLogs{{LogRecords: []*logspb.LogRecord{
+		{TimeUnixNano: uint64(now.Add(-time.Minute).UnixNano()), SeverityNumber: logspb.SeverityNumber_SEVERITY_NUMBER_ERROR,
+			Body: &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: said}}},
+	}}}}}})
+	require.NoError(t, st.Close(context.Background()))
+	opts := baseOptions(dir, now)
+	opts.ExtraLiterals = nil
+	opts.LiteralSource = func(context.Context) []string { return []string{"coyote-live"} }
+
+	built, err := Build(context.Background(), opts)
+	require.NoError(t, err)
+	var archive bytes.Buffer
+	require.NoError(t, built.WriteZip(&archive))
+	entries := zipEntries(t, archive.Bytes())
+
+	for _, name := range []string{"events.jsonl", "traces.jsonl"} {
+		require.Contains(t, string(entries[name]), "dial <redacted> as <redacted> failed", name)
+		require.NotContains(t, string(entries[name]), "coyote", name)
+	}
 }

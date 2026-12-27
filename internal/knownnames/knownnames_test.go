@@ -20,10 +20,10 @@ func TestWhatAConnectionIsKnownByIsKeptAndOutlivesARenameAndARemoval(t *testing.
 	listed := []types.Connection{{
 		ID: "c-1", Name: "acme-live", Target: "https://api.acme.example:6443",
 		Data: map[string]any{
-			"namespace": "payments", "userToken": "opaque-value", "colour": "teal-blue", "n": 7,
+			"yard": "payments", "userToken": "opaque-value", "n": 7,
 			"server": "svc:pw0rd@db.acme.example:5432",
 		},
-		Labels: map[string]any{"cloud.account.id": "acme-account", "cloud.region": "far-away"},
+		Labels: map[string]any{"acme.account.id": "acme-account", "acme.region": "far-away"},
 		Keys:   []link.ConnectionKey{{Kind: "k", Value: "origin.acme.example"}},
 	}}
 
@@ -44,7 +44,7 @@ func TestWhatAConnectionIsKnownByIsKeptAndOutlivesARenameAndARemoval(t *testing.
 	require.NoError(t, os.WriteFile(filepath.Join(state, "plugins", ".DS_Store"), []byte{0, 1}, 0o600))
 	known := Read(state, "")
 	require.True(t, known.Complete)
-	require.Equal(t, []string{"demo"}, known.PluginIDs)
+	require.Equal(t, []string{"demo"}, known.Words)
 	require.Equal(t, []string{
 		"My Billing", "acme-account", "acme-live", "acme-new", "api.acme.example", "api.acme.example:6443", "c-1",
 		"db.acme.example:5432", "https://api.acme.example:6443", "origin.acme.example", "payments",
@@ -69,6 +69,14 @@ func TestWhatIsKeptOfOnePluginIsBounded(t *testing.T) {
 	require.Len(t, kept.Names, maxNames)
 	require.True(t, kept.Cut)
 
+	var large []types.Connection
+	for i := range 2000 {
+		large = append(large, types.Connection{ID: fmt.Sprintf("%04d-%s", i, strings.Repeat("y", 500)), Name: ""})
+	}
+	kept, _ = Merge(File{}, large, time.Now())
+	require.True(t, kept.Cut)
+	require.LessOrEqual(t, len(kept.Names)*505, maxPluginBytes)
+
 	long, _ := Merge(File{}, []types.Connection{{ID: strings.Repeat("x", maxNameBytes+1), Name: "kept-name"}}, time.Now())
 	require.Equal(t, map[string]int64{"kept-name": 0}, long.Names)
 	require.True(t, long.Cut)
@@ -88,9 +96,13 @@ func TestNamesThatCannotBeHadAreSaidToBeMissing(t *testing.T) {
 	write(t, state, "older", "resource-authorities-v1", []int{})
 	require.False(t, Read(state, "").Complete, "connections that an earlier version listed")
 
-	// The plugin whose log is asked for has nothing kept: it is gone, or has not listed since the update.
+	// The plugin whose log is asked for has nothing kept: it is gone, or has not listed since the update. One that is
+	// installed and has no connections at all has nothing to keep.
 	require.False(t, Read(state, "uninstalled").Complete)
 	chosen := t.TempDir()
+	write(t, chosen, "plain", "settings", 1)
+	require.NoError(t, os.WriteFile(filepath.Join(chosen, "plugins", "plain", "plugin.yaml"), []byte("capabilities: [ui]\n"), 0o600))
+	require.True(t, Read(chosen, "plain").Complete)
 	write(t, chosen, "demo", "settings", 1)
 	require.False(t, Read(chosen, "demo").Complete)
 	write(t, chosen, "demo", FileName, File{Version: version, Names: nil, Cut: false})
@@ -102,41 +114,69 @@ func TestNamesThatCannotBeHadAreSaidToBeMissing(t *testing.T) {
 }
 
 func TestAnOrdinaryWordIsHiddenOnlyAsTheValueOfAConnection(t *testing.T) {
-	m := NewMatcher([]string{"admin", "default", "kubernetes", "payments", "acme-live", "demo-plugin", "info", "ab"}, []string{"demo-plugin"})
+	// A made-up plugin: its type kinds are anvil and rocket, and a connection of it holds a yard and a bay.
+	m := NewMatcher(
+		[]string{"admin", "default", "anvil", "rockets", "yard", "payments", "coyote-live", "acme-demo", "info", "ab"},
+		[]string{"acme-demo", "Acme", "Anvil", "rocket"}, []string{"yard", "bay"})
 	for text, want := range map[string]string{
-		"the admin of kubernetes is default":                   "the admin of kubernetes is default",
-		"plugin demo-plugin started, info":                     "plugin demo-plugin started, info",
-		"context=admin cluster: kubernetes":                    "context=* cluster: *",
-		`{"connectionID":"admin","namespace_name": "default"}`: `{"connectionID":"*","namespace_name": "*"}`,
-		"GET /api/v1/namespaces/default/pods":                  "GET /api/v1/namespaces/*/pods",
-		"labels kubeconfig.cluster=kubernetes":                 "labels kubeconfig.cluster=*",
-		"connection \"admin\" failed for user admin":           "connection \"*\" failed for user *",
-		"Payments of ACME-live, acme-livelier stays ab":        "* of *, acme-livelier stays ab",
-		"cluster demo-plugin of plugin demo-plugin":            "cluster * of plugin demo-plugin",
-		"file kubeconfig_acme-live and acme-live_old":          "file kubeconfig_* and *_old",
+		"the admin of anvils and rockets is default":        "the admin of anvils and rockets is default",
+		"plugin acme-demo started, info, in the yard":       "plugin acme-demo started, info, in the yard",
+		"bay=admin yard: anvil":                             "bay=* yard: *",
+		`{"connectionID":"admin","yard_name": "default"}`:   `{"connectionID":"*","yard_name": "*"}`,
+		"GET /api/v1/yards/default/anvils":                  "GET /api/v1/yards/*/anvils",
+		"labels acme.bay=rockets":                           "labels acme.bay=*",
+		"connection \"admin\" failed for user admin":        "connection \"*\" failed for user *",
+		"Payments of COYOTE-live, coyote-livelier stays ab": "* of *, coyote-livelier stays ab",
+		"yard acme-demo of plugin acme-demo":                "yard * of plugin acme-demo",
+		"file config_coyote-live and coyote-live_old":       "file config_* and *_old",
 	} {
 		require.Equal(t, want, m.Hide(text, "*"), text)
 	}
-	require.True(t, m.Value("context", "admin"))
-	require.True(t, m.Value("namespaces", "Default"))
+	require.True(t, m.Value("bay", "admin"))
+	require.True(t, m.Value("yards", "Default"))
 	require.False(t, m.Value("level", "info"))
-	require.False(t, m.Value("id", "demo-plugin"))
-	require.True(t, m.In([]byte("\x00xxACME-LIVEyy")))
+	require.False(t, m.Value("id", "acme-demo"))
+	require.True(t, m.In([]byte("\x00xxCOYOTE-LIVEyy")))
 	require.False(t, m.In([]byte("main.admin default")), "an ordinary word would take every binary file")
+	short := NewMatcher([]string{"ops"}, nil, nil)
+	require.False(t, short.In([]byte("loopstack")), "three letters within a word say nothing")
+	require.True(t, short.In([]byte("\x00ops\x00")))
+}
+
+// What a plugin calls its things is kept with its names, for when it does not run.
+func TestAPluginsOwnWordsAreKept(t *testing.T) {
+	listed := []types.Connection{{ID: "c-1", Name: "coyote-live", Data: map[string]any{"yard": "anvil"}}}
+	kept, changed := Merge(File{}, listed, time.Now())
+	require.True(t, changed)
+	require.Equal(t, []string{"yard"}, kept.Keys)
+	kept, changed = MergeWords(kept, []string{"Anvil", "rocket", "Anvil"})
+	require.True(t, changed)
+	_, changed = MergeWords(kept, []string{"rocket"})
+	require.False(t, changed)
+	// A later listing keeps them.
+	kept, _ = Merge(kept, nil, time.Now())
+	require.Equal(t, []string{"Anvil", "rocket"}, kept.Words)
+
+	state := t.TempDir()
+	write(t, state, "acme-demo", FileName, kept)
+	require.NoError(t, os.WriteFile(filepath.Join(state, "plugins", "acme-demo", "plugin.yaml"), []byte("id: acme-demo\nname: Acme Works\n"), 0o600))
+	known := Read(state, "")
+	require.ElementsMatch(t, []string{"acme-demo", "Acme Works", "Anvil", "rocket"}, known.Words)
+	require.Equal(t, []string{"yard"}, known.Keys)
 }
 
 // BenchmarkHide hides the names of 500 connections in 5,000 records.
 func BenchmarkHide(b *testing.B) {
 	var names []string
 	for i := range 500 {
-		for _, kind := range []string{"ctx", "cluster-of-ctx", "api.ctx", "team", "svc-account", "https://api.ctx"} {
+		for _, kind := range []string{"link", "yard-of-link", "api.link", "team", "svc-account", "https://api.link"} {
 			names = append(names, fmt.Sprintf("%s-%03d.acme.example", kind, i))
 		}
 	}
-	record := "2026-12-26T10:00:00Z refreshed the list of resources for connection cluster-of-ctx-007.acme.example in 12ms, ctx-499.acme.examplf kept"
+	record := "2026-12-26T10:00:00Z refreshed the list of things for connection yard-of-link-007.acme.example in 12ms, link-499.acme.examplf kept"
 	b.ResetTimer()
 	for range b.N {
-		m := NewMatcher(names, nil)
+		m := NewMatcher(names, nil, nil)
 		for range 5000 {
 			m.Hide(record, "<redacted>")
 		}

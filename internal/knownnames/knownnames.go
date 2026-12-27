@@ -17,6 +17,8 @@ import (
 	"strings"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/omniviewdev/omniview/internal/devdiag"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -27,9 +29,15 @@ const (
 	version  = 1
 	// keptAfterRemoval is how long a name that no connection has any more is kept: as far back as a bundle reads.
 	keptAfterRemoval = 7 * 24 * time.Hour
-	// maxNames and maxNameBytes bound what is kept of one plugin: how many names, and how long each.
-	maxNames     = 4096
-	maxNameBytes = 512
+	// maxNames, maxNameBytes and maxPluginBytes bound the names kept of one plugin: how many, how long each and all
+	// together, which bounds the search too.
+	maxNames       = 4096
+	maxNameBytes   = 512
+	maxPluginBytes = 256 << 10
+	// maxWords, maxKeys and maxWordBytes bound the plugin's own words and the keys of its connections.
+	maxWords     = 4096
+	maxKeys      = 64
+	maxWordBytes = 128
 	// MaxBytes is the largest file that is read: what the bounds allow.
 	MaxBytes = 4 << 20
 	// minName is the shortest value kept: a shorter one stands in too many words to be hidden.
@@ -45,31 +53,39 @@ var connectionStores = []string{ //nolint:gochecknoglobals // A fixed list that 
 const namesStore = "connection-names-v1"
 
 // File is what is kept of one plugin: each name, and when no connection had it any more, in seconds since the epoch; 0
-// while one has it. Cut says that the bounds left names out.
+// while one has it. Words are what the plugin calls its own things, and Keys what it calls what its connections hold:
+// both decide where a name is hidden (see [Matcher]). Cut says that the bounds left names out.
 type File struct {
 	Version int              `json:"version"`
 	Names   map[string]int64 `json:"names"`
+	Words   []string         `json:"words,omitempty"`
+	Keys    []string         `json:"keys,omitempty"`
 	Cut     bool             `json:"cut,omitempty"`
 }
 
 // Merge is what is kept after the plugin listed listed: what its connections are known by now, and for a while what they
 // were known by before. It reports whether that differs from old.
 func Merge(old File, listed []types.Connection, now time.Time) (File, bool) {
-	next := File{Version: version, Names: map[string]int64{}, Cut: false}
+	next := File{Version: version, Names: map[string]int64{}, Words: old.Words, Keys: nil, Cut: false}
+	total := 0
 	keep := func(name string, gone int64) {
 		switch _, had := next.Names[name]; {
 		case had:
-		case len(name) > maxNameBytes || len(next.Names) >= maxNames:
+		case len(name) > maxNameBytes || len(next.Names) >= maxNames || total+len(name) > maxPluginBytes:
 			next.Cut = true
 		default:
-			next.Names[name] = gone
+			next.Names[name], total = gone, total+len(name)
 		}
 	}
+	keys := slices.Clone(old.Keys)
 	for i := range listed {
-		for _, name := range of(&listed[i]) {
+		connection := &listed[i]
+		for _, name := range of(connection) {
 			keep(name, 0)
 		}
+		keys = slices.AppendSeq(keys, maps.Keys(connection.Data))
 	}
+	next.Keys = bounded(keys, maxKeys)
 	// The latest to go are kept first.
 	before := slices.SortedFunc(maps.Keys(old.Names), func(a, b string) int {
 		return cmp.Or(cmp.Compare(since(old.Names[b], now), since(old.Names[a], now)), cmp.Compare(a, b))
@@ -79,7 +95,23 @@ func Merge(old File, listed []types.Connection, now time.Time) (File, bool) {
 			keep(name, gone)
 		}
 	}
-	return next, old.Version != version || old.Cut != next.Cut || !maps.Equal(old.Names, next.Names)
+	return next, old.Version != version || old.Cut != next.Cut || !maps.Equal(old.Names, next.Names) || !slices.Equal(old.Keys, next.Keys)
+}
+
+// MergeWords is old with the plugin's own words added. It reports whether that adds any.
+func MergeWords(old File, words []string) (File, bool) {
+	next := old
+	next.Version = version
+	next.Words = bounded(slices.Concat(old.Words, words), maxWords)
+	return next, !slices.Equal(old.Words, next.Words)
+}
+
+// bounded is the words in order, each once, without the long ones and at most limit of them.
+func bounded(words []string, limit int) []string {
+	words = slices.DeleteFunc(words, func(word string) bool { return word == "" || len(word) > maxWordBytes })
+	slices.Sort(words)
+	words = slices.Compact(words)
+	return words[:min(len(words), limit)]
 }
 
 // since is when a name that is not listed went: now, for one that was listed until now.
@@ -93,8 +125,8 @@ func since(gone int64, now time.Time) int64 {
 // userinfo is "name:password@" at the start of an address that is written without a scheme.
 var userinfo = regexp.MustCompile(`^[^/@\s]*:[^/@\s]*@`)
 
-// of is what a connection is known by: its id and name, what it reaches, and of what the plugin says of it, the values
-// that say where it goes and as whom.
+// of is what a connection is known by: its id and name, what it reaches, what it holds, and the labels that say where
+// it goes and as whom.
 func of(c *types.Connection) []string {
 	var out []string
 	add := func(value string) {
@@ -110,11 +142,15 @@ func of(c *types.Connection) []string {
 	add(c.ID)
 	add(c.Name)
 	add(c.Target)
-	for _, said := range []map[string]any{c.Data, c.Labels} {
-		for key, value := range said {
-			if text, ok := value.(string); ok && !devdiag.SensitiveKey(key) && saysWhereOrWho(key) {
-				add(text)
-			}
+	// What a connection holds is where it goes and as whom; a label is, when its key says so.
+	for key, value := range c.Data {
+		if text, ok := value.(string); ok && !devdiag.SensitiveKey(key) {
+			add(text)
+		}
+	}
+	for key, value := range c.Labels {
+		if text, ok := value.(string); ok && !devdiag.SensitiveKey(key) && saysWhereOrWho(key, c.Data) {
+			add(text)
 		}
 	}
 	for _, key := range c.Keys {
@@ -152,11 +188,13 @@ func Prune(stateDir string, now time.Time) {
 }
 
 // Known is what every plugin's connections are known by. Complete is false where a plugin has had connections and what
-// they are known by cannot be told, so that names may be left. PluginIDs are the installed plugins.
+// they are known by cannot be told, so that names may be left. Words are the installed plugins' ids and names and what
+// they call their things, and Keys what they call what their connections hold.
 type Known struct {
-	Names     []string
-	PluginIDs []string
-	Complete  bool
+	Names    []string
+	Words    []string
+	Keys     []string
+	Complete bool
 }
 
 type store struct{ plugin, dir string }
@@ -181,46 +219,73 @@ func stores(stateDir string) []store {
 // Read is what is known from the state directory. selected is the plugin whose log is asked for, "" for none: with
 // nothing kept of it, as when it is gone or has not listed its connections since the host keeps them, names may be left.
 func Read(stateDir, selected string) Known {
-	known := readAll(stateDir)
-	if selected != "" {
+	known := Known{Names: nil, Words: nil, Keys: nil, Complete: true}
+	if _, err := os.ReadDir(filepath.Join(stateDir, "plugins")); err != nil {
+		known.Complete = errors.Is(err, fs.ErrNotExist)
+	}
+	for _, s := range stores(stateDir) {
+		known.add(s)
+	}
+	if selected != "" && mayConnect(filepath.Join(stateDir, "plugins", selected)) {
 		if _, err := os.Lstat(filepath.Join(stateDir, "plugins", selected, "store", FileName)); err != nil {
 			known.Complete = false
 		}
 	}
+	for _, list := range []*[]string{&known.Names, &known.Words, &known.Keys} {
+		slices.Sort(*list)
+		*list = slices.Compact(*list)
+	}
 	return known
 }
 
-func readAll(stateDir string) Known {
-	known := Known{Names: nil, PluginIDs: nil, Complete: true}
-	if _, err := os.ReadDir(filepath.Join(stateDir, "plugins")); err != nil {
-		known.Complete = errors.Is(err, fs.ErrNotExist)
-		return known
+// add is what one installed plugin adds.
+func (k *Known) add(s store) {
+	k.Words = append(k.Words, s.plugin)
+	if said, ok := manifestOf(filepath.Dir(s.dir)); ok && said.Name != "" {
+		k.Words = append(k.Words, said.Name)
 	}
-	for _, s := range stores(stateDir) {
-		known.PluginIDs = append(known.PluginIDs, s.plugin)
-		var kept File
-		switch found, err := read(filepath.Join(s.dir, FileName), &kept); {
-		case err != nil || found && (kept.Version != version || kept.Cut):
-			known.Complete = false
-		case !found:
-			known.Complete = known.Complete && !hasConnections(s.dir)
-		}
-		known.Names = slices.AppendSeq(known.Names, maps.Keys(kept.Names))
-		var given struct {
-			Names map[string]string `json:"names"`
-		}
-		if _, err := read(filepath.Join(s.dir, namesStore), &given); err != nil {
-			known.Complete = false
-		}
-		for _, name := range given.Names {
-			if len(name) >= minName {
-				known.Names = append(known.Names, name)
-			}
+	var kept File
+	switch found, err := read(filepath.Join(s.dir, FileName), &kept); {
+	case err != nil || found && (kept.Version != version || kept.Cut):
+		k.Complete = false
+	case !found:
+		k.Complete = k.Complete && !hasConnections(s.dir)
+	}
+	k.Names = slices.AppendSeq(k.Names, maps.Keys(kept.Names))
+	k.Words = append(k.Words, kept.Words...)
+	k.Keys = append(k.Keys, kept.Keys...)
+	var given struct {
+		Names map[string]string `json:"names"`
+	}
+	if _, err := read(filepath.Join(s.dir, namesStore), &given); err != nil {
+		k.Complete = false
+	}
+	for _, name := range given.Names {
+		if len(name) >= minName {
+			k.Names = append(k.Names, name)
 		}
 	}
-	slices.Sort(known.Names)
-	known.Names = slices.Compact(known.Names)
-	return known
+}
+
+type manifest struct {
+	Name         string   `yaml:"name"`
+	Capabilities []string `yaml:"capabilities"`
+}
+
+// manifestOf is what the plugin installed in dir says of itself.
+func manifestOf(dir string) (manifest, bool) {
+	var said manifest
+	data, err := os.ReadFile(filepath.Join(dir, "plugin.yaml"))
+	if err != nil || yaml.Unmarshal(data, &said) != nil {
+		return manifest{Name: "", Capabilities: nil}, false
+	}
+	return said, true
+}
+
+// mayConnect says whether the plugin of dir may have connections: it does not say that it has no resources.
+func mayConnect(dir string) bool {
+	said, ok := manifestOf(dir)
+	return !ok || len(said.Capabilities) == 0 || slices.Contains(said.Capabilities, "resource")
 }
 
 // read decodes the file at path into v. It reports false, with no error, where there is none.

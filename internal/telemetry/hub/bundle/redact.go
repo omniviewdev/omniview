@@ -84,7 +84,7 @@ func newRedactor(id LocalIdentity, extra []string, known knownnames.Known) *reda
 	mk := func(maxLen int) *privacy.Scrubber {
 		return privacy.NewScrubber(identityOptions(id, extra, maxLen)...)
 	}
-	return &redactor{text: mk(textMaxLen), crash: mk(crashMaxLen), names: knownnames.NewMatcher(known.Names, known.PluginIDs), local: localTexts(id, extra)}
+	return &redactor{text: mk(textMaxLen), crash: mk(crashMaxLen), names: knownnames.NewMatcher(known.Names, known.Words, known.Keys), local: localTexts(id, extra)}
 }
 
 // minLocalLen is the shortest text leaks looks for: a user name of two letters would match
