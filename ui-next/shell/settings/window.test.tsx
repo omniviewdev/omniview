@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Sheet } from '@omniviewdev/kit';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TextSizeFailures } from '../../textSizeFailures';
@@ -362,6 +363,62 @@ describe('a page with a draft', () => {
     await user.clear(screen.getByRole('textbox', { name: 'Note' }));
     await user.click(screen.getByRole('treeitem', { name: 'General' }));
     expect(screen.queryByRole('textbox', { name: 'Note', hidden: true })).toBeNull();
+  });
+});
+
+/** A page's editor in a modal dialog, as the theme and check editors are. */
+function Editor() {
+  const [text, setText] = useState('');
+  useHeldDraft(text === '' ? undefined : 'Editor');
+  return (
+    <Sheet title="Editor" onClose={() => undefined}>
+      <input aria-label="Line" value={text} onChange={(event) => {
+        setText(event.target.value); 
+      }} />
+    </Sheet>
+  );
+}
+
+// A modal dialog makes the rest of the window inert whether it is drawn or not: that of a kept page has to wait with it.
+describe('a modal editor of a kept page', () => {
+  it('leaves the window free while its page is out of sight, and is back with what was typed', async () => {
+    // jsdom has no modal dialogs: this keeps the browser's top layer (as `tabs/modals.test.tsx`).
+    let top: HTMLDialogElement[] = [];
+    const { querySelectorAll } = Element.prototype;
+    vi.spyOn(Element.prototype, 'querySelectorAll').mockImplementation(function modal(this: Element, selector: string) {
+      return selector === 'dialog:modal' ? [...querySelectorAll.call(this, 'dialog')].filter((dialog) => top.includes(dialog as HTMLDialogElement)) as never : querySelectorAll.call(this, selector);
+    });
+    Object.assign(HTMLDialogElement.prototype, {
+      showModal(this: HTMLDialogElement) {
+        this.setAttribute('open', '');
+        top.push(this);
+      },
+      close(this: HTMLDialogElement) {
+        this.removeAttribute('open');
+        top = top.filter((dialog) => dialog !== this);
+        this.dispatchEvent(new Event('close'));
+      },
+    });
+    const slots = createSlotRegistry();
+    slots.registerPage({ id: 'host:agent-access', position: 'replace', render: () => <Editor /> });
+    const windows = fakeWindows({ requestId: 1, target: '/settings?category=agentAccess', visible: true });
+    render(<SettingsSlots value={slots}><SettingsWindow client={withAgentAccess(fakeHost().client)} windows={windows.client} /></SettingsSlots>);
+    await settle();
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Line' }), { target: { value: 'half written' } });
+    expect(top).toHaveLength(1);
+
+    await act(async () => {
+      windows.emit({ requestId: 2, target: '/settings?category=general', visible: true });
+    });
+    await settle();
+    expect(top).toHaveLength(0);
+
+    await act(async () => {
+      windows.emit({ requestId: 3, target: '/settings?category=agentAccess', visible: true });
+    });
+    await settle();
+    expect(top).toHaveLength(1);
+    expect(screen.getByRole('textbox', { name: 'Line' })).toHaveValue('half written');
   });
 });
 

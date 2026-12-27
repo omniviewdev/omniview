@@ -1,6 +1,7 @@
 import { Button, Text, focusEntry } from '@omniviewdev/kit';
-import { Activity, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Activity, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { FormStore } from '../../core/fields';
+import { useSuspendedModals } from '../../tabs/modals';
 import { DraftScope } from '../../useHeldDraft';
 import { SettingsJumpContext, type SettingsJump } from '../context';
 import type { PageMemory } from '../host';
@@ -67,6 +68,18 @@ function createDraftingPages() {
       return scope;
     },
   };
+}
+
+/** One page, on screen or kept out of sight with its draft. A modal dialog of a page that is out of sight would leave the window answering nothing: it waits, and is back with its page. */
+function KeptPage({ shown, children }: { readonly shown: boolean; readonly children: ReactNode }) {
+  const surface = useRef<HTMLDivElement>(null);
+  useSuspendedModals(surface, shown);
+  return (
+    // The box stays outside `Activity`, which takes the refs of what it hides.
+    <div ref={surface} className={styles.content} data-settings-part="content" hidden={!shown}>
+      <Activity mode={shown ? 'visible' : 'hidden'}>{children}</Activity>
+    </div>
+  );
 }
 
 /** A refused draft does not outlive its field (S125): the page being entered starts from what the host has applied, so a value the host refused when the page was left is not found waiting on the way back. */
@@ -250,7 +263,9 @@ function Ready({ headingLevel, model, form, session, memory, request }: ReadyPro
     pageItem.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     if (jump.field !== undefined) {
       // Plugin field IDs are opaque, so never interpolate one into a selector.
-      for (const row of layout.current.querySelectorAll<HTMLElement>('[data-settings-row]')) {
+      // Of the page on screen: one that is kept out of sight can hold a row of the same name.
+      const shown = [...layout.current.querySelectorAll<HTMLElement>('[data-settings-part="content"]')].find((content) => !content.hidden);
+      for (const row of shown?.querySelectorAll<HTMLElement>('[data-settings-row]') ?? []) {
         if (row.dataset.settingsRow === jump.field) {
           focusSetting(row);
           row.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
@@ -289,15 +304,13 @@ function Ready({ headingLevel, model, form, session, memory, request }: ReadyPro
         />
         {/* Each page starts at its top, without moving the sidebar. */}
         {drawn.map((each) => (
-          <Activity key={each.id} mode={each.id === pageId ? 'visible' : 'hidden'}>
-            <div className={styles.content} data-settings-part="content">
-              <DraftScope value={drafting.scopeOf(each.id)}>
-                <SettingsJumpContext value={jump?.page === each.id ? jump : undefined}>
-                  <PageWithRevert page={each} pages={pages} onSelect={select} headingLevel={headingLevel} />
-                </SettingsJumpContext>
-              </DraftScope>
-            </div>
-          </Activity>
+          <KeptPage key={each.id} shown={each.id === pageId}>
+            <DraftScope value={drafting.scopeOf(each.id)}>
+              <SettingsJumpContext value={jump?.page === each.id ? jump : undefined}>
+                <PageWithRevert page={each} pages={pages} onSelect={select} headingLevel={headingLevel} />
+              </SettingsJumpContext>
+            </DraftScope>
+          </KeptPage>
         ))}
         {page ? null : (
           <div className={styles.content} data-settings-part="content">

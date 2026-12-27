@@ -12,10 +12,10 @@ const page = createDataSourcesPage({
   client: sharedClient,
   credentials: credentialsClient,
   openCredentials: (tabs) => {
-    openHostPage(tabs, credentialsPage, 'data-sources');
+    openHostPage(tabs, credentialsPage, 'data-sources', 'new');
   },
   openPlugins: (tabs) => {
-    openHostPage(tabs, pluginsPage, 'data-sources');
+    openHostPage(tabs, pluginsPage, 'data-sources', 'new');
   },
 });
 
