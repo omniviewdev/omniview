@@ -27,11 +27,12 @@ import { useResolvedResourceTarget } from '../hooks/resource/useResolvedResource
 import { setFrontendSpanRecorder, type FrontendSpanRecorder } from '../telemetry/frontendSpans';
 import type { HostRecord, HostSourceStatus, ViewDataEvent } from '../resource/v2/host';
 import type { GraphMatches } from '../resource/v2/graph-history';
-import type { GraphFeed, HandleBinding, ObjectBinding, PluginGraphBinding, ResourcesBinding } from './binding';
+import type { GraphFeed, HandleBinding, LentBinding, ObjectBinding, PluginGraphBinding, ResourcesBinding } from './binding';
 import { VIEW_LINGER_MS } from './limits';
 import { registryFor } from './registry';
 import type { DataState } from './state';
 import { LiveSignalsScope } from '../signals/live';
+import { LentReaderContext, type LentReader } from './lent';
 import { useBinding, type BindingResult } from './useBinding';
 
 const route = { connection: 'c' };
@@ -1050,5 +1051,122 @@ describe('a retry of a failed read', () => {
     mocks.check.mockResolvedValue({ status: 'DISCONNECTED', connection: { id: 'c' }, error: '', details: '' });
     await act(async () => { await expect(view.result.current.read.refresh()).rejects.toThrow(); });
     expect(view.result.current.connection.phase).toBe('disconnected');
+  });
+});
+
+describe('what a contributed view reads of the plugin whose page it is on', () => {
+  const page = { plugin: 'plugin', connection: 'c', reference: object.subject.reference };
+  const reader = { contributor: 'peer', page };
+  const opens = () => mocks.open.mock.calls.map(([request]) => ({ ...(request as { binding: string; contributor?: string }), binding: JSON.parse((request as { binding: string }).binding) as Record<string, unknown> }));
+  /** A view of the contributor `by` on the page, as the host renders one. */
+  const viewOf = (by: LentReader | undefined) => ({ children }: { children: React.ReactNode }) => wrapper({ children: React.createElement(LentReaderContext.Provider, { value: by }, children) });
+  const lent = (asked: unknown) => () => useBinding(asked as LentBinding);
+  const refusal = (code: string) => ({ type: 'resource', title: 'Not shared', status: code === 'OWNER_UNAVAILABLE' ? 503 : 403, detail: 'The words of a plugin.', code });
+
+  /** `ready` for a view of the contributor. */
+  async function readyAs<T>(render: () => T, records: HostRecord[] = [row('a')]) {
+    const view = renderHook(render, { wrapper: viewOf(reader) });
+    await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(1); });
+    await snapshot('one', records);
+    return view;
+  }
+
+  it('asks for the resource of the page, in the connection of the page, as the contributor, and reads its data', async () => {
+    const view = await readyAs(lent({ of: 'plugin', source: 'object' }), [row('a')]);
+
+    expect(opens()).toEqual([{ binding: { source: 'object', plugin: 'plugin', subject: { route, reference: page.reference }, binding: 'omniview.binding/v1' }, contributor: 'peer' }]);
+    expect(view.result.current.data).toMatchObject({ key: 'a' });
+    expect(view.result.current.state.phase).toBe('ready');
+  });
+
+  it('lists one type in the connection of the page', async () => {
+    const view = await readyAs(lent({ of: 'plugin', source: 'resources', type: 'items' }), [row('a'), row('b')]);
+
+    expect(opens()[0]).toMatchObject({ binding: { source: 'resources', plugin: 'plugin', connection: 'c', type: 'items' }, contributor: 'peer' });
+    expect((view.result.current.data as HostRecord[]).map((record) => record.key)).toEqual(['a', 'b']);
+  });
+
+  it('is never the view of the owner’s page', async () => {
+    renderHook(lent({ of: 'plugin', source: 'object' }), { wrapper: viewOf(reader) });
+    renderHook(() => useBinding(object), { wrapper });
+
+    await waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(2); });
+    expect(opens().map((open) => open.contributor)).toEqual(['peer', undefined]);
+  });
+
+  it.each([
+    ['a connection that it names', { of: 'plugin', source: 'resources', type: 'items', connection: 'second' }],
+    ['a subject that it names', { of: 'plugin', source: 'object', subject: { route: { connection: 'second' }, reference: page.reference } }],
+    ['a plugin beside of', { of: 'plugin', source: 'object', plugin: 'plugin' }],
+    ['a representation', { of: 'plugin', source: 'object', representation: 'raw' }],
+    ['a source that is not lent', { of: 'plugin', source: 'schema', type: 'items' }],
+    ['no owner', { of: '', source: 'object' }],
+  ])('refuses %s, and asks the host for nothing', async (_name, asked) => {
+    const view = renderHook(lent(asked), { wrapper: viewOf(reader) });
+    await advance(100);
+
+    expect(mocks.open).not.toHaveBeenCalled();
+    expect(view.result.current.state).toMatchObject({ phase: 'failed', error: { code: 'UNSUPPORTED' } });
+  });
+
+  it('says not lent of another plugin than the page’s, and asks the host for nothing', async () => {
+    const view = renderHook(lent({ of: 'another', source: 'object' }), { wrapper: viewOf(reader) });
+    await advance(100);
+
+    expect(mocks.open).not.toHaveBeenCalled();
+    expect(view.result.current.state).toMatchObject({ phase: 'denied', error: { reason: 'not_lent' } });
+    expect(view.result.current.data).toBeUndefined();
+  });
+
+  it('reads nothing where no resource is shown, and nothing for a page that is no contributor', async () => {
+    const sidebar = renderHook(lent({ of: 'plugin', source: 'object' }), { wrapper: viewOf({ contributor: 'peer' }) });
+    const ownPage = renderHook(lent({ of: 'plugin', source: 'object' }), { wrapper });
+    await advance(100);
+
+    expect(mocks.open).not.toHaveBeenCalled();
+    expect(sidebar.result.current.state.phase).toBe('failed');
+    expect(ownPage.result.current.state.phase).toBe('failed');
+  });
+
+  it.each([
+    ['GRANT_DENIED', 'denied', 'not_lent'],
+    ['OWNER_UNAVAILABLE', 'unavailable', 'not_running'],
+    ['FORBIDDEN', 'denied', undefined],
+  ])('tells a refusal %s apart, in the host’s words', async (code, phase, reason) => {
+    mocks.open.mockRejectedValue(refusal(code));
+    const view = renderHook(lent({ of: 'plugin', source: 'object' }), { wrapper: viewOf(reader) });
+
+    await waitFor(() => { expect(view.result.current.state.phase).toBe(phase); });
+    expect(view.result.current.state.error?.reason).toBe(reason);
+    expect(view.result.current.state.error?.message).not.toContain('plugin’s');
+    expect(view.result.current.state.error?.message).not.toContain('words of a plugin');
+  });
+
+  it('forgets what it was told when the host ends the lending, and asks again only when it is told to', async () => {
+    const view = await readyAs(lent({ of: 'plugin', source: 'object' }), [row('a', 'secret')]);
+
+    await tell({ viewGeneration: 'one', sequence: '9', kind: 'reset', reset: { reason: 'revoked', message: 'This is not shared with this plugin.' }, state: { ...live, phase: 'denied', freshness: 'stale', coverage: 'unknown', error: { code: 'GRANT_DENIED', class: 'denied', message: 'This is not shared with this plugin.', reason: 'not_lent' } } });
+
+    expect(view.result.current.data).toBeUndefined();
+    expect(view.result.current.state).toMatchObject({ phase: 'denied', error: { reason: 'not_lent' } });
+    await advance(60_000);
+    expect(mocks.open).toHaveBeenCalledTimes(1);
+    mocks.open.mockRejectedValue(refusal('GRANT_DENIED'));
+    await act(async () => { await view.result.current.refresh().catch(() => undefined); });
+    await waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(2); });
+    expect(view.result.current.state).toMatchObject({ phase: 'denied', error: { reason: 'not_lent' } });
+  });
+
+  it('opens a linked row’s handle as the contributor, and reads it only in the connection of the page', async () => {
+    mocks.openHandle.mockResolvedValue({ pluginID: 'plugin', route, reference: page.reference });
+    await readyAs(lent({ of: 'plugin', source: 'object', handle: 'row-1' }));
+    expect(mocks.openHandle).toHaveBeenCalledWith('peer', 'row-1');
+    expect(opens()[0]).toMatchObject({ contributor: 'peer', binding: { plugin: 'plugin', subject: { route } } });
+
+    mocks.open.mockClear();
+    mocks.openHandle.mockResolvedValue({ pluginID: 'plugin', route: { connection: 'second' }, reference: page.reference });
+    const elsewhere = renderHook(lent({ of: 'plugin', source: 'object', handle: 'row-2' }), { wrapper: viewOf(reader) });
+    await waitFor(() => { expect(elsewhere.result.current.state.phase).toBe('not-found'); });
+    expect(mocks.open).not.toHaveBeenCalled();
   });
 });

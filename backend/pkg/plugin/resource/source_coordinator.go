@@ -67,6 +67,8 @@ type HostSourceViewRequest struct {
 	point bool
 	// loaded says that the first snapshot of the view was given to its window, or that the view closed before. openView sets it.
 	loaded func()
+	// lent is set for a view that a plugin reads of another's connection (lent_view.go).
+	lent *lentRead
 }
 type HostSourceStates struct {
 	Route resourcev2.AccessRoute               `json:"route"`
@@ -921,13 +923,13 @@ func (sc *sourceCoordinator) detachViewLocked(v *sourceView) {
 }
 
 func (sc *sourceCoordinator) release(s *sourceSession, v *sourceView) {
-	sc.releaseInterest(sc.unlinkView(s, v))
+	sc.releaseInterest(sc.unlinkView(s, v, true))
 }
 
-// unlinkView takes a view out of the coordinator and out of its session, closes it, and returns the interest that held it, which the caller releases. The owner of
+// unlinkView takes a view out of the coordinator and out of its session, closes it (unsubscribe says that its reader wants nothing more of it), and returns the interest that held it, which the caller releases. The owner of
 // the view reads the session on through its other interests, and the owners that read the session through other views are not touched: the session keeps what it
 // keeps for the owner's search only while the owner has a view.
-func (sc *sourceCoordinator) unlinkView(s *sourceSession, v *sourceView) *sourceInterest {
+func (sc *sourceCoordinator) unlinkView(s *sourceSession, v *sourceView, unsubscribe bool) *sourceInterest {
 	s.mu.Lock()
 	sc.mu.Lock()
 	interest := sc.viewInterests[v.id]
@@ -939,7 +941,7 @@ func (sc *sourceCoordinator) unlinkView(s *sourceSession, v *sourceView) *source
 		s.closeSearchSourceLocked(v.owner)
 	}
 	s.mu.Unlock()
-	v.stop(true)
+	v.stop(unsubscribe)
 	return interest
 }
 
@@ -1091,7 +1093,7 @@ func (c *controller) EndSourcePage(owner string) {
 	}
 	go func() {
 		for _, v := range views {
-			sc.unlinkView(v.session, v)
+			sc.unlinkView(v.session, v, true)
 		}
 		sc.releaseInterests(interests)
 	}()
@@ -1191,10 +1193,15 @@ func (c *controller) openAdmitted(ctx context.Context, pluginID string, request 
 		return viewdata.Opened{}, resourcev2.NewError("RESET_REQUIRED", "Source binding changed while opening the view.")
 	}
 	s.ticket = ticket
-	// The page of one object does not make the rows of a list that its window may never open searchable there.
-	searchAllowed := ticket.search.has(owner) && (interest.part == nil || interest.part.object == nil)
+	// The page of one object does not make the rows of a list that its window may never open searchable there, and neither does what a contributor reads.
+	searchAllowed := ticket.search.has(owner) && (interest.part == nil || interest.part.object == nil) && request.lent == nil
 	sc.mu.Lock()
-	if err = sc.takeViewLocked(ctx, interest); err != nil {
+	err = sc.takeViewLocked(ctx, interest)
+	if err == nil && request.lent != nil && sc.lentFullLocked(owner, request.lent.contributor.Plugin()) {
+		sc.delivery.ReleaseView(owner)
+		err = lentLimit()
+	}
+	if err != nil {
 		sc.mu.Unlock()
 		s.unlockAdmitted()
 		sc.releaseInterest(interest)
@@ -1249,6 +1256,9 @@ func (sc *sourceCoordinator) publishViewLocked(interest *sourceInterest, request
 	v.projection, v.fields = request.projection, sourceFields(request.projection)
 	v.loaded = request.loaded
 	v.part = interest.part
+	if v.lent = request.lent; v.lent != nil {
+		v.lent.view = v
+	}
 	cursor := rand.Text()
 	v.cursors.Current = cursor
 	sc.views[id] = v

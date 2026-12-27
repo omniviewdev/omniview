@@ -2,7 +2,8 @@ import type * as Runtime from '@omniviewdev/runtime/ui/v2';
 import { endingWith } from '../../../packages/omniviewdev-runtime/src/hooks/boundPlugin';
 import { boundCalls } from '../boundCalls';
 
-// What a contributor's code is given when it imports `@omniviewdev/runtime/ui/v2` (A29): a copy of the curated entry in which every plugin ID is the contributor's, so that a view of a contributor reads the data of the contributor's own backend and of no other plugin's. The
+// What a contributor's code is given when it imports `@omniviewdev/runtime/ui/v2` (A29): a copy of the curated entry in which every plugin ID is the contributor's, so that a view of a contributor reads the data of the contributor's own backend and of no other plugin's, but for
+// what the plugin of the page it is on lends it (`useBinding` with `of`). The
 // shared entry that the owners' pages import is never handed to a contributor. Nothing here is a sandbox: a contributor is trusted code in the host's realm (R10), so this closes what the host links, not what a script can reach on `globalThis`.
 
 /** What the host counts of the calls that one load of a contributor makes through its copy: written by the copy, read by whoever shows it (`ExtensionAuthority.backendCalls`, for the Extensions page). */
@@ -132,10 +133,12 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
       ready('useResolvedResourceTarget');
       return fence(own.useResolvedResourceTarget(options), 'useResolvedResourceTarget');
     },
-    // The binding is rebuilt from what the caller wrote, once, with the contributor's plugin last, so that what it reads is the contributor's own plugin's.
-    useBinding: <B extends Runtime.Binding | Runtime.PluginGraphBinding | undefined>(binding: B, projection?: Runtime.BindingProjection) => {
+    // The binding is rebuilt from what the caller wrote, once, with the contributor's plugin last, so that what it reads is the contributor's own plugin's. One that names `of` is handed on as written: it reads what the page's plugin lends, which the
+    // runtime takes from the page (`viewdata/lent.ts`) and the Go host decides.
+    useBinding: <B extends Runtime.Binding | Runtime.LentBinding | Runtime.PluginGraphBinding | undefined>(binding: B, projection?: Runtime.BindingProjection) => {
       ready('useBinding');
-      const copied = binding && { ...binding, plugin: contributor };
+      const rebuilt: unknown = binding && { ...binding, ...('of' in binding ? undefined : { plugin: contributor }) };
+      const copied = rebuilt as Exclude<B, Runtime.LentBinding | undefined>;
       // Like callAction, an action needs a person's press, and a contributor reads no graph: the entry's `useBinding` serves a graph binding to the page of a plugin only (`PluginGraphBinding`), and a contributor is
       // not that page. Check the copy we pass on and refuse serialization hooks that could substitute another source.
       const source: unknown = copied?.source;
@@ -144,7 +147,9 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
         throw new Error(source === 'graph' ? 'Extension views cannot read the graph.' : 'Extension views cannot open read actions.');
       }
 
-      return fence(own.useBinding(copied, projection), 'useBinding') as Runtime.BindingResult<Runtime.BindingData<B>>;
+      // A lent read is made by the entry's own function: under the contributor's bound one, every hook inside would ask about the contributor's connection, and this reads the page's.
+      const reading = copied && 'of' in copied ? runtime : own;
+      return fence(reading.useBinding(copied, projection), 'useBinding') as Runtime.BindingResult<Runtime.BindingData<B>>;
     },
     // A session that a signal hook opens ends with the load, though the view that asked may still stand.
     useSignalCatalog: subject => {

@@ -6,6 +6,7 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { type ReactElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActivityActionsContext, NotificationCountContext } from '../../../packages/omniviewdev-runtime/src/activity/context';
+import type { LentPage } from '../../../packages/omniviewdev-runtime/src/viewdata/lent';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import type { CommandHost } from './extensionCommand';
@@ -114,13 +115,13 @@ function cancellable<T>(value: T): PromiseLike<T> & { readonly cancel: () => Pro
   return Object.assign(Promise.resolve(value), { cancel: vi.fn(async () => undefined) });
 }
 
-async function host(contributor: ExtensionSource = peerSource()) {
+async function host(contributor: ExtensionSource = peerSource(), page?: LentPage) {
   const authority = new ExtensionAuthority();
   await authority.replaceSources([ownerSource, contributor]);
   const placement = authority.setPlacement({}, { owner: OWNER, point, placement: 'sidebar', ready: true, visible: true, subject: 'private-subject', connection: 'private-connection', visit: {}, context: {} })!;
   const frame = (around: (children: ReactElement) => ReactElement = children => children) => around(
     <ExtensionAuthorityContext.Provider value={authority}>
-      <ExtensionView surface="sidebar" placement={placement} binding={authority.point(point).find(row => row.declaration.id === 'panel')} />
+      <ExtensionView surface="sidebar" placement={placement} binding={authority.point(point).find(row => row.declaration.id === 'panel')} page={page} />
     </ExtensionAuthorityContext.Provider>);
   return { authority, frame };
 }
@@ -430,5 +431,20 @@ describe('the runtime entry a contributor’s command imports', () => {
       setTimeout(resolve, 0);
     }); // The code that was withdrawn goes on to ask for the connections: the copy refuses it.
     expect(wire.calls).toEqual([]);
+  });
+});
+
+describe('what a contributed view reads of the plugin whose page it is on', () => {
+  it('asks for the page’s resource in the page’s connection, as the owner’s data and in the contributor’s name, whoever the copy is bound to', async () => {
+    const reference = { address: { provider: 'workspace', authority: 'a', type: 'cogs', scope: [], id: 'one' } };
+    wire.read.mockReturnValue(cancellable(draw('rt.useBinding({ of: "workspace", source: "object" }); return jsx("p", { children: "reads" });')));
+    const { frame } = await host(peerSource(), { plugin: OWNER, connection: 'tarn', reference });
+    render(<QueryClientProvider client={new QueryClient()}>{frame()}</QueryClientProvider>);
+
+    await waitFor(() => { expect(wire.calls.some(call => call.method === 'Open')).toBe(true); });
+    const [request] = wire.calls.find(call => call.method === 'Open')!.args as [{ binding: string; contributor?: string }];
+    expect(request.contributor).toBe(PEER);
+    expect(JSON.parse(request.binding)).toMatchObject({ source: 'object', plugin: OWNER, subject: { route: { connection: 'tarn' }, reference } });
+    expect(wire.calls.filter(call => call.method === 'CheckConnection').map(call => call.args[0])).toEqual([OWNER]);
   });
 });

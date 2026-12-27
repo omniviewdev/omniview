@@ -47,6 +47,11 @@ function useViewReads(graphOf: Graphs['page'], contributor: string | undefined, 
   return useMemo(() => (contributor === undefined ? undefined : viewReads(graphOf, contributor, subject, shown)), [graphOf, contributor, subject, shown]);
 }
 
+/** The resource of the page, as a view of a contributor reads what the page's plugin lends it: the same object for as long as `subject` (as text) is the same. */
+function useLentPage(subject: string | undefined): LinkedPage['subject'] | undefined {
+  return useMemo(() => (subject === undefined ? undefined : JSON.parse(subject) as LinkedPage['subject']), [subject]);
+}
+
 /** What a view of a contributor reads the graph through on the page: rooted at the page's resource where the page has one (`subject`, as text). */
 function viewReads(graphOf: Graphs['page'], contributor: string, subject: string | undefined, shown: (() => boolean) | undefined) {
   if (subject === undefined) {
@@ -333,6 +338,7 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
   // A string, so that the graph of a view is the same one for as long as its contributor and the page's resource are.
   const subject = selected?.subject ?? (linked && JSON.stringify(linked.subject));
   const reads = useViewReads(graphOf, contributor, subject, selected?.scope.current);
+  const page = useLentPage(subject);
   const slot = [requests[0]?.point, hosted?.scope && 'host/resource-tab'].filter(Boolean).join(' ') || undefined;
   const cards = filling ? undefined : hosted?.cards;
   const places = [...overview?.requests.map(request => request.point) ?? [], ...strip.overview && cards ? ['host/resource-section'] : []].join(' ') || undefined;
@@ -351,7 +357,7 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
       }
     }} />}>
       <TabPanel id={strip.id} selected={selectedId} data-extension-slot={selected ? undefined : places}>
-        {selected ? <ExtensionView key={`${selected.point.placement.generation}/${selected.binding.generation}`} placement={selected.point.placement} binding={selected.binding} surface={selected.scope.owner === HOST_OWNER ? 'resource-tab' : undefined} reads={reads} />
+        {selected ? <ExtensionView key={`${selected.point.placement.generation}/${selected.binding.generation}`} placement={selected.point.placement} binding={selected.binding} surface={selected.scope.owner === HOST_OWNER ? 'resource-tab' : undefined} reads={reads} page={page} />
           : strip.panel(strip.overview && (outleted
             ? <OwnerCards key={strip.selected} scope={scope} overview={overview} strip={strip}>{cards?.(strip)}</OwnerCards>
             : <Fragment key={strip.selected}>{cards?.(strip)}</Fragment>))}

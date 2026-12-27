@@ -60,6 +60,14 @@ export function ownState(phase: DataPhase, held?: DataState, error?: DataState['
 export const withdraws = (state: DataState | undefined): boolean => state !== undefined
   && (state.phase === 'denied' || state.phase === 'not-found' || state.phase === 'replaced' || state.phase === 'failed' || state.phase === 'unavailable');
 
+const NOT_LENT = 'This is not shared with this plugin.';
+const NOT_RUNNING = 'The plugin that serves this is not running.';
+
+/** The state of a lent read of what the owner does not lend this contributor. */
+export const notLentState: DataState = Object.freeze(ownState('denied', undefined, Object.freeze({ code: 'GRANT_DENIED', class: 'denied', message: NOT_LENT, reason: 'not_lent' })));
+/** The state of a lent read while the plugin that serves it is not running. */
+export const notRunningState: DataState = Object.freeze(ownState('unavailable', undefined, Object.freeze({ code: 'OWNER_UNAVAILABLE', class: 'offline', message: NOT_RUNNING, reason: 'not_running' })));
+
 /** The state of a binding before the host has said anything of it: the first answer is on its way. */
 export const loadingState: DataState = Object.freeze(ownState('loading'));
 /** The state of a binding that no upstream runs for: it names nothing yet, its connection is not ready, or its view was closed. */
@@ -83,14 +91,16 @@ export function failedState(code = 'INTERNAL', held?: DataState, refusal?: strin
 }
 
 /** The state of a binding whose open the host refused: the denial that the refusal is, if it is one, or the problem. */
-export const refusedState = (problem: AppError, denial?: { readonly cause: AppError }): DataState =>
-  failedState(denial?.cause.code ?? problem.code, loadingState, problem.detail, denial ? 'denied' : problem.class);
+export const refusedState = (problem: AppError, denial?: { readonly cause: AppError; readonly notLent?: boolean }): DataState =>
+  denial?.notLent ? notLentState : problem.code === 'OWNER_UNAVAILABLE' ? notRunningState : failedState(denial?.cause.code ?? problem.code, loadingState, problem.detail, denial ? 'denied' : problem.class);
 
 // Never interpolate a backend code, reason or message into a page.
 const REASONS: ReadonlyMap<string, string> = new Map([
   ['not_connected', 'The connection is offline. Reconnect to load this data.'],
   ['observation_timeout', 'The request timed out. Check the connection and try again.'],
   ['read_timeout', 'The request timed out. Check the connection and try again.'],
+  ['not_lent', NOT_LENT],
+  ['not_running', NOT_RUNNING],
 ]);
 const SENTENCES: ReadonlyMap<string, string> = new Map([
   ['UNAUTHORIZED', 'Sign in again, then reconnect to load this data.'],

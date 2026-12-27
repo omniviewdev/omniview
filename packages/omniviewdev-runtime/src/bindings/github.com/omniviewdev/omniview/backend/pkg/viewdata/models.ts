@@ -521,7 +521,8 @@ export class HostSourceStatus {
 }
 
 /**
- * HostSourceViewReset says why a view is to be built again, or that it was closed.
+ * HostSourceViewReset says why a view is to be built again, or that it was closed. The reason "revoked" says that what a lent view told is no longer lent: its reader forgets it, and the event's
+ * state says why.
  */
 export class HostSourceViewReset {
     "reason": string;
@@ -586,6 +587,12 @@ export class OpenRequest {
      */
     "expectedProvider"?: string | null;
     "expectedAuthority"?: string | null;
+
+    /**
+     * Contributor names the plugin that reads what another plugin lends it, where the window opens the view for a contribution to that plugin's page. Empty is the reader's own binding.
+     * Only a list and an object are lent. The window says who the contributor is, as it says the plugin of a binding: it is what the lending is asked about, and no proof.
+     */
+    "contributor"?: string;
 
     /** Creates a new OpenRequest instance. */
     constructor($$source: Partial<OpenRequest> = {}) {

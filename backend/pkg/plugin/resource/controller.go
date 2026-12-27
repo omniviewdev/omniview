@@ -160,6 +160,10 @@ type Controller interface {
 	GetDisplayedConnection(context.Context, string, string) (types.Connection, error)
 	// Withheld is a record of a type as it may be lent to another plugin (lending.go).
 	Withheld(context.Context, string, resource.AccessRoute, string, string, []resource.Record) ([]resource.Record, bool, error)
+	// SetLending installs what lends between the windows of plugins, during native composition (lent_view.go).
+	SetLending(LentPolicy)
+	// RevokeLent ends the lent views that a plugin is a party to, when it stops or is replaced.
+	RevokeLent(pluginID string)
 	SetCrashCallback(cb func(pluginID string, backend plugintypes.PluginBackend))
 	// RediscoverConnections runs the plugin's connection discovery again and tells every window the result: new connections
 	// appear, and ones the plugin no longer finds are retired as for any other discovery change. It is what a setting that declares
@@ -425,6 +429,8 @@ type controller struct {
 	graphIngest atomic.Pointer[GraphIngest]
 	// checkHost runs the checks of the connected connections (check_host.go).
 	checkHost atomic.Pointer[CheckHost]
+	// lending says what a contributor may read of another plugin's connection (lent_view.go).
+	lending atomic.Pointer[LentPolicy]
 	// bindingFlights makes the reads that wait for the binding of one route share the one fetch of its catalog.
 	bindingFlights singleflight.Group
 }

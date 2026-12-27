@@ -36,9 +36,11 @@ const sourceResetReopen = "reopen"
 
 type queuedSourceViewEvent struct {
 	event viewdata.Event
-	// fields and projection are what the view's reader takes of each record (see sourceView.projection). The worker sets them when it takes the event off the queue.
+	// fields and projection are what the view's reader takes of each record (see sourceView.projection), and lent is what a contributor's view lends. The worker sets them when it
+	// takes the event off the queue.
 	fields     sourceFieldMask
 	projection viewdata.Projection
+	lent       *lentRead
 	// Capture whether names are told with the binding under the session lock so sizing and delivery agree.
 	named      bool
 	bytes      int
@@ -138,6 +140,8 @@ type sourceView struct {
 	// when the worker builds it, and the session's own members are never touched, so the view of a reader that names none is told whole bodies.
 	projection viewdata.Projection
 	fields     sourceFieldMask
+	// lent is set for the view of a contributor, and does not change after publication: what the view tells is a copy as the owner lends it (lent_view.go).
+	lent *lentRead
 	// loaded ends the pause that the view's first load puts on background reads (pageLoading). A view that no window opened has none.
 	loaded func()
 	// hidden is the clock of the reader's panel (visibleView): a panel that stays hidden for viewdata.HiddenPause has its view closed.
@@ -842,6 +846,9 @@ func (item *queuedSourceViewEvent) materialize(ctrl *controller, pluginID, owner
 		status := event.Status.CopyCoverage()
 		event.Status = &status
 	}
+	if item.lent != nil {
+		item.lent.clean(&event)
+	}
 	if len(item.members) == 0 {
 		return event, nil
 	}
@@ -850,9 +857,33 @@ func (item *queuedSourceViewEvent) materialize(ctrl *controller, pluginID, owner
 		event.MemberRevisions = make([]string, len(item.members))
 	}
 	covers := item.coversOf(ctrl, pluginID)
-	for i, member := range item.members {
+	read := func(member sourceMember) (resourcev2.Record, error) {
 		record, err := materializeSourceRecord(member)
-		if err != nil {
+		return resourcev2.Record{
+			Reference: record.Reference, Body: record.Body, Representation: item.binding,
+			Coverage: record.Coverage, SourceRevision: record.SourceRevision, Derived: nil,
+		}, err
+	}
+	// The records of a lent view are withheld together, so that the schema is read once for them, and before anything else looks at a body.
+	var lent []resourcev2.Record
+	if item.lent != nil {
+		lent = make([]resourcev2.Record, len(item.members))
+		var err error
+		for i, member := range item.members {
+			if lent[i], err = read(member); err != nil {
+				return event, err
+			}
+		}
+		if lent, err = item.lent.withhold(ctrl, item.binding.ID, lent); err != nil {
+			return event, err
+		}
+	}
+	for i, member := range item.members {
+		var record resourcev2.Record
+		var err error
+		if lent != nil {
+			record = lent[i]
+		} else if record, err = read(member); err != nil {
 			return event, err
 		}
 		// Judged before the cut, by the whole record: what names a value secret may lie beside it and be drawn by no column.
@@ -863,14 +894,16 @@ func (item *queuedSourceViewEvent) materialize(ctrl *controller, pluginID, owner
 			empty.Kind, empty.Map = packedSourceMapKind, map[string]resourcev2.Value{}
 			record.Body = empty
 		}
-		row, err := item.viewRecord(owner, targetID, member, resourcev2.Record{
-			Reference: record.Reference, Body: record.Body, Representation: item.binding,
-			Coverage: record.Coverage, SourceRevision: record.SourceRevision, Derived: nil,
-		})
+		row, err := item.viewRecord(owner, targetID, member, record)
 		if err != nil {
 			return event, err
 		}
-		row.Visuals = ctrl.visualsOf(row.AddressKey)
+		if item.lent != nil {
+			// What the owner's plugin and the host made of the object beside its body is not lent.
+			row.DisplayName, row.Facts = "", nil
+		} else {
+			row.Visuals = ctrl.visualsOf(row.AddressKey)
+		}
 		row.Covered = covered
 		records = append(records, row)
 		if event.MemberRevisions != nil {
@@ -1147,6 +1180,9 @@ func (v *sourceView) sourceViewRecordSize(member sourceMember, binding resourcev
 	output += facts
 	name := h.toldName(v.projection, v.session.searchNamed)
 	output += h.output + (len(binding.ID)+len(binding.Revision)+len(name))*jsonByteExpansion
+	if v.lent != nil && v.lent.marked.Load() {
+		output *= lentGrowth
+	}
 	return output, output <= limit
 }
 
@@ -1711,7 +1747,7 @@ func (v *sourceView) emitLoop() {
 				break drain
 			}
 			revision, targetID := v.deliveryRevision, v.targetID
-			item.fields, item.projection = v.fields, v.projection
+			item.fields, item.projection, item.lent = v.fields, v.projection, v.lent
 			v.mu.Unlock()
 			func() {
 				// The event gives back what it holds (its members, its provenance and its transient charge) when the window has been told it, or it is let go.
