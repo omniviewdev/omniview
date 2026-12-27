@@ -11,6 +11,7 @@ export function fakeProblemsService(findings = fakeFindingService()) {
   const listeners = new Set<() => void>();
   const published = new Map<string, readonly Row[]>();
   let held: readonly Row[] = [];
+  let lost: ReadonlyArray<{ readonly plugin: string; readonly connection: string }> = [];
   let off: ReadonlyArray<{ readonly plugin: string; readonly connection: string }> = [];
   let resolved: Pick<ResolvedAnswer, 'rows' | 'total' | 'gaps' | 'since'> = { rows: [], total: 0, gaps: [], since: '2026-12-25T18:04:00' };
   const changed = (): void => {
@@ -25,7 +26,7 @@ export function fakeProblemsService(findings = fakeFindingService()) {
       const rows = [...held, ...[...published.values()].flat()];
       const answer = {
         rows, cursor: '', facets: { severity: [], category: [], connection: [], class: [], scope: [] }, total: rows.length,
-        unsure: 0, putAway: 0, open: rows.length, notes: 0, worst: ['fatal', 'error', 'warning', 'info'].find((word) => rows.some((row) => row.severity === word)) ?? '', leftOut: 0, revision: 1, reads: off.map((one) => ({ ...one, answered: true, off: true })), checking: false, resolved: resolved.total > 0, unread: resolved.gaps.length > 0,
+        unsure: 0, putAway: 0, open: rows.length, notes: 0, worst: ['fatal', 'error', 'warning', 'info'].find((word) => rows.some((row) => row.severity === word)) ?? '', leftOut: 0, revision: 1, reads: off.map((one) => ({ ...one, answered: true, off: true })), checking: false, resolved: resolved.total > 0, unread: resolved.gaps.length > 0, lostConnections: [...lost], lost: lost.length === 0 ? undefined : '2026-01-01T00:00:00Z',
       };
       return answer;
     },
@@ -54,6 +55,11 @@ export function fakeProblemsService(findings = fakeFindingService()) {
     /** The checks of these connections are turned off. */
     checksOff: (next: typeof off): void => {
       off = next;
+      changed();
+    },
+    /** The host says these connections are lost. */
+    loses: (next: typeof lost): void => {
+      lost = next;
       changed();
     },
     /** The host's own rows are now these. */

@@ -600,6 +600,11 @@ type SearchAnswer struct {
 	Resolved bool `json:"resolved,omitempty"`
 	// Unread says that a connection was not read for a time: Problems says that beside what resolved, Home does not.
 	Unread bool `json:"unread,omitempty"`
+	// Lost is when the oldest loss began that lasts now, and is empty while everything is read that nobody switched
+	// off.
+	Lost string `json:"lost,omitempty"`
+	// LostConnections are the connections that are lost now, and whose loss the number of open problems says nothing of.
+	LostConnections []LostConnection `json:"lostConnections,omitempty"`
 	// UnderTotal counts the matching problems that are under a cause, which Total does not.
 	UnderTotal int `json:"underTotal,omitempty"`
 	// CausesNotRead counts, by the reason, the problems of which it is not known whether they have a cause.
@@ -672,6 +677,7 @@ func (s *Service) Search(ctx context.Context, encoded string) (*SearchAnswer, er
 			rows[i].ID, rows[i].Thing = fold.Group, &RowThing{TypeName: thing.TypeName, State: thing.State}
 		}
 	}
+	lost, lostConnections := lostOf(s.config.Registry)
 	return &SearchAnswer{
 		UnderTotal: found.UnderTotal, CausesNotRead: notRead(snapshot.Unread(access.Source)), Behind: behind,
 		Rows: rows, Cursor: found.Cursor, Total: found.Total, Unsure: found.Unsure, PutAway: found.PutAway, Open: found.Open, OpenUnder: found.OpenUnder, Worst: string(found.Worst),
@@ -682,11 +688,31 @@ func (s *Service) Search(ctx context.Context, encoded string) (*SearchAnswer, er
 		Checking: checking,
 		Resolved: s.config.Registry.HasResolved(s.started, AccessOf(s.config.Host).Record),
 		Unread:   s.config.Registry.HasGaps(s.started),
+		Lost:     lost, LostConnections: lostConnections,
 		Facets: Facets{
 			Severity: counts(found.Facets.Severity), Category: counts(found.Facets.Category),
 			Connection: counts(found.Facets.Connection), Class: counts(found.Facets.Class), Scope: counts(found.Facets.Scope),
 		},
 	}, nil
+}
+
+// LostConnection is a connection that is lost.
+type LostConnection struct {
+	Plugin     string `json:"plugin"`
+	Connection string `json:"connection"`
+}
+
+// lostOf words [problems.Registry.Lost], "" and none where nothing is lost.
+func lostOf(registry *problems.Registry) (string, []LostConnection) {
+	lost, since := registry.Lost()
+	if len(lost) == 0 {
+		return "", nil
+	}
+	out := make([]LostConnection, len(lost))
+	for i, one := range lost {
+		out[i] = LostConnection{Plugin: one.Plugin, Connection: one.ID}
+	}
+	return since.UTC().Format(time.RFC3339Nano), out
 }
 
 type getRequest struct {

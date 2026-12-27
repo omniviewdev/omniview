@@ -20,6 +20,8 @@ function host() {
   const badges: Array<(found: SearchAnswer) => Promise<void>> = [];
   const asked: Array<{ readonly query: string; readonly fold?: boolean; readonly group?: string; readonly causes?: boolean; readonly asOf?: number; done?: boolean; readonly reply: (found: SearchAnswer) => Promise<void>; readonly fail: (error: unknown) => Promise<void> }> = [];
   const published: string[] = [];
+  /** What the tab asked for while the list was not looked at. */
+  const tabReads: Array<{ readonly query: string; readonly causes: boolean | undefined }> = [];
   const refusing = { publications: 0 };
   /** Publications that are out until the test ends them. */
   const out: Array<() => Promise<void>> = [];
@@ -40,6 +42,7 @@ function host() {
 
       const { query, limit, fold, group, causes, asOf } = JSON.parse(encoded) as { query: string; limit: number; fold?: boolean; group?: string; causes?: boolean; asOf?: number };
       if (limit === 1) {
+        tabReads.push({ query, causes });
         badges.push(async (found) => {
           resolve(found);
           await after();
@@ -97,7 +100,7 @@ function host() {
     },
   };
   return {
-    api, asked, badges, published, refusing, out, holding,
+    api, asked, badges, tabReads, published, refusing, out, holding,
     change: () => {
       changed();
     },
@@ -237,6 +240,76 @@ describe('the list the host keeps', () => {
 });
 
 describe('what the list says of itself', () => {
+  it('asks for the number of a tab that is not looked at as the list asks for its rows, with what stands under its cause', () => {
+    const of = host();
+    createHostProblems(of.api, (id) => id, () => undefined).attach();
+    expect(of.tabReads).toEqual([{ query: '-is:snoozed -is:suppressed -is:note', causes: true }]);
+  });
+
+  it('names the lost connections for the foot exactly while the tab has its quiet dot', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-27T10:00:00Z') });
+    const of = host();
+    const store = createHostProblems(of.api, (id) => id, () => undefined);
+    store.attach();
+    const both = () => [store.getSnapshot().badge?.kind, store.getSnapshot().lost];
+    const lost = { open: 0, lost: '2026-12-27T10:00:00Z', lostConnections: [{ plugin: 'alpha', connection: 'b' }] };
+    await of.badges[0](answer([], lost));
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(both()).toEqual([undefined, undefined]);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(both()).toEqual(['dot', ['alpha\nb']]);
+    of.change();
+    await of.badges[1](answer([], { open: 0 }));
+    expect(both()).toEqual([undefined, undefined]);
+  });
+
+  it('has no quiet dot of a loss that ended while the window was not attached', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-27T10:00:00Z') });
+    const of = host();
+    const store = createHostProblems(of.api, (id) => id, () => undefined);
+    const detach = store.attach();
+    await of.badges[0](answer([], { open: 0, lost: '2026-12-27T10:00:00Z', lostConnections: [{ plugin: 'alpha', connection: 'b' }] }));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(store.getSnapshot().badge?.kind).toBe('dot');
+    detach();
+    store.attach();
+    await of.badges[1](answer([], { open: 0 }));
+    expect([store.getSnapshot().badge, store.getSnapshot().lost]).toEqual([undefined, undefined]);
+  });
+
+  it('waits 5 seconds once for a loss that lies ahead, as after a clock was set back', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-27T10:00:00Z') });
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    await of.asked[0].reply(answer([], { open: 0, lost: '2026-12-27T10:20:00Z' }));
+    await vi.advanceTimersByTimeAsync(3000);
+    of.change();
+    await of.asked[1].reply(answer([], { open: 0, lost: '2026-12-27T10:20:00Z' }));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(store.badge()).toEqual({ kind: 'dot', tone: 'quiet', label: 'not everything read' });
+  });
+
+  it('says on the tab that not everything is read once a loss has lasted 5 seconds from its beginning, and no longer once all is read', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-27T10:00:00Z') });
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    // Lost 3 seconds before this window came: 2 are left.
+    await of.asked[0].reply(answer([], { open: 0, lost: '2026-12-27T09:59:57Z' }));
+    expect(store.badge()).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(store.badge()).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(store.badge()).toEqual({ kind: 'dot', tone: 'quiet', label: 'not everything read' });
+    of.change();
+    await of.asked[1].reply(answer([row('a')], { open: 1, worst: 'error', lost: '2026-12-27T09:59:57Z' }));
+    expect(store.badge()).toEqual({ kind: 'count', count: 1, tone: 'error', quiet: true, label: '1 problem, worst: error, not everything read' });
+    of.change();
+    await of.asked[2].reply(answer([row('a')], { open: 1, worst: 'error' }));
+    expect(store.badge()).toEqual({ kind: 'count', count: 1, tone: 'error', label: '1 problem, worst: error' });
+  });
+
   it('counts the notes apart from the number of the tab', async () => {
     const of = host();
     const store = problems(of);
