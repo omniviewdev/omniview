@@ -404,6 +404,11 @@ func (e *Engine) Coverage(connection string) Coverage { return e.store.Coverage(
 // record of what happened.
 func (e *Engine) Stats() Stats { return e.store.Stats() }
 
+// Undecided counts the checks that could not decide of one subject; see [Store.Undecided].
+func (e *Engine) Undecided(connection, typ, key string) int {
+	return e.store.Undecided(connection, typ, key)
+}
+
 // Evaluations returns how many evaluations of a check on a subject the engine has made. It does not move while nothing
 // changes.
 func (e *Engine) Evaluations() uint64 { return e.evaluations.Load() }

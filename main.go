@@ -1234,6 +1234,7 @@ func main() {
 	}
 	pageHealth := healthsource.New(healthsource.Config{
 		Host: checkHost, Registry: problemList, Published: checkProblems, Checks: checkHost.Engine().Checks,
+		Causes: healthsource.CausesOf(func() func(*problems.Record) bool { return problemsdesktop.AccessOf(checkHost).Record }),
 	})
 	pageSignals := contextsource.New(contextsource.Config{
 		Hub: signals.hub, Serves: signals.checks.Serves, Now: time.Now,
@@ -1315,7 +1316,7 @@ func main() {
 	}
 	checkService, checkServiceErr := checksdesktop.New(checksdesktop.Config{
 		Engine: checkHost.Engine(), Host: checkHost, Windows: authenticatedWindows, Events: checkEvents,
-		Settings: checkStore, Packs: checkPackReports{manager: &pluginManager}, Fixes: checkFixes,
+		Settings: checkStore, Packs: checkPackReports{manager: &pluginManager}, Fixes: checkFixes, Health: pageHealth,
 	})
 	if checkServiceErr != nil {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", checkServiceErr)

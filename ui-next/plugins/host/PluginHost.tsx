@@ -195,6 +195,7 @@ import { askedRecord } from './inspectRecord';
 import { Inspectors } from './inspectors';
 import { useLinkedColumns } from './linkedColumns';
 import { useContributedColumns } from './useContributedColumns';
+import { useRowMarks } from './useRowMarks';
 import { createDrawnRows } from '../../page/drawnRows';
 import { ListWithMenus } from './ListWithMenus';
 import { useListSelectionCommands } from './listSelectionCommands';
@@ -1427,8 +1428,10 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   }, [drawn, source.rows, view.record]);
   // The columns that count what each row is linked to, where the window reads the graph and the page vouches for its rows.
   const linked = useLinkedColumns(graphs.window, entry.id, readIn, view.record, source.rows, drawn);
+  // What the checks found on each row, which a person ticks as one narrow lane.
+  const marked = useRowMarks({ pluginID: entry.id, readIn, resourceType: page.resourceType, recordOf: view.record, columnLayout, drawn, linked });
   // The columns that other plugins add to lists of this type, after the linked ones.
-  const contributed = useContributedColumns({ window: graphs.window, entries, pluginID: entry.id, readIn, resourceType: page.resourceType, recordOf: view.record, rows: source.rows, columnLayout, memory, linked, drawn });
+  const contributed = useContributedColumns({ window: graphs.window, entries, pluginID: entry.id, readIn, resourceType: page.resourceType, recordOf: view.record, rows: source.rows, columnLayout, memory, linked: marked, drawn });
   const waiting = choosing || contributed.waiting;
   // The tab shows this page in place of the one before it when it draws more than its skeleton (`useReportSettled`), and not before.
   useReportSettled(!waiting && listSettled(source, page.kind === 'filter-list'));

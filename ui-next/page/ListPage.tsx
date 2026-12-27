@@ -7,7 +7,7 @@ import type { ListFilterCatalog, ListFilterDefinition, ListFilterSource, ListPag
 import { useColumnLayout, useColumnLayoutUnreadable, type ColumnLayoutBinding } from './columnLayout';
 import { chooserColumns, ColumnsSeat, ColumnsSeatContext, columnsReason, OfferedButtonsContext, type ColumnsSeatState } from './ColumnsSeat';
 import { beforeCommands, useFieldColumns } from './fieldColumns';
-import type { LinkedColumns } from './linkedColumns';
+import { laned, laneFirst, type LinkedColumns } from './linkedColumns';
 import { FilterDock } from './FilterDock';
 import { allowedKeyMode, FilterListToolbar, type ListFilterHintFault } from './FilterListToolbar';
 import { keepFilter, keepSearch, keptFilter, keptSearch } from './kept';
@@ -641,7 +641,7 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
   const [chosenSort, setChosenSort] = useState<DataTableSort | undefined>(() => keptSort(fields.columns, opened));
   // What the Columns command in the toolbar lane reads (it is drawn by the lane, which is made before the columns are known): the table's columns, the person's layout, and the keys the rows could offer, asked only when the command opens.
   const unreadable = useColumnLayoutUnreadable(columnLayout);
-  const columns = useMemo(() => beforeCommands(fields.columns, linked?.columns(layout) ?? []), [fields.columns, linked, layout]);
+  const columns = useMemo(() => laneFirst(beforeCommands(fields.columns, linked?.columns(layout) ?? [])), [fields.columns, linked, layout]);
   const listed = useMemo(() => chooserColumns(columns, definition.columns, catalog), [columns, definition.columns, catalog]);
   const offered = fields.available;
   // The chooser lists an offered column once, however many times it is declared or offered.
@@ -1059,7 +1059,7 @@ function ListCollection<TRow>({
         rows,
         getRowKey,
         columns,
-        layout,
+        layout: laned(layout, columns[0]?.id),
         onLayoutChange,
         onDrawnRows,
         lines: definition.lines,

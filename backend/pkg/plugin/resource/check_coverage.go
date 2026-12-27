@@ -212,6 +212,15 @@ func (h *CheckHost) Findings(pluginID, connection string, query checks.Query) ch
 	return h.engine.Findings(query)
 }
 
+// Undecided counts the checks of a served connection that could not decide of the subject of key.
+func (h *CheckHost) Undecided(pluginID, connection, typ, key string) int {
+	id, served := h.servedID(ingestConnectionKey{pluginID: pluginID, connection: connection})
+	if !served {
+		return 0
+	}
+	return h.engine.Undecided(id, typ, key)
+}
+
 // TypeNames are the names the catalog of a connected connection has for a type: the display name, then the first short
 // names. They are empty for what is not known.
 func (h *CheckHost) TypeNames(pluginID, connection, typ string) [3]string {
