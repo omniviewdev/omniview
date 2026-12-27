@@ -13,6 +13,8 @@ import (
 	"github.com/godbus/dbus/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/internal/testexec"
 )
 
 // A bus that accepts the connection and never answers: the call is bounded by the deadline in the dial, the authentication and the greeting too, and nothing stays behind.
@@ -60,7 +62,7 @@ func TestNoSessionBusStartsNothingAndChangesNoEnvironment(t *testing.T) {
 	bin := t.TempDir()
 	marker := filepath.Join(bin, "launched")
 	script := "#!/bin/sh\necho launched > '" + marker + "'\necho 'DBUS_SESSION_BUS_ADDRESS=unix:path=/nowhere;'\n"
-	require.NoError(t, os.WriteFile(filepath.Join(bin, "dbus-launch"), []byte(script), 0o755))
+	require.NoError(t, testexec.WriteFile(filepath.Join(bin, "dbus-launch"), []byte(script), 0o755))
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir()) // holds no bus socket
