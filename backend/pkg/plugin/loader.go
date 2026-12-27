@@ -1007,6 +1007,11 @@ func (pm *pluginManager) createBackend(
 func (pm *pluginManager) ReloadPlugin(id string) (plugintypes.PluginInfo, error) {
 	started := time.Now()
 	end := pm.lifecycleOp("plugin.Reload", id)
+	if refused := pm.readLinkedManifestAnew(id); refused != nil {
+		end(refused)
+		var none plugintypes.PluginInfo
+		return none, refused
+	}
 	waited := pm.endWaitingRecovery(id)
 	info, err := pm.tracedReload(id, started, end) // end releases the plugin's lock
 	if err == nil {
