@@ -50,6 +50,20 @@ type Menu = readonly MenuItem[] | MenuSource;
 const itemsIn = (menu: Menu) => 'subscribe' in menu ? menu.items : menu;
 
 /**
+ * What others add to a row's menu, which is not taken from an open one while its rows may be out of date: a connection that is lost ends what was placed in it, and the menu would go with it.
+ */
+export function lasting(menu: MenuSource, held: Held): MenuSource {
+  return {
+    items: menu.items,
+    subscribe: (update, upward) => menu.subscribe((next) => {
+      if (next !== null || held.now() === undefined) {
+        update(next);
+      }
+    }, upward),
+  };
+}
+
+/**
  * `menu` as it stands under `held`, for a new menu and for an open one. When the rows are current again, the open menu is made anew by `again`: what was made of rows that nothing may be done to does not act. Nothing from `again` ends it.
  */
 export function heldMenu(menu: Menu, held: Held, again: () => Menu | null | undefined): MenuSource {

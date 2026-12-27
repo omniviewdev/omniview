@@ -12,7 +12,7 @@ import { places, sameAction } from './actions/places';
 import { triggerAction, type Followed, type Typed } from './actions/run';
 import { addressInActionType } from './actions/target';
 import type { PluginSource } from './contributions';
-import { placeNow, type PlaceHost } from './detailScope';
+import { placeNow, unverified, type PlaceHost } from './detailScope';
 import { outletOf } from './detailPlacements';
 import type { ExtensionBinding } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
@@ -86,7 +86,7 @@ type Props<TRow> = {
   readonly view: ListPageViewV1<TRow>;
   /** Which rows are on screen. */
   readonly drawn: DrawnRows<TRow>;
-  readonly children: (menus: Pick<ListPageProps<TRow>, 'extendMenu' | 'extendRowMenu' | 'offeredRowButtons' | 'onCopyValue' | 'onRowMenuNotice' | 'rowIncarnation' | 'tableData'> & { readonly commands: ListPageDefinition<TRow>['commands'] }) => ReactElement;
+  readonly children: (menus: Pick<ListPageProps<TRow>, 'extendMenu' | 'extendRowMenu' | 'offeredRowButtons' | 'onCopyValue' | 'onRowMenuNotice' | 'rowIncarnation' | 'rowMenusWait' | 'tableData'> & { readonly commands: ListPageDefinition<TRow>['commands'] }) => ReactElement;
 };
 
 function rowEvidence<TRow>(
@@ -154,8 +154,17 @@ export function ListWithMenus<TRow>({ definition, rows: current, held, visibleRo
   // What a row's menu is made of: the rows that may be acted on, else the rows kept that may be out of date, whose menus keep their items and where nothing is done. The header's commands are of the former alone.
   const rows = current ?? held;
   const visibleRows = shownRows ?? held;
-  const outOfDate = current === undefined && held !== undefined;
   const { entry, route, tabs, tabId, connections } = host;
+  // The list can be current again before the window has its word of the connection: the menus stay as they were until then, for until then they could not be made whole.
+  const listOutOfDate = current === undefined && held !== undefined;
+  const waits = useSyncExternalStore(connections?.subscribe ?? NOTHING_TO_HEAR, () => readIn !== undefined && unverified({ entry, route, connections }));
+  const [lapsed, setLapsed] = useState(false);
+  const outOfDate = listOutOfDate || (lapsed && waits);
+  if (outOfDate !== lapsed) {
+    setLapsed(outOfDate);
+  }
+
+  const keptConnection = outOfDate ? readIn : undefined;
   const actions = useActionHost();
   const { record: recordOf, typeTarget: named, source } = view;
   // A list whose rows may be out of date names no type to act on. Its menus are of the type it last named, whose actions are held on to for them.
@@ -225,7 +234,7 @@ export function ListWithMenus<TRow>({ definition, rows: current, held, visibleRo
     });
   }, [announcer, notices]);
   const rowMenuNotice = useMenuNotice();
-  const owned = useRowMenu(host, entries, definition, rows, menuScope, recordOf);
+  const owned = useRowMenu(host, entries, definition, rows, menuScope, recordOf, keptConnection);
   // The host's own points of a row's resource, where something is offered at them and the list vouches for its rows with a record.
   const wanted = useResourceOffers('host/resource-item') && recordOf !== undefined && readIn !== undefined;
   const [placed, setPlaced] = useState<RowExtension<TRow>>();
@@ -242,7 +251,7 @@ export function ListWithMenus<TRow>({ definition, rows: current, held, visibleRo
     }
 
     const { actions: { store, runner }, connection } = actionScope;
-    const place = placeNow({ entry, route, tabs, tabId, connections }, false);
+    const place = placeNow({ entry, route, tabs, tabId, connections }, false, keptConnection);
     if (place?.connection !== connection) {
       return menu;
     }
@@ -410,11 +419,6 @@ export function ListWithMenus<TRow>({ definition, rows: current, held, visibleRo
 
         // The menu stays while the row is the same object. A newer version of it is what its items are now about.
         const check = () => {
-          // Rows that may be out of date take nothing out of the menu: it stays, unavailable, until they are current again.
-          if (committed.read()?.outOfDate) {
-            return;
-          }
-
           const now = follow();
           if (now === undefined) {
             update(null);
@@ -433,10 +437,7 @@ export function ListWithMenus<TRow>({ definition, rows: current, held, visibleRo
         const stopRow = watch(check);
         const stopCatalog = store.subscribe(() => {
           if (!store.current(items[0])) {
-            if (!committed.read()?.outOfDate) {
-              update(null);
-            }
-
+            update(null);
             return;
           }
 
@@ -471,7 +472,7 @@ export function ListWithMenus<TRow>({ definition, rows: current, held, visibleRo
         };
       },
     };
-  }, [committed, scope, actionScope, owned, definition, entry, route, tabs, tabId, connections, plugins, announcer]);
+  }, [committed, scope, actionScope, owned, definition, entry, route, tabs, tabId, connections, plugins, announcer, keptConnection]);
   // A form that lapsed is opened anew on the row of its object, by whichever list of it is on screen then: the list says so at each of its commits.
   useLayoutEffect(() => places.stand((item) => {
     const latest = committed.read();
@@ -544,7 +545,7 @@ export function ListWithMenus<TRow>({ definition, rows: current, held, visibleRo
   // A row's extension point is resolved at opening. Only extension-enabled tables carry the owner marker.
   const tableData = owned === undefined && hosted === undefined ? undefined : { 'data-extension-slot': [owned && entry.id, hosted && 'host/resource-item'].filter(Boolean).join(' ') };
   return <>
-    {children({ commands, extendRowMenu, offeredRowButtons, extendMenu, tableData, onCopyValue: copyValue, onRowMenuNotice: rowMenuNotice, rowIncarnation })}
-    {wanted ? <Suspense fallback={null}><RowPlaces host={host} entries={entries} definition={definition} rows={current} outOfDate={outOfDate} recordOf={recordOf} menuScope={menuScope} publish={setPlaced} drawn={drawn} /></Suspense> : null}
+    {children({ commands, extendRowMenu, offeredRowButtons, extendMenu, tableData, onCopyValue: copyValue, onRowMenuNotice: rowMenuNotice, rowIncarnation, rowMenusWait: outOfDate })}
+    {wanted ? <Suspense fallback={null}><RowPlaces host={host} entries={entries} definition={definition} rows={current} keptConnection={keptConnection} recordOf={recordOf} menuScope={menuScope} publish={setPlaced} drawn={drawn} /></Suspense> : null}
   </>;
 }

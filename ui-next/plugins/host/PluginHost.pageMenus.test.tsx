@@ -481,9 +481,11 @@ async function mount(kind: 'list' | 'board' | 'landing' | 'item', { rows: initia
   } satisfies ListPageV1<Row>;
   // Whether the filtering source may be acted on: a list that may be out of date names no type to act on, as a plugin's does.
   let access: 'readable' | 'stale' = 'readable';
-  // A list that comes back may have the same row objects, or what was read anew.
-  const reach = (next: typeof access, read: readonly Row[] = [...rows]) => {
+  let context = 'west';
+  // A list that comes back may have the same row objects, or what was read anew, and may name its context anew.
+  const reach = (next: typeof access, read: readonly Row[] = [...rows], key = context) => {
     access = next;
+    context = key;
     set(read);
   };
 
@@ -492,7 +494,7 @@ async function mount(kind: 'list' | 'board' | 'landing' | 'item', { rows: initia
     definition: { ...list.definition, filters: { fields: [{ id: 'tag', label: 'Tag', kind: 'string', suggest: 'observed', read: (row) => row.tag }] } },
     usePage: () => {
       const view = usePage();
-      return { ...view, ...(access === 'stale' ? { typeTarget: undefined } : {}), source: { ...view.source, filtering: { contextKey: 'west', access, received: 'snapshot', enumeration: 'exhausted' } } };
+      return { ...view, ...(access === 'stale' ? { typeTarget: undefined } : {}), source: { ...view.source, filtering: { contextKey: context, access, received: 'snapshot', enumeration: 'exhausted' } } };
     },
   };
   const board: CustomPageV1 = eager ? { ...boardPage, Body: EagerBoard } : boardPage;
@@ -547,7 +549,14 @@ async function mount(kind: 'list' | 'board' | 'landing' | 'item', { rows: initia
 
   const states = async () => {
     reads += 1;
-    return { owner: [listed, ...also].map((id) => ({ connection: { id, name: id }, readiness: connected && !held ? 'CONNECTED' : 'DISCONNECTED', held, ...move })) };
+    return { owner: [listed, ...also].map((id) => ({ connection: { id, name: id }, readiness: connected && !held && !lost ? 'CONNECTED' : 'DISCONNECTED', held, ...move })) };
+  };
+
+  // A long outage has the connection declared lost, and then found again.
+  let lost = false;
+  const lose = async (next: boolean) => {
+    lost = next;
+    await relisted(listed);
   };
 
   // The host's word that a connection came to reach another system: waiting for a person, or answered by one in another window.
@@ -606,7 +615,7 @@ async function mount(kind: 'list' | 'board' | 'landing' | 'item', { rows: initia
     baseline.windowCommits += 1;
   }}>{root}</Profiler>);
   await (kind === 'list' ? screen.findByRole('button', { name: 'alpha' }) : screen.findByRole('button', { name: kind === 'item' ? 'Attach' : 'Card a' }));
-  return { authority, set, reach, relist, relisted, hold, moveConnection, restart, ready, join, connectionReads: () => reads, tabs: () => store!, notices: () => notices ?? probe.notices! };
+  return { authority, set, reach, lose, relist, relisted, hold, moveConnection, restart, ready, join, connectionReads: () => reads, tabs: () => store!, notices: () => notices ?? probe.notices! };
 }
 
 // A menu loads this file when a submenu opens. Its first load, on a busy machine, takes longer than a waitFor waits.
@@ -901,6 +910,52 @@ it('gives back a row menu that was opened on an out-of-date list, with what the 
   expect(dimmed('Check item')).toBe(false);
   await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Check item' }));
   expect(await screen.findByRole('dialog', { name: /Check/ })).toBeVisible();
+});
+
+it.each(['open', 'opened'] as const)('gives back the server\'s actions of a row menu after a connection that was lost (%s)', async (when) => {
+  const { reach, lose } = await mountStaleable();
+  openRow('alpha');
+  const live = drawn();
+  dismissMenu();
+  if (when === 'open') {
+    openRow('alpha');
+  }
+
+  reach('stale');
+  await lose(true);
+  if (when === 'opened') {
+    openRow('alpha');
+  }
+
+  expect(drawn()).toEqual(live);
+  expect(dimmed('Inspect item')).toBe(true);
+  reach('readable');
+  await act(async () => undefined);
+  expect(drawn()).toEqual(live);
+  expect(dimmed('Inspect item')).toBe(true);
+  await lose(false);
+  await act(async () => undefined);
+  expect(drawn()).toEqual(live);
+  expect(dimmed('Inspect item')).toBe(false);
+});
+
+it.each([false, true])('keeps an open row menu when the list comes back under a new context (opened while out of date: %s)', async (late) => {
+  const { reach } = await mountStaleable();
+  openRow('alpha');
+  const live = drawn();
+  if (late) {
+    dismissMenu();
+  }
+
+  reach('stale');
+  if (late) {
+    openRow('alpha');
+  }
+
+  reach('readable', ROWS.map(row => readAgain(row)), 'west-again');
+  await act(async () => undefined);
+  expect(drawn()).toEqual(live);
+  expect(dimmed('Inspect item')).toBe(false);
 });
 
 it('dims a contributor\'s command on a list that may be out of date', async () => {

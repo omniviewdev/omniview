@@ -410,8 +410,8 @@ export type RowPlacesProps<TRow> = {
   readonly entries: readonly PluginEntry[];
   readonly definition: Pick<ListPageDefinition<TRow>, 'getRowKey' | 'rowDetail'>;
   readonly rows: readonly TRow[] | undefined;
-  /** `rows` is absent because what is on screen may be out of date: nothing is read for it, and an open menu stays until the rows are current again. */
-  readonly outOfDate: boolean;
+  /** The connection of rows that may be out of date (else absent): their menus are made with it, and an open one stays until the rows are current again. */
+  readonly keptConnection: string | undefined;
   readonly recordOf: (row: TRow) => HostRecord | undefined;
   readonly menuScope: string | undefined;
   readonly publish: (extension: RowExtension<TRow>) => void;
@@ -519,22 +519,22 @@ type RowOpening = { readonly menu: Contributed; readonly need: string; readonly 
  * The host's points of a list's rows. The host is asked about the rows the table draws, where something offered at a row's menu could hold for their type, so that a press on any of them finds its items. A menu that opens before the answer has one row that says so,
  * and takes the items in when the answer comes. The rows are the ones the table says it draws (`page/drawnRows.ts`).
  */
-export function RowPlaces<TRow>({ host, entries, definition, rows, outOfDate, recordOf, menuScope, publish, drawn }: RowPlacesProps<TRow>) {
+export function RowPlaces<TRow>({ host, entries, definition, rows, keptConnection, recordOf, menuScope, publish, drawn }: RowPlacesProps<TRow>) {
   const authority = useContext(ExtensionAuthorityContext)!;
   const navigation = useContext(ExtensionMenuNavigationContext);
   const notices = useMaybeNotices();
   const actions = useActionHost();
   const { entry, route, tabs, tabId, connections } = host;
-  const latest = useRef({ rows, recordOf, navigation, entries });
+  const latest = useRef({ rows, recordOf, navigation, entries, keptConnection });
   useLayoutEffect(() => {
-    latest.current = { rows, recordOf, navigation, entries };
+    latest.current = { rows, recordOf, navigation, entries, keptConnection };
   });
   const [openings] = useState(() => new Set<RowOpening>());
   const extension = useMemo(() => {
     const { getRowKey } = definition;
     /** What is asked about for a row of this list in the connection it is read in: nothing for a row whose record names no object of it. */
     const rowNeed = (row: TRow) => {
-      const place = placeNow({ entry, route, tabs, tabId, connections }, false);
+      const place = placeNow({ entry, route, tabs, tabId, connections }, false, latest.current.keptConnection);
       let resourceType: string | undefined;
       const named = namedBy(() => {
         const record = latest.current.recordOf(row);
@@ -715,7 +715,7 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, outOfDate, re
   // An open menu goes with what it is of: its row, or what the host holds of the row's object.
   useEffect(() => {
     const check = () => {
-      if (outOfDate) {
+      if (keptConnection !== undefined) {
         return;
       }
 
@@ -730,6 +730,6 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, outOfDate, re
 
     check();
     return authority.subscribeSlots(check);
-  }, [authority, openings, extension, rows, outOfDate]);
+  }, [authority, openings, extension, rows, keptConnection]);
   return null;
 }

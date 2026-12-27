@@ -286,6 +286,8 @@ async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly
   };
 
   let readiness = 'CONNECTED';
+  /** How often the window has read its connections. */
+  let reads = 0;
   const statuses = new Set<() => void>();
   const connectionIs = (next: string) => {
     act(() => {
@@ -364,7 +366,9 @@ async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly
       tabs = parts.tabs as TabsStore;
       return session.attach(parts);
     } }}
-    connections={{ ...unusedVerbs, states: async () => ({ owner: [{ connection: { id: 'west', name: 'west' }, readiness }] }), start: async () => ({ status: 'CONNECTED' }), onSync: () => () => undefined, onStatus: (notify) => {
+    connections={{ ...unusedVerbs, states: async () => {
+      reads += 1; return { owner: [{ connection: { id: 'west', name: 'west' }, readiness }] }; 
+    }, start: async () => ({ status: 'CONNECTED' }), onSync: () => () => undefined, onStatus: (notify) => {
       statuses.add(notify);
       return () => {
         statuses.delete(notify);
@@ -379,7 +383,7 @@ async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly
     });
   }
 
-  return { authority, tabs, show, say, arrive, leave, disconnect, reconnect, sayList, notices: () => notices };
+  return { authority, tabs, connectionReads: () => reads, show, say, arrive, leave, disconnect, reconnect, sayList, notices: () => notices };
 }
 
 const tabNames = () => screen.getAllByRole('tab').filter((tab) => tab.closest('[data-page-slot]') !== null).map((tab) => tab.textContent);
@@ -820,6 +824,48 @@ describe('the host\'s points on the rows of a list', () => {
     await act(async () => undefined);
     expect(menuNames()).toEqual(live);
     expect(dimmed('Purge cog')).toBe(false);
+  });
+
+  // A long outage has the connection declared lost, and the list is current again before the window has its word of the connection.
+  it.each(['open', 'opened'] as const)('gives back every item of a row\'s menu after a connection that was lost, none lost on the way (%s)', async (when) => {
+    const { sayList, disconnect, reconnect, connectionReads } = await mount('list');
+    await read('row-3');
+    const live = ['Describe bolt', 'Show cog face', 'Purge cog', 'Describe cog'];
+    const log: unknown[] = [];
+    const look = (at: string) => {
+      log.push([at, screen.queryByRole('menu') === null ? 'NO MENU' : menuNames(), screen.queryByRole('menuitem', { name: 'Purge cog' })?.getAttribute('aria-disabled') ?? 'usable']); 
+    };
+
+    /** The connection is `told`, once the window has read it. */
+    const told = async (tell: () => void) => {
+      const before = connectionReads();
+      tell();
+      await waitFor(() => {
+        expect(connectionReads()).toBeGreaterThan(before);
+      });
+      await act(async () => undefined);
+    };
+
+    if (when === 'open') {
+      openRow('row-3');
+    }
+
+    sayList({ kind: 'failed', message: 'Items did not load.' });
+    await told(disconnect);
+    if (when === 'opened') {
+      openRow('row-3');
+    }
+
+    look('lost');
+    sayList({ kind: 'ready' });
+    await act(async () => undefined);
+    look('list current');
+    await told(reconnect);
+    look('connected');
+    // What the window could not make yet, it says it reads; what it had made stays, dimmed; all of it is there once the connection is.
+    expect(log).toEqual(['lost', 'list current'].map((at) => (when === 'open' ? [at, live, 'true'] : [at, ['Reading…'], 'usable'])).concat([['connected', live, 'usable']]));
+    expect(menuNames()).toEqual(live);
+    expect(screen.getByRole('menuitem', { name: 'Purge cog' }).getAttribute('aria-disabled')).toBeNull();
   });
 
   it('tells a contributor\'s item the row it was chosen on', async () => {

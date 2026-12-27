@@ -15,7 +15,7 @@ import { FailureTrace } from './FailureTrace';
 import { SignInContext, useReadAfterLogin, withSignIn } from './signIn';
 import styles from './ListPage.module.css';
 import type { RowButtonsSeatProps } from './RowButtonsSeat';
-import { createHeld, heldMenu, onlyShows } from './heldMenu';
+import { createHeld, heldMenu, lasting, onlyShows } from './heldMenu';
 import { pageButtons } from './pageButtons';
 import type { OfferedRowButton } from './rowButtons';
 import { unplaced } from './unplaced';
@@ -48,6 +48,8 @@ type ListMenus<TRow> = {
   readonly onCopyValue?: ((text: string) => void) | undefined;
   /** Host-only: what the person is told about a row menu: it was closed because the object of its row is gone or replaced, or an item chosen from it is not offered by the row as it is now. */
   readonly onRowMenuNotice?: ((title: string) => void) | undefined;
+  /** Host-only: the rows' menus cannot be made whole yet (their connection is being verified after an outage): an open one stays as it was. */
+  readonly rowMenusWait?: boolean | undefined;
   /** Host-only: which object a row is of, by its record, where it has one: another one under the same key is not the row a menu was opened on. */
   readonly rowIncarnation?: ((row: TRow) => string | undefined) | undefined;
   /** What the host adds to the header's overflow menu, as `PageHeader` takes it. */
@@ -764,7 +766,7 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
 
 function ListCollection<TRow>({
   definition, rows, actionRows, scope, revoked, onShowAll, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
-  state, commands, operation, stale, sort, onSortChange, columns, layout, onLayoutChange, columnsSlot, quickFilters, toolbar, footer, compact, lead, diagnostics, extendRowMenu, offeredRowButtons, extendMenu, menuRevision, tableData, onRowActivate, onRowFocus, onSelected, selectionHint, onCopyValue, onRowMenuNotice, rowIncarnation, onDrawnRows,
+  state, commands, operation, stale, sort, onSortChange, columns, layout, onLayoutChange, columnsSlot, quickFilters, toolbar, footer, compact, lead, diagnostics, extendRowMenu, offeredRowButtons, extendMenu, menuRevision, tableData, onRowActivate, onRowFocus, onSelected, selectionHint, onCopyValue, onRowMenuNotice, rowIncarnation, rowMenusWait, onDrawnRows,
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
   const signIn = useContext(SignInContext);
@@ -782,7 +784,15 @@ function ListCollection<TRow>({
   const rowItems = options?.rowItems;
   const rowItemsRevision = options?.rowItemsRevision;
   // The row menu is asked for again, and an open one is dismissed, when its scope or what the host draws into it changes.
-  const rowMenuRevision = useMemo(() => rowItemsRevision === undefined ? menuScope : { menuScope, rowItemsRevision }, [menuScope, rowItemsRevision]);
+  const madeRevision = useMemo(() => rowItemsRevision === undefined ? menuScope : { menuScope, rowItemsRevision }, [menuScope, rowItemsRevision]);
+  // Rows that come back from being out of date may be read under a new name: an open menu is not dismissed for that. It is made anew of them, and closes where its row or its object is gone.
+  const outage = heldReason !== undefined || rowMenusWait === true;
+  const [followed, follow] = useState({ made: madeRevision, revision: madeRevision, outage });
+  if (followed.made !== madeRevision || followed.outage !== outage) {
+    follow({ made: madeRevision, revision: outage || followed.outage ? followed.revision : madeRevision, outage });
+  }
+
+  const rowMenuRevision = followed.revision;
   // A return to an earlier query or readable scope must not revive a row action captured there.
   const selectionScope = useMemo(() => hasOptions ? {
     scope, hostScope, text: appliedText, filter: appliedFilter,
@@ -987,7 +997,8 @@ function ListCollection<TRow>({
     }, () => onRowMenuNotice?.(`${rowName(definition.rowLabel, row) ?? identityName(nameColumn, row) ?? definition.nouns.one} changed, so nothing was done.`), unplaced);
     const items = bind(made.items, row);
     const actionScope = made.hosted ? selectionScope : undefined;
-    const menu = extendRowMenu === undefined ? items : extendRowMenu(row, items);
+    const extended = extendRowMenu === undefined ? items : extendRowMenu(row, items);
+    const menu = 'subscribe' in extended ? lasting(extended, holds) : extended;
     const bound = compact === true || actionScope !== undefined;
     if (!bound && onRowMenuNotice === undefined) {
       return menu;
@@ -1015,7 +1026,7 @@ function ListCollection<TRow>({
     }
   });
   useEffect(() => {
-    if (heldReason === undefined) {
+    if (heldReason === undefined && rowMenusWait !== true) {
       holds.publish(undefined);
     }
   });
