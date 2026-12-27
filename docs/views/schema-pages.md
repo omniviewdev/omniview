@@ -115,7 +115,7 @@ The host draws it on its page of one object, in place of the Overview it makes i
 - All of the view stands in the first frame that shows the object. No section and no row of facts appears or goes with what the object holds; only the rows of a table and of the conditions, and the lines of tags, follow it. A long text is one line, cut in the middle, its whole in the tip; in a narrow card the label stands above its value.
 - A file that changes is used the next time the page of an object is opened. While your plugin is linked to its source folder, Refresh on the page takes it too.
 - A table shows its first 20 rows; the rest are shown on request.
-- While your plugin is linked to its source folder, a path that the type's schema does not have is named on the Extensions page, after you open the page of an object of the type.
+- While your plugin is linked to its source folder, its page on the Plugins page also names a type that no open connection has, and a path that the type's schema does not have, after you open the page of an object of the type.
 
 ## Editing
 

@@ -1,8 +1,5 @@
-import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { ViewPathNotes } from '../extensions-page/ViewPathNotes';
-import { noteViewPaths } from '../viewPathNotes';
 import { missingPaths } from './viewPaths';
 import type { View } from './view/view';
 
@@ -38,14 +35,4 @@ describe('the paths of a view that a type does not have', () => {
     expect(missingPaths(view('/anything'), {})).toEqual([]);
   });
 
-  it('are said on the Extensions page under the plugin\u2019s name, and go when the file is right', () => {
-    const plugins = { getSnapshot: () => entries, subscribe: () => () => undefined };
-    const entries = [{ id: 'acme', name: 'Acme', phase: 'loading' as const }];
-    noteViewPaths('acme', 'pumps', ['/sepc']);
-    const shown = render(<ViewPathNotes plugins={plugins} />);
-    expect(screen.getByText('Acme: pumps has no /sepc')).toBeInTheDocument();
-    noteViewPaths('acme', 'pumps', []);
-    shown.rerender(<ViewPathNotes plugins={plugins} />);
-    expect(screen.queryByText(/has no/)).toBeNull();
-  });
 });

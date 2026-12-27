@@ -1,4 +1,4 @@
-// The paths of view files that the schema of their type does not have, of the plugins that are being written: found when the page of an object is opened, said on the Extensions page. It holds names of the author's own files and nothing of an object.
+// The paths of view files that the schema of their type does not have, of the plugins that are being written: found when the page of an object is opened, said on the plugin's page of the Plugins page. It holds names of the author's own files and nothing of an object.
 
 export type ViewPathNote = { readonly plugin: string; readonly type: string; readonly paths: readonly string[] };
 

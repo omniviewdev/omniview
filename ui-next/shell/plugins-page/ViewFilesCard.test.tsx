@@ -1,9 +1,23 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
+import type { ConnectionsStore } from '../../plugins/host/connections';
 import type { PluginEntry } from '../../plugins/host/pluginStore';
 import { createViewFiles } from '../../plugins/host/viewFiles';
+import { noteViewPaths } from '../../plugins/host/viewPathNotes';
 import { acme } from '../../plugins/testing';
 import { ViewFilesCard } from './ViewFilesCard';
+import './ViewTypes';
+
+const catalogs = vi.hoisted((): Record<string, readonly string[] | undefined> => ({}));
+vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useResourceCatalog', async () => {
+  const { useMemo } = await import('react');
+  return {
+    useResourceCatalog: ({ route, select }: { readonly route: { readonly connection: string }; readonly select: (catalog: unknown) => unknown }) => {
+      const types = catalogs[route.connection];
+      return { data: useMemo(() => (types === undefined ? undefined : select({ provider: 'linked', coverage: { kind: 'complete' }, types: types.map((type) => ({ type })) })), [types, select]), isError: false };
+    },
+  };
+});
 
 const refused = [
   { plugin: 'acme', file: 'views/pump.yaml', line: 9, path: '/sections/0/rows/0/label', message: 'A label is at most 3 words.', hint: 'Shorten it.' },
@@ -32,4 +46,39 @@ it('draws nothing for a plugin whose files are all taken', async () => {
     expect(files.getSnapshot()).toBeDefined();
   });
   expect(container.textContent).toBe('');
+});
+
+it('says the missing paths of this plugin in the same place, and takes them away when the file is right', async () => {
+  render(<ViewFilesCard files={() => files} plugins={plugins} id="fine" />);
+  act(() => {
+    noteViewPaths('fine', 'pumps', ['/sepc']);
+    noteViewPaths('other', 'cogs', ['/nam']);
+  });
+  const card = await screen.findByRole('region', { name: 'View files' });
+  expect(card.textContent).toContain('pumps/sepc');
+  expect(card.textContent).not.toContain('/nam');
+  act(() => {
+    noteViewPaths('fine', 'pumps', []);
+  });
+  expect(screen.queryByRole('region', { name: 'View files' })).toBeNull();
+});
+
+it('names a type of a plugin in development that no open connection has, once a catalog is read', async () => {
+  const asked = ['pumps', 'pump'].map((type) => ({ plugin: 'linked', provider: 'linked', type, sections: [] }));
+  const linkedFiles = createViewFiles({ list: async () => ({ revision: 1, views: asked, refused: [], pending: [] }), subscribe: () => undefined });
+  const linked = [{ id: 'linked', name: 'Linked', phase: 'loading' as const, dev: true }];
+  const linkedPlugins = { getSnapshot: () => linked, subscribe: () => () => undefined };
+  const listed = { loaded: true, failed: false, connections: [{ plugin: 'linked', key: 'a', name: 'a', state: 'connected', reason: undefined }] };
+  const connections = { getSnapshot: () => listed, subscribe: () => () => undefined } as unknown as ConnectionsStore;
+  catalogs.a = undefined;
+  const shown = render(<ViewFilesCard files={() => linkedFiles} plugins={linkedPlugins} connections={connections} id="linked" />);
+  await vi.waitFor(() => {
+    expect(linkedFiles.getSnapshot()).toBeDefined();
+  });
+  expect(screen.queryByRole('region', { name: 'View files' })).toBeNull();
+  catalogs.a = ['pumps'];
+  shown.rerender(<ViewFilesCard files={() => linkedFiles} plugins={linkedPlugins} connections={{ ...connections }} id="linked" />);
+  const card = await screen.findByRole('region', { name: 'View files' });
+  expect(card.textContent).toContain('In none of 1 open connection: pump');
+  expect(card.textContent).not.toContain('pumpsNo open connection');
 });
