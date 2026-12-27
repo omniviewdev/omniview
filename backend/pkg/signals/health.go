@@ -219,9 +219,30 @@ func (h *Hub) recordTest(op *configOp, tested *signals.Datasource, heard verdict
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if !op.retired {
-		h.recordLocked(SourceID{Provider: op.key, ProviderID: "", Datasource: tested.ID}, heard, nil)
+	if op.retired {
+		return
 	}
+	id := SourceID{Provider: op.key, ProviderID: "", Datasource: tested.ID}
+	failed := h.health[id] != nil && !h.health[id].health.Since.IsZero()
+	h.recordLocked(id, heard, nil)
+	if failed && heard.good {
+		h.rereadLocked(op.key)
+	}
+}
+
+// rereadLocked ends the watches that read the connection of a source that failed and now answers, so that they open again
+// and read at once: at their next interval their charts would stay empty until then.
+func (h *Hub) rereadLocked(provider access.Key) {
+	reads := func(key access.Key) bool { return key == provider }
+	for r := range h.readers {
+		if p := h.pollers[r]; p != nil {
+			if _, reading := r.catalogs[provider]; reading || p.matches(reads) {
+				h.retireReaderLocked(r, EndReconfigured)
+			}
+		}
+	}
+	h.cache.invalidate(provider)
+	h.scheduleLocked()
 }
 
 func (h *Hub) dropOldestRecordLocked() {

@@ -29,6 +29,25 @@ export const entries = {
       'Indeterminate progress uses a stripe by default. Set indeterminateMotion to sweep for a moving segment. Both respect reduced motion.',
     ],
   },
+  ActivityTrack: {
+    summary: 'How far a piece of work of many parts is: finished, under way, failed and set aside, on one thin track.',
+    guidance: [
+      'Name the work with label. It is not visible, so place the name and the status beside the track.',
+      'Pass total and the count of each part with its word. The parts are drawn in one order, finished first, whatever order they come in; what is left of the total stays empty. Up to 16 are drawn piece by piece, more by their share.',
+      'Leave total out when nobody knows it: the track is hatched and claims no value. Use valueText for units such as “2 of 5 files”; without it the counts and their words are the value and the tip.',
+      'Set still when the counts are the last that were seen, as for paused work or a source that is silent. Nothing in the track moves by itself.',
+      'Use ProgressBar for one measured share, and StackBar for amounts with a legend.',
+    ],
+  },
+  PanelBody: {
+    summary: 'The body of a panel over data that is read late: the content, or one picture of why there is none.',
+    guidance: [
+      'Put it in a SectionCard with rows, and pass it what useBinding returned as read. It draws loading, not shared, no access, not known, failed with Retry, and the content; the card keeps its height through all of them.',
+      'Let select answer the value, absent where the data says the thing is not there, or notKnown. Do not write `?? absent` for a value you could not see: none is believed only in a read that is all there, and a record with a value left out proves nothing.',
+      'Give empty as what there is none of, such as “No limits”. children draws a value; returning nothing draws not known.',
+      'When the data was read, Partial and Retry stand under the content, so nothing above them moves.',
+    ],
+  },
   LoadingRegion: {
     summary: 'The placeholder of a region whose content waits for data and has no table: static bars after 250 ms.',
     guidance: [
@@ -73,11 +92,19 @@ export const entries = {
       'It is as wide as its pips and its words: put it in a line of text or a table cell. Use Meter for a quantity against a scale, and ProgressBar for work that is under way.',
     ],
   },
+  AxisHead: {
+    summary: 'A time axis in a column header with one line over the body of the table, moved by the pointer or by keys.',
+    guidance: [
+      'Imported from @omniviewdev/kit/cells. Make the cursor with useAxisCursor, give it to the head of the column and its domain to the lanes of the column.',
+      'Read the time with value or subscribe: nothing renders while it moves.',
+    ],
+  },
   Timeline: {
     summary: 'Rows of durations, waits, windows, ticks at a cadence and marks on one axis.',
     guidance: [
       'Give the timeline a label, the domain of its axis, a format that writes the number of a tick and the unit once. Each timeline has its own axis, with three to five ticks on 1, 2 and 5 times a power of ten and the unit after the last.',
       'A row has a label, an optional code chip in meta, spans, a cadence, marks and a value at its end. A span is a bar for work, hatch for a wait or bracket for a window; set open on a span that is still going on. A window is a line through the middle of the row with a wall at each end, so it is on the line of the ticks it counts and of the marks of its row; a mark that stands at its end caps it, and the line ends in the glyph, which stays at its place. A cadence is one box that repeats a tick up to the end of the axis, however small its step (ticks closer than 4 px are thinned to every k-th check), so never build a node for each tick.',
+      'For an axis that is not decimal, such as the hours of a day, give the distance of the ticks in tickEvery. Write a short word or number in a span with text, such as the count that a window allows: the span is then as high as a line. It is for the eye, so its label says the same.',
       'Give the timeline a caption to name a group of rows in the empty cell of the axis row, left of the ticks and on their line (“Start”, “Run”, “Stop”): it is for the eye and is not read, so give the label the same words. Stack timelines with a gap of 16 px, so that each axis is nearer its own rows than the rows above it.',
       'Give every span, mark and cadence words: they name the row with its label. A row is an image unless you pass onSelect, when each becomes a button. Use selectedId for the chosen row. The now line has its own label.',
       'Use visual and depth to locate a row, value and status for its verdict, and duration for elapsed time. Set live for a current observation: only one open progress glyph turns. Keep unchanged rows stable and advance now without rescaling on every update.',
@@ -132,6 +159,17 @@ export const entries = {
       'Use size micro, without a key, in a table cell. It draws on the track of Meter; for an amount against a bound use Meter.',
     ],
   },
+  CapacityMap: {
+    summary: 'Things by what they hold and what takes it: disks with their volumes, hosts with what runs on them.',
+    guidance: [
+      'Give the map a label, its groups in a steady order, and a step: the size of one column, a constant of the domain such as 2 cores or 4 TB. A tile is as wide as its size, so it keeps its width while others come and go. Choose a step by which the largest unit fits; one that is wider than the map is cut and writes its amounts at its end.',
+      'Give a unit its size, the amounts in your words in valueText, and its parts or the amount that is used. Parts are packed by what they take, and used without a part for all of it fills the rest plainly. Leave both out when nobody knows: the unit is hatched, never empty. More than its size is marked at its end.',
+      'Give a state only to a unit that is not as usual: a label, a tone and an icon, since the colour of an edge alone is not seen by everybody. Set passing on what comes or goes. The state is part of the name of the unit.',
+      'Use the form strip for some hundred units, or for a row of a list with a Meter in aside. Use dim for the units a search or a filter does not mean, and marked or faint on a part. Put a Legend under a map that uses more than one hue.',
+      'Pass onSelect to make each unit a button. The map is one Tab stop: Left and Right go to the next unit, Up and Down to the row above or below. Give a group to when it is a thing with a page: its name is then the link, and is the first stop of its group. Pass cardOf for a card on rest or on keyboard focus, and show the same facts where a chosen unit is described. Keep both functions stable.',
+      'For the parts of one whole use StackBar, for one amount against a bound use Meter, and for two dimensions of the same measure use Heatmap.',
+    ],
+  },
   Donut: {
     summary: 'The parts of a whole in a ring, with a figure in the middle and an optional key: members by health, access by policy.',
     guidance: [
@@ -160,7 +198,7 @@ export const entries = {
       'By default the chart is one image with a tip for each displayed instant. For a trend in a table cell use Sparkline.',
       'For linked inspection, give each chart the same timeMs and one stable onChange callback: the readings come from the series, and a chart with no sample at that time shows none. To word the readings yourself, supply a summary and increasing stops. Include explicit gaps such as “11:22 · Requests not recorded”, and put each series of a reading on its own line. The reading is printed above the plot. onChange gets the time under the pointer and null when the pointer leaves. A click or a key holds the time while the chart has the focus, so that crossing a chart does not change it. Escape lets it go. Arrow keys step through readings, ten with Shift; Page Up and Page Down go a tenth of the way; Home and End reach the extremes.',
       'Offer the readings as a table: set view to "table" and put a SegmentedControl in the card’s actions. The table lists every instant of the window, unsampled, in the words of format, and a missing value is a dash whose tip says whether the series reported a gap or has no sample. Keep view with the time and the selection, so that switching loses neither.',
-      'Give annotations distinct IDs and labels with their times. Intervals clip to the visible window. Select a label to isolate an event, or select it again to restore all events. Provide at most 32 per chart.',
+      'Give annotations distinct IDs and labels that say what happened. The chart puts the time or the span first. Intervals clip to the visible window. Select a label to isolate an event, or select it again to restore all events. Charts that share selectedId isolate the same event. A chart draws the latest 12 in its window and says when it left some out. Of more than four, the latest three labels stand and a button shows the others.',
     ],
   },
   BarChart: {
@@ -179,6 +217,30 @@ export const entries = {
       'Use a nonempty tile id unique across groups. Duplicate ids or invalid partitions replace the drawing with an error. Each fraction must be between zero and one, and sums must differ from one by less than 1e-9.',
       'Own selectedId and onSelect together. Omit onSelect for a read-only list. Mark unavailable actions disabled and explain why in state. Clear the selected id on removal, overflow or loss of access. Keep groups immutable and reuse them when only selection changes.',
       'Keep small items in the list even when their label cannot fit on the plot. Name the members of Other upstream. Beyond 128 groups, tiles and member names combined, offer a coarser answer through overflow.',
+    ],
+  },
+  OutcomeStrip: {
+    summary: 'The last samples of one thing as bars: the colour a state, the height a figure, the newest at the end.',
+    guidance: [
+      'Imported from @omniviewdev/kit/cells. Give it a label, a fixed number of slots and the items oldest first; strips with the same number line up.',
+      'A zero is a line on the baseline, a figure that was not recorded is a hollow bar and a slot with no sample is a dot. Say the state and the figure in each item’s label.',
+      'With onSelect the strip takes a sample by a click, or by the arrows and Enter.',
+    ],
+  },
+  DayStrip: {
+    summary: 'One row’s calendar days: a shade for the count, the failed share, a mark and a waiting outline.',
+    guidance: [
+      'Imported from @omniviewdev/kit/cells. Give it the last day as end, the number of days, the time zone and one item for each day that has something.',
+      'A day with no item has no data, which is not zero: pass a count of 0 for a day with none. The shade is against the busiest day of the same row.',
+      'With onSelect the strip takes a day by a click, or by the arrows and Enter.',
+    ],
+  },
+  LaneCell: {
+    summary: 'Spans, waits and marks of one row on a shared domain, in a table cell; SpanCell places one span in a whole.',
+    guidance: [
+      'Imported from @omniviewdev/kit/cells. Give every lane of a column the same domain, and put an AxisHead over them.',
+      'In a column that has a head the lane takes the column’s drawn width. The worst span or mark is on top.',
+      'onSelect takes a span. With onSelectMark a mark that has an id is taken too, over the span under it.',
     ],
   },
   Heatmap: {

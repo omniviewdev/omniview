@@ -21,11 +21,16 @@ export type DetailLaunch = Pick<ShellOrigin, 'entry' | 'connection' | 'extension
 export type ExtensionMenuNavigation = {
   readonly canOpenSidebar: (menu: ExtensionBinding, connection: string | undefined) => boolean;
   readonly openSidebar: (menu: ExtensionBinding, connection: string | undefined, current: () => boolean) => boolean;
+  /** A view that a panel's heading opens: the offer's own, at the sidebar the window has mounted, in the connection of the page. */
+  readonly canOpenOwnView: (offer: string, connection: string | undefined) => boolean;
+  readonly openOwnView: (offer: string, connection: string | undefined, current: () => boolean) => boolean;
   readonly canOpenDetail: (menu: ExtensionBinding, origin: DetailLaunch) => boolean;
   readonly openDetail: (menu: ExtensionBinding, origin: DetailLaunch, current: () => boolean) => boolean;
   readonly onDetailReady: (tabId: TabId, origin: DetailOrigin | undefined, awaited?: boolean) => void;
   /** A command asks to open a page of its OWN plugin in a new tab that does not take the focus (never the owner's, never a route it supplies), read in `connection` when it names one. False when the plugin has no such page. */
   readonly openPage: (contributor: string, page: string, params: Readonly<Record<string, string>>, connection: string | undefined) => boolean;
+  /** `CommandHost.tells`. */
+  readonly tells?: ((contributor: string, since: number) => Promise<boolean>) | undefined;
   /** Whether the window has a page that shows a resource. */
   readonly opensResource?: ((resource: LinkedResource) => boolean) | undefined;
 };

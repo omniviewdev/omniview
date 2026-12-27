@@ -189,6 +189,13 @@ export type Keymap = {
   readonly validate: (command: string, contexts: readonly Context[], chord: string, kind: 'command' | 'action') => 'invalid' | 'reserved' | 'collision' | undefined;
   /** Every binding the window holds, for a list of them. */
   readonly bindings: () => readonly Binding[];
+  /**
+   * The chords that are the application's in a code editor too: those of its own commands that run wherever the focus is (`global`, `tabs`, `palette`) and that neither type nor edit there (`leavesEditors`). An accepted action runs
+   * from no editor and takes nothing from it.
+   */
+  readonly editorChords: () => readonly string[];
+  /** Whether this press is one of `editorChords`. */
+  readonly takesFromEditor: (event: KeyEventLike) => boolean;
 };
 
 /** Whether a chord bound in one context can be pressed where a chord bound in another is: the table in the header. */
@@ -205,6 +212,21 @@ export function overlaps(a: Context, b: Context, chord: string): boolean {
 }
 
 const PLATFORMS: readonly Platform[] = ['mac', 'other'];
+/** The contexts whose commands run wherever the focus is. */
+const EVERYWHERE: readonly Context[] = ['global', 'tabs', 'palette'];
+/**
+ * Whether a chord bound to the application is the application's in a code editor too. It is one that types nothing and edits nothing there: Command (Control where that is the platform's), Control with Alt, or a chord the host
+ * reserves with a modifier. A Mac's Control alone is the text's editing keys (Control D deletes), and Alt alone types characters (Alt L is `@` on a German keyboard): those stay the editor's.
+ */
+function leavesEditors(chord: string, platform: Platform): boolean {
+  const parts = new Set(chord.split('+').slice(0, -1));
+  if (parts.has('Mod') || parts.has('Meta') || (parts.has('Control') && (parts.has('Alt') || platform !== 'mac'))) {
+    return true;
+  }
+
+  return parts.has('Control') && isHostChord(chord);
+}
+
 const EMPTY: readonly Entry[] = Object.freeze([]);
 
 function entriesOf(input: KeymapInput): { readonly entries: readonly Entry[]; readonly defaults: ReadonlyMap<string, readonly Entry[]> } {
@@ -267,6 +289,8 @@ export function createKeymap(input: KeymapInput): Keymap {
     }
   };
 
+  const actions = new Set((input.actions ?? []).map(({ command }) => command));
+  const inEditors = new Set<Entry>();
   for (const entry of entries) {
     add(byCommand, entry.command, entry);
     const resolved = resolveChord(entry.chord, platform);
@@ -276,6 +300,9 @@ export function createKeymap(input: KeymapInput): Keymap {
     }
 
     add(entry.match === 'character' ? character : physical, resolved, entry);
+    if (EVERYWHERE.includes(entry.context) && leavesEditors(entry.chord, platform) && !actions.has(entry.command)) {
+      inEditors.add(entry);
+    }
   }
 
   // What a key is depends on its physical key, the character it made and its modifiers, and on nothing else, so the last answer is kept by those: the several routes that ask about one press, and
@@ -358,6 +385,8 @@ export function createKeymap(input: KeymapInput): Keymap {
     defaultChordOf: (command, options = {}) => pick(defaults.get(command) ?? EMPTY, options.platform ?? platform, options.native ?? nativeWindow, options.menu === true),
     contextsOf,
     conflict,
+    editorChords: () => [...new Set([...inEditors].map(({ chord }) => chord))],
+    takesFromEditor: (event) => lookup(event).some((hit) => inEditors.has(hit)),
     validate: (command, contexts, chord, kind) => {
       if (parseChord(chord) === undefined) {
         return 'invalid';

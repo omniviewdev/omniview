@@ -44,11 +44,10 @@ describe('emptyOf', () => {
     expect(emptyOf({ total: 3, matched: 2, undo: undefined })).toBeUndefined();
   });
 
-  it('says no notifications, and where they come from, for an empty history', () => {
+  it('says no notifications, and no more, for an empty history', () => {
     expect(emptyOf({ total: 0, matched: 0, undo: undefined })).toEqual({
       icon: 'bell-off',
       title: 'No notifications',
-      hint: 'Messages from plugins and operations you start appear here.',
       action: undefined,
     });
   });

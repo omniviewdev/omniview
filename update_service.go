@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"math"
 	"os"
@@ -15,6 +16,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/internal/bootstrap"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/instance"
@@ -31,14 +34,19 @@ var (
 )
 
 type UpdateService struct {
-	updater           *wailsupdater.Updater
-	provider          *feed.Provider
-	channel           string
-	root              string
-	configured        bool
-	updateMode        func() string
-	checkInterval     func() time.Duration
-	listActiveWork    func() []ActiveWork
+	updater        *wailsupdater.Updater
+	provider       *feed.Provider
+	channel        string
+	root           string
+	configured     bool
+	updateMode     func() string
+	checkInterval  func() time.Duration
+	listActiveWork func() []ActiveWork
+	// prepareEnd asks about the operations that a restart would cut off and stops them. An error means that the app must go on running; the
+	// returned function admits operations again when the restart did not happen.
+	// listed is the active work of the last list given out, which a yes to restart despite it was about.
+	listed            []ActiveWork
+	prepareEnd        func(ctx context.Context, said actions.AlsoEnds) (func(), error)
 	modeChanged       chan struct{}
 	stopSubscriptions []func()
 	// emit and focusMain reach the windows.
@@ -64,8 +72,12 @@ type UpdateService struct {
 	// discard is a downloaded file to delete when the app quits.
 	discard string
 	// freeSpace replaces diskspace.Available in tests.
-	freeSpace         func(path string) (uint64, error)
-	restarting        bool
+	freeSpace  func(path string) (uint64, error)
+	restarting bool
+	// helper says that a swap helper is running for the restart under way, and resumeRestart takes back what that restart holds.
+	helper            bool
+	gaveUp            bool
+	resumeRestart     func()
 	switchTarget      string
 	operationCancel   context.CancelFunc
 	canceled          bool
@@ -444,6 +456,14 @@ func (s *UpdateService) Cancel() error {
 
 // ActiveWork lists the work that a restart would end.
 func (s *UpdateService) ActiveWork() []ActiveWork {
+	work := s.activeWork()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.listed = work
+	return work
+}
+
+func (s *UpdateService) activeWork() []ActiveWork {
 	if s.listActiveWork == nil {
 		return []ActiveWork{}
 	}
@@ -745,22 +765,52 @@ func (s *UpdateService) DeleteChannelData(channel, stateIdentity string) error {
 
 // Restart applies the prepared update. Active work blocks it unless the caller confirms.
 func (s *UpdateService) Restart(restartDespiteActiveWork bool) error {
-	if !restartDespiteActiveWork && len(s.ActiveWork()) > 0 {
+	if !restartDespiteActiveWork && len(s.activeWork()) > 0 {
 		return errActiveWorkBlocksRestart
 	}
 	if !s.flow.TryLock() {
 		return errUpdateOperationRunning
 	}
 	defer s.flow.Unlock()
+	var said actions.AlsoEnds
 	s.mu.Lock()
+	if restartDespiteActiveWork {
+		// The yes was to the list this host gave out: what was opened since is asked about.
+		said = namedIn(s.listed)
+	}
 	restarting, ready, switching, release := s.restarting, s.ready, s.switchTarget != "", s.available.release
+	gaveUp := s.gaveUp
 	s.mu.Unlock()
+	if gaveUp {
+		return errors.New(restartGivenUp)
+	}
 	if restarting {
 		return wailsupdater.ErrRestartPending
 	}
 	if !ready {
 		return wailsupdater.ErrNotReady
 	}
+	resume := func() {}
+	// allow has the person asked about what the restart would cut off or lose. Each yes holds until resume.
+	allow := func(ctx context.Context) error {
+		if s.prepareEnd == nil {
+			return nil
+		}
+		allowed, endErr := s.prepareEnd(ctx, said)
+		if endErr != nil {
+			return apperror.ForResource(endErr, "")
+		}
+		before := resume
+		resume = func() { allowed(); before() }
+		return nil
+	}
+	// Before the unpacking, so that a no costs nothing, and again before the swap helper starts: the windows stay in use in between.
+	if err := allow(context.Background()); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.resumeRestart = func() { resume() }
+	s.mu.Unlock()
 	path := s.cachePath(release)
 	// A channel switch starts another profile, which never reads the restart record.
 	target, discard := release.Version, ""
@@ -774,10 +824,10 @@ func (s *UpdateService) Restart(restartDespiteActiveWork bool) error {
 	ctx, finish := s.beginOperation(context.Background())
 	defer finish()
 	s.setPhase(wailsupdater.StateInstalling)
-	err := s.unpackAndRestart(ctx, release, target)
+	err := s.unpackAndRestart(ctx, release, target, allow)
 	s.mu.Lock()
-	// The window stays in "installing" until this process exits.
-	s.restarting = err == nil
+	// The window stays in "installing" until this process exits, or the quit is declined (abandonRestart).
+	s.restarting = err == nil && s.helper
 	if err != nil {
 		s.discard = ""
 	}
@@ -785,6 +835,7 @@ func (s *UpdateService) Restart(restartDespiteActiveWork bool) error {
 	if err == nil {
 		return nil
 	}
+	resume()
 	err = operationResult(ctx, err)
 	if verifyDownload(path, release) != nil {
 		_ = os.Remove(path)
@@ -888,4 +939,34 @@ func removeProfileContents(root *os.Root) error {
 		}
 	}
 	return nil
+}
+
+// restartGivenUp is what a person is told after a declined restart: the updater starts no second one in this process.
+const restartGivenUp = "Quit and open Omniview to install the update"
+
+// replaces says that the update's helper runs: it waits for this process to end, swaps the app and starts the new one.
+func (s *UpdateService) replaces() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.helper
+}
+
+// abandonRestart gives up a restart whose swap helper is running and whose quit the person declined: the helper waits only so long for this
+// process to end, so the app goes on as before and what the restart held runs again. The update is installed after the app is opened again.
+func (s *UpdateService) abandonRestart() {
+	s.mu.Lock()
+	if !s.helper {
+		s.mu.Unlock()
+		return
+	}
+	s.helper, s.restarting, s.discard = false, false, ""
+	s.gaveUp, s.lastError = true, restartGivenUp
+	resume := s.resumeRestart
+	s.mu.Unlock()
+	// It was declined, and did not fail to start.
+	if err := os.Remove(filepath.Join(s.root, restartTargetFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		log.Printf("remove update restart record: %v", err)
+	}
+	resume()
+	s.setPhase(wailsupdater.StateReady)
 }

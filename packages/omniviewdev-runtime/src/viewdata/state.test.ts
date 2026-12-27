@@ -106,6 +106,13 @@ it.each([
   }
 });
 
+it('says the sentence of a reason before that of a busy host', () => {
+  const state = ownState('failed', held, { code: 'RESOURCE_LIMIT', class: 'busy', message: 'private', reason: 'read_limit' });
+  for (const map of [listSourceStateOf, detailStateOf]) {
+    expect(map(state)).toMatchObject({ kind: 'failed', message: 'This plugin has 16 reads open here, the most it may.' });
+  }
+});
+
 describe('what a page tells of a failure whose code it has no sentence for', () => {
   it.each(Object.entries(CLASSES) as [FailureClass, string][])('is the sentence of the class %s', (kind, sentence) => {
     const state = ownState(kind === 'denied' ? 'denied' : 'failed', held, { code: 'A_CODE_OF_TOMORROW', class: kind, message: 'private' });

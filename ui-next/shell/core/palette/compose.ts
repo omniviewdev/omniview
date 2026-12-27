@@ -6,7 +6,7 @@ import { rank, type RankSource } from './rank';
 import { AVAILABLE, candidateOf, ownRow, rowFor, type Cand, type Owner } from './results';
 import type { Answer } from './runner';
 import type { SyncReport } from './status';
-import { ACTIONS, LIMITS, RECENT, SUGGEST, type Availability, type Candidate, type Chip, type Description, type ErrorHook, type Note, type PaletteKind, type PalettePicker, type Provider, type Recent, type Route, type Row, type Section, type SearchScope, type SectionRef } from './types';
+import { ACTIONS, LIMITS, RECENT, SUGGEST, type Availability, type Candidate, type Chip, type Description, type ErrorHook, type Note, type PaletteKind, type PalettePicker, type Provider, type Recent, type Route, type Row, type RowAction, type Section, type SearchScope, type SectionRef } from './types';
 
 // The list: what each provider offers, ranked, grouped, ordered and bounded (ch16 S68, S73, SE1). Static providers answer in the same call; what asynchronous providers said comes in as
 // answers. Nothing here keeps state: the store gives it the world and gets sections back, and what is expensive (ranking ten thousand candidates) is a function of the query, the kind and
@@ -17,7 +17,7 @@ import { ACTIONS, LIMITS, RECENT, SUGGEST, type Availability, type Candidate, ty
  * back the resource's own key that the recent saved, which is what draws the picture a rule or a pack gave that resource.
  */
 function aboutNow(said: VisualSubject | undefined, saved: VisualSubject | undefined): VisualSubject | undefined {
-  return said === undefined || saved === undefined ? (said ?? saved) : normaliseSubject({ visual: said.visual ?? saved.visual, type: said.type ?? saved.type, fallback: said.fallback ?? saved.fallback });
+  return said === undefined || saved === undefined ? (said ?? saved) : normaliseSubject({ visual: said.visual ?? saved.visual, type: said.type ?? saved.type, fallback: said.fallback ?? saved.fallback, marked: said.marked ?? saved.marked });
 }
 
 /** A provider as the palette registered it. */
@@ -297,30 +297,82 @@ export function composeStatic(input: ComposeInput): StaticResult {
   return { sections, reports };
 }
 
-/** The settled answers for one request, as sections. A pending source never supplies visible results. */
+/** The answers that are part of what is in memory, as sections. A source that is asked again keeps the rows it has. */
 export function composeAsync(input: ComposeInput, answers: readonly Answer[]): Section[] {
   const groups = new Map<string, { readonly entry: Entry; readonly cands: Cand[]; readonly source: string }>();
   for (const answer of answers) {
     const entry = input.entries.find(({ provider }) => provider.id === answer.id);
-    if (entry === undefined || answer.state === 'pending' || answer.state === 'error' || answer.state === 'timeout' || answer.state === 'idle') {
+    if (entry === undefined || answer.state === 'error' || answer.state === 'timeout' || answer.state === 'idle') {
       continue;
     }
 
     const group = groups.get(entry.ref.id) ?? { entry, cands: [], source: answer.id };
     groups.set(entry.ref.id, group);
-    for (const cand of answer.rows) {
-      if (input.kind !== 'commands' || cand.kind === 'command') {
-        group.cands.push(cand);
-      }
-    }
+    group.cands.push(...shownOf(input, answer));
   }
 
   const out: Section[] = [];
   for (const [id, group] of groups) {
-    const cap = capOf(id, input.kind);
-    const rows = group.cands.slice(0, cap).map((cand) => rowFor(cand, { section: id, words: input.words, availability: input.seam.availability, inert: false, score: cand.rank ?? scoreCandidate(input.words, cand) ?? 0 }));
+    const rows = rowsOf(input, id, group.cands, capOf(id, input.kind));
     if (rows.length > 0) {
       out.push(section(id, group.entry.ref.title, rows, group.cands.length - rows.length, input.kind === 'commands' ? 'commands' : group.entry.ref.kind, group.source));
+    }
+  }
+
+  return out;
+}
+
+/** What an answer holds that the kind on screen shows. */
+const shownOf = (input: ComposeInput, answer: Answer): readonly Cand[] => (input.kind === 'commands' ? answer.rows.filter((cand) => cand.kind === 'command') : answer.rows);
+
+const rowsOf = (input: ComposeInput, id: string, cands: readonly Cand[], cap: number): Row[] =>
+  cands.slice(0, cap).map((cand) => rowFor(cand, { section: id, words: input.words, availability: input.seam.availability, inert: false, score: cand.rank ?? scoreCandidate(input.words, cand) ?? 0 }));
+
+const moreRow = (id: string, title: string, more: number, action: RowAction): Row =>
+  ownRow({ id: `${id}|more`, section: id, kind: 'more', title: `${String(more)} more in ${title}`, context: '', icon: 'ellipsis', action, availability: AVAILABLE, word: '' });
+
+/** The rows a searched source shows also where what is in memory fills the list. */
+const LEAST_BELOW = 5;
+
+/** A source that has said nothing of this query yet: not one that is asked again, after it failed or for what it found since. */
+export const awaitsFirst = (answer: Answer): boolean => answer.state === 'pending' && answer.doneAt === 0 && answer.rows.length === 0;
+
+/**
+ * The groups below what is in memory, one for each source that has rows to show, in the order `answers` are given. A source that has not answered this query yet shows what it showed of the one before (`old`). `room` is what the list still holds
+ * of its 50 rows; each source shows some of its rows whatever the room, and all of them where the person asked (`whole`).
+ */
+export function composeBelow(input: ComposeInput, answers: readonly Answer[], room: number, old: ReadonlyMap<string, Section>, whole: ReadonlySet<string>): Section[] {
+  const out: Section[] = [];
+  let left = room;
+  for (const answer of answers) {
+    const entry = input.entries.find(({ provider }) => provider.id === answer.id);
+    if (entry === undefined || answer.state === 'error' || answer.state === 'timeout' || answer.state === 'idle') {
+      continue;
+    }
+
+    // Two sources may name one section, and each has a place of its own here.
+    const { id: section, title, kind } = entry.ref;
+    const id = out.some((one) => one.id === section) ? `${section}|${answer.id}` : section;
+    const before = awaitsFirst(answer) ? old.get(answer.id) : undefined;
+    if (before !== undefined) {
+      out.push({ ...before, id });
+      left -= before.rows.length;
+      continue;
+    }
+
+    const cands = shownOf(input, answer);
+    const cap = capOf(section, input.kind);
+    const rows = rowsOf(input, section, cands, whole.has(answer.id) ? cap : Math.max(Math.min(LEAST_BELOW, cap), Math.min(cap, left)));
+    left -= rows.length;
+    const more = cands.length - rows.length;
+    const to = input.kind === 'commands' ? 'commands' : kind;
+    if (more > 0 && to !== undefined) {
+      // In the kind that shows the source whole there is no other place to go to: the rows come here.
+      rows.push(moreRow(section, title, more, input.kind === 'all' ? { type: 'kind', kind: to } : { type: 'expand', source: answer.id }));
+    }
+
+    if (rows.length > 0) {
+      out.push({ id, title, rows, more, to, source: answer.id, below: true });
     }
   }
 
@@ -428,9 +480,9 @@ export function rankAllRows(input: ComposeInput, sections: readonly Section[], p
 
 /**
  * The sections in order, bounded to 50 rows, with the "N more" rows and any empty state. The leading usable row sets a section's rank; equal sections keep the default order (SE1).
- * `pinned` is the order the user has the list in: once they have moved to a row it is kept, and a section that is new comes after them (S71: the list does not move under the cursor).
+ * `pinned` is the order the list is shown in already: it is kept, and a section that is new comes after them (S71: the list does not move under the cursor). `waiting`: a group below holds or may yet hold rows, so nothing is said to be missing.
  */
-export function arrange(input: ComposeInput, fixed: readonly Section[], dynamic: readonly Section[], pinned: readonly string[] | undefined): Arranged {
+export function arrange(input: ComposeInput, fixed: readonly Section[], dynamic: readonly Section[], pinned: readonly string[] | undefined, waiting = false): Arranged {
   const groups = [...fixed, ...dynamic].filter((made) => made.rows.length > 0);
   const lead = new Map(groups.map((made) => [made, input.words.length === 0 ? 0 : made.rows.find(canPreselect)?.score ?? Number.NEGATIVE_INFINITY]));
   const compare = (a: Section, b: Section): number => (lead.get(b) ?? 0) - (lead.get(a) ?? 0) || defaultOrder(a.id, input.entries) - defaultOrder(b.id, input.entries);
@@ -462,15 +514,14 @@ export function arrange(input: ComposeInput, fixed: readonly Section[], dynamic:
   const counted = count;
   const out: Section[] = drafts.map((made) => {
     if (input.kind === 'all' && made.more > 0 && made.to !== undefined) {
-      const more = ownRow({ id: `${made.id}|more`, section: made.id, kind: 'more', title: `${String(made.more)} more in ${made.title}`, context: '', icon: 'ellipsis', action: { type: 'kind', kind: made.to }, availability: AVAILABLE, word: '' });
-      return { ...made, rows: [...made.rows, more] };
+      return { ...made, rows: [...made.rows, moreRow(made.id, made.title, made.more, { type: 'kind', kind: made.to })] };
     }
 
     return made;
   });
 
   let summary: Note | undefined;
-  if (counted === 0) {
+  if (counted === 0 && !waiting) {
     summary = input.query.trim() === '' ? { type: 'nothing' } : { type: 'no-results', query: input.query.trim() };
     if (input.chips.length > 0) {
       const everywhere = ownRow({ id: `${ACTIONS}|everywhere`, section: ACTIONS, kind: 'everywhere', title: 'Search everywhere', context: 'Remove the scope', icon: 'globe', action: { type: 'everywhere' }, availability: AVAILABLE, word: '' });

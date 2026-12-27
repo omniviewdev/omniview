@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	"github.com/omniviewdev/omniview/internal/telemetry"
@@ -35,9 +36,11 @@ const sourceResetReopen = "reopen"
 
 type queuedSourceViewEvent struct {
 	event viewdata.Event
-	// fields and projection are what the view's reader takes of each record (see sourceView.projection). The worker sets them when it takes the event off the queue.
+	// fields and projection are what the view's reader takes of each record (see sourceView.projection), and lent is what a contributor's view lends. The worker sets them when it
+	// takes the event off the queue.
 	fields     sourceFieldMask
 	projection viewdata.Projection
+	lent       *lentRead
 	// Capture whether names are told with the binding under the session lock so sizing and delivery agree.
 	named      bool
 	bytes      int
@@ -127,6 +130,8 @@ type sourceView struct {
 	snapshotMode        string
 	// resync says that the window was not told what the view made while it could not be reached, so the worker builds the view again (resyncLater).
 	resync bool
+	// refreshes counts the refreshes of the view's reader that the host has taken. The session's lock guards it.
+	refreshes uint64
 	// announce says that what the budget of the view's window says of the view changed, so the worker tells the window the view's status again (announceLater).
 	announce bool
 	// Only the owner's window queue reads and advances these, under its lock.
@@ -135,6 +140,8 @@ type sourceView struct {
 	// when the worker builds it, and the session's own members are never touched, so the view of a reader that names none is told whole bodies.
 	projection viewdata.Projection
 	fields     sourceFieldMask
+	// lent is set for the view of a contributor, and does not change after publication: what the view tells is a copy as the owner lends it (lent_view.go).
+	lent *lentRead
 	// loaded ends the pause that the view's first load puts on background reads (pageLoading). A view that no window opened has none.
 	loaded func()
 	// hidden is the clock of the reader's panel (visibleView): a panel that stays hidden for viewdata.HiddenPause has its view closed.
@@ -393,6 +400,10 @@ func (v *sourceView) leaveLocked() {
 func (v *sourceView) statusNowLocked() viewdata.HostSourceStatus {
 	status := v.session.status
 	status.Degraded = v.degraded() || v.session.quietUntoldLocked()
+	status.Unanswered = v.session.unansweredLocked()
+	if status.State == sourceStateFollowing || status.State == sourceStateFinished || status.State == sourceStateFailed {
+		status.Answers = v.refreshes
+	}
 	if v.part != nil && status.Count.Kind == sourceCountExact {
 		_, rows := v.rowsLocked()
 		count := strconv.Itoa(rows)
@@ -413,8 +424,11 @@ func (v *sourceView) objectStateLocked(status viewdata.HostSourceStatus) *viewda
 		return nil
 	}
 	state := viewdata.StateOfSession(v.viewKey, status, v.session.confirmedAt())
-	state.Phase = object.phase
-	if state.Phase == viewdata.PhaseUnavailable {
+	// An object that is there, of a server that stopped answering, stays unavailable.
+	if object.phase != viewdata.PhaseReady || status.Unanswered.IsZero() {
+		state.Phase = object.phase
+	}
+	if object.phase == viewdata.PhaseUnavailable {
 		state.Freshness = viewdata.FreshnessStale
 		state.Error = viewdata.NewStateError(sourceReadUnavailableCode, "The source did not confirm the requested object.")
 	}
@@ -787,15 +801,53 @@ func sourceJSONSize(value any) (int, error) {
 	return int(encoded) - 1, nil // Encode appends one newline.
 }
 
+// sourceCovers is what a delivery covers of each record: the fields its reader draws, by the places of the type.
+type sourceCovers struct {
+	fields [][]string
+	places resourcecatalog.WriteOnly
+}
+
+// of takes out of body what is to be covered and names it; a nil receiver covers nothing.
+func (c *sourceCovers) of(body *resourcev2.Value) []string {
+	if c == nil {
+		return nil
+	}
+	return coverFields(body, c.fields, c.places)
+}
+
+// coversOf is nil for a reader that did not ask to have covered what may be secret. A type whose schema the host has not
+// read has every text of it covered: what the host has not judged is not shown.
+func (item *queuedSourceViewEvent) coversOf(ctrl *controller, pluginID string) *sourceCovers {
+	if !item.projection.Conceal {
+		return nil
+	}
+	places, _, known := ctrl.sensitivePlaces(pluginID, item.target.Route.Connection, item.target.Type)
+	if !known {
+		places = resourcecatalog.WriteOnly{Everything: true, Paths: nil}
+	}
+	covers := &sourceCovers{fields: make([][]string, 0, len(item.projection.Fields)), places: places}
+	for _, pointer := range item.projection.Fields {
+		steps := strings.Split(strings.TrimPrefix(pointer, "/"), "/")
+		for i := range steps {
+			steps[i] = strings.ReplaceAll(strings.ReplaceAll(steps[i], "~1", "/"), "~0", "~")
+		}
+		covers.fields = append(covers.fields, steps)
+	}
+	return covers
+}
+
 // Only the delivery worker materializes bodies. Captured immutable handles and
 // all decode/output scratch remain charged through synchronous delivery. Each
 // record carries its visuals as the derived store holds them now, so a record is
 // never older than a visual change emitted before it.
-func (item *queuedSourceViewEvent) materialize(ctrl *controller, owner, targetID string) (viewdata.Event, error) {
+func (item *queuedSourceViewEvent) materialize(ctrl *controller, pluginID, owner, targetID string) (viewdata.Event, error) {
 	event := item.event
 	if event.Status != nil && event.Status.Coverage != nil {
 		status := event.Status.CopyCoverage()
 		event.Status = &status
+	}
+	if item.lent != nil {
+		item.lent.clean(&event)
 	}
 	if len(item.members) == 0 {
 		return event, nil
@@ -804,25 +856,59 @@ func (item *queuedSourceViewEvent) materialize(ctrl *controller, owner, targetID
 	if h := item.members[0].header; h != nil && h.memberRevision != "" {
 		event.MemberRevisions = make([]string, len(item.members))
 	}
-	for i, member := range item.members {
+	covers := item.coversOf(ctrl, pluginID)
+	read := func(member sourceMember) (resourcev2.Record, error) {
 		record, err := materializeSourceRecord(member)
-		if err != nil {
+		return resourcev2.Record{
+			Reference: record.Reference, Body: record.Body, Representation: item.binding,
+			Coverage: record.Coverage, SourceRevision: record.SourceRevision, Derived: nil,
+		}, err
+	}
+	// The records of a lent view are withheld together, so that the schema is read once for them, and before anything else looks at a body.
+	var lent []resourcev2.Record
+	var masked [][]string
+	if item.lent != nil {
+		lent = make([]resourcev2.Record, len(item.members))
+		var err error
+		for i, member := range item.members {
+			if lent[i], err = read(member); err != nil {
+				return event, err
+			}
+		}
+		if lent, masked, err = item.lent.withhold(ctrl, item.binding.ID, lent); err != nil {
 			return event, err
 		}
+	}
+	for i, member := range item.members {
+		var record resourcev2.Record
+		var err error
+		if lent != nil {
+			record = lent[i]
+		} else if record, err = read(member); err != nil {
+			return event, err
+		}
+		// Judged before the cut, by the whole record: what names a value secret may lie beside it and be drawn by no column.
+		covered := covers.of(&record.Body)
 		if !item.fields.keep(&record.Body) && item.projection.NoBody {
 			// Nothing of the body is named, or it is no map or list, which has no member for the mask to take out.
 			var empty resourcev2.Value
 			empty.Kind, empty.Map = packedSourceMapKind, map[string]resourcev2.Value{}
 			record.Body = empty
 		}
-		row, err := item.viewRecord(owner, targetID, member, resourcev2.Record{
-			Reference: record.Reference, Body: record.Body, Representation: item.binding,
-			Coverage: record.Coverage, SourceRevision: record.SourceRevision, Derived: nil,
-		})
+		row, err := item.viewRecord(owner, targetID, member, record)
 		if err != nil {
 			return event, err
 		}
-		row.Visuals = ctrl.visualsOf(row.AddressKey)
+		if item.lent != nil {
+			// What the owner's plugin and the host made of the object beside its body is not lent.
+			row.DisplayName, row.Facts = "", nil
+		} else {
+			row.Visuals = ctrl.visualsOf(row.AddressKey)
+		}
+		row.Covered = covered
+		if masked != nil {
+			row.Covered = slices.Concat(masked[i], covered)
+		}
 		records = append(records, row)
 		if event.MemberRevisions != nil {
 			event.MemberRevisions[i] = member.header.memberRevision
@@ -1037,6 +1123,7 @@ func (v *sourceView) failSnapshotLocked(message string) {
 			Count:      resourcev2.Count{Kind: sourceCountUnknown, Value: nil},
 			Error:      &resourcev2.ResourceOperationError{Err: nil, Code: scopeCodeResourceLimit, Title: "", Message: message, Suggestions: nil},
 			Degraded:   false,
+			Answers:    v.refreshes,
 		},
 		state:        nil,
 		bytes:        viewdata.ControlBytes,
@@ -1097,6 +1184,9 @@ func (v *sourceView) sourceViewRecordSize(member sourceMember, binding resourcev
 	output += facts
 	name := h.toldName(v.projection, v.session.searchNamed)
 	output += h.output + (len(binding.ID)+len(binding.Revision)+len(name))*jsonByteExpansion
+	if v.lent != nil && v.lent.marked.Load() {
+		output *= lentGrowth
+	}
 	return output, output <= limit
 }
 
@@ -1502,6 +1592,9 @@ func (v *sourceView) close() {
 func (v *sourceView) stop(unsubscribe bool) {
 	// The pause of the reader's panel ends with its view, on every path that closes it.
 	v.hidden.Stop()
+	if v.lent != nil {
+		v.lent.cancel()
+	}
 	v.mu.Lock()
 	v.unsubscribed = v.unsubscribed || unsubscribe
 	if !v.closed {
@@ -1661,12 +1754,12 @@ func (v *sourceView) emitLoop() {
 				break drain
 			}
 			revision, targetID := v.deliveryRevision, v.targetID
-			item.fields, item.projection = v.fields, v.projection
+			item.fields, item.projection, item.lent = v.fields, v.projection, v.lent
 			v.mu.Unlock()
 			func() {
 				// The event gives back what it holds (its members, its provenance and its transient charge) when the window has been told it, or it is let go.
 				release := func() { item.release(v.transientLedger) }
-				event, err := item.materialize(v.ctrl, v.owner, targetID)
+				event, err := item.materialize(v.ctrl, v.session.pluginID, v.owner, targetID)
 				if err != nil {
 					v.logError("materialize", err)
 				} else {

@@ -60,6 +60,24 @@ describe('composeStack', () => {
     expect(composeStack([{ id: 'n1', sticky: false }, { id: 'gone', sticky: false }, { id: 'n2', sticky: false }], views(list)).map((item) => item.id)).toEqual(['n1', 'n2']);
   });
 
+  describe('with questions', () => {
+    const stackOf = (kinds: string) => composeStack(entries(kinds.length), views(records(kinds.length, (index) => (kinds[index] === '?' ? { asks: true, severity: 'warning' } : { severity: 'error' }))))
+      .map(({ id, summary }) => (summary === undefined ? id : `${String(summary.count)}${summary.asks ? '?' : ''}`));
+
+    it.each([
+      ['one, then many others', '?.....', ['4', 'n6', 'n1']],
+      ['two, then many others', '??....', ['4', 'n1', 'n2']],
+      ['one that comes last', '....?', ['3', 'n4', 'n5']],
+      ['three alone', '???', ['n1', 'n2', 'n3']],
+      ['many alone', '?????', ['3?', 'n4', 'n5']],
+      ['three, and one other', '???.', ['n4', '2?', 'n3']],
+      ['many, and many others', '????....', ['4', '3?', 'n4']],
+      ['one, and what there is room for', '?..', ['n2', 'n3', 'n1']],
+    ])('keeps them in sight and folds them with nothing else: %s', (_name, kinds, shown) => {
+      expect(stackOf(kinds)).toEqual(shown);
+    });
+  });
+
   it('lets the summary stand for the toasts that are gone from the stack, and only those', () => {
     const list = records(4);
     const stack = composeStack([{ id: 'n1', sticky: false }, { id: 'n2', sticky: false }, { id: 'gone', sticky: false }, { id: 'n3', sticky: false }, { id: 'n4', sticky: false }], views(list));

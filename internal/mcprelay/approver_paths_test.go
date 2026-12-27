@@ -151,14 +151,17 @@ func openAgentRig(t *testing.T, person *relayApprover) relayRig {
 		recorder: actions.NewAgentRecorder(newRelayActivity(t), nil),
 	}
 	args := []byte(`{"input":"immutable"}`)
+	next := args
 	call, endCall := context.WithCancel(session)
 	t.Cleanup(endCall)
 	return relayRig{
 		ask: func() <-chan string {
-			bound, err := a.Bind(call, tool, "", args)
+			sent := next
+			next = []byte(`{"input":"another"}`) // the same again would take the place of the first
+			bound, err := a.Bind(call, tool, "", sent)
 			require.NoError(t, err)
 			return goRelayOutcome(func() string {
-				_, runErr := relay.runToolAttempt(context.WithValue(bound, hubPinKey{}, &hubPin{}), tool, nil, args)
+				_, runErr := relay.runToolAttempt(context.WithValue(bound, hubPinKey{}, &hubPin{}), tool, nil, sent)
 				return relayOutcome(runErr)
 			})
 		},
@@ -190,6 +193,7 @@ func openAgentRig(t *testing.T, person *relayApprover) relayRig {
 				SessionID: agentSession, PolicyRevision: a.policy, CatalogRevision: a.catalog,
 				Target:        invocation.Target{Provider: tool.PluginID, Connection: "", ResourceType: "", Object: "", Action: tool.Name, Scope: nil},
 				ArgumentsJSON: string(args), Stage: "exact", Title: tool.MCPName, Label: "Run", Effect: "write", ProviderDeclared: true, DescriptorDigest: tool.descriptorDigest,
+				Parameters: []access.Given{{Name: "input", Value: "immutable"}},
 			}
 		},
 		effects: hub.callCount,
@@ -275,8 +279,8 @@ func openCredentialRig(t *testing.T, person *relayApprover) relayRig {
 				MCPName: "relay.settings.copy-credential", Kind: string(invocation.KindWindow), SessionID: owner, PolicyRevision: started,
 				Target:        invocation.Target{Provider: "", Connection: "", ResourceType: "", Object: "", Action: "relay.settings.copy-credential", Scope: details},
 				ArgumentsJSON: string(arguments), Stage: "credential", Title: "Copy agent server credential",
-				Message: "The clipboard will contain a credential. Anyone with it can use the agent server as its policy allows. " +
-					"It is taken off the clipboard after a minute, if it is still there.",
+				Message: "Anyone with the copied credential can use the agent server as its policy allows.\n\n" +
+					"The clipboard will contain it. It is taken off the clipboard after a minute, if it is still there.",
 				Label: "Copy credential", Effect: "write",
 			}
 		},

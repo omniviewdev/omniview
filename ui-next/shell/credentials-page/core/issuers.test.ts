@@ -94,6 +94,11 @@ describe('issuersOf: the issuers the host listed', () => {
 const candidate = (over: Partial<WireCandidate> = {}): WireCandidate => ({ key: 'k', type: 'core.bearer/v1', identityLabel: 'A candidate', provenance: 'Somewhere', privilegeTier: null, targetClaims: [], ...over });
 
 describe('candidatesOf: what an issuer offers', () => {
+  // The key is what a recipe asks the issuer for: the host compares it with what the issuer offers, byte for byte.
+  it('keeps a key as the issuer declared it, spaces and all, so two that differ in them are two', () => {
+    expect(candidatesOf([candidate({ key: 'team  admin ' }), candidate({ key: 'team admin' })]).map((entry) => entry.key).sort()).toEqual(['team  admin ', 'team admin']);
+  });
+
   it('reads them in the order a person reads them: by the scale of the tier, the lower level first within a scale, the ones with no tier last, then by name', () => {
     const labels = candidatesOf([
       candidate({ key: 'e', identityLabel: 'Zed', privilegeTier: null }),

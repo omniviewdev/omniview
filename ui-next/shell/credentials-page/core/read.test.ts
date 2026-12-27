@@ -130,6 +130,7 @@ describe('pluginsOf and statusOf', () => {
     expect(statusOf({ usable: false, reason: 'custody-locked', recovery: 'retry' })).toEqual({ usable: false, reason: 'custody-locked', recovery: 'retry' });
     expect(statusOf({ usable: false, reason: 'x', recovery: 'wait' }).recovery).toBe('unknown');
     expect(statusOf(null)).toEqual({ usable: false, reason: '', recovery: 'unknown' });
+    expect(statusOf({ usable: false, reason: 'key-missing', recovery: 'user', advice: 'Start the earlier keyring.' })).toEqual({ usable: false, reason: 'key-missing', recovery: 'user', advice: 'Start the earlier keyring.' });
   });
 });
 
@@ -164,6 +165,7 @@ describe('eventOf: the six events of the host', () => {
     expect(eventOf(EVENTS.lease, { pluginID: 'p', credentialID: 'c' })).toEqual({ kind: 'lease', plugin: 'p', credential: 'c' });
     expect(eventOf(EVENTS.binding, { pluginID: 'p', connectionID: 'k', slot: 's', change: 'set' })).toEqual({ kind: 'binding', plugin: 'p', connection: 'k', slot: 's', change: 'set' });
     expect(eventOf(EVENTS.status, { usable: false, reason: 'damaged', recovery: 'user' })).toEqual({ kind: 'status', status: { usable: false, reason: 'damaged', recovery: 'user' } });
+    expect(eventOf(EVENTS.status, { usable: false, reason: 'no-custody', recovery: 'retry', advice: 'Start a keyring.' })).toEqual({ kind: 'status', status: { usable: false, reason: 'no-custody', recovery: 'retry', advice: 'Start a keyring.' } });
     expect(eventOf(EVENTS.revocation, { id: 'op-1' })).toEqual({ kind: 'revocation', id: 'op-1' });
     expect(eventOf(EVENTS.reset, undefined)).toEqual({ kind: 'reset' });
   });

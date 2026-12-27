@@ -113,9 +113,16 @@ func (p *Provider) call(id string) (call, error) {
 	}
 	out := call{generation: client, target: target, lease: nil, verbatim: false}
 	if target.Slot != "" {
-		out.lease = func(ctx context.Context) (credential.Lease, func(), error) { return p.port.Lease(ctx, id, target.Slot) }
+		out.lease = p.leaseOf(id, target.Slot)
 	}
 	return out, nil
+}
+
+// leaseOf reads the credential of a datasource's slot for one request.
+func (p *Provider) leaseOf(id, slot string) leaser {
+	return func(ctx context.Context, to *url.URL) (credential.Lease, func(), error) {
+		return p.port.Lease(ctx, id, slot, to)
+	}
 }
 
 // source is what the evaluator of a datasource says of itself and of its frames.

@@ -67,6 +67,8 @@ export type Session = {
   readonly since: number;
   /** Why it ended or failed, in a sentence: what the card says under a failure. Empty while it runs. */
   readonly cause: string;
+  /** What a move of its connection to another cluster says (`sayMoved`): why a shell or a log of it is over. A fact of this run: the saved panel never writes it. Absent otherwise. */
+  readonly moved?: string | undefined;
   /** The resource the session belongs to, as a link the card opens through the tab model (SCD1). Absent for a session that belongs to no resource. */
   readonly route?: Route | undefined;
   /** What the session is about, for its glyph: the resource's keys in the window's visual store, and the glyph to draw until the store says more (`VisualSubject`). The tab and the card draw the tool's glyph with the resource as a badge. Absent for a session that is about no resource. */

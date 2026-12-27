@@ -423,9 +423,6 @@ func TestEstateProducesEveryExpectedLinkThroughBothJoins(t *testing.T) {
 					kind := invocation.KindWindow
 					if w.byID(far).Plugin == access.HostPlugin {
 						kind = invocation.KindHost
-						if w.byID(near).LiveAt(0) {
-							t.Skip("the live key index holds the keys of the connections' resources and not those of the host's own nodes: a link between a node of the host and a resource that is live only is joined by neither end (reported with the PR)")
-						}
 					}
 					hood, readErr := w.read(invocation.NewScope(kind), near, NeighbourhoodRequest{Up: 1, Down: 1})
 					require.NoError(t, readErr)

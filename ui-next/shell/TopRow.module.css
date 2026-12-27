@@ -61,17 +61,17 @@
     min-inline-size: 0;
   }
 
-  /* The window actions (S4): 144 px, the size of their content: Home, Plugins, Search and Settings, 30 px each and 4 px apart, ending 12 px from the row's end, so Search's right edge is 46 px from it, where the mock's is.
+  /* The window actions (S4): 178 px, the size of their content: Home, Plugins, Data sources, Search and Settings, 30 px each and 4 px apart, ending 12 px from the row's end, so Search's right edge is 46 px from it, where the mock's is.
      With no tool nothing is drawn in it. */
   .actions {
     display: flex;
-    flex: 0 0 144px;
+    flex: 0 0 178px;
     align-items: center;
     align-self: stretch;
     justify-content: flex-end;
     gap: var(--ov-spacing-4);
     box-sizing: border-box;
-    inline-size: 144px;
+    inline-size: 178px;
     padding-inline-end: var(--ov-spacing-12);
   }
 }

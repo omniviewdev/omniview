@@ -122,11 +122,15 @@ describe('the MissingValue stylesheet', () => {
 });
 
 // The a11y matrix of the examples: what a user of assistive technology meets for each state a MissingValue is shown in.
-type Row = { readonly name: string };
+type Row = { readonly name: string; readonly drawn: string };
 const MATRIX: Readonly<Record<string, Row>> = {
-  NotApplicable: { name: 'Not applicable' },
-  Named: { name: 'No value' },
-  WithReason: { name: 'Not available: The source has not reported it yet' },
+  NotApplicable: { name: 'Not applicable', drawn: '\u2014' },
+  Named: { name: 'No value', drawn: '\u2014' },
+  WithReason: { name: 'Not available: The source has not reported it yet', drawn: '\u2014' },
+  NotKnown: { name: 'Not known: Resource history is off', drawn: '' },
+  NotShared: { name: 'Not shared', drawn: '' },
+  NoAccess: { name: 'No access', drawn: '' },
+  Pending: { name: 'Loading', drawn: '' },
 };
 
 describe('MissingValue examples: the a11y matrix', () => {
@@ -136,17 +140,17 @@ describe('MissingValue examples: the a11y matrix', () => {
 
   for (const [exampleName, row] of Object.entries(MATRIX)) {
     const Example = (examples as Record<string, () => ReactElement>)[exampleName];
-    it(`${exampleName}: the dash, named ${row.name}`, () => {
+    it(`${exampleName}: one picture, named ${row.name}`, () => {
       expect(Example).toBeDefined();
       if (Example === undefined) {
         return;
       }
 
       const { container } = render(<Example />);
-      const dash = screen.getByRole('img', { name: row.name });
-      expect(dash.textContent).toBe('\u2014');
-      // the dash is the only thing drawn, and it is not a control
-      expect(container.textContent).toBe('\u2014');
+      const picture = screen.getByRole('img', { name: row.name });
+      expect(picture.textContent).toBe(row.drawn);
+      // the picture is the only thing drawn, and it is not a control
+      expect(container.textContent).toBe(row.drawn);
       expect(container.querySelectorAll('button, a, [tabindex]')).toHaveLength(0);
       expect(container.querySelector('[title]')).toBeNull();
     });

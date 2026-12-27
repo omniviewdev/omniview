@@ -15,7 +15,7 @@ const question: Question = {
   icon: 'trash',
   tone: 'danger',
   subject: { name: 'north', kind: 'Connection' },
-  message: 'Removes north from your connection list. Nothing it points to is changed.',
+  message: 'Nothing it points to is changed.',
   confirmLabel: 'Remove',
   option: { label: 'Also clear its recorded history', detail: 'Deletes everything recorded in its history. This cannot be undone.' },
 };

@@ -34,6 +34,8 @@ export interface OpenRequest {
    */
   expectedProvider?: string;
   expectedAuthority?: string;
+  /** The plugin that the view is lent to, where a contributed view reads the plugin whose page it is on (`lent.ts`). */
+  contributor?: string;
 }
 
 /**
@@ -48,7 +50,8 @@ export function Open(request: OpenRequest, signal?: AbortSignal): Promise<ViewDa
 /** Asks the host to tell the window the snapshot of one of its views again. */
 export const Sync = (viewId: string) => invoke<void>('Sync', viewId);
 /** Reads the upstream of one of the window's views again, once for every reader of it. */
-export const Refresh = (viewId: string) => invoke<void>('Refresh', viewId);
+/** Answers the mark of the request (HostSourceStatus.answers), zero for a view whose verdicts carry none. */
+export const Refresh = (viewId: string) => invoke<number>('Refresh', viewId);
 /** Closes one of the window's views. */
 export const Close = (viewId: string) => invoke<void>('Close', viewId);
 /** Tells the host that the panel of one of the window's views is shown or hidden. */

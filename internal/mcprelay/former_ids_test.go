@@ -180,7 +180,7 @@ func TestABlockFollowsTheConnectionToItsNewID(t *testing.T) {
 	r.access(t, "widgets", "", "alpha", actions.AccessBlocked)
 
 	r.claim(t, "alpha-1111111111<alpha", "beta<beta")
-	r.access(t, "gadgets", "widgets", "alpha-1111111111", actions.AccessAllowed)
+	r.lentAllowed(t, "alpha-1111111111")
 	rediscover(r.relay)
 	session := r.connect(t, nil)
 
@@ -302,7 +302,7 @@ func TestDefaultNeverLiftsAnInheritedBlock(t *testing.T) {
 		asked = nil
 		saves := store.saves.Load()
 		err := r.service.SetConnectionAccess(r.settingsCtx, "widgets", "", "one", actions.AccessInherit)
-		require.ErrorContains(t, err, "choose Allowed to lift it")
+		require.ErrorContains(t, err, "choose Read")
 		require.Empty(t, asked)
 		require.Equal(t, saves, store.saves.Load())
 	}
@@ -497,7 +497,7 @@ func TestTheDefaultPresetNeverLiftsAnInheritedNone(t *testing.T) {
 	r.claim(t, "one<alpha")
 	saves := store.saves.Load()
 	err := r.service.ApplyPreset(r.settingsCtx, Scope{PluginID: "widgets", ConnectionID: "one"}, "")
-	require.ErrorContains(t, err, "choose another preset to lift it")
+	require.ErrorContains(t, err, "choose Read")
 	require.Equal(t, saves, store.saves.Load())
 }
 

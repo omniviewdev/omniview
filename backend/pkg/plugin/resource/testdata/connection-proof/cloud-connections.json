@@ -5,7 +5,13 @@
     "labels": {
       "region": "eu-west-1",
       "type": "credentials"
-    }
+    },
+    "keys": [
+      {
+        "kind": "aws.profile",
+        "value": "estate@528f6bf8814cc6f4"
+      }
+    ]
   },
   {
     "id": "estate-sso",
@@ -16,6 +22,12 @@
       "role": "EstateReadOnly",
       "sso_region": "eu-west-1",
       "type": "sso"
-    }
+    },
+    "keys": [
+      {
+        "kind": "aws.profile",
+        "value": "estate-sso@528f6bf8814cc6f4"
+      }
+    ]
   }
 ]

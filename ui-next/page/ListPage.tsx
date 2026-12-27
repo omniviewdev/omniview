@@ -1,25 +1,31 @@
-import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, focusEntry, followedMenu, latestMenuItems, resolveColumns, useMenu, withheldMenuItems, usePendingVisible, PENDING_DELAY_MS, PENDING_FADE_MS, type CollectionFooterProps, type DataTableColumn, type DataTableLayout, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
-import { cleanText } from '../shell/core/fields/text';
+import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, focusEntry, followedMenu, latestMenuItems, resolveColumns, useMenu, usePendingVisible, PENDING_DELAY_MS, PENDING_FADE_MS, type CollectionFooterProps, type DataTableColumn, type DataTableLayout, type DataTableRowButtons, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode, type RefObject, lazy, Suspense } from 'react';
 import { fitsUtf8, isPlainObject } from '../shell/core/tabs/json';
 import { LIMITS } from '../shell/core/tabs/types';
 import type { ListFilterCatalog, ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource, ListSummaryV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { useColumnLayout, useColumnLayoutUnreadable, type ColumnLayoutBinding } from './columnLayout';
-import { chooserColumns, ColumnsSeat, ColumnsSeatContext, columnsReason, type ColumnsSeatState } from './ColumnsSeat';
+import { chooserColumns, ColumnsSeat, ColumnsSeatContext, columnsReason, OfferedButtonsContext, type ColumnsSeatState } from './ColumnsSeat';
 import { beforeCommands, useFieldColumns } from './fieldColumns';
-import type { LinkedColumns } from './linkedColumns';
+import { laned, laneFirst, type LinkedColumns } from './linkedColumns';
 import { FilterDock } from './FilterDock';
 import { allowedKeyMode, FilterListToolbar, type ListFilterHintFault } from './FilterListToolbar';
 import { keepFilter, keepSearch, keptFilter, keptSearch } from './kept';
 import { FailureTrace } from './FailureTrace';
+import { SignInContext, useReadAfterLogin, withSignIn } from './signIn';
 import styles from './ListPage.module.css';
+import type { RowButtonsSeatProps } from './RowButtonsSeat';
+import { createHeld, heldMenu, lasting, onlyShows } from './heldMenu';
+import { pageButtons } from './pageButtons';
+import type { OfferedRowButton } from './rowButtons';
+import { unplaced } from './unplaced';
 import { ListSummary } from './ListSummary';
 import { filterListSummaryCoverage, hasSummary, listSummaryCoverage, type SummaryCoverage } from './summaryCoverage';
-import { clearListFilterMemory, compileListFilter, EMPTY_LIST_FILTER, listFilterValueLabel, matchListFilter, prepareListFilterMemory, restoreListFilterMemory, type AppliedListFilter, type ListFilterMemoryChange } from './listFilters';
+import { clearListFilterMemory, compileListFilter, EMPTY_LIST_FILTER, keepTaken, takenFilter, listFilterValueLabel, matchListFilter, prepareListFilterMemory, restoreListFilterMemory, type AppliedListFilter, type ListFilterMemoryChange } from './listFilters';
 import type { PageMemory } from './memory';
 import type { OfferedAction } from './offered';
 import { refreshReason } from './refresh';
 import { rowCopyItems } from './rowCopy';
+import { identityName, rowName } from './rowName';
 import { useListSelection, type ListSelectionAction, type ListSelectionBatch, type ListSelectionOptions, type SelectedRows } from './selection';
 import { keepSort, keptSort, sortInForce } from './sort';
 import { useRefreshFeedback } from './useRefreshFeedback';
@@ -29,6 +35,8 @@ import { useStaleAnnouncement } from './useStaleAnnouncement';
 import { deriveListView, normalizeSearch } from './view';
 
 type ListMenus<TRow> = {
+  /** The buttons a person can add to the rows: which of them are drawn, and their order, is the list's layout (`columnLayout`). Each is an item of the row's menu. */
+  readonly offeredRowButtons?: readonly OfferedRowButton[] | undefined;
   /**
    * What the host adds to a row's menu: called when the menu opens, with the row and the page's own items for it (`definition.rowMenu`), and answers the items to show, or a source of them that keeps the open menu current. Absent: a row's menu is the page's own, if it has one.
    * A page that has it has a menu on every row, whatever `rowMenu` is: a row with nothing to show opens none, and the table's own contextual menu is as it was.
@@ -40,6 +48,10 @@ type ListMenus<TRow> = {
   readonly onCopyValue?: ((text: string) => void) | undefined;
   /** Host-only: what the person is told about a row menu: it was closed because the object of its row is gone or replaced, or an item chosen from it is not offered by the row as it is now. */
   readonly onRowMenuNotice?: ((title: string) => void) | undefined;
+  /** Host-only: the rows' menus cannot be made whole yet (their connection is being verified after an outage): an open one stays as it was. */
+  readonly rowMenusWait?: boolean | undefined;
+  /** Host-only: which object a row is of, by its record, where it has one: another one under the same key is not the row a menu was opened on. */
+  readonly rowIncarnation?: ((row: TRow) => string | undefined) | undefined;
   /** What the host adds to the header's overflow menu, as `PageHeader` takes it. */
   readonly extendMenu?: PageHeaderProps['extendMenu'];
   /** Host-only: changing the revision dismisses an open header menu even if the list scope is unchanged. */
@@ -51,6 +63,8 @@ type ListMenus<TRow> = {
   readonly selectionHint?: readonly OfferedAction[] | undefined;
   /** Host-only: `data-*` of the table's region, for what marks a place on it (the overlay of the places plugins extend). */
   readonly tableData?: Readonly<Record<`data-${string}`, string | undefined>> | undefined;
+  /** Host-only: which rows the table has mounted (`DataTableProps.onDrawnRows`). */
+  readonly onDrawnRows?: ((keys: readonly string[]) => void) | undefined;
   /** Host-only: the row a person activated (a click on it), for a page that shows it elsewhere, such as a detail beside the list. Rows are no Tab stop, so a page that gives this has a control in the row for the keyboard. */
   readonly onRowActivate?: ((row: TRow) => void) | undefined;
   /** Host-only: the ready row and its key from a table focus or press. The host owns the lifetime of this evidence. */
@@ -83,26 +97,18 @@ type ListShellProps<TRow> = ListMenus<TRow> & {
     scope: string | undefined,
     visibleRows: readonly TRow[] | undefined,
     verifyFilter: (() => boolean) | undefined,
+    /** The rows on screen that may be out of date (`rows` is then absent): their menus keep their items, and nothing is done to them. */
+    held: readonly TRow[] | undefined,
   ) => ReactElement) | undefined;
 };
 
-function rowName<TRow>(rowLabel: ListPageDefinition<TRow>['rowLabel'], row: TRow): string | undefined {
-  try {
-    const label = rowLabel?.(row);
-    return typeof label === 'string' && label.length <= 256 ? cleanText(label, 80) || undefined : undefined;
-  } catch {
-    return undefined;
-  }
-}
+/** The batch of a row that may be out of date: it names the row, and nothing comes of it. */
+const unusable = <TRow,>(row: TRow, key: string): ListSelectionBatch<TRow> => ({
+  rows: [row], rowKeys: [key], current: () => undefined, watch: () => () => undefined, witnessFor: () => undefined, capturedFor: () => undefined, clear: () => undefined,
+});
 
-function identityName<TRow>(text: ListPageDefinition<TRow>['columns'][number]['text'], row: TRow): string | undefined {
-  try {
-    const label = text?.(row);
-    return cleanText(typeof label === 'string' ? label : label?.[0]?.text, 80) || undefined;
-  } catch {
-    return undefined;
-  }
-}
+/** Whether two identities are of different objects: one that is missing says nothing. */
+const differ = (was: unknown, is: unknown) => was !== undefined && is !== undefined && was !== is;
 
 const noSubscription = () => () => undefined;
 
@@ -115,8 +121,12 @@ function summaryLead(summary: ListSummaryV1 | undefined, definition: Pick<ListPa
 function focusList(from: Element) {
   const view = from.closest('[data-ov-view]');
   if (view && !focusEntry(view)) {
-    view.querySelector<HTMLElement>('[role="region"]')?.focus({ preventScroll: true });
+    focusRows(view);
   }
+}
+
+function focusRows(view: Element | null) {
+  view?.querySelector<HTMLElement>('[role="region"]')?.focus({ preventScroll: true });
 }
 
 type SelectionAuthority = {
@@ -160,12 +170,15 @@ type FilterListProps<TRow> = ListShellProps<TRow> & {
   readonly source: ListFilterSource<TRow>;
   /** The host's owner/page identity, independent of the source's acquisition context. */
   readonly ownerKey?: string | undefined;
+  /** What the page's route asks the list to show (`askedListFilter`): applied once for a visit, as a filter the person sees and can clear. */
+  readonly asked?: string | undefined;
   /** Host-only: retain the legacy scope through tab remounts without serializing a migration. */
   readonly legacyFilterScope?: ((kept: unknown) => LegacyFilterScope | undefined) | undefined;
 };
 
 export type ListPageProps<TRow> = LegacyListProps<TRow> | FilterListProps<TRow>;
 
+const RowButtonsSeat = lazy(async () => import('./RowButtonsSeat')) as <TRow>(props: RowButtonsSeatProps<TRow>) => ReactElement | null;
 const NO_ITEMS: readonly MenuItem[] = [];
 const NO_SELECTED: ReadonlySet<string> = new Set();
 const PENDING_SCOPE = 'pending';
@@ -186,6 +199,8 @@ export function ListPage<TRow>(props: ListPageProps<TRow>) {
   return props.kind === 'filter-list' ? <FilterList {...props} /> : <LegacyList {...props} />;
 }
 
+const outOfDate = (title: string): string => `${title} may be out of date. Showing the last results received. Refresh to update.`;
+
 function LegacyList<TRow>({ definition, source, memory, summary, searchable = true, ...shell }: LegacyListProps<TRow>) {
   const [opened] = useState(() => memory?.read());
   const search = useSearchDraft(SEARCH_DELAY_MS, {
@@ -198,15 +213,21 @@ function LegacyList<TRow>({ definition, source, memory, summary, searchable = tr
   const text = normalizeSearch(search.query);
   const view = useMemo(() => deriveListView(definition, source, { text, filter: chosen }), [definition, source, text, chosen]);
 
-  const clear = (event: MouseEvent<HTMLButtonElement>) => {
+  const showAll = () => {
     search.clear();
     if (chosen !== null) {
       setChosen(null);
       memory?.write(keepFilter(memory.read(), null));
     }
+  };
 
+  const clear = (event: MouseEvent<HTMLButtonElement>) => {
+    showAll();
     focusList(event.currentTarget);
   };
+
+  // A read that failed beside its rows leaves them as the last that was read: the page says so, and nothing is done to them until a read answers.
+  const old = source.state.kind === 'failed' && source.rows.length > 0;
 
   return (
     <ListLayout
@@ -216,13 +237,16 @@ function LegacyList<TRow>({ definition, source, memory, summary, searchable = tr
       memory={memory}
       opened={opened}
       rows={view.rows}
-      actionRows={source.rows}
+      actionRows={old ? undefined : source.rows}
       state={view.state}
-      footer={view.footer}
+      stale={old ? { label: outOfDate(definition.title) } : undefined}
+      staleReply={old}
+      footer={old && view.footer !== undefined ? { ...view.footer, status: { text: 'Load failed' } } : view.footer}
       lead={summaryLead(summary, definition, listSummaryCoverage(source), source.rows.length)}
       settled={source.complete && source.state.kind === 'ready'}
       appliedText={text}
       appliedFilter={chosen}
+      onShowAll={showAll}
       quickFilters={view.quickFilters === undefined ? undefined : {
         ...view.quickFilters,
         selected: chosen,
@@ -248,7 +272,7 @@ function LegacyList<TRow>({ definition, source, memory, summary, searchable = tr
   );
 }
 
-function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFilterScope, memory, summary, ...shell }: FilterListProps<TRow>) {
+function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFilterScope, memory, asked, summary, ...shell }: FilterListProps<TRow>) {
   const [opened] = useState(() => memory?.read());
   const [remembered, setRemembered] = useState(opened);
   const [customPins, setCustomPins] = useState<readonly string[] | undefined>(() => {
@@ -269,32 +293,44 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
   const readable = access === 'readable' && replied;
   const retained = access === 'stale' && replied;
   const scope = useMemo(() => readable || retained ? JSON.stringify([ownerKey, contextKey]) : undefined, [readable, retained, ownerKey, contextKey]);
+  // A person's filter is of this list in its connection, which `ownerKey` names, and another choice of what is read of it is the same list: it is held under that name. The source's key says what is read
+  // now, and binds what may be done with the rows.
+  const holder = scope === undefined ? undefined : ownerKey ?? 'list';
   const [rejectedAuthority, setRejectedAuthority] = useState<{ readonly scope: string; readonly reason: 'context' | 'incompatible' }>();
   const catalog = definition.filters;
   const pinned = useMemo(() => customPins === undefined
     ? catalog.pinned ?? (catalog.primary === undefined ? NO_PINS : [catalog.primary])
     : customPins.filter((id, index) => customPins.indexOf(id) === index && catalog.fields.some((field) => field.id === id)),
   [catalog, customPins]);
-  const restored = useMemo(() => scope === undefined ? undefined : restoreListFilterMemory(remembered, catalog, scope), [remembered, catalog, scope]);
+  // What the route asks the list to show is taken as soon as the rows have a scope to hold a filter in.
+  const taken = takenFilter(remembered, asked, catalog, holder);
+  if (taken !== undefined) {
+    setRemembered(taken);
+  }
+
+  useLayoutEffect(() => {
+    keepTaken(memory, remembered, asked);
+  }, [asked, memory, remembered]);
+  const restored = useMemo(() => holder === undefined ? undefined : restoreListFilterMemory(remembered, catalog, holder), [remembered, catalog, holder]);
   const legacy = restored?.kind === 'ready' && restored.legacy === true;
   const binding = useMemo(() => legacy ? legacyFilterScope?.(remembered) : undefined, [legacy, legacyFilterScope, remembered]);
   const heldLegacyScope = useSyncExternalStore(binding?.subscribe ?? NO_LEGACY_SCOPE.subscribe, binding?.getSnapshot ?? NO_LEGACY_SCOPE.getSnapshot);
   // Only a committed readable view may claim legacy criteria that no previous visit bound.
   useLayoutEffect(() => {
-    if (binding !== undefined && readable && scope !== undefined && heldLegacyScope === undefined) {
-      binding.bind(scope);
+    if (binding !== undefined && readable && holder !== undefined && heldLegacyScope === undefined) {
+      binding.bind(holder);
     }
-  }, [binding, readable, scope, heldLegacyScope]);
+  }, [binding, readable, holder, heldLegacyScope]);
   // A standalone page without a tab store only needs a render-derived binding for its own lifetime.
-  if (legacy && binding === undefined && localLegacyScope === undefined && readable && scope !== undefined) {
-    setLocalLegacyScope(scope);
+  if (legacy && binding === undefined && localLegacyScope === undefined && readable && holder !== undefined) {
+    setLocalLegacyScope(holder);
   }
 
   const legacyScope = binding === undefined ? localLegacyScope : heldLegacyScope;
   const authorityRefusal = rejectedAuthority !== undefined && rejectedAuthority.scope === scope ? rejectedAuthority.reason : undefined;
   const refusal = authorityRefusal ?? (restored?.kind === 'unavailable' ? restored.reason
-    : legacy && legacyScope !== undefined && legacyScope !== scope ? 'context' : undefined);
-  const query = restored?.kind === 'ready' && (!legacy || legacyScope === scope) ? restored.query : undefined;
+    : legacy && legacyScope !== undefined && legacyScope !== holder ? 'context' : undefined);
+  const query = restored?.kind === 'ready' && (!legacy || legacyScope === holder) ? restored.query : undefined;
   const clauses = query?.clauses;
   const selectable = shell.selection !== undefined;
   const appliedFilter = useMemo(() => !selectable || clauses === undefined || clauses.length === 0 ? null : JSON.stringify(clauses), [selectable, clauses]);
@@ -378,16 +414,16 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
       }
     }
 
-    setRejectedAuthority({ scope: context, reason: accepted.reason });
+    setRejectedAuthority({ scope: scope ?? context, reason: accepted.reason });
     return false;
   };
 
   // Read at the point of a write to preserve sort, scroll and other members changed since mount.
-  const commit = scope === undefined ? undefined : (next: AppliedListFilter) => {
+  const commit = holder === undefined ? undefined : (next: AppliedListFilter) => {
     const current = memory === undefined ? remembered : memory.read();
-    const result = prepareListFilterMemory(current, catalog, scope, next);
+    const result = prepareListFilterMemory(current, catalog, holder, next);
     if (result.kind === 'rejected' && result.reason === 'invalid') {
-      verifyAuthority(current, scope);
+      verifyAuthority(current, holder);
     }
 
     return save(result);
@@ -399,7 +435,7 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
     }
 
     const current = memory === undefined ? remembered : memory.read();
-    if (scope === undefined || !verifyAuthority(current, scope)) {
+    if (holder === undefined || !verifyAuthority(current, holder)) {
       return 'Some saved filters are no longer available.';
     }
 
@@ -483,7 +519,7 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
     : `${String(shown.length)} of ${String(rows.length)}${match?.coverage !== 'complete' || match.unavailable ? ' loaded' : ''}`;
   // The mark is for rows that are on screen, none of them for an empty reply. With nothing to keep, or beside a failure that is the page's body, there is nothing out of date to point at: the page says so itself.
   const stale = access === 'stale' && shown !== undefined && state.kind !== 'error'
-    ? { label: `${definition.title} may be out of date. Showing the last results received. Refresh to update.` }
+    ? { label: outOfDate(definition.title) }
     : undefined;
   const list = (
     <ListLayout
@@ -506,8 +542,14 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
       scope={scope}
       appliedText={plan?.text ?? ''}
       appliedFilter={appliedFilter}
-      verifyFilter={scope === undefined || actionRows === undefined || (!selectable && shell.withMenus === undefined) ? undefined
-        : () => verifyAuthority(memory === undefined ? remembered : memory.read(), scope)}
+      onShowAll={commit === undefined ? undefined : () => {
+        // The toolbar holds the draft of its search: it starts again from what is applied.
+        if (commit(EMPTY_LIST_FILTER) === undefined) {
+          setToolbarSeat(seat => ({ ...seat, n: seat.n + 1 }));
+        }
+      }}
+      verifyFilter={holder === undefined || actionRows === undefined || (!selectable && shell.withMenus === undefined) ? undefined
+        : () => verifyAuthority(memory === undefined ? remembered : memory.read(), holder)}
       refreshAvailability={access === 'denied' ? 'denied' : refusal !== undefined ? 'blocked'
         : failure?.retry !== undefined || access === 'readable' || access === 'stale' ? 'allowed' : 'unavailable'}
       toolbar={refusal !== undefined || keyRevoked || (scope !== undefined && (query === undefined || plan === undefined || commit === undefined)) || (scope === undefined && state.kind !== 'loading') ? undefined : (
@@ -527,7 +569,13 @@ type CollectionProps<TRow> = ListMenus<TRow> & {
   readonly state: DataViewState;
   readonly rows: readonly TRow[];
   readonly actionRows?: readonly TRow[] | undefined;
+  /** Every row that was read, of which `rows` are those the search and the filters leave. */
+  readonly allRows?: readonly TRow[] | undefined;
   readonly scope?: string | undefined;
+  /** Access to the rows is refused: what was selected of them ends. */
+  readonly revoked?: boolean;
+  /** Drops the search and the filters. */
+  readonly onShowAll?: (() => void) | undefined;
   readonly selection?: ListSelectionOptions<TRow> | undefined;
   readonly appliedText?: string;
   readonly appliedFilter?: string | null;
@@ -549,7 +597,7 @@ type CollectionProps<TRow> = ListMenus<TRow> & {
   readonly toolbar?: ReactNode;
   /**
    * The rows on screen may be out of date: the header says so with the kit's indicator once that has lasted `STALE_GRACE_MS`, and the rows stay. From the first moment nothing may be done to them, and nothing the page drew for them leaves: the selection column,
-   * the header's commands and the page's own row menu stay where they are, unavailable for the label, which says what to do. The selection is cleared, as it is for any rows that are not vouched for.
+   * the header's commands and the page's own row menu stay where they are, unavailable for the label, which says what to do. The selection stays, counted, until the rows are current again.
    */
   readonly stale?: PageHeaderProps['stale'];
   readonly footer?: Footer | undefined;
@@ -565,7 +613,7 @@ export function ListStatusPage<TRow>({ definition, state }: Pick<CollectionProps
 }
 
 type ListLayoutProps<TRow> = ListShellProps<TRow> &
-  Omit<CollectionProps<TRow>, 'commands' | 'operation' | 'sort' | 'onSortChange' | 'ready' | 'settled' | 'columns' | 'layout' | 'onLayoutChange' | 'columnsSlot'> & {
+  Omit<CollectionProps<TRow>, 'allRows' | 'commands' | 'operation' | 'sort' | 'onSortChange' | 'ready' | 'settled' | 'columns' | 'layout' | 'onLayoutChange' | 'columnsSlot'> & {
     /** The filter catalog of a filter list: each key of its keyed fields can be a column of the table (`fieldColumns.ts`). Absent for a list with none. */
     readonly catalog?: ListFilterCatalog<TRow> | undefined;
     readonly opened: unknown;
@@ -585,21 +633,21 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
   const { settled, actionRows, ...collection }: typeof given = skeleton && given.state.kind !== 'loading'
     ? { ...given, state: LOADING, settled: false, actionRows: undefined } : given;
   // The person's layout for this list's scope: the page is drawn again only when THAT scope's content changes. It decides which columns are drawn, and so which sort can be in force.
-  const { layout, onLayoutChange } = useColumnLayout(columnLayout);
+  const { layout, onLayoutChange, names } = useColumnLayout(columnLayout);
   // The columns the table declares are the page's own and the field columns the layout names (built from their ids: no key is listed for them, and none is for a patch of the rows). `fields.available` is the
   // Columns chooser's way to ask which keys the rows hold: one pass over the rows when it is called, never for a render.
   const fields = useFieldColumns(definition.columns, catalog, layout, source.rows);
   const [chosenSort, setChosenSort] = useState<DataTableSort | undefined>(() => keptSort(fields.columns, opened));
   // What the Columns command in the toolbar lane reads (it is drawn by the lane, which is made before the columns are known): the table's columns, the person's layout, and the keys the rows could offer, asked only when the command opens.
   const unreadable = useColumnLayoutUnreadable(columnLayout);
-  const columns = useMemo(() => beforeCommands(fields.columns, linked?.columns(layout) ?? []), [fields.columns, linked, layout]);
+  const columns = useMemo(() => laneFirst(beforeCommands(fields.columns, linked?.columns(layout) ?? [])), [fields.columns, linked, layout]);
   const listed = useMemo(() => chooserColumns(columns, definition.columns, catalog), [columns, definition.columns, catalog]);
   const offered = fields.available;
   // The chooser lists an offered column once, however many times it is declared or offered.
   const available = useCallback(() => [...offered().columns.map(({ id, key, group }) => ({ id, header: key, group })), ...(linked?.offered() ?? [])], [offered, linked]);
   const seat = useMemo<ColumnsSeatState | undefined>(
-    () => (columnLayout === undefined ? undefined : { columns: listed, layout, onLayoutChange, available, reason: onLayoutChange === undefined ? columnsReason(unreadable) : undefined }),
-    [columnLayout, listed, layout, onLayoutChange, available, unreadable],
+    () => (columnLayout === undefined ? undefined : { columns: listed, layout, onLayoutChange, available, names, reason: onLayoutChange === undefined ? columnsReason(unreadable) : undefined }),
+    [columnLayout, listed, layout, onLayoutChange, available, names, unreadable],
   );
   const page = useRef<HTMLDivElement>(null);
   // Rows on screen that nothing vouches for (a stale reply's last rows): the table is there, so the list restores its scroll and records it as it does for a readable one.
@@ -608,10 +656,12 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
   const availability = collection.compact === true ? (actionRows === undefined && !kept ? 'suspended' : 'readable') : undefined;
   const scroll = useScrollMemory({ root: page, memory, opened, label: definition.title, settled, availability });
   // The sort the person chose stays in the page's state and memory while its column is hidden, and is in force again when the column is shown: only a column that is drawn can be the one the rows are sorted by.
-  const sort = sortInForce(resolveColumns(fields.columns, layout), chosenSort, definition.defaultSort);
+  const sort = sortInForce(resolveColumns(columns, layout), chosenSort, definition.defaultSort);
   // The list's Refresh reads the linked columns again with the rows.
   const { refresh: readRows } = source;
   const refresh = useMemo(() => linked?.refreshing(readRows) ?? readRows, [linked, readRows]);
+  const signIn = useContext(SignInContext);
+  useReadAfterLogin(signIn, source.state, refresh);
   const feedback = useRefreshFeedback({
     title: definition.title, refresh,
     // A list that is still stale when the felt time ends was not brought up to date: it is not acknowledged as updated.
@@ -621,12 +671,12 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
   });
   const failedRefresh = feedback.operation?.state === 'failed';
   const recovery = collection.compact === true && collection.state.kind === 'error' ? collection.state.onRetry : undefined;
-  // Keep the native button focused during handoff. A terminal denial cannot start or retry a refresh. A list whose reply is stale can always ask again, whatever it draws (rows kept, an empty state, a skeleton, the failure): only the person's own refresh under way holds
-  // the command, so that being stale, and what the source reports of it (`refreshing`, loading), is never a reason against the one command that ends it.
-  const disabledReason = refreshAvailability === 'denied' ? 'Access denied'
-    : (asks ? refreshReason(feedback.felt, false) : refreshReason(feedback.felt || source.refreshing, source.state.kind === 'loading' || (collection.compact === true && collection.state.kind === 'loading')))
-      ?? (refreshAvailability === 'blocked' || (refreshAvailability === 'unavailable' && !failedRefresh) ? 'Data is unavailable' : undefined);
-  const showFeedback = refreshAvailability === 'allowed' || (refreshAvailability === 'unavailable' && (feedback.felt || failedRefresh));
+  // Keep the native button focused during handoff. A list whose reply is stale, or that was refused, can always ask again, whatever it draws (rows kept, an empty state, a skeleton, the failure): only the person's own refresh under way holds the command, so that
+  // being stale or refused, and what the source reports of it (`refreshing`, loading), is never a reason against the one command that ends it. A right given back is told to nobody, and nothing here asks again by itself.
+  const disabledReason = (asks || refreshAvailability === 'denied' ? refreshReason(feedback.felt, false)
+    : refreshReason(feedback.felt || source.refreshing, source.state.kind === 'loading' || (collection.compact === true && collection.state.kind === 'loading')))
+    ?? (refreshAvailability === 'blocked' || (refreshAvailability === 'unavailable' && !failedRefresh) ? 'Data is unavailable' : undefined);
+  const showFeedback = refreshAvailability === 'allowed' || (refreshAvailability !== 'blocked' && (feedback.felt || failedRefresh));
   const staleSaid = useStaleAnnouncement(collection.stale);
   const utility: PageHeaderCommands['utility'] = {
     id: 'refresh',
@@ -653,20 +703,24 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
     memory?.write(keepSort(memory.read(), next));
   };
 
-  const menuScope = actionRows === undefined ? undefined : scope;
+  // Rows that are on screen and may be out of date are still handed to what makes their menus, which keep their items; nothing is done to them.
+  const held = actionRows === undefined && kept ? collection.rows : undefined;
+  const menuScope = actionRows === undefined && held === undefined ? undefined : scope;
   const visibleRows = actionRows !== undefined && source.state.kind === 'ready' && !source.refreshing ? collection.rows : undefined;
   const draw = (menus?: ListMenus<TRow> & { readonly commands?: ListPageDefinition<TRow>['commands'] }) => (
     <ListCollection
       {...collection}
       {...menus}
-      diagnostics={source.state.kind === 'failed' && source.state.traceId !== undefined
+      diagnostics={source.state.kind === 'failed' && signIn?.title === undefined && source.state.traceId !== undefined
         ? <FailureTrace key={source.state.traceId} traceId={source.state.traceId} message={collection.state.kind === 'error' ? undefined : source.state.message} />
         : undefined}
       definition={definition}
       actionRows={actionRows}
+      allRows={source.rows}
       scope={scope}
       ready={visibleRows !== undefined && !firstPage}
       settled={settled}
+      revoked={refreshAvailability === 'denied'}
       verifyFilter={verifyFilter}
       commands={{
         ...(actionRows === undefined ? (kept ? definition.commands : undefined) : menus === undefined ? definition.commands : menus.commands),
@@ -684,7 +738,7 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
   return (
     <ColumnsSeatContext.Provider value={seat}>
       <div className={styles.page} ref={page} onScrollCapture={availability === 'suspended' ? undefined : scroll.onScrollCapture} onPointerDownCapture={scroll.flush} onKeyDownCapture={scroll.flush}>
-        {withMenus === undefined ? draw() : withMenus(actionRows, draw, menuScope, visibleRows, verifyFilter)}
+        {withMenus === undefined ? draw() : withMenus(actionRows, draw, menuScope, visibleRows, verifyFilter, held)}
         {linked?.follower}
         {/* Always mounted so assistive technology announces refresh updates, and the stale mark that appears. */}
         <span className={styles.live} role="status">
@@ -696,34 +750,50 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
 }
 
 function ListCollection<TRow>({
-  definition, rows, actionRows, scope, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
-  state, commands, operation, stale, sort, onSortChange, columns, layout, onLayoutChange, columnsSlot, quickFilters, toolbar, footer, compact, lead, diagnostics, extendRowMenu, extendMenu, menuRevision, tableData, onRowActivate, onRowFocus, onSelected, selectionHint, onCopyValue, onRowMenuNotice,
+  definition, rows, actionRows, allRows = rows, scope, revoked, onShowAll, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
+  state, commands, operation, stale, sort, onSortChange, columns, layout, onLayoutChange, columnsSlot, quickFilters, toolbar, footer, compact, lead, diagnostics, extendRowMenu, offeredRowButtons, extendMenu, menuRevision, tableData, onRowActivate, onRowFocus, onSelected, selectionHint, onCopyValue, onRowMenuNotice, rowIncarnation, rowMenusWait, onDrawnRows,
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
-  const menuScope = actionRows === undefined ? undefined : scope;
+  const signIn = useContext(SignInContext);
+  const menuScope = actionRows === undefined && stale === undefined ? undefined : scope;
   const hasOptions = options !== undefined && actionRows !== undefined;
   const enabled = hasOptions && options.actions.length !== 0;
   // Rows that stay on screen because they may be out of date have no authority: nothing may be done to them, and nothing drawn for them leaves, so that the page does not move when authority goes and comes back. What the person could do stays
   // where it was, unavailable for the mark's label, which says what to do; what the host and the extensions would add is made from rows that may be acted on, and these may not.
   const heldReason = actionRows === undefined ? stale?.label : undefined;
-  const drawn = options !== undefined && options.actions.length !== 0 && (hasOptions || heldReason !== undefined);
+  // Why a row's menu takes nothing: the rows may be out of date, or they are current and their connection is not yet the window's again.
+  const menuReason = heldReason ?? (rowMenusWait === true ? 'Waiting for the connection.' : undefined);
+  const owner = revoked === true ? null : options?.owner;
   const hostScope = options?.scope;
   const getRowIdentity = options?.getRowIdentity;
+  const getSelectionKey = options?.getSelectionKey;
   const capture = options?.capture;
   const rowItems = options?.rowItems;
   const rowItemsRevision = options?.rowItemsRevision;
   // The row menu is asked for again, and an open one is dismissed, when its scope or what the host draws into it changes.
-  const rowMenuRevision = useMemo(() => rowItemsRevision === undefined ? menuScope : { menuScope, rowItemsRevision }, [menuScope, rowItemsRevision]);
+  const madeRevision = useMemo(() => rowItemsRevision === undefined ? menuScope : { menuScope, rowItemsRevision }, [menuScope, rowItemsRevision]);
+  // Rows that come back from being out of date may be read under a new name: an open menu is not dismissed for that. It is made anew of them, and closes where its row or its object is gone.
+  const outage = menuReason !== undefined;
+  const [followed, follow] = useState({ made: madeRevision, revision: madeRevision, outage });
+  if (followed.made !== madeRevision || followed.outage !== outage) {
+    follow({ made: madeRevision, revision: outage || followed.outage ? followed.revision : madeRevision, outage });
+  }
+
+  const rowMenuRevision = followed.revision;
   // A return to an earlier query or readable scope must not revive a row action captured there.
   const selectionScope = useMemo(() => hasOptions ? {
     scope, hostScope, text: appliedText, filter: appliedFilter,
   } : undefined, [hasOptions, scope, hostScope, appliedText, appliedFilter]);
-  const selectionRows = useMemo(() => hasOptions ? { rows, rowsKey: Symbol() } : undefined, [hasOptions, rows]);
+  const selectionRows = useMemo(() => hasOptions ? { rows, all: allRows, rowsKey: Symbol() } : undefined, [hasOptions, rows, allRows]);
+  const view = useMemo(() => JSON.stringify([hostScope, appliedText, appliedFilter]), [hostScope, appliedText, appliedFilter]);
+  const read = useMemo(() => JSON.stringify([hostScope]), [hostScope]);
   const live = useMemo(() => selectionRows === undefined || selectionScope === undefined ? undefined : {
-    ...selectionRows, scope: selectionScope, text: selectionScope.text, filter: selectionScope.filter,
-    enabled, ready, settled: ready && settled, getRowKey, getRowIdentity, capture,
-  }, [selectionRows, selectionScope, enabled, ready, settled, getRowKey, getRowIdentity, capture]);
-  const selected = useListSelection(live, verifyFilter);
+    ...selectionRows, scope: selectionScope, text: selectionScope.text, filter: selectionScope.filter, owner: options?.owner, view, read,
+    enabled, ready, settled: ready && settled, getRowKey, getRowIdentity, getSelectionKey, capture,
+  }, [selectionRows, selectionScope, options?.owner, view, read, enabled, ready, settled, getRowKey, getRowIdentity, getSelectionKey, capture]);
+  const selected = useListSelection(live, verifyFilter, owner);
+  // What is selected keeps its bar while the rows are read again.
+  const drawn = options !== undefined && options.actions.length !== 0 && (hasOptions || heldReason !== undefined || selected.count > 0);
   const { count: selectedCount, checkedRows } = selected;
   // The host is told after the commit that the selection or its rows changed in: what it holds is the selection the person sees, and whether its rows may be acted on (`ready`, as the menus' rows are). The rows are read lazily, from where the selection knows them.
   useLayoutEffect(() => {
@@ -747,13 +817,13 @@ function ListCollection<TRow>({
     return batch === undefined ? undefined : guardBatch(batch, authority, selectionScope);
   };
 
+  const hiddenReason = selected.hidden === 0 ? undefined : `${String(selected.hidden)} of ${String(selected.count)} not shown`;
   const selectionReason = heldReason ?? (!ready ? 'Wait for the list to finish loading.'
-    : selected.unavailable ? 'Some selected rows are hidden, changed, or unavailable. Clear selection or select rows again.'
-      : undefined);
+    : hiddenReason ?? (selected.unavailable ? 'Some selected rows have changed. Clear selection and select them again.' : undefined));
   // A long reason goes in the footer lane (ellipsised), not in a command face, so making a selection does not take height from the table.
-  const selectionStatus = selected.count === 0 ? undefined : selectionReason ?? options?.actions.find(action =>
-    action.disabledReason === undefined && action.limit !== undefined && selected.count > action.limit.max,
-  )?.limit?.reason ?? selected.captureReason;
+  const overLimit = options?.actions.find(action => action.disabledReason === undefined && action.limit !== undefined && selected.count > action.limit.max);
+  // The lane has one sentence, and actions have limits of their own: it names the one it is of.
+  const selectionStatus = selected.count === 0 ? undefined : selectionReason ?? (overLimit?.limit ? `${overLimit.label}: ${overLimit.limit.reason}` : selected.captureReason);
   // What the person calls a row: the checkbox of the row, the button of its menu and the names that are copied say it.
   const nameColumn = definition.columns.find(column => column.fit === 'id')?.text;
   // The header's checkbox stays with the column, for rows that are on screen: rows that may not be acted on have no selection to read it from, and it reads as nothing selected.
@@ -763,10 +833,16 @@ function ListCollection<TRow>({
   // The column is the table's: where the page shows no table (a failure) there is none to keep. While the rows load the table is drawn with its header, so the column is there.
   const selection = drawn && state.kind !== 'error' ? {
     selected: selected.checked,
+    view,
     label: (row: TRow) => `Select ${rowName(definition.rowLabel, row) ?? identityName(nameColumn, row) ?? definition.nouns.one}`,
     onToggle: (row: TRow) => {
       if (canSelect()) {
         selected.toggle(row);
+      }
+    },
+    onRange: (some: readonly TRow[], checked: boolean) => {
+      if (canSelect()) {
+        selected.set(some, checked);
       }
     },
     all: allState === undefined ? undefined : {
@@ -790,9 +866,13 @@ function ListCollection<TRow>({
   // What keeps an action from running, other than the page's own reasons: the plugin's say on the batch, which can change without a render of ours, so it is read through the plugin's subscription.
   const disabledOf = (action: ListSelectionAction<TRow>) => selectionReason ?? action.disabledReason
     ?? (action.limit !== undefined && selected.count > action.limit.max ? action.limit.reason : capture?.action === action.id ? selected.captureReason : undefined);
-  const blocked = useSyncExternalStore(options?.subscribe ?? noSubscription, () => options === undefined ? '' : options.actions.map(action => (
-    action.blocked !== undefined && disabledOf(action) === undefined && selected.hasBlocked(action.id, action.blocked.includes) ? '1' : '0'
-  )).join(''));
+  // Why each action is dimmed, as one text: a `blocked` or `refuses` answer can change without a render of ours.
+  const dimmed = useSyncExternalStore(options?.subscribe ?? noSubscription, () => options === undefined || selected.count === 0 ? '[]' : JSON.stringify(options.actions.map(action => (
+    disabledOf(action)
+      ?? (action.blocked !== undefined && selected.hasBlocked(action.id, action.blocked.includes) ? action.blocked.reason : action.refuses?.(selected.checkedRows()))
+      ?? null
+  ))));
+  const reasons = JSON.parse(dimmed) as ReadonlyArray<string | null>;
   const selectionFooter = !drawn ? undefined : {
     count: selected.count,
     onClear: (event: MouseEvent<HTMLButtonElement>) => {
@@ -806,7 +886,7 @@ function ListCollection<TRow>({
       icon: action.icon,
       tone: action.tone,
       busy: action.busy,
-      disabledReason: disabledOf(action) ?? (blocked[index] === '1' ? action.blocked?.reason : undefined),
+      disabledReason: reasons[index] ?? undefined,
       onSelect: () => {
         const batch = takeBatch();
         if (batch !== undefined) {
@@ -842,11 +922,18 @@ function ListCollection<TRow>({
     const identity = getRowIdentity?.(row);
     return identity === row ? undefined : identity;
   }, [getRowIdentity]);
+  // Whether another object stands under the row's key, as the two records say; a row with no record says nothing of it.
+  const madeAgain = useCallback((was: string | undefined, row: TRow) => {
+    const is = was === undefined ? undefined : rowIncarnation?.(row);
+    return is !== undefined && is !== was;
+  }, [rowIncarnation]);
   const opening = useRef<{
     /** The version of the object the menu says the items of. */
     row: TRow;
     readonly key: string;
     readonly object: unknown;
+    /** The object the row's record named when its rows went out of date; absent until then. */
+    incarnation: string | undefined;
     /** The menu holds what the host or a filter list made of this list's readable rows, so it goes when they do. */
     readonly bound: boolean;
     readonly selectionScope: Record<string, unknown> | undefined;
@@ -854,77 +941,39 @@ function ListCollection<TRow>({
     /** Says what a newer version of the row's object allows of the page's own items. */
     readonly redraw: (row: TRow) => void;
   } | undefined>(undefined);
-  // Check identity only while a menu is open. An immutable row can survive a watch patch or sort by reference.
-  useLayoutEffect(() => {
-    const target = opening.current;
-    if (target === undefined) {
-      return;
-    }
-
-    if (actionRows === undefined) {
-      if (target.bound) {
-        target.dismiss();
-      }
-
-      return;
-    }
-
-    // A newer version of the object keeps the menu: its items act on the row as it is when they are chosen.
-    const now = actionRows.includes(target.row) ? target.row : actionRows.find(row => getRowKey(row) === target.key);
-    if (now === undefined || objectOf(now) !== target.object) {
-      onRowMenuNotice?.(`${rowName(definition.rowLabel, target.row) ?? identityName(nameColumn, target.row) ?? definition.nouns.one} is no longer in the list`);
-      target.dismiss();
-    } else if (target.selectionScope !== undefined && (!ready || rowItems === undefined || target.selectionScope !== selectionScope
-      || (actionRows !== rows && !rows.some(row => getRowKey(row) === target.key)))) {
-      target.dismiss();
-    } else if (now !== target.row) {
-      target.row = now;
-      target.redraw(now);
-    }
-  }, [actionRows, definition, getRowKey, nameColumn, objectOf, onRowMenuNotice, ready, rowItems, rows, selectionScope]);
-  useLayoutEffect(() => () => opening.current?.dismiss(), []);
-
   // Copying reads what is on screen, so rows that nothing may be done to offer it too.
   const copying = (row: TRow, key: string, trigger: Element) => onCopyValue === undefined ? NO_ITEMS
     : rowCopyItems(trigger, selectedNames(key), onCopyValue, id => {
       const text = columns.find(column => column.id === id)?.text?.(row);
       return typeof text === 'string' ? text : text?.map(run => run.text).join('\n');
-    });
+    }).map(onlyShows);
 
+  const [holds] = useState(createHeld);
+  // What an item chosen later acts on: the list and its items as they are then. Told before the open menu is checked against the rows, so that one made again is what is checked.
+  const latest = useRef<{ readonly rows: readonly TRow[] | undefined; readonly itemsOf: typeof itemsOf; readonly menuFor: (key: string, trigger: Element) => readonly MenuItem[] | MenuSource | null }>(undefined);
   /** The page's own, Copy's and the host's items of a row that may be acted on; nothing where the host may not be asked now. */
   const itemsOf = (row: TRow, key: string, trigger: Element) => {
+    // The host's items of a row that may be out of date are made to be shown, of a batch that nothing comes of.
+    if (heldReason !== undefined) {
+      const shown = rowItems?.(row, unusable(row, key)) ?? NO_ITEMS;
+      return { items: [...ownItems(definition, row), ...copying(row, key, trigger), ...shown], hosted: false };
+    }
+
     const rowAction = ready && rowItems !== undefined && (actionRows === rows || rows.includes(row)) ? rowItems : undefined;
     if (rowAction === undefined ? verifyFilter?.() === false : !canSelect()) {
       return undefined;
     }
 
-    const added = rowAction?.(row, guardBatch(selected.rowBatch(row, key), authority, selectionScope));
+    const added = rowAction?.(row, guardBatch(selected.rowBatch(row), authority, selectionScope));
     const own = ownItems(definition, row);
     const copy = copying(row, key, trigger);
     const items = copy.length === 0 && (added === undefined || added.length === 0) ? own : [...own, ...copy, ...added ?? NO_ITEMS];
     return { items, hosted: added !== undefined && added.length !== 0 };
   };
 
-  // What an item chosen later acts on: the list and its items as they are then.
-  const latest = useRef<{ readonly rows: readonly TRow[] | undefined; readonly itemsOf: typeof itemsOf }>(undefined);
-  useLayoutEffect(() => {
-    latest.current = { rows: actionRows, itemsOf };
-  });
-
-  const rowMenu = useMenu((key, trigger) => {
-    if (heldReason !== undefined || actionRows === undefined) {
-      const held = key === undefined ? undefined : rows.find((candidate) => getRowKey(candidate) === key);
-      if (key === undefined || held === undefined) {
-        return null;
-      }
-
-      const own = heldReason === undefined ? NO_ITEMS : withheldMenuItems(ownItems(definition, held), heldReason);
-      const items = [...own, ...copying(held, key, trigger)];
-      return items.length === 0 ? null : items;
-    }
-
-    const row = key === undefined ? undefined : actionRows.find((candidate) => getRowKey(candidate) === key);
-    if (key === undefined || row === undefined) {
+  const menuFor = (key: string, trigger: Element): readonly MenuItem[] | MenuSource | null => {
+    const row = (heldReason === undefined ? actionRows : rows)?.find((candidate) => getRowKey(candidate) === key);
+    if (row === undefined) {
       return null;
     }
 
@@ -940,14 +989,16 @@ function ListCollection<TRow>({
     }, () => onRowMenuNotice?.(`${rowName(definition.rowLabel, row) ?? identityName(nameColumn, row) ?? definition.nouns.one} changed, so nothing was done.`), unplaced);
     const items = bind(made.items, row);
     const actionScope = made.hosted ? selectionScope : undefined;
-    const menu = extendRowMenu === undefined ? items : extendRowMenu(row, items);
+    const extended = extendRowMenu === undefined ? items : extendRowMenu(row, items);
+    const menu = 'subscribe' in extended ? lasting(extended, holds) : extended;
     const bound = compact === true || actionScope !== undefined;
     if (!bound && onRowMenuNotice === undefined) {
       return menu;
     }
 
     return followedMenu(menu, ({ restate, dismiss }) => {
-      const target = { row, key, object: objectOf(row), bound, selectionScope: actionScope, dismiss, redraw: (now: TRow) => {
+      // Its record is read only for a row that may be out of date: it is what tells another object under the key once the rows are current.
+      const target = { row, key, object: objectOf(row), incarnation: heldReason === undefined ? undefined : rowIncarnation?.(row), bound, selectionScope: actionScope, dismiss, redraw: (now: TRow) => {
         restate(bind(ownItems(definition, now), now));
       } };
       opening.current = target;
@@ -957,11 +1008,101 @@ function ListCollection<TRow>({
         }
       };
     }, unplaced);
-  }, rowMenuRevision);
+  };
+
+  useLayoutEffect(() => {
+    latest.current = { rows: actionRows, itemsOf, menuFor };
+    // What dims an open menu is told at once. That the rows are current again is told after every layout effect of the commit (below): what a menu is made of is held above this list too, and is published there.
+    if (menuReason !== undefined) {
+      holds.publish(menuReason);
+    }
+  });
+  useEffect(() => {
+    if (menuReason === undefined) {
+      holds.publish(undefined);
+    }
+  });
+
+  // Check identity only while a menu is open. An immutable row can survive a watch patch or sort by reference.
+  useLayoutEffect(() => {
+    const target = opening.current;
+    if (target === undefined) {
+      return;
+    }
+
+    if (actionRows === undefined) {
+      // A menu of rows that are kept stays, with what acts unavailable (`heldMenu`).
+      if (heldReason !== undefined) {
+        // Read once. (Not `??=`: the compiler leaves a component with one as it is.)
+        const incarnation = target.incarnation ?? rowIncarnation?.(target.row);
+        target.incarnation = incarnation;
+      } else if (target.bound) {
+        target.dismiss();
+      }
+
+      return;
+    }
+
+    // A newer version of the object keeps the menu: its items act on the row as it is when they are chosen.
+    const now = actionRows.includes(target.row) ? target.row : actionRows.find(row => getRowKey(row) === target.key);
+    // While rows come back from being out of date a list may not name its identities yet: then only two that differ say that the object is another.
+    if (now === undefined || (holds.now() === undefined ? objectOf(now) !== target.object : differ(target.object, objectOf(now))) || madeAgain(target.incarnation, now)) {
+      onRowMenuNotice?.(`${rowName(definition.rowLabel, target.row) ?? identityName(nameColumn, target.row) ?? definition.nouns.one} is no longer in the list`);
+      target.dismiss();
+    } else if (holds.now() !== undefined) {
+      // The rows are current again, of the same object: the menu is about to be made anew of them.
+      return;
+    } else if (target.selectionScope !== undefined && (!ready || rowItems === undefined || target.selectionScope !== selectionScope
+      || (actionRows !== rows && !rows.some(row => getRowKey(row) === target.key)))) {
+      target.dismiss();
+    } else if (now !== target.row) {
+      target.row = now;
+      target.redraw(now);
+    }
+  }, [actionRows, heldReason, holds, definition, getRowKey, nameColumn, objectOf, madeAgain, onRowMenuNotice, ready, rowIncarnation, rowItems, rows, selectionScope]);
+  useLayoutEffect(() => () => opening.current?.dismiss(), []);
+
+  const menuOf = (key: string | undefined, trigger: Element) => {
+    const row = key === undefined ? undefined : (heldReason === undefined ? actionRows : rows)?.find((candidate) => getRowKey(candidate) === key);
+    const menu = row === undefined ? null : menuFor(key!, trigger);
+    if (menu === null || (!('subscribe' in menu) && menu.length === 0)) {
+      return null;
+    }
+
+    // The menu is of the object it was opened on. One that was made again or is gone when the rows are current again has none.
+    const object = objectOf(row!);
+    return heldMenu(menu, holds, () => {
+      const now = latest.current?.rows?.find((candidate) => getRowKey(candidate) === key);
+      if (now === undefined || differ(object, objectOf(now))) {
+        onRowMenuNotice?.(`${rowName(definition.rowLabel, row!) ?? identityName(nameColumn, row!) ?? definition.nouns.one} is no longer in the list`);
+        return null;
+      }
+
+      const next = latest.current!.menuFor(key!, trigger);
+      return next === null || ('subscribe' in next ? next.items : next).length === 0 ? null : next;
+    });
+  };
+
+  const rowMenu = useMenu(menuOf, rowMenuRevision);
+
+  // Nothing of the buttons is loaded or made for a list whose person added none.
+  const hostButtons = options?.rowButtons;
+  const offered = useMemo(() => [...pageButtons(definition.rowActions), ...offeredRowButtons ?? [], ...hostButtons ?? []], [definition.rowActions, offeredRowButtons, hostButtons]);
+  const chosen = offered.length === 0 || layout?.rowButtons === undefined || layout.rowButtons.length === 0 ? undefined : layout.rowButtons;
+  const [rowButtons, setRowButtons] = useState<DataTableRowButtons<TRow>>();
 
   const headerMenuRevision = menuRevision === undefined ? menuScope : JSON.stringify([menuScope, menuRevision]);
   const header = <PageHeader title={definition.title} tile={definition.tile} commands={commands} extendMenu={actionRows === undefined ? undefined : extendMenu} menuRevision={headerMenuRevision} onMenuRefused={() => onRowMenuNotice?.(`${definition.title} changed, so nothing was done.`)} operation={operation} stale={stale} />;
-  return (
+  // Escape ends the selection where nothing nearer took the key: a menu, a dialog and a search with text to clear do.
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const { key, target } = event;
+    if (key === 'Escape' && !event.defaultPrevented && selected.count !== 0 && target instanceof Node && event.currentTarget.contains(target)) {
+      event.preventDefault();
+      selected.clear();
+    }
+  };
+
+  return <div className={styles.keys} onKeyDown={onKeyDown}><OfferedButtonsContext.Provider value={offered}>
     <DataView<TRow>
       label={definition.title}
       header={
@@ -979,8 +1120,9 @@ function ListCollection<TRow>({
         rows,
         getRowKey,
         columns,
-        layout,
+        layout: laned(layout, columns[0]?.id),
         onLayoutChange,
+        onDrawnRows,
         lines: definition.lines,
         rowGlyph: definition.rowGlyph,
         sort,
@@ -996,21 +1138,37 @@ function ListCollection<TRow>({
         // With Copy there is a menu whatever the rows may be used for, so that its column stays.
         rowMenu: onCopyValue !== undefined || (heldReason === undefined
           ? actionRows !== undefined && (definition.rowMenu !== undefined || extendRowMenu !== undefined || (ready && rowItems !== undefined))
-          : definition.rowMenu !== undefined) ? rowMenu : undefined,
+          : definition.rowMenu !== undefined || extendRowMenu !== undefined || rowItems !== undefined) ? rowMenu : undefined,
         rowMenuLabel,
+        rowButtons: chosen === undefined ? undefined : rowButtons,
       }}
       footer={{
         ...(footer ?? HIDDEN_COUNT), noun: definition.nouns.one, plural: definition.nouns.other, selection: selectionFooter,
-        status: footer?.status ?? (selectionStatus === undefined ? undefined : { text: selectionStatus }),
+        // Rows that are there stay while the login is not done, and say so quietly. Beside a refused one they are read again only after a sign-in.
+        status: signIn?.title !== undefined && state.kind === 'ready' ? { text: signIn.title, busy: true }
+          : signIn !== undefined && stale !== undefined ? { text: 'Load failed', action: { label: signIn.label, onSelect: signIn.onSelect } } : footer?.status ?? (selectionStatus === undefined ? undefined : {
+            text: selectionStatus,
+            // One press drops the search and the filters that keep selected rows out of sight.
+            action: selectionStatus !== hiddenReason || (appliedText === '' && appliedFilter === null) || onShowAll === undefined ? undefined : { label: 'Show', onSelect: (event: MouseEvent<HTMLElement>) => {
+              // The command leaves with the sentence. The rows that it brings back take the focus, so that the next key is theirs: an Escape in the search would be the search's.
+              focusRows(event.currentTarget.closest('[data-ov-view]'));
+              onShowAll();
+            } },
+          }),
       }}
       hideFooter={footer === undefined}
-      state={state}
+      state={withSignIn(state, signIn)}
     />
-  );
+    {chosen === undefined ? null : (
+      <Suspense fallback={null}>
+        <RowButtonsSeat offered={offered} chosen={chosen} menuOf={menuOf} menuRevision={rowMenuRevision} getRowKey={getRowKey} heldReason={menuReason} publish={setRowButtons}
+          rowName={(row: TRow) => rowName(definition.rowLabel, row) ?? identityName(nameColumn, row) ?? definition.nouns.one} />
+      </Suspense>
+    )}
+  </OfferedButtonsContext.Provider></div>;
 }
 
-/** A page's item without its place in the page's list (`ownItems`): the newer row's list may have it elsewhere. */
-const unplaced = (id: string) => id.replace(/^page:\d+:/, 'page:');
+
 
 const said = new WeakSet<Record<string, unknown>>();
 

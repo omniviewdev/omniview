@@ -1,3 +1,5 @@
+import { pluginConditions } from './conditions';
+import { describePlugins } from './inventory';
 import { describe, expect, it, vi } from 'vitest';
 import { BundleTimeoutError } from '../loader/failure';
 import { CONTRIBUTION_EXPORT_V1 } from '@omniviewdev/runtime/ui/testing';
@@ -638,5 +640,98 @@ describe('arrange', () => {
     store.unload('a', 'crashed');
     expect(sameLoad(entry(store, 'a'), held)).toBe(false);
     expect(sameLoad(undefined, held)).toBe(false);
+  });
+});
+
+describe('the inventory while a plugin that crashed is not served', () => {
+  // What `ListPlugins` says of a package with extension files: a generation only while its process runs.
+  const listed = (phase: string, generation?: string) => describePlugins([{ id: 'acme', origin: '', enabled: true, phase, hasPage: true, ...(generation === undefined ? {} : { extension: { generation } }), metadata: { name: 'Acme' } }])[0];
+
+  it.each(['before', 'after'])('loads nothing and keeps the plugin stopped, so that its row stands once until it really runs, where the list is read %s the word of the crash', async (order) => {
+    const loader = deps(async () => good());
+    const imports = vi.spyOn(loader, 'importBundle');
+    const store = new PluginStore(loader);
+    await store.load(listed('Running', 'g1'));
+    const rows: string[] = [];
+    let held: ReturnType<typeof pluginConditions> = [];
+    store.subscribe(() => {
+      held = pluginConditions(store.getSnapshot(), held);
+      const said = held.map((row) => row.label).join();
+      if (rows.at(-1) !== said) {
+        rows.push(said);
+      }
+    });
+
+    if (order === 'before') {
+      await store.load(listed('Running'));
+    }
+
+    store.unload('acme', 'crashed');
+    await store.load(listed('Recovering'));
+    await store.load(listed('Failed'));
+    await store.load(listed('Stopped'));
+    expect(imports).toHaveBeenCalledTimes(1);
+    expect(store.getSnapshot()[0]).toMatchObject({ phase: 'failed', failure: { kind: 'unloaded', cause: 'crashed' } });
+    expect(rows.at(-1), 'the row stands while the process is gone').toBe('Stopped');
+    store.unload('acme', 'reloaded');
+    await store.load(listed('Running', 'g2'));
+
+    expect(store.getSnapshot()[0].phase).toBe('ready');
+    expect(rows).toEqual(['Stopped', '']);
+  });
+});
+
+describe('a plugin that crashed, as two windows report it', () => {
+  type Listed = Parameters<typeof describePlugins>[0][number];
+  const installed = (phase: string, generation?: string): Listed => ({ id: 'acme', origin: '', enabled: true, phase, hasPage: true, ...(generation === undefined ? {} : { extension: { generation } }), metadata: { name: 'Acme' } });
+  // Of a plugin linked to its source tree the host says nothing of a page while it serves no load.
+  const linked = (phase: string, generation?: string): Listed => ({ id: 'acme', origin: '', enabled: true, phase, devMode: true, ...(generation === undefined ? {} : { hasPage: true, extension: { generation } }), metadata: { name: 'Acme' } });
+  const read = (plugin: Listed) => describePlugins([plugin])[0];
+
+  it.each([['installed', installed], ['linked', linked]] as const)('is one problem, one time, where the slower one says it after the other read the list: %s', async (_kind, listed) => {
+    // What the host keeps of the rows: those of any window.
+    const said = new Map<string, number>();
+    let times = 0;
+    const open = async () => {
+      const store = new PluginStore(deps(async () => good()));
+      await store.load(read(listed('Running', 'g1')));
+      let held: ReturnType<typeof pluginConditions> = [];
+      const name = String(said.size);
+      said.set(name, 0);
+      store.subscribe(() => {
+        const listedBefore = [...said.values()].some((rows) => rows > 0);
+        held = pluginConditions(store.getSnapshot(), held);
+        said.set(name, held.length);
+        if (!listedBefore && held.length > 0) {
+          times += 1;
+        }
+      });
+      return store;
+    };
+
+    const fast = await open();
+    const slow = await open();
+
+    fast.unload('acme', 'crashed');
+    await fast.load(read(listed('Recovering')));
+    slow.unload('acme', 'crashed');
+    await slow.load(read(listed('Recovering')));
+
+    expect(times).toBe(1);
+  });
+});
+
+describe('the inventory after an announced reload', () => {
+  it('takes a failed load that the window was not told, so that it can be tried again', async () => {
+    const store = new PluginStore(deps(async () => good()));
+    const listed = (phase: string, generation?: string) => describePlugins([{ id: 'acme', origin: '', enabled: true, phase, hasPage: true, ...(generation === undefined ? {} : { extension: { generation } }), metadata: { name: 'Acme' } }])[0];
+    for (const before of [listed('Running', 'g1'), { ...listed('Running', 'g1'), generation: undefined }]) {
+      store.retract('acme');
+      await store.load(before);
+      store.unload('acme', 'reloaded');
+      await store.load(listed('Failed'));
+
+      expect(store.getSnapshot()[0]).toMatchObject({ phase: 'failed', failure: { kind: 'unloaded', cause: 'failed' } });
+    }
   });
 });

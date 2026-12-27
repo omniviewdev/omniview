@@ -3,6 +3,7 @@ package signals
 import (
 	"context"
 	"errors"
+	"net/url"
 	"reflect"
 	"slices"
 	"strings"
@@ -27,6 +28,19 @@ type ConfigCall struct {
 	Current func() error
 	// Names are the names of a connection and its plugin, which a preview of another plugin's subject needs.
 	Names ConnectionNames
+	// Front says that the call is the press of a button of the host's own form, which the person is at: what sends no sign-in anywhere new is then not asked
+	// about again. Whoever sets it has held the call to the window's focus and to the rails of an unasked change.
+	Front bool
+	// Changed, where set, is told once a datasource was added or sends to another address than it did.
+	Changed func(SourceChange)
+}
+
+// SourceChange is a datasource that was added, or one that sends to another address than it did, as a person is told it: its name, and the hosts of where it sends,
+// which hold no path, query or user.
+type SourceChange struct {
+	Added   bool   `json:"added"`
+	Name    string `json:"name"`
+	Address string `json:"address"`
 }
 
 // configOp is the operation on the settings of a connection that is running. The hub runs one for a connection at a time.
@@ -37,8 +51,13 @@ type configOp struct {
 	// ctx is the caller's, and ends too when the plugin or the connection is retired.
 	ctx    context.Context //nolint:containedctx // The life of one operation, which a retirement ends.
 	cancel context.CancelFunc
-	// retired is guarded by the hub's lock.
+	// gaveUp says whether the caller's own context ended.
+	gaveUp func() error
+	// retired, caller and setsUp are guarded by the hub's lock.
 	retired bool
+	// caller is the window of a source that is tried or set up, and setsUp the datasource that is being set up.
+	caller invocation.Principal
+	setsUp string
 }
 
 func (op *configOp) retire() {
@@ -55,6 +74,8 @@ type configTarget struct {
 	settings signals.Configurer
 	// cross is set for a preview of a subject of another plugin, whose connection the operation holds too.
 	cross *crossPreview
+	// front has the meaning of [ConfigCall.Front].
+	front bool
 }
 
 // Configure does one operation on the datasource settings of a connection, for a window that the rules let read it. Every other caller is refused before a provider is
@@ -132,13 +153,33 @@ func (h *Hub) configure(ctx context.Context, caller invocation.Principal, call C
 	if err != nil {
 		return none, err
 	}
-	target.cross = cross
+	target.cross, target.front = cross, call.Front
+	h.settle(target)
+	// What a set-up left and its plugin could not remove is no datasource.
+	if h.unfinished(key.Plugin, namedDatasource(request)) {
+		return none, NewError(ClassNotFound)
+	}
+	if request.Save != nil && h.refusal(key.Plugin, *request.Save) != nil {
+		return none, NewError(ClassInvalid)
+	}
+	var question ConfigQuestion
 	if asked {
-		if err = h.askFirst(target, request, fresh); err != nil {
+		if question, err = h.askFirst(target, request, fresh, call.Names); err != nil {
 			return none, err
 		}
 	}
 	response, err := h.send(target, request)
+	if err == nil && request.Save != nil && call.Changed != nil {
+		tellChanged(call.Changed, fresh, response.Saved.Name, &question)
+	}
+	if err == nil && request.Test != nil {
+		response.Test, err = h.vettedByHub(target, *request.Test, response.Test)
+	}
+	if err == nil && request.List != nil {
+		response.List = &signals.DatasourceList{Datasources: slices.DeleteFunc(slices.Clone(response.List.Datasources), func(d signals.Datasource) bool {
+			return h.unfinished(key.Plugin, d.ID)
+		})}
+	}
 	if err == nil {
 		err = h.mayAnswer(target)
 	}
@@ -151,7 +192,45 @@ func (h *Hub) configure(ctx context.Context, caller invocation.Principal, call C
 	if cross != nil {
 		cross.restore(response.Preview)
 	}
+	if request.Delete != nil {
+		h.dropDeleted(key, request.Delete.ID)
+	}
 	return response, nil
+}
+
+// dropDeleted takes out what named the datasource that was deleted, and that alone: no list is asked what else is gone, so that a plugin that lists wrongly loses
+// nothing that a person shared. The delete stands where the store fails.
+func (h *Hub) dropDeleted(provider access.Key, id string) {
+	if h.saved == nil {
+		return
+	}
+	subjects, dropped := h.saved.prune(provider, id)
+	if !dropped {
+		return
+	}
+	// Before the store is written, which may be slow or fail.
+	for _, subject := range subjects {
+		h.Retire(subject.Plugin, subject.Connection)
+	}
+	// A store that cannot be written keeps the change, and writes it at the next one.
+	_ = h.saved.persist()
+}
+
+// namedDatasource is the datasource that a request names, and empty for none.
+func namedDatasource(request signals.ConfigureRequest) string {
+	switch {
+	case request.Save != nil:
+		return request.Save.ID
+	case request.Delete != nil:
+		return request.Delete.ID
+	case request.Test != nil:
+		return request.Test.ID
+	case request.Discover != nil:
+		return request.Discover.Datasource
+	case request.Preview != nil:
+		return request.Preview.Datasource
+	}
+	return ""
 }
 
 // previewable reports whether a preview may be asked about: a cursor is the provider's own text, which a person cannot be told the meaning of.
@@ -168,11 +247,40 @@ func (h *Hub) retireConfigsLocked(matches func(access.Key) bool, writing *config
 	}
 }
 
-// askFirst puts an operation that is not a read to a person.
-func (h *Hub) askFirst(target configTarget, request signals.ConfigureRequest, fresh bool) error {
+// tellChanged tells of a save that added a datasource, or that sends to other hosts than the datasource did.
+func tellChanged(tell func(SourceChange), added bool, name string, question *ConfigQuestion) {
+	now := addressesOf(question.Settings)
+	if !added && (question.Replaces == nil || slices.Equal(now, addressesOf(question.Replaces.Settings))) {
+		return
+	}
+	tell(SourceChange{Added: added, Name: name, Address: hostsOf(now)})
+}
+
+// hostsOf says the origins as a person reads where something goes: the host, and the port where it is not the scheme's own.
+func hostsOf(origins []string) string {
+	hosts := make([]string, 0, len(origins))
+	for _, origin := range origins {
+		at, err := url.Parse(origin)
+		if err != nil {
+			continue
+		}
+		host := at.Host
+		if port := at.Port(); port == "443" && at.Scheme == "https" || port == "80" && at.Scheme == "http" {
+			host = strings.TrimSuffix(host, ":"+port)
+		}
+		hosts = append(hosts, host)
+	}
+	return strings.Join(hosts, ", ")
+}
+
+// askFirst puts an operation that is not a read to a person, and answers what it asked about.
+func (h *Hub) askFirst(target configTarget, request signals.ConfigureRequest, fresh bool, names ConnectionNames) (ConfigQuestion, error) {
 	question, err := h.question(target, request, fresh)
 	if err != nil {
-		return err
+		return question, err
+	}
+	if request.Delete != nil {
+		question.Stops = h.readersOf(target.op.key, request.Delete.ID, names)
 	}
 	if target.cross != nil {
 		about, receiver := target.cross.about, target.cross.receiver
@@ -182,7 +290,32 @@ func (h *Hub) askFirst(target configTarget, request signals.ConfigureRequest, fr
 			return d.Kind == DetailSubject && d.Name == "provider" && d.Value.Text == about.Plugin
 		})
 	}
-	return h.confirm(target, question)
+	return question, h.confirm(target, question, target.front && h.formSays(target, request, &question))
+}
+
+// readersOf are the connections that read a datasource of a provider's connection: those bound to it, and those bound to every datasource of that connection. One that the
+// names no longer know is named by its ids.
+func (h *Hub) readersOf(provider access.Key, datasource string, names ConnectionNames) []NamedConnection {
+	if h.saved == nil {
+		return nil
+	}
+	set, _ := h.saved.current()
+	var out []NamedConnection
+	for _, binding := range set.bindings {
+		if binding.Provider != provider || (binding.Datasource != datasource && binding.Datasource != "") {
+			continue
+		}
+		reader := NamedConnection{
+			Plugin: binding.Subject.Plugin, PluginName: binding.Subject.Plugin, Connection: binding.Subject.Connection, ConnectionName: binding.Subject.Connection,
+		}
+		if names != nil {
+			if plugin, connection, err := names(binding.Subject); err == nil {
+				reader.PluginName, reader.ConnectionName = plugin, connection
+			}
+		}
+		out = append(out, reader)
+	}
+	return out
 }
 
 // refusedUnrun reports whether a failure says that the operation was refused before anything was done: the SDK answers InvalidArgument for a request that it or the
@@ -202,8 +335,9 @@ func (h *Hub) beginConfig(ctx context.Context, key access.Key, also ...access.Ke
 	case busy(key) || slices.ContainsFunc(also, busy):
 		return nil, &Error{Class: ClassUnavailable, cause: ErrBusy}
 	}
+	gaveUp := ctx.Err
 	ctx, cancel := context.WithCancel(ctx)
-	op := &configOp{key: key, also: also, ctx: ctx, cancel: cancel, retired: false}
+	op := &configOp{key: key, also: also, ctx: ctx, cancel: cancel, gaveUp: gaveUp, retired: false, caller: invocation.Principal{}, setsUp: ""}
 	h.configuring[key] = op
 	for _, held := range also {
 		h.configuring[held] = op
@@ -234,7 +368,7 @@ func (h *Hub) configGone(op *configOp) error {
 }
 
 func (h *Hub) configTarget(op *configOp, caller invocation.Principal, current func() error) (configTarget, error) {
-	target := configTarget{op: op, caller: caller, current: current, provider: nil, settings: nil, cross: nil}
+	target := configTarget{op: op, caller: caller, current: current, provider: nil, settings: nil, cross: nil, front: false}
 	provider, found := h.providers.Provider(op.key.Plugin)
 	if !found || provider == nil {
 		return target, NewError(ClassUnavailable)
@@ -264,12 +398,31 @@ func (h *Hub) mayAnswer(target configTarget) error {
 	return h.configGone(target.op)
 }
 
-// confirm puts the question to a person, and then asks again everything that let it be put: a yes does nothing for a caller, a connection or a plugin that changed while
-// the question stood.
-func (h *Hub) confirm(target configTarget, question ConfigQuestion) error {
+type gaveUpKey struct{}
+
+// GaveUp says whether the caller of the question that ctx is asked with gave up itself, rather than the host having taken the question down.
+func GaveUp(ctx context.Context) bool {
+	if gaveUp, ok := ctx.Value(gaveUpKey{}).(func() error); ok {
+		return gaveUp() != nil
+	}
+	return ctx.Err() != nil
+}
+
+// confirm puts the question to a person, unless their press on the host's own form said it, and then asks again everything that let it be put: a yes does nothing for a caller,
+// a connection or a plugin that changed while the question stood. A host that could ask nobody does nothing that is asked about, whatever said it.
+func (h *Hub) confirm(target configTarget, question ConfigQuestion, said bool) error {
 	verdict := ErrNotConfirmed
-	if h.approver != nil {
-		verdict = h.approver.ApproveConfig(target.op.ctx, question)
+	switch {
+	case h.approver == nil:
+	case said:
+		verdict = nil
+	default:
+		// A question is taken down with the window that asked.
+		ctx, cancel := context.WithCancel(context.WithValue(target.op.ctx, gaveUpKey{}, target.op.gaveUp))
+		defer cancel()
+		defer context.AfterFunc(target.caller.WindowLifetime(), cancel)()
+		question.Session = target.caller.Owner()
+		verdict = h.approver.ApproveConfig(ctx, question)
 	}
 	if err := h.mayAnswer(target); err != nil {
 		return err
@@ -284,6 +437,10 @@ func (h *Hub) confirm(target configTarget, question ConfigQuestion) error {
 	switch {
 	case errors.Is(verdict, ErrQuestionTooLong):
 		return &Error{Class: ClassTooLarge, cause: ErrQuestionTooLong}
+	case errors.Is(verdict, ErrSignInUnread):
+		return &Error{Class: ClassUnavailable, cause: ErrSignInUnread}
+	case errors.Is(verdict, ErrAskedTooSoon):
+		return &Error{Class: ClassDenied, cause: ErrAskedTooSoon}
 	case verdict != nil:
 		return &Error{Class: ClassDenied, cause: ErrNotConfirmed}
 	}
@@ -321,6 +478,15 @@ func (h *Hub) send(target configTarget, request signals.ConfigureRequest) (signa
 	if response.Validate(request) != nil {
 		return none, NewError(ClassFailed)
 	}
+	if response.Settings != nil && !h.lends(target.op.key.Plugin) {
+		// No plugin process is given a lease for one datasource: what it says of trying a sign-in is not believed.
+		form := *response.Settings
+		form.Types = slices.Clone(form.Types)
+		for i := range form.Types {
+			form.Types[i].TriesSignIn = false
+		}
+		response.Settings = &form
+	}
 	h.recordTest(target.op, request.Test, testVerdict(response.Test))
 	if request.Preview != nil {
 		response.Preview = admitPreview(target.op.key, request.Preview, response.Preview, time.Now())
@@ -348,7 +514,8 @@ func ownRequest(asked signals.ConfigureRequest) (signals.ConfigureRequest, bool,
 		}
 		asked.Save = &saved
 	case asked.Test != nil && !asked.Test.ByID():
-		asked.Test = &signals.Datasource{ID: "", Name: asked.Test.Name, Values: asked.Test.Values, CredentialSlot: ""}
+		// The type stays: the form's rules for the values are those of the type, and it names no sign-in by itself.
+		asked.Test = &signals.Datasource{ID: "", Name: asked.Test.Name, Values: asked.Test.Values, CredentialSlot: "", Type: asked.Test.Type}
 	}
 	// The caps are checked before anything is copied.
 	if asked.Validate() != nil {
@@ -386,7 +553,7 @@ func namesCredential(request signals.ConfigureRequest) bool {
 // namedForCredential reports whether a name is one of a credential.
 func namedForCredential(name string) bool {
 	var answer signals.ConfigureResponse
-	answer.Saved = &signals.Datasource{ID: "", Name: "", Values: []signals.SettingValue{{Name: name, Value: ""}}, CredentialSlot: ""}
+	answer.Saved = &signals.Datasource{ID: "", Name: "", Values: []signals.SettingValue{{Name: name, Value: ""}}, CredentialSlot: "", Type: ""}
 	return answer.Redacted().DroppedValues != 0
 }
 
@@ -439,6 +606,6 @@ func betweenWords(r rune) bool {
 // readsAsSecret asks the SDK's own rule, which it applies to a name of an answer.
 func readsAsSecret(text string) bool {
 	var answer signals.ConfigureResponse
-	answer.Saved = &signals.Datasource{ID: "", Name: text, Values: nil, CredentialSlot: ""}
+	answer.Saved = &signals.Datasource{ID: "", Name: text, Values: nil, CredentialSlot: "", Type: ""}
 	return answer.Redacted().DroppedValues != 0
 }

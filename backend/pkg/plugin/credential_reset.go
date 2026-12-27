@@ -220,7 +220,7 @@ func (pm *pluginManager) ResetCredentialStore(ctx context.Context) (CredentialSt
 	b := &pm.credentialBinds
 	stored := b.stored
 	if stored == nil {
-		return CredentialStoreReset{}, &CredentialsUnavailableError{Reason: StoredReasonUnavailable}
+		return CredentialStoreReset{}, &CredentialsUnavailableError{Reason: StoredReasonUnavailable, Advice: ""}
 	}
 	if b.issued != nil {
 		// What is live or owed to be revoked signs in with credentials that the reset erases: it is ended and asked before the reset takes

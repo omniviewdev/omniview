@@ -1,6 +1,6 @@
-import { Button, FormActions, KeyValue, Notice, SectionCard, Sheet, Status, compactAge, useAge, type KeyValueRow } from '@omniviewdev/kit';
+import { Button, FormActions, KeyValue, Notice, SectionCard, Sheet, Status, compactAge, tip, useAge, type KeyValueRow } from '@omniviewdev/kit';
 import { leasesOf, REVOCATIONS_SHOWN, revocationLine, revocationTally, REVOKING, type RevocationFacts, type RevocationNotice, type RevocationTime } from './core/revocations';
-import { stampOf } from './core/text';
+import { localOf, stampOf } from './core/text';
 import type { Row } from './core/types';
 import styles from './CredentialsPage.module.css';
 import type { Revocations } from './store';
@@ -13,7 +13,7 @@ function Moment({ time }: { readonly time: RevocationTime }) {
   const age = useAge(time.at, compactAge);
   return (
     <>
-      <span data-cu-part="revocation-time">{age.startsWith('in ') ? age : `${age} ago`}</span> <span className={styles.muted}>{stampOf(time.at)}</span>
+      <span data-cu-part="revocation-time">{age.startsWith('in ') ? age : `${age} ago`}</span> <span tabIndex={0} data-ov-tip-target="" className={styles.muted} {...tip(stampOf(time.at))}>{localOf(time.at)}</span>
       {time.note === '' ? null : (
         <span className={styles.note} data-cu-part="revocation-cause">
           {time.note}

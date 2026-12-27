@@ -32,6 +32,7 @@ type fakeFamily struct {
 	listener  func()
 	writes    int
 	wipeFails bool
+	wiping    func(context.Context) // runs in each wipe
 	gate      func(pluginID string) bool
 	// running is called with the context of a call of the echo tool.
 	running func(context.Context)
@@ -81,11 +82,14 @@ func (f *fakeFamily) Tools() []toolcatalog.HostTool {
 				ID: fakeWipeID, Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectDestructive, ParamsSchema: closedFixtureSchema(nil),
 				Confirmation: &sdkaction.Confirmation{Title: "Wipe data", Message: "This deletes all saved data.", Label: "Wipe"},
 			},
-			Handler: func(context.Context, json.RawMessage) (toolcatalog.HostResult, error) {
+			Handler: func(ctx context.Context, _ json.RawMessage) (toolcatalog.HostResult, error) {
 				f.mu.Lock()
 				f.writes++
-				failed := f.wipeFails
+				failed, wiping := f.wipeFails, f.wiping
 				f.mu.Unlock()
+				if wiping != nil {
+					wiping(ctx)
+				}
 				if failed {
 					reply, err := toolcatalog.JSONReply(map[string]string{"diagnostic": "could not complete the wipe"})
 					return toolcatalog.HostResult{Reply: reply, Outcome: sdkaction.OutcomeFailed}, err
@@ -306,4 +310,22 @@ func TestTheRelayGivesAHostFamilyTheUsersSwitchesForPlugins(t *testing.T) {
 
 	require.NoError(t, h.service.SetPluginEnabled(h.settingsCtx, "acme", true))
 	require.True(t, gate("acme"))
+}
+
+func TestAWriteOfAHostToolOutlivesItsAgent(t *testing.T) {
+	began, finish := make(chan context.Context, 1), make(chan struct{})
+	family := &fakeFamily{offered: true, wiping: func(ctx context.Context) {
+		began <- ctx
+		<-finish
+	}}
+	h := hostHarness(t, family, nil)
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, fakeWipeName, ToolOverride{Enabled: new(true)}))
+	cut, _ := h.rawConnect(t).call(t, 7, fakeWipeName, `{}`)
+	h.presenter.next(t).decide <- true
+	sent := receiveRelay(t, began)
+	cut()
+	time.Sleep(100 * time.Millisecond)
+	require.NoError(t, sent.Err())
+	close(finish)
+	require.Equal(t, string(sdkaction.OutcomeSucceeded), h.endedRecords(t, 1)[0].Task.State)
 }

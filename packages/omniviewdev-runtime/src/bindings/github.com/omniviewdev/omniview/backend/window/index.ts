@@ -7,6 +7,7 @@ export {
 };
 
 export {
+    DraftsAgreedEvent,
     DragBegin,
     DragBeginEvent,
     DragEndEvent,
@@ -18,6 +19,7 @@ export {
     OpenRequest,
     ReportLaunch,
     SettingsState,
+    UnsavedTab,
     WindowClosedEvent,
     WindowsChangedEvent
 } from "./models.js";

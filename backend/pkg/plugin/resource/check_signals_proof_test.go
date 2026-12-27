@@ -74,6 +74,7 @@ func windowService(t *testing.T, proof resource.SignalProof) *checksdesktop.Serv
 	t.Helper()
 	service, err := checksdesktop.New(checksdesktop.Config{
 		Engine: proof.Host().Engine(), Host: proof.Host(), Settings: noSettings{}, Packs: noPacks{}, Windows: anyWindow{}, Events: checksdesktop.NewEvents(func(string, string) {}),
+		Fixes: windowFixes(t, proof.Host()),
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, service.ServiceShutdown()) })

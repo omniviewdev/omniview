@@ -149,7 +149,7 @@
     color: var(--ov-error-fg);
   }
 
-  .item[data-ov-destructive]:focus {
+  .item[data-ov-destructive]:focus:not([aria-disabled='true']) {
     --_glyph: var(--ov-fg);
 
     color: var(--ov-fg);
@@ -164,7 +164,7 @@
   }
 
   .item[aria-disabled='true']:focus {
-    outline-color: currentcolor;
+    outline-color: var(--ov-focus-ring);
   }
 
   @media (forced-colors: active) {

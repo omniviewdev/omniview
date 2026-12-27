@@ -21,6 +21,8 @@ export type TaskOptions = {
   /** An explicit `createdAt`, for a spelling `at` cannot make (an offset, a stamp that is not one). */
   readonly createdAt?: string;
   readonly source?: ActivityRecordLike['source'];
+  /** Which way it came. Without one: from the process of its plugin, or from the host where it names none. */
+  readonly via?: ActivityRecordLike['via'];
   readonly message?: string;
   readonly progress?: ActivityProgress;
 };
@@ -28,12 +30,14 @@ export type TaskOptions = {
 /** A task record of the host's activity service, running, with no cancellation and nothing read, unless the options say otherwise. */
 export function task(id: string, options: TaskOptions = {}): ActivityRecordLike {
   const { title = `Task ${id}`, state = 'running', cancellation = 'unsupported', severity = 'info', read = false, at = 0, createdAt = stamp(at), source = { pluginID: 'alpha' }, message, progress } = options;
+  const via = 'via' in options ? options.via : (source.pluginID ?? '') === '' ? 'host' : 'process';
   return {
     id,
     kind: 'task',
     severity,
     createdAt,
     source,
+    via,
     presentation: { title, message, progress },
     task: { state, cancellation },
     visibility: { read },

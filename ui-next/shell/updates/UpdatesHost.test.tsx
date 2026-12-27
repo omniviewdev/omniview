@@ -59,7 +59,7 @@ describe('the updates of a shell window', () => {
     act(() => {
       within(bar()).getByRole('button', { name: 'Restart to update' }).click();
     });
-    expect(screen.getByRole('dialog', { name: 'Software update' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Software update' })).toBeInTheDocument();
   });
 
   it('says in the status bar that the plugins are being updated once the dialog is closed, and opens it again', async () => {

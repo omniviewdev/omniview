@@ -85,7 +85,7 @@ func (r *Registry) snoozeIf(id identity, until time.Time, tied bool, asked func(
 			return false
 		}
 		r.taken = max(r.taken+1, now.UnixNano())
-		plugin, connection := ownerOf(&it.said, id.source)
+		plugin, connection := ownerOf(it.said, id.source)
 		held := snooze{until: until.Round(0), fingerprint: "", tied: tied, plugin: plugin, connection: connection, taken: r.taken}
 		held.fingerprint = held.against(it.marks)
 		r.snoozes[id] = held
@@ -99,6 +99,15 @@ func (r *Registry) snoozeIf(id identity, until time.Time, tied bool, asked func(
 		return refused
 	}
 	return err
+}
+
+// SnoozeOf is until when the record of source and key is snoozed: the zero time for one that ends when the record says
+// something else.
+func (r *Registry) SnoozeOf(source Source, key string) (time.Time, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	held, ok := r.snoozes[identity{source, key}]
+	return held.until, ok
 }
 
 // trim drops the oldest snoozes past the bound. mu is held.

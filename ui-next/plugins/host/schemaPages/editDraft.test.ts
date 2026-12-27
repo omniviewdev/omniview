@@ -1,6 +1,6 @@
 import { jsonToValue, valueToJSON, type Value } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it } from 'vitest';
-import { changedPointers, DRAFT_TEXT_LIMIT, editsOf, parseYaml, rebase, yamlTextOf, type Kept } from './editDraft';
+import { DRAFT_TEXT_LIMIT, editsOf, holdsComment, markersOf, parseYaml, rebase, shownPath, yamlTextOf, type Kept } from './editDraft';
 
 const value = (json: unknown): Value => jsonToValue(json);
 const parsed = (text: string): Value => {
@@ -139,11 +139,26 @@ describe('a rebase onto the latest record', () => {
     const { document } = rebase(base, base, typed(base, 'config:\n  __proto__: one\n  constructor: two\n'), new Map());
     expect(document.kind === 'map' && document.value.config?.kind === 'map' && Object.keys(document.value.config.value)).toEqual(['__proto__', 'constructor']);
   });
+});
 
-  it('names what changed underneath by its places, never its values, and counts past the most it names', () => {
-    const before = value(Object.fromEntries(Array.from({ length: 12 }, (_, at) => [`f${String(at)}`, 'old'])));
-    const after = value(Object.fromEntries(Array.from({ length: 12 }, (_, at) => [`f${String(at)}`, 'new'])));
-    const changed = changedPointers(before, after, 3);
-    expect(changed).toEqual({ pointers: ['/f0', '/f1', '/f2'], more: 9 });
-  });
+it('shows a path as its names, one after the other', () => {
+  expect(shownPath('/spec/ports/0/a~1b~0c')).toBe('spec › ports › 0 › a/b~c');
+});
+
+it.each([
+  ['# top\na: 1\n', true],
+  ['a: 1 # why\n', true],
+  ['a: "# not one"\n', false],
+  ['run: |\n  #!/bin/sh\n  # in the script\nb: 1\n', false],
+  ['a: 1\n', false],
+])('tells a comment from a # in a text: %j', (text, holds) => {
+  expect(holdsComment(text)).toBe(holds);
+});
+
+it('marks the line a refusal names, and none where the text holds no such place', () => {
+  const text = 'spec:\n  replicas: -1\n  ports:\n    - port: 0\n';
+  expect(markersOf(text, 'spec.replicas: must be 0 or more', [])).toEqual([{ startLineNumber: 2, startColumn: 13, severity: 'error', message: 'spec.replicas: must be 0 or more' }]);
+  expect(markersOf(text, 'spec.ports[0].port: too small', [])?.[0]?.startLineNumber).toBe(4);
+  expect(markersOf(text, 'spec.paused: not here', [])).toBeUndefined();
+  expect(markersOf(text, 'The cluster did not answer.', [])).toBeUndefined();
 });

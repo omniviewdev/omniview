@@ -13,6 +13,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
@@ -30,10 +31,15 @@ const (
 	laneRetry          = "retry"
 	laneDelete         = "delete"
 	laneDeleteWithdraw = "delete-withdraw"
-	laneDeleteCurrent  = "delete-current"
 	laneApply          = "apply"
 	laneCommand        = "command"
 	laneHost           = "host"
+	// lanePlan is the run of an action that accepts chosen objects ([Hub.RunPlanned]).
+	lanePlan = "plan"
+	// lanePlanStop stops a press of the plan lane, named by its token, while that call goes on to be answered.
+	lanePlanStop = "plan-stop"
+	// planActionField is the plan lane's name of the action.
+	planActionField = "action"
 	// laneChosen is a unary run whose input the host completes from the object the person chose ([Chosen]).
 	laneChosen = "chosen"
 	// laneRunWithdraw withdraws a page's apply that the person has not yet approved.
@@ -45,7 +51,7 @@ const (
 // Leave room for JSON escaping without using the general resource message limit.
 const maxEncodedCommandBytes = 128 << 10
 
-// Delete control lanes carry a token and, for liveness, a challenge.
+// Delete control lanes carry a token.
 const maxEncodedDeleteControlBytes = 512
 
 type wailsController interface {
@@ -62,11 +68,14 @@ type wailsController interface {
 	RetryAction(context.Context, string, RetryRequest) (sdkactivity.Record, error)
 	RunDeleteBatch(context.Context, string, DeleteBatchRequest) (DeleteBatchResult, error)
 	RunApply(context.Context, string, ApplyRequest) (sdkactivity.Record, error)
+	// RunPlanned runs an action that accepts chosen objects: see [Hub.RunPlanned].
+	RunPlanned(context.Context, string, resourcev2.ActionRequest) (PlannedOutcome, error)
 	WithdrawDelete(context.Context, string, string) (bool, error)
 	WithdrawPageApply(context.Context, string, ApplyRequest, string) (bool, error)
 	ConfirmExtensionCommand(context.Context, invocation.AuthenticatedWindows, CommandResolver, string, CommandRequest) (bool, error)
 	AttachStreamAction(context.Context, string) (ActionSnapshot, error)
 	CancelStreamAction(context.Context, string) error
+	ForgetReads(invocation.Principal)
 }
 
 // CatalogRoute selects an action catalog. An empty connection selects the
@@ -101,6 +110,35 @@ type RunResult struct {
 	Delete *DeleteBatchResult  `json:"delete,omitempty"`
 	// ActivityID is the record of a page's run that was answered while it goes on, and empty for every other run.
 	ActivityID string `json:"activityId,omitempty"`
+	// Question is what the window asks the person before this run: nothing has run and nothing is recorded ([Service.RunApproved]).
+	Question *Question `json:"question,omitempty"`
+	// Message is what the host says of a run on chosen objects beside its record, or where it made none.
+	Message string `json:"message,omitempty"`
+	// Sent says what became of each object that a run on chosen objects sent a write for: what a person who stopped it is shown.
+	Sent []string `json:"sent,omitempty"`
+}
+
+// Question is what the window asks the person in its own dialog before a change that needs their yes.
+type Question struct {
+	// ID is what [Service.RunApproved] is sent back with: the yes is good for what was asked, once.
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	// Message is at most one line.
+	Message string `json:"message,omitempty"`
+	// Label is the verb of the button.
+	Label string `json:"label"`
+	// Destructive says that data is lost: the dialog starts on Cancel.
+	Destructive bool `json:"destructive,omitempty"`
+	// TypedName is what the person types before the verb works; empty where nothing is typed.
+	TypedName string `json:"typedName,omitempty"`
+	// Apart says that the question is asked in a window of the host's and there is nothing here to draw: the caller takes away what it drew itself and sends the yes with [Question.ID] at once.
+	Apart bool `json:"apart,omitempty"`
+	// Dependents is one quiet line of what else it takes with it, where the host knows.
+	Dependents string `json:"dependents,omitempty"`
+	// Given is what the action is given that the title does not say: quiet rows, for values the person did not enter.
+	Given []access.Given `json:"given,omitempty"`
+	// Warning is one line on what is not known of what a yes would do: that an object's record was not read. A yes given before it was shown does not stand.
+	Warning string `json:"warning,omitempty"`
 }
 
 // Service binds the resource action pipeline to authenticated Wails callers.
@@ -110,6 +148,8 @@ type Service struct {
 	commandResolver CommandResolver
 	hostCatalog     *HostCatalog
 	pageRuns        pageRunQuota
+	asked           askedQuestions
+	planStops       planStops
 }
 
 func NewService(controller wailsController, windows invocation.AuthenticatedWindows, commandResolver CommandResolver, hostCatalog *HostCatalog) *Service {
@@ -290,15 +330,68 @@ func (s *Service) ListHost(ctx context.Context) (string, error) {
 
 // Run decodes the existing request envelope for the selected lane.
 func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunResult, error) {
+	return s.serve(ctx, pluginID, lane, encoded, false, nil)
+}
+
+// RunAsking is [Service.Run] from a window that draws a [Question]: where the person's yes is needed it may be answered with one, and then nothing has run. A caller of Run is never answered with a question: it
+// is asked in a window of the host's, so a window that draws none is never left with a change that silently did not happen.
+func (s *Service) RunAsking(ctx context.Context, pluginID, lane, encoded string) (RunResult, error) {
+	return s.serve(ctx, pluginID, lane, encoded, true, nil)
+}
+
+// serve runs a call of a lane. asking says that the caller draws a question; approval is nil for a call with no yes, else the id of the question the person answered, empty for a form's button.
+func (s *Service) serve(ctx context.Context, pluginID, lane, encoded string, asking bool, approval *string) (RunResult, error) {
 	ctx, scope, err := s.admit(ctx)
 	if err != nil {
 		// A call that is not admitted never reached the hub. A page reads that as a refusal before dispatch.
-		return RunResult{}, classifyRunError(err, lane == laneDelete || lane == laneApply || lane == laneRun || lane == laneRead || lane == laneHost)
+		return RunResult{}, classifyRunError(err, lane == laneDelete || lane == laneApply || lane == laneRun || lane == laneFront || lane == laneRead || lane == laneHost ||
+			lane == laneTracked || lane == laneBulk || lane == laneRetry || lane == lanePlan)
 	}
+	ctx, done := FollowCaller(ctx)
+	defer done()
+	// The dialog and its yes are a window of the host's: a page served to a browser is asked in the host's own window, as before.
+	if !asking || !s.windows.HostWindow(scope.Principal()) {
+		return s.dispatch(ctx, scope, pluginID, lane, encoded)
+	}
+	var before *askedQuestion
+	if approval != nil {
+		if *approval != "" {
+			ctx = context.WithValue(ctx, resentKey{}, true)
+		}
+		if *approval == "" {
+			ctx = withApproval(ctx)
+		} else if asked, ok := s.asked.take(scope.Principal(), *approval, pluginID, lane, encoded); ok && asked.apart {
+			// What the window was told is asked apart is no yes.
+			ctx = context.WithValue(ctx, apartKey{}, true)
+		} else if ok {
+			before = &asked
+			ctx = context.WithValue(withApproval(ctx), approvedDigestKey{}, asked.digest)
+			ctx = context.WithValue(ctx, shownEvidenceKey{}, asked.shown)
+			ctx = context.WithValue(ctx, askedStampKey{}, asked.stamp)
+		}
+		// A spent, expired, unknown or changed question is no yes: the run is judged again and asked again.
+	}
+	slot := &questionSlot{question: nil, digest: "", shown: nil, stamp: "", apart: false}
+	result, err := s.dispatch(context.WithValue(ctx, questionSlotKey{}, slot), scope, pluginID, lane, encoded)
+	if slot.question != nil {
+		if before != nil && (before.digest != slot.digest || before.stamp != slot.stamp) {
+			slot.question.Warning = strings.TrimSuffix(whyAskedAgain(before.digest == slot.digest, before.stamp, slot.stamp)+". "+slot.question.Warning, ". ")
+		}
+		slot.question.ID = s.asked.add(scope.Principal(), pluginID, lane, encoded, slot)
+		return RunResult{Value: nil, Handle: "", Record: nil, Delete: nil, ActivityID: "", Question: slot.question, Message: "", Sent: nil}, nil
+	}
+	return result, err
+}
+
+func (s *Service) dispatch(ctx context.Context, scope *invocation.Scope, pluginID, lane, encoded string) (RunResult, error) {
 	switch lane {
+	case lanePlan:
+		return s.runPlanned(ctx, scope.Principal(), pluginID, encoded)
+	case lanePlanStop:
+		return s.stopPlanned(ctx, scope.Principal(), pluginID, encoded)
 	case laneUnary, laneStream, laneChosen:
 		return s.runAction(ctx, scope.Principal(), pluginID, lane, encoded)
-	case laneRun, laneRead:
+	case laneFront, laneRun, laneRead:
 		return s.runPageLane(ctx, scope.Principal(), pluginID, lane, encoded)
 	case laneRunWithdraw:
 		return s.runPageWithdraw(ctx, scope.Principal(), pluginID, encoded)
@@ -312,8 +405,6 @@ func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunR
 		return s.runDelete(ctx, pluginID, encoded)
 	case laneDeleteWithdraw:
 		return s.runDeleteWithdraw(ctx, pluginID, encoded)
-	case laneDeleteCurrent:
-		return s.runDeleteCurrent(ctx, pluginID, encoded)
 	case laneApply:
 		return s.runApply(ctx, scope.Principal(), pluginID, encoded)
 	case laneCommand:
@@ -325,9 +416,15 @@ func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunR
 	}
 }
 
+// RunApproved is [Service.Run] with the person's yes: the button of a form, the verb of the window's dialog (question is that [Question.ID]; empty for a form), or, for a page's call, that the page is on screen in
+// the focused window. Only an authenticated window may call it, as Run.
+func (s *Service) RunApproved(ctx context.Context, pluginID, lane, encoded, question string) (RunResult, error) {
+	return s.serve(ctx, pluginID, lane, encoded, true, &question)
+}
+
 // withPluginFields adds the provider's field map to the refusal of a plugin's own action ([apperror.WithFields]). It is asked for
-// by Preview, a finite run of a window and a page's run, and nowhere else: they answer the person who gave the input. An action of
-// the host (the apply) answers with the host's sentence only.
+// by Preview, a finite run of a window, a page's run and a run on chosen objects, and nowhere else: they answer the person who
+// gave the input. An action of the host (the apply) answers with the host's sentence only.
 func withPluginFields(action string, err error) error {
 	if inHostNamespace(action) {
 		return err
@@ -439,13 +536,13 @@ func (s *Service) runAction(ctx context.Context, caller invocation.Principal, pl
 	}
 	if lane == laneStream {
 		handle, err := s.controller.StreamAction(ctx, pluginID, request)
-		return RunResult{Value: nil, Handle: handle, Record: nil, Delete: nil, ActivityID: ""}, err
+		return RunResult{Value: nil, Handle: handle, Record: nil, Delete: nil, ActivityID: "", Question: nil, Message: "", Sent: nil}, err
 	}
 	value, err := s.controller.Action(ctx, pluginID, request)
 	if err != nil {
 		return RunResult{}, withPluginFields(request.Action, err)
 	}
-	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil, ActivityID: ""}, nil
+	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil, ActivityID: "", Question: nil, Message: "", Sent: nil}, nil
 }
 
 const (
@@ -503,22 +600,16 @@ func (s *Service) runTracked(ctx context.Context, caller invocation.Principal, p
 		{name: actionCatalogTokenField, destination: &token, optional: true},
 		{name: "chosen", destination: &chosen, optional: true},
 	}); err != nil {
-		return RunResult{}, err
+		return RunResult{}, classifyRunError(err, true)
 	}
 	if input.PluginID != pluginID {
-		return RunResult{}, invalidRun("The tracked action plugin does not match the route.")
+		return RunResult{}, classifyRunError(invalidRun("The tracked action plugin does not match the route."), true)
 	}
 	ctx, err := s.borrowedRun(ctx, caller, &input.Request, chosen)
 	if err != nil {
-		return RunResult{}, err
-	}
-	record, err := s.controller.StartResourceAction(s.withCatalogReset(ctx, caller, token), input)
-	// A run is recorded before anything of it is sent: a filled one that was refused with no record sent nothing, and its
-	// window says why only of such a refusal.
-	if chosen != nil && record.ID == "" {
 		return RunResult{}, classifyRunError(err, true)
 	}
-	return recordRun(record, err)
+	return admittedRun(s.controller.StartResourceAction(s.withCatalogReset(ctx, caller, token), input))
 }
 
 func (s *Service) runBulk(ctx context.Context, caller invocation.Principal, pluginID, encoded string) (RunResult, error) {
@@ -528,9 +619,9 @@ func (s *Service) runBulk(ctx context.Context, caller invocation.Principal, plug
 		{name: "requests", destination: &input.Requests, optional: false},
 		{name: actionCatalogTokenField, destination: &token, optional: true},
 	}); err != nil {
-		return RunResult{}, err
+		return RunResult{}, classifyRunError(err, true)
 	}
-	return recordRun(s.controller.RunBulk(s.withCatalogReset(ctx, caller, token), pluginID, input))
+	return admittedRun(s.controller.RunBulk(s.withCatalogReset(ctx, caller, token), pluginID, input))
 }
 
 func (s *Service) runRetry(ctx context.Context, caller invocation.Principal, pluginID, encoded string) (RunResult, error) {
@@ -541,9 +632,9 @@ func (s *Service) runRetry(ctx context.Context, caller invocation.Principal, plu
 		{name: "retryOf", destination: &input.RetryOf, optional: false},
 		{name: actionCatalogTokenField, destination: &token, optional: true},
 	}); err != nil {
-		return RunResult{}, err
+		return RunResult{}, classifyRunError(err, true)
 	}
-	return recordRun(s.controller.RetryAction(s.withCatalogReset(ctx, caller, token), pluginID, input))
+	return admittedRun(s.controller.RetryAction(s.withCatalogReset(ctx, caller, token), pluginID, input))
 }
 
 func (s *Service) runDelete(ctx context.Context, pluginID, encoded string) (RunResult, error) {
@@ -555,12 +646,12 @@ func (s *Service) runDelete(ctx context.Context, pluginID, encoded string) (RunR
 	}); err != nil {
 		return RunResult{}, classifyRunError(err, true)
 	}
-	result, err := s.controller.RunDeleteBatch(context.WithValue(ctx, wailsDeleteOriginKey{}, struct{}{}), pluginID, input)
+	result, err := s.controller.RunDeleteBatch(ctx, pluginID, input)
 	err = classifyRunError(err, false)
 	if result.Record.ID == "" {
 		return RunResult{}, err
 	}
-	return RunResult{Value: nil, Handle: "", Record: nil, Delete: &result, ActivityID: ""}, err
+	return RunResult{Value: nil, Handle: "", Record: nil, Delete: &result, ActivityID: "", Question: nil, Message: "", Sent: nil}, err
 }
 
 // runApply decodes `{route, reference, input}` strictly: no origin, context or operation id. The decode is bounded before allocation, and the object
@@ -590,6 +681,79 @@ func (s *Service) requireHostWindow(ctx context.Context, caller invocation.Princ
 	return classifyRunError(finishRunDecode(ctx, applyOperation, "", err), true)
 }
 
+// runPlanned takes the owner's connection, the action as it was offered with its input, what was chosen, and the token
+// that stops the press. The yes is the host's own question about the plan: a form's button or a window's dialog is none.
+func (s *Service) runPlanned(ctx context.Context, caller invocation.Principal, pluginID, encoded string) (RunResult, error) {
+	if err := s.requireHostWindow(ctx, caller); err != nil {
+		return RunResult{}, err
+	}
+	var request resourcev2.ActionRequest
+	var token string
+	if err := decodeRunObject(ctx, planOperation, pluginID, lanePlan, encoded, runObject{
+		{name: "token", destination: &token, optional: false},
+		{name: "route", destination: &request.Route, optional: false},
+		{name: planActionField, destination: &request.Action, optional: false},
+		{name: "input", destination: &request.Input, optional: false},
+		{name: "chosen", destination: &request.Chosen, optional: false},
+		{name: "expectedDescriptor", destination: &request.ExpectedDescriptor, optional: false},
+	}); err != nil {
+		return RunResult{}, classifyRunError(err, true)
+	}
+	key, err := planStopKeyOf(caller, pluginID, token)
+	if err != nil {
+		return RunResult{}, classifyRunError(apperror.ForResource(err, uuid.NewString()), true)
+	}
+	run, stop, done := stoppable(ctx)
+	defer done()
+	release, err := s.planStops.begin(key, stop)
+	if err != nil {
+		return RunResult{}, classifyRunError(apperror.ForResource(err, uuid.NewString()), true)
+	}
+	defer release()
+	// A stop that came before its press: nobody is asked anything, not even the plugin.
+	if errors.Is(context.Cause(windowOf(run)), errPlanStopped) {
+		return RunResult{Value: nil, Handle: "", Record: nil, Delete: nil, ActivityID: "", Question: nil, Message: "", Sent: nil}, nil
+	}
+	outcome, err := s.controller.RunPlanned(s.withPlanProgress(run, caller, token), pluginID, request)
+	if err != nil {
+		// A press that its person stopped and that sent nothing is over: there is no failure to tell of.
+		if len(outcome.Sent) == 0 && errors.Is(context.Cause(windowOf(run)), errPlanStopped) {
+			return RunResult{Value: nil, Handle: "", Record: nil, Delete: nil, ActivityID: "", Question: nil, Message: "", Sent: nil}, nil
+		}
+		return RunResult{}, withPluginFields(request.Action, err)
+	}
+	var result RunResult
+	if outcome.Record != nil {
+		if result, err = recordRun(*outcome.Record, nil); err != nil {
+			return RunResult{}, err
+		}
+	}
+	result.Message, result.Sent = outcome.Message, outcome.Sent
+	return result, nil
+}
+
+// stopPlanned stops a press of the calling window, which is answered in its own call.
+func (s *Service) stopPlanned(ctx context.Context, caller invocation.Principal, pluginID, encoded string) (RunResult, error) {
+	const operation = "resource.Action.Stop"
+	if err := s.requireHostWindow(ctx, caller); err != nil {
+		return RunResult{}, err
+	}
+	var token string
+	if err := decodeRunObject(ctx, operation, pluginID, lanePlanStop, encoded, runObject{
+		{name: "token", destination: &token, optional: false},
+	}); err != nil {
+		return RunResult{}, classifyRunError(err, true)
+	}
+	key, err := planStopKeyOf(caller, pluginID, token)
+	if err == nil {
+		err = s.planStops.stop(key)
+	}
+	if err != nil {
+		return RunResult{}, classifyRunError(apperror.ForResource(err, uuid.NewString()), true)
+	}
+	return boolRunResult(true), nil
+}
+
 func (s *Service) runDeleteWithdraw(ctx context.Context, pluginID, encoded string) (RunResult, error) {
 	const operation = "resource.DeleteBatch.Withdraw"
 	if len(encoded) > maxEncodedDeleteControlBytes {
@@ -607,36 +771,6 @@ func (s *Service) runDeleteWithdraw(ctx context.Context, pluginID, encoded strin
 		return RunResult{}, classifyRunError(err, false)
 	}
 	return boolRunResult(matched), nil
-}
-
-func (s *Service) runDeleteCurrent(ctx context.Context, pluginID, encoded string) (RunResult, error) {
-	if len(encoded) > maxEncodedDeleteControlBytes {
-		err := apperror.ForResource(resourcev2.NewError("RESOURCE_LIMIT", "Encoded delete liveness JSON exceeds byte limit."), uuid.NewString())
-		return RunResult{}, finishRunDecode(ctx, deleteCurrentOperation, pluginID, err)
-	}
-	var token, challenge string
-	if err := decodeRunObject(ctx, deleteCurrentOperation, pluginID, laneDeleteCurrent, encoded, runObject{
-		{name: "token", destination: &token, optional: false},
-		{name: "challenge", destination: &challenge, optional: false},
-	}); err != nil {
-		return RunResult{}, err
-	}
-	// The native controller promotes this private Hub method without making
-	// origin liveness part of the exported resource controller API.
-	controller, ok := s.controller.(interface {
-		deleteCurrent(context.Context, string, string, string) (string, error)
-	})
-	if !ok {
-		return RunResult{}, classifyRunError(unavailableAction(), false)
-	}
-	current, err := controller.deleteCurrent(ctx, pluginID, token, challenge)
-	if err != nil {
-		return RunResult{}, classifyRunError(err, false)
-	}
-	value := resourcev2.Value{
-		Kind: "string", Bool: false, String: current, Int: "", Uint: "", Double: 0, Timestamp: "", List: nil, Map: nil,
-	}
-	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil, ActivityID: ""}, nil
 }
 
 func (s *Service) runCommand(ctx context.Context, pluginID, encoded string) (RunResult, error) {
@@ -681,7 +815,13 @@ func boolRunResult(flag bool) RunResult {
 	value := resourcev2.Value{
 		Kind: "bool", Bool: flag, String: "", Int: "", Uint: "", Double: 0, Timestamp: "", List: nil, Map: nil,
 	}
-	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil, ActivityID: ""}
+	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil, ActivityID: "", Question: nil, Message: "", Sent: nil}
+}
+
+// admittedRun is the answer to a write that is answered at its admission, before anything is sent: a failure it returns is of a run that sent nothing,
+// and says so. The window takes one without that word for an answer lost on its way, after which the write may have been made.
+func admittedRun(record sdkactivity.Record, err error) (RunResult, error) {
+	return recordRun(record, classifyRunError(err, true))
 }
 
 func recordRun(record sdkactivity.Record, err error) (RunResult, error) {
@@ -689,7 +829,7 @@ func recordRun(record sdkactivity.Record, err error) (RunResult, error) {
 	if record.ID == "" {
 		return RunResult{}, err
 	}
-	return RunResult{Value: nil, Handle: "", Record: &record, Delete: nil, ActivityID: ""}, err
+	return RunResult{Value: nil, Handle: "", Record: &record, Delete: nil, ActivityID: "", Question: nil, Message: "", Sent: nil}, err
 }
 
 func classifyRunError(err error, notDispatched bool) error {
@@ -783,6 +923,16 @@ func (s *Service) Attach(ctx context.Context, id string) (ActionSnapshot, error)
 		return ActionSnapshot{}, err
 	}
 	return s.controller.AttachStreamAction(ctx, id)
+}
+
+// ForgetPageReads drops the yeses that the window's pages hold for reads (read_yes.go): a tab of it closed, or one moved elsewhere.
+func (s *Service) ForgetPageReads(ctx context.Context) error {
+	_, scope, err := s.admit(ctx)
+	if err != nil {
+		return err
+	}
+	s.controller.ForgetReads(scope.Principal())
+	return nil
 }
 
 // Cancel applies the pipeline's cancellation policy to an owned stream.

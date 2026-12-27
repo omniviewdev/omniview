@@ -1,6 +1,7 @@
 package registry
 
 import (
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -59,6 +60,11 @@ type AvailablePlugin struct {
 	LatestReleaseAt string   `json:"latest_release_at,omitempty"`
 	UpdateAvail     bool     `json:"update_available"`
 
+	// GroupNames, OfferedUntil and Unavailable are set only for a plugin shared with the person.
+	GroupNames   []string `json:"group_names,omitempty"`
+	OfferedUntil string   `json:"offered_until,omitempty"`
+	Unavailable  string   `json:"unavailable,omitempty"`
+
 	// Capabilities are declarations of the latest compatible release. Nil means unrecorded.
 	Capabilities *[]string     `json:"capabilities"`
 	ThemeSummary *ThemeSummary `json:"theme_summary,omitempty"`
@@ -80,8 +86,13 @@ type VersionInfo struct {
 	DiscoverySupported  bool      `json:"discovery_supported"`
 	ArtifactSize        int64     `json:"artifact_size"`
 	ArtifactChecksum    string    `json:"artifact_checksum"`
-	PlatformAvailable   *bool     `json:"platform_available,omitempty"`
-	RegistrySource      string    `json:"registry_source"`
+	// NoVersionYet is set where the release is of the plugin format before this host's, so that no earlier one fits either: it is what a page says of the
+	// plugin, and CompatibilityReason why.
+	NoVersionYet      string `json:"no_version_yet,omitempty"`
+	PlatformAvailable *bool  `json:"platform_available,omitempty"`
+	RegistrySource    string `json:"registry_source"`
+	// TestNotes says what the testers of a shared build should try.
+	TestNotes string `json:"test_notes,omitempty"`
 }
 
 // Review represents a plugin review for the frontend.
@@ -114,8 +125,9 @@ type Client struct {
 	inner              *regclient.Client
 	httpClient         *http.Client
 	readToken          func(context.Context) (string, error)
-	baseURL            string // tracks the current API URL so we can detect changes
-	source             string // opaque identity of the current client, not the configured URL
+	replaceToken       func(ctx context.Context, refused string) (string, error) // Optional.
+	baseURL            string                                                    // tracks the current API URL so we can detect changes
+	source             string                                                    // opaque identity of the current client, not the configured URL
 	keySetting         string
 	invalidKey         bool
 	logger             logging.Logger
@@ -136,6 +148,37 @@ func NewPrivateClient(baseURL, key string, readToken func(context.Context) (stri
 	c.readToken = readToken
 	c.configureLocked(baseURL, key)
 	return c
+}
+
+// NewSessionClient is a private client of a registry whose tokens are short-lived. replaceToken is asked once for another
+// token when one is refused; it returns the same one when that would not help. The packages are signed with Omniview's keys.
+func NewSessionClient(
+	baseURL string, readToken func(context.Context) (string, error), replaceToken func(ctx context.Context, refused string) (string, error),
+) *Client {
+	c := new(Client)
+	c.readToken, c.replaceToken = readToken, replaceToken
+	c.configureLocked(baseURL, "")
+	return c
+}
+
+// Username returns the name of the person that the client's token belongs to.
+func (c *Client) Username(ctx context.Context) (string, error) {
+	const maxBytes = 16 << 10
+	client, base, _ := c.httpSnapshot()
+	me, err := readRegistry[struct {
+		Username string `json:"username"`
+	}](ctx, client, base+"/v1/me", maxBytes)
+	return me.Data.Username, err
+}
+
+// ReadTokenAhead reads the token of a private registry under ctx alone, before a request is made. A keyring may ask a person
+// for it, and the time that a request is given must not be running while they answer. A client with no token reads nothing.
+func (c *Client) ReadTokenAhead(ctx context.Context) error {
+	if c.readToken == nil {
+		return nil
+	}
+	_, err := c.readToken(ctx)
+	return err
 }
 
 // WithHostReleaseChannel records the host release channel for plugin selection.
@@ -353,10 +396,11 @@ func (t *compatibilityTransport) roundTrip(req *http.Request) (*http.Response, e
 		return t.next.RoundTrip(req)
 	}
 	clone := req.Clone(req.Context())
+	token := ""
 	if t.owner != nil && t.owner.readToken != nil &&
 		strings.HasPrefix(path.Clean(req.URL.Path), strings.TrimSuffix(t.base.Path, "/")+"/v1/") {
-		token, err := t.owner.readToken(req.Context())
-		if err != nil {
+		var err error
+		if token, err = t.owner.readToken(req.Context()); err != nil {
 			return nil, err
 		}
 		// Clone the request so net/http cannot forward this Authorization
@@ -375,6 +419,9 @@ func (t *compatibilityTransport) roundTrip(req *http.Request) (*http.Response, e
 	}
 	clone.URL.RawQuery = query.Encode()
 	resp, err := t.next.RoundTrip(clone)
+	if err == nil && token != "" && resp.StatusCode == http.StatusUnauthorized {
+		resp, err = t.retryRefused(clone, resp, token)
+	}
 	if err == nil && t.owner != nil && t.owner.readToken != nil {
 		// Don't let an authenticated endpoint's error body disclose credentials
 		// through runtime errors. Only the HTTP status is needed for failures.
@@ -393,6 +440,29 @@ func (t *compatibilityTransport) roundTrip(req *http.Request) (*http.Response, e
 	return resp, err
 }
 
+// retryRefused sends a request again with another token, where the client can get one.
+func (t *compatibilityTransport) retryRefused(req *http.Request, refused *http.Response, token string) (*http.Response, error) {
+	if t.owner.replaceToken == nil || (req.Body != nil && req.Body != http.NoBody && req.GetBody == nil) {
+		return refused, nil
+	}
+	next, err := t.owner.replaceToken(req.Context(), token)
+	if err == nil && next == token {
+		return refused, nil
+	}
+	refused.Body.Close()
+	if err != nil {
+		return nil, err
+	}
+	again := req.Clone(req.Context())
+	if req.GetBody != nil {
+		if again.Body, err = req.GetBody(); err != nil {
+			return nil, err
+		}
+	}
+	again.Header.Set("Authorization", "Bearer "+next)
+	return t.next.RoundTrip(again)
+}
+
 const (
 	// pluginsPageSize is the page size used when listing or searching plugins and versions.
 	pluginsPageSize = 50
@@ -407,6 +477,10 @@ func toAvailablePlugin(p regclient.Plugin, nightly bool) AvailablePlugin {
 	publishedAt := ""
 	if p.LatestReleaseAt != nil {
 		publishedAt = p.LatestReleaseAt.UTC().Format(time.RFC3339Nano)
+	}
+	offeredUntil := ""
+	if p.OfferedUntil != nil {
+		offeredUntil = p.OfferedUntil.UTC().Format(time.RFC3339)
 	}
 	var declarations *[]string
 	if v := p.Version; v != nil && v.Version == p.LatestVersion && v.Capabilities != nil &&
@@ -436,6 +510,9 @@ func toAvailablePlugin(p regclient.Plugin, nightly bool) AvailablePlugin {
 		Installed:       false,
 		InstalledVer:    "",
 		UpdateAvail:     false,
+		GroupNames:      p.GroupNames,
+		OfferedUntil:    offeredUntil,
+		Unavailable:     string(p.Unavailable),
 		Capabilities:    declarations,
 	}
 }
@@ -450,6 +527,20 @@ func (c *Client) ListPlugins(ctx context.Context) (plugins []AvailablePlugin, er
 		span.SetAttributes(attribute.Int("count", len(plugins)))
 		endSpan(span, err)
 	}()
+	plugins, _, err = c.fetchAllPlugins(ctx, catalogQuery())
+	return plugins, err
+}
+
+// ListSharedPlugins is ListPlugins for the registry of plugins shared with a person. signInRequired means that a member of
+// a publisher would see more after signing in again.
+//
+//nolint:nonamedreturns // Deferred telemetry records the result count and error.
+func (c *Client) ListSharedPlugins(ctx context.Context) (plugins []AvailablePlugin, signInRequired bool, err error) {
+	ctx, span := startSpan(ctx, "registry.ListSharedPlugins")
+	defer func() {
+		span.SetAttributes(attribute.Int("count", len(plugins)))
+		endSpan(span, err)
+	}()
 	return c.fetchAllPlugins(ctx, catalogQuery())
 }
 
@@ -458,7 +549,7 @@ func catalogQuery() url.Values {
 }
 
 // fetchAllPlugins walks through all pages and decodes the registry's theme summary extension.
-func (c *Client) fetchAllPlugins(ctx context.Context, query url.Values) ([]AvailablePlugin, error) {
+func (c *Client) fetchAllPlugins(ctx context.Context, query url.Values) ([]AvailablePlugin, bool, error) {
 	const maxCatalogPageBytes = 16 << 20
 	client, base, _ := c.httpSnapshot()
 	nightly := c.HostReleaseChannel() == "nightly"
@@ -468,7 +559,11 @@ func (c *Client) fetchAllPlugins(ctx context.Context, query url.Values) ([]Avail
 		result, err := readRegistry[[]catalogListing](ctx, client, base+"/v1/plugins?"+query.Encode(), maxCatalogPageBytes)
 		if err != nil {
 			c.warn(ctx, "registry list page failed", "page", page, "errorClass", telemetryutil.ErrorClass(err))
-			return nil, fmt.Errorf("listing plugins (page %d): %w", page, err)
+			return nil, false, fmt.Errorf("listing plugins (page %d): %w", page, err)
+		}
+		if c.replaceToken != nil && result.Data == nil {
+			// An empty list says that nothing is shared any more, so it has to be one.
+			return nil, false, errors.New("the registry answered no list")
 		}
 		trace.SpanFromContext(ctx).AddEvent("page",
 			trace.WithAttributes(attribute.Int("page", page), attribute.Int("items", len(result.Data))))
@@ -483,7 +578,7 @@ func (c *Client) fetchAllPlugins(ctx context.Context, query url.Values) ([]Avail
 		}
 
 		if result.Pagination == nil || page >= int(result.Pagination.TotalPages) {
-			return all, nil
+			return all, result.SignInRequired, nil
 		}
 	}
 }
@@ -513,7 +608,8 @@ func (c *Client) SearchPlugins(
 		options.Set("order_field", sort)
 		options.Set("order_direction", "desc")
 	}
-	return c.fetchAllPlugins(ctx, options)
+	plugins, _, err = c.fetchAllPlugins(ctx, options)
+	return plugins, err
 }
 
 // GetPluginReadme fetches the readme for a plugin.
@@ -628,13 +724,17 @@ func (c *Client) GetPluginVersionsPage(ctx context.Context, pluginID, channel st
 }
 
 func projectVersion(v regclient.PluginVersion, source, platform string, discovered, nightly bool) VersionInfo {
-	reason := ""
+	reason, headline := "", ""
 	compatible := true
 	if !nightly {
 		reason = compatibilityReason(v.MinIDEVersion, v.MaxIDEVersion)
+		if builtForOlder(v) {
+			headline, reason = NoVersionYet, cmp.Or(reason, olderReason(v.MinIDEVersion))
+		}
 		compatible = reason == ""
-		if reason == "" {
-			reason = compatibilityDoubt(v)
+		// What is not known refuses nothing.
+		if compatible && v.MinIDEVersion == "" && v.MaxIDEVersion == "" {
+			reason = "No minimum Omniview declared."
 		}
 	}
 	var platformAvailable *bool
@@ -660,33 +760,40 @@ func projectVersion(v regclient.PluginVersion, source, platform string, discover
 		MinIDEVersion: v.MinIDEVersion, MaxIDEVersion: v.MaxIDEVersion, Capabilities: declarations,
 		CreatedAt: v.CreatedAt.Format("2006-01-02T15:04:05Z"), PublishedAt: published, Compatible: compatible,
 		CompatibilityReason: reason, DiscoverySupported: discovered, ArtifactSize: artifact.Size,
-		PlatformAvailable: platformAvailable, ArtifactChecksum: checksum, RegistrySource: source,
+		PlatformAvailable: platformAvailable, ArtifactChecksum: checksum, RegistrySource: source, NoVersionYet: headline,
+		TestNotes: v.TestNotes,
 	}
 }
 
-// resourceWireHost is the first Omniview that speaks today's resource wire.
+// resourceWireHost is the first Omniview that speaks today's resource wire and reads today's manifest.
 const resourceWireHost = "v0.37.0"
 
-// runsProcess reports a capability that is more than pages and declarations. A name the SDK no longer has, such as
+// NoVersionYet is what a person is told of a release built for the plugin format before this host's.
+const NoVersionYet = "No version for Omniview 0.37 yet"
+
+// RunsProcess reports a capability that is more than pages and declarations. A name the SDK no longer has, such as
 // Flux's "tools", was served by a process.
-func runsProcess(name string) bool {
+func RunsProcess(name string) bool {
 	return name != string(capability.UI) && !capability.Capability(name).IsData()
 }
 
-// compatibilityDoubt says what is not known of a release whose declared bounds admit this host. It refuses nothing:
-// the registry records no wire version, so only the start of the plugin can. A stable release with a process, published with a
-// minimum before resourceWireHost was likely built for the older wire; unrecorded capabilities are those of an old
-// release. Other channels publish builds of work in progress with older minimums.
-func compatibilityDoubt(v regclient.PluginVersion) string {
-	switch {
-	case v.MinIDEVersion == "" && v.MaxIDEVersion == "":
-		return "No minimum Omniview declared."
-	case (v.Channel == "" || v.Channel == "stable") &&
-		(v.Capabilities == nil || slices.ContainsFunc(v.Capabilities, runsProcess)) &&
-		v.MinIDEVersion != "" && semver.Compare("v"+v.MinIDEVersion, resourceWireHost) < 0:
-		return "Built for an older Omniview. It may not run here."
+// OlderFormat reports a stable release published with no minimum, or with one before resourceWireHost: one that runs a process was built for the older
+// plugin format. Other channels publish builds of work in progress with older minimums.
+func OlderFormat(channel, minimum string) bool {
+	return (channel == "" || channel == "stable") && (minimum == "" || semver.Compare("v"+minimum, resourceWireHost) < 0)
+}
+
+// builtForOlder reports a release with a process of the older format. Unrecorded capabilities are those of an old release.
+func builtForOlder(v regclient.PluginVersion) bool {
+	return OlderFormat(v.Channel, v.MinIDEVersion) && (v.Capabilities == nil || slices.ContainsFunc(v.Capabilities, RunsProcess))
+}
+
+// olderReason says why such a release does not run here, with the minimum that its publisher declared.
+func olderReason(minimum string) string {
+	if minimum == "" {
+		return "Built for an older Omniview (no minimum declared)"
 	}
-	return ""
+	return "Built for an older Omniview (minimum " + minimum + ")"
 }
 
 // IsArtifactChecksum accepts the canonical SHA-256 string used by signed registry downloads.

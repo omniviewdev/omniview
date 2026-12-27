@@ -72,6 +72,9 @@ func Quote(source Source, text string) string {
 // start an envelope of its own. Like Quote it does not cut text and does not redact it.
 func Plain(text string) string {
 	text = clean(text)
+	if namedTagAt(text) < 0 {
+		return text
+	}
 	var b strings.Builder
 	b.Grow(len(text) + quoteSlack)
 	writeEscaped(&b, text)

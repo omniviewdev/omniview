@@ -66,6 +66,10 @@ type Controller interface {
 	Subscribe(ctx context.Context, pluginID, connectionID string, req SubscribeRequest) (string, error)
 	Unsubscribe(subscriptionID string) error
 	BeginConnectionChange(pluginID, connectionID string) func()
+	// EndConnection forgets the data sources a person gave a connection and every use of it as one: the connection reaches another system.
+	EndConnection(pluginID, connectionID string) error
+	// HasDataSources says that a data source was given to a connection, or that it is one.
+	HasDataSources(pluginID, connectionID string) bool
 
 	// Finite metrics share one authority-partitioned coordinator.
 	GetResourceMetricsCatalog(context.Context, ResourceMetricsCatalogRequest) (*metric.ResourceMetricsCatalog, error)

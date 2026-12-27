@@ -288,7 +288,9 @@ func TestDangerousMethodsStayDenied(t *testing.T) {
 		plugin + "/devtools.ServiceWrapper.Rebuild",
 		plugin + "/devtools.ServiceWrapper.Reload",
 		// Settings, ports and remote mutations.
+		"github.com/omniviewdev/omniview/backend/pkg/settings.Binding.BrowsePath",
 		"github.com/omniviewdev/omniview/backend/pkg/settings.Binding.Commit",
+		"github.com/omniviewdev/omniview/backend/pkg/settings.Binding.PickFolder",
 		"github.com/omniviewdev/omniview/backend/pkg/settings.Binding.CommitConnectionSettings",
 		"github.com/omniviewdev/omniview/backend/pkg/settings.Binding.ResetConnectionSettings",
 		// A view-only remote window cannot fetch registry packages, edit themes, change native material, or write plugin logs.
@@ -313,6 +315,8 @@ func TestDangerousMethodsStayDenied(t *testing.T) {
 		action + "ListHost",
 		action + "Access",
 		action + "Run",
+		action + "RunApproved",
+		action + "RunAsking",
 		action + "Attach",
 		action + "Cancel",
 		// Metric provider credentials and persisted plugin data.
@@ -530,9 +534,9 @@ func TestSignalReadsStayDeniedToARemoteWindow(t *testing.T) {
 		require.Equal(t, auditgate.ReasonMethodDenied, verdict.Reason, fqn)
 	}
 	require.Equal(t, []string{
-		"Ack", "AddBinding", "Catalog", "Close", "ConnectionCatalog", "DeleteDatasource", "DiscoverLabels", "ListBindings", "ListDatasources", "ListFacetValues", "ListPreferences",
-		"ListSessions", "ListSources", "Open", "PreviewRecipe", "Providers", "Query", "Read", "RemoveBinding", "SaveDatasource", "SetPreference", "Settings", "SourceHealth",
-		"TestDatasource", "UpdateSelection", "Watch",
+		"Ack", "AddBinding", "Catalog", "Close", "ConnectionCatalog", "DeleteDatasource", "DiscoverLabels", "FoundSources", "HideFound", "ListBindings", "ListDatasources", "ListFacetValues", "ListSaved",
+		"ListSessions", "ListSources", "Open", "PreviewRecipe", "Providers", "Query", "Read", "Refusal", "RemoveBinding", "SaveDatasource", "SetPreference", "SetUpSource", "Settings", "ShowFound", "SourceHealth",
+		"TestDatasource", "TrySource", "UpdateSelection", "Watch",
 	}, pinned)
 	decision, rule, matched := policy.ClassifyEvent("signals/00000000-0000-4000-8000-000000000001")
 	require.True(t, matched, "a session's payloads must be dropped by an explicit rule")
@@ -555,13 +559,17 @@ func TestProblemsStayDeniedToARemoteWindow(t *testing.T) {
 		}
 	}
 	require.Equal(t, 4, methods)
+	history, ok := policy.Method("github.com/omniviewdev/omniview/backend/pkg/problems/history.Service.Resolved")
+	require.True(t, ok)
+	require.Equal(t, auditgate.Deny, history.Decision)
 	decision, _, matched := policy.ClassifyEvent("problems:changes")
 	require.True(t, matched)
 	require.Equal(t, auditgate.Deny, decision)
 }
 
 // TestCheckFindingsStayDeniedToARemoteWindow pins that the audit gateway reads no finding, which holds text of the objects
-// of a connection, and hears nothing of them. It does read what the checks cover and which there are.
+// of a connection, and hears nothing of them, and asks for no fix of one. It does read what the checks cover and which
+// there are.
 func TestCheckFindingsStayDeniedToARemoteWindow(t *testing.T) {
 	policy := auditPolicy(t)
 	const service = "github.com/omniviewdev/omniview/backend/pkg/checks/desktop.Service."
@@ -576,6 +584,8 @@ func TestCheckFindingsStayDeniedToARemoteWindow(t *testing.T) {
 	require.Equal(t, map[string]auditgate.Decision{
 		"Coverage": auditgate.Allow, "Explain": auditgate.Deny, "Get": auditgate.Deny, "List": auditgate.Deny,
 		"ListChecks": auditgate.Allow, "Suppressions": auditgate.Deny, "ExportSuppressions": auditgate.Deny,
+		"Offers": auditgate.Deny, "PreviewFix": auditgate.Deny, "ApplyFix": auditgate.Deny, "Rollback": auditgate.Deny,
+		"Fixes": auditgate.Deny, "Marks": auditgate.Deny,
 	}, decisions)
 	decision, rule, matched := policy.ClassifyEvent("checks:findings")
 	require.True(t, matched, "the event must be dropped by an explicit rule")

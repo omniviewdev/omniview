@@ -102,7 +102,7 @@ func (h *healthHarness) answers(status types.ConnectionStatusCode, err error) {
 	h.mu.Unlock()
 }
 
-func (h *healthHarness) refused() { h.answers(types.ConnectionStatusError, nil) }
+func (h *healthHarness) refused() { h.answers(types.ConnectionStatusUnavailable, nil) }
 func (h *healthHarness) healthy() { h.answers(types.ConnectionStatusConnected, nil) }
 
 // lose has the checks fail until the connection is lost.
@@ -227,6 +227,8 @@ func TestHealthTheFirstHealthyCheckAnnouncesConnectedAgain(t *testing.T) {
 	h.timers.fire(t)
 	h.requireReads("c1", types.ConnectionStatusConnected)
 	require.Equal(t, "CONNECTED", h.lastEvent().Status)
+	// The sources that were told that nothing answers are told that it does after a second check.
+	require.Equal(t, healthRetryFirst, h.timers.fire(t))
 	require.Equal(t, healthInterval, h.timers.live()[0].d)
 }
 
@@ -370,7 +372,7 @@ func TestHealthAWindowCheckDuringAProbeDoesNotStartASecondProbe(t *testing.T) {
 	go func() { defer inner.Done(); live[0].f() }()
 	require.Eventually(t, func() bool { cmu.Lock(); defer cmu.Unlock(); return concurrent == 1 }, time.Second, time.Millisecond)
 	h.healthObserveSample()
-	require.Empty(t, h.timers.live(), "the window's sample leaves the timing to the probe in flight")
+	require.Len(t, h.timers.live(), 1, "the window's sample leaves the timing to the probe in flight: what waits is that probe's word that nothing answers")
 	close(release)
 	inner.Wait()
 	require.Len(t, h.timers.live(), 1)
@@ -412,4 +414,48 @@ func TestHealthASampleFromAnOlderEntryIsIgnored(t *testing.T) {
 		h.ctrl.healthObserveCheck(failurePlugin, "c1", old, types.ConnectionStatus{Status: types.ConnectionStatusError}, nil)
 	}
 	h.requireReads("c1", types.ConnectionStatusConnected)
+}
+
+// What a check answers says the class of a loss. Only no answer and a refused connection, which a plugin says by TIMEOUT and UNAVAILABLE, are a silent server;
+// a server that answers with an error is a failing one, and a certificate that no longer verifies is said at once, without the wait a silent server gets.
+// A window's own check of a started connection says the same of a lookup that failed: "not found" would take the rows it has read away.
+func TestHealthAWindowsCheckOfAStartedConnectionDoesNotSayThatItIsNotFound(t *testing.T) {
+	h := newHealthHarness(t)
+	h.answers(types.ConnectionStatusNotFound, nil)
+
+	status, err := h.ctrl.CheckConnection(newWindow().Context(t.Context()), failurePlugin, "c1")
+
+	require.NoError(t, err)
+	require.Equal(t, types.ConnectionStatusUnavailable, status.Status)
+}
+
+func TestHealthALossKeepsTheClassOfItsFault(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status types.ConnectionStatusCode
+		err    error
+		code   string
+		checks int
+	}{
+		"no answer":                    {status: types.ConnectionStatusTimeout, code: "UNAVAILABLE", checks: 3},
+		"refused":                      {status: types.ConnectionStatusUnavailable, code: "UNAVAILABLE", checks: 3},
+		"the server answered an error": {status: types.ConnectionStatusError, code: "PROVIDER_ERROR", checks: 3},
+		// A check is asked only of a connection that was started, so its server was found: what says "not found" then is a lookup that failed, as with Wi-Fi or a VPN off
+		// (a plugin from before 0.37 answers it so). A server that answers with an error of its own is an error.
+		"the host is not found":         {status: types.ConnectionStatusNotFound, code: "UNAVAILABLE", checks: 3},
+		"a certificate is not verified": {err: resource.NewError("CERTIFICATE_ERROR", ""), code: "CERTIFICATE_ERROR", checks: 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHealthHarness(t)
+			h.answers(tc.status, tc.err)
+
+			for range tc.checks {
+				h.timers.fire(t)
+			}
+
+			state := h.state("c1")
+			require.Equal(t, types.ConnectionStatusFailed, state.Readiness)
+			require.Equal(t, tc.code, state.ReadinessError.Code)
+			require.Equal(t, tc.code, h.lastEvent().Error.Code)
+		})
+	}
 }

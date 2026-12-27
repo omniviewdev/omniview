@@ -99,6 +99,8 @@ describe('InspectorPanel', () => {
           watched.push(element);
         }
 
+        unobserve() { /* what is watched here is never taken back */ }
+
         disconnect() {
           watched.length = 0;
         }
@@ -171,6 +173,8 @@ describe('InspectorPanel', () => {
         observe(element: Element) {
           this.watcher.observed.push(element);
         }
+
+        unobserve() { /* what is watched here is never taken back */ }
 
         disconnect() {
           this.watcher.disconnected = true;

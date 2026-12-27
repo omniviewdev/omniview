@@ -43,12 +43,22 @@ function noUpdate(published: Published, row: RowView, offered: Release | undefin
     return undefined;
   }
 
+  // Of an older format: every release behind it is older still.
+  const newest = answer.data.versions[0];
+  if (newest?.no_version_yet !== undefined) {
+    return `${newest.no_version_yet}.`;
+  }
+
   // With more releases behind the first page and none to recommend on it, the answer does not say that there is none newer.
-  return answer.data.more === true && recommendedRelease(answer.data) === undefined
-    ? `Look for a newer release in ${versions}.` : `The registry has no newer release of ${release} yet.`;
+  if (answer.data.more === true && recommendedRelease(answer.data) === undefined) {
+    return `Look for a newer release in ${versions}.`;
+  }
+
+  // The newest release cannot run here either: its reason says which is needed.
+  return newest !== undefined && !newest.compatible && newest.compatibility_reason !== '' ? newest.compatibility_reason : `The registry has no newer release of ${release} yet.`;
 }
 
-export default function OutdatedLane({ health, state, model, published, registryMissing, update, recommendation, working, ownerWorking, releaseBusy, failure, notes }: {
+export default function OutdatedLane({ health, state, model, published, registryMissing, update, recommendation, working, ownerWorking, releaseBusy, failure, notes, actions }: {
   /** The row of the installed package, which needs an update. */
   readonly health: RowView;
   /** What the lane says of it before the registry is asked: a plugin that waits is said with the other's name. */
@@ -67,6 +77,8 @@ export default function OutdatedLane({ health, state, model, published, registry
   /** What the page says of a release change that failed, in place of the lane. */
   readonly failure: ReactNode;
   readonly notes: { readonly label: string; readonly show: () => void } | undefined;
+  /** The ways on of a plugin that does not fit, inside the lane. */
+  readonly actions?: ReactNode;
   /** What the pane draws in this lane's place when this chunk cannot be loaded (Detail). */
   readonly plain: ReactNode;
 }) {
@@ -100,7 +112,7 @@ export default function OutdatedLane({ health, state, model, published, registry
           <Button size="row" icon="refresh" onClick={published?.catalog.refresh}>Check the registry again</Button>
         </div>
       )}
-      {failure ?? <StatusLane state={reason === undefined ? state : { ...state, sentence: `${state.sentence} ${reason}` }} working={health.op !== null || working !== undefined} update={notes} />}
+      {failure ?? <StatusLane state={reason === undefined ? state : { ...state, sentence: `${state.sentence} ${reason}` }} working={health.op !== null || working !== undefined} update={notes} actions={actions} />}
     </>
   );
 }

@@ -27,12 +27,12 @@ export function ConflictBanner({ conflicts, nameOf, onReveal, onShowAll }: {
           {ids.slice(0, SHOWN).map((id, index) => (
             <span key={id}>
               {index === 0 ? '' : ', '}
-              <button type="button" className={styles.link} onClick={() => {
+              <button type="button" tabIndex={0} className={styles.link} onClick={() => {
                 onReveal(id); 
               }}>{nameOf(id)}</button>
             </span>
           ))}
-          {more > 0 ? <>{' and '}<button type="button" className={styles.link} onClick={onShowAll}>{`${String(more)} more`}</button></> : null}
+          {more > 0 ? <>{' and '}<button type="button" tabIndex={0} className={styles.link} onClick={onShowAll}>{`${String(more)} more`}</button></> : null}
           {ids.length === 1 ? ' shares a shortcut.' : ' share shortcuts.'}
         </Text>
         <Text tone="muted"> Remove the shortcut from one of them, or give it another.</Text>

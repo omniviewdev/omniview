@@ -2,17 +2,17 @@ import { ConfirmDialog, Text } from '@omniviewdev/kit';
 import { parseAppError, type AppError } from '@omniviewdev/runtime/ui/v2';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { TabsStore } from '../core/tabs';
+import type { TabRoute, TabsStore } from '../core/tabs';
 import { usePageLocation } from '../tabs/drawn';
 import { usePageMemory } from '../../plugins/host/pageMemory';
 import type { EventSource } from '../../plugins/host/lifecycle';
 import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../../plugins/host/hostPages';
 import { openExternal } from '../../plugins/host/openExternal';
 import { useNotices } from '../notices/context';
-import { DEFAULT_REGISTRY_ID, REGISTRIES_CHANGED, REGISTRY_SETTINGS_CATEGORY, REGISTRY_SETTINGS_TARGET, useRegistryDirectory, type ConfiguredRegistry, type RegistryDirectory } from '../registryDirectory';
+import { DEFAULT_REGISTRY_ID, REGISTRIES_CHANGED, REGISTRY_SETTINGS_CATEGORY, REGISTRY_SETTINGS_TARGET, SHARED_REGISTRY_ID, useRegistryDirectory, type ConfiguredRegistry, type RegistryDirectory } from '../registryDirectory';
 import { onHostCategories } from '../settings/changes';
 import { pluginTarget } from '../settings/model/target';
-import { capabilityWord } from './capabilityWords';
+import { capabilityList } from './capabilityWords';
 import { availableRelease, channelOf, isPortableTheme, releaseChangeBlocked, releaseVerb, type RegistryClient, type RegistryRef, type Release, type ReleaseVerb, type Source } from './core/catalog';
 import { createPluginsModel, type PluginActions } from './core/model';
 import type { InventoryEntry, LocalPluginPreview } from './core/types';
@@ -27,6 +27,9 @@ import type { UninstallConfirmProps } from './UninstallConfirm';
 import { List } from './List';
 import { NotLoaded } from './NotLoaded';
 import { useRegistryCatalog } from './registry';
+import { SharedAccount, useSharedSignIn } from './SharedAccount';
+import { SharedNotice } from './SharedNotice';
+import { useSharedCatalog, type SharedSource } from './sharedRegistry';
 import styles from './PluginsPage.module.css';
 import { ThemeRegistryPreview } from './ThemeRegistryPreview';
 
@@ -58,7 +61,11 @@ export type PluginsPageDeps = {
     readonly list: () => Promise<RegistryDirectory>;
     readonly client: (registry: ConfiguredRegistry) => RegistryClient;
   } | undefined;
+  /** The plugins shared with the person, and their sign-in. */
+  readonly shared?: SharedSource | undefined;
   readonly readInstalledReadme?: ((id: string, revision: string) => Promise<string>) | undefined;
+  /** The routes of the tabs that are open in the other windows. Absent: the app's windows are asked, where this is one of them. */
+  readonly elsewhere?: (() => Promise<readonly TabRoute[]>) | undefined;
   readonly local?: {
     /** The host shows its own file dialog, asks in its own consent window and installs: the page names no file. */
     readonly installFile: () => Promise<{ readonly id: string; readonly name: string; readonly version: string } | null>;
@@ -95,20 +102,27 @@ const RELEASE_WORK: Readonly<Record<ReleaseVerb, string>> = {
 // An automatic update that would add plugin code to a data-only plugin waits for a person.
 const HELD_BACK_UPDATE: ReleaseFailure = {
   title: 'Automatic update held back',
-  detail: 'An automatic update was held back because the new release adds plugin code. Choose the release to review it.',
+  detail: 'Update held back: the new release adds plugin code. Choose it to review.',
 };
 
 // Show the SDK's line and key path, never arbitrary host or plugin diagnostics.
 function manifestRefusal(problem: AppError, installed: boolean): ReleaseFailure | undefined {
-  if (problem.type !== 'omniview:validation' || problem.code !== 'INVALID_PLUGIN_MANIFEST') {
+  const kept = installed ? 'The installed version was kept.' : 'Nothing was installed.';
+  // A package of an older plugin format says so in the host's words; the line that refused it stays in the host's log.
+  const older = problem.code === 'PLUGIN_BUILT_FOR_OLDER_OMNIVIEW';
+  if (problem.type !== 'omniview:validation' || (!older && problem.code !== 'INVALID_PLUGIN_MANIFEST')) {
     return undefined;
+  }
+
+  if (older) {
+    return { title: problem.title, detail: kept };
   }
 
   const location = /plugin\.yaml: (line \d+): .* \(at ([\w.$[\]…\\-]+)\)$/u.exec(problem.detail);
   const where = location === null ? '' : `plugin.yaml: ${location[1]} (at ${location[2]}). `;
   return {
     title: 'The plugin’s manifest is not valid for this version of Omniview',
-    detail: where + (installed ? 'The installed version was kept.' : 'Nothing was installed.'),
+    detail: where + kept,
   };
 }
 
@@ -151,10 +165,15 @@ function releaseOperations(client: RegistryClient) {
         },
         (error: unknown) => {
           const problem = parseAppError(error);
+          if (problem.code === 'DECLINED') {
+            publish({ running: null, failed: null });
+            return;
+          }
+
           const { type } = problem;
           const refusal = manifestRefusal(problem, change.from !== undefined) ?? releaseRefusal(problem);
           const failure = refusal ?? { title: `${change.verb} failed`, detail: 'The host couldn’t complete the release change. Check the current version before trying again.' };
-          publish({ running: null, failed: { change, failure, settings: type === 'omniview:settings/invalid-config', retryable: refusal === undefined } });
+          publish({ running: null, failed: { change, failure, settings: type === 'omniview:settings/invalid-config', retryable: refusal === undefined || problem.status === 502 } });
         },
       );
     },
@@ -242,19 +261,37 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
   const receipt = useRow(model, source === 'installed' ? selected ?? '' : '')?.plugin.archiveProvenance;
   const installedRegistry = receipt?.kind !== 'registry' ? registries?.[0] :
     registries?.find((item) => item.id === receipt.registryID && item.url === receipt.registryURL);
-  const chosenRegistry = source === 'registry' ? browseRegistry : installedRegistry;
-  const missingRegistry = source === 'installed' && receipt?.kind === 'registry' && receipt.registryID !== '' &&
-    chosenRegistry === undefined && (registries !== undefined || receipt.registryID !== DEFAULT_REGISTRY_ID);
-  const registryClient = useMemo(() => chosenRegistry !== undefined && deps.registries !== undefined
-    ? deps.registries.client(chosenRegistry) : missingRegistry ? undefined : deps.registry, [chosenRegistry, deps.registries, deps.registry, missingRegistry]);
-  const catalog = useRegistryCatalog(registryClient, themesOnly ? THEMES_CAPABILITY : undefined);
+  const sharedState = directory.data?.shared;
+  const sharedRegistry = sharedState?.registry ?? undefined;
+  const sharedClient = useMemo(() => sharedRegistry === undefined ? undefined : deps.shared?.client(sharedRegistry), [deps.shared, sharedRegistry]);
+  const fromShared = source === 'installed' && receipt?.kind === 'registry' && receipt.registryID === SHARED_REGISTRY_ID;
+  // They are listed with the plugins of the marketplace they belong to.
+  const listsShared = source === 'registry' && !themesOnly && sharedRegistry !== undefined && browseRegistry?.builtin === true;
+  const sharedCatalog = useSharedCatalog(listsShared || fromShared ? sharedClient : undefined);
+  const signIn = useSharedSignIn(deps.shared, sharedRegistry?.source ?? '');
+  const listRegistry = source === 'registry' ? browseRegistry : fromShared ? undefined : installedRegistry;
+  const missingRegistry = !fromShared && source === 'installed' && receipt?.kind === 'registry' && receipt.registryID !== '' &&
+    listRegistry === undefined && (registries !== undefined || receipt.registryID !== DEFAULT_REGISTRY_ID);
+  const listClient = useMemo(() => listRegistry !== undefined && deps.registries !== undefined
+    ? deps.registries.client(listRegistry) : missingRegistry || fromShared ? undefined : deps.registry, [listRegistry, deps.registries, deps.registry, fromShared, missingRegistry]);
+  const listCatalog = useRegistryCatalog(listClient, themesOnly ? THEMES_CAPABILITY : undefined);
   const clearThemeFilter = (next: Source) => {
     setSource(next);
     tabs.replace(tabId, PLUGINS_ROUTE);
   };
 
   const [listingChoice, setListingChoice] = useState<string | null>(null);
-  const listingId = listingChoice !== null && catalog.entries.has(listingChoice) ? listingChoice : catalog.entries.keys().next().value ?? null;
+  const listingId = listingChoice !== null && (listCatalog.entries.has(listingChoice) || sharedCatalog.entries.has(listingChoice)) ? listingChoice
+    : sharedCatalog.entries.keys().next().value ?? listCatalog.entries.keys().next().value ?? null;
+  // The first plugin is held once it is shown: the other list may arrive after it. A choice is never replaced: its list may only be loading.
+  if (source === 'registry' && !themesOnly && listingChoice === null && listingId !== null) {
+    setListingChoice(listingId);
+  }
+
+  const showsShared = fromShared || (source === 'registry' && listingId !== null && sharedCatalog.entries.has(listingId));
+  const chosenRegistry = showsShared ? sharedRegistry : listRegistry;
+  const registryClient = showsShared ? sharedClient : listClient;
+  const catalog = showsShared ? sharedCatalog : listCatalog;
   const id = source === 'installed' ? selected : listingId;
   const entry = id === null ? undefined : catalog.entries.get(id);
   const [requested, setRequested] = useState<ReleaseChange | null>(null);
@@ -293,6 +330,11 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
     const problem = parseAppError(error);
     if (problem.type === 'omniview:cancelled') {
       store.notify({ severity: 'info', title: 'Nothing was added', initiator: 'user' });
+      return;
+    }
+
+    // The person kept what runs, or what is unsaved, in the plugin: their own answer, and nothing to report.
+    if (problem.type === 'omniview:action/declined') {
       return;
     }
 
@@ -417,8 +459,9 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
   const declarations = requested?.release.capabilities;
   return (
     <div className={styles.page} data-pl-page="">
-      <List key={themesOnly ? 'themes' : 'all'} model={model} catalog={catalog} source={source} listingChoice={listingId} onListingChoice={setListingChoice}
-        registry={chosenRegistry}
+      <List key={themesOnly ? 'themes' : 'all'} model={model} catalog={source === 'registry' ? listCatalog : catalog} source={source} listingChoice={listingId} onListingChoice={setListingChoice}
+        registry={source === 'registry' ? listRegistry : chosenRegistry}
+        shared={!listsShared ? undefined : { catalog: sharedCatalog, registry: sharedRegistry, onSignIn: signIn.begin }}
         registryPicker={registries === undefined || browseRegistry === undefined ? undefined : {
           registries,
           selected: browseRegistry.id,
@@ -443,11 +486,15 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
         onClearThemeFilter={themesOnly ? () => {
           clearThemeFilter('registry');
         } : undefined}
-        footer={deps.kept === undefined ? undefined : (
-          <Suspense fallback={null}>
-            <KeptFiles source={deps.kept} events={deps.events} nameOf={(pluginID) => model.row(pluginID)?.plugin.name} />
-          </Suspense>
-        )}
+        footer={<>
+          {deps.kept === undefined ? null : (
+            <Suspense fallback={null}>
+              <KeptFiles source={deps.kept} events={deps.events} nameOf={(pluginID) => model.row(pluginID)?.plugin.name} />
+            </Suspense>
+          )}
+          {deps.shared === undefined || sharedState === undefined || (source === 'installed' && !fromShared) || themesOnly ? null
+            : <SharedAccount state={sharedState} source={deps.shared} signIn={signIn} onOpenLink={openLink} />}
+        </>}
         working={installing} releaseChangingId={running?.id} localBusy={installFile.isPending || pickFolder.isPending || linkFolder.isPending} onLocalPick={deps.local === undefined ? undefined : (kind) => {
           if (kind === 'archive') {
             installFile.mutate();
@@ -465,6 +512,9 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
         events={deps.events}
         readInstalledReadme={deps.readInstalledReadme}
         onOpenLink={openLink}
+        sharedNotice={!showsShared || id === null || sharedState === undefined ? undefined : (
+          <SharedNotice id={id} entry={entry} installed={source === 'installed' ? installed?.plugin : undefined} state={sharedState} catalog={sharedCatalog} client={sharedClient} onSignIn={signIn.begin} />
+        )}
         themePreview={entry ? release => <ThemeRegistryPreview listing={entry} release={release} /> : undefined}
         releaseBusy={running !== null || status !== 'ready'}
         working={running !== null && running.id === id ? RELEASE_WORK[running.verb] : undefined}
@@ -494,6 +544,7 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
             id={target.id}
             tabs={Object.values(tabs.getSnapshot().tabs).filter((tab) => tab.location.route.plugin === target.id).length}
             kept={deps.kept}
+            elsewhere={deps.elsewhere}
             onConfirm={() => {
               setConfirming(null);
               model.uninstall(target.id);
@@ -520,10 +571,11 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
             {requested.release.compatibility_reason === '' ? null : <Text>{requested.release.compatibility_reason}</Text>}
             <Text tone="muted">{`Registry package: ${requested.listing}`}</Text>
             {requested.registry === undefined ? null : <Text tone="muted">{`Registry: ${requested.registry.name} · ${requested.registry.url}`}</Text>}
-            <Text tone="muted">{`${requested.from === undefined ? '' : `Current version: ${requested.from} · `}Release channel: ${channelOf(requested.release)}`}</Text>
+            <Text tone="muted">{[requested.from === undefined ? '' : `Current version: ${requested.from}`,
+              requested.registry?.id === SHARED_REGISTRY_ID ? '' : `Release channel: ${channelOf(requested.release)}`].filter(Boolean).join(' · ')}</Text>
             {requested.followChannel === undefined ? null : <Text>{`At startup, Omniview will automatically install newer compatible releases from ${requested.followChannel}.`}</Text>}
             {requested.explicitChannel ? <Text>{`This plugin will be pinned to ${channelOf(requested.release)} instead of following the host channel.`}</Text> : null}
-            <Text tone="muted">{`Declared capabilities: ${declarations === undefined || declarations === null ? 'Not recorded' : declarations.length === 0 ? 'None declared' : declarations.map(capabilityWord).join(', ')}. The registry reports these across all platform packages. They are not permission grants.`}</Text>
+            <Text tone="muted">{`Declared capabilities: ${declarations === undefined || declarations === null ? 'Not recorded' : declarations.length === 0 ? 'None declared' : capabilityList(declarations)}. The registry reports these across all platform packages. They are not permission grants.`}</Text>
             <Text>{isPortableTheme(declarations)
               ? 'Data-only theme. Omniview will not install this release if it contains plugin code.'
               : 'This plugin may run code. Install only a plugin you trust.'}</Text>

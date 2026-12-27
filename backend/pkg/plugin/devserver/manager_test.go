@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/internal/testexec"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -38,8 +39,8 @@ func TestManager_StartupFailureRetainsOutputAfterCleanup(t *testing.T) {
 	source := managedSourceFixture(t, "install-failure")
 	require.NoError(t, os.MkdirAll(filepath.Join(source, "ui"), 0700))
 	tools := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(tools, "pnpm"), []byte("#!/bin/sh\nprintf 'dependency resolution failed: incompatible peer\\n' >&2\nexit 1\n"), 0700))
-	require.NoError(t, os.WriteFile(filepath.Join(tools, "node"), []byte("#!/bin/sh\nexit 0\n"), 0700))
+	require.NoError(t, testexec.WriteFile(filepath.Join(tools, "pnpm"), []byte("#!/bin/sh\nprintf 'dependency resolution failed: incompatible peer\\n' >&2\nexit 1\n"), 0700))
+	require.NoError(t, testexec.WriteFile(filepath.Join(tools, "node"), []byte("#!/bin/sh\nexit 0\n"), 0700))
 	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	_, err := mgr.StartDevServerForPath("install-failure", source)

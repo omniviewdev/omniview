@@ -6,7 +6,7 @@ import type { LogFeedHandle, LogFeedStatus, LogSourceListing } from './feed';
 // the reader's) and the counters a test asks for: how many listeners it has, how many times it was closed and read. Invented lines; nothing here is a plugin's.
 
 /** What a status holds besides the kit's state, pause and cause: the members of a feed of a set of sources. Each is told with `set` and left alone when it is not given. */
-export type FakeSourcesStatus = Pick<LogFeedStatus, 'dimensions' | 'summary' | 'options' | 'stalled' | 'endMessage'>;
+export type FakeSourcesStatus = Pick<LogFeedStatus, 'dimensions' | 'summary' | 'options' | 'stalled' | 'retrying' | 'endMessage'>;
 
 export type FakeFeed = LogFeedHandle & {
   /** Listeners now: every `subscribe` not yet answered by its unsubscribe. */
@@ -138,6 +138,7 @@ export function fakeFeed(options: FakeFeedOptions = {}): FakeFeed {
         ...pick('summary'),
         ...pick('options'),
         ...pick('stalled'),
+        ...pick('retrying'),
         ...pick('endMessage'),
       };
       tell();

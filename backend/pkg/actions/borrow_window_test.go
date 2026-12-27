@@ -11,6 +11,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -22,6 +23,7 @@ type fakeBorrowing struct {
 	check   error
 	end     context.CancelFunc
 	borrows []string
+	object  func(resourcev2.ResourceAddress) (string, error)
 }
 
 func (f *fakeBorrowing) MayBorrow(_ string, descriptor sdkaction.Descriptor) error {
@@ -46,7 +48,7 @@ func (f *fakeBorrowing) Borrow(ctx context.Context, consumer string, descriptor 
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		return f.check
-	}}, nil
+	}, Object: f.object}, nil
 }
 
 func (f *fakeBorrowing) set(change func()) {
@@ -293,4 +295,47 @@ func TestTheRecordOfABorrowedWriteNamesBothPlugins(t *testing.T) {
 	require.Equal(t, borrowConsumer, records[0].Source.PluginID)
 	require.Empty(t, records[0].Source.ConnectionID, "the id is of the owner's connection, not of one of this plugin's")
 	require.Equal(t, "Label borrow-write via owner-plugin", records[0].Presentation.Title)
+}
+
+// The log of a run on a borrowed connection ends with the connection of the plugin that lends it, which the record does not name by its id.
+func TestTheLogOfABorrowedRunEndsWithTheLendersConnection(t *testing.T) {
+	service := newRecorderTestService(t)
+	loan := &lentRun{record: recordedOwner{owner: borrowOwner, connectionID: "lent", connection: "Lent"}}
+	_, err := NewRecorder(service, nil, nil).Begin(context.WithValue(t.Context(), loanKey{}, loan), borrowConsumer, resourcev2.ActionRequest{Action: "run"}, nil, "")
+	require.NoError(t, err)
+	session := "3f0c1a52-8a53-4f0c-9d5e-111111111111"
+	_, _, err = NewAgentRecorder(service, nil).Begin(WithRecordedOwner(t.Context(), borrowOwner, "lent", "Lent"),
+		access.Confirmation{PluginID: borrowConsumer, SessionID: session, MCPName: "consumer_run", Effect: string(sdkaction.EffectWrite)})
+	require.NoError(t, err)
+	records := service.Snapshot().Records
+	require.Len(t, records, 2)
+	for _, record := range records {
+		_, err = service.ReportOwnedTask(nativeActionOwnerPrefix+borrowConsumer, sdkactivity.ReportTaskRequest{ID: record.ID, Presentation: resourcev2.ActivityPresentation{
+			Title: "Run", Run: &resourcev2.ActivityRun{Log: []string{"line"}},
+		}})
+		require.NoError(t, err)
+	}
+	service.EndRunLogs(borrowOwner, "lent")
+	for _, record := range records {
+		run, _ := service.Run(record.ID)
+		require.Empty(t, run.Run.Log)
+	}
+}
+
+type movedOwnerHost struct{ Host }
+
+func (movedOwnerHost) ConnectionMoved(plugin, connection string) error {
+	if plugin == borrowOwner && connection == borrowedRoute1 {
+		return resourcev2.NewError("CONFLICT", "It points at another cluster.")
+	}
+	return nil
+}
+
+// The connection is the owner's, so what is said of it is said of the owner's.
+func TestABorrowedConnectionThatMovedSaysSo(t *testing.T) {
+	r := newWindowBorrowRig(t)
+	r.hub.host = movedOwnerHost{r.hub.host}
+	require.ErrorContains(t, <-r.press(t, "borrow"), "It points at another cluster.")
+	require.Empty(t, r.lending.made())
+	r.ranNothing(t)
 }

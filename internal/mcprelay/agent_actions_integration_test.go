@@ -130,6 +130,11 @@ func (h *itHost) Acquire(ctx context.Context, plugin string, route resourcev2.Ac
 	return actions.Source{Context: ctx, Lifetime: lifetime, Provider: h.client}, func() {}, nil
 }
 
+// PreviewWithholds tells no value of a dry run: this host reads no object that could judge one.
+func (*itHost) PreviewWithholds(context.Context, string, resourcev2.ActionRequest, resourcev2.ResourceType) (func(sdkaction.Preview) []bool, error) {
+	return func(sdkaction.Preview) []bool { return nil }, nil
+}
+
 func (h *itHost) Log(_ context.Context, level logging.Level, message string, fields ...logging.Field) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -527,4 +532,28 @@ func TestADelegatedCallRunsOnTheBorrowedConnectionAndLeavesNoTokenAnywhere(t *te
 		requireNoToken(t, token, said)
 	}
 	require.NotEmpty(t, rig.logs.Records(), "the logs were captured, at every level")
+}
+
+// A rule of something else that is saved while an agent's action runs leaves the run: it ends as it would have, and its record says so.
+func TestARuleSavedWhileAnActionRunsLeavesIt(t *testing.T) {
+	rig := newITRig(t)
+	session := rig.h.connect(t, nil)
+	relay := rig.h.relay
+	relay.mu.Lock()
+	saved := relay.cfg.clone()
+	relay.mu.Unlock()
+	saved.PluginEnabled["unrelated"] = false
+	relay.authority.SetAudit(func(event AuditEvent) {
+		if event.Tool == "gadgets_borrow" && event.Outcome == "dispatched" {
+			relay.authority.UpdatePolicy(saved)
+		}
+	})
+	done := asyncRelayTool(t.Context(), session, borrowCall("c1"))
+	rig.h.presenter.next(t).decide <- true
+
+	reply := receiveRelay(t, done)
+	text, failed := toolText(t, reply.result, reply.err)
+	require.False(t, failed, text)
+	require.Len(t, rig.handled, 1)
+	requireAgentActivity(t, rig.h, sdkaction.OutcomeSucceeded)
 }

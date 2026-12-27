@@ -2,10 +2,12 @@ import { PluginContext, type PluginContextType } from '@omniviewdev/runtime';
 import type * as RuntimeApi from '@omniviewdev/runtime/api';
 import * as shared from '@omniviewdev/runtime/ui/v2';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { type ReactElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActivityActionsContext, NotificationCountContext } from '../../../packages/omniviewdev-runtime/src/activity/context';
+import { heldDrafts, reportDrafts, watchLostDrafts } from '../../shell/core/drafts';
+import type { LentPage } from '../../../packages/omniviewdev-runtime/src/viewdata/lentReader';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import type { CommandHost } from './extensionCommand';
@@ -114,13 +116,13 @@ function cancellable<T>(value: T): PromiseLike<T> & { readonly cancel: () => Pro
   return Object.assign(Promise.resolve(value), { cancel: vi.fn(async () => undefined) });
 }
 
-async function host(contributor: ExtensionSource = peerSource()) {
+async function host(contributor: ExtensionSource = peerSource(), page?: LentPage) {
   const authority = new ExtensionAuthority();
   await authority.replaceSources([ownerSource, contributor]);
   const placement = authority.setPlacement({}, { owner: OWNER, point, placement: 'sidebar', ready: true, visible: true, subject: 'private-subject', connection: 'private-connection', visit: {}, context: {} })!;
   const frame = (around: (children: ReactElement) => ReactElement = children => children) => around(
     <ExtensionAuthorityContext.Provider value={authority}>
-      <ExtensionView surface="sidebar" placement={placement} binding={authority.point(point).find(row => row.declaration.id === 'panel')} />
+      <ExtensionView surface="sidebar" placement={placement} binding={authority.point(point).find(row => row.declaration.id === 'panel')} page={page && JSON.stringify(page)} />
     </ExtensionAuthorityContext.Provider>);
   return { authority, frame };
 }
@@ -296,7 +298,7 @@ describe('the runtime entry a contributor’s view imports', () => {
     await waitFor(() => {
       expect(notify).toHaveBeenCalled();
     });
-    expect(notify.mock.calls[0]?.[0]).toMatchObject({ title: 'Peer › Failed to load connections', severity: 'error' });
+    expect(notify.mock.calls[0]).toMatchObject([{ title: 'Failed to load connections', severity: 'error' }, PEER]);
     const counts = h.authority.backendCalls(PEER)!;
     expect([counts.failed, counts.calls > 0, counts.last?.call, typeof counts.last?.at]).toEqual([1, true, 'useConnections', 'number']);
     expect(h.authority.backendCalls(OWNER)).toEqual({ calls: 0, failed: 0 });
@@ -430,5 +432,108 @@ describe('the runtime entry a contributor’s command imports', () => {
       setTimeout(resolve, 0);
     }); // The code that was withdrawn goes on to ask for the connections: the copy refuses it.
     expect(wire.calls).toEqual([]);
+  });
+});
+
+describe('what a contributed view reads of the plugin whose page it is on', () => {
+  it('asks for the page’s resource in the page’s connection, as the owner’s data and in the contributor’s name, whoever the copy is bound to', async () => {
+    const reference = { address: { provider: 'workspace', authority: 'a', type: 'cogs', scope: [], id: 'one' } };
+    wire.read.mockReturnValue(cancellable(draw('rt.useBinding({ of: "workspace", source: "object" }); return jsx("p", { children: "reads" });')));
+    const { frame } = await host(peerSource(), { plugin: OWNER, connection: 'tarn', reference });
+    render(<QueryClientProvider client={new QueryClient()}>{frame()}</QueryClientProvider>);
+
+    await waitFor(() => {
+      expect(wire.calls.some(call => call.method === 'Open')).toBe(true);
+    });
+    const [request] = wire.calls.find(call => call.method === 'Open')!.args as [{ binding: string; contributor?: string }];
+    expect(request.contributor).toBe(PEER);
+    expect(JSON.parse(request.binding)).toMatchObject({ source: 'object', plugin: OWNER, subject: { route: { connection: 'tarn' }, reference } });
+    expect(wire.calls.filter(call => call.method === 'CheckConnection').map(call => call.args[0])).toEqual([OWNER]);
+  });
+});
+
+describe('a contributed view that holds typed text', () => {
+  const FORM = views(['react', 'react/jsx-runtime', RUNTIME], ['React', 'runtime_jsx', 'rt'], `
+    var jsx = runtime_jsx.jsx, jsxs = runtime_jsx.jsxs;
+    var name = React.useState(''), broken = React.useState(false);
+    rt.useUnsaved('Rename widget', name[0] !== '');
+    if (broken[0]) { throw new Error('The form broke.'); }
+    return jsxs('form', { children: [
+      jsx('input', { 'aria-label': 'Name', value: name[0], onChange: function (event) { name[1](event.target.value); } }),
+      jsx('button', { type: 'button', onClick: function () { name[1](''); }, children: 'Send' }),
+      jsx('button', { type: 'button', onClick: function () { broken[1](true); }, children: 'Break' })
+    ] });`);
+  const held = [{ id: expect.any(String), title: 'Rename widget', plugin: PEER }];
+  const type = (text: string) => {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: text } });
+  };
+
+  async function open(extra: Partial<ExtensionSource> = {}) {
+    wire.read.mockReturnValue(cancellable(FORM));
+    const h = await host(peerSource(extra));
+    const shown = render(h.frame());
+    await screen.findByRole('textbox', { name: 'Name' });
+    return { ...h, shown };
+  }
+
+  it('tells the host of it under the contributor\'s plugin and the form\'s title, and takes it back when it is sent or closed', async () => {
+    const told = vi.fn<(drafts: readonly unknown[]) => Promise<void>>(async () => undefined);
+    const report = reportDrafts(told);
+    const h = await open();
+    expect(heldDrafts()).toEqual([]);
+
+    type('north');
+    await report.told();
+    expect(told.mock.lastCall?.[0]).toEqual(held);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await report.told();
+    expect(told.mock.lastCall?.[0]).toEqual([]);
+
+    type('north');
+    h.shown.unmount();
+    await report.told();
+    expect(told.mock.lastCall?.[0]).toEqual([]);
+    report.stop();
+  });
+
+  it('holds nothing of a view that threw', async () => {
+    await open();
+    type('north');
+    expect(heldDrafts()).toEqual(held);
+    fireEvent.click(screen.getByRole('button', { name: 'Break' }));
+    expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();
+    expect(heldDrafts()).toEqual([]);
+  });
+
+  it.each([['is linked for development', true], ['is installed', false]] as const)('drops it when the load ends, and says so where the contributor %s', async (_which, dev) => {
+    const lost = vi.fn<(plugin: string) => void>();
+    const stop = watchLostDrafts(lost);
+    const h = await open({ dev });
+    type('north');
+
+    await act(async () => h.authority.replaceSources([ownerSource, peerSource({ dev }, 'peer-2')]));
+
+    await waitFor(() => {
+      expect(heldDrafts()).toEqual([]);
+    });
+    await Promise.resolve();
+    stop();
+    expect(lost.mock.calls).toEqual(dev ? [[PEER, undefined]] : []);
+  });
+
+  // A contributor with no pages is in no list of the window while it loads again: its name is taken from the load that held the text.
+  it('says whose text was lost by the name of the load that held it, also where the plugin is gone', async () => {
+    const lost = vi.fn<(plugin: string, name?: string) => void>();
+    const stop = watchLostDrafts(lost);
+    const h = await open({ dev: true, name: 'Peer tools' });
+    type('north');
+
+    await act(async () => h.authority.replaceSources([ownerSource]));
+
+    await waitFor(() => {
+      expect(lost.mock.calls).toEqual([[PEER, 'Peer tools']]);
+    });
+    stop();
   });
 });

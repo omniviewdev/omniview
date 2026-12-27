@@ -81,6 +81,10 @@ func running(t *testing.T, prepare ...func(*rig)) verified {
 
 type judging struct{ g *guarded }
 
+func (j *judging) Project(context.Context, string, string, string, []sdkaction.Change) (checks.Projection, error) {
+	return checks.Projection{Finding: checks.ProjectedNothing}, nil
+}
+
 func (j *judging) Judge(ctx context.Context, _, _, finding string) (checks.Judgement, error) {
 	j.g.mu.Lock()
 	judged, during := j.g.judged, j.g.during
@@ -551,5 +555,23 @@ func TestTheOldestFinishedRunGivesWayToAnAdmittedOneAlone(t *testing.T) {
 		assert.Zero(t, kept(255), "the oldest finished")
 		assert.Equal(t, 1, kept(254))
 		assert.Equal(t, 1, kept(257))
+	})
+}
+
+// A list asks it of every finding: it reads the ledger and judges nothing.
+func TestUnderWayNamesTheRunThatIsUnderWayAndNoEndedOne(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := running(t)
+		state, err := v.c.UnderWay(window(t), finding)
+		require.NoError(t, err)
+		assert.Equal(t, fix.StateRunning, state)
+
+		v.end(sdkaction.EventError)
+		judged := v.judges
+		state, err = v.c.UnderWay(window(t), finding)
+
+		require.NoError(t, err)
+		assert.Empty(t, state)
+		assert.Equal(t, judged, v.judges)
 	})
 }

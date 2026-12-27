@@ -65,7 +65,7 @@ func (f *ConfigFake) Configure(ctx context.Context, request signals.ConfigureReq
 	case request.Delete != nil:
 		response.Deleted = &signals.Deleted{}
 	case request.Test != nil:
-		response.Test = &signals.TestResult{OK: true, Issues: nil}
+		response.Test = &signals.TestResult{OK: true, Issues: nil, Checks: nil, Sample: nil, Choices: nil}
 	case request.Discover != nil:
 		response.Discover = &signals.DiscoverResult{Values: nil, Truncated: false}
 	case request.Preview != nil:

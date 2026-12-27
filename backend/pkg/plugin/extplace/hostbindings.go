@@ -37,6 +37,8 @@ type declared struct {
 	id    string
 	kind  string
 	point *Entry
+	// lender is the plugin whose types a column of what is linked reads, when they are another's.
+	lender string
 }
 
 // segment reports whether an id is one that the decoder takes as a segment, and so one that a sentence may print as it was written.
@@ -107,10 +109,18 @@ func ownerKind(kind string) bool {
 // factString is the tag of a fact that is a text, the one a section draws.
 const factString = "string"
 
+// factList is the tag of a fact that is a list of texts.
+const factList = "list"
+
+// factTag reports whether tag is one of a fact this host knows.
+func factTag(tag string) bool {
+	return tag == factString || tag == "number" || tag == factList
+}
+
 // checkFacts applies the rules of the facts that a plugin declares of its own: the tags this host knows, and for a section the schema of what it shows.
 func checkFacts(name, kind string, fields map[string]string, schema *extmanifest.Schema) error {
 	for key, tag := range fields {
-		if !segment(key) || tag != factString && tag != "number" && tag != "list" {
+		if !segment(key) || !factTag(tag) {
 			return refuse("fields of "+name, "safe field names with string, number or list type tags")
 		}
 	}
@@ -162,7 +172,13 @@ func knownAction(name string, action *extmanifest.Action) error {
 
 // checkOffer applies the rules of one offer of the plugin source, and answers the host point it is published for when its protocol is one of the catalogue's.
 func checkOffer(source, name string, offer *extmanifest.Offer) (declared, error) {
-	found := declared{name: name, id: offer.ID, kind: offer.Kind, point: nil}
+	found := declared{name: name, id: offer.ID, kind: offer.Kind, point: nil, lender: ""}
+	if value := offer.Value; value != nil && value.Linked != nil && value.Linked.Of != nil {
+		found.lender = *value.Linked.Of
+	}
+	if err := checkOfferFacts(name, offer); err != nil {
+		return found, err
+	}
 	entry, published := LookupProtocol(offer.Protocol)
 	switch {
 	case published:
@@ -181,7 +197,13 @@ func checkOffer(source, name string, offer *extmanifest.Offer) (declared, error)
 	if err := checkLinked(source, name, offer.Kind, offer.Linked); err != nil {
 		return found, err
 	}
-	return found, knownAction(name, offer.Action)
+	if err := knownAction(name, offer.Action); err != nil {
+		return found, err
+	}
+	if err := checkPanelMembers(name, offer); err != nil {
+		return found, err
+	}
+	return found, checkCellMembers(name, offer)
 }
 
 func checkPublished(source, name string, offer *extmanifest.Offer, entry *Entry) error {
@@ -197,7 +219,12 @@ func checkPublished(source, name string, offer *extmanifest.Offer, entry *Entry)
 		}
 	}
 	for i, fact := range offer.Requests {
-		if _, known := entry.Facts[fact]; !known || slices.Contains(offer.Requests[:i], fact) {
+		_, known := entry.Facts[fact]
+		if offer.Facts != nil {
+			_, named := offer.Facts.Fields[fact]
+			known = known || named
+		}
+		if !known || slices.Contains(offer.Requests[:i], fact) {
 			return refuse("requests of "+name, "distinct keys declared in fields")
 		}
 	}
@@ -219,7 +246,19 @@ func checkPublished(source, name string, offer *extmanifest.Offer, entry *Entry)
 	if offer.Action != nil && !entry.Takes(offer.Action.Kind) {
 		return refuse("action of "+name, "a kind that "+entry.Placement+" takes ("+strings.Join(entry.Actions, ", ")+")")
 	}
-	return nil
+	if entry.Panel != nil {
+		if err := checkCellMembers(name, offer); err != nil {
+			return err
+		}
+		return checkPanel(name, offer, entry.Panel)
+	}
+	if err := checkPanelMembers(name, offer); err != nil {
+		return err
+	}
+	if entry.Cell != nil {
+		return checkCell(source, name, offer, entry.Cell)
+	}
+	return checkCellMembers(name, offer)
 }
 
 // inOrderRange reports whether a member is a whole number of the range the catalogue gives an order hint.
@@ -248,5 +287,14 @@ func checkBinding(source string, offer declared, binding *extmanifest.Binding, p
 	if offer.point != nil && offer.point.Placement != point.Placement || offer.point == nil && isHostPoint {
 		return refuse("target of the binding of "+offer.name, "the point of the protocol of the offer")
 	}
-	return checkConditions(source, offer.name, binding.Target, placementsOf(binding.Target, offer.kind, points), binding.When)
+	if err := checkConditions(source, offer.name, binding.Target, placementsOf(binding.Target, offer.kind, points), binding.When); err != nil {
+		return err
+	}
+	if offer.point != nil && offer.point.Cell != nil {
+		return checkCellBinding(offer.name, offer.lender, binding.When)
+	}
+	if offer.point != nil && offer.point.Panel != nil {
+		return checkPanelBinding(offer.name, offer.point, binding.When)
+	}
+	return nil
 }

@@ -310,7 +310,7 @@ describe('describe', () => {
 });
 
 // The face of an overview page's tab (HM3): the page of a scope is named by its definition, the connection's NAME and the plugin, and nothing else, so it is the same before the page's hook has run (a tab restored in the
-// background, never drawn) and after it (the frame the page published): the title is the page's, the glyph the tile's and not the sidebar entry's, the path the plugin and the connection.
+// background, never drawn) and after it (the frame the page published): the title is the page's, the glyph the sidebar entry's that opens it (else the tile's), the path the plugin and the connection.
 describe('describe: an overview page', () => {
   const overview: OverviewPageV1 = {
     kind: 'overview',
@@ -325,13 +325,13 @@ describe('describe: an overview page', () => {
 
   const KEY = 'north-0123456789';
 
-  it('names the tab from the definition and the connection\'s name alone, before its page has published anything: the title, the tile\'s glyph, the path, the scope and the qualifier', () => {
+  it('names the tab from the definition and the connection\'s name alone, before its page has published anything: the title, the sidebar entry\'s glyph, the path, the scope and the qualifier', () => {
     const { contributions, names } = world([home()]);
     names.learn('acme', KEY, 'north');
 
     expect(plain(contributions.describe(route('acme', 'overview', { connection: KEY })))).toEqual({
       title: 'Overview',
-      icon: 'server',
+      icon: 'layers',
       pluginName: 'Acme',
       path: ['Acme', 'north'],
       scope: { id: KEY, label: 'north' },
@@ -342,17 +342,17 @@ describe('describe: an overview page', () => {
   it('says no connection when none is known: the plugin alone in the path, no qualifier, and the scope the key tells places apart by, with no label', () => {
     const { contributions } = world([home()]);
 
-    expect(plain(contributions.describe(route('acme', 'overview', { connection: KEY })))).toEqual({ title: 'Overview', icon: 'server', pluginName: 'Acme', path: ['Acme'], scope: { id: KEY, label: '' }, facets: [] });
-    expect(plain(contributions.describe(route('acme', 'overview')))).toEqual({ title: 'Overview', icon: 'server', pluginName: 'Acme', path: ['Acme'], scope: undefined, facets: [] });
+    expect(plain(contributions.describe(route('acme', 'overview', { connection: KEY })))).toEqual({ title: 'Overview', icon: 'layers', pluginName: 'Acme', path: ['Acme'], scope: { id: KEY, label: '' }, facets: [] });
+    expect(plain(contributions.describe(route('acme', 'overview')))).toEqual({ title: 'Overview', icon: 'layers', pluginName: 'Acme', path: ['Acme'], scope: undefined, facets: [] });
   });
 
   it('is the face the page publishes: the same title, glyph and path before and after the frame, and the name its lane says is the connection\'s', () => {
     const { contributions, frames } = world([home()]);
     const at = route('acme', 'overview', { connection: KEY });
-    const frame: FrameV1 = { tab: { title: 'Overview', icon: 'server' }, path: ['Acme', 'north'], scope: [{ label: 'Zone', icon: 'server', text: 'north', role: 'connection' }] };
+    const frame: FrameV1 = { tab: { title: 'Overview', icon: 'layers' }, path: ['Acme', 'north'], scope: [{ label: 'Zone', icon: 'layers', text: 'north', role: 'connection' }] };
     frames.publish(routeKey(at), frame);
 
-    expect(plain(contributions.describe(at))).toEqual({ title: 'Overview', icon: 'server', pluginName: 'Acme', path: ['Acme', 'north'], scope: { id: KEY, label: 'north' }, facets: ['north'] });
+    expect(plain(contributions.describe(at))).toEqual({ title: 'Overview', icon: 'layers', pluginName: 'Acme', path: ['Acme', 'north'], scope: { id: KEY, label: 'north' }, facets: ['north'] });
   });
 
   it('describes the plugin\'s home as the overview, and the route a sidebar entry or a connection opens at it: the same face', () => {
@@ -701,6 +701,21 @@ describe('a plugin with a landing', () => {
   });
 });
 
+describe('a custom page of one object that is read in no connection', () => {
+  it('names the tab and the path by the object, leads back to its list, and says no connection, whatever the route carries', () => {
+    const everywhere = { kind: 'custom', scope: 'plugin', icon: 'package', Body: (): null => null } as const;
+    const part: CustomPageV1 = { ...everywhere, title: 'Part', definition: { kind: 'Part', tile: { icon: 'package', tone: 'blue' }, identity: { name: 'name', facets: ['source'] }, list: { page: 'parts', label: 'Parts' } } };
+    const { contributions } = world([ready('acme', 'Acme plugin', { pages: { ...acme().pages, parts: { ...everywhere, title: 'Parts' }, part } })]);
+
+    const read: ReadonlyArray<Record<string, string>> = [{}, { connection: 'north' }];
+    for (const connection of read) {
+      expect(contributions.describe(route('acme', 'part', { name: 'bolt', source: 'shelf', ...connection }))).toMatchObject({
+        title: 'bolt \u00B7 Part', path: ['Acme', { label: 'Parts', route: { contribution: 'parts', params: {} } }, 'bolt'], scope: undefined, facets: ['shelf'],
+      });
+    }
+  });
+});
+
 describe('a custom page about a connection of its plugin', () => {
   const Body = (): null => null;
   const about: CustomPageV1 = { kind: 'custom', scope: 'plugin', title: 'Connection settings', icon: 'settings-2', subject: 'id', Body };
@@ -788,7 +803,7 @@ describe('askedPage', () => {
 });
 
 describe('what a page\'s lane teaches the window of a connection\'s name', () => {
-  const lane = (text: string): FrameV1 => ({ tab: { title: 'Page', icon: 'box' }, path: [], scope: [{ label: 'Connection', icon: 'server', text, role: 'connection' }] });
+  const lane = (text: string): FrameV1 => ({ tab: { title: 'Page', icon: 'box' }, path: [], scope: [{ label: 'Connection', icon: 'layers', text, role: 'connection' }] });
   const at = (contribution: string): Route => route('acme', contribution, { connection: 'north-1' });
 
   it('is learned from the page that published, and a name another page says later is not put back by a frame that changed nothing since', () => {

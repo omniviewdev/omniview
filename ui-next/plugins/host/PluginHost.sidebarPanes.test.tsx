@@ -73,6 +73,7 @@ const connections: ConnectionsApi = {
   remove: async () => Promise.resolve(),
   rename: async () => Promise.resolve(),
   load: async () => Promise.resolve([]),
+  accept: async () => undefined,
   states: async () => Promise.resolve({ acme: [{ connection: { id: 'north', name: 'north' }, readiness: 'CONNECTED' }, { connection: { id: 'south', name: 'south' }, readiness: 'CONNECTED' }] }),
   start: async () => Promise.resolve({ status: 'CONNECTED' }),
   onStatus: () => () => undefined,

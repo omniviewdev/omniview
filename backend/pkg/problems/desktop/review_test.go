@@ -183,6 +183,7 @@ func TestTheQuestionSaysWhatEndsTheSnooze(t *testing.T) {
 		"alerts":      {"until what it says changes.", "until " + until + ", or until its title or severity changes."},
 		"devtools":    {"until what it says changes.", "until " + until + ", or until what it says changes."},
 		"connections": {"until it fails in another way.", "until " + until + ", or until it fails in another way."},
+		"actions":     {"until its run ends.", "until " + until + ", or until its run ends."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -192,7 +193,7 @@ func TestTheQuestionSaysWhatEndsTheSnooze(t *testing.T) {
 					kind = problems.SubjectPlugin
 				}
 				r.registry.Publish(problems.Source{Name: name}, []problems.Record{{
-					Key: "k", Severity: severity.Error, Label: "Connection failed", Title: "it",
+					Key: "k", Severity: severity.Error, Class: "action.stuck", Label: "Connection failed", Title: "it",
 					Subject: problems.Subject{Kind: kind, Plugin: "demo", Connection: "c1"},
 				}}, nil)
 
@@ -431,5 +432,21 @@ func TestNoEventFollowsAShutdown(t *testing.T) {
 		synctest.Wait()
 
 		require.Zero(t, r.sent())
+	})
+}
+
+// A note is no problem, and is not asked about as one.
+func TestTheQuestionOfANoteCallsItANote(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.registry.Publish(checksSource, []problems.Record{finding(severity.Info, "the widget may break", "a")}, nil)
+		call, _ := r.ask(t, "is:note", "")
+		require.Equal(t, "Snooze this note?", call.Title)
+		require.Contains(t, call.Message, "this one note is hidden")
+		timed, _ := r.ask(t, "is:note", `,"until":"`+time.Now().Add(time.Hour).UTC().Format(time.RFC3339)+`"`)
+		require.Contains(t, timed.Message, "this one note is hidden")
+		cleared, _ := r.ask(t, "is:note", `,"clear":true`)
+		require.Equal(t, "Show this note again?", cleared.Title)
+		require.Contains(t, cleared.Message, "the snooze of this one note ends now")
 	})
 }

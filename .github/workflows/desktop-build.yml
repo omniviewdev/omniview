@@ -33,6 +33,13 @@ on:
         description: "Verified plugin SDK revision for this feature build only."
         type: string
         default: ''
+      mac-tests:
+        description: "Run the tests that only run on a Mac, after the upload. Their outcome is an output; they never fail the job."
+        type: boolean
+        default: false
+    outputs:
+      mac-tests:
+        value: ${{ jobs.build-macos.outputs.mac-tests }}
 
 env:
   NODE_OPTIONS: "--max-old-space-size=4096"
@@ -61,6 +68,8 @@ jobs:
   build-macos:
     environment: desktop-history
     runs-on: macos-15
+    outputs:
+      mac-tests: ${{ steps.mac-tests.outcome }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
@@ -369,6 +378,27 @@ jobs:
           path: bin/Omniview_${{ inputs.version }}_darwin_universal.dmg
           if-no-files-found: error
           retention-days: 1
+
+      # The tests that only run on a Mac. Last, after the artifacts are uploaded, and never failing this job: a red one must not
+      # stop the nightly from being published. nightly.yaml turns the run red from this step's outcome once it has.
+      - name: Test what only a Mac runs
+        id: mac-tests
+        if: ${{ inputs.mac-tests }}
+        continue-on-error: true
+        env:
+          OMNIVIEW_TEST_NATIVE_CONSENT: "1"
+          # The keychains are this runner's own, which goes with the run.
+          OMNIVIEW_KEYCHAIN_TEST: "1"
+        run: |
+          modfile="$(task --silent host:prepare)"
+          files="$( { git ls-files '*_darwin_test.go'; git grep -l -P '^//go:build darwin(?! \|\|)' -- '*_test.go'; } | sort -u | xargs grep -L '^//go:build.*fieldproof')"
+          names="$(echo "$files" | xargs grep -ohE '^func Test[A-Za-z0-9_]+' | sed 's/func //' | paste -sd'|' -)"
+          packages="$(echo "$files" | xargs -n1 dirname | sort -u | sed 's|^|./|')"
+          status=0
+          GOWORK=off GOFLAGS= go test -count=1 -modfile="$modfile" -run "^($names)\$" $packages || status=1
+          GOWORK=off GOFLAGS= go test -count=1 -modfile="$modfile" ./internal/consent || status=1
+          exit $status
+
   # ─────────────────────────────────────────────────────────────────────────────
   # Linux (linux/amd64)
   # ─────────────────────────────────────────────────────────────────────────────

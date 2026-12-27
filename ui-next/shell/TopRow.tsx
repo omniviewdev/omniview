@@ -63,8 +63,8 @@ export function TopRow({ prefix, panelId, onNewTab, scope, chrome }: TopRowProps
         <div className={styles.actions} data-shell-part="actions" role="group" aria-label="Window actions">
           {commands === undefined
             ? null
-            : commands.items.map(({ id, title, icon }) => (
-              <TopRowButton key={id} part={`${id.replace(/^host\./, '')}Button`} label={title} icon={icon} command={id} onPress={() => {
+            : commands.items.map(({ id, title, icon, needs }) => (
+              <TopRowButton key={id} part={`${id.replace(/^host\./, '')}Button`} label={title} icon={icon} command={id} needs={needs} onPress={() => {
                 commands.run(id); 
               }} />
             ))}

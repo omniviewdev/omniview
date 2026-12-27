@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -131,6 +132,65 @@ func TestHealthChecker_OnlyConsecutivePeriodicFailuresRecover(t *testing.T) {
 	count := hc.crashBudgets[id].count
 	hc.mu.Unlock()
 	require.Equal(t, 1, count)
+}
+
+// scriptedHealth answers each probe with the next error of its script, and the last one from then on.
+type scriptedHealth struct {
+	healthProtocol
+	script []error
+	probes atomic.Int32
+}
+
+func (p *scriptedHealth) Dispense(string) (any, error) { return lc.NewClient(p), nil }
+
+func (p *scriptedHealth) HealthCheck(context.Context, *emptypb.Empty, ...grpc.CallOption) (*lifecyclepb.HealthCheckResponse, error) {
+	at := min(int(p.probes.Add(1)), len(p.script)) - 1
+	return &lifecyclepb.HealthCheckResponse{Status: lifecyclepb.ServingStatus_SERVING_STATUS_SERVING}, p.script[at]
+}
+
+// A plugin that cannot be reached is probed again at once, so a crash is noticed in seconds; one that is slow is left to
+// the periodic probes, also when the first failure was that it could not be reached.
+func TestAnUnreachablePluginIsProbedAgainSoonAndASlowOneIsNot(t *testing.T) {
+	gone := status.Error(codes.Unavailable, "connection refused")
+	slow := status.Error(codes.DeadlineExceeded, "context deadline exceeded")
+	for name, tc := range map[string]struct {
+		script    []error
+		recovered bool
+		probes    int32
+	}{
+		"gone":            {[]error{gone}, true, 3},
+		"gone, then slow": {[]error{gone, slow}, false, 2},
+		"gone, then back": {[]error{gone, nil}, false, 2},
+		"slow":            {[]error{slow}, false, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			hc, pm := newTestHealthChecker(t)
+			pm.healthChecker = hc
+			hc.retryInterval = 5 * time.Millisecond
+			p := &scriptedHealth{script: tc.script}
+			backend := plugintypes.NewExternalBackend(goplugin.NewClient(&goplugin.ClientConfig{}), p)
+			const id = "plugin"
+			record := &plugintypes.PluginRecord{
+				ID: id, Phase: lifecycle.PhaseRunning, Backend: backend,
+				StateMachine: lifecycle.NewPluginStateMachine(id, lifecycle.PhaseRunning),
+			}
+			pm.records[id] = record
+
+			require.True(t, hc.checkPlugin(id, "", record, backend), "one failure is not a crash")
+
+			require.Eventually(t, func() bool {
+				hc.mu.Lock()
+				defer hc.mu.Unlock()
+				return !hc.probingAgain[id]
+			}, time.Second, time.Millisecond)
+			require.Equal(t, tc.probes, p.probes.Load())
+			if tc.recovered {
+				require.Eventually(t, func() bool { return hc.IsInCrashCycle(id) }, time.Second, time.Millisecond)
+				return
+			}
+			require.False(t, hc.IsInCrashCycle(id))
+		})
+	}
 }
 
 func TestHealthChecker_HealthyBackend_NoRecovery(t *testing.T) {
@@ -898,5 +958,50 @@ func TestProbedCrashFatalDuringBackoffStopsRecovery(t *testing.T) {
 	require.Equal(t, fatalSourceTransportMessage, record.LastError)
 	require.Empty(t, hc.recoveryStates)
 	require.Empty(t, hc.recoveryCancels)
-	require.Empty(t, events.getEvents())
+	recorded := events.getEvents()
+	require.Len(t, recorded, 1)
+	require.Equal(t, EventCrashRecoveryFailed, recorded[0].event)
+}
+
+// A person's reload during the recovery's wait takes its place. When it fails, the recovery that would have said how it
+// ended is gone: the reload says it, once.
+func TestAReloadThatFailsInPlaceOfAWaitingRecoveryTellsThatTheRecoveryFailed(t *testing.T) {
+	starts := 0
+	pm := catalogManager(t, []CatalogEntry{{
+		Metadata: config.PluginMeta{ID: "native", Version: "1.0.0", Capabilities: []string{"resource"}},
+		NewBackend: func(context.Context) (plugintypes.PluginBackend, error) {
+			if starts++; starts > 1 {
+				return nil, errors.New("the new program exits at once")
+			}
+			return plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{}), nil
+		},
+	}})
+	require.NoError(t, pm.Initialize(t.Context()))
+	_, err := pm.LoadPlugin("native", nil)
+	require.NoError(t, err)
+	hc := NewHealthChecker(testLogger(t), pm)
+	pm.healthChecker = hc
+	events := &testRecordingEmitter{}
+	pm.emitter = events
+	record := pm.records["native"]
+	record.Phase = lifecycle.PhaseRecovering
+	hc.recoveryStates["native"] = &CrashRecoveryState{NextBackoff: time.Hour}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		hc.handleCrashWithBackoff("native", &probedCrash{record: record, backend: record.Backend})
+	}()
+	require.Eventually(t, func() bool { return hc.recovering("native") }, time.Second, time.Millisecond)
+
+	_, err = pm.RetryFailedPlugin("native")
+	require.Error(t, err)
+	<-done
+
+	told := 0
+	for _, event := range events.getEvents() {
+		if event.event == EventCrashRecoveryFailed {
+			told++
+		}
+	}
+	require.Equal(t, 1, told)
 }

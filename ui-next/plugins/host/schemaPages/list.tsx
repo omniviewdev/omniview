@@ -1,4 +1,4 @@
-import { CellView, IdentityCell, MissingValue, type Cell, type DataTableColumn } from '@omniviewdev/kit';
+import { CellView, IdentityCell, MissingValue, type Cell, type DataTableColumn, HiddenValue } from '@omniviewdev/kit';
 import type { ContextV1, ContributionV1, ListPageV1, ListPageViewV1, ListSource, ScopeDimensionV1, ScopeSelectionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import {
   exactAt, listSourceStateOf, typeVisualKey, useBinding,
@@ -8,10 +8,14 @@ import { useMemo, useState, type ReactElement } from 'react';
 import { CELL_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { clipText } from '../../../page/sectionClip';
 import { fitsUtf8 } from '../../../shell/core/tabs/json';
-import { cellAt, hasStatus, readWhole, statusCell } from './cells';
+import { cellAt, hasStatus, leavingCell, leavingSince, leavingWords, readWhole, statusCell, STUCK_LEAVING_MS } from './cells';
+import { LeavingStatus } from './leaving';
 import { claimsDetail, listedByHost } from './claims';
 import { schemaObjectTarget } from './routes';
-import { CatalogRead, SchemaState, useSchemaType } from './type';
+import { nameWords } from './words';
+import type { Route } from '../../../shell';
+import type { PageFrames } from '../frameLifetime';
+import { CatalogRead, MissingType, SchemaState, useSchemaType } from './type';
 
 // The host's list of a type that no page of its plugin claims. It is a list page like a plugin's, made from the plugin's catalog, and drawn by the host's own list machinery, so search, sort, selection, the row menu of the host's catalog and the
 // keyboard are those of every list. It reads the catalog, the target of the type and one view of its records that names the fields it draws, and never a schema.
@@ -68,15 +72,21 @@ const scopeOf = (row: HostRecord, dimension: string): string | undefined => {
 
 const recordOfRow = (row: HostRecord): HostRecord => row;
 
-function nameColumn(plugin: string, connection: string): DataTableColumn<HostRecord> {
+/** `leaving` is given for a type that says no status: a list of it has no column to say Deleting in, and marks the name. */
+function nameColumn(plugin: string, connection: string, leaving: FieldPath | undefined): DataTableColumn<HostRecord> {
+  const marks = (row: HostRecord) => {
+    const since = leavingOf(row, leaving);
+    return since === undefined ? undefined : [{ icon: 'trash' as const, label: leavingWords(since) }];
+  };
+
   return {
-    id: 'name', header: 'Name', fit: 'id', text: nameOf, sortKey: nameOf,
-    cell: (row) => <IdentityCell name={nameOf(row)} to={{ resource: { plugin, connection, reference: row.record.reference } }} />,
+    id: 'name', header: 'Name', fit: 'id', text: nameOf, sortKey: nameOf, ...(leaving === undefined ? {} : { trail: 16 }),
+    cell: (row) => <IdentityCell name={nameOf(row)} to={{ resource: { plugin, connection, reference: row.record.reference } }} marks={marks(row)} />,
   };
 }
 
 function scopeColumn(dimension: string): DataTableColumn<HostRecord> {
-  const header = clipText(dimension, CELL_LIMITS.word);
+  const header = clipText(nameWords(dimension), CELL_LIMITS.word);
   return {
     id: `scope:${dimension}`, header, fit: 'flex', width: 140,
     text: (row) => scopeOf(row, dimension) ?? '', sortKey: (row) => scopeOf(row, dimension),
@@ -88,9 +98,17 @@ function scopeColumn(dimension: string): DataTableColumn<HostRecord> {
 }
 
 /** A column of a value of the body: its id, and the cell it draws of a row, which is nothing where the row has no such value. */
-type ValueColumn = Pick<ColumnHint, 'title' | 'cell'> & { readonly id: string; readonly read: (row: HostRecord) => Cell | undefined };
+type ValueColumn = Pick<ColumnHint, 'title' | 'cell'> & {
+  readonly id: string;
+  readonly read: (row: HostRecord) => Cell | undefined;
+  /** For the column that says the status: when the row's object was asked to go. Such a cell wakes by itself. */
+  readonly leaving?: ((row: HostRecord) => number | undefined) | undefined;
+};
 
-function valueColumn({ id, title, cell, read }: ValueColumn, defaultHidden: boolean): DataTableColumn<HostRecord> {
+/** What a column reads of a value the host left out: a cell of no words, so that no search finds it and hidden rows sort together. It is drawn as dots. */
+const LEFT_OUT: Cell = Object.freeze({ kind: 'text', text: '' });
+
+function valueColumn({ id, title, cell, read, leaving }: ValueColumn, defaultHidden: boolean): DataTableColumn<HostRecord> {
   const header = clipText(title, CELL_LIMITS.word);
   const width = FIXED_WIDTHS[cell];
   return {
@@ -101,27 +119,39 @@ function valueColumn({ id, title, cell, read }: ValueColumn, defaultHidden: bool
     sortKey: (row) => sortKeyOf(read(row)),
     ...(cell === 'number' || cell === 'age' || cell === 'time' ? { sortKind: 'number' } : {}),
     cell: (row) => {
+      const since = leaving?.(row);
+      if (since !== undefined) {
+        return <LeavingStatus since={since} />;
+      }
+
       const drawn = read(row);
+      if (drawn === LEFT_OUT) {
+        return <HiddenValue label="Hidden: may be secret" />;
+      }
+
       return drawn === undefined ? <MissingValue name={header} /> : <CellView cell={drawn} />;
     },
   };
 }
 
 /** How a visit reads the status of a record. */
-type Status = Pick<TypePresentation, 'statusField' | 'statusConditions' | 'conditionsField'>;
+type Status = Pick<TypePresentation, 'statusField' | 'statusConditions' | 'conditionsField' | 'leavingField'>;
 
 /** The hints the page draws: those the catalog has of the type now. */
 type Visit = {
   readonly hints: readonly ColumnHint[];
   readonly status: Status | undefined;
   readonly created: FieldPath | undefined;
+  readonly leaving: FieldPath | undefined;
+  /** The hint that is the status of a type that has a leaving field: it keeps its title and place, and says Deleting while an object is leaving. */
+  readonly statusHint: string | undefined;
   readonly wide: boolean;
 };
 
 const samePath = (a: FieldPath, b: FieldPath): boolean => a.length === b.length && a.every((name, at) => name === b[at]);
 
 const statusOf = (presentation: TypePresentation | undefined): Status | undefined => (hasStatus(presentation)
-  ? { statusField: presentation?.statusField, statusConditions: presentation?.statusConditions, conditionsField: presentation?.statusConditions === undefined ? undefined : presentation.conditionsField }
+  ? { statusField: presentation?.statusField, statusConditions: presentation?.statusConditions, conditionsField: presentation?.statusConditions === undefined ? undefined : presentation.conditionsField, leavingField: presentation?.leavingField }
   : undefined);
 
 function visitOf({ presentation }: ResourceType, wide: boolean): Visit {
@@ -132,16 +162,31 @@ function visitOf({ presentation }: ResourceType, wide: boolean): Visit {
   const status = statusOf(presentation);
   const field = status?.conditionsField === undefined ? status?.statusField : undefined;
   const drawn = field !== undefined && hints.some((hint) => hint.cell === 'status' && samePath(hint.path, field));
-  return { hints, status: drawn ? undefined : status, created: hinted ? undefined : created, wide };
+  const leaving = presentation?.leavingField;
+  const statusHint = drawn && leaving !== undefined ? hints.find((hint) => hint.cell === 'status' && samePath(hint.path, field))?.id : undefined;
+  return { hints, status: drawn ? undefined : status, created: hinted ? undefined : created, leaving, statusHint, wide };
+}
+
+const pointerOf = (path: FieldPath): string => path.map((name) => `/${name.replaceAll('~', '~0').replaceAll('/', '~1')}`).join('');
+
+/** When the object of a row was asked to go, where the type has a field for that. A record its source read only partly says nothing. */
+const leavingOf = (row: HostRecord, path: FieldPath | undefined): number | undefined => (path === undefined || !readWhole(row) ? undefined : leavingSince((at) => exactAt(row.record, at), { leavingField: path }));
+
+/** A status that the host left out is said to be hidden: a dash would say the object has none. */
+function hiddenStatus(row: HostRecord, { statusField, conditionsField }: Status): Cell | undefined {
+  const field = statusField === undefined ? undefined : pointerOf(statusField);
+  const conditions = conditionsField === undefined ? undefined : `${pointerOf(conditionsField.path)}/`;
+  const left = row.covered?.some((pointer) => pointer === field || conditions !== undefined && pointer.startsWith(conditions)) === true;
+  return left ? LEFT_OUT : undefined;
 }
 
 /** What the view takes of each record: the name, and of the body the pointers to what the columns draw, or none of it. A path the host would refuse is left out, and its column shows dashes. */
-function projectionOf({ hints, status, created }: Visit): BindingProjection {
+function projectionOf({ hints, status, created, leaving }: Visit): BindingProjection {
   const fields = new Set<string>();
   let bytes = 0;
-  const identifying = [status?.statusField, status?.conditionsField?.path, created].filter((path) => path !== undefined);
+  const identifying = [status?.statusField, status?.conditionsField?.path, created, leaving].filter((path) => path !== undefined);
   for (const path of [...identifying, ...hints.map((hint) => hint.path)]) {
-    const pointer = path.map((name) => `/${name.replaceAll('~', '~0').replaceAll('/', '~1')}`).join('');
+    const pointer = pointerOf(path);
     const size = JSON.stringify(pointer).length;
     // The host refuses a pointer that holds a control character.
     if (!fields.has(pointer) && fitsUtf8(pointer, POINTER_BYTES) && !/[\u0000-\u001f\u007f]/.test(pointer) && bytes + size <= PROJECTION_BYTES) {
@@ -150,7 +195,8 @@ function projectionOf({ hints, status, created }: Visit): BindingProjection {
     }
   }
 
-  return { noBody: true, displayName: true, ...(fields.size === 0 ? {} : { fields: [...fields] }) };
+  // The host covers what may be secret before it sends it: it judges by the whole record, of which the view is told these fields alone.
+  return { noBody: true, displayName: true, ...(fields.size === 0 ? {} : { fields: [...fields], conceal: true }) };
 }
 
 /** What the data hook of the page is made of. */
@@ -228,21 +274,41 @@ function SchemaListPage({ plugin, contribution, connection, connectionName, type
   const title = clipText(type.displayName || type.type, CELL_LIMITS.word);
   const roles = type.presentation?.statusRoles;
   const definition = useMemo<ListPageV1<HostRecord>['definition']>(() => {
-    const { status, created } = visit;
+    const { status, created, leaving, statusHint } = visit;
+    // A list with no column to say Deleting in marks the name instead.
+    const marked = status === undefined && statusHint === undefined ? leaving : undefined;
     const identifying: readonly ValueColumn[] = [
-      ...(status === undefined ? [] : [{ id: 'status', title: 'Status', cell: 'status', read: (row: HostRecord) => (readWhole(row) ? statusCell((path) => exactAt(row.record, path), { ...status, statusRoles: roles }) : undefined) } as const]),
+      ...(status === undefined ? [] : [{ id: 'status', title: 'Status', cell: 'status', read: (row: HostRecord) => (readWhole(row) ? statusCell((path) => exactAt(row.record, path), { ...status, statusRoles: roles }) ?? hiddenStatus(row, status) : undefined), leaving: (row: HostRecord) => leavingOf(row, leaving) } as const]),
       ...(created === undefined ? [] : [{ id: 'age', title: 'Age', cell: 'age', read: (row: HostRecord) => cellAt(exactAt(row.record, created), 'age', roles) } as const]),
     ];
-    const hinted: ReadonlyArray<ValueColumn & { readonly hidden: boolean }> = visit.hints.map(({ id, title: header, path, cell, priority }) => ({
-      id: `field:${id}`, title: header, cell, hidden: priority === 1 && !visit.wide,
-      read: (row) => (readWhole(row) ? cellAt(exactAt(row.record, path), cell, roles) : undefined),
-    }));
+    const hinted: ReadonlyArray<ValueColumn & { readonly hidden: boolean }> = visit.hints.map(({ id, title: header, path, cell, priority }) => {
+      // Made once for the column: a cell is read for every row that is drawn, searched or sorted.
+      const pointer = pointerOf(path);
+      const leavingAt = id === statusHint ? (row: HostRecord) => leavingOf(row, leaving) : undefined;
+      return {
+        id: `field:${id}`, title: header, cell, hidden: priority === 1 && !visit.wide && id !== statusHint, leaving: leavingAt,
+        read: (row) => {
+          if (!readWhole(row)) {
+            return undefined;
+          }
+
+          const since = leavingAt?.(row);
+          if (since !== undefined) {
+            return leavingCell(Date.now() - since >= STUCK_LEAVING_MS);
+          }
+
+          // The value is not here to draw, copy, search or sort by: it is read on the object's page, where a person can reveal it.
+          return row.covered?.includes(pointer) === true ? LEFT_OUT : cellAt(exactAt(row.record, path), cell, roles);
+        },
+      };
+    });
     return {
       title,
-      nouns: { one: title, other: `${title} items` },
+      // A type gives no plural and the host guesses none: several are counted as `2 × <name>`.
+      nouns: { one: title, other: `× ${title}` },
       tile: { icon: 'box', type: typeVisualKey(target.provider, type.type) },
       columns: [
-        nameColumn(plugin, connection),
+        nameColumn(plugin, connection, marked),
         ...type.identityDimensions.map(({ name }) => scopeColumn(name)),
         ...identifying.map((column) => valueColumn(column, false)),
         ...hinted.map((column) => valueColumn(column, column.hidden)),
@@ -258,6 +324,7 @@ function SchemaListPage({ plugin, contribution, connection, connectionName, type
         ...type.identityDimensions.map(({ name }) => scopeOf(row, name)),
         ...identifying.filter(({ id }) => id === 'status').map(({ read }) => wordsOf(read(row))),
         ...hinted.map(({ read }) => wordsOf(read(row))),
+        leavingOf(row, marked) === undefined ? undefined : 'Deleting',
       ].filter((word) => word !== undefined).join(' ').toLowerCase(),
     };
   }, [visit, title, roles, plugin, contribution, connection, type, target]);
@@ -285,16 +352,19 @@ export type SchemaListProps = {
   /** The connection the page is read in, and the name the host says it by. */
   readonly connection: string | undefined;
   readonly connectionName: string | undefined;
+  /** The window's published faces, and the route this list is at: what titles the tab of a type that is gone. */
+  readonly frames: PageFrames;
+  readonly route: Route;
   /** Draws the list page that the host made for the type. */
   readonly children: (page: ListPageV1<HostRecord>) => ReactElement;
 };
 
 /** The list the host serves for a type of a plugin's catalog, or what the host says where it serves none. */
-export function SchemaList({ plugin, contribution, type: name, connection, connectionName, children }: SchemaListProps) {
+export function SchemaList({ plugin, contribution, type: name, connection, connectionName, frames, route, children }: SchemaListProps) {
   const read = useSchemaType(plugin, connection, name);
   const unavailable = <SchemaState title={name} state={{ kind: 'failed', message: 'This list is not available.' }} />;
   if (!read.found) {
-    return read.state === undefined ? unavailable : <SchemaState title={name} state={read.state} />;
+    return read.state === undefined ? <MissingType name={name} frames={frames} route={route} /> : <SchemaState title={name} state={read.state} />;
   }
 
   const { type, target, reading } = read;

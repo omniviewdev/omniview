@@ -3,6 +3,7 @@ package viewdata
 import (
 	"encoding/json"
 	"slices"
+	"time"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -32,7 +33,7 @@ const (
 )
 
 // Event is what a window is told of one view. The resource fields are the events of a view of a source session; an arm that is not a source session fills the payload that is its own
-// (Graph, Read, Schema, Counts), and every arm may carry its DataState. An event holds one view's, in the order of its Sequence; the window tells the views apart by ViewID.
+// (Graph, Read, Schema, Counts, Problems), and every arm may carry its DataState. An event holds one view's, in the order of its Sequence; the window tells the views apart by ViewID.
 type Event struct {
 	ViewID         string               `json:"viewId"`
 	ViewGeneration string               `json:"viewGeneration"`
@@ -55,11 +56,13 @@ type Event struct {
 	// ViewSyncFailed marks a host delivery failure, not a provider status.
 	ViewSyncFailed bool `json:"viewSyncFailed,omitempty"`
 
-	// Graph, Read, Schema and Counts are the payloads of the graph, read, schema and counts arms.
+	// Graph, Read, Schema, Counts and Problems are the payloads of the graph, read, schema, counts and problems arms.
 	Graph  *GraphPayload  `json:"graph,omitempty"`
 	Read   *ReadPayload   `json:"read,omitempty"`
 	Schema *SchemaPayload `json:"schema,omitempty"`
 	Counts *CountsPayload `json:"counts,omitempty"`
+	// Problems is the answer of a problems binding.
+	Problems *ProblemsPayload `json:"problems,omitempty"`
 	// State is the one state of the binding that the event is of (DataState).
 	State *DataState `json:"state,omitempty"`
 }
@@ -85,7 +88,7 @@ type ReadPayload struct {
 
 // HasRows reports rows, their receipts, or an arm's payload. A status without rows can still carry data.
 func (e *Event) HasRows() bool {
-	return len(e.Records) != 0 || len(e.Upserts) != 0 || len(e.Removes) != 0 || len(e.MemberRevisions) != 0 || e.Graph != nil || e.Read != nil || e.Schema != nil || e.Counts != nil
+	return len(e.Records) != 0 || len(e.Upserts) != 0 || len(e.Removes) != 0 || len(e.MemberRevisions) != 0 || e.Graph != nil || e.Read != nil || e.Schema != nil || e.Counts != nil || e.Problems != nil
 }
 
 // HostRecordRemoval names a row that a view no longer holds.
@@ -94,7 +97,8 @@ type HostRecordRemoval struct {
 	AddressKey string `json:"addressKey"`
 }
 
-// HostSourceViewReset says why a view is to be built again, or that it was closed.
+// HostSourceViewReset says why a view is to be built again, or that it was closed. The reason "revoked" says that what a lent view told is no longer lent: its reader forgets it, and the event's
+// state says why.
 type HostSourceViewReset struct {
 	Reason  string `json:"reason"`
 	Message string `json:"message"`
@@ -118,6 +122,13 @@ type HostSourceStatus struct {
 	// that a view tells its own window and on no other. The status of a session, which every window hears of (HostSourceStateEvent, HostSourceStates), never has it: what the budget of one
 	// window says is not for another.
 	Degraded bool `json:"degraded,omitempty"`
+	// Unanswered is set beside Degraded when the server behind a source that holds its rows has stopped answering: when something of it answered last. It is for the state of the
+	// binding (StateOfSession) and is not sent.
+	Unanswered time.Time `json:"-"`
+	// Answers is the mark of the last refresh of the view's reader that this status answers (Service.Refresh): it is set on a verdict (following, finished, failed) that a view tells
+	// after the host has taken the refresh, and on no earlier one. A reader that waits for the answer of its refresh waits for a status that carries its mark or a later one.
+	// Like Degraded, only the status a view is told carries it; the status of a session never does.
+	Answers uint64 `json:"answers,omitempty"`
 }
 
 // CopyCoverage gives the caller its own mutable envelope and slice of the coverage, without copying the immutable strings: the coordinator stores immutable source coverage.

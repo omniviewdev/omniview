@@ -3,10 +3,55 @@
     height: min(55vh, 560px);
   }
 
+  /* One line at the foot, the whole in its tip: it takes what room is left and pushes nothing. */
+  .refusal {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ov-error-fg);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .conflicts {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-16);
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+
+  .choices {
+    display: flex;
+    gap: var(--ov-spacing-8);
+  }
+
+  .place {
+    overflow-wrap: anywhere;
+  }
+
+  [data-ov-at] .place {
+    display: none;
+  }
+
+  .state {
+    color: var(--ov-fg-muted);
+    font-style: italic;
+  }
+
+  .wholes {
+    display: grid;
+    gap: var(--ov-spacing-8);
+  }
+
+  .whole {
+    max-height: 240px;
+    margin: 0;
+    overflow: auto;
+    font-family: var(--ov-font-code);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 
   .value {

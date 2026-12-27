@@ -2,7 +2,7 @@ import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint }
 import { describe, expect, it } from 'vitest';
 import { ExtensionAuthority, type Brief, type CatalogueEntry, type DeclaredExtensionPoint, type ExtensionCatalogue, type ExtensionSource, type ExtensionState, type ExtensionSwitches } from '../extensionAuthority';
 import type { ExtensionRecord } from '../extensionDiagnostics';
-import { ALL_OFF_REASON, buildExtensionsView, NO_FILTER, type EntryRow, type ExtensionsInput, type ExtensionsRow, type PluginRow, type PointRow } from './model';
+import { ALL_OFF_REASON, buildExtensionsView, NO_FILTER, selectorKey, type EntryRow, type ExtensionsInput, type ExtensionsRow, type PluginRow, type PointRow } from './model';
 
 const entry = (point: string, offer: string, state: ExtensionState = 'active', sentence = '', label = offer.split('/')[1] ?? offer, when?: string, brief?: Brief): CatalogueEntry => ({ point, offer, label, state, sentence, ...(when === undefined ? {} : { when }), ...(brief === undefined ? {} : { brief }) });
 const catalogue = (patch: Partial<ExtensionCatalogue>): ExtensionCatalogue => ({ points: [], waiting: [], refusedSources: new Map(), newer: new Map(), notRunning: [], ...patch });
@@ -307,15 +307,47 @@ describe('the rows of the real authority', () => {
       catalogue: a.catalogue(), records: a.diagnostics.getSnapshot().records, name: id => a.sourceName(id) ?? id, source: id => a.sourceInfo(id), calls: id => a.backendCalls(id), declared: id => a.declaredPoint(id), switches: on,
     }, NO_FILTER);
     // The host declares its own points, so the window lists it as an owner before any plugin: with no offer to either of them.
-    expect(keys(view.rows)).toEqual(['owner:owner:host', 'point:host/resource-item', 'point:host/resource-section', 'point:host/resource-tab', 'point:host/status-bar', 'point:host/top-bar',
+    expect(keys(view.rows)).toEqual(['owner:owner:host', 'point:host/connection-panel', 'point:host/list-column', 'point:host/resource-item', 'point:host/resource-panel', 'point:host/resource-section', 'point:host/resource-tab', 'point:host/status-bar', 'point:host/top-bar',
       'owner:owner:owner', 'point:owner/empty', 'point:owner/tabs', 'entry:owner/tabs|peer/detail', 'entry:owner/tabs|peer/gated']);
-    expect(view.rows[6]).toMatchObject({ name: 'Owner', version: '2.0.0', generation: 'g-owner', dev: true });
-    expect(view.rows[9]).toMatchObject({ state: 'failed', sentence: 'Peer › Detail failed in Owner › Detail tabs: boom', timings: { load: 12 }, version: '0.4.0', why: { first: 'It failed: boom' } });
-    expect(view.rows[10]).toMatchObject({ state: 'active', why: { first: 'Shows when kind equals Thing', second: expect.stringContaining('0 backend calls') as string } });
-    expect(view.rows[8]).toMatchObject({ what: 'Detail tab · owner/item@1 · contract 1.2.0', summary: '1 failed · 1 active' });
+    expect(view.rows[9]).toMatchObject({ name: 'Owner', version: '2.0.0', generation: 'g-owner', dev: true });
+    expect(view.rows[12]).toMatchObject({ state: 'failed', sentence: 'Peer › Detail failed in Owner › Detail tabs: boom', timings: { load: 12 }, version: '0.4.0', why: { first: 'It failed: boom' } });
+    expect(view.rows[13]).toMatchObject({ state: 'active', why: { first: 'Shows when kind equals Thing', second: expect.stringContaining('0 backend calls') as string } });
+    expect(view.rows[11]).toMatchObject({ what: 'Detail tab · owner/item@1 · contract 1.2.0', summary: '1 failed · 1 active' });
     // A point of the host is told as a point of a plugin is: what it takes and the protocol it is built to, with no contract to name, and nothing in it.
-    expect(view.rows[4]).toMatchObject({ what: 'Status bar item · host/status-item@1', summary: 'Empty' });
-    expect(view.rows[3]).toMatchObject({ what: 'Resource tab · host/resource-tab@1', summary: 'Empty' });
+    expect(view.rows[7]).toMatchObject({ what: 'Status bar item · host/status-item@1', summary: 'Empty' });
+    expect(view.rows[6]).toMatchObject({ what: 'Resource tab · host/resource-tab@1', summary: 'Empty' });
     a.dispose();
+  });
+});
+
+describe('the types of a plugin in development', () => {
+  const cog = { provider: 'acme', type: 'cog' };
+  const gear = { provider: 'acme', type: 'gear' };
+  const said = new Map([[selectorKey(cog), { none: true, words: 'In none of 1 open connection: cog' }], [selectorKey(gear), { none: false, words: 'In 1 of 1 open connection: gear' }]]);
+  const whyOf = (selectors: CatalogueEntry['selectors']) => {
+    const made = catalogue({ points: [{ ...tabs, entries: [{ ...entry('owner/tabs', 'peer/x', 'active', '', 'X', 'type is so'), selectors }] }] });
+    return entryOf(buildExtensionsView(input({ catalogue: made, served: said, source: () => ({ name: 'Peer', generation: 'g', dev: true }) }), NO_FILTER).rows, 'peer/x').why;
+  };
+
+  it('says that a type is served nowhere only where that keeps the extension from showing', () => {
+    // One test holds for either of its types; two tests must both hold.
+    expect(whyOf([[cog, gear]])).toMatchObject({ first: 'Shows when type is so', full: expect.stringContaining('In none of 1 open connection: cog') as string });
+    expect(whyOf([[gear], [cog]])).toMatchObject({ first: 'In none of 1 open connection: cog', second: 'Shows when type is so' });
+  });
+});
+
+describe('a panel of a connection that no page can hold', () => {
+  const of = (ofPlugins: readonly string[] | undefined, without: readonly string[]) => {
+    const made = catalogue({ points: [{ ...tabs, point: 'host/connection-panel', entries: [{ ...entry('host/connection-panel', 'peer/x', 'active', '', 'X'), ...(ofPlugins ? { ofPlugins } : {}) }] }] });
+    const view = buildExtensionsView(input({ catalogue: made, noOverview: named => named.length > 0 && named.every(id => without.includes(id)) }), NO_FILTER);
+    return view.rows.flatMap(row => (row.kind === 'entry' ? [[row.state, row.why.first]] : []));
+  };
+
+  it('is not called active, and says why', () => {
+    expect(of(['far'], ['far'])).toEqual([['waiting', 'No overview page']]);
+  });
+
+  it('is active where a plugin it names has an overview page', () => {
+    expect(of(['far', 'near'], ['far'])[0][0]).toBe('active');
   });
 });

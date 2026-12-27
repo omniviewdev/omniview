@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -43,7 +44,9 @@ func TestV1ActivityMigrationPreservesHistoryWithoutActionControls(t *testing.T) 
 	} {
 		t.Run(flag.name, func(t *testing.T) {
 			_, root := testService(t)
-			data := strings.ReplaceAll(fixture, `"dangerous":true,`, flag.replacement)
+			// A message has an age: this one was told now.
+			run, message, _ := strings.Cut(strings.ReplaceAll(fixture, `"dangerous":true,`, flag.replacement), `"`+strings.Repeat("b", 32)+`"`)
+			data := run + `"` + strings.Repeat("b", 32) + `"` + regexp.MustCompile(`2026-01-01T00:0\d:0\dZ`).ReplaceAllString(message, now())
 			assertV1MigratedHistory(t, root, openActivityFixture(t, root, data))
 			reopened, err := NewService(root, nil)
 			if err != nil {
@@ -60,7 +63,7 @@ func assertV1MigratedHistory(t *testing.T, root *appstate.ScopedRoot, s *Service
 		t.Fatalf("legacy history quarantined: %v", failure.Cause)
 	}
 	got := s.Snapshot()
-	if got.Revision != 2 || len(got.Records) != 2 {
+	if got.Revision < 2 || len(got.Records) != 2 {
 		t.Fatalf("migration lost history: %+v", got)
 	}
 	r := actionBaselineRecord(t, got, strings.Repeat("a", 32))

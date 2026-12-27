@@ -276,6 +276,11 @@ func (l *GraphLive) Linked(ctx context.Context, request graphquery.LiveRequest, 
 				return none, nodeErr
 			}
 			front = append(front, node)
+			w.expanded[node.key] = true
+			if w.keyReaders[node.address.Type] != nil {
+				// The hub joins the keys with the types of other connections, whichever types of this one are asked for.
+				w.keyed[node.key] = true
+			}
 		}
 	}
 	if len(front) > 0 {
@@ -316,25 +321,53 @@ func (w *liveWalk) expandLevel(ctx context.Context, front []liveNode, down, up b
 	return w.load(ctx)
 }
 
+// linkedAnswer lists and counts the neighbours of the roots. The facts of what it lists can take a further round: when a listing changed by then, it chooses again from what that round read, so
+// that an answer never joins a link of one round with a listing of a later one. It ends, since a round follows only a type or a scope that no round has read.
 func (w *liveWalk) linkedAnswer(ctx context.Context, roots []resourcev2.ResourceReference) (graphquery.Linked, []graphquery.LiveRest, error) {
+	for {
+		before := len(w.targets)
+		out, rest, listed, err := w.chooseLinked(ctx, roots)
+		if err != nil {
+			return graphquery.Linked{}, nil, err
+		}
+		if before != len(w.targets) {
+			w.moved = false
+			if err = w.load(ctx); err != nil {
+				return graphquery.Linked{}, nil, err
+			}
+			if w.moved {
+				continue
+			}
+		}
+		out.Coverage.Unread = w.gaps()
+		if err = w.nameLinked(&out, listed); err != nil {
+			return graphquery.Linked{}, nil, err
+		}
+		if err = w.finish(ctx); err != nil {
+			return graphquery.Linked{}, nil, err
+		}
+		return out, rest, nil
+	}
+}
+
+func (w *liveWalk) chooseLinked(ctx context.Context, roots []resourcev2.ResourceReference) (graphquery.Linked, []graphquery.LiveRest, [][]graphhistory.Ref, error) {
 	var out graphquery.Linked
 	var rest []graphquery.LiveRest
 	out.Roots = make([]graphquery.LinkedRoot, len(roots))
 	var cuts liveCauses
 	work := liveCountWork{reached: make(map[graphhistory.Ref]bool, len(roots)), steps: 0, cut: false}
 	for i := range roots {
-		if w.present(roots[i]) {
+		if w.answers(roots[i]) {
 			ref := refOf(roots[i].Address)
 			work.reached[ref] = true
 			w.contributes(ref)
 		}
 	}
-	before := len(w.targets)
 	listed := make([][]graphhistory.Ref, len(roots))
 	for i := range roots {
 		slot := &out.Roots[i]
 		slot.Nodes, slot.Edges = []graphquery.Node{}, []graphquery.Edge{}
-		if !w.present(roots[i]) {
+		if !w.answers(roots[i]) {
 			continue
 		}
 		slot.Found = true
@@ -353,27 +386,26 @@ func (w *liveWalk) linkedAnswer(ctx context.Context, roots []resourcev2.Resource
 			return w.needFacts(ctx, step.far)
 		})
 		if err != nil {
-			return graphquery.Linked{}, nil, err
+			return graphquery.Linked{}, nil, nil, err
 		}
 		if len(uncounted) > 0 {
 			rest = append(rest, graphquery.LiveRest{Node: i, AddressKeys: uncounted})
 		}
+		count.AtLeast = count.AtLeast || w.keyless[root]
 		slot.Count = count
 		cuts |= listCuts(count, len(slot.Nodes))
 	}
-	if before != len(w.targets) {
-		if err := w.load(ctx); err != nil {
-			return graphquery.Linked{}, nil, err
-		}
+	out.Truncation = cuts.truncation()
+	return out, rest, listed, nil
+}
+
+// answers says whether a root of a linked read is there, and was when the read began: what a root that came later holds was not read, and to answer it would say that nothing is linked to it.
+func (w *liveWalk) answers(root resourcev2.ResourceReference) bool {
+	if !w.present(root) {
+		return false
 	}
-	out.Truncation, out.Coverage.Unread = cuts.truncation(), w.gaps()
-	if err := w.nameLinked(&out, listed); err != nil {
-		return graphquery.Linked{}, nil, err
-	}
-	if err := w.finish(ctx); err != nil {
-		return graphquery.Linked{}, nil, err
-	}
-	return out, rest, nil
+	observed := w.observed[refOf(root.Address)]
+	return observed != nil && w.expanded[observed.key]
 }
 
 // listCuts says which bounds cut the list of one root that lists so many of what it counted.

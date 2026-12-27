@@ -34,12 +34,23 @@ export type SensitiveValueProps = {
    * that is left out of the key leaves the value of the old read on the screen beside the new source. A new key (or another `label`) covers a value that is shown again, in the render that carries it, and drops and cancels a read that was out.
    */
   readonly resetKey: string;
+  /** Told whenever the value comes to be shown or is covered again, for a caller that names what holds the part. It is told no value. */
+  readonly onShownChange?: ((shown: boolean) => void) | undefined;
   /** The value is an identifier or a token: the code face. */
   readonly mono?: boolean | undefined;
 } & DataAttributes;
 
 /** What the part draws for a value that is covered: a fixed mask, never as long as the value, so that the page does not tell how long it is. */
 const MASK = '••••••••';
+
+/** The dots of a value that is not here to be revealed, as a cell of a list draws it: `label` says why, as the tip and as the name. */
+export function HiddenValue({ label }: { readonly label: string }) {
+  return (
+    <span className={styles.mask} role="img" aria-label={label} data-ov-tip={label} data-ov-part="mask">
+      {MASK}
+    </span>
+  );
+}
 
 /** How long the copy glyph says Copied (or that the copy failed) before it is the copy glyph again. */
 const FEEDBACK_MS = 2000;
@@ -106,7 +117,7 @@ function Shown({ label, read, size, fieldRef, rootRef }: ShownProps) {
  * @category Inputs
  * @icon eye-off
  */
-export function SensitiveValue({ label, size, reveal, encoding = 'text', unavailable, resetKey, mono, ...rest }: SensitiveValueProps): ReactElement {
+export function SensitiveValue({ label, size, reveal, encoding = 'text', unavailable, resetKey, onShownChange, mono, ...rest }: SensitiveValueProps): ReactElement {
   const [held, setHeld] = useState<Held | null>(null);
   const [wait, setWait] = useState<Wait>('idle');
   const [copying, setCopying] = useState<Copying>(undefined);
@@ -159,6 +170,9 @@ export function SensitiveValue({ label, size, reveal, encoding = 'text', unavail
   // A value that was read for another key, or for another name, is not shown, whether or not the cleanup above has run yet.
   const shown = held?.label === label && held.key === resetKey ? held.read : undefined;
   const revealed = shown !== undefined;
+  useEffect(() => {
+    onShownChange?.(revealed);
+  }, [revealed, onShownChange]);
   const reason = unavailable !== undefined && unavailable.trim() !== '' ? unavailable : undefined;
   const sizeText = size !== undefined && Number.isFinite(size) && size >= 0 ? sizeOf(size) : undefined;
 

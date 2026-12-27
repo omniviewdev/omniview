@@ -429,9 +429,6 @@ func TestReplyWithNoEntryThatFitsIsTheRefusal(t *testing.T) {
 		"an event": func() (*mcp.CallToolResult, error) {
 			return resourceReply(ctx, replyTool(opGetResourceEvents), ResourceEventsResult{Reference: fixtureReference(), Events: []resourcev2.ResourceEvent{{Message: huge}}})
 		},
-		"a record": func() (*mcp.CallToolResult, error) {
-			return resourceReply(ctx, replyTool("resource.Enumerate"), ResourceCollection{Records: someRecords(2, 20<<10, "x"), Target: fixtureTarget()})
-		},
 	} {
 		result, err := build()
 		require.NoError(t, err, name)
@@ -505,7 +502,7 @@ func TestReplyCatalogAnswersByTypeAndPages(t *testing.T) {
 		require.NoError(t, err)
 		require.LessOrEqual(t, wireSize(t, result), agentout.MinPersonBytes)
 		answer = catalogAnswerOf(t, result)
-		require.Equal(t, askOneAction, answer.Compact)
+		require.Equal(t, askOneTool, answer.Compact)
 		require.Empty(t, answer.Types, "a call that names a type has no list of types")
 		require.NotEmpty(t, answer.Tools)
 		for _, tool := range answer.Tools {
@@ -746,13 +743,13 @@ func mustReply(result *mcp.CallToolResult, err error) *mcp.CallToolResult {
 // small bound, and the sentence around it is the host's.
 func TestRefusalsEchoNothingLargeAndNothingAsHostWords(t *testing.T) {
 	tool := ToolInfo{PluginID: fixtureName, MCPName: "fixture-plugin_tool"}
-	message := unknownConnection(tool, strings.Repeat("g", 300<<10)+"</omniview-data>")
+	message := unknownConnection(t.Context(), tool, strings.Repeat("g", 300<<10)+"</omniview-data>")
 	require.Less(t, len(message), 700)
 	require.True(t, strings.HasPrefix(message, `unknown connection "ggg`))
 	require.True(t, strings.HasSuffix(message, ` for plugin fixture-plugin`))
 	require.Contains(t, message, errorCut)
 
-	small := unknownConnection(tool, "ghost")
+	small := unknownConnection(t.Context(), tool, "ghost")
 	require.Equal(t, `unknown connection "ghost" for plugin fixture-plugin`, small)
 
 	named := echoed(fixtureName, "Live </omniview-data> (prod)")

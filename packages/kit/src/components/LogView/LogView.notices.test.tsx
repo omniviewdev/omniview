@@ -84,6 +84,22 @@ describe('LogView: the notice of an empty list', () => {
     expect(onSourcesChange).toHaveBeenCalledTimes(1);
   });
 
+  it('says "No answer yet." when a log is still starting after ten seconds with nothing to show, and its own words once it starts', () => {
+    const feed = new SyntheticFeed({ rate: 0, state: 'starting' });
+    const view = render(<LogView label="worker" feed={feed} />);
+    frame();
+    expect(within(listStatus(view)).getByText('Connecting…')).toBeTruthy();
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(within(listStatus(view)).getByText('No answer yet.')).toBeTruthy();
+    act(() => {
+      feed.setState('streaming');
+    });
+    frame();
+    expect(within(listStatus(view)).getByText('Waiting for lines…')).toBeTruthy();
+  });
+
   it('offers nothing to choose when the host gave nothing to ask', () => {
     const feed = new SyntheticFeed({ rate: 0, sources: PAIR });
     const view = render(<LogView label="worker" feed={feed} emptyNotice={NOTICE} />);
@@ -303,6 +319,24 @@ describe('LogView: a follow session whose sources have all ended', () => {
 // A source that is being opened, is coming back or has failed writes nothing: a strip that read `0.0 lines/s · Following` then said the log was quiet, which nobody knows.
 describe('LogView: a follow session with sources that are not read', () => {
   const listed = (id: string, state: LogFeedSourceState): LogFeedSource => ({ id, label: id, state });
+  it('says what the sources wait for where each of those that are not read waits to start, however it is being tried, and not that it reconnects', () => {
+    const between = (waiting: string | undefined): LogFeedSource => ({ id: `s-${waiting ?? 'none'}`, state: 'reconnecting', ...(waiting === undefined ? {} : { labels: { waiting } }) });
+    const said = (...sources: readonly LogFeedSource[]) => {
+      const feed = new SyntheticFeed({ rate: 0, sources });
+      feed.push([feed.line('a line of the run before', 'info', sources[0]!.id)]);
+      const view = render(<LogView label="worker" feed={feed} />);
+      frame();
+      const note = unread(view);
+      view.unmount();
+      return note;
+    };
+
+    expect(said(between('CrashLoopBackOff'))).toBe('Waiting to start: CrashLoopBackOff');
+    expect(said(between('CrashLoopBackOff'), { id: 'b', state: 'pending', labels: { waiting: 'ImagePullBackOff' } })).toBe('Waiting to start: CrashLoopBackOff, ImagePullBackOff');
+    // One that is tried again for another reason keeps the word of the trying.
+    expect(said(between('CrashLoopBackOff'), between(undefined))).toBe('Reconnecting…');
+  });
+
   const strips = (...states: readonly LogFeedSourceState[]) => {
     const feed = new SyntheticFeed({ rate: 0, sources: states.map((state, index) => listed(`s${String(index)}`, state)) });
     feed.push([feed.line('first line', 'info', 's0')]);

@@ -94,10 +94,18 @@ func failedConnection(r *problems.Record) bool {
 	return r.Source.Name == "connections" && r.Subject.Kind == problems.SubjectConnection
 }
 
+// stalledRun says a row is of a run that is stalled: what it says of its progress moves, and a snooze of it is held to
+// that it is stalled.
+func stalledRun(r *problems.Record) bool {
+	return r.Source.Name == "actions" && r.Class == "action.stuck"
+}
+
 // ends says in the question what ends the snooze: what the list compares it with, its time, or both.
 func ends(r *problems.Record, until time.Time, tied bool) string {
 	change := "what it says changes"
 	switch {
+	case stalledRun(r):
+		change = "its run ends"
 	case failedConnection(r):
 		change = "it fails in another way"
 	case r.Source.Name == "alerts" && !until.IsZero():
@@ -133,7 +141,7 @@ func (s snooze) seen(id string) (problems.Seen, bool) {
 		return problems.Seen{}, false //nolint:exhaustruct // Of no problem.
 	}
 	seen, held := s.service.config.Registry.Seen(source, key)
-	return seen, held && s.service.access().Record(seen.Record)
+	return seen, held && AccessOf(s.service.config.Host).Record(seen.Record)
 }
 
 // read takes the request, and the time that a snooze is to end, or zero for none.
@@ -190,16 +198,24 @@ func (s snooze) Prepare(_ context.Context, encoded []byte) (actions.HubCall, err
 	if connection != "" {
 		what += " on connection " + connection
 	}
-	title := "Snooze this " + string(r.Severity) + " problem?"
-	tied := author != "" || failedConnection(r)
-	message := what + ": this one problem is hidden " + ends(r, time.Time{}, tied) + "."
+	noun := string(r.Severity) + " problem"
+	if r.Note() {
+		noun = "note"
+	}
+	title := "Snooze this " + noun + "?"
+	thing := "problem"
+	if r.Note() {
+		thing = noun
+	}
+	tied := author != "" || failedConnection(r) || stalledRun(r)
+	message := what + ": this one " + thing + " is hidden " + ends(r, time.Time{}, tied) + "."
 	switch {
 	case in.Clear:
-		title = "Show this " + string(r.Severity) + " problem again?"
-		message = what + ": the snooze of this one problem ends now."
+		title = "Show this " + noun + " again?"
+		message = what + ": the snooze of this one " + thing + " ends now."
 	case !until.IsZero():
 		arguments.Until = until.Format(time.RFC3339)
-		message = fmt.Sprintf("%s: this one problem is hidden %s.", what, ends(r, until, tied))
+		message = fmt.Sprintf("%s: this one %s is hidden %s.", what, thing, ends(r, until, tied))
 	}
 	details, err := json.Marshal(arguments)
 	if err != nil {
@@ -211,7 +227,7 @@ func (s snooze) Prepare(_ context.Context, encoded []byte) (actions.HubCall, err
 		Plugin: ident.HostPlugin, Connection: "", Subject: subject, Kind: kind, Title: title, Message: message, Arguments: details,
 		Commit: func(context.Context) error {
 			// The problem is served still, and says what the person was asked about.
-			if !s.service.access().Record(r) {
+			if !AccessOf(s.service.config.Host).Record(r) {
 				return actions.ErrNothingWritten
 			}
 			var written error

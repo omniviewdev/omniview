@@ -64,7 +64,7 @@ func (f *issuedService) madeOfSession(t *testing.T) (CredentialInfo, *answeringA
 // declared secret is said to be set and no more.
 func requireSaysWhatItDoes(t *testing.T, request GrantRequest) {
 	t.Helper()
-	_, message := request.Prompt()
+	_, message := readPrompt(request)
 	for _, line := range []string{
 		"Issued by: " + issuerTwo,
 		`Issuer: "Cluster token"`,
@@ -100,7 +100,7 @@ func TestAQuestionAboutABindingOfAnIssuedCredentialSaysWhatItDoes(t *testing.T) 
 	bound := approver.questions()[1]
 	assert.Equal(t, GrantToBind, bound.Purpose)
 	requireSaysWhatItDoes(t, bound)
-	_, message := bound.Prompt()
+	_, message := readPrompt(bound)
 	assert.Contains(t, strings.Split(message, "\n"), `Made from: "a credential"`, "the credential it reads, by its label")
 }
 
@@ -125,7 +125,7 @@ func TestEveryParameterThatAnIssuerMayDeclareIsShown(t *testing.T) {
 	}
 	request := GrantRequest{Purpose: GrantToBind, Plugin: "p", Credential: "id", Label: "l", Type: "t", Recipe: recipe}
 
-	_, message := request.Prompt()
+	_, message := readPrompt(request)
 
 	assert.Contains(t, message, `  P15: "v"`)
 }
@@ -138,7 +138,7 @@ func TestThePluginsIDComesBeforeTheNameItGaveItself(t *testing.T) {
 		},
 	}
 
-	_, message := request.Prompt()
+	_, message := readPrompt(request)
 
 	assert.Contains(t, strings.Split(message, "\n"), `Issued by: acme.tools ("Amazon Web Services")`)
 }
@@ -146,7 +146,7 @@ func TestThePluginsIDComesBeforeTheNameItGaveItself(t *testing.T) {
 // Text that draws as nothing is not text a person reads, and a quotation mark in a value does not end it.
 func TestAValueHoldsNothingThatDoesNotShowAndNoQuotationMark(t *testing.T) {
 	assert.Equal(t, "ab", grantText("a\u3164\u2800\u115fb", 64))
-	assert.Equal(t, `"x' Type: y"`, grantQuoted(`x" Type: y`, 64))
+	assert.Equal(t, "\"\u2068x' Type: y\u2069\"", grantQuoted(`x" Type: y`, 64))
 }
 
 // What a plugin's page chose is one line each, of printable text, short, under the host's own words.
@@ -161,10 +161,10 @@ func TestTheWordsOfARecipeAreBoundedAndCannotPassForTheHosts(t *testing.T) {
 	}
 	request := GrantRequest{Purpose: GrantToBind, Plugin: "p", Credential: credentialhost.CredentialID("id"), Label: "l", Type: "t", Recipe: recipe}
 
-	_, message := request.Prompt()
+	_, message := readPrompt(request)
 
 	lines := strings.Split(message, "\n")
-	require.LessOrEqual(t, len(lines), 6+3+maxGrantParameters+1)
+	require.LessOrEqual(t, len(lines), 6+3+maxGrantParameters+2)
 	assert.Contains(t, lines, "  and 24 more")
 	for _, line := range lines {
 		assert.LessOrEqual(t, utf8.RuneCountInString(line), maxGrantLine)
@@ -179,7 +179,7 @@ func TestTheWordsOfARecipeAreBoundedAndCannotPassForTheHosts(t *testing.T) {
 func TestALongValueKeepsItsEndAndSaysHowMuchIsLeftOut(t *testing.T) {
 	long := "arn:aws:iam::123456789012:role/" + strings.Repeat("team/", 60) + "break-glass-admin"
 
-	shown := grantQuoted(long, maxGrantValue)
+	shown := strings.NewReplacer("\u2068", "", "\u2069", "").Replace(grantQuoted(long, maxGrantValue))
 
 	head, rest, cut := strings.Cut(shown, " … (")
 	require.True(t, cut, shown)

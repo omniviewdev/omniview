@@ -5,8 +5,10 @@
 //	go run ./scripts/links/estate-eks-small -aws-plugin <checkout> -kubernetes-plugin <checkout> -check
 //
 // -check compares what the plugin listed, what its catalog declares of keys and the declaration golden of the Kubernetes plugin (-kubernetes-plugin)
-// with the captures that the proof of the hub reads (-captures, see capture.go), and exits non-zero on a difference. -update rewrites the captures,
-// and records in their manifest the commit of each plugin that made them. The captures are what the plugins give and never a body or a path written
+// with the captures that the proof of the hub reads (-captures, see capture.go), and exits non-zero on a difference. It prints the commit of each
+// plugin it ran on. It may be given one plugin alone, and then compares what that plugin makes: a workflow that cannot read one of the two
+// repositories checks the other half. -update rewrites the captures from both plugins, and records in their manifest the commit of each plugin that
+// made them. That commit is a note of what was captured and no pin: -check does not compare it. The captures are what the plugins give and never a body or a path written
 // by hand, so that the key declarations of the links phases are tested against the shape the plugins really give. The fixture is only read.
 //
 // -proof is the capture of the connection proof (backend/pkg/plugin/resource/testdata/connection-proof): what the AWS plugin says of its connections, of the keys its catalog declares and of the EKS
@@ -15,7 +17,7 @@
 // exchanges of the cluster and of the account.
 //
 // The script needs no Docker, no account and no AWS credentials: every AWS client of the plugin is sent to the local port, and the plugin runs
-// in a home directory of its own. It runs by hand, before a release; no workflow runs it.
+// in a home directory of its own. The nightly workflow runs -check on the half of the Kubernetes plugin, at the head of its branch.
 //
 // -record is how the exchanges were made: it sends what the plugin asks to an emulator that seed.sh filled, keeps the exchanges, replaces the
 // emulator's values with the fixture's (-scrub) and writes them to the fixture. It refuses an endpoint that is not on this machine.
@@ -81,9 +83,12 @@ func run(args []string, output, diagnostics io.Writer) int {
 			modes++
 		}
 	}
-	if flags.NArg() != 0 || o.awsPlugin == "" || modes > 1 || (o.record != "") != (o.scrubFile != "") || ((o.check || o.update) && o.kubernetesPlugin == "") || (o.proof && o.record != "") || (o.proof && modes == 0) {
+	// A check may be of one plugin's half alone; everything else runs the AWS plugin, and an update writes what both make.
+	lacksPlugin := o.awsPlugin == "" && (!o.check || o.kubernetesPlugin == "") || o.update && o.kubernetesPlugin == ""
+	if flags.NArg() != 0 || lacksPlugin || modes > 1 || (o.record != "") != (o.scrubFile != "") || (o.proof && o.record != "") || (o.proof && modes == 0) {
 		fmt.Fprintln(diagnostics, "usage: estate-eks-small -aws-plugin <checkout> -kubernetes-plugin <checkout> (-check | -update)")
 		fmt.Fprintln(diagnostics, "       estate-eks-small -aws-plugin <checkout> -kubernetes-plugin <checkout> -proof (-check | -update)")
+		fmt.Fprintln(diagnostics, "       (-check takes one of -aws-plugin and -kubernetes-plugin too, and compares that plugin's half)")
 		fmt.Fprintln(diagnostics, "       estate-eks-small -aws-plugin <checkout> -record <url> -scrub <file>")
 		return exitUsage
 	}
@@ -150,7 +155,29 @@ func reportCaptured(recorded *recorder, diagnostics io.Writer) {
 	}
 }
 
+// checkKubernetes compares what the Kubernetes plugin alone makes of the captures, or with -proof of the connection proof.
+func checkKubernetes(ctx context.Context, o options, output, diagnostics io.Writer) error {
+	if err := reportRevision(ctx, output, pluginKubernetes, o.kubernetesPlugin); err != nil {
+		return err
+	}
+	if o.proof {
+		golden, err := copiedKubernetesKeys(ctx, o.fixture, o.kubernetesPlugin)
+		if err != nil {
+			return err
+		}
+		return checkCaptures(o.proofDir, proofFiles{proofKubernetesKeys: golden}, "-proof -update", diagnostics)
+	}
+	keys, err := kubernetesDeclarations(ctx, o.kubernetesPlugin)
+	if err != nil {
+		return err
+	}
+	return checkCaptures(o.captures, map[string][]byte{filepath.Join(pluginKubernetes, "keys.json"): keys}, "-update", diagnostics)
+}
+
 func execute(ctx context.Context, o options, output, diagnostics io.Writer) error {
+	if o.awsPlugin == "" {
+		return checkKubernetes(ctx, o, output, diagnostics)
+	}
 	manifest, err := readManifest(o.fixture)
 	if err != nil {
 		return err
@@ -210,22 +237,26 @@ func execute(ctx context.Context, o options, output, diagnostics io.Writer) erro
 	if !o.update && !o.check {
 		return nil
 	}
-	kubernetesKeys, err := kubernetesDeclarations(ctx, o.kubernetesPlugin)
-	if err != nil {
-		return err
+	var kubernetesKeys []byte
+	if o.kubernetesPlugin != "" {
+		if kubernetesKeys, err = kubernetesDeclarations(ctx, o.kubernetesPlugin); err != nil {
+			return err
+		}
 	}
 	files, err := captureFiles(catalog, listings, kubernetesKeys)
 	if err != nil {
 		return err
 	}
-	files["manifest.json"], err = captureManifest(ctx, o, types, output)
-	if err != nil {
-		return err
-	}
 	if o.update {
+		if files["manifest.json"], err = captureManifest(ctx, o, types, output); err != nil {
+			return err
+		}
 		return updateCaptures(o, files, output)
 	}
-	return checkCaptures(o.captures, files, diagnostics)
+	if err = reportRevisions(ctx, o, output); err != nil {
+		return err
+	}
+	return checkCaptures(o.captures, files, "-update", diagnostics)
 }
 
 // localURL parses the URL of the emulator, and refuses one that is not on this machine: the script never sends a request to AWS.

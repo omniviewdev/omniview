@@ -45,10 +45,10 @@
   }
 
   /* The label column and the capped control column: the field's grid with the settings measures. The field is that wide whatever its control, so that the reset slot after it
-     stands in one column down the page. */
+     stands in one column down the page. A page whose control says more beside itself widens the column of its rows with --_settings-control-max on an element around them. */
   .root .body > [data-ov-layout='aligned'] {
-    flex: 0 1 calc(var(--ov-settings-label-col) + var(--ov-spacing-8) + var(--ov-settings-control-max));
-    grid-template-columns: minmax(96px, var(--ov-settings-label-col)) minmax(0, var(--ov-settings-control-max));
+    flex: 0 1 calc(var(--ov-settings-label-col) + var(--ov-spacing-8) + var(--_settings-control-max, var(--ov-settings-control-max)));
+    grid-template-columns: minmax(96px, var(--ov-settings-label-col)) minmax(0, var(--_settings-control-max, var(--ov-settings-control-max)));
     column-gap: var(--ov-spacing-8);
     /* The help and the message stand 2 px under the control's box. */
     row-gap: var(--ov-spacing-2);

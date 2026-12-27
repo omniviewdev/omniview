@@ -23,6 +23,13 @@ const count = (tally: Tally, name: string): void => {
   tally.set(name, (tally.get(name) ?? 0) + 1);
 };
 
+/** A rule checked after every operation, for every stream made so far, is asked in plain code: `expect`, hundreds of thousands of times over, costs more than everything else the run does. */
+const holds = (ok: boolean, broken: () => string) => {
+  if (!ok) {
+    expect.unreachable(broken());
+  }
+};
+
 function run(seed: number, tally: Tally): void {
   let clock = 1_000;
   let storeIds = 0;
@@ -176,9 +183,11 @@ function run(seed: number, tally: Tally): void {
     clock += 7;
 
     const after = store.getSnapshot();
-    expect(checkInvariants(after), where(operation, name)).toEqual([]);
-    expect(tabProblems(after, store.selectors), `${where(operation, name)}: the tabs`).toEqual([]);
-    expect(opens, `${where(operation, name)}: a stream was started for each session ever made, and for nothing else`).toBe(made.length);
+    const at = where(operation, name);
+    const broken = [...checkInvariants(after), ...tabProblems(after, store.selectors)];
+    holds(broken.length === 0, () => `${at}: ${broken.join('; ')}`);
+    const startedSoFar = opens;
+    holds(startedSoFar === made.length, () => `${at}: a stream was started for each session ever made, and for nothing else (${String(startedSoFar)} streams, ${String(made.length)} sessions)`);
     // No target ever has two live sessions: a session that is starting or running and not kept.
     for (const plugin of PLUGINS) {
       for (const target of Object.keys(TARGETS)) {
@@ -186,35 +195,36 @@ function run(seed: number, tally: Tally): void {
           const session = Object.hasOwn(after.sessions, one.session) ? after.sessions[one.session] : undefined;
           return one.plugin === plugin && one.target === target && session !== undefined && session.held !== true && (session.state === 'starting' || session.state === 'running');
         });
-        expect(open.length, `${where(operation, name)}: ${plugin} has ${String(open.length)} open sessions of ${target}`).toBeLessThanOrEqual(1);
+        holds(open.length <= 1, () => `${at}: ${plugin} has ${String(open.length)} open sessions of ${target}`);
       }
     }
 
     for (const one of made) {
       const session = Object.hasOwn(after.sessions, one.session) ? after.sessions[one.session] : undefined;
-      const label = `${where(operation, name)}: the stream of ${one.session}`;
-      expect(one.feed.closed(), `${label} is closed at most once`).toBeLessThanOrEqual(1);
+      const label = () => `${at}: the stream of ${one.session}`;
+      const closed = one.feed.closed();
+      holds(closed <= 1, () => `${label()} is closed at most once`);
       if (session === undefined) {
         // The tab is gone: the stream is closed, nobody listens to it, and the registry holds nothing of it.
-        expect(one.feed.closed(), `${label} is closed once its tab has closed`).toBe(1);
-        expect(one.feed.listeners(), `${label} has no listener once its tab has closed`).toBe(0);
-        expect(streams.feedOf(one.session), `${label} is not held once its tab has closed`).toBeUndefined();
+        holds(closed === 1, () => `${label()} is closed once its tab has closed`);
+        holds(one.feed.listeners() === 0, () => `${label()} has no listener once its tab has closed`);
+        holds(streams.feedOf(one.session) === undefined, () => `${label()} is not held once its tab has closed`);
       } else if (released.has(one.session)) {
         // Taken by its plugin when it left and not kept (its tool was gone, so the hold of a tool of the host, A21, did not reach it: "a session in a tool that is not registered was never drawn and is hidden as
         // before"): the stream was released at that unload, closed once and held by nobody, whether the plugin is back or not, and whatever later holds the session itself.
-        expect(one.feed.closed(), `${label} was closed when its plugin left`).toBe(1);
-        expect(one.feed.listeners(), `${label} has no listener once its plugin has taken it`).toBe(0);
-        expect(streams.feedOf(one.session), `${label} is held by nobody once its plugin has taken it`).toBeUndefined();
+        holds(closed === 1, () => `${label()} was closed when its plugin left`);
+        holds(one.feed.listeners() === 0, () => `${label()} has no listener once its plugin has taken it`);
+        holds(streams.feedOf(one.session) === undefined, () => `${label()} is held by nobody once its plugin has taken it`);
       } else if (session.held === true) {
         // Kept by its plugin's unload: closed once, not listened to, and still the session's stream for the view that reads it.
-        expect(one.feed.closed(), `${label} was closed at the unload`).toBe(1);
-        expect(one.feed.listeners(), `${label} has no listener while the session is kept`).toBe(0);
-        expect(streams.feedOf(one.session), `${label} is still the session's while it is kept`).toBe(one.feed);
+        holds(closed === 1, () => `${label()} was closed at the unload`);
+        holds(one.feed.listeners() === 0, () => `${label()} has no listener while the session is kept`);
+        holds(streams.feedOf(one.session) === one.feed, () => `${label()} is still the session's while it is kept`);
       } else {
-        expect(one.feed.closed(), `${label} is open while the session is`).toBe(0);
-        expect(one.feed.listeners(), `${label} has the registry's one listener while the session is open`).toBe(1);
-        expect(streams.feedOf(one.session), `${label} is the session's`).toBe(one.feed);
-        expect(session.state, `${label}: the session says what its stream says`).toBe(sessionStateOf(one.feed.getSnapshot()).state);
+        holds(closed === 0, () => `${label()} is open while the session is`);
+        holds(one.feed.listeners() === 1, () => `${label()} has the registry's one listener while the session is open`);
+        holds(streams.feedOf(one.session) === one.feed, () => `${label()} is the session's`);
+        holds(session.state === sessionStateOf(one.feed.getSnapshot()).state, () => `${label()}: the session says what its stream says`);
       }
     }
   }

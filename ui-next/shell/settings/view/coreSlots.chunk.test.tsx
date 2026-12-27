@@ -15,10 +15,9 @@ describe('the Agent access page where the code for the server cannot be read', (
   it('draws the connections, says so in a line and offers to try again', async () => {
     const agents: AgentAccessClient = {
       list: vi.fn(async () => []),
-      setAccess: async () => undefined,
+      setReach: async () => undefined,
+      setPluginEnabled: async () => undefined,
       remove: async () => undefined,
-      usePreset: async () => undefined,
-      liftNone: async () => undefined,
       onChanged: () => () => undefined,
     };
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -28,7 +27,7 @@ describe('the Agent access page where the code for the server cannot be read', (
 
     expect(await screen.findByText('Couldn’t load the agent server’s settings.')).toBeInTheDocument();
     await screen.findByRole('button', { name: 'Retry' });
-    await screen.findByText('There are no connections yet.');
+    await screen.findByText('No connection yet');
     await waitFor(() => {
       expect(screen.queryByText('Loading')).not.toBeInTheDocument();
     });

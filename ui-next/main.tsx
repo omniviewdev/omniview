@@ -7,7 +7,7 @@ import './global.css';
 import { windowTelemetry } from './telemetry/start';
 import { ErrorBody, MenuHost, ThemeProvider, TooltipHost, VisualSourceProvider } from '@omniviewdev/kit';
 import { WindowClient } from '@omniviewdev/runtime/api';
-import { Events, Window } from '@omniviewdev/runtime/runtime';
+import { Events, onEventsReconnect, Window } from '@omniviewdev/runtime/runtime';
 import { visualSource } from '@omniviewdev/runtime/ui/v2';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { lazy, Suspense, useLayoutEffect } from 'react';
@@ -15,6 +15,7 @@ import { createRoot } from 'react-dom/client';
 import { useThemeCatalog } from './themeCatalog';
 import { prepareFirstPaint } from './themeBootstrap';
 import { WindowAppearance } from './appearance';
+import { WindowLiveMetrics } from './shell/live-metrics/LiveMetrics';
 import { PlacementReportContext, type PlacementReport } from './page';
 import { TooltipStress } from './parts/TooltipStress';
 import { ProfiledWindow } from './perf/perfMark';
@@ -28,7 +29,7 @@ import { provideSlotFailureReporter } from './shell/settings/plugins/hostPluginV
 import { ChromeItemsProvider } from './plugins/host/placements/hostItems';
 import { createQueryClient } from './queryClient';
 import { RegistryThemePreviewItem } from './registryThemePreviewItem';
-import { isNativeWindow, resolveWindowKind, WindowKindScreen, WindowSettledContext } from './shell';
+import { hostKnowsPage, isNativeWindow, resolveWindowKind, WindowKindScreen, WindowSettledContext } from './shell';
 import { RootBoundary } from './telemetry/RootBoundary';
 import { StartupCommit } from './telemetry/StartupCommit';
 import { watchRegistryCache } from './shell/plugins-page/registry';
@@ -142,7 +143,9 @@ function Screen() {
           {profilingItem}
           <RegistryThemePreviewItem />
           <WindowSettledContext value={startupSettled}>
-            <PluginHostScreen />
+            <WindowLiveMetrics>
+              <PluginHostScreen />
+            </WindowLiveMetrics>
           </WindowSettledContext>
           <MainWindowConsent />
         </ChromeItemsProvider>
@@ -173,21 +176,42 @@ const rootFallback = (
 
 // One delegated action menu and one tooltip per window, shared by every screen, and the window's visuals for every `ResourceGlyph` (the shell's and the plugins'): the store the backend feeds.
 wkperf?.mark('js.react.render.request');
-createRoot(container).render(
-  <ProfiledWindow>
-    <StartupCommit startup={pageStartup} />
-    <RootBoundary report={rootReport} fallback={rootFallback}>
-      <PlacementReportContext value={placementReport}>
-        <QueryClientProvider client={queryClient}>
-          <VisualSourceProvider source={visualSource}>
-            <MenuHost>
-              <Screen />
-            </MenuHost>
-          </VisualSourceProvider>
-          <TooltipHost />
-          {wkperf && <WkPerfCommit recorder={wkperf} />}
-        </QueryClientProvider>
-      </PlacementReportContext>
-    </RootBoundary>
-  </ProfiledWindow>,
-);
+const mount = (): void => {
+  createRoot(container).render(
+    <ProfiledWindow>
+      <StartupCommit startup={pageStartup} />
+      <RootBoundary report={rootReport} fallback={rootFallback}>
+        <PlacementReportContext value={placementReport}>
+          <QueryClientProvider client={queryClient}>
+            <VisualSourceProvider source={visualSource}>
+              <MenuHost>
+                <Screen />
+              </MenuHost>
+            </VisualSourceProvider>
+            <TooltipHost />
+            {wkperf && <WkPerfCommit recorder={wkperf} />}
+          </QueryClientProvider>
+        </PlacementReportContext>
+      </RootBoundary>
+    </ProfiledWindow>,
+  );
+};
+
+// A page of a browser (server mode) mounts once the host knows it as a window: nothing it asks before that is answered as its own. The subscription is made here, before the runtime's
+// script makes the events socket, and is kept: whoever asks for the socket's state later is told of this one.
+if (isNativeWindow()) {
+  mount();
+} else {
+  const awaiting = new Set<() => void>();
+  onEventsReconnect(() => {
+    for (const opened of awaiting) {
+      opened();
+    }
+
+    awaiting.clear();
+  });
+  const nextOpening = async () => new Promise<void>((resolve) => {
+    awaiting.add(resolve);
+  });
+  void hostKnowsPage(async () => WindowClient.List(), nextOpening).then(mount);
+}

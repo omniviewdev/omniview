@@ -99,6 +99,7 @@ func typesOf(revision string, types ...resourcev2.ResourceType) ResourceTypes {
 	var out ResourceTypes
 	out.Catalog.Provider, out.Catalog.Revision, out.Catalog.Types = "fixture", revision, types
 	out.Catalog.Coverage.Kind = "complete"
+	out.Features.Traits = []resourcev2.Feature{resourcev2.FeaturePreparedActions}
 	return out
 }
 
@@ -253,6 +254,53 @@ func TestActionsAreReadAgainOnlyWhenTheyMayHaveMoved(t *testing.T) {
 	assert.Equal(t, []string{"fixture-plugin/c1/gears", "fixture-plugin/c1/widgets"}, actions)
 }
 
+// The hub refuses every action of a plugin that does not state prepared actions, so none is offered and none is read.
+func TestNoActionIsIndexedThatAPluginCannotRun(t *testing.T) {
+	source := newFakeSource()
+	source.connect(fixturePlugin, []string{"c1"}, resourceType("widgets"))
+	answer := source.types["fixture-plugin/c1"]
+	answer.Features.Traits = nil
+	source.types["fixture-plugin/c1"] = answer
+	b := newBuilder(t, source)
+	held(t, b)
+
+	_, actions := source.reads()
+	assert.Empty(t, actions)
+	snapshot := b.Snapshot()
+	assert.Equal(t, []string{"fixture-plugin/op/widgets/enumerate", "fixture-plugin/op/widgets/get"}, resourceEntries(snapshot))
+	assert.True(t, snapshot.ResourcesComplete, "the type is proven: nothing of it is missing")
+	assert.False(t, snapshot.ResourcesReading)
+}
+
+// A plugin that stops stating the feature under one catalog revision loses its action entries, and has them read again when
+// it states it again.
+func TestActionsGoWhenAPluginCanNoLongerRunThem(t *testing.T) {
+	source := newFakeSource()
+	source.connect(fixturePlugin, []string{"c1"}, resourceType("widgets"))
+	b := newBuilder(t, source)
+	held(t, b)
+	require.Contains(t, resourceEntries(b.Snapshot()), "fixture-plugin/action/widgets/check")
+	stating := func(features ...resourcev2.Feature) []string {
+		answer := typesOf("1", resourceType("widgets"))
+		answer.Features.Traits = features
+		source.mu.Lock()
+		source.types["fixture-plugin/c1"] = answer
+		source.mu.Unlock()
+		source.forgetReads()
+		b.Request()
+		b.Wait()
+		_, actions := source.reads()
+		return actions
+	}
+
+	assert.Empty(t, stating())
+	assert.NotContains(t, resourceEntries(b.Snapshot()), "fixture-plugin/action/widgets/check")
+	assert.True(t, b.Snapshot().ResourcesComplete)
+
+	assert.Equal(t, []string{"fixture-plugin/c1/widgets"}, stating(resourcev2.FeaturePreparedActions))
+	assert.Contains(t, resourceEntries(b.Snapshot()), "fixture-plugin/action/widgets/check")
+}
+
 func TestARetiredConnectionReadsItsTypesAgain(t *testing.T) {
 	source := newFakeSource()
 	source.connect(fixturePlugin, []string{"c1", "c2"}, resourceType("widgets"))
@@ -297,7 +345,27 @@ func TestPastTheFirstTypesNoActionsAreRead(t *testing.T) {
 	}
 }
 
-// Only the first types of a connection by id have entries, and the rest are counted.
+// Past the bound a type of a plugin that cannot run an action lacks none that can run: nothing is said to be missing.
+func TestATypePastTheBoundLacksNoActionThatCannotRun(t *testing.T) {
+	source := newFakeSource()
+	types := make([]resourcev2.ResourceType, 513)
+	for i := range types {
+		types[i] = resourceType(fmt.Sprintf("t%03d", i))
+	}
+	source.connect(fixturePlugin, []string{"c1"}, types...)
+	answer := source.types["fixture-plugin/c1"]
+	answer.Features.Traits = nil
+	source.types["fixture-plugin/c1"] = answer
+	b := newBuilder(t, source)
+	held(t, b)
+
+	snapshot := b.Snapshot()
+	assert.True(t, snapshot.ResourcesComplete)
+	assert.Empty(t, snapshot.Gaps)
+	assert.True(t, byID(t, snapshot, "fixture-plugin/op/t512/get").Resource.ActionsIndexed)
+}
+
+// Every type within the bound has its operations, and the actions of the first 512 by id are read., and the rest are counted.
 func TestTypesPastTheBoundAreCounted(t *testing.T) {
 	source := newFakeSource()
 	source.connect(fixturePlugin, []string{"c1"}, resourceType("c"), resourceType("a"), resourceType("b"))
@@ -542,7 +610,7 @@ func TestOperationsFollowWhatTheTypeDeclares(t *testing.T) {
 	source := newFakeSource()
 	source.connect(fixturePlugin, []string{"c1"}, declared, written)
 	route := source.types["fixture-plugin/c1"]
-	route.Features = resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeatureHealth, resourcev2.FeatureScopeValues}}
+	route.Features.Traits = append(route.Features.Traits, resourcev2.FeatureHealth, resourcev2.FeatureScopeValues)
 	route.Metrics = func(typ string) bool { return typ == "widgets" }
 	route.Logs = func(typ string) bool { return typ == "widgets" }
 	source.types["fixture-plugin/c1"] = route

@@ -291,6 +291,12 @@ func TestTheResetQuestionSaysWhatBecomesOfThePreset(t *testing.T) {
 			},
 			says: "Your preset was None, so the read tools open.", after: actions.PresetReadOnly,
 		},
+		"graph reads on": {
+			choose: func(t *testing.T, h *harness) {
+				require.NoError(t, h.service.SetGraphReads(h.settingsCtx, true))
+			},
+			says: "Graph reads are turned off.", after: actions.PresetReadOnly,
+		},
 		"one of yours": {
 			choose: func(t *testing.T, h *harness) {
 				require.NoError(t, h.service.SaveUserPreset(h.settingsCtx, "Mine"))
@@ -308,8 +314,9 @@ func TestTheResetQuestionSaysWhatBecomesOfThePreset(t *testing.T) {
 			require.NoError(t, h.service.ResetAgentTools(h.settingsCtx))
 
 			question := person.questions()[asked]
-			require.Contains(t, question.Message, test.says)
-			require.LessOrEqual(t, len(question.Message), 300, "the consent window cuts a longer message")
+			open, _, _ := strings.Cut(question.Message, "\n\n")
+			require.Contains(t, open, test.says)
+			require.Contains(t, open, "Wider presets and tool choices are removed.")
 			require.Equal(t, test.after, question.Target.Scope["after"])
 			require.Equal(t, test.after, h.service.configView().GlobalPreset)
 		})

@@ -22,6 +22,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/omniview/internal/keycustody"
 	"github.com/omniviewdev/omniview/internal/themepack"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	sdkstate "github.com/omniviewdev/plugin-sdk/pkg/state"
@@ -75,7 +76,9 @@ func (pm *pluginManager) installDevPluginFromPath(path string, review *localPlug
 			err = apperror.Internal(fmt.Errorf("panic: %v", r), "Install in dev mode failed")
 		}
 		if errors.Is(err, errInvalidPluginManifest) {
-			err = incompatibleManifestError(err)
+			l.Warnw(pm.ctx, "plugin manifest refused", "error.type", telemetryutil.ErrorClass(err))
+			l.Debugw(pm.ctx, "plugin manifest refused", "error", err)
+			err = folderManifestError(err)
 			return
 		}
 		if err != nil && !errors.As(err, new(pluginIDError)) {
@@ -151,6 +154,17 @@ func (pm *pluginManager) installDevPluginFromPath(path string, review *localPlug
 	}
 	if err = pm.settleOwedBeforeInstall(pm.installBaseContext(), metadata.ID); err != nil {
 		return info, apperror.Internal(err, "Stored credentials of the plugin could not be erased").WithInstance(metadata.ID)
+	}
+	if err = pm.forgetBeforeFirstInstall(pm.installBaseContext(), metadata.ID); err != nil {
+		return info, apperror.Internal(err, earlierNotForgotten).WithInstance(metadata.ID)
+	}
+	// Linking over a plugin that runs replaces it, as an update does.
+	if pm.prepareReplace != nil {
+		release, endErr := pm.prepareReplace(pm.installBaseContext(), metadata.ID, "Link plugin", "link")
+		if endErr != nil {
+			return info, endErr
+		}
+		defer release()
 	}
 	pm.emitter.Emit(EventDevInstallStart, metadata)
 
@@ -292,7 +306,7 @@ func (pm *pluginManager) unloadForReinstall(pluginID string, cause UnloadCause, 
 				"Failed to stop existing dev server").WithInstance(pluginID)
 		}
 	}
-	if err := pm.UnloadPlugin(pluginID); err != nil {
+	if err := pm.unloadPlugin(pluginID, cause == UnloadReloaded); err != nil {
 		return apperror.Wrap(err, apperror.TypePluginLoadFailed, http.StatusConflict,
 			"Failed to unload existing plugin").WithInstance(pluginID)
 	}
@@ -384,14 +398,16 @@ func (pm *pluginManager) InstallPluginVersion(
 	pluginID string,
 	version string,
 ) (meta *config.PluginMeta, err error) {
-	return pm.installPluginVersion(pluginID, version, true)
+	return pm.installPluginVersion(pluginID, version, true, keycustody.Person{})
 }
 
-func (pm *pluginManager) installPluginVersion(pluginID, version string, allowPrivate bool) (*config.PluginMeta, error) {
+func (pm *pluginManager) installPluginVersion(
+	pluginID, version string, allowPrivate bool, person keycustody.Person,
+) (*config.PluginMeta, error) {
 	installMu := pm.installOpsLock(pluginID)
 	installMu.Lock()
 	defer installMu.Unlock()
-	return pm.installPluginVersionLocked(pluginID, version, "", nil, allowPrivate)
+	return pm.installPluginVersionLocked(pluginID, version, "", nil, allowPrivate, person)
 }
 
 // RegistryRelease is a selection from the registry and the installed identity reviewed with it.
@@ -407,6 +423,8 @@ type RegistryRelease struct {
 	PinChannel       bool    `json:"pinChannel"`
 	// Unreviewed is set on a release that no one chose in a review: it gives no process to a plugin that has none.
 	Unreviewed bool `json:"unreviewed,omitempty"`
+	// automatic is set on a release that the host installs by itself. It keeps the package while the plugin is in use.
+	automatic *automaticUpdate
 }
 
 // checkInstalled holds the selection to the installation it was made for, and, once the downloaded manifest is known, to
@@ -428,10 +446,12 @@ func (selection *RegistryRelease) checkInstalled(current *plugintypes.PluginReco
 
 // InstallRegistryRelease commits the selection only if its installed identity and registry still match.
 func (pm *pluginManager) InstallRegistryRelease(pluginID string, selection RegistryRelease) (*config.PluginMeta, error) {
-	return pm.installRegistryRelease(pluginID, selection, true)
+	return pm.installRegistryRelease(pluginID, selection, true, keycustody.Person{})
 }
 
-func (pm *pluginManager) installRegistryRelease(pluginID string, selection RegistryRelease, allowPrivate bool) (*config.PluginMeta, error) {
+func (pm *pluginManager) installRegistryRelease(
+	pluginID string, selection RegistryRelease, allowPrivate bool, person keycustody.Person,
+) (*config.PluginMeta, error) {
 	if selection.RegistrySource == "" || selection.Version == "" ||
 		!registry.IsArtifactChecksum(selection.ArtifactChecksum) || !validChannelVersion(selection.Channel, selection.Version) {
 		return nil, apperror.New(apperror.TypeValidation, http.StatusUnprocessableEntity,
@@ -453,7 +473,7 @@ func (pm *pluginManager) installRegistryRelease(pluginID string, selection Regis
 	if selection.PinChannel {
 		channel = selection.Channel
 	}
-	return pm.installPluginVersionLocked(pluginID, selection.Version, channel, &selection, allowPrivate)
+	return pm.installPluginVersionLocked(pluginID, selection.Version, channel, &selection, allowPrivate, person)
 }
 
 // Local review also hashes the selected file. Only the signed download path can
@@ -462,6 +482,7 @@ type archiveVerification struct {
 	digest          string
 	registry        Registry
 	requireDataOnly bool // No consent to install code, whether reviewed as data or updated automatically.
+	automatic       bool // Nobody asked for it: it never asks, and waits for what runs in the plugin.
 }
 
 func (v archiveVerification) provenance() plugintypes.ArchiveProvenance {
@@ -477,6 +498,7 @@ func (v archiveVerification) provenance() plugintypes.ArchiveProvenance {
 }
 
 func registryDownloadError(err error) error {
+	var sentence *registryKeyringError
 	switch {
 	case errors.Is(err, registry.ErrRegistryChanged):
 		return apperror.WrapWithDetail(err, apperror.TypePluginSelectionChanged, http.StatusConflict,
@@ -493,6 +515,9 @@ func registryDownloadError(err error) error {
 		return packageVerificationError(err, "The downloaded package does not match its expected checksum.")
 	case errors.Is(err, context.Canceled):
 		return apperror.Cancelled()
+	case errors.As(err, &sentence):
+		return apperror.WrapWithDetail(err, apperror.TypePluginInstallFailed, http.StatusBadGateway,
+			"Package download unavailable", sentence.Error()+" Nothing was installed.")
 	default:
 		// SDK and transport errors can quote a registry response or a presigned
 		// artifact URL. Neither belongs in the binding or the update_error event.
@@ -536,8 +561,14 @@ func (pm *pluginManager) downloadRegistryArchive(ctx context.Context, id, versio
 				"Installed plugin belongs to another registry", "Choose a release from the registry shown in the installed plugin’s details.")
 		}
 	}
+	if err = pm.askForToken(ctx, client); err != nil {
+		return "", archiveVerification{}, registryDownloadError(err)
+	}
 	path, digest, err := client.DownloadPluginFromSource(ctx, id, version, source)
 	if err != nil {
+		if origin.ID == sharedRegistryID {
+			err = sharedDownloadError(err)
+		}
 		return "", archiveVerification{}, registryDownloadError(err)
 	}
 	if selection != nil && digest != selection.ArtifactChecksum {
@@ -545,13 +576,15 @@ func (pm *pluginManager) downloadRegistryArchive(ctx context.Context, id, versio
 		return "", archiveVerification{}, apperror.New(apperror.TypePluginSelectionChanged, http.StatusConflict,
 			"Registry package changed", "Refresh and review the newly published package before installing it.")
 	}
-	return path, archiveVerification{digest: digest, registry: origin, requireDataOnly: selection != nil && selection.RequireDataOnly}, nil
+	return path, archiveVerification{digest: digest, registry: origin, requireDataOnly: selection != nil && selection.RequireDataOnly, automatic: selection != nil && selection.automatic != nil}, nil
 }
 
-// installPluginVersionLocked requires the plugin's installation lock.
+// installPluginVersionLocked requires the plugin's installation lock. person is the one who asked for the install, or no one.
 //
 //nolint:nonamedreturns // Deferred telemetry records the returned error.
-func (pm *pluginManager) installPluginVersionLocked(pluginID, version, channel string, selection *RegistryRelease, allowPrivate bool) (meta *config.PluginMeta, err error) {
+func (pm *pluginManager) installPluginVersionLocked(
+	pluginID, version, channel string, selection *RegistryRelease, allowPrivate bool, person keycustody.Person,
+) (meta *config.PluginMeta, err error) {
 	ctx, install := pm.beginInstall("registry", pluginID, version)
 	defer func() { install.finish(err) }()
 	if err := pm.guardProductOwned(pluginID); err != nil {
@@ -564,9 +597,12 @@ func (pm *pluginManager) installPluginVersionLocked(pluginID, version, channel s
 		return nil, err
 	}
 	pm.emitter.Emit(EventUpdateStarted, UpdatePayload{PluginID: pluginID, Version: version})
+	if selection != nil && selection.automatic.kept() {
+		return pm.installAutomaticUpdate(ctx, pluginID, version, channel, selection)
+	}
 
 	downloadCtx, downloadSpan := installSpanChild(ctx, "plugin.Download", pluginID, attribute.String("version", version))
-	tmpPath, verification, err := pm.downloadRegistryArchive(downloadCtx, pluginID, version, selection, allowPrivate)
+	tmpPath, verification, err := pm.downloadRegistryArchive(person.Context(downloadCtx), pluginID, version, selection, allowPrivate)
 	if err != nil {
 		installSpanEnd(downloadSpan, err)
 		pm.installLogger().Errorw(ctx, "plugin download failed", "pluginID", pluginID, "version", version,
@@ -580,6 +616,10 @@ func (pm *pluginManager) installPluginVersionLocked(pluginID, version, channel s
 			"bytes", info.Size())
 	}
 	installSpanEnd(downloadSpan, nil)
+	if selection != nil && selection.automatic != nil {
+		selection.automatic.path, selection.automatic.verification = tmpPath, verification
+		return pm.installAutomaticUpdate(ctx, pluginID, version, channel, selection)
+	}
 	defer os.Remove(tmpPath) // DownloadPlugin transfers ownership of this temporary archive.
 	check := keepUnreviewedUpdateDataOnly
 	if selection != nil {
@@ -589,10 +629,39 @@ func (pm *pluginManager) installPluginVersionLocked(pluginID, version, channel s
 	pm.installLogger().Debugw(ctx, "installing plugin from downloaded archive", "pluginID", pluginID, "version", version)
 	meta, err = pm.installPluginArchive(ctx, tmpPath, pluginID, version, channel, verification, check)
 	if err != nil {
+		pm.rememberRefusal(ctx, pluginID, version, verification.digest, err)
 		pm.emitter.Emit(EventUpdateError, UpdateErrorPayload{PluginID: pluginID, Error: err.Error()})
 		return meta, err
 	}
 
+	pm.emitter.Emit(EventUpdateComplete, UpdatePayload{PluginID: pluginID, Version: version})
+	return meta, nil
+}
+
+// installAutomaticUpdate installs the package that an automatic update has downloaded, once nothing runs in the plugin.
+func (pm *pluginManager) installAutomaticUpdate(ctx context.Context, pluginID, version, channel string, selection *RegistryRelease) (*config.PluginMeta, error) {
+	update := selection.automatic
+	if pm.replaceWhenIdle != nil {
+		release, err := pm.replaceIdle(ctx, pluginID, "Update plugin", "update")
+		if err != nil {
+			return nil, err // Before the package is unpacked.
+		}
+		release()
+	}
+	update.tries++
+	meta, err := pm.installPluginArchive(ctx, update.path, pluginID, version, channel, update.verification, selection.checkInstalled)
+	if errors.Is(err, errPluginInUse) && update.tries < automaticUpdateTries {
+		return meta, err
+	}
+	update.drop()
+	pm.rememberRefusal(ctx, pluginID, version, update.verification.digest, err)
+	if errors.Is(err, errPluginInUse) {
+		err = errPluginNeverIdle
+	}
+	if err != nil {
+		pm.emitter.Emit(EventUpdateError, UpdateErrorPayload{PluginID: pluginID, Error: err.Error()})
+		return meta, err
+	}
 	pm.emitter.Emit(EventUpdateComplete, UpdatePayload{PluginID: pluginID, Version: version})
 	return meta, nil
 }
@@ -636,6 +705,8 @@ func (pm *pluginManager) installPluginArchive(
 		if errors.Is(err, errInvalidPluginManifest) {
 			log.Warnw(ctx, "plugin package rejected", "reason", "incompatible_manifest", "pluginID", requestedID,
 				"errorClass", telemetryutil.ErrorClass(err))
+			// The line and the key that refused it: of the package's own text, so it stays on this computer.
+			log.Debugw(ctx, "plugin package rejected", "error", err)
 			return nil, incompatibleManifestError(err)
 		}
 		log.Warnw(ctx, "plugin package rejected", "reason", "corrupt_tarball", "pluginID", requestedID,
@@ -686,6 +757,9 @@ func (pm *pluginManager) installPluginArchive(
 	if err = pm.settleOwedBeforeInstall(ctx, metadata.ID); err != nil {
 		return nil, apperror.Internal(err, "Stored credentials of the plugin could not be erased").WithInstance(metadata.ID)
 	}
+	if err = pm.forgetBeforeFirstInstall(ctx, metadata.ID); err != nil {
+		return nil, apperror.Internal(err, earlierNotForgotten).WithInstance(metadata.ID)
+	}
 
 	statePublished, err := pm.installArchiveCandidate(ctx, path, metadata, version, channel, verification, check)
 	if err != nil {
@@ -714,6 +788,20 @@ func (pm *pluginManager) installPluginArchive(
 // A manifest refused for its id is the host's refusal of that id instead
 // (manifestIDRefusal), with the host's own sentence.
 func incompatibleManifestError(err error) error {
+	refusal := folderManifestError(err)
+	var problem *apperror.AppError
+	var unknown *unknownKeyError
+	if errors.As(err, &unknown) && errors.As(refusal, &problem) {
+		problem.Detail = unknown.sentence()
+	}
+	if errors.Is(err, errBuiltForOlderOmniview) && errors.As(refusal, &problem) {
+		problem.Code, problem.Title = "PLUGIN_BUILT_FOR_OLDER_OMNIVIEW", registry.NoVersionYet
+	}
+	return refusal
+}
+
+// folderManifestError is the refusal of a development folder's manifest: its author reads the line and the key that refused it, however old the format.
+func folderManifestError(err error) error {
 	if refusal, refused := manifestIDRefusal(err); refused {
 		return refusal
 	}

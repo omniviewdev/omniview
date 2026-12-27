@@ -2,12 +2,16 @@ import { readDependencies } from '@omniviewdev/runtime/internal/bundle-v1';
 import type * as Runtime from '@omniviewdev/runtime/ui/v2';
 import type { PluginTelemetryManifest } from '../../telemetry/pluginAttribution';
 import { boundCalls } from '../boundCalls';
+import { draftHook } from '../draftHook';
+import { unsavedHook } from '../unsavedHook';
 import { registerPluginScripts, registerSourceKinds, unregisterPluginScripts } from './attribution';
 import { BundleTimeoutError, DevServerError, IncompatibleBundleError } from './failure';
 import { dataOf } from '../../../packages/omniviewdev-runtime/src/resource/v2/subject';
 import { withdrawPageApply } from '../../../packages/omniviewdev-runtime/src/ui/callAction';
-import { runPageApply } from '../../../packages/omniviewdev-runtime/src/ui/runAction';
-import { runPageRequest } from './pageApplyGate';
+import { objectReads } from './objectReads';
+import { runFrontAction, runPageApply } from '../../../packages/omniviewdev-runtime/src/ui/runAction';
+import { mayGoWithout } from './noConnectionGate';
+import { pageFront, runPageRequest, watchedRun } from './pageApplyGate';
 import { pageTelemetry } from './pageTelemetry';
 import { registerShared, sharedId, SHARED_V1, UI_RUNTIME_V2 } from './shared';
 import { SHARED_SPECIFIERS_V1 } from './specifiers';
@@ -87,17 +91,20 @@ function underLoad(load: AbortSignal, requested: AbortSignal | undefined): { rea
 }
 
 /** The members of a page's `runAction` options, each read once as own data (`dataOf`); `undefined` for an accessor, an inherited member, a trap that throws, or a signal that is not one. */
-function pageRunOptions(options: unknown): { readonly requested: unknown; readonly request: unknown; readonly requestSignal: AbortSignal | undefined } | undefined {
-  const members = dataOf(options, ['pluginID', 'request', 'signal']);
+function pageRunOptions(options: unknown): { readonly requested: unknown; readonly request: unknown; readonly requestSignal: AbortSignal | undefined; readonly reviewed: boolean } | undefined {
+  const members = dataOf(options, ['pluginID', 'request', 'signal', 'reviewed']);
   if (members === undefined) {
     return undefined;
   }
 
-  const [requested, request, requestSignal] = members;
-  return requestSignal === undefined || requestSignal instanceof AbortSignal ? { requested, request, requestSignal } : undefined;
+  const [requested, request, requestSignal, reviewed] = members;
+  return requestSignal === undefined || requestSignal instanceof AbortSignal ? { requested, request, requestSignal, reviewed: reviewed === true } : undefined;
 }
 
 const forbidden = (what: string): Error => Object.assign(new Error(`A page can ${what} only for its own plugin.`), { code: 'FORBIDDEN', title: 'Access denied' });
+
+const UNDECLARED = 'Only a page that declares scope "plugin" runs an action without a connection.';
+const undeclared = (): Error => Object.assign(new Error(UNDECLARED), { code: 'FORBIDDEN', title: 'Access denied' });
 
 /** The `telemetry.ui` block of the plugin's manifest as the host holds it, read while the bundle loads: undefined when the plugin declares none or it could not be read. */
 export type PageManifestTelemetry = Promise<PluginTelemetryManifest | undefined>;
@@ -135,7 +142,8 @@ function otherPluginNotice(pluginID: string, development: boolean): (said: unkno
 /**
  * The curated entry as one page load is given it: every function that reads or opens something of a plugin acts for the plugin the page belongs to, whatever it is passed (`boundCalls.ts`, and the plugin's own saved data here), and an action runs
  * only for that plugin and under the load's own signal, so that a page that was withdrawn asks nothing more and a call in flight when it is withdrawn is stopped. `telemetry` is the page's own (`pageTelemetry.ts`), issued for the plugin the
- * loader loaded, from its manifest's `telemetry.ui` block, and silent once the load is withdrawn. `telemetry()` of `@omniviewdev/runtime/ui/v2` answers it: the entry a page imports has that function replaced.
+ * loader loaded, from its manifest's `telemetry.ui` block, and silent once the load is withdrawn. `telemetry()` of `@omniviewdev/runtime/ui/v2` answers it: the entry a page imports has that function replaced,
+ * as it has `useUnsaved` (`unsavedHook.ts`) and `useDraft` (`draftHook.ts`).
  */
 async function ownerRuntime(pluginID: string, signal: AbortSignal, manifestTelemetry: PageManifestTelemetry | undefined, development: boolean): Promise<typeof Runtime> {
   const [runtime, declared] = await Promise.all([SHARED_V1[UI_RUNTIME_V2]() as Promise<typeof Runtime>, manifestTelemetry]);
@@ -146,9 +154,21 @@ async function ownerRuntime(pluginID: string, signal: AbortSignal, manifestTelem
       throw forbidden('run actions');
     }
 
+    // Read once: the connection that is judged is the one that is sent.
+    const { connection } = request.route;
+    if (!mayGoWithout(pluginID, connection)) {
+      throw undeclared();
+    }
+
+    const own = { ...request, route: { connection } };
+    // A read of one incarnation is what the host may keep a person's yes for, until a page is left.
+    if ('reference' in own && own.reference?.incarnation !== undefined) {
+      objectReads.asked = true;
+    }
+
     const bound = underLoad(signal, requestSignal);
     try {
-      return await runtime.callAction({ pluginID, request, signal: bound.signal });
+      return await runtime.callAction({ pluginID, request: own as typeof request, signal: bound.signal });
     } finally {
       bound.release();
     }
@@ -162,7 +182,7 @@ async function ownerRuntime(pluginID: string, signal: AbortSignal, manifestTelem
       return { status: 'denied' };
     }
 
-    const { requested, request, requestSignal } = asked;
+    const { requested, request, requestSignal, reviewed } = asked;
     if (signal.aborted || requestSignal?.aborted === true) {
       return { status: 'cancelled' };
     }
@@ -174,8 +194,21 @@ async function ownerRuntime(pluginID: string, signal: AbortSignal, manifestTelem
     const bound = underLoad(signal, requestSignal);
     try {
       return await runPageRequest(pluginID, request, bound.signal, {
-        run: async (sent, sending) => runtime.runAction({ pluginID, request: sent, signal: sending }),
-        apply: async (sent, sending, hooks) => runPageApply({ pluginID, request: sent, signal: sending }, hooks),
+        run: async (sent, sending) => {
+          if (!mayGoWithout(pluginID, sent.route.connection)) {
+            return { status: 'error', code: 'FORBIDDEN', message: UNDECLARED };
+          }
+
+          const options = { pluginID, request: sent, signal: sending };
+          const ask = pageFront(pluginID, sent, sending);
+          return watchedRun(pluginID, sent.route.connection, async () => (ask === undefined ? runtime.runAction(options) : runFrontAction(options, { ask, reviewed })));
+        },
+        apply: async (sent, sending, hooks) => {
+          const options = { pluginID, request: sent, signal: sending };
+          const ask = pageFront(pluginID, sent, sending);
+          // A yes given after the page moved sends nothing.
+          return watchedRun(pluginID, sent.route.connection, async () => (ask === undefined ? runPageApply(options, hooks) : runPageApply(options, hooks, { ask: async (question) => (await ask(question)) && hooks.current() })));
+        },
         withdraw: async (sent) => withdrawPageApply(pluginID, sent),
       });
     } finally {
@@ -192,7 +225,9 @@ async function ownerRuntime(pluginID: string, signal: AbortSignal, manifestTelem
     return runtime.pluginData({ pluginID, key });
   };
 
-  return Object.freeze({ ...runtime, ...boundCalls(pluginID, runtime, named), callAction, runAction, telemetry, pluginData });
+  const useUnsaved = unsavedHook(pluginID, signal, development);
+  const useDraft = draftHook(pluginID, signal, development);
+  return Object.freeze({ ...runtime, ...boundCalls(pluginID, runtime, named), callAction, runAction, telemetry, pluginData, useUnsaved, useDraft });
 }
 
 /**

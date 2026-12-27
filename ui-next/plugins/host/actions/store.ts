@@ -1,12 +1,14 @@
 import { parseAppError, type AccessRoute, type ActionDescriptor, type ActionScope, type ResourceRecord } from '@omniviewdev/runtime/ui/v2';
 import { actionDisabledReason, DEFERRED_TO_BATCH_CHECK, sameReference, type ProviderAccessState } from './availability';
 import { requiresSourceRevision } from './parameters';
-import { HOST_DELETE_ENTRY, HOST_PLUGIN, isHostActionID, type ActionItemV1, type ActionTargetV1 } from './types';
+import { HOST_DELETE_ENTRY, HOST_PLUGIN, isHostActionID, isListedAction, type ActionItemV1, type ActionTargetV1 } from './types';
 
 export type ActionStore = {
   retain(target: ActionTargetV1): () => void;
   /** Retire retained catalogs for one connection, or all catalogs of a plugin. */
   invalidate(pluginID: string, connection?: string): void;
+  /** Reads a connection's catalogs again, its own and what it lent: what is held stays until the answer, and what the person may do with it is asked anew. */
+  reread(pluginID: string, connection: string): void;
   /** Refresh only the retained observation that issued a rejected action. */
   refreshAfterReset(itemOrToken: ActionItemV1 | string): void;
   /** Try discovery again only for retained catalogs that failed to load. */
@@ -175,6 +177,15 @@ function unpinnedVersionOf({ reference, record }: ActionTargetV1): string | symb
 
   return token;
 }
+
+/** The revision of the record each item was projected from, where the page published one: what says that the object has changed since. */
+const recordRevisions = new WeakMap<ActionItemV1, string>();
+export const recordRevisionOf = (item: ActionItemV1): string | undefined => recordRevisions.get(item);
+
+/** The catalog each item was projected from: its own type's or connection's, borrowed or not. */
+const itemCatalogs = new WeakMap<ActionItemV1, Catalog>();
+/** What that catalog declares, with the actions no menu offers. */
+export const declaredBeside = (item: ActionItemV1): ReadonlyMap<string, ActionDescriptor> | undefined => itemCatalogs.get(item)?.declared;
 
 function projectItem(
   target: ActionTargetV1, descriptor: ActionDescriptor, disabledReason?: string, expectedSourceRevision?: string, previewSupported?: boolean,
@@ -469,8 +480,7 @@ export function createActionStore(
     let actions: Catalog['actions'];
     for (const descriptor of descriptors) {
       // Catalog projections dispatch through the host service. Local presentation needs its own adapter.
-      if (isHostActionID(descriptor.id) || descriptor.hidden === true || descriptor.effect === 'open-ui' ||
-          (descriptor.effect === 'read' && descriptor.confirmation)) {
+      if (!isListedAction(descriptor)) {
         continue;
       }
 
@@ -479,13 +489,12 @@ export function createActionStore(
       (actions[descriptor.scope] ??= []).push(descriptor);
     }
 
-    if (actions) {
-      if (actions.instance) {
-        Object.freeze(actions.instance);
-      }
-
-      entry.actions = actions;
+    if (actions?.instance) {
+      Object.freeze(actions.instance);
     }
+
+    // What a catalog that is read again offers no more goes with its answer.
+    entry.actions = actions;
 
     publish();
   }
@@ -564,6 +573,25 @@ export function createActionStore(
 
       for (const { entry, observation } of retired) {
         void refresh(entry, observation);
+      }
+    },
+    reread(pluginID, connection) {
+      for (const entry of catalogs.values()) {
+        const { observation } = entry;
+        if (entry.route.connection !== connection || (entry.pluginID !== pluginID && (entry.from as { readonly owner?: string }).owner !== pluginID) || observation.loading) {
+          continue;
+        }
+
+        void refresh(entry, observation).then(() => {
+          for (const [key, access] of accesses) {
+            if (access.observation === observation) {
+              accesses.delete(key);
+              access.abort.abort();
+            }
+          }
+
+          publish();
+        });
       }
     },
     refreshAfterReset(itemOrToken) {
@@ -705,6 +733,11 @@ export function createActionStore(
           (needsRevision && revision === undefined ? 'The current resource revision is unavailable.' : undefined);
         const item = projectItem(owned, descriptor, disabledReason, revision, entry.observation.previewSupported, unpinnedVersionOf(target));
         origins.set(item, entry.observation);
+        itemCatalogs.set(item, entry);
+        if (record?.sourceRevision !== undefined) {
+          recordRevisions.set(item, record.sourceRevision);
+        }
+
         return item;
       });
     },

@@ -36,7 +36,7 @@ import (
 //     what is, and ListCredentialUses says what uses a credential.
 //  4. SetCredentialBinding and ClearCredentialBinding bind a connection's slot to a credential, and say when the connection takes
 //     it; ListCredentialBindings says what is bound, and which bindings name a credential that is gone. A bind that lets a plugin
-//     read a credential that it has no grant of is put to a person first, in a dialog of the host's own (credential_grant.go).
+//     read a credential that it has no grant of is put to a person first, in the host's consent window (credential_grant.go).
 //  5. ResetCredentialStore erases every stored credential and binding of every plugin on this installation, the way out of a store
 //     that cannot be used for a reason that only a person ends. It must be asked for by name.
 //  6. ListCredentialIssuers, ListCredentialCandidates, CreateIssuedCredential and ResetIssuedCredential keep the credentials that a
@@ -119,7 +119,7 @@ func (s *CredentialService) GetCredentialStoreStatus(ctx context.Context) Creden
 	status, ok := s.refreshStatus(ctx)
 	if !ok {
 		// The caller gave up before the host could tell: what it is given is of no use to it, and says nothing of the store.
-		return CredentialStoreStatus{Usable: false, Reason: StoredReasonUnavailable, Recovery: StoreRecoveryRetry, Unrevoked: 0, UnrevokedUntil: nil, Unrevocable: 0, UnrevocableUntil: nil}
+		return CredentialStoreStatus{Usable: false, Reason: StoredReasonUnavailable, Recovery: StoreRecoveryRetry, Advice: "", Unrevoked: 0, UnrevokedUntil: nil, Unrevocable: 0, UnrevocableUntil: nil}
 	}
 	return status
 }
@@ -176,7 +176,7 @@ func (s *CredentialService) CreateCredential(ctx context.Context, request Create
 	}
 	material, wipe := request.Material.copies()
 	defer wipe()
-	id, err := stored.Create(ctx, NewCredential{Type: request.Type, Label: request.Label, Material: material})
+	id, err := stored.Create(ctx, NewCredential{ID: "", Type: request.Type, Label: request.Label, Material: material})
 	s.refreshStatus(ctx)
 	if !made(err) {
 		return CredentialInfo{}, s.failure(err)
@@ -278,7 +278,7 @@ func (s *CredentialService) DeleteCredential(ctx context.Context, credentialID s
 // offered it must be told what it erases.
 func (s *CredentialService) ResetCredentialStore(ctx context.Context, erase CredentialStoreErasure) (CredentialStoreStatus, error) {
 	if erase != CredentialStoreEraseEverything {
-		return CredentialStoreStatus{Usable: false, Reason: "", Recovery: "", Unrevoked: 0, UnrevokedUntil: nil, Unrevocable: 0, UnrevocableUntil: nil}, frontendError(ErrCredentialResetNotConfirmed)
+		return CredentialStoreStatus{Usable: false, Reason: "", Recovery: "", Advice: "", Unrevoked: 0, UnrevokedUntil: nil, Unrevocable: 0, UnrevocableUntil: nil}, frontendError(ErrCredentialResetNotConfirmed)
 	}
 	reset, err := s.manager.ResetCredentialStore(ctx)
 	if reset.Began {
@@ -288,7 +288,7 @@ func (s *CredentialService) ResetCredentialStore(ctx context.Context, erase Cred
 	status, ok := s.refreshStatus(ctx)
 	if !ok {
 		// The caller gave up before the host could tell: what it is given says nothing of the store, as the status does for it.
-		status = CredentialStoreStatus{Usable: false, Reason: StoredReasonUnavailable, Recovery: StoreRecoveryRetry, Unrevoked: 0, UnrevokedUntil: nil, Unrevocable: 0, UnrevocableUntil: nil}
+		status = CredentialStoreStatus{Usable: false, Reason: StoredReasonUnavailable, Recovery: StoreRecoveryRetry, Advice: "", Unrevoked: 0, UnrevokedUntil: nil, Unrevocable: 0, UnrevocableUntil: nil}
 	}
 	// What the reset could not revoke is told in its answer alone: the journal that recorded it is gone.
 	status.Unrevoked, status.Unrevocable = reset.Unrevoked, reset.Unrevocable
@@ -352,12 +352,13 @@ func (s *CredentialService) ListCredentialBindings(ctx context.Context, pluginID
 // connection that runs and starts it on the binding at once, unless it has stopped by then, for whatever reason (the result says so:
 // stoppedMeanwhile). A binding that was saved as it is asked already is applied to a connection that runs on another set all the same
 // (the result is then "restarted"). The binding is saved whatever the restart comes to. A plugin that is not running with credential
-// support has its bindings changed by neither this nor ClearCredentialBinding (CREDENTIAL_PLUGIN_NOT_BOUND). A plugin that has no grant
-// of the credential yet, which is no binding of its own that names it and no recipe that it issues that reads it, is not bound to it until
-// a person allows it, in a dialog that the host shows and no page can answer: the call waits for the answer, and a no, a host with no
+// support has its bindings changed by neither this nor ClearCredentialBinding (CREDENTIAL_PLUGIN_NOT_BOUND). A connection that is not
+// bound to the credential yet is not bound to it until a person allows it, unless it is a data source that sends where a yes already named, in a window that the host shows and no page can answer: the call waits for the answer, and a no, a host with no
 // window to ask in, a question that nobody answers in time, a question that is not put because another stands, and one that is not put
 // because the person said no to the pair a moment ago are refused (CREDENTIAL_GRANT_DENIED, CREDENTIAL_GRANT_NO_WINDOW,
-// CREDENTIAL_GRANT_UNANSWERED, CREDENTIAL_GRANT_BUSY, CREDENTIAL_GRANT_REFUSED_RECENTLY) with nothing changed. Nobody is asked for a
+// CREDENTIAL_GRANT_UNANSWERED, CREDENTIAL_GRANT_BUSY, CREDENTIAL_GRANT_REFUSED_RECENTLY) with nothing changed. So is one for which the
+// host cannot tell a person what it is for (CREDENTIAL_GRANT_TARGET_UNKNOWN, CREDENTIAL_GRANT_TARGET_UNREAD), or for which that changed while the person was
+// asked (CREDENTIAL_GRANT_TARGET_CHANGED). Nobody is asked for a
 // binding that the host would refuse (a slot that does not take the credential's type, a credential that is not there).
 func (s *CredentialService) SetCredentialBinding(
 	ctx context.Context, pluginID, connectionID, slot, credentialID string, apply BindingApplyMode,
@@ -370,10 +371,14 @@ func (s *CredentialService) SetCredentialBinding(
 	if err := s.manager.CheckCredentialBinding(ctx, pluginID, slot, id); err != nil {
 		return CredentialBindingResult{}, s.failure(err)
 	}
-	if err := s.granted(ctx, pluginID, id, GrantToBind, nil); err != nil {
+	if err := s.granted(ctx, pluginID, connectionID, id, GrantToBind, nil); err != nil {
 		return CredentialBindingResult{}, s.failure(err)
 	}
-	outcome, err := s.manager.SetCredentialBinding(ctx, pluginID, connectionID, slot, id, mode)
+	if err := ctx.Err(); err != nil {
+		return CredentialBindingResult{}, s.failure(err)
+	}
+	// What was allowed is made whole: a caller that takes it back from here on does not stop it half way.
+	outcome, err := s.manager.SetCredentialBinding(context.WithoutCancel(ctx), pluginID, connectionID, slot, id, mode)
 	return s.bound(ctx, CredentialBindingChangedPayload{
 		PluginID: pluginID, ConnectionID: connectionID, Slot: slot, Change: BindingChangeSet,
 	}, outcome, err)
@@ -459,7 +464,7 @@ func (s *CredentialService) stored() (*StoredCredentials, error) {
 	if stored := s.manager.StoredCredentials(); stored != nil {
 		return stored, nil
 	}
-	return nil, frontendError(&CredentialsUnavailableError{Reason: StoredReasonUnavailable})
+	return nil, frontendError(&CredentialsUnavailableError{Reason: StoredReasonUnavailable, Advice: ""})
 }
 
 // failure is the error that the frontend is given for a failure of the API, in the words of the host's keychain: a build that has none
@@ -492,7 +497,7 @@ func (s *CredentialService) credentialChanged(change CredentialChangedPayload) {
 func (s *CredentialService) refreshStatus(ctx context.Context) (CredentialStoreStatus, bool) {
 	stored := s.manager.StoredCredentials()
 	if stored == nil {
-		return CredentialStoreStatus{Usable: false, Reason: StoredReasonUnavailable, Recovery: StoreRecoveryUser, Unrevoked: 0, UnrevokedUntil: nil, Unrevocable: 0, UnrevocableUntil: nil}, true
+		return CredentialStoreStatus{Usable: false, Reason: StoredReasonUnavailable, Recovery: StoreRecoveryUser, Advice: "", Unrevoked: 0, UnrevokedUntil: nil, Unrevocable: 0, UnrevocableUntil: nil}, true
 	}
 	status, read, ok := stored.records.status(ctx)
 	if !ok {

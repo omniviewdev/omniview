@@ -124,6 +124,7 @@ handleAll({
   'devserver/servicewrapper.ListDevServerStates': () => [],
   'exec/servicewrapper.ListSessions': () => [],
   'networker/servicewrapper.ListAllPortForwardSessions': () => [],
+  'networker/servicewrapper.RunningPortForwardSessions': () => [],
   // Generated Wails decoders mutate nested fields in place. Each IPC read must get fresh wire
   // data: decoding the previous ListPlugins result again in GetPlugin breaks optional arrays.
   'plugin/servicewrapper.ListPlugins': () => structuredClone(plugins),

@@ -309,9 +309,9 @@ func TestGraphHistoryCompactionCostDoesNotGuessTheFreeSpaceOfADiskItCannotRead(t
 }
 
 // A pass of expiry that takes many steps raised a signal for each step to every window, so the number of signals said how much had expired, and a long
-// pass kept every page that follows a connection reading again once a second. The first step raises the history start to the horizon, whether or not it
-// deletes anything, so from then on a read returns what it returns when the pass is over: the windows are told when the first step that moved the start
-// or deleted something has, and when a pass of more than one step ends.
+// pass kept every page that follows a connection reading again once a second. A step raises the history start to the horizon, whether or not it
+// deletes anything: the windows are told when the first step that moved the start or deleted something has, at each later step that moved the start, and
+// when a pass of more than one step ends.
 func TestGraphHistoryAnExpiryPassIsToldToTheWindowsAtItsStartAndAtItsEnd(t *testing.T) {
 	began := graphhistory.InstantOf(maintenanceNow().AddDate(0, 0, -90))
 	moved := graphhistory.InstantOf(maintenanceNow().AddDate(0, 0, -30))
@@ -326,6 +326,10 @@ func TestGraphHistoryAnExpiryPassIsToldToTheWindowsAtItsStartAndAtItsEnd(t *test
 		"a pass that deleted nothing and left the start":  {[]graphhistory.ExpireResult{{HistoryStart: began, Removed: 0, More: false}}, 0},
 		"a pass that deleted nothing and moved the start": {[]graphhistory.ExpireResult{{HistoryStart: moved, Removed: 0, More: false}}, 1},
 		"a pass whose first step only moved the start":    {[]graphhistory.ExpireResult{{HistoryStart: moved, Removed: 0, More: true}, {HistoryStart: moved, Removed: 500, More: false}}, 2},
+		// A pass of an earlier horizon that was unfinished is finished first, and the start moves at a later step.
+		"a pass that moved the start after an older one had deleted": {[]graphhistory.ExpireResult{
+			{HistoryStart: began, Removed: 1000, More: true}, {HistoryStart: moved, Removed: 1000, More: true}, {HistoryStart: moved, Removed: 40, More: false},
+		}, 3},
 	} {
 		t.Run(name, func(t *testing.T) {
 			settings := maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}
@@ -344,7 +348,7 @@ func TestGraphHistoryAnExpiryPassIsToldToTheWindowsAtItsStartAndAtItsEnd(t *test
 
 			rig.service.trim(context.Background())
 
-			assert.Equal(t, before+test.told, state.epoch.Load(), "what Info says of every connection changed once when the pass began and once when it ended, and for no step between")
+			assert.Equal(t, before+test.told, state.epoch.Load(), "what Info says of every connection changed when the pass began, when its start moved and when it ended, and for no other step")
 		})
 	}
 }

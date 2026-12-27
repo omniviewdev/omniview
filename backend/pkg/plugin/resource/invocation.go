@@ -52,6 +52,9 @@ func finishResource(ctx context.Context, err *error) {
 			session, _ := sdkresource.SessionFromContext(ctx)
 			if session.Connection != nil {
 				c.healthShown(session.PluginID, session.Connection.ID)
+				if failure.Class == apperror.ClassOffline { // a person got no answer: the check does not wait for its turn
+					c.healthSuspect(session.PluginID, session.Connection.ID)
+				}
 			}
 		}
 	}
@@ -104,7 +107,19 @@ func (h actionHost) ConsentConnectionLabel(pluginID, connectionID string) (strin
 	return actions.ConnectionLabel(connectionID, h.ctrl.connectionNamesOf(pluginID))
 }
 
+// ConnectionMoved refuses a connection that points at another system than a person last had it connected to.
+func (h actionHost) ConnectionMoved(pluginID, connectionID string) error {
+	if connectionID != "" && h.ctrl.targetMoved(pluginID, connectionID) {
+		return connectionMoved()
+	}
+	return nil
+}
+
 func (h actionHost) Acquire(ctx context.Context, plugin string, route sdkresource.AccessRoute) (actions.Source, func(), error) {
+	// Its plugin would say only that the connection is not started.
+	if err := h.ConnectionMoved(plugin, route.Connection); err != nil {
+		return actions.Source{}, nil, err
+	}
 	provider, generation, sessionCtx, cleanup, err := h.ctrl.operationGeneration(ctx, plugin, route)
 	if err != nil {
 		return actions.Source{}, nil, err

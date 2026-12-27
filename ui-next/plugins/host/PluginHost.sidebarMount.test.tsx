@@ -21,9 +21,14 @@ import { ServesGate } from './ServesGate';
 import { connectionComing } from './sidebarMount';
 import { pluginSource, unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
+// The list of all tabs is a lazy chunk of the strip's: its load is not counted against a wait below.
+import '../../shell/tabs/AllTabs';
+import { TabCard } from '../../shell/tabs/TabCard';
 import type { PluginEntry } from './pluginStore';
 import { NO_ROUTE, parseRoute } from './route';
 import type { WindowService } from './windows';
+import { lentLoaded } from '../../../packages/omniviewdev-runtime/src/viewdata/lentReader';
+import { failedState } from '../../../packages/omniviewdev-runtime/src/viewdata/state';
 
 // Only the native role read is replaced. Admission, System.register linking, host page rendering and tab history are real.
 const readRole = vi.hoisted(() => vi.fn());
@@ -122,11 +127,11 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-type Options = { owner?: ContributionV1; documents?: readonly PersistedTab[]; active?: string | null; link?: PluginHostProps['link']; roles?: readonly Offer[]; routeLess?: boolean; noConnections?: boolean; windows?: WindowService; peerPending?: boolean; west?: 'DISCONNECTED' | 'PENDING'; menu?: 'sidebar' | 'detail-tab'; capable?: boolean; contributor?: ExtensionSource; item?: true };
+type Options = { owner?: ContributionV1; documents?: readonly PersistedTab[]; active?: string | null; link?: PluginHostProps['link']; roles?: readonly Offer[]; routeLess?: boolean; noConnections?: boolean; windows?: WindowService; peerPending?: boolean; west?: 'CONNECTED' | 'DISCONNECTED' | 'PENDING' | 'FAILED'; refused?: number; held?: true; menu?: 'sidebar' | 'detail-tab'; capable?: boolean; contributor?: ExtensionSource; item?: true; mark?: ExtensionSource['mark'] };
 async function workspace(options: Options = {}) {
   const authority = new ExtensionAuthority();
   const roles = options.roles ?? offers;
-  const contributor = peerWith(roles);
+  const contributor = { ...peerWith(roles), ...(options.mark ? { mark: options.mark } : {}) };
   const menuTarget = `${owner}/${menuPoint.id}`;
   if (options.menu) {
     const menu = { id: 'open-admin', label: 'Open administration', protocol: menuPoint.protocol, kind: 'menu', fields: {}, requests: [],
@@ -170,7 +175,7 @@ async function workspace(options: Options = {}) {
   const start = vi.fn(async () => ({ status: 'CONNECTED' }));
   const props: PluginHostProps = { plugins, session: capture, inventory: 'ready', link: options.link ?? NO_ROUTE, windows: options.windows, onRetry: vi.fn(), onRetryInventory: vi.fn(),
     terminals: { shells: noShells },
-    connections: { ...unusedVerbs, states: async () => ({ [owner]: options.noConnections ? [] : [{ ...connected('west', 'West cluster'), readiness: options.west ?? 'CONNECTED' }, connected('east', 'East cluster')], [peer]: [connected('foreign', 'Other account')] }),
+    connections: { ...unusedVerbs, states: async () => ({ [owner]: options.noConnections ? [] : [{ ...connected('west', 'West cluster'), readiness: options.west ?? 'CONNECTED', ...(options.held ? { held: true } : {}), ...(options.refused === undefined ? {} : { readinessError: { status: options.refused, code: options.refused === 401 ? 'UNAUTHORIZED' : 'CONFLICT' } }) }, connected('east', 'East cluster')], [peer]: [connected('foreign', 'Other account')] }),
       start, onSync: () => () => undefined, onStatus: () => () => undefined } };
   const client = new QueryClient();
   // As the window's screen has them: what placements ask of connections is read beside the pages.
@@ -426,7 +431,7 @@ describe('the owner-hosted sidebar location', () => {
       throw new Error('Unexpected native operation');
     };
 
-    const windows: WindowService = { name: async () => 'main', list: async () => [{ name: 'main', kind: 'workspace' }], open, on: () => () => undefined,
+    const windows: WindowService = { name: async () => 'main', unsaved: async () => undefined, confirmDiscard: async () => false, list: async () => [{ name: 'main', kind: 'workspace' }], open, on: () => () => undefined,
       viewport: async () => undefined, close: unused, focus: unused, place: unused, beginDrag: unused, moveDrag: unused, endDrag: unused, cancelDrag: unused, respondDrop: unused, emit: unused };
     const { tabs, expand } = await workspace({ windows });
     const before = tabs.getSnapshot();
@@ -476,7 +481,7 @@ describe('the owner-hosted sidebar location', () => {
     expect(await screen.findByText(managerBody)).toBeVisible();
   });
 
-  it('retains the location on withdrawal: Back works, a withdrawn Forward target never executes, and a returning source needs a fresh press', async () => {
+  it('retains the location on withdrawal: Back works, a withdrawn Forward target never executes, and a source that returns to the view on screen draws it again', async () => {
     const { tabs, expand, authority } = await workspace();
     const extra = peerWith([{ id: 'extra', label: 'Extra' }]);
     const extraPeer: ExtensionSource = { ...extra, id: 'peer-extra', manifest: JSON.stringify({ ...JSON.parse(extra.manifest) as Record<string, unknown>, id: 'peer-extra' }) };
@@ -513,8 +518,6 @@ describe('the owner-hosted sidebar location', () => {
     });
     expect(screen.queryByText(managerBody)).toBeNull();
     await act(async () => authority.replaceSources([ownerSource, peerSource]));
-    expect(screen.queryByText(managerBody)).toBeNull();
-    fireEvent.click(await expand());
     expect(await screen.findByText(managerBody)).toBeVisible();
     expect(tabs.getSnapshot().tabs.T.history.entries).toEqual([list, detail, view()]);
   });
@@ -558,6 +561,37 @@ describe('the owner-hosted sidebar location', () => {
     expect(screen.queryByText(managerBody)).toBeNull();
     fireEvent.click(await expand());
     expect(await screen.findByText(managerBody)).toBeVisible();
+  });
+
+  it('draws a contributor’s own mark on its entries and their tabs, and keeps the glyph for one that has no picture', async () => {
+    const image = `/_/plugins/${peer}/icon?v=1`;
+    // The faces do not fit, so that the list of all tabs has its button (jsdom lays nothing out).
+    const wide = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(900);
+    const narrow = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300);
+    // Two tabs: a strip of one has no list.
+    const marked = await workspace({ mark: { image }, documents: [saved('T', [view()]), saved('other', [list])] });
+    expect((await marked.expand()).querySelector('img')).toHaveAttribute('src', image);
+    expect(item('Deployments').querySelector('img')).toBeNull();
+    // Whose the entry is, for one that does not see the mark and one that does: a mark is no proof of who made it.
+    expect(item('Tool Manager')).toHaveAttribute('aria-description', `From ${peer}`);
+    expect(item('Tool Manager')).toHaveAttribute('data-ov-tip', `From ${peer}`);
+    expect(item('Deployments')).not.toHaveAttribute('aria-description');
+    expect(screen.getByRole('tab', { name: /^Tool Manager/ }).querySelector('img')).toHaveAttribute('src', image);
+    expect(screen.getByRole('tab', { name: /^Tool Manager/ })).toHaveAttribute('aria-description', `From ${peer}`);
+    // And where the tab is said at more length: its card, and its row in the list of all tabs.
+    const card = render(<TabCard store={marked.tabs} id="T" />);
+    expect(card.container).toHaveTextContent(`From ${peer}`);
+    card.unmount();
+    fireEvent.click(await screen.findByRole('button', { name: 'All tabs' }));
+    const row = await screen.findByLabelText(/^Tool Manager/, { selector: '[data-tab-row]' });
+    expect(row).toHaveAttribute('aria-description', `From ${peer}`);
+    wide.mockRestore();
+    narrow.mockRestore();
+    marked.page.unmount();
+    const bare = await (await workspace({ documents: [saved('T', [view()])] })).expand();
+    expect(bare.querySelector('img')).toBeNull();
+    expect(bare.querySelector('[data-ov-glyph="box"]')).not.toBeNull();
+    expect(screen.getByRole('tab', { name: /^Tool Manager/ }).querySelector('img')).toBeNull();
   });
 
   it('preserves owner rows, limits a contributor to eight offers in ASCII ID order, distinguishes equal labels and reserves nested owner IDs', async () => {
@@ -660,6 +694,32 @@ describe('the owner-hosted sidebar location', () => {
     expect(screen.getByText('Choose cluster standalone')).toBeVisible();
     expect(screen.queryByRole('treeitem', { name: 'Extensions' })).toBeNull();
     expect(readRole).not.toHaveBeenCalled();
+  });
+});
+
+describe('what a view of the sidebar reads with `of`', () => {
+  const reading = `System.register(['react/jsx-runtime','@omniviewdev/runtime/ui/v2'],function(ex){var jsx,rt;return {setters:[function(m){jsx=m.jsx;},function(m){rt=m;}],execute:function(){
+    function Reads(){return jsx('p',{children:'Read is '+rt.useBinding({of:'inventory',source:'resources',type:'acme:cogs/Cog'}).state.phase});}
+    ex('manager',Reads); ex('audit',Reads);
+  }};});`;
+  const asked = async (connection: string | null, owned: ContributionV1 = contribution) => {
+    await import('../../../packages/omniviewdev-runtime/src/viewdata/lent');
+    const select = vi.spyOn(lentLoaded, 'select').mockReturnValue({ refused: failedState('UNSUPPORTED') });
+    readRole.mockReturnValue(Object.assign(Promise.resolve(reading), { cancel: async () => undefined }));
+    await workspace({ routeLess: true, noConnections: connection === null, owner: owned, documents: [saved('T', [view('manager', connection)])] });
+    await screen.findByText('Read is failed');
+    const readers = select.mock.calls.map(([, reader]) => ({ contributor: reader.contributor, page: reader.page === undefined ? undefined : JSON.parse(reader.page) as unknown }));
+    select.mockRestore();
+    return readers.at(-1);
+  };
+
+  it('is of the connection that the tab is in, and of no resource', async () => {
+    expect(await asked('east')).toEqual({ contributor: peer, page: { plugin: owner, connection: 'east' } });
+  });
+
+  it('is of nothing where the workspace has no connection', async () => {
+    const unscoped = acme({ ...contribution, home: 'help', pages: { help: custom('Help', 'plugin') }, sidebar: { label: 'Guide', title: 'Guide', nodes: [], outlet: point } });
+    expect(await asked(null, unscoped)).toEqual({ contributor: peer, page: undefined });
   });
 });
 
@@ -1026,14 +1086,250 @@ describe('a sidebar entry that asks what its connection serves', () => {
     expect(await screen.findByText(managerBody)).toBeVisible();
   });
 
-  it('says that the connection of a saved view is not connected under the entry’s name, and connects and reads nothing', async () => {
+  it('offers Connect where a saved view’s connection is not connected, as the owner’s pages do, and draws the view by itself once it is up', async () => {
     catalog.closed = true;
-    const { start, tabs } = await serving({ west: 'DISCONNECTED' });
-    await told('West cluster is not connected.');
+    // What the host says of the connection, which is read again after the start.
+    const options: Options = { capable: true, contributor: servingPeer, documents: [saved('T', [list, view()])], west: 'DISCONNECTED' };
+    const { start, tabs } = await workspace(options);
+    const connect = await screen.findByRole('button', { name: 'Connect' });
+    expect(screen.getByText('Disconnected')).toBeVisible();
+    expect(seen()).toBe(false);
     expect(tabs.getSnapshot().tabs.T?.face.title).toBe('Tool Manager');
     expect(start).not.toHaveBeenCalled();
     expect(catalog.reads).toBe(0);
     expect(readRole).not.toHaveBeenCalled();
+
+    // Nothing of the way there says that the view is not available.
+    let said = false;
+    const watch = new MutationObserver(() => {
+      said ||= seen();
+    });
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true });
+    Object.assign(catalog, { closed: false });
+    Object.assign(options, { west: 'CONNECTED' });
+    await userEvent.click(connect);
+    expect(await screen.findByText(managerBody)).toBeVisible();
+    watch.disconnect();
+    expect(said).toBe(false);
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  /** Whether "View unavailable" can be seen: the view waits where it cannot, so that what was typed in it stays. */
+  const shown = (element: Element) => element.closest('[hidden], [style*="display: none"]') === null;
+  const seen = () => [...document.querySelectorAll('strong')].some(title => title.textContent === 'View unavailable' && shown(title));
+
+  /** The saved view of a connection that is not connected, at its Connect. */
+  const closed = async () => {
+    catalog.closed = true;
+    const made = await serving({ west: 'DISCONNECTED' });
+    await screen.findByRole('button', { name: 'Connect' });
+    return made;
+  };
+
+  it('says that a start that hangs is under way, and offers Cancel, as the owner’s pages do', async () => {
+    const { start } = await closed();
+    start.mockImplementation(async () => new Promise<never>(() => undefined));
+    await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
+
+    expect(await screen.findByRole('button', { name: 'Cancel' }, { timeout: 4000 })).toBeVisible();
+    expect(screen.getByText('Connecting')).toBeVisible();
+    expect(seen()).toBe(false);
+  }, 10_000);
+
+  it.each([['Sign in', 401], ['Start over', 409]] as const)('offers %s where the login asks for it, as the owner’s pages do', async (label, refused) => {
+    catalog.closed = true;
+    await serving({ west: 'FAILED', refused });
+
+    expect(await screen.findByRole('button', { name: label })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
+    expect(seen()).toBe(false);
+  });
+
+  it.each(['turned off', 'not loaded'] as const)('says that the owner’s interface is %s in place of Connect, also of a connection a person disconnected', async (how) => {
+    catalog.closed = true;
+    const { setOwner, entry } = await serving({ west: 'DISCONNECTED', held: true });
+    await screen.findByRole('button', { name: 'Connect' });
+    setOwner(how === 'turned off' ? undefined : { id: entry.id, name: entry.name, generation: entry.generation, phase: 'failed', failure: { kind: 'bundle', message: 'Its interface did not load.' } } as unknown as PluginEntry);
+
+    expect(await screen.findByText(how === 'turned off' ? /not installed, or is turned off/ : 'Its interface did not load.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
+  });
+
+  // Contributor × owner × connection: what stands in the view's place. A plugin on its way is loading, never a failure; one that is off says so and offers no Connect.
+  const states = (['starting', 'off', 'ready'] as const).flatMap(contributor => (['loading', 'off', 'ready'] as const).flatMap(of => (['DISCONNECTED', 'CONNECTED'] as const).map(west => ({ contributor, of, west }))));
+  it.each(states)('a contributor $contributor, an owner $of, a connection $west', async ({ contributor, of, west }) => {
+    const { authority, setOwner, entry } = await serving({ west });
+    if (contributor !== 'ready') {
+      await act(async () => authority.replaceSources([capableOwner]));
+      act(() => {
+        if (contributor === 'starting') {
+          authority.setNotRunning([{ id: peer, name: 'Peer', sentence: 'Not running.', state: 'starting' }]);
+        } else {
+          authority.setListed([owner]);
+        }
+      });
+    }
+
+    if (of !== 'ready') {
+      setOwner(of === 'off' ? undefined : { id: entry.id, name: entry.name, generation: entry.generation, phase: 'loading' });
+    }
+
+    const connect = () => screen.queryByRole('button', { name: 'Connect' });
+    await waitFor(() => {
+      if (of === 'off') {
+        expect(screen.getAllByText(/not installed, or is turned off/).filter(shown)).toHaveLength(1);
+        expect(connect()).toBeNull();
+      } else if (of === 'loading') {
+        expect(connect()).toBeNull();
+        expect(seen()).toBe(false);
+      } else if (contributor === 'off') {
+        expect(connect()).toBeNull();
+        expect(seen()).toBe(true);
+        expect(screen.getAllByRole('status').map(status => status.textContent).join(' ')).toContain('This plugin is not installed, or is turned off.');
+      } else if (west === 'DISCONNECTED') {
+        expect(connect()).toBeVisible();
+        expect(seen()).toBe(false);
+      } else if (contributor === 'ready') {
+        expect(screen.getByText(managerBody)).toBeVisible();
+      } else {
+        expect(busy()).not.toBeNull();
+        expect(seen()).toBe(false);
+      }
+    });
+  });
+
+  it('draws an open view again by itself once its contributor is back', async () => {
+    const { authority } = await serving();
+    expect(await screen.findByText(managerBody)).toBeVisible();
+    await act(async () => authority.replaceSources([capableOwner]));
+    act(() => {
+      authority.setNotRunning([{ id: peer, name: 'Peer', sentence: 'Not running.', state: 'starting' }]);
+    });
+    await waitFor(() => {
+      expect(busy()).not.toBeNull();
+    });
+    expect(seen()).toBe(false);
+
+    act(() => {
+      authority.setNotRunning([]);
+    });
+    await act(async () => authority.replaceSources([capableOwner, servingPeer]));
+    expect(await screen.findByText(managerBody)).toBeVisible();
+  });
+
+  /** The contributor is replaced by another build, as the host does it: for a while its list has none of it. */
+  const update = async (authority: ExtensionAuthority, generation: string, dev = false) => {
+    act(() => {
+      authority.setUpdating(peer, true);
+      authority.retireSource(peer);
+      authority.setListed([owner]);
+    });
+    expect(busy()).not.toBeNull();
+    expect(seen()).toBe(false);
+    await act(async () => authority.replaceSources([capableOwner, { ...capablePeer, generation, dev }]));
+    act(() => {
+      authority.setUpdating(peer, false);
+    });
+  };
+
+  it('shows what an open view drew until the new build of an update has drawn', async () => {
+    const { authority } = await serving();
+    const body = await screen.findByText(managerBody);
+    act(() => {
+      authority.setUpdating(peer, true);
+      authority.retireSource(peer);
+      authority.setListed([owner]);
+    });
+    expect(screen.getByText(body.textContent, { selector: '[data-still] *' })).toBeTruthy();
+    await act(async () => authority.replaceSources([capableOwner, { ...capablePeer, generation: 'peer-updated' }]));
+    act(() => {
+      authority.setUpdating(peer, false);
+    });
+    await waitFor(() => {
+      expect(document.querySelector('[data-still]')).toBeNull();
+    });
+    expect(screen.getByText(managerBody)).toBeVisible();
+  });
+
+  it('holds the place over an update, says nothing of the view being gone, and draws the new build by itself', async () => {
+    const { authority } = await serving();
+    expect(await screen.findByText(managerBody)).toBeVisible();
+    await update(authority, 'peer-updated');
+    expect(await screen.findByText(managerBody)).toBeVisible();
+  });
+
+  it('lists the same rows of the sidebar in every frame of an update', async () => {
+    const { authority } = await serving();
+    expect(await screen.findByText(managerBody)).toBeVisible();
+    const read = () => screen.queryAllByRole('treeitem').map(row => row.textContent).join('|');
+    const frames = new Set([read()]);
+    const observer = new MutationObserver(() => {
+      frames.add(read());
+    });
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+    await update(authority, 'peer-updated');
+    expect(await screen.findByText(managerBody)).toBeVisible();
+    observer.disconnect();
+    expect([...frames]).toHaveLength(1);
+  });
+
+  /** A build of the contributor whose view throws while it draws, and the next read answers it. */
+  const failing = () => {
+    readRole.mockReturnValueOnce(Object.assign(Promise.resolve(capableModule.replace('ex(\'manager\',function Manager(props){', 'ex(\'manager\',function Manager(props){throw new Error(\'broken build\');')), { cancel: async () => undefined }));
+  };
+
+  it('runs no other build by itself where the view\u2019s own code failed, until a person presses Retry, or saves a linked plugin', async () => {
+    const { authority } = await serving();
+    expect(await screen.findByText(managerBody)).toBeVisible();
+    failing();
+    await update(authority, 'peer-broken');
+    expect(await screen.findByText('View unavailable')).toBeVisible();
+    readRole.mockClear();
+    await update(authority, 'peer-again');
+    expect(await screen.findByText(/Retry runs it with the plugin as it is now/)).toBeVisible();
+    expect(readRole).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText(managerBody)).toBeVisible();
+
+    // A linked plugin's build is a person's save: it runs without a Retry.
+    failing();
+    await update(authority, 'peer-broken-again');
+    expect(await screen.findByText('View unavailable')).toBeVisible();
+    await update(authority, 'peer-saved', true);
+    expect(await screen.findByText(managerBody)).toBeVisible();
+  });
+
+  it('does not hold a view whose file the host refused, as it does once a newer build has arrived: none of its code ran', async () => {
+    const { authority } = await serving();
+    expect(await screen.findByText(managerBody)).toBeVisible();
+    const refused = Object.assign(Promise.reject(new Error('extension unavailable')), { cancel: async () => undefined });
+    refused.catch(() => undefined);
+    readRole.mockReturnValueOnce(refused);
+    await update(authority, 'peer-overtaken');
+    expect(await screen.findByText('View unavailable')).toBeVisible();
+    await update(authority, 'peer-newest');
+    expect(await screen.findByText(managerBody)).toBeVisible();
+  });
+
+  it('stops waiting, with the window open, once the contributor turns out to run and publish nothing', async () => {
+    const { authority } = await serving();
+    expect(await screen.findByText(managerBody)).toBeVisible();
+    await act(async () => authority.replaceSources([capableOwner]));
+    act(() => {
+      authority.setListed([owner, peer]);
+    });
+    await waitFor(() => {
+      expect(busy()).not.toBeNull();
+    });
+
+    // The same list of installed plugins: only which of them publish nothing is another.
+    act(() => {
+      authority.setListed([owner, peer], [peer]);
+    });
+    await waitFor(() => {
+      expect(seen()).toBe(true);
+    });
+    expect(busy()).toBeNull();
   });
 
   it('says that the connection does not serve it while the owner’s hook never answers', async () => {

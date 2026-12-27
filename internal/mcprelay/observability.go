@@ -24,7 +24,7 @@ var tracer = otel.Tracer("omniview.mcprelay")
 //nolint:gochecknoglobals // This immutable allowlist bounds telemetry cardinality.
 var relaySpanNames = map[string]string{
 	"initialize":               "mcp.relay.initialize",
-	"ping":                     "mcp.relay.ping",
+	methodPing:                 "mcp.relay.ping",
 	"tools/list":               "mcp.relay.tools.list",
 	"tools/call":               "mcp.relay.tools.call",
 	"resources/list":           "mcp.relay.resources.list",
@@ -88,7 +88,7 @@ func (r *Relay) observeMiddleware() mcp.Middleware {
 				span.SetStatus(codes.Error, class)
 			}
 			span.End()
-			if method != "ping" {
+			if method != methodPing {
 				r.log.Debugw(ctx, "mcp relay request",
 					"method", name, "tool", tool, "outcome", outcome, "errorClass", class,
 					"durationMs", elapsed.Milliseconds())
@@ -98,12 +98,12 @@ func (r *Relay) observeMiddleware() mcp.Middleware {
 	}
 }
 
-// registeredToolName returns the name only when it is a published tool, so
+// registeredToolName returns the name only when it is a published tool or one of the catalog, so
 // client-chosen strings never reach spans or logs.
 func (r *Relay) registeredToolName(name string) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.registered[name] {
+	if r.registered[name] || isCatalogTool(name) {
 		return name
 	}
 	return "unknown"

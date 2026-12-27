@@ -39,7 +39,52 @@ export type Incompatibility = {
   readonly waitsFor?: string | undefined;
   /** The oldest Omniview that runs the plugin, or the one it waits for, where this one is older (`HostVersion`). The protocol numbers then say nothing. */
   readonly minOmniview?: HostVersion | undefined;
+  /** Refused for its `contract.json`, or waiting for one that was: the numbers then say nothing. */
+  readonly contract?: true | undefined;
+  /** Which way it does not fit, where the inventory entry says (`PluginInfo.unfit`); the event does not carry it. */
+  readonly unfit?: Unfit | undefined;
 };
+
+export type Fit = 'too-new' | 'too-old' | 'missing';
+export type Lack = { readonly surface: string; readonly item?: string | undefined; readonly needs?: number | undefined; readonly has?: number | undefined };
+export type Unfit = { readonly fit: Fit; readonly lacks: readonly Lack[]; readonly more: number };
+
+/** What follows a plugin's name, as the host words it (`contract.Fit.Words`). */
+export const FIT_WORDS: Readonly<Record<Fit, string>> = {
+  'too-new': 'needs a newer Omniview',
+  'too-old': 'is for an older Omniview',
+  missing: 'uses something this Omniview does not have',
+};
+
+/** The host keeps five (`maxLacks`); a name is the plugin's build's and is cut and kept on one line. */
+const MAX_LACKS = 5;
+const MAX_LACK_NAME = 128;
+
+const lackName = (value: unknown): string => (typeof value === 'string' ? value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '').slice(0, MAX_LACK_NAME) : '');
+const count = (value: unknown): number | undefined => (typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined);
+
+export function readUnfit(value: unknown): Unfit | undefined {
+  if (typeof value !== 'object' || value === null) {
+    return undefined;
+  }
+
+  const fit: unknown = Reflect.get(value, 'fit');
+  if (fit !== 'too-new' && fit !== 'too-old' && fit !== 'missing') {
+    return undefined;
+  }
+
+  const listed: unknown = Reflect.get(value, 'lacks');
+  const lacks = (Array.isArray(listed) ? listed : []).slice(0, MAX_LACKS).flatMap((entry: unknown): Lack[] => {
+    if (typeof entry !== 'object' || entry === null) {
+      return [];
+    }
+
+    const surface = lackName(Reflect.get(entry, 'surface'));
+    const item = lackName(Reflect.get(entry, 'item'));
+    return surface === '' ? [] : [{ surface, ...(item === '' ? {} : { item }), needs: count(Reflect.get(entry, 'needs')), has: count(Reflect.get(entry, 'has')) }];
+  });
+  return { fit, lacks, more: count(Reflect.get(value, 'more')) ?? 0 };
+}
 
 /** A release of Omniview as three numbers, so that no word of a plugin's travels in it. */
 export type HostVersion = { readonly major: number; readonly minor: number; readonly patch: number };
@@ -65,7 +110,7 @@ const isProtocol = (value: unknown): value is number => typeof value === 'number
  * The facts of a refusal by protocol number, read from what the host sent (an event's member, an inventory entry's): `undefined` unless the value is the plugin's protocol and a range of protocols, each a whole number from 1 and the
  * range's oldest no newer than its newest; `wire` is read where it is `true`, `waitsFor` where it is a plugin's id, and `minOmniview` where it is three whole numbers. Whatever else the object carries is not read.
  */
-export function readIncompatibility(value: unknown): Incompatibility | undefined {
+export function readIncompatibility(value: unknown, reason?: unknown): Incompatibility | undefined {
   if (typeof value !== 'object' || value === null) {
     return undefined;
   }
@@ -82,7 +127,10 @@ export function readIncompatibility(value: unknown): Incompatibility | undefined
     return undefined;
   }
 
-  const facts: Incompatibility = { pluginProtocol, accepted: { oldest, newest } };
+  // The inventory's reason has the list; the event has the direction alone.
+  const unfit = readUnfit(reason) ?? readUnfit({ fit: Reflect.get(value, 'fit') });
+  const contract = Reflect.get(value, 'contract') === true ? { contract: true as const, ...(unfit === undefined ? {} : { unfit }) } : {};
+  const facts: Incompatibility = { pluginProtocol, accepted: { oldest, newest }, ...contract };
   const minOmniview = readHostVersion(Reflect.get(value, 'minOmniview'));
   const waitsFor: unknown = Reflect.get(value, 'waitsFor');
   if (typeof waitsFor === 'string' && waitsFor !== '') {
@@ -134,10 +182,14 @@ export function unloadedFailure(cause: PlainGoneCause): LoadFailure {
 const INCOMPATIBLE_SENTENCE = 'This plugin was built for a different version of Omniview.';
 
 /** The sentence of a plugin that waits for `owner`, the other plugin's name or id. */
-export const waitsSentence = (owner: string, needsOmniview?: boolean): string => `Waits for ${owner}, which needs ${needsOmniview === true ? 'a newer Omniview' : 'an update'}.`;
+export const waitsSentence = (owner: string, needsOmniview?: boolean, lacks?: boolean): string =>
+  `Waits for ${owner}, which ${needsOmniview === true ? 'needs a newer Omniview' : lacks === true ? FIT_WORDS.missing : 'needs an update'}.`;
 
 /** What is said instead where the window has no plugin by the id that one waits for, so that nothing is claimed of it. */
 export const waitsUnavailableSentence = (owner: string): string => `Waits for ${owner}, which is not available.`;
+
+/** The app is what has to be updated, for this plugin or for the one it waits for. */
+export const needsNewerOmniview = (facts: Incompatibility | undefined): boolean => facts?.minOmniview !== undefined || facts?.unfit?.fit === 'too-new';
 
 /**
  * The failure of a plugin built for another version of Omniview: the host's sentence, followed, where it was refused by protocol number, by the two versions the host decided on (the plugin's protocol and the range this Omniview
@@ -148,11 +200,11 @@ export const waitsUnavailableSentence = (owner: string): string => `Waits for ${
 export function incompatibleFailure(facts: Incompatibility): LoadFailure {
   const { oldest, newest } = facts.accepted;
   const accepts = oldest === newest ? `protocol ${String(newest)}` : `protocols ${String(oldest)} to ${String(newest)}`;
-  const spoken = facts.wire === true ? INCOMPATIBLE_SENTENCE : `${INCOMPATIBLE_SENTENCE} It uses plugin protocol ${String(facts.pluginProtocol)}; this Omniview accepts ${accepts}.`;
+  const spoken = facts.unfit !== undefined ? `This plugin ${FIT_WORDS[facts.unfit.fit]}.` : facts.wire === true ? INCOMPATIBLE_SENTENCE : `${INCOMPATIBLE_SENTENCE} It uses plugin protocol ${String(facts.pluginProtocol)}; this Omniview accepts ${accepts}.`;
   return {
     kind: 'unloaded',
     cause: 'incompatible',
-    message: facts.waitsFor !== undefined ? waitsSentence(facts.waitsFor, facts.minOmniview !== undefined)
+    message: facts.waitsFor !== undefined ? waitsSentence(facts.waitsFor, needsNewerOmniview(facts), facts.unfit?.fit === 'missing')
       : facts.minOmniview !== undefined ? `Needs Omniview ${releaseName(facts.minOmniview)} or newer. Update Omniview, or install an earlier version of this plugin.` : spoken,
     incompatibility: facts,
   };
@@ -164,6 +216,20 @@ export function incompatibleFailure(facts: Incompatibility): LoadFailure {
  */
 export function canRetry(failure: LoadFailure): boolean {
   return failure.kind !== 'unloaded' || failure.cause !== 'incompatible';
+}
+
+/** The word on a refused plugin's chip; undefined keeps the word of a refusal by protocol. */
+function incompatibleCaption(facts: Incompatibility | undefined): string | undefined {
+  if (facts?.waitsFor !== undefined) {
+    return 'Waiting';
+  }
+
+  if (needsNewerOmniview(facts)) {
+    return 'Needs newer Omniview';
+  }
+
+  const fit = facts?.unfit?.fit;
+  return fit === 'missing' ? 'Not compatible' : fit === 'too-old' ? 'Plugin needs update' : undefined;
 }
 
 type FailureWords = { readonly label: string; readonly caption: string; readonly faulted: boolean };
@@ -186,7 +252,9 @@ export function failureWords(failure: LoadFailure): FailureWords {
     return { label: 'did not load', caption: 'Did not load', faulted: true };
   }
 
-  return UNLOADED_WORDS[failure.cause ?? 'crashed'];
+  const words = UNLOADED_WORDS[failure.cause ?? 'crashed'];
+  const caption = failure.cause === 'incompatible' ? incompatibleCaption(failure.incompatibility) : undefined;
+  return caption === undefined ? words : { ...words, label: caption.toLowerCase().replace('omniview', 'Omniview'), caption };
 }
 
 /** How many of a refused bundle's names the message says, and how much of each: they are the bundle's own text. */
@@ -243,7 +311,7 @@ export class DevServerError extends Error {
 
 /** SystemJS's words for a name it cannot resolve, which it then quotes whole, however long and whatever it holds, before `' from <the file that asked>` (system.js `throwUnresolved`). */
 const UNRESOLVED = 'Unable to resolve bare specifier \'';
-const NOT_READ = /\b(?:Error loading|Fetch error|Failed to fetch|NetworkError|did not instantiate)\b|, loading https?:/i;
+const NOT_READ = /\b(?:Error loading|Fetch error|Failed to fetch|NetworkError|did not instantiate|Importing a module script failed)\b|, loading https?:/i;
 
 const firstLine = (text: string): string => (text.split('\n')[0] ?? '').slice(0, 240);
 

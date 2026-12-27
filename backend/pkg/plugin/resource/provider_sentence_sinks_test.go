@@ -410,6 +410,7 @@ func TestProviderSentenceInAnAutoConnectFailureReachesNoUngatedSink(t *testing.T
 		Retry:    types.ConnectionAutoConnectRetryNone,
 	}}}
 
+	lists(ctrl, "p1", connection)
 	ctrl.scheduleAutoConnect("p1", []types.Connection{connection}, types.ConnectionAutoConnectTriggerPluginStart)
 
 	require.Eventually(t, func() bool { return loggedRecord(sink, "auto-connect attempt failed") }, 10*time.Second, 10*time.Millisecond,

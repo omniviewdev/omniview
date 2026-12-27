@@ -1,6 +1,7 @@
 // Package sources says, in the list of problems, what the host itself knows is wrong: connections that failed, the
-// alerts of plugins, and the problems of plugins linked from a checkout. Its words are those of the window's functions
-// that it takes the place of, held by one corpus that both read (testdata/conditions.json).
+// alerts of plugins, the problems of plugins linked from a checkout, and the runs of actions that failed or are stalled.
+// The words of the first three are those of the window's functions that it takes the place of, held by one corpus that
+// both read (testdata/conditions.json).
 package sources
 
 import (
@@ -29,6 +30,9 @@ const warningWord = "warning"
 type Registry interface {
 	Publish(source problems.Source, records []problems.Record, gone []string)
 	Keys(source problems.Source) []string
+	Unproven(source problems.Source, keys []string)
+	Watching(plugin, connection string, missing problems.Why, asked time.Time)
+	Link(source problems.Source, links []problems.Link, unread map[string]int)
 }
 
 // runner reads what one source says on its own goroutine, one read at a time and under no lock, each time it was told
@@ -82,8 +86,11 @@ func (r *runner) changed() {
 }
 
 // publish replaces what a source says with records, unless the runner is closed. A record the list holds that is among
-// neither the records nor those that cool is gone at once.
-func (r *runner) publish(list Registry, source problems.Source, records []problems.Record, cools func(key string) bool) {
+// neither the records nor those that cool is gone at once. One that cools is proven where the source saw it to be well,
+// and only such a one is listed as resolved.
+func (r *runner) publish(
+	list Registry, source problems.Source, records []problems.Record, cools func(key string) (cooling, proven bool),
+) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed {
@@ -93,13 +100,20 @@ func (r *runner) publish(list Registry, source problems.Source, records []proble
 	for i := range records {
 		said[records[i].Key] = true
 	}
-	var gone []string
+	var gone, unproven []string
 	for _, key := range list.Keys(source) {
-		if !said[key] && !cools(key) {
+		if said[key] {
+			continue
+		}
+		switch cooling, proven := cools(key); {
+		case !cooling:
 			gone = append(gone, key)
+		case !proven:
+			unproven = append(unproven, key)
 		}
 	}
 	list.Publish(source, records, gone)
+	list.Unproven(source, unproven)
 }
 
 // close ends the runner. It does not wait for a read that is under way: what it answers is not published.

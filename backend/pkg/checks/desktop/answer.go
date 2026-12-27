@@ -15,6 +15,8 @@ type Finding struct {
 	// ID is the fingerprint. Two connections can hold the same one.
 	ID    string `json:"id"`
 	Check string `json:"check"`
+	// By is the plugin of the check, where it is not the connection's: one that the type is lent to.
+	By string `json:"by,omitempty"`
 	// CheckVersion is the version of the check at the last firing.
 	CheckVersion string           `json:"checkVersion"`
 	Type         string           `json:"type"`
@@ -26,6 +28,9 @@ type Finding struct {
 	// Message and the values of the evidence are text of the subject: draw them as text.
 	Message string `json:"message"`
 	State   string `json:"state"`
+	// Fixes are the ids of the fixes that the check declares, and FixState where the last run of one stands.
+	Fixes    []string `json:"fixes,omitempty"`
+	FixState string   `json:"fixState,omitempty"`
 	// StaleCause says why a live finding is not confirmed.
 	StaleCause   string     `json:"staleCause,omitempty"`
 	StaleAt      *time.Time `json:"staleAt,omitempty"`
@@ -83,6 +88,8 @@ type Check struct {
 	Class       string `json:"class,omitempty"`
 	Maturity    string `json:"maturity"`
 	Enabled     bool   `json:"enabled"`
+	// By is the plugin of the check, where it is not the connection's: it runs where the types are lent to that plugin.
+	By string `json:"by,omitempty"`
 	// Type is the types the check judges, as it writes them: one, a prefix or every one.
 	Type string `json:"type"`
 	// Needs is what the check reads beyond the facts of its object: the body and the kinds of its bindings.
@@ -179,6 +186,12 @@ type SourceCoverage struct {
 	Connection string `json:"connection,omitempty"`
 }
 
+// TypeDimensions is how the objects of a type are scoped.
+type TypeDimensions struct {
+	Type  string   `json:"type"`
+	Names []string `json:"names"`
+}
+
 // CoverageAnswer is what the checks of a connection covered.
 type CoverageAnswer struct {
 	// Off says no check runs on the connection.
@@ -188,11 +201,27 @@ type CoverageAnswer struct {
 	Types   []TypeCoverage `json:"types"`
 	Skipped []SkippedType  `json:"skipped"`
 	// TurnedOff are the types that checks target and every one of those checks is off.
-	TurnedOff   []string      `json:"turnedOff"`
-	Passes      uint64        `json:"passes"`
-	Stale       bool          `json:"stale"`
-	Rows        []CoverageRow `json:"rows"`
-	Quarantines []Quarantine  `json:"quarantines"`
+	TurnedOff []string `json:"turnedOff"`
+	// Absent are the types that checks name and the connection does not have. Types names them too, as unsupported.
+	Absent []string `json:"absent"`
+	// Dimensions say how the objects of each type that is read are scoped.
+	Dimensions  []TypeDimensions `json:"dimensions"`
+	Passes      uint64           `json:"passes"`
+	Stale       bool             `json:"stale"`
+	Rows        []CoverageRow    `json:"rows"`
+	Quarantines []Quarantine     `json:"quarantines"`
 	// Sources are the sources of signals that keep something from the checks.
 	Sources []SourceCoverage `json:"sources"`
+	// NotRun are the checks of other plugins that do not run on a type. Only the Checks page lists them.
+	NotRun []NotRun `json:"notRun"`
+}
+
+// NotRun is a check of another plugin than the connection's that did not run on a type.
+type NotRun struct {
+	Type   string `json:"type"`
+	Check  string `json:"check"`
+	Plugin string `json:"plugin"`
+	// Reason is why it does not: not-lent, not-asked, not-running or not-read, in the words of the lending, or
+	// not-followed, reads-signals or reads-facts.
+	Reason string `json:"reason"`
 }

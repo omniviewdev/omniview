@@ -4,6 +4,7 @@ import { RELEASE_REFUSALS } from '../plugins-page/releaseRefusals';
 import type { Updates, UpdatesSnapshot } from './store';
 import type { PluginUpdate, PluginUpdateRefusal } from './types';
 import styles from './UpdatesDialog.module.css';
+import { waitedFor } from './waited';
 import { channelName } from './words';
 
 // The plugins' part of the Software update dialog. It is a chunk of its own: most windows never open the dialog with a plugin to say something of.
@@ -15,6 +16,7 @@ const HOST_SENTENCE: ReadonlySet<string> = new Set([
   'omniview:plugin/theme-consent-mismatch',
   'omniview:plugin/owner-update-needed',
   'omniview:plugin/needs-newer-omniview',
+  'omniview:plugin/incompatible',
   'omniview:settings/invalid-config',
 ]);
 // A release that is in, or may be, has the words of the Plugins page: the host's own name the recovery folder.
@@ -59,7 +61,7 @@ export default function PluginSection({ updates, snapshot, main, onReview, reloa
               <div>
                 <Text>{`${item.name}  ${item.installedVersion} → ${item.version}`}</Text>
                 {' '}
-                <Text tone="muted">{[item.registry, channelName(item.channel)].filter(Boolean).join(' · ')}</Text>
+                <Text tone="muted">{[item.registry, channelName(item.channel), waitedFor(item) === '' ? '' : `Waiting for ${waitedFor(item)}`].filter(Boolean).join(' · ')}</Text>
               </div>
               <Button size="row" description={item.name} disabledReason={updating ? 'The plugins are being updated.' : undefined} onClick={() => {
                 onReview(item);

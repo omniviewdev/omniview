@@ -641,7 +641,7 @@ func (c *CredentialRecords) settleOwed(ctx context.Context) error {
 	if removalsErr != nil {
 		c.logRemovalsNotSettled(ctx, removalsErr)
 	}
-	if len(owners) == 0 && len(removals) == 0 {
+	if len(owners) == 0 && len(removals) == 0 || c.startUnanswered {
 		return nil
 	}
 	store, err := c.storeFor(ctx)
@@ -672,6 +672,9 @@ func (c *CredentialRecords) settleOwed(ctx context.Context) error {
 // host not knowing for the run. It never prompts, and it waits for nothing that a person holds that its own context does not end. A record
 // that cannot be authenticated is listed as damaged, and its owner is one that holds a record.
 func (c *CredentialRecords) learnBindingOwners(ctx context.Context) {
+	if c.startUnanswered {
+		return
+	}
 	ctx = keycustody.WithoutPrompts(ctx)
 	if err := c.mu.enter(ctx); err != nil {
 		return
@@ -695,6 +698,11 @@ func (c *CredentialRecords) learnBindingOwners(ctx context.Context) {
 	}
 	c.holdsKnown = true
 }
+
+// StoreDidNotAnswerAtStart tells the records, before the manager's Initialize, that the store did not answer within the budget
+// of the start. The start's own reads of it are then not made: what is owed stays owed, and the owners of bindings stay unknown,
+// as with a store that cannot be read. Every later use asks the store as it always does.
+func (c *CredentialRecords) StoreDidNotAnswerAtStart() { c.startUnanswered = true }
 
 // settleOwner erases what the owner owes, if it is on the list.
 func (c *CredentialRecords) settleOwner(ctx context.Context, owner string) error {

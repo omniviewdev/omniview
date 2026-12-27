@@ -1,6 +1,9 @@
 import { editor, type IDisposable, type IRange } from 'monaco-editor/esm/vs/editor/editor.api.js';
+import { StableEditorScrollState } from 'monaco-editor/esm/vs/editor/browser/stableEditorScroll.js';
 import { CommonFindController } from 'monaco-editor/esm/vs/editor/contrib/find/browser/findController.js';
 import { FoldingController, type FoldingModel, type FoldingRegion } from 'monaco-editor/esm/vs/editor/contrib/folding/browser/folding.js';
+import { FoldingRegions } from 'monaco-editor/esm/vs/editor/contrib/folding/browser/foldingRanges.js';
+import { closeAfterBlur } from '../../shared/closeAfterBlur';
 import type { CodeEditorInitialFold, CodeEditorPresentation } from './editorState';
 import type { ModelLease } from './models';
 import styles from './Presentation.module.css';
@@ -238,6 +241,32 @@ export function createPresentation(widget: editor.ICodeEditor, onMarked: (hasMar
     // Keep the resolved request to avoid retrying a mismatched range on unrelated prop updates.
   }
 
+  /** A fold that was seeded keeps the end it was given: where a new text moved that end, a fold that is still collapsed takes the new one. */
+  function renewFolds(folds: readonly CodeEditorInitialFold[]) {
+    const controller = FoldingController.get(widget);
+    const folding = controller?.foldingModel;
+    if (!controller || !folding || folding !== foldView || !tracked.size) {
+      return;
+    }
+
+    for (const fold of folds) {
+      const { id, verified, startLineNumber: start, endLineNumber: end } = fold;
+      if (!verified || !tracked.has(id) || widget.getSelections()?.some(({ startLineNumber, endLineNumber }) => endLineNumber > start && startLineNumber <= end)) {
+        continue;
+      }
+
+      if (folding.getMemento()?.some((region) => region.isCollapsed && region.startLineNumber === start && region.endLineNumber !== end)) {
+        // What is in view stays there: lines above it that are hidden again take their height out from under it.
+        const view = StableEditorScrollState.capture(widget);
+        // The ranges are read again only once the language has parsed the text: brought to where their lines are now, the collapsed one takes the new end without ever being opened.
+        folding.update(FoldingRegions.fromFoldRanges([]));
+        controller.restoreViewState({ collapsedRegions: [{ startLineNumber: start, endLineNumber: end, source: 1 }] });
+        view.restore(widget);
+        tracked.set(id, fold);
+      }
+    }
+  }
+
   function setFolds(model: editor.ITextModel, folds: readonly CodeEditorInitialFold[] | undefined) {
     if (!folds?.some(({ id }) => !initialized.has(id) || carried.has(id))) {
       pending = undefined;
@@ -296,6 +325,10 @@ export function createPresentation(widget: editor.ICodeEditor, onMarked: (hasMar
       }
 
       setMarks(input.marks, lease.model.getLineCount());
+      if (input.initialFolds) {
+        renewFolds(input.initialFolds);
+      }
+
       setFolds(lease.model, canFold ? input.initialFolds : undefined);
     },
     invalidate,
@@ -336,13 +369,16 @@ export function createPresentation(widget: editor.ICodeEditor, onMarked: (hasMar
 
       fit(widget.getLayoutInfo());
       resizeDetails = widget.onDidLayoutChange(fit);
-      overlay = {
+      const shownNow: editor.IOverlayWidget = {
         getId: () => 'ov-line-annotations',
         getDomNode: () => node,
         getPosition: () => ({ preference: editor.OverlayWidgetPositionPreference.BOTTOM_RIGHT_CORNER }),
       };
 
-      node.addEventListener('blur', closeDetails, { once: true });
+      overlay = shownNow;
+      node.addEventListener('blur', () => {
+        closeAfterBlur({ holdsFocus: () => document.activeElement === node, isOpen: () => overlay === shownNow, close: closeDetails });
+      });
       node.addEventListener('keydown', (event) => {
         if (event.key === 'Escape' && !event.isComposing) {
           event.preventDefault();

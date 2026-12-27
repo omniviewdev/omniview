@@ -45,6 +45,9 @@ type typeInfo struct {
 	dims      []string
 	parts     []string
 	style     *VisualStyle
+	// declared says that a catalog told of the type, and history is its rule of what may be said of its labels.
+	declared bool
+	history  *resourcev2.HistoryPolicy
 }
 
 // namedEntity is a connection or a folder.
@@ -165,6 +168,17 @@ func (e *Engine) SetPluginPacks(ctx context.Context, plugin string, packs []visu
 		delete(e.packs, plugin)
 	} else {
 		e.packs[plugin] = loaded
+	}
+	for _, held := range loaded {
+		if held.pack == nil {
+			continue
+		}
+		for i := range held.pack.Types {
+			e.bring(held.pack.Types[i].Target.Provider)
+		}
+		for i := range held.pack.Rules {
+			e.bring(held.pack.Rules[i].Target.Provider)
+		}
 	}
 	e.recompilePacks()
 	e.unlockAndWake()
@@ -436,7 +450,7 @@ func (e *Engine) knowType(provider, typ string) *typeInfo {
 	if info := e.known[key]; info != nil {
 		return info
 	}
-	info := &typeInfo{provider: provider, typ: typ, visualKey: TypeKeyPrefix + provider + "/" + typ, label: "", facts: nil, dims: nil, parts: nil, style: nil}
+	info := &typeInfo{provider: provider, typ: typ, visualKey: TypeKeyPrefix + provider + "/" + typ, label: "", facts: nil, dims: nil, parts: nil, style: nil, declared: false, history: nil}
 	e.known[key] = info
 	e.typeKeys[info.visualKey] = info
 	e.refreshTypeStyle(info, nil)
@@ -481,11 +495,13 @@ func (e *Engine) ObserveCatalog(plugin, connection string, catalog resourcev2.Ca
 		return
 	}
 	e.mu.Lock()
-	defer e.mu.Unlock()
+	defer e.unlockAndWake()
 	e.catalogs[route] = catalog.Revision
+	e.bring(catalog.Provider)
 	for i := range catalog.Types {
 		descriptor := &catalog.Types[i]
 		info := e.knowType(catalog.Provider, descriptor.Type)
+		info.declare(descriptor.History)
 		var dims []string
 		for _, dimension := range descriptor.IdentityDimensions {
 			dims = append(dims, dimension.Name)

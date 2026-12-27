@@ -2,12 +2,15 @@
 //
 // To add examples, add `<Part>.examples.tsx` to the part directory; never edit this file or src/examples.ts.
 import * as accessChipModule from '../components/AccessChip/AccessChip.examples';
+import * as activityTrackModule from '../components/ActivityTrack/ActivityTrack.examples';
 import * as avatarModule from '../components/Avatar/Avatar.examples';
+import * as axisHeadModule from '../components/AxisHead/AxisHead.examples';
 import * as badgeModule from '../components/Badge/Badge.examples';
 import * as barChartModule from '../components/BarChart/BarChart.examples';
 import * as barListModule from '../components/BarList/BarList.examples';
 import * as brandMarkModule from '../components/BrandMark/BrandMark.examples';
 import * as buttonModule from '../components/Button/Button.examples';
+import * as capacityMapModule from '../components/CapacityMap/CapacityMap.examples';
 import * as cardGridModule from '../components/CardGrid/CardGrid.examples';
 import * as cellViewModule from '../components/CellView/CellView.examples';
 import * as changeListModule from '../components/ChangeList/ChangeList.examples';
@@ -15,6 +18,7 @@ import * as checkboxModule from '../components/Checkbox/Checkbox.examples';
 import * as chipModule from '../components/Chip/Chip.examples';
 import * as chipRowModule from '../components/ChipRow/ChipRow.examples';
 import * as choiceCardsModule from '../components/ChoiceCards/ChoiceCards.examples';
+import * as chooserPanelModule from '../components/ColumnChooser/ChooserPanel.examples';
 import * as codeEditorModule from '../components/CodeEditor/CodeEditor.examples';
 import * as collectionFooterModule from '../components/CollectionFooter/CollectionFooter.examples';
 import * as columnChooserModule from '../components/ColumnChooser/ColumnChooser.examples';
@@ -23,6 +27,7 @@ import * as countModule from '../components/Count/Count.examples';
 import * as dataTableModule from '../components/DataTable/DataTable.examples';
 import * as dataTableParityModule from '../components/DataTable/DataTable.parity.examples';
 import * as dataViewModule from '../components/DataView/DataView.examples';
+import * as dayStripModule from '../components/DayStrip/DayStrip.examples';
 import * as diffEditorModule from '../components/DiffEditor/DiffEditor.examples';
 import * as diffViewModule from '../components/DiffView/DiffView.examples';
 import * as disclosureModule from '../components/Disclosure/Disclosure.examples';
@@ -31,6 +36,7 @@ import * as donutModule from '../components/Donut/Donut.examples';
 import * as editorWorkspaceModule from '../components/EditorWorkspace/EditorWorkspace.examples';
 import * as emptyStateModule from '../components/EmptyState/EmptyState.examples';
 import * as eventListModule from '../components/EventList/EventList.examples';
+import * as externalLinkModule from '../components/ExternalLink/ExternalLink.examples';
 import * as facetLabelModule from '../components/FacetLabel/FacetLabel.examples';
 import * as fieldModule from '../components/Field/Field.examples';
 import * as fileButtonModule from '../components/FileButton/FileButton.examples';
@@ -52,6 +58,7 @@ import * as keyHintModule from '../components/KeyHint/KeyHint.examples';
 import * as keyValueModule from '../components/KeyValue/KeyValue.examples';
 import * as kindLabelModule from '../components/KindLabel/KindLabel.examples';
 import * as kindTileModule from '../components/KindTile/KindTile.examples';
+import * as laneCellModule from '../components/LaneCell/LaneCell.examples';
 import * as layoutSwitchModule from '../components/LayoutSwitch/LayoutSwitch.examples';
 import * as legendModule from '../components/Legend/Legend.examples';
 import * as levelMeterModule from '../components/LevelMeter/LevelMeter.examples';
@@ -73,9 +80,11 @@ import * as navListModule from '../components/NavList/NavList.examples';
 import * as noticeModule from '../components/Notice/Notice.examples';
 import * as numberInputModule from '../components/NumberInput/NumberInput.examples';
 import * as objectTreeModule from '../components/ObjectTree/ObjectTree.examples';
+import * as outcomeStripModule from '../components/OutcomeStrip/OutcomeStrip.examples';
 import * as pageHeaderModule from '../components/PageHeader/PageHeader.examples';
 import * as pagedPickerModule from '../components/PagedPicker/PagedPicker.examples';
 import * as paneStackModule from '../components/PaneStack/PaneStack.examples';
+import * as panelBodyModule from '../components/PanelBody/PanelBody.examples';
 import * as pathTreeModule from '../components/PathTree/PathTree.examples';
 import * as pendingModule from '../components/Pending/Pending.examples';
 import * as pipelineModule from '../components/Pipeline/Pipeline.examples';
@@ -140,12 +149,15 @@ import * as workspaceToolbarModule from '../components/WorkspaceToolbar/Workspac
 /** The examples of every part, keyed by the part's public name and sorted by it. */
 export const partExamples = {
   AccessChip: accessChipModule,
+  ActivityTrack: activityTrackModule,
   Avatar: avatarModule,
+  AxisHead: axisHeadModule,
   Badge: badgeModule,
   BarChart: barChartModule,
   BarList: barListModule,
   BrandMark: brandMarkModule,
   Button: buttonModule,
+  CapacityMap: capacityMapModule,
   CardGrid: cardGridModule,
   CellView: cellViewModule,
   ChangeList: changeListModule,
@@ -153,6 +165,7 @@ export const partExamples = {
   Chip: chipModule,
   ChipRow: chipRowModule,
   ChoiceCards: choiceCardsModule,
+  ChooserPanel: chooserPanelModule,
   CodeEditor: codeEditorModule,
   CollectionFooter: collectionFooterModule,
   ColumnChooser: columnChooserModule,
@@ -161,6 +174,7 @@ export const partExamples = {
   DataTable: dataTableModule,
   DataTableParity: dataTableParityModule,
   DataView: dataViewModule,
+  DayStrip: dayStripModule,
   DiffEditor: diffEditorModule,
   DiffView: diffViewModule,
   Disclosure: disclosureModule,
@@ -169,6 +183,7 @@ export const partExamples = {
   EditorWorkspace: editorWorkspaceModule,
   EmptyState: emptyStateModule,
   EventList: eventListModule,
+  ExternalLink: externalLinkModule,
   FacetLabel: facetLabelModule,
   Field: fieldModule,
   FileButton: fileButtonModule,
@@ -190,6 +205,7 @@ export const partExamples = {
   KeyValue: keyValueModule,
   KindLabel: kindLabelModule,
   KindTile: kindTileModule,
+  LaneCell: laneCellModule,
   LayoutSwitch: layoutSwitchModule,
   Legend: legendModule,
   LevelMeter: levelMeterModule,
@@ -211,9 +227,11 @@ export const partExamples = {
   Notice: noticeModule,
   NumberInput: numberInputModule,
   ObjectTree: objectTreeModule,
+  OutcomeStrip: outcomeStripModule,
   PageHeader: pageHeaderModule,
   PagedPicker: pagedPickerModule,
   PaneStack: paneStackModule,
+  PanelBody: panelBodyModule,
   PathTree: pathTreeModule,
   Pending: pendingModule,
   Pipeline: pipelineModule,

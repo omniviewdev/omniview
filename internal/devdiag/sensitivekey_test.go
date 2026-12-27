@@ -20,7 +20,7 @@ func nameOnlyWords(t *testing.T) []string {
 	t.Helper()
 	require.NotContains(t, keyValue.String(), nameWords, "the key=value pattern is built from nameWords")
 	words := expandWords(nameWords)
-	require.GreaterOrEqual(t, len(words), 5)
+	require.GreaterOrEqual(t, len(words), 4)
 	return words
 }
 

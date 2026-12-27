@@ -40,6 +40,15 @@ export function Close(name: string): $CancellablePromise<void> {
 }
 
 /**
+ * ConfirmDiscard asks in the app's question window whether the unsaved changes of these tabs of the named window may be lost, for a close of them
+ * in the page: the same question as a close of the window. A host that has no window to ask in says no; one whose window could not be opened says so
+ * with an error, and the page asks itself.
+ */
+export function ConfirmDiscard(name: string, tabs: $models.UnsavedTab[]): $CancellablePromise<boolean> {
+    return $Call.ByID(1510100513, name, tabs);
+}
+
+/**
  * EndDrag drops the tab on the window under the pointer (given in the source
  * window's client space) and waits for that window's RespondDrop. It returns
  * a not-accepted result when no other window is under the pointer, the
@@ -168,6 +177,15 @@ export function OpenSettings(target: string): $CancellablePromise<string> {
 }
 
 /**
+ * PageStarted ends what the page before this one held in the window that calls: its log sessions and its metric observations, which nothing would end before the window closes. The top document of a window calls it
+ * once, with the time that it began, and asks for nothing of the kind before the answer. It is the page that says so, for the host cannot tell: a frame that loads the window's address sends the very request that the window's own document
+ * sends. A page of a browser is a window of its own to the host, and ends with its events socket: its call does nothing.
+ */
+export function PageStarted(began: number): $CancellablePromise<void> {
+    return $Call.ByID(705424757, began);
+}
+
+/**
  * ReportViewport records the named window's webview viewport size in CSS
  * px. Together with the native bounds it locates the window's content on
  * screen for drag hit-testing. Reports from unknown windows (for example a
@@ -198,6 +216,13 @@ export function SaveState(name: string, slot: string, stateJSON: string): $Cance
  */
 export function SetSettingsLocation(target: string, requestID: number): $CancellablePromise<void> {
     return $Call.ByID(1547965995, target, requestID);
+}
+
+/**
+ * SetUnsaved says which tabs of the named window hold unsaved changes, by their titles. An empty list says that none does.
+ */
+export function SetUnsaved(name: string, tabs: $models.UnsavedTab[]): $CancellablePromise<void> {
+    return $Call.ByID(1994747509, name, tabs);
 }
 
 /**

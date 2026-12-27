@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import type { Check } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import { schemaFields } from '../../plugins/host/actions/schemaModel';
 import { chosenParams, describedParams, draftParams, paramsSchema } from './params';
+import { useHeldDraft } from '../useHeldDraft';
 
 const SEVERITIES = ['info', 'warning', 'error', 'fatal'];
 const NO_ERRORS: Readonly<Record<string, string>> = {};
@@ -25,6 +26,8 @@ export function CheckSheet({ check, running, refused, onSave, onClose, openLink 
   const [draft, setDraft] = useState<SchemaFormObject>(() => (schema === undefined ? {} : draftParams(schema, check.params ?? {})));
   const [severity, setSeverity] = useState(check.severity);
   const [errors, setErrors] = useState(NO_ERRORS);
+  const [opened] = useState(() => JSON.stringify(draft));
+  useHeldDraft(severity === check.severity && JSON.stringify(draft) === opened ? undefined : check.title);
 
   const save = async (): Promise<void> => {
     const chosen = schema === undefined ? { params: {} } : chosenParams(schema, draft, check.defaults ?? {});
@@ -61,7 +64,7 @@ export function CheckSheet({ check, running, refused, onSave, onClose, openLink 
             <Field label="Severity">
               <Select value={severity} options={SEVERITIES.map((value) => ({ value, label: value === check.declaredSeverity ? `${value} (the check’s own)` : value }))} onValueChange={setSeverity} />
             </Field>
-            {schema === undefined ? null : <SchemaForm label="Values" fields={fields} value={draft} errors={errors} onValueChange={setDraft} onSubmit={() => {
+            {schema === undefined ? null : <SchemaForm label="Values" unsetLabel="Default" fields={fields} value={draft} errors={errors} onValueChange={setDraft} onSubmit={() => {
               void save();
             }} />}
           </>

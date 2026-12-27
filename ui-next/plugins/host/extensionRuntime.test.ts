@@ -13,14 +13,16 @@ const WITHDRAWN = 'Its load was withdrawn, so it can read nothing more.';
 /** Every function of the entry that reads or opens something of a plugin. */
 const BOUND = ['useConnectionReadiness', 'useConnectionMetadata', 'useConnections', 'useResourceTypes', 'useResolvedResourceTarget', 'useBinding', 'useMetricCatalog', 'useMetricObservation',
   'useTableMetricObservation', 'openLogSession', 'openSignalLogs', 'listConnections', 'useSignalCatalog', 'useSignalQuery', 'useTableSignalDemand', 'useSignalEvents'];
-const PASSED = ['addressKey', 'connectionVisualKey', 'coverageUnitsOf', 'detailStateOf', 'exactAt', 'exactBody', 'folderVisualKey', 'isCancelledError', 'jsonToValue', 'listSourceStateOf', 'parseAppError', 'populationOf', 'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'typeVisualKey', 'unobservedSet', 'valueToJSON'];
+const PASSED = ['addressKey', 'connectionVisualKey', 'coverageUnitsOf', 'describedVisualKey', 'detailStateOf', 'exactAt', 'exactBody', 'folderVisualKey', 'isCancelledError', 'jsonToValue', 'linkedRead', 'listSourceStateOf', 'parseAppError', 'populationOf', 'readField', 'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'typeVisualKey', 'unobservedSet', 'valueToJSON'];
 /** The window's visuals, as they are: the host resolves them for the window, not for a plugin. */
 const WINDOW = ['useVisual', 'useWatchedVisual', 'visualSource'];
 /** The copy shares the entry's graph helpers, immutable presets and access-free demand hook. */
 const GRAPH = ['axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'graphAttributes', 'graphHintAttributes', 'graphLensChoices', 'graphLenses', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions',
   'membersOf', 'notedGroups', 'offeredGraphLenses', 'projectGraph', 'recordedOfVersion', 'roleOf', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'useGraphSignalDemand', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost'];
+/** What the copy holds in the window for the contributor: it reads nothing, so it is neither counted nor refused. */
+const HELD = ['useDraft', 'useUnsaved'];
 /** Owner-page capabilities that never reach a contribution. */
-const WITHHELD = ['callAction', 'extensionRootOf', 'openResource', 'pluginData', 'runAction', 'telemetry', 'useFindings'];
+const WITHHELD = ['callAction', 'extensionRootOf', 'openResource', 'pluginData', 'runAction', 'telemetry', 'useConnectionFindings', 'useFindings'];
 
 function entry() {
   const stream = (): { close: ReturnType<typeof vi.fn> } => ({ close: vi.fn(async () => Promise.resolve()) });
@@ -73,6 +75,38 @@ describe('the curated entry as a contributor sees it', () => {
     // The caller's own object is read, not handed on.
     expect(spies.useBinding.mock.calls[0][0]).not.toBe(tricky);
     expect(Object.getOwnPropertyDescriptor(spies.useBinding.mock.calls[0][0], 'plugin')).toMatchObject({ value: CONTRIBUTOR, writable: true });
+  });
+
+  it('takes a binding for a lent one only by a text in `of`, read once: anything else there leaves it the contributor\'s own', () => {
+    let asked = 0;
+    const names = [
+      { of: () => undefined, source: 'resources', plugin: OWNER },
+      { of: null, source: 'resources', plugin: OWNER },
+      { of: { toString: () => OWNER }, source: 'resources', plugin: OWNER },
+      { source: 'resources', plugin: OWNER, get of() {
+        return asked++ === 0 ? undefined : OWNER;
+      } },
+      new Proxy({ of: () => undefined, source: 'resources', plugin: OWNER }, {}),
+      Object.create({ of: OWNER }, { source: { value: 'resources', enumerable: true }, plugin: { value: OWNER, enumerable: true } }),
+    ];
+    for (const binding of names) {
+      const { copy: seen, spies } = copy();
+      seen.useBinding(binding);
+      expect(spies.useBinding.mock.calls[0]?.[0]).toMatchObject({ plugin: CONTRIBUTOR });
+    }
+
+    expect(asked).toBe(1);
+  });
+
+  it('lets a contributor with no backend read what a page\'s plugin lends it, its refresh too, and nothing of its own', () => {
+    const { copy: seen, spies } = copy({ backend: false });
+    spies.useBinding.mockImplementation(() => ({ refresh: () => 'asked' }));
+
+    const read = seen.useBinding({ of: OWNER, source: 'object' }) as { refresh: () => string };
+
+    expect(read.refresh()).toBe('asked');
+    expect(() => seen.useBinding({ source: 'object' })).toThrow('It has no backend, so it has no data to read.');
+    expect(() => seen.useBinding({ of: () => undefined, source: 'object' })).toThrow('It has no backend, so it has no data to read.');
   });
 
   it('refuses read actions before a contributor can open a binding, even through a getter or JSON override', () => {
@@ -136,10 +170,10 @@ describe('the curated entry as a contributor sees it', () => {
 
   it('holds exactly the entry’s own names, each bound, passed or copied, and withholds owner-page capabilities', () => {
     // A name that the entry gains is neither here nor in the copy: this list is written out, as the entry's own test writes its names (`ui/v2.test.ts`).
-    expect(Object.keys(real).sort()).toEqual([...BOUND, ...PASSED, ...GRAPH, ...WINDOW, 'ErrorTypes', ...WITHHELD].sort());
+    expect(Object.keys(real).sort()).toEqual([...BOUND, ...HELD, ...PASSED, ...GRAPH, ...WINDOW, 'ErrorTypes', ...WITHHELD].sort());
     const { copy: seen, runtime } = copy();
-    expect(Object.keys(seen).sort()).toEqual([...BOUND, ...PASSED, ...GRAPH, ...WINDOW, 'ErrorTypes'].sort());
-    for (const name of BOUND) {
+    expect(Object.keys(seen).sort()).toEqual([...BOUND, ...HELD, ...PASSED, ...GRAPH, ...WINDOW, 'ErrorTypes'].sort());
+    for (const name of [...BOUND, ...HELD]) {
       expect(seen[name], name).not.toBe((runtime as unknown as Record<string, unknown>)[name]);
     }
 
@@ -362,7 +396,7 @@ describe('the curated entry as a contributor sees it', () => {
     // The pure helpers take what they are made for: text for a key, a list for populations and scopes, an address for a resource, a record for its body.
     const address = { provider: 'p', authority: 'a', type: 't', scope: [], id: 'i' };
     const given: Record<string, unknown[]> = {
-      addressKey: [address], coverageUnitsOf: [[]], exactAt: [{ body: {} }, []], exactBody: [{ body: {} }], populationOf: [address], scopeKeyOf: [[]], sortedScope: [[]], unobservedSet: [[]],
+      addressKey: [address], coverageUnitsOf: [[]], describedVisualKey: ['provider', 'type', {}], exactAt: [{ body: {} }, []], exactBody: [{ body: {} }], populationOf: [address], linkedRead: [{ state: 'loading' }, 't'], readField: [undefined, []], scopeKeyOf: [[]], sortedScope: [[]], unobservedSet: [[]],
     };
     for (const name of PASSED) {
       seen[name](...(given[name] ?? ['x']));

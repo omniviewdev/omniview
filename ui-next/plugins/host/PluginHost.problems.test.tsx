@@ -12,6 +12,7 @@ import type { PluginEntry } from './pluginStore';
 import { fakeProblemsService } from './problems/testing';
 // The tool's body is a lazy chunk: loaded here, so that no test waits on the clock for its transform.
 import './problems/ProblemsTool';
+import '../../shell/panel/operations/OperationsBody';
 import type { Row } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import { NO_ROUTE } from './route';
 
@@ -83,7 +84,7 @@ function mount() {
       };
     },
   };
-  const control = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined });
+  const control = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined });
   const service = fakeProblemsService();
   render(<PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined} panel={createPanelStore()} connections={api} activity={control.feed} problemsService={service.api} />);
   return {
@@ -92,7 +93,13 @@ function mount() {
     report: (...records: readonly ActivityRecordLike[]) => {
       act(() => {
         control.push(records);
-        service.holds(records.map(rowOf));
+        service.holds(records.filter((record) => record.kind === 'alert').map(rowOf));
+      });
+    },
+    /** The host's list holds these rows. */
+    hold: (...rows: Row[]) => {
+      act(() => {
+        service.holds(rows);
       });
     },
     /** The activity service cannot be observed: the provider holds no record, and says why. */
@@ -121,6 +128,58 @@ async function showProblems(user: UserEvent): Promise<void> {
 
 /** The Open button of the row about `north`: the row is about the connection once the window has read it from the host. */
 const openNorth = async (): Promise<HTMLElement> => screen.findByRole('button', { name: 'Open north' });
+
+// jsdom has no modal dialog.
+HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+  this.open = true;
+};
+
+describe('the link from an operation to its finding', () => {
+  it('opens the finding\'s sheet in the window, with the connection by its name', async () => {
+    const { user, report } = mount();
+    report({
+      id: 't-1', kind: 'task', severity: 'info', createdAt: '2026-11-24T10:00:00Z', source: { pluginID: 'acme', connectionID: 'c-1' }, presentation: { title: 'Scale' },
+      task: { state: 'succeeded', cancellation: 'unsupported' }, visibility: { read: true },
+      origin: { kind: 'fix', checkID: 'fixture/check', checkVersion: '1', findingID: 'f-1', fixID: 'scale' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Panel' }));
+    await user.click(screen.getByRole('tab', { name: /^Activity/ }));
+    await user.click(await screen.findByRole('button', { name: /^Scale.*Fix$/ }));
+
+    await user.click(await screen.findByRole('button', { name: 'Fix for a finding: Scale' }));
+
+    const sheet = await screen.findByRole('dialog', { name: 'Widget without replicas' });
+    expect(await within(sheet).findByText('north')).toBeInTheDocument();
+  });
+});
+
+describe('the row of a fix that failed', () => {
+  const failedFix: Row = {
+    id: 'r-9', source: 'actions', key: 'run:t-9', severity: 'error', label: 'Fix failed', title: 'Widget without replicas: Scale. Refused.', state: 'open',
+    targetName: 'w1', firstSeen: '', lastSeen: '', count: 1, labels: { check: 'fixture/check', finding: 'f-1' },
+    subject: { kind: 'connection', plugin: 'acme', connection: 'c-1' },
+  };
+
+  it('has the sheet of the finding it names, and chooses it over the page of its subject', async () => {
+    const { user, hold } = mount();
+    hold(failedFix);
+    await showProblems(user);
+
+    await user.click(await screen.findByRole('button', { name: /^Details of Fix failed/ }));
+
+    const sheet = await screen.findByRole('dialog', { name: 'Widget without replicas' });
+    expect(await within(sheet).findByText('north')).toBeInTheDocument();
+  });
+
+  it('names no sheet where the run has no finding', async () => {
+    const { user, hold } = mount();
+    hold({ ...failedFix, label: 'Failed', labels: {} });
+    await showProblems(user);
+    await screen.findByRole('button', { name: /^Open / });
+
+    expect(screen.queryByRole('button', { name: /^Details of/ })).toBeNull();
+  });
+});
 
 describe('choosing the row of a connection that cannot be opened', () => {
   it('says why when the plugin stopped while the window still lists the connection: an error toast that names the connection, with the host\'s sentence, and no page opens', async () => {
@@ -174,7 +233,7 @@ describe('an activity service that cannot be observed', () => {
 
     expect(await screen.findByText('Activity isn\'t available')).toBeInTheDocument();
     expect(screen.getByText('The activity service did not answer.')).toBeInTheDocument();
-    expect(screen.queryByText('No problems')).toBeNull();
+    expect(screen.queryByText('No problems found')).toBeNull();
     expect(screen.getByRole('button', { name: 'Open Omniview' })).toHaveAttribute('aria-disabled', 'true');
   });
 
@@ -186,7 +245,7 @@ describe('an activity service that cannot be observed', () => {
 
     report();
 
-    expect(await screen.findByText('No problems')).toBeInTheDocument();
+    expect(await screen.findByText('No problems found')).toBeInTheDocument();
     expect(screen.queryByText('Activity isn\'t available')).toBeNull();
   });
 });

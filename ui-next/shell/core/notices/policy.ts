@@ -23,7 +23,7 @@ export type Change = { readonly first: boolean; readonly changed: boolean; reado
 const RANK: Readonly<Record<Severity, number>> = { info: 0, success: 1, warning: 2, error: 3 };
 const DERIVED: Readonly<Record<State, Severity>> = { queued: 'info', running: 'info', paused: 'info', cancelled: 'info', succeeded: 'success', failed: 'error', unknown: 'warning' };
 const WORD: Readonly<Record<Severity, string>> = { info: 'Info', success: 'Success', warning: 'Warning', error: 'Error' };
-const STATE_WORD: Readonly<Partial<Record<State, string>>> = { queued: 'Queued', paused: 'Paused', cancelled: 'Canceled' };
+const STATE_WORD: Readonly<Partial<Record<State, string>>> = { queued: 'Queued', paused: 'Paused', cancelled: 'Stopped' };
 
 export const maxSeverity = (a: Severity, b: Severity): Severity => (RANK[b] > RANK[a] ? b : a);
 

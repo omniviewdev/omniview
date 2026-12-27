@@ -15,9 +15,14 @@ type OptionBase<Value extends string> = {
 };
 
 /** A text option, with an optional glyph. */
-type TextOption<Value extends string> = OptionBase<Value> & { readonly label: string; readonly tip?: string | undefined };
+type TextOption<Value extends string> = OptionBase<Value> & {
+  readonly label: string;
+  readonly tip?: string | undefined;
+  /** How many the option stands for. Its room is the same for every count, zero draws none, and over 99 is `99+`. */
+  readonly count?: number | undefined;
+};
 /** An icon-only option: it has no label, so its tip is its accessible name. */
-type IconOption<Value extends string> = OptionBase<Value> & { readonly label?: undefined; readonly icon: IconName; readonly tip: string };
+type IconOption<Value extends string> = OptionBase<Value> & { readonly label?: undefined; readonly icon: IconName; readonly tip: string; readonly count?: undefined };
 
 export type SegmentedOption<Value extends string = string> = TextOption<Value> | IconOption<Value>;
 
@@ -120,7 +125,7 @@ export function SegmentedControl<Value extends string>({ label, options, value, 
             role="radio"
             className={styles.option}
             aria-checked={isChosen}
-            aria-label={option.label ?? option.tip}
+            aria-label={option.count ? `${text} ${option.count.toLocaleString('en-US')}` : (option.label ?? option.tip)}
             aria-disabled={reason !== undefined || control.reason !== undefined ? 'true' : undefined}
             aria-describedby={reason === undefined ? undefined : reasonId}
             tabIndex={index === stop ? 0 : -1}
@@ -133,6 +138,7 @@ export function SegmentedControl<Value extends string>({ label, options, value, 
             {option.icon === undefined ? null : <Icon name={option.icon} />}
             {/* A layout switch hides the word on a narrow page (the stylesheet), which needs an element of its own; no other control pays for one. */}
             {rest['data-ov-layout-switch'] === undefined ? text : <span data-ov-part="label">{text}</span>}
+            {option.count === undefined ? null : <span className={styles.count}>{option.count === 0 ? '' : option.count > 99 ? '99+' : option.count}</span>}
             {reason === undefined ? null : (
               <span id={reasonId} hidden>
                 {reason}

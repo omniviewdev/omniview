@@ -70,7 +70,7 @@ export const OptionRow = memo(function OptionRow({ id, index, size, checked, act
       <Mark checked={checked} />
       {visual === undefined ? null : (
         <span className={styles.glyph} aria-hidden="true">
-          <ResourceGlyph visual={visual.visual} type={visual.type} fallback={fallbackOf(visual)} size={16} />
+          <ResourceGlyph visual={visual.visual} type={visual.type} fallback={fallbackOf(visual)} marked={visual.marked} size={16} />
         </span>
       )}
       <span className={styles.body}>

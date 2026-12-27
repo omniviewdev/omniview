@@ -19,7 +19,8 @@ vi.mock('../../eventsReconnect', () => ({
     return () => undefined;
   },
 }));
-vi.mock('@wailsio/runtime', () => ({
+vi.mock('@wailsio/runtime', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   Events: {
     On: (name: string, listener: (event: { data: unknown }) => void) => {
       native.listeners.set(name, listener);

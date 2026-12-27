@@ -14,6 +14,7 @@ import yamlWorker from 'monaco-yaml/yaml.worker.js?worker&url';
 import { THEME_TOKEN_PREFIX } from '../../generated/themePalettes';
 import { tokenVar } from '../../theme/tokenVar';
 import { createModels } from './models';
+import { choosing } from './surfaces';
 import { opaqueTokenColor, themeRulesOf, type SyntaxRule } from './syntax';
 
 // Vite's library build supplies a relative URL for the separate vendor stylesheet. Source-mode
@@ -71,7 +72,10 @@ const environment: monaco.Environment = {
 };
 (globalThis as typeof globalThis & { MonacoEnvironment?: monaco.Environment }).MonacoEnvironment = environment;
 
-const yaml = configureMonacoYaml(monaco, {
+const yaml = configureMonacoYaml({
+  ...monaco,
+  languages: { ...monaco.languages, registerCompletionItemProvider: (selector, provider) => monaco.languages.registerCompletionItemProvider(selector, choosing(provider)) },
+}, {
   enableSchemaRequest: false,
   completion: true,
   hover: true,

@@ -116,7 +116,7 @@ function LegendRow({ n, labels, active, onActive }: { readonly n: number | undef
 
   return (
     <li>
-      <button type="button" className={styles.row} data-ext-row={n} data-ext-active={active ? '' : undefined} onClick={light(true)} onFocus={light(true)} onBlur={light(false)} onPointerEnter={light(true)} onPointerLeave={light(false)}>
+      <button type="button" tabIndex={0} className={styles.row} data-ext-row={n} data-ext-active={active ? '' : undefined} onClick={light(true)} onFocus={light(true)} onBlur={light(false)} onPointerEnter={light(true)} onPointerLeave={light(false)}>
         <span className={styles.number}>{n ?? '–'}</span>
         <span className={styles.what}>
           {labels.map((label) => (

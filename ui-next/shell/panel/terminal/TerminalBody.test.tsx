@@ -32,7 +32,7 @@ type Rig = {
 
 let counter = 0;
 
-function mount(options: { readonly focus?: boolean; readonly visible?: boolean; readonly state?: TerminalFeedSnapshot['state']; readonly screenReader?: boolean; readonly retitle?: boolean; readonly name?: string; readonly renaming?: Renaming; readonly held?: boolean } = {}): Rig {
+function mount(options: { readonly focus?: boolean; readonly visible?: boolean; readonly state?: TerminalFeedSnapshot['state']; readonly screenReader?: boolean; readonly retitle?: boolean; readonly name?: string; readonly renaming?: Renaming; readonly held?: boolean; readonly moved?: string } = {}): Rig {
   counter = 0;
   const store = createPanelStore({ now: () => 1_000, newId: () => `s${String(++counter)}` });
   store.registerTool(TERMINAL_TOOL);
@@ -58,7 +58,8 @@ function mount(options: { readonly focus?: boolean; readonly visible?: boolean; 
   const id = opened?.id ?? '';
   const session = () => {
     const found = store.getSnapshot().sessions[id];
-    return options.held === true && found !== undefined ? { ...found, held: true as const } : found;
+    const marked = options.moved === undefined || found === undefined ? found : { ...found, moved: options.moved };
+    return options.held === true && marked !== undefined ? { ...marked, held: true as const } : marked;
   };
 
   const body = (visible: boolean) => <TerminalBody sessions={sessions} session={session()} visible={visible} load={loader.load} screenReader={counted} {...(options.name === undefined ? {} : { name: options.name })} />;
@@ -266,6 +267,18 @@ describe('the lane', () => {
     mount({ state: 'starting' });
     await flush();
     expect(page.getByRole('status')).toHaveTextContent('Connecting');
+  });
+
+  it('says why where the move of its connection ended it', async () => {
+    const { feed, show } = mount({ moved: 'North now points at another cluster.' });
+    await flush();
+    act(() => {
+      feed.set({ state: 'ended' });
+    });
+    await flush();
+    show(true);
+    expect(page.getByRole('status')).toHaveTextContent('North now points at another cluster.');
+    expect(page.getByRole('status')).not.toHaveTextContent('Input is off.');
   });
 
   it('says in words that the terminal ended, that input is off and that its output stays readable, and how it ended when the producer told', async () => {

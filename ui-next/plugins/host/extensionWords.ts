@@ -18,6 +18,9 @@ export const PLACEMENT_WORD: Readonly<Record<PointPlacement, string>> = {
   'resource-tab': 'Resource tab',
   'resource-item': 'Resource menu item',
   'resource-section': 'Resource card',
+  'resource-panel': 'Resource panel',
+  'connection-panel': 'Connection panel',
+  'list-column': 'List column',
 };
 
 /** What a point accepts: the host's closed set of kinds. */
@@ -26,6 +29,7 @@ export const KIND_WORD: Readonly<Record<PointKind, string>> = {
   view: 'View',
   menu: 'Menu item',
   item: 'Item',
+  cell: 'Column',
 };
 
 /** The state of an extension, in a word. */
@@ -81,5 +85,8 @@ export const DOES_NOT_APPLY = 'Does not apply here';
 export const NOT_KNOWN_YET = 'Not known yet';
 export const waitingToHear = (connection: string): string => `Waiting to hear what ${connection} serves`;
 export const doesNotServe = (connection: string): string => `${connection} does not serve this.`;
-export const isNotConnected = (connection: string): string => `${connection} is not connected.`;
 export const couldNotRead = (connection: string): string => `Couldn't read what ${connection} serves.`;
+
+/** Said in the place of a page or a view whose plugin the window does not have. */
+export const PLUGIN_OFF = 'This plugin is not installed, or is turned off.';
+export const PLUGIN_FAILED = 'This plugin did not start.';

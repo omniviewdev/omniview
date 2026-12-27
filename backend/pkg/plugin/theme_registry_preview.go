@@ -15,6 +15,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
+	"github.com/omniviewdev/omniview/internal/keycustody"
 	"github.com/omniviewdev/omniview/internal/themepack"
 	sdkstate "github.com/omniviewdev/plugin-sdk/pkg/state"
 	"github.com/omniviewdev/plugin-sdk/pkg/theme"
@@ -36,7 +37,7 @@ func (s *ThemeService) PreviewRegistryTheme(ctx context.Context, pluginID string
 	if s.AuthorizeUserThemes == nil || !s.AuthorizeUserThemes(ctx) {
 		return nil, apperror.Forbidden("Theme preview is unavailable", "Open the registry in a local Omniview window to try a theme.")
 	}
-	return s.Mgr.PreviewRegistryTheme(ctx, pluginID, selection)
+	return s.Mgr.PreviewRegistryTheme(keycustody.ByAPerson().Context(ctx), pluginID, selection)
 }
 
 func (pm *pluginManager) PreviewRegistryTheme(ctx context.Context, pluginID string, selection RegistryThemeSelection) ([]json.RawMessage, error) {
@@ -48,6 +49,9 @@ func (pm *pluginManager) PreviewRegistryTheme(ctx context.Context, pluginID stri
 	}
 	client, _, err := pm.registryClientForSource(ctx, selection.RegistrySource)
 	if err != nil {
+		return nil, themePreviewDownloadError(err)
+	}
+	if err = pm.askForToken(ctx, client); err != nil {
 		return nil, themePreviewDownloadError(err)
 	}
 	archive, digest, err := client.DownloadPluginFromSourceBounded(ctx, pluginID, selection.Version, selection.RegistrySource, maxRegistryThemeArchive)

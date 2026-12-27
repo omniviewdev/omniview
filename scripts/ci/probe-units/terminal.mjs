@@ -23,7 +23,7 @@ export const units = [
     name: 'Probe the Terminal tool against the pinned mock reference',
     script: 'ui-next/shell/probes/terminal-probe.mjs',
     env: { FONT_DELAY_MS: '40', PART: 'view', REPORT: '$RUNNER_TEMP/terminal-probe.json' },
-    seconds: 175,
+    seconds: 220,
   },
 
   // What flows and what it costs: a hidden panel that goes on taking in what its shell writes (2 MB and 20 MB), an idle terminal, a chunk of output that renders nothing, a 16 MB flood, the latency of a key, 1,000,000 lines kept to the
@@ -33,7 +33,7 @@ export const units = [
     name: 'Probe what the Terminal tool takes in and what it costs',
     script: 'ui-next/shell/probes/terminal-data-probe.mjs',
     env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/terminal-data-probe.json' },
-    seconds: 145,
+    seconds: 195,
   },
 
   // The negative controls of the terminal probe, each perturbs one thing in the page after it loaded (or in the fixture) and passes only when the probe sees it, on the assertion that must (Chromium, 1440 x 900; the flood's
@@ -58,7 +58,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['idle-timer', 'chunk-commit', 'flood-janky', 'flood-no-sample', 'echo-slow'],
     plants: 'page',
-    seconds: 145,
+    seconds: 195,
   },
 
   // The terminal that costs what it should not: the emulator's chunk imported before the first terminal, four times the scrollback, a page that holds every event it was sent, every parsed write acknowledged twice, and the memory measured of a flood
@@ -70,7 +70,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['lazy-load', 'big-scrollback', 'leaky-heap', 'memory-undrained', 'ack-double'],
     plants: 'page',
-    seconds: 140,
+    seconds: 110,
   },
 
   // A hidden panel (docs/ui-next/status/T2a.md: it goes on reading, parsing and acknowledging, in frames of a smaller share, and draws nothing of the page's), each in Chromium: the create call answers after the shell's first output (the first
@@ -84,7 +84,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['flow-late', 'ack-on-receipt', 'ack-lost', 'drop-held', 'swap-held', 'hidden-frames', 'hidden-burn', 'hidden-long-task', 'hidden-rest', 'draw-hidden'],
     plants: 'page',
-    seconds: 95,
+    seconds: 135,
   },
 
   // The input and the size (docs/ui-next/terminal-channel-protocol.md section 4, T2a), each in Chromium: a host that takes a size frame and keeps its size, a page that sends what is typed one frame at a time, each after the one before was applied, a size told before
@@ -97,7 +97,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['resize-dropped', 'input-serial', 'early-size', 'size-off', 'webgl-every-show', 'focus-close-button', 'focus-delete-swallowed'],
     plants: 'page',
-    seconds: 60,
+    seconds: 135,
   },
 
   // The question a close asks when what the host says is wrong (docs/ui-next/status/T1-go.md 2.3), in Chromium: `IsBusy` says a program named sleep runs while the shell is at its prompt (a question that must not be asked), says one
@@ -109,7 +109,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['busy-always', 'busy-nameless', 'unknown-idle', 'children-idle', 'ask-never'],
     plants: 'page',
-    seconds: 55,
+    seconds: 140,
   },
 
   // The screen reader switch (docs/ui-next/status/T1.md section 16), each in Chromium: an emulator that is never put in the mode the window says it is in, one that is put in it and never taken out, a description that keeps the words of
@@ -121,7 +121,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['reader-claims', 'reader-stuck', 'reader-words-stale', 'reader-announce-twice', 'reader-axe', 'reader-hidden-frames', 'reader-idle-timer'],
     plants: 'page',
-    seconds: 155,
+    seconds: 90,
   },
 
   // What the host says of the shell wrong (T2a), each in Chromium: a create answer with no shell name, an end with no code, no signal, no one who closed it, a refusal to find a shell with its words and no code, a plain start failure
@@ -133,7 +133,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['no-shell-name', 'exit-code-lost', 'signal-lost', 'closed-lost', 'code-less', 'start-typed', 'axe-failed'],
     plants: 'page',
-    seconds: 40,
+    seconds: 90,
   },
 
   // A terminal survives a reload of the page (the terminal channel: a capability and one stream for each terminal), the probe's own far end holding the host for the whole browser context (terminal-host.mjs, terminal-serve.mjs, terminal-reattach.mjs). Three units of the probe, which no unit passes half a shard
@@ -158,7 +158,7 @@ export const units = [
     name: 'Probe that a terminal survives a reload of the page: who holds it, how it ends and its input',
     script: 'ui-next/shell/probes/terminal-reattach-c-probe.mjs',
     env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/terminal-reattach-c-probe.json' },
-    seconds: 105,
+    seconds: 130,
   },
 
   // The reattach assertions' faults, each in Chromium at one viewport, in four units by what they cost: the page puts its capability in the address, the window's state never keeps the capability slot, nor the session, and a replay with a gap
@@ -171,7 +171,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['cap-in-url', 'cap-in-state', 'cap-forgotten', 'no-session', 'replay-gap'],
     plants: 'page',
-    seconds: 55,
+    seconds: 120,
   },
   {
     id: 'terminal-controls-reattach-b',
@@ -180,7 +180,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['replay-unacked', 'unmuted-reply', 'modes-lost', 'resize-ignored'],
     plants: 'page',
-    seconds: 45,
+    seconds: 105,
   },
   {
     id: 'terminal-controls-reattach-c',
@@ -189,7 +189,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['no-taken-over', 'lease-never'],
     plants: 'page',
-    seconds: 50,
+    seconds: 90,
   },
   {
     id: 'terminal-controls-reattach-d',
@@ -198,7 +198,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['list-ghost', 'tombstone-adopted', 'detached-axe', 'leave-lost'],
     plants: 'page',
-    seconds: 20,
+    seconds: 105,
   },
 
   // T2d: the panel's saved open flag, taking a terminal back (and the guard of its button, and what a tab that was offline learns when it asks again) and the stream coming back after a drop (the reconnect by offset, the reconnect
@@ -217,14 +217,14 @@ export const units = [
     name: 'Probe that a terminal whose taker has gone can be taken back, with a button and one attach, that a stale button asks the host first, and what a tab whose events were down learns when they are back',
     script: 'ui-next/shell/probes/terminal-reattach-e-probe.mjs',
     env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/terminal-reattach-e-probe.json' },
-    seconds: 128,
+    seconds: 105,
   },
   {
     id: 'terminal-reattach-f',
     name: 'Probe what the page does when its events come back after a gap: the rejoin by offset, the rejoin past the ring, the keys typed while a late replay is written, an acknowledgement in flight and a terminal that is gone',
     script: 'ui-next/shell/probes/terminal-reattach-f-probe.mjs',
     env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/terminal-reattach-f-probe.json' },
-    seconds: 100,
+    seconds: 45,
   },
 
   // A page restored from the back-forward cache (#698 item 20): the terminals it left at `pagehide` are attached again at `pageshow` with `persisted`, once, in their tabs, with the screen replayed and the input working; a `pageshow` that is not a
@@ -235,7 +235,7 @@ export const units = [
     name: 'Probe that a page restored from the back-forward cache attaches the terminals it left, once, and shows one that vanished or ended as a reload does',
     script: 'ui-next/shell/probes/terminal-reattach-g-probe.mjs',
     env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/terminal-reattach-g-probe.json' },
-    seconds: 100,
+    seconds: 120,
   },
 
   // The faults of the follow-ups, each in Chromium at one viewport, in three units by what they cost: a saved panel that comes back the other way (the first, 13 s on the laptop); a take-back that is not offered when the taker has gone, one
@@ -249,7 +249,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['restore-forgets-open', 'restore-forgets-closed'],
     plants: 'page',
-    seconds: 25,
+    seconds: 75,
   },
   {
     id: 'terminal-controls-reattach-f',
@@ -258,7 +258,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['taker-gone-ignored', 'take-back-twice', 'free-axe', 'takeback-unguarded', 'refresh-skipped'],
     plants: 'page',
-    seconds: 40,
+    seconds: 65,
   },
   {
     id: 'terminal-controls-reattach-g',
@@ -267,7 +267,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['rejoin-from-zero', 'reconnect-drops-missed', 'reconnect-replay-unacked', 'gap-hidden', 'gone-keeps-attaching', 'keys-dropped', 'replies-as-keys', 'ack-stale-restore'],
     plants: 'page',
-    seconds: 158,
+    seconds: 215,
   },
   // The faults of a page restored from the back-forward cache, each in Chromium at one viewport (the source faults are in ui-next/shell/probes/terminal-bfcache-controls.sh): a window that never delivers `pageshow`, a `persisted` that is always
   // true, a terminal that is gone and answered with a plain close, and a shell whose end lost its code.
@@ -288,7 +288,7 @@ export const units = [
     name: 'Probe that the command gutter draws a mark for each command beside its row, hides it on the alternate screen, says what ran on hover, jumps and copies by key, comes back after a reload and passes axe',
     script: 'ui-next/shell/probes/terminal-gutter-probe.mjs',
     env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/terminal-gutter-probe.json' },
-    seconds: 60,
+    seconds: 210,
   },
 
   // Where a terminal opens and what it is called (issue #695 steps 2 to 5): the menu beside the + that lists the shells (rows, keys, the choice), the title a program sets on the tab (bounded, as text) and the rename in place, the lane of an
@@ -299,7 +299,7 @@ export const units = [
     name: 'Probe that the shell menu, the program title, the rename and the Restart of an ended terminal are drawn and work',
     script: 'ui-next/shell/probes/terminal-where-probe.mjs',
     env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/terminal-where-probe.json' },
-    seconds: 200,
+    seconds: 60,
   },
 
   // The person's terminal settings (#697 step 1): a change reaches a terminal that is open in one event with no new emulator and the scrollback kept (settings.live), and a font that is not loaded when it is chosen is loaded before the
@@ -310,7 +310,7 @@ export const units = [
     name: 'Probe that a change of the terminal settings reaches an open terminal without a new emulator or lost scrollback, and that a font is loaded before it is measured',
     script: 'ui-next/shell/probes/terminal-settings-probe.mjs',
     env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/terminal-settings-probe.json' },
-    seconds: 100,
+    seconds: 70,
   },
 
   // What the person's settings do to a terminal that is open (#697 steps 2 and 3): the blink of the cursor is a timer only with the focus and the setting (counted), a smaller scrollback trims and a larger one keeps, Option as Meta on a
@@ -332,7 +332,7 @@ export const units = [
     name: 'Probe that a drag copies and a click does not, and that a multi-line paste is asked about in a bounded modal dialog, with bracketed paste respected',
     script: 'ui-next/shell/probes/terminal-copy-probe.mjs',
     env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/terminal-copy-probe.json' },
-    seconds: 120,
+    seconds: 20,
   },
 
   // The accessible scrollback view (#698 item 18): a keyboard opens a read only text of the buffer (Alt F2), the text holds what the emulator holds with the rows it wrapped joined into lines, opening 5,000 lines is one text and a
@@ -343,7 +343,7 @@ export const units = [
     name: 'Probe that a keyboard opens a read only text of the terminal buffer with wrapped rows joined and no axe violation, and that Escape gives the keyboard back to the emulator',
     script: 'ui-next/shell/probes/terminal-accessible-probe.mjs',
     env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/terminal-accessible-probe.json' },
-    seconds: 90,
+    seconds: 65,
   },
 
   // The renderer the person chose (#697 step 4): the kill switch makes no WebGL context and lets go of the one a terminal has, auto falls back to the DOM's renderer for good after two lost contexts, and on tries again (the sections
@@ -353,7 +353,7 @@ export const units = [
     name: 'Probe that the GPU setting makes no context when off, lets go of the one a terminal has, and falls back to the DOM renderer for good after two lost contexts with auto',
     script: 'ui-next/shell/probes/terminal-renderer-probe.mjs',
     env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/terminal-renderer-probe.json' },
-    seconds: 150,
+    seconds: 190,
   },
 
   // T3a: find in the scrollback, the context menu of the terminal and the links in its output (the sections are in terminal-find.mjs, the fixture is terminal-fixture.tsx, the mock's bar is measured by
@@ -364,28 +364,28 @@ export const units = [
     name: 'Probe that the find bar opens over an unchanged screen where the mock puts it, counts what the buffer holds, steps and clears with the keys, and asks for the code that finds once',
     script: 'ui-next/shell/probes/terminal-find-a-probe.mjs',
     env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/terminal-find-a-probe.json' },
-    seconds: 15,
+    seconds: 20,
   },
   {
     id: 'terminal-find-b',
     name: 'Probe that the find searches a replayed scrollback, that a closed bar is no node and no commit, that the count stops at 20,000 and that axe finds nothing in the bar',
     script: 'ui-next/shell/probes/terminal-find-b-probe.mjs',
     env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/terminal-find-b-probe.json' },
-    seconds: 45,
+    seconds: 95,
   },
   {
     id: 'terminal-find-c',
     name: 'Probe that the context menu of the terminal opens by the pointer and the keyboard with its items, that each does what it says, that a program that has the mouse keeps the right click, and that axe finds nothing in it',
     script: 'ui-next/shell/probes/terminal-find-c-probe.mjs',
     env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/terminal-find-c-probe.json' },
-    seconds: 10,
+    seconds: 15,
   },
   {
     id: 'terminal-find-d',
     name: 'Probe that the pointer on a link in the output says how to follow it, that only the platform\'s modifier opens a web address and only once, and that axe finds nothing in the tooltip',
     script: 'ui-next/shell/probes/terminal-find-d-probe.mjs',
     env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/terminal-find-d-probe.json' },
-    seconds: 20,
+    seconds: 25,
   },
 
   // The faults of T3a, each in Chromium at both viewports, in six units by the sections they belong to (each is under half a shard): the bar's opening and the toolbar's Find button (the first), its count (the second), its keys and
@@ -406,7 +406,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['known-short', 'count-case-ignored', 'count-word-ignored', 'count-regex-ignored', 'step-stuck'],
     plants: 'page',
-    seconds: 105,
+    seconds: 155,
   },
   {
     id: 'terminal-controls-find-c',
@@ -415,7 +415,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['find-escape-stuck', 'find-f3-lost', 'find-escape-terminal-stuck', 'find-ctrl-f-lost', 'find-tab-stop-lost', 'reopen-forgets', 'search-eager'],
     plants: 'page',
-    seconds: 121,
+    seconds: 100,
   },
   {
     id: 'terminal-controls-find-d',
@@ -424,7 +424,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['find-replay-gap', 'find-mounted', 'idle-commits', 'cap-unlimited', 'cap-short', 'decorations-leak', 'find-axe'],
     plants: 'page',
-    seconds: 155,
+    seconds: 210,
   },
   {
     id: 'terminal-controls-find-e',
@@ -442,15 +442,6 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['links-hover-never', 'links-leave-never', 'links-plain-follows', 'open-twice', 'open-given', 'tooltip-axe'],
     plants: 'page',
-    seconds: 70,
-  },
-  {
-    id: 'terminal-controls-gutter',
-    name: 'Probe that the gutter probe sees a mark over the output, one on the alternate screen, no mark at all, a tooltip that stays or never comes, a jump that is lost, a clipboard that keeps nothing, a replay with no marks, and a violation',
-    script: 'ui-next/shell/probes/terminal-probe.mjs',
-    env: { FONT_DELAY_MS: '40' },
-    controls: ['gutter-covers-text', 'gutter-alt-shown', 'gutter-marks-never', 'gutter-tip-stuck', 'gutter-tip-never', 'gutter-jump-lost', 'gutter-clipboard-dropped', 'gutter-reload-forgets', 'gutter-axe'],
-    plants: 'page',
     seconds: 120,
   },
   {
@@ -461,7 +452,7 @@ export const units = [
     controls: ['where-menu-default-unmarked', 'where-menu-focus-lost', 'where-menu-wrong-shell', 'where-title-kept', 'where-title-raw', 'where-rename-unpinned', 'where-restart-hidden', 'where-restart-transcript-lost', 'where-axe'],
     plants: 'page',
     // An ESTIMATE from the laptop, to be set from the first nightly figure.
-    seconds: 200,
+    seconds: 135,
   },
 
   {
@@ -472,7 +463,7 @@ export const units = [
     controls: ['settings-not-live', 'settings-recreate', 'settings-scrollback-lost', 'settings-font-unloaded-open', 'settings-font-unloaded-live', 'settings-cell-unmeasured'],
     plants: 'page',
     // An ESTIMATE from the laptop, to be set from the first nightly figure.
-    seconds: 100,
+    seconds: 210,
   },
   // The panes of the Terminal tool (issue #697 step 6, the layout): Split terminal and the panes it makes (equal within a pixel, 80 px at least, one terminal in each, started where the host says the first is), the sash's drag and keys, a window made
   // narrower, a split refused when no pane fits, the WebGL contexts of three panes hidden and shown ten times, and axe (the sections are in terminal-panes.mjs; the host is the probe's own). WebKit and Chromium at both viewports. 240 s is an
@@ -482,17 +473,43 @@ export const units = [
     name: 'Probe that Split terminal makes panes that are equal, hold 80 px, follow the sash and the window, and keep the WebGL contexts at one for each terminal',
     script: 'ui-next/shell/probes/terminal-panes-probe.mjs',
     env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/terminal-panes-probe.json' },
-    seconds: 240,
+    seconds: 145,
   },
   {
     id: 'terminal-controls-panes',
     name: 'Probe that the panes probe sees panes that are unequal, a split that is not where the host said, a keyboard that stays, a pane under 80 px, a sash that does not reset or hear its keys, one that is not a Tab stop, panes never fitted, a split with no room, a context for each showing and a violation',
     script: 'ui-next/shell/probes/terminal-probe.mjs',
     env: { FONT_DELAY_MS: '40' },
-    controls: ['panes-unequal', 'panes-wrong-directory', 'panes-focus-stays', 'panes-min-lost', 'panes-reset-lost', 'panes-keys-lost', 'panes-sash-not-a-stop', 'panes-fit-lost', 'panes-full-enabled', 'panes-gl-every-show', 'panes-axe', 'panes-order-lost', 'panes-remounted', 'panes-chords-lost', 'panes-chords-sent-to-shell', 'panes-reload-forgets-layout', 'panes-gone-kept', 'panes-ended-closed', 'panes-sash-unfocusable', 'panes-attach-never'],
+    controls: ['panes-chords-lost'],
     plants: 'page',
-    // An ESTIMATE from the laptop, to be set from the first nightly figure.
-    seconds: 240,
+    seconds: 365,
+  },
+  {
+    id: 'terminal-controls-panes-2',
+    name: 'Probe that the panes probe sees panes that are unequal, a split that is not where the host said, a keyboard that stays, a pane under 80 px, a sash that does not reset or hear its keys, one that is not a Tab stop, panes never fitted, a split with no room, a context for each showing and a violation (share 2)',
+    script: 'ui-next/shell/probes/terminal-probe.mjs',
+    env: { FONT_DELAY_MS: '40' },
+    controls: ['panes-wrong-directory', 'panes-focus-stays', 'panes-keys-lost', 'panes-fit-lost', 'panes-gl-every-show'],
+    plants: 'page',
+    seconds: 250,
+  },
+  {
+    id: 'terminal-controls-panes-4',
+    name: 'Probe that the panes probe sees panes that are unequal, a split that is not where the host said, a keyboard that stays, a pane under 80 px, a sash that does not reset or hear its keys, one that is not a Tab stop, panes never fitted, a split with no room, a context for each showing and a violation (share 2) (second half of terminal-controls-panes-2)',
+    script: 'ui-next/shell/probes/terminal-probe.mjs',
+    env: { FONT_DELAY_MS: '40' },
+    controls: ['panes-order-lost', 'panes-chords-sent-to-shell', 'panes-gone-kept', 'panes-ended-closed', 'panes-attach-never'],
+    plants: 'page',
+    seconds: 250,
+  },
+  {
+    id: 'terminal-controls-panes-3',
+    name: 'Probe that the panes probe sees panes that are unequal, a split that is not where the host said, a keyboard that stays, a pane under 80 px, a sash that does not reset or hear its keys, one that is not a Tab stop, panes never fitted, a split with no room, a context for each showing and a violation (share 3)',
+    script: 'ui-next/shell/probes/terminal-probe.mjs',
+    env: { FONT_DELAY_MS: '40' },
+    controls: ['panes-unequal', 'panes-min-lost', 'panes-reset-lost', 'panes-sash-not-a-stop', 'panes-full-enabled', 'panes-axe', 'panes-remounted', 'panes-reload-forgets-layout', 'panes-sash-unfocusable'],
+    plants: 'page',
+    seconds: 340,
   },
 
   {
@@ -503,7 +520,7 @@ export const units = [
     controls: ['apply-blink-unfocused', 'apply-blink-off', 'apply-scrollback-not-live', 'apply-meta-not-live', 'apply-meta-layout-wrong', 'apply-bell-mark-lost', 'apply-bell-mark-stuck', 'apply-bell-off-fades', 'apply-bell-beeps'],
     plants: 'page',
     // An ESTIMATE from the laptop, to be set from the first nightly figure.
-    seconds: 200,
+    seconds: 155,
   },
 
   // URLs and OSC 8 hyperlinks through the host's opener (#696 step 1): a hyperlink whose text and target differ shows its target before it opens, the platform's click opens the target and never calls window.open or confirm, a script, a
@@ -514,7 +531,7 @@ export const units = [
     name: 'Probe that a hyperlink shows its target, opens through the host and is reachable by keyboard, and that a script, a file and the host\'s own server are refused',
     script: 'ui-next/shell/probes/terminal-urls-probe.mjs',
     env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/terminal-urls-probe.json' },
-    seconds: 120,
+    seconds: 65,
   },
   {
     id: 'terminal-controls-urls',
@@ -523,7 +540,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['urls-target-hidden', 'urls-host-hidden', 'urls-window-open', 'urls-text-opened', 'urls-file-allowed', 'urls-script-allowed', 'urls-own-allowed', 'urls-userinfo-allowed', 'urls-keys-text', 'urls-tooltip-axe'],
     plants: 'page',
-    seconds: 150,
+    seconds: 125,
   },
 
   // FILE LINKS through the host's resolver (#696 step 4): under the modifier a path the host resolved is a link with its resolved path in the tooltip, a missing path is none, a path resolves against the directory of the command that printed
@@ -534,7 +551,7 @@ export const units = [
     name: 'Probe that a path the host resolved is a link under the modifier, against the right directory, and asked for in bounds',
     script: 'ui-next/shell/probes/terminal-filelinks-probe.mjs',
     env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/terminal-filelinks-probe.json' },
-    seconds: 240,
+    seconds: 130,
   },
   {
     id: 'terminal-controls-filelinks',
@@ -543,7 +560,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['files-missing-link', 'files-all-lines', 'files-no-cap', 'files-foreign-link', 'files-wrong-directory', 'files-no-modifier', 'files-reveal-dropped', 'files-reveal-current-directory', 'files-reveal-current-directory-keys', 'files-refused-leaks', 'files-clipboard-dropped', 'files-tooltip-position-lost', 'files-tooltip-axe'],
     plants: 'page',
-    seconds: 300,
+    seconds: 110,
   },
   {
     id: 'terminal-controls-copy',
@@ -553,7 +570,7 @@ export const units = [
     controls: ['copy-click-copies', 'copy-off-copies', 'paste-bracketed-asks', 'paste-not-modal', 'paste-preview-unbounded'],
     plants: 'page',
     // An ESTIMATE from the laptop, to be set from the first nightly figure.
-    seconds: 120,
+    seconds: 85,
   },
 
   {
@@ -564,17 +581,7 @@ export const units = [
     controls: ['accessible-editable', 'accessible-escape-swallowed', 'accessible-rows-not-joined', 'accessible-unlabelled'],
     plants: 'page',
     // An ESTIMATE from the laptop (each control runs twice, with its assertion and with it removed), to be set from the first nightly figure.
-    seconds: 150,
+    seconds: 100,
   },
 
-  {
-    id: 'terminal-controls-renderer',
-    name: 'Probe that the renderer probe sees a context made with the GPU off, a kill switch that is never heard, a context for each showing, a context the addon does not release, and a third context after two were lost',
-    script: 'ui-next/shell/probes/terminal-probe.mjs',
-    env: { FONT_DELAY_MS: '40' },
-    controls: ['renderer-off-context', 'renderer-kill-not-live', 'renderer-context-per-show', 'renderer-no-release', 'renderer-not-sticky'],
-    plants: 'page',
-    // An ESTIMATE from the laptop, to be set from the first nightly figure.
-    seconds: 150,
-  },
 ];

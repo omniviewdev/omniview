@@ -66,6 +66,15 @@ func (r renaming) access(t *testing.T, consumer, owner, id, level string) {
 	require.NoError(t, r.service.SetConnectionAccess(r.settingsCtx, consumer, owner, id, level))
 }
 
+// lentAllowed saves that gadgets may use a connection of widgets as a document can hold it for one that agents are kept out of:
+// the person allowed the loan before the connection was closed, which the settings no longer let them do after.
+func (r renaming) lentAllowed(t *testing.T, id string) {
+	t.Helper()
+	publishPolicy(r.relay, func(c *Config) {
+		require.NoError(t, c.SetConnectionAccess(Scope{PluginID: "gadgets", OwnerID: "widgets", ConnectionID: id}, actions.AccessAllowed))
+	})
+}
+
 // graphReadable is what the graph reads of an agent's session ask of the policy for a connection.
 func graphReadable(r *Relay, plugin, connection string) bool {
 	r.authority.mu.Lock()
@@ -84,7 +93,7 @@ func TestABlockedConnectionStaysBlockedWhenItIsListedUnderANewID(t *testing.T) {
 	r.access(t, "widgets", "", "beta", actions.AccessAllowed)
 
 	r.list(t, "alpha-1111111111", "beta")
-	r.access(t, "gadgets", "widgets", "alpha-1111111111", actions.AccessAllowed)
+	r.lentAllowed(t, "alpha-1111111111")
 	rediscover(r.relay)
 	session := r.connect(t, nil)
 

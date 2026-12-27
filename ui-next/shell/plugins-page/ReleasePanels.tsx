@@ -206,7 +206,7 @@ export function VersionChooser({ name, releases, installed, recommended, actionB
             const reason = blockedRelease(release);
             return (
               <label className={styles.choice} key={id}>
-                <input type="radio" name={group} value={id} checked={picked === release} disabled={reason !== undefined} onChange={() => {
+                <input type="radio" tabIndex={0} name={group} value={id} checked={picked === release} disabled={reason !== undefined} onChange={() => {
                   setWanted(id);
                 }} />
                 <span>

@@ -4,12 +4,14 @@ import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes
 import { fallbackOf, type VisualRef } from '../../shared/visualRef';
 import { isTyping, TYPING_MS, type Typed } from '../../shared/typeahead';
 import { countText } from '../Count/Count';
+import type { FacetVisual } from '../FacetLabel';
 import { Highlight, type Matcher } from '../Highlight';
 import { Icon } from '../Icon';
+import { PluginIcon } from '../PluginIcon';
 import { tip } from '../TooltipHost';
 import { menuTrigger, useMenu, type MenuItem } from '../Menu';
 import { ResourceGlyph } from '../ResourceGlyph';
-import type { StatusRole } from '../Status/roles';
+import type { StatusIndicator, StatusRole } from '../Status/roles';
 import { StatusGlyph, statusPaintClass } from '../Status/StatusGlyph';
 import { rangeOf, scrollFor, topRowOf } from './window';
 import styles from './Tree.module.css';
@@ -30,6 +32,10 @@ export type TreeNode = {
   readonly expanded?: boolean | undefined;
   /** The glyph of what the row stands for, as the window's visual store has it, with the registry glyph to draw until it has one. When any node in the tree has one, every row reserves the glyph slot, so labels of one level line up. */
   readonly visual?: VisualRef | undefined;
+  /** Whose the row is, where it is another's than the tree's: that owner's mark in the glyph's slot, in place of `visual`. Decoration: the label says what the row is. */
+  readonly mark?: Exclude<FacetVisual, StatusIndicator> | undefined;
+  /** What the row's name does not say of it (whose it is): its tip, and its description for assistive technology. */
+  readonly note?: string | undefined;
   /** `strong`: a top-level entry of a navigation, in semibold (the settings navigation's categories). */
   readonly emphasis?: 'strong' | undefined;
   /** Muted words after the label ("inherited from Default"), clipped on their own line before the label is. */
@@ -152,6 +158,8 @@ const Row = memo(function Row({ node, index, level, expandable, expanded, setSiz
       aria-selected={selectable ? selected : undefined}
       aria-disabled={node.disabled === true ? true : undefined}
       aria-label={nameOf(node)}
+      aria-description={node.note}
+      data-ov-tip={node.note}
       tabIndex={stop ? 0 : -1}
       data-ov-part="row"
       data-ov-id={node.id}
@@ -167,7 +175,8 @@ const Row = memo(function Row({ node, index, level, expandable, expanded, setSiz
       </span>
       {glyphs ? (
         <span className={styles.glyph} data-ov-part="glyph" aria-hidden="true">
-          {node.visual === undefined ? null : <ResourceGlyph visual={node.visual.visual} type={node.visual.type} fallback={fallbackOf(node.visual)} size={16} />}
+          {node.mark !== undefined ? <PluginIcon src={node.mark.image} fallback={node.mark.icon} brand={node.mark.brand} tone={node.mark.tone ?? 'inherit'} size={16} />
+            : node.visual === undefined ? null : <ResourceGlyph visual={node.visual.visual} type={node.visual.type} fallback={fallbackOf(node.visual)} marked={node.visual.marked} size={16} />}
         </span>
       ) : null}
       <span className={styles.label} data-ov-part="label" data-ov-clip="">
@@ -199,7 +208,7 @@ const Row = memo(function Row({ node, index, level, expandable, expanded, setSiz
   );
 });
 
-const hasVisual = (nodes: readonly TreeNode[]): boolean => nodes.some((node) => node.visual !== undefined || (node.children !== undefined && hasVisual(node.children)));
+const hasVisual = (nodes: readonly TreeNode[]): boolean => nodes.some((node) => node.visual !== undefined || node.mark !== undefined || (node.children !== undefined && hasVisual(node.children)));
 
 /** The row an event came from, and whether the event was on the row itself rather than on something the caller put inside it. */
 function rowOf(event: { readonly target: EventTarget; readonly currentTarget: Element }): { readonly element: HTMLElement; readonly own: boolean } | undefined {

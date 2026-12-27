@@ -1,4 +1,4 @@
-import type { ColumnChooserColumn, DataTableLayout, IconName, ScopePickerModel, StatusRole } from '@omniviewdev/kit';
+import type { ColumnChooserColumn, DataTableLayout, IconName, ScopePickerModel, StatusRole, TreeNode } from '@omniviewdev/kit';
 import type { ShellAccent, ShellRowStatus, ShellScopeFace, ShellTreeNode } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ReactNode } from 'react';
 import type { ModifierEvent } from './core/tabs';
@@ -14,8 +14,8 @@ export type ShellSidebar = {
   /** The title of the sidebar's header. */
   readonly title: string;
   readonly nodes: readonly ShellTreeNode[];
-  /** The host-owned group, excluded from the ordinary node hook's open groups. Its leaves also support middle-button activation. */
-  readonly auxiliary?: { readonly group: string; readonly leaves: readonly string[] } | undefined;
+  /** The host-owned group, excluded from the ordinary node hook's open groups. Its leaves also support middle-button activation. `theirs`, by leaf id, says whose an entry is (`note`) and draws it with that owner's mark in place of its glyph. */
+  readonly auxiliary?: { readonly group: string; readonly leaves: readonly string[]; readonly theirs?: ReadonlyMap<string, Pick<TreeNode, 'mark' | 'note'>> | undefined } | undefined;
   /** The groups open at first. Every ancestor of `current` is open as well. */
   readonly open?: readonly string[];
   /** The entry of the page on screen: selected, and where the tree's tab stop starts. Absent when the page on screen is not this sidebar's (the rail shows another plugin's sidebar): no entry is selected. */
@@ -87,6 +87,8 @@ export type ShellPaneAction = {
 /** The shell's picker can refresh its options when the trigger opens it. */
 export type ShellScopePicker = ScopePickerModel & {
   readonly onOpen?: (() => void) | undefined;
+  /** Follows the requests to open this picker that come from elsewhere in the window, and answers the function that stops it. */
+  readonly asked?: ((show: () => void) => () => void) | undefined;
 };
 
 /** A face as the shell draws it: the plugin's (`ShellScopeFace`) and, for the face the host made a control, its picker. A plugin never supplies one: the host copies the members it reads. */

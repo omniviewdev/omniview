@@ -99,9 +99,14 @@ export type ListPageDefinition<TRow> = {
    */
   readonly rowMenu?: ((row: TRow) => readonly MenuItem[]) | undefined;
   /**
+   * The items of `rowMenu` that a person can add to the rows as buttons: each `id` is the id of an item `rowMenu` gives. The page says them here, without a row, so that the same buttons stand on every row; a press on a row whose menu has
+   * no such item says so. An `icon` the host does not have is drawn as a neutral glyph, with the label as its tip. `destructive` draws the button as the menu draws its item. At most 32.
+   */
+  readonly rowActions?: ReadonlyArray<{ readonly id: string; readonly label: string; readonly icon?: string | undefined; readonly destructive?: boolean | undefined }> | undefined;
+  /**
    * The extension point a row's menu has, and the facts of the row for it: the point's local ID and the declared fields as strings, numbers and lists of strings. The host calls it when a row's menu opens, with the row that is already in memory (nothing is read for it), and
    * adds what contributors offer for the point after the page's own items, behind a separator. While the menu is open it is called again when the rows change, so that facts that changed under it are placed again; `undefined`: this row's menu has no point. The scope key of the
-   * placement is `getRowKey(row)`.
+   * placement is `getRowKey(row)`. It is called of one row, too, when a person opens the list's Columns command: the point it names says which of other plugins' items can be added to the rows as buttons.
    */
   readonly rowOutlet?: ((row: TRow) => MenuOutlet | undefined) | undefined;
   /**
@@ -139,9 +144,11 @@ export type ListSourceState =
   | { readonly kind: 'ready' }
   /**
    * A read failed. With no rows the failure is the page's body; beside rows they stay and the page keeps listing them. `retry` is
-   * given only when asking again can help; without it the page draws no Retry (a button that does nothing is a stub).
+   * given only when asking again can help; without it the page draws no Retry (a button that does nothing is a stub). It is a
+   * person's press. `reread` is what the host calls by itself, once the login is done and the connection is up: it reads, and never starts a
+   * connection. Absent: `retry`, else the source's `refresh`. A source whose `retry` may start the connection gives it. An older host ignores it.
    */
-  | { readonly kind: 'failed'; readonly traceId?: string; readonly message?: string | undefined; readonly retry?: (() => void) | undefined };
+  | { readonly kind: 'failed'; readonly traceId?: string; readonly message?: string | undefined; readonly retry?: (() => void) | undefined; readonly reread?: (() => void) | undefined };
 
 /** What the page lists, and what it can ask of it. The page reads it and never writes back. */
 export type ListSource<TRow> = {

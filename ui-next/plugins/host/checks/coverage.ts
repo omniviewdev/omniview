@@ -27,9 +27,10 @@ export function uncovered({ off, unread = '', types, turnedOff }: CoverageAnswer
 /**
  * How many checks of a type are known not to judge an object: the ones that are stopped or refused, or that judged nothing of the type. `found` are the checks with a finding on the object, which did judge it.
  *
- * The host counts by type and check since the last full pass and holds nothing of an object that no check found anything on: an object that a check missed among others it judged is not known here.
+ * The host counts by type and check and names no object here: one that a check missed, or cannot decide of, among others it judged is not known.
  */
 export function unjudged({ rows }: CoverageAnswer, type: string, found: ReadonlySet<string>): number {
+  // A check that does not run on the type has no row of it, and lowers no verdict of the others.
   return rows.filter((row) => row.type === type && !found.has(row.check) && (row.quarantined || row.refused.length > 0
     || (row.cleared === 0 && (row.fired ?? 0) === 0 && (row.skipped > 0 || Object.values(row.unknown).some((count) => (count ?? 0) > 0))))).length;
 }

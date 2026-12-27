@@ -37,14 +37,15 @@ func updatesRegistry(t *testing.T, plugins map[string][]regclient.PluginVersion)
 }
 
 func published(version, channel string) regclient.PluginVersion {
+	// Pages alone: what is offered here is not held to the plugin format of a process.
 	return regclient.PluginVersion{
-		Version: version, Channel: channel,
+		Version: version, Channel: channel, Capabilities: []string{"ui"},
 		Artifacts: map[string]regclient.Artifact{regclient.CurrentPlatform(): {Checksum: reviewTestChecksum}},
 	}
 }
 
 func addInstalled(pm *pluginManager, id string) *plugintypes.PluginRecord {
-	record := plugintypes.NewPluginRecord(id, config.PluginMeta{ID: id, Version: "1.0.0"}, lifecycle.PhaseInstalled)
+	record := plugintypes.NewPluginRecord(id, config.PluginMeta{ID: id, Version: "1.0.0", Capabilities: []string{"ui"}}, lifecycle.PhaseInstalled)
 	record.Revision = "revision-" + id
 	pm.records[id] = record
 	return record

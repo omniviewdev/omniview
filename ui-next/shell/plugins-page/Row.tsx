@@ -34,7 +34,7 @@ export const Row = memo(function Row({ model, id, selected, catalog, releaseBusy
   const toggle = plugin.enabled ? row.actions.disable : row.actions.enable;
   // A manifest may leave either out; what is there is said, joined by the separator the line uses.
   const summary = [plugin.publisher, plugin.description].filter((part) => part !== '').join(' · ');
-  const sentence = waitsFor === undefined ? state.sentence : owner === undefined ? waitsUnavailableSentence(waitsFor) : waitsSentence(owner.plugin.name, state.needsOmniview);
+  const sentence = waitsFor === undefined ? state.sentence : owner === undefined ? waitsUnavailableSentence(waitsFor) : waitsSentence(owner.plugin.name, state.needsOmniview, state.ownerLacks);
 
   return (
     <div className={styles.frame} data-pl-row-frame="">
@@ -69,7 +69,7 @@ export const Row = memo(function Row({ model, id, selected, catalog, releaseBusy
           {/* The lines are blocks to the eye and run together to a name made of text alone, so a space stands between them (a flex container draws none). */}
           {' '}
           <Line gap={6} data-pl-part="row-line2">
-            {state.word === '' ? (hasNewerPublication(row, catalog) ? <span>Newer release published</span> : null) : (
+            {state.word === '' ? (hasNewerPublication(row, catalog) ? <span data-pl-part="row-update">Newer release published</span> : null) : (
               <span data-pl-part="row-chip">
                 <StateChip state={state} />
               </span>
@@ -84,7 +84,7 @@ export const Row = memo(function Row({ model, id, selected, catalog, releaseBusy
       <Toggle
         label={`Enable ${plugin.name}`}
         checked={plugin.enabled}
-        disabledReason={releaseBusy === true ? 'Wait for the current plugin operation to finish.' : toggle.available ? undefined : toggle.reason}
+        disabledReason={releaseBusy === true ? 'Wait for the current plugin activity to finish.' : toggle.available ? undefined : toggle.reason}
         onCheckedChange={(enabled) => {
           if (enabled) {
             model.enable(id);

@@ -12,7 +12,7 @@ import { createScopeSelection } from '../scopes';
 import type { ActionOutcome, ActionRequest as ActionRequestV2 } from '@omniviewdev/runtime/ui/v2';
 import type { PageApplyHooks } from '../../../../packages/omniviewdev-runtime/src/ui/callAction';
 import { APPLY_ACTION, providePageApplyGate, runPageRequest, type PageRunTransport } from '../../loader/pageApplyGate';
-import { admitPageApply } from '../pageApply';
+import { admitPageApply, takenBackSentence } from '../pageApply';
 import { createActionHost, type ActionPagePlace } from './host';
 import { projectPalette } from './project/palette';
 import { projectRowMenu } from './project/rowMenu';
@@ -25,10 +25,11 @@ const nativeRead = vi.hoisted(() => vi.fn());
 const nativeStart = vi.hoisted(() => vi.fn());
 const resetListeners = vi.hoisted(() => new Set<(event: { data: unknown; sender?: string }) => void>());
 const hostChangeListeners = vi.hoisted(() => new Set<(event: { data: unknown; sender?: string }) => void>());
+const statusListeners = vi.hoisted(() => new Set<(event: { data: unknown; sender?: string }) => void>());
 vi.mock('@omniviewdev/runtime/runtime', async original => {
   const runtime = await original<typeof Runtime>();
   return { ...runtime, Events: { ...runtime.Events, On: (name: string, listen: (event: { data: unknown; sender?: string }) => void) => {
-    const listeners = name === 'action/catalog-reset' ? resetListeners : name === 'action/host-catalog/changed' ? hostChangeListeners : undefined;
+    const listeners = name === 'action/catalog-reset' ? resetListeners : name === 'action/host-catalog/changed' ? hostChangeListeners : name === 'connection/status' ? statusListeners : undefined;
     if (listeners === undefined) {
       return () => undefined;
     }
@@ -572,6 +573,45 @@ it('publishes readiness loss and recovery without a foreground tab', () => {
   expect(observed).toEqual([false, true, false]);
 });
 
+it('keeps what a silent connection offered, for a menu to draw, and lets nothing of it run', async () => {
+  const { actions, connections, requests } = windowHost();
+  const target = { pluginID: owner.id, route: { connection: 'north' } };
+  const told = (status: string, since?: string) => {
+    for (const listen of statusListeners) {
+      listen({ data: { pluginID: owner.id, connectionID: 'north', status, ...(since === undefined ? {} : { since, error: JSON.stringify({ type: 'omniview://problems/unavailable', code: 'UNAVAILABLE', status: 503, title: 'Unavailable', detail: 'No answer.' }) }) }, sender: '' });
+    }
+  };
+
+  requests.find(request => request.connection === 'north')!.resolve([descriptor('Drain', 'connection')]);
+  await nextTurn();
+  const offered = actions.store.items(target);
+  expect(offered.map(item => item.ref.action)).toEqual(['Drain']);
+
+  told('FAILED', '2026-12-27T08:00:00Z');
+  connections.set({ connections: [connection(owner.id, 'north', 'North', 'unreachable'), south] });
+  await nextTurn();
+  expect(actions.store.items(target)).toEqual(offered);
+  expect(actions.connectionReady(owner.id, 'north')).toBe(false);
+
+  told('CONNECTED');
+  connections.set({ connections: [north, south] });
+  await nextTurn();
+  expect(actions.store.items(target)).toEqual(offered);
+  expect(actions.connectionReady(owner.id, 'north')).toBe(true);
+  // What it may do can have changed meanwhile: it is read again, and what was held stands until the answer.
+  const again = requests.filter(request => request.connection === 'north');
+  expect(again).toHaveLength(2);
+  again[1].resolve([descriptor('Cordon', 'connection')]);
+  await nextTurn();
+  expect(actions.store.items(target).map(item => item.ref.action)).toEqual(['Cordon']);
+
+  // A disconnect is no silence.
+  told('DISCONNECTED');
+  connections.set({ connections: [connection(owner.id, 'north', 'North', 'disconnected'), south] });
+  await nextTurn();
+  expect(actions.store.items(target)).toEqual([]);
+});
+
 it('preloads a backend-only contributor and fences each generation before its menu can open', async () => {
   const pluginID = 'route-less-peer';
   const first = new AbortController();
@@ -634,6 +674,31 @@ it('asks a contributor for what it runs on the connection of the page on screen,
   expect(actions.store.current(item)).toBe(false);
   expect(actions.store.items(borrowed)).toEqual([]);
   expect(lent()).toEqual([[pluginID, 'north', owner.id], [pluginID, 'south', owner.id]]);
+  load.abort();
+});
+
+it('keeps what a contributor offers on the page of a connection that goes silent', async () => {
+  const pluginID = 'route-less-peer';
+  const load = new AbortController();
+  const { actions, connections, requests, open } = windowHost({
+    actionProviders: () => [{ pluginID, signal: load.signal, generation: 'first' }],
+    subscribeCatalogue: () => () => undefined,
+  });
+  open('north');
+  requests.at(-1)!.resolve([{ ...descriptor('Mark', 'connection'), connectionOwner: owner.id }]);
+  await nextTurn();
+  const borrowed = { pluginID, route: { connection: 'north' }, owner: owner.id };
+  const offered = actions.store.items(borrowed);
+  expect(offered.map(item => item.ref.action)).toEqual(['Mark']);
+
+  for (const listen of statusListeners) {
+    listen({ data: { pluginID: owner.id, connectionID: 'north', status: 'FAILED', since: '2026-12-27T08:00:00Z', error: JSON.stringify({ type: 'omniview://problems/unavailable', code: 'UNAVAILABLE', status: 503, title: 'Unavailable', detail: 'No answer.' }) }, sender: '' });
+  }
+
+  connections.set({ connections: [connection(owner.id, 'north', 'North', 'unreachable'), south] });
+  await nextTurn();
+  expect(actions.store.items(borrowed)).toEqual(offered);
+  expect(actions.connectionReady(owner.id, 'north')).toBe(false);
   load.abort();
 });
 
@@ -968,6 +1033,46 @@ it('withdraws a sent apply when the page moves while the person is asked, and an
   }
 });
 
+it('sends beside the edit the object as the page was shown it at the revision the edit was made of, and never the page\'s own word for it', async () => {
+  const { actions, open, record, apply, send, sent } = applyWindow();
+  const place = open('north');
+  // As a page publishes its object: the record it shows goes with the target.
+  const shown = Object.assign(record('a'), { record: { sourceRevision: 'r1', body: { ready: 1 }, coverage: { kind: 'complete' } } });
+  actions.publish({}, place, { instance: shown, current: () => true });
+  const asked = apply();
+  const forged = { ...asked, input: { kind: 'map', value: { ...asked.input.value, base: { kind: 'map', value: {} } } } };
+  await runPageRequest(owner.id, forged, new AbortController().signal, send);
+  const earlier = { kind: 'map', value: { expectedRevision: { kind: 'string', value: 'r0' } } };
+  await runPageRequest(owner.id, { ...asked, input: earlier }, new AbortController().signal, send);
+  expect(sent).toEqual([
+    expect.objectContaining({ input: { kind: 'map', value: { ...asked.input.value, base: { kind: 'map', value: { ready: { kind: 'int64', value: '1' } } } } } }),
+    // The window was not shown what that one was made of: it says nothing of it.
+    expect.objectContaining({ input: earlier }),
+  ]);
+});
+
+it('leaves the object as read out where the request would not carry it beside the edit, and sends the edit', async () => {
+  const { actions, open, record, apply, send, sent } = applyWindow();
+  const place = open('north');
+  // Once it is within what one request holds; twice it is not.
+  const items = Array.from({ length: 50_000 }, () => 'x');
+  const shown = Object.assign(record('a'), { record: { sourceRevision: 'r1', body: { items }, coverage: { kind: 'complete' } } });
+  actions.publish({}, place, { instance: shown, current: () => true });
+  const asked = apply();
+  const object = { kind: 'map', value: { items: { kind: 'list', value: items.map((value) => ({ kind: 'string', value })) } } };
+  const input = { kind: 'map', value: { ...asked.input.value, object } };
+  await runPageRequest(owner.id, { ...asked, input }, new AbortController().signal, send);
+  expect(sent).toEqual([expect.objectContaining({ input })]);
+});
+
+// The window can take an apply back after the person's yes too, while the host reads the object once more: what it says claims nothing about their answer.
+it('says of an apply it took back that nothing was changed, and nothing of whether it was approved', () => {
+  for (const replaced of [false, true]) {
+    expect(takenBackSentence(replaced)).toMatch(/Nothing was changed\.$/);
+    expect(takenBackSentence(replaced)).not.toMatch(/approv/i);
+  }
+});
+
 /** A sent apply whose question is open, and the window's own record of the object published under it. */
 async function openQuestion() {
   const harness = applyWindow();
@@ -1054,7 +1159,6 @@ describe('the page while its window is covered', () => {
     cover(true);
     expect(told).toHaveBeenCalled();
     expect(actions.evidence()).toBe(held);
-    expect(actions.visit(place)).toBeUndefined();
     expect(actions.applyRecord()).toBeUndefined();
     expect(actions.active()).toEqual([]);
 
@@ -1065,6 +1169,48 @@ describe('the page while its window is covered', () => {
     expect(actions.evidence()).toEqual(held);
     actions.publish(slot, place, { type, current: () => false });
     expect(actions.evidence()).toBeUndefined();
+  });
+
+  it('keeps what it held when the window was covered, whatever the page publishes meanwhile', () => {
+    const { actions, open, connections } = windowHost();
+    const place = open('north');
+    const slot = {};
+    actions.publish(slot, place, { type, instance, current: () => true });
+    const held = actions.evidence();
+
+    cover(true);
+    const other: ActionTargetV1 = { ...instance, reference: { ...instance.reference!, incarnation: 'second' } };
+    actions.publish(slot, place, { type, instance: other, current: () => true });
+    // Anything the window hears while it is covered has the host look at its place again.
+    connections.set({});
+    expect(actions.evidence()).toBe(held);
+  });
+
+  it('lets a write that was pressed on the page go on while the page is covered', async () => {
+    const cancel = vi.fn(async () => undefined);
+    nativeStart.mockReset().mockReturnValue(Object.assign(new Promise<never>(() => undefined), { cancel }));
+    const { actions, open, requests } = windowHost();
+    const place = open('north');
+    const slot = {};
+    actions.publish(slot, place, { type, current: () => !document.hidden });
+    requests[3].resolve([{ ...descriptor('restart', 'type'), effect: 'write' }]);
+    await nextTurn();
+    const item = actions.active().find(candidate => candidate.ref.action === 'restart')!;
+    const run = actions.runner.runAction(item, { current: actions.pin() }).catch(() => undefined);
+    await vi.waitFor(() => {
+      expect(nativeStart).toHaveBeenCalledOnce();
+    });
+
+    cover(true);
+    cover(false);
+    expect(cancel).not.toHaveBeenCalled();
+
+    // Its page left is another matter: the window takes the call back.
+    open('south');
+    await vi.waitFor(() => {
+      expect(cancel).toHaveBeenCalledOnce();
+    });
+    await run;
   });
 
   it('keeps nothing of a page that is left while it is covered', () => {

@@ -19,10 +19,12 @@ type heldResources struct {
 	answers resource.ShownAnswers
 	labels  resource.LabelAnswer
 	asked   []string
+	named   []string
 }
 
-func (h *heldResources) ReadShown(_ context.Context, plugin, connection, key string, tests []resource.LabelTest) (resource.ShownAnswers, error) {
+func (h *heldResources) ReadShown(_ context.Context, plugin, connection, key string, tests []resource.LabelTest, facts []string) (resource.ShownAnswers, error) {
 	h.asked = append(h.asked, plugin+" "+connection+" "+key)
+	h.named = append(h.named, facts...)
 	answers := h.answers
 	for range tests {
 		answers.Labels = append(answers.Labels, h.labels)
@@ -140,4 +142,51 @@ func TestTheQuestionsNameAndTypeAreTheHostsOwn(t *testing.T) {
 	pm.resources = held("v2/widgets")
 	_, ok = pm.ResolveExtensionCommand(t.Context(), request)
 	require.False(t, ok, "a type that the offer does not test")
+}
+
+// A command whose offer names a set of facts is held to the facts the host reads, to the set's types and to the plugin
+// that the set is of.
+func TestACommandWithFactsOfATypeIsHeldToWhatTheHostReads(t *testing.T) {
+	entry, ok := extplace.Lookup("resource-item")
+	require.True(t, ok)
+	uid := "uid-1"
+	for name, c := range map[string]struct {
+		owner, types, typ, said string
+		facts                   map[string]any
+		resolves                bool
+	}{
+		"the host reads what the window said": {owner: "owner", types: "v1/*", typ: "v1/widgets", said: `"Running"`, facts: map[string]any{"phase": "Running"}, resolves: true},
+		"the fact is another one now":         {owner: "owner", types: "v1/*", typ: "v1/widgets", said: `"Running"`, facts: map[string]any{"phase": "Failed"}},
+		"the object has no such fact":         {owner: "owner", types: "v1/*", typ: "v1/widgets", said: `"Running"`},
+		"a type that the set is not of":       {owner: "owner", types: "v2/*", typ: "v1/widgets", said: `"Running"`, facts: map[string]any{"phase": "Running"}},
+		"a set of another plugin":             {owner: "other", types: "v1/*", typ: "v1/widgets", said: `"Running"`, facts: map[string]any{"phase": "Running"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pm, request, _ := hostCommandPlugin(t, entry, func(offer map[string]any) {
+				offer["requests"] = []string{"id", "phase"}
+				offer["facts"] = map[string]any{
+					"protocol": c.owner + "/widget-facts@1", "types": []any{map[string]any{"provider": "acme", "type": c.types}},
+					"fields": map[string]any{"phase": "string"},
+				}
+			}, map[string]any{"field": "phase", "equals": "Running"})
+			request.Input = map[string]json.RawMessage{"id": json.RawMessage(`"w1"`), "phase": json.RawMessage(c.said)}
+			request.Target = actions.CommandTarget{
+				Subject: "owner", ScopeKey: uid, Connection: "west", Label: "Wheel",
+				Resource: &actions.CommandResource{Plugin: "owner", Key: "the key"},
+			}
+			held := &heldResources{labels: resource.LabelYes, answers: resource.ShownAnswers{Resource: &resource.ShownResource{
+				Reference: resourcev2.ResourceReference{
+					Address:     resourcev2.ResourceAddress{Provider: "acme", Authority: "a1", Type: c.typ, ID: "w1"},
+					Incarnation: &uid,
+				},
+				Name: "Wheel", Scope: []string{}, Version: "v1", Facts: c.facts,
+			}}}
+			pm.resources = held
+			_, resolved := pm.ResolveExtensionCommand(t.Context(), request)
+			require.Equal(t, c.resolves, resolved)
+			if c.resolves {
+				require.Equal(t, []string{"phase"}, held.named, "only the named facts of the set are asked")
+			}
+		})
+	}
 }

@@ -14,7 +14,7 @@ const (
 var Checks = settings.Category{
 	ID:          "checks",
 	Label:       "Checks",
-	Description: "What the app looks for in your connections",
+	Description: "",
 	Icon:        "LuListChecks",
 	Parent:      pageGeneral,
 	Order:       orderChecks,

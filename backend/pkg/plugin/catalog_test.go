@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
@@ -794,4 +797,92 @@ func TestOnlyTheMainWindowTakesTheUnreadSetups(t *testing.T) {
 	require.Empty(t, wrapper.TakeUnreadSetups(context.Background()))
 	require.Zero(t, asked, "another caller takes nothing from the main window")
 	require.Len(t, wrapper.TakeUnreadSetups(context.WithValue(context.Background(), mainKey{}, true)), 1)
+}
+
+// Its script can stay in a window that has not reloaded, so turning such a plugin off is itself the sight of it.
+func TestAPluginOfWindowCodeAloneIsRememberedWhenItIsTurnedOff(t *testing.T) {
+	pm := newTestManager(t)
+	pm.recordsMu.Lock()
+	pm.records["script"] = &plugintypes.PluginRecord{ID: "script", Enabled: true, Metadata: config.PluginMeta{ID: "script", Name: "Script", Version: "1.0.0", Capabilities: []string{"ui"}}}
+	pm.recordsMu.Unlock()
+	_, err := pm.SetPluginEnabled("script", false)
+	require.NoError(t, err)
+	require.True(t, pm.HasUnbackedUI())
+}
+
+// An enable that finishes while a disable waits for its turn is seen by it.
+func TestATurnOffThatWaitedForATurnOnStillRemembersIt(t *testing.T) {
+	pm := newTestManager(t)
+	record := &plugintypes.PluginRecord{ID: "script", Enabled: false, Metadata: config.PluginMeta{ID: "script", Name: "Script", Version: "1.0.0", Capabilities: []string{"ui"}}}
+	pm.recordsMu.Lock()
+	pm.records["script"] = record
+	pm.recordsMu.Unlock()
+	turning := pm.installOpsLock("script")
+	turning.Lock()
+	done := make(chan error, 1)
+	go func() {
+		_, err := pm.SetPluginEnabled("script", false)
+		done <- err
+	}()
+	for range 1000 {
+		runtime.Gosched()
+	}
+	pm.recordsMu.Lock()
+	enabled := *record
+	enabled.Enabled = true
+	pm.records["script"] = &enabled
+	pm.recordsMu.Unlock()
+	turning.Unlock()
+	require.NoError(t, <-done)
+	require.True(t, pm.HasUnbackedUI())
+}
+
+// The window loads a plugin whose manifest lists no capability, so its script is there as much as one that declares a UI.
+func TestAPluginThatDeclaresNothingCountsAsCodeInTheWindow(t *testing.T) {
+	for _, tc := range []struct {
+		capabilities []string
+		unbacked     bool
+	}{{nil, true}, {[]string{}, true}, {[]string{"ui"}, true}, {[]string{"resource"}, false}, {[]string{"resource", "ui"}, false}} {
+		pm := newTestManager(t)
+		pm.recordsMu.Lock()
+		pm.records["script"] = &plugintypes.PluginRecord{ID: "script", Enabled: true, Metadata: config.PluginMeta{ID: "script", Name: "Script", Version: "1.0.0", Capabilities: tc.capabilities}}
+		pm.recordsMu.Unlock()
+		require.Equal(t, tc.unbacked, pm.HasUnbackedUI(), "%v", tc.capabilities)
+		require.Equal(t, tc.unbacked || len(tc.capabilities) == 2, ShowsPages(pm, "script"), "%v", tc.capabilities)
+	}
+}
+
+// hearing calls what a window would do when it hears an event: it reads the plugin there and then.
+type hearing func(event string)
+
+func (h hearing) Emit(event string, _ ...any) { h(event) }
+
+// A window reads the plugins when it hears of one that stops. It is told before the stop, so what it reads must already say that the plugin is switched off.
+func TestAPluginThatIsBeingSwitchedOffReadsAsOffWhileItStillRuns(t *testing.T) {
+	pm := catalogManager(t, []CatalogEntry{{
+		Metadata: config.PluginMeta{ID: "native", Version: "1.0.0", Capabilities: []string{"resource"}},
+		NewBackend: func(context.Context) (plugintypes.PluginBackend, error) {
+			return plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Shutdown: func() error { return nil }}), nil
+		},
+	}})
+	require.NoError(t, pm.Initialize(context.Background()))
+	_, err := pm.LoadPlugin("native", nil)
+	require.NoError(t, err)
+
+	var heard []string
+	pm.emitter = hearing(func(event string) {
+		if event == EventUnloaded || event == EventStateChange {
+			info, readErr := pm.GetPlugin("native")
+			require.NoError(t, readErr)
+			heard = append(heard, fmt.Sprintf("%s: %s, enabled %t", event, info.Phase, info.Enabled))
+		}
+	})
+	_, err = pm.SetPluginEnabled("native", false)
+	require.NoError(t, err)
+	require.NotEmpty(t, heard)
+	t.Log(strings.Join(heard, "\n"))
+	require.Equal(t, "plugin/unloaded: Running, enabled false", heard[0])
+	for _, each := range heard {
+		require.Contains(t, each, "enabled false")
+	}
 }

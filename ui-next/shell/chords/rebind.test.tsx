@@ -39,11 +39,14 @@ function runnerOf() {
     runAction: vi.fn<ActionRunner['runAction']>().mockResolvedValue(undefined),
     runBulk: vi.fn<ActionRunner['runBulk']>(),
     runDelete: vi.fn<ActionRunner['runDelete']>(),
+    askPage: vi.fn<ActionRunner['askPage']>(),
     subscribe: () => () => undefined,
     getSnapshot: () => null,
     getPending: () => undefined,
     pending: () => false,
     busy: () => false,
+    front: () => false,
+    raise: () => false,
     dispose: () => undefined,
   } satisfies ActionRunner;
 }

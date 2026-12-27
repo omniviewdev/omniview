@@ -76,17 +76,18 @@ func (c *Coordinator) PreviewFix(ctx context.Context, f Finding, fixID string) (
 	if call == nil {
 		return Previewed{Offer: offer}, nil //nolint:exhaustruct // Nothing was previewed.
 	}
-	preview, _, err := c.actions.Preview(ctx, f.Plugin, call.request)
+	preview, _, err := c.actions.Preview(actions.ForFix(ctx), f.Plugin, call.request)
 	if err != nil {
 		return Previewed{}, err
 	}
-	// Without a revision the write could land on another object than the one that was previewed.
-	if preview.Revision == "" {
+	// Without a revision the write could land on another object than the one that was previewed. A preview that is blocked
+	// is shown all the same: nothing is applied from it, and its blockers say why, as of a right that is missing.
+	if preview.Revision == "" && len(preview.Blockers) == 0 {
 		offer.Hash, offer.Reason = "", ReasonUnpinned
 		return Previewed{Offer: offer}, nil //nolint:exhaustruct // What was previewed is not shown.
 	}
 	preview.Revision = ""
-	return Previewed{Offer: offer, Preview: preview}, nil
+	return Previewed{Offer: offer, Preview: preview, Projection: c.project(ctx, f, preview)}, nil
 }
 
 func (c *Coordinator) underWay(f Finding) bool {
@@ -191,9 +192,17 @@ func build(f Finding, judged checks.Judgement, declared *check.Fix, listed listi
 	var undoParams json.RawMessage
 	undoer, cannot := rollbackAction(f, declared, listed)
 	if undoer != nil && made.Rollback != nil {
-		if undoParams, _, reason = readParams(made.Rollback); reason != "" {
+		var undoValue map[string]any
+		if undoParams, undoValue, reason = readParams(made.Rollback); reason != "" {
 			return refuse(reason)
 		}
+		// A rollback is promised only of params that the action would be sent.
+		if _, unsent := resourcev2.ValueFromNative(undoValue); unsent != nil || !fits(undoParams, undoer.ParamsSchema) {
+			undoParams, cannot = nil, "does not take what the check gives it"
+		}
+	}
+	if cannot != "" {
+		offer.Rollback, offer.RollbackReason = RollbackUnavailable, noRunNote+cannot+"."
 	}
 	used := []sdkaction.Descriptor{*descriptor}
 	undoes := ""
@@ -208,7 +217,7 @@ func build(f Finding, judged checks.Judgement, declared *check.Fix, listed listi
 	}
 	var undone *undo
 	if undoParams != nil {
-		undone = &undo{action: undoes, params: undoParams, hash: offer.Hash, wrote: nil, failed: false}
+		undone = &undo{action: undoes, params: undoParams, hash: offer.Hash, was: nil, wrote: nil, short: false, unanswered: false}
 	}
 	return offer, &call{
 		listed: listing{actions: used, failed: false},
@@ -378,7 +387,8 @@ func readParams(raw json.RawMessage) (json.RawMessage, map[string]any, Reason) {
 		return nil, nil, reason
 	}
 	encoded, err := json.Marshal(value)
-	if err != nil {
+	// This text is what is kept and sent, and it can be longer than the one that was bound.
+	if err != nil || len(encoded) > maxParamsBytes {
 		return nil, nil, ReasonParams
 	}
 	if agentout.Redact(string(encoded)) != string(encoded) {

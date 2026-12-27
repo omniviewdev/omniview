@@ -783,7 +783,7 @@ describe('with no plugin to show', () => {
   it('leads to the first plugin when the list is empty', async () => {
     const { user } = mount([], { inventory: 'ready' });
 
-    expect(await screen.findByText('No plugins yet')).toBeInTheDocument();
+    expect(await screen.findByText('Add a plugin')).toBeInTheDocument();
     expect(tabs()).toHaveLength(0);
     await act(async () => user.click(screen.getByRole('button', { name: 'Browse plugins' })));
 

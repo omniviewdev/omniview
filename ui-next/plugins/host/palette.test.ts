@@ -1,3 +1,4 @@
+import type { PageLayoutStore } from '../../page/columnLayout';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { isIconName } from '@omniviewdev/kit';
@@ -167,6 +168,7 @@ type Setup = {
   readonly platform?: 'mac' | 'other';
   readonly panel?: PanelStore;
   readonly onCloseWindow?: () => void;
+  readonly onQuit?: () => void;
   /** Where each plugin was last shown, as the host remembers it: what a page of a plugin that is not on screen opens at. */
   readonly remembered?: (plugin: string) => Route | undefined;
   /** Replaces what the palette is given as the tab store: a test that needs an answer the real one cannot give. */
@@ -189,6 +191,8 @@ type Setup = {
   readonly terminalPanes?: boolean;
   /** Present, the palette offers the command that shows and hides the extension slots. */
   readonly slots?: HostPaletteDeps['slots'];
+  /** Present, the palette offers the layouts of pages. */
+  readonly pageLayouts?: PageLayoutStore;
   readonly filterButton?: HostPaletteDeps['filterButton'];
   readonly actions?: HostPaletteDeps['actions'];
   readonly bindings?: HostPaletteDeps['bindings'];
@@ -237,7 +241,7 @@ function build(setup: Setup = {}): World {
     },
   });
   const watched = watching(setup.tabs === undefined ? tabs : setup.tabs(tabs));
-  const palette = createHostPalette({ tabs: watched.store, plugins, contributions, nodes, frames, names: setup.names, panel: setup.panel, platform: setup.platform ?? 'mac', onCloseWindow: setup.onCloseWindow, remembered: setup.remembered, report: setup.report, panelHosts: setup.panelHosts, terminalScreenReader: setup.terminalScreenReader, terminalAccessibleView: setup.terminalAccessibleView, terminalPanes: setup.terminalPanes, openSettings: setup.openSettings, updates: setup.updates, openReport: setup.openReport, filterButton: setup.filterButton, newTerminal: setup.newTerminal, slots: setup.slots, actions: setup.actions, bindings: setup.bindings });
+  const palette = createHostPalette({ tabs: watched.store, plugins, contributions, nodes, frames, names: setup.names, panel: setup.panel, platform: setup.platform ?? 'mac', onCloseWindow: setup.onCloseWindow, onQuit: setup.onQuit, remembered: setup.remembered, report: setup.report, panelHosts: setup.panelHosts, terminalScreenReader: setup.terminalScreenReader, terminalAccessibleView: setup.terminalAccessibleView, terminalPanes: setup.terminalPanes, pageLayouts: setup.pageLayouts, openSettings: setup.openSettings, updates: setup.updates, openReport: setup.openReport, filterButton: setup.filterButton, newTerminal: setup.newTerminal, slots: setup.slots, actions: setup.actions, bindings: setup.bindings });
   return {
     palette,
     store: palette.store,
@@ -561,6 +565,39 @@ describe('foreground actions in the Commands source', () => {
     }
   });
 
+  it('closes at another pick while the host\'s question is open, and says nothing: the question is what the press is for', async () => {
+    const w = fixture();
+    try {
+      await Promise.resolve();
+      // The runtime's call, which the window cancels when it ends.
+      // oxlint-disable-next-line typescript/promise-function-async -- The call retains its own cancel method.
+      startPaletteAction.mockImplementation((_request: unknown, _observe: unknown, approval: { readonly ask: (question: Record<string, unknown>) => Promise<boolean> }) => Object.assign(
+        approval.ask({ id: 'q-1', title: 'Review alpha?', label: 'Review' }).then(() => ({ id: 'admitted' })),
+        { cancel: () => undefined },
+      ));
+      w.store.activate(w.pick().id);
+      await vi.advanceTimersByTimeAsync(0);
+      const form = w.runner.getSnapshot();
+      if (form?.kind !== 'parameters') {
+        throw new Error('Missing parameter form');
+      }
+
+      form.submit({ kind: 'map', value: { note: { kind: 'string', value: 'n' } } });
+      await vi.waitFor(() => {
+        expect(w.runner.getSnapshot()).toMatchObject({ kind: 'question' });
+      });
+      const open = w.runner.getSnapshot();
+      w.store.open({ kind: 'commands' });
+      w.store.setQuery('Preview focused item');
+      expect(w.store.activate(w.pick('Preview focused item').id)).toMatchObject({ status: 'ran', outcome: 'done' });
+      expect(w.store.getSnapshot()).toMatchObject({ open: false });
+      expect(w.runner.getSnapshot()).toBe(open);
+    } finally {
+      startPaletteAction.mockReset();
+      w.dispose();
+    }
+  });
+
   it('rechecks focus before accepting an old pick and before submitting parameters', async () => {
     const w = fixture();
     try {
@@ -596,7 +633,7 @@ it('drops retained host rows when their plugin leaves, even if it declared no se
   const detach = w.palette.attach();
   try {
     w.store.registerProvider({
-      id: 'host:delayed', plugin: 'host', section: { id: 'delayed', title: 'Delayed' },
+      id: 'host:delayed', plugin: 'host', local: true, section: { id: 'delayed', title: 'Delayed' },
       supports: (_scope, query) => query === 'pending',
       search: async () => Promise.withResolvers<never>().promise,
     });
@@ -1694,6 +1731,28 @@ describe('the commands', () => {
       ['Close tab', 'Ctrl+W'],
       ['Toggle panel', 'Ctrl+J'],
     ]);
+  });
+
+  it('offers Quit where there is no application menu: the app\'s own window on Windows and Linux, not a Mac', () => {
+    const quit = vi.fn();
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32');
+    const windows = build({ platform: 'other', onCloseWindow: vi.fn(), onQuit: quit });
+    windows.store.open({ kind: 'commands' });
+    windows.store.setQuery('quit');
+    expect(rowsOf(windows, 'commands').map((row) => [row.title.text, row.shortcut])).toEqual([['Quit', undefined]]);
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Linux x86_64');
+    const w = build({ platform: 'other', onCloseWindow: vi.fn(), onQuit: quit });
+    w.store.open({ kind: 'commands' });
+    w.store.setQuery('quit');
+    expect(rowsOf(w, 'commands').map((row) => [row.title.text, row.shortcut])).toEqual([['Quit', 'Ctrl+Q']]);
+    expect(titlesOf(w, 'commands')).toEqual(['Quit']);
+    expect(w.store.activate(rowsOf(w, 'commands')[0].id)).toMatchObject({ status: 'ran', outcome: 'done' });
+    expect(quit).toHaveBeenCalledOnce();
+
+    const mac = build({ platform: 'mac', onCloseWindow: vi.fn(), onQuit: quit });
+    mac.store.open({ kind: 'commands' });
+    mac.store.setQuery('quit');
+    expectNoResults(mac, 'quit');
   });
 
   it('says the chords the shell binds with Control Option where the window is a browser tab and not the app\'s own, because a browser keeps Command and Control W and J for itself', () => {
@@ -3135,5 +3194,35 @@ describe('the update commands', () => {
     await vi.waitFor(() => {
       expect(request).toHaveBeenCalledExactlyOnceWith({ restart: true });
     });
+  });
+});
+
+describe('the layouts of pages', () => {
+  const offered = (w: World) => w.palette.commands().filter(({ id }) => id.startsWith('host.layout.'));
+
+  it('offers one command for each layout that is not on, and choosing it keeps the layout', () => {
+    let stored: string | undefined;
+    const pageLayouts: PageLayoutStore = {
+      subscribe: () => () => undefined,
+      waiting: () => false,
+      unreadable: () => false,
+      snapshot: () => ({ layout: stored, writable: true }),
+      write: (_page, layout) => {
+        stored = layout;
+      },
+    };
+    const w = build({ pageLayouts });
+    // Data sources has its own: the stored word is none of its layouts, so it stays on its default.
+    const sources = { id: 'host.layout.host/data-sources.workbench', title: 'Data sources: show as Workbench' };
+    expect(offered(w)).toEqual([{ id: 'host.layout.host/relationships.graph', title: 'Relationships: show as Graph' }, sources]);
+    void w.palette.run({ id: 'host.layout.host/relationships.graph' });
+    expect(stored).toBe('graph');
+    expect(offered(w)).toEqual([{ id: 'host.layout.host/relationships.list', title: 'Relationships: show as List' }, sources]);
+  });
+
+  it('offers none while the choice cannot be kept, and none in a window with no store', () => {
+    const pageLayouts: PageLayoutStore = { subscribe: () => () => undefined, waiting: () => true, unreadable: () => false, snapshot: () => ({ layout: undefined, writable: false }), write: () => undefined };
+    expect(offered(build({ pageLayouts }))).toEqual([]);
+    expect(offered(build())).toEqual([]);
   });
 });

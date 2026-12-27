@@ -3,14 +3,19 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useContext } from 'react';
 import { LinkProvider, type Cell, type LinkHandler } from '@omniviewdev/kit';
 import type { DetailPageDefinition, DetailSection, DetailSource, DetailTableColumn, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
 import { DetailFocus } from '../plugins/host/DetailFocus';
 import { createLinkHandler } from '../plugins/host/links';
 import type { TabsStore } from '../shell';
 import { StagedPageContext } from '../shell/tabs/settle';
+import { CoveredChecks } from './coveredChecks';
 import { DetailPage } from './DetailPage';
+// The chunks a page loads late are loaded with the file, so that their load is not on a test's clock.
+import './RowNote';
 import { forgetRefusals } from './sectionCells';
+import { UNSHOWN_TAGS } from './sectionClip';
 import { SECTION_LIMITS } from './sectionLimits';
 
 // jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view, and it has no canvas to measure text on.
@@ -308,6 +313,30 @@ describe('admission is complete and inert', () => {
   });
 });
 
+describe('rows whose ids have one long beginning', () => {
+  // A history key names the provider, the authority and the type before the object's own name: siblings differ only past 128 units.
+  const key = '["omniview.address.v1","plant","local:0b9c1f6e-2f4a-4f0e-9a57-5d1d1c0a7b11","plant/lathes",[["bay","the-north-bay-of-hall-two"]],';
+  const list = (names: readonly string[], note?: string): DetailSection => ({
+    id: 'used', kind: 'list', title: 'Used by',
+    rows: [...(note === undefined ? [] : [{ id: 'incomplete', title: text(note) }]), ...names.map((name) => ({ id: `${key}"${name}"]`, title: text(name) }))],
+  });
+  const titles = () => within(section('used')).getAllByRole('listitem').map((row) => row.textContent);
+
+  it('shows the rows of the newer answer and none of the older', () => {
+    const many = ['lathe-1', 'lathe-2', 'press-1', 'press-2', 'press-3', 'press-4', 'press-5', 'saw-1'];
+    const few = ['lathe-1', 'saw-1'];
+    // A first, partial answer leads with a note that the whole one does not have, so no row keeps its place.
+    const { rerender } = render(page([list(many, 'More may use this')]));
+    expect(titles()).toEqual(['More may use this', ...many]);
+
+    rerender(page([list(few)]));
+    expect(titles()).toEqual(few);
+
+    rerender(page([list(many)]));
+    expect(titles()).toEqual(many);
+  });
+});
+
 describe('a long text', () => {
   const image = `registry.example.io/orders/orders-api@sha256:${'0123456789abcdef'.repeat(4)}`;
 
@@ -343,6 +372,40 @@ describe('a long text', () => {
     expect(section('cells').querySelector(`[data-ov-full="${clipped}"]`)).not.toBeNull();
     expect(screen.queryByRole('img', { name: /^No / })).toBeNull();
     expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  it('opens the whole words of a list row that has a note, keeps the row one line, and copies them', async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const note = `${'the valve does not answer. '.repeat(40)}end`;
+    const listed: DetailSection = {
+      id: 'conditions', kind: 'list', title: 'Conditions',
+      rows: [{ id: 'one', lead: { kind: 'status', label: 'Settled', role: 'attention' }, title: { kind: 'text', text: 'False \u00b7 Stuck' }, meta: { kind: 'age', at: Date.parse('2026-11-17T02:09:00Z') }, tip: note, note }],
+    };
+    render(page([listed]));
+
+    const row = within(section('conditions')).getByRole('button', { name: /Settled/ });
+    expect(section('conditions').querySelector('[data-ov-part="detail"]')).toBeNull();
+    fireEvent.click(row);
+    // jsdom's own style sheet hides an element with `popover`, open or not, so the card is found by what it is and not by its role.
+    const card = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Settled"]')!;
+    // The card is its own chunk: wait for it, however long a busy machine takes to load it.
+    await vi.waitFor(() => {
+      expect(card.querySelector('[data-ov-selectable]')).toHaveTextContent(note);
+    });
+    const button = () => card.querySelector<HTMLButtonElement>('button')!;
+    expect(button()).toHaveTextContent('Copy');
+    fireEvent.click(button());
+    await vi.waitFor(() => {
+      expect(button()).toHaveTextContent('Copied');
+    });
+    expect(writeText).toHaveBeenCalledWith(`Settled\nFalse \u00b7 Stuck\n2026-11-17T02:09:00.000Z\n${note}`);
+  });
+
+  it('draws the short words of a list heading after its count', () => {
+    const listed: DetailSection = { id: 'conditions', kind: 'list', title: 'Conditions', count: 6, meta: '2 not OK', rows: [{ id: 'one', title: { kind: 'text', text: 'Ready' } }] };
+    render(page([listed]));
+    expect(section('conditions').querySelector('[data-ov-part="meta"]')).toHaveTextContent('2 not OK');
   });
 
   it('keeps the status and its word when only its tip is over the limit, and clips the tip', () => {
@@ -987,6 +1050,8 @@ describe('the charts of an Overview (kit wave B)', () => {
     // A refresh gives the section anew.
     rerender(page([details, { ...withAction, series: trend.series.map((one) => ({ ...one, points: [...one.points] })) }, other]));
     expect(card().getByRole('radio', { name: 'Table' })).toBeChecked();
+    // A command may come with the rows of its section: at the lane's own size the heading does not grow under it.
+    expect(card().getByRole('button', { name: 'Open metrics' })).toHaveAttribute('data-ov-size', 'row');
     fireEvent.click(card().getByRole('button', { name: 'Open metrics' }));
     expect(onSelect).toHaveBeenCalledOnce();
   });
@@ -1039,6 +1104,56 @@ describe('the charts of an Overview (kit wave B)', () => {
       fireEvent.click(within(section('trend')).getByRole('radio', { name: 'Table' }));
       fireEvent.click(within(section('trend')).getByRole('radio', { name: 'Chart' }));
       expect(reading('trend')).toMatch(/ · Out 2 MB\/s$/);
+    });
+  });
+
+  describe('the events of its charts', () => {
+    const release = { id: 'release', label: 'Release 42', startMs: start + 1_800_000 };
+    const warning = { id: 'warning', label: 'Checks failed', startMs: start + 3_600_000, tone: 'warning' } as const;
+    const other = { ...trend, id: 'other', title: 'Errors' } satisfies DetailSection;
+    const withEvents = (sections: readonly DetailSection[], events: unknown) => {
+      const view = { ...viewOf(sections), tabs: { overview: { kind: 'overview', sections, events } } } as unknown as DetailView;
+      return <DetailPage definition={definition} params={{ name: 'lathe-4' }} source={{ ...sourceOf(sections), view }} />;
+    };
+
+    const event = (id: string, name: RegExp) => within(section(id)).getByRole('button', { name });
+    const lines = (id: string) => section(id).querySelectorAll('[data-ov-part="annotations"] line[data-ov-tone]').length;
+
+    it('draws each on every chart, with its time, and one that is chosen alone on all of them', () => {
+      const cell = vi.fn((row: Bay): Cell => ({ kind: 'text', text: row.name }));
+      const table: DetailSection = { id: 'bays', kind: 'table', title: 'Bays', columns: [{ id: 'name', header: 'Name', cell }], rows: BAYS, getRowKey: (row: Bay) => row.key };
+      const sections = [trend, other, table];
+      const { rerender } = render(withEvents(sections, [release, warning]));
+      expect([lines('trend'), lines('other')]).toEqual([2, 2]);
+      expect(event('trend', /^\d\d:\d\d Release 42$/)).toBeInTheDocument();
+      cell.mockClear();
+
+      fireEvent.click(event('trend', /Release 42$/));
+      expect([lines('trend'), lines('other')]).toEqual([1, 1]);
+      expect(event('other', /Release 42$/)).toHaveAttribute('aria-pressed', 'true');
+      expect(cell).not.toHaveBeenCalled();
+
+      // It is gone, and is not chosen when it is there again.
+      rerender(withEvents(sections, [warning]));
+      expect([lines('trend'), lines('other')]).toEqual([1, 1]);
+      rerender(withEvents(sections, [release, warning]));
+      expect([lines('trend'), lines('other')]).toEqual([2, 2]);
+    });
+
+    it('names them in the table too, and says when some are left out', () => {
+      const many = Array.from({ length: 13 }, (_, index) => ({ ...release, id: String(index), label: `Release ${String(index)}` }));
+      render(withEvents([trend], many));
+      expect(section('trend')).toHaveTextContent('Earlier events not shown');
+      fireEvent.click(within(section('trend')).getByRole('radio', { name: 'Table' }));
+      expect(section('trend')).toHaveTextContent(/\d\d:\d\d Release 12/);
+      expect(section('trend')).not.toHaveTextContent('Release 0');
+    });
+
+    it.each([[undefined], ['release'], [[null, { ...release, startMs: 'noon' }]]])('draws the charts as they are for %j', (events) => {
+      render(withEvents([trend], events));
+      expect(section('trend').querySelector('[data-ov-part="line"]')).not.toBeNull();
+      expect(section('trend').querySelector('[data-ov-part="annotations"]')).toBeNull();
+      expect(screen.queryByRole('alert')).toBeNull();
     });
   });
 
@@ -1217,11 +1332,115 @@ describe('a section whose data is not what its kind says', () => {
     expect(within(section('broken')).getByRole('alert')).toHaveTextContent('This section failed to display.');
   });
 
+  it.each(['main', 'aside'] as const)('draws two sections of one id in the %s column, and takes both away with the data that gave them', (placement) => {
+    const facts = (id: string, title: string): DetailSection => ({ id, kind: 'kv', title, placement, rows: [{ label: 'Bay', cell: { kind: 'text', text: title } }] });
+    const twins = [facts('twin', 'First'), facts('twin', 'Second')];
+    const drawn = () => [...document.querySelectorAll('[data-detail-section="twin"]')].map((card) => within(card as HTMLElement).getByRole('heading').textContent);
+    const { rerender } = render(page([facts('one', 'One'), ...twins]));
+    expect(drawn()).toEqual(['First', 'Second']);
+
+    rerender(page([facts('one', 'One'), facts('two', 'Two'), ...twins]));
+    expect(drawn()).toEqual(['First', 'Second']);
+    rerender(page([facts('one', 'One')]));
+    expect(drawn()).toEqual([]);
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
   it('leaves out what is no section at all, as it leaves out a kind it does not know, and draws the others', () => {
     render(page([details, null, undefined, 7, { id: 'map', kind: 'map', title: 'Map' }, recent] as unknown as readonly DetailSection[]));
 
     expectTheRestStays();
     expect(document.querySelectorAll('[data-detail-section]')).toHaveLength(2);
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('a section of meters', () => {
+  it('draws each amount against what bounds it in the kit meter, in the section card, and is left out without an item', () => {
+    const load: DetailSection = {
+      id: 'load',
+      kind: 'meters',
+      title: 'Load now',
+      items: [{ id: 'mass', label: 'Mass', value: 250, references: [{ role: 'ceiling', name: 'Rating', value: 500 }], format: (amount) => `${String(amount)} kg` }],
+    };
+    render(page([load, { id: 'none', kind: 'meters', title: 'Nothing', items: [] }]));
+
+    expect(within(section('load')).getByRole('group', { name: 'Load now' })).toBeTruthy();
+    expect(within(section('load')).getByRole('img', { name: /^Mass, 250 kg: 50% of rating \(500 kg\)/ })).toBeTruthy();
+    expect(document.querySelector('[data-detail-section="none"]')).toBeNull();
+  });
+});
+
+describe('what a page does when a section comes above what is read', () => {
+  const made = (id: string): DetailSection => ({ id, kind: 'kv', title: id, rows: [{ label: 'Site', cell: text('north') }] });
+  const read = [made('a'), made('b'), made('c')];
+
+  /** Lays the sections out as a browser would: under one another, 100 px each and one named `tall` 300, less what is scrolled. */
+  const layOut = () => vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function box(this: Element) {
+    const region = this.closest('[data-ov-part="view-frame-body"]');
+    const all = [...document.querySelectorAll('[data-detail-section]')];
+    const place = all.indexOf(this);
+    const high = (one: Element) => (one.getAttribute('data-detail-section') === 'tall' ? 300 : 100);
+    const top = place < 0 || region === null ? 0 : all.slice(0, place).reduce((sum, one) => sum + high(one), 0) - region.scrollTop;
+    const found: DOMRect = { top, bottom: top + (place < 0 ? 600 : high(this)), left: 0, right: 0, x: 0, y: top, width: 0, height: 0, toJSON: () => undefined };
+    return found;
+  });
+
+  it('keeps what is read where it is once the person scrolled, and leaves a page at its start', () => {
+    layOut();
+    const view = render(page(read));
+    const region = screen.getByRole('region', { name: 'Widget content' });
+    const scrollTo = (top: number) => {
+      region.scrollTop = top;
+      fireEvent.scroll(region);
+    };
+
+    scrollTo(150);
+    view.rerender(page([made('first'), ...read]));
+    expect(region.scrollTop).toBe(250);
+    view.rerender(page(read));
+    expect(region.scrollTop).toBe(150);
+    // The same sections again move nothing, whatever else changed.
+    view.rerender(page([...read]));
+    expect(region.scrollTop).toBe(150);
+
+    scrollTo(0);
+    view.rerender(page([made('first'), ...read]));
+    expect(region.scrollTop).toBe(0);
+  });
+
+  it('holds what takes most of the view, so that one that comes back above it does not move it', () => {
+    layOut();
+    const sections = [made('a'), made('b'), made('tall')];
+    const view = render(page([made('problem'), ...sections]));
+    const region = screen.getByRole('region', { name: 'Widget content' });
+    region.scrollTop = 250;
+    fireEvent.scroll(region);
+
+    // The problem goes, and a section that stood aside for it comes back above what is read.
+    view.rerender(page([made('a'), made('b'), made('usage'), made('tall')]));
+    expect(region.scrollTop).toBe(250);
+    view.rerender(page([made('a'), made('b'), made('tall')]));
+    expect(region.scrollTop).toBe(150);
+  });
+
+  it('tells the host\'s own sections which checks the page has already said', () => {
+    const Probe = () => <p>covered: {[...useContext(CoveredChecks)].join(' ')}</p>;
+    const said = { ...made('problem'), covers: ['alpha/one', 'alpha/two', 7] } as unknown as DetailSection;
+    const view = render(<DetailPage definition={definition} params={{ name: 'lathe-4' }} source={sourceOf([said, made('a')])} hostSections={<Probe />} />);
+
+    expect(screen.getByText(/covered:/).textContent).toBe('covered: alpha/one alpha/two');
+    view.rerender(<DetailPage definition={definition} params={{ name: 'lathe-4' }} source={sourceOf([made('a')])} hostSections={<Probe />} />);
+    expect(screen.getByText(/covered:/).textContent).toBe('covered: ');
+  });
+});
+
+describe('a list of tags the host cut', () => {
+  it('says under it how many it left out, and no tag says it', () => {
+    const items = [{ key: 'tier', value: 'web' }];
+    UNSHOWN_TAGS.set(items, 9936);
+    render(page([{ id: 'labels', kind: 'tags', title: 'Labels', items }, { id: 'more', kind: 'tags', title: 'More', items: [{ key: 'tier' }] }]));
+    expect(section('labels')).toHaveTextContent('9936 more not shown');
+    expect(section('more')).not.toHaveTextContent('not shown');
   });
 });

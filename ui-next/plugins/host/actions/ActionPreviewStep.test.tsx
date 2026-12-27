@@ -14,6 +14,10 @@ import type { ActionItemV1 } from './types';
 const native = vi.hoisted(() => ({ previewAction: vi.fn(), callHostAction: vi.fn(), startResourceAction: vi.fn(), StreamAction: vi.fn() }));
 vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({ ...await original<Record<string, unknown>>(), ...native }));
 
+// The part that draws a dialog is loaded before the tests: what they time is the dialog, not the loading of the part.
+beforeAll(async () => {
+  await import('./ActionDialog');
+});
 beforeAll(installDialog);
 beforeEach(() => {
   vi.resetAllMocks();
@@ -39,7 +43,7 @@ function setup(descriptor: ActionDescriptor = scale) {
   const store: ActionStore = {
     current: () => true, subscribe: () => () => undefined,
     snapshot: () => 0, items: () => [], retain: () => () => undefined,
-    invalidate: () => undefined, refreshAfterReset: vi.fn(), retryFailedDiscovery: () => undefined,
+    invalidate: () => undefined, reread: () => undefined, refreshAfterReset: vi.fn(), retryFailedDiscovery: () => undefined,
     catalogToken: () => undefined, dispose: () => undefined,
     instanceDescriptors: () => [], typeCatalog: () => ({ state: 'unread', declared: new Map() }), typeLoad: () => undefined, registerBuiltinDelete: () => undefined, readHost: () => undefined, retryHost: () => undefined, hostState: () => 'ready', hostItems: () => [], hostEntry: () => undefined,
     requestAccess: () => () => undefined,
@@ -63,27 +67,29 @@ const answer: ActionPreview = {
 };
 const blocked: ActionPreview = { changes: [], warnings: [], blockers: ['The target is locked.'] };
 
-const button = (dialog: HTMLElement, name: string) => within(dialog).getByRole('button', { name });
+/** The command that runs the action is called by the action. */
+const RUN = /^(Scale|Restart)$/;
+const button = (dialog: HTMLElement, name: string | RegExp) => within(dialog).getByRole('button', { name });
 const disabled = (control: HTMLElement) => control.getAttribute('aria-disabled') === 'true';
 
 it('shows the changes of the exact inputs, then runs those inputs through the confirmation it always had', async () => {
   const { runner, item, user } = setup();
   native.previewAction.mockResolvedValue(answer);
   const dialog = await open(runner, item);
-  await user.type(within(dialog).getByRole('textbox', { name: /replicas/ }), '3');
+  await user.type(within(dialog).getByRole('spinbutton', { name: /Replicas/ }), '3');
   await user.click(button(dialog, 'Preview'));
 
   const result = await within(dialog).findByRole('region', { name: 'Preview' });
   expect(within(result).getByText('/spec/replicas')).toBeVisible();
   expect(within(result).getByText('1')).toBeVisible();
   expect(within(result).getByText('3')).toBeVisible();
-  expect(result).toHaveTextContent('Preview from Fixture Tools: the plugin was asked for a dry run. Omniview cannot verify that nothing changed.');
+  expect(result).toHaveTextContent('Omniview cannot verify that Fixture Tools changed nothing.');
   expect(result).toHaveTextContent('Previewed just now');
   expect(within(result).getByText('Two instances restart.').closest('q')).not.toBeNull();
   expect(native.previewAction).toHaveBeenCalledOnce();
   expect(native.startResourceAction).not.toHaveBeenCalled();
 
-  await user.click(button(dialog, 'Continue'));
+  await user.click(button(dialog, RUN));
   await waitFor(() => {
     expect(native.startResourceAction).toHaveBeenCalledOnce(); 
   });
@@ -98,17 +104,18 @@ it('allows different inputs without a preview but remembers a blocker even after
   const { runner, item, user } = setup();
   native.previewAction.mockResolvedValue(blocked);
   const dialog = await open(runner, item);
-  const field = within(dialog).getByRole('textbox', { name: /replicas/ });
+  const field = within(dialog).getByRole('spinbutton', { name: /Replicas/ });
   await user.type(field, '3');
   await user.click(button(dialog, 'Preview'));
   await within(dialog).findByRole('region', { name: 'Preview' });
-  expect(disabled(button(dialog, 'Continue'))).toBe(true);
+  expect(disabled(button(dialog, RUN))).toBe(true);
 
   await user.type(field, '0');
   expect(within(dialog).queryByRole('region', { name: 'Preview' })).toBeNull();
   expect(within(dialog).queryByText('The target is locked.')).toBeNull();
-  expect(within(dialog).getByText('Not previewed')).toBeVisible();
-  expect(disabled(button(dialog, 'Continue'))).toBe(false);
+  // Nothing is said of a preview that was not asked for: the command beside is the offer.
+  expect(within(dialog).queryByText(/preview/i, { selector: 'p, span:not(button span)' })).toBeNull();
+  expect(disabled(button(dialog, RUN))).toBe(false);
 
   native.previewAction.mockResolvedValue(answer);
   await user.click(button(dialog, 'Preview'));
@@ -117,7 +124,7 @@ it('allows different inputs without a preview but remembers a blocker even after
   const [first, second] = native.previewAction.mock.calls.map(call => JSON.stringify(call[1].input));
   expect(first).not.toBe(second);
   await user.type(field, '{Backspace}{Enter}');
-  expect(disabled(button(dialog, 'Continue'))).toBe(true);
+  expect(disabled(button(dialog, RUN))).toBe(true);
   expect(within(dialog).getByRole('alert')).toHaveTextContent('The target is locked.');
   expect(field).toHaveFocus();
   expect(native.startResourceAction).not.toHaveBeenCalled();
@@ -128,11 +135,11 @@ it('drops an answer that arrives after an edit and never shows it', async () => 
   const pending = Promise.withResolvers<ActionPreview>();
   native.previewAction.mockReturnValue(pending.promise);
   const dialog = await open(runner, item);
-  const field = within(dialog).getByRole('textbox', { name: /replicas/ });
+  const field = within(dialog).getByRole('spinbutton', { name: /Replicas/ });
   await user.type(field, '3');
   await user.click(button(dialog, 'Preview'));
   const signal: AbortSignal = native.previewAction.mock.calls[0][2];
-  expect(disabled(button(dialog, 'Continue'))).toBe(true);
+  expect(disabled(button(dialog, RUN))).toBe(true);
 
   await user.type(field, '0');
   expect(signal.aborted).toBe(true);
@@ -141,17 +148,17 @@ it('drops an answer that arrives after an edit and never shows it', async () => 
   });
   expect(within(dialog).queryByRole('region', { name: 'Preview' })).toBeNull();
   expect(within(dialog).queryByText('/spec/replicas')).toBeNull();
-  expect(disabled(button(dialog, 'Continue'))).toBe(false);
+  expect(disabled(button(dialog, RUN))).toBe(false);
 });
 
 it('does not continue while a preview is running, from the button or from Enter in a field', async () => {
   const { runner, item, user } = setup();
   native.previewAction.mockReturnValue(new Promise(() => undefined));
   const dialog = await open(runner, item);
-  const field = within(dialog).getByRole('textbox', { name: /replicas/ });
+  const field = within(dialog).getByRole('spinbutton', { name: /Replicas/ });
   await user.type(field, '3');
   await user.click(button(dialog, 'Preview'));
-  await user.click(button(dialog, 'Continue'));
+  await user.click(button(dialog, RUN));
   await user.type(field, '{Enter}');
   expect(native.startResourceAction).not.toHaveBeenCalled();
   expect(screen.getByRole('dialog', { name: 'Scale' })).toBeVisible();
@@ -161,15 +168,15 @@ it('says a blocker, disables Continue with its text, and never continues from En
   const { runner, item, user } = setup();
   native.previewAction.mockResolvedValue(blocked);
   const dialog = await open(runner, item);
-  const field = within(dialog).getByRole('textbox', { name: /replicas/ });
+  const field = within(dialog).getByRole('spinbutton', { name: /Replicas/ });
   await user.type(field, '3');
   await user.click(button(dialog, 'Preview'));
   const result = await within(dialog).findByRole('region', { name: 'Preview' });
   expect(within(result).getByText('The target is locked.').closest('q')).not.toBeNull();
-  expect(disabled(button(dialog, 'Continue'))).toBe(true);
-  expect(button(dialog, 'Continue')).toHaveAccessibleDescription('Plugin blocker: “The target is locked.”');
+  expect(disabled(button(dialog, RUN))).toBe(true);
+  expect(button(dialog, RUN)).toHaveAccessibleDescription('Plugin blocker: “The target is locked.”');
   await user.type(field, '{Enter}');
-  await user.click(button(dialog, 'Continue'));
+  await user.click(button(dialog, RUN));
   expect(native.startResourceAction).not.toHaveBeenCalled();
 });
 
@@ -181,21 +188,21 @@ it.each([
   const { runner, item, user } = setup();
   native.previewAction.mockRejectedValue(failure);
   const dialog = await open(runner, item);
-  await user.type(within(dialog).getByRole('textbox', { name: /replicas/ }), '3');
+  await user.type(within(dialog).getByRole('spinbutton', { name: /Replicas/ }), '3');
   await user.click(button(dialog, 'Preview'));
   expect(await within(dialog).findByRole('alert')).toHaveTextContent(sentence);
   expect(within(dialog).queryByText(/private/)).toBeNull();
-  expect(disabled(button(dialog, 'Continue'))).toBe(true);
-  await user.click(button(dialog, 'Continue'));
+  expect(disabled(button(dialog, RUN))).toBe(true);
+  await user.click(button(dialog, RUN));
   expect(native.startResourceAction).not.toHaveBeenCalled();
 
   // A new input is a new question. Returning to the same canonical integer restores the refusal.
-  const field = within(dialog).getByRole('textbox', { name: /replicas/ });
+  const field = within(dialog).getByRole('spinbutton', { name: /Replicas/ });
   await user.type(field, '1');
   expect(within(dialog).queryByRole('alert')).toBeNull();
-  expect(disabled(button(dialog, 'Continue'))).toBe(false);
+  expect(disabled(button(dialog, RUN))).toBe(false);
   await user.type(field, '{Backspace} {Enter}');
-  expect(disabled(button(dialog, 'Continue'))).toBe(true);
+  expect(disabled(button(dialog, RUN))).toBe(true);
   expect(within(dialog).getByRole('alert')).toHaveTextContent(sentence);
   expect(native.startResourceAction).not.toHaveBeenCalled();
 });
@@ -208,25 +215,25 @@ it.each([
   const { runner, item, user } = setup();
   native.previewAction.mockRejectedValue(failure);
   const dialog = await open(runner, item);
-  const field = within(dialog).getByRole('textbox', { name: /replicas/ });
+  const field = within(dialog).getByRole('spinbutton', { name: /Replicas/ });
   await user.type(field, '3');
   await user.click(button(dialog, 'Preview'));
   expect(within(dialog).getByRole('alert')).toHaveTextContent('The preview\'s outcome is unknown. Check the target before trying again.');
   expect(within(dialog).queryByRole('button', { name: 'Preview' })).toBeNull();
-  expect(disabled(button(dialog, 'Continue'))).toBe(true);
+  expect(disabled(button(dialog, RUN))).toBe(true);
   await user.type(field, '{Enter}');
   expect(native.startResourceAction).not.toHaveBeenCalled();
   await user.type(field, '0');
   expect(button(dialog, 'Preview')).toBeVisible();
-  expect(disabled(button(dialog, 'Continue'))).toBe(false);
+  expect(disabled(button(dialog, RUN))).toBe(false);
 
   await user.type(field, '{Backspace}');
-  expect(disabled(button(dialog, 'Continue'))).toBe(true);
+  expect(disabled(button(dialog, RUN))).toBe(true);
   expect(within(dialog).getByRole('alert')).toHaveTextContent('The preview\'s outcome is unknown. Check the target before trying again.');
   expect(within(dialog).queryByRole('button', { name: 'Preview' })).toBeNull();
   expect(field).toHaveFocus();
   await user.keyboard('{Enter}');
-  await user.click(button(dialog, 'Continue'));
+  await user.click(button(dialog, RUN));
   expect(native.startResourceAction).not.toHaveBeenCalled();
 });
 
@@ -236,8 +243,8 @@ it('does not offer to write when an explicit preview is unsupported', async () =
   const dialog = await open(runner, item, { preview: true });
   expect(within(dialog).getByRole('alert')).toHaveTextContent('This action cannot preview here.');
   expect(within(dialog).getByRole('region', { name: 'Preview' })).toHaveFocus();
-  expect(disabled(button(dialog, 'Continue'))).toBe(true);
-  await user.click(button(dialog, 'Continue'));
+  expect(disabled(button(dialog, RUN))).toBe(true);
+  await user.click(button(dialog, RUN));
   expect(native.startResourceAction).not.toHaveBeenCalled();
 });
 
@@ -247,7 +254,7 @@ it('refreshes the issuing catalog when preview reports a reset', async () => {
   const dialog = await open(runner, item, { preview: true });
   expect(store.refreshAfterReset).toHaveBeenCalledExactlyOnceWith(item);
   expect(within(dialog).getByRole('alert')).toHaveTextContent('The available actions changed.');
-  expect(disabled(button(dialog, 'Continue'))).toBe(true);
+  expect(disabled(button(dialog, RUN))).toBe(true);
 });
 
 it.each(['refused', 'expired'])('rechecks the witness (%s) before sending the preview', async state => {
@@ -261,7 +268,7 @@ it.each(['refused', 'expired'])('rechecks the witness (%s) before sending the pr
   const dialog = await open(runner, item, { preview: true, current: () => current, authorize });
   expect(authorize).toHaveBeenCalledOnce();
   expect(native.previewAction).not.toHaveBeenCalled();
-  expect(disabled(button(dialog, 'Continue'))).toBe(true);
+  expect(disabled(button(dialog, RUN))).toBe(true);
 });
 
 it('has no Preview step for an action that declares no dry run', async () => {
@@ -269,8 +276,8 @@ it('has no Preview step for an action that declares no dry run', async () => {
   const { runner, item, user } = setup(plain);
   const dialog = await open(runner, item);
   expect(within(dialog).queryByRole('button', { name: 'Preview' })).toBeNull();
-  await user.type(within(dialog).getByRole('textbox', { name: /replicas/ }), '3');
-  await user.click(button(dialog, 'Continue'));
+  await user.type(within(dialog).getByRole('spinbutton', { name: /Replicas/ }), '3');
+  await user.click(button(dialog, RUN));
   await waitFor(() => {
     expect(native.startResourceAction).toHaveBeenCalledOnce(); 
   });
@@ -281,13 +288,13 @@ it('drops the step when the host says the plugin cannot preview, and runs the or
   const { runner, item, user } = setup();
   native.previewAction.mockRejectedValue({ code: 'UNSUPPORTED', title: 'Unsupported', message: 'no lane' });
   const dialog = await open(runner, item);
-  await user.type(within(dialog).getByRole('textbox', { name: /replicas/ }), '3');
+  await user.type(within(dialog).getByRole('spinbutton', { name: /Replicas/ }), '3');
   await user.click(button(dialog, 'Preview'));
   await waitFor(() => {
     expect(within(dialog).queryByRole('button', { name: 'Preview' })).toBeNull(); 
   });
-  expect(disabled(button(dialog, 'Continue'))).toBe(false);
-  await user.click(button(dialog, 'Continue'));
+  expect(disabled(button(dialog, RUN))).toBe(false);
+  await user.click(button(dialog, RUN));
   await waitFor(() => {
     expect(native.startResourceAction).toHaveBeenCalledOnce(); 
   });
@@ -297,7 +304,7 @@ it('previews and confirms by keyboard alone', async () => {
   const { runner, item, user } = setup();
   native.previewAction.mockResolvedValue(answer);
   const dialog = await open(runner, item);
-  const field = within(dialog).getByRole('textbox', { name: /replicas/ });
+  const field = within(dialog).getByRole('spinbutton', { name: /Replicas/ });
   await user.type(field, '3');
   await user.tab();
   expect(button(dialog, 'Cancel')).toHaveFocus();
@@ -313,7 +320,7 @@ it('previews and confirms by keyboard alone', async () => {
   expect(button(dialog, 'Cancel')).toHaveFocus();
   await user.tab();
   await user.tab();
-  expect(button(dialog, 'Continue')).toHaveFocus();
+  expect(button(dialog, RUN)).toHaveFocus();
   await user.keyboard(' ');
   await waitFor(() => {
     expect(native.startResourceAction).toHaveBeenCalledOnce(); 
@@ -325,7 +332,7 @@ it('asks nothing when the dialog is closed, and the closed question is aborted',
   const { runner, item, user } = setup();
   native.previewAction.mockReturnValue(new Promise(() => undefined));
   const dialog = await open(runner, item);
-  await user.type(within(dialog).getByRole('textbox', { name: /replicas/ }), '3');
+  await user.type(within(dialog).getByRole('spinbutton', { name: /Replicas/ }), '3');
   await user.click(button(dialog, 'Preview'));
   const signal: AbortSignal = native.previewAction.mock.calls[0][2];
   await user.click(button(dialog, 'Cancel'));
@@ -341,7 +348,7 @@ it('opens an action that takes no parameters in preview mode, previews at once, 
   await within(dialog).findByRole('region', { name: 'Preview' });
   expect(native.previewAction).toHaveBeenCalledOnce();
   expect(native.startResourceAction).not.toHaveBeenCalled();
-  await user.click(button(dialog, 'Continue'));
+  await user.click(button(dialog, RUN));
   await waitFor(() => {
     expect(native.startResourceAction).toHaveBeenCalledOnce(); 
   });
@@ -364,7 +371,7 @@ it('holds Preview back for an incomplete form, and a later Enter in a field stil
   const dialog = await open(runner, item);
   await user.click(button(dialog, 'Preview'));
   expect(native.previewAction).not.toHaveBeenCalled();
-  const field = within(dialog).getByRole('textbox', { name: /replicas/ });
+  const field = within(dialog).getByRole('spinbutton', { name: /Replicas/ });
   expect(field).toHaveAccessibleDescription(/Required/);
   await user.type(field, '3{Enter}');
   await waitFor(() => {
@@ -377,10 +384,10 @@ it('previews and runs the same input: what the form held when each command was p
   const { runner, item, user } = setup();
   native.previewAction.mockResolvedValue(answer);
   const dialog = await open(runner, item);
-  await user.type(within(dialog).getByRole('textbox', { name: /replicas/ }), '18446744073709551615');
+  await user.type(within(dialog).getByRole('spinbutton', { name: /Replicas/ }), '18446744073709551615');
   await user.click(button(dialog, 'Preview'));
   await within(dialog).findByRole('region', { name: 'Preview' });
-  await user.click(button(dialog, 'Continue'));
+  await user.click(button(dialog, RUN));
   await waitFor(() => {
     expect(native.startResourceAction).toHaveBeenCalledOnce(); 
   });

@@ -16,6 +16,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/internal/testexec"
 )
 
 // A fake shell is a script with the name of a shell. It is the shell of the tests of what the host does around a
@@ -45,7 +47,7 @@ func fakeShell(t *testing.T, name string) (string, string) {
 	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, name)
-	require.NoError(t, os.WriteFile(path, []byte(fakeShellScript), 0o700))
+	require.NoError(t, testexec.WriteFile(path, []byte(fakeShellScript), 0o700))
 	return path, filepath.Join(dir, "log")
 }
 

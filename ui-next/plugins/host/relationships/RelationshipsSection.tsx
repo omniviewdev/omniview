@@ -1,16 +1,19 @@
 import { Badge, Button, CellView, Count, ErrorBody, GraphViewToggle, Icon, IconButton, KeyValue, Line, ListRows, menuTrigger, Popover, ResourceRef, SectionCard, Text, type GraphFlowDirection, type GraphView, type KeyValueRow, type ListRow } from '@omniviewdev/kit';
 import type { GraphShowResultV1 } from '@omniviewdev/runtime/ui/v2';
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useGraphBinding } from '@omniviewdev/runtime/api';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { NotLiveMark } from '../../../shell/core/history/NotLive';
+import { RELATIONSHIPS_LAYOUTS } from '../layout/pageLayouts';
+import { usePageLayout } from '../layout/usePageLayout';
 import { useLinkedActions } from './LinkedActions';
-import type { Group, Relationships, Row, RowLink } from './model';
+import { leftOutOf, type Group, type Relationships, type Row, type RowLink } from './model';
 import type { RelationshipsPort } from './port';
-import { useRelationships, type Relisting, type RelationshipGraphData, type RelationshipsRequest } from './read';
+import { useRelationships, type Counting, type Relisting, type RelationshipGraphData, type RelationshipsRequest } from './read';
 import type { Refreshes } from './refreshes';
 import { RelationshipGraph } from './RelationshipGraph';
 import styles from './RelationshipsSection.module.css';
 import { SECTION_ID, TITLE } from './section';
-import { ACTIONS, FAILED, GRAPH, INDEX, LINKS, MARKS, MORE, NOT_READ, NO_PAGE, OUTSIDE, ROW_MARKS, STUBS } from './words';
+import { ACTIONS, FAILED, GRAPH, INDEX, LEFT_OUT, LINKS, MARKS, MORE, NOT_READ, NO_PAGE, ROW_MARKS, STUBS } from './words';
 
 // The Relationships section of a detail page (`host/relationships`): what the object is related to, from the hub, grouped by relationship and by which way it reads from the object, with how many of each. It draws only when it has something to say: an object
 // that is related to nothing, as far as could be read, has no section, and an answer that could not read everything says what it did not read and why, by marks, so that "nothing is related" is never told of a read that could not see. A row is a reference to the resource
@@ -35,14 +38,11 @@ export function RelationshipsSection({ port, request, refreshes, openInGraph }: 
   const { state, live, refresh, relisting } = useRelationships(port, request, refreshes);
   switch (state.kind) {
     case 'loading':
+    case 'waiting':
     case 'missing':
-      return null;
+    // A kind the host has no live relationships for has no section: there is nothing to draw, and a card that says so is one a person reads for nothing.
     case 'outside':
-      return (
-        <SectionCard title={TITLE} pad data-detail-section={SECTION_ID}>
-          <Text as="p" variant="caption" tone="muted">{OUTSIDE}</Text>
-        </SectionCard>
-      );
+      return null;
     case 'failed':
       return (
         <SectionCard title={TITLE} pad data-detail-section={SECTION_ID}>
@@ -54,7 +54,7 @@ export function RelationshipsSection({ port, request, refreshes, openInGraph }: 
         </SectionCard>
       );
     case 'ready':
-      return state.relationships.visible ? <Said port={port} relationships={state.relationships} graph={state.graph} live={live} relisting={relisting} openInGraph={openInGraph} /> : null;
+      return state.relationships.visible ? <Said port={port} refreshes={refreshes} relationships={state.relationships} graph={state.graph} counting={state.counting} live={live} relisting={relisting} openInGraph={openInGraph} /> : null;
   }
 }
 
@@ -163,19 +163,36 @@ function LinkMarks({ row }: { readonly row: Row }) {
   );
 }
 
-type SaidProps = Pick<Props, 'openInGraph' | 'port'> & {
+type SaidProps = Pick<Props, 'openInGraph' | 'port' | 'refreshes'> & {
   readonly relationships: Relationships;
   readonly graph: RelationshipGraphData | undefined;
+  readonly counting: Counting | undefined;
   readonly live: boolean;
   readonly relisting: Relisting;
 };
 
-function Said({ port, relationships, live, graph, relisting, openInGraph }: SaidProps) {
+function Said({ port, refreshes, relationships, live, graph, counting, relisting, openInGraph }: SaidProps) {
   const { groups, count, exact, notRead, notReadAtLeast, stubs } = relationships;
   const linked = useLinkedActions(port, groups);
-  // L and the canvas's reductions ask for the full text alternative, including rows beyond "Show all".
-  const [view, setView] = useState<GraphView | 'expanded'>('list');
+  // Graph or List is the person's, kept for every such section. L and the canvas's reductions ask for the full text alternative, including rows beyond "Show all": that is this section's, and changes nothing that is kept.
+  const { layout, choose } = usePageLayout(RELATIONSHIPS_LAYOUTS);
+  const [expanded, setExpanded] = useState(false);
+  const view = expanded ? 'expanded' : layout;
+  const setView = (next: GraphView) => {
+    setExpanded(false);
+    choose(next);
+  };
+
   const [direction, setDirection] = useState<GraphFlowDirection>();
+  // The graph is withheld for a moment while the answer is paused or read again (the window out of sight, a resynchronisation). Once there was one, the switch stays and the list that stands in for the drawn graph takes its seat, so that the card keeps its size.
+  const [graphed, setGraphed] = useState(false);
+  if (graph !== undefined && !graphed) {
+    setGraphed(true);
+  }
+
+  // Nothing related is nothing to draw, now or in a moment: no switch and no seat is kept for it.
+  const kept = graphed && groups.length > 0;
+
   const actions = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (view === 'expanded') {
@@ -186,23 +203,25 @@ function Said({ port, relationships, live, graph, relisting, openInGraph }: Said
   const controls = (
     <div className={styles.actions} ref={actions}>
       <Marks relationships={relationships} live={live} relisting={relisting} />
-      {graph === undefined && view === 'list' ? null : <GraphViewToggle label={GRAPH.view} view={view === 'graph' ? 'graph' : 'list'} onViewChange={setView} />}
+      {view === undefined || (graph === undefined && !kept && view === 'list') ? null : <GraphViewToggle label={GRAPH.view} view={view === 'graph' ? 'graph' : 'list'} onViewChange={setView} />}
     </div>
   );
+  const lists = groups.map((group) => (
+    <GroupRows key={group.id} group={group} atLeast={!exact} expanded={view === 'expanded'} menu={linked.menu} />
+  ));
   return (
     <SectionCard title={TITLE} count={exact ? count : undefined} actions={controls} data-detail-section={SECTION_ID}>
-      {groups.length === 0 && notRead.length === 0 && stubs.length === 0 ? null : (
+      {view === undefined || (groups.length === 0 && notRead.length === 0 && stubs.length === 0) ? null : (
         <div className={styles.body}>
           {/* The graph is withheld while the answer is paused or being read again, never the relationships: the list stands in, and the choice of the person is kept for when the graph can be drawn. */}
-          {view !== 'graph' || graph === undefined ? groups.map((group) => (
-            <GroupRows key={group.id} group={group} atLeast={!exact} expanded={view === 'expanded'} menu={linked.menu} />
-          )) : (
+          {view !== 'graph' || (graph === undefined && !kept) ? lists : graph === undefined ? <div className={styles.standIn} data-graph-seat="">{lists}</div> : (
             <RelationshipGraph
               data={graph}
+              refreshes={refreshes}
               direction={direction}
               onDirectionChange={setDirection}
               onViewChange={(next) => {
-                setView(next === 'list' ? 'expanded' : next); 
+                setExpanded(next === 'list');
               }}
               openInGraph={openInGraph}
               rowOf={(row) => rowOf(row, linked.menu)}
@@ -221,6 +240,7 @@ function Said({ port, relationships, live, graph, relisting, openInGraph }: Said
               />
             </section>
           )}
+          {counting === undefined ? null : <LeftOutKinds counting={counting} shown={relationships.shown} refreshes={refreshes} />}
           {notRead.length === 0 ? null : (
             <section className={styles.group} aria-label={NOT_READ.title}>
               <Line as="div" gap={8}>
@@ -239,6 +259,37 @@ function Said({ port, relationships, live, graph, relisting, openInGraph }: Said
       )}
       {linked.reader}
     </SectionCard>
+  );
+}
+
+/** The kinds that a bound cut from what is listed, with how many there are of each: the host counts them apart, once the answer says that it was cut. Nothing is said until it has answered. */
+function LeftOutKinds({ counting, shown, refreshes }: { readonly counting: Counting; readonly shown: Relationships['shown']; readonly refreshes: Refreshes }) {
+  const { data, state, refresh } = useGraphBinding(counting.binding);
+  useEffect(() => refreshes.subscribe(() => {
+    void refresh().catch(() => undefined);
+  }), [refreshes, refresh]);
+  if (data === undefined && (state.phase === 'loading' || state.phase === 'idle')) {
+    return null;
+  }
+
+  // While the view is read again it holds the count that it had.
+  const counts = state.phase === 'ready' || state.phase === 'loading' || state.phase === 'idle' ? data?.counts : undefined;
+  const kinds = leftOutOf(shown, counts, counting.names);
+  return (
+    <section className={styles.group} aria-label={LEFT_OUT.title}>
+      <Line as="div" gap={8}>
+        <Text as="h3" variant="title">
+          {LEFT_OUT.title}
+        </Text>
+      </Line>
+      {kinds === undefined ? <Text tone="muted">{LEFT_OUT.unknown}</Text> : (
+        <ListRows
+          label={LEFT_OUT.title}
+          rows={kinds.map((kind): ListRow => ({ id: kind.type, title: kind.name, meta: <Text tone="muted">{LEFT_OUT.of(kind)}</Text> }))}
+        />
+      )}
+      {kinds !== undefined && counts?.total?.atLeast === true ? <Text tone="muted">{LEFT_OUT.more}</Text> : null}
+    </section>
   );
 }
 

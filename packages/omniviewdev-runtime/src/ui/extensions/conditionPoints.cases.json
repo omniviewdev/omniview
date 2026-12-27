@@ -39,6 +39,19 @@
       "type",
       "label",
       "serves"
+    ],
+    "resource-panel": [
+      "type",
+      "label",
+      "serves"
+    ],
+    "connection-panel": [
+      "serves"
+    ],
+    "list-column": [
+      "type",
+      "label",
+      "serves"
     ]
   }
 }

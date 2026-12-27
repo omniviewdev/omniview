@@ -276,6 +276,10 @@ func (h *Hub) askProvider(ctx context.Context, pluginID string, source Source, s
 	}
 	call, cancel := context.WithTimeout(ctx, h.accessDeadline)
 	defer cancel()
+	// The provider checks which catalog the question is about, as it does for a run: without one it refuses every question.
+	if stamp, err := actionCatalogStamp(ctx, source, request.Route); err == nil {
+		call = catalogContext(call, request.Route, stamp.Revision)
+	}
 	// A window that retires ends the call and gives its slot back, though the caller's own context may live on.
 	if caller, known := invocation.FromContext(ctx); known {
 		defer context.AfterFunc(caller.Principal().WindowLifetime(), cancel)()

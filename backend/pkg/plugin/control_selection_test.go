@@ -1,6 +1,8 @@
 package plugin
 
 import (
+	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -45,4 +47,27 @@ func TestControlInstallPreservesManagedSelectionRefusal(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Linking a folder over a plugin that runs replaces it: the person is asked first, and a no leaves it running.
+func TestLinkingOverAPluginAsksBeforeItReplacesIt(t *testing.T) {
+	manager := newTestManager(t)
+	manager.devServerMgr = &transactionDevServers{}
+	source := devSourceFixture(t, uiOnlyYaml)
+	_, err := manager.InstallDevPluginFromPath(source)
+	require.NoError(t, err)
+
+	kept := errors.New("kept")
+	var asked []string
+	manager.SetPrepareReplace(func(_ context.Context, id, verb, do string) (func(), error) {
+		asked = append(asked, verb+" "+do+" "+id)
+		return nil, kept
+	}, nil)
+	_, err = manager.InstallDevPluginFromPath(source)
+
+	require.ErrorIs(t, err, kept)
+	require.Equal(t, []string{"Link plugin link flux"}, asked)
+	plugin, err := manager.GetPlugin("flux")
+	require.NoError(t, err)
+	require.Equal(t, "Running", plugin.Phase)
 }

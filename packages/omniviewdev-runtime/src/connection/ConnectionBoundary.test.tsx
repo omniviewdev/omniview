@@ -215,3 +215,11 @@ describe('ConnectionBoundaryFallback', () => {
     expect(screen.getByRole('button', { name: 'Retry check' })).toBeTruthy();
   });
 });
+
+it('tells the host that a person pressed Connect and continue: only that begins a refused login again', () => {
+  const state = { phase: 'unauthorized' as const, connect: vi.fn(async () => {}), retry: vi.fn(async () => {}), retryByPress: vi.fn(async () => {}) };
+  render(<ConnectionBoundaryFallback state={state} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Connect and continue' }));
+  expect(state.retryByPress).toHaveBeenCalledOnce();
+  expect(state.connect).not.toHaveBeenCalled();
+});

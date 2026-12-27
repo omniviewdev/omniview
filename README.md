@@ -48,6 +48,17 @@ Omniview is a groundbreaking Integrated Development Environment (IDE) tailored s
 - **Kubernetes and Cloud-Native Support**: First-class support for Kubernetes and cloud-native technologies, ensuring that you're equipped for the future of infrastructure.
 - **Real-Time Visualization**: Dive deep into your infrastructure with dynamic, real-time visualizations that bring clarity to complex environments.
 
+### MCP catalog tools
+
+Every agent session lists five tools that reach the plugins' operations and actions
+without listing each of them: `omniview_tools_search` finds them,
+`omniview_tools_describe` gives their input schemas, `omniview_tools_call_read` runs one
+that only reads and `omniview_tools_call` runs any, and `omniview_connections` lists the
+connections and what the agent may do on each. They have no switch of their own: each
+entry is judged by the AI Tools policy of the tool that runs it, so an agent finds and
+runs only what it could run directly, is asked about the same things, and leaves the
+same records. They are listed beside the resource tools below.
+
 ### MCP resource tools
 
 In the current shell, Settings → AI Tools controls the loopback MCP relay. The next shell
@@ -237,7 +248,7 @@ CI uses the SDK declared by the host `go.mod`. Managed workspaces identify the
 selected SDK checkout by its current commit and source digest. Live-source
 validation rejects records and removals outside the admitted catalog contract.
 
-Vite remains on 7.3.7 to preserve SystemJS plugin output. Vite 8 and newer pnpm versions require separate loader/backend work and are not part of this frontend-only upgrade. Keep strict peer validation and the 24-hour release-age policy enabled.
+Vite remains on 7.3.8 to preserve SystemJS plugin output. Vite 8 and newer pnpm versions require separate loader/backend work and are not part of this frontend-only upgrade. Keep strict peer validation and the 24-hour release-age policy enabled.
 
 Build the runtime before the Vite plugin: shim generation verifies the current runtime's exports. Host lint excludes generated bindings and linked plugin repositories; run each plugin's own lint and behavior suite. Owned Playwright runs use an isolated workspace with the SDK commit resolved from the host `go.mod`, UI packages from the host lockfile, and Kubernetes from the host gitlink, not ambient marketplace plugins or cluster credentials.
 

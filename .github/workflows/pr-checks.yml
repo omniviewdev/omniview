@@ -454,6 +454,10 @@ jobs:
       - name: Test shared view lint rules
         run: node --test packages/omniviewdev-vite-plugin/eslint/*.test.mjs
 
+      # Windows paths are written into the inputs, so this holds the Vite plugin to them on Linux.
+      - name: Test the Vite plugin's path comparisons
+        run: pnpm --filter @omniviewdev/vite-plugin exec tsx --test scripts/paths.test.ts
+
       - name: Check React compiler source admission
         run: node --test scripts/react-compiler.test.mjs
 

@@ -5,13 +5,13 @@ import type { ViewDataEvent, ViewDataOpened } from '../resource/v2/host';
 import type { SchemaAnswer } from '../resource/v2/schema';
 import * as ViewData from './client';
 import { openSourceDenial, sourceSyncFailure } from './failure';
-import { retryWait } from './retry';
+import { lostOpens, retryWait } from './retry';
 import { freshAnswers } from './freshness';
-import { failedState, loadingState, ownState, withdraws, type DataState } from './state';
+import { failedState, loadingState, ownState, refusedState, withdraws, type DataState } from './state';
 import { closeHostView, listenToView, viewVisibility, type SourceViewClient, type SourceViewSnapshot, type ViewOpen } from './store';
 
 /** The sources whose answer is told whole. */
-export type AnswerSource = 'schema' | 'counts';
+export type AnswerSource = 'schema' | 'counts' | 'problems';
 
 /** A host that breaks the order of a view's events more than this often in the window of time fails the view, so that it never loops. */
 const MAX_RESYNCS = 3;
@@ -49,7 +49,7 @@ async function openHostView(request: ViewData.OpenRequest, signal?: AbortSignal)
 }
 
 /**
- * Opens the view of a `schema` or a `counts` binding. The host tells it the answer whole, in events of the kind that the source names, that count up within a delivery, and the delivery starts again (a new generation, from the sequence 1) when the view is synced or
+ * Opens the view of a `schema`, a `counts` or a `problems` binding. The host tells it the answer whole, in events of the kind that the source names, that count up within a delivery, and the delivery starts again (a new generation, from the sequence 1) when the view is synced or
  * the host builds it again: an event out of order makes the view ask for a new delivery, at most three times in 10 s. An event that tells the answer and an event that tells only the state are told alike, and an equal one changes
  * nothing (the answer and the state are the same objects, and nothing renders), unless the view was not steadily `ready` since its last fresh answer: then an equal answer is fresh (`answers`) and tells the readers. It shares the store's one
  * listener for the window's topic, and its reopen after a reconnect.
@@ -191,6 +191,7 @@ export async function openAnswerView({ request }: ViewOpen, source: AnswerSource
     awaiting = true;
     failed = false;
     attempts = [];
+    lostOpens.delete(client);
     update({});
     for (let attempt = 0; !closed; attempt++) {
       if (visibility.deferWhileHidden(explicit)) return;
@@ -210,12 +211,13 @@ export async function openAnswerView({ request }: ViewOpen, source: AnswerSource
         if (closed || denied) return;
         const refusal = openSourceDenial(error);
         if (refusal) {
-          deny(failedState(refusal.cause.code, hostState));
+          deny(refusal.notLent ? refusedState(parseAppError(error), refusal) : failedState(refusal.cause.code, hostState));
           return;
         }
         void stop();
         const delay = retryWait(error, attempt, !!replacement && parseAppError(error).code === 'NOT_FOUND');
         if (delay === undefined) {
+          lostOpens.set(client, error);
           fail();
           return;
         }

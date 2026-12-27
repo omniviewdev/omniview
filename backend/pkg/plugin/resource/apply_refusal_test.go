@@ -12,7 +12,11 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-const plainRefusal = "The plugin refused the edited object."
+// plainRefusal begins what is said of a refusal that names fields of the edit, and unnamedRefusal is all that is said of one that names none.
+const (
+	plainRefusal   = "The change is not valid."
+	unnamedRefusal = "The server refused this change."
+)
 
 // A refused patch names, by the host's own paths, the fields it sent that the plugin's map holds, each with a reason of the host's closed list. Nothing
 // of the plugin's text, keys or values, is shown.
@@ -54,14 +58,15 @@ func TestApplyRefusalNamesTheHostsOwnFieldsAndReasons(t *testing.T) {
 			map[string]string{"/extra": "forbidden by a policy", "/replicas": "required"},
 			plainRefusal + " Refused fields: extra (forbidden by a policy), replicas (required).",
 		},
-		"no field of the edit": {map[string]string{"/token": "required", "/" + marker: "forbidden by a policy"}, plainRefusal},
-		"none":                 {nil, plainRefusal},
-		"over bound":           {over, plainRefusal},
+		"no field of the edit": {map[string]string{"/token": "required", "/" + marker: "forbidden by a policy"}, unnamedRefusal},
+		"none":                 {nil, unnamedRefusal},
+		"over bound":           {over, unnamedRefusal},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newApplyFixture(t)
 			provider := f.withModes(t, applyModes{patch: true})
-			provider.patchErr = &resourcev2.ResourceOperationError{Code: "INVALID_REQUEST", Message: hostile, Fields: tc.fields}
+			// A plugin that says it did not store the edit; without that nobody knows, whatever the class.
+			provider.patchErr = resourcev2.WriteRefused(&resourcev2.ResourceOperationError{Code: "INVALID_REQUEST", Message: hostile, Fields: tc.fields})
 			record, err := f.ctrl.RunApply(applyWindow(t), "p1", patchEdit(f, t))
 			problem := requireAppError(t, err)
 			require.Equal(t, "INVALID_REQUEST", problem.Code)
@@ -92,18 +97,18 @@ func TestApplyRefusalNamesAFieldInsideAChangedOneOnlyByNamesTheTypeHas(t *testin
 		schema      bool
 		named       string
 	}{
-		"a required member that is absent":  {"/containers/1/image", "required", true, "containers > 1 > image (required)"},
-		"a declared member":                 {"/containers/0/imagePullPolicy", "not one of the allowed values", true, "containers > 0 > imagePullPolicy (not one of the allowed values)"},
-		"a key of a map":                    {"/containers/1/limits/typed-key", "not valid", true, "containers > 1 > limits (a field inside it: not valid)"},
-		"a name the type does not have":     {"/containers/1/" + marker, "required", true, "containers > 1 (a field inside it: required)"},
+		"a required member that is absent":  {"/containers/1/image", "required", true, "containers > item 2 > image (required)"},
+		"a declared member":                 {"/containers/0/imagePullPolicy", "not one of the allowed values", true, "containers > item 1 > imagePullPolicy (not one of the allowed values)"},
+		"a key of a map":                    {"/containers/1/limits/typed-key", "not valid", true, "containers > item 2 > limits (a field inside it: not valid)"},
+		"a name the type does not have":     {"/containers/1/" + marker, "required", true, "containers > item 2 (a field inside it: required)"},
 		"a position the list does not have": {"/containers/2/image", "required", true, "containers (a field inside it: required)"},
 		"a position written otherwise":      {"/containers/01/image", "required", true, "containers (a field inside it: required)"},
 		"a name that is no position":        {"/containers/image", "required", true, "containers (a field inside it: required)"},
 		// The schema is the plugin's too: a member it declares is named only where its name reads as one.
-		"a declared name that is a sentence": {"/containers/1/your session expired, sign in again", "required", true, "containers > 1 (a field inside it: required)"},
-		"a declared name that is too long":   {"/containers/1/" + long, "required", true, "containers > 1 (a field inside it: required)"},
-		"beneath a hidden member":            {"/containers/1/password/length", "not valid", true, "containers > 1 > password (a field inside it: not valid)"},
-		"no schema":                          {"/containers/1/image", "required", false, "containers > 1 (a field inside it: required)"},
+		"a declared name that is a sentence": {"/containers/1/your session expired, sign in again", "required", true, "containers > item 2 (a field inside it: required)"},
+		"a declared name that is too long":   {"/containers/1/" + long, "required", true, "containers > item 2 (a field inside it: required)"},
+		"beneath a hidden member":            {"/containers/1/password/length", "not valid", true, "containers > item 2 > password > length (not valid)"},
+		"no schema":                          {"/containers/1/image", "required", false, "containers > item 2 (a field inside it: required)"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newApplyFixture(t)
@@ -113,12 +118,34 @@ func TestApplyRefusalNamesAFieldInsideAChangedOneOnlyByNamesTheTypeHas(t *testin
 				}
 			}
 			provider := f.withModes(t, applyModes{patch: true})
-			provider.patchErr = &resourcev2.ResourceOperationError{Code: "INVALID_REQUEST", Message: marker, Fields: map[string]string{tc.key: tc.reason}}
+			provider.patchErr = resourcev2.WriteRefused(&resourcev2.ResourceOperationError{Code: "INVALID_REQUEST", Message: marker, Fields: map[string]string{tc.key: tc.reason}})
 			f.stored.Body.Map["containers"] = arr(container("a", nil), container("b", map[string]resourcev2.Value{"image": str("nginx")}))
 			edited := arr(container("a", nil), container("b", map[string]resourcev2.Value{"limits": obj(map[string]resourcev2.Value{"typed-key": str("x")})}))
 			_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", map[string]resourcev2.Value{"containers": edited}))
 			problem := requireAppError(t, err)
 			require.Equal(t, plainRefusal+" Refused fields: "+tc.named+".", problem.Detail)
+		})
+	}
+}
+
+// A key of a map beneath a member with a secret's name may be the secret itself: a refusal and a conflict of the edit of it name the member and no key.
+func TestApplyNamesNoKeyBeneathAMemberWithASecretsName(t *testing.T) {
+	const keyed = "live-9f3b7c21d4"
+	for name, tc := range map[string]struct {
+		code, detail string
+	}{
+		"refused":  {"INVALID_REQUEST", plainRefusal + " Refused fields: tokens (a field inside it: not valid)."},
+		"conflict": {"CONFLICT", "These fields no longer hold what was read: tokens."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newApplyFixture(t)
+			provider := f.withModes(t, applyModes{patch: true})
+			provider.patchErr = resourcev2.WriteRefused(&resourcev2.ResourceOperationError{Code: tc.code, Message: keyed, Fields: map[string]string{"/tokens/" + keyed: "not valid"}})
+			f.stored.Body.Map["tokens"] = obj(map[string]resourcev2.Value{keyed: str("a")})
+			_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", map[string]resourcev2.Value{"tokens": obj(map[string]resourcev2.Value{keyed: str("b")})}))
+			problem := requireAppError(t, err)
+			require.Contains(t, problem.Detail, tc.detail)
+			require.NotContains(t, problem.Detail, keyed)
 		})
 	}
 }
@@ -145,14 +172,27 @@ func TestApplyDryRunRefusalNamesTheFieldAndNoValue(t *testing.T) {
 	require.Empty(t, f.asked)
 }
 
-// A write of the whole object carries no patch: the host names only the places its own comparison of the edit with the stored object finds.
+// A write of the whole object carries no patch: the host names only the places its own comparison of the edit with the stored object finds. Where nobody knows
+// whether it was stored, the places are still named, with no word that the edit was refused.
 func TestApplyRefusalOfAWholeObjectNamesOnlyWhatTheHostEdited(t *testing.T) {
-	f := newApplyFixture(t)
-	f.provider.MutateFunc = func(context.Context, resourcev2.MutationRequest) (resourcev2.Record, error) {
-		return resourcev2.Record{}, &resourcev2.ResourceOperationError{
-			Code: "INVALID_REQUEST", Message: "no", Fields: map[string]string{"/replicas": "required", "/name": "required"},
-		}
+	invalid := func() error {
+		return &resourcev2.ResourceOperationError{Code: "INVALID_REQUEST", Message: "no", Fields: map[string]string{"/replicas": "required", "/name": "required"}}
 	}
-	_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
-	require.Equal(t, plainRefusal+" Refused fields: replicas (required).", requireAppError(t, err).Detail)
+	for name, tc := range map[string]struct {
+		answer error
+		detail string
+	}{
+		"refused":  {resourcev2.WriteRefused(invalid()), plainRefusal + " Refused fields: replicas (required)."},
+		"not told": {invalid(), "It is not known whether the change was made. The plugin answered that the edit is not valid. Fields it named: replicas (required)."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newApplyFixture(t)
+			f.provider.MutateFunc = func(context.Context, resourcev2.MutationRequest) (resourcev2.Record, error) {
+				var none resourcev2.Record
+				return none, tc.answer
+			}
+			_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+			require.Equal(t, tc.detail, requireAppError(t, err).Detail)
+		})
+	}
 }

@@ -71,7 +71,7 @@ func (f *builtinFixture) token(value string) credentialhost.CredentialID {
 // secret reads the token of a datasource through the port, as the provider does for one request.
 func secret(t *testing.T, port plugintypes.CredentialPort, datasource string) (string, error) {
 	t.Helper()
-	lease, release, err := port.Lease(t.Context(), datasource, builtinSlot)
+	lease, release, err := port.Lease(t.Context(), datasource, builtinSlot, nil)
 	if err != nil {
 		require.Nil(t, release)
 		require.Nil(t, lease.Material)
@@ -174,7 +174,7 @@ func TestAnUnboundSlotGivesNoSecret(t *testing.T) {
 	f.clear(builtinID, "one", builtinSlot)
 	require.ErrorIs(t, requireNoSecret(t, f.port(), "one"), credentialhost.ErrNotConfigured, "at the next request")
 
-	_, _, err := f.port().Lease(t.Context(), "one", "another-slot")
+	_, _, err := f.port().Lease(t.Context(), "one", "another-slot", nil)
 	require.ErrorIs(t, err, credentialhost.ErrNotConfigured)
 	_, err = f.pm.SetCredentialBinding(t.Context(), builtinID, "one", "another-slot", id, BindingApplyAtNextStart)
 	require.ErrorIs(t, err, ErrCredentialBinding)
@@ -409,7 +409,7 @@ func TestALeaseThatWasOvertakenIsNotServed(t *testing.T) {
 			answered := make(chan answer, 1)
 			ctx := t.Context()
 			go func() {
-				lease, _, err := port.Lease(ctx, "one", builtinSlot)
+				lease, _, err := port.Lease(ctx, "one", builtinSlot, nil)
 				answered <- answer{lease, err}
 			}()
 			<-source.held
@@ -471,7 +471,7 @@ func TestARecipeUnboundWhileItIsReadIsNotKept(t *testing.T) {
 	answered := make(chan error, 1)
 	ctx := t.Context()
 	go func() {
-		_, _, leaseErr := port.Lease(ctx, "one", builtinSlot)
+		_, _, leaseErr := port.Lease(ctx, "one", builtinSlot, nil)
 		answered <- leaseErr
 	}()
 	<-held
@@ -494,9 +494,9 @@ func TestABuiltinsGrantQuestionSpeaksOfDatasources(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Len(t, approver.asked, 1)
-	_, message := approver.asked[0].Prompt()
-	require.Contains(t, message, "one of its datasources")
-	require.NotContains(t, message, "connections")
+	_, message := readPrompt(approver.asked[0])
+	require.Contains(t, message, "no data source of it uses this credential")
+	require.NotContains(t, message, "connection")
 }
 
 func TestNoSecretIsInAnErrorOrALog(t *testing.T) {

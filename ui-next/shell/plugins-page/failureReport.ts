@@ -25,12 +25,13 @@ const SENTENCES: Readonly<Record<string, string>> = {
 /** What a failed uninstall leaves: the host keeps the plugin listed and finishes the uninstall when it is asked again (`backend/pkg/plugin/installer.go`). */
 const UNINSTALL_LEFT = 'Some of its files may be left. It is still listed: uninstall it again to finish.';
 
-const CANCELLED = 'omniview:cancelled';
+/** What the person took back: the call itself, or its question in the host's own window. */
+const TAKEN_BACK: readonly string[] = ['omniview:cancelled', 'omniview:action/declined'];
 
-/** The title and the one sentence of a failure, or `undefined` for a cancellation. Nothing of the error's own text is in it. */
+/** The title and the one sentence of a failure, or `undefined` for what the person took back. Nothing of the error's own text is in it. */
 export function describeFailure(operation: Operation, name: string, error: unknown): { readonly title: string; readonly detail: string } | undefined {
   const { type } = parseAppError(error);
-  if (type === CANCELLED) {
+  if (TAKEN_BACK.includes(type)) {
     return undefined;
   }
 

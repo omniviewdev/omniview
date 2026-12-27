@@ -38,6 +38,10 @@ type host struct {
 	background bool
 	// named counts the records made of findings, each of which asks for the names of its type.
 	named int
+	// resolved counts the reads of the resolved findings.
+	resolved int
+	// during runs while a connection is rebuilt.
+	during func()
 }
 
 func (h *host) set(change func()) {
@@ -52,7 +56,16 @@ func (h *host) Connected(p, c string) bool {
 	return !h.gone && p == plugin && c == connection
 }
 
+func (h *host) resolvedReads() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.resolved
+}
+
 func (h *host) Findings(_, _ string, query checks.Query) checks.Snapshot {
+	if query.State == checks.StateResolved {
+		h.set(func() { h.resolved++ })
+	}
 	query.Connection = engineID
 	return h.engine.Findings(query)
 }
@@ -63,10 +76,15 @@ func (h *host) Coverage(string, string) resource.CheckConnectionCoverage {
 	return h.coverage
 }
 
-func (h *host) TypeNames(string, string, string) [3]string {
+func (h *host) TypeNamed(string, string, string) string { return "" }
+
+func (h *host) TypeNames(_, _, typ string) [3]string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.named++
+	if typ != "widget" {
+		return [3]string{}
+	}
 	return [3]string{"Widget"}
 }
 
@@ -75,6 +93,7 @@ type counted struct {
 	*problems.Registry
 	mu        sync.Mutex
 	published int
+	proofs    int
 }
 
 func (c *counted) Publish(source problems.Source, records []problems.Record, gone []string) {
@@ -82,6 +101,13 @@ func (c *counted) Publish(source problems.Source, records []problems.Record, gon
 	c.published++
 	c.mu.Unlock()
 	c.Registry.Publish(source, records, gone)
+}
+
+func (c *counted) Proofs(source problems.Source, proofs map[string]problems.Proof) {
+	c.mu.Lock()
+	c.proofs++
+	c.mu.Unlock()
+	c.Registry.Proofs(source, proofs)
 }
 
 func (c *counted) count() int {
@@ -114,7 +140,7 @@ func (redactor) Redact(_ context.Context, subject *checks.Subject, _ string, val
 
 func observed() checks.Connection { return checks.Connection{ID: engineID, Provider: plugin} }
 
-func newRig(t *testing.T) *rig {
+func newRig(t testing.TB) *rig {
 	t.Helper()
 	r := &rig{engine: nil, inputs: memports.NewInputs(), host: nil, registry: nil, source: nil}
 	r.engine = checks.New(context.Background(), checks.Ports{
@@ -126,17 +152,23 @@ func newRig(t *testing.T) *rig {
 		ID: checkID, Version: "1.0.0", Title: "Widget has failed", Category: check.CategoryReliability,
 		Severity: severity.Error, Maturity: check.MaturityStable, Target: check.Target{Provider: plugin, Type: "widget"},
 		When: `self.facts.status == "failed"`, Message: "the widget has failed",
-		Evidence: map[string]string{"status": "self.facts.status", "token": `has(self.facts.token) ? self.facts.token : ""`},
+		Evidence: map[string]string{
+			"status": "self.facts.status", "token": `has(self.facts.token) ? self.facts.token : ""`,
+			"ownerKind": `has(self.facts.owner) ? "Set" : ""`, "ownerName": `has(self.facts.owner) ? self.facts.owner : ""`,
+		},
 	}}}}))
 	require.NoError(t, r.engine.Observe(observed()))
 	r.host = &host{engine: r.engine, mu: sync.Mutex{}, gone: false, damaged: false, coverage: resource.CheckConnectionCoverage{}, background: true}
-	r.registry = &counted{Registry: problems.New(nil), mu: sync.Mutex{}, published: 0}
+	r.registry = &counted{Registry: problems.New(nil), mu: sync.Mutex{}, published: 0, proofs: 0}
 	t.Cleanup(r.registry.Close)
 	r.source = problemsource.New(problemsource.Config{
 		Host: r.host, Registry: r.registry, Checks: r.engine.Checks,
 		Damaged: func(string, string) bool {
 			r.host.mu.Lock()
 			defer r.host.mu.Unlock()
+			if r.host.during != nil {
+				r.host.during()
+			}
 			return r.host.damaged
 		},
 		Background: func() bool {
@@ -254,6 +286,25 @@ func TestAFindingsRecordSaysWhatTheFindingSays(t *testing.T) {
 	})
 }
 
+// What owns a thing is what the check's evidence says of it: the host follows nothing to find it.
+func TestAFindingsRecordNamesTheOwnerItsEvidenceSays(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		owned := failed("one", "failed")
+		owned.Facts["owner"] = resourcev2.StringFact("web")
+		r.put(owned, failed("two", "failed"))
+		r.changed()
+
+		rows := r.rows()
+		require.Equal(t, "web", rows["finding one"].Labels["owner"])
+		require.Equal(t, "Set", rows["finding one"].Labels["ownerKind"])
+		require.NotEmpty(t, rows["finding one"].Group)
+		require.NotContains(t, rows["finding two"].Labels, "owner")
+		require.NotContains(t, rows["finding two"].Labels, "ownerKind")
+		require.Empty(t, rows["finding two"].Group)
+	})
+}
+
 func TestAResourcesFindingsAreFoundByItsAddressKey(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t)
@@ -345,7 +396,7 @@ func TestWhatWasNotCheckedIsSaidAndNeverReadsAsHealthy(t *testing.T) {
 			}
 		})
 		r.changed()
-		require.Equal(t, "Only partly checked: 1 type.", r.rows()["types:incomplete"].Title)
+		require.Equal(t, "Only partly checked: 1 type: a.", r.rows()["types:incomplete"].Title)
 
 		r.host.set(func() { r.host.damaged, r.host.coverage = true, resource.CheckConnectionCoverage{Off: true} })
 		r.changed()
@@ -390,6 +441,34 @@ func TestManyChangesAreOneRebuildInAWhileAndAnIdleSourceDoesNothing(t *testing.T
 		time.Sleep(time.Second)
 		synctest.Wait()
 		require.InDelta(t, 11, r.registry.count(), 2)
+	})
+}
+
+// Whether the list lags is of one connection: what waits for a rebuild of another says nothing of this one.
+func TestTheListIsBehindTheConnectionsThatWaitForARebuild(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.source.Changed(plugin, connection)
+
+		require.True(t, r.source.Behind(plugin, connection))
+		require.False(t, r.source.Behind(plugin, "another"))
+		require.False(t, r.source.Behind("another", connection))
+		require.True(t, r.source.Behind("", ""), "of any")
+
+		var rebuilding, other bool
+		r.host.set(func() {
+			r.host.during = func() {
+				rebuilding, other = rebuilding || r.source.Behind(plugin, connection), other || r.source.Behind(plugin, "another")
+			}
+		})
+		time.Sleep(time.Second)
+		synctest.Wait()
+
+		require.True(t, rebuilding, "while the rebuild runs")
+		require.False(t, other)
+
+		require.False(t, r.source.Behind(plugin, connection))
+		require.False(t, r.source.Behind("", ""))
 	})
 }
 

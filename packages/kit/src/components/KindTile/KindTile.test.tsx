@@ -4,6 +4,7 @@ import { fireEvent, render } from '@testing-library/react';
 import { Profiler, type ComponentType, type ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { ThemeProvider } from '../../theme/ThemeProvider';
 import { isKindTileTone, KindTile, type KindTileProps, type KindTileTone } from './KindTile';
 import * as examples from './KindTile.examples';
 
@@ -19,6 +20,12 @@ describe('isKindTileTone', () => {
 });
 
 describe('KindTile', () => {
+  it('is drawn once when it mounts with its theme provider', () => {
+    const commits = vi.fn();
+    render(<ThemeProvider><Profiler id="tile" onRender={commits}><KindTile icon="box" /></Profiler></ThemeProvider>);
+    expect(commits).toHaveBeenCalledTimes(1);
+  });
+
   it('is a decorative tile: a span hidden from assistive technology that holds one glyph', () => {
     const { container } = render(<KindTile icon="box" />);
     const tile = container.firstElementChild as HTMLElement;
@@ -60,7 +67,7 @@ describe('KindTile', () => {
     expect(tile?.getAttribute('data-ov-tone')).toBe('teal');
   });
 
-  it('draws artwork in a fixed box, decoded off the main thread, with no commit on load, and falls back to the glyph when it fails', () => {
+  it('draws artwork in a fixed box, decoded as it paints, with no commit on load, and falls back to the glyph when it fails', () => {
     const commits = vi.fn();
     const draw = (visual: KindTileProps['visual'], size?: KindTileProps['size']) => (
       <Profiler id="tile" onRender={commits}><KindTile icon="box" size={size ?? 16} visual={visual} /></Profiler>
@@ -70,7 +77,8 @@ describe('KindTile', () => {
     const picture = tile.querySelector('img')!;
     expect(picture.getAttribute('src')).toBe('/_visuals/a.png');
     expect(picture.getAttribute('alt')).toBe('');
-    expect(picture.getAttribute('decoding')).toBe('async');
+    // WebKit draws nothing on the first paint of a picture it has but has not decoded, unless it decodes as it paints.
+    expect(picture.getAttribute('decoding')).toBe('sync');
     expect([picture.width, picture.height]).toEqual([16, 16]);
     expect(tile.querySelector('svg')).toBeNull();
 

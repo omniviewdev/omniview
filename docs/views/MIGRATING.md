@@ -51,7 +51,7 @@ Nothing was removed. `CustomPageV1.definition` is new and optional: the `kind`, 
 | no entry of the sidebar is current | the list's entry is |
 | a connection chosen on the tab keeps the page and drops its parameters | the list opens in that connection |
 
-`list.page` names a list page, or a custom page of scope `connection` that has no `definition`. Such a page cannot be `home` or a sidebar entry, because it needs an object. Keep `title` and `icon`: a host from before this change ignores `definition` and uses them. The page does not claim its resource type, and the host draws no typed sections, contributed tabs or Relationships in it: use a detail page for those.
+A page of scope `plugin` can have a `definition` too, on a host that has this rule; an older one refuses the plugin. Its tab and path name no connection, and its `list.page` is a custom page of scope `plugin` that has no `definition`. For a page of scope `connection`, `list.page` names a list page, or a custom page of scope `connection` that has no `definition`. Such a page cannot be `home` or a sidebar entry, because it needs an object. Keep `title` and `icon`: a host from before this change ignores `definition` and uses them. The page does not claim its resource type, and the host draws no typed sections, contributed tabs or Relationships in it: use a detail page for those.
 
 ## A detail page names the type it shows (BREAKING)
 
@@ -651,3 +651,7 @@ Added, in `@omniviewdev/runtime/ui/v2`: `exactBody(record)`, the exact `Value` o
 What a plugin changes: every reader of `record.body`. TypeScript does not find them all: a tagged tree is JSON too, so a test that still builds one compiles, and its reader finds no `metadata`. A plugin that is built before this change finds none in the app either. The Kubernetes plugin takes its change with the host release that has this one.
 
 Why: 300 Pods were 3.6 MiB on their way to a page, and are 1.7 MiB.
+
+## A page can open an address outside the app, and hear that its port forward ended
+
+Added, optional, so a page tests for both: the kit's `ExternalLink` (and `CustomPageContextV1.openExternal(address)` for a button that does more) opens a web address in the system's browser for a person's press, and `PortForwardSessionV1.ended` settles with the reason once the forward no longer runs. A `Markdown` document without `onOpenLink` draws its web links as `ExternalLink`s.

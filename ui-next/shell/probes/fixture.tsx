@@ -29,6 +29,7 @@ import { arrangeViews } from '../../plugins/host/sidebarViews';
 import { staticTabs, StaticShell, STATIC_RAIL, type StaticPage } from '../testing';
 import type { ToolInput } from '../core/panel';
 import { StreamBody, staticPanel } from '../panel/testing';
+import styles from './fixture.module.css';
 
 /** What a case registers: the frame, and the words of its one tab. */
 type Described = ShellRegistration & { readonly tab: { readonly title: string; readonly icon: IconName }; readonly path: readonly string[] };
@@ -164,7 +165,7 @@ const PANEL_TOOLS: readonly ToolInput[] = [
   { id: 'logs', label: 'Logs', icon: 'scroll-text', order: 20 },
   { id: 'ports', label: 'Ports', icon: 'columns', order: 30 },
   { id: 'problems', label: 'Problems', icon: 'status-warning', order: 40 },
-  { id: 'operations', label: 'Operations', icon: 'clock', order: 50 },
+  { id: 'operations', label: 'Activity', icon: 'clock', order: 50 },
 ];
 
 const params = new URLSearchParams(window.location.search);
@@ -294,6 +295,7 @@ function InspectorFrame() {
       <button
         type="button"
         data-fixture="opener"
+        className={styles.opener}
         onClick={() => {
           setBare(false);
           setOpen(true);

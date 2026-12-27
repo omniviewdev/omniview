@@ -72,8 +72,8 @@
     width: var(--_width, auto);
   }
 
-  /* A cell is one line (design 14 E1). Only the cells of the flexible columns clip, and with an ellipsis (base.css 1275, the mock's `.fx`):
-     a fixed column has the width of its content, and a header is never cut, because the fit never takes a column below its header text.
+  /* A cell is one line (design 14 E1). Only the cells of the flexible columns, and of a column that has a mark (another's: its width is its owner's), clip, and with an ellipsis (base.css 1275, the mock's `.fx`):
+     a fixed column of the page's own has the width of its content, and a header is never cut, because the fit never takes a column below its header text.
      A clip on every cell cut a fixed value whose face was wider than its declared width ("10/..." where the mock draws "10/10") and
      cut the focus ring of the sort button down to two bars. */
   .head,
@@ -82,9 +82,25 @@
     white-space: nowrap;
   }
 
-  .cell[data-ov-flexible] {
+  .cell[data-ov-flexible],
+  .cell[data-ov-clip] {
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  /* A state is a box that never shrinks, which no ellipsis cuts: in a cell that clips another's value its glyph and word stand in the cell's line itself. */
+  /* It stays a box of its own, an inline one: a tip of its own is placed by it, which an element with no box cannot do. */
+  .cell[data-ov-clip] > [data-ov-role] {
+    display: inline;
+    line-height: var(--ov-lh-16);
+  }
+
+  /* The glyph is 16 px, in the middle of a line that is taller (a larger text size), and the row keeps its height. */
+  .cell[data-ov-clip] > [data-ov-role] > svg {
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- half of what the line is taller than the glyph, a distance of the line and no step of the spacing scale */
+    margin-block: max(0px, calc((var(--ov-lh-16) - 16px) / 2));
+    margin-inline-end: var(--ov-spacing-4);
+    vertical-align: top;
   }
 
   /* A word that names a column for assistive technology and draws nothing: the mock's `.visually-hidden` (base.css 1592). */
@@ -212,6 +228,17 @@
   /* The sort control: a native button that is the header's text, with the arrow of the active direction after it. Its box is the row
      target and it has the radius of a control, so that its focus ring follows it (base.css 1229, 1243); the arrow keeps the icon colour
      at rest, on hover and in focus: only the word changes on hover. */
+  /* A header that draws its owner's mark before its word and cannot be sorted: the two in one line, as the sort button holds them. */
+  .marked {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+  }
+
+  .head[data-ov-align='end'] .marked {
+    justify-content: flex-end;
+  }
+
   .sort {
     display: inline-flex;
     box-sizing: border-box;
@@ -231,7 +258,7 @@
     text-align: inherit;
   }
 
-  .sort svg {
+  .sort > svg {
     color: var(--ov-icon);
   }
 
@@ -275,6 +302,7 @@
   /* A cell that holds a command or a SensitiveValue gives back its block padding: a 24 px command in a 24 px row would otherwise make the row 32 px, and a row
      that is taller than the virtualizer thinks drifts out of place (base.css 1317, 1615). */
   .cell:has(> button),
+  .cell:has(> .commands),
   .cell:has(> [data-ov-part='sensitive-value']) {
     padding-block: 0;
   }
@@ -395,8 +423,7 @@
     outline-offset: -2px;
   }
 
-  /* The button that ends a row and opens its menu (`rowMenuLabel`). It is drawn while the row is under the pointer or holds the focus, and while its menu is open; opacity and not `display`, so that it is always a Tab stop with a name. A
-     screen that cannot hover draws it always. */
+  /* The button that ends a row and opens its menu (`rowMenuLabel`). Every row draws it, with no pointer or focus needed: it is how a person sees that a row has actions. */
   .menu {
     display: inline-grid;
     place-items: center;
@@ -411,13 +438,25 @@
     color: var(--ov-icon);
     cursor: pointer;
     vertical-align: middle;
-    opacity: 0;
   }
 
-  .row:hover .menu,
-  .row:focus-within .menu,
-  .menu[aria-expanded='true'] {
-    opacity: 1;
+  /* A button before the menu's (`rowButtons`) is quieter than it until the row is under the pointer or holds the focus: many of them on every row must not outweigh the values. */
+  .menu[data-ov-row-button] {
+    color: var(--ov-fg-muted);
+  }
+
+  .row:is(:hover, :focus-within) .menu {
+    color: var(--ov-icon);
+  }
+
+  .row .menu[data-ov-destructive]:hover {
+    color: var(--ov-error-fg);
+  }
+
+  .row .menu[aria-disabled] {
+    background: transparent;
+    color: var(--ov-icon-disabled);
+    cursor: default;
   }
 
   /* The commands that end a row, with the menu button after them. */
@@ -433,7 +472,9 @@
     scroll-margin-inline-end: -9999px;
   }
 
-  .menu:hover {
+  /* While its menu is open the button keeps the hover ground: with a button on every row, that says which row the menu is of. */
+  .menu:hover,
+  .menu[aria-expanded='true'] {
     background-color: var(--ov-hover-toolbar);
   }
 
@@ -442,15 +483,9 @@
     outline-offset: -2px;
   }
 
-  @media (hover: none) {
-    .menu {
-      opacity: 1;
-    }
-  }
-
   /* The placeholder rows of a table that is loading: static bars in real rows, so the table keeps its height and its columns when the rows arrive. They
      appear 250 ms after they mount, with a 150 ms fade, so a fast read never flashes them; under reduced motion the 250 ms stays and the fade goes (the first-load skeleton's rule). */
-  .cell[data-ov-align='end'] > [data-ov-bar] {
+  .cell[data-ov-align='end'] [data-ov-bar] {
     margin-inline-start: auto;
   }
 
@@ -471,6 +506,99 @@
     border-color: var(--ov-icon-disabled);
   }
 
+  /* A nested table. The table holds the rows in view still itself (`useNestView`): the engine's own anchoring would move them twice. */
+  .region[data-ov-nest] {
+    overflow-anchor: none;
+  }
+
+  /* The identity cell of a nested row is as tall as its row, so that the guides of the levels run unbroken from row to row. */
+  .cell:has(.nest) {
+    padding-block: 0;
+  }
+
+  .nest {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-indent-gap);
+    min-width: 0;
+    height: var(--_row-height);
+  }
+
+  /* A step for each level above, each with a guide under the chevron of that level: one element however deep. */
+  .indent {
+    --_depth: 0;
+
+    flex: none;
+    align-self: stretch;
+    width: calc(var(--_depth) * var(--ov-indent-step));
+    margin-inline-end: calc(-1 * var(--ov-indent-gap));
+    background-image: repeating-linear-gradient(to right, transparent 0 calc(var(--ov-disclosure-size) / 2), var(--ov-border-subtle) calc(var(--ov-disclosure-size) / 2) calc(var(--ov-disclosure-size) / 2 + 1px), transparent calc(var(--ov-disclosure-size) / 2 + 1px) var(--ov-indent-step));
+  }
+
+  .disclosure {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--ov-disclosure-size);
+    align-self: stretch;
+    color: var(--ov-icon);
+  }
+
+  .row[aria-expanded='true'] .disclosure > svg {
+    transform: rotate(90deg);
+  }
+
+  .content {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* The bar of the line that stands for children on their way. */
+  .content > [data-ov-bar] {
+    --_w: 40%;
+  }
+
+  /* A focused row: a ring round its cells, which every engine draws (an outline on a table row is not one of them). */
+  .row[data-ov-nest] {
+    outline: none;
+    scroll-margin-block-start: var(--ov-table-header-height);
+  }
+
+  .row[data-ov-nest]:focus-visible > .cell {
+    box-shadow: inset 0 2px 0 var(--ov-focus-ring), inset 0 -2px 0 var(--ov-focus-ring);
+  }
+
+  .row[data-ov-nest]:focus-visible > .cell:first-child {
+    box-shadow: inset 2px 0 0 var(--ov-focus-ring), inset 0 2px 0 var(--ov-focus-ring), inset 0 -2px 0 var(--ov-focus-ring);
+  }
+
+  .row[data-ov-nest]:focus-visible > .cell:last-child {
+    box-shadow: inset -2px 0 0 var(--ov-focus-ring), inset 0 2px 0 var(--ov-focus-ring), inset 0 -2px 0 var(--ov-focus-ring);
+  }
+
+  /* A pinned edge's line is a shadow too: the ring is drawn with it, not under it. */
+  .region[data-ov-scrolled~='inline'] .row[data-ov-nest]:focus-visible > .cell[data-ov-edge] {
+    box-shadow: inset -1px 0 0 var(--ov-border-raised), inset 0 2px 0 var(--ov-focus-ring), inset 0 -2px 0 var(--ov-focus-ring);
+  }
+
+  .region[data-ov-scrolled~='inline'] .row[data-ov-nest]:focus-visible > .cell[data-ov-edge]:first-child {
+    box-shadow: inset 2px 0 0 var(--ov-focus-ring), inset -1px 0 0 var(--ov-border-raised), inset 0 2px 0 var(--ov-focus-ring), inset 0 -2px 0 var(--ov-focus-ring);
+  }
+
+  .region[data-ov-scrolled~='inline'] .row[data-ov-nest]:focus-visible > .cell[data-ov-pin='end'] {
+    box-shadow: inset 1px 0 0 var(--ov-border-raised), inset 0 2px 0 var(--ov-focus-ring), inset 0 -2px 0 var(--ov-focus-ring);
+  }
+
+  /* Forced colours draw no shadow: there the ring is an outline on each cell of the row. */
+  @media (forced-colors: active) {
+    .row[data-ov-nest]:focus-visible > .cell {
+      outline: 2px solid var(--ov-focus-ring);
+      outline-offset: -2px;
+    }
+  }
+
   /* The rows above and below the mounted window: one empty cell as tall as the rows it stands for. */
   .spacer > td {
     height: var(--_height, 0);
@@ -483,7 +611,7 @@
     cursor: default;
   }
 
-  .table[data-ov-activatable] .row:not([data-ov-selected]):hover > .cell {
+  .table[data-ov-activatable] .row:not([data-ov-selected]):hover > .cell:not([aria-current]) {
     background-image: linear-gradient(var(--ov-hover-row), var(--ov-hover-row));
   }
 
@@ -549,6 +677,30 @@
   .region:focus-within .row[data-ov-selected] > .cell[data-ov-pin] {
     background-color: var(--ov-selection-active);
     background-image: var(--_ov-selection-indicator, none), var(--_group-line, none);
+  }
+
+  /* The one cell shown elsewhere (`DataTableColumn.chosen`) is filled as a selected row is, pinned or not. */
+  .row > .cell[aria-current] {
+    background-color: var(--ov-selection-inactive);
+    color: var(--ov-fg);
+  }
+
+  .region:focus-within .row > .cell[aria-current] {
+    background-color: var(--ov-selection-active);
+    background-image: var(--_ov-selection-indicator, none), var(--_group-line, none);
+  }
+
+  /* The fill alone is faint where the focus is elsewhere (in the panel, as a rule), and in a selected row it is the row's: a line with 3:1 on the ground bounds the cell in every theme, and is all that forced colours
+     draw. A nested row that has the focus has its ring alone: in forced colours the ring's outline is the more exact rule, and elsewhere the ring is a shadow, so the line is taken away. */
+  .row > .cell[aria-current] {
+    outline: 1px solid var(--ov-border-control);
+    outline-offset: -1px;
+  }
+
+  @media not (forced-colors: active) {
+    .row[data-ov-nest]:focus-visible > .cell[aria-current] {
+      outline: none;
+    }
   }
 
   /* The edge of a pinned group is a line, where the columns pass under it: the start group's shows only while the region is scrolled sideways, the end group's

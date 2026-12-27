@@ -3,10 +3,15 @@
 import { describe, expect, it } from 'vitest';
 import { countText, emptyText, failureWords, type CountInput } from './words';
 
-const base: CountInput = { options: { query: 'x', regex: false, caseSensitive: false }, status: 'done', count: 12, position: 3, capped: false };
+const base: CountInput = { options: { query: 'x', regex: false, caseSensitive: false }, status: 'done', count: 12, position: 3, capped: false, deepening: false };
 const count = (over: Partial<CountInput> = {}) => countText({ ...base, ...over });
 
 describe('countText', () => {
+  it('says it is still searching, with what it has found, while the drawn lines are read', () => {
+    expect(count({ status: 'scanning', deepening: true, count: 0, position: 0 })).toBe('Searching…');
+    expect(count({ status: 'scanning', deepening: true, count: 3412, position: 3412 })).toBe('3,412 · Searching…');
+  });
+
   it('says which match of how many', () => {
     expect(count()).toBe('3 of 12');
     expect(count({ count: 1430, position: 1430 })).toBe('1,430 of 1,430');

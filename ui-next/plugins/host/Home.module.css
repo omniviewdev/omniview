@@ -83,6 +83,12 @@
   }
 
   /* One column: the field that narrows, Recent, then the connections. */
+  .recent {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-12);
+  }
+
   .side {
     display: flex;
     flex-direction: column;
@@ -152,6 +158,14 @@
     font: inherit;
     text-align: start;
     cursor: default;
+  }
+
+  /* A row with a button beside it: the row gives way, the button stays whole. */
+  .signIn {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    padding-inline-end: var(--ov-spacing-12);
   }
 
   /* The last thing on a row goes to the end: the chevron of a plugin, the state of a connection. */

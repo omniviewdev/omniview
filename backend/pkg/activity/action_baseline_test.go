@@ -332,6 +332,10 @@ func actionBaselineRecord(t *testing.T, snapshot Snapshot, id string) sdk.Record
 func assertActionBaselineProgress(t *testing.T, run actionBaselineRun, record sdk.Record) {
 	t.Helper()
 	want := run.reports[len(run.reports)-1].Presentation
+	// What it said last is no news of a run that was lost.
+	if why := record.Presentation.Message; why == HostStopped || why == PluginStopped {
+		want.Message, want.Details = why, "Last message: "+want.Message
+	}
 	if !reflect.DeepEqual(record.Presentation, want) {
 		t.Fatalf("activity %s lost its final progress: got %+v (%+v), want %+v (%+v)",
 			run.id, record.Presentation, record.Presentation.Progress, want, want.Progress)
@@ -532,7 +536,7 @@ func TestActionBaselineShutdownRollback(t *testing.T) {
 	after := readActionBaselineSnapshot(t, root)
 	r := actionBaselineRecord(t, after, runs[0].id)
 	if !published || after.Revision <= before.Revision || r.Task == nil || r.Task.State != "unknown" ||
-		r.Task.UnknownReason != "observation-lost" || r.FinishedAt == "" {
+		r.Task.UnknownReason != "observation-lost" || r.FinishedAt == "" || r.Presentation.Message != HostStopped {
 		t.Fatalf("retry did not commit and publish the lost observation: %+v", after)
 	}
 	assertActionBaselineProgress(t, runs[0], r)

@@ -22,7 +22,7 @@ const reloadable = (installed: Installed, state: State): boolean => installed.en
 
 /** What can be done to the plugin now. `op` is the work this page has under way on it. */
 export function actionsOf(installed: Installed, state: State, op: Operation | null): Actions {
-  const working = op !== null ? 'Wait for the running operation to finish.' : state.busy ? 'Wait for it to finish.' : undefined;
+  const working = op !== null ? 'Wait for the running activity to finish.' : state.busy ? 'Wait for it to finish.' : undefined;
   const gate = (allowed: boolean, why: string): Availability => (working !== undefined ? { available: false, reason: working } : allowed ? CAN : { available: false, reason: why });
   const refused = state.cause === 'id-refused';
   if (state.cause === 'interrupted') {
@@ -32,9 +32,9 @@ export function actionsOf(installed: Installed, state: State, op: Operation | nu
 
   const reloadWhy = !installed.enabled ? 'Enable it first.' : state.kind === 'failed' && !refused ? 'Use Retry.' : 'It is not running.';
   const retryWhy = refused
-    ? 'The id is refused; asking again cannot help. Uninstall it, or install a release whose id follows the rule.'
+    ? 'The id is refused. Uninstall it, or install a release whose id follows the rule.'
     : state.kind === 'incompatible'
-      ? 'The host will not run it, and asking again cannot help.'
+      ? 'The host will not run it.'
       : 'It has not failed.';
   return {
     retry: gate(state.kind === 'failed' && !refused, retryWhy),

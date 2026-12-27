@@ -135,7 +135,7 @@ func TestARetiredManifestKeyWithAValueIsRefusedWithItsSentence(t *testing.T) {
 				{name: "assets/entry.js", mode: 0644, body: "export default {}"},
 			})
 			_, err := pm.InstallPluginFromPath(archive)
-			requireIncompatibleManifest(t, err, tc.sentence)
+			requireOlderManifest(t, err, tc.sentence)
 			require.NoDirExists(t, pm.pluginsRoot.ResolvePath("fixture-plugin"))
 
 			installPluginFixture(t, pm, "other-plugin", []string{"ui"}, false)
@@ -170,6 +170,17 @@ func requireIncompatibleManifest(t *testing.T, err error, sentence string) {
 	require.ErrorAs(t, err, &problem)
 	require.Equal(t, "INVALID_PLUGIN_MANIFEST", problem.Code)
 	require.Equal(t, "Incompatible plugin manifest", problem.Title)
+	require.Contains(t, problem.Detail, sentence)
+}
+
+// requireOlderManifest asserts the host's refusal of a package with a key that the format no longer has: it was built for an older Omniview, and the sentence of
+// the key is the detail.
+func requireOlderManifest(t *testing.T, err error, sentence string) {
+	t.Helper()
+	var problem *apperror.AppError
+	require.ErrorAs(t, err, &problem)
+	require.Equal(t, "PLUGIN_BUILT_FOR_OLDER_OMNIVIEW", problem.Code)
+	require.Equal(t, "No version for Omniview 0.37 yet", problem.Title)
 	require.Contains(t, problem.Detail, sentence)
 }
 

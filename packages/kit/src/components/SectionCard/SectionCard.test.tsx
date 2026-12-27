@@ -1,11 +1,12 @@
+import { useState } from 'react';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import type { ComponentType, ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { rootWrites } from '../../../scripts/rootWrites.ts';
-import { SectionCard, type SectionCardProps } from './SectionCard';
+import { SectionCard, SectionPart, type SectionCardProps } from './SectionCard';
 import * as examples from './SectionCard.examples';
 
 const count = (element: ReactElement) => {
@@ -243,6 +244,7 @@ const MATRIX: Readonly<Record<string, Row>> = {
   CollapsibleWithMenu: { headings: ['H2 Group A'], count: '3', buttons: ['Actions for Group A', 'Collapse Group A'], padded: true, body: true },
   CollapsibleControlled: { headings: ['H2 Members'], count: '3', buttons: ['Collapse Members'], padded: true, body: true },
   LabelsSection: { headings: ['H2 Labels'], count: '3', padded: true, body: true },
+  WithPart: { headings: ['H2 Node pool', 'H3 Would a node be taken?'], body: true },
 };
 
 describe('SectionCard examples: the a11y matrix', () => {
@@ -395,5 +397,95 @@ describe('the SectionCard stylesheet', () => {
   it('gives a padded body 12 px on every side and a flush body nothing, and clips the body to the corners of the panel', () => {
     expect(rule('.body')).toEqual({ 'min-width': '0', overflow: 'clip', 'border-radius': '0 0 calc(var(--ov-radius-popup) - 1px) calc(var(--ov-radius-popup) - 1px)' });
     expect(rule('.body[data-ov-pad=\'true\']')).toEqual({ padding: 'var(--ov-spacing-12)' });
+  });
+});
+
+describe('the frame of a panel', () => {
+  const body = () => document.querySelector<HTMLElement>('[data-ov-part="body"]');
+  const mark = { icon: 'box', tone: 'blue', image: '/plugins/acme/icon.svg' } as const;
+
+  it('keeps a body of its rows whatever is in it, and none while it is closed', () => {
+    const { rerender } = render(<SectionCard title="Limits" rows={5} collapse={{ open: true, onOpenChange: () => undefined }} />);
+    expect(body()!.style.getPropertyValue('--_rows')).toBe('5');
+    for (const children of [<p key="bars">bars</p>, <p key="there">12 of 100</p>]) {
+      rerender(<SectionCard title="Limits" rows={5} collapse={{ open: true, onOpenChange: () => undefined }}>{children}</SectionCard>);
+      expect(body()!.style.getPropertyValue('--_rows')).toBe('5');
+    }
+
+    rerender(<SectionCard title="Limits" rows={5} collapse={{ open: false, onOpenChange: () => undefined }}><p>12 of 100</p></SectionCard>);
+    expect(body()).toBeNull();
+    rerender(<SectionCard title="Limits" rows={5} collapse={{ open: true, onOpenChange: () => undefined }} />);
+    expect(body()!.style.getPropertyValue('--_rows')).toBe('5');
+  });
+
+  it('gives a body of rows its height and its scroll in the styles', async () => {
+    const css = await readFile(path.join(import.meta.dirname, 'SectionCard.module.css'), 'utf8');
+    expect(declarationsOf(css, '.body[data-ov-rows]')).toMatchObject({ height: 'calc(var(--_rows, 0) * var(--ov-row-height))', overflow: 'auto' });
+  });
+
+  it('has room for a state and its command however few rows it is asked for, and keeps its heading on one line', async () => {
+    render(<SectionCard title="Limits" rows={1} />);
+    expect(body()!.style.getPropertyValue('--_rows')).toBe('3');
+    const css = await readFile(path.join(import.meta.dirname, 'SectionCard.module.css'), 'utf8');
+    expect(declarationsOf(css, '.root[data-ov-framed] > .lane')).toMatchObject({ 'flex-wrap': 'nowrap' });
+  });
+
+  it('is a region and a tab stop named by the title only while its body scrolls', () => {
+    const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(400);
+    const shown = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(120);
+    const { rerender } = render(<SectionCard title="Limits" rows={5}><p>many</p></SectionCard>);
+    const region = screen.getByRole('region', { name: 'Limits' });
+    expect(region).toBe(body());
+    expect(region.tabIndex).toBe(0);
+    expect(region.hasAttribute('data-ov-scroll-region')).toBe(true);
+    height.mockReturnValue(120);
+    rerender(<SectionCard title="Limits" rows={5}><p>few</p></SectionCard>);
+    expect(screen.queryByRole('region')).toBeNull();
+    expect(body()!.hasAttribute('tabindex')).toBe(false);
+    height.mockRestore();
+    shown.mockRestore();
+  });
+
+  it('is a tab stop where its body scrolls sideways only, also when what is wide comes later', async () => {
+    const width = vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(120);
+    const shown = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(120);
+    function Late() {
+      const [wide, setWide] = useState(false);
+      return <button onClick={() => {
+        width.mockReturnValue(400);
+        setWide(true);
+      }}>{wide ? <span>wide</span> : 'come'}</button>;
+    }
+
+    render(<SectionCard title="Limits" rows={5}><Late /></SectionCard>);
+    expect(screen.queryByRole('region')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'come' }));
+    await waitFor(() => {
+      expect(screen.getByRole('region', { name: 'Limits' }).tabIndex).toBe(0);
+    });
+    width.mockRestore();
+    shown.mockRestore();
+  });
+
+  it('has a part with its own heading under what it holds, closed until its toggle is pressed', () => {
+    render(<SectionCard title="Limits"><p>facts</p><SectionPart title="More" by="Cogs" rows={3} collapse={{}}><p>the part</p></SectionPart></SectionCard>);
+    expect(screen.getByRole('heading', { level: 3, name: 'More' })).toBeTruthy();
+    expect(screen.queryByText('the part')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Expand More, from Cogs' }));
+    expect(screen.getByText('the part')).toBeTruthy();
+    expect(screen.getByText('facts')).toBeTruthy();
+  });
+
+  it('draws the owner mark in a box before the title, and says whose it is on the toggle', () => {
+    const { container, rerender } = render(<SectionCard title="Limits" meta="Karpenter" mark={mark} collapse={{ open: false, onOpenChange: () => undefined }} />);
+    const box = container.querySelector<HTMLElement>('[data-ov-part="mark"]')!;
+    expect(box.getAttribute('aria-hidden')).toBe('true');
+    expect(box.nextElementSibling).toBe(screen.getByRole('heading', { name: 'Limits' }));
+    expect(screen.getByRole('button', { name: 'Expand Limits, from Karpenter' })).toBeTruthy();
+    fireEvent.error(box.querySelector('img')!);
+    expect(box.querySelector('img')).toBeNull();
+    expect(box.firstElementChild).not.toBeNull();
+    rerender(<SectionCard title="Limits" meta="24 hours" collapse={{ open: false, onOpenChange: () => undefined }} />);
+    expect(screen.getByRole('button', { name: 'Expand Limits' })).toBeTruthy();
   });
 });

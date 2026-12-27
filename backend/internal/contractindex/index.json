@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 41,
+      "revision": 64,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:c689f91123bff2835c5abd887a9ad5461a935f8940a3c3c50f2a71256e37752f",
+      "digest": "sha256:a78c284492cb1947f31f0ce539367ed23b3c3a577de81ff03f3062b5cc4f8ea8",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -177,6 +177,18 @@
           "since": 0
         },
         {
+          "key": "export:ConnectionFindingV1",
+          "since": 57
+        },
+        {
+          "key": "export:ConnectionFindingsOfV1",
+          "since": 57
+        },
+        {
+          "key": "export:ConnectionFindingsV1",
+          "since": 57
+        },
+        {
           "key": "export:ConnectionLifecycle",
           "since": 0
         },
@@ -245,8 +257,20 @@
           "since": 0
         },
         {
+          "key": "export:DescribedFacts",
+          "since": 50
+        },
+        {
           "key": "export:Dimension",
           "since": 0
+        },
+        {
+          "key": "export:Draft",
+          "since": 64
+        },
+        {
+          "key": "export:DraftOptions",
+          "since": 64
         },
         {
           "key": "export:EditorSchemaDocument",
@@ -685,6 +709,18 @@
           "since": 0
         },
         {
+          "key": "export:LentBinding",
+          "since": 56
+        },
+        {
+          "key": "export:LinkedRowV2",
+          "since": 61
+        },
+        {
+          "key": "export:LinkedV2",
+          "since": 61
+        },
+        {
           "key": "export:ListConnectionsOptions",
           "since": 0
         },
@@ -737,6 +773,10 @@
           "since": 0
         },
         {
+          "key": "export:LogSessionContinuation",
+          "since": 53
+        },
+        {
           "key": "export:LogSessionDimension",
           "since": 0
         },
@@ -755,6 +795,10 @@
         {
           "key": "export:LogSessionOrigin",
           "since": 0
+        },
+        {
+          "key": "export:LogSessionRetrying",
+          "since": 52
         },
         {
           "key": "export:LogSessionSnapshot",
@@ -853,6 +897,10 @@
           "since": 0
         },
         {
+          "key": "export:MutedTargetV1",
+          "since": 59
+        },
+        {
           "key": "export:NamedResource",
           "since": 0
         },
@@ -863,6 +911,10 @@
         {
           "key": "export:NativeQueryDescriptor",
           "since": 0
+        },
+        {
+          "key": "export:NotCheckedV1",
+          "since": 57
         },
         {
           "key": "export:ObjectBinding",
@@ -891,6 +943,10 @@
         {
           "key": "export:PlainValue",
           "since": 31
+        },
+        {
+          "key": "export:PluginActionRequest",
+          "since": 46
         },
         {
           "key": "export:PluginData",
@@ -951,6 +1007,22 @@
         {
           "key": "export:PreparedMetricUnit",
           "since": 0
+        },
+        {
+          "key": "export:ProblemRow",
+          "since": 63
+        },
+        {
+          "key": "export:ProblemSubject",
+          "since": 63
+        },
+        {
+          "key": "export:ProblemsAnswer",
+          "since": 63
+        },
+        {
+          "key": "export:ProblemsBinding",
+          "since": 63
         },
         {
           "key": "export:QueryScope",
@@ -1385,6 +1457,10 @@
           "since": 0
         },
         {
+          "key": "export:describedVisualKey",
+          "since": 50
+        },
+        {
           "key": "export:detailStateOf",
           "since": 0
         },
@@ -1457,6 +1533,10 @@
           "since": 0
         },
         {
+          "key": "export:linkedRead",
+          "since": 61
+        },
+        {
           "key": "export:listConnections",
           "since": 0
         },
@@ -1503,6 +1583,10 @@
         {
           "key": "export:projectGraph",
           "since": 4
+        },
+        {
+          "key": "export:readField",
+          "since": 61
         },
         {
           "key": "export:recordedOfVersion",
@@ -1557,6 +1641,10 @@
           "since": 0
         },
         {
+          "key": "export:useConnectionFindings",
+          "since": 57
+        },
+        {
           "key": "export:useConnectionMetadata",
           "since": 0
         },
@@ -1567,6 +1655,10 @@
         {
           "key": "export:useConnections",
           "since": 0
+        },
+        {
+          "key": "export:useDraft",
+          "since": 64
         },
         {
           "key": "export:useFindings",
@@ -1613,6 +1705,10 @@
           "since": 27
         },
         {
+          "key": "export:useUnsaved",
+          "since": 63
+        },
+        {
           "key": "export:useVisual",
           "since": 0
         },
@@ -1657,12 +1753,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 10,
+      "revision": 26,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:61392f66daa1f48e3be0289789e53621eb77a47afa58377d929747279cef964c",
+      "digest": "sha256:f96be0f52c86ee0e796155a0aead89f79fc97c4a9a148849d7ab693d1b19115d",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",
@@ -1757,6 +1853,10 @@
           "since": 0
         },
         {
+          "key": "export:DetailEvent",
+          "since": 20
+        },
+        {
           "key": "export:DetailIdentity",
           "since": 0
         },
@@ -1775,6 +1875,10 @@
         {
           "key": "export:DetailListSection",
           "since": 0
+        },
+        {
+          "key": "export:DetailMetersSection",
+          "since": 15
         },
         {
           "key": "export:DetailOutlet",
@@ -1937,6 +2041,10 @@
           "since": 0
         },
         {
+          "key": "export:LogFeedRetryingV1",
+          "since": 19
+        },
+        {
           "key": "export:LogFeedSnapshotV1",
           "since": 0
         },
@@ -2009,12 +2117,24 @@
           "since": 0
         },
         {
+          "key": "export:OpenExternalRefusalV1",
+          "since": 18
+        },
+        {
+          "key": "export:OpenExternalResultV1",
+          "since": 18
+        },
+        {
           "key": "export:OpenPageOptionsV1",
           "since": 0
         },
         {
           "key": "export:OpenPageTargetV1",
           "since": 0
+        },
+        {
+          "key": "export:OverviewContextV1",
+          "since": 25
         },
         {
           "key": "export:OverviewPageDefinition",
@@ -2129,6 +2249,14 @@
           "since": 0
         },
         {
+          "key": "export:PickFolderResultV1",
+          "since": 21
+        },
+        {
+          "key": "export:PortForwardEndReasonV1",
+          "since": 18
+        },
+        {
           "key": "export:PortForwardErrorCodeV1",
           "since": 0
         },
@@ -2229,6 +2357,14 @@
           "since": 0
         },
         {
+          "key": "export:StopRunResultV1",
+          "since": 24
+        },
+        {
+          "key": "export:StopRunTargetV1",
+          "since": 24
+        },
+        {
           "key": "export:TerminalMenuOriginV1",
           "since": 0
         },
@@ -2249,14 +2385,30 @@
     {
       "id": "host/ui-extensions@2",
       "native": "@omniviewdev/runtime/ui/extensions/v2",
-      "revision": 10,
+      "revision": 15,
       "kind": [
         "ts",
         "protocol"
       ],
       "direction": "provided",
-      "digest": "sha256:f175c4236caa5b6cb897680c28b0543054a4e086f82268d3e1b0c6ef1b569317",
+      "digest": "sha256:b9dfd434f3a92ef7e5b4700d0ec90e0a60e400b6ffd27dc1cffc27553d24e63f",
       "items": [
+        {
+          "key": "export:CellWhenV1",
+          "since": 11
+        },
+        {
+          "key": "export:ColumnOfferV1",
+          "since": 11
+        },
+        {
+          "key": "export:ColumnValueV1",
+          "since": 11
+        },
+        {
+          "key": "export:ColumnWidthV1",
+          "since": 11
+        },
         {
           "key": "export:CommandConfirmV1",
           "since": 0
@@ -2290,6 +2442,10 @@
           "since": 2
         },
         {
+          "key": "export:LabelValueV1",
+          "since": 11
+        },
+        {
           "key": "export:LinkedConditionV2",
           "since": 0
         },
@@ -2300,6 +2456,10 @@
         {
           "key": "export:LinkedV2",
           "since": 0
+        },
+        {
+          "key": "export:LinkedValueV1",
+          "since": 11
         },
         {
           "key": "export:MenuActionItemV1",
@@ -2316,6 +2476,14 @@
         {
           "key": "export:OfferResult",
           "since": 0
+        },
+        {
+          "key": "export:PanelProps",
+          "since": 14
+        },
+        {
+          "key": "export:PanelSizeV1",
+          "since": 13
         },
         {
           "key": "export:PointContext",
@@ -2390,12 +2558,20 @@
           "since": 2
         },
         {
+          "key": "export:TypeFactsV1",
+          "since": 15
+        },
+        {
           "key": "export:ViewGraphV2",
           "since": 1
         },
         {
           "key": "export:ViewProps",
           "since": 0
+        },
+        {
+          "key": "export:defineCellOffer",
+          "since": 11
         },
         {
           "key": "export:defineItemOffer",
@@ -2444,19 +2620,23 @@
         {
           "key": "export:types",
           "since": 2
+        },
+        {
+          "key": "negotiated:additions",
+          "since": 12
         }
       ]
     },
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 16,
+      "revision": 68,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:a342a0e5beaca35f2224668217b4f2adfa6c447482d02a5471aff6b17797ac73",
+      "digest": "sha256:f3509355cdd1b155e8f7911a5cd0663157711ee124b6b36f798368e42153849a",
       "items": [
         {
           "key": "export:AccessChip",
@@ -2469,6 +2649,18 @@
         {
           "key": "export:AccessMode",
           "since": 0
+        },
+        {
+          "key": "export:ActivityTrack",
+          "since": 17
+        },
+        {
+          "key": "export:ActivityTrackPart",
+          "since": 17
+        },
+        {
+          "key": "export:ActivityTrackProps",
+          "since": 17
         },
         {
           "key": "export:AgeCell",
@@ -2593,6 +2785,30 @@
         {
           "key": "export:CanvasNode",
           "since": 0
+        },
+        {
+          "key": "export:CapacityMap",
+          "since": 61
+        },
+        {
+          "key": "export:CapacityMapGroup",
+          "since": 61
+        },
+        {
+          "key": "export:CapacityMapPart",
+          "since": 61
+        },
+        {
+          "key": "export:CapacityMapProps",
+          "since": 61
+        },
+        {
+          "key": "export:CapacityMapState",
+          "since": 61
+        },
+        {
+          "key": "export:CapacityMapUnit",
+          "since": 61
         },
         {
           "key": "export:CardGrid",
@@ -2743,6 +2959,10 @@
           "since": 0
         },
         {
+          "key": "export:ClosesAfterBlur",
+          "since": 41
+        },
+        {
           "key": "export:CodeEditor",
           "since": 0
         },
@@ -2795,6 +3015,10 @@
           "since": 0
         },
         {
+          "key": "export:CollectionFooterStatusAction",
+          "since": 44
+        },
+        {
           "key": "export:CollectionNumber",
           "since": 0
         },
@@ -2821,6 +3045,10 @@
         {
           "key": "export:CompiledThemeDefinition",
           "since": 0
+        },
+        {
+          "key": "export:ConcealedValue",
+          "since": 21
         },
         {
           "key": "export:ConfirmDialog",
@@ -2923,8 +3151,20 @@
           "since": 0
         },
         {
+          "key": "export:DataTableNest",
+          "since": 42
+        },
+        {
           "key": "export:DataTableProps",
           "since": 0
+        },
+        {
+          "key": "export:DataTableRowButton",
+          "since": 22
+        },
+        {
+          "key": "export:DataTableRowButtons",
+          "since": 22
         },
         {
           "key": "export:DataTableSelection",
@@ -3169,6 +3409,18 @@
         {
           "key": "export:ExpandState",
           "since": 0
+        },
+        {
+          "key": "export:ExternalLink",
+          "since": 40
+        },
+        {
+          "key": "export:ExternalLinkProps",
+          "since": 40
+        },
+        {
+          "key": "export:ExternalOpening",
+          "since": 40
         },
         {
           "key": "export:FIELD_TYPES",
@@ -3659,6 +3911,10 @@
           "since": 0
         },
         {
+          "key": "export:HiddenValue",
+          "since": 33
+        },
+        {
           "key": "export:Highlight",
           "since": 0
         },
@@ -4039,6 +4295,10 @@
           "since": 0
         },
         {
+          "key": "export:ListRowPanel",
+          "since": 18
+        },
+        {
           "key": "export:ListRows",
           "since": 0
         },
@@ -4303,6 +4563,22 @@
           "since": 0
         },
         {
+          "key": "export:MeterReference",
+          "since": 19
+        },
+        {
+          "key": "export:MeterStrip",
+          "since": 24
+        },
+        {
+          "key": "export:MeterStripItem",
+          "since": 24
+        },
+        {
+          "key": "export:MeterStripProps",
+          "since": 24
+        },
+        {
           "key": "export:MiddleEllipsis",
           "since": 0
         },
@@ -4317,6 +4593,10 @@
         {
           "key": "export:MissingValueProps",
           "since": 0
+        },
+        {
+          "key": "export:MissingValueState",
+          "since": 58
         },
         {
           "key": "export:NavList",
@@ -4451,6 +4731,14 @@
           "since": 0
         },
         {
+          "key": "export:PageLiveChoice",
+          "since": 23
+        },
+        {
+          "key": "export:PageLiveProvider",
+          "since": 23
+        },
+        {
           "key": "export:PageOperation",
           "since": 0
         },
@@ -4555,6 +4843,26 @@
           "since": 7
         },
         {
+          "key": "export:PanelBodiesProps",
+          "since": 60
+        },
+        {
+          "key": "export:PanelBody",
+          "since": 60
+        },
+        {
+          "key": "export:PanelBodyProps",
+          "since": 60
+        },
+        {
+          "key": "export:PanelRead",
+          "since": 60
+        },
+        {
+          "key": "export:PanelReadState",
+          "since": 60
+        },
+        {
           "key": "export:PathTree",
           "since": 0
         },
@@ -4581,6 +4889,14 @@
         {
           "key": "export:PendingSource",
           "since": 0
+        },
+        {
+          "key": "export:PendingValue",
+          "since": 58
+        },
+        {
+          "key": "export:PendingValueProps",
+          "since": 58
         },
         {
           "key": "export:PendingVisibleOptions",
@@ -4919,6 +5235,10 @@
           "since": 0
         },
         {
+          "key": "export:SchemaFormLive",
+          "since": 26
+        },
+        {
           "key": "export:SchemaFormObject",
           "since": 0
         },
@@ -4941,6 +5261,10 @@
         {
           "key": "export:ScopePicker",
           "since": 0
+        },
+        {
+          "key": "export:ScopePickerAction",
+          "since": 54
         },
         {
           "key": "export:ScopePickerControl",
@@ -5015,6 +5339,14 @@
           "since": 0
         },
         {
+          "key": "export:SectionPart",
+          "since": 64
+        },
+        {
+          "key": "export:SectionPartProps",
+          "since": 64
+        },
+        {
           "key": "export:SegmentedControl",
           "since": 0
         },
@@ -5041,6 +5373,10 @@
         {
           "key": "export:SelectWidth",
           "since": 0
+        },
+        {
+          "key": "export:Selected",
+          "since": 60
         },
         {
           "key": "export:SensitiveValue",
@@ -5109,6 +5445,10 @@
         {
           "key": "export:Slider",
           "since": 0
+        },
+        {
+          "key": "export:SliderMarks",
+          "since": 45
         },
         {
           "key": "export:SliderProps",
@@ -5523,6 +5863,10 @@
           "since": 0
         },
         {
+          "key": "export:TilePlate",
+          "since": 37
+        },
+        {
           "key": "export:TileVisual",
           "since": 0
         },
@@ -5823,6 +6167,10 @@
           "since": 0
         },
         {
+          "key": "export:absent",
+          "since": 60
+        },
+        {
           "key": "export:adjacentChange",
           "since": 0
         },
@@ -5845,6 +6193,10 @@
         {
           "key": "export:bucketMinutesFor",
           "since": 0
+        },
+        {
+          "key": "export:cellTip",
+          "since": 67
         },
         {
           "key": "export:changeDensityOf",
@@ -5871,8 +6223,16 @@
           "since": 0
         },
         {
+          "key": "export:closeAfterBlur",
+          "since": 41
+        },
+        {
           "key": "export:compactAge",
           "since": 0
+        },
+        {
+          "key": "export:concealedValue",
+          "since": 21
         },
         {
           "key": "export:createLogViewControls",
@@ -6011,6 +6371,10 @@
           "since": 0
         },
         {
+          "key": "export:notKnown",
+          "since": 60
+        },
+        {
           "key": "export:observedBandsOf",
           "since": 0
         },
@@ -6067,6 +6431,10 @@
           "since": 0
         },
         {
+          "key": "export:setEditorAppChords",
+          "since": 32
+        },
+        {
           "key": "export:shapeGraph",
           "since": 0
         },
@@ -6095,6 +6463,10 @@
           "since": 0
         },
         {
+          "key": "export:usageScale",
+          "since": 19
+        },
+        {
           "key": "export:useAge",
           "since": 0
         },
@@ -6113,6 +6485,10 @@
         {
           "key": "export:useMenu",
           "since": 0
+        },
+        {
+          "key": "export:useOpenMenu",
+          "since": 22
         },
         {
           "key": "export:usePendingVisible",
@@ -6148,6 +6524,115 @@
         },
         {
           "key": "export:worstStatusRole",
+          "since": 0
+        }
+      ]
+    },
+    {
+      "id": "host/kit-cells@0",
+      "native": "@omniviewdev/kit/cells",
+      "revision": 1,
+      "kind": [
+        "ts",
+        "shared-module"
+      ],
+      "direction": "provided",
+      "digest": "sha256:34b858dbc91f894409fccf57320fa777664c67f7324419834c7897e42140d798",
+      "items": [
+        {
+          "key": "export:Aggregate",
+          "since": 0
+        },
+        {
+          "key": "export:Aggregated",
+          "since": 0
+        },
+        {
+          "key": "export:AxisCursor",
+          "since": 0
+        },
+        {
+          "key": "export:AxisHead",
+          "since": 0
+        },
+        {
+          "key": "export:AxisHeadProps",
+          "since": 0
+        },
+        {
+          "key": "export:DayItem",
+          "since": 0
+        },
+        {
+          "key": "export:DayStrip",
+          "since": 0
+        },
+        {
+          "key": "export:DayStripProps",
+          "since": 0
+        },
+        {
+          "key": "export:Group",
+          "since": 0
+        },
+        {
+          "key": "export:LaneCell",
+          "since": 0
+        },
+        {
+          "key": "export:LaneCellProps",
+          "since": 0
+        },
+        {
+          "key": "export:LaneSpan",
+          "since": 0
+        },
+        {
+          "key": "export:OutcomeItem",
+          "since": 0
+        },
+        {
+          "key": "export:OutcomeStrip",
+          "since": 0
+        },
+        {
+          "key": "export:OutcomeStripProps",
+          "since": 0
+        },
+        {
+          "key": "export:SpanCell",
+          "since": 0
+        },
+        {
+          "key": "export:SpanCellProps",
+          "since": 0
+        },
+        {
+          "key": "export:count",
+          "since": 0
+        },
+        {
+          "key": "export:groupBy",
+          "since": 0
+        },
+        {
+          "key": "export:max",
+          "since": 0
+        },
+        {
+          "key": "export:min",
+          "since": 0
+        },
+        {
+          "key": "export:sum",
+          "since": 0
+        },
+        {
+          "key": "export:useAxisCursor",
+          "since": 0
+        },
+        {
+          "key": "export:worst",
           "since": 0
         }
       ]
@@ -6419,12 +6904,12 @@
     {
       "id": "host/extension-manifest@2",
       "native": "extensions.v2.json",
-      "revision": 3,
+      "revision": 7,
       "kind": [
         "schema"
       ],
       "direction": "produced",
-      "digest": "sha256:86075ac7d4d05cdf707e9df6c5d70551ae96cfd5bbbe20396fb8852a665f9da7",
+      "digest": "sha256:fb07999ad03b5bb4e6578cdda76322a6852dfa03ede2fc2c57ba3ef5f13627f6",
       "items": [
         {
           "key": "key:bindings",
@@ -6491,6 +6976,30 @@
           "since": 1
         },
         {
+          "key": "key:facts",
+          "since": 7
+        },
+        {
+          "key": "key:facts[].fields",
+          "since": 7
+        },
+        {
+          "key": "key:facts[].protocol",
+          "since": 7
+        },
+        {
+          "key": "key:facts[].types",
+          "since": 7
+        },
+        {
+          "key": "key:facts[].types[].provider",
+          "since": 7
+        },
+        {
+          "key": "key:facts[].types[].type",
+          "since": 7
+        },
+        {
           "key": "key:id",
           "since": 0
         },
@@ -6543,6 +7052,34 @@
           "since": 0
         },
         {
+          "key": "key:offers[].align",
+          "since": 4
+        },
+        {
+          "key": "key:offers[].facts",
+          "since": 7
+        },
+        {
+          "key": "key:offers[].facts.fields",
+          "since": 7
+        },
+        {
+          "key": "key:offers[].facts.protocol",
+          "since": 7
+        },
+        {
+          "key": "key:offers[].facts.types",
+          "since": 7
+        },
+        {
+          "key": "key:offers[].facts.types[].provider",
+          "since": 7
+        },
+        {
+          "key": "key:offers[].facts.types[].type",
+          "since": 7
+        },
+        {
           "key": "key:offers[].fields",
           "since": 0
         },
@@ -6579,6 +7116,10 @@
           "since": 0
         },
         {
+          "key": "key:offers[].opens",
+          "since": 6
+        },
+        {
           "key": "key:offers[].optional",
           "since": 0
         },
@@ -6605,6 +7146,34 @@
         {
           "key": "key:offers[].schema.value",
           "since": 0
+        },
+        {
+          "key": "key:offers[].size",
+          "since": 6
+        },
+        {
+          "key": "key:offers[].value",
+          "since": 4
+        },
+        {
+          "key": "key:offers[].value.label",
+          "since": 4
+        },
+        {
+          "key": "key:offers[].value.linked",
+          "since": 4
+        },
+        {
+          "key": "key:offers[].value.linked.kind",
+          "since": 4
+        },
+        {
+          "key": "key:offers[].value.linked.of",
+          "since": 4
+        },
+        {
+          "key": "key:offers[].width",
+          "since": 4
         },
         {
           "key": "key:points",
@@ -6669,6 +7238,10 @@
         {
           "key": "key:schemaVersion",
           "since": 0
+        },
+        {
+          "key": "negotiated:additions",
+          "since": 5
         }
       ]
     },

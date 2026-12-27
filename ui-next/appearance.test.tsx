@@ -1012,7 +1012,7 @@ describe('the zoom items of the native menu', () => {
     return <output data-testid="size">{useTheme().textSize}</output>;
   }
 
-  /** A window at the saved text size whose saves the test answers. `choose` is the menu item: the app sends its command id to every window. */
+  /** A window at the saved text size whose saves the test answers. `choose` is the menu item: the app sends its command id to the window it was chosen in. */
   async function mountZoomed(textSize: string) {
     const fx = client();
     let listener: ((command: unknown) => void) | undefined;
@@ -1024,7 +1024,8 @@ describe('the zoom items of the native menu', () => {
       saved = size;
       return true;
     });
-    const focused = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    // The menu bar holds the keyboard while an item is chosen in it, so the page says it has no focus.
+    vi.spyOn(document, 'hasFocus').mockReturnValue(false);
     render(<WindowAppearance source={{ ...fx.source, commit: save, commands: (next) => {
       listener = next;
       return () => {
@@ -1043,7 +1044,7 @@ describe('the zoom items of the native menu', () => {
       });
     };
 
-    return { choose, save, focused, shown: () => screen.getByTestId('size').textContent };
+    return { choose, save, shown: () => screen.getByTestId('size').textContent };
   }
 
   it('steps the saved text size up and down and puts it back to 100', async () => {
@@ -1065,11 +1066,9 @@ describe('the zoom items of the native menu', () => {
     expect(window.shown()).toBe('80');
   });
 
-  it('saves nothing at either end of the scale, for another command, or without the focus', async () => {
+  it('saves nothing past the end of the scale or for another command', async () => {
     const window = await mountZoomed('125');
     await window.choose('host.view.zoomIn', 'host.tab.close');
-    window.focused.mockReturnValue(false);
-    await window.choose('host.view.zoomOut', 'host.view.zoomReset');
     expect(window.save).not.toHaveBeenCalled();
     expect(window.shown()).toBe('125');
   });
@@ -1080,7 +1079,6 @@ describe('the zoom items of the native menu', () => {
     const read = Promise.withResolvers<AppearanceSnapshot>();
     fx.read.mockResolvedValueOnce(snapshot(1, { textSize: '100', theme: 'light' }));
     fx.read.mockReturnValue(read.promise);
-    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     const themes: boolean[] = [];
     const save = vi.fn<NonNullable<AppearanceSource['commit']>>().mockResolvedValue(true);
     function Apply() {

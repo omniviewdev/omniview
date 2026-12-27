@@ -22,15 +22,6 @@ import (
 const (
 	maxActivityFileBytes = 16 << 20
 	maxActivityJSONNodes = min(resourcev2.MaxValueNodes, resourcev2.MaxWireFields+1)
-	// Retain bounded history plus active tasks and unresolved alerts.
-	maxPersistedActivities = 2500
-	// Finishing can add a timestamp and an observation-loss reason. Leave room
-	// for those fields and growth of state, revision and update time literals.
-	taskTerminalBytes = 128
-	taskTerminalNodes = 2
-	// Firing alerts may change state, revision and update time on recovery.
-	alertRecoveryBytes  = 32
-	revisionGrowthBytes = 19 // One digit to a uint64's twenty digits.
 )
 
 // activityJSONShape counts a compact, already marshalled JSON value, not
@@ -62,7 +53,8 @@ func activityJSONShape(data []byte) (int, int) {
 	return nodes, depth
 }
 
-// validatePersistedState checks untrusted disk data before recovery mutates it.
+// validatePersistedState checks untrusted disk data before recovery mutates it. How much there is of it is no fault: recovery forgets what is
+// above the shares.
 func validatePersistedState(state diskState) error {
 	if state.Version != activityDiskVersion {
 		return fmt.Errorf("unsupported activity schema version %d", state.Version)
@@ -73,13 +65,7 @@ func validatePersistedState(state diskState) error {
 	if state.Revision == math.MaxUint64 {
 		return fmt.Errorf("snapshot revision exhausted")
 	}
-	if len(state.Records) > maxPersistedActivities {
-		return fmt.Errorf("persisted activity count exceeds %d", maxPersistedActivities)
-	}
 	revisions := make(map[uint64]struct{}, len(state.Records))
-	tasks := make(map[string]int)
-	alerts := make(map[string]int)
-	nonterminal := 0
 	for id, stored := range state.Records {
 		if err := validatePersistedRecord(id, stored, state.Revision); err != nil {
 			return fmt.Errorf("activity %q: %w", id, err)
@@ -89,24 +75,6 @@ func validatePersistedState(state diskState) error {
 			return fmt.Errorf("activity %q: duplicate record revision %d", id, r.Revision)
 		}
 		revisions[r.Revision] = struct{}{}
-		owner := producer(stored.Owner)
-		if active(r) {
-			tasks[owner]++
-			nonterminal++
-			if tasks[owner] > maxActiveTasksPerProducer {
-				return fmt.Errorf("producer %q exceeds active task limit", owner)
-			}
-		}
-		if r.Alert != nil && r.Alert.State != stateResolved {
-			alerts[owner]++
-			nonterminal++
-			if alerts[owner] > maxUnresolvedAlertsPerProducer {
-				return fmt.Errorf("producer %q exceeds unresolved alert limit", owner)
-			}
-		}
-		if nonterminal > MaxNonterminalActivities {
-			return fmt.Errorf("persisted activities exceed nonterminal limit")
-		}
 	}
 	// Recovery may advance every retained record's revision.
 	if uint64(len(state.Records)) > math.MaxUint64-state.Revision {

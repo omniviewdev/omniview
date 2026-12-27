@@ -123,7 +123,7 @@ function offeredTabs(definition: DetailPageDefinition, view: DetailView | undefi
   return added.length === 0 ? definition.tabs : [...definition.tabs, ...added];
 }
 
-const NOTHING_ARRANGED: DetailArrangement = { tabs: [], sections: [] };
+const NOTHING_ARRANGED: DetailArrangement = { tabs: [], sections: [], panels: [] };
 
 /**
  * The owner's items as the person arranged them: the first `pinned` items stay where they are and are never hidden (the first tab), the ones the arrangement names follow in its order, the ones it does not name (new to the person) come
@@ -201,11 +201,13 @@ export function hasContent(section: DetailSection): boolean {
       return !Array.isArray(section.rows) || section.rows.length > 0;
     case 'tags':
     case 'stats':
+    case 'meters':
       return !Array.isArray(section.items) || section.items.length > 0;
     case 'bar':
     case 'donut':
       return !Array.isArray(section.parts) || section.parts.length > 0;
     case 'chart':
+      return section.needsSource !== undefined || section.loading === true || !Array.isArray(section.series) || section.series.length > 0;
     case 'buckets':
       return !Array.isArray(section.series) || section.series.length > 0;
   }

@@ -3,6 +3,7 @@
 package terminal
 
 import (
+	"bytes"
 	"errors"
 	"math/rand/v2"
 	"runtime"
@@ -271,16 +272,17 @@ func TestAWatcherIsToldHowTheTerminalEndedAndNeverThatItIsFree(t *testing.T) {
 	hold := newGate(t)
 	info := m.startChannel(t, `stty -echo -opost; printf 'up\n'; `+hold.wait()+`printf 'bye\n'`, Options{})
 	a := m.attach(t, info.Cap, nil)
-	a.waitBytes(len("up\n"))
+	// The shell's own line, not a count of bytes: under load the bash of macOS says a line of its own first ("child setpgid ...").
+	a.waitFor("the shell's line", func(st pageState) bool { return bytes.Contains(st.bytes(), []byte("up\n")) })
 	b := m.attach(t, info.Cap, nil)
 	b.waitReady()
-	a.waitFor("taken-over", func(st pageState) bool { return st.takenOver == 1 })
+	had := a.waitFor("taken-over", func(st pageState) bool { return st.takenOver == 1 })
 	hold.release(t)
 	st := a.waitClosed()
 	guarded(t, "ended-not-released", func() {
 		assert.Len(t, st.ended, 1, "the watcher is told how the terminal ended, once")
 		assert.Zero(t, st.released, "and never that it is free")
-		assert.Equal(t, "up\n", string(st.bytes()), "no output: the watcher has none of what the terminal wrote since")
+		assert.Equal(t, string(had.bytes()), string(st.bytes()), "no output: the watcher has none of what the terminal wrote since")
 		assert.Equal(t, wEnded, st.order[len(st.order)-1])
 		assert.Empty(t, st.faults)
 	})

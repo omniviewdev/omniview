@@ -11,7 +11,7 @@ export type Face = { readonly role: Role; readonly word: string };
 // ---------------------------------------------------------------------------------------------------------------------------
 // What the service answers (`credentialservice.ts`, `models.ts`), as far as the page reads it. Structural, so the generated classes satisfy them as they are and a test builds them as objects.
 
-export type WireStatus = { readonly usable: boolean; readonly reason: string; readonly recovery: string };
+export type WireStatus = { readonly usable: boolean; readonly reason: string; readonly recovery: string; readonly advice?: string | undefined };
 /** The answer of a reset: the status afterwards, and what the host could not revoke before it erased the store, which no other status says. */
 export type WireReset = WireStatus & {
   readonly unrevoked?: number | undefined;
@@ -250,7 +250,7 @@ export type CredentialsClient = {
   /** `RenameCredential`: gives a credential another label. Rejects with the host's error. */
   readonly rename: (plugin: string, id: string, label: string) => Promise<void>;
   /** `SetCredentialBinding`: binds a slot of a plugin's connection to a credential of the plugin, in place of the one it was bound to; `apply` says when a connection that runs takes it. Answers what became of the connection; rejects with the host's error. */
-  readonly bind: (plugin: string, connection: string, slot: string, credential: string, apply: ApplyMode) => Promise<WireBindingResult>;
+  readonly bind: (plugin: string, connection: string, slot: string, credential: string, apply: ApplyMode, signal?: AbortSignal) => Promise<WireBindingResult>;
   /** `ClearCredentialBinding`: binds the slot to nothing (a damaged record of the connection's bindings is removed by it, whatever slot is given). Answers and rejects as `bind` does. */
   readonly unbind: (plugin: string, connection: string, slot: string, apply: ApplyMode) => Promise<WireBindingResult>;
   /** `ListCredentialIssuers`: the issuers the plugins that run declare, and whether the host serves each. */
@@ -272,7 +272,7 @@ export type CredentialsClient = {
 
 /** `none` while the store is usable; `unknown` for a word of a newer host. */
 export type Recovery = 'none' | 'retry' | 'user' | 'unknown';
-export type StoreStatus = { readonly usable: boolean; readonly reason: string; readonly recovery: Recovery };
+export type StoreStatus = { readonly usable: boolean; readonly reason: string; readonly recovery: Recovery; readonly advice?: string | undefined };
 /** What a reset could not revoke before it erased the journal that recorded it: how many leases of the issuers that revoke, and the latest instant that one of them can be valid (`undefined` where none is known). The answer of the reset alone says it, and says apart from it the leases that could never be revoked. */
 export type ResetLoss = {
   readonly count: number;

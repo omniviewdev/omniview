@@ -1,12 +1,12 @@
 {
   "id": "host/ui-contribution@1",
   "native": "@omniviewdev/runtime/ui/pages/v1",
-  "revision": 10,
+  "revision": 26,
   "kind": [
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:61392f66daa1f48e3be0289789e53621eb77a47afa58377d929747279cef964c",
+  "digest": "sha256:f96be0f52c86ee0e796155a0aead89f79fc97c4a9a148849d7ab693d1b19115d",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -101,6 +101,10 @@
       "since": 0
     },
     {
+      "key": "export:DetailEvent",
+      "since": 20
+    },
+    {
       "key": "export:DetailIdentity",
       "since": 0
     },
@@ -119,6 +123,10 @@
     {
       "key": "export:DetailListSection",
       "since": 0
+    },
+    {
+      "key": "export:DetailMetersSection",
+      "since": 15
     },
     {
       "key": "export:DetailOutlet",
@@ -281,6 +289,10 @@
       "since": 0
     },
     {
+      "key": "export:LogFeedRetryingV1",
+      "since": 19
+    },
+    {
       "key": "export:LogFeedSnapshotV1",
       "since": 0
     },
@@ -353,12 +365,24 @@
       "since": 0
     },
     {
+      "key": "export:OpenExternalRefusalV1",
+      "since": 18
+    },
+    {
+      "key": "export:OpenExternalResultV1",
+      "since": 18
+    },
+    {
       "key": "export:OpenPageOptionsV1",
       "since": 0
     },
     {
       "key": "export:OpenPageTargetV1",
       "since": 0
+    },
+    {
+      "key": "export:OverviewContextV1",
+      "since": 25
     },
     {
       "key": "export:OverviewPageDefinition",
@@ -473,6 +497,14 @@
       "since": 0
     },
     {
+      "key": "export:PickFolderResultV1",
+      "since": 21
+    },
+    {
+      "key": "export:PortForwardEndReasonV1",
+      "since": 18
+    },
+    {
       "key": "export:PortForwardErrorCodeV1",
       "since": 0
     },
@@ -571,6 +603,14 @@
     {
       "key": "export:SidebarV1",
       "since": 0
+    },
+    {
+      "key": "export:StopRunResultV1",
+      "since": 24
+    },
+    {
+      "key": "export:StopRunTargetV1",
+      "since": 24
     },
     {
       "key": "export:TerminalMenuOriginV1",
@@ -1137,6 +1177,10 @@
       "since": 0
     },
     {
+      "key": "member:CustomPageContextV1.openExternal",
+      "since": 18
+    },
+    {
       "key": "member:CustomPageContextV1.openPage",
       "since": 0
     },
@@ -1167,6 +1211,14 @@
     {
       "key": "member:CustomPageContextV1.settings.open",
       "since": 0
+    },
+    {
+      "key": "member:CustomPageContextV1.settings.pickFolder",
+      "since": 21
+    },
+    {
+      "key": "member:CustomPageContextV1.stopRun",
+      "since": 24
     },
     {
       "key": "member:CustomPageV1.Body",
@@ -1257,6 +1309,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailBarSection.covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailBarSection.id",
       "since": 0
     },
@@ -1303,6 +1359,10 @@
     {
       "key": "member:DetailBucketsSection.count",
       "since": 10
+    },
+    {
+      "key": "member:DetailBucketsSection.covers",
+      "since": 17
     },
     {
       "key": "member:DetailBucketsSection.format",
@@ -1369,6 +1429,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailChartSection.covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailChartSection.format",
       "since": 0
     },
@@ -1389,12 +1453,20 @@
       "since": 0
     },
     {
+      "key": "member:DetailChartSection.loading",
+      "since": 15
+    },
+    {
       "key": "member:DetailChartSection.max",
       "since": 0
     },
     {
       "key": "member:DetailChartSection.min",
       "since": 0
+    },
+    {
+      "key": "member:DetailChartSection.needsSource",
+      "since": 15
     },
     {
       "key": "member:DetailChartSection.placement",
@@ -1445,6 +1517,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailDonutSection.covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailDonutSection.id",
       "since": 0
     },
@@ -1475,6 +1551,26 @@
     {
       "key": "member:DetailDonutSection.title",
       "since": 0
+    },
+    {
+      "key": "member:DetailEvent.endMs",
+      "since": 20
+    },
+    {
+      "key": "member:DetailEvent.id",
+      "since": 20
+    },
+    {
+      "key": "member:DetailEvent.label",
+      "since": 20
+    },
+    {
+      "key": "member:DetailEvent.startMs",
+      "since": 20
+    },
+    {
+      "key": "member:DetailEvent.tone",
+      "since": 20
     },
     {
       "key": "member:DetailIdentity.facets",
@@ -1511,6 +1607,10 @@
     {
       "key": "member:DetailKvSection.count",
       "since": 0
+    },
+    {
+      "key": "member:DetailKvSection.covers",
+      "since": 17
     },
     {
       "key": "member:DetailKvSection.id",
@@ -1655,6 +1755,10 @@
     {
       "key": "member:DetailListRow.meta[kind=none].reason",
       "since": 0
+    },
+    {
+      "key": "member:DetailListRow.meta[kind=none].state",
+      "since": 26
     },
     {
       "key": "member:DetailListRow.meta[kind=number].kind",
@@ -1805,8 +1909,24 @@
       "since": 0
     },
     {
+      "key": "member:DetailListRow.note",
+      "since": 11
+    },
+    {
       "key": "member:DetailListRow.removed",
       "since": 0
+    },
+    {
+      "key": "member:DetailListRow.tile",
+      "since": 25
+    },
+    {
+      "key": "member:DetailListRow.tile.icon",
+      "since": 25
+    },
+    {
+      "key": "member:DetailListRow.tile.tone",
+      "since": 25
     },
     {
       "key": "member:DetailListRow.tip",
@@ -1829,12 +1949,20 @@
       "since": 0
     },
     {
+      "key": "member:DetailListSection.covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailListSection.id",
       "since": 0
     },
     {
       "key": "member:DetailListSection.kind",
       "since": 0
+    },
+    {
+      "key": "member:DetailListSection.meta",
+      "since": 12
     },
     {
       "key": "member:DetailListSection.placement",
@@ -1851,6 +1979,42 @@
     {
       "key": "member:DetailListSection.title",
       "since": 0
+    },
+    {
+      "key": "member:DetailMetersSection.action",
+      "since": 15
+    },
+    {
+      "key": "member:DetailMetersSection.count",
+      "since": 15
+    },
+    {
+      "key": "member:DetailMetersSection.covers",
+      "since": 17
+    },
+    {
+      "key": "member:DetailMetersSection.id",
+      "since": 15
+    },
+    {
+      "key": "member:DetailMetersSection.items",
+      "since": 15
+    },
+    {
+      "key": "member:DetailMetersSection.kind",
+      "since": 15
+    },
+    {
+      "key": "member:DetailMetersSection.placement",
+      "since": 15
+    },
+    {
+      "key": "member:DetailMetersSection.priority",
+      "since": 15
+    },
+    {
+      "key": "member:DetailMetersSection.title",
+      "since": 15
     },
     {
       "key": "member:DetailOutlet.context",
@@ -1977,6 +2141,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailSection.covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailSection.format",
       "since": 0
     },
@@ -2021,12 +2189,24 @@
       "since": 0
     },
     {
+      "key": "member:DetailSection.loading",
+      "since": 15
+    },
+    {
       "key": "member:DetailSection.max",
       "since": 0
     },
     {
+      "key": "member:DetailSection.meta",
+      "since": 12
+    },
+    {
       "key": "member:DetailSection.min",
       "since": 0
+    },
+    {
+      "key": "member:DetailSection.needsSource",
+      "since": 15
     },
     {
       "key": "member:DetailSection.parts",
@@ -2085,6 +2265,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailSectionBase.covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailSectionBase.id",
       "since": 0
     },
@@ -2103,6 +2287,10 @@
     {
       "key": "member:DetailSection[kind=bar].count",
       "since": 0
+    },
+    {
+      "key": "member:DetailSection[kind=bar].covers",
+      "since": 17
     },
     {
       "key": "member:DetailSection[kind=bar].id",
@@ -2151,6 +2339,10 @@
     {
       "key": "member:DetailSection[kind=buckets].count",
       "since": 10
+    },
+    {
+      "key": "member:DetailSection[kind=buckets].covers",
+      "since": 17
     },
     {
       "key": "member:DetailSection[kind=buckets].format",
@@ -2209,6 +2401,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailSection[kind=chart].covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailSection[kind=chart].format",
       "since": 0
     },
@@ -2229,12 +2425,20 @@
       "since": 0
     },
     {
+      "key": "member:DetailSection[kind=chart].loading",
+      "since": 15
+    },
+    {
       "key": "member:DetailSection[kind=chart].max",
       "since": 0
     },
     {
       "key": "member:DetailSection[kind=chart].min",
       "since": 0
+    },
+    {
+      "key": "member:DetailSection[kind=chart].needsSource",
+      "since": 15
     },
     {
       "key": "member:DetailSection[kind=chart].placement",
@@ -2275,6 +2479,10 @@
     {
       "key": "member:DetailSection[kind=donut].count",
       "since": 0
+    },
+    {
+      "key": "member:DetailSection[kind=donut].covers",
+      "since": 17
     },
     {
       "key": "member:DetailSection[kind=donut].id",
@@ -2321,6 +2529,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailSection[kind=kv].covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailSection[kind=kv].id",
       "since": 0
     },
@@ -2357,12 +2569,20 @@
       "since": 0
     },
     {
+      "key": "member:DetailSection[kind=list].covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailSection[kind=list].id",
       "since": 0
     },
     {
       "key": "member:DetailSection[kind=list].kind",
       "since": 0
+    },
+    {
+      "key": "member:DetailSection[kind=list].meta",
+      "since": 12
     },
     {
       "key": "member:DetailSection[kind=list].placement",
@@ -2381,6 +2601,42 @@
       "since": 0
     },
     {
+      "key": "member:DetailSection[kind=meters].action",
+      "since": 15
+    },
+    {
+      "key": "member:DetailSection[kind=meters].count",
+      "since": 15
+    },
+    {
+      "key": "member:DetailSection[kind=meters].covers",
+      "since": 17
+    },
+    {
+      "key": "member:DetailSection[kind=meters].id",
+      "since": 15
+    },
+    {
+      "key": "member:DetailSection[kind=meters].items",
+      "since": 15
+    },
+    {
+      "key": "member:DetailSection[kind=meters].kind",
+      "since": 15
+    },
+    {
+      "key": "member:DetailSection[kind=meters].placement",
+      "since": 15
+    },
+    {
+      "key": "member:DetailSection[kind=meters].priority",
+      "since": 15
+    },
+    {
+      "key": "member:DetailSection[kind=meters].title",
+      "since": 15
+    },
+    {
       "key": "member:DetailSection[kind=stats].action",
       "since": 0
     },
@@ -2391,6 +2647,10 @@
     {
       "key": "member:DetailSection[kind=stats].count",
       "since": 0
+    },
+    {
+      "key": "member:DetailSection[kind=stats].covers",
+      "since": 17
     },
     {
       "key": "member:DetailSection[kind=stats].id",
@@ -2427,6 +2687,10 @@
     {
       "key": "member:DetailSection[kind=table].count",
       "since": 0
+    },
+    {
+      "key": "member:DetailSection[kind=table].covers",
+      "since": 17
     },
     {
       "key": "member:DetailSection[kind=table].getRowKey",
@@ -2473,6 +2737,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailSection[kind=tags].covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailSection[kind=tags].id",
       "since": 0
     },
@@ -2501,6 +2769,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailSource.readAt",
+      "since": 16
+    },
+    {
       "key": "member:DetailSource.refresh",
       "since": 0
     },
@@ -2523,6 +2795,10 @@
     {
       "key": "member:DetailState.message",
       "since": 0
+    },
+    {
+      "key": "member:DetailState.reread",
+      "since": 22
     },
     {
       "key": "member:DetailState.retry",
@@ -2555,6 +2831,10 @@
     {
       "key": "member:DetailState[kind=failed].message",
       "since": 0
+    },
+    {
+      "key": "member:DetailState[kind=failed].reread",
+      "since": 22
     },
     {
       "key": "member:DetailState[kind=failed].retry",
@@ -2597,6 +2877,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailStatsSection.covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailStatsSection.id",
       "since": 0
     },
@@ -2637,6 +2921,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailTabContent.events",
+      "since": 20
+    },
+    {
       "key": "member:DetailTabContent.fill",
       "since": 0
     },
@@ -2663,6 +2951,10 @@
     {
       "key": "member:DetailTabContent[kind=custom].kind",
       "since": 0
+    },
+    {
+      "key": "member:DetailTabContent[kind=overview].events",
+      "since": 20
     },
     {
       "key": "member:DetailTabContent[kind=overview].kind",
@@ -2713,6 +3005,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailTableSection.covers",
+      "since": 17
+    },
+    {
       "key": "member:DetailTableSection.getRowKey",
       "since": 0
     },
@@ -2755,6 +3051,10 @@
     {
       "key": "member:DetailTagsSection.count",
       "since": 0
+    },
+    {
+      "key": "member:DetailTagsSection.covers",
+      "since": 17
     },
     {
       "key": "member:DetailTagsSection.id",
@@ -2853,6 +3153,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailView.tabs.events",
+      "since": 20
+    },
+    {
       "key": "member:DetailView.tabs.fill",
       "since": 0
     },
@@ -2879,6 +3183,10 @@
     {
       "key": "member:DetailView.tabs[kind=custom].kind",
       "since": 0
+    },
+    {
+      "key": "member:DetailView.tabs[kind=overview].events",
+      "since": 20
     },
     {
       "key": "member:DetailView.tabs[kind=overview].kind",
@@ -3113,6 +3421,26 @@
       "since": 0
     },
     {
+      "key": "member:ListFilterDefinition.rowActions",
+      "since": 13
+    },
+    {
+      "key": "member:ListFilterDefinition.rowActions.destructive",
+      "since": 14
+    },
+    {
+      "key": "member:ListFilterDefinition.rowActions.icon",
+      "since": 13
+    },
+    {
+      "key": "member:ListFilterDefinition.rowActions.id",
+      "since": 13
+    },
+    {
+      "key": "member:ListFilterDefinition.rowActions.label",
+      "since": 13
+    },
+    {
       "key": "member:ListFilterDefinition.rowDetail",
       "since": 0
     },
@@ -3163,6 +3491,10 @@
     {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=action].label",
       "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=action].mark",
+      "since": 23
     },
     {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=action].metadata",
@@ -3227,6 +3559,10 @@
     {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].label",
       "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].mark",
+      "since": 23
     },
     {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].metadata",
@@ -3339,6 +3675,10 @@
     {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].label",
       "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].mark",
+      "since": 23
     },
     {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].metadata",
@@ -3705,6 +4045,26 @@
       "since": 0
     },
     {
+      "key": "member:ListPageDefinition.rowActions",
+      "since": 13
+    },
+    {
+      "key": "member:ListPageDefinition.rowActions.destructive",
+      "since": 14
+    },
+    {
+      "key": "member:ListPageDefinition.rowActions.icon",
+      "since": 13
+    },
+    {
+      "key": "member:ListPageDefinition.rowActions.id",
+      "since": 13
+    },
+    {
+      "key": "member:ListPageDefinition.rowActions.label",
+      "since": 13
+    },
+    {
       "key": "member:ListPageDefinition.rowDetail",
       "since": 0
     },
@@ -3881,6 +4241,10 @@
       "since": 0
     },
     {
+      "key": "member:ListSourceState.reread",
+      "since": 22
+    },
+    {
       "key": "member:ListSourceState.retry",
       "since": 0
     },
@@ -3895,6 +4259,10 @@
     {
       "key": "member:ListSourceState[kind=failed].message",
       "since": 0
+    },
+    {
+      "key": "member:ListSourceState[kind=failed].reread",
+      "since": 22
     },
     {
       "key": "member:ListSourceState[kind=failed].retry",
@@ -4001,6 +4369,14 @@
       "since": 0
     },
     {
+      "key": "member:LogFeedRetryingV1.failureClass",
+      "since": 19
+    },
+    {
+      "key": "member:LogFeedRetryingV1.message",
+      "since": 19
+    },
+    {
       "key": "member:LogFeedSnapshotV1.cause",
       "since": 0
     },
@@ -4019,6 +4395,10 @@
     {
       "key": "member:LogFeedSnapshotV1.paused",
       "since": 0
+    },
+    {
+      "key": "member:LogFeedSnapshotV1.retrying",
+      "since": 19
     },
     {
       "key": "member:LogFeedSnapshotV1.revoked",
@@ -4401,6 +4781,26 @@
       "since": 0
     },
     {
+      "key": "member:OpenExternalResultV1.ok",
+      "since": 18
+    },
+    {
+      "key": "member:OpenExternalResultV1.reason",
+      "since": 18
+    },
+    {
+      "key": "member:OpenExternalResultV1[ok=false].ok",
+      "since": 18
+    },
+    {
+      "key": "member:OpenExternalResultV1[ok=false].reason",
+      "since": 18
+    },
+    {
+      "key": "member:OpenExternalResultV1[ok=true].ok",
+      "since": 18
+    },
+    {
       "key": "member:OpenPageOptionsV1.newTab",
       "since": 0
     },
@@ -4411,6 +4811,42 @@
     {
       "key": "member:OpenPageTargetV1.params",
       "since": 0
+    },
+    {
+      "key": "member:OverviewContextV1.connections",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.deleteResources",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.findings",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.graph",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.panel",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.plugin",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.route",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.scope",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.settings",
+      "since": 25
     },
     {
       "key": "member:OverviewPageDefinition.tabs",
@@ -5277,6 +5713,14 @@
       "since": 0
     },
     {
+      "key": "member:PortForwardSessionV1.ended",
+      "since": 18
+    },
+    {
+      "key": "member:PortForwardSessionV1.ended.reason",
+      "since": 18
+    },
+    {
       "key": "member:PortForwardSessionV1.localHost",
       "since": 0
     },
@@ -5743,6 +6187,18 @@
     {
       "key": "member:SidebarV1.usePanes",
       "since": 8
+    },
+    {
+      "key": "member:StopRunTargetV1.activityId",
+      "since": 24
+    },
+    {
+      "key": "member:StopRunTargetV1.reference",
+      "since": 24
+    },
+    {
+      "key": "member:StopRunTargetV1.typeTarget",
+      "since": 24
     },
     {
       "key": "member:TerminalMenuOriginV1.connection",

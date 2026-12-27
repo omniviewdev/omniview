@@ -1,4 +1,4 @@
-import { activate, activateOffset, canGo, consumeReveal, goto, historyList, keep, last, markAttention, pin, refresh, reload, reorder, setKeepAlive, setPageState, setUnsaved, step } from './arrange';
+import { activate, activateOffset, canGo, consumeReveal, goto, historyList, keep, last, markAttention, pin, refresh, reload, reorder, setKeepAlive, setPageState, setDraft, step } from './arrange';
 import { adopt, canReopen, close, closeMany, closePlugin, detach, duplicate, reopen } from './close';
 import { normaliseKeepAlive } from './keepAlive';
 import { ensureHome, navigate, open, replace } from './open';
@@ -45,6 +45,10 @@ export type TabsStoreOptions = {
   readonly keepAlive?: Partial<KeepAlive> | undefined;
   /** The settings that change where a search result opens; read at each open. Default: smart, with a preview tab. */
   readonly preferences?: (() => Preferences) | undefined;
+  /** Which moves keep the page that is drawn, and so the mark of its forms (`Context.keepsPage`). Default: none. */
+  readonly keepsPage?: Context['keepsPage'];
+  /** `Context.holds`. */
+  readonly holds?: Context['holds'];
   /** Makes a tab id. Default: a random UUID. */
   readonly newId?: (() => TabId) | undefined;
   /** Hears every failure of a plugin's code. Default: the console. */
@@ -98,9 +102,15 @@ export type TabsStore = {
   readonly historyList: (id?: TabId, direction?: HistoryDirection) => readonly HistoryItem[];
   readonly reload: (id?: TabId, guard?: NavigationGuard) => TabResult;
 
+  /** Runs an operation on the state that is not the store's own, for one that only a part loaded later has (`reroute.ts`). */
+  readonly apply: <R>(operation: (state: TabsState, ctx: Context) => Step<R>) => R;
   /** What a page reports about its tab. Each answers whether anything changed. */
   readonly setPageState: (id: TabId, state: unknown) => boolean;
   readonly setUnsaved: (id: TabId, unsaved: boolean) => boolean;
+  /** Whether a form in the tab's page holds typed text (`Flags.holding`). */
+  readonly setHolding: (id: TabId, holding: boolean) => boolean;
+  /** Whether the window keeps typed text for the tab (`Flags.keeping`). */
+  readonly setKeeping: (id: TabId, keeping: boolean) => boolean;
   readonly markAttention: (id: TabId, attention: Attention) => boolean;
   readonly consumeReveal: (id: TabId, seq: number) => boolean;
 
@@ -137,7 +147,7 @@ function begin(options: TabsStoreOptions, ctx: Context): TabsState {
 
 export function createTabsStore(options: TabsStoreOptions): TabsStore {
   const onError = options.onError ?? logError;
-  const ctx: Context = { plugins: guardContributions(options.contributions, onError), newId: options.newId ?? newUuid, preferences: options.preferences ?? (() => DEFAULT_PREFERENCES) };
+  const ctx: Context = { plugins: guardContributions(options.contributions, onError), newId: options.newId ?? newUuid, preferences: options.preferences ?? (() => DEFAULT_PREFERENCES), keepsPage: options.keepsPage, holds: options.holds };
   let state = begin(options, ctx);
   const listeners = new Set<() => void>();
   const selectors = createSelectors();
@@ -229,8 +239,11 @@ export function createTabsStore(options: TabsStoreOptions): TabsStore {
     historyList: (id, direction = 'back') => historyList(state, ctx, target(id), direction),
     reload: (id, guard) => run(reload(state, target(id), guard)),
 
+    apply: (operation) => run(operation(state, ctx)),
     setPageState: (id, value) => run(setPageState(state, id, value)),
-    setUnsaved: (id, unsaved) => run(setUnsaved(state, id, unsaved)),
+    setUnsaved: (id, unsaved) => run(setDraft(state, id, 'reported', unsaved)),
+    setHolding: (id, holding) => run(setDraft(state, id, 'holding', holding)),
+    setKeeping: (id, keeping) => run(setDraft(state, id, 'keeping', keeping)),
     markAttention: (id, attention) => run(markAttention(state, id, attention)),
     consumeReveal: (id, seq) => run(consumeReveal(state, id, seq)),
 

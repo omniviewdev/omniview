@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
@@ -61,6 +62,18 @@ type checkConnection struct {
 	schemas map[string]checkSchema
 	// pending holds the types with a transition since the last badge wake.
 	pending map[string]struct{}
+	// lenders are the other plugins whose manifests ask something of the connection's, ordered, and refused holds why
+	// each type that a check of one targets is not lent to it. lentBy is the catalog the loans were made from.
+	// lendingSeq counts the changes of what is lent, and lentSeq is the one the loans were made at.
+	lenders []string
+	refused map[checkLoanKey]access.LendingReason
+
+	// lent are the loans of the types that are lent to the plugins that have checks for them, and unrun the lent checks
+	// that do not run on such a type.
+	lent                map[checkLoanKey]*checks.Loan
+	unrun               []CheckNotRun
+	lentBy              *resourcev2.Catalog
+	lendingSeq, lentSeq uint64
 }
 
 // checkCatalog is what a connection knows of its catalog.
@@ -331,6 +344,10 @@ func (c *checkConnection) reconcile() bool {
 	// What the table is computed from is taken in one hold, its epoch with it: a later narrowing voids it.
 	state, asked := c.state, c.epoch
 	h.mu.Unlock()
+	// What is taken back is taken back whether or not the catalog can be read now.
+	if state.catalog == nil {
+		c.relend(asked)
+	}
 	switch {
 	case state.catalog != nil:
 		c.apply(asked, state.catalog)
@@ -401,6 +418,7 @@ func (c *checkConnection) withdraw() {
 	h.mu.Lock()
 	observed := c.observed
 	c.observed, c.pending, c.state.applied = nil, nil, false
+	c.lenders, c.refused, c.lent, c.lentBy, c.unrun = nil, nil, nil, nil, nil
 	for _, entry := range c.table {
 		entry.end(entry.reason)
 	}
@@ -417,6 +435,7 @@ func (c *checkConnection) withdraw() {
 	h.feed.drop(*observed)
 	h.engine.Forget(observed.ID)
 	h.feed.undescribe(*observed)
+	h.feed.disowned(*observed)
 	h.mu.Lock()
 	delete(h.ids, observed.ID)
 	h.mu.Unlock()
@@ -438,8 +457,11 @@ func (c *checkConnection) apply(asked context.Context, catalog *resourcev2.Catal
 		return
 	}
 	h.warnUnserved(c.key.pluginID)
+	// Before anything is read: what the checks of other plugins may no longer read is taken back first.
+	c.lend(asked, connection, catalog)
 	patterns := h.feed.patterns(connection)
 	want := checkTable(*catalog, patterns, h.feed.bodyPatterns(connection))
+	c.restrict(connection, want)
 
 	h.mu.Lock()
 	if !c.stands(asked) {
@@ -476,6 +498,7 @@ func (c *checkConnection) tell(connection checks.Connection, catalog *resourcev2
 	h.ids[connection.ID] = c.key
 	c.observed = &connection
 	h.mu.Unlock()
+	h.feed.owned(connection, c.key.pluginID)
 	if err := h.engine.Observe(connection); err != nil {
 		h.log.Warnw(c.ctx, "checks could not observe a connection", "pluginID", c.key.pluginID, "errorClass", telemetryutil.ErrorClass(err))
 		c.withdraw()
@@ -511,6 +534,10 @@ func (c *checkConnection) retableLocked(connection checks.Connection, catalog *r
 		if w.reason == "" {
 			entry.follower, entry.reason = newCheckFollower(c, connection, typ, w.spec), CheckCoverageWaiting
 			entry.follower.decided = decided
+			if held != nil && held.follower != nil && held.follower.reask {
+				// Asked again after a refusal: it stays refused until the source says otherwise.
+				entry.follower.reason, entry.follower.reasked = CheckCoverageDenied, true
+			}
 			entry.follower.readsBodies(w, catalog.Revision)
 			change.start = append(change.start, entry.follower)
 			c.known[typ] = w.spec
@@ -560,7 +587,7 @@ func (e *checkEntry) keeps(w checkWant, decided checkDecision) bool {
 	if e == nil || e.follower == nil || w.reason != "" || !reflect.DeepEqual(e.spec, w.spec) || e.follower.body != w.body {
 		return false
 	}
-	return !e.follower.parked() || e.follower.decided == decided
+	return !e.follower.parked() || !e.follower.reask && e.follower.decided == decided
 }
 
 // carryOut ends and starts what a new table asks, with no lock held.

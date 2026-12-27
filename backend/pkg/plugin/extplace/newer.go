@@ -31,6 +31,7 @@ const (
 	memberPoints   = "points"
 	memberOffers   = "offers"
 	memberBindings = "bindings"
+	memberFacts    = "facts"
 )
 
 // member is one member of the manifest as it is written, in the order it is written.
@@ -75,10 +76,10 @@ func Read(data []byte) (*extmanifest.Manifest, []Unread, error) {
 			err = json.Unmarshal(held.value, &manifest.SchemaVersion)
 		case "id":
 			err = json.Unmarshal(held.value, &manifest.ID)
-		case memberPoints, memberOffers, memberBindings:
+		case memberPoints, memberOffers, memberBindings, memberFacts:
 			var items []jsontext.Value
 			err = json.Unmarshal(held.value, &items)
-			if items == nil || len(items) > extmanifest.MaxItems {
+			if items == nil || len(items) > extmanifest.MaxItems || held.name == memberFacts && len(items) > maxFactSets {
 				err = errors.New("not a list")
 			}
 			read.written[held.name] = itemsOf(items, held.name)
@@ -93,7 +94,12 @@ func Read(data []byte) (*extmanifest.Manifest, []Unread, error) {
 			return nil, nil, &extmanifest.Error{Path: held.name, Expected: "a member of the schema"}
 		}
 	}
-	if manifest.SchemaVersion != 2 || !segment(manifest.ID) || ReservedOwner(manifest.ID) || len(read.written) != 3 {
+	// Sets of facts are the one list that need not be there.
+	lists := 3
+	if _, published := read.written[memberFacts]; published {
+		lists++
+	}
+	if manifest.SchemaVersion != 2 || !segment(manifest.ID) || ReservedOwner(manifest.ID) || len(read.written) != lists {
 		return nil, nil, &extmanifest.Error{Path: rootPath, Expected: "a manifest of the schema"}
 	}
 	if cut := read.cut(manifest); cut != nil {
@@ -217,6 +223,9 @@ func (r *reading) cut(manifest *extmanifest.Manifest) error {
 	if err := r.unique(memberOffers, "offer"); err != nil {
 		return err
 	}
+	if err := r.facts(manifest); err != nil {
+		return err
+	}
 	points, err := r.points(manifest)
 	if err != nil {
 		return err
@@ -284,6 +293,8 @@ type linkedRead struct {
 	Kinds, Relationships []string
 	Weak                 bool
 	Of                   *string
+	// Column marks a column of what is linked, which counts for its type and is no selection of the page's read.
+	Column bool `json:"-"`
 }
 
 // linkedTotals is what the parts taken so far read links of.
@@ -299,7 +310,10 @@ func (t *linkedTotals) take(where string, reads []linkedRead) error {
 		for _, kind := range read.Kinds {
 			kinds[kind] = true
 		}
-		sorted := linkedRead{Kinds: slices.Sorted(slices.Values(read.Kinds)), Relationships: slices.Sorted(slices.Values(read.Relationships)), Weak: read.Weak, Of: read.Of}
+		if read.Column {
+			continue
+		}
+		sorted := linkedRead{Kinds: slices.Sorted(slices.Values(read.Kinds)), Relationships: slices.Sorted(slices.Values(read.Relationships)), Weak: read.Weak, Of: read.Of, Column: false}
 		key, err := json.Marshal(sorted)
 		if err != nil {
 			return refuse(where, "a selection of links")
@@ -323,10 +337,15 @@ func (r *reading) bound(read *kept) {
 	for _, id := range read.order {
 		held := read.offers[id]
 		var reads []linkedRead
+		where := "linked of " + held.found.name
 		if linked := held.offer.Linked; linked != nil {
-			reads = append(reads, linkedRead{Kinds: linked.Kinds, Relationships: linked.Relationships, Weak: weak(linked), Of: linked.Of})
+			reads = append(reads, linkedRead{Kinds: linked.Kinds, Relationships: linked.Relationships, Weak: weak(linked), Of: linked.Of, Column: false})
 		}
-		if over := totals.take("linked of "+held.found.name, reads); over != nil {
+		if value := held.offer.Value; value != nil && value.Linked != nil {
+			where = "value of " + held.found.name
+			reads = append(reads, linkedRead{Kinds: []string{value.Linked.Kind}, Relationships: nil, Weak: false, Of: nil, Column: true})
+		}
+		if over := totals.take(where, reads); over != nil {
 			dropped = append(dropped, id)
 			r.add(memberOffers, held.index, pathOf(over), over)
 		}
@@ -337,7 +356,7 @@ func (r *reading) bound(read *kept) {
 		var reads []linkedRead
 		for _, test := range held.binding.When {
 			if test.Linked != nil {
-				reads = append(reads, linkedRead{Kinds: []string{*test.Linked}, Relationships: nil, Weak: weak(offer.offer.Linked), Of: test.Of})
+				reads = append(reads, linkedRead{Kinds: []string{*test.Linked}, Relationships: nil, Weak: weak(offer.offer.Linked), Of: test.Of, Column: false})
 			}
 		}
 		over := totals.take("conditions of "+offer.found.name, reads)
@@ -435,6 +454,9 @@ func checkBound(held keptOffer, offers map[string]keptOffer, targets map[string]
 	if len(targets[held.offer.ID]) == 0 {
 		return refuse(where, "at least one binding for each offer")
 	}
+	if err := checkOpens(held, offers); err != nil {
+		return err
+	}
 	// An openView that does not say what it opens is the window's to refuse.
 	action := held.offer.Action
 	if action == nil || action.Kind != ActionOpenView || action.Offer == nil || action.Point == nil {
@@ -445,6 +467,9 @@ func checkBound(held keptOffer, offers map[string]keptOffer, targets map[string]
 	}
 	if !slices.Contains(targets[*action.Offer], *action.Point) {
 		return refuse(where+".action.point", "an explicit binding of the destination view offer to this exact point")
+	}
+	if point, ok := LookupHostPoint(*action.Point); ok && point.Panel != nil {
+		return refuse("action of "+named("offer", held.index, held.offer.ID), "a point whose view is opened, which a panel is not")
 	}
 	return checkOpener(named("offer", held.index, held.offer.ID), *action.Point, targets[held.offer.ID])
 }
@@ -494,7 +519,7 @@ func (r *reading) add(list string, index int, path string, err error) {
 // The forms of the place a refusal names (HostBindingError.Where), as newer.ts reads them of the window's.
 var (
 	ofCondition = regexp.MustCompile(`^condition (\d+) of `)
-	ofIndexed   = regexp.MustCompile(`^(?:points|offers|bindings)\[\d+\]\.?(.*)$`)
+	ofIndexed   = regexp.MustCompile(`^(?:points|offers|bindings|facts)\[\d+\]\.?(.*)$`)
 	ofMember    = regexp.MustCompile(`^([\w.]+) of `)
 )
 

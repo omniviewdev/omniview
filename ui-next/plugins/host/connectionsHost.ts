@@ -1,12 +1,11 @@
 import type { ConnectionOpenOptionsV1, ConnectionOpenResultV1, ConnectionV1, ConnectionsHostV1, ConnectionsViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { faceOf, isCredentialRefusal, type ConnectionsState, type ConnectionsStore, type ConnectionVerbs, type HostConnection, type HostConnections } from './connections';
+import { dispositionOf, platformOf } from '../../shell';
+import type { OpenHow } from '../../shell/core/tabs';
+import { faceOf, isCredentialRefusal, PAGE_SOURCE, type ConnectionsState, type ConnectionsStore, type ConnectionVerbs, type HostConnection, type HostConnections } from './connections';
 
 // What a custom page asks of the window about its plugin's connections (KL2, KL4; `ConnectionsHostV1`): the window's own store, words and actions (`connections/`), for ONE plugin, handed over as one external store and the functions that open, start, check, stop, remove and rename (LH3b) a connection and read
 // the list again. There is no second store: the view is the window's list of connections cut to the plugin, so what a landing draws is what Home and the scope lane draw, in the same words, at the same moment. `ctx.panel` is made
 // the same way (`panelHost.ts`): one handle for each plugin, made once and given again as it was, so a context that holds it stays the same object.
-
-/** Where an open that a plugin's page asked for says it came from, in the tab model's record of where an open came from (`Home` says `home`, the palette `palette`). */
-const SOURCE = 'landing';
 
 /** The words a plugin's page gets when the window has no connection data (a test of another part): no connection, none that can be opened or changed. */
 const NO_CONNECTIONS = 'This window has no connections.';
@@ -14,13 +13,16 @@ const NO_CONNECTIONS = 'This window has no connections.';
 /** The labels of a connection whose plugin put none on it: one object for all of them. */
 const NO_LABELS: Readonly<Record<string, string>> = Object.freeze({});
 
-/** Where an open puts the page: a window of its own wins over a tab, and a tab over the open model's smart open (`newWindow` and `newTab` of `ConnectionOpenOptionsV1`). */
-const howOf = (options: ConnectionOpenOptionsV1 | undefined): 'window' | 'new' | 'smart' => {
+/**
+ * Where an open puts the page: a window of its own wins over a tab, and a tab over the keys held on the press (`newWindow` and `newTab` of `ConnectionOpenOptionsV1`). A page hands on no event with its `open`, which it
+ * calls from the press itself, so the keys are read off the event under way; no event, no key.
+ */
+const howOf = (options: ConnectionOpenOptionsV1 | undefined): OpenHow => {
   if (options?.newWindow === true) {
     return 'window';
   }
 
-  return options?.newTab === true ? 'new' : 'smart';
+  return options?.newTab === true ? 'new' : dispositionOf(window.event, { platform: platformOf(navigator) });
 };
 
 /**
@@ -35,7 +37,7 @@ function toldOf(connection: HostConnection): ConnectionV1 {
     return known;
   }
 
-  const { role, word } = faceOf(connection.state);
+  const { role, word } = faceOf(connection);
   const made: ConnectionV1 = Object.freeze({ key: connection.key, name: connection.name, sourceName: connection.sourceName, description: connection.detail, labels: connection.labels ?? NO_LABELS, state: connection.state, word, role, reason: connection.reason, ...(isCredentialRefusal(connection.code) ? { credentialRefused: true as const } : {}), busy: connection.busy });
   told.set(connection, made);
   return made;
@@ -84,7 +86,7 @@ function handleOf({ store, actions }: HostConnections, verbs: ConnectionVerbs, o
     },
     getSnapshot: view,
     // The plugin is the handle's, whatever the key: a page opens a connection of its own plugin and of no other.
-    open: async (key: string, options?: ConnectionOpenOptionsV1): Promise<ConnectionOpenResultV1> => actions.go(plugin, key, { how: howOf(options), source: SOURCE }),
+    open: async (key: string, options?: ConnectionOpenOptionsV1): Promise<ConnectionOpenResultV1> => actions.go(plugin, key, { how: howOf(options), source: PAGE_SOURCE }),
     connect: async (key: string) => verbs.connect(plugin, key),
     check: async (key: string) => verbs.check(plugin, key),
     disconnect: async (key: string) => verbs.disconnect(plugin, key),

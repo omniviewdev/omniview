@@ -3,10 +3,10 @@ import { loadNewer } from '@omniviewdev/runtime/internal/extensions-v2';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { TabsStore } from '../../shell';
 import { makeNotices } from '../../shell/core/notices/testing';
-import { createActivityFeed, HOST_SOURCE, type ActivityRecordLike } from '../../shell/panel/activity';
+import { createActivityFeed, HOST_SOURCE, subjectOf, type ActivityRecordLike } from '../../shell/panel/activity';
 import { createOperations, OPERATIONS_TOOL_ID } from '../../shell/panel/operations';
 import { PROBLEMS_TOOL_ID } from '../../shell/panel/problems';
-import { createProblems } from '../../shell/panel/problems/testing';
+import { createProblems, tabOf } from '../../shell/panel/problems/testing';
 import { acme } from '../testing';
 import { unloadedFailure } from '../loader/failure';
 import type { ActionRunner } from './actions/run';
@@ -74,7 +74,7 @@ const alert = (id: string, state: 'firing' | 'resolved' | 'unknown', extra: Part
 function mount(entries: readonly PluginEntry[] = [ready('alpha', 'Alpha Cloud')], connections: ConnectionsState['connections'] = [], failure?: string, extensions?: ExtensionAuthority, actions?: PanelToolsDeps['actions']) {
   const plugins = source(entries);
   const store = source(state(connections));
-  const control = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined });
+  const control = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined });
   const resolve = resolverOf(plugins, store);
   const problems = createProblems();
   const operations = createOperations({ feed: control.feed, resolve });
@@ -131,7 +131,7 @@ describe('fixes offered by firing alerts', () => {
     const alpha = ready('alpha', 'Alpha Cloud');
     const panel = mount(entries ?? [alpha], [connection], undefined, undefined, {
       store: catalog,
-      runner: { runAction, runBulk: vi.fn(), runDelete: vi.fn(), busy: () => false, subscribe: () => () => undefined, getSnapshot: () => null, getPending: () => undefined, pending: () => false, dispose: () => undefined },
+      runner: { runAction, runBulk: vi.fn(), runDelete: vi.fn(), askPage: vi.fn(), busy: () => false, front: () => false, raise: () => false, subscribe: () => () => undefined, getSnapshot: () => null, getPending: () => undefined, pending: () => false, dispose: () => undefined },
       connectionReady: link.getSnapshot,
       subscribe(listener) {
         const stopLink = link.subscribe(listener);
@@ -526,12 +526,12 @@ describe('Operations: the tasks of the activity service', () => {
 });
 
 describe('the badges of the tool tabs', () => {
-  it('are the models\' own: the count of errors on Problems, a dot for an unread failure on Operations, nothing for a tool that has none', () => {
+  it('are the models\' own: the count of what is open on Problems, a dot for an unread failure on Operations, nothing for a tool that has none', () => {
     const window = mount();
-    const badges = badgesOf(window.problems, window.operations);
+    const badges = badgesOf(tabOf(window.problems), window.operations);
     expect(badges.of(PROBLEMS_TOOL_ID)).toBeUndefined();
     window.plugins.set([failed('alpha', 'Alpha Cloud')]);
-    expect(badges.of(PROBLEMS_TOOL_ID)).toEqual({ kind: 'count', count: 1, label: '1 error' });
+    expect(badges.of(PROBLEMS_TOOL_ID)).toEqual({ kind: 'count', count: 1, tone: 'error', label: '1 problem, worst: error' });
     window.control.push([task('t-1', { task: { state: 'failed', cancellation: 'unsupported' } })]);
     expect(badges.of(OPERATIONS_TOOL_ID)).toEqual({ kind: 'dot', tone: 'error', label: '1 unread failure' });
     expect(badges.of('terminal')).toBeUndefined();
@@ -539,7 +539,7 @@ describe('the badges of the tool tabs', () => {
 
   it('are the same object while they say the same, so a tab that is not concerned does not render', () => {
     const window = mount([failed('alpha', 'Alpha Cloud')]);
-    const badges = badgesOf(window.problems, window.operations);
+    const badges = badgesOf(tabOf(window.problems), window.operations);
     const before = badges.of(PROBLEMS_TOOL_ID);
     window.control.push([task('t-1')]);
     expect(badges.of(PROBLEMS_TOOL_ID)).toBe(before);
@@ -547,7 +547,7 @@ describe('the badges of the tool tabs', () => {
 
   it('tell the strip when either model changes, and let go of both when the strip does', () => {
     const window = mount();
-    const badges = badgesOf(window.problems, window.operations);
+    const badges = badgesOf(tabOf(window.problems), window.operations);
     const heard = vi.fn();
     const stop = badges.subscribe(heard);
     window.plugins.set([failed('alpha', 'Alpha Cloud')]);
@@ -680,13 +680,9 @@ describe('a cancel the host did not do', () => {
     expect(store.getSnapshot().toasts.items[0]?.sticky).toBe(true);
   });
 
-  it('says the work had already finished once it had, with no Retry (it would ask for nothing: the row is no longer cancellable), and not a word of the error', () => {
-    const { store, record } = told(false);
-    expect(record).toMatchObject({ severity: 'error', title: 'Couldn\'t cancel Reindexing the catalogue', text: 'The work had already finished.' });
-    expect(JSON.stringify(record)).not.toContain('still running');
-    expect(record?.actions).toEqual([]);
-    expect(JSON.stringify(store.getSnapshot())).not.toMatch(/Users|token|exec/);
-    expect(store.getSnapshot().toasts.items).toHaveLength(1);
+  it('is nothing once the work has ended: nobody has to do anything', () => {
+    const { store } = told(false);
+    expect([store.getSnapshot().recent, store.getSnapshot().toasts.items]).toEqual([[], []]);
   });
 });
 
@@ -823,6 +819,15 @@ describe('choosing a row', () => {
     });
   });
 
+  it('names a plugin that is turned off, and offers nothing to open of it', () => {
+    const plugins = { ...source([ready('alpha', 'Alpha Cloud')]), nameOf: (id: string) => ({ alpha: 'Alpha', beta: 'Beta Works' })[id] };
+    const resolve = resolverOf(plugins, undefined);
+    expect(resolve.plugin('beta')).toEqual({ id: 'beta', name: 'Beta Works' });
+    expect(resolve.plugin('alpha').name).toBe('Alpha Cloud');
+    expect(subjectOf({ pluginID: 'beta' }, resolve)).toBeUndefined();
+    expect(subjectOf({ pluginID: 'alpha' }, resolve)).toEqual({ kind: 'plugin', plugin: 'alpha' });
+  });
+
   describe('a plugin that cannot be opened', () => {
     // The window holds no page of a plugin that is not in its store: it was uninstalled or turned off while a record of it remained (an alert, a task of its history), and its row kept its button. The host says why in its own words,
     // the ones an open of that plugin is refused with (`availability`). They are asked of the host and written nowhere in the opener, so the host of these tests says words of its own.
@@ -882,5 +887,28 @@ describe('choosing a row', () => {
       await settle();
       expect(store.getSnapshot().recent.map((record) => [record.title, record.text])).toEqual(sentence === undefined ? [] : [['Couldn\'t open north', sentence]]);
     });
+  });
+});
+
+describe('a plugin that is being started again', () => {
+  it('keeps its row until it really runs, so that it resolves once', () => {
+    const loading: PluginEntry = { id: 'alpha', name: 'Alpha Cloud', phase: 'loading' };
+    const panel = mount([ready('alpha', 'Alpha Cloud')]);
+    const listed: string[] = [];
+    // Stopped, Retry, the start fails, Retry, and it runs.
+    for (const entry of [failed('alpha', 'Alpha Cloud'), failed('alpha', 'Alpha Cloud', 'reloaded'), loading, failed('alpha', 'Alpha Cloud'), failed('alpha', 'Alpha Cloud', 'reloaded'), loading, ready('alpha', 'Alpha Cloud')]) {
+      panel.plugins.set([entry]);
+      listed.push(panel.rows().map((row) => row.key).join());
+    }
+
+    expect(listed).toEqual([...Array.from({ length: 6 }, () => 'plugin:alpha'), '']);
+    panel.stop();
+  });
+
+  it('makes no row for one that was not listed', () => {
+    const panel = mount([ready('alpha', 'Alpha Cloud')]);
+    panel.plugins.set([failed('alpha', 'Alpha Cloud', 'reloaded')]);
+    expect(panel.rows()).toEqual([]);
+    panel.stop();
   });
 });

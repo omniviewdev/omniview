@@ -5,12 +5,14 @@
 //
 // To add a part, add a directory `src/components/<Part>/` with an `index.ts` (its public exports); never edit this file.
 export * from './components/AccessChip';
+export * from './components/ActivityTrack';
 export * from './components/Avatar';
 export * from './components/Badge';
 export * from './components/BarChart';
 export * from './components/BarList';
 export * from './components/BrandMark';
 export * from './components/Button';
+export * from './components/CapacityMap';
 export * from './components/CardGrid';
 export * from './components/CellView';
 export * from './components/ChangeList';
@@ -33,6 +35,7 @@ export * from './components/Donut';
 export * from './components/EditorWorkspace';
 export * from './components/EmptyState';
 export * from './components/EventList';
+export * from './components/ExternalLink';
 export * from './components/FacetLabel';
 export * from './components/Field';
 export * from './components/FileButton';
@@ -77,6 +80,7 @@ export * from './components/ObjectTree';
 export * from './components/PageHeader';
 export * from './components/PagedPicker';
 export * from './components/PaneStack';
+export * from './components/PanelBody';
 export * from './components/PathTree';
 export * from './components/Pending';
 export * from './components/Pipeline';

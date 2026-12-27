@@ -248,6 +248,9 @@ func (s *Service) PluginData(id string) (*ScopedRoot, error) {
 	s.pluginRootsMu.Lock()
 	defer s.pluginRootsMu.Unlock()
 
+	if err := s.checkOpenLocked(); err != nil {
+		return nil, fmt.Errorf("appstate: PluginData: %w", err)
+	}
 	if r, ok := s.pluginDataRoots[id]; ok {
 		return r, nil
 	}
@@ -278,6 +281,9 @@ func (s *Service) PluginDataIfExists(id string) (root *ScopedRoot, ok bool, err 
 	s.pluginRootsMu.Lock()
 	defer s.pluginRootsMu.Unlock()
 
+	if err = s.checkOpenLocked(); err != nil {
+		return nil, false, fmt.Errorf("appstate: PluginDataIfExists: %w", err)
+	}
 	if r, cached := s.pluginDataRoots[id]; cached {
 		return r, true, nil
 	}
@@ -305,6 +311,9 @@ func (s *Service) PluginStore(id string) (*ScopedRoot, error) {
 	s.pluginRootsMu.Lock()
 	defer s.pluginRootsMu.Unlock()
 
+	if err := s.checkOpenLocked(); err != nil {
+		return nil, fmt.Errorf("appstate: PluginStore: %w", err)
+	}
 	if r, ok := s.pluginStoreRoots[id]; ok {
 		return r, nil
 	}
@@ -352,6 +361,15 @@ func (s *Service) ReleasePluginRoots(id string) {
 	}
 	delete(s.pluginStoreRoots, id)
 	s.released[id] = struct{}{}
+}
+
+// checkOpenLocked refuses once Close has ended the roots: what is still under way while the application quits gets an error, and makes no
+// directory. The caller holds pluginRootsMu.
+func (s *Service) checkOpenLocked() error {
+	if s.pluginStoreRoots == nil {
+		return os.ErrClosed
+	}
+	return nil
 }
 
 // checkNotReleasedLocked refuses to create the directories of a plugin whose

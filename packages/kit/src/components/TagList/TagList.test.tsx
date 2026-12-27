@@ -207,8 +207,8 @@ describe('TagList', () => {
     expect(toggle.tagName).toBe('BUTTON');
     expect(toggle.getAttribute('type')).toBe('button');
     expect(toggle).toHaveProperty('dataset.ovPart', 'toggle');
-    expect(toggle.tabIndex).toBe(0);
-    for (const attribute of ['title', 'tabindex', 'aria-disabled', 'style']) {
+    expect(toggle.getAttribute('tabindex')).toBe('0');
+    for (const attribute of ['title', 'aria-disabled', 'style']) {
       expect(toggle.hasAttribute(attribute), attribute).toBe(false);
     }
 

@@ -1,21 +1,29 @@
-import type { MenuItem } from '@omniviewdev/kit';
 import type { TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
-import { lazy, Suspense, useCallback, useLayoutEffect, useMemo, useState, type ReactElement } from 'react';
+import { lazy, Suspense, useCallback, useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { preloadDialogPart } from './actions/dialogPart';
 import type { ListPageProps } from '../../page';
 import type { ContextV1, ListPageDefinition, ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { copyToClipboard, useMaybeNotices } from '../../shell';
 import { useActionHost } from './actions/context';
-import { ACCESS_CHECKING } from './actions/availability';
-import { joinRowMenu, projectRowMenu } from './actions/project/rowMenu';
+import { ACCESS_CHECKING, sameObject } from './actions/availability';
+import { actionButtons, joinRowMenu, projectRowMenu } from './actions/project/rowMenu';
 import { pinActionReadiness } from './actions/readiness';
-import { triggerAction, type Followed } from './actions/run';
+import { places, sameAction } from './actions/places';
+import { triggerAction, type Followed, type Typed } from './actions/run';
 import { addressInActionType } from './actions/target';
 import type { PluginSource } from './contributions';
-import { placeNow, type PlaceHost } from './detailScope';
+import { placeNow, unverified, type PlaceHost } from './detailScope';
+import type { ExtensionBinding } from './extensionAuthority';
+import { ExtensionAuthorityContext } from './extensionAuthorityContext';
+import { offerButtons, READING_ID } from './offerButtons';
+import { rowOutletOf, useRowOffers } from './rowOffers';
+import { contributorName } from './notices';
+import { pageButtons } from '../../page/pageButtons';
 import { useResourceOffers } from './DetailOutlets';
 import { useGuardedHeader } from './pageFailures';
 import { useListHeaderMenu, useMenuNotice, useRowMenu } from './pageMenus';
 import type { PluginEntry } from './pluginStore';
+import type { DrawnRows } from '../../page/drawnRows';
 import type { RowExtension, RowPlacesProps } from './resourcePlaces';
 
 // Typed once for every row type: what the lazy module takes is generic in it.
@@ -24,6 +32,8 @@ const RowPlaces = lazy(async () => import('./resourcePlaces').then(module => ({ 
 type Props<TRow> = {
   readonly definition: ListPageDefinition<TRow>;
   readonly rows: readonly TRow[] | undefined;
+  /** The rows on screen that may be out of date, while `rows` is absent. */
+  readonly held?: readonly TRow[] | undefined;
   /** The rows the list vouches for after filtering. Absent during refresh or loss of read authority. */
   readonly visibleRows?: readonly TRow[] | undefined;
   readonly readIn?: string | undefined;
@@ -35,7 +45,9 @@ type Props<TRow> = {
   /** The installed plugins, by which a contributor is named. */
   readonly entries: readonly PluginEntry[];
   readonly view: ListPageViewV1<TRow>;
-  readonly children: (menus: Pick<ListPageProps<TRow>, 'extendMenu' | 'extendRowMenu' | 'onCopyValue' | 'onRowMenuNotice' | 'tableData'> & { readonly commands: ListPageDefinition<TRow>['commands'] }) => ReactElement;
+  /** Which rows are on screen. */
+  readonly drawn: DrawnRows<TRow>;
+  readonly children: (menus: Pick<ListPageProps<TRow>, 'extendMenu' | 'extendRowMenu' | 'offeredRowButtons' | 'onCopyValue' | 'onRowMenuNotice' | 'rowIncarnation' | 'rowMenusWait' | 'tableData'> & { readonly commands: ListPageDefinition<TRow>['commands'] }) => ReactElement;
 };
 
 function rowEvidence<TRow>(
@@ -53,6 +65,17 @@ function rowEvidence<TRow>(
     return type !== undefined && addressInActionType(evidence.record.reference.address, type) ? evidence : undefined;
   } catch {
     // A faulty page adapter supplies no action evidence. Its local menu still works.
+    return undefined;
+  }
+}
+
+/** Which object a row's record says it is of, where it says. Outside the component: the compiler leaves a component with such a `try` in it as it is. */
+function incarnationOf<TRow>(resolve: ListPageViewV1<TRow>['record'], row: TRow): string | undefined {
+  try {
+    const incarnation = resolve?.(row)?.record.reference.incarnation;
+    return incarnation === '' ? undefined : incarnation;
+  } catch {
+    // A faulty page adapter says nothing of its rows' objects.
     return undefined;
   }
 }
@@ -82,14 +105,40 @@ function createMenuBinding<T>() {
   };
 }
 
+const NOTHING_TO_HEAR = () => () => undefined;
+
 /**
  * Keep the list frame mounted while authorization changes. Menu hooks read window navigation here,
  * below the plugin's data hook. Outlets see no rows or header view while blocked.
  */
-export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, menuScope, host, plugins, context, verifyFilter, entries, view, children }: Props<TRow>) {
+export function ListWithMenus<TRow>({ definition, rows: current, held, visibleRows: shownRows, readIn, menuScope, host, plugins, context, verifyFilter, entries, view, drawn, children }: Props<TRow>) {
+  // What a row's menu is made of: the rows that may be acted on, else the rows kept that may be out of date, whose menus keep their items and where nothing is done. The header's commands are of the former alone.
+  const rows = current ?? held;
+  const visibleRows = shownRows ?? held;
   const { entry, route, tabs, tabId, connections } = host;
+  // The list can be current again before the window has its word of the connection: the menus stay as they were until then, for until then they could not be made whole.
+  const listOutOfDate = current === undefined && held !== undefined;
+  const waits = useSyncExternalStore(connections?.subscribe ?? NOTHING_TO_HEAR, () => readIn !== undefined && unverified({ entry, route, connections }));
+  const [lapsed, setLapsed] = useState(false);
+  const outOfDate = listOutOfDate || (lapsed && waits);
+  if (outOfDate !== lapsed) {
+    setLapsed(outOfDate);
+  }
+
+  const keptConnection = outOfDate ? readIn : undefined;
   const actions = useActionHost();
-  const { record: recordOf, typeTarget } = view;
+  const { record: recordOf, typeTarget: named, source } = view;
+  // A list whose rows may be out of date names no type to act on. Its menus are of the type it last named, whose actions are held on to for them.
+  const namedKey = named === undefined ? undefined : JSON.stringify(named);
+  const [kept, keep] = useState<{ readonly key: string; readonly target: NonNullable<typeof named> }>();
+  if (named !== undefined && namedKey !== kept?.key) {
+    keep({ key: namedKey!, target: named });
+  }
+
+  const typeTarget = named ?? (outOfDate ? kept?.target : undefined);
+  useLayoutEffect(() => !actions || readIn === undefined || kept === undefined ? undefined : actions.store.retain({ pluginID: entry.id, route: { connection: readIn }, typeTarget: kept.target }),
+    [actions, readIn, kept, entry.id]);
+  const complete = source.state.kind === 'ready' && source.complete && !source.refreshing;
   const readable = rows !== undefined;
   const actionReady = visibleRows !== undefined && recordOf !== undefined && typeTarget !== undefined;
   const scope = useMemo(() => readable ? { menuScope, entry, route, context } : undefined, [readable, menuScope, entry, route, context]);
@@ -103,11 +152,17 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
     readonly typeTarget: typeof typeTarget;
     readonly visibleRows: typeof visibleRows;
     readonly rows: typeof rows;
+    /** Whether `rows` is all there is to list. */
+    readonly complete: boolean;
+    /** `rows` may be out of date: the menus are drawn of them, and nothing is done. */
+    readonly outOfDate: boolean;
   };
   const [committed] = useState(createMenuBinding<Binding>);
   useLayoutEffect(() => {
-    committed.publish(scope === undefined ? undefined : { scope, verifyFilter, actionScope, recordOf, typeTarget, visibleRows, rows });
-  }, [committed, scope, verifyFilter, actionScope, recordOf, typeTarget, visibleRows, rows]);
+    committed.publish(scope === undefined ? undefined : {
+      scope, verifyFilter, actionScope, recordOf, typeTarget, visibleRows, rows, complete, outOfDate,
+    });
+  }, [committed, scope, verifyFilter, actionScope, recordOf, typeTarget, visibleRows, rows, complete, outOfDate]);
   useLayoutEffect(() => () => {
     committed.publish(undefined);
   }, [committed]);
@@ -125,10 +180,11 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
         && plugins.getSnapshot().includes(entry) && latest.verifyFilter?.() !== false;
     };
   }, [committed, scope, entry, route, tabs, tabId, connections, plugins]);
-  const commands = useGuardedHeader(readable ? definition.commands : undefined, entry.id, capture);
+  const commands = useGuardedHeader(current === undefined ? undefined : definition.commands, entry.id, capture);
   const notices = useMaybeNotices();
   const announcer = notices?.announcer.polite;
   // A copy that worked is only said. One that did not, and a menu that closed under the person, are notices: they see why nothing happened.
+  const rowIncarnation = useCallback((row: TRow) => incarnationOf(recordOf, row), [recordOf]);
   const copyValue = useCallback((text: string) => {
     void copyToClipboard(text).then((copied) => {
       if (copied) {
@@ -139,12 +195,15 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
     });
   }, [announcer, notices]);
   const rowMenuNotice = useMenuNotice();
-  const owned = useRowMenu(host, entries, definition, rows, menuScope, recordOf);
+  const owned = useRowMenu(host, entries, definition, rows, menuScope, recordOf, keptConnection);
   // The host's own points of a row's resource, where something is offered at them and the list vouches for its rows with a record.
   const wanted = useResourceOffers('host/resource-item') && recordOf !== undefined && readIn !== undefined;
   const [placed, setPlaced] = useState<RowExtension<TRow>>();
   const hosted = wanted ? placed : undefined;
-  const appendActions = useCallback<NonNullable<ListPageProps<TRow>['extendRowMenu']>>((row: TRow, own: readonly MenuItem[]) => {
+  /** `pick` is handed how an action of the row is chosen, where its menu would offer any. */
+  type Choose = (id: string, preview: boolean, typed?: Typed) => void;
+  type RowItems = NonNullable<ListPageProps<TRow>['extendRowMenu']>;
+  const appendActions = useCallback<(row: TRow, own: Parameters<RowItems>[1], pick?: (choose: Choose) => void) => ReturnType<RowItems>>((row, own, pick) => {
     const menu = owned?.(row, own) ?? own;
     const displayed = committed.read();
     if (actionScope === undefined || displayed?.actionScope !== actionScope || !displayed.visibleRows?.includes(row) ||
@@ -153,7 +212,7 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
     }
 
     const { actions: { store, runner }, connection } = actionScope;
-    const place = placeNow({ entry, route, tabs, tabId, connections }, false);
+    const place = placeNow({ entry, route, tabs, tabId, connections }, false, keptConnection);
     if (place?.connection !== connection) {
       return menu;
     }
@@ -174,7 +233,7 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
     /** The row's object as the list has it now, whatever its version; nothing when it is gone or replaced, or when nothing may be done here. */
     const follow = () => {
       const latest = committed.read();
-      if (latest?.actionScope !== actionScope || latest.verifyFilter?.() === false || !samePlace()) {
+      if (latest?.actionScope !== actionScope || latest.outOfDate || latest.verifyFilter?.() === false || !samePlace()) {
         return undefined;
       }
 
@@ -208,13 +267,13 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
     // A chosen action is of the object: its form and its call hold to the place, and follow the object through its versions and rows.
     const here = () => {
       const latest = committed.read();
-      return latest !== undefined && latest.scope === scope && latest.verifyFilter?.() !== false && samePlace();
+      return latest !== undefined && latest.scope === scope && !latest.outOfDate && latest.verifyFilter?.() !== false && samePlace();
     };
 
     /** The action on the newest version the list's source has of the row's object, filtered out of sight or not. */
     const newestOf = (chosen: TRow, id: string) => (): Followed | undefined => {
       const latest = committed.read();
-      if (latest === undefined || latest.scope !== scope || latest.rows === undefined || latest.recordOf === undefined) {
+      if (latest === undefined || latest.scope !== scope || latest.outOfDate || latest.rows === undefined || latest.recordOf === undefined) {
         return undefined;
       }
 
@@ -234,16 +293,46 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
       }
 
       const offered = store.items(actionTarget(found));
-      return offered.find(one => one.ref.action === id) ?? (offered.length === 0 ? undefined : 'withdrawn');
+      const one = offered.find(item => item.ref.action === id);
+      // A newer version the provider has not answered of yet says nothing against the run: the host asks again as it runs.
+      return one?.disabledReason === ACCESS_CHECKING ? undefined : one ?? (offered.length === 0 ? undefined : 'withdrawn');
     };
 
-    const choose = (id: string, preview: boolean) => {
+    // The provider's answer is asked for by the menu and kept by the run: let go with the menu, it would be asked again, the item off meanwhile, and the run would refuse it.
+    const watchRun = (notify: () => void) => {
+      let asked = follow() ?? evidence;
+      let release = store.requestAccess(actionTarget(asked));
+      const changed = () => {
+        const now = follow();
+        if (now !== undefined && now.record.sourceRevision !== asked.record.sourceRevision) {
+          asked = now;
+          const next = store.requestAccess(actionTarget(now));
+          release();
+          release = next;
+        }
+
+        notify();
+      };
+
+      const stopRow = watch(changed);
+      const stopStore = store.subscribe(notify);
+      return () => {
+        stopRow();
+        stopStore();
+        release();
+      };
+    };
+
+    const choose = (id: string, preview: boolean, typed?: Typed) => {
       const chosen = follow();
       const item = chosen && store.items(actionTarget(chosen)).find(({ descriptor }) => descriptor.id === id);
       if (item !== undefined) {
-        triggerAction(runner, item, { current: here, follow: newestOf(chosen!.row, id), watch, ...(preview ? { preview } : {}) });
+        const stays = () => tabs.getSnapshot().active === tabId && tabs.getSnapshot().tabs[tabId]?.location === place.visit.location;
+        triggerAction(runner, item, { current: here, follow: newestOf(chosen!.row, id), watch: watchRun, draft: typed, stays, ...(preview ? { preview } : {}) });
       }
     };
+
+    pick?.(choose);
 
     const project = (list: typeof items) => projectRowMenu(list, item => {
       choose(item.descriptor.id, false);
@@ -266,6 +355,7 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
       subscribe(update) {
         // Ask the provider once for the items of this opening that declare its access arm, and let the answer go when the menu closes.
         let stopAccess = store.requestAccess(target);
+        preloadDialogPart();
         const redraw = (hold = false) => {
           // An answer from the provider, or a newer version of the object, changes why an item is disabled and nothing else about the menu.
           const next = store.items(target);
@@ -332,23 +422,91 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
         return (selected) => {
           stopRow();
           stopCatalog();
-          stopAccess();
+          // What was chosen is read after this: its run takes its own hold on the answer first.
+          if (selected) {
+            queueMicrotask(stopAccess);
+          } else {
+            stopAccess();
+          }
+
           stopExtension?.(selected);
         };
       },
     };
-  }, [committed, scope, actionScope, owned, definition, entry, route, tabs, tabId, connections, plugins, announcer]);
+  }, [committed, scope, actionScope, owned, definition, entry, route, tabs, tabId, connections, plugins, announcer, keptConnection]);
+  // A form that lapsed is opened anew on the row of its object, by whichever list of it is on screen then: the list says so at each of its commits.
+  useLayoutEffect(() => places.stand((item) => {
+    const latest = committed.read();
+    const { reference } = item.ref.target;
+    if (reference === undefined || latest?.actionScope === undefined || latest.outOfDate || tabs.getSnapshot().active !== tabId) {
+      return undefined;
+    }
+
+    const { actions: { store }, connection } = latest.actionScope;
+    if (item.ref.target.pluginID !== entry.id || item.ref.target.route.connection !== connection) {
+      return undefined;
+    }
+
+    const of = (candidate: TRow) => {
+      const found = rowEvidence(latest.recordOf, latest.typeTarget, candidate, connection);
+      return found !== undefined && sameObject(found.record.reference, reference) ? found : undefined;
+    };
+
+    const row = latest.visibleRows?.find((candidate) => {
+      const found = of(candidate);
+      return found !== undefined &&
+        store.items({ pluginID: entry.id, route: found.route, reference: found.record.reference, record: found.record }).some((one) => sameAction(one, item));
+    });
+    if (row === undefined) {
+      // Only a list that holds all there is can say that an object is not there, and only of one that it would know again.
+      return latest.complete && reference.incarnation !== undefined && latest.rows?.some((candidate) => of(candidate) !== undefined) === false ? 'gone' : undefined;
+    }
+
+    // The row's menu is built anew, as when it is opened, and the action is chosen in it.
+    return () => {
+      let choose: Choose | undefined;
+      appendActions(row, [], (picked) => {
+        choose = picked;
+      });
+      return choose && ((typed, preview) => {
+        choose!(item.ref.action, preview, typed);
+      });
+    };
+  }));
   // The items of the owner's point stand with the owner's own, then the actions, then the host's points', as in the page's menu.
   const listed = actionScope === undefined ? owned : appendActions;
   const extendRowMenu = useMemo<ListPageProps<TRow>['extendRowMenu']>(
     () => hosted === undefined ? listed : (row, own) => hosted.extend(row, listed?.(row, own) ?? own),
     [hosted, listed],
   );
-  const extendMenu = useListHeaderMenu(host, entries, rows === undefined ? undefined : view, definition.title, menuScope);
+  const extendMenu = useListHeaderMenu(host, entries, current === undefined ? undefined : view, definition.title, menuScope);
+  // The backend actions a person can add as row buttons: those the page's catalogue of the type declares, once it has answered.
+  const type = actionScope === undefined ? undefined : typeTarget?.type;
+  const declared = useSyncExternalStore(actions?.store.subscribe ?? NOTHING_TO_HEAR, () => (type === undefined ? undefined : actions?.store.typeCatalog(entry.id, readIn!, type).declared));
+  // And the items other plugins offer to these rows. Which of the owner's points its rows have, only a row says: it is asked of the first one when the list of what can be added opens, which reads nothing (`listedAt`).
+  const offers = useRowOffers(entry, wanted);
+  const authority = useContext(ExtensionAuthorityContext);
+  // The offers whose backend action destroys, as far as the catalogues have been read: a string, so that the list renders again only when that changes.
+  const destroying = useSyncExternalStore(actions?.store.subscribe ?? NOTHING_TO_HEAR, () => [...offers.own, ...offers.host].filter((binding) => {
+    const action = authority?.backendActionOf(binding);
+    return action !== undefined && actions !== undefined && [{ connection: '' }, { connection: readIn ?? '' }].some((route) => (
+      actions.store.items({ pluginID: action.pluginID, route, ...(route.connection ? { owner: entry.id } : {}) }).some(({ descriptor }) => descriptor.id === action.id && descriptor.effect === 'destructive')));
+  }).map(({ offer }) => offer).join());
+  const offeredRowButtons = useMemo(() => {
+    const listedAt = () => rowOutletOf(entry.id, definition, committed.read()?.rows?.[0])?.point;
+    const own = [...pageButtons(definition.rowActions), ...(declared ? actionButtons(declared) : [])];
+    const naming = {
+      reserved: new Set(own.map(({ label }) => label)),
+      pluginName: (plugin: string) => contributorName(plugins.getSnapshot(), authority, plugin),
+      destroys: ({ offer }: ExtensionBinding) => destroying.split(',').includes(offer),
+    };
+    const all = [...(declared ? actionButtons(declared) : []), ...offerButtons(offers.own, { ...naming, listedAt }), ...offerButtons(offers.host, { ...naming, waits: READING_ID })];
+    return all.length === 0 ? undefined : all;
+  }, [declared, offers, destroying, authority, plugins, entry.id, definition, committed]);
   // A row's extension point is resolved at opening. Only extension-enabled tables carry the owner marker.
   const tableData = owned === undefined && hosted === undefined ? undefined : { 'data-extension-slot': [owned && entry.id, hosted && 'host/resource-item'].filter(Boolean).join(' ') };
   return <>
-    {children({ commands, extendRowMenu, extendMenu, tableData, onCopyValue: copyValue, onRowMenuNotice: rowMenuNotice })}
-    {wanted ? <Suspense fallback={null}><RowPlaces host={host} entries={entries} definition={definition} rows={rows} recordOf={recordOf} menuScope={menuScope} publish={setPlaced} /></Suspense> : null}
+    {children({ commands, extendRowMenu, offeredRowButtons, extendMenu, tableData, onCopyValue: copyValue, onRowMenuNotice: rowMenuNotice, rowIncarnation, rowMenusWait: outOfDate })}
+    {wanted ? <Suspense fallback={null}><RowPlaces host={host} entries={entries} definition={definition} rows={current} keptConnection={keptConnection} recordOf={recordOf} menuScope={menuScope} publish={setPlaced} drawn={drawn} /></Suspense> : null}
   </>;
 }

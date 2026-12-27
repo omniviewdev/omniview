@@ -72,6 +72,16 @@ export const WithCounts = () => (
 /** A 16 px glyph before the label. The glyph of a face that is not selected takes the icon colour. */
 export const WithIcons = () => <Sections id="tabs-icons" label="Item sections" tabs={ICONS} initial="overview" />;
 
+/** Tabs that are another owner's than the page's carry that owner's mark, 16 px, before the label: its image, else its glyph. The note says the name. */
+export const WithMarks = () => (
+  <Sections
+    id="tabs-marks"
+    label="Item sections"
+    tabs={[{ id: 'overview', label: 'Overview' }, { id: 'capacity', label: 'Capacity', mark: { icon: 'server', tone: 'blue' }, note: 'From Fleet' }]}
+    initial="overview"
+  />
+);
+
 /** A selected tab in the middle: the arrows move from it both ways and wrap at the ends; Home and End jump. A tab that gets the focus is selected. */
 export const SelectedMiddleTab = () => <Sections id="tabs-middle" label="Item sections" tabs={COUNTED} initial="events" />;
 

@@ -37,7 +37,8 @@ export default function SidebarViews({ views, anchor }: { readonly views: ShellS
         layout={views.layout}
         onLayoutChange={(next) => views.onChange?.(next)}
         disabledReason={views.onChange === undefined ? 'The choice cannot be saved now.' : undefined}
-        hint={views.note ?? 'Drag a view, or press Alt with Up or Down, to move it.'}
+        hint="Drag a view, or press Alt with Up or Down, to move it."
+        note={views.note}
         reset={{ label: 'Reset views', unchanged: 'Every view is shown, in the first order.' }}
       />
     </PopoverPanel>

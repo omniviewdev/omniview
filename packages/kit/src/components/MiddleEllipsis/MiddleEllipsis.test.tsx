@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { render } from '@testing-library/react';
 import type { ComponentType, ReactElement } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { MiddleEllipsis, type MiddleEllipsisProps } from './MiddleEllipsis';
 import * as examples from './MiddleEllipsis.examples';
@@ -25,6 +25,34 @@ function exposedText(node: Node): string {
 const holding = (container: Element, text: string) => [...container.querySelectorAll('*')].filter((element) => [...element.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && child.textContent === text));
 
 describe('MiddleEllipsis', () => {
+  describe('a sentence that is cut', () => {
+    it('keeps an end that begins at a word, so that a number is not cut through, and says the whole text in its tip', () => {
+      const said = 'failed to pull image "ghcr.io/acme/missing:0": failed to resolve reference: unexpected status: 403 Forbidden';
+      const { container } = render(<MiddleEllipsis>{said}</MiddleEllipsis>);
+      const root = container.firstElementChild!;
+      expect(halves(root)[1]).toBe('403 Forbidden');
+      expect(root.getAttribute('data-ov-full')).toBe(said);
+    });
+
+    it('cuts as a name is cut where the word to keep is longer than about sixteen letters, which a narrow cell would cut in turn', () => {
+      for (const said of ['shop-system resolver-76f75df574-abcd', 'Back-off restarting failed container in unit cart-7d9f8b6c5-abcd0']) {
+        const { container, unmount } = render(<MiddleEllipsis>{said}</MiddleEllipsis>);
+        expect(halves(container.firstElementChild!)[1]).toBe(said.slice(-12));
+        unmount();
+      }
+    });
+
+    it('starts at the next word where the word the cut falls in is too long', () => {
+      const { container } = render(<MiddleEllipsis>Waiting for the administrator-of-the-answer to finish</MiddleEllipsis>);
+      expect(halves(container.firstElementChild!)[1]).toBe('to finish');
+    });
+
+    it('leaves a path to the rule of paths, which cuts at a slash and never inside a folder', () => {
+      const { container } = render(<MiddleEllipsis path>/Users/jo/Library/Application Support/clusters.yaml</MiddleEllipsis>);
+      expect(halves(container.firstElementChild!)[1]).toBe('/clusters.yaml');
+    });
+  });
+
   describe('a name that can be cut', () => {
     it('is a span in two halves: the head, which gives way, and the tail, which stays whole', () => {
       const { container } = render(<MiddleEllipsis tail={6}>{NAME}</MiddleEllipsis>);
@@ -230,10 +258,12 @@ describe('the MiddleEllipsis stylesheet', () => {
     });
   });
 
-  it('draws the halves from their attribute and the name as text nobody sees: a halves\' text is generated, the name is real and takes no room', () => {
+  it('draws the halves from their attribute only while the name is cut, and the name itself otherwise: a halves\' text is generated, the name is real and selects whole under them', () => {
     expect(rule('.head::before')).toMatchObject({ content: 'attr(data-ov-text)' });
     expect(rule('.tail::before')).toMatchObject({ content: 'attr(data-ov-text)' });
-    expect(rule('.name')).toMatchObject({ position: 'absolute', 'inline-size': '1px', 'block-size': '1px', overflow: 'hidden', 'clip-path': 'inset(50%)', 'white-space': 'nowrap', 'pointer-events': 'none' });
+    expect(rule('.root:not([data-ov-cut]) > [aria-hidden]')).toEqual({ display: 'none' });
+    expect(rule('.name').position).toBeUndefined();
+    expect(rule('.root[data-ov-cut] > .name')).toMatchObject({ position: 'absolute', inset: '0', color: 'transparent' });
   });
 
   it('gives the pointer to the root, not to the halves, so one hover lands on the box that holds the whole name', () => {
@@ -242,7 +272,8 @@ describe('the MiddleEllipsis stylesheet', () => {
   });
 
   it('takes the type of the context it sits in: it declares no font, no colour and no spacing', () => {
-    const declared = new Set(cssRules(css).flatMap((entry) => Object.keys(entry.declarations)));
+    // But for the name that lies unseen over its halves.
+    const declared = new Set(cssRules(css).flatMap((entry) => Object.entries(entry.declarations).filter(([property, value]) => property !== 'color' || value !== 'transparent').map(([property]) => property)));
     for (const property of ['font-family', 'font-size', 'font-weight', 'line-height', 'color', 'padding', 'margin', 'letter-spacing']) {
       expect(declared.has(property), property).toBe(false);
     }
@@ -292,4 +323,55 @@ describe('MiddleEllipsis examples: the a11y matrix', () => {
       expect(container.querySelector('[title], [role], [aria-label]')).toBeNull();
     });
   }
+});
+
+describe('MiddleEllipsis while it is cut', () => {
+  it('is marked when its box is narrower than the name, again for another name, and no longer once it fits', () => {
+    const observed: Element[] = [];
+    let tell: ((entries: Array<{ target: Element }>) => void) | undefined;
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: (entries: Array<{ target: Element }>) => void) {
+        tell = callback;
+      }
+
+      observe(element: Element) {
+        observed.push(element);
+      }
+
+      unobserve() {
+        observed.push(document.body);
+      }
+
+      disconnect() {
+        // The last name went: nothing of this double is left to stop.
+      }
+    });
+    // The mark is written in the next frame: the frame here is now.
+    vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) => {
+      frame(0);
+      return 0;
+    });
+    const { container, rerender } = render(<MiddleEllipsis>payments-reconciliation-worker</MiddleEllipsis>);
+    const root = container.firstElementChild!;
+    const size = (scroll: number) => {
+      Object.defineProperty(root, 'scrollWidth', { configurable: true, value: scroll });
+      Object.defineProperty(root, 'clientWidth', { configurable: true, value: 100 });
+      tell!([{ target: root }]);
+    };
+
+    size(200);
+    expect(root.hasAttribute('data-ov-cut')).toBe(true);
+    rerender(<MiddleEllipsis>short-but-split</MiddleEllipsis>);
+    expect(observed.filter((element) => element === root)).toHaveLength(2);
+    size(100);
+    expect(root.hasAttribute('data-ov-cut')).toBe(false);
+    expect(root.textContent).toBe('short-but-split');
+    // Upright (a Matrix column), the name is cut along its height, and its width says nothing.
+    (root as HTMLElement).style.writingMode = 'vertical-rl';
+    Object.defineProperty(root, 'scrollHeight', { configurable: true, value: 200 });
+    Object.defineProperty(root, 'clientHeight', { configurable: true, value: 100 });
+    size(100);
+    expect(root.hasAttribute('data-ov-cut')).toBe(true);
+    vi.unstubAllGlobals();
+  });
 });

@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { CONTRIBUTION_EXPORT_V1 } from '@omniviewdev/runtime/ui/testing';
 import type { Incompatibility, UnloadCause } from '../loader/failure';
 import { acme, fakeEvents } from '../testing';
+import { heldDrafts } from '../../shell/core/drafts';
+import { dropDrafts, keepDraft } from '../../shell/core/keptDrafts';
 import { listenForLifecycle, readRunning, readUnloaded } from './lifecycle';
 import { PluginStore } from './pluginStore';
 
@@ -27,6 +29,20 @@ describe('what the host says of a plugin that stopped', () => {
     events.emit('plugin/unloaded', { pluginID: 'acme', cause });
 
     expect(target.unload).toHaveBeenCalledExactlyOnceWith('acme', cause);
+  });
+
+  it.each([['reloaded', 2], ['crashed', 2], ['disabled', 0], ['uninstalled', 0]] as const)('keeps what the window kept of a plugin\'s typing unless it is taken away: %s', (cause, left) => {
+    const events = fakeEvents();
+    listenForLifecycle(plugins(), events.source);
+    const draft = { offer: undefined, tab: undefined, page: '', connection: undefined, text: '"north"', value: 'north', by: new AbortController().signal, name: 'New view', writer: '' };
+    // Its own form, and a form of another plugin on its page.
+    keepDraft('own', { ...draft, plugin: 'acme', owner: 'acme' });
+    keepDraft('other', { ...draft, plugin: 'peer', owner: 'acme' });
+
+    events.emit('plugin/unloaded', { pluginID: 'acme', cause });
+
+    expect(heldDrafts()).toHaveLength(left);
+    dropDrafts(() => true);
   });
 
   it('unloads a plugin the host refused with the cause incompatible and the two numbers it decided on, and with nothing else of the payload', () => {

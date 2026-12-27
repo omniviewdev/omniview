@@ -3,15 +3,17 @@ package actions
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
-	"github.com/omniviewdev/omniview/backend/pkg/agentout"
+	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -59,26 +61,6 @@ func askedKind(kind invocation.Kind) bool {
 func askedInvocation(ctx context.Context) bool {
 	request, ok := invocation.FromContext(ctx)
 	return ok && askedKind(request.Principal().Kind())
-}
-
-// asksBeforeRun says whether the hub puts a question before it runs an admitted action. A window is asked when the descriptor
-// requires it, or for any retry, fix or rollback. An automation is always asked: the approver of its grant is what stands
-// in for the person, and an automation that was never asked would be one that nobody could refuse. Only native provenance, not
-// a request field, can skip the question: an external invocation already passed the relay's exact authorization gate.
-func asksBeforeRun(ctx context.Context, descriptor *sdkaction.Descriptor) bool {
-	request, ok := invocation.FromContext(ctx)
-	if !ok {
-		return false
-	}
-	switch request.Principal().Kind() {
-	case invocation.KindWindow:
-		// A borrowed connection is asked for every time: no descriptor turns that off, and no yes is kept.
-		return borrows(descriptor) || originOf(ctx) != nil || retryAction(ctx) != "" || DescriptorRequiresConfirmation(*descriptor)
-	case invocation.KindAutomation:
-		return true
-	case invocation.KindHost, invocation.KindPluginUI, invocation.KindPlugin, invocation.KindAgent:
-	}
-	return false
 }
 
 // automationRefusal is what an automation is told when its run is refused for what the action is, whoever its approver is.
@@ -130,6 +112,8 @@ type pendingConsent struct {
 	// refused is set, under the same lock, when the question was answered with anything but a yes (a decline, an expiry, a failure to ask): that answer
 	// stands, with its own class, and nothing withdraws it.
 	refused bool
+	// approved is set by the person's yes: the window takes nothing back after it.
+	approved bool
 }
 
 type consentDispatchKey struct{}
@@ -201,11 +185,12 @@ func (h *Hub) beginConsent(ctx, lifetime context.Context) (*pendingConsent, erro
 	h.pendingConsent.Add(1)
 	h.consentMu.Unlock()
 
-	wait, unlink := h.consentContext(ctx, lifetime)
-	return &pendingConsent{hub: h, lifetime: lifetime, ctx: wait, unlink: unlink, fence: nil, done: sync.Once{}, committed: false, refused: false}, nil
+	wait, unlink, _ := h.consentContext(ctx, lifetime)
+	return &pendingConsent{hub: h, lifetime: lifetime, ctx: wait, unlink: unlink, fence: nil, done: sync.Once{}, committed: false, refused: false, approved: false}, nil
 }
 
-func (h *Hub) consentContext(ctx, lifetime context.Context) (context.Context, func()) {
+// The last result stops it ending with the window, and nothing else of it.
+func (h *Hub) consentContext(ctx, lifetime context.Context) (context.Context, func(), func() bool) {
 	request, _ := invocation.FromContext(ctx)
 	wait, cancel := context.WithCancel(ctx)
 	stopLifetime := watchCancellation(lifetime, cancel)
@@ -216,7 +201,7 @@ func (h *Hub) consentContext(ctx, lifetime context.Context) (context.Context, fu
 		stopWindow()
 		stopHub()
 		cancel()
-	}
+	}, stopWindow
 }
 
 func (p *pendingConsent) end() {
@@ -242,7 +227,7 @@ func (p *pendingConsent) detachCaller() error {
 	if err := p.ctx.Err(); err != nil {
 		return err
 	}
-	wait, unlink := p.hub.consentContext(context.WithoutCancel(p.ctx), p.lifetime)
+	wait, unlink, _ := p.hub.consentContext(context.WithoutCancel(p.ctx), p.lifetime)
 	p.unlink()
 	p.ctx, p.unlink = wait, unlink
 	return wait.Err()
@@ -268,20 +253,20 @@ func (p *pendingConsent) commit() error {
 	return nil
 }
 
-// answered marks the question answered. Anything but a yes stands as the answer: a withdrawal after it withdraws nothing. A yes can still be withdrawn
-// until the work is committed (during the recheck and the fence), and nothing is written then.
+// answered marks the question answered: the answer stands, and a withdrawal after it withdraws nothing.
 func (p *pendingConsent) answered(yes bool) {
 	p.hub.consentMu.Lock()
 	defer p.hub.consentMu.Unlock()
+	p.approved = p.approved || yes
 	p.refused = p.refused || !yes
 }
 
-// withdraw revokes the question and the work it gates, unless the work was already committed or the question was answered with anything but a yes: it says
-// whether it withdrew. It takes the lock that commit takes, so the work is either committed or withdrawn, never both.
+// withdraw revokes the question and the work it gates, unless it was answered or the work committed: it says whether it withdrew. It takes the lock
+// that commit takes, so the work is either committed or withdrawn, never both.
 func (p *pendingConsent) withdraw() bool {
 	p.hub.consentMu.Lock()
 	defer p.hub.consentMu.Unlock()
-	if p.committed || p.refused {
+	if p.committed || p.refused || p.approved {
 		return false
 	}
 	p.unlink()
@@ -295,10 +280,62 @@ func (h *Hub) askApprover(ctx context.Context, confirmation access.Confirmation)
 	return h.askSeated(ctx, nil, confirmation)
 }
 
+type questionRecordingKey struct{}
+
+// askingAbout names the record of the run that a question asked with the context is about.
+func askingAbout(ctx context.Context, recording Recording) context.Context {
+	if recording == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, questionRecordingKey{}, recording)
+}
+
+// markAsking says in the record of the run which question of it is open, and its turn in the line, until the answer it returns is called.
+func markAsking(ctx context.Context, question string, turn uint64) func() {
+	recording, ok := ctx.Value(questionRecordingKey{}).(interface {
+		setAsking(question string, turn uint64)
+	})
+	if run := agentRunFromContext(ctx); !ok && run != nil {
+		recording, ok = run, true
+	}
+	if !ok {
+		return func() {}
+	}
+	recording.setAsking(question, turn)
+	return func() { recording.setAsking("", 0) }
+}
+
+// openQuestion says in the record of a run that it asks, in the line and before the person. The asker ends it when it has its answer or gives up, and the window may let go
+// of the question later than that, or only then get to it.
+type openQuestion struct {
+	// turn is the question's place in the line: the lowest goes first. Its owner sets it.
+	turn     uint64
+	mu       sync.Mutex
+	ended    bool
+	answered func()
+}
+
+func (q *openQuestion) begin(ctx context.Context, question string) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if !q.ended {
+		q.answered = markAsking(ctx, question, q.turn)
+	}
+}
+
+func (q *openQuestion) end() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.ended = true
+	if q.answered != nil {
+		q.answered()
+	}
+}
+
 // reserveQuestion takes the place of the caller's question before the work it is about is prepared, or says why none can be asked.
 func (h *Hub) reserveQuestion(ctx context.Context) (*seat, error) {
 	request, _ := invocation.FromContext(ctx)
-	place, reason := h.broker.reserve(ctx, string(request.Principal().Kind()))
+	place, reason := h.broker.reserve(ctx, string(request.Principal().Kind()), request.Principal().Holder())
 	if reason != "" {
 		return nil, consentRefusal(reason)
 	}
@@ -307,13 +344,7 @@ func (h *Hub) reserveQuestion(ctx context.Context) (*seat, error) {
 
 // askSeated is askApprover in a place already held for the question; nil takes one now.
 func (h *Hub) askSeated(ctx context.Context, place *seat, confirmation access.Confirmation) error {
-	request, _ := invocation.FromContext(ctx)
-	principal := request.Principal()
-	confirmation.Kind = string(principal.Kind())
-	confirmation.SessionID = principal.Owner()
-	confirmation.InvocationID = request.ID()
-	confirmation.GrantID, _, _ = principal.Grant()
-	if err := h.cleanSubject(&confirmation); err != nil {
+	if err := h.completeQuestion(ctx, &confirmation); err != nil {
 		return err
 	}
 
@@ -328,9 +359,20 @@ func (h *Hub) askSeated(ctx context.Context, place *seat, confirmation access.Co
 		return err
 	}
 	if approved {
-		return nil
+		return heedCall(ctx)
 	}
 	return consentRefusal(reason)
+}
+
+// completeQuestion says in a question whose it is, and cleans what it names.
+func (h *Hub) completeQuestion(ctx context.Context, confirmation *access.Confirmation) error {
+	request, _ := invocation.FromContext(ctx)
+	principal := request.Principal()
+	confirmation.Kind = string(principal.Kind())
+	confirmation.SessionID = principal.Owner()
+	confirmation.InvocationID = request.ID()
+	confirmation.GrantID, _, _ = principal.Grant()
+	return h.cleanSubject(confirmation)
 }
 
 // expiredConfirmationError is the error of a question that nobody answered in time. It is a TIMEOUT to every caller that reads only the class; a page's run tells it
@@ -339,42 +381,66 @@ type expiredConfirmationError struct{ error }
 
 func (e expiredConfirmationError) Unwrap() error { return e.error }
 
+// heldBackConfirmationError is the error of a page's question that was not put to the person (confirmationPaused). It is a DECLINED to every caller that reads only
+// the class; the record says that nobody was asked.
+type heldBackConfirmationError struct{ error }
+
+func (e heldBackConfirmationError) Unwrap() error { return e.error }
+
 // consentRefusal is the error a question that was not approved ends its run with, by the reason the broker gives.
 func consentRefusal(reason string) error {
 	switch reason {
 	case confirmationDenied:
-		return resourcev2.NewError(actionDeclinedCode, "The request was not approved.")
+		return resourcev2.NewError(actionDeclinedCode, hostactivity.QuestionDeclined)
+	case confirmationPaused:
+		return heldBackConfirmationError{resourcev2.NewError(actionDeclinedCode, "The request was not approved.")}
 	case confirmationCancelled:
 		return context.Canceled
 	case confirmationTimedOut:
-		return expiredConfirmationError{resourcev2.NewError("TIMEOUT", "The confirmation expired.")}
+		return expiredConfirmationError{resourcev2.NewError("TIMEOUT", hostactivity.QuestionExpired)}
+	case confirmationUnseen:
+		return resourcev2.NewError("RESOURCE_LIMIT", "The confirmation was not shown in time.")
+	case confirmationChanged:
+		return resourcev2.NewError("CONFLICT", "What was asked about has changed. Nothing was run.")
 	case confirmationBusy:
 		return resourcev2.NewError("RESOURCE_LIMIT", "Too many confirmations are waiting.")
 	case confirmationInternal:
 		return resourcev2.NewError("INTERNAL", "The confirmation does not match its caller.")
 	default:
-		return resourcev2.NewError("UNAVAILABLE", "The confirmation window is unavailable.")
+		return apperror.ConfirmationUnavailable()
 	}
 }
 
 const subjectLabelRunes = 128
+
+// pluginSubjectKind is what a question calls a plugin that an action is of.
+const pluginSubjectKind = "Plugin"
 
 func (h *Hub) cleanSubject(confirmation *access.Confirmation) error {
 	subject := confirmation.Subject
 	if subject == nil {
 		return nil
 	}
+	if h.pluginNames != nil && subject.Kind == pluginSubjectKind && subject.Name == confirmation.PluginID && isOfPlugin(confirmation.Target) {
+		if name, shown := apperror.PublicText(h.pluginNames(confirmation.PluginID), subjectLabelRunes); shown {
+			subject.Name = name
+		}
+	}
 	// Do not shorten an admitted identifier the person may need to type.
 	const maxIdentityBytes = 4096
 	if len(subject.Name) > maxIdentityBytes || len(subject.Kind) > maxIdentityBytes || len(subject.Meta) > maxIdentityBytes {
 		return resourcev2.NewError("INVALID_REQUEST", "The confirmation target is too long.")
 	}
-	subject.Name = agentout.Redact(apperror.CleanDisplayText(subject.Name))
+	subject.Name = apperror.SpelledDisplayText(subject.Name)
 	if subject.Name == "" {
 		return resourcev2.NewError("INVALID_REQUEST", "The confirmation target cannot be displayed safely.")
 	}
-	subject.Kind = consentText(subject.Kind, maxIdentityBytes)
-	subject.Meta = agentout.Redact(apperror.CleanDisplayText(subject.Meta))
+	subject.Kind = consentName(subject.Kind, maxIdentityBytes)
+	meta := apperror.SpelledDisplayText(subject.Meta)
+	if meta == "" && subject.Meta != "" {
+		return resourcev2.NewError("INVALID_REQUEST", "The confirmation target cannot be displayed safely.")
+	}
+	subject.Meta = meta
 	// A command's connection is not the asking plugin's: its subject names it already, where it has one.
 	if confirmation.ConnectionID == "" || confirmation.Stage == "command" {
 		return nil
@@ -402,13 +468,39 @@ func (h *Hub) connectionLabel(plugin, connection string) (string, bool) {
 	return names.ConsentConnectionLabel(plugin, connection)
 }
 
-// NameTypeTarget says which type a question is about, where its target is a type and no object of it.
-func NameTypeTarget(confirmation *access.Confirmation, typ *resourcev2.ResourceType) {
+// shownTypeName is the name of a type as a question says it.
+func shownTypeName(typ *resourcev2.ResourceType) string {
+	name, _ := apperror.PublicText(typ.DisplayName, subjectLabelRunes)
+	return name
+}
+
+// SharedTypeNames are the ids of the types that a question shows under the name of another of them.
+func SharedTypeNames(types []resourcev2.ResourceType) map[string]bool {
+	first := make(map[string]string, len(types))
+	shared := make(map[string]bool)
+	for i := range types {
+		name := shownTypeName(&types[i])
+		if other, taken := first[name]; taken {
+			shared[other], shared[types[i].Type] = true, true
+		} else {
+			first[name] = types[i].Type
+		}
+	}
+	return shared
+}
+
+// NameTypeTarget says which type a question is about, where its target is a type and no object of it. shared says that another type has the name ([SharedTypeNames]):
+// the question then says the id beside it.
+func NameTypeTarget(confirmation *access.Confirmation, typ *resourcev2.ResourceType, shared bool) {
 	if confirmation.Target.Object != "" || confirmation.Target.ResourceType == "" {
 		return
 	}
-	name, _ := apperror.PublicText(typ.DisplayName, subjectLabelRunes)
-	about := &access.TypeTarget{Name: name, IDDimension: ""}
+	name := shownTypeName(typ)
+	about := &access.TypeTarget{Name: name, ID: "", IDDimension: ""}
+	// A type with no name to show is called by its id already.
+	if shared && name != "" {
+		about.ID = typ.Type
+	}
 	for _, dimension := range typ.QueryDimensions {
 		if dimension.SelectsID {
 			about.IDDimension = dimension.Name
@@ -423,22 +515,30 @@ func NameTypeTarget(confirmation *access.Confirmation, typ *resourcev2.ResourceT
 	}
 }
 
+// isOfPlugin says whether a question is about the plugin itself: no connection, type or object is its target.
+func isOfPlugin(target invocation.Target) bool {
+	return target.Connection == "" && target.ResourceType == "" && target.Object == ""
+}
+
 func resourceSubject(target invocation.Target, displayName string, count int) *access.Subject {
 	kind, ok := apperror.PublicText(displayName, subjectLabelRunes)
-	if !ok {
+	many := fmt.Sprintf("%d resources", count)
+	if ok {
+		many = counted(strconv.Itoa(count), kind)
+	} else {
 		kind = target.ResourceType
 	}
 	name := target.Object
 	switch {
 	case count > 1:
-		name = fmt.Sprintf("%d resources", count)
+		name = many
 	case name != "":
 	case target.ResourceType != "":
 		name = target.ResourceType
 	case target.Connection != "":
 		name, kind = target.Connection, "Connection"
 	default:
-		name, kind = target.Provider, "Plugin"
+		name, kind = target.Provider, pluginSubjectKind
 	}
 	return &access.Subject{Name: name, Kind: kind, Meta: target.Connection}
 }
@@ -453,7 +553,7 @@ func humanConfirmation(target invocation.Target, generation, digest, arguments s
 		ArgumentsJSON: arguments, RequestedAt: time.Time{}, Kind: "", CredentialID: "", SessionID: "", InvocationID: "",
 		Target: target, PolicyRevision: 0, CatalogRevision: revision,
 		Title: text.Title, Message: text.Message, Label: text.Label, Effect: string(effect), DescriptorDigest: digest, Generation: generation,
-		Stage: "exact", ProviderDeclared: false, Incarnation: instance, GrantID: "", Subject: nil, Origin: nil, Context: nil, DependentCounts: nil, LinkedEvidence: nil,
+		Stage: "exact", ProviderDeclared: false, Incarnation: instance, GrantID: "", Subject: nil, Origin: nil, Context: nil, DependentCounts: nil, LinkedEvidence: nil, Parameters: nil,
 	}
 }
 
@@ -479,16 +579,25 @@ func actionConfirmation(action *preparedAction, target invocation.Target, revisi
 		return access.Confirmation{}, resourcev2.NewError("INVALID_REQUEST", "The action arguments cannot be confirmed.")
 	}
 	text := sdkaction.Confirmation{Title: descriptor.Label, Message: descriptor.Description, Label: "Continue"}
+	var title []access.TitlePart
 	if confirmation := descriptor.Confirmation; confirmation != nil {
 		text = *confirmation
-		text.Title = strings.ReplaceAll(text.Title, "{name}", target.Object)
-		text.Message = strings.ReplaceAll(text.Message, "{name}", target.Object)
+		if title, err = questionTitle(descriptor, target.Object, request.Input); err != nil {
+			return access.Confirmation{}, err
+		}
+		text.Message = strings.ReplaceAll(text.Message, namePlaceholder, target.Object)
 	}
 	generation, _ := action.source.Lifetime.Value(providerGenerationKey{}).(string)
 	confirmation := humanConfirmation(target, generation, digest, string(arguments), revision, descriptor.Effect, text, request.Reference.Incarnation)
 	confirmation.Subject = resourceSubject(target, action.Type.DisplayName, 1)
-	NameTypeTarget(&confirmation, &action.Type)
+	NameTypeTarget(&confirmation, &action.Type, action.TypeNameShared())
+	if title != nil {
+		setTitle(&confirmation, title)
+	}
 	confirmation.ProviderDeclared = true
+	if confirmation.Parameters, err = QuestionParameters(descriptor, request.Input); err != nil {
+		return access.Confirmation{}, err
+	}
 	return confirmation, nil
 }
 
@@ -518,7 +627,32 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 	if err = h.checkProviderAccess(ctx, plugin, action); err != nil {
 		return nil, err
 	}
-	ask := asksBeforeRun(ctx, action.Request.ExpectedDescriptor)
+	who := h.whoIsAsked(ctx, action.Request.ExpectedDescriptor)
+	yes, kept := h.readYesKeyOf(ctx, plugin, action)
+	if who == askApart && kept && h.readStands(ctx, yes) {
+		who = askNobody
+	}
+	// A yes to a question about another connection than the one the action would now run on is asked again.
+	if asked, _ := ctx.Value(askedStampKey{}).(string); who == askNobody && asked != "" {
+		if stamp, stampErr := sourceStamp(ctx, action.source); stampErr == nil && stampKey(stamp, &action.Request) != asked {
+			who = askWindow
+		}
+	}
+	if who == askWindow {
+		if err = h.askInWindow(ctx, plugin, action); err != nil {
+			return nil, err
+		}
+		// What the small dialog cannot list whole is asked apart.
+		who = askApart
+	}
+	ask := who == askApart
+	// The person's yes came with the call: the window takes nothing back after it, as after a yes given to a question.
+	// A call that ended before the yes was read has withdrawn it.
+	if !ask && approvedCall(ctx) {
+		if err = keepWrite(ctx, *action); err != nil {
+			return nil, err
+		}
+	}
 	origin := originOf(ctx)
 	if ask || origin != nil {
 		action.consent, err = h.beginConsent(ctx, lifetime)
@@ -542,6 +676,27 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 	}
 	var recording Recording
 	if action.writes() {
+		// A run on a borrowed connection keeps its label: the window knows such a run, which pins no action, by its title.
+		if ask && loanOf(ctx) == nil {
+			caller, _ := invocation.FromContext(ctx)
+			if title := questionRecordTitle(action.Request.ExpectedDescriptor, caller.Target().Object, action.Request.Input); title != "" {
+				named := actionRecordPresentation(&action.Request)
+				if presentation != nil {
+					named = *presentation
+				}
+				named.Title = title
+				presentation = &named
+			}
+		}
+		// The record of a change that no window apart was asked about says where the yes came from.
+		if said := saidYes(ctx); !ask && said != "" {
+			named := actionRecordPresentation(&action.Request)
+			if presentation != nil {
+				named = *presentation
+			}
+			named.Message = said
+			presentation = &named
+		}
 		recordCtx := ctx
 		if action.consent != nil {
 			recordCtx = action.consent.recordingContext(ctx, sdkaction.OutcomeCancelled)
@@ -553,10 +708,18 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 		}
 	}
 	if ask {
-		err = h.approveAction(ctx, plugin, action, fix)
+		shown := action.observation.key.stamp.Revision
+		asking := askingAbout(ctx, recording)
+		if kept {
+			asking = h.withEarlierReadYes(asking, plugin, yes, action)
+		}
+		err = h.approveAction(asking, plugin, action, fix)
 		// Refresh can replace the plan. Execution still owns the original context
 		// and catalog pin, not the revocable pre-dispatch approval lifetime.
 		action.Context = original
+		if now := action.observation.key.stamp.Revision; now != shown {
+			action.Context = catalogContext(original, action.Request.Route, now)
+		}
 	}
 	// What the run was bound to is looked at again after the approval, with no lock held; its refusal is one of the run.
 	if err == nil && fix != nil && fix.fence != nil {
@@ -581,6 +744,41 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 	return recording, err
 }
 
+// actionQuestion is what the person is asked about an action, as it is now.
+func (h *Hub) actionQuestion(ctx context.Context, plugin string, action *preparedAction, fix *fixRun, stamp Stamp) (access.Confirmation, error) {
+	request, _ := invocation.FromContext(ctx)
+	confirmation, err := actionConfirmation(action, request.Target(), stamp.Changes)
+	if err != nil {
+		return access.Confirmation{}, err
+	}
+	confirmation.PageOf = pageOf(ctx, request.Target())
+	if _, kept := h.readYesKeyOf(ctx, plugin, action); kept && h.recorder != nil {
+		confirmation.Facts = readYesFacts(request.Target().Object)
+	}
+	if lent := loanOf(ctx); lent != nil {
+		confirmation.Borrowed = new(lent.plugins)
+		if confirmation.Borrowed.Given = confirmation.Parameters; confirmation.Borrowed.Given == nil {
+			if confirmation.Borrowed.Given, err = givenParameters(action.Request.Input); err != nil {
+				return access.Confirmation{}, err
+			}
+		}
+		confirmation.Parameters = nil
+		if chosen := chosenOf(ctx); chosen != nil {
+			confirmation.Borrowed.Object = chosen.object(lent.kind)
+			markFilled(confirmation.Borrowed.Given, chosen.Fill)
+		}
+	}
+	if fix != nil {
+		confirmation.Origin = new(*originOf(ctx))
+		confirmation.Context = &fix.reason
+	}
+	if asksDependents(ctx, action.Request.ExpectedDescriptor) {
+		evidence := h.Evidence(ctx, plugin, action.Request.Route, action.Request.Reference)
+		confirmation.DependentCounts, confirmation.LinkedEvidence = &evidence.Counts, evidence.Linked
+	}
+	return confirmation, nil
+}
+
 func (h *Hub) approveAction(ctx context.Context, plugin string, action *preparedAction, fix *fixRun) error {
 	stamp, err := sourceStamp(ctx, action.source)
 	if err != nil {
@@ -592,38 +790,71 @@ func (h *Hub) approveAction(ctx context.Context, plugin string, action *prepared
 	if err = action.observation.checkAgainst(action.observation, action.Request.Action); err != nil {
 		return err
 	}
-	request, _ := invocation.FromContext(ctx)
-	confirmation, err := actionConfirmation(action, request.Target(), stamp.Changes)
+	confirmation, err := h.actionQuestion(ctx, plugin, action, fix, stamp)
 	if err != nil {
 		return err
 	}
-	if lent := loanOf(ctx); lent != nil {
-		confirmation.Borrowed = new(lent.plugins)
-		if confirmation.Borrowed.Given, err = givenParameters(action.Request.Input); err != nil {
-			return err
+	ctx = withFreshQuestion(ctx, func(ctx context.Context) (access.Confirmation, error) {
+		// A yes is held to the source as it was first shown.
+		current, readErr := sourceStamp(ctx, action.source)
+		if readErr != nil {
+			return access.Confirmation{}, readErr
 		}
-		if chosen := chosenOf(ctx); chosen != nil {
-			confirmation.Borrowed.Object = chosen.object(lent.kind)
-			for i, given := range confirmation.Borrowed.Given {
-				_, confirmation.Borrowed.Given[i].Filled = chosen.Fill[given.Name]
-			}
+		if stampKey(current, &action.Request) != stampKey(stamp, &action.Request) {
+			return access.Confirmation{}, errRegistryChanged
 		}
-	}
-	if fix != nil {
-		confirmation.Origin = new(*originOf(ctx))
-		confirmation.Context = &fix.reason
-	}
-	if asksDependents(ctx, action.Request.ExpectedDescriptor) {
-		evidence := h.Evidence(ctx, plugin, action.Request.Route, action.Request.Reference)
-		confirmation.DependentCounts, confirmation.LinkedEvidence = &evidence.Counts, evidence.Linked
-	}
+		fresh, readErr := h.actionQuestion(ctx, plugin, action, fix, stamp)
+		if readErr == nil {
+			readErr = h.completeQuestion(ctx, &fresh)
+		}
+		return fresh, readErr
+	})
 	if err = h.askApprover(ctx, confirmation); err != nil {
+		return err
+	}
+	if err = keepWrite(ctx, *action); err != nil {
 		return err
 	}
 	if err = recheckActionPolicy(ctx); err != nil {
 		return err
 	}
 	return h.refreshApprovedAction(ctx, plugin, action, stamp)
+}
+
+// askInWindow puts an action's question to the window: what a confirmation apart would say, with nothing run and nothing recorded.
+func (h *Hub) askInWindow(ctx context.Context, plugin string, action *preparedAction) error {
+	stamp, err := sourceStamp(ctx, action.source)
+	if err != nil {
+		return err
+	}
+	request, _ := invocation.FromContext(ctx)
+	confirmation, err := actionConfirmation(action, request.Target(), stamp.Changes)
+	if err != nil {
+		return err
+	}
+	if action.Request.ExpectedDescriptor.Confirmation == nil && request.Target().Object != "" {
+		confirmation.Title += " " + request.Target().Object + "?"
+		confirmation.Label = action.Request.ExpectedDescriptor.Label
+	}
+	if asksDependents(ctx, action.Request.ExpectedDescriptor) {
+		counting, stop := dialogCountingContext(ctx)
+		defer stop()
+		evidence := h.Evidence(counting, plugin, action.Request.Route, action.Request.Reference)
+		confirmation.DependentCounts = &evidence.Counts
+	}
+	// The catalog names the type of what is changed; a dependent of another type is a resource.
+	if _, whole := showable(&confirmation); !whole {
+		return nil
+	}
+	if slot, ok := ctx.Value(questionSlotKey{}).(*questionSlot); ok {
+		slot.stamp = stampKey(stamp, &action.Request)
+	}
+	return putToWindow(ctx, &confirmation, func(id string) string {
+		if id == action.Type.Type {
+			return action.Type.DisplayName
+		}
+		return ""
+	})
 }
 
 type batchRecorder interface {
@@ -634,17 +865,51 @@ type batchRecorder interface {
 // context owns the original caller; its run context retains the window and native
 // generation, and can be cancelled only by their retirement or the owner task.
 type batchApproval struct {
-	hub       *Hub
-	lifetime  context.Context
-	pending   *pendingConsent
-	ctx       context.Context
-	runCtx    context.Context
-	principal invocation.Principal
-	target    invocation.Target
-	fences    *batchDispatchFences
-	cleanup   func()
-	release   func()
-	done      sync.Once
+	hub      *Hub
+	lifetime context.Context
+	pending  *pendingConsent
+	parent   Recording
+	ctx      context.Context
+	runCtx   context.Context
+	// leaveWindow stops the run of the whole batch ending with its window.
+	leaveWindow func() bool
+	principal   invocation.Principal
+	target      invocation.Target
+	fences      *batchDispatchFences
+	cleanup     func()
+	release     func()
+	done        sync.Once
+}
+
+// batchRecordTitle calls the record of a batch by what is done, as its question does not: "Restart 10 Deployments". One object keeps the words of its question, which name it.
+func batchRecordTitle(confirmation access.Confirmation, first *resourcev2.ActionRequest, count int) string {
+	// A plan's subject is its connection: its record is named by the objects it writes.
+	if p := confirmation.Planned; p != nil && len(p.Targets) == count {
+		return plannedRecordTitle(actionRecordTitle(first), p.Targets)
+	}
+	if count == 1 {
+		return strings.TrimSuffix(confirmation.Title, "?")
+	}
+	verb := actionRecordTitle(first)
+	if first.Action == DeleteActionID {
+		verb = deleteLabel
+	}
+	// A type without a name of its own is subjected by its identifier (`resourceSubject`), which is no word for it.
+	if s := confirmation.Subject; s != nil && s.Kind != "" && s.Kind != confirmation.Target.ResourceType {
+		return verb + " " + counted(strconv.Itoa(count), s.Kind)
+	}
+	return fmt.Sprintf("%s %d objects", verb, count)
+}
+
+func plannedRecordTitle(verb string, targets []access.PlannedTarget) string {
+	kind := targets[0].Kind
+	if len(targets) == 1 {
+		return verb + " " + kind + " " + visibleText(targets[0].ID)
+	}
+	if slices.ContainsFunc(targets, func(t access.PlannedTarget) bool { return t.Kind != kind }) {
+		return fmt.Sprintf("%s %d objects", verb, len(targets))
+	}
+	return verb + " " + counted(strconv.Itoa(len(targets)), kind)
 }
 
 // confirmBatch atomically records the parent and its immutable membership
@@ -669,8 +934,8 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation access.Co
 	if err := recheckActionPolicy(ctx); err != nil {
 		return nil, nil, nil, err
 	}
-	if h.runs.Blocked(target.Provider) {
-		return nil, nil, nil, unavailableAction()
+	if err := h.runs.refuses(target.Provider, "", target.Connection); err != nil {
+		return nil, nil, nil, err
 	}
 	recorder, ok := h.recorder.(batchRecorder)
 	if !ok {
@@ -680,7 +945,7 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation access.Co
 	// Build the owner lifetime now so the same cancellation callback covers
 	// both the pending question and the admitted batch. No provider work uses
 	// it before commit consumes the still-live caller-bound gate.
-	runCtx, stopRun := h.consentContext(context.WithoutCancel(ctx), lifetime)
+	runCtx, stopRun, leaveWindow := h.consentContext(context.WithoutCancel(ctx), lifetime)
 	pending, err := h.beginConsent(ctx, runCtx)
 	if err != nil {
 		stopRun()
@@ -688,7 +953,7 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation access.Co
 	}
 	wait, stopWait := context.WithTimeout(pending.ctx, confirmationTimeout)
 	approval := &batchApproval{
-		hub: h, lifetime: lifetime, pending: pending, ctx: wait, runCtx: runCtx,
+		hub: h, lifetime: lifetime, pending: pending, parent: nil, ctx: wait, runCtx: runCtx, leaveWindow: leaveWindow,
 		principal: request.Principal(), target: target, fences: nil,
 		cleanup: func() {
 			pending.end()
@@ -714,12 +979,22 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation access.Co
 		}
 		recordCtx = context.WithValue(wait, consentDispatchKey{}, approval.fences)
 	}
-	parent, children, err := recorder.beginBatch(recordCtx, target.Provider, confirmation.Title, requests, requestCancel)
+	parent, children, err := recorder.beginBatch(recordCtx, target.Provider, batchRecordTitle(confirmation, &requests[0], len(requests)), requests, requestCancel)
 	if err != nil {
 		approval.end()
 		return nil, nil, nil, err
 	}
-	if err = h.askApprover(wait, confirmation); err != nil {
+	approval.parent, approval.ctx = parent, askingAbout(wait, parent)
+	// The person's yes to the window's dialog was for this batch: nothing is asked apart. An approval with no yes is the approver's.
+	if !approved(ctx) {
+		err = h.askApprover(approval.ctx, confirmation)
+	}
+	if err != nil {
+		finishBatchRefusal(wait, parent, children, err)
+		approval.end()
+		return parent, children, nil, err
+	}
+	if err = KeepRunning(approval.ctx); err != nil {
 		finishBatchRefusal(wait, parent, children, err)
 		approval.end()
 		return parent, children, nil, err
@@ -761,16 +1036,6 @@ func (a *batchApproval) check(ctx context.Context) error {
 	return recheckActionPolicy(ctx)
 }
 
-// renew gives a question that is asked again the time of a fresh one, for its answer and the read after it: it is not charged what the person took before.
-func (a *batchApproval) renew() {
-	ctx, stop := context.WithTimeout(a.pending.ctx, confirmationTimeout)
-	cleanup := a.cleanup
-	a.ctx, a.cleanup = ctx, func() {
-		stop()
-		cleanup()
-	}
-}
-
 // commit must follow a recheck of the whole set. Parent task cancellation
 // remains effective even after the request can no longer revoke admission.
 func (a *batchApproval) commit() (context.Context, error) {
@@ -782,6 +1047,8 @@ func (a *batchApproval) commit() (context.Context, error) {
 	if err := a.checkOwner(a.ctx); err != nil {
 		return nil, err
 	}
+	// What is sent runs to its end though the window closes; what is not yet sent is refused by checkOwner.
+	a.leaveWindow()
 	a.hub.activeBatches.Add(1)
 	a.release = a.hub.activeBatches.Done
 	a.pending.end()
@@ -821,6 +1088,19 @@ func recordPredispatchFailure(ctx context.Context, recording Recording, err erro
 	if recording == nil {
 		return
 	}
+	// The record of an agent's run keeps no detail that could say why it ended: silence ends it as a refusal does.
+	var expired expiredConfirmationError
+	if run, agent := recording.(*AgentRun); agent && errors.As(err, &expired) {
+		denyRecording(run, nil)
+		return
+	}
+	var heldBack heldBackConfirmationError
+	if errors.As(err, &heldBack) {
+		presentation := recording.Current().Presentation
+		presentation.Details = questionHeldBack
+		denyRecording(recording, &presentation)
+		return
+	}
 	request, _ := invocation.FromContext(ctx)
 	recordPredispatchSnapshot(recording, predispatchSnapshot(err, request.ID()))
 }
@@ -838,7 +1118,20 @@ func predispatchSnapshot(err error, requestID string) ActionSnapshot {
 
 func recordPredispatchSnapshot(recording Recording, snapshot ActionSnapshot) {
 	if snapshot.Event.Error != nil && deniedBeforeDispatch(snapshot.Event.Error.Code) {
-		denyRecording(recording, snapshot.Event.Activity)
+		presentation := snapshot.Event.Activity
+		if snapshot.Event.Error.Code == actionDeclinedCode {
+			// The saved reason is what tells the person's own no from a policy's.
+			said := recording.Current().Presentation
+			if presentation != nil {
+				said = *presentation
+			}
+			said.Details = hostactivity.QuestionDeclined
+			presentation = &said
+		} else if said := recording.Current().Presentation; presentation == nil && hostactivity.SaidYes(said.Message) {
+			said.Message, said.Details = snapshot.Event.Error.Detail, said.Message
+			presentation = &said
+		}
+		denyRecording(recording, presentation)
 		return
 	}
 	recordActionSnapshot(recording, snapshot)
@@ -863,7 +1156,7 @@ func (c *DeleteConsent) Commit() error { return c.pending.commit() }
 
 // ConfirmDelete owns the exact admitted mutation while a native window asks for
 // consent. The caller must finish any returned attempt, including local refusal.
-func (h *Hub) ConfirmDelete(ctx, lifetime context.Context, generation, digest, displayName string, revision uint64, input resourcev2.MutationRequest) (resourcev2.MutationRequest, *DeleteConsent, error) {
+func (h *Hub) ConfirmDelete(ctx, lifetime context.Context, generation, digest, displayName string, deletesContents bool, revision uint64, input resourcev2.MutationRequest) (resourcev2.MutationRequest, *DeleteConsent, error) {
 	if !humanInvocation(ctx) {
 		return input, nil, resourcev2.NewError("FORBIDDEN", "Human confirmation requires an admitted window.")
 	}
@@ -875,8 +1168,8 @@ func (h *Hub) ConfirmDelete(ctx, lifetime context.Context, generation, digest, d
 	if h.recorder == nil {
 		return input, nil, missingRecorder()
 	}
-	if h.runs.Blocked(target.Provider) {
-		return input, nil, unavailableAction()
+	if err := h.runs.refuses(target.Provider, "", target.Connection); err != nil {
+		return input, nil, err
 	}
 	pending, err := h.beginConsent(h.withTraceStageFilter(ctx), lifetime)
 	if err != nil {
@@ -890,7 +1183,7 @@ func (h *Hub) ConfirmDelete(ctx, lifetime context.Context, generation, digest, d
 		return input, nil, err
 	}
 	attempt := &DeleteConsent{pending: pending, recording: recording}
-	if err = h.askDelete(pending.ctx, input, target, generation, digest, displayName, revision); err != nil {
+	if err = h.askDelete(askingAbout(pending.ctx, recording), input, target, generation, digest, displayName, deletesContents, revision); err != nil {
 		attempt.Finish(err, false)
 		return input, nil, err
 	}
@@ -909,7 +1202,7 @@ func ownDelete(input resourcev2.MutationRequest) resourcev2.MutationRequest {
 	return input
 }
 
-func (h *Hub) askDelete(ctx context.Context, input resourcev2.MutationRequest, target invocation.Target, generation, digest, displayName string, revision uint64) error {
+func (h *Hub) askDelete(ctx context.Context, input resourcev2.MutationRequest, target invocation.Target, generation, digest, displayName string, deletesContents bool, revision uint64) error {
 	arguments, err := json.Marshal(input)
 	if err != nil {
 		return resourcev2.NewError("INVALID_REQUEST", "The deletion arguments cannot be confirmed.")
@@ -917,9 +1210,18 @@ func (h *Hub) askDelete(ctx context.Context, input resourcev2.MutationRequest, t
 	text := sdkaction.Confirmation{Title: deleteResourceTitle, Message: deleteIsFinal, Label: "Delete"}
 	confirmation := humanConfirmation(target, generation, digest, string(arguments), revision, sdkaction.EffectDestructive, text, input.Reference.Incarnation)
 	confirmation.Subject = resourceSubject(target, displayName, 1)
+	// A container takes its name here as on the batch lane.
+	if deletesContents {
+		confirmation.TypedName = confirmation.Subject.Name
+	}
+	titleDelete(&confirmation, 1)
 	evidence := h.Evidence(ctx, target.Provider, input.Route, input.Reference)
 	confirmation.DependentCounts, confirmation.LinkedEvidence = &evidence.Counts, evidence.Linked
-	return h.askApprover(ctx, confirmation)
+	err = h.askApprover(ctx, confirmation)
+	if err == nil {
+		err = KeepRunning(ctx)
+	}
+	return err
 }
 
 // Finish records the outcome before releasing an undispatched consent attempt.
@@ -932,10 +1234,21 @@ func (c *DeleteConsent) Finish(err error, sent bool) {
 	}
 	event := ActionEventDTO{Type: sdkaction.EventComplete, Data: nil, Error: nil, Activity: nil}
 	if err != nil {
-		// Mutate does not distinguish a provider failure from a lost reply or
-		// from a catalog fence that failed after the native change.
+		// A refusal of the provider's is the outcome, as for a delete of the host's own. Anything else may be a lost reply,
+		// or a catalog fence that failed after the native change.
 		request, _ := invocation.FromContext(ctx)
 		event = unobservedActionEvent(err, request.ID())
+		var problem *apperror.AppError
+		switch {
+		case refused(err):
+			event = failedActionEvent(err, request.ID())
+			event.refused = true
+		case errors.As(err, &problem):
+			// The record says what the call answers of a delete that nobody knows of, as a member of a batch does.
+			said := c.recording.Current().Presentation
+			said.Message = problem.Detail
+			event.Activity, event.Error = &said, nil
+		}
 	}
 	recordActionSnapshot(c.recording, ActionSnapshot{Sequence: 1, Event: event, Terminal: true, ResultUnavailable: false})
 }

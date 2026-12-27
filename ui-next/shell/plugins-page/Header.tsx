@@ -219,7 +219,7 @@ function HeaderFrame({ name, tile, version, summary, facts, meta, primary, secon
 
 function headerFacts(publisher: string, license: string, category: string, catalog: CatalogPlugin | undefined, repository: string, onOpenLink: HeaderProps['onOpenLink']): ReactNode[] {
   const facts: ReactNode[] = [publisher === '' ? '' : `by ${publisher}`, license, category].filter(Boolean);
-  if (catalog !== undefined) {
+  if (catalog !== undefined && catalog.shared !== true) {
     facts.push(`${compactCount(catalog.download_count)} downloads`);
     const rating = ratingOf(catalog);
     if (rating !== undefined) {
@@ -237,7 +237,7 @@ function headerFacts(publisher: string, license: string, category: string, catal
     };
 
     facts.push(onOpenLink === undefined
-      ? <a href={repository} className={styles.externalLink} target="_blank" rel="noopener noreferrer">{label}</a>
+      ? <a href={repository} tabIndex={0} className={styles.externalLink} target="_blank" rel="noopener noreferrer">{label}</a>
       : <button type="button" role="link" tabIndex={0} className={styles.externalLink} onClick={open} onAuxClick={open}>{label}</button>);
   }
 
@@ -255,7 +255,8 @@ export function Header({ row, model, onUninstall, catalog, update, releaseWorkin
   const busy = row.op !== null || state.busy || releaseWorking !== undefined;
   const verb = verbOf(row);
   const hasMore = row.actions.disable.available || !plugin.builtin || onVersions !== undefined || onOpenPlugin !== undefined || onOpenSettings !== undefined;
-  const revision = JSON.stringify([plugin.name, row.actions.disable.available, plugin.builtin ? null : [plugin.devMode, row.actions.uninstall.available], releaseWorking, onVersions !== undefined, onOpenPlugin !== undefined, onOpenSettings !== undefined]);
+  const openFirst = verb === undefined && onOpenPlugin !== undefined;
+  const revision = JSON.stringify([plugin.name, row.actions.disable.available, plugin.builtin ? null : [plugin.devMode, row.actions.uninstall.available], releaseWorking, onVersions !== undefined, onOpenPlugin !== undefined, onOpenSettings !== undefined, openFirst && update !== undefined]);
   const menu = useMenu((key) => {
     const opened = key === undefined ? undefined : model.row(key);
     if (opened === undefined) {
@@ -267,13 +268,20 @@ export function Header({ row, model, onUninstall, catalog, update, releaseWorkin
       for (let i = 0; i < items.length; i++) {
         const item = items[i];
         if (item?.kind === 'action') {
-          items[i] = { ...item, disabled: 'Wait for the current plugin operation to finish.' };
+          items[i] = { ...item, disabled: 'Wait for the current plugin activity to finish.' };
         }
       }
     }
 
     if (items.length > 0 && (onOpenPlugin !== undefined || onOpenSettings !== undefined || onVersions !== undefined)) {
       items.push({ kind: 'separator', id: 'plugin-links' });
+    }
+
+    // "Open" and an update take both slots, so that Reload is here.
+    if (openFirst && update !== undefined && key === row.id && opened.actions.reload.available) {
+      items.push({ id: 'reload', kind: 'action', label: 'Reload', icon: 'refresh', onSelect: () => {
+        model.reload(opened.id);
+      } });
     }
 
     if (onOpenPlugin !== undefined) {
@@ -291,7 +299,7 @@ export function Header({ row, model, onUninstall, catalog, update, releaseWorkin
     return items;
   }, revision);
   const pressed = useRef(false);
-  const change = update === undefined ? null : <Button variant={verb === undefined ? 'primary' : 'secondary'} icon="download" disabledReason={update.reason} onClick={update.run}>{update.label}</Button>;
+  const change = update === undefined ? null : <Button variant={verb === undefined && !openFirst ? 'primary' : 'secondary'} icon="download" disabledReason={update.reason} onClick={update.run}>{update.label}</Button>;
   return (
     <HeaderFrame
       name={plugin.name}
@@ -315,6 +323,8 @@ export function Header({ row, model, onUninstall, catalog, update, releaseWorkin
             pressed.current = true;
           }} />
         </Suspense>
+      ) : openFirst ? (
+        <Button variant="primary" icon="external-link" onClick={onOpenPlugin}>Open</Button>
       ) : verb === undefined ? change : (
         <Button variant="primary" icon={verb.icon} disabledReason={verb.availability.available ? undefined : verb.availability.reason} onClick={() => {
           pressed.current = true;
@@ -323,7 +333,7 @@ export function Header({ row, model, onUninstall, catalog, update, releaseWorkin
           {verb.label}
         </Button>
       )}
-      secondary={releaseWorking !== undefined || state.cause === 'interrupted' ? null : verb !== undefined && change !== null ? change : row.actions.reload.available && state.kind !== 'stopped' ? (
+      secondary={releaseWorking !== undefined || state.cause === 'interrupted' ? null : (verb !== undefined || openFirst) && change !== null ? change : row.actions.reload.available && state.kind !== 'stopped' ? (
         <Button icon="refresh" onClick={() => {
           pressed.current = true;
           model.reload(row.id);
@@ -365,7 +375,7 @@ export function RegistryHeader({ plugin, version, action, working, onVersions, o
       primary={working !== undefined ? <Progress word={working} name={name} claim={releaseClaim} restoreToDetail />
         : action === undefined ? null : <Button variant="primary" icon="download" disabledReason={action.reason} onClick={action.run}>{action.label}</Button>}
       more={onVersions === undefined ? null : <IconButton icon="ellipsis" label={`More actions for ${name}`} variant="ghost" size="row" data-pl-part="head-more" {...menuTrigger(menu)} />}
-      meta={<>{plugin.official ? <Chip>Official</Chip> : null}<Chip>Registry</Chip></>}
+      meta={plugin.shared === true ? <Chip>Private</Chip> : <>{plugin.official ? <Chip>Official</Chip> : null}<Chip>Registry</Chip></>}
     />
   );
 }

@@ -155,6 +155,18 @@ describe('the markers of a caller in the source editor', () => {
   });
 });
 
+describe('a text from outside where the caller restarts undo, in the source editor', () => {
+  it('is written without a step to undo, and as a step where the caller holds an edit', () => {
+    const onChange = vi.fn();
+    const { made, lease } = surface(props({ onChange }));
+
+    made.update(props({ onChange, value: 'stored', undoRestarts: true }), true);
+    expect(lease.sync).toHaveBeenLastCalledWith('stored', false);
+    made.update(props({ onChange, value: 'other', undoRestarts: false }), true);
+    expect(lease.sync).toHaveBeenLastCalledWith('other', true);
+  });
+});
+
 describe('what the source editor tells the caller of a change', () => {
   it('says that typing and a paste are not history, that Undo and Redo are, and nothing of a text that arrived', () => {
     const onChange = vi.fn();

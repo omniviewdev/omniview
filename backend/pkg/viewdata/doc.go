@@ -14,7 +14,7 @@
 //	graph       read, request
 //	read        plugin, action, target, params
 //	schema      plugin, connection, type, path
-//	problems    reserved
+//	problems    plugin, filter, limit
 //	telemetry   reserved
 //
 // The members are:
@@ -30,8 +30,10 @@
 //     action and nothing for a plugin action. params is the action's input, as the tagged resource value that every action input is. Omitted, it is the null value.
 //   - path is an RFC 6901 pointer into the body of a record of the type. Empty asks for the whole type.
 //
-// The problems and telemetry sources are names that the format reserves. A binding that uses one is refused as UNSUPPORTED until the checks phase (C4) adds the
-// problems arm and the signals phase (S4) adds the telemetry arm.
+// The members of problems are: filter, a search of the list of problems in its own grammar, empty for every problem of it, those snoozed and suppressed among them; limit, the most rows, 50 by default and at most 500; and
+// plugin, which the page or document of a plugin has and nothing else: its rows are those about that plugin. The telemetry source is a name that the format reserves. A
+// binding that uses it is refused as UNSUPPORTED until the signals phase (S4) adds the telemetry arm.
+// An answer is read again when the list changes and not because time passed: a since or until of a filter is worked out then.
 //
 // # Decoding
 //

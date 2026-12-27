@@ -73,3 +73,26 @@ export interface ConfirmExtensionCommandRequest {
 
 /** What the host answers for one action: its value, and the id of its record when the run goes on after the answer (a page's run of a streaming action). */
 export type ActionAnswer = { readonly value: Value; readonly activityId?: string };
+
+/** What the host asks before it runs a change (`actions.Question` in Go): the window draws it, and `id` is what the yes is sent back with. */
+export type ActionQuestion = {
+  readonly id: string;
+  readonly title: string;
+  readonly message?: string;
+  readonly label: string;
+  readonly destructive?: boolean;
+  readonly typedName?: string;
+  readonly dependents?: string;
+  /** What the host marks as a warning (a finalizer that blocks, another cluster): a yes given before the question does not stand against it. */
+  readonly warning?: string;
+  /** The host asks in a window of its own: this one draws nothing, and sends the question's id back at once. */
+  readonly apart?: boolean;
+  /** What the action is given that the title does not say: values the person did not enter. */
+  readonly given?: readonly { readonly name: string; readonly value: string; readonly label?: string; readonly default?: boolean }[];
+};
+
+/** The person's yes to a run: `ask` puts the host's question to them, and `reviewed` says that the press that made the call was it already (the button of a form or of a review sheet). */
+export type Approval = {
+  readonly ask: (question: ActionQuestion) => Promise<boolean>;
+  readonly reviewed?: boolean | undefined;
+};

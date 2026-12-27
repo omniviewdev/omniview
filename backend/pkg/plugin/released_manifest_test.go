@@ -31,7 +31,7 @@ func TestAReleasedManifestIsReadWhereItIsInstalledAndRefusedByAnInstall(t *testi
 				{name: pluginMetaFile, mode: 0644, body: string(manifest)},
 				{name: "bin/" + plugintypes.BinaryName(), mode: 0755, body: "native binary"},
 			}))
-			requireIncompatibleManifest(t, err, `plugin manifest key "theme" has been renamed to "accent"`)
+			requireOlderManifest(t, err, `plugin manifest key "theme" has been renamed to "accent"`)
 
 			dir := pm.pluginsRoot.ResolvePath(tc.id)
 			require.NoError(t, os.MkdirAll(dir, 0o755))

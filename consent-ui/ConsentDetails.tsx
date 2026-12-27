@@ -1,24 +1,28 @@
-import { Fragment } from 'react';
-import type { ActionConfirmProps } from './ConsentPage';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import type { ActionConfirmProps, EndedOperation, Planned, TitlePart } from './ConsentPage';
 import type { DependentCounts, LinkedEvidence, LinkedResource, NativeDetails } from './NativeArguments';
 
 export const CONSENT_TITLE = 'Allow action request?';
 export const CONSENT_MESSAGE = 'Approval applies only to this request. Canceling or closing the window denies it.';
 export const CONSENT_ALLOW = 'Allow';
+export const KEEP_RUNNING = 'Keep running';
+export const KEEP_EDITING = 'Keep editing';
 
 const stageCopy: Readonly<Record<ActionConfirmProps['request']['stage'], { readonly label: string; readonly note?: string }>> = {
   group: { label: 'Connection and resolution', note: 'Does not approve an exact action' },
   exact: { label: 'Exact action' },
   'action-batch': { label: 'Exact action batch', note: 'Same parameters for every target' },
+  'action-plan': { label: 'Changes to chosen objects', note: 'Written by Omniview, each object once' },
   'resource-delete': { label: 'Resource deletion', note: 'Provider defaults' },
   command: { label: 'Extension command' },
+  'end-operations': { label: 'Running activity' },
   settings: { label: 'Host settings change' },
   'plugin-install': { label: 'Plugin installation from a file', note: 'Its code will run' },
   credential: { label: 'Copy bearer credential to clipboard', note: 'Anyone with it can use the relay as its policy allows' },
 };
 const REQUEST_DETAILS = 'Request details (may include provider text)';
 // A run of no-break spaces shows too: it sets text apart as the page's own layout would. One alone is how a number holds to its unit.
-const HIDDEN_OR_MARKER = /[⟦\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]|[\u00a0\u2007\u202f]{2,}/gu;
+const HIDDEN_OR_MARKER = /[⟦\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]|[\u00a0\u2007\u202f]{2,}/gu;
 
 export function visibleText(value: string, preserveLineFeeds = false): string {
   // Escape the marker itself, so literal text cannot look like an escaped
@@ -30,6 +34,75 @@ export function visibleText(value: string, preserveLineFeeds = false): string {
 
     return Array.from(found, character => `⟦U+${character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}⟧`).join('');
   });
+}
+
+/** How long ago that was. */
+function agoText(at: string): string {
+  const minutes = Math.floor((Date.now() - Date.parse(at)) / 60_000);
+  if (minutes < 60) {
+    return minutes < 1 ? 'just now' : `${String(minutes)} min ago`;
+  }
+
+  const hours = Math.floor(minutes / 60);
+  return hours < 48 ? `${String(hours)} h ago` : `${String(Math.floor(hours / 24))} days ago`;
+}
+
+/** What a question says of a change that the person stopped a few minutes ago. */
+export function stoppedText(stoppedAt: string): string {
+  return `You stopped this ${agoText(stoppedAt)} · May still run`;
+}
+
+const NOT_CHECKED = 'Not checked which one';
+
+/** What the row of the types that a grant lets a borrowed action reach is called. It bounds the lent connection only, which is said with it: what the action does by another route is not in it. */
+export const reachLabel = (effect: string) => effect === 'read' ? 'May read' : 'May change';
+
+/** Which object an agent's change is for, where the name alone does not say it: another one may have the name by now. */
+export function whichText({ kind, stage, target, incarnation, createdAt }: ActionConfirmProps['request']): string | undefined {
+  if (createdAt !== undefined) {
+    return `Created ${agoText(createdAt)}`;
+  }
+
+  return kind === 'agent' && stage === 'exact' && target.Object !== '' && target.Action !== 'create' && incarnation === '' ? NOT_CHECKED : undefined;
+}
+
+/** How long ago an agent asked, once that is more than the time that any other question has. */
+export function useAskedText({ kind, requestedAt }: ActionConfirmProps['request']): string | undefined {
+  const [now, setNow] = useState(Date.now);
+  const isTimed = kind === 'agent' && requestedAt !== undefined;
+  useEffect(() => {
+    if (!isTimed) {
+      return undefined;
+    }
+
+    const timer = setInterval(() => {
+      setNow(Date.now());
+    }, 10_000);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [isTimed]);
+  const minutes = isTimed ? Math.floor((now - Date.parse(requestedAt)) / 60_000) : 0;
+  return minutes < 2 ? undefined : `${String(minutes)} min ago`;
+}
+
+/** A title, of text that is escaped. `unseen` is a class that draws nothing: a screen reader then hears the marks around each value. Each value in it is an element of its own, in the code face: no sign in it ends it, and its direction moves no word around it. */
+export function Titled({ title, parts, unseen }: { readonly title: string; readonly parts: readonly TitlePart[] | undefined; readonly unseen?: string }) {
+  return <bdi>{parts === undefined ? title : parts.map(({ text, value }, index) => value === true ? <Fragment key={index}>
+    {unseen !== undefined && <span className={unseen}>“</span>}<code><bdi>{text}</bdi></code>{unseen !== undefined && <span className={unseen}>”</span>}
+  </Fragment> : text)}</bdi>;
+}
+
+/** A text of the host's, in which what it quotes between first strong isolates (U+2068, U+2069) is a text of its own direction. A mark that closes nothing is marked, as any hidden character is. */
+export function isolatedText(value: string, preserveLineFeeds = false, draw: (text: string) => ReactNode = text => text): ReactNode {
+  return value.split(/\u2068([^\u2068\u2069]*)\u2069/).map((part, index) => (index % 2 === 0
+    ? <Fragment key={index}>{draw(visibleText(part, preserveLineFeeds))}</Fragment>
+    : <bdi key={index}>{draw(visibleText(part, preserveLineFeeds))}</bdi>));
+}
+
+/** A text that may wrap after its dots, so that an address breaks between the parts of its host and not inside one. */
+export function breakableAfterDots(text: string): ReactNode {
+  return text.split(/(?<=\.)(?=[^\s.])/).map((part, index) => <Fragment key={index}>{index > 0 && <wbr />}{part}</Fragment>);
 }
 
 export type Cut = { readonly text: string; readonly hidden: number };
@@ -51,7 +124,7 @@ const known = (text: string): Fact => ({ text, isUnknown: false });
 const unknown = (text = 'Unknown'): Fact => ({ text, isUnknown: true });
 
 /**
- * How many dependency links the graph counted to a target. No count, and a none that was not read in full, are unknown and never none; a number that was read in part or to a bound is a least number.
+ * How many resources the graph counted as depending on a target. No count, and a none that was not read in full, are unknown and never none; a number that was read in part or to a bound is a least number.
  * Nothing of a plugin is in these words: the resource types are drawn apart.
  */
 export function dependentsFact({ total, partial = false }: DependentCounts): Fact {
@@ -69,7 +142,7 @@ export function linkedFact({ items = [], omitted = 0, partial = false, reason }:
   return reason !== undefined || linked === 0 ? unknown() : known(`${partial ? 'At least ' : ''}${String(linked)}`);
 }
 
-/** The same fact for the details, with what the number counts and why it is not known. The number is of links: the graph can reach one resource in two ways. */
+/** The same fact for the details, with what the number counts and why it is not known. */
 export function dependentsSummary(counts: DependentCounts): string {
   const { total, partial } = counts;
   if (total === undefined) {
@@ -80,11 +153,11 @@ export function dependentsSummary(counts: DependentCounts): string {
     return dependentsFact(counts).isUnknown ? 'Unknown: none found, not everything was read' : 'None';
   }
 
-  return `${dependentsFact(counts).text} dependency ${total.n === 1 ? 'link' : 'links'}${partial === true ? '; not everything was read' : ''}`;
+  return `${dependentsFact(counts).text} ${total.n === 1 ? 'dependent' : 'dependents'}${partial === true ? '; not everything was read' : ''}`;
 }
 
 /** What a count is, said once in the details: advisory, from the moment the review was made. */
-export const DEPENDENTS_ADVISORY = 'Counted when asked. A resource can count twice.';
+export const DEPENDENTS_ADVISORY = 'Counted when asked.';
 
 /**
  * What the facts of several targets say together. `withLinks` targets have at least one link, whatever else was not read; `open` were not read in full, and a target can be in both.
@@ -223,11 +296,14 @@ function Linked({ evidence }: { readonly evidence: LinkedEvidence }) {
   );
 }
 
-function Prose({ title, message }: { readonly title: string; readonly message: string }) {
+/** `isHosts` says that the message is the host's own, whose line feeds are its lines; in anyone else's a line feed is a character to be seen. */
+function Prose({ request: { title, titleParts, message: said, detail }, isHosts }: { readonly request: Pick<ActionConfirmProps['request'], 'title' | 'titleParts' | 'message' | 'detail'>; readonly isHosts: boolean }) {
+  // Where the window draws rows, the whole of the question in lines stands here in their place.
+  const message = detail ?? said;
   return (
     <>
-      {title && <p><bdi>{visibleText(title)}</bdi></p>}
-      {message && <p><bdi>{visibleText(message)}</bdi></p>}
+      {title && <p>{isHosts && !titleParts ? <bdi>{isolatedText(title)}</bdi> : <Titled title={visibleText(title)} parts={titleParts?.map(part => ({ ...part, text: visibleText(part.text) }))} />}</p>}
+      {message && <p><bdi>{isHosts ? isolatedText(message, true) : visibleText(message)}</bdi></p>}
     </>
   );
 }
@@ -342,18 +418,116 @@ function AffectedTargets({ targets, deleting }: Pick<Batch, 'targets'> & { reado
   );
 }
 
-export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>) {
+// The parameters above are what was sent. Where the action takes more than that, by a default or by its own choice, every parameter is listed, each by its exact name and in full.
+function RunsWith({ parameters }: { readonly parameters: ActionConfirmProps['request']['parameters'] }) {
+  if (parameters?.some(parameter => parameter.default === true || parameter.unset === true) !== true) {
+    return null;
+  }
+
+  return (
+    <section aria-label="Parameters the action runs with">
+      <h2>Parameters the action runs with</h2>
+      <dl>
+        {parameters.map(({ name, value, default: stated, unset }) => (
+          <Fragment key={name}>
+            <dt><code><bdi>{visibleText(name)}</bdi></code>{stated === true && ' (default)'}{unset === true && ' (not set)'}</dt>
+            <dd dir="ltr" data-ov-selectable="">{unset === true ? '—' : <bdi>{visibleText(value)}</bdi>}</dd>
+          </Fragment>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+const objectOf = ({ kind, id, scope = [] }: { readonly kind: string; readonly id: string; readonly scope?: readonly string[] }) => <>
+  <bdi>{visibleText(kind)}</bdi> <code><bdi>{visibleText(id)}</bdi></code>
+  {scope.map(entry => <Fragment key={entry}>, <code><bdi>{visibleText(entry)}</bdi></code></Fragment>)}
+</>;
+
+/** A side of a change that the host has and does not show is empty. */
+// A value is whole and wraps: what the yes is to, and what it takes the place of, so that no two that differ read alike.
+const valueOf = (value: string | undefined) => value === undefined || value === '' ? <em>not shown</em> : <code><bdi>{visibleText(value)}</bdi></code>;
+
+/** Every object that a plan writes, with every line of what changes there, what is left, and what the plugin warns of. Nothing of it is cut or folded away. */
+export function PlannedChanges({ planned: { targets, left = [], dangers = [], stops, warnings = [], ownAccess, again }, plugin }: { readonly planned: Planned; readonly plugin: string }) {
+  // Said before the list, where a removal far down in it would go unseen.
+  const removing = targets.map(target => target.changes?.filter(({ op }) => op === 'remove').length ?? 0);
+  const removed = removing.reduce((sum, count) => sum + count, 0);
+  const losing = removing.filter(count => count > 0).length;
+  const changed = targets.reduce((sum, target) => sum + (target.changes?.length ?? 0), 0);
+  return (
+    <section aria-label="What changes">
+      {again === true && <p><strong>The plan changed while you were asked. Nothing was written from the one before. This is the new one.</strong></p>}
+      {dangers.length > 0 && <ul aria-label="Dangers">{dangers.map(line => <li key={line}><strong><bdi>{visibleText(line)}</bdi></strong></li>)}</ul>}
+      <p>
+        {targets.length === 1 ? '1 object' : `${String(targets.length)} objects`}
+        {changed === 1 ? ', 1 change' : `, ${String(changed)} changes`}
+        {targets.length > 1 && (stops === true ? ', in this order. If one is not written, the rest are not tried.' : '. Each is tried, also where another is not written.')}
+      </p>
+      {removed > 0 && <p><strong>{`Removes ${removed === 1 ? '1 value' : `${String(removed)} values`} on ${losing === 1 ? '1 object' : `${String(losing)} objects`}`}</strong></p>}
+      <ol aria-label="Objects">
+        {targets.map((target, at) => (
+          <li key={at}>
+            {objectOf(target)}
+            {!target.chosen && <> · <strong>Also changes: you did not choose it</strong></>}
+            {target.changes === undefined || target.changes.length === 0 ? <div>Already so</div> : <ul>
+              {target.changes.map(({ path, name, before, after, op }) => (
+                <li key={path}>
+                  <code><bdi>{visibleText(name ?? path)}</bdi></code>{': '}
+                  {op === 'add' ? <em>nothing</em> : valueOf(before)}
+                  {' → '}
+                  {op === 'remove' ? <strong>removed</strong> : valueOf(after)}
+                </li>
+              ))}
+            </ul>}
+          </li>
+        ))}
+      </ol>
+      {left.length > 0 && <>
+        <p>Not changed</p>
+        <ul aria-label="Not changed">
+          {left.map((object, at) => <li key={at}>{objectOf(object)}{' · '}{object.reason === undefined ? 'The plugin said nothing of it' : <>The plugin says: <bdi>{visibleText(object.reason)}</bdi></>}</li>)}
+        </ul>
+      </>}
+      {ownAccess === true && <p><bdi>{visibleText(plugin)}</bdi> also has access of its own, which this list does not cover.</p>}
+      {warnings.length > 0 && <>
+        <p>The plugin warns</p>
+        <ul aria-label="The plugin warns">{warnings.map((line, at) => <li key={at}><bdi>{visibleText(line)}</bdi></li>)}</ul>
+      </>}
+    </section>
+  );
+}
+
+/** `plan` is false where the page draws the plan itself, outside these details. */
+export function ConsentDetails({ request, plan = true }: Pick<ActionConfirmProps, 'request'> & { readonly plan?: boolean }) {
   const isAgent = request.kind === 'agent';
+  const which = whichText(request);
+  const asked = useAskedText(request);
   const stage = stageCopy[request.stage];
   // Effect classification does not attest who authored the display text.
   const hasHostProse = request.stage === 'settings' || request.stage === 'credential' || request.stage === 'resource-delete' || request.stage === 'plugin-install';
   const hasProse = request.title !== '' || request.message !== '';
+  // What changed since a deletion was asked names what a plugin named, so its line feeds are not the host's.
+  const isHostLines = !request.providerDeclared && request.stage !== 'resource-delete';
   const hasDisplayNames = request.pluginName !== '' || request.connectionName !== '';
   const details = request.stage === 'action-batch' || request.stage === 'resource-delete' || request.stage === 'command'
     ? request.details : undefined;
   return (
     <>
+      {plan && request.stage === 'action-plan' && <PlannedChanges planned={request.planned} plugin={[request.borrowed?.asks, request.borrowed?.asksID].find(Boolean) ?? ''} />}
       <dl>
+        {request.stoppedAt !== undefined && <>
+          <dt>Stopped</dt>
+          <dd><strong>{stoppedText(request.stoppedAt)}</strong></dd>
+        </>}
+        {which !== undefined && <>
+          <dt>Object</dt>
+          <dd>{which}</dd>
+        </>}
+        {asked !== undefined && <>
+          <dt>Asked</dt>
+          <dd>{asked}</dd>
+        </>}
         <dt>Approval stage</dt>
         <dd><strong>{stage.label}</strong>{stage.note !== undefined && <><br />{stage.note}</>}</dd>
         <dt>Action ID</dt>
@@ -377,8 +551,16 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
           <dd><bdi>{visibleText(request.borrowed.asks)}</bdi> <code><bdi>{visibleText(request.borrowed.asksID)}</bdi></code></dd>
           <dt>Owner of the connection</dt>
           <dd><bdi>{visibleText(request.borrowed.owner)}</bdi> <code><bdi>{visibleText(request.borrowed.ownerID)}</bdi></code></dd>
-          <dt>{request.effect === 'read' ? 'Objects read' : 'Objects changed'}</dt>
-          <dd>Unknown: Omniview checks neither which nor how many</dd>
+          {request.borrowed.reach !== undefined && request.borrowed.reach.length > 0 && <>
+            <dt>{reachLabel(request.effect)} on this connection</dt>
+            <dd>
+              <ul aria-label={`${reachLabel(request.effect)} on this connection, all`}>{request.borrowed.reach.map((name, index) => <li key={index}><bdi>{visibleText(name)}</bdi></li>)}</ul>
+            </dd>
+          </>}
+          {request.stage !== 'action-plan' && <>
+            <dt>{request.effect === 'read' ? 'Objects read' : 'Objects changed'}</dt>
+            <dd>Unknown: Omniview checks neither which nor how many</dd>
+          </>}
         </>}
         {request.borrowed?.object !== undefined && <>
           <dt>Object</dt>
@@ -406,7 +588,7 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
           <dt>Tool ID</dt>
           <dd><bdi>{visibleText(request.mcpName)}</bdi></dd>
         </>}
-        {(!details && (request.incarnation || (request.stage === 'exact' && request.target.Object))) && <>
+        {(!details && (request.incarnation || (!isAgent && request.stage === 'exact' && request.target.Object))) && <>
           <dt>Incarnation</dt>
           <dd><bdi>{visibleText(request.incarnation) || 'Not pinned'}</bdi></dd>
         </>}
@@ -468,17 +650,18 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
       {details?.kind === 'batch' && <AffectedTargets targets={details.targets} deleting={request.stage === 'resource-delete'} />}
       <h2>Parameters</h2>
       <pre dir="ltr" data-ov-selectable="" aria-label="Parameters">{visibleText(details?.inputJSON ?? request.argumentsJSON, true)}</pre>
+      <RunsWith parameters={request.parameters ?? request.borrowed?.given} />
       <p>⟦U+…⟧ shows a character by its code point.</p>
       {hasHostProse && hasProse && (
         <section aria-label="Host details">
           <h2>Host details</h2>
-          <Prose title={request.title} message={request.message} />
+          <Prose request={request} isHosts={isHostLines} />
         </section>
       )}
       {((!hasHostProse && hasProse) || hasDisplayNames) && (
         <section aria-label={REQUEST_DETAILS}>
           <h2>{REQUEST_DETAILS}</h2>
-          {!hasHostProse && <Prose title={request.title} message={request.message} />}
+          {!hasHostProse && <Prose request={request} isHosts={isHostLines} />}
           {hasDisplayNames && <dl>
             {request.pluginName && <>
               <dt>Provider name</dt>
@@ -494,3 +677,6 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
     </>
   );
 }
+
+/** Whose operation it is: the plugin, as the host's records name it, and the connection. */
+export const sourceOf = ({ plugin, where = '' }: EndedOperation): string => [plugin, where].filter((part) => part !== '').map((part) => visibleText(part)).join(' · ');

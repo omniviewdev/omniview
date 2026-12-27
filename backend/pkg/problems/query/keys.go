@@ -19,6 +19,7 @@ const (
 	keyCount    = "count"
 	keySince    = "since"
 	keyUntil    = "until"
+	keyCausedBy = "caused-by"
 	scopePrefix = "scope."
 	labelPrefix = "label."
 )
@@ -162,6 +163,8 @@ func is(value string) (pred, string, error) {
 		return func(r *problems.Record) bool { return r.Stale }, "", nil
 	case "unknown":
 		return func(r *problems.Record) bool { return r.Unknown }, "", nil
+	case "note":
+		return (*problems.Record).Note, "", nil
 	default:
 		return nil, "", &ValueError{Key: "is"}
 	}

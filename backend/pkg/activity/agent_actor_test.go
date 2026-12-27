@@ -129,7 +129,7 @@ func TestOnlyAHostWindowIsShownTheSessionLabelOfAnAgent(t *testing.T) {
 	for name, viewer := range viewers {
 		sub, err := s.subscribeFor("view:"+name, viewer.principal)
 		require.NoError(t, err)
-		_, err = s.attachFor("view:"+name, sub.ID, viewer.principal, nil)
+		_, err = s.attachFor("view:"+name, sub.ID, viewer.principal, nil, false)
 		require.NoError(t, err)
 		topics[name] = "activity/change/" + sub.ID
 	}
@@ -223,7 +223,7 @@ func TestRunOriginPersistsGrantAndHashWithoutBroadcastingThem(t *testing.T) {
 	s.hostWindows = realm
 	sub, err := s.subscribeFor("view", host)
 	require.NoError(t, err)
-	_, err = s.attachFor("view", sub.ID, host, nil)
+	_, err = s.attachFor("view", sub.ID, host, nil, false)
 	require.NoError(t, err)
 	var change Change
 	s.emit = func(_ string, emitted Change) { change = emitted }

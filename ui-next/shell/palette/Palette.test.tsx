@@ -449,42 +449,79 @@ describe('opening a row', () => {
     expect(m.h.titles().filter((title) => title === 'Volumes')).toHaveLength(1);
   });
 
-  it.each(['all', 'commands'] as const)('keeps the %s frame painted while blocking stale Enter, clicks and a press across frames', async (kind) => {
+  it.each(['all', 'commands'] as const)('draws the new rows with the key in %s, one line under the list while a source is searched, and its rows below them when they come', async (kind) => {
     const m = mount({ register: false });
     m.store.registerProvider({
       id: 'host:commands', plugin: 'host', section: 'commands',
       match: (query) => [command('action', `${query} action`, { command: { id: 'action', arg: query } })],
     });
     m.store.registerProvider({
-      id: 'cloud:lookup', plugin: 'cloud', section: { id: 'lookup', title: 'Lookup', kind: 'commands' },
+      id: 'cloud:lookup', plugin: 'cloud', pluginName: 'Cloud', section: { id: 'lookup', title: 'Lookup', kind: 'commands' },
       supports: (_scope, query) => query === 'beta',
-      search: async () => [],
+      search: async () => [command('found', 'beta found')],
     });
     const dialog = open(m, { kind, query: 'alpha' });
-    const row = optionOf('alpha action');
-    const foot = partOf(dialog, 'foot').textContent;
-    expect(foot).toContain('Run');
 
     fireEvent.change(field(), { target: { value: 'beta' } });
-    expect(field()).toHaveValue('beta');
-    expect(field()).not.toHaveAttribute('aria-activedescendant');
-    expect(optionOf('alpha action')).toBe(row);
-    expect(row).toHaveAttribute('aria-disabled', 'true');
-    expect(partOf(dialog, 'foot').textContent).toBe(foot);
-    expect(fireEvent.keyDown(field(), { key: 'Enter' })).toBe(false);
-    fireEvent.click(row);
-    fireEvent.pointerDown(row, { pointerType: 'mouse' });
-    expect(m.f.ran).toEqual([]);
+    const row = optionOf('beta action');
+    expect(field()).toHaveAttribute('aria-activedescendant', row.id);
+    expect(row).not.toHaveAttribute('aria-disabled');
+    expect(partOf(dialog, 'waiting')).toHaveTextContent('Searching Cloud\u2026');
+    expect(within(partOf(dialog, 'results')).queryByText(/Searching/)).toBeNull();
+    // The rows can be used: the list is not busy.
+    expect(screen.getByRole('listbox')).toHaveAttribute('aria-busy', 'false');
 
     await act(async () => {
       await m.f.clock.advance(TIMING.debounce);
     });
-    expect(optionOf('beta action')).toBe(row);
+    expect(optionNames().map((name) => name.split(': ')[1]?.split(',')[0])).toEqual(['beta action', 'beta found']);
+    expect(dialog.querySelector('[data-palette-part="waiting"]')).toBeNull();
     expect(field()).toHaveAttribute('aria-activedescendant', row.id);
-    fireEvent.click(row, { detail: 1 });
-    expect(m.f.ran).toEqual([]);
     await m.user.click(row);
     expect(m.f.ran).toEqual([{ id: 'action', arg: 'beta', target: undefined }]);
+  });
+
+  it('keeps the list of the query before drawn and unusable while the host\'s index is asked, and does the Enter that was pressed', async () => {
+    const m = mount({ register: false });
+    m.store.registerProvider({
+      id: 'host:commands', plugin: 'host', section: 'commands',
+      match: (query) => [command('action', `${query} action`, { command: { id: 'action', arg: query } })],
+    });
+    m.store.registerProvider({ id: 'host:resources', plugin: 'host', local: true, section: { id: 'resources', title: 'Resources' }, search: async () => [] });
+    open(m, { query: 'alpha' });
+    await act(async () => {
+      await m.f.clock.advance(TIMING.localDebounce);
+    });
+    const row = optionOf('alpha action');
+
+    fireEvent.change(field(), { target: { value: 'beta' } });
+    expect(row).toHaveAttribute('aria-disabled', 'true');
+    expect(field()).not.toHaveAttribute('aria-activedescendant');
+    fireEvent.click(row);
+    expect(fireEvent.keyDown(field(), { key: 'Enter' })).toBe(false);
+    expect(m.f.ran).toEqual([]);
+
+    await act(async () => {
+      await m.f.clock.advance(TIMING.localDebounce);
+    });
+    expect(m.f.ran).toEqual([{ id: 'action', arg: 'beta', target: undefined }]);
+  });
+
+  it('keeps the first row selected as a word is typed on, while a source is still asked, and Enter runs it', async () => {
+    const m = mount({ register: false });
+    m.store.registerProvider({ id: 'host:commands', plugin: 'host', section: 'commands', match: () => [command('home', 'Home'), command('homily', 'Homily')] });
+    m.store.registerProvider({ id: 'cloud:lookup', plugin: 'cloud', section: { id: 'lookup', title: 'Lookup' }, supports: (_scope, query) => query === 'home', search: async () => new Promise<never>(() => undefined) });
+    open(m, { query: 'hom' });
+    expect(titleOf(activeOption())).toBe('Home');
+
+    fireEvent.change(field(), { target: { value: 'home' } });
+
+    expect(screen.getByRole('listbox')).toHaveAttribute('aria-busy', 'false');
+    expect(titleOf(activeOption())).toBe('Home');
+    expect(field()).toHaveAttribute('aria-activedescendant', optionOf('Home').id);
+    expect(optionOf('Home')).not.toHaveAttribute('aria-disabled');
+    await m.user.keyboard('{Enter}');
+    expect(m.f.ran.map((run) => run.id)).toEqual(['home']);
   });
 
   it('opens a row with the middle button in the background', () => {
@@ -928,7 +965,7 @@ describe('what the sources say (S72)', () => {
     expect(m.f.errors.length).toBeGreaterThan(calls);
   });
 
-  it('does not retry when a pointer release lands on the same button in a newer frame', async () => {
+  it('does not retry when a pointer pressed on the query before is released on the button of this one', async () => {
     const m = mount();
     const search = vi.fn(async (_query: string): Promise<never> => {
       throw new Error('It did not answer.');
@@ -940,21 +977,17 @@ describe('what the sources say (S72)', () => {
     });
     const retryButton = () => within(partOf(dialog, 'band')).getByRole('button', { name: 'Retry Flaky · Lookup' });
     await settle();
-    const button = retryButton();
-
+    fireEvent.pointerDown(retryButton(), { pointerType: 'mouse', button: 0 });
     fireEvent.change(field(), { target: { value: 'ins' } });
-    expect(button).toHaveAttribute('aria-disabled', 'true');
-    fireEvent.pointerDown(button, { pointerType: 'mouse', button: 0 });
     await settle();
-    expect(retryButton()).toBe(button);
-    expect(button).not.toHaveAttribute('aria-disabled');
+    const button = retryButton();
     fireEvent.pointerUp(button, { pointerType: 'mouse', button: 0 });
     fireEvent.click(button, { detail: 1 });
     expect(search.mock.calls.map(([query]) => query)).toEqual(['vol', 'ins']);
 
     await m.user.click(button);
     await settle();
-    button.focus();
+    retryButton().focus();
     await m.user.keyboard('{Enter}');
     await settle();
     expect(search.mock.calls.map(([query]) => query)).toEqual(['vol', 'ins', 'ins', 'ins']);

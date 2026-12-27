@@ -14,9 +14,12 @@ import (
 	"runtime"
 	"strings"
 
+	"gopkg.in/yaml.v3"
+
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/themepack"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 )
 
 // pluginMetaFile is the name of a plugin's metadata file.
@@ -84,7 +87,7 @@ func inspectTarball(compressed io.Reader, binaryName string, requireExecutable b
 			return nil, err
 		}
 		name := filepath.ToSlash(filepath.Clean(header.Name))
-		if err = keepProgramHead(programs, name, tarReader); err != nil {
+		if err = keepProgramHead(programs, name, header.Typeflag, tarReader); err != nil {
 			return nil, err
 		}
 		// check for required files and executable
@@ -93,9 +96,13 @@ func inspectTarball(compressed io.Reader, binaryName string, requireExecutable b
 			hasBinPlugin = true
 			notExecutable = requireExecutable && header.FileInfo().Mode()&0111 == 0
 		case pluginMetaFile:
-			metadata, err = decodeArchiveMetadata(tarReader, header.Size)
+			var manifest []byte
+			metadata, manifest, err = readArchiveMetadata(tarReader, header.Size)
 			if err != nil {
 				return nil, err
+			}
+			if programs != nil {
+				programs[pluginMetaFile] = manifest
 			}
 		}
 	}
@@ -103,12 +110,28 @@ func inspectTarball(compressed io.Reader, binaryName string, requireExecutable b
 	return metadata, checkPackaged(metadata, binaryName, hasBinPlugin, notExecutable)
 }
 
-// keepProgramHead reads into programs the first bytes of an entry that is a program of the package.
-func keepProgramHead(programs map[string][]byte, name string, entry io.Reader) error {
-	if programs == nil || (name != "bin/plugin" && name != "bin/plugin.exe") {
+// aliasedMember stands in programs for a member that differs from contract.json or plugin.yaml in case only.
+const aliasedMember = "\x00aliased"
+
+// keepProgramHead reads into programs the first bytes of an entry that is a program of the package, and contract.json.
+func keepProgramHead(programs map[string][]byte, name string, kind byte, entry io.Reader) error {
+	if programs == nil {
 		return nil
 	}
-	head, err := io.ReadAll(io.LimitReader(entry, binaryHeaderSize))
+	limit := int64(binaryHeaderSize)
+	switch rooted := strings.TrimPrefix(name, "/"); {
+	case rooted == archiveFactsFile && kind != tar.TypeReg:
+		return nil // Only a plain file is unpacked.
+	case rooted == archiveFactsFile:
+		// One byte over the limit is kept, so that a file that is too large is seen to be.
+		name, limit = archiveFactsFile, contract.MaxIndexBytes+1
+	case strings.EqualFold(rooted, archiveFactsFile), rooted != pluginMetaFile && strings.EqualFold(rooted, pluginMetaFile):
+		programs[aliasedMember] = nil
+		return nil
+	case name != "bin/plugin" && name != "bin/plugin.exe":
+		return nil
+	}
+	head, err := io.ReadAll(io.LimitReader(entry, limit))
 	programs[name] = head
 	return err
 }
@@ -130,16 +153,23 @@ func checkPackaged(metadata *config.PluginMeta, binaryName string, hasBinary, no
 }
 
 func decodeArchiveMetadata(reader io.Reader, size int64) (*config.PluginMeta, error) {
+	metadata, _, err := readArchiveMetadata(reader, size)
+	return metadata, err
+}
+
+// readArchiveMetadata is decodeArchiveMetadata that answers the bytes it read, too.
+func readArchiveMetadata(reader io.Reader, size int64) (*config.PluginMeta, []byte, error) {
 	if size > maxPluginMetadataSize {
-		return nil, errors.New("plugin.yaml is too large")
+		return nil, nil, errors.New("plugin.yaml is too large")
 	}
 	// Read before decoding: the YAML decoder flattens read errors into syntax
 	// errors, and a damaged archive must not pass for an invalid manifest.
 	manifest, err := io.ReadAll(io.LimitReader(reader, maxPluginMetadataSize+1))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return decodePluginManifest(manifest)
+	metadata, err := decodePluginManifest(manifest)
+	return metadata, manifest, err
 }
 
 func decodePluginManifest(manifest []byte) (*config.PluginMeta, error) {
@@ -150,12 +180,41 @@ func decodePluginManifest(manifest []byte) (*config.PluginMeta, error) {
 	// loads (installedMetadataForLoad), not once per read of the manifest.
 	decoded, err := themepack.DecodeManifest(manifest)
 	if err != nil {
+		if refusedForRetiredKey(manifest, err) {
+			return nil, fmt.Errorf("%w: %w: %w", errInvalidPluginManifest, errBuiltForOlderOmniview, err)
+		}
+		if found, ok := unknownKeysOf(manifest); ok {
+			if found.needed != nil {
+				return nil, newerHostRefusal(shownName(found.meta.Name, found.meta.ID), found.needed)
+			}
+			if len(found.lacks) > 0 {
+				err = &unknownKeyError{cause: err, key: strings.TrimPrefix(found.lacks[0].Item, "key:")}
+			}
+		}
 		return nil, fmt.Errorf("%w: %w", errInvalidPluginManifest, err)
 	}
 	if needed := neededHost(decoded.MinIDEVersion); needed != nil {
 		return nil, newerHostRefusal(shownName(decoded.Meta.Name, decoded.Meta.ID), needed)
 	}
 	return &decoded.Meta, nil
+}
+
+// errBuiltForOlderOmniview marks a manifest that has a key the format no longer has.
+var errBuiltForOlderOmniview = errors.New("plugin.yaml is of an older plugin format")
+
+// refusedForRetiredKey reports that what refused the manifest is a key it had once and has no more: another mistake in a manifest that also carries one, such
+// as the empty list that is let through, is that mistake.
+func refusedForRetiredKey(manifest []byte, refusal error) bool {
+	var keys map[string]yaml.Node
+	if yaml.Unmarshal(manifest, &keys) != nil {
+		return false
+	}
+	for key := range keys {
+		if sentence, retired := config.RetiredKey(key); retired && strings.Contains(refusal.Error(), sentence) {
+			return true
+		}
+	}
+	return false
 }
 
 // sanitize archive file pathing from G305.

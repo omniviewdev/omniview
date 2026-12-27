@@ -115,7 +115,7 @@ const OTHER = [
   'docs/pr-evidence/run.sh',
   'evidence/metrics-416-admission-batch/summary.json',
   'public/images/logo.svg',
-  'patches/vite@7.3.7.patch',
+  'patches/vite@7.3.8.patch',
 ];
 
 test('documentation is what nothing builds or reads: README.md, Markdown under docs/, the .txt copies of the proof tools', () => {

@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"testing"
 	"testing/synctest"
@@ -78,6 +79,25 @@ func TestAnApplyThatSetsAWriteOnlyValueIsNotPutOntoANewerVersion(t *testing.T) {
 	require.Equal(t, "The object changed. Review again.", requireAppError(t, err).Detail)
 	require.Empty(t, provider.patches)
 	require.Empty(t, f.mutations)
+}
+
+// A review and a save hold a moved object to the same rule.
+func TestAReviewAndASaveRefuseToPutAWriteOnlyValueOntoANewerVersion(t *testing.T) {
+	f, provider, input := writeOnlyApply(t, applyModes{patch: true}, map[string]resourcev2.Value{
+		"box": object(map[string]resourcev2.Value{"code": text(applySecretNew), "7": text("seven")}),
+	})
+	input.Input.Map["base"] = obj(maps.Clone(f.stored.Body.Map))
+	f.restore("r2", func(body map[string]resourcev2.Value) { body["ready"] = num("2") })
+
+	_, reviewErr := f.preview(t, input)
+	_, saveErr := f.ctrl.RunApply(applyWindow(t), "p1", input)
+
+	for _, err := range []error{reviewErr, saveErr} {
+		require.Error(t, err)
+		require.Equal(t, "The object changed. Review again.", requireAppError(t, err).Detail)
+	}
+	require.Empty(t, f.asked)
+	require.Empty(t, provider.patches)
 }
 
 // A schema answer that is still fresh says nothing of a later catalog revision, which may mark more write-only.

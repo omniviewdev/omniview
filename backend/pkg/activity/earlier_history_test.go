@@ -53,7 +53,7 @@ func TestHistoryOfVersion036StaysReadableByIt(t *testing.T) {
 	if got := len(first.Snapshot().Records); got != 2 {
 		t.Fatalf("imported %d records, want 2", got)
 	}
-	if _, err := first.publishMessage("native:alpha", taskSpec("after the switch")); err != nil {
+	if _, err := first.publishMessage("native:alpha", messageSpec("after the switch", severityError)); err != nil {
 		t.Fatal(err)
 	}
 	assertFile(t, root, "activities.json", earlier)

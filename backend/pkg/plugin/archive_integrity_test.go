@@ -245,7 +245,7 @@ func TestReviewedReleaseCannotReplaceAnotherRegistrysSignedTheme(t *testing.T) {
 		Version: review.Version, Channel: "stable", RegistrySource: review.RegistrySource, ArtifactChecksum: review.ArtifactChecksum,
 		PreviousVersion: &before.Metadata.Version, PreviousRevision: before.Revision,
 	}
-	_, err = pm.installRegistryRelease(themeOwner, selection, false)
+	_, err = pm.installRegistryRelease(themeOwner, selection, false, keycustody.Person{})
 	var problem *apperror.AppError
 	require.ErrorAs(t, err, &problem)
 	require.Equal(t, http.StatusForbidden, problem.Status, "a non-host caller cannot acquire B’s private release")

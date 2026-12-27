@@ -440,7 +440,7 @@ func TestHostChannelSyncInstallsSignedFeatureArchive(t *testing.T) {
 	require.Equal(t, previousRevision, pm.records["flux"].Revision, "a differently published signed artifact cannot replace the install")
 
 	listedChecksum.Store("")
-	candidate := hostChannelCandidate{id: "flux", version: pm.records["flux"].Metadata.Version, revision: previousRevision}
+	candidate := hostChannelCandidate{id: "flux", version: pm.records["flux"].Metadata.Version, revision: previousRevision, update: new(automaticUpdate)}
 	require.ErrorIs(t, pm.syncHostChannelPlugin(t.Context(), "feature-abc", candidate), registry.ErrRegistryChanged)
 	require.Equal(t, previousRevision, pm.records["flux"].Revision)
 

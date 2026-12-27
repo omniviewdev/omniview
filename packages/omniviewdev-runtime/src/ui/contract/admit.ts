@@ -512,8 +512,8 @@ function checkCustomPage(page: Readonly<Record<string, unknown>>, at: string, pr
   }
 
   if (page.definition !== undefined) {
-    if (page.scope !== 'connection' || !isRecord(page.definition)) {
-      problems.push(`${at}.definition names the object of a page of scope "connection"`);
+    if (!isRecord(page.definition)) {
+      problems.push(`${at}.definition is not an object`);
     } else {
       checkObject(page.definition, `${at}.definition`, problems);
     }
@@ -533,7 +533,7 @@ function checkPrefetch(page: Readonly<Record<string, unknown>>, at: string, prob
   }
 }
 
-/** The list of an object's page is a list page of this contribution, or for a custom page a custom page of a connection too: its crumb and its sidebar entry would lead nowhere otherwise. */
+/** The list of an object's page is a list page of this contribution, or for a custom page a custom page of the same scope too, and nothing else for one that is read in no connection: its crumb and its sidebar entry would lead nowhere otherwise. */
 function checkListOf(page: unknown, pages: Readonly<Record<string, unknown>>, at: string, problems: Problems): void {
   if (!isRecord(page) || !(page.kind === 'detail' || page.kind === 'custom') || !isRecord(page.definition) || !isRecord(page.definition.list)) {
     return;
@@ -541,8 +541,8 @@ function checkListOf(page: unknown, pages: Readonly<Record<string, unknown>>, at
 
   const target = page.definition.list.page;
   const listed = typeof target === 'string' && Object.hasOwn(pages, target) ? pages[target] : undefined;
-  const custom = page.kind === 'custom' && isRecord(listed) && listed.kind === 'custom' && listed.scope === 'connection' && listed.definition === undefined;
-  if (isText(target) && !custom && !(isRecord(listed) && (listed.kind === 'list' || listed.kind === 'filter-list'))) {
+  const custom = page.kind === 'custom' && isRecord(listed) && listed.kind === 'custom' && listed.scope === page.scope && listed.definition === undefined;
+  if (isText(target) && !custom && !(page.scope !== 'plugin' && isRecord(listed) && (listed.kind === 'list' || listed.kind === 'filter-list'))) {
     problems.push(`${at}.definition.list.page ${quoted(target)} is not a list page of this contribution`);
   }
 }

@@ -4,6 +4,7 @@ import { KEYMAP_PROBLEMS } from './project/chords';
 import type { KeymapBindings, KeymapProblem } from '../../../shell/chords/bindings';
 import { schemeList } from '../../../shell/core/keymap/schemes';
 import type { KeymapDocument } from '../../../shell/core/keymap/document';
+import { useHeldDraft } from '../../../shell/useHeldDraft';
 import styles from './KeymapPage.module.css';
 
 const BUILTIN = 'Built in';
@@ -30,6 +31,7 @@ export function SchemeBar({ document: held, bindings, announce }: { readonly doc
   const schemes = useMemo(() => schemeList(held), [held]);
   const active = schemes.find((scheme) => scheme.id === held.active)!;
   const parent = schemes.find((scheme) => scheme.id === active.parent);
+  useHeldDraft(dialog === 'rename' && title.trim() !== '' && title !== active.title ? 'Rename scheme' : undefined);
   const options = schemes.map((scheme): SelectOption => ({ value: scheme.id, label: scheme.title, group: scheme.builtin ? BUILTIN : MINE }));
   const run = async (change: Promise<KeymapProblem | undefined>, done?: string): Promise<boolean> => {
     const problem = await change;

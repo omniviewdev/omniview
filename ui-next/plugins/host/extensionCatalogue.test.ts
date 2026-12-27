@@ -1,6 +1,8 @@
 import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExtensionAuthority, type CatalogueEntry, type ExtensionOutlet, type ExtensionSource } from './extensionAuthority';
+// The reader of a manifest with a condition comes in a chunk of its own: its load is no part of a test's time.
+import '../../../packages/omniviewdev-runtime/src/ui/extensions/newer';
 
 const point = 'owner/tabs';
 const locator = { package: '@unit/points', version: '1.2.0', export: 'tabs' };
@@ -40,7 +42,11 @@ describe('the catalogue', () => {
     // The host declares points of its own, which no plugin offers to here: they come first, as the owner `host` sorts before any plugin's.
     const own = (a.catalogue().points).filter((candidate) => candidate.owner === 'host');
     expect(own.map((candidate) => [candidate.point, candidate.label, candidate.placement, candidate.protocol, candidate.entries.length])).toEqual([
-      ['host/resource-item', 'Resource item', 'resource-item', 'host/resource-item@1', 0], ['host/resource-section', 'Resource section', 'resource-section', 'host/resource-section@1', 0],
+      ['host/connection-panel', 'Connection panel', 'connection-panel', 'host/connection-panel@1', 0],
+      ['host/list-column', 'List column', 'list-column', 'host/column@1', 0],
+      ['host/resource-item', 'Resource item', 'resource-item', 'host/resource-item@1', 0],
+      ['host/resource-panel', 'Resource panel', 'resource-panel', 'host/resource-panel@1', 0],
+      ['host/resource-section', 'Resource section', 'resource-section', 'host/resource-section@1', 0],
       ['host/resource-tab', 'Resource tab', 'resource-tab', 'host/resource-tab@1', 0],
       ['host/status-bar', 'Status bar', 'status-bar', 'host/status-item@1', 0], ['host/top-bar', 'Top bar', 'top-bar', 'host/top-item@1', 0],
     ]);
@@ -73,6 +79,23 @@ describe('the catalogue', () => {
     expect(states(entriesOf(a, 'host/resource-section'))).toEqual([['peer/card', 'active']]);
     expect([...states(entriesOf(a, 'host/resource-tab')), ...states(entriesOf(a, 'host/resource-item'))]).toEqual([['peer/tab', 'active'], ['peer/run', 'active']]);
     expect(states(entriesOf(a, 'host/status-bar'))).toEqual([['peer/pulse', 'active']]);
+    a.dispose();
+  });
+
+  it('says of a panel of a connection that it is active, as one of a resource', async () => {
+    const offers = [{ id: 'limits', label: 'Limits', kind: 'view', protocol: 'host/connection-panel@1', requests: [], size: 'small' }] as const satisfies readonly ExtensionOffer[];
+    const a = new ExtensionAuthority();
+    await a.replaceSources([source('peer', [], offers, [{ offer: 'limits', target: 'host/connection-panel', when: [{ serves: [{ provider: 'acme', type: 'widgets:/cogs' }] }] }], { name: 'Peer' })]);
+    expect(entriesOf(a, 'host/connection-panel').map((entry) => [entry.state, entry.sentence])).toEqual([['active', '']]);
+    a.dispose();
+  });
+
+  it('lists at most 8 columns of one plugin on a list, and says of the rest that they are over the limit', async () => {
+    const offers = Array.from({ length: 9 }, (_, index) => ({ id: `c${String(index)}`, label: `C${String(index)}`, kind: 'cell' as const, protocol: 'host/column@1' as const, requests: [] as const, value: { label: `l${String(index)}` } }));
+    const when = [{ type: [{ provider: 'acme', type: 'widgets:/cogs' }] }];
+    const a = new ExtensionAuthority();
+    await a.replaceSources([source('peer', [], offers, offers.map(({ id }) => ({ offer: id, target: 'host/list-column', when })), { name: 'Peer' })]);
+    expect(entriesOf(a, 'host/list-column').map(e => e.state)).toEqual([...Array.from({ length: 8 }, () => 'active'), 'over']);
     a.dispose();
   });
 

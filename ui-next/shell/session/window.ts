@@ -6,6 +6,8 @@ import type { SessionStorage } from './types';
 
 /** The slot of a window that holds its session. */
 export const SESSION_SLOT = 'session';
+/** The slot of what the window had told of the moves of its connections (`plugins/host/connections/seenMoves.ts`). */
+export const MOVES_SLOT = 'moves';
 
 /** The slot that a window opened by an explicit action carries beside its session, until the window has read it once: its tabs were handed to it, not restored from an earlier run. */
 export const SUPPLIED_SLOT = 'supplied';
@@ -82,4 +84,30 @@ export async function resolveWindowName({ name, list }: WindowNameOptions): Prom
   const own = await name();
   const known = await list();
   return known.some((candidate) => candidate.name === own) ? own : MAIN_WINDOW;
+}
+
+/** The longest a page waits to be known as a window before it mounts all the same: longer than a slow events socket takes, short enough that a page whose socket never opens is not left blank. */
+export const HOST_KNOWS_WITHIN_MS = 6_000;
+
+/**
+ * Settles once the host knows this page as a window, which every call that depends on the window needs. A native window is one from the start. A page of a browser is one only once its
+ * events socket is registered: until then the host refuses its calls, or answers them as the first native window's, and lists no window for it. So while the list is empty the page waits
+ * for the socket's next opening (`nextOpening`, asked for before the list so that an opening in between is not missed) and asks again. A host that cannot be asked, or does not know the
+ * page within `within`, is not waited for: the page mounts and says what it finds.
+ */
+export async function hostKnowsPage(list: WindowNameOptions['list'], nextOpening: () => Promise<unknown>, within: number = HOST_KNOWS_WITHIN_MS): Promise<void> {
+  const known = async (): Promise<void> => {
+    const opening = nextOpening();
+    if ((await list()).length === 0) {
+      await opening;
+      await known();
+    }
+  };
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const over = new Promise<void>((done) => {
+    timer = setTimeout(done, within);
+  });
+  await Promise.race([known().catch(() => undefined), over]);
+  clearTimeout(timer);
 }

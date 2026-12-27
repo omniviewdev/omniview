@@ -55,6 +55,9 @@ var (
 	errRegistryNoToken  = errors.New("The registry token is missing from the system keychain. Save it again in Settings.")
 	errRegistryLocked   = errors.New("The system keychain is locked or denied access. Unlock it and try again.")
 	errRegistryNoVault  = errors.New("The system keychain is not available on this host.")
+	errRegistryDamaged  = errors.New("The registry token in the system keychain is not one that Omniview saved. Save it again in Settings.")
+	errRegistryRequest  = errors.New("The registry request failed. Check the registry URL and try again.")
+	errRegistrySlow     = &registryKeyringError{is: context.DeadlineExceeded, sentence: "The registry did not answer in time. Try again."}
 )
 
 // Registry describes a configured source without returning its token.
@@ -100,6 +103,7 @@ func (entry configuredRegistry) description() Registry {
 type registrySet struct {
 	pm     *pluginManager
 	tokens keycustody.RegistryTokenStore
+	shared *sharedAccess
 
 	// Never hold the snapshot lock while the keychain may prompt or disk I/O runs.
 	editMu  sync.Mutex
@@ -111,8 +115,9 @@ type registrySet struct {
 func newRegistrySet(pm *pluginManager, tokens keycustody.RegistryTokenStore) *registrySet {
 	configs, loadErr := readRegistries(pm.stateRoot)
 	s := &registrySet{
-		pm: pm, tokens: tokens, editMu: sync.Mutex{}, mu: sync.RWMutex{}, listed: nil, loadErr: loadErr,
+		pm: pm, tokens: tokens, shared: nil, editMu: sync.Mutex{}, mu: sync.RWMutex{}, listed: nil, loadErr: loadErr,
 	}
+	s.shared = newSharedAccess(pm, tokens, sharedRegistryHome, func() { pm.emitter.Emit(EventRegistriesChanged, nil) })
 	for _, cfg := range configs {
 		s.listed = append(s.listed, s.entry(cfg))
 	}
@@ -124,7 +129,7 @@ func (s *registrySet) entry(cfg registryConfig) configuredRegistry {
 	if cfg.HasToken {
 		account := cfg.account()
 		read = func(ctx context.Context) (string, error) {
-			token, err := s.tokens.Get(keycustody.WithoutPrompts(ctx), account)
+			token, err := s.tokens.Get(keycustody.RegistryReadContext(ctx, s.tokens), account)
 			if err != nil {
 				return "", registryKeychainError(err)
 			}
@@ -288,6 +293,21 @@ func indexOfRegistrySource(entries []configuredRegistry, source string) int {
 	})
 }
 
+// askForToken reads the token of the client before any request is made, where a person may be asked for it: the prompt has a
+// time of its own (registryPromptTimeout), and that of the request does not begin until it is answered.
+func (pm *pluginManager) askForToken(ctx context.Context, client *registry.Client) error {
+	if pm.registries == nil || !keycustody.PromptsAllowed(keycustody.RegistryReadContext(ctx, pm.registries.tokens)) {
+		return nil
+	}
+	prompt, cancel := context.WithTimeout(ctx, registryPromptTimeout)
+	defer cancel()
+	err := client.ReadTokenAhead(prompt)
+	if err != nil && prompt.Err() != nil && ctx.Err() == nil {
+		return errRegistryLocked // Nobody answered the keyring's prompt.
+	}
+	return err
+}
+
 func (pm *pluginManager) primaryRegistry() Registry {
 	pm.syncRegistryURL()
 	source, endpoint := pm.registryClient.SourceSnapshot()
@@ -310,6 +330,9 @@ func (pm *pluginManager) registryClientForSource(ctx context.Context, source str
 			if desc := entry.description(); desc.Source == source {
 				return entry.client, desc, nil
 			}
+		}
+		if client, desc, home := pm.registries.shared.open(); home && client != nil && desc.Source == source {
+			return client, desc, nil
 		}
 	}
 	return nil, Registry{}, registry.ErrRegistryChanged
@@ -341,6 +364,15 @@ func (pm *pluginManager) lockRegistrySource(ctx context.Context, source string) 
 			}
 		}
 		set.mu.RUnlock()
+		if set.shared.atHome() {
+			set.shared.clientMu.RLock()
+			if client := set.shared.client; client != nil {
+				if stamp, _ := client.SourceSnapshot(); source == stamp {
+					return set.shared.clientMu.RUnlock, nil
+				}
+			}
+			set.shared.clientMu.RUnlock()
+		}
 	}
 	return nil, registry.ErrRegistryChanged
 }
@@ -363,6 +395,16 @@ func (pm *pluginManager) registryClientForPlugin(ctx context.Context, pluginID s
 		return client, primary, err
 	}
 	if pm.registries != nil {
+		if id == sharedRegistryID {
+			client, desc, home := pm.registries.shared.open()
+			switch {
+			case !home || desc.URL != endpoint:
+				return nil, Registry{}, registry.ErrRegistryChanged
+			case client == nil:
+				return nil, desc, errSharedSignedOut
+			}
+			return client, desc, nil
+		}
 		for _, entry := range pm.registries.snapshot() {
 			if entry.config.ID == id && entry.config.URL == endpoint {
 				return entry.client, entry.description(), nil
@@ -475,16 +517,37 @@ func validRegistryToken(token string) bool {
 	})
 }
 
+// registryKeyringError is a failure of the keystore that has words of its own for what is missing, which are shown in place of
+// the general ones. It is still the failure that the registry code tells apart.
+type registryKeyringError struct {
+	is       error
+	sentence string
+}
+
+func (e *registryKeyringError) Error() string { return e.sentence }
+
+func (e *registryKeyringError) Unwrap() error { return e.is }
+
+// inKeystoreWords is general, in the words of the keystore where it has some for err.
+func inKeystoreWords(general, err error) error {
+	if sentence := keycustody.Advice(err); sentence != "" {
+		return &registryKeyringError{is: general, sentence: sentence}
+	}
+	return general
+}
+
 func registryKeychainError(err error) error {
 	switch {
 	case errors.Is(err, keycustody.ErrNoKey):
 		return errRegistryNoToken
+	case errors.Is(err, keycustody.ErrDamaged):
+		return errRegistryDamaged
 	case errors.Is(err, keycustody.ErrLocked):
-		return errRegistryLocked
+		return inKeystoreWords(errRegistryLocked, err)
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return err
 	default:
-		return errRegistryNoVault
+		return inKeystoreWords(errRegistryNoVault, err)
 	}
 }
 
@@ -521,7 +584,11 @@ func readRegistries(root *appstate.ScopedRoot) ([]registryConfig, error) {
 }
 
 func writeRegistries(root *appstate.ScopedRoot, configs []registryConfig) error {
-	data, err := json.Marshal(configs)
+	return writeRegistryFile(root, registrySettingsFile, configs)
+}
+
+func writeRegistryFile(root *appstate.ScopedRoot, target string, content any) error {
+	data, err := json.Marshal(content)
 	if err != nil {
 		return errRegistrySettings
 	}
@@ -542,7 +609,7 @@ func writeRegistries(root *appstate.ScopedRoot, configs []registryConfig) error 
 	if closeErr := file.Close(); err != nil || closeErr != nil {
 		return errRegistrySettings
 	}
-	if err = root.Rename(name, registrySettingsFile); err != nil {
+	if err = root.Rename(name, target); err != nil {
 		return errRegistrySettings
 	}
 	name = ""

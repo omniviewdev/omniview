@@ -919,6 +919,9 @@ func (c *controller) RemoveConnection(ctx context.Context, pluginID, connectionI
 		ingest.connectionKept(pluginID, connectionID)
 		return err
 	}
+	c.ReleaseConnection(pluginID, connectionID)
+	c.forgetRefusal(pluginID, connectionID)
+	c.cameBack(pluginID, connectionID)
 	ingest.connectionRemoved(pluginID, connectionID, name)
 	return err
 }

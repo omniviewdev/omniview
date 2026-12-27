@@ -54,11 +54,11 @@
   "devDependencies": {
     "tsup": "9.0.0",
     "tsx": "4.23.15",
-    "vite": "7.3.7",
+    "vite": "7.3.8",
     "@typescript/native": "npm:typescript@7.0.2",
     "esbuild": "0.28.2"
   },
   "peerDependencies": {
-    "vite": "^7.3.7"
+    "vite": "^7.3.8"
   }
 }

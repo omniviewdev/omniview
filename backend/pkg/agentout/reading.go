@@ -83,7 +83,8 @@ func (w *rewrite) view(end int) view {
 // and with every break of a line as a line feed. spaced is another reading of it, in which a space stands for each thing
 // that is left out, and for every space of Unicode: what is invisible can part a word from its credential.
 func (v view) canonical(spaced bool) view {
-	same := utf8.ValidString(v.text) && strings.IndexFunc(v.text, func(r rune) bool { return shownAs(r, spaced) != r }) < 0
+	rest := afterPlain(v.text)
+	same := utf8.ValidString(rest) && strings.IndexFunc(rest, func(r rune) bool { return shownAs(r, spaced) != r }) < 0
 	if same {
 		return v
 	}
@@ -92,7 +93,7 @@ func (v view) canonical(spaced bool) view {
 		r, size := utf8.DecodeRuneInString(v.text[i:])
 		switch {
 		case r == esc:
-			size, r = escapeEnd(v.text, i)-i, shownAs(r, spaced)
+			size, r = devdiag.EscapeEnd(v.text, i)-i, shownAs(r, spaced)
 		case r == '\r' && strings.HasPrefix(v.text[i+size:], "\n"):
 			r = -1
 		case r == utf8.RuneError && size == 1:
@@ -106,6 +107,17 @@ func (v view) canonical(spaced bool) view {
 		i += size
 	}
 	return w.view(v.off(len(v.text)))
+}
+
+// afterPlain is text from its first byte that is not printable ASCII, a tab or a line feed, which every reading shows as
+// they are. Most of what a plugin writes is nothing else, and is told so byte by byte, not character by character.
+func afterPlain(text string) string {
+	for i := range len(text) {
+		if c := text[i]; c >= utf8.RuneSelf || !keptASCII(c) {
+			return text[i:]
+		}
+	}
+	return ""
 }
 
 // shownAs is what stands for r when it is shown, or -1 when nothing does.

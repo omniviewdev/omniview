@@ -18,9 +18,12 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	collogpb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	colmetricpb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
+	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
 	metricspb "go.opentelemetry.io/proto/otlp/metrics/v1"
+	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/omniviewdev/omniview/internal/telemetry/hub"
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/store"
@@ -77,10 +80,12 @@ func (c *collector) exporterOptions(drops *dropCounter) privacy.ExporterOptions 
 	}
 }
 
-// otlpLines marshals one OTLP request per line.
-func otlpLines[M proto.Message](msgs ...M) ([]byte, error) {
+// otlpLines marshals one OTLP request per line, with the names of connections hidden: the exporters that filter events,
+// traces and metrics scrub with the SDK's scrubber, which does not know them.
+func otlpLines[M proto.Message](r *redactor, msgs ...M) ([]byte, error) {
 	var buf bytes.Buffer
 	for _, m := range msgs {
+		r.hideNames(m.ProtoReflect(), "")
 		b, err := store.MarshalOTLPJSON(m)
 		if err != nil {
 			return nil, err
@@ -195,7 +200,7 @@ func (c *collector) events(ctx context.Context) (*Item, error) {
 		_ = p.Shutdown(ctx)
 	}
 	if capture.n > 0 {
-		data, mErr := otlpLines(&collogpb.ExportLogsServiceRequest{ResourceLogs: capture.groups})
+		data, mErr := otlpLines(c.redact, &collogpb.ExportLogsServiceRequest{ResourceLogs: capture.groups})
 		if mErr != nil {
 			return it, mErr
 		}
@@ -319,7 +324,7 @@ func (c *collector) traces(ctx context.Context) (*Item, error) {
 	}
 	sort.SliceStable(slow, func(i, j int) bool { return byTrace[slow[i]].longest > byTrace[slow[j]].longest })
 	c.slowTraces = slow[:min(len(slow), MaxTraceIDs)]
-	data, mErr := otlpLines(store.SpansToOTLP(capture.spans))
+	data, mErr := otlpLines(c.redact, store.SpansToOTLP(capture.spans))
 	if mErr != nil {
 		return it, mErr
 	}
@@ -422,10 +427,48 @@ func (c *collector) metricsItem(ctx context.Context, title, file string, since t
 		it.Note = "no declared metrics in the window"
 		return it, err
 	}
-	data, mErr := otlpLines(&colmetricpb.ExportMetricsServiceRequest{ResourceMetrics: capture.out})
+	data, mErr := otlpLines(c.redact, &colmetricpb.ExportMetricsServiceRequest{ResourceMetrics: capture.out})
 	if mErr != nil {
 		return it, mErr
 	}
 	it.Files = []File{{Name: file, Data: data, Records: capture.n}}
 	return it, err
+}
+
+// hideNames replaces the names of connections in what a message says: the strings of its values, under the key that each
+// stands under, the names of spans and their events, and the message of a status. Keys and ids are left.
+func (r *redactor) hideNames(m protoreflect.Message, key string) {
+	if r.names == nil {
+		return
+	}
+	if pair, ok := m.Interface().(*commonpb.KeyValue); ok {
+		key = pair.GetKey()
+	}
+	m.Range(func(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
+		switch {
+		case field.Kind() == protoreflect.MessageKind && field.IsList():
+			for i := range value.List().Len() {
+				r.hideNames(value.List().Get(i).Message(), key)
+			}
+		case field.Kind() == protoreflect.MessageKind:
+			r.hideNames(value.Message(), key)
+		case field.Kind() == protoreflect.StringKind && !field.IsList() && saysText(m.Interface(), field.Name()):
+			said := value.String()
+			if r.names.Value(key, said) {
+				m.Set(field, protoreflect.ValueOfString(privacy.PlaceholderRedacted))
+			} else if clean := r.names.Hide(said, privacy.PlaceholderRedacted); clean != said {
+				m.Set(field, protoreflect.ValueOfString(clean))
+			}
+		}
+		return true
+	})
+}
+
+// saysText says whether the string field of the message is text that something said, and no key or id.
+func saysText(message protoreflect.ProtoMessage, field protoreflect.Name) bool {
+	switch message.(type) {
+	case *tracepb.Span, *tracepb.Span_Event:
+		return field == "name"
+	}
+	return field == "string_value" || field == "message"
 }

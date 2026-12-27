@@ -242,7 +242,7 @@ func TestAHintAtAFieldTheSchemaMarksSecretIsNeverServed(t *testing.T) {
 	f.readSchema(t, "widgets")
 
 	after := f.catalog(t)
-	assert.Equal(t, withheld(declared), presentationOf(t, after, "widgets"), "a document that fails the hint gate shows no hinted value")
+	assert.Equal(t, declaredPresentation(column("size", "spec", "size")), presentationOf(t, after, "widgets"), "only what names a marked value is withheld")
 	assert.Equal(t, 1, after.Dropped.Presentation)
 }
 
@@ -262,6 +262,33 @@ func TestAHintThatNamesASecretOrNoFieldOfTheSchemaIsDropped(t *testing.T) {
 	want.ConditionsField.Reason = ""
 	assert.Equal(t, want, presentationOf(t, after, "widgets"))
 	assert.Equal(t, 1, after.Dropped.Presentation, "one partly dropped block is counted once")
+}
+
+// The leaving field names a value a page draws from, so it is judged as every other hint that does. It is judged also where
+// it is the one thing wrong with a block, or the only member that names a value.
+func TestALeavingFieldIsServedOnlyWhereItNamesADeclaredValueThatIsNoSecret(t *testing.T) {
+	leaving := func(path ...string) *resource.TypePresentation {
+		return &resource.TypePresentation{LeavingField: path}
+	}
+	for name, tc := range map[string]struct {
+		marked bool
+		path   []string
+		want   []string
+	}{
+		"a declared time": {false, []string{"metadata", "madeAt"}, []string{"metadata", "madeAt"}},
+		"a secret's name": {false, []string{"spec", "apiToken"}, nil},
+		"a marked value":  {true, []string{"spec", "pin"}, nil},
+		"no field":        {false, []string{"metadata", "ghost"}, nil},
+		"a whole object":  {false, []string{"metadata"}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newPresentationFixture(t, map[string]string{"widgets": presentationSchema(tc.marked)}, presentedType("widgets", leaving(tc.path...)))
+			assert.Empty(t, presentationOf(t, f.catalog(t), "widgets").LeavingField, "before the schema is read nothing names a value")
+			f.readSchema(t, "widgets")
+
+			assert.Equal(t, resource.FieldPath(tc.want), presentationOf(t, f.catalog(t), "widgets").LeavingField)
+		})
+	}
 }
 
 func TestConditionsWithoutTheirTypeOrStatusAreDroppedWhole(t *testing.T) {
@@ -393,7 +420,8 @@ func TestAReadBetweenANewSchemaAndItsVerdictIsToldOfTheReplacement(t *testing.T)
 		before := f.signals(t)
 
 		time.Sleep(resourcecatalog.Freshness)
-		f.documents = map[string]string{"widgets": presentationSchema(true)}
+		// The new schema marks the value the one column names.
+		f.documents = map[string]string{"widgets": strings.Replace(presentationSchema(false), `"size":{"type":"integer"}`, `"size":{"type":"integer","writeOnly":true}`, 1)}
 		park.Store(true)
 		read := make(chan error, 1)
 		go func() {
@@ -677,4 +705,18 @@ func TestAPluginSendsPresentationOverTheWire(t *testing.T) {
 
 	f.readSchema(t, "widgets")
 	assert.Equal(t, kept, presentationOf(t, f.catalog(t), "widgets"))
+}
+
+func TestConditionsThatHaveNoStatusMemberAreServedWithNoWords(t *testing.T) {
+	declared := declaredPresentation(column("size", "spec", "size"))
+	declared.ConditionsField.Status = ""
+	declared.ConditionsField.WithoutStatus = true
+	f := newPresentationFixture(t, map[string]string{"widgets": presentationSchema(false)}, presentedType("widgets", declared))
+	f.readSchema(t, "widgets")
+
+	served := presentationOf(t, f.catalog(t), "widgets")
+	require.NotNil(t, served.ConditionsField)
+	assert.True(t, served.ConditionsField.WithoutStatus)
+	assert.Equal(t, declared.ConditionsField.Message, served.ConditionsField.Message)
+	assert.Empty(t, served.StatusConditions, "there is no status to say a word of")
 }

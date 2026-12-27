@@ -86,14 +86,14 @@ func TestAnAutomationsQuestionAddsItsGrantAfterEveryOtherMember(t *testing.T) {
 	require.Equal(t, before+`"kind":"automation"`+after+`,"grantID":"grant-0001"}`, string(encoded))
 }
 
-// TestConfirmationMembersAreTheWindowsMembers pins the members that the window requires: the ones without omitempty are exactly the ones
-// the fixture sets, in the order the window was written against. A member that may be absent is added with omitempty.
+// TestConfirmationMembersAreTheWindowsMembers pins the members that the window requires: the ones without omitempty or omitzero are exactly
+// the ones the fixture sets, in the order the window was written against. A member that may be absent is added with one of the two.
 func TestConfirmationMembersAreTheWindowsMembers(t *testing.T) {
 	var required []string
 	kind := reflect.TypeFor[access.Confirmation]()
 	for i := range kind.NumField() {
 		name, options, _ := strings.Cut(kind.Field(i).Tag.Get("json"), ",")
-		if !strings.Contains(options, "omitempty") {
+		if !strings.Contains(options, "omitempty") && !strings.Contains(options, "omitzero") {
 			required = append(required, name)
 		}
 	}

@@ -34,6 +34,10 @@ type Delegator func(ctx context.Context, consumer string, descriptor sdkaction.D
 // SetDelegator installs the delegator during native composition, before the hub serves a request.
 func (h *Hub) SetDelegator(delegator Delegator) { h.delegator = delegator }
 
+// SetPlanDelegator installs what mints the grant of a plan: one that reads what the action's plugin is lent and writes
+// nothing, whatever the action's effect. Without it no action that accepts chosen objects runs.
+func (h *Hub) SetPlanDelegator(delegator Delegator) { h.planDelegator = delegator }
+
 // Borrowing is the host's side of a window's run on a borrowed connection. A person presses the item; the hub asks them every time,
 // and the grant for the one call is made after their yes, as for an agent.
 type Borrowing interface {
@@ -55,9 +59,14 @@ type Loan struct {
 	PluginName, OwnerName string
 	// ChosenKind is what the owner calls the type of the chosen object, empty where nothing was chosen.
 	ChosenKind string
+	// Reach is [access.Borrowed.Reach] of this run, as the owner writes each name.
+	Reach []string
 	// Check refuses a loan whose grant ended, or whose chosen object is gone or replaced. It is asked again as the grant for the
 	// call is made.
 	Check func() error
+	// Object refuses an address of the owner's connection whose type is not lent for what the action does, as the manifests
+	// are now, and answers what the owner calls the type.
+	Object func(resourcev2.ResourceAddress) (string, error)
 }
 
 // SetBorrowing installs what lends a window's run during native composition, before the hub serves a request. Without it no
@@ -70,6 +79,7 @@ type loanKey struct{}
 // and its connection as the record does. It travels in the run's context, which every lane keeps as far as the call.
 type lentRun struct {
 	check   func() error
+	object  func(resourcev2.ResourceAddress) (string, error)
 	plugins access.Borrowed
 	record  recordedOwner
 	// kind is what the question calls the chosen object, empty where the host filled nothing.
@@ -97,22 +107,39 @@ func (h *Hub) borrow(ctx context.Context, consumer string, descriptor sdkaction.
 	if chosen := chosenOf(ctx); chosen != nil {
 		reference = &chosen.Reference
 	}
+	// Its owner would say only that the connection is not started.
+	if host, ok := h.host.(interface{ ConnectionMoved(string, string) error }); ok {
+		if err := host.ConnectionMoved(descriptor.ConnectionOwner, connection); err != nil {
+			return ctx, err
+		}
+	}
 	loan, err := h.borrowing.Borrow(ctx, consumer, descriptor, connection, reference)
 	if err != nil {
 		return ctx, err
 	}
-	var called string
-	if names, ok := h.host.(interface{ ConsentConnectionName(string, string) string }); ok {
-		called = names.ConsentConnectionName(descriptor.ConnectionOwner, connection)
+	called := h.connectionName(descriptor.ConnectionOwner, connection)
+	var reach []string
+	for _, name := range loan.Reach {
+		if said := consentText(name, subjectLabelRunes); said != "" {
+			reach = append(reach, said)
+		}
 	}
 	return context.WithValue(loan.Context, loanKey{}, &lentRun{
-		check: loan.Check, record: recordedOwner{owner: descriptor.ConnectionOwner, connection: called},
+		check: loan.Check, object: loan.Object, record: recordedOwner{owner: descriptor.ConnectionOwner, connectionID: connection, connection: called},
 		kind: consentText(loan.ChosenKind, subjectLabelRunes),
 		plugins: access.Borrowed{
 			Asks: consentText(loan.PluginName, subjectLabelRunes), AsksID: consumer,
-			Owner: consentText(loan.OwnerName, subjectLabelRunes), OwnerID: descriptor.ConnectionOwner, Object: nil, Given: nil,
+			Owner: consentText(loan.OwnerName, subjectLabelRunes), OwnerID: descriptor.ConnectionOwner, Object: nil, Given: nil, Reach: reach,
 		},
 	}), nil
+}
+
+// connectionName is what the host's list calls a connection, empty where it has no name for it.
+func (h *Hub) connectionName(plugin, connection string) string {
+	if names, ok := h.host.(interface{ ConsentConnectionName(string, string) string }); ok {
+		return names.ConsentConnectionName(plugin, connection)
+	}
+	return ""
 }
 
 // givenTimestampKind is the kind of a value that names an instant.
@@ -130,20 +157,27 @@ func givenParameters(input resourcev2.Value) ([]access.Given, error) {
 	}
 	var given []access.Given
 	for _, name := range slices.Sorted(maps.Keys(values)) {
-		value := values[name]
-		text := value.String
-		if value.Kind != applyStringKind || text == "" {
-			var out strings.Builder
-			encoder := json.NewEncoder(&out)
-			encoder.SetEscapeHTML(false)
-			if err := encoder.Encode(plainValue(value)); err != nil {
-				return nil, resourcev2.NewError("INVALID_REQUEST", "The action arguments cannot be confirmed.")
-			}
-			text = strings.TrimSuffix(out.String(), "\n")
+		text, err := parameterText(values[name])
+		if err != nil {
+			return nil, err
 		}
-		given = append(given, access.Given{Name: name, Value: text, Filled: false})
+		given = append(given, access.Given{Name: name, Value: text, Filled: false, Default: false, Label: "", Unset: false})
 	}
 	return given, nil
+}
+
+// parameterText is a parameter's value as a question says it: a text as it is, and anything else as JSON writes it.
+func parameterText(value resourcev2.Value) (string, error) {
+	if value.Kind == applyStringKind && value.String != "" {
+		return value.String, nil
+	}
+	var out strings.Builder
+	encoder := json.NewEncoder(&out)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(plainValue(value)); err != nil {
+		return "", resourcev2.NewError("INVALID_REQUEST", "The action arguments cannot be confirmed.")
+	}
+	return strings.TrimSuffix(out.String(), "\n"), nil
 }
 
 // plainValue is a value without its tags, as JSON writes it. An integer keeps all its digits.
@@ -215,7 +249,9 @@ func (h *Hub) ObserveAgentActions(ctx context.Context, pluginID string, route re
 	}
 	eligible := list[:0:0]
 	for i := range list {
-		if MCPConnectionActionEligible(&list[i]) {
+		// One that borrows and could reach nothing by the two manifests is not offered. An owner that does not run hides nothing: its actions stay listed.
+		// A plan is asked of a person about objects they chose: an agent is offered none.
+		if list[i].Accepts == nil && MCPConnectionActionEligible(&list[i]) && (!borrows(&list[i]) || h.borrowing == nil || resourcev2.ErrorCode(h.borrowing.MayBorrow(pluginID, list[i])) != "GRANT_DENIED") {
 			eligible = append(eligible, list[i])
 		}
 	}

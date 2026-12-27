@@ -19,9 +19,19 @@ export const ActionHostCatalogChanged = "action/host-catalog/changed";
 export const AppearanceChanged = "appearance/changed";
 
 /**
+ * Name of the custom event "connection/held".
+ */
+export const ConnectionHeld = "connection/held";
+
+/**
  * Name of the custom event "connection/status".
  */
 export const ConnectionStatus = "connection/status";
+
+/**
+ * Name of the custom event "core/networker/portforward/changed".
+ */
+export const CoreNetworkerPortforwardChanged = "core/networker/portforward/changed";
 
 /**
  * Name of the custom event "core/networker/portforward/closed".
@@ -32,6 +42,11 @@ export const CoreNetworkerPortforwardClosed = "core/networker/portforward/closed
  * Name of the custom event "core/networker/portforward/created".
  */
 export const CoreNetworkerPortforwardCreated = "core/networker/portforward/created";
+
+/**
+ * Name of the custom event "core/networker/portforward/ended".
+ */
+export const CoreNetworkerPortforwardEnded = "core/networker/portforward/ended";
 
 /**
  * Name of the custom event "crash/notice".
@@ -362,6 +377,11 @@ export const WindowsChanged = "windows/changed";
  * Name of the custom event "windows/closed".
  */
 export const WindowsClosed = "windows/closed";
+
+/**
+ * Name of the custom event "windows/drafts/agreed".
+ */
+export const WindowsDraftsAgreed = "windows/drafts/agreed";
 
 /**
  * Name of the custom event "windows/drag/begin".

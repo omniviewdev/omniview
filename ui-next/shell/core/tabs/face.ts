@@ -2,7 +2,7 @@ import { normaliseContext } from './context';
 import { isObject } from './json';
 import { normaliseRoute, paramsText } from './route';
 import { normaliseSubject } from './subject';
-import { LIMITS, type Crumb, type CrumbInput, type Description, type Face, type Route, type Scope, type TabRoute } from './types';
+import { LIMITS, type Crumb, type CrumbInput, type Description, type Face, type Route, type Scope, type TabMark, type TabRoute } from './types';
 
 // What a plugin says about a route, made into what a tab keeps: every field present, text trimmed, the scope label short (ch16 S10, S17, DM1).
 
@@ -42,6 +42,15 @@ function crumbOf(input: unknown): Crumb | undefined {
   return Object.freeze(route ? { label, route } : { label });
 }
 
+function markOf(value: unknown): TabMark | undefined {
+  if (!isObject(value)) {
+    return undefined;
+  }
+
+  const image = text(value.image), brand = text(value.brand);
+  return image === '' && brand === '' ? undefined : Object.freeze({ ...(image === '' ? {} : { image }), ...(brand === '' ? {} : { brand }) });
+}
+
 /** The face of a route from its plugin's description; `undefined` for the description when the plugin said nothing. */
 export function faceOf(route: TabRoute, description: Description | undefined): Face {
   const source: Partial<Record<keyof Description, unknown>> = isObject(description) ? description : {};
@@ -51,12 +60,17 @@ export function faceOf(route: TabRoute, description: Description | undefined): F
   const pluginName = text(source.pluginName);
   const subject = normaliseSubject(source.subject);
   const context = normaliseContext(source.context);
+  const mark = route.kind === 'extension-view' ? markOf(source.mark) : undefined;
+  const note = route.kind === 'extension-view' ? text(source.note) : '';
   return Object.freeze({
     title: text(source.title) || titleOf(route),
     icon: text(source.icon),
+    ...(mark === undefined ? {} : { mark }),
+    ...(note === '' ? {} : { note }),
     ...(scope ? { scope } : {}),
     path: Object.freeze(path),
     facets: Object.freeze(facets),
+    ...(typeof source.qualifier === 'string' ? { qualifier: clip(text(source.qualifier), LIMITS.qualifier) } : {}),
     pluginName,
     singleton: route.kind === undefined && source.singleton === true,
     identity: route.kind === undefined && source.identity === 'none' ? ('none' as const) : ('key' as const),
@@ -95,6 +109,7 @@ export function savedFace(value: unknown, route: Route): Face {
     scope: scopeOf(source.scope),
     path: Array.isArray(source.path) ? (source.path as readonly CrumbInput[]) : [],
     facets: Array.isArray(source.facets) ? (source.facets as readonly string[]) : [],
+    qualifier: typeof source.qualifier === 'string' ? source.qualifier : undefined,
     pluginName: text(source.pluginName),
     singleton: source.singleton === true,
     identity: source.identity === 'none' ? 'none' : undefined,
@@ -104,16 +119,13 @@ export function savedFace(value: unknown, route: Route): Face {
 }
 
 /**
- * The face a plugin describes for a place a tab already shows, with the key of the resource's own visual that the tab had when the description does not carry one. A page publishes that key with its frame, and a frame lives in memory only:
- * a tab that was restored, reopened or copied is described by the type of its resource until its page is shown again, and would lose the picture a rule or a pack gave the resource. The type and the glyph are the plugin's now; only the key
- * the description lacks is kept, and the caller says the place is the same.
+ * The face a plugin describes for a place a tab already shows, with what the page itself said when the tab had it and the description does not carry it: the key of the resource's own visual, and the qualifier. A page publishes them with its frame, and a frame lives in
+ * memory only: a tab that was restored, reopened or copied is described from its route until its page is shown again, and would lose the picture a rule or a pack gave the resource, and say an id of the route in place of the page's words. The type and the glyph are the
+ * plugin's now; only what the description lacks is kept, and the caller says the place is the same.
  */
-export function keepVisual(described: Face, held: Face): Face {
-  const visual = held.subject?.visual;
-  if (visual === undefined || described.subject === undefined || described.subject.visual !== undefined) {
-    return described;
-  }
-
-  const subject = normaliseSubject({ ...described.subject, visual });
-  return subject === undefined ? described : Object.freeze({ ...described, subject });
+export function keepSaid(described: Face, held: Face): Face {
+  const visual = described.subject === undefined || described.subject.visual !== undefined ? undefined : held.subject?.visual;
+  const subject = visual === undefined ? undefined : normaliseSubject({ ...described.subject, visual });
+  const qualifier = described.qualifier === undefined ? held.qualifier : undefined;
+  return subject === undefined && qualifier === undefined ? described : Object.freeze({ ...described, ...(subject === undefined ? {} : { subject }), ...(qualifier === undefined ? {} : { qualifier }) });
 }

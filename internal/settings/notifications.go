@@ -1,6 +1,10 @@
 package categories
 
-import "github.com/omniviewdev/plugin-sdk/settings"
+import (
+	"runtime"
+
+	"github.com/omniviewdev/plugin-sdk/settings"
+)
 
 // Bounds of notifications.toastDuration, in seconds.
 const (
@@ -12,6 +16,10 @@ const (
 const (
 	settingToastDuration       = "toastDuration"
 	orderNotifications   int32 = 10
+	// SettingSystemNotifications says whether the system tells of runs while Omniview is not in front. Only macOS has it.
+	SettingSystemNotifications = "system"
+	groupActivity              = "activity"
+	darwin                     = "darwin"
 )
 
 // Notifications holds how the window's own notices are shown. The window reads it.
@@ -20,21 +28,42 @@ const (
 var Notifications = settings.Category{
 	ID:          "notifications",
 	Label:       "Notifications",
-	Description: "How the app tells you things",
+	Description: "",
 	Icon:        "LuBell",
 	Parent:      pageGeneral,
 	Order:       orderNotifications,
-	Groups:      []settings.Group{{ID: "toasts", Label: "Toasts", Order: 1}},
-	Settings: arrange(map[string]settings.Setting{
+	Groups:      notificationGroups(runtime.GOOS),
+	Settings:    arrange(notificationSettings(runtime.GOOS), notificationsRows()...),
+}
+
+func notificationGroups(system string) []settings.Group {
+	groups := []settings.Group{{ID: "toasts", Label: "Toasts"}}
+	if system == darwin {
+		groups = append(groups, settings.Group{ID: groupActivity, Label: "Activity"})
+	}
+	return numbered(groups)
+}
+
+func notificationSettings(system string) map[string]settings.Setting {
+	fields := map[string]settings.Setting{
 		settingToastDuration: {
 			ID:          settingToastDuration,
 			Type:        settings.Integer,
 			Label:       "Notification duration",
-			Description: "How long a notice stays on screen before it closes by itself. Failures and notices that ask for a decision stay until you close them.",
+			Description: "Failures and questions stay until closed.",
 			Default:     DefaultToastSeconds,
 			Validator:   validateToastDuration,
 		},
-	}, notificationsRows()...),
+	}
+	if system == darwin {
+		fields[SettingSystemNotifications] = settings.Setting{
+			ID:      SettingSystemNotifications,
+			Type:    settings.Toggle,
+			Label:   "macOS notifications",
+			Default: false,
+		}
+	}
+	return fields
 }
 
 func validateToastDuration(value any) settings.ValidationResult {

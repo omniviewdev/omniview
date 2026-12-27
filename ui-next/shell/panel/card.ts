@@ -71,7 +71,7 @@ export function cardOf(session: Session, tool: { readonly label: string; readonl
   const route = named === undefined ? session.route : named.route;
   const label = text(named?.label) || (named === undefined && session.route !== undefined ? session.title : '');
   const settled = session.state === 'ended' || session.state === 'failed';
-  const told = sentence(text(given?.state?.reason) || (settled ? text(session.cause) : ''));
+  const told = sentence((settled ? text(session.moved) : '') || text(given?.state?.reason) || (settled ? text(session.cause) : ''));
   // A21: the sessions of a tool of the host are kept while their plugin is off, and the way back to their resource is a page of that plugin. It cannot open, for the unload's sentence: it is printed on the card (it
   // is the session's own cause when the unload ended it, and it comes after the stream's own words when the session had ended or failed on its own) and it is the button's reason, which a pressable button
   // with no reason would lack.

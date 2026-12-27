@@ -205,7 +205,7 @@ export type Provider = {
   readonly limit?: number | undefined;
   /** False: the provider has nothing to say for this scope or query and is not asked (S69). */
   readonly supports?: ((scope: SearchScope, query: string) => boolean) | undefined;
-  /** The host's local index need not wait for the remote-provider debounce. */
+  /** The host's local index need not wait for the remote-provider debounce, and the list waits `TIMING.localWait` for it. */
   readonly local?: true | undefined;
 };
 
@@ -242,6 +242,8 @@ export const TIMING = Object.freeze({
   debounce: 150,
   /** Coalesce quick keystrokes without waiting for the remote-provider debounce. */
   localDebounce: 24,
+  /** The longest a search waits for the host's local index before it shows what else is in memory. */
+  localWait: 150,
   /** The time an asynchronous batch may spend answering after debounce (S71). */
   timeout: 5000,
   /** The result sentence is announced once the results have been still this long (S86). */
@@ -260,6 +262,8 @@ export type RowAction =
   | { readonly type: 'kind'; readonly kind: PaletteKind }
   | { readonly type: 'everywhere' }
   | { readonly type: 'retry'; readonly source: string }
+  /** Shows all a searched source found, where the list left it room for some only. */
+  | { readonly type: 'expand'; readonly source: string }
   | { readonly type: 'none' };
 
 export type Row = {
@@ -285,6 +289,8 @@ export type Row = {
   readonly word: string;
   /** The row's own action is running. A retained search frame is gated separately by `frameCurrent`. */
   readonly inert: boolean;
+  /** A row of the query before, greyed in its place while its source is asked about this one: it cannot be moved to or used. */
+  readonly stale?: boolean | undefined;
   /** The step `→` and the row's `›` take inward (S69); absent for a row that cannot be searched inside, and for one that cannot open. */
   readonly into: Into | undefined;
   readonly shortcut: string | undefined;
@@ -305,6 +311,8 @@ export type Section = {
   readonly to: PaletteKind | undefined;
   /** The source of an asynchronous section. */
   readonly source: string | undefined;
+  /** A source that answers after what is in memory: its group stands below, and nothing that comes later moves a row above it. */
+  readonly below?: boolean | undefined;
 };
 
 export type SourceState = 'idle' | 'pending' | 'ready' | 'partial' | 'limited' | 'error' | 'timeout';
@@ -397,13 +405,13 @@ export type PaletteState = {
   readonly frameQuery: string;
   /** Identifies the visible frame, so gestures from an older rendering cannot act on its replacement. */
   readonly frameRevision: number;
-  /** The visible rows can be used. Retained results, IME drafts and a deferred open's frame are display-only. */
+  /** The visible rows can be used. Those of the search before (while the local index is asked), IME drafts and a deferred open's frame are display-only. */
   readonly frameCurrent: boolean;
   /** The source sections, in order for the grouped view. */
   readonly sections: readonly Section[];
   /** Rows in visual and keyboard order. A typed All query ranks rows across sections. */
   readonly rows: readonly Row[];
-  /** The selected row in the visible frame. Enter can use it only while the frame is current. */
+  /** The selected row in the visible frame. Enter can use it while the frame is current. */
   readonly active: string;
   readonly activeIndex: number;
   /** The user chose a row; keep it by id while the list changes. Until then, select the first row that can be opened. */
@@ -413,6 +421,10 @@ export type PaletteState = {
   readonly total: number;
   /** A source has not answered. */
   readonly searching: boolean;
+  /** Sources that add rows below what is in memory take part in this search. */
+  readonly later: boolean;
+  /** The one line that says which sources are still searched and have shown nothing yet (`Searching 3 plugins…`); `''` when none. */
+  readonly waiting: string;
   /** The runs beyond the three the status band shows: they fold into one `+N` that opens the Sources list (S72). */
   readonly folded: number;
   readonly sources: readonly Source[];

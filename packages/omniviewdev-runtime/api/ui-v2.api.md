@@ -28,9 +28,11 @@ import type { isStatusRole } from '@omniviewdev/kit';
 import type { justBefore } from '@omniviewdev/kit';
 import type { LinkActivation } from '@omniviewdev/kit';
 import type { LinkedResource } from '@omniviewdev/kit';
+import type { PanelRead } from '@omniviewdev/kit';
 import type { parseInstant } from '@omniviewdev/kit';
 import { QueryObserverResult } from '@tanstack/react-query';
 import { RefetchOptions } from '@tanstack/react-query';
+import type { Selected } from '@omniviewdev/kit';
 import type { Severity } from '@omniviewdev/kit';
 import type { SignalStatus } from '@omniviewdev/kit';
 import type { TagItem } from '@omniviewdev/kit';
@@ -83,6 +85,10 @@ export interface ActionConfirmation {
 
 // @public (undocumented)
 export interface ActionDescriptor {
+    accepts?: {
+        types: string[];
+        selection: 'one' | 'many';
+    };
     // (undocumented)
     availability?: ActionAvailability;
     // (undocumented)
@@ -98,6 +104,7 @@ export interface ActionDescriptor {
     description: string;
     // (undocumented)
     effect: ActionEffect;
+    formState?: string;
     // (undocumented)
     group?: string;
     // (undocumented)
@@ -166,12 +173,15 @@ export type ActionOutcome = {
 } | {
     readonly status: 'denied';
     readonly withdrawn?: true;
+    readonly code?: 'PAUSED' | 'FORBIDDEN' | 'UNAUTHORIZED';
+    readonly retryAfterSeconds?: number;
 };
 
 // @public (undocumented)
 export interface ActionPresentation {
     // (undocumented)
     agent?: boolean;
+    agentOnly?: boolean;
     // (undocumented)
     palette?: boolean;
     // (undocumented)
@@ -252,6 +262,7 @@ export interface AppError {
     recovery?: 'correctRequest' | 'refreshContract' | 'restartQuery' | 'reconnect' | 'none';
     // (undocumented)
     requestId?: string;
+    retryAfterSeconds?: number;
     // (undocumented)
     status: number;
     // (undocumented)
@@ -323,15 +334,17 @@ export interface AuxiliarySchemaTarget {
 export const axisChangesOf: (pages: readonly ReadChanges[]) => AxisChange[];
 
 // @public
-export type Binding = ResourcesBinding | ObjectBinding | HandleBinding | SchemaBinding | ReadBinding | CountsBinding;
+export type Binding = ResourcesBinding | ObjectBinding | HandleBinding | SchemaBinding | ReadBinding | CountsBinding | ProblemsBinding;
 
 // Warning: (ae-forgotten-export) The symbol "GraphFeedRead" needs to be exported by the entry point v2.d.ts
 // Warning: (ae-forgotten-export) The symbol "GraphFeed" needs to be exported by the entry point v2.d.ts
 //
 // @public
-export type BindingData<B extends Binding | PluginGraphBinding | undefined> = B extends PluginGraphBinding ? {
+export type BindingData<B extends Binding | LentBinding | PluginGraphBinding | undefined> = B extends LentBinding ? B extends {
+    readonly source: 'resources';
+} ? readonly HostRecord[] : HostRecord | undefined : B extends PluginGraphBinding ? {
     readonly [Read in PluginGraphRead]: Read extends GraphFeedRead ? GraphFeed<Read> : GraphAnswers[Read];
-}[B['read']] | undefined : B extends ResourcesBinding ? readonly HostRecord[] : B extends ObjectBinding | HandleBinding ? HostRecord | undefined : B extends SchemaBinding ? SchemaAnswer | undefined : B extends CountsBinding ? CountsAnswer | undefined : B extends ReadBinding ? Value | undefined : undefined;
+}[B['read']] | undefined : B extends ResourcesBinding ? readonly HostRecord[] : B extends ObjectBinding | HandleBinding ? HostRecord | undefined : B extends SchemaBinding ? SchemaAnswer | undefined : B extends CountsBinding ? CountsAnswer | undefined : B extends ProblemsBinding ? ProblemsAnswer | undefined : B extends ReadBinding ? Value | undefined : undefined;
 
 // @public
 export type BindingDetailState = {
@@ -367,6 +380,7 @@ export type BindingListState = {
 
 // @public
 export interface BindingProjection {
+    readonly conceal?: boolean;
     // (undocumented)
     readonly displayName?: boolean;
     // (undocumented)
@@ -408,7 +422,7 @@ export function callAction(input: CallActionOptions): Promise<Value>;
 // @public (undocumented)
 export interface CallActionOptions {
     pluginID: string;
-    request: ActionRequest;
+    request: ActionRequest | PluginActionRequest;
     signal?: AbortSignal;
 }
 
@@ -444,12 +458,12 @@ export interface ConditionsHint {
     path: FieldPath;
     // (undocumented)
     reason?: string;
-    // (undocumented)
-    status: string;
+    status?: string;
     // (undocumented)
     time?: string;
     // (undocumented)
     type: string;
+    withoutStatus?: boolean;
 }
 
 // @public
@@ -473,6 +487,7 @@ export class Connection {
     "last_refresh": string;
     "lifecycle": ConnectionLifecycle;
     "name": string;
+    "target"?: string;
     "uid": string;
 }
 
@@ -501,6 +516,51 @@ export enum ConnectionAutoConnectTrigger {
     ConnectionAutoConnectTriggerConnectionDiscovered = "CONNECTION_DISCOVERED",
     ConnectionAutoConnectTriggerPluginStart = "PLUGIN_START"
 }
+
+// @public
+export type ConnectionFindingsOfV1 = {
+    readonly connection: string;
+    readonly scope?: {
+        readonly dimension: string;
+        readonly values: readonly string[];
+    } | undefined;
+};
+
+// @public
+export type ConnectionFindingsV1 = {
+    readonly state: 'loading';
+} | {
+    readonly state: 'unavailable';
+} | {
+    readonly state: 'ready';
+    readonly checked: true;
+    readonly total: number;
+    readonly muted: number;
+    readonly mutedTargets?: readonly MutedTargetV1[] | undefined;
+    readonly findings: readonly ConnectionFindingV1[];
+} | {
+    readonly state: 'ready';
+    readonly checked: false;
+    readonly why?: string | undefined;
+    readonly notChecked: readonly NotCheckedV1[];
+    readonly total: number;
+    readonly muted: number;
+    readonly mutedTargets?: readonly MutedTargetV1[] | undefined;
+    readonly findings: readonly ConnectionFindingV1[];
+};
+
+// @public
+export type ConnectionFindingV1 = {
+    readonly id: string;
+    readonly check: string;
+    readonly title: string;
+    readonly severity: 'warning' | 'error' | 'fatal';
+    readonly sentence: string;
+    readonly name: string;
+    readonly target?: GraphResourceTarget | undefined;
+    readonly members: number;
+    readonly stale: boolean;
+};
 
 // @public
 class ConnectionKey {
@@ -591,6 +651,7 @@ export interface ConnectionReadiness {
     phase: ConnectionReadinessPhase;
     // (undocumented)
     retry: () => Promise<void>;
+    retryByPress?: () => Promise<void>;
 }
 
 // @public (undocumented)
@@ -682,6 +743,12 @@ export type DataTruncation = 'limit' | 'budget' | 'reach' | 'time';
 export function defaultVersionRow(rows: VersionRows, versions: readonly ReadVersion[], at: string | undefined, kit: Pick<GraphKit, 'parseInstant'>): string | undefined;
 
 // @public
+export type DescribedFacts = Readonly<Record<string, string | readonly string[] | undefined>>;
+
+// @public
+export function describedVisualKey(provider: string, type: string, facts: DescribedFacts): VisualKey;
+
+// @public
 export function detailStateOf(state: DataState, retry?: () => void): BindingDetailState;
 
 // @public (undocumented)
@@ -692,6 +759,15 @@ export interface Dimension {
     name: string;
     selectsId?: boolean;
 }
+
+// @public
+export type Draft<T> = readonly [value: T, set: (next: T | ((previous: T) => T)) => void, clear: () => void];
+
+// @public
+export type DraftOptions<T> = {
+    readonly of?: string;
+    readonly parse?: (kept: unknown) => T | undefined;
+};
 
 // @public
 enum Duration {
@@ -841,6 +917,10 @@ export type FieldPath = readonly string[];
 export type FindingsHostV1 = {
     readonly subscribe: (target: GraphResourceTarget, listener: () => void) => () => void;
     readonly getSnapshot: (target: GraphResourceTarget) => FindingsV1 | undefined;
+    readonly connection?: {
+        readonly subscribe: (of: ConnectionFindingsOfV1, listener: () => void) => () => void;
+        readonly getSnapshot: (of: ConnectionFindingsOfV1) => ConnectionFindingsV1 | undefined;
+    };
 };
 
 // @public
@@ -2076,6 +2156,7 @@ export type HostFactValue = string | readonly string[] | Readonly<Record<string,
 export interface HostRecord {
     // (undocumented)
     addressKey: string;
+    covered?: readonly string[];
     displayName?: string;
     facts?: Readonly<Record<string, HostFactValue>>;
     // (undocumented)
@@ -2083,6 +2164,9 @@ export interface HostRecord {
     // (undocumented)
     record: ResourceRecord;
     route: AccessRoute;
+    target?: {
+        readonly linked: string;
+    };
     targetId: string;
     visuals?: HostRecordVisuals;
 }
@@ -2103,6 +2187,7 @@ export interface HostSourcePage {
 
 // @public (undocumented)
 export interface HostSourceStatus {
+    answers?: number;
     // (undocumented)
     continuity?: SourceContinuity;
     // (undocumented)
@@ -2144,11 +2229,66 @@ export function joinVersions<Version extends ReadVersion>(held: readonly Version
 // @public
 export function jsonToValue(input: unknown): Value;
 
+// @public (undocumented)
+interface LastSignal {
+    readonly old: boolean;
+    readonly readAt: number;
+    // (undocumented)
+    readonly result: SignalResult;
+}
+
+// @public
+export type LentBinding = {
+    readonly of: string;
+    readonly source: 'object';
+    readonly handle?: string;
+} | {
+    readonly of: string;
+    readonly source: 'resources';
+    readonly type: string;
+    readonly scope?: QueryScope;
+    readonly updates?: 'ifSupported' | 'none';
+};
+
 declare namespace link$0 {
     export {
         ConnectionKey
     }
 }
+
+// @public
+export function linkedRead(linked: LinkedV2, type: string | {
+    readonly type: string;
+}): PanelRead<readonly LinkedRowV2[] | undefined>;
+
+// @public
+export type LinkedRowV2 = {
+    readonly relationship: string;
+    readonly sense: 'outgoing' | 'incoming';
+    readonly via?: {
+        readonly kind: string;
+        readonly rule: string;
+        readonly strength: string;
+        readonly value?: string;
+    };
+    readonly plugin: string;
+    readonly type: string;
+    readonly connectionLabel: string;
+    readonly name: string;
+    readonly displayName: string;
+    readonly handle: string;
+};
+
+// @public
+export type LinkedV2 = {
+    readonly state: 'unavailable' | 'loading' | 'failed' | 'not-recorded';
+} | {
+    readonly state: 'ready';
+    readonly rows: readonly LinkedRowV2[];
+    readonly coverage: GraphCoverage;
+    readonly truncated: boolean;
+    readonly notLent?: readonly string[];
+};
 
 // @public
 export function listConnections(input?: ListConnectionsOptions): Promise<Connection[]>;
@@ -2221,6 +2361,7 @@ export interface LogSelectionResult {
 // @public
 export interface LogSession {
     readonly close: () => Promise<void>;
+    readonly continuation?: (() => LogSessionContinuation | undefined) | undefined;
     readonly getSnapshot: () => LogSessionSnapshot;
     readonly id: string;
     readonly pause: () => void;
@@ -2252,6 +2393,12 @@ export interface LogSessionCause {
 }
 
 // @public
+export interface LogSessionContinuation {
+    readonly missing: boolean;
+    readonly request: LogSessionOpenRequest;
+}
+
+// @public
 export interface LogSessionDimension {
     // (undocumented)
     readonly key: string;
@@ -2269,6 +2416,7 @@ export interface LogSessionOpenRequest {
     readonly connection: string;
     readonly follow?: boolean | undefined;
     readonly limit?: number | undefined;
+    readonly opening?: string | undefined;
     readonly origins: readonly LogSessionOrigin[];
     readonly plugin: string;
     readonly previous?: boolean | undefined;
@@ -2295,6 +2443,12 @@ export interface LogSessionOrigin {
 }
 
 // @public
+export interface LogSessionRetrying {
+    readonly failureClass: string;
+    readonly message: string;
+}
+
+// @public
 export interface LogSessionSnapshot {
     readonly cause: LogSessionCause | undefined;
     readonly dimensions: readonly LogSessionDimension[] | undefined;
@@ -2302,6 +2456,7 @@ export interface LogSessionSnapshot {
     readonly id: string;
     readonly options: LogSessionSupportedOptions;
     readonly paused: boolean;
+    readonly retrying?: LogSessionRetrying | undefined;
     readonly revoked?: boolean | undefined;
     readonly sources: readonly LogSessionSource[];
     readonly stalled?: LogSessionStalled | undefined;
@@ -2542,6 +2697,12 @@ export interface MetricTargetReference {
 }
 
 // @public
+export type MutedTargetV1 = {
+    readonly target: GraphResourceTarget;
+    readonly count: number;
+};
+
+// @public
 export type NamedResource<Resource extends ReadResource> = Resource & {
     readonly reference: ReadReference;
 };
@@ -2565,6 +2726,12 @@ export interface NativeQueryDescriptor {
     // (undocumented)
     language: string;
 }
+
+// @public
+export type NotCheckedV1 = {
+    readonly type: string;
+    readonly why: string;
+};
 
 // @public
 export const notedGroups: (groups: readonly DiffGroup[], note: string) => readonly DiffGroup[];
@@ -2628,6 +2795,15 @@ export interface PlainBody {
 // @public
 export type PlainValue = null | boolean | number | string | readonly PlainValue[] | {
     readonly [member: string]: PlainValue;
+};
+
+// @public
+export type PluginActionRequest = Omit<ActionRequest, 'route' | 'reference' | 'typeTarget'> & {
+    route: {
+        connection: '';
+    };
+    reference?: never;
+    typeTarget?: never;
 };
 
 // @public
@@ -2787,6 +2963,83 @@ export type PreparedMetricUnit = {
 };
 
 // @public
+export interface ProblemRow {
+    // (undocumented)
+    readonly category?: string;
+    // (undocumented)
+    readonly class?: string;
+    // (undocumented)
+    readonly connectionName?: string;
+    // (undocumented)
+    readonly count: number;
+    // (undocumented)
+    readonly firstSeen: string;
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly label?: string;
+    // (undocumented)
+    readonly lastSeen: string;
+    // (undocumented)
+    readonly severity: 'trace' | 'debug' | 'info' | 'warning' | 'error' | 'fatal';
+    readonly source: string;
+    // (undocumented)
+    readonly sourceName?: string;
+    readonly stale?: boolean;
+    // (undocumented)
+    readonly state: 'open' | 'suppressed' | 'snoozed' | 'resolving';
+    // (undocumented)
+    readonly subject: ProblemSubject;
+    // (undocumented)
+    readonly targetName?: string;
+    // (undocumented)
+    readonly title: string;
+    readonly unknown?: boolean;
+}
+
+// @public
+export interface ProblemsAnswer {
+    readonly checking?: boolean;
+    readonly leftOut?: number;
+    readonly rows: readonly ProblemRow[];
+    readonly total: number;
+    readonly unread?: number;
+    // (undocumented)
+    readonly unsure: number;
+}
+
+// @public
+export interface ProblemsBinding {
+    readonly filter?: string;
+    readonly limit?: number;
+    // (undocumented)
+    readonly plugin?: string;
+    // (undocumented)
+    readonly source: 'problems';
+}
+
+// @public
+export interface ProblemSubject {
+    // (undocumented)
+    readonly addressKey?: string;
+    // (undocumented)
+    readonly connection?: string;
+    // (undocumented)
+    readonly kind?: 'plugin' | 'connection' | 'page' | 'resource';
+    // (undocumented)
+    readonly page?: string;
+    // (undocumented)
+    readonly part?: {
+        readonly kind: string;
+        readonly name: string;
+    };
+    // (undocumented)
+    readonly plugin?: string;
+    // (undocumented)
+    readonly reference?: ResourceReference;
+}
+
+// @public
 export function projectGraph(nodes: readonly SceneNode[], edges: readonly GraphProjectionEdge[], options: GraphProjectionOptions): GraphProjection;
 
 // @public (undocumented)
@@ -2867,6 +3120,9 @@ export type ReadEdge = {
 
 // @public
 export type ReadEndReason = '' | 'changed' | 'removed' | 'recreated' | 'absent';
+
+// @public
+export function readField<Value = PlainValue>(record: HostRecord | undefined, path: readonly string[], map?: (value: PlainValue) => Selected<Value>): Selected<Value>;
 
 // @public
 export type ReadGap = {
@@ -3109,6 +3365,7 @@ export interface ResourceType {
     capabilities: readonly ResourceCapability[];
     // (undocumented)
     defaultRepresentation?: string;
+    deletesContents?: boolean;
     // (undocumented)
     displayName: string;
     history?: {
@@ -3157,7 +3414,9 @@ export function roleOf(type: string): {
 export function runAction(input: RunActionOptions): Promise<ActionOutcome>;
 
 // @public
-export type RunActionOptions = CallActionOptions;
+export type RunActionOptions = CallActionOptions & {
+    readonly reviewed?: boolean | undefined;
+};
 
 // @public
 export const sameNeighbourhood: (a: ReadNeighbourhood, b: ReadNeighbourhood) => boolean;
@@ -3352,6 +3611,8 @@ export type SchemaFieldType = 'null' | 'boolean' | 'string' | 'integer' | 'numbe
 // @public (undocumented)
 export type SchemaProperty<Numeric extends string | number = string> = {
     description?: string;
+    title?: string;
+    default?: string;
 } & (Schema<Numeric> | {
     type: 'array';
     items?: SchemaProperty<Numeric>;
@@ -3498,6 +3759,9 @@ export interface SignalLogRequest {
 // @public (undocumented)
 export interface SignalQuery {
     readonly error: AppError | undefined;
+    // Warning: (ae-forgotten-export) The symbol "LastSignal" needs to be exported by the entry point v2.d.ts
+    readonly lastOf: (subject: SignalSubjectRequest, signal: string) => LastSignal | undefined;
+    readonly off: boolean;
     readonly phase: 'idle' | 'loading' | 'ready' | 'error';
     readonly refresh: () => void;
     readonly resultOf: (subject: SignalSubjectRequest, signal: string) => SignalResult | undefined;
@@ -3549,6 +3813,7 @@ export interface SignalSeries {
 
 // @public
 export interface SignalSourceClaim {
+    readonly by?: string;
     // (undocumented)
     readonly dimensions: readonly {
         readonly key: string;
@@ -3675,7 +3940,9 @@ export interface TableSignalDemand {
     readonly isFetching: boolean;
     readonly isLoading: boolean;
     readonly isLoadingFor: (body: object, signalID: string) => boolean;
+    readonly lastOf: (body: object, signalID: string) => LastSignal | undefined;
     readonly metrics: ReadonlyMap<string, ReadonlyMap<string, SignalResult>>;
+    readonly off: boolean;
     // (undocumented)
     readonly refresh: () => Promise<void>;
     readonly register: (body: object) => () => void;
@@ -3737,6 +4004,7 @@ export interface TypePresentation {
     // (undocumented)
     createdField?: FieldPath;
     group?: string;
+    leavingField?: FieldPath;
     list?: 'none';
     readOnlyPaths?: readonly FieldPath[];
     statusConditions?: readonly StatusCondition[];
@@ -3760,7 +4028,10 @@ export type UnobservedPopulations = {
 export function unobservedSet(populations: readonly GraphPopulation[]): UnobservedPopulations;
 
 // @public
-export function useBinding<B extends Binding | PluginGraphBinding | undefined>(binding: B, projection?: BindingProjection): BindingResult<BindingData<B>>;
+export function useBinding<B extends Binding | LentBinding | PluginGraphBinding | undefined>(binding: B, projection?: BindingProjection): BindingResult<BindingData<B>>;
+
+// @public
+export function useConnectionFindings(host: FindingsHostV1 | undefined, of: ConnectionFindingsOfV1 | undefined): ConnectionFindingsV1;
 
 // @public
 export function useConnectionMetadata(input: UseConnectionMetadataOptions): ConnectionMetadataState & {
@@ -3797,6 +4068,9 @@ export const useConnections: (input: UseConnectionsOptions) => {
 export type UseConnectionsOptions = {
     plugin?: string;
 };
+
+// @public
+export function useDraft<T>(title: string, initial: T, options?: DraftOptions<T>): Draft<T>;
 
 // @public
 export function useFindings(host: FindingsHostV1 | undefined, target: GraphResourceTarget | undefined): FindingsV1;
@@ -4059,6 +4333,9 @@ export interface UseTableSignalDemandOptions {
         readonly range: SignalRange;
     } | undefined;
 }
+
+// @public
+export function useUnsaved(title: string, unsaved: boolean): void;
 
 // @public
 export function useVisual(key?: VisualKey, typeKey?: VisualKey): VisualStyle | undefined;

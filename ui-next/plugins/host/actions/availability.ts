@@ -75,6 +75,15 @@ export function sameReference(a: ResourceReference, b: ResourceReference): boole
     });
 }
 
+/**
+ * Whether two reads of one plugin's connection name one object, a reconnect between them included: the host names a connection's types under a new authority at
+ * every connect. An object with an identity of its own (`incarnation`) is told by it, with its provider, type, scope and name; one without, by its whole
+ * address. The caller says that plugin and connection are the same. What is written, deleted or approved is held to the exact reference (`sameReference`).
+ */
+export function sameObject(a: ResourceReference, b: ResourceReference): boolean {
+  return sameReference(a, b.incarnation === undefined ? b : { ...b, address: { ...b.address, authority: a.address.authority } });
+}
+
 const isMap = (body: unknown): boolean => typeof body === 'object' && body !== null && !Array.isArray(body);
 
 function equals(value: Value | undefined, expected: ActionScalar): boolean {
@@ -110,8 +119,23 @@ export function actionDisabledReason(
   return providerDisabledReason(availability, target.pluginID, access);
 }
 
+const judged = new WeakSet<ActionTargetV1>();
+
+/**
+ * A target whose conditions the HOST has just judged on a record it holds: what was left open is listed open only so. The window holds no record of it and judges none of its own. The rights arm is not touched.
+ * The mark is on this object alone: nothing that a page hands the window carries it.
+ */
+export function judgedTarget(target: ActionTargetV1): ActionTargetV1 {
+  judged.add(target);
+  return target;
+}
+
 /** `declared` is the plugin's own reason, already attributed: the sentence a failed condition shows. */
 function conditionReason(availability: ActionAvailability, target: ActionTargetV1, declared: string): string | undefined {
+  if (judged.has(target)) {
+    return undefined;
+  }
+
   const { reference, record } = target;
   if (!reference || !record || record.representation.id !== availability.representation ||
       !isMap(record.body) || !sameReference(reference, record.reference)) {

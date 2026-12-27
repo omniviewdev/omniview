@@ -231,6 +231,16 @@
     "strength": "strong"
   },
   {
+    "name": "uses oci.digest",
+    "join": "reference",
+    "kind": "oci.digest",
+    "with": "",
+    "agree": null,
+    "relationship": "uses",
+    "sense": "forward",
+    "strength": "strong"
+  },
+  {
     "name": "uses oci.repository",
     "join": "reference",
     "kind": "oci.repository",

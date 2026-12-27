@@ -22,6 +22,7 @@ func (h *Hub) ConnectionCatalog(ctx context.Context, caller invocation.Principal
 		return Catalog{}, err
 	}
 	defer h.release(r)
+	r.every = true
 	if err = h.discover(r); err != nil {
 		return Catalog{}, err
 	}
@@ -43,6 +44,7 @@ func (h *Hub) connectionCatalogFor(r *reader, alone signals.QuerySubject) (Catal
 	owner := ownerOf(alone)
 	var out Catalog
 	out.Failures = r.failuresOf(owner)
+	out.Fills = r.recipeKinds(owner)
 	subjects := r.subjectsOf(alone)
 	for allowed := h.permissions(r); ; {
 		if !allowed[owner] {
@@ -64,24 +66,28 @@ func (h *Hub) connectionCatalogFor(r *reader, alone signals.QuerySubject) (Catal
 
 // subjectsOf are one subject of each kind that the catalogs of the route name, after the connection itself. A type that ends in a wildcard stands for itself: what matches it is what matches the types under it.
 func (r *reader) subjectsOf(alone signals.QuerySubject) []signals.QuerySubject {
-	out := []signals.QuerySubject{alone}
-	seen := make(map[signals.Target]bool)
-	for _, key := range r.routes[ownerOf(alone)].sources {
+	owner := ownerOf(alone)
+	var targets []signals.Target
+	for _, key := range r.routes[owner].sources {
 		descriptors := r.catalogs[key].catalog.Descriptors
 		for i := range descriptors {
-			for _, target := range descriptors[i].Applies.Targets {
-				if seen[target] {
-					continue
-				}
-				seen[target] = true
-				of := alone
-				of.Subject.Reference = &resourcev2.ResourceReference{
-					Address:     resourcev2.ResourceAddress{Provider: target.Provider, Authority: "", Type: target.Type, Scope: nil, ID: ""},
-					Incarnation: nil,
-				}
-				out = append(out, of)
-			}
+			targets = append(targets, descriptors[i].Applies.Targets...)
 		}
+	}
+	targets = append(targets, r.lentTargets(owner)...)
+	out := []signals.QuerySubject{alone}
+	seen := make(map[signals.Target]bool)
+	for _, target := range targets {
+		if seen[target] {
+			continue
+		}
+		seen[target] = true
+		of := alone
+		of.Subject.Reference = &resourcev2.ResourceReference{
+			Address:     resourcev2.ResourceAddress{Provider: target.Provider, Authority: "", Type: target.Type, Scope: nil, ID: ""},
+			Incarnation: nil,
+		}
+		out = append(out, of)
 	}
 	return out
 }
@@ -92,7 +98,8 @@ func (r *reader) choicesOfEvery(owner access.Key, subjects []signals.QuerySubjec
 		provider   access.Key
 		datasource string
 	}
-	var order []string
+	// lent are the signals that only another plugin defines, which come after the connection's own.
+	var order, lent []string
 	options := make(map[string][]candidate)
 	seen := make(map[string]map[from]bool)
 	for _, subject := range subjects {
@@ -104,13 +111,19 @@ func (r *reader) choicesOfEvery(owner access.Key, subjects []signals.QuerySubjec
 					continue
 				}
 				if seen[id] == nil {
-					seen[id], order = make(map[from]bool), append(order, id)
+					seen[id] = make(map[from]bool)
+					if option.by == "" {
+						order = append(order, id)
+					} else {
+						lent = append(lent, id)
+					}
 				}
 				seen[id][source] = true
 				options[id] = append(options[id], option)
 			}
 		}
 	}
+	order = append(order, lent[:min(len(lent), max(0, signals.MaxDescriptors-len(order)))]...)
 	out := make([]Choice, 0, len(order))
 	for _, id := range order {
 		best := choose(r.preferences, owner, id, options[id])
@@ -118,4 +131,22 @@ func (r *reader) choicesOfEvery(owner access.Key, subjects []signals.QuerySubjec
 		out = append(out, Choice{Selected: options[id][best].claim(), Alternatives: others, Cut: cut})
 	}
 	return slices.Clip(out)
+}
+
+// recipeKinds are the kinds, each once and in order, that the recipes of the owner's catalog would read from a further source.
+func (r *reader) recipeKinds(owner access.Key) []signals.Kind {
+	own := r.catalogs[owner]
+	if own == nil {
+		return nil
+	}
+	var out []signals.Kind
+	for _, descriptors := range own.recipes {
+		for _, desc := range descriptors {
+			if !slices.Contains(out, desc.Kind) {
+				out = append(out, desc.Kind)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
 }

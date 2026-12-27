@@ -1,0 +1,5 @@
+{
+  "kind": "none",
+  "state": "forbidden",
+  "reason": "Needs ListQueues"
+}

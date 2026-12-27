@@ -47,6 +47,8 @@ export type PluginDescriptor = {
    * (it loads, under its generation) or that there is none (`retract`). A tab restored from the window's session for such a plugin waits for it, where a tab of a plugin the store does not know says that it is not installed.
    */
   readonly pending?: boolean | undefined;
+  /** The host serves no load of the plugin's extension files now (`inventory.ts`): its process does not run. A plugin the window already holds stays as it is until the host does. */
+  readonly unserved?: boolean | undefined;
 };
 
 /** What an entry says of the plugin it is for: the identity of its descriptor and no more. */
@@ -188,6 +190,7 @@ function supersedes(told: GoneCause, held: GoneCause | undefined): boolean {
 }
 
 export class PluginStore {
+  private names: ReadonlyMap<string, string> = new Map();
   private entries: ReadonlyMap<string, PluginEntry> = new Map();
   private places: ReadonlyMap<string, number> = new Map();
   private snapshot: readonly PluginEntry[] = [];
@@ -204,6 +207,17 @@ export class PluginStore {
 
   /** The entries, by id. The same array until something changes. */
   getSnapshot = (): readonly PluginEntry[] => this.snapshot;
+
+  nameOf = (id: string): string | undefined => this.names.get(id);
+
+  /** What the installed plugins are called. The listeners are told when a name is another one. */
+  know(names: ReadonlyMap<string, string>): void {
+    const isSame = names.size === this.names.size && [...names].every(([id, name]) => this.names.get(id) === name);
+    if (!isSame) {
+      this.names = names;
+      this.publish(this.entries);
+    }
+  }
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -241,8 +255,15 @@ export class PluginStore {
   async load(descriptor: PluginDescriptor): Promise<void> {
     const held = this.entries.get(descriptor.id);
     if (held) {
+      // No generation because nothing is served is no other generation: a plugin that crashed is not read while its process is gone, which would draw it as running. One the host now holds as failed, or refused, is still taken as that.
+      // A reload that was announced ends in what the host says of it, also where the window was not told and reads it in the list: without that it says "Starting again" for good, with no Retry.
+      const ended = descriptor.failed === true && held.phase === 'failed' && held.failure.kind === 'unloaded' && held.failure.cause === 'reloaded';
+      if (descriptor.unserved === true && descriptor.incompatible === undefined && !ended && (descriptor.failed !== true || held.phase === 'failed')) {
+        return;
+      }
+
       // A plugin that waits for its dev server keeps waiting: asking again changes nothing.
-      if (held.generation === descriptor.generation && (descriptor.pending !== true || held.phase === 'loading')) {
+      if (!ended && held.generation === descriptor.generation && (descriptor.pending !== true || held.phase === 'loading')) {
         // Metadata can change without reloading the bundle, including the capability reported by a backend that just started.
         if (held.iconUrl !== descriptor.iconUrl || held.brand !== descriptor.brand || held.categoryGlyph !== descriptor.categoryGlyph || held.resourceProvider !== descriptor.resourceProvider) {
           this.set({ ...held, iconUrl: descriptor.iconUrl, brand: descriptor.brand, categoryGlyph: descriptor.categoryGlyph, resourceProvider: descriptor.resourceProvider });

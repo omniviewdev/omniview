@@ -124,6 +124,20 @@ describe('roles and names', () => {
     expect(names()).toEqual(['Beta, pinned', 'Alpha, unsaved changes', 'Gamma, needs attention']);
   });
 
+  it('shows a dot on the close control of a tab with unsaved changes, and on no other', () => {
+    const { h, ids } = mount();
+    const marks = () => screen.getAllByRole('tab').map(tab => tab.parentElement?.querySelector('button[aria-hidden="true"] [data-ov-glyph="dot"]') != null);
+    expect(marks()).toEqual([false, false, false]);
+
+    act(() => {
+      h.store.setUnsaved(ids[0], true);
+    });
+
+    expect(marks()).toEqual([true, false, false]);
+    // The cross is still there: it takes the dot's place when the pointer is on the tab.
+    expect(screen.getAllByRole('tab')[0].parentElement?.querySelector('[data-ov-glyph="close"]')).not.toBeNull();
+  });
+
   it('tells two tabs that read alike by the qualifier the model derives, in the name and in the face', () => {
     const h = boot({ home: false });
     const [first, second] = [h.open(dest('compute', 'instances'), { how: 'new' }), h.open(dest('database', 'instances'), { how: 'new' })];
@@ -667,6 +681,7 @@ describe('layout it cannot see', () => {
     const disconnect = vi.fn();
     vi.stubGlobal('ResizeObserver', class {
       observe = observe;
+      unobserve = vi.fn();
       disconnect = disconnect;
       constructor(callback: () => void) {
         resized = callback;

@@ -26,6 +26,14 @@ export type CatalogPlugin = {
     readonly schemes: readonly string[] | null;
     readonly high_contrast: boolean;
   } | null | undefined;
+  /** Set for a plugin that is shared with the person and not public. */
+  readonly shared?: true | undefined;
+  /** The person's tester groups. None for a member of the publisher. */
+  readonly group_names?: readonly string[] | null | undefined;
+  /** When testers stop being offered the latest build. */
+  readonly offered_until?: string | undefined;
+  /** Why no build is offered: `no_build`, `omniview_too_old` or `incompatible`. */
+  readonly unavailable?: string | undefined;
 };
 
 export type RegistryThemeVariant = {
@@ -72,13 +80,17 @@ export type Release = {
   readonly published_at?: string | null | undefined;
   readonly compatible: boolean;
   readonly compatibility_reason: string;
+  /** Set for a release of the plugin format before this Omniview's, so that no older one fits either: what the page says, where `compatibility_reason` says why. */
+  readonly no_version_yet?: string | undefined;
   readonly artifact_size: number;
   readonly artifact_checksum: string;
   readonly registry_source: string;
   readonly platform_available?: boolean | null | undefined;
+  /** What the testers of a shared build should try. */
+  readonly test_notes?: string | undefined;
 };
 
-export type ReleaseHistory = { readonly versions: readonly Release[]; readonly effectiveChannel: string; readonly showFeatureChannels?: boolean | undefined; readonly more?: boolean | undefined };
+export type ReleaseHistory = { readonly versions: readonly Release[]; readonly effectiveChannel: string; readonly showFeatureChannels?: boolean | undefined; readonly more?: boolean | undefined; /** Prereleases are recommended too: they are what a shared build is for. */ readonly prereleases?: true | undefined };
 export type InstalledRelease = { readonly version: string; readonly channel: string; readonly revision: string };
 export type Review = { readonly id: string; readonly rating: number; readonly title: string; readonly body: string; readonly created_at: string };
 
@@ -212,7 +224,7 @@ export function releaseChangeBlocked(row: RowView | undefined, registry?: Regist
   }
 
   if (row.op !== null || row.state.busy) {
-    return 'Wait for the current plugin operation to finish.';
+    return 'Wait for the current plugin activity to finish.';
   }
 
   // An archive install loads the selected package. Never start a disabled plugin by replacing it.
@@ -240,6 +252,10 @@ export function recommendedRelease(history: ReleaseHistory | undefined): Release
     return undefined;
   }
 
+  if (history.prereleases === true) {
+    return history.versions.find(availableRelease);
+  }
+
   return history.versions.find((release) => channelOf(release) === history.effectiveChannel &&
     (history.effectiveChannel !== 'stable' || stablePackage(release)) && availableRelease(release))
     ?? (history.more === true ? undefined : history.versions.find((release) => stablePackage(release) && availableRelease(release)));
@@ -264,7 +280,7 @@ export function hasNewerPublication(row: RowView | undefined, plugin: CatalogPlu
     return false;
   }
 
-  return !plugin.latest_version.split('+', 1)[0]?.includes('-') && (versionOrder(plugin.latest_version, installed.versionIdentity) ?? 0) > 0;
+  return (plugin.shared === true || !plugin.latest_version.split('+', 1)[0]?.includes('-')) && (versionOrder(plugin.latest_version, installed.versionIdentity) ?? 0) > 0;
 }
 
 export const SORTS: Readonly<Record<Source, ReadonlyArray<{ readonly id: Sort; readonly label: string }>>> = {

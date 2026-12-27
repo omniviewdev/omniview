@@ -157,10 +157,8 @@ func (s *Service) Begin(ctx context.Context, owner string, route v2.AccessRoute,
 		if resource.NeverLent(typ) {
 			never[typ.Type] = true
 		}
-		terms := access.Terms{
-			Running: true, Asked: grant.Allows("catalog", typ.Type), Exported: grant.Allows("catalog", typ.Type),
-			Listed: true, NeverLent: never[typ.Type],
-		}
+		lent := grant.Allows("catalog", typ.Type)
+		terms := access.Terms{Running: true, Asked: lent, Exported: lent, Granted: lent, Listed: true, NeverLent: never[typ.Type]}
 		if access.Judge(s.consumer, access.Key{Plugin: owner, Connection: route.Connection}, terms).State == access.Lent {
 			filtered.Types = append(filtered.Types, typ)
 		}

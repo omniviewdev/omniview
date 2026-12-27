@@ -172,7 +172,7 @@ describe('finishText: what the live region says when a record ends and has no to
   it('says a failure by what it could not do, or by "Failed:" when the title is not turned into one, with its cause', () => {
     expect(text({ state: 'failed', severity: 'error', title: 'Couldn\'t connect to prod-db', failedHeadline: true, detail: 'Nothing answered.' })).toBe('Couldn\'t connect to prod-db. Nothing answered.');
     expect(text({ state: 'failed', severity: 'error', title: 'Disk check', detail: 'Timed out' })).toBe('Failed: Disk check. Timed out');
-    expect(text({ state: 'cancelled', severity: 'info', title: 'Backing up vm-104', detail: 'Stopped after 20 GiB' })).toBe('Canceled: Backing up vm-104. Stopped after 20 GiB');
+    expect(text({ state: 'cancelled', severity: 'info', title: 'Backing up vm-104', detail: 'Stopped after 20 GiB' })).toBe('Stopped: Backing up vm-104. Stopped after 20 GiB');
   });
 });
 

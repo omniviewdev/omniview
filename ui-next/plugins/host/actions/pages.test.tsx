@@ -267,6 +267,76 @@ it('restores detail evidence only after a fresh native publication, even at the 
   }
 });
 
+it('keeps the page published while a newer version of its object is on the way to the screen', async () => {
+  const { actions, load, options, stop } = windowHost();
+  const shown = record('7');
+  const native = new CollectionRootSource(owner.id, connectionID, 'view', shown.targetId, type.provider, type.authority, type.type);
+  const rows = new Map([[shown.key, shown]]);
+  native.remember(shown, '1');
+  native.publish('first', rows);
+  const detail: DetailPageViewV1 = {
+    source: { state: { kind: 'ready' }, view: { tabs: {} }, refreshing: false, refresh: async () => undefined },
+  };
+  try {
+    const { result, rerender } = renderHook(({ displayed }) => useDetailActionPage(options, { ...detail, record: () => displayed }),
+      { initialProps: { displayed: shown } });
+    await act(async () => Promise.resolve());
+    const reads = load.mock.calls.length;
+    const told = vi.fn();
+    actions.subscribe(told);
+
+    // The binding store takes the newer version in at once, and the page draws it on its next frame.
+    const next = record('8');
+    native.remember(next, '2');
+    rows.set(next.key, next);
+    act(() => {
+      native.publish('first', rows);
+    });
+    // Nothing is told and nothing is read again, and nothing can be run on the version that was replaced.
+    expect(told).not.toHaveBeenCalled();
+    expect(result.current.readDisplayed()).toBeUndefined();
+    expect(actions.active()).toEqual([]);
+    // A render that comes before the new record does is of the same page, too.
+    rerender({ displayed: shown });
+    expect(told).not.toHaveBeenCalled();
+
+    await act(async () => {
+      rerender({ displayed: next });
+    });
+    expect(load).toHaveBeenCalledTimes(reads);
+    expect(actions.active()[0]?.ref.action).toBe('restart');
+    expect(result.current.readDisplayed()).toMatchObject({ revision: '8' });
+  } finally {
+    stop();
+  }
+});
+
+it('withdraws a page whose object left after its root was retired', async () => {
+  const { actions, options, stop } = windowHost();
+  const shown = record('7');
+  const native = new CollectionRootSource(owner.id, connectionID, 'view', shown.targetId, type.provider, type.authority, type.type);
+  const rows = new Map([[shown.key, shown]]);
+  native.remember(shown, '1');
+  native.publish('first', rows);
+  const source: DetailPageViewV1['source'] = { state: { kind: 'ready' }, view: { tabs: {} }, refreshing: false, refresh: async () => undefined };
+  try {
+    const initialProps: { displayed: HostRecord | undefined } = { displayed: shown };
+    const { result, rerender } = renderHook(({ displayed }) => useDetailActionPage(options, { source, record: () => displayed }), { initialProps });
+    await act(async () => Promise.resolve());
+    rows.delete(shown.key);
+    act(() => {
+      native.publish('first', rows);
+    });
+    await act(async () => {
+      rerender({ displayed: undefined });
+    });
+    expect(result.current.header).toBeUndefined();
+    expect(actions.evidence()?.instance).toBeUndefined();
+  } finally {
+    stop();
+  }
+});
+
 it.each(['following', 'finished'] as const)('restores %s detail evidence after a temporary refresh and hide', mode => {
   const { options, stop } = windowHost();
   const shown = record('7');

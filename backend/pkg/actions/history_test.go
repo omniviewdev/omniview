@@ -303,7 +303,7 @@ func TestRunOriginRefusedOnRawDeleteBeforeRecordingOrAsking(t *testing.T) {
 	require.NoError(t, err)
 	input := resourcev2.MutationRequest{Route: native.Route, Reference: native.Reference, Operation: "delete"}
 	for _, origin := range []access.Origin{fixtureOrigin(), {Kind: "invalid"}} {
-		_, attempt, refusal := hub.ConfirmDelete(WithOrigin(ctx, origin), t.Context(), "generation", "catalog", "Object", 1, input)
+		_, attempt, refusal := hub.ConfirmDelete(WithOrigin(ctx, origin), t.Context(), "generation", "catalog", "Object", false, 1, input)
 		require.Nil(t, attempt)
 		require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(refusal))
 		var reason *resourcev2.ResourceOperationError
@@ -508,7 +508,9 @@ func TestRunHistoryRawDeleteBindsExactTargetWithHostDigest(t *testing.T) {
 	history := newTestRunHistory()
 	hub.SetRecorder(NewRecorder(newRecorderTestService(t), nil, history))
 	startsAtConsent := make(chan int, 2)
-	hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
+	var typed string
+	hub.SetBroker(NewBroker(pipelineConsentApprover(func(_ context.Context, asked access.Confirmation) (bool, error) {
+		typed = asked.TypedName
 		startsAtConsent <- len(history.starts)
 		return false, nil
 	})))
@@ -521,10 +523,17 @@ func TestRunHistoryRawDeleteBindsExactTargetWithHostDigest(t *testing.T) {
 		input := resourcev2.MutationRequest{Route: native.Route, Reference: native.Reference, Operation: "delete",
 			Input: resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"force": {Kind: "bool", Bool: previous.RunID != ""}}},
 		}
-		_, attempt, deleteErr := hub.ConfirmDelete(ctx, t.Context(), "generation", consentDigest, "Object", 1, input)
+		// The old shell deletes this way: a type that holds other things takes its name here too.
+		holds := consentDigest == "new-catalog"
+		_, attempt, deleteErr := hub.ConfirmDelete(ctx, t.Context(), "generation", consentDigest, "Object", holds, 1, input)
 		require.Error(t, deleteErr)
 		require.Nil(t, attempt)
 		require.Equal(t, 1, receiveConsentTest(t, startsAtConsent))
+		if holds {
+			require.Equal(t, native.Reference.Address.ID, typed)
+		} else {
+			require.Empty(t, typed)
+		}
 		start := receiveConsentTest(t, history.starts)
 		require.Nil(t, start.Origin)
 		require.Equal(t, "person", start.ActorKind)

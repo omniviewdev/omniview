@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makePalette } from './core/palette/testing';
@@ -21,9 +21,9 @@ const WIDGETS = { title: 'Widgets', icon: 'box', path: ['Acme', 'north', 'Widget
 const SCOPE: ShellRegistration = { plugin: { name: 'Acme' }, scope: [{ label: 'Connection', icon: 'server', text: 'north' }] };
 const NO_SCOPE: ShellRegistration = { plugin: { name: 'Acme' } };
 
-type Extras = { readonly registration?: ShellRegistration; readonly palette?: boolean; readonly settings?: boolean; readonly windowCommands?: PaletteBindings['windowCommands'] };
+type Extras = { readonly registration?: ShellRegistration; readonly palette?: boolean; readonly settings?: boolean; readonly windowCommands?: PaletteBindings['windowCommands']; readonly onNewTab?: () => void };
 
-function mount({ registration = SCOPE, palette = true, settings = true, windowCommands }: Extras = {}) {
+function mount({ registration = SCOPE, palette = true, settings = true, windowCommands, onNewTab }: Extras = {}) {
   installDialog();
   const announcer = createAnnouncer();
   const bindings: PaletteBindings = { store: makePalette({ announce: announcer.announce }).palette, announcer, opening: () => ({}), windowCommands };
@@ -31,6 +31,7 @@ function mount({ registration = SCOPE, palette = true, settings = true, windowCo
     <Shell
       registration={registration}
       tabs={staticTabs([WIDGETS])}
+      onNewTab={onNewTab}
       renderPage={() => null}
       empty={null}
       palette={palette ? bindings : undefined}
@@ -44,6 +45,14 @@ function mount({ registration = SCOPE, palette = true, settings = true, windowCo
 const partsOf = (row: HTMLElement): readonly string[] => [...row.children].map((child) => child.getAttribute('data-shell-part') ?? child.getAttribute('role') ?? child.tagName.toLowerCase());
 
 describe('the top row', () => {
+  // WebKit's Tab passes by a button that names no tabindex (decision A14). The close control of a tab is out of the order on purpose: the strip is one stop.
+  it('makes each of its buttons a Tab stop: Back and Forward, New tab, the scope and the window actions', () => {
+    const row = mount({ onNewTab: () => undefined });
+    const stops = within(row).getAllByRole('button').filter((button) => button.closest('[role="tablist"]') === null);
+
+    expect(stops.filter((button) => button.getAttribute('tabindex') !== '0').map((button) => button.getAttribute('aria-label'))).toEqual([]);
+    expect(stops.length).toBeGreaterThan(3);
+  });
   it('draws Back and Forward, the tracks of the strip and the drag lane, the scope track holding the page\'s scope, and the window actions, in that order, with nothing between the scope and the actions', () => {
     const row = mount();
 
@@ -119,6 +128,52 @@ describe('the top row', () => {
     await user.click(within(actions).getByRole('button', { name: 'Plugins' }));
     await user.click(within(actions).getByRole('button', { name: 'Home' }));
     expect(run.mock.calls).toEqual([['host.plugins'], ['host.home']]);
+  });
+
+  it('says on a button how many things of its page need the person, with a dot, for as long as it says so, and a press leads there', async () => {
+    let tell: (count: number, show?: () => void) => void = () => undefined;
+    const stop = vi.fn();
+    const pressed: string[] = [];
+    const run = vi.fn(() => {
+      pressed.push('run');
+    });
+    const row = mount({
+      windowCommands: {
+        items: [{ id: 'host.data-sources', title: 'Data sources', icon: 'cable', needs: (next) => {
+          tell = next;
+          return stop;
+        } }],
+        run,
+      },
+    });
+    const actions = within(row).getByRole('group', { name: 'Window actions' });
+    const button = () => actions.querySelector<HTMLElement>('[data-shell-part="data-sourcesButton"]')!;
+    const dot = () => button().querySelector('[data-shell-part="needsDot"][data-on]');
+
+    expect(button()).toHaveAttribute('aria-label', 'Data sources');
+    expect(dot()).toBeNull();
+    act(() => {
+      tell(1, () => {
+        pressed.push('show');
+      });
+    });
+    expect(button()).toHaveAttribute('aria-label', 'Data sources, 1 needs you');
+    expect(button().getAttribute('data-ov-tip')?.split('\n')[0]).toBe('Data sources, 1 needs you');
+    expect(dot()).not.toBeNull();
+    // What needs the person is asked for before the page is shown.
+    await userEvent.setup().click(button());
+    expect(pressed).toEqual(['show', 'run']);
+    act(() => {
+      tell(2);
+    });
+    expect(button()).toHaveAttribute('aria-label', 'Data sources, 2 need you');
+    act(() => {
+      tell(0);
+    });
+    expect(button()).toHaveAttribute('aria-label', 'Data sources');
+    expect(dot()).toBeNull();
+    cleanup();
+    expect(stop).toHaveBeenCalledOnce();
   });
 
   it('draws no Home or Plugins button for a window whose host names no such command', () => {

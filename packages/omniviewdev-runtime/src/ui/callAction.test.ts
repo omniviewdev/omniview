@@ -395,8 +395,30 @@ describe('callAction', () => {
     expect(everythingOf(error)).not.toContain(ANSWERED);
   });
 
-  it('does not dispatch a targetless request passed from untyped plugin code', async () => {
-    const untyped = { route: { connection: '' }, action: request.action, input: request.input } as ActionRequest;
+  it('reads an action of the plugin itself with no connection: none is checked, and the request that is sent names no route', async () => {
+    transport.call.mockResolvedValueOnce(answerReply);
+
+    expect(await callAction({ pluginID, request: { route: { connection: '' }, action: request.action, input: request.input } })).toEqual(answer);
+    expect(transport.check).not.toHaveBeenCalled();
+    const [, , lane, encoded] = transport.call.mock.calls[0]!;
+    expect(lane).toBe('read');
+    expect(JSON.parse(encoded)).toEqual({ action: request.action, input: request.input });
+  });
+
+  it.each([
+    ['a type', { typeTarget: { provider: 'acme', authority: 'acme', type: 'widgets/v2', scope: [] } }],
+    ['an object', { reference: request.reference }],
+    ['a target that is no target', { reference: null }],
+  ])('refuses %s without a connection: a page that lost its connection asks nothing of the plugin', async (_name, target) => {
+    const lost = { route: { connection: '' }, action: request.action, input: request.input, ...target } as ActionRequest;
+
+    expect(await failureOf(callAction({ pluginID, request: lost }))).toMatchObject({ code: 'FORBIDDEN' });
+    expect(transport.call).not.toHaveBeenCalled();
+  });
+
+  it.each([['a route that says nothing', {}], ['a connection and no target', { connection: 'north' }]])('refuses %s', async (_name, route) => {
+    const untyped = { route, action: request.action, input: request.input } as unknown as ActionRequest;
+    transport.check.mockResolvedValue({ status: 'CONNECTED', error: '', details: '' });
 
     expect(await failureOf(callAction({ pluginID, request: untyped }))).toMatchObject({ code: 'FORBIDDEN' });
     expect(transport.call).not.toHaveBeenCalled();

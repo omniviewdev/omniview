@@ -15,6 +15,7 @@ function setup(clock: ManualClock) {
   const errors: Array<{ readonly where: string }> = [];
   const runner: Runner = createRunner({
     scheduler: clock.scheduler,
+    onAnswer: () => undefined,
     onSettled: () => changes.push(clock.now()),
     onError: (_error, where) => errors.push({ where }),
   });

@@ -132,7 +132,7 @@ export function createHostSlots(
       </Suspense>
     ),
   });
-  slots.registerPage({ id: 'host:layout', position: 'replace', render: () => <LayoutSettings /> });
+  slots.registerPage({ id: 'host:layout', position: 'replace', render: ({ level }) => <LayoutSettings level={level} /> });
   slots.registerPage({ id: 'host:resource-visuals', position: 'after-rows', render: ({ level }) => <ResourceVisualSettings level={level} /> });
   slots.registerPage({ id: 'host:extensions-disabled', position: 'after-rows', render: ({ level }) => <PluginRegistrySettings level={level} /> });
   slots.registerPage({

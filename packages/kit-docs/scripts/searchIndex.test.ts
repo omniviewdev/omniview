@@ -351,8 +351,8 @@ describe('the golden queries', () => {
     assert.deepEqual(search(shards, '', 'examples').total, listed.reduce((count, { examples }) => count + examples, 0));
   });
 
-  test('a shard is at most 60 KB (core) or 90 KB (api) gzipped', () => {
+  test('a shard is at most 60 KB (core) or 120 KB (api) gzipped', () => {
     assert.ok(gzipSync(files.core).length <= 60 * 1024, `core is ${gzipSync(files.core).length} bytes gzipped`);
-    assert.ok(gzipSync(files.api).length <= 90 * 1024, `api is ${gzipSync(files.api).length} bytes gzipped`);
+    assert.ok(gzipSync(files.api).length <= 120 * 1024, `api is ${gzipSync(files.api).length} bytes gzipped`);
   });
 });

@@ -45,8 +45,8 @@
     margin: 0;
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the glyph's room is the control text inset 9 px, the 16 px glyph and the 4 px gap: outside the spacing scale (design 12 section 1) */
     padding-inline-start: 29px;
-    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the room of the 24 px clear button and its 2 px edge and air: outside the spacing scale */
-    padding-inline-end: 28px;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the room of the 24 px clear button and its 2 px edge and air, or of the keycap, measured: outside the spacing scale */
+    padding-inline-end: var(--_hint-room, 28px);
     padding-block: var(--ov-spacing-4);
     border: 1px solid var(--_border);
     border-radius: var(--ov-radius-control);
@@ -75,7 +75,7 @@
   /* The count lane takes the end of the field: the text stops where the lane starts. */
   .root[data-ov-counted='true'] .input {
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the clear button's room, 4 px of air and the lane: a width, not a step of the spacing scale */
-    padding-inline-end: calc(28px + 4px + var(--_lane));
+    padding-inline-end: calc(var(--_hint-room, 28px) + 4px + var(--_lane));
   }
 
   .input:focus-visible {
@@ -97,7 +97,7 @@
   .lane {
     position: absolute;
     inset-block-start: 50%;
-    inset-inline-end: 28px;
+    inset-inline-end: var(--_hint-room, 28px);
     box-sizing: border-box;
     width: var(--_lane);
     height: var(--ov-lh-16);
@@ -133,24 +133,10 @@
   }
 
   /* While the keycap shows, the text stops before it, however wide its chord is (`--_hint`, the part's own measure); the count lane moves in with it. A `/` fits the clear button's room, so
-     nothing moves. The text's start never moves. Mode toggles need none of this: there the keycap is in the row. */
-  .root:not([data-ov-modes], :focus-within):has(> .hint) .input,
-  .root:not([data-ov-modes], :focus-within):has(> .hint) .lane {
-    --_end: max(28px, calc(var(--_hint, 0px) + var(--ov-spacing-8)));
-  }
-
-  .root:not([data-ov-modes], :focus-within):has(> .hint) .input {
-    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the keycap's measured room: a width, not a step of the spacing scale */
-    padding-inline-end: var(--_end);
-  }
-
-  .root:not([data-ov-modes], :focus-within):has(> .hint) .lane {
-    inset-inline-end: var(--_end);
-  }
-
-  .root:not([data-ov-modes], :focus-within):has(> .hint)[data-ov-counted='true'] .input {
-    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the keycap's measured room: a width, not a step of the spacing scale */
-    padding-inline-end: calc(var(--_end) + var(--ov-spacing-4) + var(--_lane));
+     nothing moves. The text's start never moves. Mode toggles need none of this: there the keycap is in the row.
+     Only the field itself is asked about the focus, and it hands the room down: a `:not(:focus-within)` that a rule reaches a child through has WebKit restyle the whole page at every move of the focus. */
+  .root:not([data-ov-modes], :focus-within):has(> .hint) {
+    --_hint-room: max(28px, calc(var(--_hint, 0px) + var(--ov-spacing-8)));
   }
 
   /* The cap is never taller than the field's inside: at a large text scale it stops growing. */
@@ -205,16 +191,16 @@
     min-height: var(--ov-row-target);
     padding-block: 0;
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the room of the 20 px clear button and its 2 px edge and air: outside the spacing scale */
-    padding-inline-end: 24px;
+    padding-inline-end: var(--_hint-room, 24px);
   }
 
   .root[data-ov-size='row'][data-ov-counted='true'] .input {
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the clear button's room, 4 px of air and the lane: a width, not a step of the spacing scale */
-    padding-inline-end: calc(24px + 4px + var(--_lane));
+    padding-inline-end: calc(var(--_hint-room, 24px) + 4px + var(--_lane));
   }
 
   .root[data-ov-size='row'] .lane {
-    inset-inline-end: 24px;
+    inset-inline-end: var(--_hint-room, 24px);
   }
 
   .root[data-ov-size='row'] .clear {
@@ -232,9 +218,8 @@
     line-height: min(calc(var(--ov-lh-20) - 2px), calc(var(--ov-row-target) - 4px));
   }
 
-  .root[data-ov-size='row']:not([data-ov-modes], :focus-within):has(> .hint) .input,
-  .root[data-ov-size='row']:not([data-ov-modes], :focus-within):has(> .hint) .lane {
-    --_end: max(24px, calc(var(--_hint, 0px) + var(--ov-spacing-4)));
+  .root[data-ov-size='row']:not([data-ov-modes], :focus-within):has(> .hint) {
+    --_hint-room: max(24px, calc(var(--_hint, 0px) + var(--ov-spacing-4)));
   }
 
   /* Mode toggles: the field is a flex row whose box is the root, so the input flexes between the glyph and the toggles and no padding has to reserve room for them. */

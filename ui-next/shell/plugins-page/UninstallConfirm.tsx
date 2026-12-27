@@ -1,3 +1,7 @@
+import { useEffect, useState } from 'react';
+import { isNativeWindow } from '../core/native';
+import type { TabRoute } from '../core/tabs';
+import { elsewhere as otherWindows } from './elsewhere';
 import { ConfirmUninstall } from './ConfirmUninstall';
 import { uninstallWords } from './core/uninstallWords';
 import { useKeptFiles, type KeptSource } from './keptSource';
@@ -9,15 +13,35 @@ export type UninstallConfirmProps = {
   readonly plugin: { readonly name: string; readonly version: string; readonly devMode: boolean };
   /** The plugin's open tabs in this window. */
   readonly tabs: number;
+  /** The routes of the tabs of the other windows. */
+  readonly elsewhere: (() => Promise<readonly TabRoute[]>) | undefined;
   readonly kept: KeptSource | undefined;
   readonly onConfirm: () => void;
   readonly onCancel: () => void;
 };
 
-export default function UninstallConfirm({ id, plugin, tabs, kept, onConfirm, onCancel }: UninstallConfirmProps) {
+/** How many tabs of the plugin the other windows hold: none where they cannot be asked. */
+function useTabsElsewhere(id: string, elsewhere: UninstallConfirmProps['elsewhere']): number {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    let gone = false;
+    (elsewhere ?? (isNativeWindow() ? otherWindows : undefined))?.().then((routes) => {
+      if (!gone) {
+        setCount(routes.filter((route) => route.plugin === id).length);
+      }
+    }).catch(() => undefined);
+    return () => {
+      gone = true;
+    };
+  }, [id, elsewhere]);
+  return count;
+}
+
+export default function UninstallConfirm({ id, plugin, tabs, elsewhere, kept, onConfirm, onCancel }: UninstallConfirmProps) {
+  const others = useTabsElsewhere(id, elsewhere);
   const read = useKeptFiles(kept);
   const files = read?.find((entry) => entry.pluginID === id);
   // What the uninstall under way set aside stays, so it is not named among what is deleted.
   const folders = read === undefined ? null : (files?.folders ?? []).filter((folder) => files?.stays?.includes(folder) !== true);
-  return <ConfirmUninstall words={uninstallWords(plugin.name, plugin.devMode, tabs, folders)} version={plugin.version} onConfirm={onConfirm} onCancel={onCancel} />;
+  return <ConfirmUninstall words={uninstallWords(plugin.name, plugin.devMode, tabs + others, folders)} version={plugin.version} onConfirm={onConfirm} onCancel={onCancel} />;
 }

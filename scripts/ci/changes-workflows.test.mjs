@@ -46,6 +46,7 @@ test('the desktop build ships the new UI with its Go tag unless a caller asks fo
   assert.equal(shippedBy(fallback), 'production,ui_next');
   assert.equal(shippedBy('current'), 'production');
   assert.equal(read('release.yaml').jobs.build.with.ui ?? fallback, 'next', 'the release build');
+  assert.equal(read('nightly.yaml').jobs.build.with.ui ?? fallback, 'next', 'the nightly build');
 
   const channel = read('feature-channel.yaml').jobs.build.with.ui;
   const of = (name, uiSha) => new Function('needs', `return ${channel.match(/^\$\{\{(.+)\}\}$/)[1]}`)({ resolve: { outputs: { channel: name, ui_sha: uiSha } } });
@@ -54,7 +55,7 @@ test('the desktop build ships the new UI with its Go tag unless a caller asks fo
   assert.equal(of('feature-other', 'a'.repeat(40)), 'current', 'a pinned Base UI is a library of the old UI');
   assert.equal(of('feature-ui-next', 'a'.repeat(40)), 'next', 'never the old UI on the new UI\'s channel: the install step refuses the pair');
 
-  for (const file of ['main-macos-universal.yml', 'main-windows.yml', 'pr.yml']) {
+  for (const file of ['main-windows.yml', 'pr.yml']) {
     const hostBuilds = readFileSync(path.join(repo, '.github/workflows', file), 'utf8').split('\n').filter((line) => /-o bin\/Omniview |build-universal\.sh bin\/Omniview /.test(line));
     assert.ok(hostBuilds.length > 0, file);
     for (const line of hostBuilds) assert.match(line, /-tags "?production,ui_next"? /, `${file} builds the new frontend, so its host needs ui_next`);

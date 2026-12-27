@@ -1,4 +1,4 @@
-import { DATA_COLORS, Legend, Meter, SectionCard, Stack, Text, type MeterMark, type MeterPart } from '@omniviewdev/kit';
+import { DATA_COLORS, Legend, Meter, MeterStrip, SectionCard, Stack, Text, usageScale, type MeterMark, type MeterPart, type MeterReference } from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
 import styles from './Meter.examples.module.css';
 
@@ -137,4 +137,50 @@ export const Clamped = () => (
       <Meter label="Disk" max={100} valueWidth={18} parts={[{ value: 140, label: 'Used 140 GiB', tone: 'error' }]} marks={[{ at: 100, label: 'Quota 100 GiB' }]} valueText="140 GiB / 100 GiB" />
     </Row>
   </div>
+);
+
+const mebibytes = (value: number) => `${String(value)} MiB`;
+const bounds: readonly MeterReference[] = [
+  { role: 'target', name: 'Request', value: 128 },
+  { role: 'ceiling', name: 'Limit', value: 512 },
+];
+
+type UsageProps = { readonly value?: number; readonly references?: readonly MeterReference[]; readonly age?: string };
+
+const Usage = ({ value, references = bounds, age }: UsageProps) => {
+  const { max, parts, marks, end, cap } = usageScale(value, references, mebibytes);
+  return (
+    <div className={styles.cell}>
+      <Meter label="Memory" size="micro" valuePlace="above" valueText={value === undefined ? undefined : mebibytes(value)} age={age} max={max} parts={parts} marks={marks} end={end} cap={cap} />
+    </div>
+  );
+};
+
+/** A usage in a table row, against a ceiling and a target: the bar is scaled to the ceiling and both are marked. From 70% it is a warning, from 90% an error. */
+export const InRow = () => <Usage value={214} />;
+
+/** Beyond the ceiling: the bar is full, a hatched end stands past it, and the marks have not moved. */
+export const OverCeiling = () => <Usage value={640} />;
+
+/** A target and no ceiling: an open track scaled to the target, and an arrow past it once the usage is over. */
+export const TargetOnly = () => <Usage value={180} references={[{ role: 'target', name: 'Request', value: 128 }]} />;
+
+/** Nothing to read it against: a dashed track. */
+export const NoReference = () => <Usage value={72} references={[]} />;
+
+/** A value that may no longer be true is muted, with a clock and its age. */
+export const Old = () => <Usage value={214} age="2 min ago" />;
+
+/** Still being read: the shape of a value. */
+export const Reading = () => <Usage />;
+
+/** One object's usage: each amount with its share of what bounds it, and why a value is not there. */
+export const Strip = () => (
+  <MeterStrip
+    label="Usage"
+    items={[
+      { id: 'memory', label: 'Memory', value: 214, references: bounds, format: mebibytes },
+      { id: 'compute', label: 'Compute', references: bounds, format: mebibytes, note: 'Could not be read.' },
+    ]}
+  />
 );

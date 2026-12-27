@@ -1,9 +1,12 @@
-import { CellView, MiddleEllipsis, MissingValue, formatUnit, type Cell, type CellTag, type DataTableAlign, type DataTableColumn, type KeyValueRow, type LinkTarget, type ListRow, type TextRun } from '@omniviewdev/kit';
-import type { ReactNode } from 'react';
+import { cellTip, CellView, HiddenValue, Link, MiddleEllipsis, MissingValue, PendingValue, formatUnit, type Cell, type CellTag, type DataTableAlign, type DataTableColumn, type KeyValueRow, type LinkTarget, type ListRow, type TextRun, KindTile, isKindTileTone, isIconName } from '@omniviewdev/kit';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { admitCell, admitLinkTarget, CELL_LIMITS, type CellRefusal } from '../../packages/omniviewdev-runtime/src/ui/contract/cell';
-import { clipCell, clipText, isRecord } from './sectionClip';
+import { clipCell, clipText, COLUMN_ROOM, HIDDEN_CELL, isRecord, PENDING_CELL } from './sectionClip';
 import styles from './sectionCells.module.css';
 import { own, SECTION_LIMITS } from './sectionLimits';
+
+/** The card of a row is drawn only when a person opens one. */
+const RowNote = lazy(async () => ({ default: (await import('./RowNote')).RowNote }));
 
 // The rows of the sections that hold cells (key-value, list, table), turned into the kit's rows and columns. What a plugin sends is DATA from outside, so the host reads it as data and nothing else: a member is read from the object's own enumerable
 // properties (a getter is never run), a cell is copied into an object nobody else holds before it is checked (`admitCell`) and drawn from that copy, so that what is drawn is what was checked, and a text that is not plain and bounded is refused. A refusal is
@@ -285,6 +288,9 @@ function optionalText(value: unknown, limit: number, kind: SectionKind): string 
   return clipText(value, limit);
 }
 
+/** The limit of the id of a row or a column: none. A limit bounds what is drawn, and an id is compared: two ids cut to one are one key, and the rows of an older answer then stay on the page. */
+const WHOLE_ID = Number.POSITIVE_INFINITY;
+
 /** A text the row needs: the text, or the fallback when there is none the host can draw. */
 function requiredText(value: unknown, limit: number, kind: SectionKind, fallback: string): string {
   const text = optionalText(value, limit, kind);
@@ -302,18 +308,38 @@ function requiredText(value: unknown, limit: number, kind: SectionKind, fallback
 const drawn = (cell: Cell | undefined, missing: string): ReactNode => (cell === undefined ? <MissingValue name={missing} /> : <CellView cell={cell} />);
 
 /** The pairs of a key-value section. A refused value is a pair with no value, which the kit's list draws as the dash named for its label. A `text` cell is the row's own text, not `CellView`'s one clipped line: a value of this list (a selector, a command, an address) is read whole and wraps in its column. */
+/** What draws one of the host's own two values, told by what it is: nothing for any other, such as a plugin's cell that reads like one. */
+function ofTheHost(cell: unknown): ReactNode {
+  if (cell === PENDING_CELL) {
+    return <PendingValue />;
+  }
+
+  return cell === HIDDEN_CELL ? <HiddenValue label="Hidden" /> : undefined;
+}
+
 export function keyValueRows(rows: readonly unknown[]): readonly KeyValueRow[] {
   return rows.map((row) => {
     const label = requiredText(own(row, 'label'), CELL_LIMITS.word, 'key-value', DASH);
-    const id = optionalText(own(row, 'id'), CELL_LIMITS.word, 'key-value');
+    const id = optionalText(own(row, 'id'), WHOLE_ID, 'key-value');
     const wide = own(row, 'wide') === true ? true : undefined;
-    const shown = admitted(own(row, 'cell'), 'key-value');
+    const given = own(row, 'cell');
+    const host = ofTheHost(given);
+    if (host !== undefined) {
+      return { id, label, value: host, wide };
+    }
+
+    const shown = admitted(given, 'key-value');
     if (shown === undefined) {
       return { id, label, value: undefined, wide };
     }
 
     if (shown.kind === 'text') {
       return { id, label, value: shown.tip === undefined ? shown.text : <span data-ov-tip={shown.tip}>{shown.text}</span>, mono: shown.mono, wide };
+    }
+
+    // A reference is a name: its text is the list's to cut, in the middle.
+    if (shown.kind === 'ref' && shown.tip === undefined) {
+      return { id, label, value: shown.to === undefined ? shown.text : <Link to={shown.to}><MiddleEllipsis>{shown.text}</MiddleEllipsis></Link>, wide };
     }
 
     return { id, label, value: <CellView cell={shown} />, wide };
@@ -345,6 +371,27 @@ function unlinked(cell: Cell | undefined): Cell | undefined {
   return bare;
 }
 
+/** The tile of what a list row is, before its title: nothing where the plugin gives none or no glyph in it. */
+function tileOf(row: unknown): ReactNode {
+  // The tile is an ornament: one that throws as it is read costs its row nothing else.
+  try {
+    return tileRead(own(row, 'tile'));
+  } catch {
+    return undefined;
+  }
+}
+
+function tileRead(tile: unknown): ReactNode {
+  const icon = typeof tile === 'object' && tile !== null ? optionalText(own(tile, 'icon'), CELL_LIMITS.word, 'list') : undefined;
+  // A glyph that this host's kit does not have draws no tile: the row is said without it.
+  if (icon === undefined || !isIconName(icon)) {
+    return undefined;
+  }
+
+  const tone = own(tile, 'tone');
+  return <KindTile icon={icon} tone={typeof tone === 'string' && isKindTileTone(tone) ? tone : undefined} size={20} />;
+}
+
 /** The rows of a list section: a state before the title, the title and the trailing value as cells, and a row with a destination is one link. */
 export function listRows(rows: readonly unknown[]): readonly ListRow[] {
   return rows.map((row, index) => {
@@ -356,16 +403,33 @@ export function listRows(rows: readonly unknown[]): readonly ListRow[] {
       refuse('list', 'field');
     }
 
+    const heading = hold(admitted(own(row, 'title'), 'list'));
     const cells = {
-      id: requiredText(own(row, 'id'), CELL_LIMITS.word, 'list', `row-${String(index)}`),
-      icon: state === undefined ? undefined : <CellView cell={state} />,
-      title: drawn(hold(admitted(own(row, 'title'), 'list')), 'No title'),
+      id: requiredText(own(row, 'id'), WHOLE_ID, 'list', `row-${String(index)}`),
+      icon: state === undefined ? tileOf(row) : <CellView cell={state} />,
+      // A title that is only words is given as words: the row's title line clips them and says them in a tip where they are cut. A cell of its own says them in a tip wherever the pointer rests, over the row below.
+      title: ofTheHost(own(row, 'title')) ?? (heading?.kind === 'text' && heading.mono !== true && heading.tip === undefined ? heading.text : drawn(heading, 'No title')),
       detail: optionalText(own(row, 'detail'), CELL_LIMITS.tip, 'list'),
       meta: own(row, 'meta') === undefined ? undefined : drawn(hold(admitted(own(row, 'meta'), 'list')), 'No value'),
       tip: optionalText(own(row, 'tip'), CELL_LIMITS.tip, 'list'),
       removed: own(row, 'removed') === true ? true : undefined,
     };
-    return to === undefined ? cells : { ...cells, to };
+    const meta = own(row, 'meta') === undefined ? undefined : admitted(own(row, 'meta'), 'list');
+    if (to !== undefined) {
+      // The link lies over what stands before and after the words, and the pointer never reaches their own tips: the row's tip says all of them.
+      const said = [cells.tip, state && cellTip(state), meta && cellTip(meta)].filter(Boolean).join('\n');
+      return { ...cells, tip: said === '' ? undefined : said, to };
+    }
+
+    const note = optionalText(own(row, 'note'), SECTION_LIMITS.note, 'list');
+    // A state that has a time and nothing else to say has a card too: its exact time is read there, from the keyboard as well.
+    if (note === undefined && (state === undefined || meta?.kind !== 'age')) {
+      return cells;
+    }
+
+    const title = admitted(own(row, 'title'), 'list');
+    const label = state?.kind === 'status' ? state.label : clipText(cells.id, CELL_LIMITS.word);
+    return { ...cells, panel: { label, content: <Suspense><RowNote state={state} title={title} meta={meta} note={note ?? ''} /></Suspense> } };
   });
 }
 
@@ -427,6 +491,11 @@ function reader(cellOf: ((row: unknown) => unknown) | undefined, tailOf: ((row: 
   const ask = (row: unknown): Read => {
     try {
       const raw = cellOf === undefined ? undefined : cellOf(row);
+      // The host's own two are told by what they are, before the copy that admitting makes.
+      if (raw === HIDDEN_CELL || raw === PENDING_CELL) {
+        return { cell: raw as Cell, keep: 0 };
+      }
+
       // The tail a text keeps is asked of a cell that says it is text, before the cell is clipped, for the clip keeps it.
       const asked = tailOf !== undefined && own(raw, 'kind') === 'text' ? tailOf(row) : 0;
       const kept = typeof asked === 'number' && Number.isInteger(asked) && asked > 0 ? asked : 0;
@@ -474,7 +543,7 @@ function functionOf(member: unknown): ((row: unknown) => unknown) | undefined {
  */
 export function tableColumns(columns: readonly unknown[]): ReadonlyArray<DataTableColumn<unknown>> {
   return columns.map((column, index): DataTableColumn<unknown> => {
-    const id = requiredText(own(column, 'id'), CELL_LIMITS.word, 'table', `column-${String(index)}`);
+    const id = requiredText(own(column, 'id'), WHOLE_ID, 'table', `column-${String(index)}`);
     const header = requiredText(own(column, 'header'), CELL_LIMITS.word, 'table', DASH);
     const width = own(column, 'width');
     const given = own(column, 'align');
@@ -487,6 +556,11 @@ export function tableColumns(columns: readonly unknown[]): ReadonlyArray<DataTab
       const { cell, keep } = read(row);
       if (cell === undefined) {
         return <MissingValue name={missing} />;
+      }
+
+      const host = ofTheHost(cell);
+      if (host !== undefined) {
+        return host;
       }
 
       if (cell.kind !== 'text' || keep === 0) {
@@ -502,16 +576,17 @@ export function tableColumns(columns: readonly unknown[]): ReadonlyArray<DataTab
       );
     };
 
+    const room = typeof column === 'object' && column !== null ? COLUMN_ROOM.get(column) : undefined;
     const shared = {
       id,
       header,
-      text: (row: unknown) => runsOf(read(row).cell),
+      text: room === undefined ? (row: unknown) => runsOf(read(row).cell) : () => room,
       cell: draw,
       ...(align === undefined ? {} : { align }),
       ...(tail === undefined ? {} : { keepEnd: (row: unknown) => read(row).keep }),
     };
-    // The first column names the row and keeps its words whole; a column with a width has it; the rest share what is left.
-    if (index === 0) {
+    // The first column names the row and keeps its words whole; a column with a width has it; the rest share what is left. A column that says its room is sized like the rest, the first too.
+    if (index === 0 && room === undefined) {
       return { ...shared, fit: 'id' };
     }
 

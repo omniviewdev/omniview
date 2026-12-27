@@ -32,6 +32,7 @@ function LinkButton({ children, frame, label, disabled = false, onPress }: LinkB
   return (
     <button
       type="button"
+      tabIndex={0}
       className={styles.linkButton}
       aria-label={label}
       aria-disabled={disabled ? true : undefined}
@@ -89,7 +90,7 @@ type BandProps = {
 };
 
 export function Band({ state, onRetry, onSources, onResults }: BandProps) {
-  const { runs, folded, frameCurrent, frameRevision, view } = state;
+  const { runs, folded, frameCurrent, frameRevision, view, waiting } = state;
   const frame = { frameRevision, frameCurrent };
   return (
     <div className={styles.band} data-palette-part="band">
@@ -105,6 +106,12 @@ export function Band({ state, onRetry, onSources, onResults }: BandProps) {
               {`+${String(folded)}`}
             </LinkButton>
           ) : null}
+          {/* Last, so that nothing moves when it goes. */}
+          {waiting === '' ? null : (
+            <span className={styles.waiting} data-palette-part="waiting">
+              {waiting}
+            </span>
+          )}
         </>
       )}
     </div>

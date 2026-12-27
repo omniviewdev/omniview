@@ -1,6 +1,6 @@
 import { Icon, Text } from '@omniviewdev/kit';
 import { useRef, type MouseEvent } from 'react';
-import { ActivityIndicator } from './ActivityIndicator';
+import { ActivityIndicator, type ActivityBinding } from './ActivityIndicator';
 import type { ChromeSeat } from './chrome/types';
 import type { Platform } from './core/chords';
 import { dispositionOf, type Route } from './core/tabs';
@@ -36,7 +36,7 @@ function ParentCrumb({ label, route, platform }: { readonly label: string; reado
  * label-only ancestors and the current page are text. The tab model owns the path and refreshes it on a tab switch or a new description. `chrome` is the seat of the items: a component the host loaded, once the window had painted and the bar had
  * something to arrange, and drawn between the path and the bell (`chrome/`); the bar knows nothing of what they are. Until then, and for a bar that has nothing, the bar is exactly what it is without it: no element, no width, no gap and no menu.
  */
-export function StatusBar({ platform, chrome }: { readonly platform: Platform; readonly chrome?: ChromeSeat | undefined }) {
+export function StatusBar({ platform, chrome, activity }: { readonly platform: Platform; readonly chrome?: ChromeSeat | undefined; readonly activity?: ActivityBinding | undefined }) {
   const store = useTabs();
   const crumbs = useBreadcrumb(store)?.crumbs ?? [];
   const panel = useMaybePanel();
@@ -70,7 +70,7 @@ export function StatusBar({ platform, chrome }: { readonly platform: Platform; r
         </ol>
       </nav>
       {chrome === undefined ? null : <chrome.Items bar={chrome.bar} yields={path} region={footer} />}
-      <ActivityIndicator />
+      <ActivityIndicator binding={activity} />
       {centre === undefined ? null : <Bell centre={centre} />}
     </footer>
   );

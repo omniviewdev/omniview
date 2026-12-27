@@ -353,11 +353,14 @@ func (n *normalizer) normalize(pointer string, raw any) (Node, error) {
 		return b.node, nil
 	}
 	m := raw.(map[string]any)
+	b.node.Unseen = n.unseen(m, pointer == "")
+	b.node.Embedded = m["x-kubernetes-embedded-resource"] == true
 	// Preserve privacy annotations even for dialects that ignore $ref siblings.
 	// Do not reinterpret them as resource validation constraints.
 	b.node.WriteOnly = m["writeOnly"] == true
 	format, _ := m["format"].(string)
-	b.node.Sensitive = b.node.WriteOnly || m["x-sensitive"] == true || sensitiveFormat(format)
+	b.node.Secret = b.node.WriteOnly || m["x-sensitive"] == true || format == "password"
+	b.node.Sensitive = b.node.Secret || sensitiveFormat(format)
 	if ref, ok := m["$ref"]; ok {
 		if err := b.ref(ref); err != nil {
 			return Node{}, err
@@ -567,7 +570,7 @@ func (b *nodeBuilder) keywords(m map[string]any) error {
 		return err
 	}
 	if preserveUnknown {
-		b.node.Additional, b.node.AdditionalOf = AdditionalAny, 0
+		b.node.Additional, b.node.AdditionalOf, b.node.Free = AdditionalAny, 0, true
 	}
 	if intOrString != "" {
 		return b.intOrString(intOrString)
@@ -773,7 +776,7 @@ func (b *nodeBuilder) additional(value any) error {
 	switch v := value.(type) {
 	case bool:
 		if v {
-			b.node.Additional = AdditionalAny
+			b.node.Additional, b.node.Free = AdditionalAny, true
 		} else {
 			b.node.Additional = AdditionalForbidden
 		}
@@ -783,7 +786,7 @@ func (b *nodeBuilder) additional(value any) error {
 		if err != nil {
 			return err
 		}
-		b.node.Additional, b.node.AdditionalOf = AdditionalSchema, id
+		b.node.Additional, b.node.AdditionalOf, b.node.Free = AdditionalSchema, id, true
 		return nil
 	}
 }

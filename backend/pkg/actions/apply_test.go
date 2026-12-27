@@ -62,6 +62,8 @@ func (s applyTestScope) Hidden() bool { return s.hidden }
 
 func (s applyTestScope) Declares(string) bool { return false }
 
+func (s applyTestScope) Secret() bool { return false }
+
 func applyTestList(values ...resourcev2.Value) resourcev2.Value {
 	return resourcev2.Value{Kind: "list", List: values}
 }
@@ -97,7 +99,8 @@ func TestOneCallListsTheApplyEntryBesideDelete(t *testing.T) {
 	require.Nil(t, d.Presentation.Palette)
 	require.Equal(t, new(false), d.ParamsSchema.AdditionalProperties)
 	require.ElementsMatch(t, []string{"object", "expectedRevision"}, d.ParamsSchema.Required)
-	require.Len(t, d.ParamsSchema.Properties, 3)
+	require.Len(t, d.ParamsSchema.Properties, 4)
+	require.Equal(t, sdkaction.SchemaObject, d.ParamsSchema.Properties["base"].Type)
 	require.Equal(t, sdkaction.SchemaObject, d.ParamsSchema.Properties["representation"].Type)
 	require.Equal(t, sdkaction.SchemaObject, d.ParamsSchema.Properties["object"].Type)
 	require.Equal(t, sdkaction.SchemaString, d.ParamsSchema.Properties["expectedRevision"].Type)

@@ -265,6 +265,28 @@ func TestApplyWithholdsCredentialNamesWithNoSchema(t *testing.T) {
 	requireNoSecret(t, f, preview)
 }
 
+// The stored object says what a value inside a list is: the name beside it, or the flag before it.
+func TestApplyWithholdsOneValueInsideAListThatTheObjectNamesASecret(t *testing.T) {
+	object := func(secret, region string) map[string]resourcev2.Value {
+		text := func(value string) resourcev2.Value { return resourcev2.Value{Kind: "string", String: value} }
+		pair := func(name, value string) resourcev2.Value {
+			return resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"name": text(name), "value": text(value)}}
+		}
+		return map[string]resourcev2.Value{
+			"env":  {Kind: "list", List: []resourcev2.Value{pair("DB_PASSWORD", secret), pair("REGION", region)}},
+			"args": {Kind: "list", List: []resourcev2.Value{text("--password"), text(secret)}},
+		}
+	}
+	f := newApplyFixture(t)
+	maps.Copy(f.stored.Body.Map, object(applySecret, "north"))
+
+	preview, err := f.preview(t, f.request(t, "r1", object(applySecretNew, "south")))
+
+	require.NoError(t, err)
+	require.Contains(t, preview.Changes, sdkaction.Change{Path: "/replicas", Op: sdkaction.ChangeReplace, Before: "1", After: "3"})
+	requireNoSecret(t, f, preview)
+}
+
 // The schema's privacy is the catalog's scope: a pattern property marked write-only is withheld, and a document whose keywords the scope does not
 // model shows no value at all, while its rows still say what changed.
 func TestApplyReadsPrivacyFromTheCatalogScope(t *testing.T) {
@@ -274,7 +296,7 @@ func TestApplyReadsPrivacyFromTheCatalogScope(t *testing.T) {
 	}{
 		"pattern property": {
 			`{"type":"object","properties":{"replicas":{"type":"integer"}},"patternProperties":{"^pin$":{"type":"string","writeOnly":true}}}`,
-			[]sdkaction.Change{{Path: "/pin", Op: sdkaction.ChangeReplace}, {Path: "/replicas", Op: sdkaction.ChangeReplace, Before: "1", After: "3"}},
+			[]sdkaction.Change{{Path: "/pin", Op: sdkaction.ChangeReplace}, {Path: "/replicas", Op: sdkaction.ChangeReplace}},
 		},
 		"unmodelled keyword": {
 			`{"type":"object","properties":{"replicas":{"type":"integer"},"pin":{"not":{"type":"integer"}}}}`,
@@ -395,6 +417,25 @@ func TestApplyDoesNotSendAgainAConflictOfAnObjectThatDidNotMove(t *testing.T) {
 	require.Len(t, f.mutations, 1)
 }
 
+// A conflict or a denial that the plugin marks as of an unknown outcome says nothing of the write: it is not sent again, and it is not told as refused.
+func TestApplyBelievesAnUnknownOutcomeOverItsClass(t *testing.T) {
+	for _, code := range []string{"CONFLICT", "FORBIDDEN"} {
+		f := newApplyFixture(t)
+		f.provider.MutateFunc = func(_ context.Context, request resourcev2.MutationRequest) (resourcev2.Record, error) {
+			f.mutations = append(f.mutations, request)
+			// The object moved under the write, which would settle a conflict again.
+			f.restore("r2", func(body map[string]resourcev2.Value) { body["ready"] = num("2") })
+			return resourcev2.Record{}, actions.MarkOutcomeUnknown(resourcev2.NewError(code, "another owner"))
+		}
+		_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+		problem := requireAppError(t, err)
+		require.Len(t, f.mutations, 1, code)
+		require.False(t, problem.NotDispatched, code)
+		require.Equal(t, "PROVIDER_ERROR", problem.Code, "neither that another wrote first, nor that it was refused: "+code)
+		require.True(t, actions.OutcomeUnknown(err), code)
+	}
+}
+
 // A connection that died while the person was asked does not hold the yes: the second read has the bound of a dry run.
 func TestApplyDoesNotWaitForEverForTheSecondRead(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -408,9 +449,182 @@ func TestApplyDoesNotWaitForEverForTheSecondRead(t *testing.T) {
 			return read(ctx, request)
 		}
 		_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
-		require.True(t, requireAppError(t, err).NotDispatched)
+		problem := requireAppError(t, err)
+		require.True(t, problem.NotDispatched)
+		require.Equal(t, "The resource could not be read, so nothing was saved.", problem.Detail)
 		require.Empty(t, f.mutations)
 	})
+}
+
+// based is a request as a window sends it: beside the edit, the object as it was read, so that the host can tell the edit from what changed since.
+func (f *applyFixture) based(t *testing.T, revision string, body map[string]resourcev2.Value) actions.ApplyRequest {
+	t.Helper()
+	input := f.request(t, revision, body)
+	input.Input.Map["base"] = obj(maps.Clone(f.stored.Body.Map))
+	return input
+}
+
+// A cluster writes status at any moment, also between a person's click and the host's read. The question is then about the object as it is now.
+func TestApplyAsksOfTheObjectAsItIsNowWhereTheEditStillHolds(t *testing.T) {
+	f := newApplyFixture(t)
+	input := f.based(t, "r1", nil)
+	f.restore("r2", func(body map[string]resourcev2.Value) { body["ready"] = num("2") })
+
+	preview, err := f.preview(t, input)
+	require.NoError(t, err)
+	require.Len(t, preview.Changes, 1)
+	require.Equal(t, "/replicas", preview.Changes[0].Path)
+
+	_, err = f.ctrl.RunApply(applyWindow(t), "p1", input)
+	require.NoError(t, err)
+	require.Len(t, f.asked, 1)
+	require.Equal(t, []access.Change{{Path: "/replicas", Op: "replace", Before: "1", After: "3"}}, f.asked[0].Context.Changes)
+	require.Len(t, f.mutations, 1)
+	require.Equal(t, new("r2"), f.mutations[0].ExpectedRevision)
+	require.Equal(t, num("3"), f.mutations[0].Input.Map["replicas"])
+	require.Equal(t, num("2"), f.mutations[0].Input.Map["ready"])
+	requireNoSecret(t, f, preview)
+}
+
+// Where what the person edited has changed, or nothing says what they read, there is no question to ask.
+func TestApplyAsksNothingWhereTheEditNoLongerHolds(t *testing.T) {
+	for name, input := range map[string]func(t *testing.T, f *applyFixture) actions.ApplyRequest{
+		"the edited field changed": func(t *testing.T, f *applyFixture) actions.ApplyRequest {
+			input := f.based(t, "r1", nil)
+			f.restore("r2", func(body map[string]resourcev2.Value) { body["replicas"] = num("7") })
+			return input
+		},
+		"nothing says what was read": func(t *testing.T, f *applyFixture) actions.ApplyRequest {
+			input := f.request(t, "r1", nil)
+			f.restore("r2", func(body map[string]resourcev2.Value) { body["ready"] = num("2") })
+			return input
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newApplyFixture(t)
+			_, err := f.ctrl.RunApply(applyWindow(t), "p1", input(t, f))
+			problem := requireAppError(t, err)
+			require.Equal(t, "CONFLICT", problem.Code)
+			require.Equal(t, "The object changed. Review again.", problem.Detail)
+			require.True(t, problem.NotDispatched)
+			require.Empty(t, f.asked)
+			require.Empty(t, f.mutations)
+		})
+	}
+}
+
+// What a window says was read is only what its edit is told from: the question lists the object as the host reads it against what is written.
+func TestAFalseBaseHidesNothingThatIsWritten(t *testing.T) {
+	// It says the edited place was read as the edit has it, so that place is nobody's edit: it keeps the stored value, and is not listed.
+	f := newApplyFixture(t)
+	input := f.based(t, "r1", map[string]resourcev2.Value{"extra": str("new")})
+	input.Input.Map["base"].Map["replicas"] = num("3")
+	f.restore("r2", func(map[string]resourcev2.Value) {})
+	_, err := f.ctrl.RunApply(applyWindow(t), "p1", input)
+	require.NoError(t, err)
+	require.Equal(t, []access.Change{{Path: "/extra", Op: "add", After: `"new"`}}, f.asked[0].Context.Changes)
+	require.Equal(t, num("1"), f.mutations[0].Input.Map["replicas"])
+
+	// It says the place held what nothing holds: the edit no longer holds, and nobody is asked.
+	f = newApplyFixture(t)
+	input = f.based(t, "r1", nil)
+	input.Input.Map["base"].Map["replicas"] = num("7")
+	f.restore("r2", func(map[string]resourcev2.Value) {})
+	_, err = f.ctrl.RunApply(applyWindow(t), "p1", input)
+	require.Equal(t, "The object changed. Review again.", requireAppError(t, err).Detail)
+	require.Empty(t, f.asked)
+	require.Empty(t, f.mutations)
+}
+
+// The object can move under the dry run too, several times a second: the question opens on the version the server answered about.
+func TestApplyAsksTheServerAgainWhenTheObjectMovesUnderTheDryRun(t *testing.T) {
+	f := newApplyFixture(t)
+	provider := f.withModes(t, applyModes{dryRun: true})
+	input := f.based(t, "r1", nil)
+	moves := 2
+	provider.stores = func(sent resourcev2.MutationRequest) (resourcev2.Value, error) {
+		if moves == 0 {
+			return sent.Input, nil
+		}
+		moves--
+		f.restore(fmt.Sprintf("r%d", 3-moves), func(body map[string]resourcev2.Value) { body["ready"] = num(strconv.Itoa(3 - moves)) })
+		return resourcev2.Value{}, resourcev2.NewError("CONFLICT", "stale")
+	}
+	_, err := f.ctrl.RunApply(applyWindow(t), "p1", input)
+	require.NoError(t, err)
+	require.Len(t, f.asked, 1)
+	require.Len(t, f.mutations, 1)
+	require.Equal(t, new("r3"), f.mutations[0].ExpectedRevision)
+	require.Equal(t, num("3"), f.mutations[0].Input.Map["ready"])
+}
+
+// A review is the same dry run, asked before the question: an object that moves under it is reviewed as it then is.
+func TestApplyReviewsAgainWhenTheObjectMovesUnderTheDryRun(t *testing.T) {
+	f := newApplyFixture(t)
+	provider := f.withModes(t, applyModes{dryRun: true})
+	input := f.based(t, "r1", nil)
+	moves := 2
+	provider.stores = func(sent resourcev2.MutationRequest) (resourcev2.Value, error) {
+		if moves == 0 {
+			return sent.Input, nil
+		}
+		moves--
+		f.restore(fmt.Sprintf("r%d", 3-moves), func(body map[string]resourcev2.Value) { body["ready"] = num(strconv.Itoa(3 - moves)) })
+		return resourcev2.Value{}, resourcev2.NewError("CONFLICT", "stale")
+	}
+	preview, err := f.preview(t, input)
+	require.NoError(t, err)
+	require.Len(t, preview.Changes, 1)
+	require.Equal(t, "/replicas", preview.Changes[0].Path)
+	require.Len(t, provider.dryRuns, 3)
+	require.Equal(t, new("r3"), provider.dryRuns[2].ExpectedRevision)
+	require.Equal(t, num("3"), provider.dryRuns[2].Input.Map["ready"])
+}
+
+// A read that fails sends nothing, and says so in a class that no caller reads as a write that may have been made.
+func TestApplySaysNothingWasSavedWhereTheObjectCannotBeRead(t *testing.T) {
+	for name, after := range map[string]int{"before the question": 0, "after the yes": 1} {
+		t.Run(name, func(t *testing.T) {
+			f := newApplyFixture(t)
+			read := f.provider.GetFunc
+			f.provider.GetFunc = func(ctx context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
+				if f.gets >= after {
+					return resourcev2.Record{}, resourcev2.NewError("TIMEOUT", "dial tcp: i/o timeout")
+				}
+				return read(ctx, request)
+			}
+			_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+			problem := requireAppError(t, err)
+			require.Equal(t, "INVALID_REQUEST", problem.Code)
+			require.Equal(t, "The resource could not be read, so nothing was saved.", problem.Detail)
+			require.True(t, problem.NotDispatched)
+			require.Len(t, f.asked, after)
+			require.Empty(t, f.mutations)
+		})
+	}
+}
+
+// What fails after the object was read is not said to be a read.
+func TestApplySaysOnlyThatNothingWasSavedWhereTheSecondDryRunFails(t *testing.T) {
+	f := newApplyFixture(t)
+	provider := f.withModes(t, applyModes{dryRun: true})
+	asked := false
+	provider.stores = func(sent resourcev2.MutationRequest) (resourcev2.Value, error) {
+		if asked {
+			return resourcev2.Value{}, resourcev2.NewError("TIMEOUT", "the server is slow")
+		}
+		return sent.Input, nil
+	}
+	f.onAsk = func() {
+		asked = true
+		f.restore("r2", func(body map[string]resourcev2.Value) { body["ready"] = num("2") })
+	}
+	_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+	problem := requireAppError(t, err)
+	require.Equal(t, "INVALID_REQUEST", problem.Code)
+	require.Equal(t, "Nothing was saved.", problem.Detail)
+	require.True(t, problem.NotDispatched)
+	require.Empty(t, f.mutations)
 }
 
 // The plugin's server is asked again about the newest version, and the yes holds only where it would store what the question showed.
@@ -499,6 +713,36 @@ func TestApplyAnswersAProviderRefusalInTheHostsWords(t *testing.T) {
 	require.Equal(t, "INVALID_REQUEST", problem.Code)
 	require.Len(t, f.mutations, 1)
 	requireNoSecret(t, f, problem.Error(), problem, record)
+}
+
+// After the write was sent, an answer that does not say how it ended is not told as refused: a rate limit with no proof, and a reply the host cannot read.
+func TestApplyDoesNotTellAnUnsettledWriteAsRefused(t *testing.T) {
+	const untold = "It is not known whether the change was made. "
+	limited := resourcev2.NewError("RESOURCE_LIMIT", "too many requests")
+	for name, c := range map[string]struct {
+		answer       error
+		code, detail string
+	}{
+		"a rate limit":                {limited, "RESOURCE_LIMIT", untold + "A limit was reached."},
+		"a catalog that moved":        {resourcev2.NewError("RESET_REQUIRED", "moved"), "RESET_REQUIRED", untold + "The resource or its connection changed since it was read."},
+		"an outage":                   {resourcev2.NewError("UNAVAILABLE", "gone"), "UNAVAILABLE", untold + "The source is unavailable."},
+		"a proven rate limit":         {resourcev2.WriteRefused(limited), "RESOURCE_LIMIT", "A limit was reached."},
+		"a reply that cannot be read": {nil, "PROVIDER_ERROR", untold + "The provider could not complete the operation."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newApplyFixture(t)
+			f.provider.MutateFunc = func(_ context.Context, request resourcev2.MutationRequest) (resourcev2.Record, error) {
+				f.mutations = append(f.mutations, request)
+				var none resourcev2.Record
+				return none, c.answer
+			}
+			_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+			require.Len(t, f.mutations, 1)
+			problem := requireAppError(t, err)
+			require.Equal(t, c.code, problem.Code)
+			require.Equal(t, c.detail, problem.Detail)
+		})
+	}
 }
 
 // A connection retired while the host reads the catalog for the last time, after the person said yes, stops the write.

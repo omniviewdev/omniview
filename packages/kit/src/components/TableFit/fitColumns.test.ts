@@ -173,3 +173,11 @@ describe('text columns', () => {
     expect(column?.natural).toBe('Node'.length * 7 + CELL_INSET + EDGE_INSET);
   });
 });
+
+describe('a text column that draws its own header', () => {
+  it('takes its declared width when nothing presses it, and still gives way', () => {
+    const [axis] = fitInputs([{ id: 'time', kind: 'flex', header: 'Time', sortable: false, width: 440, draws: true }], samples({}), measure);
+    expect(axis).toMatchObject({ natural: 440 });
+    expect(axis!.min).toBeLessThan(440);
+  });
+});

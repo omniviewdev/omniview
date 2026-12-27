@@ -59,9 +59,12 @@ declare module "@wailsio/runtime" {
         interface CustomEvents {
             "action/host-catalog/changed": void;
             "appearance/changed": number;
+            "connection/held": resource$0.ConnectionHeldPayload;
             "connection/status": resource$0.ConnectionStatusPayload;
+            "core/networker/portforward/changed": networker$0.PortForwardSession | null;
             "core/networker/portforward/closed": networker$0.PortForwardSession | null;
             "core/networker/portforward/created": networker$0.PortForwardSession | null;
+            "core/networker/portforward/ended": networker$0.PortForwardSession | null;
             "crash/notice": crashsend$0.Notice;
             "credential/binding_changed": plugin$0.CredentialBindingChangedPayload;
             "credential/changed": plugin$0.CredentialChangedPayload;
@@ -128,6 +131,7 @@ declare module "@wailsio/runtime" {
             "webview/notice": telemetry$0.WebviewNotice;
             "windows/changed": window$0.WindowsChangedEvent;
             "windows/closed": window$0.WindowClosedEvent;
+            "windows/drafts/agreed": window$0.DraftsAgreedEvent;
             "windows/drag/begin": window$0.DragBeginEvent;
             "windows/drag/drop": window$0.DragPointerEvent;
             "windows/drag/end": window$0.DragEndEvent;

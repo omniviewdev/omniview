@@ -1,0 +1,6 @@
+@layer ov.shell {
+  .page {
+    block-size: 100%;
+    overflow-y: auto;
+  }
+}

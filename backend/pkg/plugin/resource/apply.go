@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
@@ -19,6 +20,12 @@ func (c *controller) RunApply(ctx context.Context, pluginID string, input action
 	return c.RunNativeApply(ctx, pluginID, input, func(ctx context.Context, request resourcev2.MutationRequest) (actions.ApplyPlan, error) {
 		return c.prepareApply(ctx, pluginID, request)
 	})
+}
+
+// RunPlanned writes what a plugin planned on a connection it borrows: each object is read and written as the host's own
+// apply does, on the owner's plugin, after the person's yes to the host's question.
+func (c *controller) RunPlanned(ctx context.Context, consumer string, input resourcev2.ActionRequest) (actions.PlannedOutcome, error) {
+	return c.Hub.RunPlanned(ctx, consumer, input, c.prepareApply)
 }
 
 // PreviewApply is the host's own preview of its apply: it reads the stored object and answers what the write would change.
@@ -47,6 +54,7 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 	}
 	source := actionCatalogSource{ctrl: c, plugin: pluginID, route: request.Route, provider: provider, admission: captureCatalogAdmission(ctx, generation)}
 	var stamp actions.Stamp
+	unread := ctx
 	ctx, descriptor, err := c.admitMutation(ctx, source, request, &stamp)
 	if err != nil {
 		return actions.ApplyPlan{}, err
@@ -55,9 +63,12 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 	if err != nil {
 		return actions.ApplyPlan{}, err
 	}
-	stored, err := c.readApplyBase(ctx, source, getter, descriptor, request)
+	// An apply reads the object at whatever revision it is by now: the hub puts the edit onto it.
+	anyRevision := request
+	anyRevision.ExpectedRevision = nil
+	stored, err := c.readApplyBase(ctx, source, getter, descriptor, anyRevision)
 	if err != nil {
-		return actions.ApplyPlan{}, err
+		return actions.ApplyPlan{}, actions.ApplyUnread(err)
 	}
 	schema, withheld, cause := c.applySchema(ctx, pluginID, provider, generation, request, stored.Representation, nil)
 	if err = source.checkStamp(ctx, stamp); err != nil {
@@ -78,14 +89,17 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 		return actions.ApplyPlan{}, err
 	}
 	plan := actions.ApplyPlan{
-		Context: ctx, Lifetime: generation.ctx, Generation: generation.generationID, Digest: digest, DisplayName: descriptor.DisplayName,
-		Revision: stamp.Changes, Stored: stored.Body, Representation: stored.Representation, Sensitive: withheld || (descriptor.History != nil && descriptor.History.Sensitive),
-		Privacy: privacy, ReadOnly: readOnly, WriteOnly: writeOnly,
+		Context: unread, Lifetime: generation.ctx, Generation: generation.generationID, Digest: digest, DisplayName: descriptor.DisplayName,
+		Revision: stamp.Changes, Stored: stored.Body, StoredRevision: *stored.SourceRevision, Representation: stored.Representation, Sensitive: withheld || (descriptor.History != nil && descriptor.History.Sensitive),
+		Privacy: privacy, Covered: coveredPlaces(ctx, schema), ReadOnly: readOnly, WriteOnly: writeOnly,
 		Patches: modes.patches, Previews: modes.previews, PreviewsPatches: modes.previewsPatches, DryRun: nil,
 		Reread: func(ctx context.Context) (resourcev2.Record, error) {
-			anyRevision := request
-			anyRevision.ExpectedRevision = nil
-			record, readErr := c.readApplyBase(ctx, source, getter, descriptor, anyRevision)
+			now, readErr := c.offeredAgain(ctx, source, stamp, digest, request)
+			if readErr != nil {
+				return resourcev2.Record{}, readErr
+			}
+			stamp = now.stamp
+			record, readErr := c.readApplyBase(resourcev2.WithCatalogRevision(ctx, stamp.Revision), source, getter, descriptor, anyRevision)
 			if readErr == nil {
 				// What the plugin's refusal of the write is read against.
 				stored = record
@@ -93,11 +107,12 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 			return record, readErr
 		},
 		Recheck: func(ctx context.Context, sent resourcev2.MutationRequest) error {
-			current, recheckErr := recheckDelete(ctx, source, stamp, digest, sent)
+			now, recheckErr := c.offeredAgain(ctx, source, stamp, digest, sent)
 			if recheckErr != nil {
 				return recheckErr
 			}
-			verified = current
+			stamp, verified = now.stamp, now.descriptor
+			ctx = resourcev2.WithCatalogRevision(ctx, stamp.Revision)
 			// The person may have answered long after the schema was read: a newer one may mark more.
 			var seen []schemaSeen
 			again, lost, why := c.applySchema(ctx, pluginID, provider, generation, request, stored.Representation, &seen)
@@ -120,14 +135,24 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 			if sent.Patch != nil {
 				writer = patchWriter{patcher: modes.patcher}
 			}
-			record, dispatchErr := c.dispatchMutation(ctx, source, writer, sent, verified)
-			return record, applyProviderError(dispatchErr, applyWritten{sent: sent, stored: stored.Body, privacy: privacy})
+			record, dispatchErr := c.dispatchMutation(resourcev2.WithCatalogRevision(ctx, stamp.Revision), source, writer, sent, verified)
+			// The write was sent: what does not say how it ended is not told with the sentence of a class alone, which would say that it was refused.
+			written := applyWritten{sent: sent, stored: stored.Body, privacy: privacy}
+			switch {
+			case dispatchErr == nil || !actions.WriteUnsettled(dispatchErr):
+			case actions.PluginAnswered(dispatchErr):
+				// Why it failed is still said, beside that nobody knows.
+				return record, actions.MayBeMade(applyProviderError(dispatchErr, written))
+			default:
+				dispatchErr = actions.MarkOutcomeUnknown(dispatchErr)
+			}
+			return record, applyProviderError(dispatchErr, written)
 		},
 		Release: release,
 	}
 	if modes.previews || modes.previewsPatches {
 		plan.DryRun = func(ctx context.Context, sent resourcev2.MutationRequest) (resourcev2.Record, error) {
-			record, dryErr := c.dryRunMutation(ctx, source, stamp, modes.previewer, applyWritten{sent: sent, stored: stored.Body, privacy: privacy}, descriptor)
+			record, dryErr := c.dryRunMutation(resourcev2.WithCatalogRevision(ctx, stamp.Revision), source, stamp, modes.previewer, applyWritten{sent: sent, stored: stored.Body, privacy: privacy}, descriptor)
 			// The privacy rules are the read representation's: an answer of another cannot be read by them, so none of it is. Its revision is not compared:
 			// it is of the record the write would store, and the expected revision sent with the dry run holds the concurrency.
 			if dryErr == nil && record.Representation != stored.Representation {
@@ -264,18 +289,28 @@ func (c *controller) applySchema(ctx context.Context, pluginID string, provider 
 	}
 }
 
-// applyScope is what an apply may show at one pointer of the object. A member is hidden, with all beneath it, when its name names a secret by either
-// of the host's rules (its public projections' and its logs'), or when the catalog's scope of the pointer is sensitive. The scope is the catalog's one
-// privacy rule: a document it does not model, and a walk past its budget, which all the pointers of one apply share, hide every value.
+// coveredPlaces asks the host's one rule of what may be secret (see conceal.go) of an object of the applied type.
+func coveredPlaces(ctx context.Context, schema *resourcecatalog.Schema) func(resourcev2.Value) ([][]string, error) {
+	var places resourcecatalog.WriteOnly
+	if schema != nil {
+		places = schema.Sensitive(ctx)
+		places.Closed = schema.ClosedPlaces(ctx, secretTextName)
+	}
+	return func(body resourcev2.Value) ([][]string, error) { return coveredOf(body, places) }
+}
+
+// applyScope is what the schema keeps from an apply at one pointer of the object: the catalog's scope of the pointer is sensitive. What a member's name or
+// a value's shape keeps from it is the host's one rule of what may be secret (see [coveredPlaces]), which covers values and no path. The scope is the
+// catalog's one privacy rule: a document it does not model, and a walk past its budget, which all the pointers of one apply share, hide every value.
 type applyScope struct {
 	privacy *resourcecatalog.PointerPrivacy // nil: the type declares no schema
 	at      resourcecatalog.PrivacyScope
 	depth   int
-	named   bool
+	secret  bool // a member on the way here has a secret's name, which hides no value: it keeps the keys beneath it from being named
 }
 
 func newApplyScope(ctx context.Context, schema *resourcecatalog.Schema) applyScope {
-	scope := applyScope{privacy: nil, at: resourcecatalog.PrivacyScope{}, depth: 0, named: false}
+	scope := applyScope{privacy: nil, at: resourcecatalog.PrivacyScope{}, depth: 0, secret: false}
 	if schema != nil {
 		scope.privacy = resourcecatalog.NewPointerPrivacy(ctx, schema, resourcecatalog.DefaultPolicy())
 		scope.at = scope.privacy.Root()
@@ -284,15 +319,18 @@ func newApplyScope(ctx context.Context, schema *resourcecatalog.Schema) applySco
 }
 
 func (s applyScope) Member(token string) actions.ApplyScope {
-	child := applyScope{privacy: s.privacy, at: s.at, depth: s.depth + 1, named: s.named || secretMemberName(token, s.depth)}
-	if s.privacy != nil && !child.named {
-		child.at = s.privacy.Child(s.at, token)
+	s.secret = s.secret || secretMemberName(token, s.depth)
+	s.depth++
+	if s.privacy != nil {
+		s.at = s.privacy.Child(s.at, token)
 	}
-	return child
+	return s
 }
 
+func (s applyScope) Secret() bool { return s.secret }
+
 func (s applyScope) Hidden() bool {
-	return s.named || (s.privacy != nil && s.at.Sensitive())
+	return s.privacy != nil && s.at.Sensitive()
 }
 
 func (s applyScope) Declares(name string) bool {
@@ -313,8 +351,22 @@ type applyWritten struct {
 // host's sentence only, and that sentence, for a conflict of a patch or a write refused as not valid, names fields of the host's own edit, by the
 // host's own paths. A cancellation stays what it is.
 func applyProviderError(err error, written applyWritten) error {
+	said := applyProviderSentence(err, written)
+	// The words change and the proof that nothing was written stays.
+	if resourcev2.IsWriteRefused(err) {
+		return resourcev2.WriteRefused(said)
+	}
+	return said
+}
+
+// applyProviderSentence is [applyProviderError] without the proof.
+func applyProviderSentence(err error, written applyWritten) error {
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
+	}
+	// Where the plugin says that the outcome is not known, its class says nothing: not that another wrote first, nor that the write was refused.
+	if actions.OutcomeUnknown(err) {
+		return actions.MarkOutcomeUnknown(resourcev2.NewError("PROVIDER_ERROR", "The plugin did not say whether the change was made."))
 	}
 	var reply *resourcev2.ResourceOperationError
 	var fields map[string]string
@@ -325,23 +377,17 @@ func applyProviderError(err error, written applyWritten) error {
 	switch code {
 	case applyConflictCode:
 		return resourcev2.NewError(code, actions.ApplyConflictSentence(written.sent.Patch, fields, written.privacy))
-	case errorCodeNotFound:
-		return resourcev2.NewError(code, "The resource no longer exists.")
-	case scopeCodeResetRequired:
-		return resourcev2.NewError(code, "The resource was replaced since it was read.")
-	case scopeCodeInvalidRequest:
+	case scopeCodeInvalidRequest, "INVALID_INPUT":
 		return resourcev2.NewError(code, actions.ApplyRefusalSentence(written.stored, written.sent, fields, written.privacy))
-	case forbiddenCode, unauthorizedCode:
-		return resourcev2.NewError(code, "The plugin did not allow this change.")
 	case "":
 		return resourcev2.NewError("PROVIDER_ERROR", "The plugin could not apply the change.")
 	default:
-		return resourcev2.NewError(code, "The plugin could not apply the change.")
+		return resourcev2.NewError(code, apperror.WriteSentence("update", code))
 	}
 }
 
-// readApplyBase reads the object an apply replaces, as the caller, in the type's whole representation. The answer must be the whole object at the
-// expected revision: the host never diffs or fences against a projection, and never lets a write over a newer object through.
+// readApplyBase reads the object a write replaces, as the caller, in the type's whole representation. The answer must be the whole object, at the expected
+// revision where the request names one: the host never diffs or fences against a projection.
 func (c *controller) readApplyBase(ctx context.Context, source actionCatalogSource, getter resourcev2.Getter, descriptor resourcev2.ResourceType, mutation resourcev2.MutationRequest) (resourcev2.Record, error) {
 	var none resourcev2.Record
 	representation := deleteRepresentation(descriptor)

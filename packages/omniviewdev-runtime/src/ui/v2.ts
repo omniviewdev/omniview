@@ -22,6 +22,65 @@
 import { collectionRootOf, type ExtensionRootV1 } from '../resource/v2/extensionRoot';
 import type { HostRecord } from '../resource/v2/host';
 import { noTelemetry, type PluginTelemetry } from './pluginTelemetry';
+import { useCallback, useState } from 'react';
+
+/**
+ * Says that the calling component holds text a person typed and has not sent: in a view, a tab, a panel, a sheet, a dialog or a page of the plugin. While `unsaved` is true, an automatic update of the plugin waits, and a person's Update, Reload, Disable or
+ * Uninstall of it asks first and names the form by `title`, as does a close of its window. In a tab, the tab is marked as unsaved and its page is kept: closing it, reloading it and every move to another place ask, also a link to the same page with other
+ * parameters, and moving it to another window is refused until the text is discarded. Only the page's own `setParams`, and Back and Forward between the entries it pushed with it, ask nothing: keep the form drawn across them. Another section or tab of the same page (the own tabs of a detail page or of an overview) does not keep a form that is in
+ * one: showing another drops its text with no question, though the tab was marked. Where the text is to outlast that, keep it with `useDraft`. It holds nothing once `unsaved` is false (the form was sent or emptied) or the component is gone, also after it threw; a form that closes and stays mounted passes false,
+ * and so does one that opens another page once it is sent, before it does.
+ * Pass true only for input worth that question: not for an empty form, nor for one as it opened. A page that reports `unsaved` itself needs no call for the same text. The host's loader replaces the function in the entry it serves, so the plugin is the host's
+ * to say; anywhere else it does nothing. A plugin linked for development is not waited for: when a save of its source loads it again, the window says that typed text was lost.
+ * A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the name, so a plugin tests for it.
+ */
+export function useUnsaved(title: string, unsaved: boolean): void {
+  // Only a host that draws the plugin has anyone to tell.
+  void title;
+  void unsaved;
+}
+
+/** What `useDraft` answers: the value, what changes it (as the setter of `useState` does), and what goes back to the opening value and lets go of what was kept: call it when the form is sent or cancelled. */
+export type Draft<T> = readonly [value: T, set: (next: T | ((previous: T) => T)) => void, clear: () => void];
+
+/** What `useDraft` is told beside the title and the opening value. */
+export type DraftOptions<T> = {
+  /**
+   * The thing on the page that the form is for, by a short name that a person knows it by: a port, a row, an object. **Required wherever a page has several** things that one form can be for (a form on each row, a sheet for one port of many, a page that shows
+   * one thing after another by `setParams`): without it they share one value, and what was typed for one is sent to another.
+   */
+  readonly of?: string;
+  /** Reads what an earlier load of the plugin kept, so that a new version decides what it can use: answer `undefined` to drop it, which the window says. */
+  readonly parse?: (kept: unknown) => T | undefined;
+};
+
+/**
+ * State for what a person types in a form, which the host keeps: it is there again when the form is drawn again, after another section or tab was shown, the tab was hidden or the window minimized, a view was drawn anew, and the plugin was updated,
+ * reloaded, saved in development or stopped. It is kept for this window's tab, this plugin, this place (the page and its object, and the contribution for a contributed view), `title` and `of`: `title` is fixed text that names the form, never built from
+ * what is typed, and `of` the thing the form is for. Two forms of one place with one title and one `of` share one value, and a plugin in development is warned of it. A page keeps its place while it changes its own parameters (`setParams`).
+ *
+ * `initial` is what the form opens with, read once, as by `useState`. While the value differs from it the host keeps it and the tab is marked unsaved, whether the form is drawn or not; set back to it, or `clear`, ends that. It asks before the tab or its
+ * window is closed, naming the form and the object, and before the plugin is disabled or uninstalled. It does not ask for a move within the tab, an update or a reload, and an automatic update does not wait. A removed connection takes what was typed for it.
+ *
+ * Call `clear` when the form is sent or cancelled. A change from a form that is gone, or from a load of the plugin that has ended, does nothing, save the `clear` of a form that wrote the value last. A send that restarts its own plugin has ended the load by
+ * the time it answers: call `clear` before it, or the text is there again.
+ *
+ * The value is plain JSON, in memory only: never on disk or in a log, and no other plugin can read it. Do not keep a password or a token with it: it stays after its form closes.
+ *
+ * The value stays for as long as this load of the plugin does, whatever its size and shape. Those decide only whether a new load (an update, a reload, a dev save, a restart) gets it: without `parse` it does while it has the shape of `initial` (the same
+ * types and keys). One of another shape, one of more than 1,048,576 characters of JSON, and one that would take the window's kept values over 8,388,608 goes when the load ends: an automatic update waits for it and a person's Update or Reload asks, as
+ * with `useUnsaved`. A new load that cannot read what it gets drops it, and the window says that typed text was lost.
+ *
+ * The host replaces the function in the entry it serves; anywhere else it is `useState`. A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the name, so a plugin tests for it.
+ */
+export function useDraft<T>(title: string, initial: T, options?: DraftOptions<T>): Draft<T> {
+  // Only a host that draws the plugin has anywhere to keep it.
+  void title;
+  void options;
+  const [opening] = useState(initial);
+  const [value, setValue] = useState(opening);
+  return [value, setValue, useCallback(() => setValue(() => opening), [opening])];
+}
 
 // The connection a page reads through: its readiness, and the list of the plugin's connections. `listConnections` is the list asked once, for code that is not a component (an extension command; the host links a contribution to a copy that lists its own plugin's).
 export { useConnectionReadiness } from '../hooks/connection/useConnectionReadiness';
@@ -58,13 +117,15 @@ export { useResolvedResourceTarget } from '../hooks/resource/useResolvedResource
 export { useBinding } from '../viewdata/useBinding';
 export type { BindingData, BindingResult } from '../viewdata/useBinding';
 export type { GraphAnswers, GraphRequests } from '../viewdata/binding';
-export type { Binding, BindingProjection, CountsAnswer, CountsBinding, HandleBinding, ObjectBinding, PluginGraphBinding, PluginGraphRead, ReadActionTarget, ReadBinding, ResourcesBinding, SchemaBinding, TypeCount } from '../viewdata/binding';
+export type { Binding, BindingProjection, CountsAnswer, CountsBinding, HandleBinding, LentBinding, ObjectBinding, PluginGraphBinding, PluginGraphRead, ProblemRow, ProblemsAnswer, ProblemsBinding, ProblemSubject, ReadActionTarget, ReadBinding, ResourcesBinding, SchemaBinding, TypeCount } from '../viewdata/binding';
 export { detailStateOf, listSourceStateOf } from '../viewdata/state';
+export { linkedRead, readField } from '../viewdata/panelReads';
+export type { LinkedRowV2, LinkedV2 } from './extensions/v2';
 export type { BindingDetailState, BindingListState, DataCoverage, DataFreshness, DataPhase, DataState, DataTruncation } from '../viewdata/state';
 // What the plugin's own checks found on one of its own resources (`ContextV1.findings`): what the Findings section of its page shows, narrowed to the plugin's checks, without evidence, and with the states that keep "not checked" and "could not judge"
 // apart from "nothing found". It reads and never writes. A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the name and a context without the member.
-export { useFindings } from './findings';
-export type { FindingsHostV1, FindingsV1, FindingV1 } from './findings';
+export { useConnectionFindings, useFindings } from './findings';
+export type { ConnectionFindingsOfV1, ConnectionFindingsV1, ConnectionFindingV1, FindingsHostV1, FindingsV1, FindingV1, MutedTargetV1, NotCheckedV1 } from './findings';
 
 /** Returns an opaque handle only for the original record of a currently following native collection view. */
 export function extensionRootOf(record: HostRecord): ExtensionRootV1 | undefined {
@@ -87,6 +148,7 @@ export type { SourceContinuity, SourceCoverage, SourceMode, SourceSessionState }
 export type {
   AccessRoute,
   ActionRequest,
+  PluginActionRequest,
   Count,
   Coverage,
   Dimension,
@@ -278,11 +340,11 @@ export { useGraphSignalDemand } from '../hooks/metric/useGraphSignalDemand';
 export type { GraphSignalDemand, GraphSignalSubject } from '../hooks/metric/useGraphSignalDemand';
 
 // The visuals the host resolved (packs, user rules and inheritance are the host's; nothing here evaluates one), by key: a resource or one of its
-// parts, a resource type, a connection, a folder. A key is built by these functions alone. `useVisual` reads one (the object's, else its type's);
+// parts, something that is no resource yet, a resource type, a connection, a folder. A key is built by these functions alone. `useVisual` reads one (the object's, else its type's);
 // the kit's `ResourceGlyph` draws one through the `VisualSourceProvider` the host mounts with `visualSource`. A key that no open view covers
 // (a tab's resource) is kept current by `useWatchedVisual`.
-export { connectionVisualKey, folderVisualKey, resourceVisualKey, typeVisualKey } from '../visuals/keys';
-export type { VisualKey } from '../visuals/keys';
+export { connectionVisualKey, describedVisualKey, folderVisualKey, resourceVisualKey, typeVisualKey } from '../visuals/keys';
+export type { DescribedFacts, VisualKey } from '../visuals/keys';
 export { useVisual, useWatchedVisual } from '../visuals/useVisual';
 export { visualSource } from '../visuals/host';
 export type {
@@ -426,12 +488,14 @@ export type {
   LogSessionCause,
   LogSessionDimension,
   LogSessionOpenOptions,
+  LogSessionContinuation,
   LogSessionOpenRequest,
   LogSessionOption,
   LogSessionOrigin,
   LogSessionSnapshot,
   LogSessionSource,
   LogSessionSourceState,
+  LogSessionRetrying,
   LogSessionStalled,
   LogSessionSummary,
   LogSessionSupportedOptions,

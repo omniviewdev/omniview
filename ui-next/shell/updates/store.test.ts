@@ -255,6 +255,14 @@ describe('restart', () => {
     expect(updates.getSnapshot().restart.phase).toBe('restarting');
   });
 
+  it('says nothing of a restart that the person took back', async () => {
+    const host = fakeHost(available({ state: 'ready' }));
+    const updates = await started(host);
+    host.client.restart.mockRejectedValueOnce({ type: 'omniview:action/declined', code: 'DECLINED', title: 'Declined', status: 499, detail: 'The request was not approved.' });
+    await updates.restart();
+    expect(updates.getSnapshot()).toMatchObject({ restart: { phase: 'none' }, error: '' });
+  });
+
   it('asks again, with the new list, when work started meanwhile', async () => {
     const host = fakeHost(available({ state: 'ready' }));
     const updates = await started(host);
@@ -307,6 +315,19 @@ describe('one press for all plugins', () => {
 
     expect(host.client.install.mock.calls.map(([id]) => id)).toEqual(['cog']);
     expect(updates.getSnapshot().plugins.available.map(({ pluginID }) => pluginID)).toEqual(['gadget']);
+  });
+
+  it('leaves a plugin alone that the person kept running, and goes on with the next', async () => {
+    const host = fakeHost();
+    host.held.plugins = { available: [cog, gadget] };
+    const updates = await started(host);
+    await updates.check();
+    host.client.install.mockRejectedValueOnce({ type: 'omniview:action/declined', code: 'DECLINED', title: 'Declined', status: 499, detail: 'The request was not approved.' });
+
+    await updates.updateAll();
+
+    expect(host.client.install.mock.calls.map(([id]) => id)).toEqual(['cog', 'gadget']);
+    expect(updates.getSnapshot()).toMatchObject({ updated: 1, refused: [] });
   });
 
   it('offers no release a second time that it installed, when the offers cannot be read again', async () => {

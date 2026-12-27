@@ -269,7 +269,19 @@
     min-width: 0;
   }
 
+  .gone {
+    display: inline-flex;
+    visibility: hidden;
+  }
+
   /* A lane with nothing in it, as a stale page with no command has until its mark appears, is not drawn and names nothing: an empty group would still be read out. */
+  .read {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
   .commands:empty {
     display: none;
   }
@@ -338,6 +350,10 @@
       justify-content: flex-start;
       margin-block-start: var(--ov-spacing-8);
     }
+
+    .root[data-ov-lane='default'] .commands > [data-ov-part='stale'] {
+      order: 1;
+    }
   }
 
   @container (width < 700px) {
@@ -347,6 +363,10 @@
       justify-content: flex-start;
       margin-block-start: var(--ov-spacing-8);
     }
+
+    .root[data-ov-lane='beside'] .commands > [data-ov-part='stale'] {
+      order: 1;
+    }
   }
 
   @container (width < 520px) {
@@ -355,6 +375,10 @@
       grid-row: 3;
       justify-content: flex-start;
       margin-block-start: var(--ov-spacing-8);
+    }
+
+    .root[data-ov-lane='short'] .commands > [data-ov-part='stale'] {
+      order: 1;
     }
   }
 }

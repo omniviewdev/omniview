@@ -7,6 +7,26 @@
     cursor: pointer;
   }
 
+  /* A link that opens nothing is its text and a mark. In a sentence both flow with it. In a line that is cut the text gives way and the mark keeps its room: a long name would take it away. */
+  [data-ov-clip] .shut {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+    max-width: 100%;
+    vertical-align: bottom;
+  }
+
+  [data-ov-clip] .shut > .words {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  [data-ov-clip] .shut > [role='img'] {
+    flex: none;
+  }
+
   .root:hover {
     text-decoration: underline;
   }

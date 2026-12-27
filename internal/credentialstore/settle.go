@@ -410,6 +410,7 @@ func (s *Store) settleWithoutGenerations(cands *[slots]*candidate) error {
 // ctx is done.
 func (s *Store) authenticate(ctx context.Context, wholes []*candidate) (State, error) {
 	head := &wholes[0].image.header
+	s.advice = ""
 	kind := s.custody.Kind()
 	if kind == keycustody.KindUnavailable {
 		return LockedNoCustody, nil
@@ -422,6 +423,7 @@ func (s *Store) authenticate(ctx context.Context, wholes []*candidate) (State, e
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return Empty, ctxErr
 		}
+		s.advice = keycustody.Advice(err)
 		return stateOfCustodyError(err), nil
 	}
 	defer key.Destroy()

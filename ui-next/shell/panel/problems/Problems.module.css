@@ -42,8 +42,29 @@
     outline: 1px solid var(--ov-fg-muted);
   }
 
+  /* Under the foot of a list of rows, its words where those of the foot begin. */
+  .unread {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    margin: 0;
+    padding-block: var(--ov-spacing-4);
+    padding-inline: var(--ov-spacing-4);
+  }
+
   .leftOut {
     padding: var(--ov-spacing-4);
+    color: var(--ov-fg-muted);
+  }
+
+  /* No open problem, said over what resolved: one line with no space of its own, its words where those of the rows begin. */
+  .noneOpen {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    margin: 0;
+    padding-block: var(--ov-spacing-4);
+    padding-inline: var(--ov-spacing-12);
     color: var(--ov-fg-muted);
   }
 
@@ -55,6 +76,55 @@
     max-block-size: 40%;
     overflow: auto;
     padding-inline: var(--ov-spacing-8);
+    color: var(--ov-fg-muted);
+  }
+
+  /* One that resolved is no alarm: the glyph of its severity keeps its shape and loses its colour. */
+  .gone {
+    display: flex;
+    align-items: baseline;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .gone svg {
+    color: var(--ov-fg-muted);
+  }
+
+  .word {
+    flex: 0 1 auto;
+    min-inline-size: 3em;
+    overflow: hidden;
+  }
+
+  .when {
+    flex: none;
+    color: var(--ov-fg-muted);
+  }
+
+  .more {
+    flex: 0 1000 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .head {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: default;
+  }
+
+  .lineText {
+    margin-inline-start: var(--ov-spacing-8);
     color: var(--ov-fg-muted);
   }
 
@@ -71,7 +141,63 @@
     display: inline;
   }
 
-  .view td > [data-ov-role] > svg {
+  /* A row listed under its folded row stands in from it. */
+  .view td > [data-problem-member] {
+    margin-inline-start: var(--ov-spacing-16);
+  }
+
+  /* Under a head the table's own tree indents. */
+  .view tr[aria-level]:not([aria-level='1']) [data-problem-member] {
+    margin-inline-start: 0;
+  }
+
+  .beside {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .beside .word {
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The word ends in "…" where it is cut: the status is a line of text there, as a direct child of a cell is. */
+  .beside .word > [data-ov-role] {
+    display: inline;
+  }
+
+  .count,
+  .cause {
+    flex: none;
+    color: var(--ov-fg-muted);
+  }
+
+  .cause {
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    max-inline-size: 45%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .count[data-severity='fatal'],
+  .count[data-severity='error'] {
+    color: var(--ov-status-error);
+  }
+
+  .count[data-severity='warning'] {
+    color: var(--ov-status-attention);
+  }
+
+  .member {
+    padding-inline-start: var(--ov-spacing-16);
+  }
+
+  .view td > [data-ov-role] > svg,
+  .beside .word > [data-ov-role] > svg {
     margin-inline-end: var(--ov-spacing-4);
     /* In an inline box the glyph's own baseline offset makes Chromium's 16 px line 16.27 px: the row grew past the 24 px the table windows by, so End stopped short of the last row. */
     vertical-align: top;
@@ -90,6 +216,11 @@
   .actions {
     display: flex;
     align-items: center;
+  }
+
+  /* In a table the buttons are in a box, so the cell cannot give its padding back to them: the box takes the cell's line and the buttons reach into the padding, as in Operations. Else a row of two is 32 px beside rows of 24. */
+  .view td > .actions {
+    block-size: var(--ov-lh-16);
   }
 
   /* The full sentence of a condition, for a screen reader: in the cell and read, never drawn. It takes no room and holds no focus. */

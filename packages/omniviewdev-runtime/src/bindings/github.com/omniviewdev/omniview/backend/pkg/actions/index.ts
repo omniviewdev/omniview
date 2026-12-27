@@ -13,5 +13,6 @@ export {
     DeleteBatchOutcome,
     DeleteBatchResult,
     DeleteBatchTarget,
+    Question,
     RunResult
 } from "./models.js";

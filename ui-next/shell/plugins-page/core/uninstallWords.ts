@@ -18,7 +18,7 @@ function keptSection(kept: readonly string[] | null): UninstallWords['sections']
   return kept.length === 0 ? [] : [{ heading: 'Kept files', text: `The files kept for it after an interrupted install are deleted too: ${kept.join(', ')}` }];
 }
 
-/** The words of the confirm for a plugin with `tabs` open tabs in this window, and the folders `kept` of what a recovery set aside, `null` where the host has not listed them. A plugin that is linked from a source folder is unlinked, and its folder is never touched. */
+/** The words of the confirm for a plugin with `tabs` open tabs in the app's windows, and the folders `kept` of what a recovery set aside, `null` where the host has not listed them. A plugin that is linked from a source folder is unlinked, and its folder is never touched. */
 export function uninstallWords(name: string, devMode: boolean, tabs: number, kept: readonly string[] | null = []): UninstallWords {
   const open =
     tabs === 0 ? `No tabs of ${name} are open.` : `${String(tabs)} open ${tabs === 1 ? 'tab' : 'tabs'} of ${name} will stay open and say it is not installed.`;

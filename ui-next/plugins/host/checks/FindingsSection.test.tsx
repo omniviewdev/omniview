@@ -8,6 +8,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CoverageRow } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import type { Row } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
+import { CoveredChecks } from '../../../page/coveredChecks';
+import { LateSections } from '../../../page/lateSections';
 import type { OpenSubject } from '../../../shell/panel/subject';
 import { createHostProblems } from '../problems/store';
 import { fakeProblemsService } from '../problems/testing';
@@ -63,7 +65,7 @@ async function settle() {
   await act(async () => Promise.resolve());
 }
 
-async function mount(rows: Row[] = [], prepare: (findings: ReturnType<typeof fakeFindingService>) => void = () => undefined, subject = SUBJECT) {
+async function mount(rows: Row[] = [], prepare: (findings: ReturnType<typeof fakeFindingService>) => void = () => undefined, subject = SUBJECT, covered: ReadonlySet<string> = new Set()) {
   const findings = fakeFindingService();
   findings.ofResources(rows);
   prepare(findings);
@@ -75,7 +77,9 @@ async function mount(rows: Row[] = [], prepare: (findings: ReturnType<typeof fak
   const page = (of: FindingsSubject) => (
     <main data-shell-focus="" tabIndex={-1}>
       <p>the page</p>
-      <FindingsSlot host={problems} subject={of} open={open} showProblems={showProblems} />
+      <CoveredChecks value={covered}>
+        <FindingsSlot host={problems} subject={of} open={open} showProblems={showProblems} />
+      </CoveredChecks>
     </main>
   );
   const view = render(page(subject));
@@ -332,5 +336,47 @@ describe('the findings of the object on a detail page', () => {
     const { violations } = await (Reflect.get(window, 'axe') as Axe).run(section()!, { rules: { 'color-contrast': { enabled: false } } });
 
     expect(violations.map((one) => one.id)).toEqual([]);
+  });
+
+  it('leaves out the findings a section of the page already says, and with them the card when nothing else is wrong', async () => {
+    const rows = [row({ labels: { check: 'alpha/replicas' } }), row({ id: 'r-2', key: 'f:f-2', label: 'Widget is old', labels: { check: 'alpha/age' } })];
+    const covered = new Set(['alpha/replicas']);
+    const { view } = await mount(rows, undefined, SUBJECT, covered);
+
+    expect(screen.queryByText('Widget without replicas')).toBeNull();
+    expect(screen.getByText('Widget is old')).not.toBeNull();
+    view.unmount();
+
+    await mount(rows.slice(0, 1), undefined, SUBJECT, covered);
+    expect(screen.queryByRole('heading', { name: /Findings/ })).toBeNull();
+  });
+
+  it('lets a section say only the findings of its own plugin\'s checks: another\'s and a person\'s own stay', async () => {
+    const rows = [row({ labels: { check: 'beta/replicas' } }), row({ id: 'r-2', key: 'f:f-2', label: 'Widget is old', labels: { check: 'user/age' } })];
+    await mount(rows, undefined, SUBJECT, new Set(['beta/replicas', 'user/age']));
+
+    expect(screen.getByText('Widget without replicas')).not.toBeNull();
+    expect(screen.getByText('Widget is old')).not.toBeNull();
+  });
+});
+
+describe('what stands under the findings', () => {
+  it.each([
+    ['there is something to say', [row()]],
+    ['there is nothing to say', []],
+  ])('is shown once the section has its first read, where %s', async (_, rows) => {
+    const findings = fakeFindingService();
+    findings.ofResources(rows);
+    const problems = createHostProblems(fakeProblemsService(findings).api, (plugin) => plugin, () => undefined);
+    problems.attach();
+    render(
+      <LateSections>
+        <FindingsSlot host={problems} subject={SUBJECT} open={vi.fn<OpenSubject>()} showProblems={() => undefined} />
+        <div data-late=""><p>under them</p></div>
+      </LateSections>,
+    );
+    expect(screen.getByText('under them').closest('[data-waiting] [data-late]')).not.toBeNull();
+    await settle();
+    expect(screen.getByText('under them').closest('[data-waiting] [data-late]')).toBeNull();
   });
 });

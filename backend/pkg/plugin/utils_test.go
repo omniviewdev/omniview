@@ -203,7 +203,7 @@ func TestInstallPluginFromPath_ManifestErrorIsNotCorruption(t *testing.T) {
 		name, archive, title, detail, suggestion string
 	}{
 		{
-			name: "manifest uses a retired key", archive: retiredKey, title: "Incompatible plugin manifest",
+			name: "manifest uses a retired key", archive: retiredKey, title: "No version for Omniview 0.37 yet",
 			detail: `plugin manifest key "theme" has been renamed to "accent"`, suggestion: "built for this Omniview release",
 		},
 		{

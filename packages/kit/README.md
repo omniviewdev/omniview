@@ -68,7 +68,7 @@ For an editable document, pass `value` and `onChange` from the same draft. Deriv
 
 `CodeEditor.preload()` returns `Promise<void>`. It loads shared code, styles and theme for this window, not a model, language worker, schema or plugin data. It does real main-thread work. Schedule it during idle time only after a readable, editor-capable view becomes likely to need it. Cancel a pending callback on departure. Do not block navigation on it or call it at plugin registration. Loading a plugin's own lazy editor component is separate.
 
-On hosts with different kit versions, check `typeof CodeEditor?.preload === 'function'` before calling it and handle rejection. Mounting normally still works without preloading. Check `CodeEditor?.supportsPresentation === true` before doing expensive annotation work; this flag does not guarantee first-paint folding on older hosts.
+On hosts with different kit versions, check `typeof CodeEditor?.preload === 'function'` before calling it and handle rejection. Mounting normally still works without preloading. Check `CodeEditor?.supportsPresentation === true` before doing expensive annotation work; this flag does not guarantee first-paint folding on older hosts. Check `CodeEditor?.supportsChosenSuggestions === true` before offering completions in an editor with `suggestions="chosen"`: an older host ignores the prop, and Enter then writes the first row.
 
 In the repository, `src/components/CodeEditor/CodeEditor.examples.tsx` demonstrates tokenization, completions, markers and schemas. `src/components/EditorWorkspace/EditorWorkspace.examples.tsx` demonstrates shared undo with editable review. These are source examples, not plugin imports.
 

@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react';
-import { Button, KeyValue, SectionCard, Stack } from '@omniviewdev/kit';
-import { capabilityWord } from './capabilityWords';
+import { useCallback, useContext, useSyncExternalStore, type ReactNode } from 'react';
+import { Button, KeyValue, SectionCard, Stack, tip } from '@omniviewdev/kit';
+import { ExtensionAuthorityContext } from '../../plugins/host/extensionAuthorityContext';
+import { capabilityList } from './capabilityWords';
 import { channelOf, dateLabel, type CatalogPlugin, type Release } from './core/catalog';
 import { pluginWebAddress } from './core/inventory';
 import type { Installed } from './core/types';
@@ -62,20 +63,28 @@ export function DetailsCard({ plugin, release, update, onOpenSettings }: {
   const channel = installed?.releaseChannel ?? (release === undefined ? '' : channelOf(release));
   const minimum = release?.min_ide_version;
   const maximum = release?.max_ide_version;
+  // What a plugin shares and reads of the facts of types is of its manifest, which the window holds; the rest of these rows is the host's inventory.
+  const authority = useContext(ExtensionAuthorityContext);
+  const subscribe = useCallback((notify: () => void) => authority?.subscribeCatalogue(notify) ?? (() => undefined), [authority]);
+  const sets = useSyncExternalStore(subscribe, () => (installed === undefined ? undefined : authority?.extensions(installed.id)?.facts));
+  const reads = [installed?.reads ?? '', sets?.read.length ? `Facts: ${sets.read.join('; ')}.` : ''].filter(Boolean).join(' ');
+  const shares = [installed?.shares ?? '', sets?.shared.length ? `With all plugins, facts: ${sets.shared.join('; ')}.` : ''].filter(Boolean).join(' ');
   const worksWith = minimum ? (maximum ? `Omniview ${minimum} to ${maximum}` : `Omniview ${minimum} or newer`) : maximum ? `Omniview ${maximum} or older` : '';
   const facts: readonly Fact[] = [
     { label: 'Version', value: update === undefined ? version : <>{version} <span className={styles.update} role="img" aria-label={`Update available to ${update.version}`}>→ {update.version}</span></> },
     { label: 'Released', value: date },
     { label: 'Size', value: packageSize(release?.artifact_size ?? 0) },
     { label: 'Signature', value: signatureOf(installed) },
-    { label: 'Works with', value: worksWith },
+    // An installed package was judged by what it lists, or not: the registry's typed bounds are of a release on offer.
+    { label: 'Works with', value: installed === undefined || installed.builtin ? worksWith : installed.fits ? '✓ This Omniview' : installed.incompatible === undefined ? 'Not known' : '' },
     { label: 'Requires', value: installed?.requires.join(', ') ?? '' },
-    { label: 'Reads', value: installed?.reads ?? '' },
-    { label: 'Shares', value: installed?.shares ?? '' },
-    { label: 'Source', value: installed === undefined ? 'Registry' : sourceOf(installed) },
+    { label: 'Reads', value: reads },
+    { label: 'Shares', value: installed?.sharesTypes === undefined ? shares : <span tabIndex={0} data-ov-tip-target="" {...tip(installed.sharesTypes)}>{shares}</span> },
+    { label: 'Source', value: installed !== undefined ? sourceOf(installed) : published?.shared === true ? `Shared by ${published.publisher_name}` : 'Registry' },
     { label: 'Installed', value: dateLabel(installed?.installedAt ?? '') },
-    { label: 'Channel', value: channel },
-    { label: 'Provides', value: installed === undefined ? '' : [...new Set(installed.capabilities.map(capabilityWord))].join(', ') },
+    // Shared builds have no channels, and a prerelease is not a stable release.
+    { label: 'Channel', value: published?.shared === true ? '' : channel },
+    { label: 'Provides', value: installed === undefined ? '' : capabilityList(installed.capabilities) },
     { label: 'Website', value: installed?.website ?? pluginWebAddress(published?.url), mono: true },
   ];
 

@@ -62,10 +62,11 @@ process.exitCode = main(process.argv.slice(1), ${disableRelative ? '() => undefi
   };
 }
 
-test('production CLI rejects a seeded +15% median by package and subbenchmark even when benchstat is inconclusive', (t) => {
+test('production CLI rejects a seeded +15% median by package and subbenchmark', (t) => {
   const run = invocation(t, {
+    baseline: output({ host: ['100', '90', '101', '102', '80'] }),
     candidate: output({
-      host: ['230', '103.5', '115', '345', '92'], sibling: repeat('500'), sdk: repeat('3000'),
+      host: ['230', '103.5', '115', '345', '103'], sibling: repeat('500'), sdk: repeat('3000'),
     }),
   });
   const result = run();
@@ -133,6 +134,17 @@ test('different known CPU identities cannot be compared', (t) => {
   const result = invocation(t, { candidate })();
   assert.equal(result.status, 1, result.stderr);
   assert.match(result.stderr, /CPU identity mismatch: baseline CI CPU, candidate Different CPU/);
+});
+
+test('a row the baseline does not have yet is new and not compared, and the others still are', (t) => {
+  const result = invocation(t, { baseline: output({ host: [] }), candidate: output({ sdk: repeat('9000') }) })();
+  assert.equal(result.status, 1, result.stderr);
+  assert.ok(result.stdout.includes(`${HOST} ${LEAF}: new, no baseline to compare with`), result.stdout);
+  assert.ok(result.stderr.includes(`${SDK} ${LEAF}: median ns/op 4000 -> 9000`), result.stderr);
+  assert.ok(!result.stderr.includes(HOST), result.stderr);
+
+  const alone = invocation(t, { baseline: output({ host: [] }), candidate: baselineOutput })();
+  assert.equal(alone.status, 0, alone.stderr);
 });
 
 test('a required leaf missing from both logs still fails', (t) => {
@@ -239,18 +251,44 @@ test('a logs row whose samples overlap the baseline is not a regression, and nor
   assert.equal(result.status, 0, result.stderr);
 });
 
-test('a logs row slower than +10% still fails on the +10% rule when its samples overlap', (t) => {
-  const baseline = logsOutput({ logs: ['100', '104', '108', '112', '116'] });
-  const candidate = logsOutput({ logs: ['100', '120', '124', '112', '128'] });
-  const result = invocation(t, { baseline, candidate, required: logsRequired })();
-  assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stderr, /median ns\/op 108 -> 120 \(\+11\.11…%; limit \+10%\)/);
-});
-
 test('a run measured once for both snapshots has no regression to report on a logs row', (t) => {
   const same = logsOutput({ logs: ['103', '101', '109', '100', '107'] });
   const result = invocation(t, { baseline: same, candidate: same, required: logsRequired })();
   assert.equal(result.status, 0, result.stderr);
+});
+
+// The samples of the nightly run 52088400629, where six medians were more than 10% up: three of them by the spread of the
+// runner alone (benchstat: p=0.55, 0.15, 0.69), and one by the eleven actions that the Kubernetes plugin gained (p=0.008).
+test('a median above +10% fails only where the five samples are significantly apart', (t) => {
+  const SIGNALS = 'github.com/omniviewdev/plugin-sdk/pkg/signals';
+  const RESOURCE = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource';
+  const names = {
+    marshal: 'BenchmarkFrameProto/series-10000-grid/marshal',
+    projection: 'BenchmarkActionBaselineMCPProjection',
+    stream: 'BenchmarkInvokePrepared/TrackedStream',
+    fetch: 'BenchmarkActionBaselineCatalogAdmission/ColdFetch',
+  };
+  const night = (rows) => block(SIGNALS, samples(names.marshal, rows.marshal))
+    + block(RELAY, [...samples(names.projection, rows.projection), ...samples(MCP, repeat('2000000'))])
+    + block(RESOURCE, [...samples(names.stream, rows.stream), ...samples(names.fetch, rows.fetch)]);
+  const result = invocation(t, {
+    required: `${SIGNALS} ${names.marshal}\n${RELAY} ${names.projection}\n${RELAY} ${MCP}\n${RESOURCE} ${names.stream}\n${RESOURCE} ${names.fetch}\n`,
+    baseline: night({
+      marshal: ['12456', '11947', '12726', '11606', '12110'],
+      projection: ['2683327', '2696479', '2851260', '2781800', '2733742'],
+      stream: ['6434019', '9090782', '5558693', '8227425', '4023263'],
+      fetch: ['2588626', '2576765', '2647910', '2566007', '2637674'],
+    }),
+    candidate: night({
+      marshal: ['11597', '11684', '13535', '14463', '16301'],
+      projection: ['2742076', '2696853', '3194627', '3430026', '3422050'],
+      stream: ['13516730', '19384789', '10247763', '3594368', '3783959'],
+      fetch: ['2977430', '2957333', '2909408', '2922171', '2919844'],
+    }),
+  })();
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(result.stderr.trim(),
+    `Action benchmark budget: ${RESOURCE} ${names.fetch}: median ns/op 2588626 -> 2922171 (+12.88…%; limit +10%)`);
 });
 
 test('the comparison fails when benchstat drops a sample but exits zero', (t) => {

@@ -132,8 +132,8 @@ func TestTheCommittedProofVerifiedAccountIsTheClustersOwn(t *testing.T) {
 // No connection holds a key before it is connected, and one whose identity the cloud refused holds none after: the account of a profile is text.
 func TestTheCommittedProofConnectionsHoldNoAccountUnlessTheCloudVerifiedIt(t *testing.T) {
 	for _, connection := range readCommitted[[]capturedConnection](t, "cloud-connections.json") {
-		if len(connection.Keys) != 0 {
-			t.Errorf("%s: the plugin lists keys with a connection that is not connected", connection.ID)
+		if len(valuesOfKind(connection.Keys, link.KindAWSAccount)) != 0 {
+			t.Errorf("%s: the plugin lists an account with a connection that is not connected", connection.ID)
 		}
 	}
 	refused := readCommitted[capturedRefusal](t, "cloud-sts-refused.json")

@@ -1,7 +1,9 @@
 package fix
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"slices"
 	"time"
@@ -12,7 +14,8 @@ import (
 
 const (
 	// maxRuns is how many runs are remembered, and maxLivePerConnection how many of one connection can be under way.
-	// What a run holds is bounded: ids, a record id and the values of the params of its check.
+	// What a run holds is bounded, under 64 KiB: ids, a record id, a digest of the values of the params of its check, the
+	// params that undo it and a digest for each path of the preview.
 	maxRuns              = 256
 	maxLivePerConnection = 32
 )
@@ -47,7 +50,8 @@ func (s State) live() bool { return s == StateAsking || s == StateRunning || s =
 type bound struct {
 	check, checkVersion, bodyRevision, incarnation string
 	version                                        uint64
-	params                                         map[string]json.RawMessage
+	// params is a digest of the values of the check's params: the settings allow more of them than a run may hold.
+	params [sha256.Size]byte
 }
 
 func boundTo(judged checks.Judgement) bound {
@@ -57,33 +61,58 @@ func boundTo(judged checks.Judgement) bound {
 	}
 	return bound{
 		check: judged.Check, checkVersion: judged.CheckVersion, bodyRevision: judged.BodyRevision, incarnation: incarnation,
-		version: judged.Version, params: maps.Clone(judged.Params),
+		version: judged.Version, params: digestOf(judged.Params),
 	}
+}
+
+// digestOf tells one set of values of params from another.
+func digestOf(params map[string]json.RawMessage) [sha256.Size]byte {
+	digest := sha256.New()
+	for _, name := range slices.Sorted(maps.Keys(params)) {
+		// The lengths tell where each name and value ends.
+		fmt.Fprintf(digest, "%d:%d:%s%s", len(name), len(params[name]), name, params[name])
+	}
+	var out [sha256.Size]byte
+	digest.Sum(out[:0])
+	return out
 }
 
 type entry struct {
 	finding Finding
 	fixID   string
+	title   string
 	record  string
 	state   State
 	bound   bound
 	verify  time.Duration
-	// ended is when the run ended, deadline when it has had its time to clear, and finished when the entry was decided.
-	ended, deadline, finished time.Time
+	// started is when the run was asked for, ended when it ended, deadline when it has had its time to clear, and
+	// finished when the entry was decided.
+	started, ended, deadline, finished time.Time
 	// dirty says the finding is to be judged again, and again when, zero while nothing but a change asks.
 	dirty bool
 	again time.Time
 	// lost says the source was lost while the run was running: the finding stays held until the run ends, and what
 	// became of it is not proven.
 	lost bool
+	// unanswered says that no answer came to the write, which may still be made.
+	unanswered bool
+	// revision is what the write of the run was held to.
+	revision string
+	// stayed are the paths that a fix wrote and of which the preview of this rollback of it showed no change back.
+	stayed []string
+	// partial says that the preview of the fix was shortened: nothing shows that a rollback put all of it back.
+	partial bool
 	// undo is what undoes the fix, nil for one that cannot be undone, and of is the record of the fix that a rollback
 	// undoes, empty for a fix.
 	undo *undo
 	of   string
 }
 
-// undoable says a fix has ended and can be undone. A rollback is not undone.
-func (e *entry) undoable() bool { return e.undo != nil && !e.state.live() && e.of == "" }
+// undoable says a fix has ended and can be undone. A rollback is not undone, and nothing is written back to an object
+// that is gone.
+func (e *entry) undoable() bool {
+	return e.undo != nil && !e.state.live() && e.state != StateGone && e.of == ""
+}
 
 // ledger holds the runs, oldest first. It is in memory: a restart forgets them, with the findings. Coordinator.mu guards
 // it.
@@ -96,6 +125,18 @@ func (l ledger) live(f Finding) *entry {
 		return nil
 	}
 	return l[at]
+}
+
+// arrivesNote is what the question of an apply says where an earlier write of the finding got no answer.
+const arrivesNote = "An earlier write for this finding got no answer and may still arrive."
+
+// mayArrive says that a run of the finding of next got no answer to its write, and that the write may still be made: the
+// object still has the revision that it was held to. A finding that cleared, or a conflict that a newer write was
+// answered with, says nothing of that.
+func (l ledger) mayArrive(next *entry) bool {
+	return slices.ContainsFunc(l, func(e *entry) bool {
+		return e != next && e.finding == next.finding && e.unanswered && e.revision == next.revision
+	})
 }
 
 // reserve holds the finding for one run. No run that is remembered gives way yet: what is asked may be declined.

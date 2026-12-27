@@ -78,7 +78,9 @@ func TestActionProgressTrailingNewestPerRun(t *testing.T) {
 		if got.Revision != before.Revision+3 || !reflect.DeepEqual(got.Presentation, first.reports[2].Presentation) {
 			t.Fatalf("next progress window did not commit: %+v", got)
 		}
-		assertPublished(got)
+		if disk := readActionBaselineSnapshot(t, root); disk.Revision != got.Revision-1 {
+			t.Fatalf("progress in the same state was written at once: disk revision %d", disk.Revision)
+		}
 	})
 }
 

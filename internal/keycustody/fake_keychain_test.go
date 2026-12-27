@@ -2,6 +2,7 @@ package keycustody
 
 import (
 	"bytes"
+	"context"
 	"runtime"
 	"sync"
 )
@@ -97,7 +98,7 @@ func (f *fakeKeychain) lockRefusal(interactive bool) (int32, bool) {
 	return errSecUserCanceled, true
 }
 
-func (f *fakeKeychain) add(item keychainItem, secret []byte, interactive bool) int32 {
+func (f *fakeKeychain) add(_ context.Context, item keychainItem, secret []byte, interactive bool) int32 {
 	f.begin(callAdd, item, interactive, secret)
 	defer f.finish()
 	f.mu.Lock()
@@ -116,7 +117,7 @@ func (f *fakeKeychain) add(item keychainItem, secret []byte, interactive bool) i
 	return errSecSuccess
 }
 
-func (f *fakeKeychain) read(item keychainItem, buffer []byte, interactive bool) (int, int32) {
+func (f *fakeKeychain) read(_ context.Context, item keychainItem, buffer []byte, interactive bool) (int, int32) {
 	f.begin(callRead, item, interactive, buffer)
 	defer f.finish()
 	f.mu.Lock()
@@ -135,7 +136,7 @@ func (f *fakeKeychain) read(item keychainItem, buffer []byte, interactive bool) 
 	return len(secret), errSecSuccess
 }
 
-func (f *fakeKeychain) remove(item keychainItem, interactive bool) int32 {
+func (f *fakeKeychain) remove(_ context.Context, item keychainItem, interactive bool) int32 {
 	f.begin(callRemove, item, interactive, nil)
 	defer f.finish()
 	f.mu.Lock()

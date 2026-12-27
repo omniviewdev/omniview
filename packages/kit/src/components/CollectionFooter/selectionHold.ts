@@ -24,6 +24,11 @@ export function useSelectionHold(root: RefObject<HTMLElement | null>, holding: b
   };
 
   const onBlur = (event: FocusEvent<HTMLElement>) => {
+    // Focus that went into the menu a control of the selection opened is still the selection's: ending it takes the control and the menu away together.
+    if (event.target.getAttribute('aria-expanded') === 'true' && event.relatedTarget?.closest('[data-ov-menu-popup]') != null) {
+      return;
+    }
+
     if (event.relatedTarget !== null) {
       held.current = null;
       return;

@@ -286,6 +286,8 @@ describe('the stack with no room', () => {
           observed.set(element, { seen: '', changed: this.#changed });
         }
 
+        unobserve(): void { /* what is watched here is never taken back */ }
+
         disconnect(): void {
           for (const element of this.#mine) {
             observed.delete(element);

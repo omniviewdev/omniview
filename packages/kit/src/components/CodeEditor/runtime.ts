@@ -1,10 +1,13 @@
 import { editor, KeyCode, KeyMod, MarkerSeverity, type IDisposable } from 'monaco-editor/esm/vs/editor/editor.api.js';
 import type { VisualRef } from '../../shared/visualRef';
 import type { CodeEditorMarker, CodeEditorProps, CodeEditorSelection, DiffEditorProps, EditorCommand, EditorControls, EditorLanguage, EditorLanguageDefinition, EditorProblems, EditorScope, EditorSurface } from './editorState';
-import { attachSurface, languageOf } from './languages';
+import { languageOf } from './languages';
 import { diagnosticsOf, drawMarkers } from './markers';
 import type { ModelLease } from './models';
+import { followOuterScroll } from './outerScroll';
 import { initialFont, models, mountAppearance, sharedOptions } from './platform';
+import { attachSurface } from './surfaces';
+export { yieldKeys } from './yieldKeys';
 import { createPresentation, type SourcePresentation } from './presentation';
 
 export { waitForStyles } from './platform';
@@ -61,6 +64,38 @@ function bindRegionKeys(container: HTMLElement) {
   };
 }
 
+/** Escape, and Tab as the next key, leaves the editor, where Tab alone writes. The engine never sees that Tab, so the browser moves the focus by it. An Escape that closes a list or the search is for that. */
+function bindWayOut(container: HTMLElement) {
+  let leaving = false;
+  const stay = () => {
+    leaving = false;
+  };
+
+  const keydown = (event: KeyboardEvent) => {
+    if (event.key === 'Shift') {
+      return;
+    }
+
+    const plain = !event.altKey && !event.ctrlKey && !event.metaKey && !event.isComposing;
+    if (event.key === 'Tab' && plain && leaving) {
+      event.stopPropagation();
+    }
+
+    // A comparison is two editors, and each closes its own alone.
+    const own = event.target instanceof Element ? event.target.closest('.monaco-editor') : null;
+    leaving = event.key === 'Escape' && plain && !event.shiftKey && !own?.querySelector('.suggest-widget.visible, .parameter-hints-widget.visible, .find-widget.visible');
+  };
+
+  container.addEventListener('keydown', keydown, true);
+  container.addEventListener('pointerdown', stay, true);
+  container.addEventListener('focusout', stay);
+  return () => {
+    container.removeEventListener('keydown', keydown, true);
+    container.removeEventListener('pointerdown', stay, true);
+    container.removeEventListener('focusout', stay);
+  };
+}
+
 /** Writes a text that changed outside the view, and leaves the caret, each end of a selection and the first line in view on the line they were on. */
 function keepingPlace(widget: editor.ICodeEditor, model: editor.ITextModel, write: () => void) {
   const selections = widget.getSelections() ?? [];
@@ -111,14 +146,31 @@ const nameOf = (language: EditorLanguage | EditorLanguageDefinition): string => 
 const COMPLETING = { quickSuggestions: { other: 'on', comments: 'off', strings: 'off' }, acceptSuggestionOnEnter: 'smart' } as const;
 /** What the editor does without them: the kit's own, which opens the list only for the person who asks. */
 const QUIET = { quickSuggestions: sharedOptions.quickSuggestions, acceptSuggestionOnEnter: 'on' } as const;
+/** What `suggestions="chosen"` asks for. With no row marked, Enter and Tab are the editor's own. The plain text of YAML is a string to the engine. */
+const CHOSEN = { quickSuggestions: { other: 'on', comments: 'off', strings: 'on' }, acceptSuggestionOnEnter: 'on', suggest: { selectionMode: 'never' } } as const;
+const MARKED = { suggest: { selectionMode: 'always' } } as const;
+/** The keys that mark the first row of a list, the engine's command for each, and what each does where there is no list. The engine tells the systems apart by the same word. */
+const listKeysOf = (mac: boolean): ReadonlyArray<readonly [keys: number, mark: string, move: string | undefined]> => [
+  [KeyCode.DownArrow, 'selectNextSuggestion', 'cursorDown'],
+  [KeyCode.UpArrow, 'selectPrevSuggestion', 'cursorUp'],
+  [KeyCode.PageDown, 'selectNextPageSuggestion', 'cursorPageDown'],
+  [KeyCode.PageUp, 'selectPrevPageSuggestion', 'cursorPageUp'],
+  [KeyMod.CtrlCmd | KeyCode.DownArrow, 'selectNextSuggestion', mac ? 'cursorBottom' : 'scrollLineDown'],
+  [KeyMod.CtrlCmd | KeyCode.UpArrow, 'selectPrevSuggestion', mac ? 'cursorTop' : 'scrollLineUp'],
+  [KeyMod.CtrlCmd | KeyCode.PageDown, 'selectNextPageSuggestion', mac ? 'scrollPageDown' : undefined],
+  [KeyMod.CtrlCmd | KeyCode.PageUp, 'selectPrevPageSuggestion', mac ? 'scrollPageUp' : undefined],
+  ...(mac ? [[KeyMod.WinCtrl | KeyCode.KeyN, 'selectNextSuggestion', 'cursorDown'], [KeyMod.WinCtrl | KeyCode.KeyP, 'selectPrevSuggestion', 'cursorUp']] as const : []),
+];
 
 /** `glyph` draws the glyph of a completion that has one, as a node (none: the row keeps the icon of its kind). */
 export function createSource(container: HTMLElement, scope: EditorScope, onControls: ControlsListener, glyph: (ref: VisualRef) => ChildNode | undefined = () => undefined): EditorSurface<CodeEditorProps> {
   const widget = editor.create(container, { ...sharedOptions, ...initialFont(), model: null });
+  const stopFollowing = followOuterScroll(container, widget);
   const disposeAppearance = mountAppearance((font) => {
     widget.updateOptions(font); 
   });
   const disposeKeys = bindRegionKeys(container);
+  const disposeWayOut = bindWayOut(container);
   let input: CodeEditorProps | undefined;
   let active = false;
   let lease: ModelLease | undefined;
@@ -126,6 +178,7 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
   let markers: IDisposable | undefined;
   let escape: IDisposable | undefined;
   let runKey: IDisposable | undefined;
+  let listKeys: readonly IDisposable[] = [];
   /** The markers the caller supplied that are drawn now, by identity: a user edit clears them, and the caller's next array is drawn in their place. */
   let drawn: readonly CodeEditorMarker[] | undefined;
   let wrapping = false;
@@ -140,7 +193,7 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
   let edited = false;
   let openingText = '';
   let disposed = false;
-  let completes = false;
+  let suggesting: typeof CHOSEN | typeof COMPLETING | typeof QUIET = QUIET;
   let detachSurface: (() => void) | undefined;
 
   function run(command: EditorCommand) {
@@ -159,6 +212,11 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
     }
   }
 
+  /** Opens the list with no row marked. */
+  function openList() {
+    widget.trigger('ov-editor', 'editor.action.triggerSuggest', { auto: true });
+  }
+
   function publish() {
     onControls({ run, wrapping, hasChanges: false, composing, problems, hasAnnotations });
   }
@@ -167,7 +225,7 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
     const current = lease;
     if (current && value !== current.text()) {
       keepingPlace(widget, current.model, () => {
-        current.sync(value, !input?.readOnly);
+        current.sync(value, input?.readOnly !== true && input?.undoRestarts !== true);
       });
     }
   }
@@ -355,9 +413,31 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
         }) : undefined;
       }
 
-      if ((next.completion !== undefined) !== completes) {
-        completes = next.completion !== undefined;
-        widget.updateOptions(completes ? COMPLETING : QUIET);
+      const wanted = next.suggestions === 'chosen' ? CHOSEN : next.completion ? COMPLETING : QUIET;
+      if (wanted !== suggesting) {
+        widget.updateOptions(suggesting === CHOSEN ? { ...wanted, ...MARKED } : wanted);
+        suggesting = wanted;
+        // The engine marks the first row of a list that is asked for by its own command, whatever its options say.
+        listKeys.forEach((key) => {
+          key.dispose();
+        });
+        listKeys = wanted === CHOSEN ? [widget.addAction({
+          id: 'ov-editor-suggest', label: 'Trigger Suggest',
+          keybindings: [KeyMod.CtrlCmd | KeyCode.Space, KeyMod.WinCtrl | KeyCode.Space, KeyMod.CtrlCmd | KeyCode.KeyI, KeyMod.Alt | KeyCode.Escape],
+          // While the list is open with no row marked the engine has another command on these keys, which marks the first.
+          precondition: 'editorTextFocus && !editorReadonly && !suggestWidgetHasFocusedSuggestion',
+          run: openList,
+        }), ...listKeysOf(navigator.userAgent.includes('Macintosh')).map(([keys, mark, move]) => widget.addAction({
+          id: `ov-editor-list-${keys}`, label: mark, keybindings: [keys],
+          precondition: 'editorTextFocus && suggestWidgetVisible && !suggestWidgetHasFocusedSuggestion',
+          // The engine takes these keys some frames before it shows the list, and Enter would then write a row that nobody saw.
+          run: () => {
+            const command = container.querySelector('.suggest-widget.visible') ? mark : move;
+            if (command) {
+              widget.trigger('ov-editor', command, {});
+            }
+          },
+        }))] : [];
       }
 
       if (nextDiagnostics !== previousDiagnostics) {
@@ -380,6 +460,7 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
         lease = current;
         detachSurface = attachSurface(current.model, {
           completion: () => input?.completion,
+          chosen: () => suggesting === CHOSEN,
           get hover() {
             return input?.hover;
           },
@@ -421,7 +502,7 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
       if (next.value !== previous?.value || next.uri !== previous?.uri) {
         waiting = undefined;
         if (fresh) {
-          lease.sync(next.value, !next.readOnly);
+          lease.sync(next.value, next.readOnly !== true && next.undoRestarts !== true);
         } else if (composing) {
           waiting = next.value;
         } else {
@@ -488,12 +569,17 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
       container.removeEventListener('focus', enter);
       escape?.dispose();
       runKey?.dispose();
+      listKeys.forEach((key) => {
+        key.dispose();
+      });
       markers?.dispose();
       start.dispose();
       end.dispose();
       moved.dispose();
       disposeKeys();
+      disposeWayOut();
       disposeAppearance();
+      stopFollowing();
       detach();
       widget.dispose();
     },
@@ -524,10 +610,16 @@ export function createDiff(container: HTMLElement, scope: EditorScope, onControl
   });
   const originalEditor = widget.getOriginalEditor();
   const modifiedEditor = widget.getModifiedEditor();
+  // A hover or a "read-only" message can stand over a comparison, in either side.
+  const stopFollowing = followOuterScroll(container, { render: (forceRedraw) => {
+    originalEditor.render(forceRedraw);
+    modifiedEditor.render(forceRedraw);
+  } });
   const disposeAppearance = mountAppearance((font) => {
     widget.updateOptions(font); 
   });
   const disposeKeys = bindRegionKeys(container);
+  const disposeWayOut = bindWayOut(container);
   let input: DiffEditorProps | undefined;
   let original: ModelLease | undefined;
   let modified: ModelLease | undefined;
@@ -539,6 +631,8 @@ export function createDiff(container: HTMLElement, scope: EditorScope, onControl
   let hasChanges = false;
   let disposed = false;
   let composing = false;
+  /** A comparison that is opened anew is scrolled to its first change, once it is computed. */
+  let reveal = false;
 
   function toggleLayout() {
     if (disposed || !active || input?.layout !== undefined) {
@@ -600,6 +694,13 @@ export function createDiff(container: HTMLElement, scope: EditorScope, onControl
     if (next !== hasChanges) {
       hasChanges = next;
       publish();
+    }
+
+    if (reveal && widget.getLineChanges()) {
+      reveal = false;
+      if (next) {
+        widget.revealFirstDiff();
+      }
     }
   });
 
@@ -708,6 +809,10 @@ export function createDiff(container: HTMLElement, scope: EditorScope, onControl
       if (restored) {
         widget.restoreViewState(restored.view);
       }
+
+      if (modelChanged) {
+        reveal = !restored;
+      }
     },
     dispose() {
       const view = widget.saveViewState();
@@ -720,9 +825,11 @@ export function createDiff(container: HTMLElement, scope: EditorScope, onControl
       end.dispose();
       diffChanges.dispose();
       disposeKeys();
+      disposeWayOut();
       originalLabel.dispose();
       modifiedLabel.dispose();
       disposeAppearance();
+      stopFollowing();
       releaseModels();
       widget.dispose();
     },

@@ -23,7 +23,7 @@
     "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "paths": { "@omniviewdev/kit": ["./src/index.ts"] }
+    "paths": { "@omniviewdev/kit": ["./src/index.ts"], "@omniviewdev/kit/cells": ["./src/cells/index.ts"] }
   },
   "include": ["src", "tokens", "scripts", "vite.config.ts", "vite.editor.config.ts"]
 }

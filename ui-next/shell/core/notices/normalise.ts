@@ -1,6 +1,6 @@
 import { isObject } from '../tabs/json';
 import { normaliseRoute } from '../tabs/route';
-import { line } from './text';
+import { line, name } from './text';
 import { LIMITS, SEVERITIES, type Field, type Initiator, type Origin, type Severity, type Target, type TargetInput } from './types';
 
 // What producers hand over, as the one shape the model holds (the mock's `normFields`, `normTarget`, `normSource`; shell-notify.js:148-150). Every function is total: anything a plugin writes
@@ -32,7 +32,7 @@ export function normFields(list: unknown): readonly Field[] {
 /** The produced or affected object: a label alone, or `{ label, kind, route, removed }`. Without a label there is no target. */
 export function normTarget(input: TargetInput | undefined): Target | undefined {
   if (typeof input === 'string') {
-    const label = line(input, 60);
+    const label = name(input, 60);
     return label === '' ? undefined : Object.freeze({ label, kind: '', route: undefined, removed: false });
   }
 
@@ -40,7 +40,7 @@ export function normTarget(input: TargetInput | undefined): Target | undefined {
     return undefined;
   }
 
-  const label = line(input.label, 60);
+  const label = name(input.label, 60);
   if (label === '') {
     return undefined;
   }

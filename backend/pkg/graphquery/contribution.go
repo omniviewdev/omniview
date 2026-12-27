@@ -82,7 +82,7 @@ type AskAnswer struct {
 
 // Contribution is the answer to a [ContributionRequest], one entry for each ask, in the order of the request.
 type Contribution struct {
-	// Unrecorded says that nothing can be said of the subject: nothing of it is recorded or listed, or the person records no resource history and nothing declared links it. No ask is then known to
+	// Unrecorded says that nothing can be said of the subject: nothing of it is recorded or listed, or no resource history is recorded (the person's choice, or a build that has none) and nothing declared links it. No ask is then known to
 	// be linked.
 	Unrecorded bool        `json:"unrecorded,omitempty"`
 	Asks       []AskAnswer `json:"asks"`
@@ -217,7 +217,8 @@ func (h *Hub) lendings(ctx context.Context, contributor invocation.Principal, se
 
 // lends says whether a resource is of a type that is lent, in the connection that lends. It is one more way to a far end than the rule of the contributor's UI, for a linked row and its handle
 // ([Hub.OpenPageHandle]) alone: a view's own reads are still held to its own plugin by the policy's Permits, the page's admission (`PluginGraphService.admitPage`), the window's refusal of
-// another plugin's name (`namesAnother`) and `useBinding`'s opened handle.
+// another plugin's name (`namesAnother`) and `useBinding`'s opened handle. A view reads a lent type by one more way of its own: a binding that names `of`, which the data plane asks
+// [access.Policy.MayRead] about before it opens a view and before it tells one (`resource.lentRead`).
 func lends(lent map[string]access.Lending, page access.Key, far links.Resource) bool {
 	return far.Plugin == page.Plugin && far.Connection == page.Connection && lent[far.Type].State == access.Lent
 }
@@ -652,7 +653,7 @@ func (h *Hub) ownTypesOf(ends *farEnds, kinds []string) ownTypes {
 		out.catalog[state.Type] = true
 	}
 	for _, one := range out.bearing {
-		for _, typ := range one.Types {
+		for _, typ := range slices.Concat(one.Types, one.LeftOut) {
 			out.catalog[typ] = true
 		}
 	}

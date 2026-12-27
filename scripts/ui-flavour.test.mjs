@@ -204,6 +204,16 @@ describe('UI Next production bundle', () => {
   });
 
   // Sharing the runtime's whole barrel instead of the curated entry would pull in the old UI.
+  // The window says who reads (`ExtensionView`), `lent.ts` puts its selection there, and `useBinding` asks both, through `lentReader.ts`: with a second copy of it every lent read is refused.
+  test('the build holds one copy of the runtime\'s view data, so the window and a lent binding share who reads', () => {
+    const modules = bundle.chunks.flatMap(chunk => chunk.modules);
+    for (const name of ['lentReader', 'lent', 'useBinding']) {
+      const copies = modules.filter(id => new RegExp(`runtime/(src|dist)/viewdata/${name}\\.`).test(id));
+      assert.deepEqual(copies.map(id => id.slice(id.indexOf('/packages/'))), [`/packages/omniviewdev-runtime/src/viewdata/${name}.ts`], name);
+    }
+    assert.deepEqual(modules.filter(id => /(omniviewdev-runtime|@omniviewdev\/runtime)\/dist\//.test(id)), [], 'no built copy of the runtime, which would hold a second one of each');
+  });
+
   test('the next build holds no module of the previous UI libraries, with the runtime shared through its curated entry', () => {
     const modules = bundle.chunks.flatMap(chunk => chunk.modules);
     assert.ok(modules.some(id => id.endsWith('/packages/omniviewdev-runtime/src/ui/v2.ts')), 'the curated runtime entry is in the build (the shared list serves it)');
@@ -319,9 +329,9 @@ test('the consent graph rejects a live worker instead of dropping its script', a
 });
 
 // The host holds no plugin's code (decision A13): what the Pods list of the Kubernetes plugin is made of is in the plugin's own bundle and in no file of the host's.
-// The six markers are words a minifier keeps: its STATUS words, the test id of its cells, its resource type, the words of its first state and its oracle's name.
+// The markers are words a minifier keeps: its STATUS words, the test id of its cells, its resource type and its oracle's name. What the host says itself ("No connections") is none.
 // N19c's proof read them in the `dist/` of a host built with the scaffolding taken out; they stay a guard now that it is gone.
-const PODS_MARKERS = ['CrashLoopBackOff', 'ImagePullBackOff', 'pod-name', 'k8s:/pods', 'No connections', 'kubectl'];
+const PODS_MARKERS = ['CrashLoopBackOff', 'ImagePullBackOff', 'pod-name', 'k8s:/pods', 'kubectl'];
 const podsMarkersIn = content => PODS_MARKERS.filter(word => content.includes(word));
 
 test('the guard for the Pods code can fail: it names every marker it finds', () => {

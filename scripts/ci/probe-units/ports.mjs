@@ -17,50 +17,50 @@
 export const units = [
   {
     id: 'ports-a',
-    name: 'Probe that the Ports tool is the mock\'s table: its columns and where they stand with names and without, header, rows, paddings, mapping, buttons and footer, and the words, glyphs, second line and names of a row',
+    name: 'Probe what a row of the Ports tool says of its forward: the words, the glyph of its state, the second line, the connection\'s name and a name that is long',
     script: 'ui-next/shell/probes/ports-a-probe.mjs',
     env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/ports-a-probe.json' },
-    seconds: 16,
+    seconds: 70,
   },
   {
     id: 'ports-b',
     name: 'Probe that the buttons of a row are real, named and tipped, say why they cannot be used, call the host once for a press, and that the row menu opens by the pointer and the keyboard and gives the keyboard back',
     script: 'ui-next/shell/probes/ports-b-probe.mjs',
     env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/ports-b-probe.json' },
-    seconds: 50,
+    seconds: 85,
   },
   {
     id: 'ports-c',
     name: 'Probe that a row\'s buttons are one Tab stop with the arrows inside, that the keyboard is not lost when its row goes, what the empty, loading and failed states say and offer, and the footer\'s words',
     script: 'ui-next/shell/probes/ports-c-probe.mjs',
     env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/ports-c-probe.json' },
-    seconds: 19,
+    seconds: 90,
   },
   {
     id: 'ports-d',
     name: 'Probe what the Ports tool costs: nothing at rest, nothing while it is not shown, and a commit or two a frame for a flood of 500 events',
     script: 'ui-next/shell/probes/ports-d-probe.mjs',
     env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/ports-d-probe.json' },
-    seconds: 36,
+    seconds: 160,
   },
   {
     id: 'ports-e',
     name: 'Probe that axe finds nothing in the Ports tool (its table, its loading, failed and empty states and its row menu), and what Open in browser and Copy do for each way a producer states where a forward listens',
     script: 'ui-next/shell/probes/ports-e-probe.mjs',
     env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/ports-e-probe.json' },
-    seconds: 37,
+    seconds: 90,
   },
 
   // The faults of the Ports probe, each in Chromium at both viewports, in six units by the sections they belong to (each is a process for each control, which runs its section alone): the table's geometry and what a row says (the first); the buttons of a row
   // (the second); the row menu (the third); the keyboard and the empty, loading and failed states (the fourth); what the tool costs (the fifth); axe, and what Open in browser and Copy do for each way a producer states where a forward listens (the sixth).
   {
     id: 'ports-controls-a',
-    name: 'Probe that the Ports probe sees a table that is not the mock\'s: columns that change places or stand where the mock\'s do not (with names and without), a header, a row, a padding and a gap that are not its numbers, a mapping that is not in the code face, a count that is wrong, and a row that says the wrong thing',
+    name: 'Probe that the Ports probe sees a row that says the wrong thing',
     script: 'ui-next/shell/probes/ports-a-probe.mjs',
     env: { FONT_DELAY_MS: '40' },
-    controls: ['columns-swapped', 'header-tall', 'row-tall', 'padding-mapping', 'mapping-face', 'actions-gap', 'footer-count', 'word-edited', 'icon-swapped', 'reason-text', 'reason-muted', 'names-ids', 'long-wraps', 'layout-mapping-wide', 'layout-status-wide', 'names-fitted', 'names-greedy', 'long-uncapped'],
+    controls: ['word-edited', 'icon-swapped', 'reason-text', 'reason-muted', 'names-ids', 'long-wraps'],
     plants: 'page',
-    seconds: 62,
+    seconds: 90,
   },
   {
     id: 'ports-controls-b',
@@ -69,7 +69,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['button-nameless', 'glyph-wrong', 'disabled-native', 'udp-open', 'open-twice', 'open-wrong', 'copy-twice', 'announce-twice', 'close-twice', 'close-other', 'confirm-stale'],
     plants: 'page',
-    seconds: 189,
+    seconds: 220,
   },
   {
     id: 'ports-controls-menu',
@@ -78,7 +78,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['menu-item-missing', 'trigger-keys-lost', 'escape-blurs'],
     plants: 'page',
-    seconds: 36,
+    seconds: 90,
   },
   {
     id: 'ports-controls-c',
@@ -87,7 +87,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['tabstop-extra', 'arrows-swallowed', 'focus-dropped', 'forward-button', 'loading-count', 'retry-twice', 'hint-size', 'footer-singular', 'footer-suffix-stuck', 'section-timeout', 'hosts-guessed', 'exposed-copy-label', 'exposed-line-dropped'],
     plants: 'page',
-    seconds: 56,
+    seconds: 135,
   },
   {
     id: 'ports-controls-d',
@@ -96,7 +96,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['idle-timer', 'idle-commits', 'hidden-leak', 'names-leak', 'list-eager', 'flood-sync', 'idle-uncounted', 'flood-uncounted', 'hidden-stale', 'reconnect-ignored', 'wake-leak'],
     plants: 'page',
-    seconds: 93,
+    seconds: 265,
   },
   {
     id: 'ports-controls-e',
@@ -105,6 +105,6 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['axe-table', 'axe-states', 'axe-menu', 'axe-unstaged', 'reach-unstated', 'endpoint-guessed', 'exposed-copy-address'],
     plants: 'page',
-    seconds: 63,
+    seconds: 125,
   },
 ];

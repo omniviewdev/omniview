@@ -11,7 +11,8 @@ import { openState, stateTrigger } from './filter-picker.mjs';
 import { compareLanding, LANDING_TAB, LANDING_TABLE, listedProblems, readLanding } from './landing.mjs';
 import { busyPod, busyRate, busyReplayed, compareEnded, compareLogs, compareRate, compareRepress, compareTabName, expectedLogs, LOGS_BUSY, LOGS_JOB, LOGS_RUNNING, readStrip, READY_SECONDS, TELLING_SAMPLES, waitProcessMs, withOwnedPod } from './logs.mjs';
 import { diffNames, fixtureGaps, ParityError, parseKubectlTable } from './oracle.mjs';
-import { compareOverview, expectedOverview, frameProblems, isSettled, loadingFrames, readOverview, shortVersion } from './overview.mjs';
+import { compareAttention, compareOverview, expectedOverview, frameProblems, isSettled, loadingFrames, readOverview, shortVersion } from './overview.mjs';
+import { compareProblems, LONGEST_WAIT_MS, readProblemsDom } from './problems.mjs';
 import { compareSorted, deploymentsByAge, directionOf, opposite, podsByRestarts, sortCanBeTold } from './sort.mjs';
 import { APISERVICE, AVAILABLE_JSONPATH, compareAvailability, compareFacts, refusedRequests } from './unavailable.mjs';
 
@@ -125,7 +126,7 @@ export async function openWindow(browser, baseURL, options = {}) {
 }
 
 // From the empty window to the page of a connection, as a person goes: the plugin's row in the list of plugins that can be opened, and, when that opened the plugin's landing (plugin #289: a page of the plugin that belongs to no connection, so it has no scope lane: a table
-// of its connections beside the plugin's own sidebar, the navigator of its connections (plugin #292), landing.mjs), the connection of the context kubectl calls current, pressed there, in the table (the navigator lists the connection too, as a leaf, and a leaf is no button): the host starts it and opens its Overview in a NEW tab, where the tree of the resources is. It is the same in every mode of the check: a plugin installed
+// of its connections beside the plugin's own sidebar, the navigator of its connections (plugin #292), landing.mjs), the connection of the context kubectl calls current, pressed there, in the table (the navigator lists the connection too, as a leaf, and a leaf is no button): the host starts it and turns the tab into its Overview, where the tree of the resources is. It is the same in every mode of the check: a plugin installed
 // without its bundle is in the list too ("Did not load") and its row opens the page that names the failure, which is not the landing and is left as it is, and a host without the plugin has no row, so the window stays at its own list of plugins (the
 // page the check reads and finds wanting). Returns whether there was a row to press.
 export async function openConnection(page, kubeconfig) {
@@ -169,10 +170,13 @@ export async function openPluginPage(page) {
   }
 }
 
+// The sidebar has a pane named as the landing's table is, so the table is the one inside the plugin's page.
+const landingTable = (page) => page.getByRole('region', { name: LANDING_TAB, exact: true }).getByRole('region', { name: LANDING_TABLE, exact: true });
+
 // The plugin's landing, once its row is pressed: the table of its connections is drawn (a region named for it, landing.mjs), where the plugin's row opened another page, the host's own page of a plugin that did not load (an alert, "Couldn't load Kubernetes": what
 // a plugin installed without its bundle opens). Whichever is drawn first settles it; a page that draws neither within `timeoutMs` is not the landing. Returns whether the landing is on screen.
 export async function landingIsUp(page, timeoutMs = 20_000) {
-  const table = page.getByRole('region', { name: LANDING_TABLE, exact: true });
+  const table = landingTable(page);
   const failure = page.getByRole('alert').filter({ hasText: /Couldn't load/ });
   try {
     await table.or(failure).first().waitFor({ timeout: timeoutMs });
@@ -183,12 +187,12 @@ export async function landingIsUp(page, timeoutMs = 20_000) {
   return table.isVisible();
 }
 
-// The landing's table as the page draws it (`readLanding` of landing.mjs makes the model): the headers, and for each row the name of the connection (the button that opens it) and the text of each cell. `null` when no such table is on screen: a page the
+// The landing's table as the page draws it (`readLanding` of landing.mjs makes the model): the headers, and for each row the name of the connection (the link that opens it) and the text of each cell. `null` when no such table is on screen: a page the
 // keep-alive holds hidden is not read, and the landing is hidden while the Overview it opened is on screen.
 export async function readLandingDom(page) {
   return page.evaluate((label) => {
     const norm = (text) => (text ?? '').replace(/\s+/g, ' ').trim();
-    const region = [...document.querySelectorAll('[role=region]')].find((candidate) => candidate.getAttribute('aria-label') === label && candidate.getClientRects().length > 0);
+    const region = [...document.querySelectorAll('[role=region]')].find((candidate) => candidate.getAttribute('aria-label') === label && candidate.getClientRects().length > 0 && candidate.querySelector('table') !== null);
     const table = region?.querySelector('table') ?? null;
     if (table === null) {
       return null;
@@ -196,17 +200,16 @@ export async function readLandingDom(page) {
 
     return {
       heads: [...table.querySelectorAll('thead th')].map((cell) => norm(cell.textContent)),
-      rows: [...table.querySelectorAll('tbody tr')].map((row) => ({ name: norm(row.querySelector('button')?.textContent), cells: [...row.querySelectorAll('td')].map((cell) => norm(cell.textContent)) })),
+      rows: [...table.querySelectorAll('tbody tr')].map((row) => ({ name: norm(row.querySelector('td a')?.textContent), cells: [...row.querySelectorAll('td')].map((cell) => norm(cell.textContent)) })),
     };
   }, LANDING_TABLE);
 }
 
-// A press on the connection's name in the landing's table: the name is a button that opens the connection (`connections.open` of the host, which starts the connection first when it is not connected and then opens its Overview in a NEW tab, the landing
-// staying where it is). The press is scoped to the table: the landing's navigator lists the connection too, as a leaf, which a text of the name finds as well (a role of button finds the table's alone, and the scope says it). A table that does not list the connection fails the check here, naming what it lists (landing.mjs, the `listed` rule): ParityError('LANDING_MISMATCH').
+// A press on the connection's name in the landing's table: the name is a link whose plain press opens the connection (`connections.open` of the host, which starts the connection first when it is not connected and then turns the tab into its Overview). The press is scoped to the table: the landing's navigator lists the connection too, as a leaf, which a text of the name finds as well. A table that does not list the connection fails the check here, naming what it lists (landing.mjs, the `listed` rule): ParityError('LANDING_MISMATCH').
 export async function openFromLanding(page, context, timeoutMs = 20_000) {
-  const button = page.getByRole('region', { name: LANDING_TABLE, exact: true }).getByRole('button', { name: context, exact: true });
+  const link = landingTable(page).getByRole('link', { name: context, exact: true });
   try {
-    await button.click({ timeout: timeoutMs });
+    await link.click({ timeout: timeoutMs });
   } catch (error) {
     const problems = listedProblems(readLanding(await readLandingDom(page)), context);
     if (problems.length === 0) {
@@ -217,11 +220,11 @@ export async function openFromLanding(page, context, timeoutMs = 20_000) {
   }
 }
 
-// The landing, read again once the connection has been opened from it, which is the one assertion about it (landing.mjs): its tab is still in the strip and a person goes back to it by pressing the tab. The host started the connection, so the row of the context
+// The landing, read again once the connection has been opened from it, which is the one assertion about it (landing.mjs): a person goes back to it with the tab's Back. The host started the connection, so the row of the context
 // kubectl calls current says Connected, and its Kubernetes column the version `kubectl version` reports for the server. The version comes through the plugin's facts, which can be a moment behind the state, so the page is read until it agrees or `timeoutMs`
 // has passed. Throws ParityError('LANDING_MISMATCH') with the last problems; returns the row.
 async function readOpenedLanding(page, { context, version, timeoutMs }) {
-  await page.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab', { name: LANDING_TAB, exact: true }).click({ timeout: timeoutMs });
+  await page.getByRole('button', { name: 'Back', exact: true }).click({ timeout: timeoutMs });
   const deadline = Date.now() + timeoutMs;
   let read;
   let problems;
@@ -402,7 +405,7 @@ async function oracleFacts(kubeconfig) {
 async function oracleOverview(kubeconfig) {
   const [pods, workloads, cluster] = await Promise.all([
     oracleRows(kubeconfig),
-    kubectl(kubeconfig, ['get', 'deployments,statefulsets,daemonsets,jobs,cronjobs,persistentvolumeclaims', '-A', '-o', 'json']),
+    kubectl(kubeconfig, ['get', 'deployments,statefulsets,daemonsets,jobs,cronjobs', '-A', '-o', 'json']),
     kubectl(kubeconfig, ['get', 'nodes,namespaces', '-o', 'json']),
   ]);
   return { pods, objects: [...JSON.parse(workloads).items, ...JSON.parse(cluster).items] };
@@ -417,11 +420,62 @@ async function connectionIdentity({ baseURL, kubeconfig }) {
   }
 }
 
-// The Overview a press on the connection in the plugin's landing opens says what kubectl says (overview.mjs): the window opened as the native app opens it, the plugin pressed and then its connection, two tabs, the landing and the Overview, which is on screen, one heading that is
-// the connection's NAME (never its ID), the sidebar's Overview entry current, Needs attention naming what fails (the count of the section and of its rows, and every name a row shows, held to kubectl's failing objects), the Workloads table's Totals and
-// Failing counts and the Cluster rows equal to kubectl's, and no fake zero while it loads: the page is sampled from the press until it has settled, and every frame is held to the rules of a page that has not finished
+// What the Problems tool and the Overview's Needs attention say of the cluster (C6): `expected`, the faults written in problems.mjs, each once, and nothing else; none on a new cluster. With faults expected the cluster must hold the fixture,
+// and it is read only once the longest wait of the checks has passed since its Pods were made, so that a fault too many has had its time to show. Both are read twice, a moment apart, and both readings have to agree with the list.
+// Throws ParityError('FIXTURE_MISSING') as the Overview check does, and ParityError('PROBLEMS_MISMATCH') with what `compareProblems` and `compareAttention` found.
+export async function checkProblems({ browser, baseURL, kubeconfig, expected, timeoutMs = 90_000 }) {
+  if (expected.length > 0) {
+    const gaps = fixtureGaps((await oracleRows(kubeconfig)).map((row) => row.name));
+    if (gaps.length > 0) {
+      throw new ParityError('FIXTURE_MISSING', `the cluster lacks the fixture: ${gaps.join('; ')}`, { gaps });
+    }
+
+    const made = Date.parse((await kubectl(kubeconfig, ['get', 'pod', 'unschedulable', '-n', 'checkout', '-o', 'jsonpath={.metadata.creationTimestamp}'])).trim());
+    await new Promise((resolve) => setTimeout(resolve, Math.max(0, made + LONGEST_WAIT_MS - Date.now())));
+  }
+
+  const page = await openWindow(browser, baseURL);
+  try {
+    await openConnection(page, kubeconfig);
+    const tools = page.getByRole('tablist', { name: 'Panel tools' });
+    if (!(await tools.isVisible())) {
+      await page.getByRole('button', { name: 'Panel', exact: true }).click();
+    }
+
+    await tools.locator('[data-tab-id="problems"]').click();
+    // The recorder only arms on a click, and none follows: it gives the reading of the Overview.
+    await page.evaluate(installOverviewRecorder, OVERVIEW_SAMPLE_MS);
+    const look = async () => {
+      const read = await page.evaluate(readProblemsDom);
+      const overview = readOverview(await page.evaluate(() => window.__overview.read()));
+      return { read, overview, problems: read === null ? ['problems: the tool is not drawn'] : [...compareProblems(read, expected), ...compareAttention(overview.attention, expected)] };
+    };
+    const deadline = Date.now() + timeoutMs;
+    let agreed = 0;
+    let result;
+    while (agreed < 2) {
+      result = await look();
+      agreed = result.problems.length === 0 ? agreed + 1 : 0;
+      if (agreed === 0 && Date.now() >= deadline) {
+        throw new ParityError('PROBLEMS_MISMATCH', result.problems.join('; '), result);
+      }
+
+      if (agreed < 2) {
+        await page.waitForTimeout(5_000);
+      }
+    }
+
+    return result;
+  } finally {
+    await page.close();
+  }
+}
+
+// The Overview a press on the connection in the plugin's landing opens says what kubectl says (overview.mjs): the window opened as the native app opens it, the plugin pressed and then its connection, one tab, the Overview, one heading that is
+// the connection's NAME (never its ID), the sidebar's Overview entry current, the Workloads table's Totals and
+// Failing counts and the Cluster rows equal to kubectl's (Needs attention is what the checks find, some of it only after minutes: `checkProblems`), and no fake zero while it loads: the page is sampled from the press until it has settled, and every frame is held to the rules of a page that has not finished
 // (a row that says Loading shows no None failing, a Cluster row that says Loading shows no number). kubectl is read before and after every reading of the
-// page, and a reading whose cluster moved is read again (the fixture's crash-looping Pod flips between words). Once the Overview agrees, the landing is read again from its tab, which is the one assertion about it (landing.mjs): the connection of the current context is listed,
+// page, and a reading whose cluster moved is read again (the fixture's crash-looping Pod flips between words). Once the Overview agrees, the landing is read again after Back, which is the one assertion about it (landing.mjs): the connection of the current context is listed,
 // Connected, with the version `kubectl version` reports for the server.
 // Throws ParityError('FIXTURE_MISSING') when the cluster is empty of the fixture (an Overview of an empty cluster agrees with kubectl too: the check must stop there), ParityError('OVERVIEW_MISMATCH') when the settled page does not
 // agree before the deadline (the page of a host without the plugin, and of a plugin without its bundle, are none of them an Overview), ParityError('OVERVIEW_LOADING') when a frame broke a rule of a page that is loading, and ParityError('LANDING_MISMATCH')
@@ -453,10 +507,9 @@ export async function checkOverview({ browser, baseURL, kubeconfig, timeoutMs = 
     const readDom = () => page.evaluate(() => window.__overview.read());
     // One comparison: kubectl, the page, kubectl again. A reading whose cluster moved in between says so and is read again.
     const compared = async () => {
-      const now = Date.now();
-      const before = expectedOverview({ ...(await oracleOverview(kubeconfig)), ...facts, now });
+      const before = expectedOverview({ ...(await oracleOverview(kubeconfig)), ...facts });
       const reading = readOverview(await readDom());
-      const after = expectedOverview({ ...(await oracleOverview(kubeconfig)), ...facts, now });
+      const after = expectedOverview({ ...(await oracleOverview(kubeconfig)), ...facts });
       return { read: reading, expected: after, problems: JSON.stringify(before) === JSON.stringify(after) ? compareOverview(reading, after, identity) : ['the cluster changed while the page was read'] };
     };
     let attempts = 0;
@@ -1131,7 +1184,7 @@ async function readRate({ browser, baseURL, kubeconfig, timeoutMs = 90_000 }) {
 }
 
 // The Forward port entry of a Pod's page (PF3-k8s, plugin #288). The Pod is the check's own, as the press-twice one: the fixture declares no container port, so a busybox that declares TCP 8080 is made in `checkout`. Its page is
-// opened from the list as a person opens it, the header's overflow menu must offer `Forward port 8080`, and its press must list a RUNNING forward in the Ports tool (a row of any other state also draws a mapping) whose mapping says where the plugin states the forward listens:
+// opened from the list as a person opens it, the header's overflow menu must offer `Forward port 8080…`, and its dialog's Start forward must list a RUNNING forward in the Ports tool (a row of any other state also draws a mapping) whose mapping says where the plugin states the forward listens:
 // `localhost:<port> → :8080/TCP` (the host never guesses an address). The forward is stopped from its row, and when the check fails too: a forward left running would outlive the Pod.
 // Throws ParityError('FORWARD_MISMATCH') when the entry is absent (a plugin before #288 has none) or the row says anything else.
 const FORWARD_POD = { namespace: 'checkout', name: 'forward-port' };
@@ -1154,12 +1207,14 @@ export async function checkForward({ browser, baseURL, kubeconfig, timeoutMs = 6
         const link = page.locator(linkTo(detailHref(pod))).first();
         await link.waitFor({ timeout: timeoutMs });
         await link.click();
-        await page.getByRole('button', { name: /^More actions for / }).first().click({ timeout: timeoutMs });
-        const entry = page.getByRole('menuitem', { name: 'Forward port 8080' });
+        await page.getByRole('button', { name: `More actions for ${pod.name}`, exact: true }).click({ timeout: timeoutMs });
+        const entry = page.getByRole('menuitem', { name: 'Forward port 8080…', exact: true });
         await entry.waitFor({ timeout: 10_000 }).catch(() => {
           throw new ParityError('FORWARD_MISMATCH', `${pod.namespace}/${pod.name}: the Pod page's menu has no Forward port 8080 entry`, { pod });
         });
         await entry.click();
+        // The entry asks for the local port first; left empty, the host picks one.
+        await page.getByRole('dialog').getByRole('button', { name: 'Start forward', exact: true }).click({ timeout: timeoutMs });
         const running = page.locator('[data-ports-part="row"][data-ports-state="running"] [data-ports-part="mapping"]');
         await running.waitFor({ timeout: timeoutMs });
         const read = (await running.textContent()) ?? '';

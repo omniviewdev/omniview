@@ -1,7 +1,10 @@
-import { ColumnChooser, type ColumnChooserColumn, type DataTableColumn, type DataTableLayout } from '@omniviewdev/kit';
-import { createContext, useContext } from 'react';
+import { ChooserPanel, ColumnChooser, type ColumnChooserColumn, type DataTableColumn, type DataTableLayout } from '@omniviewdev/kit';
+import { createContext, useContext, useMemo } from 'react';
 import type { ListFilterCatalog, ListFilterField } from '@omniviewdev/runtime/ui/pages/v1';
+import { OFFERED_COLUMN } from './linkedColumns';
 import styles from './ListPage.module.css';
+import { ROW_BUTTON_LIMIT } from './pageButtons';
+import type { OfferedRowButton } from './rowButtons';
 
 // The seat of the Columns command, at the end of the toolbar lane (`ListPage.tsx`, `COLUMNS_SLOT`). The lane is drawn by the filter bar, which the page makes before it knows the table's columns, so the seat is one constant element and
 // the command it holds reads what it needs from the list that draws it: the table's columns, the person's layout, how to change it and where the rows could offer more.
@@ -23,17 +26,53 @@ export type ColumnsSeatState = {
   readonly onLayoutChange: ((next: DataTableLayout) => void) | undefined;
   /** The columns the rows could offer, asked when the chooser opens. */
   readonly available: () => readonly ColumnChooserColumn[];
+  /** What columns of other owners were last called, by id: one that is no longer declared is still said by its name. */
+  readonly names?: Readonly<Record<string, string>> | undefined;
   /** Why a choice cannot be kept now; `undefined` when it can. */
   readonly reason: string | undefined;
 };
+
+/** The buttons a person can add to the rows of the list the seat stands in: the list provides them where it knows them, under the plugin's additions. */
+export const OfferedButtonsContext = createContext<readonly OfferedRowButton[]>([]);
 
 /** What the list that draws the seat tells it. Absent: the list keeps no choices of columns, and the seat is empty. */
 export const ColumnsSeatContext = createContext<ColumnsSeatState | undefined>(undefined);
 
 const NOTHING = (): void => undefined;
 
+/** A column of another plugin that is gone and whose name was not kept (`offer:<plugin>/<offer>@<source>`): its own word and its plugin's id, never the whole id. */
+function goneColumn(id: string): string | undefined {
+  if (!id.startsWith(OFFERED_COLUMN)) {
+    return undefined;
+  }
+
+  const [plugin, offer = ''] = id.slice(OFFERED_COLUMN.length).split('@')[0].split('/');
+  return `${offer}, from ${plugin}`;
+}
+
+/** The row buttons, under the columns: the added ones in their order, then the ones that can be added. */
+function RowButtons({ seat, offered }: { readonly seat: ColumnsSeatState; readonly offered: readonly OfferedRowButton[] }) {
+  const layout = seat.layout;
+  const added = layout?.rowButtons;
+  const columns = useMemo(() => offered.filter(({ id, listed }) => listed?.() !== false || added?.includes(id) === true).map(({ id, label, icon, group }) => ({ id, header: label, icon, group, defaultHidden: true as const })), [offered, added]);
+  return (
+    <ChooserPanel
+      label="Row buttons"
+      noun="actions"
+      columns={columns}
+      layout={{ order: layout?.rowButtons }}
+      disabledReason={seat.reason}
+      chosen={{ heading: 'Row buttons', limit: ROW_BUTTON_LIMIT, full: `${String(ROW_BUTTON_LIMIT)} at most`, missing: () => 'Not available' }}
+      onLayoutChange={(next) => {
+        seat.onLayoutChange?.({ ...layout, rowButtons: next.order?.filter((id) => next.hidden?.includes(id) !== true) ?? [] });
+      }}
+    />
+  );
+}
+
 export function ColumnsSeat() {
   const seat = useContext(ColumnsSeatContext);
+  const offered = useContext(OfferedButtonsContext);
   return (
     <span data-ov-part="columns-slot" className={styles.seat}>
       {seat === undefined ? null : (
@@ -43,7 +82,9 @@ export function ColumnsSeat() {
           layout={seat.layout}
           onLayoutChange={seat.onLayoutChange ?? NOTHING}
           available={seat.available}
+          missing={(id) => (seat.names && Object.hasOwn(seat.names, id) ? seat.names[id] : goneColumn(id))}
           disabledReason={seat.reason}
+          below={offered.length === 0 && (seat.layout?.rowButtons?.length ?? 0) === 0 ? undefined : <RowButtons seat={seat} offered={offered} />}
         />
       )}
     </span>

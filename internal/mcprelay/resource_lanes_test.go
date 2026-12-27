@@ -188,7 +188,7 @@ func TestRouteLanesAreOnePerRouteAndBindAdvertisedTypes(t *testing.T) {
 	require.Zero(t, service.eventCalls)
 	result, err := laneCall(t, service, events, map[string]any{"reference": laneReference(events, "opaque/items")})
 	require.NoError(t, err)
-	require.Equal(t, uint32(50), service.eventLimit)
+	require.Equal(t, uint32(51), service.eventLimit, "one more than is given")
 	eventsResult, ok := result.(ResourceEventsResult)
 	require.True(t, ok)
 	require.Equal(t, "item", eventsResult.Reference.Address.ID)

@@ -69,13 +69,22 @@ func routeOf(of resource.CheckWatched) resourcev2.AccessRoute {
 	return resourcev2.AccessRoute{Connection: of.Connection}
 }
 
+// lentTo is the plugin of a check that is not the connection's plugin, and empty for that one's and for a person's own.
+func lentTo(connectionPlugin, owner string) string {
+	if owner == connectionPlugin || owner == "user" {
+		return ""
+	}
+	return owner
+}
+
 func findingAnswer(of resource.CheckWatched, f *checks.Finding) Finding {
 	answer := Finding{
 		Plugin: of.PluginID, Connection: of.Connection, ID: f.ID, Check: f.Check, CheckVersion: f.Version, Type: f.Type,
 		SubjectKey: f.Key, Part: f.Part, Severity: string(f.Severity), DeclaredSeverity: string(f.Declared),
 		Message: f.Message, State: string(f.State), StaleCause: "", StaleAt: nil, SuppressedBy: f.SuppressedBy,
-		FirstSeen: f.FirstSeen, LastSeen: f.LastSeen, ResolvedAt: nil, Count: f.Count, Resolution: "",
+		FirstSeen: f.FirstSeen, LastSeen: f.LastSeen, ResolvedAt: nil, Count: int(f.Count), Resolution: "",
 	}
+	answer.By = lentTo(of.PluginID, f.Plugin)
 	if f.Stale != nil {
 		at := f.Stale.At
 		answer.StaleCause, answer.StaleAt = string(f.Stale.Cause), &at

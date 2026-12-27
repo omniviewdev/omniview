@@ -166,6 +166,7 @@ func cloneMetadata(meta config.PluginMeta) config.PluginMeta {
 			connections := *exports.Connections
 			connections.Operations = slices.Clone(connections.Operations)
 			connections.ResourceTypes = slices.Clone(connections.ResourceTypes)
+			connections.Grants = cloneGrants(connections.Grants)
 			exports.Connections = &connections
 		}
 		meta.Exports = &exports
@@ -174,8 +175,9 @@ func cloneMetadata(meta config.PluginMeta) config.PluginMeta {
 		requires := *meta.Requires
 		requires.Connections = slices.Clone(requires.Connections)
 		for index := range requires.Connections {
-			requires.Connections[index].Operations = slices.Clone(requires.Connections[index].Operations)
-			requires.Connections[index].ResourceTypes = slices.Clone(requires.Connections[index].ResourceTypes)
+			connection := &requires.Connections[index]
+			connection.Operations, connection.ResourceTypes = slices.Clone(connection.Operations), slices.Clone(connection.ResourceTypes)
+			connection.Grants = cloneGrants(connection.Grants)
 		}
 		meta.Requires = &requires
 	}
@@ -202,10 +204,14 @@ type reservedPluginIDError struct{}
 
 func (reservedPluginIDError) Error() string { return "This plugin ID is reserved for the host." }
 
+// windowSourceID is how a window of the app names itself where a plugin's ID may stand too.
+const windowSourceID = "host"
+
 // checkPluginID is the one rule for the ID of a plugin, from [ident.CheckPluginID]: an archive, a development link, a built-in and an installation all meet it.
+// "host" is reserved beside the SDK's own word: a window of the app names itself by it, in what it tells and in what it opens.
 // Plugin tools and prompts are named <plugin>_<name>, so an ID with an underscore, one over 63 bytes and the host's own ID would each make a name that is not one plugin's.
 func checkPluginID(id string) error {
-	if ident.ReservedPluginID(id) {
+	if ident.ReservedPluginID(id) || id == windowSourceID {
 		return pluginIDError{cause: reservedPluginIDError{}}
 	}
 	if err := ident.CheckPluginID(id); err != nil {
@@ -289,7 +295,7 @@ func (pm *pluginManager) storeRefusedRecord(id string, record *plugintypes.Plugi
 	pm.recordsMu.Lock()
 	record.Phase = lifecycle.PhaseFailed
 	record.LastError = idRefusedSentence + refusal.Rule
-	record.Incompatible = nil
+	record.Incompatible, record.Unfit = nil, nil
 	record.IDRefused = refusal
 	record.Durable = durable
 	if durable != nil {
@@ -465,6 +471,8 @@ func (pm *pluginManager) SetPluginEnabled(id string, enabled bool) (_ plugintype
 	installMu := pm.installOpsLock(id)
 	installMu.Lock()
 	defer installMu.Unlock()
+	// What runs window code with no backend is noted before it is turned off: its script can stay in a window. It is read in turn with what turns it on.
+	pm.HasUnbackedUI()
 	end := pm.lifecycleOp("plugin.SetEnabled", id, attribute.Bool("enabled", enabled))
 	defer func() { end(resultErr) }()
 
@@ -543,6 +551,9 @@ func (pm *pluginManager) SetPluginEnabled(id string, enabled bool) (_ plugintype
 		pm.emitter.Emit("plugin/enablement_changed", map[string]interface{}{"pluginID": id, "enabled": false})
 		emitUnloaded(pm.emitter, id, UnloadDisabled)
 	}
+	if !enabled {
+		pm.noteTurnedOff(id)
+	}
 	var cleanupErr error
 	if !enabled && (record.Phase == lifecycle.PhaseRunning || record.Backend != nil) {
 		// What the plugin's issuer is owed to revoke is asked before it stops.
@@ -573,4 +584,13 @@ func (pm *pluginManager) SetPluginEnabled(id string, enabled bool) (_ plugintype
 		pm.emitter.Emit("plugin/enablement_changed", map[string]interface{}{"pluginID": id, "enabled": true})
 	}
 	return info, errors.Join(persistErr, cleanupErr)
+}
+
+func cloneGrants(grants []config.RequirementGrant) []config.RequirementGrant {
+	grants = slices.Clone(grants)
+	for at := range grants {
+		grant := &grants[at]
+		grant.Operations, grant.ResourceTypes = slices.Clone(grant.Operations), slices.Clone(grant.ResourceTypes)
+	}
+	return grants
 }

@@ -80,7 +80,8 @@ func PublicText(value string, maxRunes int) (string, bool) {
 	if !strings.ContainsFunc(cleaned, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
 		return "", false
 	}
-	if carriesSecretOrHomePath(cleaned) {
+	// The text as it was given too: cleaning drops a control that stood where a credential's name ends.
+	if carriesSecretOrHomePath(cleaned) || value != cleaned && devdiag.Redact(value) != value {
 		return "", false
 	}
 	if utf8.RuneCountInString(cleaned) <= maxRunes {
@@ -105,7 +106,19 @@ func cleanText(value string) string {
 	return strings.Join(strings.Fields(b.String()), " ")
 }
 
+// carriesSecretOrHomePath reads a text twice, and either reading tells: as it is, where what is drawn as nothing may
+// part a credential from the word before it, and without those characters, where one may split a credential.
 func carriesSecretOrHomePath(text string) bool {
+	joined := strings.Map(func(r rune) rune {
+		if inkless(r) {
+			return -1
+		}
+		return r
+	}, text)
+	return secretOrHomePath(text) || joined != text && secretOrHomePath(joined)
+}
+
+func secretOrHomePath(text string) bool {
 	if devdiag.Redact(text) != text {
 		return true
 	}

@@ -1,0 +1,85 @@
+@layer ov.components {
+  .root {
+    position: relative;
+    display: inline-block;
+    direction: ltr;
+    vertical-align: top;
+    forced-color-adjust: none;
+  }
+
+  .root[role='slider']:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 0;
+  }
+
+  .root > svg {
+    display: block;
+  }
+
+  .none {
+    fill: var(--ov-border-raised);
+  }
+
+  .zero {
+    fill: var(--ov-progress-track);
+  }
+
+  .shade {
+    fill: var(--ov-data-blue);
+  }
+
+  .shade[data-ov-step='1'] {
+    opacity: 0.24;
+  }
+
+  .shade[data-ov-step='2'] {
+    opacity: 0.43;
+  }
+
+  .shade[data-ov-step='3'] {
+    opacity: 0.62;
+  }
+
+  .shade[data-ov-step='4'] {
+    opacity: 0.81;
+  }
+
+  /* The failed share is on top of the shade: a line of the ground parts the two, whatever their colours. */
+  .fail {
+    fill: var(--ov-error-fg);
+    stroke: var(--ov-bg-inline);
+    stroke-width: 1;
+    paint-order: stroke;
+  }
+
+  .wait {
+    fill: var(--ov-warning-fg);
+  }
+
+  .mark {
+    fill: var(--ov-fg);
+  }
+
+  /* The states keep the theme's colours; what only draws the ground or a mark takes the system's, so that it is seen on its canvas. */
+  @media (forced-colors: active) {
+    .none,
+    .zero {
+      --_system: GrayText;
+      fill: var(--_system);
+    }
+
+    .zero {
+      opacity: 0.4;
+    }
+
+    .mark {
+      --_system: CanvasText;
+      fill: var(--_system);
+    }
+
+    .fail {
+      --_system: Canvas;
+      stroke: var(--_system);
+    }
+  }
+}

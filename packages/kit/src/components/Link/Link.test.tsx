@@ -32,14 +32,16 @@ function renderLink(props: Partial<LinkProps> = {}) {
 }
 
 describe('Link', () => {
-  it('is one native anchor, whose address is the handler\'s, with no title, no target and no tab index of its own', () => {
+  it('is one native anchor, whose address is the handler\'s, a Tab stop, with no title and no target', () => {
     const { link, container, hrefOf } = renderLink();
     expect(link.tagName).toBe('A');
     expect(link.getAttribute('href')).toBe('#/items/orders-api');
     expect(hrefOf).toHaveBeenCalledWith(TARGET);
     expect(link.getAttribute('data-ov-part')).toBe('link');
     expect(link.textContent).toBe('orders-api');
-    for (const attribute of ['title', 'target', 'rel', 'tabindex', 'style', 'role', 'aria-label']) {
+    // WebKit leaves a link with no tabindex out of the Tab order.
+    expect(link.getAttribute('tabindex')).toBe('0');
+    for (const attribute of ['title', 'target', 'rel', 'style', 'role', 'aria-label']) {
       expect(link.hasAttribute(attribute), attribute).toBe(false);
     }
 
@@ -211,9 +213,11 @@ describe('Link', () => {
     const link = screen.getByTestId('probe');
     expect(link.getAttribute('class')).not.toContain('restyled');
     expect(link.getAttribute('href')).toBe('#/items/orders-api');
-    for (const attribute of ['style', 'id', 'title', 'target', 'role', 'tabindex']) {
+    for (const attribute of ['style', 'id', 'title', 'target', 'role']) {
       expect(link.hasAttribute(attribute), attribute).toBe(false);
     }
+
+    expect(link.getAttribute('tabindex')).toBe('0');
   });
 
   it('has closed props: a target, children, mono; no className, no style, no title, no href of its own', () => {
@@ -485,7 +489,7 @@ describe('Link intent', () => {
     });
     fireEvent.click(link, { button: 0 });
     expect(onOpen).toHaveBeenCalledTimes(1);
-    expect(link.getAttributeNames().sort()).toEqual(['class', 'data-ov-part', 'href']);
+    expect(link.getAttributeNames().sort()).toEqual(['class', 'data-ov-part', 'href', 'tabindex']);
   });
 
   describe('a link that goes away with the pointer or the focus on it sends no leave and no blur', () => {
@@ -764,6 +768,14 @@ describe('a link to a linked row', () => {
     expect(screen.queryByRole('link')).toBeNull();
     expect(container.textContent).toContain('second');
     expect(screen.getByRole('img', { name: 'Link: No page shows it.' }).getAttribute('data-ov-tip')).toBe('No page shows it.');
+  });
+
+  it('keeps the mark outside of what is cut, so that a long name does not take it away', () => {
+    row('h2');
+    const mark = screen.getByRole('img', { name: 'Link: No page shows it.' });
+    expect(mark.previousElementSibling?.textContent).toBe('second');
+    expect(mark.previousElementSibling?.hasAttribute('data-ov-clip')).toBe(true);
+    expect(mark.closest('[data-ov-clip]')).toBeNull();
   });
 
   it('is its text alone for a handle the host did not give', () => {

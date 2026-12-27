@@ -46,7 +46,13 @@ const KEY_BYTES = 4096;
 /** How many resources that only finite reads told of are kept: the oldest goes first. */
 const LOOSE_LIMIT = 1024;
 
+/** How many described things (`like:`) stay watched after the last reader let go: what scrolls out of a list and back is drawn at once. The oldest goes first. */
+const RESTING_LIMIT = 256;
+
 const encoder = new TextEncoder();
+
+/** Whether a key is of one thing, a resource or a described one: its visual is held only while something in the window holds the key. */
+const ofOneThing = (key: VisualKey): boolean => key.startsWith('res:') || key.startsWith('like:');
 
 /** A key the host takes (a UTF-16 unit is at most three bytes of UTF-8). */
 const fitsHost = (key: VisualKey): boolean => key.length * 3 <= KEY_BYTES || encoder.encode(key).byteLength <= KEY_BYTES;
@@ -93,7 +99,7 @@ export class VisualStore {
   /** How many keys hold each style, and each image source. */
   readonly #refs = new Map<VisualStyle, number>();
   readonly #sources = new Map<string, number>();
-  /** Resources and their parts (`res:`). */
+  /** Resources and their parts (`res:`), and described things (`like:`). */
   readonly #resources = new Map<VisualKey, VisualStyle>();
   /** The defaults of types, connections and folders. */
   readonly #types = new Map<VisualKey, VisualStyle>();
@@ -109,6 +115,8 @@ export class VisualStore {
   #flushing = false;
   /** How many readers watch each key outside the window's views. */
   readonly #watched = new Map<VisualKey, number>();
+  /** The described things that stay watched with no reader, the oldest first. */
+  readonly #resting = new Set<VisualKey>();
   /** The part keys the host told of under a watched resource's key, which no record of the window names. */
   readonly #covered = new Map<VisualKey, Set<VisualKey>>();
   /** The keys the host was asked to watch. */
@@ -129,7 +137,7 @@ export class VisualStore {
 
   /** The visual held for a key: a resource's, or the default of a type, connection or folder. */
   get(key: VisualKey): VisualStyle | undefined {
-    return (key.startsWith('res:') ? this.#resources : this.#types).get(key);
+    return (ofOneThing(key) ? this.#resources : this.#types).get(key);
   }
 
   /** Calls the listener, at most once per frame, after the key's visual changed. */
@@ -161,9 +169,10 @@ export class VisualStore {
       return noop;
     }
 
-    const count = this.#watched.get(key) ?? 0;
-    this.#watched.set(key, count + 1);
-    if (count === 0) {
+    const count = this.#watched.get(key);
+    this.#watched.set(key, (count ?? 0) + 1);
+    this.#resting.delete(key);
+    if (count === undefined) {
       this.#start();
       this.#scheduleWatch();
     }
@@ -181,16 +190,31 @@ export class VisualStore {
         return;
       }
 
-      this.#watched.delete(key);
-      this.#scheduleWatch();
-      const covered = this.#covered.get(key);
-      this.#covered.delete(key);
-      for (const held of [key, ...(covered ?? [])]) {
-        if (!this.#holds(held)) {
-          this.#clear(held);
-        }
+      if (!key.startsWith('like:')) {
+        this.#unwatch(key);
+        return;
+      }
+
+      this.#watched.set(key, 0);
+      this.#resting.add(key);
+      const [oldest] = this.#resting;
+      if (this.#resting.size > RESTING_LIMIT && oldest !== undefined) {
+        this.#resting.delete(oldest);
+        this.#unwatch(oldest);
       }
     };
+  }
+
+  #unwatch(key: VisualKey): void {
+    this.#watched.delete(key);
+    this.#scheduleWatch();
+    const covered = this.#covered.get(key);
+    this.#covered.delete(key);
+    for (const held of [key, ...(covered ?? [])]) {
+      if (!this.#holds(held)) {
+        this.#clear(held);
+      }
+    }
   }
 
   /** A view lists the record: its visuals stay until each view that holds it releases it. */
@@ -341,7 +365,7 @@ export class VisualStore {
       return;
     }
 
-    if (key.startsWith('res:') && !this.#owners.has(key)) {
+    if (ofOneThing(key) && !this.#owners.has(key)) {
       const watcher = this.#watcherOf(key);
       if (watcher === undefined) {
         return;
@@ -369,7 +393,7 @@ export class VisualStore {
   }
 
   #set(key: VisualKey, wire: VisualStyle): void {
-    const values = key.startsWith('res:') ? this.#resources : this.#types;
+    const values = ofOneThing(key) ? this.#resources : this.#types;
     const held = values.get(key);
     const style = this.#intern(key, wire);
     if (held === style) {
@@ -386,7 +410,7 @@ export class VisualStore {
   }
 
   #clear(key: VisualKey): void {
-    const values = key.startsWith('res:') ? this.#resources : this.#types;
+    const values = ofOneThing(key) ? this.#resources : this.#types;
     const held = values.get(key);
     if (held !== undefined) {
       values.delete(key);
@@ -578,7 +602,7 @@ export class VisualStore {
       for (const entry of delta.set) {
         const pair = pairOf(entry);
         if (pair !== undefined) {
-          if (changed && !pair[0].startsWith('res:')) {
+          if (changed && !ofOneThing(pair[0])) {
             changed.add(pair[0]);
           }
           this.#told(pair[0], pair[1]);
@@ -589,7 +613,7 @@ export class VisualStore {
     if ('clear' in delta && Array.isArray(delta.clear)) {
       for (const key of delta.clear) {
         if (typeof key === 'string') {
-          if (changed && !key.startsWith('res:')) {
+          if (changed && !ofOneThing(key)) {
             changed.add(key);
           }
           this.#clear(key);
@@ -678,7 +702,7 @@ export class VisualStore {
 
         // A resource's key the answer leaves out has the default, and so has each part of it the window knows of that the answer leaves out.
         for (const key of batch) {
-          if (key.startsWith('res:') && !skipped.has(key)) {
+          if (ofOneThing(key) && !skipped.has(key)) {
             for (const part of [key, ...this.#partsOf(key)]) {
               if (!answered.has(part)) {
                 this.#clear(part);

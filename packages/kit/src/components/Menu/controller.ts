@@ -1,3 +1,4 @@
+import { closeAfterBlur } from '../../shared/closeAfterBlur';
 import { menuHosts, type MenuTriggerMode } from './menuTrigger';
 import { type MenuSubmenu, buildMenu, type MenuDefinition, type MenuItem, type MenuModel, type MenuRegistry, type MenuRow, type MenuSource } from './items';
 
@@ -24,6 +25,8 @@ type Trigger = {
   readonly id: string;
   readonly mode: MenuTriggerMode;
   readonly key: string | null;
+  /** Opened by code (`openAt`): the element carries no trigger attributes of its own. */
+  readonly asked?: true | undefined;
 };
 
 type Focus = 'first' | 'last' | 'panel' | 'none';
@@ -57,6 +60,8 @@ export type MenuController = {
   readonly snapshot: () => MenuView | null;
   readonly setMenus: (menus: MenuRegistry | undefined) => void;
   readonly register: (id: string, definition: MenuDefinition) => () => void;
+  /** Opens the menu `id` at `element` for `key`, as a press on a trigger does: for a button whose press acts, and needs a menu only when it cannot. A second call for the same element closes it. */
+  readonly openAt: (element: HTMLElement, id: string, key?: string) => void;
   readonly invalidate: (id: string) => void;
   readonly attachPanel: (level: MenuLevel, element: HTMLDivElement) => () => void;
   /** Where the root level's trigger is while the menu is laid out against it: the box the panel measured, or, for a menu that opens at a point, the one the controller reads. A scroll that leaves it there does not dismiss the menu. */
@@ -66,7 +71,7 @@ export type MenuController = {
   readonly keyDown: (level: MenuLevel, event: KeyboardEvent) => boolean;
   readonly pointerMove: (level: MenuLevel, row: MenuRow | undefined, x: number, y: number) => void;
   readonly pointerLeave: (level: MenuLevel) => void;
-  readonly select: (level: MenuLevel, row: MenuRow) => void;
+  readonly select: (level: MenuLevel, row: MenuRow, byKey: boolean) => void;
 };
 
 type Session = {
@@ -109,9 +114,9 @@ function triggerAt(target: EventTarget | null, mode: MenuTriggerMode): Trigger |
   return id !== null ? { element, id, mode, key: element.getAttribute(KEY) } : null;
 }
 
-function isLive({ element, id, mode, key }: Trigger): boolean {
-  return element.isConnected && element.getAttribute(MENU) === id && element.getAttribute(MODE) === mode &&
-    element.getAttribute(KEY) === key && !element.matches(':disabled, [aria-disabled="true"]') &&
+function isLive({ element, id, mode, key, asked }: Trigger): boolean {
+  return element.isConnected && (asked === true || (element.getAttribute(MENU) === id && element.getAttribute(MODE) === mode &&
+    element.getAttribute(KEY) === key)) && !element.matches(':disabled, [aria-disabled="true"]') &&
     element.closest('[hidden], [inert], dialog:not([open])') === null;
 }
 
@@ -203,6 +208,10 @@ export function createMenuController(rootId: string): MenuController {
   let epoch = 0;
   let hover: { readonly level: MenuLevel; readonly row: MenuRow; x: number; y: number } | undefined;
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+  // Where the pointer last was in the menus, `undefined` once it left them, and the row whose highlight it gave, until a key moves the highlight. Rows can change or move under a resting pointer
+  // with no event at all, so the two are compared where it matters: at the press that would run the row (`heldElsewhere`).
+  let lastAt: { readonly x: number; readonly y: number } | undefined;
+  let pointed: HTMLButtonElement | undefined;
   // The pointer over a column of flyout triggers: what is scheduled (opening a trigger's menu, `null` closing the one the pointer opened), where the pointer last was on the open flyout's trigger,
   // the trigger it is over, and the trigger whose menu closed under it (it does not open again until the pointer leaves it).
   let flyoutTimer: ReturnType<typeof setTimeout> | undefined;
@@ -269,6 +278,8 @@ export function createMenuController(rootId: string): MenuController {
 
     session = undefined;
     open.disconnect();
+    lastAt = undefined;
+    pointed = undefined;
     clearHover();
     clearFlyout();
     flyoutRest = flyoutOver;
@@ -397,6 +408,8 @@ export function createMenuController(rootId: string): MenuController {
             closeBranch(open, child);
           }
 
+          clearHover();
+          follow(open);
           return;
         }
 
@@ -670,10 +683,53 @@ export function createMenuController(rootId: string): MenuController {
       setLevels(open, open.view.levels.slice(0, level.depth + 1));
     }
 
+    pointed = undefined;
     button.focus({ preventScroll: true });
     if (reveal) {
       button.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     }
+  }
+
+  /** The pointer highlights a row. */
+  function point(open: Session, level: MenuLevel, index: number) {
+    focusRow(open, level, index, false);
+    pointed = panels.get(level)?.buttons.item(index);
+  }
+
+  /** What the hit test answers where the pointer last was: null for nothing, as after it left the menus; undefined in an environment that lays nothing out, where nothing moves either. */
+  function underPointer(doc: Document): Element | null | undefined {
+    return lastAt === undefined ? null : doc.elementFromPoint?.(lastAt.x, lastAt.y);
+  }
+
+  /**
+   * One rule for a highlight the pointer gave: it is good only while the pointer is still on its row. Else the highlight goes to the row under the pointer now, or to none, and this answers that it did.
+   * It is asked whenever rows may have moved under a resting pointer, and at every activation that a key made, before the row runs.
+   */
+  function follow(open: Session): boolean {
+    const row = pointed;
+    if (row === undefined || row.ownerDocument.activeElement !== row) {
+      return false;
+    }
+
+    const hit = underPointer(row.ownerDocument);
+    if (hit === undefined || (hit !== null && row.contains(hit))) {
+      return false;
+    }
+
+    const panelOf = (element: Element | null) => open.view.levels.find((level) => panels.get(level)?.element.contains(element) === true);
+    const over = panelOf(hit);
+    const next = over === undefined ? undefined : rowAt(over, hit);
+    if (over !== undefined && next !== undefined) {
+      point(open, over, next.index);
+    } else {
+      pointed = undefined;
+      const held = panelOf(row);
+      if (held !== undefined) {
+        panels.get(held)?.element.focus({ preventScroll: true });
+      }
+    }
+
+    return true;
   }
 
   function focusInitial(open: Session, level: MenuLevel, focus = level.focus) {
@@ -712,6 +768,11 @@ export function createMenuController(rootId: string): MenuController {
       }
     }
 
+    // A crossing to a submenu that is still being timed is answered by its timer.
+    if (hoverTimer === undefined) {
+      follow(open);
+    }
+
     const source = open.pendingSource;
     if (source !== undefined && level.depth === 0 && session === open) {
       open.pendingSource = undefined;
@@ -735,9 +796,13 @@ export function createMenuController(rootId: string): MenuController {
     }
   }
 
-  function select(level: MenuLevel, row: MenuRow) {
+  function select(level: MenuLevel, row: MenuRow, byKey: boolean) {
     const open = live(level);
     if (open === undefined || panels.get(level)?.level !== level || row.disabled || level.model.rows[row.index] !== row) {
+      return;
+    }
+
+    if (byKey && panels.get(level)?.buttons.item(row.index) === pointed && follow(open)) {
       return;
     }
 
@@ -848,6 +913,7 @@ export function createMenuController(rootId: string): MenuController {
       clearFlyout();
     }
 
+    lastAt = { x, y };
     if (row === undefined) {
       clearHover();
       return;
@@ -865,16 +931,9 @@ export function createMenuController(rootId: string): MenuController {
     clearHover();
     hover = { level, row, x, y };
     if (!crossing) {
-      if (row.disabled) {
-        if (otherBranch) {
-          closeBranch(open, child);
-        }
-
-        return;
-      }
-
-      focusRow(open, level, row.index, false);
-      if (row.submenu === undefined || (child !== undefined && !otherBranch)) {
+      // A dimmed row takes the highlight too: left on the row before it, Enter would choose what the pointer is no longer on. It also closes another row's submenu.
+      point(open, level, row.index);
+      if (row.disabled || row.submenu === undefined || (child !== undefined && !otherBranch)) {
         return;
       }
     }
@@ -892,22 +951,17 @@ export function createMenuController(rootId: string): MenuController {
       // A source can publish during the delay. Follow the same committed button, never the row now at its old index.
       const panel = panels.get(latest);
       const target = latest === level ? row : rowAt(latest, button);
-      if (panel?.level !== latest || target === undefined || panel.buttons.item(target.index) !== button) {
+      const hit = underPointer(button.ownerDocument);
+      // A row that went, or moved from under the pointer while the delay ran, is not acted on: the highlight goes to what came under the pointer.
+      if (panel?.level !== latest || target === undefined || panel.buttons.item(target.index) !== button || (hit !== undefined && (hit === null || !button.contains(hit)))) {
+        follow(open);
         return;
       }
 
       hover = { level: latest, row: target, x: pointer?.x ?? x, y: pointer?.y ?? y };
       const branch = open.view.levels[latest.depth + 1];
-      if (target.disabled) {
-        if (branch !== undefined) {
-          closeBranch(open, branch);
-        }
-
-        return;
-      }
-
-      if (branch?.position.kind === 'branch' && branch.position.row !== button) {
-        focusRow(open, latest, target.index, false);
+      if (target.disabled || (branch?.position.kind === 'branch' && branch.position.row !== button)) {
+        point(open, latest, target.index);
       }
 
       if (target.submenu !== undefined) {
@@ -948,6 +1002,7 @@ export function createMenuController(rootId: string): MenuController {
       // Hover can open a child without moving focus into it. Close the visible top layer first.
       const deepest = open.view.levels.at(-1);
       if (deepest?.position.kind === 'branch') {
+        pointed = undefined;
         closeBranch(open, deepest);
       } else {
         close();
@@ -962,6 +1017,7 @@ export function createMenuController(rootId: string): MenuController {
     if (key === back) {
       const deepest = open.view.levels.at(-1);
       if (deepest?.position.kind === 'branch') {
+        pointed = undefined;
         closeBranch(open, deepest);
         return true;
       }
@@ -981,7 +1037,7 @@ export function createMenuController(rootId: string): MenuController {
     const searchInProgress = key === ' ' && panel.prefix !== '' && Date.now() - panel.typedAt <= TYPE_TIMEOUT;
     if (key === 'Enter' || (key === ' ' && !searchInProgress)) {
       if (row !== undefined && !event.repeat) {
-        select(level, row);
+        select(level, row, true);
       }
 
       return true;
@@ -1008,8 +1064,9 @@ export function createMenuController(rootId: string): MenuController {
           index = (index + rows.length) % rows.length;
         }
 
+        // An unavailable entry is stopped at like any other: it says why, and nothing activates it. Skipped, its neighbour would be chosen by the same keys, and its reason never read.
         const next = rows[index];
-        if (next !== undefined && !next.disabled) {
+        if (next !== undefined) {
           selected = index;
           steps -= 1;
           if (steps === 0) {
@@ -1191,6 +1248,9 @@ export function createMenuController(rootId: string): MenuController {
         close();
       }
     },
+    openAt(element: HTMLElement, id: string, key?: string): void {
+      openMenu({ element, id, mode: 'dropdown', key: key ?? null, asked: true }, 'first', { kind: 'trigger', element });
+    },
     register(id: string, definition: MenuDefinition): () => void {
       local.set(id, definition);
       return () => {
@@ -1227,14 +1287,22 @@ export function createMenuController(rootId: string): MenuController {
       }
     },
     panelReady,
-    panelBlur(level: MenuLevel) {
-      if (session?.view.levels[level.depth] === level) {
-        close(false);
-      }
+    panelBlur({ depth, epoch: at }: MenuLevel) {
+      closeAfterBlur({
+        holdsFocus: () => {
+          const active = session?.trigger.element.ownerDocument.activeElement;
+          return session !== undefined && active != null && inMenu(session, active);
+        },
+        isOpen: () => session?.view.levels[depth]?.epoch === at,
+        close: () => {
+          close(false);
+        },
+      });
     },
     keyDown,
     pointerMove,
     pointerLeave(level: MenuLevel) {
+      lastAt = undefined;
       if (hover?.level.epoch === level.epoch) {
         clearHover();
       }

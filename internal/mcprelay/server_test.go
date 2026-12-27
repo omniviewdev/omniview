@@ -135,6 +135,11 @@ func (f *hubFake) callCount() int {
 	return len(f.calls)
 }
 
+// Catalog says that the fake declares no resource types. A relay that listens asks for them.
+func (f *fakeConnections) Catalog(context.Context, string, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	return resourcev2.Catalog{}, resourcev2.NewError(codeUnsupported, "the fake declares no resource types")
+}
+
 type fakeConnections struct {
 	resource.Service
 	// shown is what a person called a connection, by plugin and connection ID. The lists say it, as the host's do; GetConnection, which a
@@ -461,8 +466,10 @@ type lazyCatalogProvider struct {
 	*generatedNativeSource
 	catalogMu sync.Mutex
 	actionErr error
-	started   atomic.Bool
-	starts    atomic.Int32
+	// actionHook runs in an action, outside the lock.
+	actionHook func(context.Context, resourcev2.ActionRequest) error
+	started    atomic.Bool
+	starts     atomic.Int32
 }
 
 func (p *lazyCatalogProvider) Catalog(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
@@ -527,6 +534,11 @@ func (p *lazyCatalogProvider) GetActions(ctx context.Context, route resourcev2.A
 }
 
 func (p *lazyCatalogProvider) Action(ctx context.Context, req resourcev2.ActionRequest) (resourcev2.Value, error) {
+	if p.actionHook != nil {
+		if err := p.actionHook(ctx, req); err != nil {
+			return resourcev2.Value{}, err
+		}
+	}
 	p.catalogMu.Lock()
 	defer p.catalogMu.Unlock()
 	if p.actionErr != nil {
@@ -1309,6 +1321,7 @@ func TestResourceReadLanesAndConsentThroughHTTP(t *testing.T) {
 	source.actions = true
 	service := newLaneService(t, controller)
 	metrics := &fakeMetricReader{}
+	h.relay.Catalog().Wait() // The fill reads the connections of a relay that listens.
 	h.relay.connections = &laneHTTPConnections{
 		fakeConnections: &fakeConnections{
 			Service:     service,
@@ -1338,7 +1351,7 @@ func TestResourceReadLanesAndConsentThroughHTTP(t *testing.T) {
 	result, err = telemetry("events", map[string]any{"reference": laneReference(events, "opaque/items"), "limit": 20})
 	require.NoError(t, err)
 	require.False(t, result.IsError)
-	require.Equal(t, uint32(20), service.eventLimit)
+	require.Equal(t, uint32(21), service.eventLimit, "one more than is given")
 	metric := findGenerated(t, tools, "route-a", opMetricQuery)
 	result, err = telemetry("metrics", map[string]any{
 		"reference": laneReference(metric, "opaque/items"), "metricIDs": []string{"foreign"}, "shape": "current",
@@ -1366,14 +1379,14 @@ func TestResourceReadLanesAndConsentThroughHTTP(t *testing.T) {
 	input := map[string]any{
 		"kind": "map", "value": map[string]any{"amount": map[string]any{"kind": "int64", "value": "7"}},
 	}
-	// The group asks first, and the action it resolves to asks again: consent is bound to the exact operation.
+	// The connection is up, so the one question is about the action itself, also for one that reads.
 	result, err = h.presenter.call(ctx, t, session, &mcp.CallToolParams{
 		Name: "fixture_resource_action",
 		Arguments: map[string]any{
 			"connection_id": "route-a", "operation": "action", "resource_type": action.Resource.Type, "action": action.Resource.Action,
 			"arguments": map[string]any{"input": input},
 		},
-	}, true, true)
+	}, true)
 	require.NoError(t, err)
 	require.False(t, result.IsError)
 	require.Equal(t, 1, source.actionCalls)

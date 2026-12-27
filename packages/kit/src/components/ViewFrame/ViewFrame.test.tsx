@@ -101,6 +101,7 @@ describe('ViewFrame content that arrives late', () => {
       }
 
       observe() { /* the callback is driven by the test */ }
+      unobserve() { /* what is watched here is never taken back */ }
       disconnect() { /* unused */ }
     });
     const { rerender } = render(<ViewFrame label="Items" resetKey="a">x</ViewFrame>);
@@ -147,6 +148,8 @@ describe('ViewFrame edge', () => {
       observe(target: Element) {
         this.record.target = target; 
       }
+
+      unobserve() { /* what is watched here is never taken back */ }
 
       disconnect() {
         this.record.disconnected = true; 

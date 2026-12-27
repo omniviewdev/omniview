@@ -8,7 +8,7 @@ export const units = [
     name: 'Probe the shell frame against the pinned mock reference',
     script: 'ui-next/shell/probes/shell-probe.mjs',
     env: { REPORT: '$RUNNER_TEMP/shell-probe.json' },
-    seconds: 65,
+    seconds: 130,
   },
 
   // The negative controls of the right region (inspector-checks.mjs), each a fault planted in the loaded page and seen by the assertion it is named for and by no other (exit 0 detected, 1 NOT DETECTED, 2 another assertion trips,
@@ -21,6 +21,6 @@ export const units = [
     script: 'ui-next/shell/probes/shell-probe.mjs',
     controls: ['inspector-overlay', 'inspector-unfocused'],
     plants: 'page',
-    seconds: 15,
+    seconds: 75,
   },
 ];

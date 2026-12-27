@@ -6,31 +6,37 @@ export const GRAMMAR = { maxBytes: 262144, maxDepth: 16, maxItems: 1024, maxMemb
 /** The members of each object, in the order a sentence lists them. */
 export const MEMBERS = {
   point: ['id', 'label', 'kind', 'protocol', 'fields', 'schema', 'optional', 'placement', 'contract'],
-  offer: ['id', 'label', 'kind', 'protocol', 'fields', 'schema', 'optional', 'requests', 'action', 'linked', 'order'],
+  offer: ['id', 'label', 'kind', 'protocol', 'fields', 'schema', 'optional', 'requests', 'action', 'linked', 'value', 'facts', 'width', 'align', 'size', 'opens', 'order'],
+  factSet: ['protocol', 'types', 'fields'],
   binding: ['offer', 'target', 'when'],
   comparison: ['linked', 'of', 'field', 'equals', 'includes', 'type', 'label', 'serves'],
   selector: ['provider', 'type'],
   contract: ['package', 'version', 'export'],
   linked: ['of', 'kinds', 'relationships', 'includeWeak'],
+  valueSource: ['label', 'linked'],
+  valueLink: ['of', 'kind'],
   schema: ['label', 'value'],
   action: ['kind', 'point', 'offer', 'id', 'confirm', 'fill'],
   confirm: ['title', 'body', 'verb', 'destructive'],
-  manifest: ['schemaVersion', 'id', 'points', 'offers', 'bindings'],
+  manifest: ['schemaVersion', 'id', 'points', 'offers', 'bindings', 'facts'],
 } as const;
 
 /** The longest each string may be, in UTF-16 units, and the most each list and map may hold. */
 export const BOUNDS = {
   point: { id: 128, label: 256, kind: 32, protocol: 267, fields: 64, fieldsItem: 32, fieldsName: 128, optional: 64, optionalItem: 128, placement: 32 },
-  offer: { id: 128, label: 256, kind: 32, protocol: 267, fields: 64, fieldsItem: 32, fieldsName: 128, optional: 64, optionalItem: 128, requests: 64, requestsItem: 128 },
+  offer: { id: 128, label: 256, kind: 32, protocol: 267, fields: 64, fieldsItem: 32, fieldsName: 128, optional: 64, optionalItem: 128, requests: 64, requestsItem: 128, width: 32, align: 32, size: 32, opens: 128 },
+  factSet: { protocol: 267, types: 16, fields: 64, fieldsItem: 32, fieldsName: 128 },
   binding: { offer: 128, target: 257, when: 4 },
   comparison: { linked: 256, of: 128, field: 128, equals: 256, includes: 256, type: 16, label: 317, serves: 16 },
   selector: { provider: 64, type: 256 },
   contract: { package: 214, version: 128, export: 128 },
   linked: { of: 128, kinds: 16, kindsItem: 256, relationships: 16, relationshipsItem: 128 },
+  valueSource: { label: 317 },
+  valueLink: { of: 128, kind: 256 },
   schema: { label: 32, value: 32 },
   action: { kind: 32, point: 257, offer: 128, fill: 8, fillItem: 134, fillName: 128 },
   confirm: { title: 120, body: 1024, verb: 32 },
-  manifest: { id: 128, points: 1024, offers: 1024, bindings: 1024 },
+  manifest: { id: 128, points: 1024, offers: 1024, bindings: 1024, facts: 64 },
 } as const;
 
 // What a manifest that has the shape holds. No member is required: the shape does not look for one, and `wire.ts` does.
@@ -58,7 +64,19 @@ export type RawOffer = {
   readonly requests?: ReadonlyArray<string>;
   readonly action?: RawAction;
   readonly linked?: RawLinked;
+  readonly value?: RawValueSource;
+  readonly facts?: RawFactSet;
+  readonly width?: string;
+  readonly align?: string;
+  readonly size?: string;
+  readonly opens?: string;
   readonly order?: unknown;
+};
+
+export type RawFactSet = {
+  readonly protocol?: string;
+  readonly types?: ReadonlyArray<RawSelector>;
+  readonly fields?: Readonly<Record<string, string>>;
 };
 
 export type RawBinding = {
@@ -96,6 +114,16 @@ export type RawLinked = {
   readonly includeWeak?: boolean;
 };
 
+export type RawValueSource = {
+  readonly label?: string;
+  readonly linked?: RawValueLink;
+};
+
+export type RawValueLink = {
+  readonly of?: string;
+  readonly kind?: string;
+};
+
 export type RawSchema = {
   readonly label?: string;
   readonly value?: string;
@@ -123,4 +151,5 @@ export type RawManifest = {
   readonly points?: ReadonlyArray<RawPoint>;
   readonly offers?: ReadonlyArray<RawOffer>;
   readonly bindings?: ReadonlyArray<RawBinding>;
+  readonly facts?: ReadonlyArray<RawFactSet>;
 };

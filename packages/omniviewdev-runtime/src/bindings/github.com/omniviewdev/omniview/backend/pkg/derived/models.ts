@@ -281,6 +281,100 @@ export class Issue {
 }
 
 /**
+ * LabelAsk is one label key, of the objects of the types: of every object where there is none.
+ */
+export class LabelAsk {
+    "label": string;
+    "types": LabelType[];
+
+    /** Creates a new LabelAsk instance. */
+    constructor($$source: Partial<LabelAsk> = {}) {
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+        if (!("types" in $$source)) {
+            this["types"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new LabelAsk instance from a string or object.
+     */
+    static createFrom($$source: any = {}): LabelAsk {
+        const $$createField1_0 = $$createType19;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("types" in $$parsedSource) {
+            $$parsedSource["types"] = $$createField1_0($$parsedSource["types"]);
+        }
+        return new LabelAsk($$parsedSource as Partial<LabelAsk>);
+    }
+}
+
+/**
+ * LabelCount is how many objects were looked at for one ask, and how many of them have the label. None looked at says
+ * nothing of the key. Withheld says that of some object the label may not be told, not even whether it has it: the
+ * condition that names it does not hold there.
+ */
+export class LabelCount {
+    "seen": number;
+    "with": number;
+    "withheld": boolean;
+
+    /** Creates a new LabelCount instance. */
+    constructor($$source: Partial<LabelCount> = {}) {
+        if (!("seen" in $$source)) {
+            this["seen"] = 0;
+        }
+        if (!("with" in $$source)) {
+            this["with"] = 0;
+        }
+        if (!("withheld" in $$source)) {
+            this["withheld"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new LabelCount instance from a string or object.
+     */
+    static createFrom($$source: any = {}): LabelCount {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new LabelCount($$parsedSource as Partial<LabelCount>);
+    }
+}
+
+/**
+ * LabelType is a type that a condition names, or a group of types ("k8s:karpenter.sh/*").
+ */
+export class LabelType {
+    "provider": string;
+    "type": string;
+
+    /** Creates a new LabelType instance. */
+    constructor($$source: Partial<LabelType> = {}) {
+        if (!("provider" in $$source)) {
+            this["provider"] = "";
+        }
+        if (!("type" in $$source)) {
+            this["type"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new LabelType instance from a string or object.
+     */
+    static createFrom($$source: any = {}): LabelType {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new LabelType($$parsedSource as Partial<LabelType>);
+    }
+}
+
+/**
  * PreviewResult is what a draft rule would do to the live store.
  */
 export class PreviewResult {
@@ -311,8 +405,8 @@ export class PreviewResult {
      * Creates a new PreviewResult instance from a string or object.
      */
     static createFrom($$source: any = {}): PreviewResult {
-        const $$createField1_0 = $$createType19;
-        const $$createField2_0 = $$createType21;
+        const $$createField1_0 = $$createType21;
+        const $$createField2_0 = $$createType23;
         const $$createField3_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("winners" in $$parsedSource) {
@@ -421,7 +515,7 @@ export class TypesSnapshot {
      * Creates a new TypesSnapshot instance from a string or object.
      */
     static createFrom($$source: any = {}): TypesSnapshot {
-        const $$createField2_0 = $$createType22;
+        const $$createField2_0 = $$createType24;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("types" in $$parsedSource) {
             $$parsedSource["types"] = $$createField2_0($$parsedSource["types"]);
@@ -462,7 +556,7 @@ export class VisualStyle {
      * Creates a new VisualStyle instance from a string or object.
      */
     static createFrom($$source: any = {}): VisualStyle {
-        const $$createField6_0 = $$createType24;
+        const $$createField6_0 = $$createType26;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("graph" in $$parsedSource) {
             $$parsedSource["graph"] = $$createField6_0($$parsedSource["graph"]);
@@ -490,7 +584,7 @@ export class Visuals {
      */
     static createFrom($$source: any = {}): Visuals {
         const $$createField0_0 = $$createType14;
-        const $$createField1_0 = $$createType22;
+        const $$createField1_0 = $$createType24;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("self" in $$parsedSource) {
             $$parsedSource["self"] = $$createField0_0($$parsedSource["self"]);
@@ -524,7 +618,7 @@ export class VisualsEvent {
      * Creates a new VisualsEvent instance from a string or object.
      */
     static createFrom($$source: any = {}): VisualsEvent {
-        const $$createField1_0 = $$createType25;
+        const $$createField1_0 = $$createType27;
         const $$createField2_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("set" in $$parsedSource) {
@@ -541,7 +635,8 @@ export class VisualsEvent {
  * WatchAnswer is Watch's answer: the current binding of each key it follows
  * (null: the default; a resource key also answers each part its entity has),
  * and the keys it did not follow: empty, longer than 4096 bytes, past the
- * first 1024 of the call or past the window's 8192 watched keys. A skipped
+ * first 1024 of the call, or past the window's 8192 watched keys or its 1024
+ * described ones (DescribedKeyPrefix). A skipped
  * key is not watched; the window sends it again later.
  */
 export class WatchAnswer {
@@ -561,7 +656,7 @@ export class WatchAnswer {
      * Creates a new WatchAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): WatchAnswer {
-        const $$createField0_0 = $$createType25;
+        const $$createField0_0 = $$createType27;
         const $$createField1_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("bindings" in $$parsedSource) {
@@ -593,11 +688,13 @@ const $$createType14 = $Create.Nullable($$createType13);
 const $$createType15 = resourcev2$0.FactField.createFrom;
 const $$createType16 = $Create.Array($$createType15);
 const $$createType17 = $Create.Array($Create.Any);
-const $$createType18 = PreviewWinner.createFrom;
+const $$createType18 = LabelType.createFrom;
 const $$createType19 = $Create.Array($$createType18);
-const $$createType20 = PreviewSample.createFrom;
+const $$createType20 = PreviewWinner.createFrom;
 const $$createType21 = $Create.Array($$createType20);
-const $$createType22 = $Create.Map($Create.Any, $$createType14);
-const $$createType23 = visuals$0.GraphHints.createFrom;
-const $$createType24 = $Create.Nullable($$createType23);
-const $$createType25 = $Create.Array($Create.Any);
+const $$createType22 = PreviewSample.createFrom;
+const $$createType23 = $Create.Array($$createType22);
+const $$createType24 = $Create.Map($Create.Any, $$createType14);
+const $$createType25 = visuals$0.GraphHints.createFrom;
+const $$createType26 = $Create.Nullable($$createType25);
+const $$createType27 = $Create.Array($Create.Any);
