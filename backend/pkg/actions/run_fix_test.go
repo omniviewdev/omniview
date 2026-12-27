@@ -534,3 +534,28 @@ func TestAQuestionLeavesNoPartOfANameOutUnsaid(t *testing.T) {
 	require.NoError(t, err, shown)
 	require.Equal(t, apperror.Spelled(string([]rune(padded)[:len([]rune(padded))-hidden])), kept, "as many as are not shown")
 }
+
+// A path too long to be shown whole keeps the field that changes and says how much is left out between; where the name
+// of the field does not fit, nothing says which field changes, and the question is refused.
+func TestAQuestionKeepsTheFieldOfALongPath(t *testing.T) {
+	const limit = 100
+	middle := strings.Repeat("abc-", 40)
+	require.Equal(t, "/spec/… 160 more characters …/image", consentPath("/spec/"+middle+"/image", limit))
+	require.Equal(t, "/spec/"+middle+"/image", consentPath("/spec/"+middle+"/image", 256))
+	require.Empty(t, consentPath("/spec/"+middle, limit))
+	// The name alone, spelled and cut, would fit beside what stands before it.
+	require.Empty(t, consentPath("/abc"+strings.Repeat(" ", 60)+"image", 256))
+
+	// Spelled, this path is past what a question shows of one, though it is within what a dry run states.
+	r := newRunFixRig(t)
+	r.provider.preview = func(context.Context, resourcev2.ActionRequest) (sdkaction.Preview, error) {
+		return sdkaction.Preview{Revision: "r1", Changes: []sdkaction.Change{
+			{Path: "/spec/a" + strings.Repeat(" ", 60) + "image", Op: sdkaction.ChangeReplace, Before: "1", After: "2"},
+		}}, nil
+	}
+
+	_, err := r.hub.RunFix(r.window, pipelineGuardPlugin, r.request, r.fix(), nil)
+
+	requirePipelineCode(t, classifyRunError(err, false), "UNSUPPORTED")
+	require.Empty(t, r.asked)
+}

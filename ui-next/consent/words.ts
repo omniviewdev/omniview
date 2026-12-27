@@ -1,9 +1,9 @@
 // How names from outside the host are drawn, for the actions' dialogs and the host's question about them. It stands in the consent window's own graph, which takes
 // no module from the rest of the shell (vite.consent.ts).
 
-/** A name from outside the host as it is drawn: a control or bidi formatting character is its code, so that no name reorders or hides the words around it. */
+/** A name from outside the host as it is drawn: a character that is not seen (a control, a bidi mark, a joiner, a selector, a filler) is its code, so that no name reorders or hides the words around it, and two that differ read as two. */
 export function drawnText(text: string): string {
-  return text.replaceAll(/[\p{Cc}\p{Cf}\u2800]/gu, (character) => `⟦U+${character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}⟧`);
+  return text.replaceAll(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/gu, (character) => `⟦U+${character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}⟧`);
 }
 
 /** The words of a key of code: an initialism stays one word in the plural too (`URLs`, `CIDRs`), and so does a word with a version in it (`IPv4`, `W3c`, `v1beta1`). */
