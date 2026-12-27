@@ -145,10 +145,15 @@ func TestAnOrdinaryWordIsHiddenOnlyAsTheValueOfAConnection(t *testing.T) {
 
 // What a plugin calls its things is kept with its names, for when it does not run.
 func TestAPluginsOwnWordsAreKept(t *testing.T) {
-	listed := []types.Connection{{ID: "c-1", Name: "coyote-live", Data: map[string]any{"yard": "anvil"}}}
+	// A value that looks made up by a machine is no name and is not written down, and a key that every record has is no
+	// key of a connection.
+	listed := []types.Connection{{ID: "c-1", Name: "coyote-live", Data: map[string]any{
+		"yard": "anvil", "id": "x-1", "name": "x-2", "level": "x-3", "colour": "q9f8a7s6d5f4g3h2j1k0zz",
+	}}}
 	kept, changed := Merge(File{}, listed, time.Now())
 	require.True(t, changed)
-	require.Equal(t, []string{"yard"}, kept.Keys)
+	require.Equal(t, []string{"colour", "yard"}, kept.Keys)
+	require.NotContains(t, kept.Names, "q9f8a7s6d5f4g3h2j1k0zz")
 	kept, changed = MergeWords(kept, []string{"Anvil", "rocket", "Anvil"})
 	require.True(t, changed)
 	_, changed = MergeWords(kept, []string{"rocket"})
@@ -162,7 +167,7 @@ func TestAPluginsOwnWordsAreKept(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(state, "plugins", "acme-demo", "plugin.yaml"), []byte("id: acme-demo\nname: Acme Works\n"), 0o600))
 	known := Read(state, "")
 	require.ElementsMatch(t, []string{"acme-demo", "Acme Works", "Anvil", "rocket"}, known.Words)
-	require.Equal(t, []string{"yard"}, known.Keys)
+	require.Equal(t, []string{"colour", "yard"}, known.Keys)
 }
 
 // BenchmarkHide hides the names of 500 connections in 5,000 records.

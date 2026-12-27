@@ -24,12 +24,15 @@ func TestWhatListedConnectionsAreKnownByStaysAfterThePluginStops(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, ctrl.OnPluginStop("plugin", defaultMeta()))
 
+	// The group of a type can be a company's own: only what the type itself is called counts as a plugin's word. Two
+	// connections can list different types.
 	ctrl.keepKnownWords(context.Background(), "plugin", resourcev2.Catalog{Types: []resourcev2.ResourceType{{Type: "acme::v1::Anvil", DisplayName: "Anvil"}}})
+	ctrl.keepKnownWords(context.Background(), "plugin", resourcev2.Catalog{Types: []resourcev2.ResourceType{{Type: "things:payments.coyote.example/ledgers", DisplayName: "Ledger"}}})
 
 	data, err := root.ReadFile(knownnames.FileName)
 	require.NoError(t, err)
 	require.Contains(t, string(data), "acme-live")
 	require.Contains(t, string(data), "api.acme.example")
-	require.Contains(t, string(data), `"words":["Anvil","acme","v1"]`)
+	require.Contains(t, string(data), `"words":["Anvil","Ledger","ledgers"]`)
 	require.Contains(t, string(data), `"keys":["endpoint"]`)
 }

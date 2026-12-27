@@ -22,7 +22,7 @@ import (
 // connectionRedaction keeps, in each plugin's store, what a diagnostics bundle hides of its connections (knownnames).
 type connectionRedaction struct {
 	mu sync.Mutex
-	// words is what each plugin was last seen to call its types.
+	// words is what each plugin has been seen to call its types.
 	words map[string][]string
 }
 
@@ -37,25 +37,28 @@ func (c *controller) keepKnownNames(ctx context.Context, pluginID string, listed
 }
 
 // keepKnownWords keeps what a catalog of the plugin calls its types: a connection that is named so is hidden only as the
-// value of a connection.
+// value of a connection. Only the type's own name counts, never its group, which can be a company's.
 func (c *controller) keepKnownWords(ctx context.Context, pluginID string, catalog resourcev2.Catalog) {
 	words := make([]string, 0, len(catalog.Types))
 	for i := range catalog.Types {
-		words = append(words, catalog.Types[i].DisplayName)
-		words = append(words, strings.FieldsFunc(catalog.Types[i].Type, func(r rune) bool { return r == ':' || r == '.' || r == '/' })...)
+		typ := catalog.Types[i].Type
+		words = append(words, catalog.Types[i].DisplayName, typ[strings.LastIndexAny(typ, ":./")+1:])
 	}
-	slices.Sort(words)
-	words = slices.Compact(words)
 
 	c.redaction.mu.Lock()
 	defer c.redaction.mu.Unlock()
-	if slices.Equal(c.redaction.words[pluginID], words) {
+	// Connections can list different types: the words of all of them are remembered, and the file is read for new ones.
+	seen := c.redaction.words[pluginID]
+	all := slices.Concat(seen, words)
+	slices.Sort(all)
+	all = slices.Compact(all)
+	if len(all) == len(seen) {
 		return
 	}
 	if c.redaction.words == nil {
 		c.redaction.words = map[string][]string{}
 	}
-	c.redaction.words[pluginID] = words
+	c.redaction.words[pluginID] = all
 	c.keepKnown(ctx, pluginID, func(old knownnames.File) (knownnames.File, bool) {
 		return knownnames.MergeWords(old, words)
 	})

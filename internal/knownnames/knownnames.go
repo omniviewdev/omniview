@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"gopkg.in/yaml.v3"
 
@@ -85,6 +86,10 @@ func Merge(old File, listed []types.Connection, now time.Time) (File, bool) {
 		}
 		keys = slices.AppendSeq(keys, maps.Keys(connection.Data))
 	}
+	// These stand beside everything in a record, and as keys of a connection would take the ids of the plugins with them.
+	keys = slices.DeleteFunc(keys, func(key string) bool {
+		return strings.EqualFold(key, "id") || strings.EqualFold(key, "name") || strings.EqualFold(key, "level")
+	})
 	next.Keys = bounded(keys, maxKeys)
 	// The latest to go are kept first.
 	before := slices.SortedFunc(maps.Keys(old.Names), func(a, b string) int {
@@ -144,12 +149,12 @@ func of(c *types.Connection) []string {
 	add(c.Target)
 	// What a connection holds is where it goes and as whom; a label is, when its key says so.
 	for key, value := range c.Data {
-		if text, ok := value.(string); ok && !devdiag.SensitiveKey(key) {
+		if text, ok := value.(string); ok && !devdiag.SensitiveKey(key) && !looksRandom(text) {
 			add(text)
 		}
 	}
 	for key, value := range c.Labels {
-		if text, ok := value.(string); ok && !devdiag.SensitiveKey(key) && saysWhereOrWho(key, c.Data) {
+		if text, ok := value.(string); ok && !devdiag.SensitiveKey(key) && saysWhereOrWho(key, c.Data) && !looksRandom(text) {
 			add(text)
 		}
 	}
@@ -159,6 +164,14 @@ func of(c *types.Connection) []string {
 	out = slices.DeleteFunc(out, func(name string) bool { return len(name) < minName })
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+// looksRandom says whether a value reads as one that a machine made up, which is no name: long, of letters and digits,
+// with nothing that parts it. A secret under a harmless key is such a value, and is not written down.
+func looksRandom(value string) bool {
+	const long = 20
+	return len(value) >= long && !strings.ContainsAny(value, " .-/:_@") &&
+		strings.ContainsAny(value, "0123456789") && strings.IndexFunc(value, unicode.IsLetter) >= 0
 }
 
 // Prune drops from every plugin's file the names that went long ago. A file that cannot be read or written is left.
