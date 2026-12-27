@@ -1,12 +1,12 @@
 import { Events } from '@wailsio/runtime';
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
-import { useConnectionReadiness } from '../../../packages/omniviewdev-runtime/src/hooks/connection/useConnectionReadiness';
+import { useConnectionReadiness, type ConnectionReadiness } from '../../../packages/omniviewdev-runtime/src/hooks/connection/useConnectionReadiness';
 import { useResourceCatalog } from '../../../packages/omniviewdev-runtime/src/hooks/resource/useResourceCatalog';
 import type { Catalog } from '../../../packages/omniviewdev-runtime/src/resource/v2/domain';
 import { askShown, releaseShown } from '../../../packages/omniviewdev-runtime/src/resource/v2/shown';
 import type { ExtensionAuthority } from './extensionAuthority';
 import { servedOf } from './servedCatalog';
-import { failuresOf, servedNeeds, setFailed, setReading, setServed } from './servedNeeds';
+import { failuresOf, isServed, readingHeld, servedNeeds, setFailed, setReading, setServed } from './servedNeeds';
 
 // What `serves` and `label` conditions ask about, and what the host reads of the resources its own points are at. The catalogs that `serves` conditions ask about: one reader for each connection that a placement needs, over the query that every screen of the window shares, so that it is read once, again when the host tells another revision
 // (`presentationSignal.ts`), and never for a connection that is not open. What a connection says goes to the authority; a connection that ends, and a placement that no longer asks, takes it back.
@@ -14,10 +14,15 @@ import { failuresOf, servedNeeds, setFailed, setReading, setServed } from './ser
 function Follow({ authority, need, retries }: { readonly authority: ExtensionAuthority; readonly need: string; readonly retries: number }) {
   const [plugin, connection] = JSON.parse(need) as [string, string];
   const { data, isError, isFetching, refetch } = useResourceCatalog({ pluginID: plugin, route: { connection }, enabled: true, refresh: 'whenStale', select: servedOf });
-  // A read that failed is passed on as such (`null`), not as one that is on its way.
+  // A read that failed is passed on as such (`null`), not as one that is on its way. A catalog once read stands while its connection is silent.
   const said = data ?? (isError && !isFetching ? null : undefined);
+  const read = useRef(false);
   useEffect(() => {
-    setServed(authority, need, said);
+    const known = said !== undefined && said !== null;
+    if (known || !read.current) {
+      read.current = known;
+      setServed(authority, need, said);
+    }
   }, [authority, need, said]);
   const tried = useRef(retries);
   // What a person can ask to have read again: a read that failed, and a catalog that came without some of its types.
@@ -59,8 +64,9 @@ function FollowResource({ authority, resource, lines, wanted, retries }: { reado
   const [plugin, connection, key] = JSON.parse(resource) as [string, string, string];
   // Asks again what failed, when a person asked to have it read.
   const again = useRef<() => void>(undefined);
-  const { phase } = useConnectionReadiness({ pluginID: plugin, connectionID: connection, enabled: true });
-  const open = phase === 'connected';
+  // `silent`: the server stopped answering, and the connection stays connected for what was read of it. It is not open to ask.
+  const { phase, silent: unanswering } = useConnectionReadiness({ pluginID: plugin, connectionID: connection, enabled: true }) as ConnectionReadiness & { readonly silent?: boolean };
+  const open = phase === 'connected' && !unanswering;
   const { data: revision, isPending } = useResourceCatalog({ pluginID: plugin, route: { connection }, enabled: true, refresh: 'whenStale', select: revisionOf });
   useEffect(() => {
     // Asked once the window's catalog of the connection is read, or has failed: its revision is what a later ask is made for.
@@ -70,13 +76,7 @@ function FollowResource({ authority, resource, lines, wanted, retries }: { reado
 
     const all = lines === '' ? [] : lines.split('\n');
     if (!open) {
-      // What was answered of a connection that has ended is not known of it any more.
-      for (const need of all) {
-        setServed(authority, need, undefined);
-      }
-
-      setReading(authority, resource, undefined);
-
+      // What was answered of the resource stands as it was last known.
       return undefined;
     }
 
@@ -88,6 +88,13 @@ function FollowResource({ authority, resource, lines, wanted, retries }: { reado
       setServed(authority, need, null);
     }
 
+    // Not known takes away nothing that was known, however it came to be not known: only a no does, or another object at the key.
+    const unsaid = (need: string) => {
+      if (!isServed(authority, need)) {
+        setServed(authority, need, null);
+      }
+    };
+
     const ask = (again = false) => {
       const turn = ++asks;
       asked = turn;
@@ -97,11 +104,19 @@ function FollowResource({ authority, resource, lines, wanted, retries }: { reado
       });
       askShown(plugin, connection, key, turn, tests).then(({ labels: answers, resource: reading }) => {
         if (live && turn === asked) {
+          const before = readingHeld(authority, resource);
+          const another = !!before && !!reading && before.reference.incarnation !== reading.reference.incarnation;
           needs.forEach((need, at) => {
-            setServed(authority, need, answers[at] === 'yes' ? true : answers[at] === 'no' ? false : null);
+            if (answers[at] === 'yes' || answers[at] === 'no') {
+              setServed(authority, need, answers[at] === 'yes');
+            } else if (another) {
+              setServed(authority, need, null);
+            } else {
+              unsaid(need);
+            }
           });
           // After the labels: whoever takes the reading finds them answered.
-          if (wanted) {
+          if (wanted && (reading !== null || !before)) {
             setReading(authority, resource, reading);
           }
         } else if (!live) {
@@ -113,13 +128,10 @@ function FollowResource({ authority, resource, lines, wanted, retries }: { reado
           return;
         }
 
-        // A refused ask keeps no old answer: it is made once more, and else nothing is known.
+        // A refused ask is made once more, and else says nothing new.
         if (again) {
-          for (const need of needs) {
-            setServed(authority, need, null);
-          }
-
-          if (wanted) {
+          needs.forEach(unsaid);
+          if (wanted && !readingHeld(authority, resource)) {
             setFailed(authority, resource);
           }
         } else {

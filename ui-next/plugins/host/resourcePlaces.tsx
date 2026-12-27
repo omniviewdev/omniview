@@ -119,7 +119,7 @@ function joined(first: Menu, second: Menu, both: (a: readonly MenuItem[], b: rea
 
 /**
  * What the page's record names (`at`, what it answers as `recordShown` writes it), and what it named last while it has nothing current to say: a record answers nothing while the page takes in a change of its object, and a page leaves it out while it reads again. Neither is a no. `answers` is false where the page says
- * there is nothing of the object to read (refused, gone, failed), and a record that names another connection or no incarnation is an answer too. What the host holds of the object decides everything else.
+ * there is nothing of the object to read (refused, gone), and a record that names another connection or no incarnation is an answer too. What the host holds of the object decides everything else.
  */
 function useNamed(at: string | undefined, recorded: boolean, route: PlaceHost['route'], answers: boolean): Named | undefined {
   const given = at === undefined ? undefined : (JSON.parse(at) as Named | null) ?? undefined;
@@ -199,7 +199,7 @@ export function DetailPlaces({ host, entries, at, recorded, answers, layout, rel
   const identity = useMemo(() => detailIdentityOf(entry.contribution.pages, route.contribution, route.params), [entry.contribution.pages, route]);
   const params = useMemo(() => (identity ? detailResourceParams(identity, route.params) : undefined), [identity, route.params]);
   const named = useNamed(at, recorded, route, answers);
-  const { scope: placed, pending: looking } = useScopeAt(host, named && params ? { scopeKey: named.incarnation, params, identity, layout } : undefined);
+  const { scope: placed, pending: looking } = useScopeAt(host, named && params ? { scopeKey: named.incarnation, params, identity, layout } : undefined, true);
   // Asked while the page is on screen and the record is of the connection it is read in.
   const need = placed && named?.connection === placed.connection ? needOf(entry.id, placed.connection, named.key) : undefined;
   useEffect(() => (need === undefined ? undefined : authority.want(need)), [authority, need]);
