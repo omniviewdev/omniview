@@ -131,9 +131,15 @@ func orderOf(extra string) int32 {
 func findCategory(t *testing.T, id string) *settings.Category {
 	t.Helper()
 	for _, category := range Definitions(false) {
-		if category.ID == id {
-			return &category
+		if category.ID != id {
+			continue
 		}
+		// The copy is of what every system declares: macOS adds a group and a toggle of its own.
+		if id == Notifications.ID {
+			category.Groups = notificationGroups("")
+			category.Settings = arrange(notificationSettings(""), notificationsRows()...)
+		}
+		return &category
 	}
 	return nil
 }
