@@ -75,6 +75,38 @@ describe('the curated entry as a contributor sees it', () => {
     expect(Object.getOwnPropertyDescriptor(spies.useBinding.mock.calls[0][0], 'plugin')).toMatchObject({ value: CONTRIBUTOR, writable: true });
   });
 
+  it('takes a binding for a lent one only by a text in `of`, read once: anything else there leaves it the contributor\'s own', () => {
+    let asked = 0;
+    const names = [
+      { of: () => undefined, source: 'resources', plugin: OWNER },
+      { of: null, source: 'resources', plugin: OWNER },
+      { of: { toString: () => OWNER }, source: 'resources', plugin: OWNER },
+      { source: 'resources', plugin: OWNER, get of() {
+        return asked++ === 0 ? undefined : OWNER;
+      } },
+      new Proxy({ of: () => undefined, source: 'resources', plugin: OWNER }, {}),
+      Object.create({ of: OWNER }, { source: { value: 'resources', enumerable: true }, plugin: { value: OWNER, enumerable: true } }),
+    ];
+    for (const binding of names) {
+      const { copy: seen, spies } = copy();
+      seen.useBinding(binding);
+      expect(spies.useBinding.mock.calls[0]?.[0]).toMatchObject({ plugin: CONTRIBUTOR });
+    }
+
+    expect(asked).toBe(1);
+  });
+
+  it('lets a contributor with no backend read what a page\'s plugin lends it, its refresh too, and nothing of its own', () => {
+    const { copy: seen, spies } = copy({ backend: false });
+    spies.useBinding.mockImplementation(() => ({ refresh: () => 'asked' }));
+
+    const read = seen.useBinding({ of: OWNER, source: 'object' }) as { refresh: () => string };
+
+    expect(read.refresh()).toBe('asked');
+    expect(() => seen.useBinding({ source: 'object' })).toThrow('It has no backend, so it has no data to read.');
+    expect(() => seen.useBinding({ of: () => undefined, source: 'object' })).toThrow('It has no backend, so it has no data to read.');
+  });
+
   it('refuses read actions before a contributor can open a binding, even through a getter or JSON override', () => {
     const { copy: seen, calls, spies } = copy();
     const read = { source: 'read', action: 'inspect', target: {} };

@@ -443,7 +443,16 @@ func (a *ViewArm) Visible(ctx context.Context, id string, visible bool) error {
 	if !ok {
 		return resourcev2.NewError("NOT_FOUND", "Source view not found.")
 	}
-	return a.c.visibleView(ctx, pluginID, id, visible)
+	err := a.c.visibleView(ctx, pluginID, id, visible)
+	if err == nil {
+		sc := a.c.sources
+		sc.mu.Lock()
+		if v := sc.views[id]; v != nil && v.lent != nil {
+			v.lent.away.Store(!visible)
+		}
+		sc.mu.Unlock()
+	}
+	return err
 }
 
 // Pull answers the pull of a page of a browser: the events that the delivery of its window holds for the views it names.

@@ -12,6 +12,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -49,6 +50,8 @@ const (
 	codeGrantDenied      = "GRANT_DENIED"
 	codeOwnerUnavailable = "OWNER_UNAVAILABLE"
 
+	// lentReadWait bounds what a lent view waits for the owner's plugin while it tells its window.
+	lentReadWait = 10 * time.Second
 	// lentGrowth is how much larger the encoding of a record can be once its marked values are replaced by a text.
 	lentGrowth = 3
 
@@ -66,8 +69,13 @@ type lentRead struct {
 	owner       access.Key
 	typ         string
 	operation   string
-	// ctx is what the host reads the schema with while the view tells its window. It is the host's own, and keeps the values of the call that opened the view.
-	ctx context.Context
+	// ctx is what the host reads the schema with while the view tells its window. It is the host's own, keeps the values of the call that opened the view, and ends with the view.
+	ctx    context.Context
+	cancel context.CancelFunc
+	// moved counts the catalogs that the host came to hold of the owner's connection while the view stands: a schema read before the last one is not used.
+	moved atomic.Uint64
+	// away says that no panel shows the view: it does not count against what the contributor may hold, and the host closes it soon.
+	away atomic.Bool
 	// schema is what the records are withheld by, as it was last read, and nil when it has to be read. The worker of the view reads it; a catalog that changes takes it.
 	schema atomic.Pointer[lentSchema]
 	// marked says that the schema of the type marks a value, so that a record may grow as it is lent.
@@ -132,7 +140,8 @@ func (c *controller) lentReadOf(ctx context.Context, binding viewdata.Binding, c
 		return nil, lentLimit()
 	}
 	lent := new(lentRead)
-	lent.policy, lent.ctx, lent.contributor = policy, invocation.HostContext(context.WithoutCancel(ctx)), invocation.ForPluginUI(contributor, window).Principal()
+	lent.policy, lent.contributor = policy, invocation.ForPluginUI(contributor, window).Principal()
+	lent.ctx, lent.cancel = context.WithCancel(invocation.HostContext(context.WithoutCancel(ctx)))
 	switch b := binding.(type) {
 	case viewdata.ResourcesBinding:
 		lent.owner, lent.typ, lent.operation = access.Key{Plugin: b.Plugin, Connection: b.Connection}, b.Type, lentOperationEnumerate
@@ -158,6 +167,7 @@ func (c *controller) lentReadOf(ctx context.Context, binding viewdata.Binding, c
 // lentSchema is one read of the schema of a lent type: nil places mean that nothing of it is marked.
 type lentSchema struct {
 	representation string
+	moved          uint64
 	places         *checkSchema
 	read           time.Time
 }
@@ -170,34 +180,53 @@ func (l *lentRead) prime(ctx context.Context, c *controller, representation stri
 
 // readSchema is the schema that the records are withheld by, read where the view holds none that is current: the owner's plugin is not asked for each change of a row.
 func (l *lentRead) readSchema(ctx context.Context, c *controller, representation string) (*checkSchema, error) {
-	if held := l.schema.Load(); held != nil && held.representation == representation && c.sources.now().Sub(held.read) < lentSchemaAge {
+	// Counted before the read: a catalog that moves while the schema is read leaves what is stored unused.
+	moved := l.moved.Load()
+	if held := l.schema.Load(); held != nil && held.representation == representation && held.moved == moved && c.sources.now().Sub(held.read) < lentSchemaAge {
 		return held.places, nil
 	}
+	ctx, done := context.WithTimeout(ctx, lentReadWait)
+	defer done()
 	places, err := c.lendingSchema(ctx, l.owner.Plugin, resourcev2.AccessRoute{Connection: l.owner.Connection}, l.typ, representation)
 	if err != nil {
 		return nil, err
 	}
 	l.marked.Store(places != nil)
-	l.schema.Store(&lentSchema{representation: representation, places: places, read: c.sources.now()})
+	l.schema.Store(&lentSchema{representation: representation, moved: moved, places: places, read: c.sources.now()})
 	return places, nil
 }
 
-// withhold is the records as the owner lends them: without the values that its schema marks, and without the words of its plugin. The records given are changed.
-func (l *lentRead) withhold(c *controller, representation string, records []resourcev2.Record) ([]resourcev2.Record, error) {
+// withhold is the records as the owner lends them: without the values that its schema marks, without those that a page of the owner covers by the host's rule of what may be
+// secret (conceal.go), and without the words of its plugin. The records given are changed. It answers, for each record, the pointers of the values that the rule covered.
+func (l *lentRead) withhold(c *controller, representation string, records []resourcev2.Record) ([]resourcev2.Record, [][]string, error) {
 	places, err := l.readSchema(l.ctx, c, representation)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if places != nil {
 		places.lendEach(l.ctx, records)
 	}
+	covered := make([][]string, len(records))
+	var unmarked resourcecatalog.WriteOnly
 	for i := range records {
 		records[i].Derived = nil
 		if records[i].Coverage.Reason != "" {
 			records[i].Coverage.Reason = lentSourceLimit
 		}
+		// What the schema marks is out already: what is left is judged by names, shapes and copies kept as text.
+		found, tooMany := coveredOf(records[i].Body, unmarked)
+		if tooMany != nil {
+			// More than the host lists, in this record alone: nothing of its body is told, and the others are.
+			records[i].Body = resourcev2.Value{Kind: packedSourceMapKind, Map: map[string]resourcev2.Value{}, String: "", Bool: false, Int: "", Uint: "", Double: 0, Timestamp: "", List: nil}
+			records[i].Coverage.Kind, records[i].Coverage.Reason = readCoveragePartial, lentSourceLimit
+			continue
+		}
+		for _, path := range found {
+			setNull(&records[i].Body, path)
+			covered[i] = append(covered[i], coveredPointer(path))
+		}
 	}
-	return records, l.ctx.Err()
+	return records, covered, l.ctx.Err()
 }
 
 // clean takes out of an event what names the owner's connection and what the owner's plugin wrote in its own words. What the event shares with the session and with other views is
@@ -304,7 +333,7 @@ func lentLimit() error {
 func (sc *sourceCoordinator) lentFullLocked(owner, contributor string) bool {
 	held := 0
 	for _, v := range sc.views {
-		if v.owner == owner && v.lent != nil && v.lent.contributor.Plugin() == contributor {
+		if v.owner == owner && v.lent != nil && !v.lent.away.Load() && v.lent.contributor.Plugin() == contributor {
 			held++
 		}
 	}
@@ -327,7 +356,7 @@ func (c *controller) RevokeLent(pluginID string) {
 // others read their schema again before they tell another record.
 func (c *controller) recheckLent(pluginID, connection string) {
 	for _, l := range c.sources.lentViews(func(l *lentRead) bool { return l.owner.Plugin == pluginID && l.owner.Connection == connection }) {
-		l.schema.Store(nil)
+		l.moved.Add(1)
 		if reason := l.still(); reason != "" {
 			// The end of a view can wait for its window, and the read of the catalog that found this does not.
 			go c.revokeLent(l, reason)

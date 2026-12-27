@@ -866,6 +866,7 @@ func (item *queuedSourceViewEvent) materialize(ctrl *controller, pluginID, owner
 	}
 	// The records of a lent view are withheld together, so that the schema is read once for them, and before anything else looks at a body.
 	var lent []resourcev2.Record
+	var masked [][]string
 	if item.lent != nil {
 		lent = make([]resourcev2.Record, len(item.members))
 		var err error
@@ -874,7 +875,7 @@ func (item *queuedSourceViewEvent) materialize(ctrl *controller, pluginID, owner
 				return event, err
 			}
 		}
-		if lent, err = item.lent.withhold(ctrl, item.binding.ID, lent); err != nil {
+		if lent, masked, err = item.lent.withhold(ctrl, item.binding.ID, lent); err != nil {
 			return event, err
 		}
 	}
@@ -905,6 +906,9 @@ func (item *queuedSourceViewEvent) materialize(ctrl *controller, pluginID, owner
 			row.Visuals = ctrl.visualsOf(row.AddressKey)
 		}
 		row.Covered = covered
+		if masked != nil {
+			row.Covered = slices.Concat(masked[i], covered)
+		}
 		records = append(records, row)
 		if event.MemberRevisions != nil {
 			event.MemberRevisions[i] = member.header.memberRevision
@@ -1588,6 +1592,9 @@ func (v *sourceView) close() {
 func (v *sourceView) stop(unsubscribe bool) {
 	// The pause of the reader's panel ends with its view, on every path that closes it.
 	v.hidden.Stop()
+	if v.lent != nil {
+		v.lent.cancel()
+	}
 	v.mu.Lock()
 	v.unsubscribed = v.unsubscribed || unsubscribe
 	if !v.closed {

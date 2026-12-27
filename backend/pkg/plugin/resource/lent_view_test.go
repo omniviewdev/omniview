@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -469,5 +470,66 @@ func TestNoExtensionRootIsMadeOfARowOfALentView(t *testing.T) {
 		require.NoError(t, err)
 		_, _, _, err = rig.ctrl.AdmitExtensionRoot(rig.ctx, "p1", proofOf(lent))
 		require.Error(t, err)
+	})
+}
+
+// What a page of the owner masks by the host's rule of what may be secret, a lent view does not hold, whatever the schema of the type marks.
+func TestALentViewHoldsNothingThatAPageWouldCover(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newLentViewRig(t)
+		// A schema that marks nothing: the rule of names and shapes is all that there is.
+		rig.provider.ResolveSchemaFunc = func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+			return inlineSchemaBinding(`{"type":"object"}`), nil
+		}
+		own := rig.open(t, "")
+		lent := rig.open(t, "p2")
+		open := sourceNextOpen(t, rig.provider)
+		record := sourceTestRecord(open.request.Target, "a", "")
+		record.Body = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
+			"name":     {Kind: "string", String: "a"},
+			"password": {Kind: "string", String: "canary-named"},
+			"annotations": {Kind: "map", Map: map[string]resourcev2.Value{
+				"acme.example/applied": {Kind: "string", String: `{"spec":{"mode":"canary-copy"}}`},
+			}},
+		}}
+		sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}}}})
+		sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+		synctest.Wait()
+
+		assert.Contains(t, rig.told(t, own), "canary-named")
+		told := rig.told(t, lent)
+		assert.NotContains(t, told, "canary")
+		assert.Contains(t, told, `"/password"`, "the record names what it covers")
+		assert.Contains(t, told, `"/annotations/acme.example~1applied"`)
+	})
+}
+
+func TestARecordWithMoreToCoverThanTheHostListsIsEmptyAndTheOthersAreTold(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newLentViewRig(t)
+		rig.provider.ResolveSchemaFunc = func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+			return inlineSchemaBinding(`{"type":"object"}`), nil
+		}
+		lent := rig.open(t, "p2")
+		open := sourceNextOpen(t, rig.provider)
+		many := map[string]resourcev2.Value{}
+		for i := range maxCovered + 1 {
+			many["token-"+strconv.Itoa(i)] = resourcev2.Value{Kind: "string", String: "canary-many"}
+		}
+		record := func(id string, body map[string]resourcev2.Value) resourcev2.SourceObservation {
+			record := sourceTestRecord(open.request.Target, id, "")
+			record.Body = resourcev2.Value{Kind: "map", Map: body}
+			return resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(record)}
+		}
+		sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{
+			record("a", many), record("b", map[string]resourcev2.Value{"name": {Kind: "string", String: "plain-b"}}),
+		}}})
+		sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+		synctest.Wait()
+
+		told := rig.told(t, lent)
+		assert.NotContains(t, told, "canary")
+		assert.Contains(t, told, "plain-b")
+		assert.Empty(t, rig.resets(t, lent, "resync"))
 	})
 }
