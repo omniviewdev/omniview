@@ -11,16 +11,24 @@ import { FINDING_KEY } from './words';
 
 const LOADING: ConnectionFindingsV1 = Object.freeze({ state: 'loading' });
 const UNAVAILABLE: ConnectionFindingsV1 = Object.freeze({ state: 'unavailable' });
+const BAD_SCOPE: ConnectionFindingsV1 = Object.freeze({ state: 'ready', checked: false, why: 'bad-scope', notChecked: Object.freeze([]), total: 0, muted: 0, findings: Object.freeze([]) });
 
-/** The open findings, the notes and what is only not known left out. */
-const QUERY = 'is:open severity:>=warning -is:unknown';
+/** The findings above notes, what is only not known left out: the open ones, and those that somebody put away. */
+const FINDINGS = 'severity:>=warning -is:unknown';
+const OPEN = `is:open ${FINDINGS}`;
+const MUTED = `is:snoozed is:suppressed ${FINDINGS}`;
 const ROWS = 200;
+/** As many values of a dimension as the host's search takes. */
+const SCOPE_VALUES = 64;
+
+const badScope = ({ scope }: ConnectionFindingsOfV1): boolean => scope !== undefined && (scope.dimension === '' || scope.values.length === 0 || scope.values.length > SCOPE_VALUES);
 
 const findingOf = (row: Row): ConnectionFindingV1 => {
   const { plugin, connection, reference } = row.subject;
   const members = row.members ?? 1;
   return Object.freeze({
-    id: members > 1 ? row.group! : row.key.slice(FINDING_KEY.length),
+    // Those of one owner that are not confirmed make a row of their own, beside the one of the confirmed.
+    id: members > 1 ? `${row.group!}${row.stale === true ? ':unsure' : ''}` : row.key.slice(FINDING_KEY.length),
     check: row.labels?.check ?? '',
     title: row.label ?? '',
     severity: row.severity as ConnectionFindingV1['severity'],
@@ -47,32 +55,35 @@ function whyOf(coverage: CoverageAnswer, checks: readonly Check[], type: string)
   const skipped = new Set(coverage.skipped.find((one) => one.type === type)?.checks);
   let pending = false;
   let stopped = false;
+  // Some check did not judge all of the type.
   let undecided = false;
+  // The checks that judged nothing of it.
   let nothing = 0;
   for (const { id, refusals } of checks) {
     const row = coverage.rows.find((one) => one.type === type && one.check === id);
     const quarantined = row?.quarantined === true || coverage.quarantines.some((one) => one.check === id);
     stopped ||= quarantined;
-    if (row === undefined) {
-      // A check with no row has not had its turn, unless something keeps it from one.
-      if (quarantined || skipped.has(id) || refusals?.includes('params')) {
-        nothing += 1;
-      } else {
-        pending = true;
-      }
+    // A check with no row has not had its turn, unless something keeps it from one. One that leaves a sensitive type out never has one, whatever its row says.
+    if (skipped.has(id) || (row === undefined && (quarantined || refusals?.includes('params')))) {
+      nothing += 1;
+      continue;
+    }
 
+    if (row === undefined) {
+      pending = true;
       continue;
     }
 
     const unknown = Object.values(row.unknown).some((count) => (count ?? 0) > 0);
     pending ||= row.first === true && !quarantined && row.refused.length === 0;
-    undecided ||= unknown || row.refused.length > 0;
+    // Skipped are the objects the check did not reach within its budget.
+    undecided ||= unknown || row.skipped > 0 || row.refused.length > 0;
     if (quarantined || row.refused.length > 0 || (row.cleared === 0 && (row.fired ?? 0) === 0 && (row.skipped > 0 || unknown))) {
       nothing += 1;
     }
   }
 
-  return pending ? 'not-yet' : nothing > 0 && nothing === checks.length ? 'could-not-judge' : stopped ? 'quarantined' : undecided ? 'undecided' : undefined;
+  return pending ? 'not-yet' : nothing === checks.length ? 'could-not-judge' : stopped ? 'quarantined' : undecided || nothing > 0 ? 'undecided' : undefined;
 }
 
 /** The types of the plugin's checks that were not checked, in the order of their ids, so that the list does not move between two reads. */
@@ -80,7 +91,7 @@ function notCheckedOf(coverage: CoverageAnswer, checks: readonly Check[]): reado
   const on = checks.filter((check) => check.enabled);
   const types = new Set([
     ...checks.map((check) => check.type).filter((type) => !type.includes('*')),
-    ...[...coverage.types.map((one) => one.type), ...coverage.rows.map((one) => one.type), ...coverage.turnedOff].filter((type) => checks.some((check) => judges(check.type, type))),
+    ...[coverage.types, coverage.rows, coverage.skipped].flatMap((list) => list.map((one) => one.type)).concat(coverage.turnedOff).filter((type) => checks.some((check) => judges(check.type, type))),
   ]);
   return Object.freeze([...types].sort().flatMap((type) => {
     const why = whyOf(coverage, on.filter((check) => judges(check.type, type)), type);
@@ -91,16 +102,21 @@ function notCheckedOf(coverage: CoverageAnswer, checks: readonly Check[]): reado
 async function readConnection(api: FindingApi, plugin: string, { connection, scope }: ConnectionFindingsOfV1): Promise<ConnectionFindingsV1> {
   // The coverage first: a list read before it could lack what the checks have found by the time they say they have checked.
   const [coverage, listed] = await readOfConnection(api, plugin, connection)();
-  const answer = await api.search(JSON.stringify({ query: QUERY, cursor: '', limit: ROWS, fold: true, checksOf: { plugin, connection }, ...(scope ? { scope } : {}) }));
-  if (answer === null || coverage === null || listed === null) {
+  const search = async (asked: { readonly query: string; readonly limit: number; readonly fold?: boolean }) =>
+    api.search(JSON.stringify({ cursor: '', ...asked, checksOf: { plugin, connection }, ...(scope ? { scope } : {}) }));
+  // The second is for its total alone: the list counts nothing that a search does not list.
+  const [answer, muted] = await Promise.all([search({ query: OPEN, limit: ROWS, fold: true }), search({ query: MUTED, limit: 1 })]);
+  if (answer === null || muted === null || coverage === null || listed === null) {
     throw new Error('The host did not answer.');
   }
 
-  const found = { total: answer.total, findings: Object.freeze(answer.rows.map(findingOf)) };
+  const found = { total: answer.total, muted: muted.total, findings: Object.freeze(answer.rows.map(findingOf)) };
   const checks = listed.checks.filter((check) => !check.refusals?.includes('provider'));
   const { off, unread = '' } = coverage;
-  const why = off ? 'off' : unread !== '' ? unread : checks.length === 0 ? 'no-check' : undefined;
-  const notChecked = why === undefined ? notCheckedOf(coverage, checks) : [];
+  // What keeps the types from being read leaves none to name.
+  const unreadWhy = off ? 'off' : unread !== '' ? unread : undefined;
+  const notChecked = unreadWhy === undefined && checks.length > 0 ? notCheckedOf(coverage, checks) : [];
+  const why = unreadWhy ?? (listed.notLoaded.length > 0 ? 'not-loaded' : checks.length === 0 ? 'no-check' : answer.leftOut > 0 ? 'left-out' : undefined);
   return Object.freeze(why === undefined && notChecked.length === 0
     ? { state: 'ready', checked: true, ...found }
     : { state: 'ready', checked: false, why, notChecked, ...found });
@@ -110,7 +126,7 @@ const views = sharedViews<ConnectionFindingsV1>();
 
 /** Reads the connection and follows its changes until the function it answers is called; readers who ask the same share one read. */
 export function watchConnection(host: HostProblems, plugin: string, of: ConnectionFindingsOfV1, listener: () => void): () => void {
-  if (host.api === undefined) {
+  if (host.api === undefined || badScope(of)) {
     listener();
     return () => undefined;
   }
@@ -120,5 +136,5 @@ export function watchConnection(host: HostProblems, plugin: string, of: Connecti
 }
 
 export function connectionSnapshot(host: HostProblems, plugin: string, of: ConnectionFindingsOfV1): ConnectionFindingsV1 | undefined {
-  return host.api === undefined ? UNAVAILABLE : views.snapshot(host, JSON.stringify([plugin, of]));
+  return host.api === undefined ? UNAVAILABLE : badScope(of) ? BAD_SCOPE : views.snapshot(host, JSON.stringify([plugin, of]));
 }

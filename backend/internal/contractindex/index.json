@@ -14,7 +14,7 @@
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:591bb52e22cb6c3ec9af64dd1b9b7c197eb10f43e8ce1b24ad24435d172717c1",
+      "digest": "sha256:3689030b36ef8180a9d9fec4eed1fbcf4c5d290100cdbd93b43cd303a63d1b03",
       "items": [
         {
           "key": "export:AccessRoute",

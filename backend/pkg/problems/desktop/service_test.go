@@ -230,7 +230,7 @@ func TestAFoldedSearchSaysWhatARowStandsForAndListsItsMembers(t *testing.T) {
 	require.Len(t, plain.Rows, 2)
 }
 
-// A plugin's page asks for what its own checks found in some of a connection's scopes: not what a person's check found there.
+// A plugin's page asks for what its own checks found in some of a connection's scopes: not what a person's check found there, nor another plugin's.
 func TestASearchNarrowedByItsRequest(t *testing.T) {
 	r := newRig(t)
 	record := func(name, namespace, check string) problems.Record {
@@ -240,7 +240,7 @@ func TestASearchNarrowedByItsRequest(t *testing.T) {
 			Labels:  map[string]string{"scope.namespace": namespace, "check": check},
 		}
 	}
-	r.registry.Publish(problems.Source{Name: "checks", Plugin: "p", Connection: "c"}, []problems.Record{record("web", "shop", "p/start"), record("db", "data", "p/start"), record("mine", "shop", "user/mine")}, nil)
+	r.registry.Publish(problems.Source{Name: "checks", Plugin: "p", Connection: "c"}, []problems.Record{record("web", "shop", "p/start"), record("db", "data", "p/start"), record("mine", "shop", "user/mine"), record("node", "shop", "karpenter/drift")}, nil)
 
 	answer, err := r.service.Search(t.Context(), `{"checksOf":{"plugin":"p","connection":"c"},"scope":{"dimension":"namespace","values":["shop","nowhere"]}}`)
 
@@ -281,6 +281,12 @@ func TestASearchForAPluginsPage(t *testing.T) {
 	for _, row := range answer.Rows {
 		require.Contains(t, row.TargetName, "web-")
 	}
+
+	// What it asks beside: how many somebody put away.
+	muted, err := r.service.Search(t.Context(), `{"query":"is:snoozed is:suppressed severity:>=warning -is:unknown","limit":1,"checksOf":{"plugin":"p","connection":"c"}}`)
+
+	require.NoError(t, err)
+	require.Equal(t, 2, muted.Total)
 }
 
 func TestAWindowPublishesItsOwnRowsUntilItCloses(t *testing.T) {

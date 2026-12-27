@@ -31,12 +31,24 @@ const judged = (over: Partial<CoverageRow> = {}): CoverageRow => ({ type: TYPE, 
 
 type Prepare = (findings: ReturnType<typeof fakeFindingService>) => void;
 
-/** A host whose one check of the plugin targets the type and has judged it, and whose list holds these rows. */
-function host(prepare: Prepare = () => undefined, rows: Row[] = []) {
+const MUTED = 'is:snoozed is:suppressed severity:>=warning -is:unknown';
+
+/** A host whose one check of the plugin targets the type and has judged it, and whose list holds these rows. `list` is what it counts beside them: findings that were put away, records its bounds left out, and checks of the plugin it refused. */
+function host(prepare: Prepare = () => undefined, rows: Row[] = [], list: { readonly muted?: number; readonly leftOut?: number; readonly notLoaded?: number } = {}) {
   const findings = fakeFindingService();
   findings.runsChecks([{ id: 'fixture/check' }]);
   findings.covers({ rows: [judged()] });
   findings.listsAfter([rows]);
+  const { search, checks } = findings.api;
+  vi.spyOn(findings.api, 'search').mockImplementation(async (encoded) => {
+    const answer = await search(encoded);
+    const asked: { query: string } = JSON.parse(encoded);
+    return answer && { ...answer, leftOut: list.leftOut ?? 0, ...(asked.query === MUTED ? { rows: [], total: list.muted ?? 0 } : {}) };
+  });
+  vi.spyOn(findings.api, 'checks').mockImplementation(async (encoded) => {
+    const answer = await checks(encoded);
+    return answer && { ...answer, notLoaded: Array.from({ length: list.notLoaded ?? 0 }, () => ({ check: 'fixture/broken', field: 'when', message: 'does not compile' })) };
+  });
   prepare(findings);
   const service = fakeProblemsService(findings);
   const problems = createHostProblems(service.api, (plugin) => plugin, () => undefined);
@@ -79,9 +91,12 @@ describe('useConnectionFindings', () => {
     const { findings, handle } = host(undefined, [row()]);
     const { answer } = await reading(handle);
 
-    expect(findings.searches).toEqual([{ query: 'is:open severity:>=warning -is:unknown', cursor: '', limit: 200, fold: true, checksOf: { plugin: 'alpha', connection: 'c-1' }, scope: OF.scope }]);
+    expect(findings.searches).toEqual([
+      { query: 'is:open severity:>=warning -is:unknown', cursor: '', limit: 200, fold: true, checksOf: { plugin: 'alpha', connection: 'c-1' }, scope: OF.scope },
+      { query: MUTED, cursor: '', limit: 1, checksOf: { plugin: 'alpha', connection: 'c-1' }, scope: OF.scope },
+    ]);
     expect(answer()).toEqual({
-      state: 'ready', checked: true, total: 1,
+      state: 'ready', checked: true, total: 1, muted: 0,
       findings: [{ id: 'f-1', check: 'fixture/check', title: 'Widget without replicas', severity: 'error', sentence: 'widget w-1 has no replica.', name: 'w-1', target: { pluginID: 'alpha', route: { connection: 'c-1' }, reference: { address } }, members: 1, stale: false }],
     });
   });
@@ -93,8 +108,60 @@ describe('useConnectionFindings', () => {
     expect(ready(answer()).findings).toMatchObject([{ id: 'g-1', name: 'web', members: 3 }]);
   });
 
+  it('names the two rows of one owner apart where some of its findings are not confirmed', async () => {
+    const several = { members: 2, group: 'g-1', labels: { check: 'fixture/check', owner: 'web', ownerKind: 'Gadget' } };
+    const { handle } = host(undefined, [row(several), row({ ...several, id: 'r-2', key: 'f:f-2', stale: true })]);
+    const { answer } = await reading(handle);
+
+    expect(ready(answer()).findings.map((finding) => finding.id)).toEqual(['g-1', 'g-1:unsure']);
+  });
+
+  it('counts the findings that were put away, so that a page need not say that nothing is wrong over them', async () => {
+    const { handle } = host(undefined, [], { muted: 2 });
+    const { answer } = await reading(handle);
+
+    expect(answer()).toEqual({ state: 'ready', checked: true, total: 0, muted: 2, findings: [] });
+  });
+
+  it.each([
+    ['the list left findings out at its bounds', { leftOut: 1 }, 'left-out'],
+    ['a check of the plugin was not loaded', { notLoaded: 1 }, 'not-loaded'],
+  ])('is not checked where %s', async (_, list, why) => {
+    const { handle } = host(undefined, [], list);
+    const { answer } = await reading(handle);
+
+    expect(answer()).toEqual({ state: 'ready', checked: false, why, notChecked: [], total: 0, muted: 0, findings: [] });
+  });
+
+  it.each([
+    ['one of two checks never ran for its settings', [{ id: 'fixture/check' }, { id: 'fixture/other', refusals: ['params'] }], { rows: [judged()] }, 'undecided'],
+    ['one of two checks leaves out a type that is sensitive', [{ id: 'fixture/check' }, { id: 'fixture/other', type: '*' }],
+      { rows: [judged(), judged({ check: 'fixture/other', cleared: 0 })], skipped: [{ type: TYPE, checks: ['fixture/other'] }] }, 'undecided'],
+    ['the only check of a sensitive type leaves it out', [{ id: 'fixture/other', type: '*' }], { rows: [], skipped: [{ type: TYPE, checks: ['fixture/other'] }] }, 'could-not-judge'],
+  ])('is not checked where %s', async (_, checks, coverage, why) => {
+    const { handle } = host((findings) => {
+      findings.runsChecks(checks);
+      findings.covers(coverage);
+    });
+    const { answer } = await reading(handle);
+
+    expect(answer()).toEqual({ state: 'ready', checked: false, why: undefined, notChecked: [{ type: TYPE, why }], total: 0, muted: 0, findings: [] });
+  });
+
+  it.each([
+    ['no value', []],
+    ['65 values', Array.from({ length: 65 }, (_, at) => `area-${String(at)}`)],
+  ])('refuses a scope of %s, and says why', async (_, values) => {
+    const { findings, handle } = host(undefined, [row()]);
+    const { answer } = await reading(handle, { connection: 'c-1', scope: { dimension: 'area', values } });
+
+    expect(answer()).toEqual({ state: 'ready', checked: false, why: 'bad-scope', notChecked: [], total: 0, muted: 0, findings: [] });
+    expect(findings.searches).toEqual([]);
+  });
+
   it.each([
     ['a type that may not be listed', { types: [{ type: TYPE, reason: 'denied' }], rows: [] }, 'denied'],
+    ['a check that ran out of budget after it judged some', { rows: [judged({ cleared: 500, skipped: 500 })] }, 'undecided'],
     ['a type whose checks are all turned off', { turnedOff: [TYPE], rows: [] }, 'turned-off'],
     ['a type that no check has judged yet', { rows: [] }, 'not-yet'],
     ['a type whose first pass has not ended', { rows: [judged({ cleared: 0, first: true })] }, 'not-yet'],
@@ -106,7 +173,7 @@ describe('useConnectionFindings', () => {
     });
     const { answer } = await reading(handle);
 
-    expect(answer()).toEqual({ state: 'ready', checked: false, why: undefined, notChecked: [{ type: TYPE, why }], total: 0, findings: [] });
+    expect(answer()).toEqual({ state: 'ready', checked: false, why: undefined, notChecked: [{ type: TYPE, why }], total: 0, muted: 0, findings: [] });
   });
 
   it.each([
@@ -123,7 +190,7 @@ describe('useConnectionFindings', () => {
     const { handle } = host(prepare);
     const { answer } = await reading(handle);
 
-    expect(answer()).toEqual({ state: 'ready', checked: false, why, notChecked: [], total: 0, findings: [] });
+    expect(answer()).toEqual({ state: 'ready', checked: false, why, notChecked: [], total: 0, muted: 0, findings: [] });
   });
 
   it.each([
@@ -136,7 +203,7 @@ describe('useConnectionFindings', () => {
     });
     const { answer } = await reading(handle);
 
-    expect(answer()).toEqual({ state: 'ready', checked: false, why, notChecked, total: 0, findings: [] });
+    expect(answer()).toEqual({ state: 'ready', checked: false, why, notChecked, total: 0, muted: 0, findings: [] });
   });
 
   it('reads once for two readers, again at a change, and no longer when the last has left', async () => {
@@ -144,27 +211,27 @@ describe('useConnectionFindings', () => {
     const { view, answer } = await reading(handle, OF, 2);
 
     expect(answer(1)).toBe(answer(0));
-    expect(findings.searches).toHaveLength(1);
+    expect(findings.searches).toHaveLength(2);
     expect(findings.coverageReads).toHaveLength(1);
 
     await act(async () => {
       findings.changed();
     });
     await settle();
-    expect(findings.searches).toHaveLength(2);
+    expect(findings.searches).toHaveLength(4);
 
     view.unmount();
     await act(async () => {
       findings.changed();
     });
     await settle();
-    expect(findings.searches).toHaveLength(2);
+    expect(findings.searches).toHaveLength(4);
     expect(findings.listeners.size).toBe(0);
   });
 
   it('says nothing of a connection that could not be read, and is unavailable on a host that predates it', async () => {
     const { handle } = host((findings) => {
-      findings.api.search = async () => Promise.reject(hostError('INTERNAL', 'no'));
+      vi.spyOn(findings.api, 'search').mockRejectedValue(hostError('INTERNAL', 'no'));
     });
     expect((await reading(handle)).answer()).toEqual({ state: 'unavailable' });
 

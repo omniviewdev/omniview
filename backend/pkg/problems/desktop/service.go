@@ -488,7 +488,7 @@ type searchRequest struct {
 	AsOf uint64 `json:"asOf"`
 	// Causes counts the problems under a cause with it: a window that draws what is under one asks for this.
 	Causes bool `json:"causes"`
-	// Scope and ChecksOf narrow to up to 64 values of one dimension and to what a plugin's own checks found on a connection: what a query's text cannot carry.
+	// Scope and ChecksOf narrow to 1 to 64 values of one dimension and to what a plugin's own checks found on a connection: what a query's text cannot carry.
 	Scope    *scopeRequest    `json:"scope"`
 	ChecksOf *checksOfRequest `json:"checksOf"`
 }
@@ -597,7 +597,7 @@ func (s *Service) Search(ctx context.Context, encoded string) (*SearchAnswer, er
 	asked.Fold, asked.Group, asked.AsOf = in.Fold && (in.Group == "" || problems.IsGroup(in.Group)), in.Group, in.AsOf
 	// What is under a cause is asked for only by who draws causes.
 	asked.Causes = in.Causes || problems.IsGroup(in.Group)
-	if err := in.narrow(&asked); err != nil {
+	if err = in.narrow(&asked); err != nil {
 		return nil, errInvalid()
 	}
 	// Before the list is read: a list read first could lack rows that the checks have published by the time they say so.

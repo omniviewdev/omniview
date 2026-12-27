@@ -49,7 +49,10 @@ export type FindingsHostV1 = {
   };
 };
 
-/** A connection of the plugin, or a part of it: what is in one of up to 64 values of one scope dimension, as its namespaces are. What has no such dimension is then left out. */
+/**
+ * A connection of the plugin, or a part of it: what is in one of 1 to 64 values of one scope dimension, as its namespaces are. What has no such dimension is then left out. A `scope` with no value or with more than 64 is refused: the answer is
+ * not checked, `why` is `bad-scope`, and it holds nothing.
+ */
 export type ConnectionFindingsOfV1 = {
   readonly connection: string;
   readonly scope?: { readonly dimension: string; readonly values: readonly string[] } | undefined;
@@ -57,7 +60,7 @@ export type ConnectionFindingsOfV1 = {
 
 /** One row of the findings on a connection, folded as the list of Problems folds them: what one check says of one object, or of the objects of one owner. */
 export type ConnectionFindingV1 = {
-  /** Names the row, to key it by. */
+  /** Names the row, to key it by: no two rows of one answer have the same. */
   readonly id: string;
   readonly check: string;
   /** The title of the check. */
@@ -75,23 +78,25 @@ export type ConnectionFindingV1 = {
   readonly stale: boolean;
 };
 
-/** A type of the connection that was not checked, or not all of it, and the host's word for why, as in `FindingsV1`; `quarantined` says that a check was stopped, `undecided` that one could not decide for some objects. */
+/** A type of the connection that was not checked, or not all of it, and the host's word for why, as in `FindingsV1`; `quarantined` says that a check was stopped, `undecided` that a check did not judge all of it. */
 export type NotCheckedV1 = { readonly type: string; readonly why: string };
 
 /**
  * What is known of the open findings of the plugin's own checks on a connection. Notes (`info` and below), snoozed and suppressed findings are not among them.
  *
  * - `loading`, `unavailable`: as in `FindingsV1`.
- * - `ready` with `checked: true`: everything was checked, so no finding means that nothing is wrong.
- * - `ready` with `checked: false`: it does not. `why` says why of the whole connection (`off`, `no-check`, or the word for why it is not read), and `notChecked` names the types.
+ * - `ready` with `checked: true`: everything was checked, so with no finding and `muted` at 0 nothing is wrong.
+ * - `ready` with `checked: false`: it was not all checked. `why` says why of the whole connection (`off`, `no-check`, `not-loaded` for a check of the plugin that was refused, `left-out` for findings past the bounds of the host's list,
+ *   `bad-scope`, or the word for why it is not read), and `notChecked` names the types.
  *
- * `findings` are at most 200 rows, and `total` counts the findings, those of rows that are left out among them.
+ * `findings` are at most 200 rows, and `total` counts the findings, those of rows that are left out among them. `muted` counts the findings that somebody snoozed or suppressed: they are in neither, and with any, an empty list is not "nothing is
+ * wrong".
  */
 export type ConnectionFindingsV1 =
   | { readonly state: 'loading' }
   | { readonly state: 'unavailable' }
-  | { readonly state: 'ready'; readonly checked: true; readonly total: number; readonly findings: readonly ConnectionFindingV1[] }
-  | { readonly state: 'ready'; readonly checked: false; readonly why?: string | undefined; readonly notChecked: readonly NotCheckedV1[]; readonly total: number; readonly findings: readonly ConnectionFindingV1[] };
+  | { readonly state: 'ready'; readonly checked: true; readonly total: number; readonly muted: number; readonly findings: readonly ConnectionFindingV1[] }
+  | { readonly state: 'ready'; readonly checked: false; readonly why?: string | undefined; readonly notChecked: readonly NotCheckedV1[]; readonly total: number; readonly muted: number; readonly findings: readonly ConnectionFindingV1[] };
 
 const LOADING: { readonly state: 'loading' } = { state: 'loading' };
 const UNAVAILABLE: { readonly state: 'unavailable' } = { state: 'unavailable' };

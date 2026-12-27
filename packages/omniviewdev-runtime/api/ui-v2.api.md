@@ -527,6 +527,7 @@ export type ConnectionFindingsV1 = {
     readonly state: 'ready';
     readonly checked: true;
     readonly total: number;
+    readonly muted: number;
     readonly findings: readonly ConnectionFindingV1[];
 } | {
     readonly state: 'ready';
@@ -534,6 +535,7 @@ export type ConnectionFindingsV1 = {
     readonly why?: string | undefined;
     readonly notChecked: readonly NotCheckedV1[];
     readonly total: number;
+    readonly muted: number;
     readonly findings: readonly ConnectionFindingV1[];
 };
 

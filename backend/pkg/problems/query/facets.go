@@ -115,7 +115,7 @@ func Search(snapshot problems.Snapshot, access Access, q Query, cursor string, l
 		s.asOf = snapshot.Revision
 	}
 	for source, lost := range snapshot.Lost {
-		if access.Source(source) {
+		if access.Source(source) && (q.losses == nil || q.losses(source)) {
 			s.out.LeftOut += lost
 		}
 	}

@@ -7,11 +7,8 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/problems"
 )
 
-// The producer of what the checks found (problems.Source.Name), and what the id of a person's check begins with.
-const (
-	sourceChecks = "checks"
-	personChecks = "user/"
-)
+// The producer of what the checks found (problems.Source.Name).
+const sourceChecks = "checks"
 
 // MaxScopeValues is how many values of one dimension [Query.Within] takes: more than a query's text has terms for.
 const MaxScopeValues = 64
@@ -29,9 +26,13 @@ func (q *Query) Within(dimension string, values []string) error {
 	return nil
 }
 
-// ChecksOf narrows the search to what the checks of plugin found on connection: not what a person's checks found there.
+// ChecksOf narrows the search to what the checks of plugin found on connection, whose ids begin with the plugin's: the checks of other plugins and of a person run there too. The count of what the list left out is then that of the checks on the
+// connection alone.
 func (q *Query) ChecksOf(plugin, connection string) {
+	source := problems.Source{Name: sourceChecks, Plugin: plugin, Connection: connection, Window: ""}
+	own := plugin + "/"
+	q.losses = func(lost problems.Source) bool { return lost == source }
 	q.all = append(q.all, func(r *problems.Record) bool {
-		return r.Source.Name == sourceChecks && r.Source.Plugin == plugin && r.Source.Connection == connection && !strings.HasPrefix(r.Labels["check"], personChecks)
+		return r.Source == source && strings.HasPrefix(r.Labels["check"], own)
 	})
 }

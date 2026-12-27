@@ -2,14 +2,18 @@ package query
 
 import (
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/problems"
+	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 )
 
-// A search may be narrowed by what its text cannot carry: more values of one dimension than a query has terms, and the plugin whose checks found the problems.
-func TestSearchNarrowedToScopeValuesAndToTheChecksOfAPlugin(t *testing.T) {
+// A search may be narrowed by what its text cannot carry, such as more values of one dimension than a query has terms.
+func TestSearchNarrowedToScopeValues(t *testing.T) {
 	registry := fixture(t)
 	keys := func(narrow func(q *Query) error) []string {
 		q, err := Parse("", now, nil)
@@ -35,15 +39,41 @@ func TestSearchNarrowedToScopeValuesAndToTheChecksOfAPlugin(t *testing.T) {
 	assert.ElementsMatch(t, []string{"crash", "disk"}, keys(within("zone", many...)))
 	assert.Empty(t, keys(within("other", "a")))
 
-	of := func(plugin, connection string) []string {
-		return keys(func(q *Query) error { q.ChecksOf(plugin, connection); return nil })
+	q := Query{}
+	require.Error(t, q.Within("", []string{"a"}))
+	require.Error(t, q.Within("zone", nil))
+	require.Error(t, q.Within("zone", append(many, "one-too-many")))
+}
+
+// The engine runs the check of any plugin on a connection of the provider it targets, and a person's checks: none of those is one of the checks of the connection's plugin.
+// What the list left out is counted of the findings of checks on that connection alone.
+func TestSearchNarrowedToTheChecksOfAPluginLeavesOutAllOthers(t *testing.T) {
+	registry := problems.New(nil)
+	t.Cleanup(registry.Close)
+	record := func(key, check string) problems.Record {
+		return problems.Record{
+			Key: key, Severity: severity.Error, Label: "Cannot start", Title: key + " cannot start.",
+			Subject: problems.Subject{Kind: problems.SubjectResource, Plugin: "p", Connection: "c", AddressKey: key},
+			Labels:  map[string]string{"check": check},
+		}
 	}
-	assert.NotEmpty(t, of("fixture-plugin", "c1"))
-	assert.Empty(t, of("another", "c1"))
-	assert.Empty(t, of("fixture-plugin", "another"))
+	// A key past its bound is left out of the list, and counted as lost of its source.
+	lost := record(strings.Repeat("k", 1<<16), "p/start")
+	registry.Publish(problems.Source{Name: "checks", Plugin: "p", Connection: "c"}, []problems.Record{
+		record("own", "p/start"), record("third", "karpenter/drift"), record("alike", "p-other/start"), record("mine", "user/mine"), lost,
+	}, nil)
+	registry.Publish(problems.Source{Name: "checks", Plugin: "p", Connection: "other"}, []problems.Record{record("elsewhere", "p/start"), lost}, nil)
+	registry.Publish(problems.Source{Name: "alerts"}, []problems.Record{lost}, nil)
 
 	q := Query{}
-	assert.Error(t, q.Within("", []string{"a"}))
-	assert.Error(t, q.Within("zone", nil))
-	assert.Error(t, q.Within("zone", append(many, "one-too-many")))
+	q.ChecksOf("p", "c")
+	answer, err := Search(registry.Snapshot(), all(), q, "", 0)
+	require.NoError(t, err)
+	require.Len(t, answer.Rows, 1)
+	assert.Equal(t, "own", answer.Rows[0].Key)
+	assert.Equal(t, 1, answer.LeftOut)
+
+	whole, err := Search(registry.Snapshot(), all(), Query{}, "", 0)
+	require.NoError(t, err)
+	assert.Equal(t, 3, whole.LeftOut)
 }
