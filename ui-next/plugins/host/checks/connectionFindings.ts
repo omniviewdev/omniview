@@ -72,7 +72,7 @@ function whyOf(coverage: CoverageAnswer, checks: readonly Check[], type: string)
     const unknown = Object.values(row.unknown).some((count) => (count ?? 0) > 0);
     pending ||= row.first === true && !quarantined && row.refused.length === 0;
     // Skipped are the objects the check did not reach within its budget.
-    undecided ||= unknown || row.skipped > 0 || row.refused.length > 0;
+    undecided ||= unknown || row.skipped > 0;
     if (quarantined || row.refused.length > 0 || (row.cleared === 0 && (row.fired ?? 0) === 0 && (row.skipped > 0 || unknown))) {
       nothing += 1;
     }
@@ -83,15 +83,24 @@ function whyOf(coverage: CoverageAnswer, checks: readonly Check[], type: string)
 
 /**
  * The types that were not checked among those that the plugin's checks that are on look at, in the order of their ids, so that the list does not move between two reads; `undefined` where they look at none. A type whose checks are all off is not
- * one of them, shipped so or switched off, nor one that the connection does not have, which holds nothing: neither is a gap.
+ * one of them, shipped so or switched off, nor one that the connection does not have, which holds nothing, nor within a scope one that is not scoped by its `dimension`, of which nothing is in it: none of these is a gap. A type of which the host
+ * does not say how it is scoped stays one.
  */
-function notCheckedOf(coverage: CoverageAnswer, checks: readonly Check[]): readonly NotCheckedV1[] | undefined {
+function notCheckedOf(coverage: CoverageAnswer, checks: readonly Check[], dimension: string | undefined): readonly NotCheckedV1[] | undefined {
   const on = checks.filter((check) => check.enabled);
-  const absent = new Set(coverage.absent);
+  const outside = new Set(coverage.absent);
+  if (dimension !== undefined) {
+    for (const { type, names } of coverage.dimensions) {
+      if (!names.includes(dimension)) {
+        outside.add(type);
+      }
+    }
+  }
+
   const types = [...new Set([
     ...on.map((check) => check.type).filter((type) => !type.includes('*')),
     ...[coverage.types, coverage.rows, coverage.skipped].flatMap((list) => list.map((one) => one.type)),
-  ])].filter((type) => !absent.has(type) && on.some((check) => judges(check.type, type))).sort();
+  ])].filter((type) => !outside.has(type) && on.some((check) => judges(check.type, type))).sort();
   return types.length === 0 ? undefined : Object.freeze(types.flatMap((type) => {
     const why = whyOf(coverage, on.filter((check) => judges(check.type, type)), type);
     return why === undefined ? [] : [Object.freeze({ type, why })];
@@ -114,7 +123,7 @@ async function readConnection(api: FindingApi, plugin: string, { connection, sco
   const { off, unread = '' } = coverage;
   // What keeps the types from being read leaves none to name.
   const unreadWhy = off ? 'off' : unread !== '' ? unread : undefined;
-  const gaps = unreadWhy === undefined && checks.length > 0 ? notCheckedOf(coverage, checks) : [];
+  const gaps = unreadWhy === undefined && checks.length > 0 ? notCheckedOf(coverage, checks, scope?.dimension) : [];
   const notChecked = gaps ?? [];
   // An empty answer reads as clean only where the list holds what the checks of this connection say now: it may have left those they read since the coverage was read, not have answered again, or wait for a rebuild. The next read says which. Another
   // connection says nothing of this one, and may never answer.

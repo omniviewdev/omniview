@@ -49,7 +49,8 @@ function host(prepare: Prepare = () => undefined, rows: Row[] = [], list: {
     const answer = await search(encoded);
     const asked: { query: string } = JSON.parse(encoded);
     const mine = list.mine === null ? [] : [{ plugin: 'alpha', connection: 'c-1', ...(list.mine ?? { answered: true }) }];
-    const reads = [...mine, { plugin: 'beta', connection: 'c-2', answered: list.slow !== true }];
+    // The other one is another plugin's connection of the same id.
+    const reads = [...mine, { plugin: 'beta', connection: 'c-1', answered: list.slow !== true }];
     // The host says it is checking while it lags behind any connection's checks, or one has not answered.
     const checking = list.behind === true || reads.some((one) => !one.answered);
     return answer && { ...answer, reads, checking, behind: list.behind ?? false, leftOut: list.leftOut ?? 0, ...(asked.query === MUTED ? { rows: [], total: list.muted ?? 0 } : {}) };
@@ -152,6 +153,7 @@ describe('useConnectionFindings', () => {
     ['the connection has left those the checks read since the coverage was read, while another has not answered', { mine: null, slow: true }, 'not-yet'],
     ['the checks of the connection were turned off since the coverage was read, while another has not answered', { mine: { answered: true, off: true }, slow: true }, 'not-yet'],
     ['the connection has not answered again', { mine: { answered: false } }, 'not-yet'],
+    ['the connection has left, and another plugin reads one of its id', { mine: null }, 'not-yet'],
   ])('is not checked where %s', async (_, list, why) => {
     const { handle } = host(undefined, [], list);
     const { answer } = await reading(handle);
@@ -208,6 +210,26 @@ describe('useConnectionFindings', () => {
     const { answer } = await reading(handle);
 
     expect(answer()).toEqual({ state: 'ready', checked: false, why: 'nothing-checked', notChecked: [], total: 0, muted: 0, findings: [] });
+  });
+
+  // Within a scope only what is scoped by that dimension can be in it. The plugin's other check is of a type that is not.
+  const scoped = [{ type: TYPE, names: ['area'] }, { type: OFF, names: [] }];
+  const unscoped = { id: 'fixture/other', type: OFF };
+  const elsewhere = judged({ type: OFF, check: 'fixture/other' });
+
+  it.each([
+    ['nothing that is on is of a type in the scope', [{ id: 'fixture/check', enabled: false }, unscoped], { rows: [elsewhere] }, { checked: false, why: 'nothing-checked', notChecked: [] }],
+    ['the gap is in a type that is not in the scope', [{ id: 'fixture/check' }, unscoped], { rows: [judged()], types: [{ type: OFF, reason: 'denied' }] }, { checked: true }],
+    ['the host does not say how the type of the gap is scoped', [{ id: 'fixture/check' }, unscoped],
+      { rows: [judged()], types: [{ type: OFF, reason: 'unsupported' }], dimensions: [scoped[0]] }, { checked: false, notChecked: [{ type: OFF, why: 'unsupported' }] }],
+  ])('within a scope, where %s', async (_, checks, coverage, expected) => {
+    const { handle } = host((findings) => {
+      findings.runsChecks(checks);
+      findings.covers({ dimensions: scoped, ...coverage });
+    });
+    const { answer } = await reading(handle);
+
+    expect(answer()).toMatchObject(expected);
   });
 
   it('names the types in the order of their ids', async () => {

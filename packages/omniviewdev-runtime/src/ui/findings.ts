@@ -86,7 +86,7 @@ export type NotCheckedV1 = { readonly type: string; readonly why: string };
  *
  * - `loading`, `unavailable`: as in `FindingsV1`.
  * - `ready` with `checked: true`: every check of the plugin that is on judged all it was to, and they had something to look at, so with no finding and `muted` at 0 nothing is wrong. A check that is off, shipped so or switched off, is not a gap,
- *   nor is a type with every check of it off, nor a type the connection does not have.
+ *   nor is a type with every check of it off, nor a type the connection does not have. Within a `scope` only the types scoped by its dimension count, as looked at and as gaps.
  * - `ready` with `checked: false`: it was not all checked. `why` says why of the whole connection (`off`, `no-check`, `nothing-checked` where no check of the plugin that is on looks at a type the connection has, `not-loaded` for a check of the
  *   plugin that was refused, `left-out` for findings past the bounds of the host's list, `bad-scope`, `not-yet` where there is nothing to show and the host cannot yet say that its list holds what the checks of this connection say, or the word for why
  *   it is not read), and `notChecked` names the types.

@@ -40,6 +40,8 @@ type host struct {
 	named int
 	// resolved counts the reads of the resolved findings.
 	resolved int
+	// during runs while a connection is rebuilt.
+	during func()
 }
 
 func (h *host) set(change func()) {
@@ -159,6 +161,9 @@ func newRig(t *testing.T) *rig {
 		Damaged: func(string, string) bool {
 			r.host.mu.Lock()
 			defer r.host.mu.Unlock()
+			if r.host.during != nil {
+				r.host.during()
+			}
 			return r.host.damaged
 		},
 		Background: func() bool {
@@ -445,8 +450,17 @@ func TestTheListIsBehindTheConnectionsThatWaitForARebuild(t *testing.T) {
 		require.False(t, r.source.Behind("another", connection))
 		require.True(t, r.source.Behind("", ""), "of any")
 
+		var rebuilding, other bool
+		r.host.set(func() {
+			r.host.during = func() {
+				rebuilding, other = rebuilding || r.source.Behind(plugin, connection), other || r.source.Behind(plugin, "another")
+			}
+		})
 		time.Sleep(time.Second)
 		synctest.Wait()
+
+		require.True(t, rebuilding, "while the rebuild runs")
+		require.False(t, other)
 
 		require.False(t, r.source.Behind(plugin, connection))
 		require.False(t, r.source.Behind("", ""))

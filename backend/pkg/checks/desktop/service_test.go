@@ -322,9 +322,10 @@ func TestAnAnswerHoldsNoEngineID(t *testing.T) {
 		r.connect(t, "one", 2)
 		r.host.coverage = resource.CheckConnectionCoverage{
 			Off: false, Unread: "", Skipped: nil, Sources: nil,
-			Types:  []resource.CheckTypeCoverage{{Type: "gadget", Reason: resource.CheckCoverageDenied}},
-			Engine: r.engine.Coverage(connectionID("one")),
-			Absent: []string{"gizmo"},
+			Types:      []resource.CheckTypeCoverage{{Type: "gadget", Reason: resource.CheckCoverageDenied}},
+			Engine:     r.engine.Coverage(connectionID("one")),
+			Absent:     []string{"gizmo"},
+			Dimensions: []resource.CheckTypeDimensions{{Type: "gadget", Names: []string{"zone"}}},
 		}
 		page := r.list(t, map[string]any{"limit": 1})
 		require.NotEmpty(t, page.Next)
@@ -338,6 +339,7 @@ func TestAnAnswerHoldsNoEngineID(t *testing.T) {
 		require.NoError(t, err)
 		require.NotEmpty(t, coverage.Rows)
 		require.Equal(t, []string{"gizmo"}, coverage.Absent)
+		require.Equal(t, []desktop.TypeDimensions{{Type: "gadget", Names: []string{"zone"}}}, coverage.Dimensions)
 		loaded, err := r.service.ListChecks(t.Context(), request(t, of))
 		require.NoError(t, err)
 

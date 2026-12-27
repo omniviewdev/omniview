@@ -7,7 +7,7 @@ export const checkOf = (over: Partial<Check> = {}): Check => ({
   id: 'fixture/widget.failed', version: '1.0.0', title: 'Widget has failed', category: 'reliability', maturity: 'stable', enabled: true, severity: 'warning', declaredSeverity: 'warning', type: 'group::v1::Widget', ...over,
 });
 
-export const coverageOf = (over: Partial<CoverageAnswer> = {}): CoverageAnswer => ({ off: false, types: [], skipped: [], turnedOff: [], absent: [], passes: 1, stale: false, rows: [], quarantines: [], sources: [], ...over });
+export const coverageOf = (over: Partial<CoverageAnswer> = {}): CoverageAnswer => ({ off: false, types: [], skipped: [], turnedOff: [], absent: [], dimensions: [], passes: 1, stale: false, rows: [], quarantines: [], sources: [], ...over });
 
 export type Run = { readonly action: string; readonly input: Record<string, unknown> };
 

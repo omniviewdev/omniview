@@ -808,6 +808,17 @@ func TestATypeTheConnectionDoesNotHaveIsSaidAsAbsent(t *testing.T) {
 		rig.provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			catalog, err := read(ctx, request)
 			catalog.Unread = []string{"gadgets"}
+			for i := range catalog.Types {
+				if catalog.Types[i].Type == "pods" {
+					catalog.Types[i].IdentityDimensions = []resourcev2.Dimension{{Name: "namespace"}}
+					catalog.Types[i].QueryDimensions = catalog.Types[i].IdentityDimensions
+					capabilities := slices.Clone(catalog.Types[i].Capabilities)
+					for j := range capabilities {
+						capabilities[j].Scope = resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeAny}}
+					}
+					catalog.Types[i].Capabilities = capabilities
+				}
+			}
 			return catalog, err
 		})
 		named := func(id, typ string) check.Check {
@@ -825,7 +836,11 @@ func TestATypeTheConnectionDoesNotHaveIsSaidAsAbsent(t *testing.T) {
 		rig.start(t, "p1", checkRigConnection)
 		synctest.Wait()
 
-		require.Equal(t, []string{"cogs", "widgets"}, rig.host.Coverage("p1", checkRigConnection).Absent)
+		coverage := rig.host.Coverage("p1", checkRigConnection)
+		require.Equal(t, []string{"cogs", "widgets"}, coverage.Absent)
+		// How each type that is read is scoped, one that is not scoped among them.
+		require.Contains(t, coverage.Dimensions, CheckTypeDimensions{Type: "pods", Names: []string{"namespace"}})
+		require.Contains(t, coverage.Dimensions, CheckTypeDimensions{Type: "nodes", Names: []string{}})
 	})
 }
 
