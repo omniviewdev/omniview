@@ -163,6 +163,8 @@ type Verdict struct {
 	// from Check, and does not read Evaluation.Check. It keeps the evidence of a result that fires, and a part by a copy
 	// of it. An unknown evaluation with no part concerns every part the check has a finding on, as Evaluation.Part says.
 	Evaluations []eval.Evaluation
+	// OnePart says that one part alone was judged, so that what is decided of it decides nothing of the object.
+	OnePart bool
 }
 
 // SuppressionScope says what a suppression covers.
@@ -484,14 +486,22 @@ func (s *Store) Apply(verdicts []Verdict) {
 		if row == nil || row.typ != v.Subject.Type || row.checkID != v.Check.ID {
 			row = current.row(v.Subject.Type, v.Check.ID)
 		}
+		var cannot check.Reason
 		for j := range v.Evaluations {
-			s.apply(current, row, v, &v.Evaluations[j], now)
+			cannot = cmp.Or(cannot, s.apply(current, row, v, &v.Evaluations[j], now))
+		}
+		switch {
+		case cannot != "":
+			row.cannot(v.Subject.Key, cannot)
+		case !v.OnePart:
+			row.decided(v.Subject.Key)
 		}
 	}
 	s.sweep(now)
 }
 
-func (s *Store) apply(p *partition, row *coverageRow, v *Verdict, ev *eval.Evaluation, now time.Time) {
+// apply records one evaluation of a verdict, and returns why it could not decide, empty where it did.
+func (s *Store) apply(p *partition, row *coverageRow, v *Verdict, ev *eval.Evaluation, now time.Time) check.Reason {
 	// What is due is dropped before the verdict is matched: a batch and its single steps end the same, and no firing
 	// reopens what retention or MaxResolved has ended.
 	p.purge(now, s.retention)
@@ -508,9 +518,11 @@ func (s *Store) apply(p *partition, row *coverageRow, v *Verdict, ev *eval.Evalu
 		if !reason.Valid() {
 			reason = check.ReasonInvalid
 		}
-		row.unknown.add(reason)
+		row.unknown++
 		s.unknown(p, v, ev, reason, now)
+		return reason
 	}
+	return ""
 }
 
 func failedEvidence(items []check.EvidenceItem) uint64 {
@@ -775,6 +787,9 @@ func (s *Store) Gone(connection, key string) {
 	p := s.parts[connection]
 	if p == nil {
 		return
+	}
+	for _, row := range p.rows {
+		row.decided(key)
 	}
 	recs := p.bySubject[key]
 	for i := range recs {
