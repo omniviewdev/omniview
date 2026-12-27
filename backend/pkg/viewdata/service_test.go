@@ -67,7 +67,7 @@ func TestViewServiceRefusesUnstampedFallbackForEveryMethod(t *testing.T) {
 	require.Zero(t, got)
 	_, pullErr := service.Pull(fallback, []string{id}, map[string]string{id: opened.PullCursor})
 	for name, refusal := range map[string]error{
-		"open": err, "pull": pullErr, "sync": service.Sync(fallback, id), "refresh": service.Refresh(fallback, id),
+		"open": err, "pull": pullErr, "sync": service.Sync(fallback, id), "refresh": refreshErr(service.Refresh(fallback, id)),
 		"visible": service.Visible(fallback, id, false), "close": service.Close(fallback, id),
 	} {
 		require.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(refusal), name)
@@ -218,14 +218,14 @@ func TestAViewCallGoesToTheArmThatHoldsTheViewAndNotFoundIsOnlyWhatNoArmHolds(t 
 	require.NoError(t, err)
 
 	require.NoError(t, service.Sync(ctx, "schema-view"))
-	require.NoError(t, service.Refresh(ctx, "schema-view"))
+	require.NoError(t, refreshErr(service.Refresh(ctx, "schema-view")))
 	require.NoError(t, service.Visible(ctx, "schema-view", false))
 	require.Equal(t, []string{"sync schema-view", "refresh schema-view", "visible schema-view"}, resources.calls, "the arm that does not hold the view says so, and the next is asked")
 	require.Equal(t, []string{"open", "sync schema-view", "refresh schema-view", "visible schema-view"}, schemas.calls)
 
 	for name, call := range map[string]func() error{
 		"sync":    func() error { return service.Sync(ctx, "gone") },
-		"refresh": func() error { return service.Refresh(ctx, "gone") },
+		"refresh": func() error { return refreshErr(service.Refresh(ctx, "gone")) },
 		"visible": func() error { return service.Visible(ctx, "gone", true) },
 	} {
 		require.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(call()), name)
@@ -313,3 +313,6 @@ func TestAViewWhosePauseEndedIsNotFoundThoughItsArmStillHoldsIt(t *testing.T) {
 		synctest.Wait()
 	})
 }
+
+// refreshErr is the failure of a refresh, for a test that asks nothing of its mark.
+func refreshErr(_ uint64, err error) error { return err }

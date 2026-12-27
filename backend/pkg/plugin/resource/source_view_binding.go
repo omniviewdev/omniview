@@ -379,9 +379,15 @@ func (a *ViewArm) Sync(ctx context.Context, id string) error {
 
 // Refresh reads the session of the view again, which tells every reader of the session its snapshot again, at most once in sourceRunRefreshInterval.
 func (a *ViewArm) Refresh(ctx context.Context, id string) error {
+	_, err := a.RefreshMarked(ctx, id)
+	return err
+}
+
+// RefreshMarked is Refresh that also answers the mark which the verdict of the read carries (viewdata.HostSourceStatus.Answers).
+func (a *ViewArm) RefreshMarked(ctx context.Context, id string) (uint64, error) {
 	pluginID, ok := a.pluginOf(id)
 	if !ok {
-		return resourcev2.NewError("NOT_FOUND", "Source view not found.")
+		return 0, resourcev2.NewError("NOT_FOUND", "Source view not found.")
 	}
 	return a.c.refreshViewFor(ctx, pluginID, id, true)
 }

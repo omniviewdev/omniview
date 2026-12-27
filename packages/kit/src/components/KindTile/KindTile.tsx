@@ -65,7 +65,8 @@ function Picture({ src, fallback, size }: { readonly src: string; readonly fallb
     return <Icon name={fallback} size={size} />;
   }
 
-  return <img className={styles.image} src={src} alt="" width={size} height={size} decoding="async" draggable={false} onError={() => {
+  // Decoded as it is painted: with `async`, WebKit paints nothing first for a picture it has and has not decoded, so the tile blanks for one paint. The stored pictures are at most 64 px a side.
+  return <img className={styles.image} src={src} alt="" width={size} height={size} decoding="sync" draggable={false} onError={() => {
     setFailed(true);
   }} />;
 }

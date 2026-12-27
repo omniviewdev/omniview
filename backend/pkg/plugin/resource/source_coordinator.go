@@ -143,7 +143,7 @@ type sourceCoordinator struct {
 
 // sourceStatusOf is the status of a state and a mode, and nothing else.
 func sourceStatusOf(state, mode string) viewdata.HostSourceStatus {
-	return viewdata.HostSourceStatus{State: state, Mode: mode, Continuity: "", Coverage: nil, Count: resourcev2.Count{Kind: "", Value: nil}, Error: nil, Degraded: false}
+	return viewdata.HostSourceStatus{State: state, Mode: mode, Continuity: "", Coverage: nil, Count: resourcev2.Count{Kind: "", Value: nil}, Error: nil, Degraded: false, Unanswered: time.Time{}, Answers: 0}
 }
 
 func newSourceCoordinator(c *controller) *sourceCoordinator {
@@ -1378,33 +1378,34 @@ func (c *controller) syncView(ctx context.Context, pluginID, id string) (retErr 
 
 // refreshView reads the session of a view again whenever its reader asks.
 func (c *controller) refreshView(ctx context.Context, pluginID, id string) error {
-	return c.refreshViewFor(ctx, pluginID, id, false)
+	_, err := c.refreshViewFor(ctx, pluginID, id, false)
+	return err
 }
 
 // refreshViewFor is refreshView for a reader that may be served by a read other readers share: when shared, a read of the session that began within the last
-// sourceRunRefreshInterval, and has not failed, serves the reader (the service's Refresh asks it so).
+// sourceRunRefreshInterval, and has not failed, serves the reader (the service's Refresh asks it so). It answers the mark that the verdict of the read carries (HostSourceStatus.Answers).
 //
 //nolint:nonamedreturns // Deferred span completion observes the returned error.
-func (c *controller) refreshViewFor(ctx context.Context, pluginID, id string, shared bool) (retErr error) {
+func (c *controller) refreshViewFor(ctx context.Context, pluginID, id string, shared bool) (mark uint64, retErr error) {
 	ctx, span := tracer.Start(ctx, telemetrykeys.SpanViewdataRefresh)
 	defer func() { endSourceCall(span, retErr, "") }()
 	for range sourceRefreshAdmissions {
 		v, target, err := c.admitSourceView(ctx, pluginID, id, viewdata.OperationRefresh)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		if v == nil {
-			return resourcev2.NewError("NOT_FOUND", "Source view not found.")
+			return 0, resourcev2.NewError("NOT_FOUND", "Source view not found.")
 		}
-		if err = v.session.refreshViewFor(ctx, v, target, shared); !errors.Is(err, errSourceViewRebound) {
+		if mark, err = v.session.refreshViewFor(ctx, v, target, shared); !errors.Is(err, errSourceViewRebound) {
 			// The service's Refresh is a person's: what the connection refused is asked again, after the page's own read.
 			if shared {
 				c.askRefused(pluginID, target.Route.Connection, true)
 			}
-			return err
+			return mark, err
 		}
 	}
-	return resourcev2.NewError("RESET_REQUIRED", "Source binding changed during the refresh.")
+	return 0, resourcev2.NewError("RESET_REQUIRED", "Source binding changed during the refresh.")
 }
 
 //nolint:nonamedreturns // Deferred span completion observes the returned error.

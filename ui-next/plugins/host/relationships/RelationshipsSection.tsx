@@ -182,6 +182,15 @@ function Said({ port, refreshes, relationships, live, graph, relisting, openInGr
   };
 
   const [direction, setDirection] = useState<GraphFlowDirection>();
+  // The graph is withheld for a moment while the answer is paused or read again (the window out of sight, a resynchronisation). Once there was one, the switch stays and the list that stands in for the drawn graph takes its seat, so that the card keeps its size.
+  const [graphed, setGraphed] = useState(false);
+  if (graph !== undefined && !graphed) {
+    setGraphed(true);
+  }
+
+  // Nothing related is nothing to draw, now or in a moment: no switch and no seat is kept for it.
+  const kept = graphed && groups.length > 0;
+
   const actions = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (view === 'expanded') {
@@ -192,17 +201,18 @@ function Said({ port, refreshes, relationships, live, graph, relisting, openInGr
   const controls = (
     <div className={styles.actions} ref={actions}>
       <Marks relationships={relationships} live={live} relisting={relisting} />
-      {view === undefined || (graph === undefined && view === 'list') ? null : <GraphViewToggle label={GRAPH.view} view={view === 'graph' ? 'graph' : 'list'} onViewChange={setView} />}
+      {view === undefined || (graph === undefined && !kept && view === 'list') ? null : <GraphViewToggle label={GRAPH.view} view={view === 'graph' ? 'graph' : 'list'} onViewChange={setView} />}
     </div>
   );
+  const lists = groups.map((group) => (
+    <GroupRows key={group.id} group={group} atLeast={!exact} expanded={view === 'expanded'} menu={linked.menu} />
+  ));
   return (
     <SectionCard title={TITLE} count={exact ? count : undefined} actions={controls} data-detail-section={SECTION_ID}>
       {view === undefined || (groups.length === 0 && notRead.length === 0 && stubs.length === 0) ? null : (
         <div className={styles.body}>
           {/* The graph is withheld while the answer is paused or being read again, never the relationships: the list stands in, and the choice of the person is kept for when the graph can be drawn. */}
-          {view !== 'graph' || graph === undefined ? groups.map((group) => (
-            <GroupRows key={group.id} group={group} atLeast={!exact} expanded={view === 'expanded'} menu={linked.menu} />
-          )) : (
+          {view !== 'graph' || (graph === undefined && !kept) ? lists : graph === undefined ? <div className={styles.standIn} data-graph-seat="">{lists}</div> : (
             <RelationshipGraph
               data={graph}
               refreshes={refreshes}

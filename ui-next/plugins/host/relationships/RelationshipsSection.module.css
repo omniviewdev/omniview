@@ -8,20 +8,31 @@
     min-inline-size: 0;
   }
 
-  .graph {
+  /* The graph's seat, which the list takes while the graph is withheld for a moment: one size for both. */
+  .graph,
+  .standIn {
     box-sizing: border-box;
     min-inline-size: 0;
     block-size: clamp(240px, 42vh, 420px);
   }
 
   /* The groups share the width in columns of 34 rem at the least; what is not a group (the graph) takes the whole row. */
-  .body {
+  .body,
+  .standIn {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 34rem), 1fr));
     align-items: start;
     gap: var(--ov-spacing-12);
     min-inline-size: 0;
+  }
+
+  .body {
     padding-block: var(--ov-spacing-8) var(--ov-spacing-4);
+  }
+
+  .standIn {
+    align-content: start;
+    overflow: auto;
   }
 
   .body > :not(.group) {

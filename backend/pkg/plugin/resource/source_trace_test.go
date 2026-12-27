@@ -87,7 +87,8 @@ func TestSourceViewTraceSurvivesBindingReturn(t *testing.T) {
 		require.Equal(t, syncBinding.SpanContext().SpanID(), parents[telemetrykeys.SpanViewdataSync])
 
 		refresh, refreshBinding := tracer.Start(page, telemetrykeys.SpanBindingHandle)
-		require.NoError(t, service.Refresh(refresh, opened.ViewID))
+		_, err = service.Refresh(refresh, opened.ViewID)
+		require.NoError(t, err)
 		refreshBinding.End()
 		second := sourceNextOpen(t, provider)
 		require.Equal(t, refreshBinding.SpanContext().TraceID(), trace.SpanContextFromContext(second.ctx).TraceID())

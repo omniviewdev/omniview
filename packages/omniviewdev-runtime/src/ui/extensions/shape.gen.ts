@@ -72,6 +72,22 @@ const linkedShape: Shape = {
   },
 };
 
+const valueLinkShape: Shape = {
+  kind: 'object',
+  members: {
+    of: { kind: 'string', max: 128 },
+    kind: { kind: 'string', max: 256 },
+  },
+};
+
+const valueSourceShape: Shape = {
+  kind: 'object',
+  members: {
+    label: { kind: 'string', max: 317 },
+    linked: valueLinkShape,
+  },
+};
+
 const offerShape: Shape = {
   kind: 'object',
   members: {
@@ -85,6 +101,9 @@ const offerShape: Shape = {
     requests: { kind: 'list', max: 64, of: { kind: 'string', max: 128 } },
     action: actionShape,
     linked: linkedShape,
+    value: valueSourceShape,
+    width: { kind: 'string', max: 32 },
+    align: { kind: 'string', max: 32 },
     order: { kind: 'any' },
   },
 };

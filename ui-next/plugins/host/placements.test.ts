@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isPlacementOf, PLACEMENTS, PLACEMENTS_BY_KIND, placementTakes, type ActionKind, type Placement } from '@omniviewdev/runtime/internal/extensions-v2';
 import { describe, expect, it, vi } from 'vitest';
-import { IN_CONNECTION, NAMING_POINTS } from '../../../packages/omniviewdev-runtime/src/ui/extensions/outlets.gen';
+import { CELLS, IN_CONNECTION, NAMING_POINTS } from '../../../packages/omniviewdev-runtime/src/ui/extensions/outlets.gen';
 // @ts-expect-error The generator is a plain script with no declarations: what it checks is called with what the test reads.
 import { readCatalogue } from '../../../scripts/gen-placements.mjs';
 import { ExtensionAuthority, type ExtensionBinding, type ExtensionDemand, type ExtensionOutlet, type ExtensionSource } from './extensionAuthority';
@@ -49,11 +49,12 @@ describe('the placement catalogue', () => {
 
   it('is the table the runtime and the authority read, entry for entry and in order', () => {
     expect(Object.keys(PLACEMENTS)).toEqual(catalogue.placements.map((entry) => entry.placement));
-    for (const { names, connection, ...entry } of catalogue.placements as ReadonlyArray<typeof catalogue.placements[number] & { readonly names?: string; readonly connection?: boolean }>) {
+    for (const { names, connection, cell, ...entry } of catalogue.placements as ReadonlyArray<typeof catalogue.placements[number] & { readonly names?: string; readonly connection?: boolean; readonly cell?: Readonly<Record<string, unknown>> }>) {
       const placement = entry.placement as keyof typeof PLACEMENTS;
       expect(PLACEMENTS[placement]).toEqual(entry);
       // What an outlet has is generated apart, for the rules of the tests that ask of it.
       expect([NAMING_POINTS.has(`host/${entry.hostPoint?.id ?? placement}`), IN_CONNECTION.has(placement)]).toEqual([names !== undefined, connection === true]);
+      expect((CELLS as Readonly<Record<string, unknown>>)[entry.hostPoint?.protocol ?? '']).toEqual(cell);
     }
   });
 
@@ -301,10 +302,29 @@ describe('the generator', () => {
     ['a vocabulary that is not the host\'s', { result: { name: 'AddedV1', members: { text: { vocabulary: 'colour' } } } }, 'result.members.text.vocabulary', 'one of icon, tone'],
     ['a text with no bound', { result: { name: 'AddedV1', members: { text: { type: 'text' } } } }, 'result.members.text.max', 'this member'],
     ['a whole number with bounds the wrong way round', { result: { name: 'AddedV1', members: { count: { type: 'whole', min: 9, max: 1 } } } }, 'result.members.count.min', 'a whole number from 0 to max'],
-    ['an action of a kind with no action', { kind: 'cell', actions: ['info'] }, 'actions', 'an empty list: an offer of kind cell has no action'],
   ])('refuses a host point with %s', (_what, change, member, expected) => {
     const index = catalogue.placements.length;
     expect(() => readCatalogue(hostAdded(change))).toThrow(`placements.v2.json placements[${String(index)}].${member}: expected ${expected}`);
+  });
+
+  /** The catalogue with one more host point, which is a column's entry under another id with what a test changes. */
+  const cellAdded = (change: Record<string, unknown>): Catalogue => {
+    const document = JSON.parse(readFileSync(path.join(root, 'packages/omniviewdev-runtime/src/ui/extensions/placements.v2.json'), 'utf8')) as Catalogue;
+    const column = document.placements.find((entry) => entry.placement === 'list-column')!;
+    return { ...document, placements: [...document.placements, { ...column, placement: 'added', hostPoint: { id: 'added', protocol: 'host/added-cell@1' }, ...change }] };
+  };
+
+  it.each([
+    ['an action of a kind with no action', { actions: ['info'] }, 'actions', 'an empty list: an offer of kind cell has no action'],
+    ['a result, which only an item answers', { result: { name: 'AddedV1', members: { text: { type: 'text', max: 8 } } } }, 'result', 'no such member'],
+    ['no header bound', { cell: { label: 0, sources: ['label'], widths: ['wide'] } }, 'cell.label', 'a whole number of at least 1'],
+    ['no source', { cell: { label: 8, sources: [], widths: ['wide'] } }, 'cell.sources', 'a non-empty list of distinct sources'],
+    ['a source there is not', { cell: { label: 8, sources: ['field'], widths: ['wide'] } }, 'cell.sources', 'a non-empty list of distinct sources'],
+    ['widths that are no list of words', { cell: { label: 8, sources: ['label'], widths: [88] } }, 'cell.widths', 'a list of distinct widths'],
+    ['no width', { cell: { label: 8, sources: ['label'], widths: [] } }, 'cell.widths', 'a non-empty list of widths'],
+  ])('refuses a cell with %s', (_what, change, member, expected) => {
+    expect(readCatalogue(cellAdded({})).placements).toHaveLength(catalogue.placements.length + 1);
+    expect(() => readCatalogue(cellAdded(change))).toThrow(`placements.v2.json placements[${String(catalogue.placements.length)}].${member}: expected ${expected}`);
   });
 
   it('refuses a catalogue whose reserved owners leave the host out, whose order range does not hold its default, or that has a member it does not know', () => {
