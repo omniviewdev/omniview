@@ -143,7 +143,7 @@ export function useLinkHandler(): LinkHandler | null {
 }
 
 export type LinkProps = {
-  /** Where it goes. A row is named only by a link of its own, never by a part that takes a [LinkTarget] from data. */
+  /** Where it goes. A row that the host named by a handle opens from a person's press alone. */
   readonly to: LinkTarget | LinkedRowLinkTarget;
   readonly children: ReactNode;
   /** The text is an identifier or a selector: the code face. */
@@ -216,6 +216,12 @@ export function useOpens(to: LinkTarget | undefined): boolean {
   return to !== undefined && handler !== null && openingOf(handler, to) !== undefined;
 }
 
+/** Whether the host says why `to` opens nothing: the link is then its text and a mark. Kit-internal: a part whose whole is the link puts the mark beside its title. */
+export function useShut(to: LinkTarget | LinkedRowLinkTarget | undefined): boolean {
+  const handler = useContext(LinkContext);
+  return to !== undefined && handler !== null && typeof openingOf(handler, to) === 'string';
+}
+
 /**
  * A link to a destination in the host: a native anchor, so the platform shows its address and offers "Copy Link", and Enter on it is a
  * click. A left click (modified or not) and a middle click are the host's to open: the link reports what the person did through the
@@ -247,8 +253,13 @@ export function Link({ to, children, mono, label, ...rest }: LinkProps): ReactEl
   }
 
   if (typeof opening === 'string') {
-    // A mark that names why, and never a sentence on the page.
-    return <>{children} <MissingValue name="Link" reason={opening} data-ov-tip={opening} {...dataAttributes(rest)} /></>;
+    // A mark that names why, and never a sentence on the page. It stands outside of what a short line cuts, or a long name would take it away.
+    return (
+      <span className={styles.shut}>
+        <span className={styles.words} data-ov-clip="">{children}</span>{' '}
+        <MissingValue name="Link" reason={opening} data-ov-tip={opening} {...dataAttributes(rest)} />
+      </span>
+    );
   }
 
   // A link to a row opens for a person's press alone; a press that is none still leaves the page where it is.

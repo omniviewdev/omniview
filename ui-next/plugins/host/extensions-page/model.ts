@@ -69,6 +69,8 @@ export type ExtensionsInput = {
   /** What the point says of itself beyond the catalogue's: what it accepts and the version of the contract it was built against. */
   readonly declared: (point: string) => DeclaredExtensionPoint | undefined;
   readonly switches: ExtensionSwitches;
+  /** Whether no page of a connection of these plugins, or of any plugin where none is named, can hold a panel: each is loaded and has no overview page. Not known is false. */
+  readonly noOverview?: ((plugins: readonly string[]) => boolean) | undefined;
   /** What the open connections say of a type that a plugin in development names, by `selectorKey`; nothing for a type that is not known of (`served.ts`). */
   readonly served?: ServedTypes | undefined;
   /** Why no switch of a row can be changed, for a window that keeps none. */
@@ -232,7 +234,10 @@ export function buildExtensionsView(input: ExtensionsInput, filter: ExtensionsFi
   const matches = (text: string): boolean => query === '' || text.toLowerCase().includes(query);
   const counts = noCounts();
 
-  const entryRow = (entry: CatalogueEntry): EntryRow => {
+  const entryRow = (said: CatalogueEntry): EntryRow => {
+    // A panel of a connection stands on an overview page alone: one that no such page can hold is not active.
+    const entry: CatalogueEntry = said.point === 'host/connection-panel' && said.state === 'active' && input.noOverview?.(said.ofPlugins ?? []) === true
+      ? { ...said, state: 'waiting', sentence: 'No overview page', brief: { problem: 'No overview page' } } : said;
     const contributor = pluginOf(entry.offer);
     const key = `${entry.point}|${entry.offer}`;
     const record = records.get(key);

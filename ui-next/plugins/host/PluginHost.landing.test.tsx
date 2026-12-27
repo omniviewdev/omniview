@@ -1,6 +1,8 @@
 import { Link } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { createActivityFeed } from '../../shell/panel/activity';
+import { task } from '../../shell/panel/operations/testing';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore } from '../../shell';
@@ -312,15 +314,15 @@ function All({ context }: { readonly context: CustomPageContextV1 }) {
 }
 
 /** What a page of a connection was last given to change its own parameters and to open things with: a test keeps the calls a page left behind. */
-const given: { setParams: CustomPageContextV1['setParams'] | undefined; openPage: CustomPageContextV1['openPage']; settings: CustomPageContextV1['settings']; inspector: CustomPageContextV1['inspector']; openExternal?: CustomPageContextV1['openExternal'] } = { setParams: undefined, openPage: undefined, settings: undefined, inspector: undefined };
+const given: { setParams: CustomPageContextV1['setParams'] | undefined; openPage: CustomPageContextV1['openPage']; settings: CustomPageContextV1['settings']; inspector: CustomPageContextV1['inspector']; openExternal?: CustomPageContextV1['openExternal']; stopRun?: CustomPageContextV1['stopRun'] } = { setParams: undefined, openPage: undefined, settings: undefined, inspector: undefined };
 
 /** A page of a connection (scope `connection`): it reads the connection and a parameter, changes the parameter itself, and links to the same page in another connection. */
 function Settings({ context }: { readonly context: CustomPageContextV1 }) {
   const [typed, setTyped] = useState('');
-  const { setParams, openPage, settings, inspector, openExternal } = context;
+  const { setParams, openPage, settings, inspector, openExternal, stopRun } = context;
   useEffect(() => {
-    Object.assign(given, { setParams, openPage, settings, inspector, openExternal });
-  }, [setParams, openPage, settings, inspector, openExternal]);
+    Object.assign(given, { setParams, openPage, settings, inspector, openExternal, stopRun });
+  }, [setParams, openPage, settings, inspector, openExternal, stopRun]);
   return (
     <section aria-label="Acme settings">
       <h1>Acme settings</h1>
@@ -895,6 +897,31 @@ describe('a custom page that changes its own parameters', () => {
     });
     expect(await screen.findByRole('heading', { name: 'Acme all' })).toBeInTheDocument();
     expect(openSettingsWindow).toHaveBeenCalledExactlyOnceWith('/settings?section=plugins&plugin=acme');
+  });
+
+  it('stops a run on an object of its own connection on the person\'s yes, whatever that connection is in, and not from a page that has left', async () => {
+    const reference = { address: { provider: 'acme', authority: 'a1', type: 'widgets', scope: [], id: 'web' } };
+    const run = (id: string, connection: string, cancellation: 'available' | 'requested' = 'available') =>
+      task(id, { cancellation, source: { pluginID: 'acme', connectionID: connection, resource: { route: { connection }, reference } } });
+    const cancel = vi.fn(async (id: string) => run(id, NORTH, 'requested'));
+    const { feed, push } = createActivityFeed({ askStop: async () => ({ id: 'q-1' }), cancel, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined, readRun: undefined });
+    push([run('r-north', NORTH), run('r-south', SOUTH)]);
+    const { user } = mount(navigated(), { link: { plugin: 'acme', page: 'settings', connection: NORTH, params: {} }, activity: feed });
+    expect(await screen.findByText(`Connection: ${NORTH}`)).toBeInTheDocument();
+    const left = given.stopRun;
+    let heard: Promise<string> | undefined;
+    await user.click(screen.getByText(`Connection: ${NORTH}`));
+    act(() => {
+      heard = left?.({ reference });
+    });
+    await user.click(within(await screen.findByRole('dialog', { name: /^Stop / })).getByRole('button', { name: 'Stop' }));
+    expect(await heard).toBe('reached');
+    expect(cancel).toHaveBeenCalledExactlyOnceWith('r-north', 'q-1');
+
+    await user.click(screen.getByRole('link', { name: 'Show south' }));
+    expect(await screen.findByText(`Connection: ${SOUTH}`)).toBeInTheDocument();
+    expect(await left?.({ reference })).toBe('failed');
+    expect(cancel).toHaveBeenCalledOnce();
   });
 
   it('asks for a folder for a setting of its own plugin, and not from a page that has left', async () => {

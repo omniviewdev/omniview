@@ -106,7 +106,7 @@ import { dataSourcesPage } from '../../shell/data-sources-page';
 import { liveProblems, openable, readNodes, unconnected } from '../../../packages/omniviewdev-runtime/src/ui/contract/admit';
 import { currentIn, leafOf, readTarget, type LeafTarget } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
 import { openLogSession } from '@omniviewdev/runtime/ui/v2';
-import type { ColumnLayoutsHostV1, ConnectionSettingsV1, ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, DetailPageDefinition, DetailSource, FilterListPageV1, FrameV1, ListFilterSource, ListPageV1, ListSource, PageV1, PanelHostV1, ScopeDimensionV1, ScopeSelectionV1, ShellScopeFace, SidebarContextV1, SidebarNodeV1, SidebarV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type { ColumnLayoutsHostV1, ConnectionSettingsV1, ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, DetailPageDefinition, DetailSource, FilterListPageV1, FrameV1, ListFilterSource, ListPageV1, ListSource, OverviewContextV1, PageV1, PanelHostV1, ScopeDimensionV1, ScopeSelectionV1, ShellScopeFace, SidebarContextV1, SidebarNodeV1, SidebarV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { canRetry, needsNewerOmniview } from '../loader/failure';
 import { provideNoConnectionGate } from '../loader/noConnectionGate';
 import { providePageApplyGate, providePageFront, providePageRuns } from '../loader/pageApplyGate';
@@ -185,6 +185,7 @@ import { createTerminalExtensionMenu, type TerminalExtensionMenu } from './termi
 import { TerminalMenuContent } from './TerminalMenuContent';
 import { attachPanelTools, badgesOf, cancelFailed, createProblemActionOwners, questionNotShown, resolverOf, subjectOpener, type ProblemActionOwners } from './panelTools';
 import { createExternalOpener, ExternalOpenContext, type ExternalOpen } from './externalOpener';
+import { createPageStops, PageStopQuestion, PageStopsContext, type PageStops } from './pageStop';
 import { createFolderPicker, FolderPickerContext, pickFolder, type FolderPicker } from './folderPicker';
 import { openExternal } from './openExternal';
 import { connectedOf, portNamesOf } from './portNames';
@@ -431,6 +432,7 @@ type Host = {
   /** Opens an address outside the app for a page (`externalOpener.ts`). */
   readonly external: ExternalOpen;
   readonly folders: FolderPicker;
+  readonly pageStops: PageStops;
   readonly problems: HostProblems;
   readonly problemActionOwners: ProblemActionOwners;
   readonly operations: Operations;
@@ -987,6 +989,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     actions,
     external,
     folders,
+    pageStops: createPageStops(feed, operations, lastPress),
     problems,
     problemActionOwners: createProblemActionOwners(),
     operations,
@@ -1812,7 +1815,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
  * frame to read. It draws the detail page unchanged, from a definition made from the overview's (`overviewAsDetail`) and the connection's NAME as the one parameter that definition names its subject by, so the heading is the connection's name (the one the host's list gives it,
  * else the one this page's lane says, else the one the window has learned; the key is never drawn) and the page's title while the route names none. The tab model gets its title, glyph and path from the route and the definition (`describeOverview`).
  */
-function OverviewContribution({ entry, route, page: pageId, frames, names, tabs, tabId, location, connections, entries, panelHost, graphs, memory, selection, readIn }: OwnerPageProps) {
+function OverviewContribution({ entry, route, page: pageId, frames, names, tabs, tabId, location, connections, connectionsHost, entries, panelHost, graphs, memory, selection, readIn }: OwnerPageProps & { readonly connectionsHost: ConnectionsHostV1 }) {
   const page = entry.contribution.pages[pageId];
   if (page?.kind !== 'overview') {
     throw new Error(`The plugin has no overview page "${pageId}"`);
@@ -1822,7 +1825,7 @@ function OverviewContribution({ entry, route, page: pageId, frames, names, tabs,
   const chosen = useScope(selection, entry.id, readIn, entry.contribution.scopes);
   const graph = graphs.page(entry.id);
   // The page of a scope has no parameters of its own (`RouteV1.params`): what an address adds to a route to it is not an identity the page reads, so its hook is told none.
-  const context = useMemo<ContextV1>(() => ({ plugin: entry.id, graph, findings: graphs.findings(entry.id), route: { page: pageId, connection, params: NO_PARAMS }, panel: panelHost, ...(chosen === undefined ? {} : { scope: chosen }) }), [entry.id, graph, graphs, pageId, connection, panelHost, chosen]);
+  const context = useMemo<OverviewContextV1>(() => ({ plugin: entry.id, graph, findings: graphs.findings(entry.id), route: { page: pageId, connection, params: NO_PARAMS }, panel: panelHost, connections: connectionsHost, ...(chosen === undefined ? {} : { scope: chosen }) }), [entry.id, graph, graphs, pageId, connection, panelHost, connectionsHost, chosen]);
   const { scope, source, unsaved } = page.usePage(context);
   useReportSettled(detailSettled(source));
   useDraftFlag(tabs, tabId, location, unsaved);
@@ -1847,7 +1850,12 @@ function OverviewContribution({ entry, route, page: pageId, frames, names, tabs,
     frames.publish(routeKey(route), { tab: { title: face.title, icon: definition.tile.icon }, path, scope });
   }, [frames, route, face, definition.tile.icon, path, scope, generation]);
 
-  return <DetailPage definition={detail} params={params} source={source} memory={memory} guardedCommands={guardedCommands} renderStrip={outlets.renderStrip} extendMenu={outlets.extendMenu} layout={layout} />;
+  return (
+    <>
+      {outlets.follower}
+      <DetailPage definition={detail} params={params} source={source} memory={memory} guardedCommands={guardedCommands} renderStrip={outlets.renderStrip} extendMenu={outlets.extendMenu} layout={layout} />
+    </>
+  );
 }
 
 type ConnectionFaceProps = {
@@ -2022,6 +2030,11 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
   );
   const external = useContext(ExternalOpenContext);
   const folders = useContext(FolderPickerContext);
+  const stops = useContext(PageStopsContext);
+  const stopRun = useMemo<NonNullable<CustomPageContextV1['stopRun']>>(
+    () => async (target) => (standing() === undefined || stops === null || connection === undefined ? 'failed' : stops.ask({ plugin: entry.id, connection }, target)),
+    [stops, entry.id, connection, standing],
+  );
   const openAddress = useMemo<NonNullable<CustomPageContextV1['openExternal']>>(
     () => async (address) => (standing() === undefined || external === null ? { ok: false, reason: 'not-in-front' } : external(address)),
     [external, standing],
@@ -2071,8 +2084,8 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
   const columns = useMemo(() => layouts === undefined ? undefined : columnsOf(layouts.of(entry.id)), [layouts, entry.id]);
   const graph = graphs.page(entry.id);
   const context = useMemo<CustomPageContextV1>(
-    () => ({ plugin: entry.id, graph, findings: graphs.findings(entry.id), route: { page: pageId, connection, params }, panel: panelHost, connections, setParams, openPage, ...(external === null ? {} : { openExternal: openAddress }), settings, inspector, extensions, ...(columns === undefined ? {} : { columns }), ...(chosen === undefined ? {} : { scope: chosen }) }),
-    [entry.id, graph, graphs, pageId, connection, params, panelHost, connections, setParams, openPage, external, openAddress, settings, inspector, extensions, columns, chosen],
+    () => ({ plugin: entry.id, graph, findings: graphs.findings(entry.id), route: { page: pageId, connection, params }, panel: panelHost, connections, setParams, openPage, ...(external === null ? {} : { openExternal: openAddress }), settings, inspector, extensions, ...(stops === null || connection === undefined ? {} : { stopRun }), ...(columns === undefined ? {} : { columns }), ...(chosen === undefined ? {} : { scope: chosen }) }),
+    [entry.id, graph, graphs, pageId, connection, params, panelHost, connections, setParams, openPage, external, openAddress, settings, inspector, extensions, stops, stopRun, columns, chosen],
   );
   const { Body } = page;
   return (
@@ -2155,6 +2168,15 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
   const { placement, group, scope, pending, provide, clear } = useSidebarMount(authority, owner, route, known, published, visit);
   const useFacts = owner?.contribution.sidebar.useOutletContext;
   const binding = group?.leaves.find(leaf => leaf.binding.offer === route.offer)?.binding;
+  // The view's own code failed in this place: a build that replaces it (a restart, an update, a crash loop) does not run here by itself.
+  const [failed, setFailed] = useState<string>();
+  // Of a plugin in development a new build is a person's save: it runs.
+  const held = authority?.sourceInfo(pluginOf(route.offer))?.dev === true ? undefined : failed;
+
+  const viewDrawn = (): void => {
+    setFailed(undefined);
+  };
+
   useLayoutEffect(() => {
     if (!authority || !placement || !owner || !binding) {
       return;
@@ -2231,7 +2253,7 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
               authority?.retryServed();
             } : undefined} reads={binding && { graph: host.graphs.page(pluginOf(binding.offer)) }} page={route.connection === undefined ? undefined : JSON.stringify({ plugin: route.plugin, connection: route.connection })} onBack={tabs.canBack(tabId) ? () => {
               tabs.back(tabId, { origin: visit });
-            } : undefined} />
+            } : undefined} held={held} onFailed={setFailed} onDrawn={viewDrawn} />
           )}
         </div>
         {entry?.phase === 'ready' ? null : <UnavailableOwner entry={entry} plugin={route.plugin} pluginName={pluginName} inventory={inventory} onRetry={onRetry} onRetryInventory={onRetryInventory} />}
@@ -2415,7 +2437,7 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
           ) : found?.kind === 'detail' ? (
             <DetailContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} location={location} actions={actions} connections={connections} entries={entries} panelHost={panelHost} graphs={graphs} connectionSettings={connectionSettings(entry.id)} memory={memory} selection={selection} readIn={panelConnection} deletes={deletes} plugins={source} findings={findings} />
           ) : found?.kind === 'overview' ? (
-            <OverviewContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} location={location} connections={connections} entries={entries} panelHost={panelHost} graphs={graphs} memory={memory} selection={selection} readIn={panelConnection} />
+            <OverviewContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} location={location} connections={connections} connectionsHost={connectionsHosts(entry.id)} entries={entries} panelHost={panelHost} graphs={graphs} memory={memory} selection={selection} readIn={panelConnection} />
           ) : found?.kind === 'custom' ? (
           // A page read in no connection has no connection-bound panel handle.
             <CustomContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} panelHost={readsNoConnection(found) ? panelHosts(entry.id) : panelHost} graphs={graphs} connections={connectionsHosts(entry.id)} connectionSettings={connectionSettings(entry.id)} hostConnections={connections} entries={entries} settings={settings} inspectors={inspectors} selection={selection} readIn={readsNoConnection(found) ? undefined : panelConnection} />
@@ -3515,7 +3537,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
                   inventory={inventory} pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''} onRetry={onRetry} onRetryInventory={onRetryInventory} /> : null
                 : (
                   // An edit of the page's object is held above every state of the page.
-                  <ExternalOpenContext.Provider value={host.external}><FolderPickerContext.Provider value={host.folders}><ObjectEditorHold tab={{ store: userTabs, id: tab.id, location: tab.location }}>
+                  <ExternalOpenContext.Provider value={host.external}><FolderPickerContext.Provider value={host.folders}><PageStopsContext.Provider value={host.pageStops}><ObjectEditorHold tab={{ store: userTabs, id: tab.id, location: tab.location }}>
                     <HostPage
                       entries={entries}
                       route={tab.location.route}
@@ -3548,7 +3570,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
                       findings={host.findings}
                      
                     />
-                  </ObjectEditorHold></FolderPickerContext.Provider></ExternalOpenContext.Provider>
+                  </ObjectEditorHold></PageStopsContext.Provider></FolderPickerContext.Provider></ExternalOpenContext.Provider>
                 )}
             </RouteTile>
           )}
@@ -3580,6 +3602,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         {terminals.prompt}
         {host.verbs === undefined ? null : <ConnectionQuestion questions={host.verbs.questions} />}
         {host.connections?.signIns === undefined ? null : <SignInPrompt signIns={host.connections.signIns} connections={host.connections.store} />}
+        <PageStopQuestion stops={host.pageStops} operations={host.operations} />
         <WindowActionDialogs actions={host.actions} names={host.names} pluginName={(plugin) => contributorName(entries, authority, plugin)} />
         <SlotOverlayGate slots={host.slots} authority={authority} name={(plugin) => contributorName(entries, authority, plugin)} connection={(plugin, connection) => host.names.named(plugin, connection) ?? 'the connection'} onUnloaded={() => {
           host.notices.store.notify({ severity: 'error', title: 'Extension slots did not load', detail: 'Turn them on again to retry.', initiator: 'user' });

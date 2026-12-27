@@ -347,6 +347,8 @@ describe('the panel\'s visibility', () => {
     beforeEach(() => { vi.useFakeTimers(); });
 
     it('is asked for again by itself, and keeps what it holds meanwhile', async () => {
+      // No random part, so that the wait ends when its number says.
+      vi.spyOn(Math, 'random').mockReturnValue(0);
       const view = await open('info');
       told('answer', 'g1', { graph: { read: 'info', answer: { recording: true } }, state: READY });
       told('status', 'g1', { state: BUSY });
@@ -383,6 +385,15 @@ describe('the panel\'s visibility', () => {
       await vi.advanceTimersByTimeAsync(5_000);
       expect(host.refresh).not.toHaveBeenCalled();
     });
+  });
+
+  it('says of a denied reopen that it is not shared, where the host says so', async () => {
+    const view = await open('changes');
+    await view.visible(false);
+    host.visible.mockRejectedValueOnce({ code: 'NOT_FOUND', title: 'Not found', message: 'Source view not found.' });
+    host.open.mockRejectedValueOnce({ type: 'resource', title: 'Not shared', status: 403, detail: 'Not shared.', code: 'GRANT_DENIED' });
+    await view.visible(true);
+    expect(view.getSnapshot().state).toMatchObject({ phase: 'denied', error: { code: 'GRANT_DENIED', reason: 'not_lent' } });
   });
 
   it('clears both the first page and deltas when the host denies a reopen after a hidden close', async () => {

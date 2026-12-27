@@ -109,8 +109,10 @@ type Record struct {
 	// Refused says that the provider answered that it did not make the write, before anything of the run was reported: it can be asked again. Its saved state is "failed". It is held in memory only.
 	Refused bool `json:"refused,omitempty"`
 	// Unfollowed says that a person stopped following the run, whose work goes on. Its saved state is "cancelled".
-	Unfollowed bool        `json:"unfollowed,omitempty"`
-	Run        *RunSummary `json:"run,omitempty"`
+	Unfollowed bool `json:"unfollowed,omitempty"`
+	// StopPending says that the person's stop is not known to have reached the plugin. The host gives it again while the run lives. It is held in memory only.
+	StopPending bool        `json:"stopPending,omitempty"`
+	Run         *RunSummary `json:"run,omitempty"`
 	// Asking says that the run waits for the answer to its question. It is held in memory only.
 	Asking bool `json:"asking,omitempty"`
 	// Turn is the place of that question in the line, the lowest first: the host's order, which no list makes again. It is held in memory only.

@@ -55,6 +55,11 @@ const host = vi.hoisted(() => ({
   gate: undefined as Promise<void> | undefined,
   /** While it is set, every ask of the host fails. */
   failing: false,
+  /** Whether the window's connection answers, and who is told when that changes. */
+  phase: 'connected',
+  /** Whether the connection's server stopped answering while the connection stays connected. */
+  silent: false,
+  phases: new Set<() => void>(),
 }));
 vi.mock('@wailsio/runtime', async (original) => {
   const actual = await original<typeof Wails>();
@@ -95,7 +100,30 @@ vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/client', async (o
   ...await original<Record<string, unknown>>(),
   Catalog: async () => ({ provider: 'acme', revision: '1', coverage: { kind: 'complete' }, types: [{ type: 'items' }] }),
 }));
-vi.mock('../../../packages/omniviewdev-runtime/src/hooks/connection/useConnectionReadiness', () => ({ useConnectionReadiness: () => ({ phase: 'connected' }) }));
+vi.mock('../../../packages/omniviewdev-runtime/src/hooks/connection/useConnectionReadiness', async () => {
+  const { useSyncExternalStore } = await import('react');
+  const subscribe = (notify: () => void) => {
+    host.phases.add(notify);
+    return () => {
+      host.phases.delete(notify);
+    };
+  };
+
+  return {
+    useConnectionReadiness: () => ({ phase: useSyncExternalStore(subscribe, () => host.phase) }),
+  };
+});
+vi.mock('./serverAway', () => ({
+  awayOf: () => ({
+    now: () => (host.silent ? 'The source is unavailable.' : undefined),
+    subscribe: (changed: () => void) => {
+      host.phases.add(changed);
+      return () => {
+        host.phases.delete(changed);
+      };
+    },
+  }),
+}));
 vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useConnectionGeneration', () => ({ useConnectionGeneration: () => 1 }));
 vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useConnectionQueryGuard', () => ({
   useConnectionQueryGuard: () => (_key: unknown, _signal: unknown, read: () => unknown) => read(),
@@ -192,7 +220,7 @@ type Mounted = { /** The record of a row's own page comes when this is called, a
 const OWNED: DetailTabContent = { kind: 'overview', sections: [{ id: 'facts', kind: 'kv', title: 'Owner facts', rows: [{ label: 'Type', cell: { kind: 'text', text: 'Wheel' } }] }] };
 
 /** What a test does with a page once its record has gone silent and answered again. */
-type AnsweredAgain = { readonly authority: ExtensionAuthority; readonly disconnect: () => void; readonly answers: (next: HostRecord) => Promise<void> };
+type AnsweredAgain = { readonly say: Awaited<ReturnType<typeof mount>>['say']; readonly authority: ExtensionAuthority; readonly disconnect: () => void; readonly answers: (next: HostRecord) => Promise<void> };
 
 async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly ExtensionSource[] = [cogs, bolts], { late = false, recordOfRow = recordOf, overview = false, others = [], shared, layouts }: Mounted & { readonly overview?: boolean; readonly others?: readonly PluginEntry[] } = {}) {
   const authority = new ExtensionAuthority();
@@ -259,13 +287,22 @@ async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly
 
   let readiness = 'CONNECTED';
   const statuses = new Set<() => void>();
-  const disconnect = () => {
+  const connectionIs = (next: string) => {
     act(() => {
-      readiness = 'DISCONNECTED';
-      for (const notify of statuses) {
+      readiness = next;
+      host.phase = next === 'CONNECTED' ? 'connected' : 'disconnected';
+      for (const notify of [...statuses, ...host.phases]) {
         notify();
       }
     });
+  };
+
+  const disconnect = () => {
+    connectionIs('DISCONNECTED');
+  };
+
+  const reconnect = () => {
+    connectionIs('CONNECTED');
   };
 
   let notices!: NoticesStore;
@@ -342,7 +379,7 @@ async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly
     });
   }
 
-  return { authority, tabs, show, say, arrive, leave, disconnect, sayList, notices: () => notices };
+  return { authority, tabs, show, say, arrive, leave, disconnect, reconnect, sayList, notices: () => notices };
 }
 
 const tabNames = () => screen.getAllByRole('tab').filter((tab) => tab.closest('[data-page-slot]') !== null).map((tab) => tab.textContent);
@@ -373,6 +410,8 @@ beforeEach(async () => {
   provideKeymapBindings(window, (await memoryBindings()).bindings);
   host.held.clear();
   host.failing = false;
+  host.phase = 'connected';
+  host.silent = false;
   hold('first', 'Wheel');
   for (const row of ROWS) {
     hold(row.name);
@@ -513,17 +552,13 @@ describe('the host\'s points on the page of a resource', () => {
 
   it.each([
     ['another object is shown', async ({ answers }) => answers(recordOf('first', { incarnation: 'uid-other' }))],
-    ['the object is deleted', async () => {
-      host.held.delete('key-first');
-      changed();
+    ['the object is deleted', async ({ say }) => {
+      say({ state: { kind: 'not-found', message: 'Gone.' }, recorded: false });
     }],
     ['its offer is turned off', async ({ authority }) => {
       act(() => {
         authority.setSwitches({ enabled: true, disabled: new Set(['cogs/face']) });
       });
-    }],
-    ['the connection ends', async ({ disconnect }) => {
-      disconnect();
     }],
   ] satisfies Array<[string, (page: AnsweredAgain) => Promise<void>]>)('after that, takes the tab away at once when %s', async (_said, happen) => {
     const page = await answeredAgain();
@@ -548,7 +583,6 @@ describe('the host\'s points on the page of a resource', () => {
   it.each([
     ['access to it ends', { state: { kind: 'denied', message: 'No.' } }],
     ['it is deleted', { state: { kind: 'not-found', message: 'Gone.' } }],
-    ['the read of it fails', { state: { kind: 'failed', message: 'No answer.' } }],
   ] as const)('takes the tab away at once when the page says that %s', async (_said, state) => {
     const { say } = await chosen();
     say({ ...state, recorded: false });
@@ -557,11 +591,80 @@ describe('the host\'s points on the page of a resource', () => {
     });
   });
 
-  it('takes the tab away when the host no longer holds the object, also while the page has nothing to name', async () => {
-    const { show } = await chosen();
-    show(undefined);
+  it('keeps the chosen tab and its view while the connection is silent, and after it, until the host says no', async () => {
+    const { face, say, disconnect, reconnect } = await chosen();
+    // What was asked of the host may be let go of meanwhile: the tab and its view are what stays.
+    const kept = () => {
+      expect(screen.getByRole('tab', { name: 'Cog face', selected: true })).toBeTruthy();
+      expect(screen.getByText(/^Face /)).toBe(face);
+    };
+
+    // The cluster stops answering: the page cannot read its object again, and then the connection is gone.
+    say({ state: { kind: 'failed', message: 'No answer.' } });
+    await act(async () => undefined);
+    stays(face);
+    disconnect();
+    await act(async () => undefined);
+    kept();
+    // It answers again, and the host has not read the object yet: it knows nothing, which is no no.
     host.held.delete('key-first');
+    host.label = 'unknown';
+    const asked = host.asks.length;
+    reconnect();
+    say({ state: { kind: 'ready' } });
+    await waitFor(() => {
+      expect(host.asks.length).toBeGreaterThan(asked);
+    });
+    await act(async () => undefined);
+    kept();
+    hold('first');
+    host.label = 'no';
     changed();
+    await waitFor(() => {
+      expect(screen.queryByRole('tab', { name: 'Cog face' })).toBeNull();
+    });
+  });
+
+  it('dims what asks the server while it does not answer, in a menu that is open too, and gives it back', async () => {
+    const { disconnect, say } = await chosen();
+    const silent = (value: boolean) => {
+      act(() => {
+        host.silent = value;
+        for (const notify of host.phases) {
+          notify();
+        }
+      });
+    };
+
+    const disabled = (name: string) => screen.getByRole('menuitem', { name }).getAttribute('aria-disabled');
+
+    await openHeader();
+    expect(disabled('Purge cog')).toBeNull();
+    silent(true);
+    expect(disabled('Purge cog')).toBe('true');
+    expect(disabled('Describe cog')).toBeNull();
+    silent(false);
+    expect(disabled('Purge cog')).toBeNull();
+    await userEvent.keyboard('{Escape}');
+    say({ state: { kind: 'failed', message: 'No answer.' } });
+    disconnect();
+    await act(async () => undefined);
+    expect(screen.getByRole('button', { name: /^More actions for/ })).toBeTruthy();
+  });
+
+  it('keeps the tab while the host holds nothing of the object, and takes it away when the page says that it is gone', async () => {
+    const { face, show, say } = await chosen();
+    show(undefined);
+    // The host holds nothing: of a connection it is reading again that is not known, which is no no.
+    host.held.delete('key-first');
+    const asked = host.asks.length;
+    changed();
+    await waitFor(() => {
+      expect(host.asks.length).toBeGreaterThan(asked);
+    });
+    await act(async () => undefined);
+    stays(face);
+    say({ state: { kind: 'not-found', message: 'Gone.' }, recorded: false });
     await waitFor(() => {
       expect(screen.queryByRole('tab', { name: 'Cog face' })).toBeNull();
     });
@@ -618,7 +721,7 @@ describe('the host\'s points on the page of a resource', () => {
     });
   });
 
-  it('draws nothing of what the host does not hold, draws it when the host does, and takes it away when it goes', async () => {
+  it('draws nothing of what the host does not hold, draws it when the host does, and keeps it while the host holds nothing again', async () => {
     host.held.delete('key-first');
     await mount('detail');
     await waitFor(() => {
@@ -629,11 +732,13 @@ describe('the host\'s points on the page of a resource', () => {
     changed();
     expect(await screen.findByRole('tab', { name: 'Cog face' })).toBeTruthy();
     host.held.delete('key-first');
+    const asked = host.asks.length;
     changed();
     await waitFor(() => {
-      expect(screen.queryByRole('tab', { name: 'Cog face' })).toBeNull();
+      expect(host.asks.length).toBeGreaterThan(asked);
     });
-    expect(screen.queryByRole('button', { name: /^More actions for/ })).toBeNull();
+    await act(async () => undefined);
+    expect(screen.getByRole('tab', { name: 'Cog face' })).toBeTruthy();
   });
 
   it('asks nothing and shows nothing more where no plugin offers anything at the host\'s points', async () => {
@@ -749,12 +854,21 @@ describe('the host\'s points on the rows of a list', () => {
     logged.mockRestore();
   });
 
-  it('takes the open menu with what the host holds no more', async () => {
+  it('keeps the open menu while the host holds nothing of the row, and takes it with another object at its key', async () => {
     await mount('list');
     await read('row-2');
     openRow('row-2');
     expect(menuNames()).toContain('Describe cog');
+    const held = host.held.get('key-row-2') as { readonly reference: Record<string, unknown> };
     host.held.delete('key-row-2');
+    const asked = host.asks.length;
+    changed();
+    await waitFor(() => {
+      expect(host.asks.length).toBeGreaterThan(asked);
+    });
+    await act(async () => undefined);
+    expect(menuNames()).toContain('Describe cog');
+    host.held.set('key-row-2', { ...held, reference: { ...held.reference, incarnation: 'uid-other' } });
     changed();
     await waitFor(() => {
       expect(screen.queryByRole('menu')).toBeNull();
@@ -899,6 +1013,15 @@ describe('a row menu that opens before the host has answered', () => {
     await waitFor(() => {
       expect(menuNames()).toEqual([]);
     });
+  });
+
+  it('dims what asks the server in the menu of a row while it does not answer', async () => {
+    await mount('list');
+    await read('row-2');
+    host.silent = true;
+    openRow('row-2');
+    expect(screen.getByRole('menuitem', { name: 'Purge cog' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('menuitem', { name: 'Describe cog' }).getAttribute('aria-disabled')).toBeNull();
   });
 
   it('takes the row away and keeps the menu when there is nothing to add', async () => {
@@ -1581,6 +1704,7 @@ const PANELS = {
   stalls: 'function(){throw new Promise(function(){});}',
   blank: 'function(){return null;}',
   fourth: 'function(){return null;}',
+  where: 'function(p){return jsx(\'p\',{children:\'In \'+p.input.connection});}',
   focuses: 'function(){return jsx(\'input\',{autoFocus:true,\'aria-label\':\'Search pools\'});}',
   alsoLeaves: 'function(){R.useEffect(function(){return function(){throw new Error(\'On the way out too\');};},[]);return jsx(\'p\',{children:\'Leaving\'});}',
   typed: 'function(){return jsx(\'input\',{\'aria-label\':\'Note\'});}',
@@ -2002,3 +2126,127 @@ describe('the host\'s panels on the page of a resource', () => {
   });
 });
 
+
+/** A plugin of panels on the page of a connection of the plugin whose pages these are. */
+function spread(id: string, offers: ReadonlyArray<keyof typeof PANELS> = ['where']): ExtensionSource {
+  paneled(id, offers);
+  return contributor(id,
+    offers.map((offer) => ({ id: offer, label: `${id} ${offer}`, kind: 'view' as const, protocol: 'host/connection-panel@1', requests: ['connection'], size: 'small' as const })),
+    offers.map((offer) => ({ target: 'host/connection-panel', offer, when: [{ field: 'connection', equals: 'west' }] })));
+}
+
+describe('the host\'s panels on the page of a connection', () => {
+  it('draws closed headings with no code of the plugin, and tells an opened panel its connection', async () => {
+    await mount('summary', [spread('costs')]);
+    await shownCards('costs where');
+    expect(viewsRead()).toBe(0);
+    await open('costs where', 'costs');
+    await waitFor(() => {
+      expect(bodyOf('costs where')).toHaveTextContent('In west');
+    });
+  });
+
+  it('keeps a panel open after a restart, and hides it for the page and brings it back from the page\'s menu', async () => {
+    const layouts = stored();
+    await mount('summary', [spread('costs')], { layouts });
+    await shownCards('costs where');
+    await open('costs where', 'costs');
+    cleanup();
+    await mount('summary', [spread('costs')], { layouts });
+    await waitFor(() => {
+      expect(bodyOf('costs where')).toHaveTextContent('In west');
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'More for costs where' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Hide' }));
+    await waitFor(() => {
+      expect(screen.queryByText('costs where')).not.toBeInTheDocument();
+    });
+    await openHeader();
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Panels' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'costs where' }));
+    await shownCards('costs where');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'More for costs where' })).toHaveFocus();
+    });
+  });
+
+  it('keeps its panels while the connection is silent', async () => {
+    const page = await mount('summary', [spread('costs')]);
+    await shownCards('costs where');
+    page.disconnect();
+    await act(async () => new Promise(resolve => setTimeout(resolve, 600)));
+    await shownCards('costs where');
+  });
+
+  it('draws no heading of a panel whose condition names another connection', async () => {
+    const other = paneled('pools');
+    await mount('summary', [spread('costs'), contributor('far', [{ id: 'where', label: 'far where', kind: 'view', protocol: 'host/connection-panel@1', requests: ['connection'], size: 'small' }],
+      [{ target: 'host/connection-panel', offer: 'where', when: [{ field: 'connection', equals: 'elsewhere' }] }]), other]);
+    await shownCards('costs where');
+    expect(screen.queryByText('far where')).not.toBeInTheDocument();
+    expect(screen.queryByText('pools shows')).not.toBeInTheDocument();
+  });
+});
+
+describe('moving the host\'s panels', () => {
+  const choose = async (of: string, ...items: readonly string[]) => {
+    await userEvent.click(screen.getByRole('button', { name: `More for ${of}` }));
+    for (const name of items) {
+      await userEvent.click(await screen.findByRole('menuitem', { name }));
+    }
+  };
+
+  it('moves a panel up without starting its view again, keeps the order for the page, and gives the focus back', async () => {
+    const layouts = stored();
+    await mount('detail', [paneled('a', ['typed']), paneled('b')], { overview: true, layouts });
+    await shownCards('a typed', 'b shows');
+    await open('a typed', 'a');
+    const note = await screen.findByRole('textbox', { name: 'Note' });
+    await userEvent.type(note, 'kept');
+    await choose('b shows', 'Move up');
+    await shownCards('b shows', 'a typed');
+    expect(screen.getByRole('textbox', { name: 'Note' })).toHaveValue('kept');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'More for b shows' })).toHaveFocus();
+    });
+    cleanup();
+    await mount('detail', [paneled('a', ['typed']), paneled('b')], { overview: true, layouts });
+    await shownCards('b shows', 'a typed');
+  });
+
+  it('moves a plugin\'s frame as one, and its panels among themselves', async () => {
+    const layouts = stored();
+    const [card, panel] = [carded('gears'), paneled('gears', ['shows', 'more'])].map((source) => JSON.parse(source.manifest) as { offers: unknown[]; bindings: unknown[] });
+    const both = { ...carded('gears'), manifest: JSON.stringify({ ...card, offers: [...card.offers, ...panel.offers], bindings: [...card.bindings, ...panel.bindings] }) };
+    await mount('detail', [both, paneled('pools')], { overview: true, layouts });
+    await waitFor(() => {
+      expect(headings().filter(title => title === 'gears card' || title === 'pools shows')).toEqual(['gears card', 'pools shows']);
+    });
+    const titles = () => [...cardOf('gears card').querySelectorAll('[data-ov-part="section-part"] [data-ov-part="heading"]')].map(node => node.textContent);
+    expect(titles()).toEqual(['gears more', 'gears shows']);
+    await userEvent.click(screen.getByRole('button', { name: 'More for gears' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Move gears shows' }));
+    await waitFor(() => {
+      expect(screen.getAllByRole('menuitem', { name: 'Move up' })).toHaveLength(2);
+    });
+    await userEvent.click(screen.getAllByRole('menuitem', { name: 'Move up' })[1]);
+    await waitFor(() => {
+      expect(titles()).toEqual(['gears shows', 'gears more']);
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'More for gears' })).toHaveFocus();
+    });
+    await choose('gears', 'Move down');
+    await waitFor(() => {
+      expect(headings().filter(title => title === 'gears card' || title === 'pools shows')).toEqual(['pools shows', 'gears card']);
+    });
+  });
+
+  it('does not move the first up or the last down', async () => {
+    await mount('detail', [paneled('a'), paneled('b')], { overview: true, layouts: stored() });
+    await shownCards('a shows', 'b shows');
+    await userEvent.click(screen.getByRole('button', { name: 'More for a shows' }));
+    expect(screen.getByRole('menuitem', { name: 'Move up' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('menuitem', { name: 'Move down' })).not.toHaveAttribute('aria-disabled');
+  });
+});

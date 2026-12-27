@@ -847,3 +847,56 @@ describe('a member at another depth', () => {
     expect(depth()).toBe(true);
   });
 });
+
+describe('what is under a problem, asked for from its sheet', () => {
+  it('folds the list anew and opens it, so that a late head shows what it counts', async () => {
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    await of.asked[0].reply(answer([row('node')], { revision: 7 }));
+
+    store.showUnder('under:node');
+
+    expect(of.asked.at(-1)).toMatchObject({ causes: true, asOf: undefined });
+    await of.asked.at(-1)!.reply(answer([row('node', { under: 2, group: 'under:node' })], { revision: 9 }));
+    expect(of.asked.at(-1)).toMatchObject({ group: 'under:node' });
+    await of.asked.at(-1)!.reply(answer([row('member')], { revision: 9 }));
+    expect(store.getSnapshot().rows[0].group).toMatchObject({ open: true });
+  });
+});
+
+describe('a head that came late, with all its problems still rows of their own', () => {
+  it('says how many of the rows are under it', async () => {
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    const thing = { name: 'prod', label: 'Needs sign-in' };
+    const other = { id: 'node', name: 'node-7', label: 'Node is not ready' };
+    await of.asked[0].reply(answer([
+      row('a', { cause: thing }),
+      row('under:prod', { label: 'Needs sign-in', targetName: 'prod', thing: { state: 'needs-sign-in' } }),
+      row('b', { cause: thing, members: 3, group: 'fold' }),
+      row('guess', { cause: { ...thing, probable: true } }),
+      row('c', { cause: other }),
+      row('node', { label: 'Node is not ready', targetName: 'node-7' }),
+    ]));
+
+    expect(store.getSnapshot().rows.map((one) => one.inList)).toEqual([undefined, 4, undefined, undefined, undefined, 1]);
+  });
+});
+
+describe('what is under a problem, asked for during a search that keeps it out', () => {
+  it('takes the search away, so that there is something to open', async () => {
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    await of.asked[0].reply(answer([row('node')]));
+    store.search('node-7');
+    await of.asked.at(-1)!.reply(answer([row('node')]));
+
+    store.showUnder('under:node');
+
+    expect(of.asked.at(-1)).toMatchObject({ query: of.asked[0].query, causes: true });
+    expect(store.getSnapshot().query).toBe('');
+  });
+});

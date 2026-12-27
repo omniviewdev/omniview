@@ -36,12 +36,16 @@ type Props = {
   readonly onReread?: (() => void) | undefined;
   /** Told once the view's Body is drawn. */
   readonly onDrawn?: (() => void) | undefined;
+  /** The view's own code failed here before, in these words: nothing of it runs until a person's Retry, also not a newer build mounted in the same place. */
+  readonly held?: string | undefined;
+  /** The view's code did not load, did not draw in time, or threw while it drew. */
+  readonly onFailed?: ((why: string) => void) | undefined;
   /** The view is away because its connection does not serve what it asks: no one withdrew it, so it starts again when the connection does. */
   readonly unserved?: boolean | undefined;
 } & ({ readonly surface: 'sidebar'; readonly onBack?: (() => void) | undefined; readonly by?: never; readonly refreshes?: never }
   | { readonly surface?: 'detail-tab' | 'resource-tab' | undefined; readonly onBack?: never; readonly by?: never; readonly refreshes?: never }
   /** A panel on a page: `by` is its plugin's name, which what it says of itself names, and `refreshes` the page's count of the person's Refresh, which its view is given. */
-  | { readonly surface: 'resource-panel'; readonly onBack?: never; readonly by: string; readonly refreshes: number });
+  | { readonly surface: 'resource-panel' | 'connection-panel'; readonly onBack?: never; readonly by: string; readonly refreshes: number });
 type Visit = {
   readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly started: number; committed: boolean;
   /** When the Body arrived: its render is timed from here to its first commit, which is the commit of the wait that stands for it when it suspends, so a wait for its data is never render time. Unset once timed. */
@@ -206,7 +210,7 @@ function Unavailable({ authority, binding, surface, why, by, onBack, onRetry, re
   const key = binding && recordKey(binding);
   const failure = useSyncExternalStore(diagnostics?.subscribe ?? subscribeNone, () => diagnostics && key ? diagnostics.getSnapshot().records.get(key)?.failure?.sentence : undefined);
   // A panel says who did not load and no more: what went wrong is on the Extensions page.
-  if (surface === 'resource-panel') {
+  if (surface === 'resource-panel' || surface === 'connection-panel') {
     return (
       <div className={styles.panelLine} role="status">
         {by} did not load
@@ -246,7 +250,7 @@ export class ExtensionView extends Component<Props, State> {
 
   componentDidMount(): void {
     document.addEventListener('visibilitychange', this.visibilityChanged);
-    this.start();
+    this.autostart();
   }
 
   getSnapshotBeforeUpdate(): boolean {
@@ -267,7 +271,7 @@ export class ExtensionView extends Component<Props, State> {
       this.withdraw();
     } else if (!this.attempted) {
       // Cold links can arrive before either the authoritative inventory or the owner's layout lease.
-      this.start();
+      this.autostart();
     }
   }
 
@@ -285,12 +289,12 @@ export class ExtensionView extends Component<Props, State> {
     const { mount } = this.state;
     const live = mount && this.current(mount.visit.demand) ? mount.visit : null;
     const { onBack, binding, placement, surface, reads, why, onReread, page, by, refreshes } = this.props;
-    const panel = surface === 'resource-panel';
+    const panel = surface === 'resource-panel' || surface === 'connection-panel';
     const given = panel ? { ...reads, refreshes } : reads;
     const Body = mount?.Body;
     const linked = live ? linkedOfferOf(live.demand.binding.declaration) : undefined;
     const unavailable = (
-      <Unavailable authority={this.context} binding={binding} surface={surface} why={why} by={by} onBack={onBack} onRetry={onReread ?? this.retry}
+      <Unavailable authority={this.context} binding={binding} surface={surface} why={why ?? this.props.held} by={by} onBack={onBack} onRetry={onReread ?? this.retry}
         retryReason={onReread === undefined && (!binding || !placement) ? 'This view is not currently available.' : undefined} />
     );
     return (
@@ -318,10 +322,18 @@ export class ExtensionView extends Component<Props, State> {
 
   /** The contributor's view threw while it rendered. Its own `message`, as one line, is the one thing read of what it threw: it is recorded, attributed to `<plugin>/<offer>`, and drawn by `Unavailable`. */
   private readonly failed = (error: unknown) => {
+    const binding = this.live?.demand.binding;
     this.live?.authority.diagnostics.failed(this.live.demand.binding, 'render', error);
     this.retire();
     this.setState({ mount: null });
+    this.told(binding);
   };
+
+  /** Says that the view's own code failed, with what was recorded of it: the place keeps the words for the builds that follow. */
+  private told(binding: ExtensionBinding | undefined): void {
+    const sentence = binding && this.context?.diagnostics.getSnapshot().records.get(recordKey(binding))?.failure?.sentence;
+    this.props.onFailed?.(`${sentence ?? 'Its view failed before.'} Retry runs it with the plugin as it is now.`);
+  }
 
   private readonly visibilityChanged = () => {
     const hidden = document.hidden;
@@ -380,6 +392,7 @@ export class ExtensionView extends Component<Props, State> {
     if (this.current(demand)) {
       this.live?.authority.diagnostics.failed(demand.binding, 'render', undefined, `It did not finish rendering within ${String(EXTENSION_DEADLINE_MS / 1000)} s.`);
       this.withdraw();
+      this.told(demand.binding);
     }
   };
 
@@ -410,6 +423,13 @@ export class ExtensionView extends Component<Props, State> {
       this.props.onDrawn?.();
     }
   };
+
+  /** A start nobody asked for: of this mount, or of a binding that arrived. */
+  private autostart(): void {
+    if (this.props.held === undefined) {
+      this.start();
+    }
+  }
 
   private start(): void {
     const { binding, placement } = this.props;
@@ -442,6 +462,7 @@ export class ExtensionView extends Component<Props, State> {
     }, () => {
       if (this.current(demand)) {
         this.withdraw();
+        this.told(demand.binding);
       }
     });
   }

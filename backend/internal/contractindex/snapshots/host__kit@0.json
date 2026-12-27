@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 64,
+  "revision": 66,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:74ccb305fffad89f3785b506cb60c5ba547a32247e12e3ab9c30881c7b5c22f6",
+  "digest": "sha256:a40e928f9a91e3af12a10e94d0922b1877b538dd058f9a8d1113304f4cd4462f",
   "items": [
     {
       "key": "export:AccessChip",
@@ -4462,6 +4462,10 @@
       "since": 61
     },
     {
+      "key": "member:CapacityMapGroup.to",
+      "since": 66
+    },
+    {
       "key": "member:CapacityMapGroup.units",
       "since": 61
     },
@@ -5788,6 +5792,10 @@
     {
       "key": "member:DataTableColumn.fit",
       "since": 0
+    },
+    {
+      "key": "member:DataTableColumn.givesWay",
+      "since": 65
     },
     {
       "key": "member:DataTableColumn.head",
@@ -12794,8 +12802,16 @@
       "since": 60
     },
     {
+      "key": "member:PanelReadState.error.code",
+      "since": 66
+    },
+    {
       "key": "member:PanelReadState.error.message",
       "since": 60
+    },
+    {
+      "key": "member:PanelReadState.error.reason",
+      "since": 66
     },
     {
       "key": "member:PanelReadState.freshness",

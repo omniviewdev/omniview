@@ -1721,12 +1721,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 23,
+      "revision": 25,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:9016dbf9f95c191407f04a9cfa2815ee6237f45cd12def53455f65b6e24e2f89",
+      "digest": "sha256:594b25ccff531d90d0e862b8a09239c996f6bf6a5690e6398c3bdd0b4d9e6784",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",
@@ -2101,6 +2101,10 @@
           "since": 0
         },
         {
+          "key": "export:OverviewContextV1",
+          "since": 25
+        },
+        {
           "key": "export:OverviewPageDefinition",
           "since": 0
         },
@@ -2319,6 +2323,14 @@
         {
           "key": "export:SidebarV1",
           "since": 0
+        },
+        {
+          "key": "export:StopRunResultV1",
+          "since": 24
+        },
+        {
+          "key": "export:StopRunTargetV1",
+          "since": 24
         },
         {
           "key": "export:TerminalMenuOriginV1",
@@ -2582,13 +2594,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 64,
+      "revision": 66,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:74ccb305fffad89f3785b506cb60c5ba547a32247e12e3ab9c30881c7b5c22f6",
+      "digest": "sha256:a40e928f9a91e3af12a10e94d0922b1877b538dd058f9a8d1113304f4cd4462f",
       "items": [
         {
           "key": "export:AccessChip",

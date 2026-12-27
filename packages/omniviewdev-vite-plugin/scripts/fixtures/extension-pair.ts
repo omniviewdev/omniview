@@ -164,11 +164,22 @@ export const sweepCommand: ItemCommandV1<Offers['sweep']> = async (input) => ({o
 export const views = `import type {ViewProps} from '${SDK}';
 import type plugin from './extension.js';
 import { useConnectionReadiness, useConnections } from '${RUNTIME}';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { build } from './private.js';
 type Offers = typeof plugin.offers;
 type Named = {id: string; name: string};
-function Tools(_props: ViewProps<Offers['tools-view']>) { const [title] = useState('Tools'); return <h2>{title} ({build})</h2>; }
+function Tools(_props: ViewProps<Offers['tools-view']>) {
+  const [title] = useState('Tools');
+  // What a check reads of this view's life (\`__toolLife\`): each mount and unmount of each build, and a timer that beats only while its view is mounted.
+  useEffect(() => {
+    const life: {events: string[]; beats: Record<string, number>} = Reflect.get(globalThis, '__toolLife') ?? {events: [], beats: {}};
+    Reflect.set(globalThis, '__toolLife', life);
+    life.events.push('mount ' + build);
+    const beat = setInterval(() => { life.beats[build] = (life.beats[build] ?? 0) + 1; }, 50);
+    return () => { clearInterval(beat); life.events.push('unmount ' + build); };
+  }, []);
+  return <h2>{title} ({build})</h2>;
+}
 function Listing({label, items}: {label: string; items: string[]}) { return <><h3>{label}</h3><ul aria-label={label}>{items.map(each => <li key={each}>{each}</li>)}</ul></>; }
 // What its own backend lists, read as its code asks for it (no plugin named) and again naming the owner, which the host answers as the contributor all the same.
 function Own({asked}: {asked: string}) {

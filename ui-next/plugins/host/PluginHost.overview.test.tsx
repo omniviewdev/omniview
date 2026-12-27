@@ -3,7 +3,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore } from '../../shell';
-import type { ContextV1, DetailSource, DetailView, ListPageV1, OverviewPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type { ContextV1, DetailSource, DetailView, ListPageV1, OverviewContextV1, OverviewPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';
 import type { ConnectionsApi } from './connections/api';
 import { unusedVerbs } from './homeTesting';
@@ -245,6 +245,18 @@ describe('the overview page of a route', () => {
     expect(screen.getByRole('tablist', { name: 'Overview sections' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Overview' })).toBeInTheDocument();
     expect(selectedTab()).toHaveAccessibleName('Overview');
+  });
+
+  it('gives the page\'s hook the plugin\'s connections, as a custom page has them', async () => {
+    const listed: ConnectionsApi = { ...unusedVerbs, states: async () => ({ acme: [{ connection: { id: KEY, name: NAMES[KEY] }, readiness: 'CONNECTED' }] }), start: async () => ({ status: 'CONNECTED' }), onStatus: () => () => undefined, onSync: () => () => undefined };
+    mount({ link: at(KEY), connections: listed, panel: createPanelStore() });
+    await act(async () => Promise.resolve());
+    const { connections } = asked.at(-1) as OverviewContextV1;
+    const stop = connections?.subscribe(() => undefined);
+    await waitFor(() => {
+      expect(connections?.getSnapshot().connections.map((row) => row.key)).toContain(KEY);
+    });
+    stop?.();
   });
 
   it('switches the in-page tab with the arrow keys and shows the plugin\'s own content', async () => {

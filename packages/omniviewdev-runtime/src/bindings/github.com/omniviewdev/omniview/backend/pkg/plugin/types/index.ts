@@ -12,6 +12,7 @@ export {
     InterruptedProcess,
     KeptPluginFiles,
     Lack,
+    LentType,
     PluginInfo,
     ProtocolRange,
     RefusedRequirement,

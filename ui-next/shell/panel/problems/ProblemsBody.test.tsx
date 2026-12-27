@@ -999,14 +999,14 @@ describe('causes', () => {
     expect(problems.toggled).toEqual(['under:node']);
   });
 
-  it('draws no "of" while rows that a late cause took under its head are held where they are', () => {
-    const { problems, view } = mount([HEAD, LATE, OWNED]);
+  it('counts every row that is drawn, and takes from "under them" the ones a late cause left standing', () => {
+    const { problems, view } = mount([HEAD, LATE]);
     act(() => {
-      problems.answer({ total: 1, under: 2 });
+      // The host counts `late` under its head; the list on screen still draws it as a row.
+      problems.answer({ total: 1, open: 1, under: 8, openUnder: 8 });
     });
 
-    expect(footer(view.container)).not.toContain(' of ');
-    expect(footer(view.container)).not.toContain('under them');
+    expect(footer(view.container)).toContain('2 problems \u00b7 7 under them');
   });
 
   it('says at the foot how many problems are under the ones listed', () => {
@@ -1038,6 +1038,15 @@ describe('the foot beside causes', () => {
       problems.answer({ total: 1, open: 1, under: 1, openUnder: 1 });
     });
 
-    expect(footer(view.container)).not.toMatch(/2 of 1|2 problems/);
+    expect(footer(view.container)).not.toContain(' of ');
+  });
+});
+
+describe('a cause that draws nothing under it', () => {
+  it('says how many are in the list, and offers no button that does nothing', () => {
+    const { view } = mount([condition('head', { label: 'Needs sign-in', target: 'prod', subject: undefined, inList: 2 })]);
+
+    expect(screen.getByText('2 in the list')).toBeTruthy();
+    expect(view.container.querySelector('[data-problem-command="open"]')).toBeNull();
   });
 });

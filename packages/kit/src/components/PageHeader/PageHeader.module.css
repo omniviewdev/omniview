@@ -350,6 +350,10 @@
       justify-content: flex-start;
       margin-block-start: var(--ov-spacing-8);
     }
+
+    .root[data-ov-lane='default'] .commands > [data-ov-part='stale'] {
+      order: 1;
+    }
   }
 
   @container (width < 700px) {
@@ -359,6 +363,10 @@
       justify-content: flex-start;
       margin-block-start: var(--ov-spacing-8);
     }
+
+    .root[data-ov-lane='beside'] .commands > [data-ov-part='stale'] {
+      order: 1;
+    }
   }
 
   @container (width < 520px) {
@@ -367,6 +375,10 @@
       grid-row: 3;
       justify-content: flex-start;
       margin-block-start: var(--ov-spacing-8);
+    }
+
+    .root[data-ov-lane='short'] .commands > [data-ov-part='stale'] {
+      order: 1;
     }
   }
 }

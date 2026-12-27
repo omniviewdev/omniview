@@ -56,6 +56,7 @@ var (
 	errRegistryLocked   = errors.New("The system keychain is locked or denied access. Unlock it and try again.")
 	errRegistryNoVault  = errors.New("The system keychain is not available on this host.")
 	errRegistryDamaged  = errors.New("The registry token in the system keychain is not one that Omniview saved. Save it again in Settings.")
+	errRegistryRequest  = errors.New("The registry request failed. Check the registry URL and try again.")
 	errRegistrySlow     = &registryKeyringError{is: context.DeadlineExceeded, sentence: "The registry did not answer in time. Try again."}
 )
 
@@ -102,6 +103,7 @@ func (entry configuredRegistry) description() Registry {
 type registrySet struct {
 	pm     *pluginManager
 	tokens keycustody.RegistryTokenStore
+	shared *sharedAccess
 
 	// Never hold the snapshot lock while the keychain may prompt or disk I/O runs.
 	editMu  sync.Mutex
@@ -113,8 +115,9 @@ type registrySet struct {
 func newRegistrySet(pm *pluginManager, tokens keycustody.RegistryTokenStore) *registrySet {
 	configs, loadErr := readRegistries(pm.stateRoot)
 	s := &registrySet{
-		pm: pm, tokens: tokens, editMu: sync.Mutex{}, mu: sync.RWMutex{}, listed: nil, loadErr: loadErr,
+		pm: pm, tokens: tokens, shared: nil, editMu: sync.Mutex{}, mu: sync.RWMutex{}, listed: nil, loadErr: loadErr,
 	}
+	s.shared = newSharedAccess(pm, tokens, sharedRegistryHome, func() { pm.emitter.Emit(EventRegistriesChanged, nil) })
 	for _, cfg := range configs {
 		s.listed = append(s.listed, s.entry(cfg))
 	}
@@ -299,7 +302,7 @@ func (pm *pluginManager) askForToken(ctx context.Context, client *registry.Clien
 	prompt, cancel := context.WithTimeout(ctx, registryPromptTimeout)
 	defer cancel()
 	err := client.ReadTokenAhead(prompt)
-	if errors.Is(err, context.DeadlineExceeded) {
+	if err != nil && prompt.Err() != nil && ctx.Err() == nil {
 		return errRegistryLocked // Nobody answered the keyring's prompt.
 	}
 	return err
@@ -327,6 +330,9 @@ func (pm *pluginManager) registryClientForSource(ctx context.Context, source str
 			if desc := entry.description(); desc.Source == source {
 				return entry.client, desc, nil
 			}
+		}
+		if client, desc, home := pm.registries.shared.open(); home && client != nil && desc.Source == source {
+			return client, desc, nil
 		}
 	}
 	return nil, Registry{}, registry.ErrRegistryChanged
@@ -358,6 +364,15 @@ func (pm *pluginManager) lockRegistrySource(ctx context.Context, source string) 
 			}
 		}
 		set.mu.RUnlock()
+		if set.shared.atHome() {
+			set.shared.clientMu.RLock()
+			if client := set.shared.client; client != nil {
+				if stamp, _ := client.SourceSnapshot(); source == stamp {
+					return set.shared.clientMu.RUnlock, nil
+				}
+			}
+			set.shared.clientMu.RUnlock()
+		}
 	}
 	return nil, registry.ErrRegistryChanged
 }
@@ -380,6 +395,16 @@ func (pm *pluginManager) registryClientForPlugin(ctx context.Context, pluginID s
 		return client, primary, err
 	}
 	if pm.registries != nil {
+		if id == sharedRegistryID {
+			client, desc, home := pm.registries.shared.open()
+			switch {
+			case !home || desc.URL != endpoint:
+				return nil, Registry{}, registry.ErrRegistryChanged
+			case client == nil:
+				return nil, desc, errSharedSignedOut
+			}
+			return client, desc, nil
+		}
 		for _, entry := range pm.registries.snapshot() {
 			if entry.config.ID == id && entry.config.URL == endpoint {
 				return entry.client, entry.description(), nil
@@ -559,7 +584,11 @@ func readRegistries(root *appstate.ScopedRoot) ([]registryConfig, error) {
 }
 
 func writeRegistries(root *appstate.ScopedRoot, configs []registryConfig) error {
-	data, err := json.Marshal(configs)
+	return writeRegistryFile(root, registrySettingsFile, configs)
+}
+
+func writeRegistryFile(root *appstate.ScopedRoot, target string, content any) error {
+	data, err := json.Marshal(content)
 	if err != nil {
 		return errRegistrySettings
 	}
@@ -580,7 +609,7 @@ func writeRegistries(root *appstate.ScopedRoot, configs []registryConfig) error 
 	if closeErr := file.Close(); err != nil || closeErr != nil {
 		return errRegistrySettings
 	}
-	if err = root.Rename(name, registrySettingsFile); err != nil {
+	if err = root.Rename(name, target); err != nil {
 		return errRegistrySettings
 	}
 	name = ""

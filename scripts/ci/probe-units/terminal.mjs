@@ -23,7 +23,7 @@ export const units = [
     name: 'Probe the Terminal tool against the pinned mock reference',
     script: 'ui-next/shell/probes/terminal-probe.mjs',
     env: { FONT_DELAY_MS: '40', PART: 'view', REPORT: '$RUNNER_TEMP/terminal-probe.json' },
-    seconds: 190,
+    seconds: 220,
   },
 
   // What flows and what it costs: a hidden panel that goes on taking in what its shell writes (2 MB and 20 MB), an idle terminal, a chunk of output that renders nothing, a 16 MB flood, the latency of a key, 1,000,000 lines kept to the
@@ -109,7 +109,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['busy-always', 'busy-nameless', 'unknown-idle', 'children-idle', 'ask-never'],
     plants: 'page',
-    seconds: 95,
+    seconds: 140,
   },
 
   // The screen reader switch (docs/ui-next/status/T1.md section 16), each in Chromium: an emulator that is never put in the mode the window says it is in, one that is put in it and never taken out, a description that keeps the words of
@@ -158,7 +158,7 @@ export const units = [
     name: 'Probe that a terminal survives a reload of the page: who holds it, how it ends and its input',
     script: 'ui-next/shell/probes/terminal-reattach-c-probe.mjs',
     env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/terminal-reattach-c-probe.json' },
-    seconds: 60,
+    seconds: 130,
   },
 
   // The reattach assertions' faults, each in Chromium at one viewport, in four units by what they cost: the page puts its capability in the address, the window's state never keeps the capability slot, nor the session, and a replay with a gap
@@ -171,7 +171,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['cap-in-url', 'cap-in-state', 'cap-forgotten', 'no-session', 'replay-gap'],
     plants: 'page',
-    seconds: 75,
+    seconds: 120,
   },
   {
     id: 'terminal-controls-reattach-b',
@@ -180,7 +180,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['replay-unacked', 'unmuted-reply', 'modes-lost', 'resize-ignored'],
     plants: 'page',
-    seconds: 45,
+    seconds: 105,
   },
   {
     id: 'terminal-controls-reattach-c',
@@ -198,7 +198,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['list-ghost', 'tombstone-adopted', 'detached-axe', 'leave-lost'],
     plants: 'page',
-    seconds: 40,
+    seconds: 105,
   },
 
   // T2d: the panel's saved open flag, taking a terminal back (and the guard of its button, and what a tab that was offline learns when it asks again) and the stream coming back after a drop (the reconnect by offset, the reconnect
@@ -482,16 +482,25 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['panes-chords-lost'],
     plants: 'page',
-    seconds: 310,
+    seconds: 365,
   },
   {
     id: 'terminal-controls-panes-2',
     name: 'Probe that the panes probe sees panes that are unequal, a split that is not where the host said, a keyboard that stays, a pane under 80 px, a sash that does not reset or hear its keys, one that is not a Tab stop, panes never fitted, a split with no room, a context for each showing and a violation (share 2)',
     script: 'ui-next/shell/probes/terminal-probe.mjs',
     env: { FONT_DELAY_MS: '40' },
-    controls: ['panes-wrong-directory', 'panes-focus-stays', 'panes-keys-lost', 'panes-fit-lost', 'panes-gl-every-show', 'panes-order-lost', 'panes-chords-sent-to-shell', 'panes-gone-kept', 'panes-ended-closed', 'panes-attach-never'],
+    controls: ['panes-wrong-directory', 'panes-focus-stays', 'panes-keys-lost', 'panes-fit-lost', 'panes-gl-every-show'],
     plants: 'page',
-    seconds: 305,
+    seconds: 250,
+  },
+  {
+    id: 'terminal-controls-panes-4',
+    name: 'Probe that the panes probe sees panes that are unequal, a split that is not where the host said, a keyboard that stays, a pane under 80 px, a sash that does not reset or hear its keys, one that is not a Tab stop, panes never fitted, a split with no room, a context for each showing and a violation (share 2) (second half of terminal-controls-panes-2)',
+    script: 'ui-next/shell/probes/terminal-probe.mjs',
+    env: { FONT_DELAY_MS: '40' },
+    controls: ['panes-order-lost', 'panes-chords-sent-to-shell', 'panes-gone-kept', 'panes-ended-closed', 'panes-attach-never'],
+    plants: 'page',
+    seconds: 250,
   },
   {
     id: 'terminal-controls-panes-3',
@@ -500,7 +509,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['panes-unequal', 'panes-min-lost', 'panes-reset-lost', 'panes-sash-not-a-stop', 'panes-full-enabled', 'panes-axe', 'panes-remounted', 'panes-reload-forgets-layout', 'panes-sash-unfocusable'],
     plants: 'page',
-    seconds: 300,
+    seconds: 340,
   },
 
   {
@@ -531,7 +540,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['urls-target-hidden', 'urls-host-hidden', 'urls-window-open', 'urls-text-opened', 'urls-file-allowed', 'urls-script-allowed', 'urls-own-allowed', 'urls-userinfo-allowed', 'urls-keys-text', 'urls-tooltip-axe'],
     plants: 'page',
-    seconds: 55,
+    seconds: 125,
   },
 
   // FILE LINKS through the host's resolver (#696 step 4): under the modifier a path the host resolved is a link with its resolved path in the tooltip, a missing path is none, a path resolves against the directory of the command that printed

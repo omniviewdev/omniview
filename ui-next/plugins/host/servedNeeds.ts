@@ -75,6 +75,16 @@ export function servedNeeds(authority: ExtensionAuthority): string {
   return shared(needs).join('\n');
 }
 
+/** Whether a needed answer is held. */
+export function isServed(authority: ExtensionAuthority, key: string): boolean {
+  return authority.asking()[3].has(key);
+}
+
+/** The reading held of a wanted resource, if any. */
+export function readingHeld(authority: ExtensionAuthority, resource: string): ShownReading | null | undefined {
+  return authority.asking()[7].get(resource);
+}
+
 /** What one needed answer is now: a connection's catalog, or yes or no of a label (`null`: not known); nothing when it is followed no longer, which takes what was held of it. */
 export function setServed(authority: ExtensionAuthority, key: string, catalog: Answered | undefined): void {
   const asking = authority.asking();

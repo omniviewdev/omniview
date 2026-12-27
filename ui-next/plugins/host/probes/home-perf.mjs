@@ -273,7 +273,8 @@ async function perf({ browser, engine, origin, report }) {
       if (fonts) await normalizeFont(opened.page, { rootVar: '--ov-font-ui' });
       await body(opened.page, opened.context);
     } catch (error) {
-      fail(assertion, where, `${name}: ${firstLine(error)}`);
+      // What stops a part before it can say its assertion is not that assertion: a negative control must not count it as a detection.
+      fail('home.precondition', where, `${name}: ${firstLine(error)}`);
     } finally {
       if (opened !== undefined) {
         for (const message of opened.errors) fail(assertion, where, `${name}: page error: ${message}`);

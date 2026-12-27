@@ -1,4 +1,4 @@
-import { CellView, Link, MiddleEllipsis, MissingValue, formatUnit, type Cell, type CellTag, type DataTableAlign, type DataTableColumn, type KeyValueRow, type LinkTarget, type ListRow, type TextRun } from '@omniviewdev/kit';
+import { ageTip, CellView, Link, MiddleEllipsis, MissingValue, formatUnit, type Cell, type CellTag, type DataTableAlign, type DataTableColumn, type KeyValueRow, type LinkTarget, type ListRow, type TextRun, KindTile, isKindTileTone, isIconName } from '@omniviewdev/kit';
 import { lazy, Suspense, type ReactNode } from 'react';
 import { admitCell, admitLinkTarget, CELL_LIMITS, type CellRefusal } from '../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { clipCell, clipText, isRecord } from './sectionClip';
@@ -356,6 +356,27 @@ function unlinked(cell: Cell | undefined): Cell | undefined {
   return bare;
 }
 
+/** The tile of what a list row is, before its title: nothing where the plugin gives none or no glyph in it. */
+function tileOf(row: unknown): ReactNode {
+  // The tile is an ornament: one that throws as it is read costs its row nothing else.
+  try {
+    return tileRead(own(row, 'tile'));
+  } catch {
+    return undefined;
+  }
+}
+
+function tileRead(tile: unknown): ReactNode {
+  const icon = typeof tile === 'object' && tile !== null ? optionalText(own(tile, 'icon'), CELL_LIMITS.word, 'list') : undefined;
+  // A glyph that this host's kit does not have draws no tile: the row is said without it.
+  if (icon === undefined || !isIconName(icon)) {
+    return undefined;
+  }
+
+  const tone = own(tile, 'tone');
+  return <KindTile icon={icon} tone={typeof tone === 'string' && isKindTileTone(tone) ? tone : undefined} size={20} />;
+}
+
 /** The rows of a list section: a state before the title, the title and the trailing value as cells, and a row with a destination is one link. */
 export function listRows(rows: readonly unknown[]): readonly ListRow[] {
   return rows.map((row, index) => {
@@ -370,7 +391,7 @@ export function listRows(rows: readonly unknown[]): readonly ListRow[] {
     const heading = hold(admitted(own(row, 'title'), 'list'));
     const cells = {
       id: requiredText(own(row, 'id'), WHOLE_ID, 'list', `row-${String(index)}`),
-      icon: state === undefined ? undefined : <CellView cell={state} />,
+      icon: state === undefined ? tileOf(row) : <CellView cell={state} />,
       // A title that is only words is given as words: the row's title line clips them and says them in a tip where they are cut. A cell of its own says them in a tip wherever the pointer rests, over the row below.
       title: heading?.kind === 'text' && heading.mono !== true && heading.tip === undefined ? heading.text : drawn(heading, 'No title'),
       detail: optionalText(own(row, 'detail'), CELL_LIMITS.tip, 'list'),
@@ -378,12 +399,14 @@ export function listRows(rows: readonly unknown[]): readonly ListRow[] {
       tip: optionalText(own(row, 'tip'), CELL_LIMITS.tip, 'list'),
       removed: own(row, 'removed') === true ? true : undefined,
     };
+    const meta = own(row, 'meta') === undefined ? undefined : admitted(own(row, 'meta'), 'list');
     if (to !== undefined) {
-      return { ...cells, to };
+      // The link lies over the value at the row's end, whose own tip the pointer cannot reach: the row's tip says when it was.
+      const at = meta?.kind === 'age' ? ageTip(new Date(meta.at), Date.now()) : undefined;
+      return { ...cells, tip: cells.tip === undefined || at === undefined ? cells.tip ?? at : `${cells.tip}\n${at}`, to };
     }
 
     const note = optionalText(own(row, 'note'), SECTION_LIMITS.note, 'list');
-    const meta = own(row, 'meta') === undefined ? undefined : admitted(own(row, 'meta'), 'list');
     // A state that has a time and nothing else to say has a card too: its exact time is read there, from the keyboard as well.
     if (note === undefined && (state === undefined || meta?.kind !== 'age')) {
       return cells;

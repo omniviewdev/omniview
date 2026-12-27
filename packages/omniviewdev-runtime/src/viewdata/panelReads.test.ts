@@ -41,8 +41,11 @@ describe('linkedRead', () => {
   it('is the rows of one type, and says what was not read and what is not shared', () => {
     expect(linkedRead(ready(), 'claims')).toEqual({ data: [row('claims', 'one')], state: { phase: 'ready', freshness: 'live', coverage: 'complete' } });
     expect(linkedRead(ready({ coverage: { partial: true }, truncated: true }), { type: 'pods' })).toEqual({ data: [], state: { phase: 'ready', freshness: 'live', coverage: 'partial', truncated: 'rows' } });
-    expect(linkedRead(ready({ notLent: ['claims'] }), 'claims').state.phase).toBe('denied');
+    expect(linkedRead(ready({ notLent: ['claims'] }), 'claims').state).toMatchObject({ phase: 'denied', error: { reason: 'not_lent' } });
     expect(linkedRead({ state: 'loading' }, 'claims')).toEqual({ data: undefined, state: { phase: 'loading' } });
     expect(linkedRead({ state: 'not-recorded' }, 'claims').state.phase).toBe('unavailable');
+    expect(linkedRead({ state: 'failed' }, 'claims').state.phase).toBe('unavailable');
+    // The host refused the links to this window: not a failure, and not what was not shared with the plugin.
+    expect(linkedRead({ state: 'unavailable' }, 'claims').state).toMatchObject({ phase: 'denied', error: { code: 'FORBIDDEN' } });
   });
 });

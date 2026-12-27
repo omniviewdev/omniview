@@ -174,6 +174,7 @@ export type ContributionV1 = {
 
 // @public
 export type CustomPageContextV1 = ContextV1 & {
+    readonly stopRun?: ((target: StopRunTargetV1) => Promise<StopRunResultV1>) | undefined;
     readonly connections: ConnectionsHostV1;
     readonly setParams: (next: Readonly<Record<string, string>>, options?: SetParamsOptionsV1) => void;
     readonly openPage?: ((target: OpenPageTargetV1, options?: OpenPageOptionsV1) => void) | undefined;
@@ -289,6 +290,7 @@ export type DetailKvSection = DetailSectionBase & {
 // @public
 export type DetailListRow = {
     readonly id: string;
+    readonly tile?: Pick<DetailPageDefinition['tile'], 'icon' | 'tone'> | undefined;
     readonly lead?: StatusCell | FindingCell | undefined;
     readonly title: Cell;
     readonly detail?: string | undefined;
@@ -877,6 +879,11 @@ export type OpenPageTargetV1 = {
 };
 
 // @public
+export type OverviewContextV1 = ContextV1 & {
+    readonly connections?: ConnectionsHostV1 | undefined;
+};
+
+// @public
 export type OverviewPageDefinition = {
     readonly title: string;
     readonly tile: DetailPageDefinition['tile'];
@@ -887,7 +894,7 @@ export type OverviewPageDefinition = {
 export type OverviewPageV1 = {
     readonly kind: 'overview';
     readonly definition: OverviewPageDefinition;
-    readonly usePage: (context: ContextV1) => DetailPageViewV1;
+    readonly usePage: (context: OverviewContextV1) => DetailPageViewV1;
     readonly usePrefetch?: ((context: ContextV1) => void) | undefined;
 };
 
@@ -1297,6 +1304,14 @@ export type SidebarV1 = {
     readonly usePanes?: ((context: SidebarContextV1) => readonly SidebarPaneV1[] | undefined) | undefined;
     readonly useOutletContext?: ((context: SidebarContextV1) => Readonly<Record<string, string | number | readonly string[]>> | undefined) | undefined;
 };
+
+// @public
+export type StopRunResultV1 = 'reached' | 'asked' | 'ended' | 'unfollowed' | 'cancelled' | 'several' | 'none' | 'failed';
+
+// @public
+export type StopRunTargetV1 =
+| { readonly reference: ResourceReference; readonly activityId?: string | undefined; readonly typeTarget?: undefined }
+| { readonly typeTarget: TypeActionTarget; readonly activityId: string; readonly reference?: undefined };
 
 // @public
 export type TerminalMenuOriginV1 = {

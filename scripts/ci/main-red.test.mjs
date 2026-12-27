@@ -165,7 +165,7 @@ test('lastGreen takes only a push or the nightly run of this repository before t
 test('the workflow runs on the completion of the workflows that check main, only for main, with the permission to write the one issue and nothing else, one at a time', () => {
   const workflow = parse(readFileSync(path.join(repo, '.github/workflows/ci-main-red.yml'), 'utf8'));
   assert.deepEqual(workflow.on.workflow_run.types, ['completed']);
-  assert.deepEqual([...workflow.on.workflow_run.workflows].sort(), ['Main Windows build', 'Nightly Build', 'Nightly validation', 'Render Benchmarks', 'UI next Pods cluster check', 'UI next kit probes', 'UI next seam check', 'Whole-App Profile']);
+  assert.deepEqual([...workflow.on.workflow_run.workflows].sort(), ['Linux CI Image', 'Main Windows build', 'Nightly Build', 'Nightly validation', 'Render Benchmarks', 'UI next Pods cluster check', 'UI next kit probes', 'UI next seam check', 'Whole-App Profile']);
   assert.deepEqual(workflow.permissions, { actions: 'read', contents: 'read', issues: 'write' });
   assert.equal(workflow.concurrency['cancel-in-progress'], false);
   const job = workflow.jobs.issue;
