@@ -101,6 +101,8 @@ func manifestAt(t *testing.T, entry Entry, offer map[string]any, binding map[str
 		}
 		if entry.Names != "" {
 			edge["when"] = []any{typeTest()}
+		} else {
+			edge["when"] = []any{map[string]any{"serves": typeTest()[testType]}}
 		}
 	}
 	for member, value := range binding {

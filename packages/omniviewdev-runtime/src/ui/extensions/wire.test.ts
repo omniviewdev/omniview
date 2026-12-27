@@ -424,7 +424,7 @@ describe('offers at the points the host declares', () => {
   const offerAt = (entry: HostEntry, changes: Record<string, unknown> = {}) => ({ id: 'cost', label: 'Cost', kind: entry.kind, protocol: entry.hostPoint.protocol, requests: Object.keys(entry.facts),
     ...(entry.kind === 'menu' ? { action: { kind: 'info' } } : {}), ...(entry.kind === 'cell' ? { value: { label: 'tier' } } : {}), ...(entry.placement.endsWith('-panel') ? { size: 'small' } : {}), ...changes });
   const typed = { type: [{ provider: 'acme', type: 'widgets:/cogs' }] };
-  const bindAt = (entry: HostEntry, offer: object, edge: Record<string, unknown> = {}) => ({ id: 'peer', offers: [offer], bindings: [{ offer: 'cost', target: targetOf(entry), ...(typedAt(entry) ? { when: [typed] } : {}), ...edge }] });
+  const bindAt = (entry: HostEntry, offer: object, edge: Record<string, unknown> = {}) => ({ id: 'peer', offers: [offer], bindings: [{ offer: 'cost', target: targetOf(entry), ...(typedAt(entry) ? { when: [typed] } : entry.placement === 'connection-panel' ? { when: [{ serves: typed.type }] } : {}), ...edge }] });
   const decodePeer = (changes: Record<string, unknown>) => decode(changes, 'peer');
 
   it('says which placements a plugin\'s point of that kind may have, and none of the host\'s', () => {

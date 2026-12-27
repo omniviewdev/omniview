@@ -37,10 +37,13 @@ func checkPanel(name string, offer *extmanifest.Offer, panel *Panel) error {
 	return nil
 }
 
-// checkPanelBinding applies the rules of the condition of a panel: at a point that names a resource it names the types of
-// the pages it is on.
+// checkPanelBinding applies the rules of the condition of a panel, which is never on every page: at a point that names a
+// resource it names the types of the pages it is on, and at a connection's it tests the connection.
 func checkPanelBinding(name string, point *Entry, when []extmanifest.Comparison) error {
-	if point.Names != "" && !slices.ContainsFunc(when, func(test extmanifest.Comparison) bool { return test.Type != nil }) {
+	switch {
+	case point.Names == "" && len(when) == 0:
+		return refuse("conditions of "+name, "a test of the connections it is on")
+	case point.Names != "" && !slices.ContainsFunc(when, func(test extmanifest.Comparison) bool { return test.Type != nil }):
 		return refuse("conditions of "+name, "a test of the type, which names the pages it is on")
 	}
 	return nil

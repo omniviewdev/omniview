@@ -159,14 +159,15 @@ A panel on the page of a resource, or on the Overview of a connection, of a plug
 
 ```ts
 const pools = types({ provider: 'kubernetes', type: 'k8s:karpenter.sh/nodepools' });
+const karpenter = types({ provider: 'kubernetes', type: 'k8s:karpenter.sh/*' });
 
 const limits = defineViewOffer(hostPoints.resourcePanel, { label: 'Limits', size: 'small', when: [{ type: pools }] });
 const fleet = defineViewOffer(hostPoints.connectionPanel, { label: 'Karpenter', size: 'medium', when: [{ serves: karpenter }], opens: 'about' });
 ```
 
 - `label` is the heading, 1 to 24 UTF-16 units. `size` is the height of the body: `small`, `medium` or `large`, 5, 10 or 15 rows. Longer content scrolls inside.
-- A panel of a resource names the types of its pages, first in `when`, as a column does. A panel of a connection names no resource: it is told the connection (`serves`, or the fields `plugin` and `connection`).
-- `opens` is the id of a view offer of your own at a point of a plugin, such as your view in a sidebar: the heading offers it, in the same connection.
+- A panel of a resource names the types of its pages, first in `when`, as a column does. A panel of a connection names no resource, and its `when` says which connections it is on (`serves`, or the fields `plugin` and `connection`).
+- `opens` is the id of a view offer of your own at a sidebar: the heading offers it, in the same connection. Where the view is bound to more than one sidebar, the heading opens the one of the page's plugin.
 - `requests` may be left out. `order` places the panel among the others, as at every host point.
 
 ### Columns on another plugin's lists

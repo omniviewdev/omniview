@@ -235,6 +235,8 @@ type HostOptions<P extends PublishedProtocol> = {
 } & (P['id'] extends PanelProtocol ? { readonly requests?: readonly Key<P['fields']>[] } : { readonly requests: readonly Key<P['fields']>[] })
   // A panel of a resource names the types of its pages, first, as a column names those of its lists.
   & (P['id'] extends 'host/resource-panel@1' ? { readonly when: readonly [TypeConditionV2, ...(Match<P['fields'], Key<P['fields']>> | ResourceTest<P>)[]] } : unknown)
+  // A panel of a connection says which connections: it is never on the Overview of every one.
+  & (P['id'] extends 'host/connection-panel@1' ? { readonly when: OneToFour<Match<P['fields'], Key<P['fields']>> | ResourceTest<P>> } : unknown)
   & (P['kind'] extends 'menu' ? { readonly action: MenuAction } : P['id'] extends PanelProtocol ? PanelOptions : { readonly linked?: OfferLinkedV2 });
 // Infer the offer first. Its conditions can use its requested keys, never add to them through inference.
 type Requested<A> = A extends { readonly requests: infer R extends readonly string[] } ? R : readonly [];

@@ -257,14 +257,13 @@ export function panelRefusal(offer: Test): Refusal | undefined {
 }
 
 /**
- * Why the condition of a panel is refused, or what its heading opens: at a point that names a resource it names the types of the pages it is on, and `opens` is a view offer of the same plugin at a point of a plugin, such as its own view in a sidebar, which
- * can be opened with no resource.
+ * Why the condition of a panel is refused. A panel is never on every page: at a point that names a resource it names the types of the pages it is on, and at a connection's it tests the connection.
  */
-export function panelBindingRefusal(offer: Test, target: string, when: readonly { readonly type?: unknown }[] | undefined, opened: { readonly kind: string; readonly protocol: string } | undefined): Refusal | undefined {
-  if (NAMING_POINTS.has(target) && !when?.some((test) => test.type !== undefined)) {
-    return [`conditions of offer "${String(offer.id)}"`, 'a test of the type, which names the pages it is on'];
+export function panelBindingRefusal(offer: Test, target: string, when: readonly { readonly type?: unknown }[] | undefined): Refusal | undefined {
+  const named = `conditions of offer "${String(offer.id)}"`;
+  if (NAMING_POINTS.has(target)) {
+    return when?.some((test) => test.type !== undefined) ? undefined : [named, 'a test of the type, which names the pages it is on'];
   }
 
-  if (offer.opens === undefined) return undefined;
-  return opened?.kind === 'view' && !opened.protocol.startsWith('host/') ? undefined : [`opens of offer "${String(offer.id)}"`, 'a view offer of this plugin at a point of a plugin'];
+  return when?.length ? undefined : [named, 'a test of the connections it is on'];
 }

@@ -100,8 +100,9 @@ function asked(manifest: ReturnType<typeof decodeExtensionManifest>, requires: u
   const lent = lentTypes(requires, outlet);
   const hold = (of: string | undefined, types: readonly string[], where: string) => {
     // A type with `*` is never lent: what is lent is asked type by type.
-    if (of !== undefined && !types.every(type => !type.includes('*') && lent(of, type))) {
-      fail(`${where}: expected types that requires of plugin.yaml asks get for, of ${of}`);
+    const unasked = of === undefined ? undefined : types.find(type => type.includes('*') || !lent(of, type));
+    if (unasked !== undefined) {
+      fail(`${where}: "${unasked}" is not among the types that requires of plugin.yaml asks get for, of ${of}`);
     }
   };
 

@@ -439,7 +439,7 @@ export type OutletTests = {
   readonly cellRefusal: (offer: Readonly<Record<string, unknown>>, source: string) => readonly [at: string, expected: string] | undefined;
   readonly cellBindingRefusal: (offer: Readonly<Record<string, unknown>>, when: readonly Comparison[] | undefined) => readonly [at: string, expected: string] | undefined;
   readonly panelRefusal: (offer: Readonly<Record<string, unknown>>) => readonly [at: string, expected: string] | undefined;
-  readonly panelBindingRefusal: (offer: Readonly<Record<string, unknown>>, target: string, when: readonly Comparison[] | undefined, opened: { readonly kind: string; readonly protocol: string } | undefined) => readonly [at: string, expected: string] | undefined;
+  readonly panelBindingRefusal: (offer: Readonly<Record<string, unknown>>, target: string, when: readonly Comparison[] | undefined) => readonly [at: string, expected: string] | undefined;
   readonly typeMatches: (selector: string, type: string) => boolean;
   readonly refusalOf: (test: Readonly<Record<string, unknown>>, seen: Set<string>, target: string, bound: Placement | undefined, kind: PlacementKind) => string | undefined;
   readonly untestable: (test: object, target: string, placement: Placement) => string | undefined;
@@ -563,7 +563,7 @@ function binding(value: unknown, at: string, source: string, points: Map<string,
     if (why) fail(...why);
   }
   if (isPanel(offer.protocol)) {
-    const why = outlet!.panelBindingRefusal(offer, target, value.when as Binding['when'], offers.get((offer as { readonly opens?: string }).opens ?? '')?.offer);
+    const why = outlet!.panelBindingRefusal(offer, target, value.when as Binding['when']);
     if (why) fail(...why);
   }
   // The linked conditions say which types the item opens: without one it would open nothing.
@@ -648,9 +648,12 @@ export function checkManifest(value: unknown, installedId: string, outlet: Outle
         if (destination?.offer.kind !== 'view') fail(`${at}.action.offer`, 'a local view offer');
         if (!destination.targets.has(action.point)) fail(`${at}.action.point`, 'an explicit binding of the destination view offer to this exact point');
       }
-      // A view that lost its bindings is not loaded, and a heading that opened it would open nothing.
+      // What a heading opens is a view of the plugin's at a point of a plugin, which needs no resource. It is looked for after the bindings: a view that lost its own is not loaded, and a heading that opened it would open nothing.
       const { opens } = offer as { readonly opens?: string };
-      if (opens !== undefined && !offers.get(opens)?.targets.size) fail(`opens of offer "${offer.id}"`, 'a view offer of this plugin at a point of a plugin');
+      if (opens !== undefined) {
+        const view = offers.get(opens);
+        if (view?.offer.kind !== 'view' || !view.targets.size || view.offer.protocol.startsWith('host/')) fail(`opens of offer "${offer.id}"`, 'a view offer of this plugin at a point of a plugin');
+      }
     });
   }
 }

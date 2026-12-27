@@ -423,7 +423,7 @@ test('a column is data alone: it is lowered with no role module, and a type of a
   assert.deepEqual(written.offers[0], { id:'pool', label:'Pool', value:{label:'acme.io/pool'}, width:'wide', align:'end', order:5, requests:[], protocol:'host/column@1', kind:'cell' });
   assert.deepEqual(written.bindings[0], { offer:'pool', target:'host/list-column', when:[{type:[{provider:OWNER,type:'widgets:/cogs'}]}] });
   for (const [requires, change, reason] of [
-    [asks('enumerate', 'widgets:acme.io/*'), items(...offers), /value\.linked of offer "claim": expected types that requires of plugin\.yaml asks get for/],
+    [asks('enumerate', 'widgets:acme.io/*'), items(...offers), /value\.linked of offer "claim": "widgets:acme\.io\/claims" is not among the types that requires of plugin\.yaml asks get for/],
     [asks('get', 'widgets:/cogs'), items(...offers), /value\.linked of offer "claim"/],
     [`id: ${PEER}\nname: Fixture\n`, items(...offers), /value\.linked of offer "claim"/],
     [asks('get', 'widgets:acme.io/*'), items(`pool: ${column("{label:'tier',linked:{kind:'pools'}}")}`), /value of offer "pool": expected one source/],
@@ -449,10 +449,10 @@ test('a type of another plugin that any offer links to, by its link or by a cond
   write(descriptor, tab(linked));
   await compile(root);
   for (const [requires, change, reason] of [
-    [asks('get', 'widgets:/cogs'), tab(linked), /linked of offer "tab": expected types that requires of plugin\.yaml asks get for, of /],
+    [asks('get', 'widgets:/cogs'), tab(linked), /linked of offer "tab": "widgets:acme\.io\/claims" is not among the types that requires of plugin\.yaml asks get for, of /],
     [asks('enumerate', 'widgets:acme.io/*'), tab(linked), /linked of offer "tab"/],
-    [asks('get', 'widgets:acme.io/*'), tab(linked.replace(`of:'${OWNER}'`, "of:'kubernets'")), /linked of offer "tab": expected types that requires of plugin\.yaml asks get for, of kubernets/],
-    [asks('get', 'widgets:/cogs'), tab('', `{type:{provider:'${OWNER}',type:'widgets:/cogs'}},{linked:'widgets:acme.io/claims',of:'${OWNER}'}`), /condition 2 of offer "tab": expected types that requires of plugin\.yaml asks get for/],
+    [asks('get', 'widgets:acme.io/*'), tab(linked.replace(`of:'${OWNER}'`, "of:'kubernets'")), /linked of offer "tab": "widgets:acme\.io\/claims" is not among the types that requires of plugin\.yaml asks get for, of kubernets/],
+    [asks('get', 'widgets:/cogs'), tab('', `{type:{provider:'${OWNER}',type:'widgets:/cogs'}},{linked:'widgets:acme.io/claims',of:'${OWNER}'}`), /condition 2 of offer "tab": "widgets:acme\.io\/claims" is not among the types that requires of plugin\.yaml asks get for/],
   ] as const) {
     write(yaml, requires);
     write(descriptor, change);
@@ -465,9 +465,9 @@ test('a type of another plugin that any offer links to, by its link or by a cond
   write(yaml, grants(`{operations: [enumerate], resource_types: ['widgets:/cogs']}`, `{operations: [get], resource_types: ['widgets:acme.io/*']}`));
   await compile(root);
   for (const [requires, change, reason] of [
-    [grants(`{operations: [get], resource_types: ['widgets:/cogs']}`, `{operations: [enumerate], resource_types: ['widgets:acme.io/*']}`), tab(linked), /linked of offer "tab": expected types/],
+    [grants(`{operations: [get], resource_types: ['widgets:/cogs']}`, `{operations: [enumerate], resource_types: ['widgets:acme.io/*']}`), tab(linked), /linked of offer "tab": "widgets:acme\.io\/claims" is not among/],
     [`${grants(`{operations: [get], resource_types: ['widgets:acme.io/*']}`)}      operations: [get]\n`, tab(linked), /operations and resource_types, or grants/],
-    [asks('get', 'widgets:acme.io/*'), tab(linked.replace("'widgets:acme.io/claims'", "'widgets:acme.io/*'")), /linked of offer "tab": expected types/],
+    [asks('get', 'widgets:acme.io/*'), tab(linked.replace("'widgets:acme.io/claims'", "'widgets:acme.io/*'")), /linked of offer "tab": "widgets:acme\.io\/\*" is not among/],
   ] as const) {
     write(yaml, requires);
     write(descriptor, change);
@@ -485,7 +485,7 @@ test('a type of another plugin that any offer links to, by its link or by a cond
   // A heading is pressed where no resource is chosen: what it opens is a view of the plugin's at a sidebar, not a tab of a resource.
   const opening = (point: string) => `import {definePlugin, defineViewOffer, hostPoints} from '${SDK}';import {${point}} from '${POINTS}';
     export default definePlugin({id:'${PEER}', offers:{ about: defineViewOffer(${point}.protocol,{label:'About',requests:[],targets:[${point}]}),
-      limits: defineViewOffer(hostPoints.connectionPanel,{label:'Limits',size:'small',opens:'about'}) }});`;
+      limits: defineViewOffer(hostPoints.connectionPanel,{label:'Limits',size:'small',opens:'about',when:[{serves:{provider:'${OWNER}',type:'widgets:/cogs'}}]}) }});`;
   write(path.join(src, 'views.tsx'), 'export function about() { return null; }\nexport function limits() { return null; }');
   write(descriptor, opening('sidebar'));
   await compile(root);

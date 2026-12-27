@@ -85,7 +85,7 @@ describe('the catalogue', () => {
   it('says of a panel that it waits, because nothing draws one yet', async () => {
     const offers = [{ id: 'limits', label: 'Limits', kind: 'view', protocol: 'host/connection-panel@1', requests: [], size: 'small' }] as const satisfies readonly ExtensionOffer[];
     const a = new ExtensionAuthority();
-    await a.replaceSources([source('peer', [], offers, [{ offer: 'limits', target: 'host/connection-panel' }], { name: 'Peer' })]);
+    await a.replaceSources([source('peer', [], offers, [{ offer: 'limits', target: 'host/connection-panel', when: [{ serves: [{ provider: 'acme', type: 'widgets:/cogs' }] }] }], { name: 'Peer' })]);
     expect(entriesOf(a, 'host/connection-panel').map((entry) => [entry.state, entry.sentence])).toEqual([['waiting', 'Peer › Limits is waiting: Omniview does not draw panels yet.']]);
     a.dispose();
   });

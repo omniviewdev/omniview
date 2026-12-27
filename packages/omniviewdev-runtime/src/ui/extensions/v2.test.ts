@@ -142,7 +142,9 @@ describe('the offers of a panel', () => {
     sdk.defineViewOffer(sdk.hostPoints.resourcePanel, { label: 'Limits', size: 'small', when: [{ serves: pools }] });
     // @ts-expect-error -- a tab has no size
     sdk.defineViewOffer(sdk.hostPoints.resourceTab, { label: 'Tab', requests: [], size: 'small' });
+    // @ts-expect-error -- a panel of a connection says which connections
+    sdk.defineViewOffer(sdk.hostPoints.connectionPanel, { label: 'K', size: 'small' });
     // @ts-expect-error -- a panel opens a view of the plugin's own, and this is none
-    sdk.definePlugin({ id: 'karpenter', offers: { fleet: sdk.defineViewOffer(sdk.hostPoints.connectionPanel, { label: 'K', size: 'small', opens: 'nothing' }) } });
+    sdk.definePlugin({ id: 'karpenter', offers: { fleet: sdk.defineViewOffer(sdk.hostPoints.connectionPanel, { label: 'K', size: 'small', when: [{ serves: pools }], opens: 'nothing' }) } });
   });
 });
