@@ -27,6 +27,8 @@ import { ServesGate } from './ServesGate';
 import { fakeFindingService } from './checks/testing';
 import type { ConnectionsApi } from './connections/api';
 import type { GraphSource } from './graphHost';
+import { ColumnLayoutsContext, createColumnLayouts } from '../../page/columnLayout';
+import { fakeBackend } from '../../page/columnLayout/testing';
 import { unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
@@ -136,6 +138,7 @@ const answer = (method: string, args: readonly unknown[]): unknown => {
       return Promise.resolve(wire.covered()).then((covered) => ({ covered, declared: wire.declared(body) }));
     }
 
+    case 'ColumnLabels': return (args[4] as readonly string[]).map(() => ({ labels: (args[3] as readonly string[]).map(() => ({ state: 'value', value: 'general' })) }));
     case 'ShownResource': return (args[3] as ReadonlyArray<{ readonly key: string; readonly tests: unknown[] }>).map(({ key, tests }) => ({ labels: tests.map(() => 'yes'), resource: wire.shown.get(key) ?? null }));
     default: return {};
   }
@@ -261,7 +264,7 @@ const at = (type: string, page = 'omniview.schema'): PageLink => ({ plugin: 'acm
 /** The route of the host's page of the object `id` of `type`, in the bay `east`. */
 const objectAt = (type: string, id = 'alpha', params: Readonly<Record<string, string>> = { 'scope.bay': '=east' }): PageLink => ({ plugin: 'acme', page: 'omniview.schema-object', connection: 'north', params: { type, id, ...params } });
 
-function show(link: HostRoute, client = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } }), graph?: PluginHostProps['graph'], problemsService?: PluginHostProps['problemsService'], authority?: ExtensionAuthority, session?: PluginHostProps['session']) {
+function show(link: HostRoute, client = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } }), graph?: PluginHostProps['graph'], problemsService?: PluginHostProps['problemsService'], authority?: ExtensionAuthority, session?: PluginHostProps['session'], layouts?: ReturnType<typeof createColumnLayouts>) {
   // The window mounts one host of menus, which the menu of a tree's row is drawn in.
   const connections: ConnectionsApi = {
     ...unusedVerbs,
@@ -277,9 +280,11 @@ function show(link: HostRoute, client = new QueryClient({ defaultOptions: { quer
   );
   const view = render(
     <MenuHost>
-      <QueryClientProvider client={client}>
-        {authority === undefined ? host : <><ServesGate authority={authority} /><ExtensionAuthorityContext.Provider value={authority}>{host}</ExtensionAuthorityContext.Provider></>}
-      </QueryClientProvider>
+      <ColumnLayoutsContext.Provider value={layouts}>
+        <QueryClientProvider client={client}>
+          {authority === undefined ? host : <><ServesGate authority={authority} /><ExtensionAuthorityContext.Provider value={authority}>{host}</ExtensionAuthorityContext.Provider></>}
+        </QueryClientProvider>
+      </ColumnLayoutsContext.Provider>
     </MenuHost>,
   );
   return { view, client, user: userEvent.setup() };
@@ -390,6 +395,28 @@ describe('the schema list of a type no page claims', () => {
     await rows([record('cogs', 'beta', map({}))]);
     expect(headers(await table('Cog'))).toEqual(['Name', 'Bay']);
     expect(opens()[0]?.projection).toEqual({ noBody: true, displayName: true });
+  });
+
+  it('draws a ticked column of another plugin on the list the host makes of a type', async () => {
+    const offer: unknown = { id: 'pool', label: 'Pool', kind: 'cell', protocol: 'host/column@1', requests: [], value: { label: 'pool' } };
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([{
+      id: 'gears', name: 'Gears', generation: 'one', ordinaryReady: false,
+      manifest: JSON.stringify({ schemaVersion: 2, id: 'gears', points: [], offers: [offer], bindings: [{ offer: 'pool', target: 'host/list-column', when: [{ type: [{ provider: 'acme', type: 'sprockets' }] }] }] }),
+    }]);
+    const backend = fakeBackend({ version: 1, lists: { 'acme/type:acme/sprockets': { columns: [{ id: 'name' }, { id: 'offer:gears/pool@label' }] } } });
+    const layouts = createColumnLayouts({ backend, lifecycle: { onHide: () => () => undefined }, report: vi.fn() });
+    layouts.activate();
+    backend.answer();
+
+    show(at('sprockets'), undefined, undefined, undefined, authority, undefined, layouts);
+    await rows([record('sprockets', 'alpha', map({}))]);
+
+    const region = await table('Sprocket');
+    await waitFor(() => {
+      expect(cellsOf(region, 'alpha').join('|')).toContain('general');
+    }, LONG);
+    expect(within(region).getByRole('columnheader', { name: 'Pool, from Gears' })).toBeInTheDocument();
   });
 
   it('draws no hinted value of a record that its source read only partly', async () => {
