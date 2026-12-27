@@ -53,7 +53,7 @@ function planningSays({ asked, writing }: Extract<Dialog, { readonly kind: 'plan
     return `Writing ${String(writing.at)} of ${String(writing.of)}…`;
   }
 
-  return asked === true ? 'Waiting for your yes in Omniview’s window…' : 'Working out what would change…';
+  return asked === true ? 'Waiting for your yes in the window that opened…' : 'Working out what would change…';
 }
 
 function Planning({ dialog, names }: { readonly dialog: Extract<Dialog, { readonly kind: 'planning' }>; readonly names: ConnectionNames | undefined }) {

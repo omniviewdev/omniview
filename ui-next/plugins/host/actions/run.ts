@@ -38,11 +38,6 @@ type RunOptions = BulkOptions & {
   readonly stays?: (() => boolean) | undefined;
   /** What the form starts with: what was typed in the one it is opened in place of. */
   readonly draft?: Refused['draft'] | undefined;
-  /**
-   * For a run on chosen objects whose `signal` also ends when a row leaves the list: whether the person is still on the page. While they are and the host holds the run, that end withdraws nothing: the host reads each object
-   * itself, and says where one is gone.
-   */
-  readonly onPage?: (() => boolean) | undefined;
   /** The objects a person chose an action that accepts them on, at least one: the host plans the run on them, asks and writes. */
   readonly planned?: readonly ResourceReference[] | undefined;
   /** Told the record of a run on chosen objects that ended and was not stopped. */
@@ -1386,34 +1381,13 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
     };
 
     const planned = options?.planned;
-    // Whether the host has the run on chosen objects in hand.
-    let heldByHost = false;
-    let live = options;
-    const { onPage, signal: given } = options ?? {};
-    if (onPage !== undefined && given !== undefined) {
-      const withdrawn = new AbortController();
-      const end = () => {
-        if (!heldByHost || !onPage()) {
-          withdrawn.abort(given.reason);
-        }
-      };
-
-      if (given.aborted) {
-        end();
-      } else {
-        given.addEventListener('abort', end, { once: true });
-      }
-
-      live = { ...options, signal: withdrawn.signal };
-    }
-
     // What every dialog of the run is about. A run on chosen objects is about them, each on the connection the action runs on, and not about the action alone.
     const about: About = {
       items: planned === undefined ? [item]
         : planned.map(reference => ({ ...item, ref: { ...item.ref, target: { ...item.ref.target, reference } } })) as [ActionItemV1, ...ActionItemV1[]],
       subject: planned === undefined || planned.length === 1 ? options?.subject : undefined,
     };
-    return invoke(available, live, async intent => {
+    return invoke(available, options, async intent => {
       const { ref: { action, target: { pluginID } } } = item;
       const { id, signal, check, current, sent } = intent;
       const { authorize, retryOf } = options ?? {};
@@ -1590,7 +1564,6 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
           setPending(new Set([actionPendingKey(item)]));
           // The host may write once the person has said yes in its window: a withdrawal after that says to check Activity.
           sent(pluginID, shown.ref.target.route, { asked: true }, readyIn);
-          heldByHost = true;
           const call = PlanAction(pluginID, { route: shown.ref.target.route, action, input, expectedDescriptor: shown.descriptor, chosen: planned }, token);
           const drop = () => {
             stopNative(call);
@@ -1639,7 +1612,6 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
             drop();
             throw new RunIssue(planUnheard);
           } finally {
-            heldByHost = false;
             clearTimeout(overdue);
             signal.removeEventListener('abort', drop);
             deaf();
