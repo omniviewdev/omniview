@@ -195,10 +195,12 @@ export function viewFace(authority: ExtensionAuthority | null, entry: PluginEntr
   const leaf = entry?.phase === 'ready' && (listed || connectionComing(route, known) || sidebarScope(entry, route, known) !== undefined) ? viewLeaf(authority, entry, route, dynamic) : undefined;
   const connectionName = known?.connections.find(row => row.plugin === route.plugin && row.key === route.connection)?.name;
   const title = leaf?.node.label ?? 'View unavailable';
-  // The tab of another plugin's view carries that plugin's mark, as its entry does.
+  // The tab of another plugin's view says whose it is and carries that plugin's mark, as its entry does.
   const contributor = leaf && pluginOf(route.offer);
-  const mark = contributor === undefined || contributor === route.plugin ? undefined : authority?.sourceMark(contributor);
-  return { title, icon: 'box', ...(mark === undefined ? {} : { mark: { image: mark.image, brand: mark.brand } }), pluginName: ownerName, path: [ownerName, ...(connectionName ? [connectionName] : []), title],
+  const theirs = authority && contributor !== undefined && contributor !== route.plugin ? authority : undefined;
+  const mark = theirs?.sourceMark(contributor!);
+  return { title, icon: 'box', ...(mark === undefined ? {} : { mark: { image: mark.image, brand: mark.brand } }), ...(theirs === undefined ? {} : { note: `From ${contributorSignature([], theirs, contributor!)}` }),
+    pluginName: ownerName, path: [ownerName, ...(connectionName ? [connectionName] : []), title],
     scope: route.connection === undefined ? undefined : { id: route.connection, label: connectionName ?? '' }, facets: connectionName ? [connectionName] : [] };
 }
 

@@ -400,6 +400,22 @@ it('falls back to another ordinary command when the focused command disappears',
   expect(f.ran).toEqual([expect.objectContaining({ id: 'second' })]);
 });
 
+it('is at the first row again when the row the person moved to disappears, and not at the one that took its place', () => {
+  const f = makePalette();
+  let current = [command('a', 'Switch a'), command('b', 'Switch b'), command('c', 'Switch c')];
+  f.palette.registerProvider(host(() => current));
+  f.palette.open({ kind: 'commands' });
+  f.palette.setQuery('switch');
+  f.palette.focus(rows(f)[1].id);
+  current = current.filter(({ id }) => id !== 'b');
+  f.palette.refresh();
+
+  expect(titles(f)).toEqual(['Switch a', 'Switch c']);
+  expect(state(f)).toMatchObject({ activeIndex: 0, focused: false });
+  f.palette.key({ key: 'Enter' });
+  expect(f.ran.map(({ id }) => id)).toEqual(['a']);
+});
+
 describe('no result (S73)', () => {
   it('says so, offers the plugin homes, and keeps the query editable', () => {
     const f = makePalette();

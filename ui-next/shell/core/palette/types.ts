@@ -397,13 +397,15 @@ export type PaletteState = {
   readonly frameQuery: string;
   /** Identifies the visible frame, so gestures from an older rendering cannot act on its replacement. */
   readonly frameRevision: number;
-  /** The visible rows can be used. Retained results, IME drafts and a deferred open's frame are display-only. */
+  /** The visible rows can be used. Retained results, IME drafts and a deferred open's frame are display-only, save the rows in `still`. */
   readonly frameCurrent: boolean;
+  /** While a frame is retained: the rows of it that answer what is typed now too, by id. They can be moved to and opened as those of a current frame. */
+  readonly still: ReadonlyMap<string, Row>;
   /** The source sections, in order for the grouped view. */
   readonly sections: readonly Section[];
   /** Rows in visual and keyboard order. A typed All query ranks rows across sections. */
   readonly rows: readonly Row[];
-  /** The selected row in the visible frame. Enter can use it only while the frame is current. */
+  /** The selected row in the visible frame. Enter can use it while the frame is current, or the row is in `still`. */
   readonly active: string;
   readonly activeIndex: number;
   /** The user chose a row; keep it by id while the list changes. Until then, select the first row that can be opened. */

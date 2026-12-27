@@ -24,7 +24,8 @@ function absentOf(row: InstalledPlugin, startupOff: boolean): { readonly running
         ? 'Failed to start, so nothing of its extensions is read.'
         : row.phase === 'Running' ? undefined : 'Not running, so nothing of its extensions is read.';
   const sentence = notRunning ?? (startupOff ? 'Started with every extension off for this run, so nothing of its extensions is read.' : undefined);
-  return sentence === undefined ? undefined : { running: notRunning === undefined, plugin: { id: row.id, name: row.metadata.name === '' ? row.id : row.metadata.name, ...(row.metadata.version ? { version: row.metadata.version } : {}), sentence } };
+  const state = !row.enabled ? 'off' : row.incompatible != null || row.phase === 'Failed' || row.phase === 'BuildFailed' ? 'failed' : 'starting';
+  return sentence === undefined ? undefined : { running: notRunning === undefined, plugin: { id: row.id, name: row.metadata.name === '' ? row.id : row.metadata.name, ...(row.metadata.version ? { version: row.metadata.version } : {}), sentence, state } };
 }
 
 /** What the manifest says the plugin is drawn by, by the rules the window's list of plugins reads it by (`describePlugins`). */
@@ -93,6 +94,9 @@ export class ExtensionWindow {
     const startupOff = rows.some(row => row.extensionsOff === true);
     const absent = rows.flatMap((row) => absentOf(row, startupOff) ?? []);
     this.authority.setStartupOverride(startupOff);
+    // One that runs and gave no source publishes nothing: there is nothing of it to wait for.
+    const silent = rows.filter((row) => row.phase === 'Running' && !sources.some((source) => source.id === row.id));
+    this.authority.setListed(rows.filter((row) => row.enabled && row.idRefused == null).map((row) => row.id), silent.map((row) => row.id));
     this.authority.setNotRunning(absent.filter(({ running }) => !running).map(({ plugin }) => plugin));
     this.authority.setNotRead(absent.filter(({ running }) => running).map(({ plugin }) => plugin));
     this.admitted = owners;

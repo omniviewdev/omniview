@@ -547,7 +547,7 @@ describe('window action runner', () => {
     const { runner } = setup();
     const action = item({ effect: 'write', paramsSchema: { type: 'object', additionalProperties: false, properties: { node: { type: 'string' } } } });
     const object = { plugin: 'owner', connection: 'west', reference: () => ({ address: { provider: 'p', authority: 'a', type: 'nodes', scope: [], id: 'one' } }) };
-    const filled = filledFrom({ requires: { connections: [{ plugin: 'owner', resource_types: ['nodes'] }] } }, action, { node: 'id' }, { owner: 'owner', connection: 'west' }, object);
+    const filled = filledFrom({ requires: { connections: [{ plugin: 'owner', operations: ['catalog', 'update'], resource_types: ['nodes'] }] } }, action, { node: 'id' }, { owner: 'owner', connection: 'west' }, object);
     const options = filled?.filling;
     native.startResourceAction.mockRejectedValueOnce(answer({}));
     await expect(runner.runAction(action, options)).rejects.toThrow();
@@ -560,6 +560,16 @@ describe('window action runner', () => {
     await expect(runner.runAction(action, options)).rejects.toThrow('The action outcome is unknown.');
 
     runner.dispose();
+  });
+
+  it('offers a filled action that changes only on a type that is asked for update, never on one of another grant', () => {
+    const properties = { paramsSchema: { type: 'object' as const, additionalProperties: false, properties: { node: { type: 'string' as const } } } };
+    const requires = { connections: [{ plugin: 'owner', grants: [{ operations: ['catalog', 'update'], resource_types: ['claims'] }, { operations: ['catalog', 'get'], resource_types: ['nodes'] }] }] };
+    const offered = (effect: 'read' | 'write' | 'destructive', type: string) => filledFrom({ requires }, item({ effect, ...properties }), { node: 'id' }, { owner: 'owner', connection: 'west' },
+      { plugin: 'owner', connection: 'west', reference: () => ({ address: { provider: 'p', authority: 'a', type, scope: [], id: 'one' } }) }) !== undefined;
+
+    expect([offered('write', 'claims'), offered('destructive', 'claims'), offered('read', 'claims'), offered('read', 'nodes')]).toEqual([true, true, true, true]);
+    expect([offered('write', 'nodes'), offered('destructive', 'nodes'), offered('write', 'pools')]).toEqual([false, false, false]);
   });
 
   it('does not say that a write could not be completed where its answer was lost on the way', async () => {

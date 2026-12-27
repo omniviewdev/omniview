@@ -114,9 +114,10 @@ describe('connectionGroup', () => {
 
 describe('a face with a mark', () => {
   it('takes it for an extension view, which the host describes, and for no page, which a plugin does', () => {
-    const description = { title: 'worker', mark: { image: '/_/plugins/peer/icon?v=1' } };
-    expect(faceOf({ kind: 'extension-view', plugin: 'acme', point: 'tools', offer: 'peer/manager' }, description).mark).toEqual(description.mark);
+    const description = { title: 'worker', mark: { image: '/_/plugins/peer/icon?v=1' }, note: 'From peer' };
+    expect(faceOf({ kind: 'extension-view', plugin: 'acme', point: 'tools', offer: 'peer/manager' }, description)).toMatchObject({ mark: description.mark, note: 'From peer' });
     expect(faceOf(ROUTE, description)).not.toHaveProperty('mark');
+    expect(faceOf(ROUTE, description)).not.toHaveProperty('note');
   });
 });
 
