@@ -96,7 +96,9 @@ function asked(manifest: ReturnType<typeof decodeExtensionManifest>, requires: u
 
   for (const offer of manifest.offers) {
     if (offer.kind === 'cell') {
-      if (offer.value.linked) hold(offer.value.linked.of, [offer.value.linked.kind], `value.linked of offer "${offer.id}"`);
+      if (offer.value.linked) {
+        hold(offer.value.linked.of, [offer.value.linked.kind], `value.linked of offer "${offer.id}"`);
+      }
     } else if ((offer.kind === 'view' || offer.kind === 'section') && offer.linked) {
       hold(offer.linked.of, offer.linked.kinds, `linked of offer "${offer.id}"`);
     }
@@ -104,7 +106,9 @@ function asked(manifest: ReturnType<typeof decodeExtensionManifest>, requires: u
 
   for (const binding of manifest.bindings) {
     for (const [i, test] of (binding.when ?? []).entries()) {
-      if (test.linked !== undefined) hold(test.of, [test.linked], `condition ${String(i + 1)} of offer "${binding.offer}"`);
+      if (test.linked !== undefined) {
+        hold(test.of, [test.linked], `condition ${String(i + 1)} of offer "${binding.offer}"`);
+      }
     }
   }
 }
