@@ -185,9 +185,14 @@ func (h *CheckHost) judgeSubject(ctx context.Context, owner access.Key, populati
 func (h *CheckHost) lentWrite(plugin string, owner access.Key, typ string) ([]string, bool) {
 	lending := h.lendingOf(plugin, owner.Plugin)
 	declared, listed, _ := h.ctrl.heldDeclaration(owner.Plugin, owner.Connection, typ, false)
+	// What a type is kept back for is read from the catalog: one that does not list it now says nothing, and nothing is
+	// lent for changes on that.
+	if !listed {
+		return nil, false
+	}
 	for _, operation := range [...]string{lentOperationEnumerate, lentOperationUpdate} {
 		terms := lending.terms(operation, typ)
-		terms.Listed, terms.NeverLent = true, listed && NeverLent(declared)
+		terms.Listed, terms.NeverLent = true, NeverLent(declared)
 		if access.Judge(plugin, owner, terms).State != access.Lent {
 			return nil, false
 		}
