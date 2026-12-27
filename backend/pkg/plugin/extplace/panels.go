@@ -57,7 +57,7 @@ func checkOpens(held keptOffer, offers map[string]keptOffer) error {
 		return nil
 	}
 	opened, known := offers[*opens]
-	tab := known && opened.found.point != nil && opened.found.point.Placement == "resource-tab" && held.found.point != nil && held.found.point.Placement == "resource-panel"
+	tab := known && opened.found.point != nil && opened.found.point.Placement == PlacementResourceTab && held.found.point != nil && held.found.point.Placement == PlacementResourcePanel
 	if !known || opened.found.kind != KindView || (opened.found.point != nil && !tab) {
 		return refuse("opens of "+held.found.name, "a view offer of this plugin at a point of a plugin, or its tab for a panel of a resource")
 	}
