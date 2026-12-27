@@ -42,6 +42,16 @@
     outline: 1px solid var(--ov-fg-muted);
   }
 
+  /* Under the foot of a list of rows, its words where those of the foot begin. */
+  .unread {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    margin: 0;
+    padding-block: var(--ov-spacing-4);
+    padding-inline: var(--ov-spacing-4);
+  }
+
   .leftOut {
     padding: var(--ov-spacing-4);
     color: var(--ov-fg-muted);

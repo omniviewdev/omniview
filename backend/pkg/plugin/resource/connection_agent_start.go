@@ -188,6 +188,19 @@ func (c *controller) mayStartForAgent(ctx context.Context, pluginID, connectionI
 	return nil
 }
 
+// AgentStartRefused is why a start for an agent needs a person first. It is asked before a person is asked about a call that needs the start:
+// their yes to it could do nothing. Nil: it does not, or the start itself says so.
+func (c *controller) AgentStartRefused(ctx context.Context, pluginID, connectionID string) error {
+	if c.connectionHeld(pluginID, connectionID) {
+		return c.mayStart(pluginID, connectionID)
+	}
+	refused := c.LoginRefused(pluginID, connectionID) != nil && !c.loginGoodAgain(ctx, pluginID, connectionID)
+	if refused || c.loginUnfinished(pluginID, connectionID) != nil && !c.connectionStarted(pluginID, connectionID) {
+		return resource.NewError(unauthorizedCode, "")
+	}
+	return nil
+}
+
 // allowed says that one of the agents that asked for the start may use the connection still.
 func (a *agentStarts) allowed(run *agentStart) bool {
 	a.mu.Lock()

@@ -140,14 +140,14 @@ import { createBurst, MAX_NEW_TABS, NEW_TAB_WINDOW_MS } from './openLimits';
 import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
 import { ContributorLinksContext, ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { connectionComing, leafRoute, sidebarScope, useSidebarMount, VIEW_NODE_PREFIX, viewFace, viewLeaf, watchViewFaces, type SidebarGroup, type SidebarMount } from './sidebarMount';
-import { ExtensionView } from './ExtensionView';
+import { ExtensionView, Restarting } from './ExtensionView';
 import { ViewStays } from './ViewStays';
 import { readPanelStarts } from './panelStarts';
 import { couldNotRead, doesNotServe, PLUGIN_FAILED, PLUGIN_OFF } from './extensionWords';
 import { pluginOf } from './extensionDeclarations';
 import { ExtensionMenuNavigationContext, menuDestination, useDetailMenuNavigation, type ExtensionMenuNavigation } from './extensionMenuNavigation';
 import { createTabNavigation, useViewNavigation, type AskDiscard, type OpenView, type TabNavigation } from './useViewNavigation';
-import { homePage } from './homePage';
+import { homePage, type HomeProblems } from './homePage';
 import { sourceGapOf } from './sourceGap';
 import { HOME_PAGE_ID, HOST_PLUGIN, hostPageOf, openHostPage, railBadgesOf, railPages, registerHostPage, type RailBadge, type RailBadges } from './hostPages';
 import { createLinkHandler } from './links';
@@ -447,7 +447,7 @@ type Host = {
   /** What choosing a row of each tool does: it opens the thing the row is about (`subjectOpener`). */
   readonly openers: { readonly problems: OpenSubject; readonly operations: OpenSubject; readonly sidebar: OpenSubject };
   /** What a detail page's Findings section is given: one object for the window, so that a page is drawn again for nothing of it. */
-  readonly findings: Omit<FindingsSlotProps, 'subject'>;
+  readonly findings: Omit<FindingsSlotProps, 'subject'> & Pick<HomeProblems, 'leftOpen'>;
 };
 
 /**
@@ -901,6 +901,11 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     notices.store.notify({ severity: 'error', title: what === 'undo' ? 'Couldn\'t undo' : `Couldn't clear ${String(count)} ${count === 1 ? OPERATIONS_WORDS.one : OPERATIONS_WORDS.many}`, initiator: 'user' });
   };
 
+  // The host answers its own windows alone: a page in a browser is refused, so it keeps none and asks for none.
+  const leftOpen = leftOpenApi === undefined || !isNativeWindow() ? undefined : createLeftOpen({ api: leftOpenApi, actions, fail: (entry, error) => {
+    console.error(`[left-open] ${entry.id} was not dismissed`, error);
+    notices.store.notify({ severity: 'error', title: `Couldn't dismiss ${entry.object.name}`, initiator: 'user' });
+  } });
   const runs = createRunTeller({ operations, notices: notices.store, take: feed.takeNotices, refused: clearFailed, inSight: (row) => isInSight(row.id) || runOnScreen(onScreen, row) });
   const deletes = createResourceDeletes(notices.store, actions, runs.tellsEnd);
   const settings = createSettingsControl({
@@ -995,7 +1000,6 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     operations,
     runs,
     activity: { operations, open: subjectOpener(opening(), 'activity'), clearFailed },
-    // The host answers its own windows alone: a page in a browser is refused, so it keeps no list and asks for none.
     operationsPage: {
       model: operations,
       open: subjectOpener(opening(), 'operations'),
@@ -1005,10 +1009,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
           <FindingSheet host={problems} finding={finding} open={openers.operations} close={close} />
         </Suspense>
       ),
-      leftOpen: leftOpenApi === undefined || !isNativeWindow() ? undefined : createLeftOpen({ api: leftOpenApi, actions, fail: (entry, error) => {
-        console.error(`[left-open] ${entry.id} was not dismissed`, error);
-        notices.store.notify({ severity: 'error', title: `Couldn't dismiss ${entry.object.name}`, initiator: 'user' });
-      } }),
+      leftOpen,
     },
     toolBadges: badgesOf(problems, operations),
     railBadges: railBadgesOf({ connections }),
@@ -1017,7 +1018,9 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     openers,
     findings: { host: problems, open: openers.problems, showProblems: () => {
       store.show({ tool: PROBLEMS_TOOL_ID });
-    } },
+    }, leftOpen: leftOpen === undefined ? undefined : { list: leftOpen, showActivity: () => {
+      store.show({ tool: OPERATIONS_TOOL_ID });
+    } } },
   };
 }
 
@@ -2234,6 +2237,7 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
   const ownerStanding = useSyncExternalStore(subscribeStanding, () => authority?.standing(route.plugin));
   const off = standing === 'off' || standing === 'failed';
   const coming = standing === 'starting' || ownerStanding === 'starting';
+  const restarting = useSyncExternalStore(subscribeStanding, () => authority?.restarting(pluginOf(route.offer)) === true);
   // A restored view is neither listed nor refused while an answer is on its way, of its connection or of its owner's hook: that is loading, not unavailable. A read that failed, or that did not say whether the type is there, is not on its way.
   const unread = !binding && !closed && unshown?.startsWith('!') === true;
   const loading = !binding && !unread && !off && (opening || coming || unshown?.startsWith('[') === true || (pending && unshown !== 'unserved'));
@@ -2248,7 +2252,7 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
     <HeldPage connections={host.connections} plugin={route.plugin} connection={owner && !off ? route.connection : undefined} unstarted={closed}>
       <ViewFrame label="View content">
         <div hidden={entry?.phase !== 'ready'}>
-          {loading ? <Coming label={label ?? 'view'} /> : (
+          {loading ? (restarting ? <Restarting /> : <Coming label={label ?? 'view'} />) : (
             <ExtensionView surface="sidebar" placement={placement} binding={binding} why={why} unserved={!binding && unshown === 'unserved'} onReread={unread ? () => {
               authority?.retryServed();
             } : undefined} reads={binding && { graph: host.graphs.page(pluginOf(binding.offer)) }} page={route.connection === undefined ? undefined : JSON.stringify({ plugin: route.plugin, connection: route.connection })} onBack={tabs.canBack(tabId) ? () => {

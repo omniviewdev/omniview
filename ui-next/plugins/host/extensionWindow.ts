@@ -182,20 +182,38 @@ export class ExtensionWindow {
         }));
       }
 
-      // An update takes the plugin out of the list for a while: what is open of it waits for the new build, and does not say it is gone.
-      stops.push(events.On('plugin/install_started', ({ data }) => {
+      // An update, a link over an install and a restart after a crash take the plugin out of the list, or list it as failed, for a while: what is open of it waits, and does not say it is gone.
+      const begin = (data: unknown, how: true | 'restarting') => {
         const id = idOf(data);
         if (id !== undefined) {
           this.installed.delete(id);
           this.installing.add(id);
-          this.authority.setUpdating(id, true);
+          this.authority.setUpdating(id, how);
+        }
+      };
+
+      for (const event of ['plugin/install_started', 'plugin/dev_install_start']) {
+        stops.push(events.On(event, ({ data }) => {
+          begin(data, true);
+        }));
+      }
+
+      // A crashed plugin is on its way from here until the host says how the recovery ended. A reload that takes the recovery's place says neither word: that it runs ends it too.
+      stops.push(events.On(STATE_CHANGE_EVENT, ({ data }) => {
+        const to = data && typeof data === 'object' && 'to' in data ? data.to : undefined;
+        const id = idOf(data);
+        if (to === 'Recovering') {
+          begin(data, 'restarting');
+        } else if (to === 'Running' && id !== undefined && this.authority.restarting(id)) {
+          this.installed.add(id);
+          schedule();
         }
       }));
-      // `inventory_changed` also ends an install that was rolled back.
-      for (const event of ['plugin/inventory_changed', 'plugin/install_finished', 'plugin/install_error']) {
+      // `inventory_changed` also ends an install that was rolled back, and a plugin removed or turned off while it was starting again.
+      for (const event of ['plugin/inventory_changed', 'plugin/install_finished', 'plugin/install_error', 'plugin/dev_install_complete', 'plugin/dev_install_error', 'plugin/recovered', 'plugin/crash_recovery_failed', 'plugin/enablement_changed']) {
         stops.push(events.On(event, ({ data }) => {
           const id = idOf(data);
-          if (id !== undefined) {
+          if (id !== undefined && this.installing.has(id)) {
             this.installed.add(id);
             schedule();
           }

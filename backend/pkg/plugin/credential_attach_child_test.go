@@ -631,6 +631,7 @@ func TestTheFirstStartAfterARestartAttachesAgainstTheNewBind(t *testing.T) {
 	require.NoError(t, c.start("conn-1"))
 	before := requireBoundCredential(t, c.pm, credentialPluginID)
 	old := c.observer.attaches()[0]
+	require.NoError(t, c.stop("conn-1"), "the host starts what was on again by itself, before the new bind is watched")
 
 	_, err := c.pm.ReloadPlugin(credentialPluginID)
 	require.NoError(t, err)
