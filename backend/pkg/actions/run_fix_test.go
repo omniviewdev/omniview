@@ -8,10 +8,12 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -446,17 +448,20 @@ func TestRunFixSpellsTheSpaceThatAQuestionWouldDrop(t *testing.T) {
 func TestAQuestionSpellsEveryCharacterThatIsNotSeen(t *testing.T) {
 	const limit = 256
 	for name, tc := range map[string]struct{ text, want string }{
-		"a zero-width space":        {"a\u200bb", `a\u200bb`},
-		"a right-to-left override":  {"a\u202eb", `a\u202eb`},
-		"a left-to-right override":  {"a\u202db", `a\u202db`},
-		"a byte order mark":         {"a\ufeffb", `a\ufeffb`},
-		"a control":                 {"a\u0007b", `a\u0007b`},
-		"a terminal escape":         {"a\u001b[31mb", `a\u001b[31mb`},
-		"a tag beyond the plane":    {"a\U000e0041b", `a\udb40\udc41b`},
-		"a variation selector":      {"a\u2764\ufe0fb", "a\u2764\ufe0fb"},
-		"a combining mark":          {"cafe\u0301", "cafe\u0301"},
-		"an emoji":                  {"a \U0001f680 b", "a \U0001f680 b"},
-		"Chinese and Japanese text": {"\u8a2d\u5b9a\u30e2\u30fc\u30c9", "\u8a2d\u5b9a\u30e2\u30fc\u30c9"},
+		"a zero-width space":          {"a\u200bb", `a\u200bb`},
+		"a right-to-left override":    {"a\u202eb", `a\u202eb`},
+		"a left-to-right override":    {"a\u202db", `a\u202db`},
+		"a byte order mark":           {"a\ufeffb", `a\ufeffb`},
+		"a control":                   {"a\u0007b", `a\u0007b`},
+		"a terminal escape":           {"a\u001b[31mb", `a\u001b[31mb`},
+		"a tag beyond the plane":      {"a\U000e0041b", `a\udb40\udc41b`},
+		"a variation selector":        {"a\u2764\ufe0fb", "a\u2764\\ufe0fb"},
+		"a selector beyond the plane": {"a\U000e0100b", `a\udb40\udd00b`},
+		"a grapheme joiner":           {"a\u034fb", `a\u034fb`},
+		"a Hangul filler":             {"a\u3164b", `a\u3164b`},
+		"a combining mark":            {"cafe\u0301", "cafe\u0301"},
+		"an emoji":                    {"a \U0001f680 b", "a \U0001f680 b"},
+		"Chinese and Japanese text":   {"\u8a2d\u5b9a\u30e2\u30fc\u30c9", "\u8a2d\u5b9a\u30e2\u30fc\u30c9"},
 	} {
 		require.Equal(t, `"`+tc.want+`"`, consentValue(`"`+tc.text+`"`, limit), name)
 		require.Equal(t, "/spec/"+tc.want, consentPath("/spec/"+tc.text, limit), name)
@@ -468,4 +473,36 @@ func TestAQuestionSpellsEveryCharacterThatIsNotSeen(t *testing.T) {
 	}
 	require.Equal(t, `""`, consentValue(`""`, limit))
 	require.Equal(t, "{}", consentValue("{}", limit))
+}
+
+// A name that holds what reads as a spelled character is not one that holds the character: its backslash is doubled. A
+// value is JSON, which has doubled its own.
+func TestAQuestionDoublesTheBackslashOfAName(t *testing.T) {
+	const limit = 256
+	require.Equal(t, `/spec/a\\u200bb`, consentPath(`/spec/a\u200bb`, limit))
+	require.NotEqual(t, consentPath("/spec/a\u200bb", limit), consentPath(`/spec/a\u200bb`, limit))
+	require.Equal(t, `a\\u200bb`, apperror.SpelledDisplayText(`a\u200bb`))
+	require.Equal(t, `"a\\u200bb"`, consentValue(`"a\\u200bb"`, limit))
+}
+
+// Two values that differ never read as the same in a question, also where they differ in what was cut off.
+func TestAQuestionNeverShowsTwoValuesAsOne(t *testing.T) {
+	long := `"a` + strings.Repeat("  ", 200)
+	r := newRunFixRig(t)
+	r.provider.preview = func(context.Context, resourcev2.ActionRequest) (sdkaction.Preview, error) {
+		return sdkaction.Preview{Revision: "r1", Changes: []sdkaction.Change{
+			{Path: "/spec/long", Op: sdkaction.ChangeReplace, Before: long + `x"`, After: long + `y"`},
+			{Path: "/spec/same", Op: sdkaction.ChangeReplace, Before: long + `x"`, After: long + `x"`},
+		}}, nil
+	}
+
+	_, err := r.hub.RunFix(r.window, pipelineGuardPlugin, r.request, r.fix(), nil)
+
+	require.NoError(t, err)
+	require.Len(t, r.asked, 1)
+	told := r.asked[0].Context.Changes
+	require.NotEqual(t, told[0].Before, told[0].After)
+	require.True(t, strings.HasSuffix(told[0].After, " (differs in a part that is not shown)"), told[0].After)
+	require.LessOrEqual(t, utf8.RuneCountInString(told[0].After), sdkaction.MaxPreviewValueBytes)
+	require.Equal(t, told[1].Before, told[1].After, "what does not differ is not said to")
 }
