@@ -9,11 +9,11 @@ import (
 
 // Windows admits a caller, as the other services of the host do.
 type Windows interface {
-	invocation.HostWindows
 	AdmitCaller(ctx context.Context) (invocation.WindowIdentity, *invocation.Scope, error)
 }
 
-// Service lists the views. It serves the windows that the host created itself: no page of a plugin and no browser page.
+// Service lists the views to an authenticated window, as the other reads of a window do: a page in a browser (server
+// mode) is one. A view holds what a plugin ships and nothing of a connection or of the person.
 type Service struct {
 	store   *Store
 	windows Windows
@@ -26,8 +26,7 @@ func NewService(store *Store, windows Windows) *Service {
 
 // List answers every admitted view, and what was refused.
 func (s *Service) List(ctx context.Context) (Listing, error) {
-	_, scope, err := s.windows.AdmitCaller(ctx)
-	if err != nil || !s.windows.HostWindow(scope.Principal()) {
+	if _, _, err := s.windows.AdmitCaller(ctx); err != nil {
 		return Listing{}, resourcev2.NewError("FORBIDDEN", "The call is not allowed.")
 	}
 	return s.store.List(), nil
