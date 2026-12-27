@@ -25,6 +25,7 @@ import { loadExtensionBody, neverRead, EXTENSION_DEADLINE_MS, type ExtensionBody
 import styles from './DetailOutlets.module.css';
 import { DiscardTyped, DraftOffer } from '../DraftOffer';
 import { leaving } from './ViewStays';
+import { cameIn } from './Still';
 
 type Props = {
   /** The foreground outlet owns both handles. Never derive either from a tab title, route or contributor prop. */
@@ -40,6 +41,8 @@ type Props = {
   readonly onReread?: (() => void) | undefined;
   /** Told once the view's Body is drawn. */
   readonly onDrawn?: (() => void) | undefined;
+  /** Told when what drew the Body ends in this place: what it calls of its own goes with it, before the next one is drawn. */
+  readonly onEnded?: (() => void) | undefined;
   /** The view's own code failed here before, in these words: nothing of it runs until a person's Retry, also not a newer build mounted in the same place. */
   readonly held?: string | undefined;
   /** The view's code did not load, did not draw in time, or threw while it drew. */
@@ -188,7 +191,7 @@ function Attributed({ authority, binding, children }: { readonly authority: Exte
 const withdrawn = (signal: AbortSignal, rests: () => boolean): boolean => signal.aborted && !rests();
 
 /** React checks this snapshot again before a concurrent render commits. A queued parent update alone cannot fence that commit. */
-function LiveBody({ authority, demand, rests, onCommit, body }: { readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly rests: () => boolean; readonly onCommit: (demand: ExtensionDemand) => void; readonly body: ReactElement }) {
+function LiveBody({ authority, demand, rests, onCommit, onEnd, body }: { readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly rests: () => boolean; readonly onCommit: (demand: ExtensionDemand) => void; readonly onEnd: () => void; readonly body: ReactElement }) {
   const { signal } = demand;
   const subscribe = useCallback((notify: () => void) => {
     signal.addEventListener('abort', notify, { once: true });
@@ -199,7 +202,13 @@ function LiveBody({ authority, demand, rests, onCommit, body }: { readonly autho
   const isWithdrawn = useSyncExternalStore(subscribe, () => withdrawn(signal, rests));
   useLayoutEffect(() => {
     onCommit(demand);
-  }, [demand, onCommit]);
+    return onEnd;
+  }, [demand, onCommit, onEnd]);
+  useLayoutEffect(() => {
+    if (isWithdrawn) {
+      onEnd();
+    }
+  }, [isWithdrawn, onEnd]);
   // Keep kit presentation. Do not lend the peer the surrounding page's stores, session controls or routes. Its data hooks read the window's query cache, in the partition of its own plugin ID (`extensionRuntime.ts`), and a plugin ID that an ancestor provides never takes the place of that one.
   return isWithdrawn ? null : (
     <ExtensionAuthorityContext.Provider value={null}>
@@ -436,7 +445,7 @@ class ExtensionViewRegion extends Component<Props & { readonly navigation: Exten
             retryReason={this.props.onReread === undefined && (!this.props.binding || !this.props.placement) ? 'This view is not currently available.' : undefined} />;
         }}>
           <Suspense key={key} fallback={<Loading visit={live} panel={panel} onTimeout={this.expire} onShown={this.rendered} />}>
-            <LiveBody authority={live.authority} demand={live.demand} rests={this.rests} onCommit={this.committed} body={<LentOwnView calls={live.calls} params={this.props.params}>{linked
+            <LiveBody authority={live.authority} demand={live.demand} rests={this.rests} onCommit={this.committed} onEnd={this.ended} body={<LentOwnView calls={live.calls} params={this.props.params}>{linked
               ? <LinkedBody authority={live.authority} demand={live.demand} offer={linked} reads={given} lentRows={this.lentRows} own={live.links} Body={Body} />
               : <LentLinks rows={this.lentRows} around={live.links}><Body input={live.demand.input} {...given} /></LentLinks>}</LentOwnView>} />
           </Suspense>
@@ -565,6 +574,11 @@ class ExtensionViewRegion extends Component<Props & { readonly navigation: Exten
     // Nothing has the keyboard, or only what stands around the view, which a page takes as its tab comes (`usePageEntry`). What a person chose elsewhere keeps it.
     const active = document.activeElement;
     const region = this.region.current;
+    // A browser starts a view's entry animations anew when its box is laid out again.
+    if (region) {
+      cameIn(region);
+    }
+
     if (!active || active === document.body || (region && active.contains(region))) {
       kept.focused?.focus({ preventScroll: true });
     }
@@ -639,6 +653,10 @@ class ExtensionViewRegion extends Component<Props & { readonly navigation: Exten
       visit.authority.diagnostics.timed(demand.binding, 'render', performance.now() - visit.bodyAt);
       visit.bodyAt = undefined;
     }
+  };
+
+  private readonly ended = () => {
+    this.props.onEnded?.();
   };
 
   private readonly committed = (demand: ExtensionDemand) => {

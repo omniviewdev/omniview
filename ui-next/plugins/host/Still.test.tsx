@@ -128,3 +128,18 @@ it('takes a picture at an update that follows a crash', () => {
   goes('peer');
   expect(document.querySelector('[data-still]')?.textContent).toBe('view');
 });
+
+it('leaves what is around the place scrolled where it was, where that is cut before the picture stands', () => {
+  const { authority, goes } = window();
+  render(<div data-testid="around"><Still authority={authority} plugin="peer"><p>Rows</p></Still></div>);
+  const around = screen.getByTestId('around');
+  // jsdom lays nothing out: the offset is a plain value.
+  Object.defineProperty(around, 'scrollTop', { configurable: true, writable: true, value: 222 });
+  // As a measure of the window does between the build that goes and its picture, while the page is short.
+  authority.subscribeLeaving(() => {
+    around.scrollTop = 0;
+  });
+  goes('peer');
+  expect(document.querySelector('[data-still]')).not.toBeNull();
+  expect(around.scrollTop).toBe(222);
+});

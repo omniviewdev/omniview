@@ -704,6 +704,21 @@ describe('selected owner sidebar Body', () => {
       expect(claims.isConnected).toBe(true);
     });
 
+    it('does not come in again: what enters is at its end when the view is seen again, and what has no end goes on', async () => {
+      const h = await host();
+      render(h.frame());
+      await screen.findByRole('button', { name: 'Claims' });
+      const animation = (endTime: number) => ({ effect: { getComputedTiming: () => ({ endTime }) }, finish: vi.fn() });
+      const [enters, spins] = [animation(200), animation(Number.POSITIVE_INFINITY)];
+      see(false);
+      vi.spyOn(Element.prototype, 'getAnimations').mockReturnValue([enters, spins] as unknown as Animation[]);
+      see(true);
+      await vi.waitFor(() => {
+        expect(enters.finish).toHaveBeenCalled();
+      });
+      expect(spins.finish).not.toHaveBeenCalled();
+    });
+
     it('is on screen in the turn that shows the window, with no frame of nothing before it', async () => {
       const h = await host();
       render(h.frame());

@@ -1156,3 +1156,22 @@ it.each([
   });
   expect(told(mounted.notices())).toEqual(ended ? [] : [['cmd', 'Run it · wheel', 'Done anyway', 'info']]);
 });
+
+it('keeps a chosen tab of the owner’s own point when the owner is loaded again and nothing is offered at the host’s points', async () => {
+  const { authority, plugins } = await mount();
+  fireEvent.click(tab('Peer panel (peer/inspect)'));
+  await waitFor(() => {
+    expect(tab('Peer panel (peer/inspect)')).toHaveAttribute('aria-selected', 'true');
+  });
+  const [entry] = plugins.getSnapshot();
+  await act(async () => {
+    plugins.set([{ id: 'owner', name: 'Owner', phase: 'loading' }]);
+    await authority.replaceSources([peer]);
+  });
+  await act(async () => {
+    await authority.replaceSources([peer, { ...owner, generation: 'owner-next' }]);
+    plugins.set([{ ...entry, generation: 'owner-next' }]);
+  });
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+  expect(tab('Peer panel (peer/inspect)')).toHaveAttribute('aria-selected', 'true');
+});

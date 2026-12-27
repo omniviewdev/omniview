@@ -2467,16 +2467,17 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
           {/* An update of the view's plugin shows what the view drew until the new build has drawn. */}
           <Still authority={authority ?? undefined} plugin={pluginOf(route.offer)}>
             {/* One view for as long as the place is: on its way, out of sight and drawn (`ExtensionView`). While it is on its way its tab keeps the title it had. */}
-            <ViewTitles say={speaker.say} away={loading}>{(drawn) => <ExtensionView pending={loading ? (restarting ? <Restarting /> : <Coming label={label ?? 'view'} />) : undefined} surface="sidebar" params={route.params} onParams={move} ownViews={ownViews} placement={placement} binding={binding} why={why} unserved={!binding && unshown === 'unserved'} onReread={unread ? () => {
+            <ViewTitles say={speaker.say} away={loading}>{(titles) => <ExtensionView pending={loading ? (restarting ? <Restarting /> : <Coming label={label ?? 'view'} />) : undefined} surface="sidebar" params={route.params} onParams={move} ownViews={ownViews} placement={placement} binding={binding} why={why} unserved={!binding && unshown === 'unserved'} onReread={unread ? () => {
               authority?.retryServed();
             } : undefined} reads={binding && { graph: host.graphs.page(pluginOf(binding.offer)) }} page={route.connection === undefined ? undefined : JSON.stringify({ plugin: route.plugin, connection: route.connection })} onBack={tabs.canBack(tabId) ? () => {
               tabs.back(tabId, { origin: { id: tabId, location, visit: focus } });
             } : undefined} held={held} onFailed={why => {
               setFailed({ visit: focus, why });
+              titles.failed();
             }} onDrawn={() => {
               viewDrawn();
-              drawn();
-            }} onScreen={() => tabs.getSnapshot().active === tabId} lost={lost && readIn !== undefined ? () => lost(route.plugin, readIn) : undefined} />}</ViewTitles>
+              titles.drawn();
+            }} onEnded={titles.ended} onScreen={() => tabs.getSnapshot().active === tabId} lost={lost && readIn !== undefined ? () => lost(route.plugin, readIn) : undefined} />}</ViewTitles>
           </Still>
         </div>
         {entry?.phase === 'ready' ? null : <UnavailableOwner entry={entry} plugin={route.plugin} pluginName={pluginName} inventory={inventory} onRetry={onRetry} onRetryInventory={onRetryInventory} />}
