@@ -6,6 +6,34 @@
 import { Create as $Create } from "@wailsio/runtime";
 
 /**
+ * DraftsAgreedEvent is the payload of EventDraftsAgreed: the drafts, of any window, that a person has just agreed to lose.
+ */
+export class DraftsAgreedEvent {
+    "ids": string[];
+
+    /** Creates a new DraftsAgreedEvent instance. */
+    constructor($$source: Partial<DraftsAgreedEvent> = {}) {
+        if (!("ids" in $$source)) {
+            this["ids"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DraftsAgreedEvent instance from a string or object.
+     */
+    static createFrom($$source: any = {}): DraftsAgreedEvent {
+        const $$createField0_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("ids" in $$parsedSource) {
+            $$parsedSource["ids"] = $$createField0_0($$parsedSource["ids"]);
+        }
+        return new DraftsAgreedEvent($$parsedSource as Partial<DraftsAgreedEvent>);
+    }
+}
+
+/**
  * DragBegin starts a cross-window tab drag session.
  */
 export class DragBegin {
@@ -338,7 +366,7 @@ export class OpenRequest {
      * Creates a new OpenRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): OpenRequest {
-        const $$createField1_0 = $$createType0;
+        const $$createField1_0 = $$createType1;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("initialState" in $$parsedSource) {
             $$parsedSource["initialState"] = $$createField1_0($$parsedSource["initialState"]);
@@ -441,6 +469,11 @@ export class UnsavedTab {
      */
     "plugin"?: string;
 
+    /**
+     * Owner is the plugin of the page that a form of another plugin is on: its end takes the page, and the form with it.
+     */
+    "owner"?: string;
+
     /** Creates a new UnsavedTab instance. */
     constructor($$source: Partial<UnsavedTab> = {}) {
         if (!("id" in $$source)) {
@@ -490,7 +523,7 @@ export class WindowClosedEvent {
      * Creates a new WindowClosedEvent instance from a string or object.
      */
     static createFrom($$source: any = {}): WindowClosedEvent {
-        const $$createField2_0 = $$createType0;
+        const $$createField2_0 = $$createType1;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("states" in $$parsedSource) {
             $$parsedSource["states"] = $$createField2_0($$parsedSource["states"]);
@@ -518,7 +551,7 @@ export class WindowsChangedEvent {
      * Creates a new WindowsChangedEvent instance from a string or object.
      */
     static createFrom($$source: any = {}): WindowsChangedEvent {
-        const $$createField0_0 = $$createType2;
+        const $$createField0_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("windows" in $$parsedSource) {
             $$parsedSource["windows"] = $$createField0_0($$parsedSource["windows"]);
@@ -528,6 +561,7 @@ export class WindowsChangedEvent {
 }
 
 // Private type creation functions
-const $$createType0 = $Create.Map($Create.Any, $Create.Any);
-const $$createType1 = Info.createFrom;
-const $$createType2 = $Create.Array($$createType1);
+const $$createType0 = $Create.Array($Create.Any);
+const $$createType1 = $Create.Map($Create.Any, $Create.Any);
+const $$createType2 = Info.createFrom;
+const $$createType3 = $Create.Array($$createType2);

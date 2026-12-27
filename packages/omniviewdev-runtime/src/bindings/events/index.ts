@@ -379,6 +379,11 @@ export const WindowsChanged = "windows/changed";
 export const WindowsClosed = "windows/closed";
 
 /**
+ * Name of the custom event "windows/drafts/agreed".
+ */
+export const WindowsDraftsAgreed = "windows/drafts/agreed";
+
+/**
  * Name of the custom event "windows/drag/begin".
  */
 export const WindowsDragBegin = "windows/drag/begin";

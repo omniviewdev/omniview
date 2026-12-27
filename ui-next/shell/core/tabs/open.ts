@@ -1,7 +1,7 @@
 import { lenientJson } from './json';
 import { normaliseRoute, routeSays, sameRoute } from './route';
-import { pushed, replaced, resolveDestination, type Context, type Moved, type Resolved } from './resolve';
-import { activeTab, applyKeepAlive, changeTab, flagsOf, freshId, makeTab, patch, pinnedCount, refuse, show, staleOrigin, unchanged, withTab, type Step } from './state';
+import { losesDraft, movedFlags, pushed, replaced, resolveDestination, type Context, type Moved, type Resolved } from './resolve';
+import { activeTab, applyKeepAlive, changeTab, freshId, makeTab, patch, pinnedCount, refuse, show, staleOrigin, unchanged, withTab, type Step } from './state';
 import type { Json, NavigateOptions, OpenChange, OpenHow, OpenOptions, OpenResult, Reveal, RouteInput, Scope, Tab, TabDestination, TabId, TabResult, TabRoute, TabsState } from './types';
 
 // The open model (ch16 S26, S28, S63 to S65): where a destination lands. Smart open goes where the page already is, else stays in the plugin it is in, else opens a tab.
@@ -73,7 +73,7 @@ function moveTab(state: TabsState, plan: Plan, tab: Tab, mode: 'push' | 'replace
     face,
     history: arrived.history,
     pageState: arrived.pageState,
-    flags: flagsOf({ ...tab.flags, preview: false, unsaved: false }),
+    flags: movedFlags(plan.ctx, tab, plan.resolved),
     reveal: undefined,
   });
   const next = applyKeepAlive(withTab(state, moved));
@@ -87,7 +87,7 @@ function navigateTab(state: TabsState, plan: Plan, tab: Tab, mode: 'push' | 'rep
     return done(next, tab.id, 'activated', next.active === tab.id);
   }
 
-  if (tab.flags.unsaved && !plan.confirmed) {
+  if (losesDraft(plan.ctx, tab, plan.resolved) && !plan.confirmed) {
     return { state, result: { status: 'confirm', action: 'navigate', tabs: [tab.id] } };
   }
 
@@ -113,7 +113,7 @@ function openExisting(state: TabsState, plan: Plan, tab: Tab): Step<OpenResult> 
 
   const background = plan.how === 'background';
   const moves = plan.resolved.route.kind === undefined && tab.location.route.kind === undefined && routeSays(plan.resolved.route, tab.location.route);
-  if (moves && tab.flags.unsaved && !plan.confirmed) {
+  if (moves && losesDraft(plan.ctx, tab, plan.resolved) && !plan.confirmed) {
     return background ? done(state, tab.id, 'activated', false) : { state: show(state, tab.id), result: { status: 'confirm', action: 'navigate', tabs: [tab.id] } };
   }
 
@@ -251,7 +251,7 @@ export function navigate(state: TabsState, ctx: Context, id: TabId, destination:
     return { state: show(state, elsewhere.id), result: { status: 'done', id: elsewhere.id } };
   }
 
-  if (tab.flags.unsaved && options.confirmed !== true) {
+  if (losesDraft(ctx, tab, resolution.resolved) && options.confirmed !== true) {
     return { state, result: { status: 'confirm', action: 'navigate', tabs: [id] } };
   }
 

@@ -1,8 +1,8 @@
-import { historyOf } from './state';
+import { flagsOf, historyOf } from './state';
 import { normaliseTabRoute, sameRoute } from './route';
 import { isObject, isPlainObject } from './json';
 import type { Plugins } from './plugins';
-import { LIMITS, type Availability, type Face, type History, type Json, type Preferences, type TabDestination, type TabRoute, type TabId } from './types';
+import { LIMITS, type Availability, type Face, type History, type Json, type Preferences, type TabDestination, type TabRoute, type TabId, type Location, type Tab } from './types';
 
 // What every operation needs besides the state, and how a destination becomes a route, a face and a key.
 
@@ -10,9 +10,17 @@ export type Context = {
   readonly plugins: Plugins;
   readonly newId: () => TabId;
   readonly preferences: () => Preferences;
+  /** Whether the page that is drawn at `from` is the one that is drawn at `to`, and so keeps what is typed in it. Without it no move keeps a page. */
+  readonly keepsPage?: ((from: Location, to: Resolved) => boolean) | undefined;
 };
 
 export type Resolved = { readonly route: TabRoute; readonly face: Face; readonly key: string };
+
+/** Whether moving the tab's page to `to` asks first (ch16 S27): for what the page says of itself always, for the typed text of its forms where the page goes. */
+export const losesDraft = (ctx: Context, tab: Tab, to: Resolved): boolean => tab.flags.reported || (tab.flags.holding && ctx.keepsPage?.(tab.location, to) !== true);
+
+/** The flags of a tab that moved to `to`: the page starts clean, but for the text of its forms where the page stays. */
+export const movedFlags = (ctx: Context, tab: Tab, to: Resolved) => flagsOf({ ...tab.flags, preview: false, reported: false, holding: tab.flags.holding && ctx.keepsPage?.(tab.location, to) === true });
 
 export type Resolution =
   | { readonly ok: true; readonly resolved: Resolved; readonly availability: Availability }

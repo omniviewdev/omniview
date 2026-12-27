@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, onTestFinished, vi, type Mock } from 'vitest';
-import { draftHold, holdDraft, lastingTabDraft } from '../../shell/core/drafts';
+import { draftHold, holdDraft, lastingTabDraft, wasAgreed } from '../../shell/core/drafts';
 import { createPanelStore } from '../../shell/core/panel';
 import { boot, cloudPage, hostPage, type Harness } from '../../shell/core/tabs/testing';
 import { checkInvariants, STATE_VERSION as TABS_VERSION, type TabReceiver, type TabsStore } from '../../shell/core/tabs';
@@ -238,11 +238,31 @@ describe('how: window in a native window', () => {
       peer();
     });
     await settled();
-    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [expect.objectContaining({ id: tab }), { id: 'held:peer', title: 'New label', plugin: 'peer' }]);
+    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [expect.objectContaining({ id: tab }), { id: 'held:peer', title: 'New label', plugin: 'peer', owner: 'cloud' }]);
 
     h.store.setUnsaved(tab, false);
     await settled();
-    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [{ id: 'held:own', title: 'New bucket', plugin: 'cloud' }, { id: 'held:peer', title: 'New label', plugin: 'peer' }]);
+    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [{ id: 'held:own', title: 'New bucket', plugin: 'cloud' }, { id: 'held:peer', title: 'New label', plugin: 'peer', owner: 'cloud' }]);
+  });
+
+  it('lists a tab for what its page says, a form in it by its own title and the plugin of its page beside, and moves no tab that holds one', async () => {
+    const { h, service, tabs } = world('window-2');
+    const tab = h.open(cloudPage('buckets'), { how: 'new' });
+    const form = holdDraft('form', 'New label', 'peer', tab);
+    onTestFinished(form);
+    h.store.setHolding(tab, true);
+    await settled();
+    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [{ id: 'held:form', title: 'New label', plugin: 'peer', owner: 'cloud' }]);
+    expect(service.save).toHaveBeenLastCalledWith('window-2', 'unsaved', JSON.stringify([h.store.getSnapshot().tabs[tab].location.route]));
+    expect(tabs.windows?.moveToNew(tab)).toMatchObject({ status: 'refused' });
+    expect(h.ids()).toContain(tab);
+  });
+
+  it('takes the host\'s word of what a person agreed to lose, for this window alone', async () => {
+    const { events } = world('window-2');
+    await events.emit('windows/drafts/agreed', { ids: ['window-2/own-41', 'window-3/own-42'] });
+    await settled();
+    expect([wasAgreed('own-41'), wasAgreed('own-42')]).toEqual([true, false]);
   });
 
   it('names no plugin for a tab whose draft outlives its plugin, so that a restart of the plugin does not ask about it', async () => {

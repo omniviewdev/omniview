@@ -55,8 +55,12 @@ export function patch(state: TabsState, changes: Partial<TabsState>): TabsState 
 
 export const NO_ATTENTION: Attention = false;
 
-export const flagsOf = (flags: Partial<Flags> = {}): Flags =>
-  Object.freeze({ pinned: flags.pinned === true, preview: flags.preview === true && flags.pinned !== true, unsaved: flags.unsaved === true, attention: flags.attention ?? NO_ATTENTION });
+/** `unsaved` follows from `reported` and `holding`: what is passed as it is not read. */
+export const flagsOf = (flags: Partial<Flags> = {}): Flags => {
+  const reported = flags.reported === true;
+  const holding = flags.holding === true;
+  return Object.freeze({ pinned: flags.pinned === true, preview: flags.preview === true && flags.pinned !== true, unsaved: reported || holding, reported, holding, attention: flags.attention ?? NO_ATTENTION });
+};
 
 /**
  * A history of these routes, with what the page of each kept when it was left (`History.states`). The states are taken only when there is one for every entry and one of them is something: a history that

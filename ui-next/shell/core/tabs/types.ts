@@ -230,8 +230,12 @@ export type Flags = {
   readonly pinned: boolean;
   /** Muted, and replaced by the next preview open (ch16 S24). At most one in the strip. */
   readonly preview: boolean;
-  /** The page holds a draft that closing or leaving would discard (ch16 S27). */
+  /** The page holds a draft that closing or leaving would discard (ch16 S27): it says so itself (`reported`), or a form in it holds typed text (`holding`). */
   readonly unsaved: boolean;
+  /** What `setUnsaved` said of the page. */
+  readonly reported: boolean;
+  /** What `setHolding` said of the forms in the page. Their text stays where the page does, so a move within the page asks nothing of them (`TabsStoreOptions.keepsPage`). */
+  readonly holding: boolean;
   /** An operation started here ended badly while the tab was not on screen (ch16 S22). Cleared when the tab is shown. */
   readonly attention: Attention;
 };

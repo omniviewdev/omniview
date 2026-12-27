@@ -1,5 +1,5 @@
 import { createContext, useContext, useInsertionEffect, useState } from 'react';
-import { draftId, holdDraft } from './core/drafts';
+import { draftId, holdDraft, keyOf } from './core/drafts';
 
 /** Told of each draft that is held under it, and answers what to call at its end: a page that holds one is kept when another is shown (Settings, `view/Body.tsx`). */
 export const DraftScope = createContext<(() => () => void) | undefined>(undefined);
@@ -9,9 +9,9 @@ export const DraftTab = createContext<string | undefined>(undefined);
 
 /**
  * Holds what a dialog or a form has unsaved while there is a `title` for it (`core/drafts.ts`). `plugin`: the plugin whose end drops it, none for the host's own. An insertion effect: a page or a
- * window that is hidden (`Activity`) releases its other effects and keeps its draft, so only what really goes away lets go of it.
+ * window that is hidden (`Activity`) releases its other effects and keeps its draft, so only what really goes away lets go of it. Answers the id that the host is told the draft under.
  */
-export function useHeldDraft(title: string | undefined, plugin?: string): void {
+export function useHeldDraft(title: string | undefined, plugin?: string): string {
   const [id] = useState(draftId);
   const scope = useContext(DraftScope);
   const tab = useContext(DraftTab);
@@ -27,4 +27,5 @@ export function useHeldDraft(title: string | undefined, plugin?: string): void {
       leave?.();
     };
   }, [id, title, plugin, tab, scope]);
+  return keyOf(id);
 }

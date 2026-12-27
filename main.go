@@ -2170,7 +2170,7 @@ func main() {
 	draftsOf := func(tabs []window.UnsavedTab) []actions.Draft {
 		drafts := make([]actions.Draft, len(tabs))
 		for i, tab := range tabs {
-			drafts[i] = actions.Draft{Key: tab.ID, Title: tab.Title, Plugin: tab.Plugin}
+			drafts[i] = actions.Draft{Key: tab.ID, Title: tab.Title, Plugin: tab.Plugin, Owner: tab.Owner}
 		}
 		return drafts
 	}
@@ -2178,6 +2178,14 @@ func main() {
 		return endings.ConfirmDiscard(app.Context(), name, func() []actions.Draft { return draftsOf(held()) })
 	})
 	endings.Unsaved = func() []actions.Draft { return draftsOf(unsaved()) }
+	// A window that loses what a person agreed to lose does not tell them of it again.
+	endings.Agreed = func(drafts []actions.Draft) {
+		ids := make([]string, len(drafts))
+		for i, draft := range drafts {
+			ids[i] = draft.Key
+		}
+		window.DraftsAgreed(windowService, ids)
+	}
 	// An automatic update waits for the drafts of its plugin's pages.
 	window.WatchUnsaved(windowService, endings.UnsavedChanged)
 	endings.Warn = func(message string) {

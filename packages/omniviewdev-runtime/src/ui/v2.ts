@@ -25,7 +25,9 @@ import { noTelemetry, type PluginTelemetry } from './pluginTelemetry';
 
 /**
  * Says that the calling component holds text a person typed and has not sent: in a view, a tab, a panel, a sheet, a dialog or a page of the plugin. While `unsaved` is true, an automatic update of the plugin waits, and a person's Update, Reload, Disable or
- * Uninstall of it asks first and names the form by `title`, as does a close of its window. It holds nothing once `unsaved` is false (the form was sent or emptied) or the component is gone, also after it threw; a form that closes and stays mounted passes false.
+ * Uninstall of it asks first and names the form by `title`, as does a close of its window. In a tab, the tab is marked as unsaved: closing it, leaving its page, reloading it and moving it to another window ask, and its page is kept; a step within the page
+ * (`setParams`, Back and Forward between its own entries) keeps the text and asks nothing. It holds nothing once `unsaved` is false (the form was sent or emptied) or the component is gone, also after it threw; a form that closes and stays mounted passes false,
+ * and so does one that opens another page once it is sent, before it does.
  * Pass true only for input worth that question: not for an empty form, nor for one as it opened. A page that reports `unsaved` itself needs no call for the same text. The host's loader replaces the function in the entry it serves, so the plugin is the host's
  * to say; anywhere else it does nothing. A plugin linked for development is not waited for: when a save of its source loads it again, the window says that typed text was lost.
  * A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the name, so a plugin tests for it.
