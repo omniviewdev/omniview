@@ -186,3 +186,16 @@ func BenchmarkLeftOpenLook(b *testing.B) {
 		})
 	}
 }
+
+// A list that was opened soon after the run and follows its source confirms what it holds for as long as it follows.
+func TestAFollowedListThatBeganSoonAfterTheRunStillCloses(t *testing.T) {
+	rig := newLeftOpenRig(t)
+	rig.upsert(false, "uid-pod")
+	rig.suspend()
+	rig.session.opened = time.Now().Add(2 * time.Minute)
+	rig.session.confirmed.Store(rig.session.opened.UnixNano())
+	rig.ctrl.sources.now = func() time.Time { return time.Now().Add(3 * time.Minute) }
+	require.Equal(t, []string{"not_read"}, rig.states(), "soon after the run")
+	rig.ctrl.sources.now = func() time.Time { return time.Now().Add(8 * time.Hour) }
+	require.Empty(t, rig.states())
+}

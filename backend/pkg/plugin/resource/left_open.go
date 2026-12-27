@@ -135,7 +135,11 @@ func (s *sourceSession) sightLocked(watch leftopen.Watch, only map[string]*sourc
 
 func (s *sourceSession) sighting(watch leftopen.Watch) leftopen.Sighting {
 	var seen leftopen.Sighting
-	seen.Began = s.opened
+	// A source that is followed would have told of a change.
+	seen.AsOf = s.confirmedAt()
+	if s.mode == resourcev2.SourceModeSnapshotAndUpdates && s.status.State == sourceStateFollowing {
+		seen.AsOf = s.coordinator.now()
+	}
 	seen.ID, seen.Source = watch.ID, s.generation+"/"+strconv.FormatInt(s.opened.UnixNano(), 36)
 	seen.Newer = !watch.Since.IsZero() && s.opened.After(watch.Since) && s.confirmed.Load() >= s.opened.UnixNano()
 	return seen

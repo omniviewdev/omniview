@@ -9,9 +9,10 @@
 //
 // Until a held record has shown the state, only a record newer than the run (read after it, with another revision than the
 // one held before it) that offers the opening action again closes the entry: a state still on its way looks like one that is
-// over, and a read begun after a run can still hold what was there before it. Where nothing held before the run is known, such
-// a record closes only when its read began cacheDoubt after the run or in a later start of the host. An action that declares
-// no conditions of its own, as a drain does, closes on a newer record that does not offer the opposite, with a new revision
+// over, and a read begun after a run can still hold what was there before it. Where nothing held before the run is known, a
+// read that did not show the state itself closes only with a record confirmed cacheDoubt or more after the state was last
+// known to hold (the end of the run, or a record that showed it), or in a later start of the host. An action that declares no
+// conditions of its own, as a drain does, closes on a newer record that does not offer the opposite, with a new revision
 // where one is known. A run opens nothing only where a session that follows its source held the state before it was sent and
 // no session held that it was absent: that state is somebody else's doing.
 package leftopen
@@ -40,7 +41,8 @@ const (
 	maxEntries = 500
 	// verdictGrain is how old the time of the last proof may get before it is written again.
 	verdictGrain = time.Minute
-	// cacheDoubt is how long after a run a cache of a plugin can still answer with what was there before it.
+	// cacheDoubt is how long after the state was last known to hold a cache of a plugin can still answer with what was there
+	// before the run.
 	cacheDoubt = 10 * time.Minute
 	// maxBefore bounds the revisions from before a run that are kept: the newest are the ones that a cache still holds.
 	maxBefore = 16
@@ -108,8 +110,9 @@ type Sighting struct {
 	Representation string
 	// Follows says that the session follows its source: what it holds is not from a list of some time ago.
 	Follows bool
-	// Began is when the read of the session began.
-	Began time.Time
+	// AsOf is when the record was last confirmed: now for a session that follows its source, else when it read its snapshot
+	// to the end.
+	AsOf  time.Time
 	Newer bool
 	// Gone says that the object of Reference was removed or replaced. Absent says that a whole listing does not have the address.
 	Gone, Absent bool
@@ -820,17 +823,23 @@ func judge(e *entry, seen *Sighting) (bool, bool) {
 	if err != nil {
 		return false, false
 	}
+	// Where nothing from before the run is known, a cache from around the last time the state was known to hold is in doubt.
+	// A cache of an earlier start of the host is gone.
+	held := e.Since
+	if e.Verdict.After(held) {
+		held = e.Verdict
+	}
+	doubt := !e.Dated && (!e.loaded || len(e.openIn) != 0) && seen.AsOf.Sub(held) < cacheDoubt
 	switch Judge(e.Rule.When, body, seen.Coverage, "") {
 	case Offered:
 		return true, false
 	case NotOffered:
 		if !e.Verdict.IsZero() {
-			return false, later
+			return false, e.openIn[seen.Source] || seen.Newer && !doubt
 		}
 		// Not shown yet: it may be on its way. It is over when the action that opened it is offered again. One without
 		// conditions cannot say so: a revision that is new tells that the record is not one from before.
-		// Where nothing from before the run is known, a cache from around the run is in doubt, and only that.
-		if !e.Dated && !e.loaded && seen.Began.Sub(e.Since) < cacheDoubt {
+		if doubt {
 			return false, false
 		}
 		if e.Opening == nil {
