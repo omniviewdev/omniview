@@ -204,7 +204,7 @@ describe('delegated MenuHost', () => {
     expect(disabled.getAttribute('data-ov-tip')).toBe('Requires a connection');
     expect(disabled.getAttribute('aria-description')).toBe('Requires a connection');
     fireEvent.pointerMove(disabled, { pointerType: 'mouse' });
-    expect(document.activeElement).toBe(item('Inspect'));
+    expect(document.activeElement).toBe(disabled);
     fireEvent.click(disabled);
     key('Home');
     key('u');
@@ -804,6 +804,25 @@ describe('delegated MenuHost', () => {
     fireEvent.pointerMove(item('Copy'), { pointerType: 'mouse' });
     expect(document.activeElement).toBe(item('Copy'));
     expect(screen.getAllByRole('menu')).toHaveLength(1);
+  });
+
+  it('takes the highlight off a row when the pointer rests on a dimmed one, so that Enter does nothing', () => {
+    const destroy = vi.fn();
+    render(<MenuHost menus={{ actions: [{ ...action('drain', 'Drain'), disabled: 'Already drained' }, action('delete', 'Delete', destroy)] }}><button {...menuTrigger('actions')}>Actions</button></MenuHost>);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Actions' }), { key: 'ArrowDown' });
+    fireEvent.pointerMove(item('Delete'), { pointerType: 'mouse' });
+    fireEvent.pointerMove(item('Drain'), { pointerType: 'mouse' });
+    expect(document.activeElement).toBe(item('Drain'));
+    key('Enter');
+    expect(destroy).not.toHaveBeenCalled();
+    expect(panel()).not.toBeNull();
+  });
+
+  it('asks for the tips of its rows beside it, on the side with the room', () => {
+    metrics();
+    render(<MenuHost menus={{ actions: [action('inspect', 'Inspect')] }}><button {...menuTrigger('actions')}>Actions</button></MenuHost>);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Actions' }), { key: 'ArrowDown' });
+    expect(panel().getAttribute('data-ov-tip-side')).toBe('right');
   });
 
   it.each(['left', 'right'])('protects diagonal travel %s but releases on reversal within the same row', (side) => {

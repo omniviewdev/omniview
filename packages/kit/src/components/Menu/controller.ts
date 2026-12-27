@@ -870,16 +870,9 @@ export function createMenuController(rootId: string): MenuController {
     clearHover();
     hover = { level, row, x, y };
     if (!crossing) {
-      if (row.disabled) {
-        if (otherBranch) {
-          closeBranch(open, child);
-        }
-
-        return;
-      }
-
+      // A dimmed row takes the highlight too: left on the row before it, Enter would choose what the pointer is no longer on. It also closes another row's submenu.
       focusRow(open, level, row.index, false);
-      if (row.submenu === undefined || (child !== undefined && !otherBranch)) {
+      if (row.disabled || row.submenu === undefined || (child !== undefined && !otherBranch)) {
         return;
       }
     }
@@ -903,15 +896,7 @@ export function createMenuController(rootId: string): MenuController {
 
       hover = { level: latest, row: target, x: pointer?.x ?? x, y: pointer?.y ?? y };
       const branch = open.view.levels[latest.depth + 1];
-      if (target.disabled) {
-        if (branch !== undefined) {
-          closeBranch(open, branch);
-        }
-
-        return;
-      }
-
-      if (branch?.position.kind === 'branch' && branch.position.row !== button) {
+      if (target.disabled || (branch?.position.kind === 'branch' && branch.position.row !== button)) {
         focusRow(open, latest, target.index, false);
       }
 
