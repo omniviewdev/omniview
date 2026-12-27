@@ -102,10 +102,10 @@ func TestEveryKey(t *testing.T) {
 
 func TestRefusedQueries(t *testing.T) {
 	for text, want := range map[string]string{
-		"caused-by:secret": "there is no search key caused-by; text with a colon needs quotes", "group:secret": "there is no search key group; text with a colon needs quotes",
+		"caused-by:": "caused-by takes a value", "group:secret": "there is no search key group; text with a colon needs quotes",
 		"has:secret": "there is no search key has; text with a colon needs quotes", "causes:secret": "there is no search key causes; text with a colon needs quotes",
 		"ns:secret": "there is no search key ns; text with a colon needs quotes", "scope.:secret": "there is no search key scope.; text with a colon needs quotes",
-		"is:secret":       "is takes open, suppressed, resolving, snoozed, stale, unknown or flapping",
+		"is:secret":       "is takes open, suppressed, resolving, snoozed, stale, unknown, flapping, root or symptom",
 		"severity:secret": "severity takes trace, debug, info, warning, error or fatal, after >=, >, <=, < or nothing",
 		"severity:>":      "severity takes trace, debug, info, warning, error or fatal, after >=, >, <=, < or nothing",
 		"count:secret":    "count takes a number, after >=, >, <=, < or nothing",

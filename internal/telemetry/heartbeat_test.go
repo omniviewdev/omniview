@@ -480,3 +480,22 @@ func TestHeartbeatWithTheRealTicker(t *testing.T) {
 	hb.Close()
 	assert.False(t, hb.Running())
 }
+
+// A page whose process ended is not one that hangs: nothing is counted until a page answers again.
+func TestAPageThatIsGoneIsNotCalledUnresponsive(t *testing.T) {
+	h := newHeartbeatHarness(t)
+	h.running(t)
+	h.ping(t)
+
+	h.hb.PageGone()
+	for range HeartbeatMissLimit * 2 {
+		h.ping(t)
+	}
+	assert.Zero(t, h.unresponsive.Load())
+
+	h.hb.Pong(h.ping(t).Seq, true)
+	for range HeartbeatMissLimit + 1 {
+		h.ping(t)
+	}
+	assert.EqualValues(t, 1, h.unresponsive.Load(), "the page that is there again is watched again")
+}

@@ -2526,13 +2526,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 57,
+      "revision": 58,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:929e7d3787041a531d1d023a5f3e3248dec2571aaa7c4736a1b90cbc12c2461f",
+      "digest": "sha256:01f1a4e95d3fe651f321c0a011e8f8e2546c2f78ae6b4f7af872d1ae8cfbd837",
       "items": [
         {
           "key": "export:AccessChip",
@@ -4467,6 +4467,10 @@
           "since": 0
         },
         {
+          "key": "export:MissingValueState",
+          "since": 58
+        },
+        {
           "key": "export:NavList",
           "since": 0
         },
@@ -4737,6 +4741,14 @@
         {
           "key": "export:PendingSource",
           "since": 0
+        },
+        {
+          "key": "export:PendingValue",
+          "since": 58
+        },
+        {
+          "key": "export:PendingValueProps",
+          "since": 58
         },
         {
           "key": "export:PendingVisibleOptions",

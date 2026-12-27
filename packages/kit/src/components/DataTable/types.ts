@@ -1,6 +1,8 @@
 import type { MouseEvent, ReactNode } from 'react';
 import type { DataAttributes } from '../../shared/dataAttributes';
+import type { FacetVisual } from '../FacetLabel';
 import type { IconName } from '../Icon';
+import type { StatusIndicator } from '../Status/roles';
 import type { TextRun } from '../TableFit/sample';
 
 export type { TextRun } from '../TableFit/sample';
@@ -68,6 +70,13 @@ export type DataTableColumn<TRow> = {
    * Keep the element the same while nothing about it changes, as the list of columns is.
    */
   readonly head?: ReactNode;
+  /**
+   * Whose the column is, where it is another's than the page's: that owner's mark before the word of the header, in a box of 16 px from the start, so that an image that arrives or fails moves nothing. A `fixed` column with a
+   * mark is as wide as the wider of its `width` and its header, which is measured before the table is first painted. Decoration: `note` says the name.
+   */
+  readonly mark?: Exclude<FacetVisual, StatusIndicator> | undefined;
+  /** What the header does not say of the column (whose it is): the tip of the header cell is the word and this, and so is its name for assistive technology ("Pool, from Acme"). */
+  readonly note?: string | undefined;
   readonly fit: DataTableFit;
   /** The person cannot hide this column. The identity column (the first with `fit: 'id'`) and the trailing commands column are required without saying so. */
   readonly required?: boolean | undefined;
@@ -255,4 +264,10 @@ export type DataTableProps<TRow> = {
    * line. Groups are read in the order the rows are given: a table that is sorted has none, and the rule is not drawn.
    */
   readonly groupStart?: ((row: TRow) => boolean) | undefined;
+  /**
+   * Told the keys (`getRowKey`) of the rows that are mounted, in the order they are drawn: after the first commit that draws rows, and after each commit that draws other rows or the same ones in another order. A commit that leaves
+   * them as they are (a patch of a row, a selection, a width, a scroll inside the window already mounted) says nothing. The rows mounted are those in view and a few on each side. What reads a value for the rows on screen asks by these.
+   * Keep one function: it is told of changes, not of itself.
+   */
+  readonly onDrawnRows?: ((keys: readonly string[]) => void) | undefined;
 } & DataAttributes;

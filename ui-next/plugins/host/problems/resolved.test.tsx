@@ -183,7 +183,7 @@ describe('what resolved, when there is more than a page', () => {
     list.toggle('resolved');
     expect(list.getSnapshot().listed.map((one) => one.label).slice(1, 5)).toEqual(['Label a', 'Label b', 'Newest 2 of 2,000', 'staging']);
     expect(list.getSnapshot().listed[0]?.line?.text).toMatch(/^2,000 /);
-    expect(list.getSnapshot().gaps[0]?.summary).toBe('Not read since 14:02');
+    expect(list.getSnapshot().gaps[0]?.summary).toBe('Not seen since 14:02');
     expect(asked).toHaveBeenCalledOnce();
     stop();
   });
@@ -250,23 +250,59 @@ describe('what resolved, on Home', () => {
   });
 });
 
+describe('what was not read, with nothing resolved', () => {
+  it('says a gap alone in one line, without a heading: since when it lasts, or from when to when', async () => {
+    const { service, host } = world();
+    service.resolves({ rows: [], total: 0, gaps: [
+      { plugin: 'alpha', connection: 'c-1', gaps: [{ from: at(14, 2), why: 'not connected' }] },
+      { plugin: 'alpha', connection: 'c-2', gaps: [{ from: at(16, 20), to: at(16, 50), why: 'asleep' }] },
+    ] });
+    const list = createResolved(host);
+    const stop = list.subscribe(() => undefined);
+    await vi.waitFor(() => {
+      expect(list.getSnapshot().listed.map((one) => one.line?.text)).toEqual(['Not seen since 14:02', 'Not seen 16:20 \u2013 16:50']);
+    });
+    stop();
+  });
+
+  it('draws no heading over nothing', async () => {
+    const { service, host, open } = world();
+    service.resolves({ rows: [], total: 0, gaps });
+    const list = createResolved(host);
+    const stop = list.subscribe(() => undefined);
+    render(
+      <MenuHost>
+        <ProblemsTool problems={host} open={open} />
+      </MenuHost>,
+    );
+    await vi.waitFor(() => {
+      expect(list.getSnapshot().gaps).toHaveLength(1);
+    });
+    expect(list.getSnapshot().listed.map((one) => one.label)).toEqual(['staging']);
+    expect(screen.queryByText('Resolved')).toBeNull();
+    service.resolves({ rows: [resolved('a')], gaps });
+    expect(await screen.findByRole('button', { name: /^Resolved/ })).toBeDefined();
+    stop();
+  });
+});
+
 describe('what was not read, of many connections', () => {
   const many = Array.from({ length: 17 }, (_, i) => ({ plugin: 'alpha', connection: `n-${String(i)}`, gaps: [{ from: at(14, 2), why: 'not connected' }] }));
 
   it('lists five lines, and one that opens the rest', async () => {
     const { service, host } = world();
-    service.resolves({ rows: [], total: 0, gaps: many });
+    service.resolves({ rows: [resolved('a')], gaps: many });
     const list = createResolved(host);
     const stop = list.subscribe(() => undefined);
     await vi.waitFor(() => {
       expect(list.getSnapshot().gaps).toHaveLength(17);
     });
     list.toggle('resolved');
-    expect(list.getSnapshot().listed).toHaveLength(1 + 5 + 1);
+    expect(list.getSnapshot().listed).toHaveLength(1 + 1 + 5 + 1);
     const more = list.getSnapshot().listed.at(-1)!;
     expect(more.label).toBe('and 12 more');
     list.toggle(more.key);
-    expect(list.getSnapshot().listed).toHaveLength(1 + 17 + 1);
+    expect(list.getSnapshot().listed).toHaveLength(1 + 1 + 17 + 1);
     stop();
   });
 
@@ -274,14 +310,14 @@ describe('what was not read, of many connections', () => {
     const user = userEvent.setup();
     const { service, host, open } = world();
     const ended = many.map((one, i) => (i === 16 ? one : { ...one, gaps: [{ from: at(14, 2), to: at(14, 3), why: 'not connected' }] }));
-    service.resolves({ rows: [], total: 0, gaps: ended });
+    service.resolves({ rows: [resolved('a')], gaps: ended });
     render(
       <MenuHost>
         <ProblemsTool problems={host} open={open} />
       </MenuHost>,
     );
     await user.click(await screen.findByRole('button', { name: /^Resolved/ }));
-    expect(screen.getByText('n-16').closest('tr')?.textContent).toContain('Not read since 14:02');
+    expect(screen.getByText('n-16').closest('tr')?.textContent).toContain('Not seen since 14:02');
     expect(screen.getAllByText(/^n-\d+$/)[0]?.textContent).toMatch(/^n-16/);
     const more = screen.getByRole('button', { name: /and 12 more/ });
     more.focus();

@@ -252,4 +252,22 @@
     gap: var(--ov-spacing-4);
     block-size: var(--ov-lh-16);
   }
+
+  .kept {
+    display: flex;
+    gap: var(--ov-spacing-12);
+    padding-inline: var(--ov-spacing-12);
+    color: var(--ov-fg-muted);
+  }
+
+  .split[hidden] {
+    display: none;
+  }
+
+  .left {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-block-size: 0;
+  }
 }

@@ -1,6 +1,7 @@
 package sources_test
 
 import (
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devtools"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/problems"
+	"github.com/omniviewdev/omniview/backend/pkg/problems/sources"
 )
 
 // cooled waits until whatever cools down has left.
@@ -175,4 +177,93 @@ func TestOneConnectionThatComesBackResolvesNoOtherThatIsStillOnItsWay(t *testing
 		require.Len(t, entries, 1)
 		assert.Equal(t, "c2", entries[0].Record.Subject.Connection)
 	})
+}
+
+// What a person left off is no line. What was lost against their will is one, until a row says it itself.
+func TestOnlyALostConnectionHasALine(t *testing.T) {
+	held := func(state string) resource.ConnectionState {
+		one := connection("c1", state)
+		one.Held = true
+		return one
+	}
+	for name, test := range map[string]struct {
+		then  []resource.ConnectionState
+		lines int
+	}{
+		"dropped":                       {[]resource.ConnectionState{connection("c1", "DISCONNECTED")}, 1},
+		"disconnected by a person":      {[]resource.ConnectionState{held("DISCONNECTED")}, 0},
+		"dropped then disconnected":     {[]resource.ConnectionState{connection("c1", "DISCONNECTED"), held("DISCONNECTED")}, 0},
+		"dropped with a row of its own": {[]resource.ConnectionState{connection("c1", "FAILED")}, 0},
+		"left, back and dropped":        {[]resource.ConnectionState{held("DISCONNECTED"), connection("c1", "CONNECTED"), connection("c1", "DISCONNECTED")}, 1},
+		// A Disconnect within a minute of coming back does not take the ended loss with it.
+		"lost, back and disconnected": {[]resource.ConnectionState{connection("c1", "DISCONNECTED"), connection("c1", "CONNECTED"), held("DISCONNECTED"), held("DISCONNECTED")}, 1},
+		// Connect, and a start that ends with no row: lost, not left off. While it runs nothing is said yet.
+		"disconnected, then a start that comes to nothing": {[]resource.ConnectionState{held("DISCONNECTED"), connection("c1", "PENDING"), connection("c1", "DISCONNECTED")}, 1},
+		"disconnected, then a start that runs":             {[]resource.ConnectionState{held("DISCONNECTED"), connection("c1", "PENDING")}, 0},
+		"never started":                                    {nil, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := list(t)
+				first := connection("c1", "CONNECTED")
+				if test.then == nil {
+					first = connection("c1", "DISCONNECTED")
+				}
+				host := hostOf(map[string][]resource.ConnectionState{"p": {first}})
+				source := connections(t, r, host, nil)
+				for _, next := range test.then {
+					time.Sleep(time.Second)
+					host.set(func() { host.value["p"] = []resource.ConnectionState{next} })
+					source.Changed()
+					settle()
+				}
+				assert.Len(t, r.Lines(time.Time{}), test.lines)
+				assert.Equal(t, test.lines > 0, r.HasGaps(time.Time{}))
+			})
+		})
+	}
+}
+
+// A plugin that the person turned off is as a disconnect of its connections, also one that had crashed before; one that
+// stopped by itself is a loss.
+func TestTheConnectionsOfAPluginThatWasTurnedOffAreNoLoss(t *testing.T) {
+	for name, test := range map[string]struct {
+		before, after bool
+		lines         int
+	}{
+		"turned off while it runs": {before: true, after: true, lines: 0},
+		"stopped by itself":        {before: false, after: false, lines: 1},
+		"crashed, then turned off": {before: false, after: true, lines: 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := list(t)
+				host := hostOf(map[string][]resource.ConnectionState{"p": {connection("c1", "CONNECTED")}})
+				var off atomic.Bool
+				source := sources.NewConnections(sources.ConnectionsConfig{
+					Registry: r, Listed: host.listed, States: host.read, PluginName: func(id string) string { return id }, Read: nil,
+					TurnedOff: func(string) (bool, bool) { return off.Load(), false },
+				})
+				t.Cleanup(source.Close)
+				settle()
+				off.Store(test.before)
+				host.set(func() { delete(host.value, "p") })
+				source.Changed()
+				settle()
+				off.Store(test.after)
+				source.Changed()
+				settle()
+				assert.Len(t, r.Lines(time.Time{}), test.lines)
+				// Turned on again it is not connected, and that is no loss of a plugin that the person had turned off.
+				if test.after {
+					off.Store(false)
+					time.Sleep(time.Minute)
+					host.set(func() { host.value["p"] = []resource.ConnectionState{connection("c1", "DISCONNECTED")} })
+					source.Changed()
+					settle()
+					assert.Empty(t, r.Lines(time.Time{}))
+				}
+			})
+		})
+	}
 }

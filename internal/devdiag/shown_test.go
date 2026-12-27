@@ -203,3 +203,9 @@ func FuzzRedactKeepsADocument(f *testing.F) {
 		require.Equal(t, out, RedactLines(out), "twice of %s", line)
 	})
 }
+
+// No pattern knows what a list or an object under the name of a credential holds: all of it is replaced.
+func TestAListOrAnObjectUnderASecretNameIsRedacted(t *testing.T) {
+	out := Redact(`{"token":["opaque1"],"secret":{"data":{"k":"opaque2"}},"pass\u0077ord":[ "opaque3" ],"secrets":[],"tokenizer":["kept"],"n":1}`)
+	require.JSONEq(t, `{"token":"[REDACTED]","secret":"[REDACTED]","password":"[REDACTED]","secrets":[],"tokenizer":["kept"],"n":1}`, out)
+}

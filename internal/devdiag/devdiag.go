@@ -80,6 +80,8 @@ var (
 	// A flag of a command that is named for a credential, with its value as the next word. What begins with a hyphen is another flag.
 	flagQuoted = regexp.MustCompile(`(?i)((?:^|[\s"'(\[=])--[a-z0-9_.-]*(?:` + textWords + `)[ \t]+")(?:[^"\\\n]|\\.)*`)
 	flagValue  = regexp.MustCompile(`(?i)((?:^|[\s"'(\[=])--[a-z0-9_.-]*(?:` + textWords + `)[ \t]+["']?)[^\s"',;<>-][^\s"',;]*`)
+	// A sentence that says whose it is before the colon: "Password for bob: …".
+	keyFor = regexp.MustCompile(`(?i)\b([a-z0-9_.-]*(?:` + textWords + `)\s+for(?:\s+[^\s:]{1,64}){1,2}:[ \t]+["']?)` + unquoted + `+`)
 	// The cookies of a header, each a name and a value. "setting a cookie: failed" is a sentence.
 	cookies = regexp.MustCompile(`(?i)(cookie["']?\s*:\s*["']?)[^\s=;,"']+=[^\s;,"']*(?:;\s*[^\s=;,"']+(?:=[^\s;,"']*)?)*`)
 	// An API server says what it refuses, in quotes: `spec.password: Invalid value: "…": too short`.
@@ -106,6 +108,7 @@ func Redact(text string) string {
 
 // redactAs is [Redact] of a text of which it is known whether the patterns can read it otherwise than a person does.
 func redactAs(text string, odd bool) string {
+	text = hideWithin(text)
 	if odd {
 		// Most lines that are read twice hold nothing that a pattern needs, in either reading.
 		if traitsOf(text) == 0 && traitsOf(shownText(text, false).out.String()) == 0 {

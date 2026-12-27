@@ -8,18 +8,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/bundle"
 )
 
-// Limits of a preview, so that a large item does not make the window heavy.
+// A preview holds all of an item: the person sends nothing that they cannot see. The window draws what is in view.
 const (
-	previewRows      = 500
-	previewTreeNodes = 1000
-	previewTextBytes = 64 << 10
-	previewCellBytes = 400
-
 	nanosPerSecond = 1e9
 	traceIDShort   = 8
 )
@@ -47,9 +41,6 @@ type PreviewFile struct {
 	Rows    [][]string `json:"rows"`
 	Tree    []TreeRow  `json:"tree"`
 	Text    string     `json:"text"`
-	// Total is the number of records in the file; when it is more than what is drawn, Truncated is set.
-	Total     int  `json:"total"`
-	Truncated bool `json:"truncated"`
 }
 
 // Preview is what an item holds.
@@ -57,10 +48,12 @@ type Preview struct {
 	Item  string        `json:"item"`
 	Note  string        `json:"note"`
 	Files []PreviewFile `json:"files"`
+	// NamesMayBeLeft: see [bundle.Bundle].
+	NamesMayBeLeft bool `json:"namesMayBeLeft"`
 }
 
 func previewOf(it *bundle.Item) Preview {
-	p := Preview{Item: string(it.ID), Note: it.Note, Files: []PreviewFile{}}
+	p := Preview{Item: string(it.ID), Note: it.Note, Files: []PreviewFile{}, NamesMayBeLeft: false}
 	for _, f := range it.Files {
 		p.Files = append(p.Files, previewFile(it.ID, f))
 	}
@@ -68,7 +61,7 @@ func previewOf(it *bundle.Item) Preview {
 }
 
 func previewFile(id bundle.ItemID, f bundle.File) PreviewFile {
-	pf := PreviewFile{Name: f.Name, Kind: "", Columns: []string{}, Rows: [][]string{}, Tree: []TreeRow{}, Text: "", Total: 0, Truncated: false}
+	pf := PreviewFile{Name: f.Name, Kind: "", Columns: []string{}, Rows: [][]string{}, Tree: []TreeRow{}, Text: ""}
 	switch {
 	case id == bundle.ItemLogs:
 		logTable(&pf, f.Data)
@@ -83,31 +76,16 @@ func previewFile(id bundle.ItemID, f bundle.File) PreviewFile {
 	case strings.HasSuffix(f.Name, ".jsonl"):
 		prettyLines(&pf, f.Data)
 	default:
-		pf.Kind = KindText
-		pf.Text, pf.Truncated = cut(string(f.Data), previewTextBytes)
-		pf.Total = 1
+		pf.Kind, pf.Text = KindText, strings.ToValidUTF8(string(f.Data), "?")
 	}
 	return pf
 }
 
-// cut shortens s to at most n bytes at a character boundary and says whether it did.
-func cut(s string, n int) (string, bool) {
-	if len(s) <= n {
-		return s, false
-	}
-	return clip(s, n), true
-}
-
-func cell(s string) string {
-	s, _ = cut(s, previewCellBytes)
-	return s
-}
-
 // lines calls fn with each non-empty line of data.
-func lines(data []byte, fn func(line []byte) bool) {
+func lines(data []byte, fn func(line []byte)) {
 	for _, l := range bytes.Split(data, []byte{'\n'}) {
-		if l = bytes.TrimSpace(l); len(l) > 0 && !fn(l) {
-			return
+		if l = bytes.TrimSpace(l); len(l) > 0 {
+			fn(l)
 		}
 	}
 }
@@ -121,20 +99,14 @@ func decode(line []byte, v any) bool {
 // logTable draws log records, which are JSON objects with a time, a level and a message.
 func logTable(pf *PreviewFile, data []byte) {
 	pf.Kind, pf.Columns = KindTable, []string{"Time", "Level", "Message", "Fields"}
-	lines(data, func(line []byte) bool {
-		pf.Total++
-		if len(pf.Rows) >= previewRows {
-			pf.Truncated = true
-			return true
-		}
+	lines(data, func(line []byte) {
 		var m map[string]any
 		if !decode(line, &m) {
-			pf.Rows = append(pf.Rows, []string{"", "", cell(string(line)), ""})
-			return true
+			pf.Rows = append(pf.Rows, []string{"", "", string(line), ""})
+			return
 		}
 		ts, level, msg := take(m, "ts", "time", "timestamp"), take(m, "level", "severity"), take(m, "msg", "message")
-		pf.Rows = append(pf.Rows, []string{logTime(ts), level, cell(msg), cell(fieldsText(m))})
-		return true
+		pf.Rows = append(pf.Rows, []string{logTime(ts), level, msg, fieldsText(m)})
 	})
 }
 
@@ -225,7 +197,7 @@ func nanoTime(v any) string {
 // eventTable draws the log records of the events item (OTLP/JSON).
 func eventTable(pf *PreviewFile, data []byte) {
 	pf.Kind, pf.Columns = KindTable, []string{"Time", "Severity", "Event", "Attributes"}
-	lines(data, func(line []byte) bool {
+	lines(data, func(line []byte) {
 		var req map[string]any
 		if decode(line, &req) {
 			for _, rl := range list(req, "resourceLogs") {
@@ -236,23 +208,17 @@ func eventTable(pf *PreviewFile, data []byte) {
 				}
 			}
 		}
-		return true
 	})
 }
 
 func addEventRow(pf *PreviewFile, r map[string]any) {
-	pf.Total++
-	if len(pf.Rows) >= previewRows {
-		pf.Truncated = true
-		return
-	}
 	attrs := otlpAttrs(list(r, "attributes"))
 	name := attrs["event.name"]
 	delete(attrs, "event.name")
 	if name == "" {
 		name = text(obj(r["body"])["stringValue"])
 	}
-	pf.Rows = append(pf.Rows, []string{nanoTime(r["timeUnixNano"]), text(r["severityText"]), cell(name), cell(attrsText(attrs))})
+	pf.Rows = append(pf.Rows, []string{nanoTime(r["timeUnixNano"]), text(r["severityText"]), name, attrsText(attrs)})
 }
 
 func attrsText(a map[string]string) string {
@@ -279,18 +245,13 @@ func traceTree(pf *PreviewFile, data []byte) {
 	pf.Kind = KindTree
 	byTrace := map[string][]*spanNode{}
 	var order []string
-	lines(data, func(line []byte) bool {
+	lines(data, func(line []byte) {
 		var req map[string]any
 		if decode(line, &req) {
-			order = collectSpans(byTrace, order, req, &pf.Total)
+			order = collectSpans(byTrace, order, req)
 		}
-		return true
 	})
 	for _, trace := range order {
-		if len(pf.Tree) >= previewTreeNodes {
-			pf.Truncated = true
-			break
-		}
 		short := trace
 		if len(short) > traceIDShort {
 			short = short[:traceIDShort]
@@ -303,7 +264,7 @@ func traceTree(pf *PreviewFile, data []byte) {
 }
 
 // collectSpans adds the spans of one OTLP/JSON request to byTrace and returns the trace ids in the order they were first seen.
-func collectSpans(byTrace map[string][]*spanNode, order []string, req map[string]any, total *int) []string {
+func collectSpans(byTrace map[string][]*spanNode, order []string, req map[string]any) []string {
 	for _, rs := range list(req, "resourceSpans") {
 		for _, ss := range list(obj(rs), "scopeSpans") {
 			for _, sp := range list(obj(ss), "spans") {
@@ -312,7 +273,6 @@ func collectSpans(byTrace map[string][]*spanNode, order []string, req map[string
 					order = append(order, trace)
 				}
 				byTrace[trace] = append(byTrace[trace], spanOf(obj(sp)))
-				*total++
 			}
 		}
 	}
@@ -353,11 +313,7 @@ func sortSpans(s []*spanNode) {
 }
 
 func walk(pf *PreviewFile, n *spanNode, depth int) {
-	if len(pf.Tree) >= previewTreeNodes {
-		pf.Truncated = true
-		return
-	}
-	pf.Tree = append(pf.Tree, TreeRow{Depth: depth, Label: cell(n.name), Detail: n.detail})
+	pf.Tree = append(pf.Tree, TreeRow{Depth: depth, Label: n.name, Detail: n.detail})
 	sortSpans(n.children)
 	for _, c := range n.children {
 		walk(pf, c, depth+1)
@@ -368,12 +324,7 @@ func walk(pf *PreviewFile, n *spanNode, depth int) {
 func prettyLines(pf *PreviewFile, data []byte) {
 	pf.Kind = KindText
 	var out strings.Builder
-	lines(data, func(line []byte) bool {
-		pf.Total++
-		if out.Len() >= previewTextBytes {
-			pf.Truncated = true
-			return true
-		}
+	lines(data, func(line []byte) {
 		var buf bytes.Buffer
 		if json.Indent(&buf, line, "", "  ") != nil {
 			buf.Reset()
@@ -381,13 +332,6 @@ func prettyLines(pf *PreviewFile, data []byte) {
 		}
 		out.Write(buf.Bytes())
 		out.WriteByte('\n')
-		return true
 	})
-	pf.Text = out.String()
-	if len(pf.Text) > previewTextBytes {
-		pf.Text, pf.Truncated = cut(pf.Text, previewTextBytes)
-	}
-	if !utf8.ValidString(pf.Text) {
-		pf.Text = strings.ToValidUTF8(pf.Text, "?")
-	}
+	pf.Text = strings.ToValidUTF8(out.String(), "?")
 }
