@@ -3,6 +3,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
+import { factSetFits } from '../../omniviewdev-runtime/src/ui/extensions/outletTests';
 import { prepareExtensions } from '../src/extensions/build';
 import { omniviewBundleV1 } from '../src/index';
 import { OWNER, PEER, POINTS, RUNTIME, SDK, compile as compileWith, features, json, modulesOf, owner, ownerProject, packOwnerContract, peerDescriptor, peerProject, read, views, write } from './fixtures/extension-pair';
@@ -820,6 +821,8 @@ test('a set of facts that the owner publishes from its contract package is writt
   // The offer has what it requests of the set, so that an owner of an older set that has it gives it.
   assert.deepEqual(manifest.offers, [{ id: 'tab', label: 'Tab', requests: ['name', 'restarts'], protocol: 'host/resource-tab@1', kind: 'view', facts: { ...set, fields: { restarts: 'number' } } }]);
   assert.deepEqual(manifest.bindings, [{ offer: 'tab', target: 'host/resource-tab', when: [{ field: 'restarts', equals: 0 }] }]);
+  // An owner that takes away a fact nothing of the offer asks still gives it what it asks.
+  assert.equal(factSetFits(manifest.offers[0].facts, { types: set.types, fields: { restarts: 'number' } }), true);
   assert.equal(Object.hasOwn(manifest, 'facts'), false, 'a plugin that publishes none says nothing of facts');
 });
 
