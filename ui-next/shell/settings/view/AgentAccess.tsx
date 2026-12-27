@@ -1,4 +1,4 @@
-import { Button, GroupHeader, Icon, IconButton, Notice, SearchField, SegmentedControl, SettingsRow, Stack, Status, Text } from '@omniviewdev/kit';
+import { Button, GroupHeader, Icon, IconButton, Notice, SearchField, SegmentedControl, SettingsRow, Stack, Status, Text, Toggle } from '@omniviewdev/kit';
 import { useContext, useEffect, useReducer, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { hostAgentAccess } from '../agentAccessService';
 import { SettingsWindowShown } from '../context';
@@ -134,6 +134,7 @@ function Connection({ row, title, twin, waiting, failure, onChoose }: {
             }}>{`${String(row.tools.filter(({ reach }) => reach !== 'never').length)} of ${String(row.tools.length)} tools`}</Button>
           )}
           {changing === undefined ? null : <Status role="attention">{changing}</Status>}
+          {row.ownerOff ? <Status role="stopped">{`${row.ownerName} is off for agents`}</Status> : null}
           {rules.map(({ id, word }) => <span key={id} className={styles.rule} data-rule=""><Icon name="shield-alert" /><span>Earlier id <code className={styles.id}>{id}</code>: {word}</span></span>)}
           {canKeepOut(row) ? (
             <Button size="row" variant="ghost" icon="lock" description={named} disabledReason={waiting ? WAITING : undefined} onClick={() => {
@@ -250,8 +251,7 @@ function Editor({ level, client }: Required<AgentAccessSettingsProps>) {
   }, [client, serial]);
 
   /** Sends one choice and reads the list again: nothing is shown as saved until the host says so. */
-  const change = async (row: AgentAccessRow, send: () => Promise<void>, failed: string): Promise<void> => {
-    const key = keyOf(row);
+  const change = async (key: string, send: () => Promise<void>, failed: string): Promise<void> => {
     focus.keep(key);
     setWaiting((now) => new Set(now).add(key));
     setFailures((now) => new Map([...now].filter(([other]) => other !== key)));
@@ -296,7 +296,7 @@ function Editor({ level, client }: Required<AgentAccessSettingsProps>) {
       waiting={waiting.has(keyOf(row))}
       failure={failures.get(keyOf(row))}
       onChoose={(choice) => {
-        void change(row, async () => client.setReach(row, choice.reach), 'Couldn’t change access');
+        void change(keyOf(row), async () => client.setReach(row, choice.reach), 'Couldn’t change access');
       }}
     />
   );
@@ -308,12 +308,21 @@ function Editor({ level, client }: Required<AgentAccessSettingsProps>) {
         {/* Not "No connections": the build guard of scripts/ui-flavour.test.mjs reads that as a word of a plugin's own list. */}
         {all.length === 0 ? <Text as="p" tone="muted">No connection yet</Text> : null}
         {all.length > 0 && rows.length === 0 ? <Text as="p" tone="muted">No match</Text> : null}
-        {plugins.map(([pluginID, pluginName]) => (
-          <GroupHeader key={pluginID} title={pluginName} level={heading}>
-            {rows.some((row) => row.pluginID === pluginID && row.pluginOff) ? <Status role="stopped">Off for agents</Status> : null}
-            <ul className={styles.list}>{rows.filter((row) => row.pluginID === pluginID).map((row) => connection(row, titleOf(row)))}</ul>
-          </GroupHeader>
-        ))}
+        {plugins.map(([pluginID, pluginName]) => {
+          const off = rows.some((row) => row.pluginID === pluginID && row.pluginOff);
+          const failure = failures.get(pluginID);
+          return (
+            <GroupHeader key={pluginID} title={pluginName} level={heading} aside={
+              <Toggle label={`${pluginName} for agents`} checked={!off} disabledReason={waiting.has(pluginID) ? WAITING : undefined} onCheckedChange={(on) => {
+                void change(pluginID, async () => client.setPluginEnabled(pluginID, on), 'Couldn’t change access');
+              }} />
+            }>
+              {off ? <Status role="stopped">Off for agents</Status> : null}
+              {failure === undefined ? null : <span role="alert" className={styles.note}>{failure}</span>}
+              <ul className={styles.list}>{rows.filter((row) => row.pluginID === pluginID).map((row) => connection(row, titleOf(row)))}</ul>
+            </GroupHeader>
+          );
+        })}
         {gone.length === 0 ? null : (
           <GoneRules
             level={heading}
@@ -321,7 +330,7 @@ function Editor({ level, client }: Required<AgentAccessSettingsProps>) {
             waiting={waiting}
             failures={failures}
             onRemove={(rule) => {
-              void change(rule, async () => client.remove(rule), 'Couldn’t remove the rule');
+              void change(keyOf(rule), async () => client.remove(rule), 'Couldn’t remove the rule');
             }}
           />
         )}

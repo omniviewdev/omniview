@@ -220,6 +220,8 @@ type ConnectionPolicyView struct {
 	// ServerOff and PluginOff say that no agent reaches any connection now: the server is off, or the plugin for agents.
 	ServerOff bool `json:"serverOff"`
 	PluginOff bool `json:"pluginOff"`
+	// OwnerOff says that the plugin that lends the connection is off for agents, which closes the loan.
+	OwnerOff bool `json:"ownerOff"`
 	// TakenFromEarlier says that this start took over a change that a person made in v0.36.0, which turned the server off or
 	// restricted something.
 	TakenFromEarlier bool `json:"takenFromEarlier"`
@@ -624,6 +626,10 @@ func (s *ServiceWrapper) SetPluginEnabled(ctx context.Context, pluginID string, 
 	if pluginID == "" {
 		return errors.New("pluginID is required")
 	}
+	var lent []Scope
+	if enabled {
+		lent = s.Relay.lentScopes(ctx)
+	}
 	err := s.updateSettings(revoking(ctx, !enabled), func(before, next *Config) (access.Confirmation, error) {
 		if before.PluginOn(pluginID) == enabled {
 			return settingsWithoutConfirmation(errSettingsUnchanged)
@@ -642,21 +648,16 @@ func (s *ServiceWrapper) SetPluginEnabled(ctx context.Context, pluginID string, 
 			message = "Clients may use this plugin's tools and agent content as allowed by your policy."
 		}
 		// What it lends opens with it, which the line about its own tools does not say.
-		if lent := next.opensLoans(pluginID); lent > 0 {
-			line := "\n1 connection that it lends opens again."
-			if lent > 1 {
-				line = fmt.Sprintf("\n%d connections that it lends open again.", lent)
-			}
-			open, why, explained := strings.Cut(message, explains)
-			if message = open + line; explained {
-				message += explains + why
-			}
-		}
+		message = withOpenedLoans(message, before.opensLent(next, lent, s.Relay.catalog))
 		return settingsConfirmation("plugin", title, message, label, Scope{PluginID: pluginID, ConnectionID: ""},
 			map[string]string{"agent content": onOff(content)}), nil
 	})
 	if errors.Is(err, errSettingsUnchanged) {
 		return nil
+	}
+	// A plugin that borrows from it has the tools of a loan read only while the loan is allowed: what opens again is read anew.
+	if err == nil && slices.ContainsFunc(lent, func(loan Scope) bool { return loan.OwnerID == pluginID }) {
+		s.Relay.builder.Request()
 	}
 	return err
 }
@@ -1029,9 +1030,14 @@ func (s *ServiceWrapper) SetConnectionAccess(ctx context.Context, pluginID, owne
 	if err != nil {
 		return err
 	}
+	if level == actions.AccessAllowed {
+		ctx = s.Relay.withLoanRecheck(ctx, scope)
+	}
 	err = s.updateSettings(revoking(ctx, level == actions.AccessBlocked), func(before, next *Config) (access.Confirmation, error) {
-		if level == actions.AccessAllowed && before.ownerClosed(scope) {
-			return settingsWithoutConfirmation(errOwnerClosed)
+		if level == actions.AccessAllowed {
+			if refused := before.loanRefusal(scope); refused != nil {
+				return settingsWithoutConfirmation(refused)
+			}
 		}
 		if setErr := next.SetConnectionAccess(scope, level); setErr != nil {
 			return settingsWithoutConfirmation(setErr)
@@ -1043,7 +1049,9 @@ func (s *ServiceWrapper) SetConnectionAccess(ctx context.Context, pluginID, owne
 			// Saved, it would change no answer, and the control would seem to do nothing.
 			return settingsWithoutConfirmation(errDefaultKeepsBlock)
 		}
-		unblock := old == actions.AccessBlocked && level == actions.AccessInherit || !before.scopeAccess(scope) && next.scopeAccess(scope)
+		// A loan with no choice of its own lends nothing: taking its choice away only takes away.
+		unblock := scope.OwnerID == "" && old == actions.AccessBlocked && level == actions.AccessInherit ||
+			!before.scopeAccess(scope) && next.scopeAccess(scope)
 		if !grant && !unblock {
 			return settingsWithoutConfirmation(nil)
 		}
@@ -1057,7 +1065,7 @@ func (s *ServiceWrapper) SetConnectionAccess(ctx context.Context, pluginID, owne
 	if err == nil || errors.Is(err, errNotSaved) {
 		s.Relay.builder.Request()
 	}
-	return err
+	return s.Relay.namedRefusal(err, scope)
 }
 
 // ListPresets is the presets, to the person's own window.

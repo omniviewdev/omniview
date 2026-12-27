@@ -17,6 +17,7 @@ function host(rows: readonly AgentAccessRow[]) {
     list: vi.fn(async () => held),
     setReach: vi.fn<AgentAccessClient['setReach']>(async () => undefined),
     remove: vi.fn<AgentAccessClient['remove']>(async () => undefined),
+    setPluginEnabled: vi.fn<AgentAccessClient['setPluginEnabled']>(async () => undefined),
     onChanged: (listener: () => void) => {
       listeners.add(listener);
       return () => {
@@ -240,6 +241,42 @@ describe('Agent access', () => {
       expect(screen.queryByRole('button', { name: 'Remove the rule of Acme · old' })).toBeNull();
     });
     expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('switches a plugin off for agents and on again, and says that it is off', async () => {
+    const made = await page([agentRow()]);
+    const toggle = screen.getByRole('switch', { name: 'Acme for agents' });
+    expect(toggle).toBeChecked();
+
+    await act(async () => {
+      fireEvent.click(toggle);
+    });
+
+    expect(made.client.setPluginEnabled).toHaveBeenCalledWith('acme', false);
+    await made.change([agentRow({ pluginOff: true, effectiveAccess: false, reach: 'never' })]);
+    expect(screen.getByRole('switch', { name: 'Acme for agents' })).not.toBeChecked();
+    expect(screen.getByText('Off for agents')).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('switch', { name: 'Acme for agents' }));
+    });
+    expect(made.client.setPluginEnabled).toHaveBeenLastCalledWith('acme', true);
+  });
+
+  it('says why a plugin could not be switched', async () => {
+    const made = await page([agentRow()]);
+    made.client.setPluginEnabled.mockRejectedValue(new Error('the question could not be shown'));
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('switch', { name: 'Acme for agents' }));
+    });
+
+    expect(screen.getByRole('alert').textContent).toBe('Couldn’t change access: the question could not be shown.');
+  });
+
+  it('says on a lent connection that the plugin that lends it is off for agents', async () => {
+    await page([agentRow({ ownerID: 'widgets', ownerName: 'Widgets', ownerOff: true, effectiveAccess: false, reach: 'never' })]);
+
+    expect(rowOf('East (lent by Widgets)').textContent).toContain('Widgets is off for agents');
   });
 
   it('reads again when the host says its policy changed, and stops listening when it goes', async () => {

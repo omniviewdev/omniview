@@ -12,6 +12,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
 
 // What agents may do on a connection, in the one word that the person reads and chooses: the access and the preset of the connection
@@ -48,7 +49,84 @@ var (
 	errNotListed    = errors.New("the connection is not listed any more")
 	errDefaultReach = errors.New("the default is one of never or read")
 	errOwnerClosed  = errors.New("agents are kept out of this connection on the plugin that lends it: allow it there first")
+	// errOwnerOff is errOwnerClosed where the switch of the lending plugin closes the loan; the person reads which plugin (ownerOffError).
+	errOwnerOff = errors.New("the plugin that lends the connection is off for agents")
 )
+
+// ownerOffError is errOwnerOff with the name of the plugin, as the person reads it.
+type ownerOffError struct{ name string }
+
+func (e ownerOffError) Error() string { return e.name + " is off for agents" }
+
+func (ownerOffError) Is(target error) bool { return target == errOwnerOff }
+
+// loanRefusal is why the connection of scope cannot be lent now; nil where it can, and for what is no loan.
+func (c *Config) loanRefusal(scope Scope) error {
+	switch {
+	case !c.ownerClosed(scope):
+		return nil
+	case !c.PluginOn(scope.OwnerID):
+		return errOwnerOff
+	default:
+		return errOwnerClosed
+	}
+}
+
+// namedRefusal is err with the lending plugin of scope named.
+func (r *Relay) namedRefusal(err error, scope Scope) error {
+	if !errors.Is(err, errOwnerOff) {
+		return err
+	}
+	return ownerOffError{name: apperror.CleanDisplayText(r.shownPluginName(scope.OwnerID))}
+}
+
+// withLoanRecheck has a change that lends the connection of scope check again, under the lock and after the person's yes,
+// that it can be lent: a new list of the connections can close it while they decide.
+func (r *Relay) withLoanRecheck(ctx context.Context, scope Scope) context.Context {
+	if scope.OwnerID == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, settingsLockedRecheckKey{}, func() error { return r.cfg.loanRefusal(scope) })
+}
+
+// opensLent is how many of lent, the loans that the host makes now, agents can use under next and could not under c.
+func (c *Config) opensLent(next *Config, lent []Scope, catalog []ToolInfo) int {
+	count := 0
+	for _, loan := range lent {
+		if c.connectionAllowed(loan) && c.PluginOn(loan.PluginID) || !next.connectionAllowed(loan) || !next.PluginOn(loan.PluginID) {
+			continue
+		}
+		if reach, _ := next.reachOf(loan, catalog); reach != ReachNever {
+			count++
+		}
+	}
+	return count
+}
+
+// withOpenedLoans adds to a question of the host's, in the open, how many lent connections open again with its yes.
+func withOpenedLoans(message string, count int) string {
+	if count == 0 {
+		return message
+	}
+	line := "\n1 lent connection opens again."
+	if count > 1 {
+		line = fmt.Sprintf("\n%d lent connections open again.", count)
+	}
+	open, why, explained := strings.Cut(message, explains)
+	if !explained {
+		return open + line
+	}
+	return open + line + explains + why
+}
+
+// lentScopes are the connections that the host lends now.
+func (r *Relay) lentScopes(ctx context.Context) []Scope {
+	var out []Scope
+	for _, loan := range r.grantInventory(invocation.HostContext(ctx)) {
+		out = append(out, Scope{PluginID: loan.consumer, OwnerID: loan.owner, ConnectionID: loan.connection.ID})
+	}
+	return out
+}
 
 // canChange says whether a tool can do more than read. Only what the host itself knows to read does no more: the word of a plugin
 // for its own action is no proof.
@@ -360,6 +438,9 @@ func reachOpens(before, next *Config, scope Scope, catalog []ToolInfo) bool {
 
 // reachWidens says whether a choice gives agents more, now or by a later change of what the scope follows.
 func reachWidens(before, next *Config, scope Scope, reach Reach, catalog []ToolInfo) bool {
+	if scope.OwnerID != "" && reach == ReachDefault {
+		return false // a loan with no choice of its own lends nothing
+	}
 	if reachOpens(before, next, scope, catalog) {
 		return true
 	}
@@ -435,9 +516,11 @@ func chooseReach(before, next *Config, scope Scope, reach Reach, named, label st
 		// A row of an id that is not listed stands for other connections, which no question here would name.
 		return settingsWithoutConfirmation(errNotListed)
 	}
-	if (reach == ReachRead || reach == ReachChange) && before.ownerClosed(scope) {
-		// The choice would open nothing now, and the loan at a later yes for the owner that does not name it.
-		return settingsWithoutConfirmation(errOwnerClosed)
+	if reach == ReachRead || reach == ReachChange {
+		// On a loan of a closed connection the choice would open nothing now, and the loan at a later yes for the owner.
+		if err := before.loanRefusal(scope); err != nil {
+			return settingsWithoutConfirmation(err)
+		}
 	}
 	if err := next.setReach(scope, reach); err != nil {
 		return settingsWithoutConfirmation(err)
@@ -481,9 +564,20 @@ func (s *ServiceWrapper) SetAgentReach(ctx context.Context, scope Scope, reach R
 	}
 	named = shortName(apperror.CleanDisplayText(named))
 	label = apperror.CleanDisplayText(label)
+	var lent []Scope
+	if scope.OwnerID == "" && reach != ReachNever {
+		lent = s.Relay.lentScopes(ctx)
+	} else if reach != ReachNever && reach != ReachDefault {
+		ctx = s.Relay.withLoanRecheck(ctx, scope)
+	}
 	err = s.updateSettings(revoking(ctx, true), func(before, next *Config) (access.Confirmation, error) {
-		return chooseReach(before, next, scope, reach, named, label, s.Relay.catalog)
+		request, chosen := chooseReach(before, next, scope, reach, named, label, s.Relay.catalog)
+		if chosen == nil && request.MCPName != "" {
+			request.Message = withOpenedLoans(request.Message, before.opensLent(next, lent, s.Relay.catalog))
+		}
+		return request, chosen
 	})
+	err = s.Relay.namedRefusal(err, scope)
 	if errors.Is(err, errSettingsUnchanged) {
 		return nil
 	}

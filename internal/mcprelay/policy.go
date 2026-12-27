@@ -678,6 +678,9 @@ func (c *Config) earlierView() Config {
 				}
 				row.narrow(c.Connections[ownerID][id], view.Global.Preset)
 				row.narrow(loan, view.Global.Preset)
+				if !c.PluginOn(ownerID) {
+					row.Access = actions.AccessBlocked
+				}
 				if loan.Preset == actions.PresetReadOnly && cmp.Or(row.Preset, view.Global.Preset) != actions.PresetNone {
 					row.Preset = actions.PresetReadOnly
 				}
@@ -773,19 +776,6 @@ func (c *Config) BorrowAllowed(consumer, owner, id string) bool {
 // connection is closed to them there, or that plugin is off for agents.
 func (c *Config) ownerClosed(scope Scope) bool {
 	return scope.OwnerID != "" && (!c.PluginOn(scope.OwnerID) || !c.ConnectionAccess(scope.OwnerID, scope.ConnectionID))
-}
-
-// opensLoans is how many connections that plugin lends agents may use through the plugins that borrow them.
-func (c *Config) opensLoans(plugin string) int {
-	count := 0
-	for consumer, owners := range c.BorrowedConnections {
-		for id := range owners[plugin] {
-			if c.PluginOn(consumer) && c.BorrowAllowed(consumer, plugin, id) {
-				count++
-			}
-		}
-	}
-	return count
 }
 
 // connectionAllowed is the access of a connection in a scope, with the owner's own block for a borrowed one.

@@ -220,9 +220,15 @@ const clusters = (['production', 'staging', 'development', 'sandbox', 'tools'] a
     ...(name === 'development' ? { preset: 'all', effectivePreset: 'all' } : {}),
   });
 });
-let held: readonly AgentAccessRow[] = [...clusters, agentRow({ pluginID: 'acme', pluginName: 'Acme Resources', connectionID: '', connectionName: '', reach: 'never', effectiveAccess: false, access: 'blocked', tools: [{ name: 'sync', title: 'Sync catalog', reach: 'never', asks: true }] }), agentRow({ pluginID: 'acme', pluginName: 'Acme Resources', connectionID: 'old-lab', connectionName: 'old-lab', access: 'blocked', effectiveAccess: false, gone: true })];
+let held: readonly AgentAccessRow[] = [...clusters, agentRow({ pluginID: 'acme', pluginName: 'Acme Resources', connectionID: '', connectionName: '', reach: 'never', effectiveAccess: false, access: 'blocked', tools: [{ name: 'sync', title: 'Sync catalog', reach: 'never', asks: true }] }), agentRow({ pluginID: 'acme', pluginName: 'Acme Resources', connectionID: 'old-lab', connectionName: 'old-lab', access: 'blocked', effectiveAccess: false, gone: true }),
+  // A plugin that is off for agents, and what it lends.
+  agentRow({ pluginID: 'vault', pluginName: 'Vault', connectionID: 'main', connectionName: 'main', reach: 'never', effectiveAccess: false, pluginOff: true }),
+  agentRow({ pluginID: 'acme', pluginName: 'Acme Resources', ownerID: 'vault', ownerName: 'Vault', connectionID: 'shared-2c1d', connectionName: 'shared', reach: 'never', effectiveAccess: false, ownerOff: true })];
 const agents: AgentAccessClient = {
   list: async () => held,
+  setPluginEnabled: async (pluginID, enabled) => {
+    held = held.map((other) => ({ ...other, ...(other.pluginID === pluginID ? { pluginOff: !enabled } : {}), ...(other.ownerID === pluginID ? { ownerOff: !enabled } : {}) }));
+  },
   remove: async (row) => {
     held = held.filter((other) => other.connectionID !== row.connectionID);
   },

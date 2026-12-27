@@ -160,7 +160,8 @@ func (c *Config) connectionView(scope Scope, connectionName string, name func(pl
 		Reach: ReachNever, ChangingTools: 0, Tools: []ReachTool{},
 		InheritedFrom: []string{}, InheritedReason: "", BlockAlsoBlocks: []string{},
 		BlockedFrom: "", NoneFrom: "", BlockedFromClaimed: false, NoneFromClaimed: false, ReasonsTold: false,
-		InheritedNone: false, AnyTool: false, ServerOff: !c.Enabled, PluginOff: !c.PluginOn(scope.PluginID), TakenFromEarlier: c.fromEarlier,
+		InheritedNone: false, AnyTool: false, ServerOff: !c.Enabled, PluginOff: !c.PluginOn(scope.PluginID),
+		OwnerOff: scope.OwnerID != "" && !c.PluginOn(scope.OwnerID), TakenFromEarlier: c.fromEarlier,
 		InheritedBlockedBy: []string{}, InheritedUnmatched: []string{}, BlockSavedFor: []string{}, NoneSavedFor: []string{}, Gone: false,
 	}
 	if scope.OwnerID != "" {
