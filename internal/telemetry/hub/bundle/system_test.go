@@ -30,6 +30,8 @@ func TestInstalledPluginsAreReadAsTheHostReadsThem(t *testing.T) {
 
 	// A folder with no manifest is no plugin.
 	writeFile(t, filepath.Join(dir, "plugins", "empty", "notes.txt"), "x")
+	// Nor is what the host keeps beside the plugins for an install that is under way.
+	manifest(".archive-widgets-1", "")
 
 	b, err := Build(context.Background(), Options{StateDir: dir, Category: CategoryBug, Include: []ItemID{ItemPlugins}, Identity: fakeIdentity(), Now: time.Now})
 	require.NoError(t, err)
@@ -43,6 +45,10 @@ func TestInstalledPluginsAreReadAsTheHostReadsThem(t *testing.T) {
 	listed := map[string]string{}
 	for _, one := range plugins.Plugins {
 		require.True(t, one.Installed, one.ID)
+		if one.ID == "recorded" {
+			require.Equal(t, "Failed", one.Phase)
+			require.Equal(t, 2, *one.ErrorCount)
+		}
 		listed[one.ID] = strings.Join([]string{one.Name, one.Version, one.Manifest}, "|")
 	}
 	require.Equal(t, map[string]string{

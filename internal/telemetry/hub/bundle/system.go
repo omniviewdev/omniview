@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/identity"
@@ -176,7 +177,8 @@ func (c *collector) plugins() (*Item, error) {
 		errs = append(errs, err)
 	}
 	for _, e := range entries {
-		if !e.IsDir() {
+		// A name that starts with a dot is the host's own, of an install under way or set aside: it is no plugin.
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
 		// As the host reads it. A folder whose manifest the host refuses is still said to be there.
