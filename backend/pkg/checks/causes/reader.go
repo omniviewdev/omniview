@@ -7,6 +7,7 @@ import (
 	"iter"
 	"slices"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
@@ -160,8 +161,8 @@ func (l *Linker) hops(ctx context.Context, of connection, step hop, roots []reso
 			answers = append(answers, slices.Repeat([]next{{to: nil, unread: unreadLate}}, len(batch))...)
 			continue
 		}
-		got := l.hop(ctx, of, step, batch)
-		late = got[0].unread == unreadLate
+		got := l.halving(ctx, of, step, batch)
+		late = got[len(got)-1].unread == unreadLate
 		answers = append(answers, got...)
 	}
 	return answers
@@ -210,8 +211,21 @@ func (t *trail) follow(asked map[end]int, answers []next) {
 	t.at = at
 }
 
-// hop reads one hop from no more roots than one call takes, and answers for each.
-func (l *Linker) hop(ctx context.Context, of connection, step hop, roots []resourcev2.ResourceReference) []next {
+// halving reads one hop from roots that one call takes, in halves where their answer passes a limit of a read, which
+// the same call would pass again at every try.
+func (l *Linker) halving(ctx context.Context, of connection, step hop, roots []resourcev2.ResourceReference) []next {
+	got, tooMuch := l.hop(ctx, of, step, roots)
+	if !tooMuch || len(roots) == 1 {
+		return got
+	}
+	const halves = 2
+	half := len(roots) / halves
+	return append(l.halving(ctx, of, step, roots[:half]), l.halving(ctx, of, step, roots[half:])...)
+}
+
+// hop reads one hop from no more roots than one call takes, and answers for each. It says too whether the read was
+// refused for the size of what it asks.
+func (l *Linker) hop(ctx context.Context, of connection, step hop, roots []resourcev2.ResourceReference) ([]next, bool) {
 	out := make([]next, len(roots))
 	answer, err := l.call(ctx, graphquery.LinkedRequest{ //nolint:exhaustruct // Now, no attributes.
 		Target: graphquery.Target{ //nolint:exhaustruct // The roots name the resources.
@@ -224,7 +238,8 @@ func (l *Linker) hop(ctx context.Context, of connection, step hop, roots []resou
 	})
 	for i := range out {
 		switch {
-		case err != nil:
+		// A read that failed may have answered some of its roots before it did, and those stand.
+		case err != nil && i >= len(answer.Roots):
 			out[i].unread = why(err)
 		case len(answer.Coverage.Skipped) > 0 || i >= len(answer.Roots):
 			out[i].unread = unreadFailed
@@ -232,7 +247,7 @@ func (l *Linker) hop(ctx context.Context, of connection, step hop, roots []resou
 			out[i] = neighbours(of, step.depth, answer.Roots[i], answer.Coverage.Partial)
 		}
 	}
-	return out
+	return out, resourcev2.ErrorCode(err) == "RESOURCE_LIMIT" && graphquery.ReadReasonOf(err) != graphquery.ReadBusy && !apperror.IsBusy(err)
 }
 
 // call reads the graph as the host, no longer than readTimeout and no more than readsInFlight at once.

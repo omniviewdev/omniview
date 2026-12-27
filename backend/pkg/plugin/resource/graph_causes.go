@@ -26,7 +26,8 @@ func NewGraphCauses(boundary *invocation.Boundary, hub *graphquery.Hub, reads *G
 
 // Linked is [graphquery.Hub.Linked], read as the host, of up to [graphquery.MaxHostRoots] resources. A live connection
 // is walked once for all of them. What is recorded is read [graphquery.MaxLinkedRoots] at a time, and the answers are
-// put together: of the coverage only what says that something may be missing is kept.
+// put together: of the coverage only what says that something may be missing is kept. Where one of those reads fails,
+// the roots answered before it are returned with the error.
 func (g *GraphCauses) Linked(ctx context.Context, request graphquery.LinkedRequest) (graphquery.Linked, error) {
 	var answer graphquery.Linked
 	admitted, err := g.boundary.Admit(invocation.HostContext(ctx), graphquery.OperationLinked, invocation.Target{
@@ -44,7 +45,7 @@ func (g *GraphCauses) Linked(ctx context.Context, request graphquery.LinkedReque
 	for batch := range slices.Chunk(request.Roots, graphquery.MaxLinkedRoots) {
 		request.Roots = batch
 		if answer, err = g.read(admitted, request); err != nil {
-			return graphquery.Linked{}, err
+			return all, err
 		}
 		all.Roots = append(all.Roots, answer.Roots...)
 		all.Coverage.Partial = all.Coverage.Partial || answer.Coverage.Partial

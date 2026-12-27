@@ -444,6 +444,10 @@ func (l *Linker) ask(of connection, st *state, p plan) bool {
 		at := time.Now()
 		for i, got := range l.read(l.ctx, of, t.walk, unknown) {
 			q := question{key, unknown[i].ID}
+			// What the graph still answers of a cause that was just made again is not yet known to be none.
+			if got.unread == "" && behind(got.ends, causes) {
+				got.unread = unreadChanged
+			}
 			good := at
 			// A link that was read is held while its reading again fails: one missed read takes nothing apart. It is
 			// still to be read, and after the next miss it stands no longer.
@@ -488,6 +492,21 @@ func opening(findings []*checks.Finding) []cause {
 		}
 	}
 	return out
+}
+
+// behind says that a walk got to an object under whose name a cause was just opened, of an object made since.
+func behind(ends []end, causes []cause) bool {
+	for _, one := range causes {
+		if time.Since(one.opened) >= retry {
+			continue
+		}
+		for _, got := range ends {
+			if got.address == one.address && !got.is(one.end) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // remade says that an answer got to an object that has since been made again, under its name, and is now a cause.

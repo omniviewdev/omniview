@@ -71,16 +71,18 @@ func direct() check.Hop { return check.Hop{Rel: "runs_on", Dir: check.DirectionI
 type graph struct {
 	mu sync.Mutex
 	// on is what each object reads to, by connection and the name of the object.
-	on          map[string]resourcev2.ResourceReference
-	calls       int
-	running     int
-	most        int
-	answerAs    string
-	partial     bool
-	err         error
-	wait        chan struct{}
-	lastRequest graphquery.LinkedRequest
-	roots       int
+	on       map[string]resourcev2.ResourceReference
+	calls    int
+	running  int
+	most     int
+	answerAs string
+	partial  bool
+	// cutAfter has a read answer so many roots and then fail, once, and refusesOver a read of more fail.
+	cutAfter, refusesOver int
+	err                   error
+	wait                  chan struct{}
+	lastRequest           graphquery.LinkedRequest
+	roots                 int
 }
 
 func (g *graph) Linked(ctx context.Context, request graphquery.LinkedRequest) (graphquery.Linked, error) {
@@ -108,6 +110,13 @@ func (g *graph) Linked(ctx context.Context, request graphquery.LinkedRequest) (g
 	defer g.mu.Unlock()
 	var out graphquery.Linked
 	out.Coverage.Partial = g.partial
+	if g.refusesOver > 0 && len(request.Roots) > g.refusesOver {
+		return out, resourcev2.NewError("RESOURCE_LIMIT", "Graph result delivery limit reached.")
+	}
+	var cut error
+	if g.cutAfter > 0 && len(request.Roots) > g.cutAfter {
+		request.Roots, cut, g.cutAfter = request.Roots[:g.cutAfter], errors.New("broken"), 0
+	}
 	for _, root := range request.Roots {
 		slot := graphquery.LinkedRoot{Found: true, Nodes: []graphquery.Node{}, Edges: nil, Count: graphquery.Count{N: 0, AtLeast: false}}
 		if machine, ok := g.on[request.Target.Route.Connection+"/"+root.Address.ID]; ok {
@@ -125,7 +134,7 @@ func (g *graph) Linked(ctx context.Context, request graphquery.LinkedRequest) (g
 		}
 		out.Roots = append(out.Roots, slot)
 	}
-	return out, nil
+	return out, cut
 }
 
 func (g *graph) asked() int {
@@ -592,5 +601,56 @@ func TestAReadThatTheClusterChangedUnderIsReadAgainSoon(t *testing.T) {
 		r.graph.mu.Unlock()
 		wait(3 * time.Second)
 		assert.Equal(t, []string{"m1 +1"}, r.rows())
+	})
+}
+
+// A recorded round is many reads under one limit: what was read before one of them failed is kept.
+func TestWhatWasReadBeforeAReadFailedIsLinked(t *testing.T) {
+	bubble(t, func(t *testing.T, r *rig) {
+		r.graph.cutAfter = 1000
+		r.down("c1", "m1")
+		for i := range 2000 {
+			r.stuck("c1", "j"+strconv.Itoa(i), "m1")
+		}
+		wait(time.Second)
+		assert.Equal(t, map[string]int{"not read": 1000}, r.unread())
+		assert.Contains(t, r.rows(), "m1 +1000")
+		wait(31 * time.Second)
+		assert.Equal(t, []string{"m1 +2000"}, r.rows())
+		assert.Equal(t, 3000, r.graph.roots, "only what was not read is read again")
+	})
+}
+
+func TestAReadThatPassesALimitIsHalved(t *testing.T) {
+	bubble(t, func(t *testing.T, r *rig) {
+		r.graph.refusesOver = 600
+		r.down("c1", "m1")
+		for i := range 2000 {
+			r.stuck("c1", "j"+strconv.Itoa(i), "m1")
+		}
+		wait(time.Second)
+		assert.Equal(t, []string{"m1 +2000"}, r.rows())
+		assert.Empty(t, r.unread())
+	})
+}
+
+// The graph can lag behind: it still answers the machine that was there before.
+func TestACauseThatTheGraphDoesNotYetKnowIsNotSaidToBeNone(t *testing.T) {
+	bubble(t, func(t *testing.T, r *rig) {
+		r.down("c1", "m9")
+		r.down("c1", "m1")
+		r.stuck("c1", "j1", "m1")
+		wait(time.Second)
+		r.apply("c1", causeCheck, machineType, "m1", "1", false)
+		wait(3 * time.Minute)
+		r.apply("c1", causeCheck, machineType, "m1", "2", true)
+		wait(time.Second)
+		assert.Equal(t, map[string]int{"changed while read": 1}, r.unread())
+		r.graph.mu.Lock()
+		r.graph.on["c1/j1"] = reference(machineType, "m1", "2")
+		r.graph.mu.Unlock()
+		wait(3 * time.Second)
+		assert.Empty(t, r.unread())
+		assert.Equal(t, []string{"m1 +1", "m9"}, r.rows())
 	})
 }
