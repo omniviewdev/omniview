@@ -346,6 +346,8 @@ export function fakeConnections(initial: readonly HostConnection[] = [connection
   const listeners = new Set<() => void>();
   /** The starts the page asked for, each ended by the test with what the host answered. */
   const starts: Array<{ readonly plugin: string; readonly key: string; readonly end: (outcome: ConnectOutcome) => void }> = [];
+  /** The starts the page made that no person pressed for (`startUnasked`), ended the same way. */
+  const unasked: typeof starts = [];
   return {
     source: {
       getSnapshot: () => state,
@@ -359,8 +361,13 @@ export function fakeConnections(initial: readonly HostConnection[] = [connection
         new Promise<ConnectOutcome>((resolve) => {
           starts.push({ plugin, key, end: resolve });
         }),
+      startUnasked: async (plugin: string, key: string) =>
+        new Promise<ConnectOutcome>((resolve) => {
+          unasked.push({ plugin, key, end: resolve });
+        }),
     },
     starts,
+    unasked,
     set: (next: Partial<ConnectionsState>) => {
       state = { ...state, ...next };
       for (const listener of [...listeners]) {

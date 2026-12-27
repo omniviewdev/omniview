@@ -35,6 +35,7 @@ function createStore(initial: readonly HostConnection[]): ConnectionsStore & { r
     },
     refresh: async () => Promise.resolve(),
     connect: async () => Promise.resolve({ status: 'connected' as const }),
+    startUnasked: async () => Promise.resolve({ status: 'connected' as const }),
     startOver: async () => ({ status: 'connected' }),
     cancel: async () => undefined,
     moves: () => undefined,
