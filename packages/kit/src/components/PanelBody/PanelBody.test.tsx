@@ -90,6 +90,21 @@ describe('PanelBody', () => {
     expect(unknown()).toBeTruthy();
   });
 
+  // The runtime says `unknown` coverage itself, of a failure it saw and of a panel shown again after the hidden pause: that is not partial.
+  it('keeps a proven none and marks no list partial while the runtime does not know the coverage', () => {
+    const empty: readonly Pool[] = [];
+    const { rerender } = render(drawn(read(empty), () => []));
+    for (const state of [{ phase: 'failed', freshness: 'stale', coverage: 'unknown' }, { phase: 'loading', freshness: 'paused', coverage: 'unknown' }]) {
+      rerender(drawn(read(empty, state), () => []));
+      expect(body().textContent).toContain('—No limits');
+      expect(body().textContent).not.toContain('Partial');
+    }
+
+    rerender(drawn(read([{ name: 'general' }], { phase: 'failed', coverage: 'unknown' })));
+    expect(body().textContent).toContain(readAt);
+    expect(body().textContent).not.toContain('Partial');
+  });
+
   it('draws not known for children that draw an empty list', () => {
     render(
       <SectionCard title="Limits" rows={5}>

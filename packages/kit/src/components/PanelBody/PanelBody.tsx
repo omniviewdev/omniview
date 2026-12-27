@@ -89,7 +89,8 @@ function resolve({ data, state: { phase, freshness, coverage, truncated, asOf, e
   const failed = phase === 'failed' || phase === 'unavailable';
   // What was read once stays while the next read is out or has failed.
   if (data !== undefined && (phase === 'ready' || asOf !== undefined)) {
-    const partial = (coverage !== undefined && coverage !== 'complete') || truncated !== undefined;
+    // `unknown` is what the runtime says of a failure and of a panel shown again: not that only a part was read.
+    const partial = coverage === 'partial' || truncated !== undefined;
     const live = !failed && (freshness ?? 'live') === 'live';
     // Only a read that is all there, with no record that leaves something out, can prove that something is not there.
     const sound = coverage === 'complete' && truncated === undefined && !(Array.isArray(data) ? data : [data]).some(partly);
@@ -170,7 +171,7 @@ export function PanelBody({ read, select, children, empty, label, flush }: Share
   const none = sound && live && (value === absent || (listed && data.every((one) => Array.isArray(one))));
   // A none that was proven stays while the read of the same data is old, such as in a hidden window: it is never first drawn from an old read, and never for other data.
   const [proof, setProof] = useState<readonly unknown[]>();
-  const kept = !live && sound && (value === absent || listed) && same(proof, data);
+  const kept = !live && worst === undefined && !held.some((answer) => answer.partial) && (value === absent || listed) && same(proof, data);
   if (none ? !same(proof, data) : proof !== undefined && !kept) {
     setProof(none ? data : undefined);
   }
