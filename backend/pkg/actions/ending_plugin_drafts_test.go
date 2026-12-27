@@ -147,3 +147,20 @@ func TestAFormOnAnotherPluginsPageIsAskedAboutWhenEitherEnds(t *testing.T) {
 	require.NotNil(t, release)
 	release()
 }
+
+// Text that a window keeps for a plugin is there again when the plugin runs again: only an end after which it does not asks about it.
+func TestKeptTextIsAskedAboutOnlyWhenItsPluginDoesNotRunAgain(t *testing.T) {
+	for do, asks := range map[string]bool{"update": false, "reload": false, "link": false, "disable": true, "uninstall": true, "unlink": true} {
+		t.Run(do, func(t *testing.T) {
+			e := NewEndings(newTrackedStopFixture(t, sdkaction.CancellationStop, true).hub, newEndWindow())
+			e.Unsaved = func() []Draft { return []Draft{{Key: "main/held:1", Title: "New label", Plugin: "kube", Kept: true}} }
+			release, _, tabs, _ := e.EndPluginIdle("kube")
+			require.NotNil(t, release, "an automatic update waits for no kept text")
+			require.Zero(t, tabs)
+			release()
+
+			scope := EndScope{PluginID: "kube", Removes: do == "disable" || do == "uninstall" || do == "unlink"}
+			require.Equal(t, asks, len(e.drafts(scope)) == 1)
+		})
+	}
+}

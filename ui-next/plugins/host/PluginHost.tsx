@@ -76,7 +76,11 @@ import {
 } from '../../shell';
 import type { ExtensionViewRoute, Face, History, NavigationOrigin, TabRoute } from '../../shell/core/tabs';
 import { activePageIn, activePlaceIn, createTabContextStore, type TabContextStore } from '../../shell/core/context';
-import { draftLost, outlivesPlugin, tabsWithForms, takeAgreed, watchDrafts, watchLostDrafts } from '../../shell/core/drafts';
+import { draftLost, outlivesPlugin, tabsKeeping, tabsWithForms, takeAgreed, watchDrafts, watchLostDrafts } from '../../shell/core/drafts';
+import { dropConnectionDrafts, forgetTabs, samePlace } from '../../shell/core/keptDrafts';
+import { draftPageOf } from './draftPageOf';
+import { DraftPlace, type DraftPlaceValue } from '../draftPlace';
+import { DiscardTyped } from '../DraftOffer';
 import type { PaletteState } from '../../shell/core/palette';
 import { createActivityFeed, type ActivityFeed, type SourceResolver } from '../../shell/panel/activity';
 import type { ToolBadges } from '../../shell/panel/badge';
@@ -819,6 +823,10 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   tabs.subscribe(showPage);
   forgetReadsOfPagesLeft(tabs);
   connections?.store.subscribe(showPage);
+  if (connections) {
+    watchDraftConnections(connections.store);
+  }
+
   // A connection that points elsewhere has the tabs taken off its objects (`moves.ts`).
   connections?.store.onMoves((moves) => {
     moves.watch(connections.store, tabs, plugins, store);
@@ -1694,23 +1702,59 @@ function watchDraftOwners(plugins: PluginSource, tabs: TabsStore): () => void {
   });
 }
 
-/** A plugin's form in a tab's page that holds typed text marks the tab, as a page that says it is unsaved does: closing, leaving and moving it ask, and the cap keeps its page. */
+/**
+ * A plugin's form in a tab's page that holds typed text marks the tab, as a page that says it is unsaved does: closing, leaving and moving it ask, and the cap keeps its page. Text that the window keeps for the tab marks it too and asks only at its end, and
+ * goes with the tab.
+ */
 function watchForms(tabs: TabsStore): () => void {
   let due = false;
   const mark = () => {
     due = false;
     const holding = tabsWithForms();
+    const keeping = tabsKeeping();
     for (const id of tabs.getSnapshot().order) {
       tabs.setHolding(id, holding.has(id));
+      tabs.setKeeping(id, keeping.has(id));
     }
   };
 
   mark();
+  let order = tabs.getSnapshot().order;
+  const stopTabs = tabs.subscribe(() => {
+    const before = order;
+    order = tabs.getSnapshot().order;
+    if (before !== order && before.some((id) => !order.includes(id))) {
+      forgetTabs(order);
+    }
+  });
   // A draft is held while React commits, where no store is written.
-  return watchDrafts(() => {
+  const stopDrafts = watchDrafts(() => {
     if (!due) {
       due = true;
       queueMicrotask(mark);
+    }
+  });
+  return () => {
+    stopTabs();
+    stopDrafts();
+  };
+}
+
+/** A connection that another window removed is gone from the list here, read, while others of its plugin are in it. A removal in this window drops what was typed for it where it is made (`verbs.ts`), as a move does (`moves.tsx`). */
+function watchDraftConnections(connections: ConnectionsStore): void {
+  let listed = connections.getSnapshot().connections;
+  connections.subscribe(() => {
+    const { loaded, failed, connections: rows } = connections.getSnapshot();
+    if (!loaded || failed) {
+      return;
+    }
+
+    const before = listed;
+    listed = rows;
+    for (const { plugin, key } of before) {
+      if (!rows.some((row) => row.plugin === plugin && row.key === key) && rows.some((row) => row.plugin === plugin)) {
+        dropConnectionDrafts(plugin, key);
+      }
     }
   });
 }
@@ -2023,10 +2067,16 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
         return;
       }
 
+      const before = tabs.getSnapshot().tabs[tabId]?.location;
       if (options?.history === 'push') {
         tabs.navigate(tabId, { route: asked.route }, { history: 'push', source: 'page', byPage: true });
       } else {
         tabs.replace(tabId, asked.route);
+      }
+
+      const after = tabs.getSnapshot().tabs[tabId]?.location;
+      if (before !== undefined && after !== undefined) {
+        samePlace(before.route, before.key, after.route);
       }
     },
     [tabs, tabId, entry.id, pageId, standing],
@@ -2371,7 +2421,13 @@ function FailedPluginPage({ tabs, tabId, location, title, retry }: Pick<HostPage
       live = false;
     };
   }, [tabs, tabId, location]);
-  return <StatePage title={title} state={{ kind: 'failed', message: 'This page failed to display.', retry }} />;
+  return (
+    <>
+      {/* What the window keeps for the page comes back with the retry, and may be what it fails on. */}
+      <DiscardTyped plugin={location.route.plugin} offer={undefined} />
+      <StatePage title={title} state={{ kind: 'failed', message: 'This page failed to display.', retry }} />
+    </>
+  );
 }
 
 /** A page's own handle of the panel. The plugin's load is one of its inputs: a tab is drawn before its plugin is ready, and the plugin can load again under it. */
@@ -3543,6 +3599,14 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   const reviewPlugin = useCallback(({ pluginID, version, channel }: PluginUpdate) => {
     userTabs.open({ route: { ...PLUGINS_ROUTE, params: { plugin: pluginID, version, channel } } }, { how: 'smart', source: 'notification' });
   }, [userTabs]);
+  const draftPlaceOf = (tab: PageTab): DraftPlaceValue => ({
+    tab: tab.id,
+    page: draftPageOf(entries, tab),
+    owner: tab.location.route.plugin,
+    offer: undefined,
+    connection: panelConnectionOf(tab.location.route, choiceOf(host.connections, tab.location.route.plugin)),
+    where: () => tabs.getSnapshot().tabs[tab.id]?.face.title,
+  });
   return (
     <ContributorLinksContext value={resourceLinks}><UpdatesContext value={updatesShell}>
       <WindowProviders actions={host.actions} pageContext={host.pageContext} commands={host.palette.commands} navigation={menuNavigation}>
@@ -3570,48 +3634,50 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
           around={around}
           pageKey={(tab: PageTab) => pageKeyOf(entries, tab)}
           renderPage={(tab: PageTab) => (
-            <RouteTile store={host.connections?.store} frames={frames} route={tab.location.route} entries={entries} plugin={tab.location.route.plugin} face={tabs.selectors.location(tabs.getSnapshot(), tab.id) === tab.location ? tabs.selectors.face(tabs.getSnapshot(), tab.id) : undefined}>
-              {tab.location.route.kind === 'extension-view'
-                ? tab.id === activeId ? <MountedLocation key={`${activeVisit}:${selection}`} route={tab.location.route} entry={entries.find(entry => entry.id === tab.location.route.plugin)} tabId={tab.id} host={host}
-                  inventory={inventory} pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''} onRetry={onRetry} onRetryInventory={onRetryInventory} /> : null
-                : (
-                  // An edit of the page's object is held above every state of the page.
-                  <ExternalOpenContext.Provider value={host.external}><FolderPickerContext.Provider value={host.folders}><PageStopsContext.Provider value={host.pageStops}><ObjectEditorHold tab={{ store: userTabs, id: tab.id, location: tab.location }}>
-                    <HostPage
-                      entries={entries}
-                      route={tab.location.route}
-                      tabId={tab.id}
-                      location={tab.location}
-                      pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''}
-                      frames={frames}
-                      names={names}
-                      tabs={userTabs}
-                      platform={platform}
-                      inventory={inventory}
-                      onRetry={onRetry}
-                      onRetryInventory={onRetryInventory}
-                      panelHosts={panelHosts}
-                      graphs={host.graphs}
-                      connectionsHosts={host.connectionsHosts}
-                      connections={hostConnections}
-                      openPlugin={openPlugin}
-                      canOpenPlugin={(id) => host.contributions.home?.(id) !== undefined}
-                      source={plugins}
-                      slots={host.slots}
-                      settings={host.settings}
-                      inspectors={host.inspectors}
-                      selection={host.scopes?.selection}
-                      deletes={host.deletes}
-                      actions={host.actions}
-                      activity={host.feed}
-                      operations={host.operationsPage}
-                      intent={host.warmup.intent}
-                      findings={host.findings}
-                     
-                    />
-                  </ObjectEditorHold></PageStopsContext.Provider></FolderPickerContext.Provider></ExternalOpenContext.Provider>
-                )}
-            </RouteTile>
+            <DraftPlace value={draftPlaceOf(tab)}>
+              <RouteTile store={host.connections?.store} frames={frames} route={tab.location.route} entries={entries} plugin={tab.location.route.plugin} face={tabs.selectors.location(tabs.getSnapshot(), tab.id) === tab.location ? tabs.selectors.face(tabs.getSnapshot(), tab.id) : undefined}>
+                {tab.location.route.kind === 'extension-view'
+                  ? tab.id === activeId ? <MountedLocation key={`${activeVisit}:${selection}`} route={tab.location.route} entry={entries.find(entry => entry.id === tab.location.route.plugin)} tabId={tab.id} host={host}
+                    inventory={inventory} pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''} onRetry={onRetry} onRetryInventory={onRetryInventory} /> : null
+                  : (
+                    // An edit of the page's object is held above every state of the page.
+                    <ExternalOpenContext.Provider value={host.external}><FolderPickerContext.Provider value={host.folders}><PageStopsContext.Provider value={host.pageStops}><ObjectEditorHold tab={{ store: userTabs, id: tab.id, location: tab.location }}>
+                      <HostPage
+                        entries={entries}
+                        route={tab.location.route}
+                        tabId={tab.id}
+                        location={tab.location}
+                        pluginName={tabs.selectors.face(tabs.getSnapshot(), tab.id)?.pluginName ?? ''}
+                        frames={frames}
+                        names={names}
+                        tabs={userTabs}
+                        platform={platform}
+                        inventory={inventory}
+                        onRetry={onRetry}
+                        onRetryInventory={onRetryInventory}
+                        panelHosts={panelHosts}
+                        graphs={host.graphs}
+                        connectionsHosts={host.connectionsHosts}
+                        connections={hostConnections}
+                        openPlugin={openPlugin}
+                        canOpenPlugin={(id) => host.contributions.home?.(id) !== undefined}
+                        source={plugins}
+                        slots={host.slots}
+                        settings={host.settings}
+                        inspectors={host.inspectors}
+                        selection={host.scopes?.selection}
+                        deletes={host.deletes}
+                        actions={host.actions}
+                        activity={host.feed}
+                        operations={host.operationsPage}
+                        intent={host.warmup.intent}
+                        findings={host.findings}
+                       
+                      />
+                    </ObjectEditorHold></PageStopsContext.Provider></FolderPickerContext.Provider></ExternalOpenContext.Provider>
+                  )}
+              </RouteTile>
+            </DraftPlace>
           )}
           empty={(
             <PageTileProvider tile={emptyTileOf(entries, coming)}>

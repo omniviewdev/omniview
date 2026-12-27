@@ -15,6 +15,7 @@ import { crowdOf, namesOf, type Offered as LimitOffered } from './extensionLimit
 import { arranged, arrangedView, hintOf, hostOrder, sameHidden, sameOrder, type Arranged, type Arrangement } from './extensionOrder';
 import { hostSource } from './placements/catalogue';
 import { line } from '../../shell/core/notices/text';
+import { dropDrafts } from '../../shell/core/keptDrafts';
 import type { RuntimeCalls, RuntimeScope } from './extensionRuntime';
 import { ExtensionDiagnostics, recordKey, tell, type ExtensionNames } from './extensionDiagnostics';
 import { actionOf, commandActionOf, contributedOffers, declaredPoints, linkedOfferOf, pluginOf, type ContributedOffer, type DeclaredPoint, type OfferAction, type PointPlacement, opensLinked } from './extensionDeclarations';
@@ -564,6 +565,8 @@ export class ExtensionAuthority {
       }
     }
 
+    // What was typed into a view of an offer that is off goes with it.
+    dropDrafts(draft => draft.offer !== undefined && this.#off(draft.offer) !== undefined);
     // The catalogue is made from the index of sources and edges, so it changes even when no point of it was ever read.
     this.#changed();
     this.#refresh(new Set(this.#cache.keys()));
