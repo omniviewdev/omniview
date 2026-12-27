@@ -853,9 +853,13 @@ function ListCollection<TRow>({
   // What keeps an action from running, other than the page's own reasons: the plugin's say on the batch, which can change without a render of ours, so it is read through the plugin's subscription.
   const disabledOf = (action: ListSelectionAction<TRow>) => selectionReason ?? action.disabledReason
     ?? (action.limit !== undefined && selected.count > action.limit.max ? action.limit.reason : capture?.action === action.id ? selected.captureReason : undefined);
-  const blocked = useSyncExternalStore(options?.subscribe ?? noSubscription, () => options === undefined ? '' : options.actions.map(action => (
-    action.blocked !== undefined && disabledOf(action) === undefined && selected.hasBlocked(action.id, action.blocked.includes) ? '1' : '0'
-  )).join(''));
+  // Why each action is dimmed, as one text: a `blocked` or `refuses` answer can change without a render of ours.
+  const dimmed = useSyncExternalStore(options?.subscribe ?? noSubscription, () => options === undefined || selected.count === 0 ? '[]' : JSON.stringify(options.actions.map(action => (
+    disabledOf(action)
+      ?? (action.blocked !== undefined && selected.hasBlocked(action.id, action.blocked.includes) ? action.blocked.reason : action.refuses?.(selected.checkedRows()))
+      ?? null
+  ))));
+  const reasons = JSON.parse(dimmed) as ReadonlyArray<string | null>;
   const selectionFooter = !drawn ? undefined : {
     count: selected.count,
     onClear: (event: MouseEvent<HTMLButtonElement>) => {
@@ -869,7 +873,7 @@ function ListCollection<TRow>({
       icon: action.icon,
       tone: action.tone,
       busy: action.busy,
-      disabledReason: disabledOf(action) ?? (blocked[index] === '1' ? action.blocked?.reason : undefined),
+      disabledReason: reasons[index] ?? undefined,
       onSelect: () => {
         const batch = takeBatch();
         if (batch !== undefined) {

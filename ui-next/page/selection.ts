@@ -21,6 +21,8 @@ export type ListSelectionAction<TRow> = Pick<ButtonProps, 'icon' | 'tone' | 'bus
   readonly label: string;
   readonly limit?: { readonly max: number; readonly reason: string } | undefined;
   readonly blocked?: { readonly includes: (identity: unknown, rowKey: string) => boolean; readonly reason: string } | undefined;
+  /** Why the selected rows cannot take it, asked of all of them together; nothing where they can. Asked as the list draws and each time the selection's `subscribe` says, only while nothing else dims it. */
+  readonly refuses?: ((rows: Iterable<TRow>) => string | undefined) | undefined;
   readonly onSelect: (batch: ListSelectionBatch<TRow>) => void;
 };
 

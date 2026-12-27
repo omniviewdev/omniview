@@ -13,10 +13,10 @@ import { triggerAction, type Followed, type Typed } from './actions/run';
 import { addressInActionType } from './actions/target';
 import type { PluginSource } from './contributions';
 import { placeNow, type PlaceHost } from './detailScope';
-import { outletOf } from './detailPlacements';
 import type { ExtensionBinding } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { offerButtons, READING_ID } from './offerButtons';
+import { rowOutletOf, useRowOffers } from './rowOffers';
 import { contributorName } from './notices';
 import { pageButtons } from '../../page/pageButtons';
 import { useResourceOffers } from './DetailOutlets';
@@ -25,45 +25,6 @@ import { useListHeaderMenu, useMenuNotice, useRowMenu } from './pageMenus';
 import type { PluginEntry } from './pluginStore';
 import type { DrawnRows } from '../../page/drawnRows';
 import type { RowExtension, RowPlacesProps } from './resourcePlaces';
-
-/** The point the owner gives a list's rows, as it says of one of them; none where its adapter fails or gives none. */
-function rowPointOf<TRow>(owner: string, { rowOutlet }: Pick<ListPageDefinition<TRow>, 'rowOutlet'>, row: TRow | undefined): string | undefined {
-  try {
-    return rowOutlet === undefined || row === undefined ? undefined : outletOf(owner, rowOutlet(row))?.point;
-  } catch {
-    return undefined;
-  }
-}
-
-const NO_OFFERS: readonly ExtensionBinding[] = [];
-
-/** What other plugins offer at the menu points of the list's owner, and at the host's own of a resource where the list's rows have one. */
-function useRowOffers({ id, generation }: PluginEntry, ofResources: boolean) {
-  const authority = useContext(ExtensionAuthorityContext);
-  const [offers, setOffers] = useState({ own: NO_OFFERS, host: NO_OFFERS });
-  useLayoutEffect(() => {
-    if (!authority || generation === undefined) {
-      return undefined;
-    }
-
-    const read = () => {
-      const own = authority.menuBindings(id, generation);
-      const host = ofResources ? authority.point('host/resource-item') : NO_OFFERS;
-      setOffers((held) => (same(held.own, own) && same(held.host, host) ? held : { own, host }));
-    };
-
-    const stops = [authority.subscribeMenuBindings(id, generation, read), ofResources ? authority.subscribePoint('host/resource-item', read) : undefined];
-    read();
-    return () => {
-      for (const stop of stops) {
-        stop?.();
-      }
-    };
-  }, [authority, id, generation, ofResources]);
-  return offers;
-}
-
-const same = (a: readonly ExtensionBinding[], b: readonly ExtensionBinding[]) => a.length === b.length && a.every((binding, at) => binding === b[at]);
 
 // Typed once for every row type: what the lazy module takes is generic in it.
 const RowPlaces = lazy(async () => import('./resourcePlaces').then(module => ({ default: module.RowPlaces }))) as <TRow>(props: RowPlacesProps<TRow>) => ReactElement | null;
@@ -491,7 +452,7 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
       actions.store.items({ pluginID: action.pluginID, route, ...(route.connection ? { owner: entry.id } : {}) }).some(({ descriptor }) => descriptor.id === action.id && descriptor.effect === 'destructive')));
   }).map(({ offer }) => offer).join());
   const offeredRowButtons = useMemo(() => {
-    const listedAt = () => rowPointOf(entry.id, definition, committed.read()?.rows?.[0]);
+    const listedAt = () => rowOutletOf(entry.id, definition, committed.read()?.rows?.[0])?.point;
     const own = [...pageButtons(definition.rowActions), ...(declared ? actionButtons(declared) : [])];
     const naming = {
       reserved: new Set(own.map(({ label }) => label)),

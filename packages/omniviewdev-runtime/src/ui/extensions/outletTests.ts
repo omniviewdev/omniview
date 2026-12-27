@@ -51,7 +51,7 @@ export function neededBy(when: readonly Asked[] | undefined, at: Outlet): string
 const keyOf = (test: Asked, at: Outlet): string | undefined => (test.serves ? connectionOf(at) : test.label !== undefined ? labelOf(test, at) : undefined);
 
 /** What a `type`, `label` or `serves` test says at an outlet now: yes, no, or nothing where it is not known. `served` is what the window was answered, by the keys of `neededBy`. */
-function answerAt(test: Asked, at: Outlet, served: ReadonlyMap<string, Connected>): boolean | undefined {
+export function answers(test: Asked, at: Outlet, served: ReadonlyMap<string, Connected>): boolean | undefined {
   const given = served.get(keyOf(test, at) ?? '')?.catalog;
   return test.label !== undefined
     ? typeof given === 'boolean' ? given : undefined
@@ -68,7 +68,7 @@ export function unshown(when: readonly Asked[] | undefined, at: Outlet, served: 
   let unknown: 'unknown' | undefined;
   for (const test of when ?? []) {
     if ((test.type ?? test.serves ?? test.label) === undefined) continue;
-    const answer = answerAt(test, at, served);
+    const answer = answers(test, at, served);
     if (answer === false) return test.serves ? 'unserved' : 'away';
     // A `type` test has no key, and a `label` test none where the outlet is at no resource: neither is ever answered there.
     const key = answer === undefined ? keyOf(test, at) : undefined;
@@ -89,7 +89,7 @@ export function unshown(when: readonly Asked[] | undefined, at: Outlet, served: 
  */
 export function holds(test: Asked, at: Outlet, served: ReadonlyMap<string, Connected>, placement: object): boolean {
   const connected = served.get(keyOf(test, at) ?? '');
-  const answer = answerAt(test, at, served);
+  const answer = answers(test, at, served);
   if (connected && answer !== undefined) {
     const kept = connected.held.get(placement) ?? new WeakSet();
     kept[answer ? 'add' : 'delete'](test);

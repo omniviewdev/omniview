@@ -487,7 +487,13 @@ export function commandActs(authority: ExtensionAuthority, notices: NoticesStore
   } };
 }
 
-function asksUpdate(requires: ExtensionSource['requires'], owner: string | undefined, type: string): boolean {
+/** The reference the host is sent for a chosen object: it reads it strictly, and a page's may hold more, so only its own members go. None without an incarnation, which the host takes no reference without. */
+export function chosenReference({ address: { provider, authority, type, scope, id }, incarnation }: ResourceReference): ResourceReference | undefined {
+  return incarnation ? { address: { provider, authority, type, scope: scope.map(({ dimension, value }) => ({ dimension, value })), id }, incarnation } : undefined;
+}
+
+/** Whether a plugin asks to change a type of another: the host lends the change only of such a type. */
+export function asksUpdate(requires: ExtensionSource['requires'], owner: string | undefined, type: string): boolean {
   const connection = requires?.connections?.find(({ plugin }) => plugin === owner);
   return connection !== undefined && grantsOf(connection).some(({ operations, resource_types }) => operations?.includes('update') === true && resource_types?.some(pattern => matches(pattern, type)) === true);
 }
@@ -512,14 +518,12 @@ export function backendActionActs(authority: ExtensionAuthority, { store, runner
 
       // An action that accepts objects is offered on one of an accepted type of the lent connection, and nowhere else. The host plans it: nothing is filled.
       const reference = !fill && lent && object?.plugin === lent.owner && object.connection === lent.connection ? object.reference() : undefined;
-      // The host takes no reference without an incarnation, and lends the change only of a type that the plugin asks `update` for.
-      if (!reference?.incarnation || !accepts.types.includes(reference.address.type) || !asksUpdate(requires, lent?.owner, reference.address.type)) {
+      const planned = reference && chosenReference(reference);
+      if (!planned || !accepts.types.includes(planned.address.type) || !asksUpdate(requires, lent?.owner, planned.address.type)) {
         return undefined;
       }
 
-      // The host reads a reference strictly, and a page's may hold more: only its own members are sent.
-      const { address: { provider, authority: source, type, scope, id: name }, incarnation } = reference;
-      return { item, planned: { address: { provider, authority: source, type, scope: scope.map(({ dimension, value }) => ({ dimension, value })), id: name }, incarnation } };
+      return { item, planned };
     },
     retained: store.current,
     // The authority too: an item that fills can be offered once its chunk has come.
@@ -548,7 +552,7 @@ export function backendActionActs(authority: ExtensionAuthority, { store, runner
 
         handedOff = true;
         await runner.runAction(item, {
-          current: allowed, signal: demand.signal, release, ...filling, planned,
+          current: allowed, signal: demand.signal, release, ...filling, planned: planned && [planned],
           ...(origin === undefined ? {} : { authorize: origin.verify }),
         });
       } finally {

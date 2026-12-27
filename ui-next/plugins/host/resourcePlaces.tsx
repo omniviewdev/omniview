@@ -16,6 +16,7 @@ import { UnlinkedPage, useHeaderMenu, useResourceOffers, type Hosted } from './D
 import { cardMark, DetailFact } from './DetailScalar';
 import { joinRowMenu } from './actions/project/rowMenu';
 import { READING_ID } from './offerButtons';
+import { needOf, resourceFacts } from './resourceFacts';
 import { bindingLabel, detailTabPoint, useDetailPoints } from './detailPlacements';
 import { detailIdentityOf, detailResourceParams, heldOf, namedBy, placeNow, useScopeAt, type DetailScope, type Named, type PlaceHost } from './detailScope';
 import type { ExtensionAuthority } from './extensionAuthority';
@@ -37,16 +38,6 @@ import { ResourcePanels, type PanelsHeld, type PanelVisit, type ResourcePanelsPr
 // The host's own points of a resource: a tab and menu items that a plugin puts on any resource, on the pages and rows of other plugins. A page states which resource it shows with its record, and nothing else
 // is taken from it: what a contributor is told (`resourceFacts`) is the host's own reading of the object at that key, in the page's connection (`askShown`). Loaded only where something is offered at these points.
 
-/** The facts of a point of the host at a resource: the catalogue's (`facts` of `resource-tab`, `resource-item` and `resource-section`), each absent where the host has none of it. */
-export function resourceFacts(plugin: string, connection: string, key: string, { reference, name, scope, version }: ShownReading) {
-  const { provider, type, id } = reference.address;
-  return Object.freeze({
-    plugin, connection, resourceType: typeVisualKey(provider, type), resourceKey: key, provider, type, id,
-    ...(name ? { name } : {}), ...(scope ? { scope: Object.freeze([...scope]) } : {}), ...(version ? { version } : {}),
-  });
-}
-
-const needOf = (plugin: string, connection: string, key: string): string => JSON.stringify([plugin, connection, key]);
 const readingOf = (authority: ExtensionAuthority, need: string | undefined) => (need === undefined ? undefined : authority.asking()[7].get(need));
 
 const SEPARATOR: MenuItem = { id: 'extension:host:separator', kind: 'separator' };
