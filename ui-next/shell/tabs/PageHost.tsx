@@ -1,7 +1,8 @@
 import { SearchShortcutProvider } from '@omniviewdev/kit';
 import { PanelVisibility } from '@omniviewdev/runtime/api';
-import { Activity, Fragment, useCallback, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Activity, useCallback, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { keepScroll, keptScroll } from '../../page/kept';
+import { Staying } from '../../page/Staying';
 import { usePageSearchKeys } from '../chords/useKeymap';
 import type { Location, TabId, TabsStore } from '../core/tabs';
 import { useTabs } from './context';
@@ -341,9 +342,9 @@ export function PageHost({ renderPage, around = bare, empty, layout, prefix, pan
       onPointerDownCapture={keep}
       onKeyDownCapture={keep}
     >
-      {hosted ? (
-        around(mounted.map((id) => <Fragment key={id}>{around(<PageSlot id={id} visible={id === active} layout={box} held={id === active ? hold.held : null} release={hold.release} renderPage={renderPage} pageKey={pageKey} />)}</Fragment>))
-      ) : (
+      {/* A closed tab leaves through a boundary of its own (`Staying`): the other tabs are not drawn anew for what its page throws. */}
+      {around(<Staying around={around} items={hosted ? mounted.map((id) => ({ key: id, node: <PageSlot id={id} visible={id === active} layout={box} held={id === active ? hold.held : null} release={hold.release} renderPage={renderPage} pageKey={pageKey} /> })) : []} />)}
+      {hosted ? null : (
         <div ref={emptyEntry} className={styles.content} data-layout={box} data-page-empty="">
           <SearchShortcutProvider keys={searchKeys} root={emptyEntry}>{empty}</SearchShortcutProvider>
         </div>

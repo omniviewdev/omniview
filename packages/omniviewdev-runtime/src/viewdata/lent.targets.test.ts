@@ -29,4 +29,18 @@ describe('a lent row', () => {
     lentTargets([record('two')], lending, reader);
     expect([...rows.keys()].sort()).toEqual(['lent:key-pool', 'lent:key-two']);
   });
+
+  it('keeps a row that another list still holds, and lets go of a list whose read gives nothing any more', () => {
+    const rows = new Map<string, LentRow>();
+    const reader = { contributor: 'karpenter', rows };
+    const listed = (type: string) => ({ ...lending, binding: { ...lending.binding, source: 'resources', type } }) as unknown as LentSelection;
+    lentTargets([record('one'), record('two')], listed('claims'), reader);
+    lentTargets([record('one')], listed('ready-claims'), reader);
+    lentTargets([], listed('claims'), reader);
+    expect([...rows.keys()]).toEqual(['lent:key-one']);
+    lentTargets(undefined, listed('ready-claims'), reader);
+    expect(rows.size).toBe(1);
+    lentTargets(undefined, listed('ready-claims'), reader, true);
+    expect(rows.size).toBe(0);
+  });
 });

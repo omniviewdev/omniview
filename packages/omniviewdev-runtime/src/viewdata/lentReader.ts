@@ -31,5 +31,5 @@ export const LentReaderContext = createContext<LentReader | undefined>(undefined
 /** `lent.ts`, once it is loaded: it puts its selection here, and what gives each lent row its `target`. */
 export const lentLoaded: {
   select?: (asked: object, reader: LentReader) => LentSelection;
-  targets?: <Data>(data: Data, lending: LentSelection, reader: LentReader) => Data;
+  targets?: <Data>(data: Data, lending: LentSelection, reader: LentReader, over?: boolean) => Data;
 } = {};

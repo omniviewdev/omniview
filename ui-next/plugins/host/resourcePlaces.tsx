@@ -174,9 +174,11 @@ function ResourceBlocks(props: ResourcePanelsProps) {
 
   const cards = point?.bindings.map((row) => {
     const plugin = pluginOf(row.offer);
+    const key = `${point.placement.generation}/${row.generation}`;
     return {
       plugin,
-      node: <DetailFact key={`${point.placement.generation}/${row.generation}`} scope={scope} placement={point.placement} binding={row} label={bindingLabel(row, point.bindings)} by={contributorSignature(entries, scope.authority, plugin)} refreshes={strip.refreshes} />,
+      key: `card:${key}`,
+      node: <DetailFact key={key} scope={scope} placement={point.placement} binding={row} label={bindingLabel(row, point.bindings)} by={contributorSignature(entries, scope.authority, plugin)} refreshes={strip.refreshes} />,
     };
   }) ?? [];
   return <DetailFocus id={strip.id} selected={strip.selected}>

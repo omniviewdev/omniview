@@ -141,6 +141,7 @@ import { ContributorLinksContext, ExtensionAuthorityContext } from './extensionA
 import { connectionComing, leafRoute, sidebarScope, useSidebarMount, VIEW_NODE_PREFIX, viewFace, viewLeaf, watchViewFaces, type SidebarGroup, type SidebarMount } from './sidebarMount';
 import { ExtensionView } from './ExtensionView';
 import { ViewStays } from './ViewStays';
+import { readPanelStarts } from './panelStarts';
 import { couldNotRead, doesNotServe, isNotConnected } from './extensionWords';
 import { pluginOf } from './extensionDeclarations';
 import { ExtensionMenuNavigationContext, menuDestination, useDetailMenuNavigation, type ExtensionMenuNavigation } from './extensionMenuNavigation';
@@ -2728,6 +2729,8 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   const tabLabels = useTabLabelsSetting();
   const themePreview = useThemePreview();
   const authority = useContext(ExtensionAuthorityContext);
+  // As the window starts: the panels whose last start held it (`panelStarts`).
+  useState(readPanelStarts);
   // A view that throws as it is taken away, with its page or its tab, takes nothing of the window.
   const around = useMemo(() => authority ? (pages: ReactNode) => <ViewStays authority={authority}>{pages}</ViewStays> : undefined, [authority]);
   // The window's keymap is its person's bindings from the moment the window starts until it is gone: the Keyboard page and the hooks only read them.

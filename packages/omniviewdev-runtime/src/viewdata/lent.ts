@@ -61,7 +61,25 @@ export function lentSelection(asked: object, reader: LentReader): LentSelection 
 }
 
 /** The handles of the last answer of each list a reader was lent. */
-const sent = new WeakMap<Map<string, LentRow>, Map<string, readonly string[]>>();
+const sent = new WeakMap<Map<string, LentRow>, Map<string, ReadonlySet<string>>>();
+
+/** The list of `lending` now holds `handles`; a row that none of the reader's lists holds any more is let go, and opens nothing. */
+function holds(rows: Map<string, LentRow>, lending: LentSelection, handles: ReadonlySet<string>): void {
+  const source = lending.binding as { readonly plugin: string; readonly type?: unknown; readonly scope?: unknown };
+  const list = JSON.stringify([source.plugin, lending.connection, source.type, source.scope]);
+  let lists = sent.get(rows);
+  if (lists === undefined) {
+    sent.set(rows, lists = new Map());
+  }
+
+  const before = lists.get(list);
+  lists.set(list, handles);
+  for (const handle of before ?? []) {
+    if (![...lists.values()].some(held => held.has(handle))) {
+      rows.delete(handle);
+    }
+  }
+}
 
 // One copy of each row and of each list, so that what is read stays the same object while the host says the same.
 const targeted = new WeakMap<object, unknown>();
@@ -77,9 +95,18 @@ function rowTargeted(record: HostRecord, plugin: string, connection: string, row
   return copy;
 }
 
-/** The data of a lent read with each row's `target`, which a link of the view takes (`<ResourceRef target={row.target}>`). The data itself where nothing keeps the rows of this reader. */
-export function lentTargets<Data>(data: Data, lending: LentSelection, { rows }: LentReader): Data {
-  if (data === undefined || rows === undefined || lending.binding === undefined) {
+/** The data of a lent read with each row's `target`, which a link of the view takes (`<ResourceRef target={row.target}>`). The data itself where nothing keeps the rows of this reader. `over`: the read gives no data and is not on its way to any. */
+export function lentTargets<Data>(data: Data, lending: LentSelection, { rows }: LentReader, over = false): Data {
+  if (rows === undefined || lending.binding === undefined) {
+    return data;
+  }
+
+  const listed = (lending.binding as { readonly source?: unknown }).source === 'resources';
+  if (data === undefined) {
+    if (over && listed) {
+      holds(rows, lending, new Set());
+    }
+
     return data;
   }
 
@@ -90,19 +117,7 @@ export function lentTargets<Data>(data: Data, lending: LentSelection, { rows }: 
   }
 
   const records = data as readonly HostRecord[];
-  // Only the rows of the last answer are opened: one that was taken back is let go.
-  const source = lending.binding as { readonly type?: unknown; readonly scope?: unknown };
-  const answered = JSON.stringify([plugin, connection, source.type, source.scope]);
-  let lists = sent.get(rows);
-  if (lists === undefined) {
-    sent.set(rows, lists = new Map());
-  }
-
-  for (const handle of lists.get(answered) ?? []) {
-    rows.delete(handle);
-  }
-
-  lists.set(answered, records.map(record => `lent:${record.addressKey}`));
+  holds(rows, lending, new Set(records.map(record => `lent:${record.addressKey}`)));
   const copies = records.map(record => rowTargeted(record, plugin, connection, rows));
   let list = targeted.get(records) as readonly HostRecord[] | undefined;
   if (list === undefined) {

@@ -1,5 +1,5 @@
 import { IconButton, menuTrigger, MissingValue, SectionCard, tip, useMenu } from '@omniviewdev/kit';
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useDetailLayout, type ArrangedItem, type DetailLayoutBinding } from '../../page/columnLayout';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
 import { useViewReads } from './DetailOutlets';
@@ -14,6 +14,8 @@ import type { Graphs } from './graphHost';
 import { besides, contributorMark, contributorSignature } from './notices';
 import type { PluginEntry } from './pluginStore';
 import { ViewStays } from './ViewStays';
+import { retried, starting, stuck } from './panelStarts';
+import { Staying, type StayingPart } from '../../page/Staying';
 import styles from './DetailOutlets.module.css';
 
 // The panels of other plugins on the page of a resource. A panel is a heading that the person opens: closed, no code of its plugin runs and nothing is read for it; open, it stands open on every object of its type. Its body keeps the
@@ -80,7 +82,8 @@ export type ResourcePanelsProps = {
 };
 
 /** A card of the page, and the plugin whose it is. */
-export type Card = { readonly plugin: string; readonly node: ReactNode };
+export type Card = StayingPart & { readonly plugin: string };
+type Block = StayingPart & { readonly binding?: ExtensionBinding | undefined };
 
 const NO_REQUESTS: readonly never[] = Object.freeze([]);
 
@@ -132,21 +135,22 @@ export function ResourcePanels({ visit, scope, context, subject, layout, entries
     const binding = bindings.find(candidate => candidate.offer === heading.offer);
     return {
       plugin: pluginOf(heading.offer),
-      node: <ViewStays key={heading.offer} authority={scope.authority} binding={binding}><Panel scope={scope} heading={heading} entries={entries} subject={subject} refreshes={strip.refreshes} graphOf={graphOf}
+      key: `panel:${heading.offer}`,
+      binding,
+      node: <Panel scope={scope} heading={heading} entries={entries} subject={subject} refreshes={strip.refreshes} graphOf={graphOf}
         placement={placement} binding={binding} open={items.some(item => item.id === heading.offer && item.open === true)}
         onOpenChange={open => {
           change(heading.offer, { open });
         }}
         onHide={onArrangementChange && (() => {
           change(heading.offer, { hidden: true });
-        })} /></ViewStays>,
+        })} />,
     };
   });
   // After the last card of its plugin.
-  const after = (card: Card, at: number) => cards.some((other, later) => later > at && other.plugin === card.plugin) ? [] : panels.filter(panel => panel.plugin === card.plugin).map(panel => panel.node);
-  return <>
-    {[...cards.flatMap((card, at) => [card.node, ...after(card, at)]), ...panels.filter(panel => !cards.some(card => card.plugin === panel.plugin)).map(panel => panel.node)]}
-  </>;
+  const after = (card: Card, at: number) => cards.some((other, later) => later > at && other.plugin === card.plugin) ? [] : panels.filter(panel => panel.plugin === card.plugin);
+  const blocks: readonly Block[] = [...cards.flatMap((card, at) => [card, ...after(card, at)]), ...panels.filter(panel => !cards.some(card => card.plugin === panel.plugin))];
+  return <Staying items={blocks} around={(content, block) => <ViewStays authority={scope.authority} binding={block?.binding}>{content}</ViewStays>} />;
 }
 
 type PanelProps = {
@@ -175,7 +179,7 @@ function Panel({ scope, heading, entries, subject, refreshes, graphOf, placement
   const framed = binding !== undefined || open;
   return <SectionCard title={heading.label} meta={besides(heading.label, by)} mark={contributorMark(entries, scope.authority, plugin)} rows={framed ? heading.rows : undefined}
     collapse={framed ? { open: shown, onOpenChange: next => {
-      starting(heading.offer, false);
+      retried(heading.offer);
       setHeld(false);
       onOpenChange(next);
     } } : undefined}
@@ -226,31 +230,8 @@ function useOpening(scope: DetailScope, offer: string | undefined): (() => void)
 }
 
 /** The body of an open panel: its view, started when the panel is within a screen of what is visible, and kept until the page goes. */
-/** Where the window keeps that a panel is starting. One whose last start never finished (its view held the window) is drawn closed, or every object of its type would hold it again, after a restart too. */
-const STARTING = 'ov.panel.starting:';
 /** How long a view has to be drawn, or to fail, before its start is taken to have finished: a view that holds the window never lets this run out. */
 const STARTED_MS = 7_000;
-
-/** Whether the start of a panel's view never finished. Where the window keeps nothing it did. */
-function stuck(offer: string): boolean {
-  try {
-    return window.localStorage.getItem(STARTING + offer) !== null;
-  } catch {
-    return false;
-  }
-}
-
-function starting(offer: string, on: boolean): void {
-  try {
-    if (on) {
-      window.localStorage.setItem(STARTING + offer, '1');
-    } else {
-      window.localStorage.removeItem(STARTING + offer);
-    }
-  } catch {
-    // A window that keeps nothing keeps no guard.
-  }
-}
 
 function PanelView({ scope, placement, binding, subject, refreshes, by, graphOf }: {
   readonly scope: DetailScope; readonly placement: ExtensionPlacement; readonly binding: ExtensionBinding; readonly subject: string; readonly refreshes: number; readonly by: string; readonly graphOf: Graphs['page'];
@@ -282,6 +263,8 @@ function PanelView({ scope, placement, binding, subject, refreshes, by, graphOf 
   // Marked before the view starts, and unmarked once it is drawn, after a while, or when it is taken away: a window that is held does none of these.
   const { offer } = binding;
   const settling = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // Whether focus may stay in the panel: only a person who pressed in it or came by the keyboard has it there while it starts, and whoever sets it once it is drawn.
+  const asked = useRef(false);
   useLayoutEffect(() => {
     if (!near) {
       return undefined;
@@ -297,10 +280,12 @@ function PanelView({ scope, placement, binding, subject, refreshes, by, graphOf 
   }, [near, offer]);
   const drawn = useCallback(() => {
     // A view that holds the window does so as it is drawn or right after: the mark stays for a moment past it.
-    settling.current = setTimeout(starting, 1_000, offer, false);
+    settling.current = setTimeout(() => {
+      starting(offer, false);
+      asked.current = true;
+    }, 1_000);
   }, [offer]);
-  // A panel that the page opens with takes no focus of its own: only a person who pressed in it or came by the keyboard has it there.
-  const asked = useRef(false);
+  // A panel that the page opens with takes no focus of its own as it starts. Past that, a screen reader may set it with no press and no key.
   useEffect(() => {
     const keyed = (event: KeyboardEvent) => {
       if (event.key === 'Tab') {
@@ -313,9 +298,12 @@ function PanelView({ scope, placement, binding, subject, refreshes, by, graphOf 
       document.removeEventListener('keydown', keyed, true);
     };
   }, []);
-  return <div ref={around} className={styles.panel} onPointerDownCapture={() => {
+  const pressed = () => {
     asked.current = true;
-  }} onFocus={event => {
+  };
+
+  // A screen reader's press sends the mouse's events and no pointer's.
+  return <div ref={around} className={styles.panel} onPointerDownCapture={pressed} onMouseDownCapture={pressed} onFocus={event => {
     if (!asked.current) {
       const from = event.relatedTarget;
       if (from instanceof HTMLElement) {

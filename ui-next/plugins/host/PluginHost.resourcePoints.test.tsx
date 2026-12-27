@@ -1582,6 +1582,9 @@ const PANELS = {
   blank: 'function(){return null;}',
   fourth: 'function(){return null;}',
   focuses: 'function(){return jsx(\'input\',{autoFocus:true,\'aria-label\':\'Search pools\'});}',
+  alsoLeaves: 'function(){R.useEffect(function(){return function(){throw new Error(\'On the way out too\');};},[]);return jsx(\'p\',{children:\'Leaving\'});}',
+  typed: 'function(){return jsx(\'input\',{\'aria-label\':\'Note\'});}',
+  counted: 'function(){globalThis.panelDrawn();return jsx(\'p\',{children:\'Counted\'});}',
   leaves: 'function(){R.useEffect(function(){return function(){throw new Error(\'On the way out\');};},[]);return jsx(\'p\',{children:\'Leaving\'});}',
 } as const;
 const panelCode = new Map<string, string>();
@@ -1764,9 +1767,64 @@ describe('the host\'s panels on the page of a resource', () => {
     cleanup();
     await mount('detail', [paneled('pools', ['focuses'])], { overview: true, layouts });
     const input = await screen.findByRole('textbox', { name: 'Search pools' });
+    act(() => {
+      input.focus();
+    });
     expect(input).not.toHaveFocus();
+    // Drawn and a second past: focus that is set with no press and no key, as a screen reader sets it, stays.
+    await act(async () => new Promise((done) => setTimeout(done, 1_100)));
+    act(() => {
+      input.focus();
+    });
+    expect(input).toHaveFocus();
+    act(() => {
+      input.blur();
+    });
     await userEvent.click(input);
     expect(input).toHaveFocus();
+  });
+
+  it('starts no other panel anew when one that throws as it leaves is hidden, and two that throw stay on the page', async () => {
+    const { authority } = await mount('detail', [paneled('pools', ['leaves', 'alsoLeaves']), paneled('costs', ['typed'])], { overview: true, layouts: stored() });
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await shownCards('costs typed', 'pools alsoLeaves', 'pools leaves');
+    await open('costs typed', 'costs');
+    await open('pools leaves', 'pools');
+    await open('pools alsoLeaves', 'pools');
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Note' }), 'kept words');
+    await waitFor(() => {
+      expect(screen.getAllByText('Leaving')).toHaveLength(2);
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'More for pools leaves' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Hide' }));
+    await shownCards('costs typed', 'pools alsoLeaves');
+    expect(screen.getByRole('textbox', { name: 'Note' })).toHaveValue('kept words');
+    expect(screen.getByText('Leaving')).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'More for pools alsoLeaves' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Hide' }));
+    await shownCards('costs typed');
+    expect(screen.getByRole('textbox', { name: 'Note' })).toHaveValue('kept words');
+    // Each failure is told of the plugin whose panel threw, and nothing of the one that stands.
+    await waitFor(() => {
+      expect([...authority.diagnostics.getSnapshot().records].filter(([, record]) => record.failure !== undefined).map(([key]) => key.includes('pools'))).toEqual([true, true]);
+    });
+  });
+
+  it('draws no other panel again for one that is hidden and throws nothing', async () => {
+    const drawn = vi.fn();
+    vi.stubGlobal('panelDrawn', drawn);
+    await mount('detail', [paneled('costs', ['counted']), paneled('pools', ['shows'])], { overview: true, layouts: stored() });
+    await shownCards('costs counted', 'pools shows');
+    await open('costs counted', 'costs');
+    await screen.findByText('Counted');
+    await act(async () => new Promise((done) => setTimeout(done, 50)));
+    const before = drawn.mock.calls.length;
+    await userEvent.click(screen.getByRole('button', { name: 'More for pools shows' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Hide' }));
+    await shownCards('costs counted');
+    await act(async () => new Promise((done) => setTimeout(done, 50)));
+    expect(drawn.mock.calls.length).toBe(before);
+    vi.unstubAllGlobals();
   });
 
   it('keeps the heading of a plugin that is turned off while its panel is open, and nothing of it runs', async () => {

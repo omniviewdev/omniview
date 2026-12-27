@@ -1,6 +1,6 @@
 import { HOST_OWNER } from '@omniviewdev/runtime/internal/extensions-v2';
 import { TabPanel, Tabs, ViewFrame, focusEntry, type MenuItem, type PageHeaderProps, type TabsItem } from '@omniviewdev/kit';
-import { Fragment, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Fragment, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
 import { useMaybeNotices } from '../../shell/notices/context';
@@ -9,6 +9,7 @@ import { DetailFocus } from './DetailFocus';
 import { reloadable } from './reloadable';
 import { ExtensionView } from './ExtensionView';
 import { ViewStays } from './ViewStays';
+import { Staying } from '../../page/Staying';
 import { pluginOf } from './extensionDeclarations';
 import { attachDetailTarget, detailMenuTarget, subscribeDetailTarget } from './detailMenuTarget';
 import { bindingLabel, detailTabPoint, headerMenuPoint, overviewPoints, useDetailPoints, type DetailPoint } from './detailPlacements';
@@ -71,7 +72,7 @@ export type Hosted = {
   readonly at?: string | undefined;
   readonly menu: ((owner: PageHeaderProps['extendMenu']) => PageHeaderProps['extendMenu']) | undefined;
   /** The cards of the host's points in the page's Overview, and the panels under them, after everything of the page's own. */
-  readonly cards?: ((strip: Pick<OwnerDetailStrip, 'id' | 'selected' | 'refreshes'>, graphOf: Graphs['page']) => ReactNode) | undefined;
+  readonly cards?: ((strip: Pick<OwnerDetailStrip, 'id' | 'selected' | 'refreshes'>, graphOf: Graphs['page']) => ReactElement) | undefined;
 };
 /** What a page of an object gives the host's own points: its record of the object, the connection it is read in, and what a view of a contributor reads links through. */
 export type PagePlaces = Pick<DetailPlacesProps, 'relationships' | 'names'> & {
@@ -270,6 +271,9 @@ export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[
 /** The host's points while the code that makes them is on its way: nothing of them yet, and not settled. */
 const AWAITED: Hosted = { scope: undefined, point: undefined, subject: undefined, pending: true, menu: undefined };
 
+/** The block of the host's cards and panels as `Staying` takes it: it is of one object, and says so by its key. */
+const partsOf = (block: ReactElement | undefined) => (block === undefined ? [] : [{ key: String(block.key), node: block }]);
+
 /** The tab's content behind the rule of a view that leaves (`ViewStays`), where the page has an authority. */
 const contributing = (authority: ExtensionAuthority | undefined, binding: ExtensionBinding | undefined, content: ReactNode): ReactNode =>
   authority === undefined ? content : <ViewStays authority={authority} binding={binding}>{content}</ViewStays>;
@@ -292,6 +296,8 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
   const lanes = useMemo<readonly Lane[]>(() => [[scope, displayed[0], undefined], [hosted?.scope, hosted?.point, hosted?.subject]], [scope, displayed, hosted?.scope, hosted?.point, hosted?.subject]);
   const faces = tabFaces(strip.tabs, lanes, host.route.plugin, entries);
   const [choice, choose] = useState<Selection>();
+  // The cards and panels of the last object leave through a boundary of their own (`Staying`).
+  const around = (content: ReactNode): ReactNode => contributing(authority, undefined, content);
   const selected = choice && faces.find(face => face.point.placement === choice.placement && face.binding.offer === choice.offer && face.binding.generation === choice.generation);
   // Re-admission, replacement and A → B → A must not reselect an obsolete choice.
   if (choice && !selected) {
@@ -368,8 +374,8 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
       <TabPanel id={strip.id} selected={selectedId} data-extension-slot={selected ? undefined : places}>
         {contributing(authority, selected?.binding, selected ? <ExtensionView key={`${selected.point.placement.generation}/${selected.binding.generation}`} placement={selected.point.placement} binding={selected.binding} surface={selected.scope.owner === HOST_OWNER ? 'resource-tab' : undefined} reads={reads} page={subject} />
           : strip.panel(strip.overview && (outleted
-            ? <OwnerCards key={strip.selected} scope={scope} overview={overview} strip={strip}>{cards?.(strip, graphOf)}</OwnerCards>
-            : <Fragment key={strip.selected}>{cards?.(strip, graphOf)}</Fragment>)))}
+            ? <OwnerCards key={strip.selected} scope={scope} overview={overview} strip={strip}><Staying around={around} items={partsOf(cards?.(strip, graphOf))} /></OwnerCards>
+            : <Fragment key={strip.selected}><Staying around={around} items={partsOf(cards?.(strip, graphOf))} /></Fragment>)))}
       </TabPanel>
     </ViewFrame>
   </DetailFocus>;

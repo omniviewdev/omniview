@@ -233,7 +233,7 @@ export function useBinding<B extends Binding | LentBinding | PluginGraphBinding 
   if (stopped) return { data: asked?.source === 'resources' ? emptyRecords : undefined, state: stopped, generation: 0, refresh: async () => undefined } as BindingResult<BindingData<B>>;
   if (isGraph) return graph as BindingResult<BindingData<B>>;
   // A row of another plugin's says where it is, as the view may link to it.
-  const data = contributor === undefined ? shown?.data : lentLoaded.targets?.(shown?.data, lending!, lent!);
+  const data = contributor === undefined ? shown?.data : lentLoaded.targets?.(shown?.data, lending!, lent!, shown !== undefined && shown.state.phase !== 'loading');
   return {
     data: data ?? (source === 'resources' ? emptyRecords : undefined),
     state: shown?.state.phase === 'ready' && hiddenPausePassed(entry?.hiddenAt) ? ownState('loading', shown.state) : shown?.state
