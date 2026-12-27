@@ -281,9 +281,11 @@ async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly
       }
     });
   };
+
   const disconnect = () => {
     connectionIs('DISCONNECTED');
   };
+
   const reconnect = () => {
     connectionIs('CONNECTED');
   };
