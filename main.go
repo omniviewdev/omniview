@@ -2034,7 +2034,7 @@ func main() {
 					Title: window.Called(windowService, w.Name()) + " stopped", Message: window.UnsavedNames(lost),
 					Details: "", Progress: nil, Metrics: nil, Actions: nil, Run: nil,
 				}); told != nil {
-					log.Warnw(context.Background(), "cannot tell what a page lost", "error", told)
+					log.Warnw(context.Background(), "cannot tell what a page lost", "error.type", telemetryutil.ErrorClass(told))
 				}
 			}
 			// The heartbeat is the main window's: a page that is gone does not hang.
