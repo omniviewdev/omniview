@@ -6004,18 +6004,20 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
     const toldFrom = statusFrames.length;
     let refused;
     const TOLD = 'the host told the window that a start it did not make failed, in its public words';
+    const heardOfSouth = () => statusFrames.slice(toldFrom).filter((frame) => frame.data?.connectionID === SOUTH_KEY);
     await afterwards(
       async () => {
         refused = await tryBound(host.base, RESOURCE_SERVICE, 'StartConnection', CONNECTIONS_ID, SOUTH_KEY);
-        await waitUntil('the window to be told that the start failed', () => statusFrames.length > toldFrom, 15_000);
+        await waitUntil('the window to be told that the start failed', () => heardOfSouth().some((frame) => frame.data.status === 'FAILED'), 15_000);
       },
       [
         'conn-told',
         async () => {
-          const heard = statusFrames.slice(toldFrom).filter((frame) => frame.data?.connectionID === SOUTH_KEY);
+          const heard = heardOfSouth();
           const held = await southState();
           assert.equal(refused?.status, 422, `${engine}: ${TOLD} (the host refused the start the check made)`);
-          assert.deepEqual(heard.map((frame) => ({ ...frame.data, error: publicOf(frame.data.error) })), [{ pluginID: CONNECTIONS_ID, connectionID: SOUTH_KEY, status: 'FAILED', name: 'south', error: SOUTH_PUBLIC_ERROR }], `${engine}: ${TOLD} (one event, for south, FAILED, with the error in the host's public form)`);
+          assert.deepEqual(heard.map((frame) => frame.data.status), ['PENDING', 'FAILED'], `${engine}: ${TOLD} (one start: it is told when it begins, and once when it failed)`);
+          assert.deepEqual({ ...heard[1].data, error: publicOf(heard[1].data.error) }, { pluginID: CONNECTIONS_ID, connectionID: SOUTH_KEY, status: 'FAILED', name: 'south', error: SOUTH_PUBLIC_ERROR }, `${engine}: ${TOLD} (of south, with the error in the host's public form)`);
           assert.equal(held?.readiness, 'FAILED', `${engine}: ${TOLD} (the host's list says south is FAILED)`);
           assert.deepEqual(publicOf(held?.readinessError), SOUTH_PUBLIC_ERROR, `${engine}: ${TOLD} (and the list carries the same error)`);
           assert.deepEqual(called('ConnectConnection'), [], `${engine}: ${TOLD} (the window made no start)`);
