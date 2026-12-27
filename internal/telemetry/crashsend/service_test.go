@@ -351,7 +351,7 @@ func TestRegistrationCarriesTheBuildCredential(t *testing.T) {
 	t.Cleanup(func() { buildcredential.Value = "" })
 	r := newRig(t, privacy.LevelCrash, true)
 	r.crashed(1, "aaaaaaaa", time.Hour)
-	r.svc.Start(t.Context())
+	require.NoError(t, r.svc.Start(t.Context()))
 	r.gw.mu.Lock()
 	defer r.gw.mu.Unlock()
 	if len(r.gw.uploads) != 1 || len(r.gw.credentials) != 1 || r.gw.credentials[0] != "v1.payload.signature" {
