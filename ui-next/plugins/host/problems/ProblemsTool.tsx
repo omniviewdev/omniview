@@ -19,7 +19,7 @@ const NO_STORE = { subscribe: (): (() => void) => () => undefined, getSnapshot: 
  * What of the window's connections is read now. THE ONE RULE: a connection is read only if it is connected, has no face (nothing pends on it: a login, a start, a check), the host has no gap for it that still lasts, and its checks are on.
  * Everything else is not read. While the list of connections, or a gap the host says it has, is not read yet, nothing is claimed.
  */
-function coverageOf(connections: HostConnections, state: ConnectionsState | undefined, off: readonly string[], unseen: ReadonlySet<string> | undefined): Coverage {
+function coverageOf(connections: HostConnections, state: ConnectionsState | undefined, off: readonly string[], unseen: ReadonlyMap<string, string> | undefined): Coverage {
   if (unseen === undefined || state === undefined || (!state.loaded && !state.failed)) {
     return { total: 0, read: 0, unread: [], failed: false, pending: true };
   }
@@ -42,7 +42,11 @@ function coverageOf(connections: HostConnections, state: ConnectionsState | unde
 
     return { id: JSON.stringify([plugin, key]), label: `${act === 'Sign in' ? 'Sign in to' : (act ?? 'Connect')} ${name}`, state: faceOf(one).word, run };
   });
-  return { total: state.connections.length, read: state.connections.length - unread.length, unread, failed: state.failed, pending: false };
+  // One the host has not seen and the list no longer holds, as of a plugin that stopped: it counts, and is not read.
+  const listed = new Set(state.connections.map(keyOf));
+  const gone = [...unseen].filter(([key]) => !listed.has(key)).map(([key, name]) => ({ id: key, label: name, state: 'Not seen', run: undefined }));
+  const total = state.connections.length + gone.length;
+  return { total, read: total - unread.length - gone.length, unread: [...unread, ...gone], failed: state.failed, pending: false };
 }
 
 export default function ProblemsTool({ problems, open, connections }: { readonly problems: HostProblems; readonly open: OpenSubject; readonly connections?: HostConnections | undefined }) {
@@ -76,7 +80,7 @@ export default function ProblemsTool({ problems, open, connections }: { readonly
   const answered = useSyncExternalStore(resolved?.subscribe ?? NO_STORE.subscribe, () => (resolved?.getSnapshot().since ?? '') !== '');
   const lost = useSyncExternalStore(problems.subscribe, () => problems.getSnapshot().unread === true);
   // Undefined while the host says it has gaps that were not read yet.
-  const unseen = useMemo(() => (!lost ? new Set<string>() : answered ? new Set(gaps?.filter((gap) => gap.lasts).map((gap) => gap.key)) : undefined), [lost, answered, gaps]);
+  const unseen = useMemo(() => (!lost ? new Map<string, string>() : answered ? new Map(gaps?.filter((gap) => gap.lasts).map((gap) => [gap.key, gap.connection])) : undefined), [lost, answered, gaps]);
   const unreadable = useSyncExternalStore(resolved?.subscribe ?? NO_STORE.subscribe, () => resolved?.getSnapshot().failed === true) || missing;
   const coverage = useMemo(() => {
     if (connections === undefined) {

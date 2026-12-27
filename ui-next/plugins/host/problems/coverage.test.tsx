@@ -133,4 +133,20 @@ describe('the empty list of problems', () => {
     expect(await screen.findByRole('button', { name: '1 of 2 connections read' })).toBeDefined();
     silent.mockRestore();
   });
+
+  it('counts a connection with a lasting gap that the list no longer holds as not read, with nothing to press', async () => {
+    const user = userEvent.setup();
+    const { service } = draw([['a', 'connected']]);
+    service.resolves({ rows: [], total: 0, gaps: [{ plugin: 'alpha', connection: 'b', gaps: [{ from: new Date().toISOString(), why: 'not readable' }] }] });
+    await user.click(await screen.findByRole('button', { name: '1 of 2 connections read' }));
+    const item = await screen.findByRole('menuitem', { name: 'b', hidden: true });
+    expect(item.getAttribute('aria-disabled')).toBe('true');
+    expect(item.getAttribute('aria-description')).toContain('Not seen');
+  });
+
+  it('claims nothing where the list is empty and a gap lasts', async () => {
+    const { service } = draw([]);
+    service.resolves({ rows: [], total: 0, gaps: [{ plugin: 'alpha', connection: 'b', gaps: [{ from: new Date().toISOString(), why: 'not readable' }] }] });
+    expect(await screen.findByText('Nothing is read')).toBeDefined();
+  });
 });
