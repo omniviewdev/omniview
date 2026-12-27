@@ -276,10 +276,7 @@ func (l *GraphLive) Linked(ctx context.Context, request graphquery.LiveRequest, 
 				return none, nodeErr
 			}
 			front = append(front, node)
-<<<<<<< HEAD
 			w.expanded[node.key] = true
-=======
->>>>>>> origin/main
 			if w.keyReaders[node.address.Type] != nil {
 				// The hub joins the keys with the types of other connections, whichever types of this one are asked for.
 				w.keyed[node.key] = true
