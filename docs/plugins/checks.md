@@ -26,9 +26,24 @@ Every check names a fixture for each of `fires`, `clears` and `unknown` under `t
 
 An installed plugin's checks may read their subject's facts, its body (`needs: [body]`) and the clock (`clock`). A body is read without its sensitive values, and only under a schema the host can tell them from. A type that withholds label values has no body.
 
-A pack runs on its own plugin's connections only, and each check on those whose provider is its `target.provider`. A check that targets a provider no connection of the plugin serves, such as another plugin's, never runs: the host warns of it in its log once a connection is read, and lists the check with the refusal `provider`.
+A pack runs on its own plugin's connections, and each check on those whose provider is its `target.provider`. A check that targets a provider no connection of the plugin serves never runs on them: the host warns of it in its log once a connection is read, and lists the check with the refusal `provider`.
+
+A pack also runs on the connections of a plugin that yours asks for in `requires.connections`, for the types that plugin lends to it with `enumerate`. See [Checks on another plugin's connection](#checks-on-another-plugins-connection).
 
 The host computes `metric` and `events` bindings (`bind`), from the signals that the plugin of the connection serves, and from a source that a person saved for the connection while it is connected. A check with a binding of another kind is refused, which refuses the one check, not its pack. `checktest` runs one with the values its fixture gives.
+
+## Checks on another plugin's connection
+
+A check with `target.provider` of the other plugin judges each type of its target that is lent to your plugin, with that connection's settings, and its finding names your plugin. A type that is not lent is not judged: the connection's coverage lists the check and the type under `notRun`, with why, and an object of the type never reads as clean for it. A type marked sensitive or hidden from agents is never lent. When the grant, your plugin or the connection goes, the findings go with it.
+
+Such a check reads less than on your own connections:
+
+- **Facts:** only those the host derives from any object: `name`, `type`, `labels` and one for each scope dimension. A check that reads another is refused for the type.
+- **Body:** as your plugin's windows are lent it: without write-only values, without what a page would cover as a secret, and without copies of the object kept as text.
+- **No `bind`:** a check with a metric, events or other binding is refused for the type.
+- **No action fixes:** manual steps are shown. A fix that calls an action is offered as not supported.
+
+The host reads at most 64 types of a connection for the checks of other plugins alone; the rest are `over-limit`.
 
 ## Metric bindings
 

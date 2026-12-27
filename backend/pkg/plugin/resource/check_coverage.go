@@ -42,6 +42,8 @@ const (
 	CheckCoverageTurnedOff CheckCoverageReason = "turned-off"
 	// CheckCoverageNoCheck says no check targets the type. Only [CheckConnectionCoverage.Uncovered] says it.
 	CheckCoverageNoCheck CheckCoverageReason = "no-check"
+	// CheckCoverageNotLent says that a check of another plugin targets the type and it is not lent to it.
+	CheckCoverageNotLent CheckCoverageReason = "not-lent"
 )
 
 // CheckTypeCoverage is a type that checks read and that is not fully read.
@@ -92,6 +94,9 @@ type CheckConnectionCoverage struct {
 	Absent []string
 	// Dimensions say how the objects of each type that the catalog lists and a check that is on reads are scoped, in the catalog's order.
 	Dimensions []CheckTypeDimensions
+	// NotRun are the checks of other plugins that are on and judge no object of a type, since it is not lent to them,
+	// ordered by type and check.
+	NotRun []CheckNotRun
 }
 
 // CheckWatched is a connection whose findings are served, and the id the engine knows it by.
@@ -351,6 +356,11 @@ func (h *CheckHost) Coverage(pluginID, connection string) CheckConnectionCoverag
 	// What the checks that are on read, whatever the engine or the table know of them yet.
 	targets, off := h.targets(key, held.observed)
 	coverage.Reads = targets
+	h.mu.Lock()
+	if c := h.liveLocked(key); c != nil {
+		coverage.NotRun = c.notRunLocked(targets)
+	}
+	h.mu.Unlock()
 	if held.catalog != nil {
 		nameWanted(types, held.catalog, targets)
 		coverage.TurnedOff = turnedOff(held.catalog, targets, off)
@@ -446,11 +456,20 @@ func (h *CheckHost) followed(types map[string]CheckCoverageReason, followers map
 }
 
 // targets lists what the loaded checks read of a connection, of its provider once that is known: first what those that
-// are on read, then what those that are off would.
+// are on read, then what those that are off would. They are those of its plugin, and of the plugins that it lends to.
 func (h *CheckHost) targets(key ingestConnectionKey, observed *checks.Connection) ([]checks.Target, []checks.Target) {
 	var on, off []checks.Target
 	document := h.store.For(key.pluginID, key.connection)
-	for _, target := range h.engine.Targets(key.pluginID) {
+	loaded := h.engine.Targets(key.pluginID)
+	for _, plugin := range h.Lenders(key.pluginID, key.connection) {
+		for _, target := range h.engine.Targets(plugin) {
+			// A check of a plugin for connections of its own says nothing of another's.
+			if observed == nil || target.Provider == observed.Provider {
+				loaded = append(loaded, target)
+			}
+		}
+	}
+	for _, target := range loaded {
 		chosen := document.Check(target.Check, h.development)
 		target.Severity = chosen.Severity
 		switch {
@@ -574,6 +593,17 @@ func (c *CheckConnectionCoverage) Uncovered(typ string) CheckCoverageReason {
 			return one.Reason
 		}
 	}
+	// Where the only checks of the type are of other plugins that it is not lent to, none ran: that is no pass. Where
+	// others ran, each that did not counts as one that could not judge (Unjudged).
+	notRun := 0
+	for _, one := range c.NotRun {
+		if one.Type == typ {
+			notRun++
+		}
+	}
+	if notRun != 0 && notRun == c.Checks(typ) {
+		return CheckCoverageNotLent
+	}
 	// The page of such a type says nothing of checks, and so claims nothing. An answer in words has to say it.
 	if c.Checks(typ) == 0 {
 		return CheckCoverageNoCheck
@@ -586,7 +616,13 @@ func (c *CheckConnectionCoverage) Uncovered(typ string) CheckCoverageReason {
 // The engine counts by type and check and names no object here: one that a check missed, or cannot decide of, among
 // others that it judged is not known.
 func (c *CheckConnectionCoverage) Unjudged(typ string, judged func(check string) bool) int {
+	// A check of another plugin that the type is not lent to judged none of it.
 	count := 0
+	for _, one := range c.NotRun {
+		if one.Type == typ && !judged(one.Check) {
+			count++
+		}
+	}
 	for i := range c.Engine.Rows {
 		row := &c.Engine.Rows[i]
 		missed := row.Quarantined || len(row.Refused) > 0 ||
@@ -614,7 +650,8 @@ func (c *CheckConnectionCoverage) Checks(typ string) int {
 func (c *CheckConnectionCoverage) Pending(typ string, judged func(check string) bool) bool {
 	return slices.ContainsFunc(c.Reads, func(target checks.Target) bool {
 		id := target.Check.ID
-		if !checkPatternMatches(target.Type, typ) || judged(id) {
+		if !checkPatternMatches(target.Type, typ) || judged(id) ||
+			slices.ContainsFunc(c.NotRun, func(one CheckNotRun) bool { return one.Type == typ && one.Check == id }) {
 			return false
 		}
 		i := slices.IndexFunc(c.Engine.Rows, func(row checks.CoverageRow) bool { return row.Type == typ && row.Check == id })

@@ -53,6 +53,7 @@ const NOT_CHECKED_TYPE = {
   'no-body': 'Not checked: the content of its type is not read.',
   'withheld-labels': 'Not checked: its type withholds label values, so its content is not read.',
   'turned-off': 'Not checked: every check of this type is turned off.',
+  'not-lent': 'Not checked: its type is not shared with the plugin of the check.',
 };
 
 /** What the page of an object says where an empty answer would not mean that nothing is wrong with it. */

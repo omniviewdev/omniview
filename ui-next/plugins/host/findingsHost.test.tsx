@@ -188,7 +188,8 @@ describe('what a page reads of the findings of its own objects', () => {
   });
 
   // The host answers agents by the same rules (check_coverage.go), and its test and the section's read the same cases.
-  it.each(CASES)('decides as the host does: $name', async ({ type, coverage: { reads = [], rows = [], ...coverage }, found: judgedByFinding = [], gap, unjudged: missed = 0 }) => {
+  // A case with a check that did not run is of another plugin's check, which a plugin's page is not told of.
+  it.each(CASES.filter((one) => !('notRun' in one.coverage)))('decides as the host does: $name', async ({ type, coverage: { reads = [], rows = [], ...coverage }, found: judgedByFinding = [], gap, unjudged: missed = 0 }) => {
     const at = { ...address, type };
     // The checks of the plugin: those of the rows of the type, else one for each type that the checks read, which has had its turn.
     const ofType = rows.filter((each) => each.type === type);

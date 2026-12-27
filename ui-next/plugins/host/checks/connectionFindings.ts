@@ -3,7 +3,7 @@ import type { Check, CoverageAnswer } from '../../../../packages/omniviewdev-run
 import type { Row, SearchAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import type { HostProblems } from '../problems/store';
 import type { FindingApi } from './api';
-import { judges, readOfConnection } from './objectFindings';
+import { judges, ownCheck, readOfConnection } from './objectFindings';
 import { followed, sharedViews } from './subject';
 import { FINDING_KEY } from './words';
 
@@ -171,7 +171,7 @@ async function readConnection(api: FindingApi, plugin: string, { connection, sco
   }
 
   const found = { total: answer.total, muted: muted.total, mutedTargets: mutedTargetsOf(muted.rows), findings: Object.freeze(answer.rows.map(findingOf)) };
-  const checks = listed.checks.filter((check) => !check.refusals?.includes('provider'));
+  const checks = listed.checks.filter((check) => ownCheck(check) && !check.refusals?.includes('provider'));
   const { off, unread = '' } = coverage;
   // What keeps the types from being read leaves none to name.
   const unreadWhy = off ? 'off' : unread !== '' ? unread : undefined;

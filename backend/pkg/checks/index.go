@@ -136,6 +136,8 @@ type typeState struct {
 	listed bool
 	// relisting says the source lost its place and the next Snapshot is the full pass that confirms the findings.
 	relisting bool
+	// lent are the content keys of the lent facts that programs were compiled over for the type.
+	lent []string
 	// heldUntil is set where the machine slept: what the table holds is from before, and no check judges its age until a list of the type comes, or, while the source
 	// does not say that it lost its place, until this time (see Engine.sleptThrough). listedAt is when the latest list came.
 	heldUntil, listedAt time.Time
@@ -180,6 +182,8 @@ type connState struct {
 	byType map[string][]*checkRun
 	types  map[string]*typeState
 	wants  []Want
+	// lender says which runs may read a type, and is nil where every run reads every type.
+	lender Lender
 	// epoch counts the times a run was made or asked to judge every object again.
 	epoch uint32
 	feed  *feed
@@ -226,7 +230,7 @@ func (c *connState) runsAt(typ string) ([]*checkRun, uint32) {
 	}
 	var runs []*checkRun
 	for _, id := range slices.Sorted(maps.Keys(c.runs)) {
-		if run := c.runs[id]; run.c.Matches(c.conn.Provider, typ) {
+		if run := c.runs[id]; c.judges(run, typ) {
 			runs = append(runs, run)
 		}
 	}
@@ -253,6 +257,19 @@ func (c *connState) detach(ts *typeState) {
 	ts.detached.Store(true)
 	clear(ts.pending)
 	delete(c.types, ts.typ)
+}
+
+// judges says whether a run judges the objects of a type: its check targets it and, where the check is of another plugin
+// than the connection's, the type is lent to it.
+func (c *connState) judges(run *checkRun, typ string) bool {
+	if !run.c.Matches(c.conn.Provider, typ) {
+		return false
+	}
+	if c.lender == nil {
+		return true
+	}
+	_, reads := c.lender.Loan(c.conn, run.fc.Plugin, typ)
+	return reads
 }
 
 // typeState returns the state of a type, making it if there is none and create is set.

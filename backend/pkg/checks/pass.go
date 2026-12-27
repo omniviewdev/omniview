@@ -156,7 +156,7 @@ func (p *pass) turn(ctx context.Context, w *worker, subjects []Subject) (int, er
 	runs, epoch := p.runsAt()
 	p.epoch = epoch
 	accts := p.accountsFor(runs)
-	w.programs = p.e.programs(ts, runs, w.programs[:0])
+	w.programs = p.e.programs(p.c, ts, runs, w.programs[:0])
 	defer p.release(w)
 	// A type that is first seen through a change has had no list or scan to say what it refuses.
 	if first {
@@ -285,12 +285,14 @@ func (p *pass) need(s *Subject, d digest, rev uint64, held entry, known bool) ne
 	return n
 }
 
-// judge judges one object with the checks that the need includes.
+// judge judges one object with the checks that the need includes. w.eval holds the object as it is.
 func (p *pass) judge(ctx context.Context, w *worker, s *Subject, n need, seen uint32, runs []*checkRun, accts []*account) (int, error) {
 	count := 0
+	// bound is what w.eval holds, and view what is lent of the object to the plugin lentTo.
+	bound, view, lentTo := s, (*Subject)(nil), ""
 	for i, run := range runs {
 		// A check that the facts of the type refuse judges none of its objects: the coverage says so once.
-		if run.retired.Load() || !n.judges(run, seen) || len(w.programs[i].refused) > 0 {
+		if run.retired.Load() || !n.judges(run, seen) || w.programs[i].unread || len(w.programs[i].refused) > 0 {
 			continue
 		}
 		// A sensitive object is judged only by a check that names its type, whatever made the engine hold it.
@@ -306,6 +308,18 @@ func (p *pass) judge(ctx context.Context, w *worker, s *Subject, n need, seen ui
 			a.skipped++
 			continue
 		}
+		of := s
+		if w.programs[i].lent {
+			if view == nil || lentTo != run.fc.Plugin {
+				lent := w.programs[i].loan.Subject(*s)
+				view, lentTo = &lent, run.fc.Plugin
+			}
+			of = view
+		}
+		if of != bound {
+			w.eval.Reset(eval.Subject{Source: of, Sensitive: of.Sensitive, Facts: of.Facts, Body: of.Body, Bindings: w.bindings})
+			bound = of
+		}
 		start := len(w.evals)
 		var spent uint64
 		if prog := w.programs[i].program; prog == nil {
@@ -316,7 +330,11 @@ func (p *pass) judge(ctx context.Context, w *worker, s *Subject, n need, seen ui
 			if p.mode == modeJudge {
 				var offer eval.Offer
 				if offer, err = w.eval.Offer(ctx, prog, request, p.part); err == nil {
-					w.evals, spent, p.calls = append(w.evals, offer.Evaluation), offer.Evaluation.Result.Cost, offer.Calls
+					w.evals, spent = append(w.evals, offer.Evaluation), offer.Evaluation.Result.Cost
+					// A check of another plugin than the connection's calls no action: what would run is bound for none.
+					if !w.programs[i].lent {
+						p.calls = offer.Calls
+					}
 				}
 			} else {
 				w.evals, spent, err = w.eval.Evaluate(ctx, prog, request, w.evals)
@@ -327,7 +345,7 @@ func (p *pass) judge(ctx context.Context, w *worker, s *Subject, n need, seen ui
 		}
 		count++
 		evals := w.evals[start:len(w.evals):len(w.evals)]
-		w.verdicts = append(w.verdicts, Verdict{Subject: s, Check: run.fc, Evaluations: evals, OnePart: p.mode == modeJudge && p.part != nil})
+		w.verdicts = append(w.verdicts, Verdict{Subject: of, Check: run.fc, Evaluations: evals, OnePart: p.mode == modeJudge && p.part != nil})
 		p.record(a, evals, spent)
 	}
 	return count, nil
