@@ -63,7 +63,7 @@ func CheckHostBindings(manifest []byte) error {
 	return nil
 }
 
-// typeTest is a test of the type, which every column and mark makes.
+// typeTest is a test of the type, which every column makes.
 func typeTest() map[string]any {
 	return map[string]any{testType: []any{map[string]any{"provider": "acme", "type": "widgets:/cogs"}}}
 }

@@ -44,7 +44,7 @@ describe('the catalogue', () => {
     expect(own.map((candidate) => [candidate.point, candidate.label, candidate.placement, candidate.protocol, candidate.entries.length])).toEqual([
       ['host/list-column', 'List column', 'list-column', 'host/column@1', 0],
       ['host/resource-item', 'Resource item', 'resource-item', 'host/resource-item@1', 0],
-['host/resource-section', 'Resource section', 'resource-section', 'host/resource-section@1', 0],
+      ['host/resource-section', 'Resource section', 'resource-section', 'host/resource-section@1', 0],
       ['host/resource-tab', 'Resource tab', 'resource-tab', 'host/resource-tab@1', 0],
       ['host/status-bar', 'Status bar', 'status-bar', 'host/status-item@1', 0], ['host/top-bar', 'Top bar', 'top-bar', 'host/top-item@1', 0],
     ]);
