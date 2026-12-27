@@ -379,8 +379,12 @@ func Build(ctx context.Context, opts Options) (*Bundle, error) {
 		ident = *opts.Identity
 	}
 	// What the host keeps of its connections is hidden also where no plugin runs to say it.
-	known, allKnown := knownnames.Read(opts.StateDir)
-	c := &collector{opts: opts, now: opts.Now().UTC(), redact: newRedactor(ident, hiddenLiterals(ctx, opts), known), policy: policy, root: opts.StateDir}
+	known := knownnames.Read(opts.StateDir, opts.Report.Plugin)
+	// What running plugins have seen is hidden by the same rule.
+	if opts.LiteralSource != nil {
+		known.Names = append(known.Names, opts.LiteralSource(ctx)...)
+	}
+	c := &collector{opts: opts, now: opts.Now().UTC(), redact: newRedactor(ident, opts.ExtraLiterals, known), policy: policy, root: opts.StateDir}
 
 	want := opts.Include
 	if want == nil {
@@ -398,7 +402,7 @@ func Build(ctx context.Context, opts Options) (*Bundle, error) {
 		redact:    c.redact,
 		Capture:   opts.Capture,
 
-		NamesMayBeLeft: !allKnown,
+		NamesMayBeLeft: !known.Complete,
 	}
 	b.Report, b.reportFile = c.reportForm(cat, b.ReportID)
 	for _, id := range AllItems() {
@@ -492,12 +496,3 @@ func levelOf(s string) int {
 // severityKeep is the lowest OTLP severity an events and errors item keeps for records that are
 // not declared events.
 const severityKeep = log.SeverityError
-
-// hiddenLiterals joins the texts the person asked to hide with those of the literal source. The
-// result goes to the scrubber only.
-func hiddenLiterals(ctx context.Context, opts Options) []string {
-	if opts.LiteralSource == nil {
-		return opts.ExtraLiterals
-	}
-	return append(slices.Clone(opts.ExtraLiterals), opts.LiteralSource(ctx)...)
-}

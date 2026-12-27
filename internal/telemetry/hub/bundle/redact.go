@@ -9,11 +9,16 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/omniviewdev/omniview/internal/knownnames"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 )
 
-// placeholderHome replaces the home directory when it is not the usual /home/<name> shape.
-const placeholderHome = "<home>"
+// placeholderHome replaces the home directory when it is not the usual /home/<name> shape, and placeholderAccount a bare
+// account number.
+const (
+	placeholderHome    = "<home>"
+	placeholderAccount = "<account>"
+)
 
 // markers are the replacement texts the scrubber writes; the manifest counts them.
 //
@@ -24,7 +29,7 @@ var markers = [][]byte{
 	[]byte(privacy.PlaceholderAWSKey), []byte(privacy.PlaceholderEKSCluster), []byte(privacy.PlaceholderGKECluster),
 	[]byte(privacy.PlaceholderAKSCluster), []byte(privacy.PlaceholderARN), []byte(privacy.PlaceholderHex),
 	[]byte(privacy.PlaceholderBlob), []byte(privacy.PlaceholderRedacted), []byte(privacy.PlaceholderUUID),
-	[]byte(placeholderHome),
+	[]byte(placeholderHome), []byte(placeholderAccount),
 }
 
 // countMarkers counts the replacement markers in b.
@@ -68,34 +73,18 @@ const (
 type redactor struct {
 	text  *privacy.Scrubber
 	crash *privacy.Scrubber
+	// names hides what the connections are known by; nil with none.
+	names *knownnames.Matcher
 	// local are the lower-case texts that identify the machine, its user and what the person
 	// asked to hide; leaks looks for them in files that cannot be rewritten.
 	local []string
 }
 
-func newRedactor(id LocalIdentity, extra, known []string) *redactor {
-	names := knownRE(known)
+func newRedactor(id LocalIdentity, extra []string, known knownnames.Known) *redactor {
 	mk := func(maxLen int) *privacy.Scrubber {
-		opts := identityOptions(id, extra, maxLen)
-		if names != nil {
-			opts = append(opts, privacy.WithRule("connection-name", names, "${1}"+privacy.PlaceholderRedacted+"${2}"))
-		}
-		return privacy.NewScrubber(opts...)
+		return privacy.NewScrubber(identityOptions(id, extra, maxLen)...)
 	}
-	return &redactor{text: mk(textMaxLen), crash: mk(crashMaxLen), local: localTexts(id, slices.Concat(extra, known))}
-}
-
-// knownRE matches any of the names as a whole word, the longest first, in any letter case; nil with no name.
-func knownRE(known []string) *regexp.Regexp {
-	if len(known) == 0 {
-		return nil
-	}
-	quoted := make([]string, len(known))
-	for i, name := range known {
-		quoted[i] = regexp.QuoteMeta(name)
-	}
-	slices.SortStableFunc(quoted, func(a, b string) int { return len(b) - len(a) })
-	return regexp.MustCompile(`(?i)(^|[^A-Za-z0-9_])(?:` + strings.Join(quoted, "|") + `)($|[^A-Za-z0-9_])`)
+	return &redactor{text: mk(textMaxLen), crash: mk(crashMaxLen), names: knownnames.NewMatcher(known.Names, known.PluginIDs), local: localTexts(id, extra)}
 }
 
 // minLocalLen is the shortest text leaks looks for: a user name of two letters would match
@@ -121,9 +110,12 @@ func localTexts(id LocalIdentity, extra []string) []string {
 	return out
 }
 
-// leaks reports whether data holds the user name, home folder, host name or a text the person
-// asked to hide, in any letter case.
+// leaks reports whether data holds the user name, home folder, host name, a text the person
+// asked to hide or a name of a connection, in any letter case.
 func (r *redactor) leaks(data []byte) bool {
+	if r.names != nil && r.names.In(data) {
+		return true
+	}
 	if len(r.local) == 0 {
 		return false
 	}
@@ -139,13 +131,16 @@ func (r *redactor) leaks(data []byte) bool {
 // fileName scrubs s and makes it fit in a zip entry name.
 func (r *redactor) fileName(s string) string { return safeName(r.String(s)) }
 
+// accountNumberRE is an account number that a document holds as a number.
+var accountNumberRE = regexp.MustCompile(`^\d{12}$`)
+
 // accountRE is a bare account number of a cloud: twelve digits that are no part of a longer word or number. A time in
 // milliseconds has thirteen, and the digits after a decimal point are a fraction.
 var accountRE = regexp.MustCompile(`(^|[^0-9A-Za-z_.])\d{12}($|[^0-9A-Za-z_.]|\.$|\.[^0-9])`)
 
 func identityOptions(id LocalIdentity, extra []string, maxLen int) []privacy.Option {
 	// The number is part of an ARN, which the scrubber replaces, and stands alone as often.
-	opts := []privacy.Option{privacy.WithMaxLen(maxLen), privacy.WithRule("account-id", accountRE, "${1}"+privacy.PlaceholderARN+"${2}")}
+	opts := []privacy.Option{privacy.WithMaxLen(maxLen), privacy.WithRule("account-id", accountRE, "${1}"+placeholderAccount+"${2}")}
 	if name := stripDomain(id.UserName); name != "" {
 		opts = append(opts, privacy.WithLiteral(name, privacy.PlaceholderUser))
 	}
@@ -182,12 +177,18 @@ func stripDomain(name string) string {
 func baseName(p string) string { return stripDomain(strings.TrimRight(p, `\/`)) }
 
 // String scrubs one text.
-func (r *redactor) String(s string) string { return r.text.Scrub(s) }
+func (r *redactor) String(s string) string {
+	s = r.text.Scrub(s)
+	if r.names != nil {
+		s = r.names.Hide(s, privacy.PlaceholderRedacted)
+	}
+	return s
+}
 
 // longer returns a redactor that scrubs every string with the long-text scrubber, for documents
 // that carry crash text.
 func (r *redactor) longer() *redactor {
-	return &redactor{text: r.crash, crash: r.crash, local: r.local}
+	return &redactor{text: r.crash, crash: r.crash, names: r.names, local: r.local}
 }
 
 // idKeys are JSON keys that hold trace, span and session ids. A bundle keeps them, so that its
@@ -208,7 +209,15 @@ func (r *redactor) value(key string, v any) any {
 		if idKeys[key] && idValueRE.MatchString(x) {
 			return x
 		}
-		return r.text.Scrub(x)
+		if r.names != nil && r.names.Value(key, x) {
+			return privacy.PlaceholderRedacted
+		}
+		return r.String(x)
+	case json.Number:
+		if strings.Contains(strings.ToLower(key), "account") && accountNumberRE.MatchString(x.String()) {
+			return placeholderAccount
+		}
+		return x
 	case map[string]any:
 		for k, e := range x {
 			x[k] = r.value(k, e)

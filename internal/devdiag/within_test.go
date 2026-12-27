@@ -22,6 +22,9 @@ func TestAValueThatItsDocumentNamesIsReplaced(t *testing.T) {
 		`cut: {"name":"DB_PASSWORD","value":"` + secret,
 		`Password for bob: ` + secret,
 		`Token for user 'bob': ` + secret,
+		`connecting with password ` + secret,
+		`sent basic auth bob:` + secret,
+		`Basic Auth for bob:` + secret + ` refused`,
 	} {
 		for _, got := range []string{Redact(text), RedactLines(text)} {
 			if strings.Contains(got, secret) || !strings.Contains(got, redacted) {
@@ -35,6 +38,8 @@ func TestAValueThatItsDocumentNamesIsReplaced(t *testing.T) {
 		`{"name":"DB_PASSWORD","value":""}`,
 		`a template {name} with a "quote`,
 		`password for bob: not found`,
+		`connect with password authentication`,
+		`basic auth failed: try again`,
 		`the secret for this cluster of ours: see the docs`,
 	} {
 		if got := Redact(kept); got != kept {

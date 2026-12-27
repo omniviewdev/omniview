@@ -141,10 +141,10 @@ func TestAnOldLineOfTheHostsLogIsRedactedAsOneOfNow(t *testing.T) {
 
 // A bare account number is replaced as one within an ARN is; an id, a time and a fraction are not one.
 func TestABareAccountNumberIsReplaced(t *testing.T) {
-	r := newRedactor(LocalIdentity{UserName: "", HomeDir: "", HostName: ""}, nil, nil)
-	require.Equal(t, "account <arn> denied, <arn> <arn>, <arn>.dkr.ecr.us-east-1", r.String(
+	r := newRedactor(LocalIdentity{UserName: "", HomeDir: "", HostName: ""}, nil, knownnames.Known{Names: nil, PluginIDs: nil, Complete: true})
+	require.Equal(t, "account <account> denied, <account> <account>, <account>.dkr.ecr.us-east-1", r.String(
 		"account 123456789012 denied, 123456789012 210987654321, 123456789012.dkr.ecr.us-east-1"))
-	require.Equal(t, "role <arn>.", r.String("role 123456789012."))
+	require.Equal(t, "role <account>.", r.String("role 123456789012."))
 	for _, kept := range []string{
 		"at 1766790000123 ms", "ratio 3.141592653589 of", "0.000123456789 s", "id abc123456789012", "12345678901 and 1234567890123",
 	} {
@@ -169,7 +169,9 @@ func TestTheHostsNamesOfItsConnectionsAreHiddenWithoutAPlugin(t *testing.T) {
 	dir, _ := fixture(t, now)
 	store := filepath.Join(dir, "plugins", "demo", "store")
 	writeFile(t, filepath.Join(store, knownnames.FileName),
-		`{"version":1,"connections":{"c-1":{"names":["acme-live","api.acme.example","team-ledger"]}}}`)
+		`{"version":1,"names":{"acme-live":0,"api.acme.example":0,"team-ledger":0}}`)
+	// The selected plugin has listed its connections too.
+	writeFile(t, filepath.Join(dir, "plugins", "kubernetes", "store", knownnames.FileName), `{"version":1,"names":{}}`)
 	writeFile(t, filepath.Join(dir, "logs", "omniview.log"),
 		`{"level":"warn","ts":`+strconv.FormatInt(now.Add(-time.Minute).Unix(), 10)+
 			`,"msg":"old-marker dial api.acme.example for ACME-live in team-ledger failed; acme-liveliness stays"}`+"\n")
@@ -188,4 +190,28 @@ func TestTheHostsNamesOfItsConnectionsAreHiddenWithoutAPlugin(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, built.NamesMayBeLeft)
 	require.True(t, built.Manifest().NamesMayBeLeft)
+}
+
+// A connection can be called what every log says: a cluster after the plugin that serves it, a user "admin".
+func TestAnOrdinaryNameLeavesThePluginAndTheOtherWordsAlone(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	dir, _ := fixture(t, now)
+	writeFile(t, filepath.Join(dir, "plugins", "demo", "store", knownnames.FileName), `{"version":1,"names":{"demo":0,"admin":0,"info":0}}`)
+	writeFile(t, filepath.Join(dir, "logs", "omniview.log"),
+		`{"level":"info","ts":`+strconv.FormatInt(now.Add(-time.Minute).Unix(), 10)+
+			`,"msg":"old-marker demo asked the admin, cluster=demo","context":"admin","account":123456789012,"bytes":137438953472}`+"\n")
+	opts := baseOptions(dir, now)
+	opts.LiteralSource = func(context.Context) []string { return []string{"admin", "demo"} }
+
+	built, err := Build(context.Background(), opts)
+	require.NoError(t, err)
+	var archive bytes.Buffer
+	require.NoError(t, built.WriteZip(&archive))
+	log := string(zipEntries(t, archive.Bytes())["logs/host.jsonl"])
+
+	require.Contains(t, log, `"msg":"old-marker demo asked the admin, cluster=<redacted>"`)
+	require.Contains(t, log, `"context":"<redacted>"`)
+	require.Contains(t, log, `"level":"info"`)
+	require.Contains(t, log, `"account":"<account>"`)
+	require.Contains(t, log, `"bytes":137438953472`)
 }
