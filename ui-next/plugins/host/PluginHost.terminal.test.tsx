@@ -36,9 +36,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** A saved window, as a previous run left it: the first release's document has no screen reader choice, the current one has it. */
+/** A saved window, as a previous run left it. */
 function savedWindow(extra: Record<string, unknown> = {}): { readonly session: LoadedSession; readonly written: string[] } {
-  const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: 1, active: null, tabs: [] }, rail: null, panel: { version: 1 }, ...extra });
+  const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: 2, active: null, tabs: [] }, rail: null, panel: { version: 1 }, ...extra });
   const written: string[] = [];
   const session = openSession(
     {
@@ -165,17 +165,6 @@ describe('the choice and the session', () => {
     });
     expect(loader.engines[0]?.options.screenReaderMode).toBe(true);
     expect(loader.engines[0]?.screenReaderModes).toEqual([]);
-  });
-
-  it('is off for a window saved by the first release, which had no such choice: it is not louder than it was', async () => {
-    const text = JSON.stringify({ version: 1, tabs: { version: 1, active: null, tabs: [] }, rail: null, panel: { version: 1 } });
-    const session = openSession({ read: async () => text, write: async () => undefined, keep: async () => undefined }, text);
-    const { user, loader } = mount(session);
-    await openTerminal(user);
-    await waitFor(() => {
-      expect(loader.engines).toHaveLength(1);
-    });
-    expect(loader.engines[0]?.options.screenReaderMode).toBe(false);
   });
 
   it('is saved with the window\'s session once it changes, and is in what is written when the window goes', async () => {

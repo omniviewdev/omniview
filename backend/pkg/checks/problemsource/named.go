@@ -114,7 +114,7 @@ func (n *naming) thing(key string, one held) {
 		To: problems.Ref{Source: n.source, Key: key}, From: problems.Ref{}, //nolint:exhaustruct // A thing is no record.
 		Thing: &problems.Thing{
 			Key: one.cause.key, TypeName: typeName, Name: one.cause.name, State: one.cause.state,
-			Plugin: n.of.plugin, Connection: n.of.id,
+			Plugin: n.of.plugin, Connection: n.of.id, Type: one.cause.typ,
 		},
 		Kind: problems.LinkCauses, Weak: false, Reason: "",
 	})

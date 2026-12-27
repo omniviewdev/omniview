@@ -195,6 +195,7 @@ export class PluginStore {
   private places: ReadonlyMap<string, number> = new Map();
   private snapshot: readonly PluginEntry[] = [];
   private readonly listeners = new Set<() => void>();
+  private readonly uninstalls = new Set<(id: string) => void>();
   private readonly lifetimes = new Map<string, AbortController>();
   private readonly waiting: Array<() => void> = [];
   private running = 0;
@@ -312,6 +313,14 @@ export class PluginStore {
     return this.reload(descriptor);
   }
 
+  /** Told of each plugin that is uninstalled, for what the window keeps of it beside its entry: what its views wrote in the addresses of tabs. */
+  onUninstalled = (listener: (id: string) => void): (() => void) => {
+    this.uninstalls.add(listener);
+    return () => {
+      this.uninstalls.delete(listener);
+    };
+  };
+
   /**
    * The plugin stopped serving the window or could not start (`plugin/unloaded`, `lifecycle.ts`): what it drew goes through the paths that already know a plugin with no contribution, in the same transaction, and its modules
    * are dropped. A plugin whose process crashed, one that is reloading and one whose load failed or ran out of time are plugins the window will want again, so they stay as a failed entry of the kind `unloaded` that says why in the
@@ -321,6 +330,12 @@ export class PluginStore {
    * stays as a failed entry that says so with the host's two numbers, which come with that cause and no other: a refusal told without them says nothing true and is not taken for one.
    */
   unload(id: string, cause: UnloadCause, incompatibility?: Incompatibility): void {
+    if (cause === 'uninstalled') {
+      for (const listener of this.uninstalls) {
+        listener(id);
+      }
+    }
+
     const entry = this.entries.get(id);
     if (entry === undefined) {
       return;

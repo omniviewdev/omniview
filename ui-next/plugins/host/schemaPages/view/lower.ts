@@ -2,7 +2,7 @@ import { formatUnit, isStatusRole, type Cell, type CellTag, type MeterStripItem,
 import type { DetailKvRow, DetailSection, DetailTableColumn } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ResourceAddress, TypePresentation, Value } from '@omniviewdev/runtime/ui/v2';
 import { CELL_LIMITS } from '../../../../../packages/omniviewdev-runtime/src/ui/contract/cell';
-import { clipText, COLUMN_ROOM, HIDDEN_CELL, HIDDEN_DOTS, PENDING_CELL, UNSHOWN_TAGS } from '../../../../page/sectionClip';
+import { clipText, COLUMN_ROOM, HIDDEN_CELL, HIDDEN_DOTS, ONE_LINE_ROWS, PENDING_CELL, TAGS_STATE, UNSHOWN_TAGS } from '../../../../page/sectionClip';
 import { SECTION_LIMITS } from '../../../../page/sectionLimits';
 import { own } from '../cells';
 import { COVERED } from '../conceal';
@@ -319,49 +319,86 @@ export function createLowering(): (view: View, object: ViewObject) => readonly D
     const read = (path: string, from: unknown = body): Value | Not => (body === undefined ? missing : walk(from, path));
     const sections: DetailSection[] = [];
     const conditionsHere = () => {
-      const said = body === undefined || presentation?.conditionsField === undefined ? undefined : conditions(body, presentation, presentation.conditionsField);
-      if (said !== undefined) {
-        sections.push(said);
+      const hint = presentation?.conditionsField;
+      const said = body === undefined || presentation === undefined || hint === undefined ? undefined : conditions(body, presentation, hint);
+      if (view.file !== true) {
+        if (said !== undefined) {
+          sections.push(said);
+        }
+      } else if (hint !== undefined) {
+        // In a file's view the section stands from the first frame, for an object that has no condition too: one row says so.
+        const why = body === undefined ? SAID[missing] : said !== undefined && said.kind !== 'list' ? SAID.unknown : SAID.absent;
+        sections.push(said?.kind === 'list' && said.rows.length > 0 ? said : { id: 'conditions', kind: 'list', title: 'Conditions', rows: [{ id: 'why', title: why }] });
       }
     };
 
+    /** The id of a section of the view: that of a file's is told apart from the host's own, whatever the file wrote. */
+    const ownId = (id: string): string => (view.file === true ? `view:${id}` : id);
+    const stands = (rows: readonly DetailKvRow[]): readonly DetailKvRow[] => {
+      if (view.file === true) {
+        for (const row of rows) {
+          ONE_LINE_ROWS.add(row);
+        }
+      }
+
+      return rows;
+    };
+
+    // The host's own sections are drawn once, wherever a file places them again.
+    const placed = new Set<Section['kind']>();
     for (const section of view.sections) {
+      if (section.kind === 'identity' || section.kind === 'conditions') {
+        if (placed.has(section.kind)) {
+          continue;
+        }
+
+        placed.add(section.kind);
+      }
+
       switch (section.kind) {
-        case 'identity':
-          sections.push(identity(address, displayName, body, presentation));
+        case 'identity': {
+          const said = identity(address, displayName, body, presentation, view.file === true ? SAID[missing] : undefined);
+          if (said.kind === 'kv') {
+            stands(said.rows);
+          }
+
+          sections.push(said);
           break;
+        }
+
         case 'conditions':
           conditionsHere();
           break;
         case 'facts':
           sections.push({
-            id: section.id, kind: 'kv', title: section.title,
-            rows: section.rows.map((row) => keep<DetailKvRow>(section.id, row.id, { id: row.id, label: row.label, cell: cellOf(row, read(row.value)) })),
+            id: ownId(section.id), kind: 'kv', title: section.title,
+            rows: stands(section.rows.map((row) => keep<DetailKvRow>(section.id, row.id, { id: row.id, label: row.label, cell: cellOf(row, read(row.value)) }))),
           });
           break;
         case 'meters':
-          sections.push({ id: section.id, kind: 'meters', title: section.title, items: section.meters.map((meter) => keep(section.id, meter.id, meterItem(meter, body, missing))) });
+          sections.push({ id: ownId(section.id), kind: 'meters', title: section.title, items: section.meters.map((meter) => keep(section.id, meter.id, meterItem(meter, body, missing))) });
           break;
         case 'tags': {
           const at = read(section.items);
           const listed = typeof at === 'string' ? undefined : tagsOf(at);
-          // A set of tags that has nothing to list says why in one row under its title, so that it is never an empty box.
-          if (listed === undefined || listed.tags.length === 0) {
+          let items = listed?.tags;
+          // A set of tags that has nothing to list says why under its title, in the room of one line of tags, so that it is never an empty box. The one tag of the list is never drawn.
+          if (items === undefined || items.length === 0) {
             const why = typeof at === 'string' ? at : listed === undefined ? 'unknown' : 'absent';
-            sections.push({ id: section.id, kind: 'list', title: section.title, rows: [{ id: 'why', title: SAID[why] }] });
-          } else {
-            if (listed.more > 0) {
-              UNSHOWN_TAGS.set(listed.tags, listed.more);
-            }
-
-            sections.push({ id: section.id, kind: 'tags', title: section.title, items: listed.tags });
+            items = [{ key: why }];
+            TAGS_STATE.set(items, SAID[why]);
+          } else if (listed !== undefined && listed.more > 0) {
+            UNSHOWN_TAGS.set(items, listed.more);
           }
+
+          sections.push({ id: ownId(section.id), kind: 'tags', title: section.title, items });
 
           break;
         }
 
         case 'table': {
-          const items = itemsOf(read(section.items));
+          const at = read(section.items);
+          const items = itemsOf(at);
           let columns = tables.get(section);
           if (columns === undefined) {
             tables.set(section, columns = columnsOf(section.columns));
@@ -373,8 +410,9 @@ export function createLowering(): (view: View, object: ViewObject) => readonly D
             : items.map((item, index): TableRow => (index < SECTION_LIMITS.tableRows
               ? keep(section.id, String(index), { key: String(index), cells: section.columns.map((column) => cellOf(column, walk(item, column.value))) })
               : CUT));
-          const count = typeof items !== 'string' ? items.length : items === 'absent' ? 0 : undefined;
-          sections.push({ id: section.id, kind: 'table', title: section.title, ...(count === undefined ? {} : { count }), columns, rows, getRowKey: rowKey });
+          // A list that is not there is not an empty one: it has no count.
+          const count = typeof items !== 'string' ? items.length : items === 'absent' && typeof at !== 'string' && own(at, 'kind') === 'list' ? 0 : undefined;
+          sections.push({ id: ownId(section.id), kind: 'table', title: section.title, ...(count === undefined ? {} : { count }), columns, rows, getRowKey: rowKey });
           break;
         }
 

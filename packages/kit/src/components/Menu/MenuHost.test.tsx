@@ -894,6 +894,13 @@ describe('delegated MenuHost', () => {
       expect(document.activeElement).toBe(panel());
     });
 
+    it('takes the highlight away as the pointer leaves the menu', () => {
+      live((run) => [action('delete', 'Delete', run)]);
+      rest('Delete');
+      fireEvent.pointerLeave(panel());
+      expect(document.activeElement).toBe(panel());
+    });
+
     it('guards a click that a key made, however the key reached the row, and not one of the pointer', () => {
       const { run } = live((run) => [action('delete', 'Delete', run), dimmed('drain', 'Drain')]);
       rest('Delete');

@@ -15,6 +15,7 @@ const (
 	scopeLabels    = "scope."
 	ownerLabel     = "owner"
 	ownerKindLabel = "ownerKind"
+	typeLabel      = "type"
 )
 
 // groupOf is what records share that one check of one source says about things of one owner within one scope, at one

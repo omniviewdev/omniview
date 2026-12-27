@@ -29,6 +29,7 @@ const native = vi.hoisted(() => ({
   runBulkAction: vi.fn(),
   retryAction: vi.fn(),
   PlanAction: vi.fn(),
+  PlannedForm: vi.fn(),
   StopPlan: vi.fn(),
 }));
 vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({ ...await original<Record<string, unknown>>(), ...native }));
@@ -2276,8 +2277,8 @@ describe('a Cancel of a run on chosen objects', () => {
         throw new Error('no form');
       }
 
-      // The title says how many, as the status of the run does.
-      expect(form.about.items).toHaveLength(2);
+      // The form is about the chosen objects, as the status of the run is.
+      expect(form.about.items.map(one => one.ref.target.reference?.address.id)).toEqual(['item', 'other']);
       form.keep(typed);
       form.submit({ kind: 'map', value: { mode: { kind: 'string', value: 'lots' } } });
     };
@@ -2347,6 +2348,95 @@ describe('a Cancel of a run on chosen objects', () => {
     calls[1].resolve({});
     await run;
     expect(runner.getSnapshot()).toBeNull();
+    runner.dispose();
+  });
+
+  it('is about the one chosen object in every one of its dialogs, not about the action alone', async () => {
+    const limit = item({ ...replace.descriptor, paramsSchema: { type: 'object', properties: { mode: { type: 'string' } } } });
+    native.PlanAction.mockReturnValue(Object.assign(Promise.withResolvers<Answer>().promise, { cancel: vi.fn() }));
+    const { runner } = setup(true);
+    const bare = { ...limit, ref: { ...limit.ref, target: { ...limit.ref.target, reference: undefined } } };
+    void runner.runAction(bare, { planned: [reference], current: () => true }).catch(() => undefined);
+    const about = () => runner.getSnapshot()?.about.items.map(one => one.ref.target.reference);
+    await vi.waitFor(() => {
+      expect(runner.getSnapshot()).toMatchObject({ kind: 'parameters' });
+    });
+    expect(about()).toEqual([reference]);
+    const form = runner.getSnapshot();
+    if (form?.kind === 'parameters') {
+      form.submit({ kind: 'map', value: {} });
+    }
+
+    await vi.waitFor(() => {
+      expect(native.PlanAction).toHaveBeenCalledOnce();
+    });
+    expect(about()).toEqual([reference]);
+    runner.dispose();
+  });
+
+  it('has the host read what stands in the chosen objects for a form that names paths, and says of each such field where it cannot', async () => {
+    const limit = item({ ...replace.descriptor, paramsSchema: { type: 'object', properties: { cpu: { type: 'string', path: '/spec/cpu' }, note: { type: 'string' } } } });
+    const stands = { kind: 'map', value: { fields: { kind: 'map', value: {} } } };
+    native.PlannedForm.mockReturnValueOnce(Object.assign(Promise.resolve({ value: stands }), { cancel: vi.fn() }));
+    const { runner } = setup(true);
+    const other = { ...reference, address: { ...reference.address, id: 'other' } };
+    void runner.runAction(limit, { planned: [reference, other], current: () => true }).catch(() => undefined);
+    await vi.waitFor(() => {
+      expect(runner.getSnapshot()).toMatchObject({ kind: 'parameters', state: { host: true } });
+    });
+    const form = runner.getSnapshot();
+    if (form?.kind !== 'parameters' || form.state === undefined) {
+      throw new Error('no form');
+    }
+
+    await expect(form.state.read(new AbortController().signal)).resolves.toBe(stands);
+    expect(native.PlannedForm.mock.calls).toEqual([['fixture', expect.objectContaining({ action: limit.ref.action, expectedDescriptor: limit.descriptor, chosen: [reference, other] })]]);
+    const refused = Promise.reject(new Error('no loan'));
+    refused.catch(() => undefined);
+    native.PlannedForm.mockReturnValueOnce(Object.assign(refused, { cancel: vi.fn() }));
+    await expect(form.state.read(new AbortController().signal)).resolves.toEqual(
+      { kind: 'map', value: { fields: { kind: 'map', value: { cpu: { kind: 'map', value: { stands: { kind: 'string', value: 'unknown' } } } } } } });
+    runner.dispose();
+  });
+
+  it('closes the form with the sentence that names a chosen object which is gone', async () => {
+    const limit = item({ ...replace.descriptor, paramsSchema: { type: 'object', properties: { mode: { type: 'string' } } } });
+    const call = Promise.withResolvers<Answer>();
+    native.PlanAction.mockReturnValue(Object.assign(call.promise, { cancel: vi.fn() }));
+    const { runner } = setup(true);
+    const run = runner.runAction(limit, { planned: [reference], current: () => true }).catch((error: unknown) => error);
+    await vi.waitFor(() => {
+      expect(runner.getSnapshot()).toMatchObject({ kind: 'parameters' });
+    });
+    const form = runner.getSnapshot();
+    if (form?.kind === 'parameters') {
+      form.submit({ kind: 'map', value: { mode: { kind: 'string', value: 'lots' } } });
+    }
+
+    await vi.waitFor(() => {
+      expect(native.PlanAction).toHaveBeenCalledOnce();
+    });
+    call.reject(new Error(JSON.stringify({ type: ErrorTypes.RESOURCE_NOT_FOUND, status: 404, code: 'NOT_FOUND', title: 'Nothing was written', detail: 'Item a is gone, or another one is in its place. Choose it again.', recovery: 'none', notDispatched: true })));
+    await run;
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'failure', message: 'Nothing was written: Item a is gone, or another one is in its place. Choose it again.' });
+    runner.dispose();
+  });
+
+  it('says that it waits for the yes once the host asks, apart from working the plan out and from writing', async () => {
+    const { runner, run, call } = await pressed();
+    const tell = (writing: number, of: number) => {
+      for (const told of listening.get('action/plan-progress') ?? []) {
+        told({ data: { token: native.PlanAction.mock.calls[0]?.[2] as string, writing, of } });
+      }
+    };
+
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'planning', asked: false });
+    tell(0, 0);
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'planning', asked: true, writing: undefined });
+    tell(1, 2);
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'planning', asked: false, writing: { at: 1, of: 2 } });
+    call.resolve({});
+    await run;
     runner.dispose();
   });
 

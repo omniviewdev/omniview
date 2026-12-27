@@ -77,7 +77,7 @@ const entry = (id: string, phase: 'ready' | 'loading'): PluginEntry => phase ===
 function sessionOf(plugin: string): LoadedSession | undefined {
   const text = JSON.stringify({
     version: SESSION_VERSION,
-    tabs: { version: 1, active: 't1', tabs: [{ id: 't1', route: { plugin, contribution: 'board', params: {} }, key: `${plugin}:board:`, pinned: false, preview: false }] },
+    tabs: { version: 2, active: 't1', tabs: [{ id: 't1', route: { plugin, contribution: 'board', params: {} }, key: `${plugin}:board:`, pinned: false, preview: false }] },
     rail: null,
     panel: { version: 1 },
   });

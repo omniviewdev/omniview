@@ -61,6 +61,10 @@ type lane struct {
 }
 
 // The host lane plans nothing: a hub's own plan takes what only the resource controller prepares.
+func (lane) PlannedForm(context.Context, string, resourcev2.ActionRequest) (resourcev2.Value, error) {
+	return resourcev2.Value{}, nil
+}
+
 func (lane) RunPlanned(context.Context, string, resourcev2.ActionRequest) (actions.PlannedOutcome, error) {
 	return actions.PlannedOutcome{}, actions.ErrNothingWritten
 }

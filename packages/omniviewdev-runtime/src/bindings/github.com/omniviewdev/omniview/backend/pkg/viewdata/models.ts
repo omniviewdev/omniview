@@ -205,6 +205,12 @@ export class DataState {
     "asOf"?: string;
 
     /**
+     * HeldCoverage says, of the answer that AsOf dates, how much of it there was when the owner confirmed it, where Coverage no longer says it: in a state that
+     * holds the answer over while it is read again or its owner is away. It is complete or partial, and left out where that was not known.
+     */
+    "heldCoverage"?: Coverage;
+
+    /**
      * Source says which owner answers the binding, and under which key.
      */
     "source": StateSource;
@@ -236,14 +242,14 @@ export class DataState {
      * Creates a new DataState instance from a string or object.
      */
     static createFrom($$source: any = {}): DataState {
-        const $$createField5_0 = $$createType5;
-        const $$createField6_0 = $$createType7;
+        const $$createField6_0 = $$createType5;
+        const $$createField7_0 = $$createType7;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("source" in $$parsedSource) {
-            $$parsedSource["source"] = $$createField5_0($$parsedSource["source"]);
+            $$parsedSource["source"] = $$createField6_0($$parsedSource["source"]);
         }
         if ("error" in $$parsedSource) {
-            $$parsedSource["error"] = $$createField6_0($$parsedSource["error"]);
+            $$parsedSource["error"] = $$createField7_0($$parsedSource["error"]);
         }
         return new DataState($$parsedSource as Partial<DataState>);
     }

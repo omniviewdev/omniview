@@ -1442,3 +1442,57 @@ describe('a part that holds a value the page keeps only while it is asked for', 
     expect(document.documentElement.outerHTML.split(SECRET).length - 1).toBe(0);
   });
 });
+
+describe('a row that a link covers', () => {
+  it('says in its tip each part under the link that is cut, however short, beside what it says itself', () => {
+    const { container } = render(
+      <>
+        <TooltipHost />
+        <div data-ov-tip="Ready" data-ov-tip-covers="">
+          <a href="#x">Open</a>
+          <span style={{ overflow: 'hidden' }}>Pending</span>
+          <span style={{ overflow: 'hidden' }}>whole</span>
+        </div>
+      </>,
+    );
+    const [cut] = container.querySelectorAll('span');
+    Object.defineProperty(cut, 'scrollWidth', { configurable: true, value: 80 });
+    Object.defineProperty(cut, 'clientWidth', { configurable: true, value: 40 });
+    hover(container.querySelector('a') ?? undefined);
+    expect(isOpen()).toBe(true);
+    expect(host().textContent).toBe('Ready\nPending');
+  });
+
+  it('says the same over a part that only clips as over the link', () => {
+    const { container } = render(
+      <>
+        <TooltipHost />
+        <div data-ov-tip="Ready" data-ov-tip-covers="">
+          <span data-ov-clip="" style={{ overflow: 'hidden' }}>A long title</span>
+        </div>
+      </>,
+    );
+    const title = container.querySelector('span')!;
+    Object.defineProperty(title, 'scrollWidth', { configurable: true, value: 80 });
+    Object.defineProperty(title, 'clientWidth', { configurable: true, value: 40 });
+    hover(title);
+    expect(host().textContent).toBe('Ready\nA long title');
+  });
+
+  it('says a cut part whose letters stand inside a word of the row\'s own tip', () => {
+    const { container } = render(
+      <>
+        <TooltipHost />
+        <div data-ov-tip="illegal service" data-ov-tip-covers="">
+          <a href="#x">Open</a>
+          <span style={{ overflow: 'hidden' }}>legal</span>
+        </div>
+      </>,
+    );
+    const cut = container.querySelector('span')!;
+    Object.defineProperty(cut, 'scrollWidth', { configurable: true, value: 80 });
+    Object.defineProperty(cut, 'clientWidth', { configurable: true, value: 40 });
+    hover(container.querySelector('a') ?? undefined);
+    expect(host().textContent).toBe('illegal service\nlegal');
+  });
+});

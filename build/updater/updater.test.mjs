@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPrivateKey, createPublicKey, verify } from 'node:crypto';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildManifest, keyIdForPublicKey, signEnvelope } from './envelope.mjs';
 import { publicKeysCSV } from './public-keys.mjs';
 import { api, releaseComposition, upload } from './publish-to-update-service.mjs';
@@ -44,6 +44,40 @@ test('feature composition pins independent branches and keeps the source compati
   for (const invalid of [{ ide: ui }, { ui: { ...ui, sha: 'main' } }, { sdk: { ...sdk, branch: 'feature/../bad' } }, { ui: { ...ui, url: 'other' } }, [], null]) {
     await assert.rejects(releaseComposition('feature-work', '1.0.0', JSON.stringify(invalid)), /invalid build override/);
   }
+});
+
+// Today's checkout, for the three channels the repository publishes itself. The update service accepts a component that is
+// either one full version or, on feature-ui-next only, the workspace.
+test('this checkout composes the UI from the kit', async () => {
+  const read = (path) => readFile(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const kit = JSON.parse(await read('packages/kit/package.json')).version;
+  const sdk = /github\.com\/omniviewdev\/plugin-sdk\s+(v\S+)/.exec(await read('go.mod'))[1];
+  assert.match(kit, /^\d+\.\d+\.\d+$/);
+  const stable = await releaseComposition('stable', '0.37.0', '');
+  assert.deepEqual(stable, { baseline: '0.37.0', sdk: { version: sdk }, ui: { version: kit } });
+  const nightly = await releaseComposition('nightly', '0.0.0-nightly.20261227.1.1', '');
+  assert.deepEqual(nightly.ui, { version: kit });
+  const next = await releaseComposition('feature-ui-next', '1.0.0-feature-ui-next.1.1', '');
+  assert.deepEqual(next.ui, { source: 'workspace' });
+});
+
+test('the composition needs neither Base UI nor the old UI, and fails without a kit version', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'updater-composition-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const put = async (path, content) => {
+    await mkdir(dirname(join(root, path)), { recursive: true });
+    await writeFile(join(root, path), content);
+  };
+  for (const file of ['publish-to-update-service.mjs', 'envelope.mjs']) {
+    await mkdir(join(root, 'build/updater'), { recursive: true });
+    await copyFile(new URL(file, import.meta.url), join(root, 'build/updater', file));
+  }
+  await put('go.mod', 'require (\n\tgithub.com/omniviewdev/plugin-sdk v1.2.3\n)\n');
+  await put('packages/kit/package.json', '{"version":"4.5.6"}');
+  const { releaseComposition: compose } = await import(pathToFileURL(join(root, 'build/updater/publish-to-update-service.mjs')));
+  assert.deepEqual(await compose('stable', '1.0.0', ''), { baseline: '1.0.0', sdk: { version: 'v1.2.3' }, ui: { version: '4.5.6' } });
+  await put('packages/kit/package.json', '{}');
+  await assert.rejects(compose('stable', '1.0.0', ''), /cannot determine desktop build inputs/);
 });
 
 test('manifest envelope round trip and key validation', () => {
