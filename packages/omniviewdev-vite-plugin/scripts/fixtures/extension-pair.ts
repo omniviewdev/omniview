@@ -97,7 +97,7 @@ export function packOwnerContract(base: string, version: string, legacy: Legacy)
   rmSync(publisher, { recursive: true });
 }
 
-/** The ten most common things of the plugins, in the author's form: they pack to `ten-things.golden.json`, which the builders before this form packed. */
+/** The ten most common things of the plugins, in the author's form: they pack to what means the same as `ten-things.golden.json`, the output of the builders before this form. */
 export const tenThings = `import { definePlugin, defineOffer, hostPoints, types } from '${SDK}';
 import { details, sidebar } from '${POINTS}';
 

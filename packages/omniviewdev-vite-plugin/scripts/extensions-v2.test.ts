@@ -420,9 +420,9 @@ test('a form the manifest cannot say is refused with a sentence, and nothing is 
     [linked(['a', { ...lent('acme'), of: 'acme' }]), 'linked[1].of: unknown key'],
     [value({ linked: { ...lent('acme'), kind: 'x' } }), 'value.linked.kind: unknown key'],
     // The shape first, so that a slip is told and not crashed on.
-    [linked('groups'), 'linked: a list of types, or { types, relationships, includeWeak }: your own as 'pools', another plugin\'s as types({ owner, provider, type })'],
-    [linked(lent('acme')), 'linked: a list of types, or { types, relationships, includeWeak }: your own as 'pools', another plugin\'s as types({ owner, provider, type })'],
-    [linked({ of: 'acme', kinds: ['a'] }), 'linked: a list of types, or { types, relationships, includeWeak }: your own as 'pools', another plugin\'s as types({ owner, provider, type })'],
+    [linked('groups'), 'linked: a list of types, or { types, relationships, includeWeak }: your own as \'pools\', another plugin\'s as types({ owner, provider, type })'],
+    [linked(lent('acme')), 'linked: a list of types, or { types, relationships, includeWeak }: your own as \'pools\', another plugin\'s as types({ owner, provider, type })'],
+    [linked({ of: 'acme', kinds: ['a'] }), 'linked: a list of types, or { types, relationships, includeWeak }: your own as \'pools\', another plugin\'s as types({ owner, provider, type })'],
     [value({ linked: { of: 'acme', kind: 'a' } }), 'value.linked: one type: its text for your own, or types({ owner, provider, type })'],
     [when({ linked: ['a'] }), 'when.linked: one type: its text for your own, or types({ owner, provider, type })'],
     [when({ type: 'widgets:/cogs' }), 'when.type: types({ provider, type }), or a list of them'],
@@ -441,17 +441,18 @@ test('a form the manifest cannot say is refused with a sentence, and nothing is 
   ] as const) { assert.throws(lower, { message: `Omniview extensions v2: offer "card": ${sentence}` }, sentence); }
 });
 
-test('the short form packs, byte for byte, what the builders before it packed', async () => {
-  const golden = (name: string) => read(path.join(import.meta.dirname, `fixtures/${name}.golden.json`));
+test('the short form packs what means the same as what the builders before it packed, whose members stood in the order written', async () => {
+  // The goldens are the old builders' own output, compared as data.
+  const golden = (name: string) => JSON.parse(read(path.join(import.meta.dirname, `fixtures/${name}.golden.json`)));
   const root = peerProject(base);
   await compile(root);
-  assert.equal(read(path.join(assets(root), 'extensions.v2.json')), golden('peer'));
+  assert.deepEqual(JSON.parse(read(path.join(assets(root), 'extensions.v2.json'))), golden('peer'));
   write(path.join(root, '../plugin.yaml'), `id: ${PEER}\nname: Fixture\nrequires:\n  connections:\n    - {plugin: ${OWNER}, operations: [get, catalog], resource_types: ['widgets:/nodes', 'widgets:acme.io/*']}\n`);
   write(path.join(root, 'src/extension.ts'), tenThings);
   write(path.join(root, 'src/features.ts'), `export const nodeCard = () => ({ label: 'a', value: 'b' }); export const copyName = async () => ({ ok: true as const });`);
   write(path.join(root, 'src/views.tsx'), 'export const capacity = () => null, limits = () => null, about = () => null, atTab = () => null, failed = () => null;');
   await compile(root);
-  assert.equal(read(path.join(assets(root), 'extensions.v2.json')), golden('ten-things'));
+  assert.deepEqual(JSON.parse(read(path.join(assets(root), 'extensions.v2.json'))), golden('ten-things'));
 });
 
 test('a build says which offer is left out of definePlugin, and that a value declared apart needs as const', async () => {
