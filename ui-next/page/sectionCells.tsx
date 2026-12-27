@@ -1,4 +1,4 @@
-import { CellView, Link, MiddleEllipsis, MissingValue, formatUnit, type Cell, type CellTag, type DataTableAlign, type DataTableColumn, type KeyValueRow, type LinkTarget, type ListRow, type TextRun, KindTile, isKindTileTone, type IconName } from '@omniviewdev/kit';
+import { CellView, Link, MiddleEllipsis, MissingValue, formatUnit, type Cell, type CellTag, type DataTableAlign, type DataTableColumn, type KeyValueRow, type LinkTarget, type ListRow, type TextRun, KindTile, isKindTileTone, isIconName } from '@omniviewdev/kit';
 import { lazy, Suspense, type ReactNode } from 'react';
 import { admitCell, admitLinkTarget, CELL_LIMITS, type CellRefusal } from '../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { clipCell, clipText, isRecord } from './sectionClip';
@@ -359,12 +359,13 @@ function unlinked(cell: Cell | undefined): Cell | undefined {
 /** The tile of what a list row is, before its title: nothing where the plugin gives none or no glyph in it. */
 function tileOf(tile: unknown): ReactNode {
   const icon = typeof tile === 'object' && tile !== null ? optionalText(own(tile, 'icon'), CELL_LIMITS.word, 'list') : undefined;
-  if (icon === undefined) {
+  // A glyph that this host's kit does not have draws no tile: the row is said without it.
+  if (icon === undefined || !isIconName(icon)) {
     return undefined;
   }
 
   const tone = own(tile, 'tone');
-  return <KindTile icon={icon as IconName} tone={typeof tone === 'string' && isKindTileTone(tone) ? tone : undefined} size={20} />;
+  return <KindTile icon={icon} tone={typeof tone === 'string' && isKindTileTone(tone) ? tone : undefined} size={20} />;
 }
 
 /** The rows of a list section: a state before the title, the title and the trailing value as cells, and a row with a destination is one link. */
