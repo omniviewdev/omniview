@@ -48,7 +48,7 @@ type Published interface {
 	// Follow calls rebuilt after each rebuild of the list, until the function it answers is called.
 	Follow(rebuilt func()) func()
 	// Behind says that a change waits for a rebuild.
-	Behind() bool
+	Behind(pluginID, connectionID string) bool
 }
 
 // Config is what the source stands on. Every member is required.
@@ -198,7 +198,7 @@ func (s *Source) Follow(changed func()) func() {
 		defer mu.Unlock()
 		timer = nil
 		// changed does not block ([agentcontext.Health]), so that it is called under the lock that stop takes.
-		if !closed && !s.config.Published.Behind() {
+		if !closed && !s.config.Published.Behind("", "") {
 			changed()
 		}
 	}
