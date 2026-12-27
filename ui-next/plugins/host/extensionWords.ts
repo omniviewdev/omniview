@@ -18,6 +18,8 @@ export const PLACEMENT_WORD: Readonly<Record<PointPlacement, string>> = {
   'resource-tab': 'Resource tab',
   'resource-item': 'Resource menu item',
   'resource-section': 'Resource card',
+  'resource-panel': 'Resource panel',
+  'connection-panel': 'Connection panel',
   'list-column': 'List column',
 };
 
