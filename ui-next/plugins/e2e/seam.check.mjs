@@ -15902,12 +15902,12 @@ async function checkExtensions(browser, engine, binary, work) {
     await page.evaluate(() => {
       // What is seen of a card: where a picture lies on a place, the picture.
       const under = (card) => {
-        for (let at = card; at; at = at.parentElement) if (at.nextElementSibling?.hasAttribute('data-still')) return true;
+        for (let at = card; at; at = at.parentElement) if (at.previousElementSibling?.hasAttribute('data-still')) return true;
         return false;
       };
       const words = (card) => {
         const copy = card.cloneNode(true);
-        for (const picture of copy.querySelectorAll('[data-still]')) picture.previousElementSibling?.remove();
+        for (const picture of copy.querySelectorAll('[data-still]')) picture.nextElementSibling?.remove();
         return copy.textContent;
       };
       const read = () => JSON.stringify({

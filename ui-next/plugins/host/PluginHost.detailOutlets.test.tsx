@@ -832,6 +832,17 @@ it('notifies an open menu of actual detail membership changes and retires the ol
   unsubscribe();
 });
 
+it('puts nothing of its own around the owner\'s tab, whose depth the frame\'s rules for a filling body count', async () => {
+  await mount();
+  const panel = () => document.getElementById(screen.getByRole('tablist', { name: 'Item sections' }).querySelector('[aria-selected="true"]')!.getAttribute('aria-controls')!)!;
+  expect(panel().querySelector('[class*="through"]')).toBeNull();
+  fireEvent.click(tab('Peer panel (peer/inspect)'));
+  await screen.findByText(/^Inspect /);
+  expect(panel().querySelector('[class*="through"]')).not.toBeNull();
+  fireEvent.click(tab('Overview'));
+  expect(panel().querySelector('[class*="through"]')).toBeNull();
+});
+
 it('draws a card for each outlet that one offer is bound to, each with what its outlet says', async () => {
   const twice = { ...peer, manifest: JSON.stringify({ ...JSON.parse(peer.manifest) as Record<string, unknown>, bindings: [...edges, { target: 'owner/a-facts', offer: 'usage' }] }) };
   const both = view('first', scope, true);
@@ -849,7 +860,7 @@ it('draws the owner\'s outlet card with its words in every frame of the contribu
   const read = () => {
     const seen = document.body.cloneNode(true) as Element;
     for (const picture of seen.querySelectorAll('[data-still]')) {
-      picture.previousElementSibling?.remove();
+      picture.nextElementSibling?.remove();
     }
 
     return [...seen.querySelectorAll('[data-ov-part="section-card"]')].map((card) => card.textContent).join(' / ');

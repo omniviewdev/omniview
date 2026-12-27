@@ -19,7 +19,7 @@ function quieted(copy: Element): void {
     value.textContent = '••••••••';
   }
 
-  for (const field of copy.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-ov-part="secret"] :is(input, textarea)')) {
+  for (const field of copy.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-ov-part="secret"] :is(input, textarea), input[type="password"]')) {
     field.value = '';
     field.removeAttribute('value');
     field.textContent = '';
@@ -77,16 +77,18 @@ function shown(place: Element, { nodes, scrolled }: Picture): void {
 /** The place of a plugin's content on a page: `plugin` is whose it is now, nothing where it is nobody's. `shows` names what is in a place that one thing after another passes through: the picture of one is not shown for the next. */
 export function Still({ authority, plugin, shows = plugin, children }: { readonly authority: ExtensionAuthority | undefined; readonly plugin: string | undefined; readonly shows?: string | undefined; readonly children: ReactNode }) {
   const live = useRef<HTMLDivElement>(null);
-  const held = useRef<HTMLDivElement>(null);
   const [picture, setPicture] = useState<Picture>();
   const resting = picture !== undefined && picture.of === shows;
   const taken = useRef(false);
   useLayoutEffect(() => {
     taken.current = resting;
-    if (resting && held.current) {
-      shown(held.current, picture);
+  }, [resting]);
+  // Filled as its element is made, which is before anything under it is heard of: a view that moves the focus then finds the page as high as it was, and no scroll is cut.
+  const fill = useCallback((element: HTMLDivElement | null) => {
+    if (element && picture) {
+      shown(element, picture);
     }
-  }, [picture, resting]);
+  }, [picture]);
   // Told before anything of the build is taken away, while it is all still drawn.
   useLayoutEffect(() => (plugin === undefined ? undefined : authority?.subscribeLeaving((id) => {
     if (id === plugin && !taken.current && live.current && drawn(live.current) && live.current.querySelector('[data-unavailable]') === null) {
@@ -127,8 +129,9 @@ export function Still({ authority, plugin, shows = plugin, children }: { readonl
   }, [picture, standing]);
   return (
     <div className={resting ? styles.resting : styles.through}>
-      <div ref={live} className={resting ? styles.under : styles.through}>{children}</div>
-      {resting ? <div ref={held} className={styles.picture} data-still="" inert aria-hidden="true" /> : null}
+      {/* Before what is live: an element before another is made and heard of first. */}
+      {resting ? <div ref={fill} className={styles.picture} data-still="" inert aria-hidden="true" /> : null}
+      <div key="live" ref={live} className={resting ? styles.under : styles.through}>{children}</div>
     </div>
   );
 }

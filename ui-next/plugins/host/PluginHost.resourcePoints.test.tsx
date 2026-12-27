@@ -2370,7 +2370,7 @@ function watched() {
     // Where a picture lies on a place, the picture is what is seen of it.
     const under = (card: Element) => {
       for (let at: Element | null = card; at; at = at.parentElement) {
-        if (at.nextElementSibling?.hasAttribute('data-still')) {
+        if (at.previousElementSibling?.hasAttribute('data-still')) {
           return true;
         }
       }
@@ -2381,7 +2381,7 @@ function watched() {
     const cards = [...document.querySelectorAll('[data-ov-part="section-card"]')].filter((card) => !under(card)).map((card) => {
       const seen = card.cloneNode(true) as Element;
       for (const picture of seen.querySelectorAll('[data-still]')) {
-        picture.previousElementSibling?.remove();
+        picture.nextElementSibling?.remove();
       }
 
       return seen.textContent;

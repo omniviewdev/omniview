@@ -457,23 +457,25 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
       }
     }} />}>
       <TabPanel id={strip.id} selected={selectedId} alone={strip.bare} data-extension-slot={(selected ?? coming) ? undefined : places}>
-        <Still authority={authority} plugin={choice && pluginOf(choice.offer)} shows={choice && `${choice.point} ${choice.offer}`}>
-          {contributing(authority, selected?.binding, selected ? <ExtensionView key={`${selected.point.placement.generation}/${selected.binding.generation}`} placement={selected.point.placement} binding={selected.binding} surface={selected.scope.owner === HOST_OWNER ? 'resource-tab' : undefined} reads={reads} page={subject}
-          // Of a plugin in development a new build is a person's save: it runs.
-            held={failed?.scope === selected.scope && failed.point === selected.binding.point && failed.offer === selected.binding.offer && authority?.sourceInfo(pluginOf(selected.binding.offer))?.dev !== true ? failed.why : undefined}
-            onFailed={(why) => {
-              setFailed({ scope: selected.scope, point: selected.binding.point, offer: selected.binding.offer, why });
-            }}
-            onDrawn={() => {
-              setFailed(undefined);
-            }} />
-            : coming ? (restarting ? <Restarting />
-              : unread ? <Notice tone="error" live="status" actions={<Button size="compact" onClick={() => authority?.retryServed()}>Retry</Button>}>Could not be read</Notice>
-                : <LoadingRegion label={coming.tab.label} />)
-              : strip.panel(strip.overview && (outleted
-                ? <OwnerCards key={strip.selected} scope={scope} overview={overview} strip={strip}><Staying around={around} items={partsOf(cards?.(strip, graphOf))} /></OwnerCards>
-                : <Fragment key={strip.selected}><Staying around={around} items={partsOf(cards?.(strip, graphOf))} /></Fragment>)))}
-        </Still>
+        {/* The picture's wrappers stand around a contributed view alone: the frame's rules for a filling body count the owner's elements by their depth. */}
+        {contributing(authority, selected?.binding, (selected ?? coming) ? (
+          <Still authority={authority} plugin={pluginOf(choice!.offer)} shows={`${choice!.point} ${choice!.offer}`}>
+            {selected ? <ExtensionView key={`${selected.point.placement.generation}/${selected.binding.generation}`} placement={selected.point.placement} binding={selected.binding} surface={selected.scope.owner === HOST_OWNER ? 'resource-tab' : undefined} reads={reads} page={subject}
+              // Of a plugin in development a new build is a person's save: it runs.
+              held={failed?.scope === selected.scope && failed.point === selected.binding.point && failed.offer === selected.binding.offer && authority?.sourceInfo(pluginOf(selected.binding.offer))?.dev !== true ? failed.why : undefined}
+              onFailed={(why) => {
+                setFailed({ scope: selected.scope, point: selected.binding.point, offer: selected.binding.offer, why });
+              }}
+              onDrawn={() => {
+                setFailed(undefined);
+              }} />
+              : restarting ? <Restarting />
+                : unread ? <Notice tone="error" live="status" actions={<Button size="compact" onClick={() => authority?.retryServed()}>Retry</Button>}>Could not be read</Notice>
+                  : <LoadingRegion label={coming!.tab.label} />}
+          </Still>
+        ) : strip.panel(strip.overview && (outleted
+          ? <OwnerCards key={strip.selected} scope={scope} overview={overview} strip={strip}><Staying around={around} items={partsOf(cards?.(strip, graphOf))} /></OwnerCards>
+          : <Fragment key={strip.selected}><Staying around={around} items={partsOf(cards?.(strip, graphOf))} /></Fragment>)))}
       </TabPanel>
     </ViewFrame>
   </DetailFocus>;
