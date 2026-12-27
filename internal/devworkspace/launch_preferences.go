@@ -17,6 +17,7 @@ type LaunchPreferences struct {
 	BaselineSource     string        `json:"baselineSource,omitempty"`
 	BaselineVersion    string        `json:"baselineVersion,omitempty"`
 	Timeout            time.Duration `json:"timeout"`
+	RetiredUI          retiredMember `json:"ui,omitzero"`
 }
 
 func (o LaunchOptions) Preferences() *LaunchPreferences {

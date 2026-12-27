@@ -67,7 +67,7 @@ pnpm exec tsc -p tsconfig.app.json --noEmit && pnpm exec tsc -p tsconfig.test.js
 
 # lint
 pnpm lint:views ui-next/page/DetailPage.tsx  # shared view rules only, without typechecking, browser probes or a build
-pnpm exec eslint ui-next packages/kit --report-unused-disable-directives && pnpm lint:ui-policy && pnpm lint:css   # new trees only (5 s)
+pnpm exec eslint ui-next packages/kit --report-unused-disable-directives && pnpm lint:css   # new trees only (5 s)
 pnpm lint                                   # what CI runs (20 s; 0 errors, 8 warnings already on main, none in the new trees)
 
 # guards CI runs on the build

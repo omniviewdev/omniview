@@ -511,6 +511,18 @@ func emptyJournal(s scope) journal {
 	return journal{Version: journalVersion, WorkspaceID: s.workspace.Manifest.WorkspaceID, Root: s.workspace.Root, RootIdentity: s.rootIdentity, Repositories: s.repos, RepositoryIdentities: s.identities, Entries: map[string]*outputEntry{}, Restoring: false}
 }
 
+// retiredConsumer is whether a consumer is a package of the host's removed
+// end-to-end suite that this checkout no longer holds. A checkout that still has
+// it keeps it owned.
+func (s scope) retiredConsumer(consumer string) bool {
+	host := s.repos["omniview"]
+	if host == "" || !contains(filepath.Join(host, "e2e"), consumer) {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(consumer, "package.json"))
+	return errors.Is(err, os.ErrNotExist)
+}
+
 func decodeJournal(s scope, raw []byte, inspection bool) (journal, error) {
 	// Never decode into scope maps: encoding/json merges map keys, which could
 	// replace our independent observations with the journal's own claims.
@@ -553,10 +565,11 @@ func decodeJournal(s scope, raw []byte, inspection bool) (journal, error) {
 		packedEntry = j.Entries[aggregateKey(j.Root)]
 	}
 	for key, entry := range j.Entries {
-		// The host no longer has a YAML worker producer: its output went with the
-		// old window. A journal that owned it is read without that record, or every
-		// command on an existing workspace would refuse the whole journal.
-		if entry.Spec.Kind == retiredYAMLWorker {
+		// The host no longer has a YAML worker producer or an e2e package: both
+		// went with the old window. A journal that owned them is read without
+		// those records, or every command on an existing workspace would refuse
+		// the whole journal.
+		if entry.Spec.Kind == retiredYAMLWorker || s.retiredConsumer(entry.Spec.Consumer) {
 			delete(j.Entries, key)
 			continue
 		}

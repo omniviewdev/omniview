@@ -78,7 +78,7 @@ process groups present after teardown. Do not weaken group-exit assertions.
 The tag `ubuntu24-v1` is no longer rebuilt. New images carry an immutable tag `ubuntu24-<yyyymmdd>-<sha7>`, are rebuilt weekly and when their inputs change (`.github/workflows/ci-image.yml`), and `.github/ci/image.lock` records the digest in use. Job setup logs
 record the resolved digest; retain that digest when comparing timings or
 diagnosing image regressions. Change the major image tag for incompatible
-toolchain changes. Update the image's Playwright pin with `e2e/package.json`;
+toolchain changes. Update the image's Playwright pin with the root `package.json`;
 the publisher checks the versions agree. A failed rebuild leaves the previous
 published image available. Do not cache APT databases or installed system paths.
 The image includes `zstd` so Actions caches use their normal fast compressor

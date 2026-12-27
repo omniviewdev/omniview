@@ -68,13 +68,6 @@ Canonical E2E and whole-app profiling consume UI packages from the host lockfile
 Previous `0.14.x` base-ui source cannot satisfy this frontend cohort. Keep each
 branch's package dependencies compatible with its actual package contracts.
 
-The owned `e2e/fixtures/workspace-probe/ui` frontend is also a public registry
-consumer. Its manifest and pnpm12 lockfile must select the released base-ui,
-runtime and Vite-plugin cohort; source linking during canonical E2E does not
-prove those public versions exist. Regenerate its lockfile from the registry
-only after publication succeeds, without workspace links or local package
-overrides. Keep the frozen producer source unchanged when updating this fixture.
-
 Runtime UI preflight checks the host, selected plugin frontends, and linked shared
 packages. Other discovered workspace packages, such as standalone comparison or
 benchmark apps, retain their own dependencies; their private UI libraries do not
