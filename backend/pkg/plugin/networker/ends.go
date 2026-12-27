@@ -216,6 +216,17 @@ func (c *controller) OnPluginLost(pluginID string) {
 	}
 }
 
+// OnPluginUninstalled forgets the forwards that ended with a plugin. One of the same id that is installed later is another, and may reach other systems.
+func (c *controller) OnPluginUninstalled(pluginID string) error {
+	for _, session := range c.listKept(func(of sessionIndex, kept *held) bool { return of.pluginID == pluginID && kept.gone }) {
+		c.mu.RLock()
+		kept := c.held[session.ID]
+		c.mu.RUnlock()
+		c.removeGone(session.ID, kept)
+	}
+	return nil
+}
+
 // listKept is what the host keeps of the forwards that which picks.
 func (c *controller) listKept(which func(of sessionIndex, kept *held) bool) []*networker.PortForwardSession {
 	c.mu.RLock()

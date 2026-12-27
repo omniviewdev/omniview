@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -71,6 +72,8 @@ type Controller interface {
 
 	// ListAllPortForwardSessions returns all port forward sessions across all plugins
 	ListAllPortForwardSessions() ([]*networker.PortForwardSession, error)
+	// RunningPortForwardSessions is those of ListAllPortForwardSessions that run, as CountSessions counts them.
+	RunningPortForwardSessions() ([]*networker.PortForwardSession, error)
 	// CountSessions is how many port forwards run on a connection.
 	CountSessions(pluginID, connectionID string) int
 
@@ -434,7 +437,7 @@ func (c *controller) CountSessions(pluginID, connectionID string) int {
 	defer c.mu.RUnlock()
 	count := 0
 	for id, session := range c.sessionIndex {
-		if kept := c.held[id]; kept != nil && kept.ended {
+		if !c.runsLocked(id) {
 			continue
 		}
 		if pluginID == "" && connectionID == "" || session.pluginID == pluginID && session.connectionID == connectionID {
@@ -442,6 +445,27 @@ func (c *controller) CountSessions(pluginID, connectionID string) int {
 		}
 	}
 	return count
+}
+
+// runsLocked is whether a forward runs: it is listed, and has not ended. c.mu is held.
+func (c *controller) runsLocked(sessionID string) bool {
+	if _, listed := c.sessionIndex[sessionID]; !listed {
+		return false
+	}
+	kept := c.held[sessionID]
+	return kept == nil || !kept.ended
+}
+
+func (c *controller) RunningPortForwardSessions() ([]*networker.PortForwardSession, error) {
+	all, err := c.ListAllPortForwardSessions()
+	if err != nil {
+		return nil, err
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return slices.DeleteFunc(all, func(session *networker.PortForwardSession) bool {
+		return session == nil || !c.runsLocked(session.ID)
+	}), nil
 }
 
 //nolint:nonamedreturns // The deferred span records the returned error.
@@ -683,8 +707,9 @@ func (c *controller) file(
 ) error {
 	c.mu.Lock()
 	if c.clients[of.pluginID] != provider {
-		// The process that made it is gone, and the forward with it.
+		// The process that made it is not served any more. It may still run, and would listen with no row.
 		c.mu.Unlock()
+		go c.closeUnfiled(provider, of.pluginID, session.ID)
 		return apperror.PluginNotFound(of.pluginID)
 	}
 	if c.closes[of] != closes {
@@ -714,6 +739,17 @@ func (c *controller) file(
 	c.keepLocked(of.pluginID, *session, opts)
 	c.mu.Unlock()
 	return nil
+}
+
+// closeUnfiled closes a forward at the process that made it, which the host does not serve any more.
+func (c *controller) closeUnfiled(provider Provider, pluginID, sessionID string) {
+	ctx, cancel := context.WithTimeout(invocation.HostContext(context.Background()), endCheckTimeout)
+	defer cancel()
+	// Its connection may be gone with the plugin. A close needs the id alone.
+	if _, err := provider.ClosePortForwardSession(sdktypes.NewPluginContextWithConnection(ctx, "networker", nil, nil, nil), sessionID); err != nil {
+		c.logger.Debugw(ctx, "a port forward of a plugin that stopped could not be closed",
+			"pluginID", pluginID, "sessionID", sessionID, "errorClass", telemetryutil.ErrorClass(err))
+	}
 }
 
 // ClosePortForwardSession closes the forward of the id that was created at created (Unix milliseconds), or any of the id for 0. A later one is not closed for an earlier.

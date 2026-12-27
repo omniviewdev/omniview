@@ -106,10 +106,29 @@ func TestACrashTakesThePluginsSignalsProviderAway(t *testing.T) {
 
 type lostForwards struct {
 	*trackingController
-	lost []string
+	lost, uninstalled []string
+}
+
+func (l *lostForwards) OnPluginUninstalled(id string) error {
+	l.uninstalled = append(l.uninstalled, id)
+	return nil
 }
 
 func (l *lostForwards) OnPluginLost(id string) { l.lost = append(l.lost, id) }
+
+func TestAnUninstallForgetsThePluginsPortForwards(t *testing.T) {
+	h := newCutHost(t)
+	require.NoError(t, h.install("1.0.0"))
+	controller := &lostForwards{trackingController: &trackingController{}}
+	h.pm.connlessControllers[capability.Networker] = controller
+	require.NoError(t, h.install("2.0.0"))
+	require.Empty(t, controller.uninstalled, "an update keeps them")
+
+	_, err := h.pm.UninstallPlugin(cutPlugin)
+	require.NoError(t, err)
+
+	require.Equal(t, []string{cutPlugin}, controller.uninstalled)
+}
 
 func TestACrashEndsThePluginsPortForwards(t *testing.T) {
 	pm := crashingManager(t, "fixture-plugin")
