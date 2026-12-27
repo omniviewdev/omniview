@@ -38,6 +38,11 @@
     block-size: var(--_height);
   }
 
+  /* In a cell that clips (another's column, which has the width its owner gave) the bar gives way to its figure, which would else be cut to a part of itself. */
+  :where(td[data-ov-clip]) .track {
+    min-inline-size: 0;
+  }
+
   /* The empty track. An open end fades it out; the marks stay whole where the quantity goes on. */
   .rail {
     position: absolute;
