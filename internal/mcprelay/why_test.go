@@ -451,3 +451,17 @@ func TestAPluginThatIsOffShowsNeverAndKeepsTheChoice(t *testing.T) {
 	require.NoError(t, r.service.SetPluginEnabled(r.settingsCtx, "widgets", true))
 	require.Equal(t, ReachChange, r.view(t, "alpha").Reach)
 }
+
+// The question that turns a plugin on says what its own connections open to: nothing on the page said it while it was off.
+func TestTurningAPluginOnSaysWhatItsOwnConnectionsOpenTo(t *testing.T) {
+	r, _, person := newReach(t)
+	r.reach(t, reachAlpha(), ReachChange)
+	require.NoError(t, r.service.SetPluginEnabled(r.settingsCtx, "widgets", false))
+	asked := len(person.questions())
+
+	require.NoError(t, r.service.SetPluginEnabled(r.settingsCtx, "widgets", true))
+
+	message := person.questions()[asked].Message
+	require.Contains(t, message, "\nAgents may change 1 of its connections.")
+	require.Contains(t, message, "\nAgents may read 1 of its connections.")
+}

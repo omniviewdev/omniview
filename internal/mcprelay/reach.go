@@ -89,6 +89,45 @@ func (r *Relay) withLoanRecheck(ctx context.Context, scope Scope) context.Contex
 	return context.WithValue(ctx, settingsLockedRecheckKey{}, func() error { return r.cfg.loanRefusal(scope) })
 }
 
+// ownScopes are the connections that pluginID lists itself.
+func (r *Relay) ownScopes(ctx context.Context, pluginID string) []Scope {
+	listed, err := r.connections.ListConnections(invocation.HostContext(ctx), pluginID)
+	if err != nil {
+		return nil
+	}
+	out := make([]Scope, len(listed))
+	for i, connection := range listed {
+		out[i] = Scope{PluginID: pluginID, OwnerID: "", ConnectionID: connection.ID}
+	}
+	return out
+}
+
+// withOwnReach adds to message how many of own agents may change and read under c, and what its tools that run on no
+// connection are to them.
+func (c *Config) withOwnReach(message, pluginID string, own []Scope, catalog []ToolInfo) string {
+	change, read := 0, 0
+	for _, scope := range own {
+		switch reach, changing := c.reachOf(scope, catalog); {
+		case reach == ReachChange || changing > 0:
+			change++
+		case reach == ReachRead:
+			read++
+		}
+	}
+	if change > 0 {
+		message += fmt.Sprintf("\nAgents may change %d of its connections.", change)
+	}
+	if read > 0 {
+		message += fmt.Sprintf("\nAgents may read %d of its connections.", read)
+	}
+	if slices.Contains(pluginWideScopes(catalog), Scope{PluginID: pluginID, OwnerID: "", ConnectionID: ""}) {
+		if reach, changing := c.reachOf(Scope{PluginID: pluginID, OwnerID: "", ConnectionID: ""}, catalog); reach != ReachNever {
+			message += "\nIts tools without a connection: " + reachText(reach, changing) + "."
+		}
+	}
+	return message
+}
+
 // opensLent is how many of lent, the loans that the host makes now, agents can use under next and could not under c.
 func (c *Config) opensLent(next *Config, lent []Scope, catalog []ToolInfo) int {
 	count := 0

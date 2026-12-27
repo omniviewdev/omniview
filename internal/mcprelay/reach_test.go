@@ -696,3 +696,49 @@ func TestNoCountIsToldBeforeTheToolsAreListed(t *testing.T) {
 		require.Zero(t, view.ChangingTools, "%+v", view)
 	}
 }
+
+// What only takes away from a closed loan is no grant: it is not refused.
+func TestAClosedLoanCanStillBeNarrowed(t *testing.T) {
+	r, _, person := newReach(t)
+	r.reach(t, reachLent(), ReachChange)
+	r.reach(t, reachAlpha(), ReachNever)
+	asked := len(person.questions())
+
+	require.NoError(t, r.service.ApplyPreset(r.settingsCtx, reachLent(), actions.PresetReadOnly))
+	require.NoError(t, r.service.SetToolOverride(r.settingsCtx, reachLent(), "gadgets_borrow", ToolOverride{Confirm: new(true)}))
+
+	require.Len(t, person.questions(), asked)
+}
+
+// Allowing an owner's connection opens its older loans, however it is allowed, and the question says so.
+func TestAllowingAnOwnerSaysWhatItLendsAgain(t *testing.T) {
+	for name, tc := range map[string]struct {
+		close, open func(renaming) error
+	}{
+		"its access": {
+			close: func(r renaming) error {
+				return r.service.SetConnectionAccess(r.settingsCtx, "widgets", "", "alpha", actions.AccessBlocked)
+			},
+			open: func(r renaming) error {
+				return r.service.SetConnectionAccess(r.settingsCtx, "widgets", "", "alpha", actions.AccessAllowed)
+			},
+		},
+		"the default": {
+			close: func(r renaming) error { return r.service.SetBlockConnectionsByDefault(r.settingsCtx, true) },
+			open:  func(r renaming) error { return r.service.SetBlockConnectionsByDefault(r.settingsCtx, false) },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, _, person := newReach(t)
+			r.reach(t, reachLent(), ReachRead)
+			require.NoError(t, tc.close(r))
+			asked := len(person.questions())
+
+			require.NoError(t, tc.open(r))
+
+			questions := person.questions()
+			require.Len(t, questions, asked+1)
+			require.Contains(t, questions[asked].Message, "1 lent connection opens again.")
+		})
+	}
+}
