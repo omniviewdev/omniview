@@ -49,6 +49,15 @@
     min-width: 0;
   }
 
+  /* The owner's mark keeps its box, and sits in the middle of the title line rather than on its baseline. */
+  .mark {
+    display: inline-flex;
+    flex: none;
+    align-self: center;
+    width: 16px;
+    height: 16px;
+  }
+
   .heading {
     min-width: 0;
     margin: 0;
@@ -70,6 +79,15 @@
     line-height: var(--ov-lh-16);
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* Beside an owner's mark the title takes its width first and the owner's name what is left, so that the name is cut first; when the data was read is never cut. The group is the grid of a `Line`. */
+  .lane > [data-ov-part='group']:has(> .mark) {
+    grid-template-columns: max-content minmax(0, max-content) minmax(0, 1fr) max-content;
+  }
+
+  .meta[data-ov-part='note'] {
+    grid-column: 4;
   }
 
   .actions {
@@ -100,5 +118,11 @@
 
   .body[data-ov-pad='true'] {
     padding: var(--ov-spacing-12);
+  }
+
+  .body[data-ov-rows] {
+    box-sizing: content-box;
+    height: calc(var(--_rows, 0) * var(--ov-row-height));
+    overflow: auto;
   }
 }

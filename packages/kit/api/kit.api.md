@@ -4152,6 +4152,60 @@ export function PageTileProvider(input: {
     readonly children?: ReactNode;
 }): JSX.Element;
 
+// Warning: (ae-forgotten-export) The symbol "Shared" needs to be exported by the entry point index.d.ts
+//
+// @public (undocumented)
+export type PanelBodiesProps<Sources extends readonly PanelSource[], Said> = Shared & {
+    readonly read: readonly [...Sources];
+    readonly select: (...data: DataOfEach<Sources>) => Said;
+    readonly children: (said: NonNullable<Said>) => ReactNode;
+};
+
+// Warning: (ae-forgotten-export) The symbol "DataOf" needs to be exported by the entry point index.d.ts
+//
+// @public
+export function PanelBody<Source extends PanelSource, Said = DataOf<Source>>(props: PanelBodyProps<Source, Said>): ReactNode;
+
+// @public (undocumented)
+export function PanelBody<const Sources extends readonly PanelSource[], Said>(props: PanelBodiesProps<Sources, Said>): ReactNode;
+
+// @public (undocumented)
+export type PanelBodyProps<Source extends PanelSource, Said> = Shared & {
+    readonly read: Source;
+    readonly select?: ((data: DataOf<Source>) => Said) | undefined;
+    readonly children: (said: NonNullable<Said>) => ReactNode;
+};
+
+// @public
+export type PanelLinked<Row = unknown> = {
+    readonly state: 'unavailable' | 'loading' | 'failed' | 'not-recorded' | 'ready';
+    readonly rows?: readonly Row[] | undefined;
+    readonly coverage?: {
+        readonly partial: boolean;
+    } | undefined;
+    readonly truncated?: boolean | undefined;
+    readonly notLent?: readonly string[] | undefined;
+};
+
+// @public
+export type PanelRead<Data = unknown> = {
+    readonly data: Data;
+    readonly state: {
+        readonly phase: string;
+        readonly freshness?: string | undefined;
+        readonly coverage?: string | undefined;
+        readonly truncated?: string | undefined;
+        readonly asOf?: string | undefined;
+        readonly error?: {
+            readonly message: string;
+        } | undefined;
+    };
+    readonly refresh?: (() => unknown) | undefined;
+};
+
+// @public (undocumented)
+export type PanelSource = PanelRead | PanelLinked;
+
 // @public
 export function PaneStack(input: PaneStackProps): JSX.Element;
 
@@ -5026,6 +5080,8 @@ export type SectionCardProps = {
     readonly actions?: ReactNode;
     readonly pad?: boolean | undefined;
     readonly collapse?: ExpandState | undefined;
+    readonly mark?: Exclude<FacetVisual, StatusIndicator> | undefined;
+    readonly rows?: number | undefined;
     readonly children?: ReactNode;
 } & DataAttributes;
 
@@ -6660,6 +6716,7 @@ export type ZoneToggleProps = {
 //
 // dist/types/src/components/DataTable/types.d.ts:69:5 - (ae-forgotten-export) The symbol "StatusIndicator" needs to be exported by the entry point index.d.ts
 // dist/types/src/components/PageHeader/PageHeader.d.ts:168:5 - (ae-forgotten-export) The symbol "OnPageSaid" needs to be exported by the entry point index.d.ts
+// dist/types/src/components/PanelBody/PanelBody.d.ts:53:5 - (ae-forgotten-export) The symbol "DataOfEach" needs to be exported by the entry point index.d.ts
 // dist/types/src/components/SearchField/SearchField.d.ts:38:5 - (ae-forgotten-export) The symbol "SearchFieldMode" needs to be exported by the entry point index.d.ts
 // dist/types/src/components/TableFit/sample.d.ts:14:5 - (ae-forgotten-export) The symbol "FitFont" needs to be exported by the entry point index.d.ts
 // dist/types/src/theme/ThemeCatalog.d.ts:25:5 - (ae-forgotten-export) The symbol "ThemeCompileError" needs to be exported by the entry point index.d.ts

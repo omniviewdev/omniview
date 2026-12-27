@@ -397,3 +397,56 @@ describe('the SectionCard stylesheet', () => {
     expect(rule('.body[data-ov-pad=\'true\']')).toEqual({ padding: 'var(--ov-spacing-12)' });
   });
 });
+
+describe('the frame of a panel', () => {
+  const body = () => document.querySelector<HTMLElement>('[data-ov-part="body"]');
+  const mark = { icon: 'box', tone: 'blue', image: '/plugins/acme/icon.svg' } as const;
+
+  it('keeps a body of its rows whatever is in it, and none while it is closed', () => {
+    const { rerender } = render(<SectionCard title="Limits" rows={5} collapse={{ open: true, onOpenChange: () => undefined }} />);
+    expect(body()!.style.getPropertyValue('--_rows')).toBe('5');
+    for (const children of [<p key="bars">bars</p>, <p key="there">12 of 100</p>]) {
+      rerender(<SectionCard title="Limits" rows={5} collapse={{ open: true, onOpenChange: () => undefined }}>{children}</SectionCard>);
+      expect(body()!.style.getPropertyValue('--_rows')).toBe('5');
+    }
+
+    rerender(<SectionCard title="Limits" rows={5} collapse={{ open: false, onOpenChange: () => undefined }}><p>12 of 100</p></SectionCard>);
+    expect(body()).toBeNull();
+    rerender(<SectionCard title="Limits" rows={5} collapse={{ open: true, onOpenChange: () => undefined }} />);
+    expect(body()!.style.getPropertyValue('--_rows')).toBe('5');
+  });
+
+  it('gives a body of rows its height and its scroll in the styles', async () => {
+    const css = await readFile(path.join(import.meta.dirname, 'SectionCard.module.css'), 'utf8');
+    expect(declarationsOf(css, '.body[data-ov-rows]')).toMatchObject({ height: 'calc(var(--_rows, 0) * var(--ov-row-height))', overflow: 'auto' });
+  });
+
+  it('is a region and a tab stop named by the title only while its body scrolls', () => {
+    const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(400);
+    const shown = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(120);
+    const { rerender } = render(<SectionCard title="Limits" rows={5}><p>many</p></SectionCard>);
+    const region = screen.getByRole('region', { name: 'Limits' });
+    expect(region).toBe(body());
+    expect(region.tabIndex).toBe(0);
+    expect(region.hasAttribute('data-ov-scroll-region')).toBe(true);
+    height.mockReturnValue(120);
+    rerender(<SectionCard title="Limits" rows={5}><p>few</p></SectionCard>);
+    expect(screen.queryByRole('region')).toBeNull();
+    expect(body()!.hasAttribute('tabindex')).toBe(false);
+    height.mockRestore();
+    shown.mockRestore();
+  });
+
+  it('draws the owner mark in a box before the title, and says whose it is on the toggle', () => {
+    const { container, rerender } = render(<SectionCard title="Limits" meta="Karpenter" mark={mark} collapse={{ open: false, onOpenChange: () => undefined }} />);
+    const box = container.querySelector<HTMLElement>('[data-ov-part="mark"]')!;
+    expect(box.getAttribute('aria-hidden')).toBe('true');
+    expect(box.nextElementSibling).toBe(screen.getByRole('heading', { name: 'Limits' }));
+    expect(screen.getByRole('button', { name: 'Expand Limits, from Karpenter' })).toBeTruthy();
+    fireEvent.error(box.querySelector('img')!);
+    expect(box.querySelector('img')).toBeNull();
+    expect(box.firstElementChild).not.toBeNull();
+    rerender(<SectionCard title="Limits" meta="24 hours" collapse={{ open: false, onOpenChange: () => undefined }} />);
+    expect(screen.getByRole('button', { name: 'Expand Limits' })).toBeTruthy();
+  });
+});
