@@ -32,7 +32,7 @@ const (
 	skippedNotLent   = "The type is not lent for changes."
 	skippedNotOpened = "The action is not open to the other plugin."
 	skippedPreview   = "What it would change cannot be previewed."
-	skippedSameTwice = "Another finding of the same object is fixed first."
+	skippedSameTwice = "Another finding of the same object was chosen."
 	skippedFull      = "Too many fixes are under way."
 )
 

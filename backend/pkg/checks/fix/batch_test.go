@@ -189,7 +189,7 @@ func TestOfTwoFindingsOfOneObjectTheFirstIsFixed(t *testing.T) {
 	assert.Equal(t, "finding-3", b.members[1].Run.Origin.FindingID)
 	require.Len(t, b.skipped, 1)
 	assert.Equal(t, "finding-2", b.skipped[0].Reference.Address.ID)
-	assert.Equal(t, "Another finding of the same object is fixed first.", b.skipped[0].Reason)
+	assert.Equal(t, "Another finding of the same object was chosen.", b.skipped[0].Reason)
 }
 
 func TestWhatDoesNotFitAmongTheRunsUnderWayIsLeftOutAndNamed(t *testing.T) {

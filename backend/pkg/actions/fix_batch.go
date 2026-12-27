@@ -182,7 +182,7 @@ func (h *Hub) whyLeft(plugin string, failed error) string {
 		return why
 	}
 	// A class that shows the host's words alone shows none of the plugin's.
-	if words, shown := apperror.PublicText(own.Message, len(own.Message)); !shown || words != why {
+	if words, shown := apperror.PublicText(own.Message, apperror.MaxDetail); !shown || words != why {
 		return why
 	}
 	name := plugin

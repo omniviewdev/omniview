@@ -208,6 +208,25 @@ func TestAFixThatDestroysIsNotRunOverSeveral(t *testing.T) {
 	assert.Empty(t, r.asked)
 }
 
+// The sentence of a plugin that is cut for its length is still its own.
+func TestALongRefusalOfADryRunStandsAsThePluginsWords(t *testing.T) {
+	r := newBatchFixRig(t, "one", "two")
+	answer := r.plugin.preview
+	r.plugin.preview = func(ctx context.Context, request resourcev2.ActionRequest) (sdkaction.Preview, error) {
+		if request.Reference.Address.ID == "two" {
+			return sdkaction.Preview{}, resourcev2.NewError("CONFLICT", strings.Repeat("It is paused. ", 60))
+		}
+		return answer(ctx, request)
+	}
+
+	_, err := r.run()
+
+	require.NoError(t, err)
+	require.Len(t, r.asked[0].Planned.Left, 1)
+	assert.True(t, strings.HasPrefix(r.asked[0].Planned.Left[0].Reason, pipelineGuardPlugin+" says: “It is paused."), r.asked[0].Planned.Left[0].Reason)
+	require.NoError(t, r.hub.ShutdownActions(context.Background()))
+}
+
 // A yes is to what was listed: whatever a single fix refuses after its yes asks again, also where the list reads the same.
 func TestAFixThatReadsTheSameAndIsNotTheOneThatWasListedIsAskedAboutAgain(t *testing.T) {
 	digest := func(last string) string { return "sha256:" + strings.Repeat("a", 63) + last }
