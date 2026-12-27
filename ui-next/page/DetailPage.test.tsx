@@ -149,14 +149,15 @@ describe('the frame (one scroll region)', () => {
     expect(body?.contains(screen.getByRole('tablist'))).toBe(false);
   });
 
-  it('draws no strip for the one tab of a page that takes no other: the heading is where the keyboard enters, and the panel is no tab\'s', () => {
+  it('draws no strip for the one tab of a page that takes no other: the keyboard enters at the scroll area, and the panel is no tab\'s', () => {
     const { container } = render(<DetailPage lone definition={{ ...definition, tabs: [definition.tabs[0]] }} params={params} source={source({ kind: 'ready' })} />);
 
     expect(screen.queryByRole('tablist')).toBeNull();
     expect(screen.queryByRole('tabpanel')).toBeNull();
     expect(container.querySelector('[data-ov-part="tab-panel"]')).not.toHaveAttribute('aria-labelledby');
     expect(focusEntry(container.firstElementChild!)).toBe(true);
-    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+    expect(document.activeElement).toBe(container.querySelector('[data-ov-part="view-frame-body"]'));
+    expect(container.querySelector('[data-ov-part="tab-panel"]')).not.toHaveAttribute('tabindex');
   });
 
   it('draws the same chrome while the object loads, so that nothing of it moves when the object arrives', () => {

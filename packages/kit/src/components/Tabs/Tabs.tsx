@@ -327,7 +327,7 @@ export type TabPanelProps = {
  */
 export function TabPanel({ id, selected, alone, children, ...rest }: TabPanelProps): ReactElement {
   return (
-    <div {...dataAttributes(rest)} id={panelId(id)} className={styles.panel} role={alone === true ? undefined : 'tabpanel'} aria-labelledby={alone === true ? undefined : tabId(id, selected)} tabIndex={0} data-ov-scroll-region="" data-ov-part="tab-panel">
+    <div {...dataAttributes(rest)} id={panelId(id)} className={styles.panel} role={alone === true ? undefined : 'tabpanel'} aria-labelledby={alone === true ? undefined : tabId(id, selected)} tabIndex={alone === true ? undefined : 0} data-ov-scroll-region="" data-ov-part="tab-panel">
       {children}
     </div>
   );

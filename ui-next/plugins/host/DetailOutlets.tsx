@@ -404,7 +404,7 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
   const places = [...overview?.requests.map(request => request.point) ?? [], ...strip.overview && cards ? hosted?.cardPoints ?? ['host/resource-section', 'host/resource-panel'] : []].join(' ') || undefined;
   return <DetailFocus id={strip.id} selected={selectedId}>
     {scope && (linked ? <Suspense fallback={null}><LinkedFollower authority={scope.authority} visit={scope.visit} page={linked} /></Suspense> : <UnlinkedPage authority={scope.authority} visit={scope.visit} />)}
-    <ViewFrame label={strip.region} header={strip.header} fill={!selected && !coming && strip.fill} resetKey={selectedId} data-page-entry-heading={strip.bare ? '' : undefined} tabs={strip.bare ? undefined : <Tabs id={strip.id} label={strip.label} tabs={others.length ? [...strip.tabs, ...others] : strip.tabs} selected={selectedId} data-extension-slot={slot} onSelect={id => {
+    <ViewFrame label={strip.region} header={strip.header} fill={!selected && !coming && strip.fill} resetKey={selectedId} tabs={strip.bare ? undefined : <Tabs id={strip.id} label={strip.label} tabs={others.length ? [...strip.tabs, ...others] : strip.tabs} selected={selectedId} data-extension-slot={slot} onSelect={id => {
       const peer = faces.find(face => face.id === id);
       if (peer) {
         const { scope: at, point, binding } = peer;

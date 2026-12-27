@@ -94,8 +94,6 @@ export function focusSearch(root: Element): boolean {
 export function focusEntry(root: Element): boolean {
   return tryFocus(root, '[data-page-entry]:not([data-page-entry="false"])')
     || tryFocus(root, '[data-ov-search-lane] [data-ov-search], [data-ov-block="toolbar"] [data-ov-search]')
-    // A page that draws no strip of tabs says so: its heading takes the place of the selected tab.
-    || tryFocus(root, '[data-page-entry-heading] h1[tabindex="-1"]')
     || tryFocus(root, '[role="tab"][aria-selected="true"]')
     || tryFocus(root, '[data-ov-collection-body], [data-ov-part="graph-canvas"] [aria-roledescription="graph"][tabindex="0"]')
     || tryFocus(root, '[data-ov-part="view-frame"]:not([data-ov-entry-pending]) > [data-ov-part="view-frame-body"][tabindex="0"]');
