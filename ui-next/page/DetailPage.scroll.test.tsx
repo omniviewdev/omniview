@@ -93,11 +93,28 @@ describe('a page left at its last card', () => {
     vi.useRealTimers();
   });
 
+  it('gets there though its content was drawn anew on the way, and writes nothing of where it passed', () => {
+    vi.useFakeTimers();
+    const { write, region } = reopen();
+    // The content shrinks, and the browser clamps the offset and says so.
+    height = 650;
+    offset = 250;
+    fireEvent.scroll(region);
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(write).not.toHaveBeenCalled();
+    grow(1600);
+    expect(offset).toBe(900);
+    vi.useRealTimers();
+  });
+
   it.each([
     ['has pressed', (region: Element) => {
       fireEvent.pointerDown(region);
     }],
-    ['has scrolled', (region: Element) => {
+    ['has turned the wheel', (region: Element) => {
+      fireEvent.wheel(region);
       region.scrollTop = 100;
     }],
   ])('is left alone once the person %s', (_, does) => {

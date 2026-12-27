@@ -31,38 +31,40 @@ type ScrollMemoryOptions = {
   readonly grows?: boolean | undefined;
 };
 
+/** What a person does before a page scrolls, or before they open something in it. */
+const INPUT = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
+
 /**
- * Scrolls `region` on to `wanted` as its content grows, until it is there, the person presses, or `GROW_MS` are over. A region that is no longer where it was put is the person's. `moved` is told where it was put each time. Answers what ends it.
+ * Scrolls `region` on to `wanted` as its content grows, until it is there, the person does something, or `GROW_MS` are over. What scrolls it meanwhile is the page's own: content that was drawn anew clamps the offset on the way. `put` is told after each
+ * step, and `done` when the following ends. Answers what ends it.
  */
-function followGrowth(region: HTMLElement, wanted: number, moved: () => void): () => void {
-  let at = region.scrollTop;
+function followGrowth(region: HTMLElement, wanted: number, put: () => void, done: () => void): () => void {
   const stop = () => {
     observer.disconnect();
     clearTimeout(timer);
-    region.removeEventListener('pointerdown', stop, true);
-    region.removeEventListener('keydown', stop, true);
+    for (const type of INPUT) {
+      removeEventListener(type, stop, true);
+    }
+
+    done();
   };
 
   const observer = new ResizeObserver(() => {
-    if (region.scrollTop !== at) {
-      stop();
-      return;
-    }
-
     const top = Math.min(wanted, region.scrollHeight - region.clientHeight);
-    if (top > at) {
+    if (top > region.scrollTop) {
       region.scrollTop = top;
-      at = region.scrollTop;
-      moved();
+      put();
     }
 
-    if (at >= wanted) {
+    if (region.scrollTop >= wanted) {
       stop();
     }
   });
   const timer = setTimeout(stop, GROW_MS);
-  region.addEventListener('pointerdown', stop, true);
-  region.addEventListener('keydown', stop, true);
+  for (const type of INPUT) {
+    addEventListener(type, stop, { capture: true, passive: true });
+  }
+
   for (const child of region.children) {
     observer.observe(child);
   }
@@ -149,7 +151,9 @@ export function useScrollMemory({ root, memory, opened, label, settled, availabi
       put();
       pending.current = undefined;
       if (grows && target.top > top) {
-        following.current = followGrowth(region, target.top, put);
+        following.current = followGrowth(region, target.top, put, () => {
+          following.current = undefined;
+        });
       }
 
       return true;
@@ -204,6 +208,11 @@ export function useScrollMemory({ root, memory, opened, label, settled, availabi
       if (echo.top === scrollTop && echo.left === scrollLeft) {
         return;
       }
+    }
+
+    // Not there yet, and the person has done nothing: where the page is on its way is not to be written.
+    if (following.current !== undefined) {
+      return;
     }
 
     const position = { top: Math.round(scrollTop), left: Math.round(scrollLeft) };
