@@ -3,6 +3,7 @@ import { TabPanel, Tabs, ViewFrame, focusEntry, type MenuItem, type PageHeaderPr
 import { Fragment, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
+import { awayOf } from './serverAway';
 import { useMaybeNotices } from '../../shell/notices/context';
 import { useActionHost } from './actions/context';
 import { DetailFocus } from './DetailFocus';
@@ -163,6 +164,7 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
   const [openings] = useState(() => new Set<{ readonly menu: Contributed; readonly point: string }>());
   const outlet = useMemo(() => scope && headerMenuPoint(scope, adapter), [scope, adapter]);
   const linked = useSameObject(object);
+  const away = useMemo(() => (linked === undefined ? undefined : awayOf(linked.plugin, linked.connection)), [linked]);
   const acts = useMemo<MenuActs | undefined>(() => {
     if (!scope || !notices) {
       return undefined;
@@ -176,6 +178,7 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
     return {
       ...sidebar,
       linked,
+      away,
       destination: binding => {
         const { declaration } = binding;
         const tab = declaration.kind === 'menu' && declaration.action.kind === 'openView' ? menuDestination(binding, authority.point(declaration.action.point), tabPlacementOf(binding)) : undefined;
@@ -195,7 +198,7 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
         }
       },
     };
-  }, [scope, navigation, notices, entries, actions, linked]);
+  }, [scope, navigation, notices, entries, actions, linked, away]);
   // Destinations on the strip and backend catalogs can change independently of this point.
   const requests = useMemo(() => scope && outlet && acts
     ? [{ ...outlet, accept: menuScreen(acts, undefined, lentTo(scope.resource, scope.owner, scope.connection)), watch: (rescan: () => void) => {

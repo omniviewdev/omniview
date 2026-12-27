@@ -57,6 +57,8 @@ const host = vi.hoisted(() => ({
   failing: false,
   /** Whether the window's connection answers, and who is told when that changes. */
   phase: 'connected',
+  /** Whether the connection's server stopped answering while the connection stays connected. */
+  silent: false,
   phases: new Set<() => void>(),
 }));
 vi.mock('@wailsio/runtime', async (original) => {
@@ -107,8 +109,21 @@ vi.mock('../../../packages/omniviewdev-runtime/src/hooks/connection/useConnectio
     };
   };
 
-  return { useConnectionReadiness: () => ({ phase: useSyncExternalStore(subscribe, () => host.phase) }) };
+  return {
+    useConnectionReadiness: () => ({ phase: useSyncExternalStore(subscribe, () => host.phase) }),
+  };
 });
+vi.mock('./serverAway', () => ({
+  awayOf: () => ({
+    now: () => (host.silent ? 'The source is unavailable.' : undefined),
+    subscribe: (changed: () => void) => {
+      host.phases.add(changed);
+      return () => {
+        host.phases.delete(changed);
+      };
+    },
+  }),
+}));
 vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useConnectionGeneration', () => ({ useConnectionGeneration: () => 1 }));
 vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useConnectionQueryGuard', () => ({
   useConnectionQueryGuard: () => (_key: unknown, _signal: unknown, read: () => unknown) => read(),
@@ -396,6 +411,7 @@ beforeEach(async () => {
   host.held.clear();
   host.failing = false;
   host.phase = 'connected';
+  host.silent = false;
   hold('first', 'Wheel');
   for (const row of ROWS) {
     hold(row.name);
@@ -607,6 +623,33 @@ describe('the host\'s points on the page of a resource', () => {
     await waitFor(() => {
       expect(screen.queryByRole('tab', { name: 'Cog face' })).toBeNull();
     });
+  });
+
+  it('dims what asks the server while it does not answer, in a menu that is open too, and gives it back', async () => {
+    const { disconnect, say } = await chosen();
+    const silent = (value: boolean) => {
+      act(() => {
+        host.silent = value;
+        for (const notify of host.phases) {
+          notify();
+        }
+      });
+    };
+
+    const disabled = (name: string) => screen.getByRole('menuitem', { name }).getAttribute('aria-disabled');
+
+    await openHeader();
+    expect(disabled('Purge cog')).toBeNull();
+    silent(true);
+    expect(disabled('Purge cog')).toBe('true');
+    expect(disabled('Describe cog')).toBeNull();
+    silent(false);
+    expect(disabled('Purge cog')).toBeNull();
+    await userEvent.keyboard('{Escape}');
+    say({ state: { kind: 'failed', message: 'No answer.' } });
+    disconnect();
+    await act(async () => undefined);
+    expect(screen.getByRole('button', { name: /^More actions for/ })).toBeTruthy();
   });
 
   it('keeps the tab while the host holds nothing of the object, and takes it away when the page says that it is gone', async () => {
@@ -970,6 +1013,15 @@ describe('a row menu that opens before the host has answered', () => {
     await waitFor(() => {
       expect(menuNames()).toEqual([]);
     });
+  });
+
+  it('dims what asks the server in the menu of a row while it does not answer', async () => {
+    await mount('list');
+    await read('row-2');
+    host.silent = true;
+    openRow('row-2');
+    expect(screen.getByRole('menuitem', { name: 'Purge cog' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('menuitem', { name: 'Describe cog' }).getAttribute('aria-disabled')).toBeNull();
   });
 
   it('takes the row away and keeps the menu when there is nothing to add', async () => {
