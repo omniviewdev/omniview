@@ -230,6 +230,7 @@ export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (
         attached = false;
         clearTimeout(lasting);
         lost = undefined;
+        lasted = false;
         stop?.();
       };
     },

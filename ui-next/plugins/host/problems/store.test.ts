@@ -248,6 +248,20 @@ describe('what the list says of itself', () => {
     expect(both()).toEqual([undefined, undefined]);
   });
 
+  it('has no quiet dot of a loss that ended while the window was not attached', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-27T10:00:00Z') });
+    const of = host();
+    const store = createHostProblems(of.api, (id) => id, () => undefined);
+    const detach = store.attach();
+    await of.badges[0](answer([], { open: 0, lost: '2026-12-27T10:00:00Z', lostConnections: [{ plugin: 'alpha', connection: 'b' }] }));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(store.getSnapshot().badge?.kind).toBe('dot');
+    detach();
+    store.attach();
+    await of.badges[1](answer([], { open: 0 }));
+    expect([store.getSnapshot().badge, store.getSnapshot().lost]).toEqual([undefined, undefined]);
+  });
+
   it('waits 5 seconds once for a loss that lies ahead, as after a clock was set back', async () => {
     vi.useFakeTimers({ now: new Date('2026-12-27T10:00:00Z') });
     const of = host();
