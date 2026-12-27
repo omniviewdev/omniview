@@ -2762,6 +2762,17 @@ export type OpenedResource = 'opened' | 'unavailable';
 export function openLogSession(request: LogSessionOpenRequest, options?: LogSessionOpenOptions): LogSession;
 
 // @public
+export type OpenPageOptionsV1 = {
+    readonly newTab?: boolean | undefined;
+};
+
+// @public
+export type OpenPageTargetV1 = {
+    readonly page: string;
+    readonly params?: Readonly<Record<string, string>> | undefined;
+};
+
+// @public
 export function openResource(resource: LinkedResource, activation?: LinkActivation): OpenedResource;
 
 // @public
@@ -3662,6 +3673,11 @@ export interface ScopeEntry {
 export function scopeKeyOf(scope: readonly ScopeEntry[]): string;
 
 // @public
+export type SetParamsOptionsV1 = {
+    readonly history?: 'push' | 'replace' | undefined;
+};
+
+// @public
 export function settledMillis(read: Pick<ReadNeighbourhood, 'settled'>, kit: Pick<GraphKit, 'parseInstant'>): number | undefined;
 
 // @public
@@ -4117,6 +4133,9 @@ export interface UseMetricObservationOptions {
 }
 
 // @public
+export function useOpenPage(): (target: OpenPageTargetV1, options?: OpenPageOptionsV1) => void;
+
+// @public
 export function useResolvedResourceTarget(input: ResolveTargetRequest & {
     pluginID?: string;
     enabled?: boolean;
@@ -4336,6 +4355,9 @@ export interface UseTableSignalDemandOptions {
 
 // @public
 export function useUnsaved(title: string, unsaved: boolean): void;
+
+// @public
+export function useViewParams<T>(parse: (kept: unknown) => T | undefined): readonly [params: T | undefined, setParams: (next: Readonly<Record<string, string>>, options?: SetParamsOptionsV1) => void];
 
 // @public
 export function useViewTitle(title: ViewTitle | null | undefined): void;
