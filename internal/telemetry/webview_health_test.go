@@ -74,6 +74,34 @@ func (h *webviewHarness) events() []webviewEvent {
 	return out
 }
 
+func TestALinuxPageProcessThatEndsIsLoadedAgainUntilItKeepsEnding(t *testing.T) {
+	h := newWebviewHarness(t)
+	var did []string
+	note := func(what string) func() { return func() { did = append(did, what) } }
+	end := func() {
+		h.health.PageProcessEnded(telemetrykeys.WebviewTerminationReasonCrashed, note("ended"), note("reload"), note("ask"))
+	}
+
+	end()
+	end()
+	end()
+	assert.Equal(t, []string{"ended", "reload", "ended", "reload", "ended", "ask"}, did, "the third in ten minutes loads nothing by itself")
+	end()
+	assert.Equal(t, []string{"ended", "reload"}, did[6:], "and the count starts again")
+	assert.Empty(t, h.kinds(), "the page that ended can show no notice")
+	events := h.events()
+	require.Len(t, events, 4)
+	assert.Equal(t, telemetrykeys.WebviewEngineWebkitgtk, events[0].attrs[string(telemetrykeys.AttrWebviewEngine)])
+	assert.Equal(t, telemetrykeys.WebviewTerminationReasonCrashed, events[0].attrs[string(telemetrykeys.AttrWebviewTerminationReason)])
+
+	// What the page held is let go of by others, and the page comes back also if one of them panics.
+	did = nil
+	assert.Panics(t, func() {
+		h.health.PageProcessEnded(telemetrykeys.WebviewTerminationReasonCrashed, func() { panic("held") }, note("reload"), note("ask"))
+	})
+	assert.Equal(t, []string{"reload"}, did)
+}
+
 func TestMacContentProcessTerminationIsRecordedAndReloads(t *testing.T) {
 	h := newWebviewHarness(t)
 	reloads := 0

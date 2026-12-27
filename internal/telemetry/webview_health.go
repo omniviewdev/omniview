@@ -107,8 +107,15 @@ func engineOfOS(goos string) string {
 // the third in [CrashLoopWindow]. reason is a omniview.webview.termination_reason value and
 // kind a omniview.webview.process_kind value, or empty for an engine that has none.
 func (w *WebviewHealth) Terminated(engine, reason, kind string) {
+	if w.record(engine, reason, kind) && w.notify != nil {
+		w.notify(WebviewNotice{Kind: WebviewNoticeCrashLoop})
+	}
+}
+
+// record records a termination and reports whether it completes a crash loop.
+func (w *WebviewHealth) record(engine, reason, kind string) bool {
 	if w == nil {
-		return
+		return false
 	}
 	fields := []any{
 		string(telemetrykeys.AttrEvent), telemetrykeys.EventWebviewProcessTerminated,
@@ -119,9 +126,20 @@ func (w *WebviewHealth) Terminated(engine, reason, kind string) {
 		fields = append(fields, string(telemetrykeys.AttrWebviewProcessKind), kind)
 	}
 	w.log.Errorw(context.Background(), "webview process terminated", fields...)
-	if w.countTermination() && w.notify != nil {
-		w.notify(WebviewNotice{Kind: WebviewNoticeCrashLoop})
+	return w.countTermination()
+}
+
+// PageProcessEnded is the Linux handler of WebKitGTK's web-process-terminated, after which neither WebKitGTK nor Wails 3.1
+// brings the page back: the window stays as a picture of what it showed. ended lets go of what the page held, and reload
+// loads it again, even if ended panics. A termination that completes a crash loop loads nothing by itself: askReload tells
+// the person, outside the page, which can draw nothing, and loads it if they ask.
+func (w *WebviewHealth) PageProcessEnded(reason string, ended, reload, askReload func()) {
+	next := reload
+	if w.record(telemetrykeys.WebviewEngineWebkitgtk, reason, "") {
+		next = askReload
 	}
+	defer next()
+	ended()
 }
 
 // countTermination adds a termination now and reports whether it completes a loop. A loop

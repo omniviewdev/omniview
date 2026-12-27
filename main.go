@@ -2021,8 +2021,8 @@ func main() {
 	if !serverMode {
 		visibility.watch(mainWindow)
 		app.Window.OnCreate(visibility.watch)
-		// WKWebView and WebView2 report the end of their webview process (window event, Wails log); WebKitGTK does not in Wails 3.1,
-		// so on Linux a page that misses three heartbeats in a row is the signal (plans/05 section 2.4).
+		// WKWebView and WebView2 report the end of their webview process (window event, Wails log), and WebKitGTK's own signal does
+		// (WatchWindow). On Linux a page that misses three heartbeats in a row is told besides, for one that hangs (plans/05 section 2.4).
 		crashFlow.SetNotifier(func(n crashsend.Notice) {
 			mainWindow.DispatchWailsEvent(&application.CustomEvent{Name: crashsend.NoticeEvent, Data: n, Sender: ""})
 		})

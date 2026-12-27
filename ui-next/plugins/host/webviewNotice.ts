@@ -1,6 +1,6 @@
 import type { NoticesStore } from '../../shell';
 
-// The host's word that the window's webview is in trouble (`internal/telemetry/webview_health.go`, event `webview/notice`, plans/05 section 2.4). Two kinds: the page missed three heartbeats in a row (`unresponsive`: Linux, where WebKitGTK says
+// The host's word that the window's webview is in trouble (`internal/telemetry/webview_health.go`, event `webview/notice`, plans/05 section 2.4). Two kinds: the page missed three heartbeats in a row (`unresponsive`: Linux, where the page hangs; a web process that ends is loaded again by the host, which says a crash loop in a dialog of its own
 // nothing when its web process ends), and three webview terminations in ten minutes (`crash_loop`, any engine). The first offers to reload the window; the second only says so. The host sends a notice once for each episode, and the key keeps a repeat quiet.
 
 export const WEBVIEW_NOTICES = {
