@@ -13,6 +13,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
+	"github.com/omniviewdev/omniview/backend/pkg/checks/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -223,6 +224,32 @@ func (r *RepairRig) Repair() {
 	ingestChanged(r.open, ingestObservation(r.open, "one", "uid-1", checkBody("fine"), nil))
 	r.rig.judge()
 	synctest.Wait()
+}
+
+// Holding is the object as the checks are fed it, with this mode.
+func (r *RepairRig) Holding(incarnation, mode string) {
+	ingestChanged(r.open, ingestObservation(r.open, "one", incarnation, checkBody(mode), nil))
+	r.rig.judge()
+}
+
+// Previews has the next dry runs answer these changes.
+func (r *RepairRig) Previews(changes ...sdkaction.Change) { r.provider.changes = changes }
+
+// CheckBodyOf is the body of the rig's object with this mode.
+func CheckBodyOf(mode string) map[string]resourcev2.Value { return checkBody(mode) }
+
+// Stop disconnects the connection.
+func (r *RepairRig) Stop() {
+	r.Host.connectionStopped("p1", checkRigConnection)
+	r.rig.judge()
+}
+
+// CheckStore holds the check settings of the rig.
+func (r *RepairRig) CheckStore() *settings.Store { return r.Host.store }
+
+// HostActions is the action service of a window over the hub of the rig and a catalog of host actions.
+func (r *RepairRig) HostActions(catalog *actions.HostCatalog) *actions.Service {
+	return actions.NewService(r.rig.ctrl, r.Windows, nil, catalog)
 }
 
 // TurnChecksOff turns the checks off.
