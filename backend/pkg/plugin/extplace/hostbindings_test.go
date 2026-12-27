@@ -95,6 +95,16 @@ func manifestAt(t *testing.T, entry Entry, offer map[string]any, binding map[str
 		}
 		edge["when"] = []any{typeTest()}
 	}
+	if entry.Panel != nil {
+		if _, said := offer["size"]; !said {
+			want["size"] = entry.Panel.Sizes[0]
+		}
+		if entry.Names != "" {
+			edge["when"] = []any{typeTest()}
+		} else {
+			edge["when"] = []any{map[string]any{"serves": typeTest()[testType]}}
+		}
+	}
 	for member, value := range binding {
 		edge[member] = value
 	}

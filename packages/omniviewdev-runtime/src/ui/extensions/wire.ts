@@ -1,6 +1,7 @@
 import { MAX_LIST_ITEM, parseManifestJson, unsafeKey } from './json.js';
 import { BOUNDS, GRAMMAR, MEMBERS } from './manifest.gen.js';
 import { HOST_POINTS, hostPointOf, isPlacementOf, isReservedOwner, OFFER_ORDER, OWNER_KINDS, PLACEMENTS, PLACEMENTS_BY_KIND, placementTakes, PUBLISHED_PROTOCOLS, publishedProtocol, type Placement, type PlacementKind, type PlacementOf, type PublishedProtocol } from './placements.js';
+import { PANELS } from './outlets.gen.js';
 import type { Answered, Connected, Outlet, Served } from './outletTests.js';
 import type { Selector } from './typeselect.js';
 import type { ColumnValueV1, ColumnWidthV1, MenuActionItemV1 } from './v2.js';
@@ -50,7 +51,8 @@ type Offer = Named & { readonly requests: readonly string[] } & (
   | (View & { readonly linked?: Linked; readonly order?: never })
   | (Item & { readonly action?: Action; readonly order?: number })
   | (Cell & { readonly value: ColumnValueV1; readonly width?: ColumnWidthV1; readonly align?: 'end'; readonly order?: number })
-  | (Published & { readonly kind: 'section' | 'view'; readonly linked?: Linked; readonly order?: number })
+  // `size` and `opens` are a panel's alone, a view at one of the host's points for them.
+  | (Published & { readonly kind: 'section' | 'view'; readonly linked?: Linked; readonly order?: number; readonly size?: 'small' | 'medium' | 'large'; readonly opens?: string })
   | (Published & { readonly kind: 'menu'; readonly action: Action; readonly order?: number })
 );
 /** A point the host declares: the catalogue is its contract, so it has no locator. */
@@ -371,6 +373,9 @@ function names(value: unknown, at: string, most: number, longest: number): void 
   }
 }
 
+/** A point of the host whose offers are panels: their rules are with those of the outlet tests. */
+const isPanel = (protocol: string): boolean => protocol.startsWith('host/') && protocol.includes('-panel@');
+
 function offer(value: unknown, at: string, source: string, outlet: OutletTests | undefined): asserts value is Offer {
   record(value, at, MEMBERS.offer);
   definition(value, at);
@@ -395,6 +400,12 @@ function offer(value: unknown, at: string, source: string, outlet: OutletTests |
   if (value.kind === 'cell' || value.value !== undefined || value.width !== undefined || value.align !== undefined) {
     if (!outlet) fail(`offer "${value.id}"`, 'its rules');
     const why = outlet.cellRefusal(value, source);
+    if (why) fail(...why);
+  }
+  // As for a column: what only a panel has comes with its rules.
+  if (value.size !== undefined || value.opens !== undefined || isPanel(value.protocol)) {
+    if (!outlet) fail(`offer "${value.id}"`, 'its rules');
+    const why = outlet.panelRefusal(value);
     if (why) fail(...why);
   }
   if (value.id === 'default') fail(`${at}.id`, 'a non-default executable export name');
@@ -428,6 +439,8 @@ function remember(v: Definition, at: string, protocols: Map<string, Signature>):
 export type OutletTests = {
   readonly cellRefusal: (offer: Readonly<Record<string, unknown>>, source: string) => readonly [at: string, expected: string] | undefined;
   readonly cellBindingRefusal: (offer: Readonly<Record<string, unknown>>, when: readonly Comparison[] | undefined) => readonly [at: string, expected: string] | undefined;
+  readonly panelRefusal: (offer: Readonly<Record<string, unknown>>) => readonly [at: string, expected: string] | undefined;
+  readonly panelBindingRefusal: (offer: Readonly<Record<string, unknown>>, target: string, when: readonly Comparison[] | undefined) => readonly [at: string, expected: string] | undefined;
   readonly typeMatches: (selector: string, type: string) => boolean;
   readonly refusalOf: (test: Readonly<Record<string, unknown>>, seen: Set<string>, target: string, bound: Placement | undefined, kind: PlacementKind) => string | undefined;
   readonly untestable: (test: object, target: string, placement: Placement) => string | undefined;
@@ -550,6 +563,10 @@ function binding(value: unknown, at: string, source: string, points: Map<string,
     const why = outlet!.cellBindingRefusal(offer, value.when as Binding['when']);
     if (why) fail(...why);
   }
+  if (isPanel(offer.protocol)) {
+    const why = outlet!.panelBindingRefusal(offer, target, value.when as Binding['when']);
+    if (why) fail(...why);
+  }
   // The linked conditions say which types the item opens: without one it would open nothing.
   if (offer.kind === 'menu' && offer.action.kind === 'openLinked' && !(value.when as Binding['when'])?.some(test => test.linked)) {
     fail(`${at}.when`, 'a linked condition');
@@ -567,6 +584,9 @@ function binding(value: unknown, at: string, source: string, points: Map<string,
   // Only the menu of a resource has a page to open a tab of one on: an item of a bar that named such a tab would do nothing.
   const action = offer.kind === 'menu' || offer.kind === 'item' ? offer.action : undefined;
   const opened = action?.kind === 'openView' ? hostPointOf(action.point) : undefined;
+  if (opened && PANELS[opened.protocol.id as keyof typeof PANELS]) {
+    fail(`action of offer "${offer.id}"`, 'a point whose view is opened, which a panel is not');
+  }
   if (opened && !(offer.kind === 'menu' && placed)) {
     fail(`target of the binding of offer "${offer.id}"`, 'host/resource-item, the menu of the resource whose tab it opens');
   }
@@ -628,6 +648,12 @@ export function checkManifest(value: unknown, installedId: string, outlet: Outle
         const destination = offers.get(action.offer);
         if (destination?.offer.kind !== 'view') fail(`${at}.action.offer`, 'a local view offer');
         if (!destination.targets.has(action.point)) fail(`${at}.action.point`, 'an explicit binding of the destination view offer to this exact point');
+      }
+      // What a heading opens is a view of the plugin's at a point of a plugin, which needs no resource. It is looked for after the bindings: a view that lost its own is not loaded, and a heading that opened it would open nothing.
+      const { opens } = offer as { readonly opens?: string };
+      if (opens !== undefined) {
+        const view = offers.get(opens);
+        if (view?.offer.kind !== 'view' || !view.targets.size || view.offer.protocol.startsWith('host/')) fail(`opens of offer "${offer.id}"`, 'a view offer of this plugin at a point of a plugin');
       }
     });
   }

@@ -445,6 +445,9 @@ func checkBound(held keptOffer, offers map[string]keptOffer, targets map[string]
 	if len(targets[held.offer.ID]) == 0 {
 		return refuse(where, "at least one binding for each offer")
 	}
+	if err := checkOpens(held, offers); err != nil {
+		return err
+	}
 	// An openView that does not say what it opens is the window's to refuse.
 	action := held.offer.Action
 	if action == nil || action.Kind != ActionOpenView || action.Offer == nil || action.Point == nil {
@@ -455,6 +458,9 @@ func checkBound(held keptOffer, offers map[string]keptOffer, targets map[string]
 	}
 	if !slices.Contains(targets[*action.Offer], *action.Point) {
 		return refuse(where+".action.point", "an explicit binding of the destination view offer to this exact point")
+	}
+	if point, ok := LookupHostPoint(*action.Point); ok && point.Panel != nil {
+		return refuse("action of "+named("offer", held.index, held.offer.ID), "a point whose view is opened, which a panel is not")
 	}
 	return checkOpener(named("offer", held.index, held.offer.ID), *action.Point, targets[held.offer.ID])
 }
