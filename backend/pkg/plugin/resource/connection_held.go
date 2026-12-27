@@ -51,9 +51,29 @@ func (c *controller) StartRuns(pluginID, connectionID string) bool {
 	return runs
 }
 
-// FirstStartRuns says that a start runs of a connection that is not up.
+// FirstStartRuns says that a start runs, or follows, of a connection that is not up.
 func (c *controller) FirstStartRuns(pluginID, connectionID string) bool {
-	return c.StartRuns(pluginID, connectionID) && !c.connectionStarted(pluginID, connectionID)
+	_, expected := c.expected.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
+	return (expected || c.StartRuns(pluginID, connectionID)) && !c.connectionStarted(pluginID, connectionID)
+}
+
+// ExpectStart says that a start of the connection follows, from now until it begins: no reader hears between the two that it is disconnected.
+// The function that it answers ends what is left where no start followed.
+func (c *controller) ExpectStart(pluginID, connectionID string) func() {
+	key, mine := connectionCallKey{plugin: pluginID, connection: connectionID}, new(int)
+	c.expected.Store(key, mine)
+	return func() {
+		if c.expected.CompareAndDelete(key, mine) {
+			c.emitConnectionSync(pluginID)
+		}
+	}
+}
+
+// tellStarting tells every window that a connection is being started, and what the start replaces is gone.
+func (c *controller) tellStarting(pluginID, connectionID string) {
+	c.emitConnectionStatus(ConnectionStatusPayload{
+		PluginID: pluginID, ConnectionID: connectionID, Status: string(types.ConnectionStatusPending), Name: "", Error: nil, Since: nil,
+	})
 }
 
 func (c *controller) connectionHeld(pluginID, connectionID string) bool {
@@ -120,12 +140,14 @@ func (s *ServiceWrapper) CancelConnection(ctx context.Context, pluginID string, 
 
 // ConnectConnection is a person's Connect: it ends the hold of their Disconnect, and starts the connection.
 func (s *ServiceWrapper) ConnectConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
+	defer s.Ctrl.ExpectStart(pluginID, connectionID)()
 	s.Ctrl.ReleaseConnection(pluginID, connectionID)
 	return s.startFresh(ctx, pluginID, connectionID, false)
 }
 
 // StartOverConnection is ConnectConnection for a connection whose login is not done yet: that login ends, and another begins.
 func (s *ServiceWrapper) StartOverConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
+	defer s.Ctrl.ExpectStart(pluginID, connectionID)()
 	s.Ctrl.ReleaseConnection(pluginID, connectionID)
 	return s.startFresh(ctx, pluginID, connectionID, true)
 }

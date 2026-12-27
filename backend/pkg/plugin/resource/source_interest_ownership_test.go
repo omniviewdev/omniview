@@ -67,7 +67,7 @@ func TestAdvertisedConnectionInterestOutlivesViewWithoutGraphBootstrap(t *testin
 		defer ctrl.sources.mu.Unlock()
 		return len(ctrl.sources.connectionInterests) == 1
 	}, 5*time.Second, time.Millisecond)
-	require.Len(t, events.EventsWithKey(EventConnectionStatus), 1)
+	require.Len(t, events.EventsWithKey(EventConnectionStatus), 2, "that it begins, and that it is connected")
 	require.Equal(t, "native::Pod", open.request.Target.Type)
 	require.Equal(t, resourcev2.SourceModeSnapshotAndUpdates, open.request.Mode)
 	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")

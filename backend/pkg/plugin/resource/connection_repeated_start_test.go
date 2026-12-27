@@ -34,7 +34,9 @@ func TestAStartOfAConnectionThatRunsTellsNoStatus(t *testing.T) {
 		for _, event := range emitter.EventsWithKey(EventConnectionStatus) {
 			payload, ok := event.Data[0].(ConnectionStatusPayload)
 			require.True(t, ok)
-			statuses = append(statuses, payload.ConnectionID+" "+payload.Status)
+			if payload.Status != string(types.ConnectionStatusPending) { // That a start begins is said of its own (connection_held_test.go).
+				statuses = append(statuses, payload.ConnectionID+" "+payload.Status)
+			}
 		}
 		return statuses
 	}
@@ -149,7 +151,7 @@ func TestAStartThatAnswersAnotherConfigurationMadeAClient(t *testing.T) {
 	// A list that a failed load emptied, or one that was read again already, says nothing of the client.
 	start()
 	require.Equal(t, 2, changes, "the start made a client of another configuration")
-	require.Len(t, emitter.EventsWithKey(EventConnectionStatus), 2, "the windows drop what they read of the first")
+	require.Len(t, emitter.EventsWithKey(EventConnectionStatus), 3, "one start is told, and the windows drop what they read of the first")
 	start()
 	require.Equal(t, 2, changes, "and a start that joins that one changes nothing")
 }

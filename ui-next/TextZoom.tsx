@@ -3,13 +3,13 @@ import { useEffect, useRef } from 'react';
 import { useChordRoute, withinChordTarget } from './shell/chords/router';
 
 /**
- * The menu's zoom commands (View > Zoom In, Zoom Out, Reset Zoom) and the step each takes on the text size scale; 0 is the default size. The window that has the
- * focus runs them: the text size is the app's, so they work in every window, one with no plugin host included, and behind a modal.
+ * The menu's zoom commands (View > Zoom In, Zoom Out, Reset Zoom) and the step each takes on the text size scale; 0 is the default size. The host sends one to the
+ * window it was chosen in alone: the text size is the app's, so they work in every window, one with no plugin host included, and behind a modal.
  */
 export const ZOOM_COMMANDS: Readonly<Record<string, -1 | 0 | 1>> = { 'host.view.zoomIn': 1, 'host.view.zoomOut': -1, 'host.view.zoomReset': 0 };
 
 export type TextZoomProps = {
-  /** The host commands the native menu sends: every window hears each one. */
+  /** The host commands the native menu sends this window. */
   readonly commands: ((listener: (command: unknown) => void) => () => void) | undefined;
   /** The size the window paints, or `undefined` before the host has said it. */
   readonly size: () => TextSize | undefined;
@@ -39,7 +39,7 @@ export default function TextZoom({ commands, size, save }: TextZoomProps) {
     zoomBy.current = step;
     return commands?.((command) => {
       const by = typeof command === 'string' && Object.hasOwn(ZOOM_COMMANDS, command) ? ZOOM_COMMANDS[command] : undefined;
-      if (by !== undefined && document.hasFocus()) {
+      if (by !== undefined) {
         step(by);
       }
     });
