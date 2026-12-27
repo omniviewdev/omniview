@@ -197,7 +197,7 @@ export function DetailPlaces({ host, entries, at, recorded, answers, layout, rel
   const params = useMemo(() => (identity ? detailResourceParams(identity, route.params) : undefined), [identity, route.params]);
   const named = useNamed(at, recorded, route, answers);
   const { scope: placed, pending: looking } = useScopeAt(host, named && params ? { scopeKey: named.incarnation, params, identity, layout } : undefined, true);
-  // Asked while the page is on screen and the record is of the connection it is read in.
+  // Asked while the page stands, in a window that is hidden too, and the record is of the connection it is read in.
   const need = placed && named?.connection === placed.connection ? needOf(entry.id, placed.connection, named.key) : undefined;
   useEffect(() => (need === undefined ? undefined : authority.want(need)), [authority, need]);
   const subscribe = useMemo(() => (notify: () => void) => authority.subscribeSlots(notify), [authority]);

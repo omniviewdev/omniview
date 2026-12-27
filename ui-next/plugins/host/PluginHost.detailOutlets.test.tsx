@@ -462,6 +462,40 @@ it('keeps a contributor\u2019s chosen tab and what it drew while the window is h
     await vi.waitFor(() => expect(body).toBeVisible());
     expect(screen.getByText(/^Inspect /)).toBe(body);
     expect(within(screen.getByRole('tablist', { name: 'Item sections' })).getByRole('tab', { selected: true })).toHaveAccessibleName(/inspect/i);
+    // The strip is still what a menu or a link opens a tab of.
+    expect(detailMenuTarget(authority, origin, 'owner/panels', 'peer/inspect')).toBeDefined();
+  } finally {
+    Reflect.deleteProperty(document, 'hidden');
+  }
+});
+
+it('keeps the chosen tab of a plugin that is updated while the window is hidden', async () => {
+  const { authority } = await mount();
+  act(() => {
+    detailMenuTarget(authority, origin, 'owner/panels', 'peer/inspect')!();
+  });
+  await screen.findByText(/^Inspect /);
+  const see = (hidden: boolean) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+  };
+
+  try {
+    await act(async () => {
+      authority.setUpdating(peer.id, true);
+      authority.retireSource(peer.id);
+      authority.setListed([owner.id]);
+    });
+    see(true);
+    await act(async () => authority.replaceSources([owner, { ...peer, generation: 'peer-updated' }]));
+    act(() => {
+      authority.setUpdating(peer.id, false);
+    });
+    see(false);
+    expect(await screen.findByText(/^Inspect /)).toBeVisible();
+    expect(within(screen.getByRole('tablist', { name: 'Item sections' })).getByRole('tab', { selected: true })).toHaveAccessibleName(/inspect/i);
   } finally {
     Reflect.deleteProperty(document, 'hidden');
   }
