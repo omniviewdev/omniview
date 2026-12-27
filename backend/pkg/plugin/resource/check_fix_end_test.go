@@ -298,7 +298,8 @@ func TestAWriteTheRevisionRefusedEndsTheNoteOfAnUnansweredOne(t *testing.T) {
 		apply()
 
 		require.Len(t, r.Asked, 3)
-		said := func(asked int) (texts []string) {
+		said := func(asked int) []string {
+			var texts []string
 			for _, note := range r.Asked[asked].Context.Notes {
 				texts = append(texts, note.Text)
 			}
