@@ -228,9 +228,15 @@ describe('what a card says at a glance', () => {
     const node = (observed: number) => ({ ...folded('stack', [member(0), member(1)]), rollup: { role: 'progress' as const, affected: 0, moving: 1, observed, total: 13 } });
     const { container, rerender } = render(<FlowCard node={node(13)} zoom="full" onImageError={vi.fn()} />);
     const count = () => container.querySelector('[data-ov-part="status-rollup"]')!;
-    expect(count().textContent).toBe('1 of 13');
-    expect(count().getAttribute('data-ov-tip')).toBe('1 of 13 in progress');
+    // Nothing beside the words: a count there cuts them, and the total alone reads as all of them.
+    expect(container.textContent).toBe('WorkerIn progress, 1 of 13');
+    expect(count()).toBeNull();
     expect(screen.getByRole('img', { name: /1 of 13 in progress/ }).getAttribute('aria-label')).not.toContain('not healthy');
+
+    rerender(<FlowCard node={node(12)} zoom="full" onImageError={vi.fn()} />);
+    expect(count().querySelector('[data-ov-glyph="eye-off"]')).not.toBeNull();
+    expect(count().textContent).toBe('');
+
     rerender(<FlowCard node={node(12)} zoom="compact" onImageError={vi.fn()} />);
     expect(count().textContent).toBe('1 of 13');
     expect(count().getAttribute('data-ov-tip')).toBe('1 of 13 in progress, 12 of 13 observed');

@@ -290,6 +290,8 @@ function Drawing({ node, zoom, selected, focused, hovered, hover, muted, inGap =
   const status = node.status === undefined ? undefined : nodeStatus(node);
   const role = aggregate?.role ?? status?.role;
   const word = aggregate === undefined ? status?.label : aggregate.role === undefined ? undefined : statusRoleLabel(aggregate.role);
+  // The number in progress stands on the line of the status, which has room for both; at a smaller zoom there is no such line.
+  const counted = stack && full && aggregate?.moving !== undefined ? `${String(aggregate.moving)} of ${String(aggregate.total)}` : undefined;
   const statusText = word === undefined && aggregate === undefined && failures === undefined ? undefined : statusDescription(status, aggregate, failures);
   // The reason leads: the line may be cut, and the kind repeats the icon. What the card already says, by its status word or aloud by its state, is not said twice.
   const sublabel = node.fullSublabel ?? node.sublabel;
@@ -301,7 +303,7 @@ function Drawing({ node, zoom, selected, focused, hovered, hover, muted, inGap =
   const alarm = tone === 'attention' || tone === 'error' ? tone : undefined;
   const spoken = [title, description, state, statusText, ...(original ? nodeDetails(node) : []), hidden, hasDock ? `${String(docked.length)} docked` : undefined].filter(Boolean).join(', ');
   // A pill has no room for a word beside its name: it keeps the glyph of its role, and the word stays in its name and tip. A word with no role has no glyph, so a pill has nothing to draw for it.
-  const observation = word === undefined || zoom === 'overview' || (small && role === undefined) ? null : <GraphStatus id={node.id} role={role} word={word} full={full && !small} quiet={hover && full} />;
+  const observation = word === undefined || zoom === 'overview' || (small && role === undefined) ? null : <GraphStatus id={node.id} role={role} word={counted === undefined ? word : `${word}, ${counted}`} full={full && !small} quiet={hover && full} />;
   // A reason is worth a cut line. The kind is not.
   const beside = observation === null || word === undefined || unsaidReason(node.reason, word) !== undefined ? detail : besideWord(detail, word, box);
   const detailLine = full && !small && beside !== '' ? <span className={styles.detail} data-ov-line="true" {...dataAttributes(tip(hover ? undefined : detail))}>{beside}</span> : null;
@@ -348,7 +350,7 @@ function Drawing({ node, zoom, selected, focused, hovered, hover, muted, inGap =
                 {full && !small && observation !== null ? <span className={styles.meta}>{observation}{detailLine}</span> : detailLine}
               </span>
               {!full || small ? observation : null}
-              {aggregate !== undefined && (stack || !full) ? (
+              {aggregate !== undefined && (stack || !full) && (counted === undefined || aggregate.observed < aggregate.total) ? (
                 // The number affected beside their glyph, or the number in progress; with neither, the total, since "0 of 12" reads as none ready. An eye struck out says that not all were observed: the words would cut the name and the status.
                 <span
                   className={aggregate.affected === 0 || aggregate.role === undefined ? styles.count : statusPaintClass(styles.count, aggregate.role, true)}
@@ -357,9 +359,9 @@ function Drawing({ node, zoom, selected, focused, hovered, hover, muted, inGap =
                   {...dataAttributes(tip(statusRollupLabel(aggregate)))}
                 >
                   {aggregate.affected > 0 && aggregate.role !== undefined ? <StatusGlyph role={aggregate.role} size={12} /> : aggregate.observed < aggregate.total ? <Icon name="eye-off" size={12} /> : null}
-                  {aggregate.affected > 0 ? `${String(aggregate.affected)} of ${String(aggregate.total)}` : aggregate.moving === undefined ? String(aggregate.total) : `${String(aggregate.moving)} of ${String(aggregate.total)}`}
+                  {counted !== undefined ? null : aggregate.affected > 0 ? `${String(aggregate.affected)} of ${String(aggregate.total)}` : aggregate.moving === undefined ? String(aggregate.total) : `${String(aggregate.moving)} of ${String(aggregate.total)}`}
                 </span>
-              ) : stack ? <span className={styles.count}>{String(rollup.count)}</span> : null}
+              ) : stack && counted === undefined ? <span className={styles.count}>{String(rollup.count)}</span> : null}
               {activity === undefined ? null : <Verdict activity={activity} progressId={!inGap && node.state === 'present' && role !== 'progress' ? node.id : undefined} />}
             </span>
             {chips !== undefined && chips.length > 0 ? <GraphChips chips={chips} room={box.x1 - box.x0 - CARD_INSET} /> : null}
