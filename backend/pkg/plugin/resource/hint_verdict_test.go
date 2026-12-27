@@ -15,6 +15,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -270,6 +271,20 @@ func TestAValueOfAPluginThatResolvesNoSchemaIsJudgedByNameAndShape(t *testing.T)
 	assert.Equal(t, [][]string{{"spec", "password"}}, told.Covered)
 	assert.Empty(t, told.Declared)
 	require.Zero(t, f.calls.Load())
+}
+
+// A list covers what the page of one of its objects covers: not every text, for want of a verdict that is never made.
+func TestAListOfAPluginThatResolvesNoSchemaCoversWhatItsPagesDo(t *testing.T) {
+	f := newPresentationFixture(t, nil, presentedType("widgets", nil))
+	registerMockPlugin(f.ctrl, "p1", &schemaless{f.provider})
+	f.answerTo(t, f.window, "conn-1")
+	item := &queuedSourceViewEvent{
+		projection: viewdata.Projection{Conceal: true, Fields: []string{"/spec/password", "/spec/size"}},
+		target:     resource.ReadTarget{Route: resource.AccessRoute{Connection: "conn-1"}, Type: "widgets"},
+	}
+	body := coveredObject(map[string]resource.Value{"spec": coveredObject(map[string]resource.Value{"password": coveredText("hunter2"), "size": coveredText("3")})})
+
+	assert.Equal(t, []string{"/spec/password"}, item.coversOf(f.ctrl, "p1").of(&body))
 }
 
 // schemaless states what it can do, and resolving a schema is not among it.
