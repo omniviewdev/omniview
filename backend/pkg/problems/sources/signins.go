@@ -14,12 +14,8 @@ import (
 // Connections that are refused because nobody is signed in, and sign in with one thing, are under one head: that thing
 // (C7, way 4). It is said only where no connection with it is connected, and each of them was read.
 
-const (
-	// stateSignedOut is the word of the host for what such a head is in.
-	stateSignedOut = "needs-sign-in"
-	// profileDigestLength is the length of the digest of its file that a profile's value ends in (link.ProfileValue).
-	profileDigestLength = 16
-)
+// stateSignedOut is the word of the host for what such a head is in.
+const stateSignedOut = "needs-sign-in"
 
 // signIn is one thing that connections sign in with, and what is known of those that do.
 type signIn struct {
@@ -50,6 +46,9 @@ func (found signIns) add(values resource.SignInValues, working bool, record stri
 	keys := slices.Concat(values.Holds, values.Refers)
 	slices.SortFunc(keys, compareKeys)
 	for _, key := range slices.Compact(keys) {
+		if !resource.PersonSignsIn(key.Kind) {
+			continue
+		}
 		one := found[key]
 		if one == nil {
 			one = &signIn{key: key, referred: false, working: false, refused: nil}
@@ -98,14 +97,14 @@ func signInLinks(found signIns) []problems.Link {
 		if !one.referred || one.working || len(one.refused) < 2 {
 			continue
 		}
-		name, sure := signInName(key)
+		name := signInName(key.Value)
 		// The head is told from others by a digest: the value can name a file of the person's, and is in no answer.
 		sum := sha256.Sum256([]byte(key.Kind + "\x00" + key.Value))
 		thing := &problems.Thing{
 			Key: "sign-in:" + hex.EncodeToString(sum[:16]), TypeName: unauthorized.word, Name: name, State: stateSignedOut, Plugin: "", Connection: "",
 		}
 		for _, to := range one.refused {
-			links = append(links, problems.Link{To: to, From: problems.Ref{Source: problems.Source{Name: "", Plugin: "", Connection: "", Window: ""}, Key: ""}, Thing: thing, Kind: problems.LinkCauses, Weak: !sure, Reason: ""})
+			links = append(links, problems.Link{To: to, From: problems.Ref{Source: problems.Source{Name: "", Plugin: "", Connection: "", Window: ""}, Key: ""}, Thing: thing, Kind: problems.LinkCauses, Weak: false, Reason: ""})
 		}
 	}
 	slices.SortFunc(links, func(a, b problems.Link) int {
@@ -117,25 +116,11 @@ func signInLinks(found signIns) []problems.Link {
 	return links
 }
 
-// signInName is what a person reads of a sign-in, and whether equal values are one and the same: a kind that the link
-// table holds weak is sure only as a profile whose value names its file.
-func signInName(key link.ConnectionKey) (string, bool) {
-	if key.Kind == link.KindAWSProfile {
-		name, digest, found := cutLast(key.Value, "@")
-		if _, err := hex.DecodeString(digest); found && err == nil && len(digest) == profileDigestLength {
-			return name, true
-		}
-		return key.Value, false
+// signInName is what a person reads of a sign-in: its value without what follows the last "@", which tells one file from
+// another (link.ProfileValue).
+func signInName(value string) string {
+	if at := strings.LastIndexByte(value, '@'); at >= 0 {
+		return value[:at]
 	}
-	kind, known := link.Core().Lookup(key.Kind)
-	return key.Value, known && kind.Strength == link.Strong
-}
-
-// cutLast is [strings.Cut] at the last separator.
-func cutLast(text, separator string) (string, string, bool) {
-	at := strings.LastIndex(text, separator)
-	if at < 0 {
-		return text, "", false
-	}
-	return text[:at], text[at+len(separator):], true
+	return value
 }
