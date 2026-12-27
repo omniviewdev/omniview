@@ -857,3 +857,19 @@ func TestARowNamesItsCauseAndNotItsOwner(t *testing.T) {
 		assert.Empty(t, got[1].Causes, "an owner is no cause")
 	})
 }
+
+func TestTwoConnectionsOfOnePluginAreNotMixedUpInTheRowsOfAList(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.registry.Publish(checksOf(plugin, connection), []problems.Record{record(t, "f:here", plugin+"/failed", object, severity.Warning)}, nil)
+		// The same object, by its address, on another connection of the plugin.
+		elsewhere := record(t, "f:elsewhere", plugin+"/sick", object, severity.Fatal)
+		elsewhere.Subject.Connection = "another"
+		r.registry.Publish(checksOf(plugin, "another"), []problems.Record{elsewhere}, nil)
+
+		_, got := r.source.Rows(plugin, connection, "widget", []healthsource.Row{{Key: addressKey(t, object), Incarnation: ""}})
+
+		assert.Equal(t, 1, got[0].Open)
+		assert.Equal(t, severity.Warning, got[0].Worst)
+	})
+}
