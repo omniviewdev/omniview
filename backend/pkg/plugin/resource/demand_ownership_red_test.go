@@ -90,7 +90,7 @@ func TestDemandOwnershipConnectionDoesNotWaitForUnrequestedRelationships(t *test
 	}
 	require.NoError(t, started.err)
 	require.Equal(t, types.ConnectionStatusConnected, started.status.Status)
-	require.Len(t, events.EventsWithKey(EventConnectionStatus), 1)
+	require.Len(t, events.EventsWithKey(EventConnectionStatus), 2, "that it begins, and that it is connected")
 	assert.Zero(t, declarationCalls.Load(), "support discovery must not acquire relationship declarations without a graph consumer")
 	states, err := ctrl.GetSourceStates(testInvocationContext(), "p1", resourcev2.AccessRoute{Connection: "conn-1"})
 	require.NoError(t, err)
