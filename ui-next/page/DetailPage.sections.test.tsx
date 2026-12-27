@@ -1049,6 +1049,8 @@ describe('the charts of an Overview (kit wave B)', () => {
     // A refresh gives the section anew.
     rerender(page([details, { ...withAction, series: trend.series.map((one) => ({ ...one, points: [...one.points] })) }, other]));
     expect(card().getByRole('radio', { name: 'Table' })).toBeChecked();
+    // A command may come with the rows of its section: at the lane's own size the heading does not grow under it.
+    expect(card().getByRole('button', { name: 'Open metrics' })).toHaveAttribute('data-ov-size', 'row');
     fireEvent.click(card().getByRole('button', { name: 'Open metrics' }));
     expect(onSelect).toHaveBeenCalledOnce();
   });

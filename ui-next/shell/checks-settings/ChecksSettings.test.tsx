@@ -1,3 +1,4 @@
+import { Activity } from 'react';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -7,6 +8,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FieldState } from '../core/fields';
 import { hostError } from '../../plugins/host/checks/testing';
+import { heldDrafts } from '../core/drafts';
 import { ChecksSettings } from './ChecksSettings';
 import { checkOf, fakeChecksSettings } from './testing';
 
@@ -271,6 +273,57 @@ describe('a change', () => {
     await user.click(within(sheet).getByRole('button', { name: 'Save changes' }));
 
     expect(host.runs).toEqual([{ action: 'omniview/checks.set_params.v1', input: { plugin: 'fixture-plugin', connection: 'c-1', check: 'fixture/widget.failed', params: { limit: 5 }, severity: '' } }]);
+  });
+
+  // What a person changed of a check and has not saved is asked about before the window goes.
+  it('holds a changed check as a draft, and not one that is as it opened', async () => {
+    const host = fakeChecksSettings();
+    host.answers({
+      listed: {
+        checks: [checkOf({ params: { limit: 3 }, defaults: { limit: 3 }, paramsSchema: { type: 'object', properties: { limit: { type: 'integer', minimum: 1 } }, additionalProperties: false } })],
+      },
+    });
+    const { user } = await open(host);
+    const held = () => heldDrafts().map((draft) => draft.title);
+
+    await user.click(screen.getByRole('button', { name: 'Change Widget has failed' }));
+    expect(held()).toEqual([]);
+    const limit = within(screen.getByRole('dialog')).getByRole('spinbutton', { name: 'Limit' });
+    await user.clear(limit);
+    await user.type(limit, '5');
+    expect(held()).toEqual(['Widget has failed']);
+    await user.clear(limit);
+    await user.type(limit, '3');
+    expect(held()).toEqual([]);
+    await user.clear(limit);
+    await user.type(limit, '5');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    expect(held()).toEqual([]);
+  });
+
+  // Closing the Settings window hides it (`page.tsx`): the sheet and what was typed in it are there when it is shown again.
+  it('keeps a changed check while its page is hidden', async () => {
+    const host = fakeChecksSettings();
+    host.answers({
+      listed: {
+        checks: [checkOf({ params: { limit: 3 }, defaults: { limit: 3 }, paramsSchema: { type: 'object', properties: { limit: { type: 'integer', minimum: 1 } }, additionalProperties: false } })],
+      },
+    });
+    const page = (mode: 'visible' | 'hidden') => <Activity mode={mode}><ChecksSettings level="h3" form={formOf(true)} api={host.api} /></Activity>;
+    const view = render(page('visible'));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Change Widget has failed' }));
+    const limit = within(screen.getByRole('dialog')).getByRole('spinbutton', { name: 'Limit' });
+    await user.clear(limit);
+    await user.type(limit, '5');
+
+    view.rerender(page('hidden'));
+    await act(async () => undefined);
+    view.rerender(page('visible'));
+    await act(async () => undefined);
+
+    expect(within(screen.getByRole('dialog')).getByRole('spinbutton', { name: 'Limit' })).toHaveValue('5');
+    expect(heldDrafts().map((draft) => draft.title)).toEqual(['Widget has failed']);
   });
 
   it('shows the default and the bounds of a value, and a refusal says them', async () => {

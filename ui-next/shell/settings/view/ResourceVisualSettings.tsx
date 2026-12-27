@@ -1,5 +1,5 @@
 import { Button, ConfirmDialog, Disclosure, IconButton, KindTile, Notice, Stack, Text, Toggle, isIconName } from '@omniviewdev/kit';
-import { useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { Activity, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { SettingsWindowShown } from '../context';
 import {
   EMPTY_VISUAL_DOCUMENT, MAX_VISUAL_RULES, assetSource, createVisualDocumentStore, moved, skippedRules, visualProblem, withPack, withRule, without,
@@ -80,7 +80,8 @@ export type ResourceVisualSettingsProps = {
 
 export function ResourceVisualSettings({ level, settings, engine = visualEngine }: ResourceVisualSettingsProps) {
   const shown = useContext(SettingsWindowShown);
-  return shown ? <Editor level={level} settings={settings} engine={engine} /> : null;
+  // Hidden with its window, not dropped: a rule that is being written stays, and nothing runs meanwhile.
+  return <Activity mode={shown ? 'visible' : 'hidden'}><Editor level={level} settings={settings} engine={engine} /></Activity>;
 }
 
 function Editor({ level, settings, engine }: { readonly level: Level; readonly settings: VisualSettingsClient | undefined; readonly engine: VisualEngineClient }) {

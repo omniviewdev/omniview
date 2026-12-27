@@ -70,6 +70,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   585578726: 'PluginManager.GetRailLayout',
   592128625: '_plugin_themeservice.SetCompiledCache',
   608251756: '_exec_servicewrapper.CreateSession',
+  610414679: '_activity_frontendservice.TakeOpened',
   614739030: '_resource_plugingraphservice.Catalog',
   621255054: '_report_binding.Cancel',
   636960759: 'PluginManager.GetBuiltinRegistryReleaseHistory',

@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import * as RegistryService from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/registryservice';
 import { REGISTRIES_CHANGED, REGISTRY_DIRECTORY_KEY, readRegistryDirectory, useRegistryDirectory, type ConfiguredRegistry } from '../../registryDirectory';
 import styles from './PluginRegistrySettings.module.css';
+import { useHeldDraft } from '../../useHeldDraft';
 
 type Edit = { readonly kind: 'registry'; readonly registry?: ConfiguredRegistry } | { readonly kind: 'token' | 'clear' | 'remove'; readonly registry: ConfiguredRegistry };
 
@@ -21,6 +22,7 @@ function RegistryFields({ registry, busy, commit, close }: {
   const [name, setName] = useState(registry?.name ?? '');
   const [endpoint, setEndpoint] = useState(registry?.url ?? '');
   const [publicKey, setPublicKey] = useState(registry?.publicKey ?? '');
+  useHeldDraft(name === (registry?.name ?? '') && endpoint === (registry?.url ?? '') && publicKey === (registry?.publicKey ?? '') ? undefined : name.trim() === '' ? 'Plugin registry' : name.trim());
   const disabled = busy ? SAVING : name.trim() === '' || endpoint.trim() === '' ? 'Enter a name and registry URL.' : undefined;
   const save = () => {
     if (disabled === undefined) {
@@ -51,6 +53,7 @@ function TokenFields({ registry, busy, commit, close }: {
 }) {
   const token = useRef('');
   const [changed, setChanged] = useState(false);
+  useHeldDraft(changed ? `Token for ${registry.name}` : undefined);
   const clear = () => {
     token.current = '';
     setChanged(false);

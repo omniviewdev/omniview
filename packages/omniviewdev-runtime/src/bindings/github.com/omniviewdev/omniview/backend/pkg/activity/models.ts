@@ -85,6 +85,35 @@ export class NoticeTurns {
 }
 
 /**
+ * OpenedRun is what a window is to open because a person pressed a notification of the system.
+ */
+export class OpenedRun {
+    "open": boolean;
+
+    /**
+     * Run is empty where the notification was of many: the list opens.
+     */
+    "run"?: string;
+
+    /** Creates a new OpenedRun instance. */
+    constructor($$source: Partial<OpenedRun> = {}) {
+        if (!("open" in $$source)) {
+            this["open"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new OpenedRun instance from a string or object.
+     */
+    static createFrom($$source: any = {}): OpenedRun {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new OpenedRun($$parsedSource as Partial<OpenedRun>);
+    }
+}
+
+/**
  * QuestionShown says what became of the wish to see the question of a run.
  */
 export class QuestionShown {

@@ -88,7 +88,7 @@ func TestAYesCoversOnlyTheChangesItsQuestionNamed(t *testing.T) {
 	window.answer <- true
 	select {
 	case question := <-window.shown:
-		require.Equal(t, "Quit and discard the changes in 2 tabs?", question.Title)
+		require.Equal(t, "Quit and discard the changes in 2 places?", question.Title)
 	case <-done:
 		t.Fatal("the yes to “web” discarded “api” too")
 	}
@@ -153,7 +153,7 @@ func TestAQuitSaysTheOperationsAndTheUnsavedChangesInOneQuestion(t *testing.T) {
 	holding(endings, "web", "api")
 	done := prepareEnd(t, endings, quitting(), nil)
 	question := receiveConsentTest(t, window.shown)
-	require.Equal(t, "Quit, stop 1 running activity and discard the changes in 2 tabs?", question.Title)
+	require.Equal(t, "Quit, stop 1 running activity and discard the changes in 2 places?", question.Title)
 	require.Equal(t, []string{"web", "api"}, question.Discards, "the names are listed, not cut off with the title")
 	require.Equal(t, "Stop, discard and quit", question.Label)
 	require.Len(t, question.Operations, 1)
@@ -161,7 +161,7 @@ func TestAQuitSaysTheOperationsAndTheUnsavedChangesInOneQuestion(t *testing.T) {
 	// The operation ends while the person reads: the changes are still asked about.
 	close(f.finish)
 	change := receiveConsentTest(t, window.changes)
-	require.Equal(t, "Quit and discard the changes in 2 tabs?", change.Title)
+	require.Equal(t, "Quit and discard the changes in 2 places?", change.Title)
 	require.Empty(t, change.Operations)
 
 	window.answer <- true
@@ -197,7 +197,7 @@ func TestClosingAWindowWithUnsavedChangesAsksAndAQuitTakesItsPlace(t *testing.T)
 	receiveConsentTest(t, window.shown)
 	done := prepareEnd(t, endings, quitting(), nil)
 	require.False(t, receiveConsentTest(t, answered), "the quit's question replaced it: the window stays")
-	require.Equal(t, "Quit and discard the changes in 3 tabs?", receiveConsentTest(t, window.shown).Title)
+	require.Equal(t, "Quit and discard the changes in 3 places?", receiveConsentTest(t, window.shown).Title)
 	window.answer <- false
 	require.Error(t, receiveConsentTest(t, done).err)
 }
@@ -343,7 +343,7 @@ func TestAQuestionNamesSoManyTabsAndCountsThemAll(t *testing.T) {
 	names := listedNames(drafts)
 	require.Len(t, names, maxListedDrafts+1)
 	require.Equal(t, "and 6 more", names[maxListedDrafts])
-	require.Equal(t, "the changes in 70 tabs", discards(drafts, false))
+	require.Equal(t, "the changes in 70 places", discards(drafts, false))
 }
 
 func TestACloseThatNoWindowCanAskAboutSaysSo(t *testing.T) {

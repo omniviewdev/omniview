@@ -65,7 +65,8 @@ type endHold struct {
 	attempt *discarding
 }
 
-// Draft is a tab of a window that holds unsaved changes. Key says which, so that the same words for another tab are not taken for it.
+// Draft is what a window holds unsaved: a tab's changes, or what is typed in a dialog or a form on no tab. Key says which, so that the same words
+// for another are not taken for it.
 // Plugin is the plugin whose page holds them: the end of its process drops them.
 type Draft struct{ Key, Title, Plugin string }
 
@@ -624,7 +625,8 @@ func (e *Endings) uncovered(scope EndScope) bool {
 	return len(drafts) != 0 && !e.runs.freeToDiscard(scope, drafts)
 }
 
-// namesOf words the tabs of a question in its title: one by its name, quoted as a plugin chose it, and more by their number. Their names are
+// namesOf words the drafts of a question in its title: one by its name, quoted as a plugin chose it, and more by their number, as places: a draft
+// is a tab's, or a dialog's or a form's that is on none. Their names are
 // then listed in the body (listedNames): a title is cut after two lines.
 func namesOf(titles []string) string {
 	if len(titles) == 1 {
@@ -632,7 +634,7 @@ func namesOf(titles []string) string {
 			return "“" + name + "”"
 		}
 	}
-	return countOfTabs(len(titles))
+	return countOfPlaces(len(titles))
 }
 
 // maxListedDrafts is the most names that the body of a question lists: the rest are counted.
@@ -669,11 +671,11 @@ func titlesOf(drafts []Draft) []string {
 	return titles
 }
 
-func countOfTabs(n int) string {
+func countOfPlaces(n int) string {
 	if n == 1 {
-		return "1 tab"
+		return "1 place"
 	}
-	return strconv.Itoa(n) + " tabs"
+	return strconv.Itoa(n) + " places"
 }
 
 // Prepare makes the end of a scope possible. It asks the person once about the operations that run there. While they think, runs go on and

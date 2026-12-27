@@ -116,6 +116,8 @@ export type Mapped = {
   readonly fields: ReadonlyMap<string, FieldReason>;
   /** The call was cancelled (an abort, a cancel, the host's cancelled type): not a failure to show. */
   readonly cancelled: boolean;
+  /** The host does not permit it: a definite no, which the same try again does not change. */
+  readonly refused: boolean;
 };
 
 const isCancellation = (raw: unknown): boolean => raw === 'cancelled' || (isObject(raw) && (raw.name === 'AbortError' || raw.name === 'CancelError'));
@@ -184,16 +186,16 @@ export function mapHostError(raw: unknown, env: MapEnv): Mapped {
   const generic: FormIssue = { kind: 'error', title: GENERIC_TITLE, text: env.fallback, suggestions: [], actions: [] };
   try {
     if (isCancellation(raw)) {
-      return { form: generic, fields: new Map(), cancelled: true };
+      return { form: generic, fields: new Map(), cancelled: true, refused: false };
     }
 
     const error = readHostError(raw);
     if (error === undefined) {
-      return { form: generic, fields: new Map(), cancelled: false };
+      return { form: generic, fields: new Map(), cancelled: false, refused: false };
     }
 
     if (error.type === 'omniview:cancelled') {
-      return { form: generic, fields: new Map(), cancelled: true };
+      return { form: generic, fields: new Map(), cancelled: true, refused: false };
     }
 
     const suggestions = (error.suggestions ?? []).map((line) => safe(env.scrub, line, 200)).filter((line) => line !== '');
@@ -235,8 +237,9 @@ export function mapHostError(raw: unknown, env: MapEnv): Mapped {
       },
       fields,
       cancelled: false,
+      refused: error.type === 'omniview:resource/forbidden',
     };
   } catch {
-    return { form: generic, fields: new Map(), cancelled: false };
+    return { form: generic, fields: new Map(), cancelled: false, refused: false };
   }
 }

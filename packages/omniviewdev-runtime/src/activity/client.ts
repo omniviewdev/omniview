@@ -134,6 +134,9 @@ type StopAnswer = { readonly record?: ActivityRecord; readonly question?: StopQu
 /** Keeps that a person has seen these records, with one write, for every window. */
 export const markRead = async (ids: readonly string[]): Promise<void> => invoke<void>('MarkRead', ids);
 
+/** What this window is to open because a person pressed a notification of the system. It is answered once. */
+export const takeOpened = async (): Promise<{ readonly open: boolean; readonly run?: string }> => invoke('TakeOpened');
+
 /** Asks the host what comes before a stop. Nothing is stopped. None of these is a member of `activityClient`, which a plugin can hold. */
 export const askStop = (id: string) => invoke<StopQuestion>('AskStop', id);
 
