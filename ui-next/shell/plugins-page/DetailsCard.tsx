@@ -68,7 +68,8 @@ export function DetailsCard({ plugin, release, update, onOpenSettings }: {
     { label: 'Released', value: date },
     { label: 'Size', value: packageSize(release?.artifact_size ?? 0) },
     { label: 'Signature', value: signatureOf(installed) },
-    { label: 'Works with', value: worksWith },
+    // An installed package was judged by what it lists, or not: the registry's typed bounds are of a release on offer.
+    { label: 'Works with', value: installed === undefined || installed.builtin ? worksWith : installed.fits ? '✓ This Omniview' : installed.incompatible === undefined ? 'Not known' : '' },
     { label: 'Requires', value: installed?.requires.join(', ') ?? '' },
     { label: 'Reads', value: installed?.reads ?? '' },
     { label: 'Shares', value: installed?.sharesTypes === undefined ? installed?.shares ?? '' : <span tabIndex={0} data-ov-tip-target="" {...tip(installed.sharesTypes)}>{installed.shares}</span> },

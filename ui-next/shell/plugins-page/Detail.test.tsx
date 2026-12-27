@@ -458,7 +458,8 @@ describe('the details card', () => {
   it('has a row for each fact the plugin has, and none for what it lacks', async () => {
     await open([inventoryEntry('alpha', { metadata: { license: '', category: '', author: null, capabilities: ['ui', 'resource', 'exec', 'networker', 'log.v2', 'metric', 'signals', 'settings', 'tools', 'odd'] } })]);
 
-    expect(rowLabels()).toEqual(['Version', 'Signature', 'Source', 'Provides']);
+    expect(rowLabels()).toEqual(['Version', 'Signature', 'Works with', 'Source', 'Provides']);
+    expect(part('card')).toHaveTextContent('Works withNot known');
     expect(part('card')).toHaveTextContent('Not recorded for this installation');
     expect(part('card')).toHaveTextContent('Pages, Resources, Shell access, Port forwarding, Logs, Metrics, Events, Settings, Tools, Odd');
   });
@@ -498,7 +499,7 @@ describe('the details card', () => {
       },
     })]);
 
-    expect(rowLabels()).toEqual(['Version', 'Signature', 'Requires', 'Source', 'Installed', 'Channel', 'Provides', 'Website']);
+    expect(rowLabels()).toEqual(['Version', 'Signature', 'Works with', 'Requires', 'Source', 'Installed', 'Channel', 'Provides', 'Website']);
     expect(part('card')).toHaveTextContent('Nov 2, 2026');
     expect(part('card')).toHaveTextContent('Requiresgadgets');
     expect(screen.getByRole('link', { name: 'Repository' })).toHaveAttribute('href', 'https://example.test/repo');
@@ -596,5 +597,45 @@ describe('what a plugin wrote', () => {
     expect(document.body.textContent).not.toContain('SECRET');
     expect(document.body.innerHTML).not.toContain('/Users/someone');
     expect(part('lane')?.textContent).toContain('didn\'t start');
+  });
+});
+
+describe('a plugin that does not fit', () => {
+  const refused = (fit: string) => inventoryEntry('alpha', {
+    phase: 'Failed',
+    incompatible: { pluginProtocol: 1, accepted: { oldest: 1, newest: 1 }, wire: true, contract: true },
+    unfit: { fit, lacks: [{ surface: 'host/kit@0', needs: 19, has: 17 }, { surface: 'host/kit@0', item: 'export:usageScale' }], more: 3 },
+  });
+
+  it('too new: says so in the lane, and draws no button that leads nowhere', async () => {
+    await open([refused('too-new')]);
+
+    expect(part('lane')).toHaveTextContent('needs a newer Omniview');
+    expect(part('card')).not.toHaveTextContent('Works with');
+    // No app update service and no listing here: neither button has anywhere to go.
+    expect(part('fit-actions')).toBeNull();
+  });
+
+  it('for an older Omniview with no listing: names a file, not a version to choose', async () => {
+    await open([refused('too-old')]);
+
+    expect(part('lane')).toHaveTextContent('Install another version from a file.');
+    expect(part('lane')).not.toHaveTextContent('registry');
+    expect(screen.queryByRole('button', { name: 'Choose version' })).toBeNull();
+  });
+
+  it('lists what is lacking on the Status tab', async () => {
+    await open([refused('missing')]);
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Status' }));
+
+    const lacks = part('lacks')!;
+    expect(within(lacks).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['host/kit@0: needs 19, has 17', 'export:usageScale in host/kit@0: not here', '3 more']);
+  });
+
+  it('a plugin that was judged and fits says so in the details', async () => {
+    await open([inventoryEntry('alpha', { fits: true })]);
+
+    expect(part('card')).toHaveTextContent('Works with✓ This Omniview');
   });
 });
