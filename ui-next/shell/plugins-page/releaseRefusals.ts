@@ -12,8 +12,10 @@ export const RELEASE_REFUSALS: Readonly<Record<string, ReleaseFailure>> = {
 };
 
 /** What the window says of a refused release change, or undefined where it has no words for it. A refusal that names another plugin, the Omniview a release needs, or a release that is not for this one, is in the host's words: only the host knows those. */
-export function releaseRefusal({ type, title, detail }: AppError): ReleaseFailure | undefined {
-  if (type === 'omniview:plugin/owner-update-needed' || type === 'omniview:plugin/needs-newer-omniview' || type === 'omniview:plugin/incompatible') {
+export function releaseRefusal({ type, title, detail, status }: AppError): ReleaseFailure | undefined {
+  if (type === 'omniview:plugin/owner-update-needed' || type === 'omniview:plugin/needs-newer-omniview' || type === 'omniview:plugin/incompatible' ||
+    // The registry that did not give the package: the host never quotes its answer.
+    (type === 'omniview:plugin/install-failed' && status === 502)) {
     return { title, detail };
   }
 

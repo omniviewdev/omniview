@@ -5,6 +5,7 @@ import * as RegistryService from '../../../packages/omniviewdev-runtime/src/bind
 import { INVENTORY_KEY } from '../../plugins/host/useInstalledPlugins';
 import { isNativeWindow } from '../core/native';
 import { readRegistryDirectory, type ConfiguredRegistry } from '../registryDirectory';
+import type { SharedClient } from './sharedRegistry';
 import { channelOf, isPortableTheme, type RegistryClient, type ReleaseHistory } from './core/catalog';
 import type { PluginActions } from './core/model';
 import type { InventoryEntry } from './core/types';
@@ -96,6 +97,20 @@ function registryClientFor(registry: ConfiguredRegistry): RegistryClient {
   };
 }
 
+function sharedClientFor(registry: ConfiguredRegistry): SharedClient {
+  const client = registryClientFor(registry);
+  return {
+    ...client,
+    themePresentation: undefined,
+    themeImage: undefined,
+    releases: async (...request) => ({ ...await client.releases(...request), prereleases: true }),
+    listing: async () => {
+      const { plugins, signInRequired } = await RegistryService.ListSharedPlugins(registry.source);
+      return { plugins: (plugins ?? []).map((plugin) => ({ ...plugin, shared: true })), signInRequired };
+    },
+  };
+}
+
 /** The inventory the window already holds (`useInstalledPlugins` reads it into the one query client), so the page's first frame has its list. */
 function seed(queryClient: QueryClient): readonly InventoryEntry[] | undefined {
   const held = queryClient.getQueryData<readonly InventoryEntry[]>(INVENTORY_KEY);
@@ -119,6 +134,12 @@ export const productionDeps: PluginsPageDeps = {
     remove: async (id) => PluginManager.DeleteKeptPluginFiles(id),
   },
   registries: { list: readRegistryDirectory, client: registryClientFor },
+  shared: {
+    client: sharedClientFor,
+    start: RegistryService.StartSharedSignIn,
+    cancel: RegistryService.CancelSharedSignIn,
+    signOut: RegistryService.SignOutShared,
+  },
   readInstalledReadme: async (id, revision) => PluginManager.GetInstalledPluginReadme(id, revision),
   local: isNativeWindow() ? {
     installFile: async () => {
