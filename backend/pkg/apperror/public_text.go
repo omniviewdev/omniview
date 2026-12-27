@@ -107,6 +107,13 @@ func cleanText(value string) string {
 }
 
 func carriesSecretOrHomePath(text string) bool {
+	// The rules read a text as a person does: what is drawn as nothing parts nothing of it.
+	text = strings.Map(func(r rune) rune {
+		if inkless(r) {
+			return -1
+		}
+		return r
+	}, text)
 	if devdiag.Redact(text) != text {
 		return true
 	}

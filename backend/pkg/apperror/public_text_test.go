@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/stretchr/testify/assert"
 )
 
 func TestPublicTextKeepsASentence(t *testing.T) {
@@ -168,6 +170,23 @@ func TestPublicTextIsIdempotent(t *testing.T) {
 		twice, ok := PublicText(once, 512)
 		if !ok || twice != once {
 			t.Errorf("not idempotent: %q then %q", once, twice)
+		}
+	}
+}
+
+// A character that nobody sees, put inside what the rules of a display look for, hides it from none of them.
+func TestWhatNobodySeesHidesNoSecretFromADisplay(t *testing.T) {
+	for name, parts := range map[string][2]string{
+		"an opaque run":    {"id 0123456789abcdef", "0123456789abcdef"},
+		"a PEM block":      {"-----BEGIN PRIVATE", " KEY-----"},
+		"a home directory": {"read /Us", "ers/someone/notes"},
+		"a kubeconfig":     {"client-key", "-data: abc"},
+	} {
+		_, safe := PublicText(parts[0]+parts[1], 200)
+		assert.False(t, safe, "%s, as it is", name)
+		for _, unseen := range []string{"\ufe0f", "\u034f", "\u3164", "\u2800", "\U000e0100"} {
+			shown, told := PublicText(parts[0]+unseen+parts[1], 200)
+			assert.False(t, told, "%s with %U: %q", name, []rune(unseen)[0], shown)
 		}
 	}
 }
