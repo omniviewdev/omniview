@@ -40,7 +40,7 @@ type Named = { readonly key: string; readonly incarnation: string; readonly revi
 /** What is known of one label of a row. */
 type Told = { readonly state: string; readonly value?: string; readonly why?: string };
 type Held = {
-  row: object;
+  row: unknown;
   readonly incarnation: string;
   revision: string | undefined;
   /** By label, the call that asked for it last: an answer of an earlier one is dropped. */
@@ -55,6 +55,8 @@ type Held = {
 export type ContributedColumns<TRow> = LinkedColumns<TRow> & {
   /** Whether the values of the ticked columns were read once, so that a list sorted by one of them has its order. */
   readonly ready: boolean;
+  /** Whether the window has read what every plugin offers: a ticked column that is not there now is not on its way. */
+  readonly known: boolean;
 };
 
 export type ColumnsFollower<TRow> = {
@@ -112,13 +114,13 @@ function LinkedNames({ rows, subject, type, header }: { readonly rows: LinkedRow
   return <MiddleEllipsis data-ov-tip={text}>{text}</MiddleEllipsis>;
 }
 
-type Store = {
+type Store<TRow> = {
   readonly subscribe: (listener: () => void) => () => void;
-  readonly shown: (row: object, offer: Offer) => string;
+  readonly shown: (row: TRow, offer: Offer) => string;
 };
 
 function OfferedCell<TRow>({ store, row, offer, links, recordOf }: {
-  readonly store: Store; readonly row: TRow & object; readonly offer: Offer; readonly links: LinkedRows | undefined; readonly recordOf: NonNullable<ListPageViewV1<TRow>['record']>;
+  readonly store: Store<TRow>; readonly row: TRow; readonly offer: Offer; readonly links: LinkedRows | undefined; readonly recordOf: NonNullable<ListPageViewV1<TRow>['record']>;
 }) {
   const [state, staleSince, words] = partsOf(useSyncExternalStore(store.subscribe, () => store.shown(row, offer)));
   const { header } = offer;
@@ -134,11 +136,13 @@ function OfferedCell<TRow>({ store, row, offer, links, recordOf }: {
         ? <Missing header={header} state="unknown" why="Links are not read here." />
         : <LinkedNames rows={links} subject={subject} type={linked.kind} header={header} />;
     }
-  }
 
-  // A label with an empty value is a value, and a cell is never blank.
-  const value = words === '' ? <Text tone="muted">(empty)</Text> : <MiddleEllipsis>{words}</MiddleEllipsis>;
-  return staleSince === 0 ? value : <Text tone="muted" data-ov-tip={`Read ${new Date(staleSince).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}>{words}</Text>;
+    default: {
+      // A label with an empty value is a value, and a cell is never blank.
+      const value = words === '' ? <Text tone="muted">(empty)</Text> : <MiddleEllipsis>{words}</MiddleEllipsis>;
+      return staleSince === 0 ? value : <Text tone="muted" data-ov-tip={`Read ${new Date(staleSince).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}>{words === '' ? '(empty)' : words}</Text>;
+    }
+  }
 }
 
 /** Makes the contributed columns of one list and tells them to `publish`: at once, and again when which there are, or the order their values give, may have changed. */
@@ -243,8 +247,8 @@ export function followContributed<TRow>(source: ContributedSource<TRow>, publish
 
   const wanted = (): string[] => [...new Set(shownOffers().flatMap(({ declared, tests }) => [...tests.map(test => test.label), ...(declared.value.label === undefined ? [] : [declared.value.label])]))];
 
-  function shown(row: object, offer: Offer): string {
-    const name = named(row as TRow);
+  function shown(row: TRow, offer: Offer): string {
+    const name = named(row);
     if (name === undefined || name.connection !== connection) {
       return shownAs('unknown', 'This row was not read in this connection.');
     }
@@ -284,7 +288,7 @@ export function followContributed<TRow>(source: ContributedSource<TRow>, publish
     }
   }
 
-  const store: Store = { subscribe: told.subscribe, shown };
+  const store: Store<TRow> = { subscribe: told.subscribe, shown };
 
   function note(held: Held, label: string, next: Told) {
     const before = held.values.get(label);
@@ -294,7 +298,7 @@ export function followContributed<TRow>(source: ContributedSource<TRow>, publish
     }
   }
 
-  async function ask(batch: ReadonlyArray<readonly [TRow & object, Named]>, labels: string[]) {
+  async function ask(batch: ReadonlyArray<readonly [TRow, Named]>, labels: string[]) {
     const call = ++calls;
     const keys = batch.map(([row, name]) => {
       let held = answers.get(name.key);
@@ -323,7 +327,7 @@ export function followContributed<TRow>(source: ContributedSource<TRow>, publish
       batch.forEach(([, name], at) => {
         const held = answers.get(name.key);
         labels.forEach((label, index) => {
-          if (held !== undefined && held.asked.get(label) === call) {
+          if (held?.asked.get(label) === call) {
             hear(held, name, label, at, index);
           }
         });
@@ -380,8 +384,8 @@ export function followContributed<TRow>(source: ContributedSource<TRow>, publish
   }
 
   /** The next rows that have something to be asked: new ones, changed ones, and all when a label is ticked. */
-  function nextBatch(labels: readonly string[]): Array<readonly [TRow & object, Named]> {
-    const batch: Array<readonly [TRow & object, Named]> = [];
+  function nextBatch(labels: readonly string[]): Array<readonly [TRow, Named]> {
+    const batch: Array<readonly [TRow, Named]> = [];
     const taken = new Set<string>();
     for (const row of rows) {
       const name = named(row);
@@ -393,7 +397,7 @@ export function followContributed<TRow>(source: ContributedSource<TRow>, publish
       const current = held !== undefined && held.incarnation === name.incarnation && (name.revision === undefined ? held.row === row : held.revision === name.revision);
       if (!current || labels.some(label => !held.asked.has(label))) {
         taken.add(name.key);
-        batch.push([row as TRow & object, name]);
+        batch.push([row, name]);
         if (batch.length === CALL_ROWS) {
           break;
         }
@@ -465,10 +469,10 @@ export function followContributed<TRow>(source: ContributedSource<TRow>, publish
     const next = {
       id, header, group: cleanText(name, 80), mark: contributorMark(entries.current, authority, contributor), note: `from ${cleanText(name, 80)}`,
       defaultHidden: true as const, fit: 'fixed' as const, width: WIDTHS[declared.width ?? 'normal'], align: declared.align,
-      cell: (row: TRow) => <OfferedCell store={store} row={row as TRow & object} offer={offer} links={links} recordOf={recordOf} />,
+      cell: (row: TRow) => <OfferedCell store={store} row={row} offer={offer} links={links} recordOf={recordOf} />,
       ...(label === undefined ? {} : {
         sortKey: (row: TRow) => {
-          const [state, , words] = partsOf(shown(row as TRow & object, offer));
+          const [state, , words] = partsOf(shown(row, offer));
           return state === 'value' ? words : undefined;
         },
         sortKind: 'text' as const,
@@ -505,6 +509,7 @@ export function followContributed<TRow>(source: ContributedSource<TRow>, publish
     publish({
       follower,
       ready,
+      known: authority.read(),
       columns,
       offered: () => [...eligible().values()].map((offer) => {
         const { id, header, group, mark } = column(offer);

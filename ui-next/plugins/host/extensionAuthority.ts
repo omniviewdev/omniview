@@ -978,7 +978,7 @@ export class ExtensionAuthority {
 
   /** Whether the window knows what every running plugin offers: the switches are told and no manifest is still being read. */
   read(): boolean {
-    return this.#switches !== undefined && ![...this.#sources.values()].some(source => source.pending);
+    return this.#switches !== undefined && ![...this.#sources.values()].some(source => source.pending !== undefined);
   }
 
   /** How often a person asked to have read again what could not be read, and how often the followers were to be loaded again for it. */

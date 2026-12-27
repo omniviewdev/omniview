@@ -29,6 +29,8 @@ const wire = vi.hoisted(() => ({
   calls: [] as Array<{ readonly labels: readonly string[]; readonly keys: readonly string[] }>,
   /** The labels the host holds, by key; a key that is not here is a row it does not hold. */
   held: new Map<string, Record<string, string | { readonly refused: true }>>(),
+  /** While it is set, every read fails. */
+  failing: false,
 }));
 
 vi.mock('./contributedColumns', async (original) => {
@@ -57,6 +59,10 @@ vi.mock('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewd
   ...await original<Record<string, unknown>>(),
   ColumnLabels: async (_plugin: string, _connection: string, _type: string, labels: readonly string[], keys: readonly string[]) => {
     wire.calls.push({ labels: [...labels], keys: [...keys] });
+    if (wire.failing) {
+      throw new Error('the server did not answer');
+    }
+
     return keys.map((key) => {
       const held = wire.held.get(key);
       return held === undefined ? null : {
@@ -137,12 +143,12 @@ const ready: PluginEntry = { id: 'acme', name: 'Acme plugin', phase: 'ready', co
 const loading: PluginEntry = { id: 'acme', name: 'Acme plugin', phase: 'loading' };
 
 const WIDGETS = [{ type: [{ provider: 'acme', type: 'res:/widgets' }] }] as const;
-const column = (id: string, label: string, value: object): ExtensionOffer => {
+const column = (id: string, label: string, value: Readonly<Record<string, unknown>>): ExtensionOffer => {
   const offer: unknown = { id, label, kind: 'cell', protocol: 'host/column@1', requests: [], value };
   return offer as ExtensionOffer;
 };
 
-function gears(offers: readonly ExtensionOffer[] = [column('pool', 'Pool', { label: 'pool' })], generation = 'gears-1', when: readonly object[] = WIDGETS): ExtensionSource {
+function gears(offers: readonly ExtensionOffer[] = [column('pool', 'Pool', { label: 'pool' })], generation = 'gears-1', when: ReadonlyArray<Readonly<Record<string, unknown>>> = WIDGETS): ExtensionSource {
   const bindings: unknown = offers.map(({ id }) => ({ offer: id, target: 'host/list-column', when }));
   return { id: 'gears', name: 'Gears', generation, ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 2, id: 'gears', points: [], offers, bindings: bindings as readonly ExtensionEdge[] }) };
 }
@@ -195,17 +201,20 @@ async function mount({ ticked = [], source = gears() }: Mounted = {}) {
       </ExtensionAuthorityContext.Provider>
     </ColumnLayoutsContext.Provider>,
   );
-  await screen.findByRole('cell', { name: rows[0]!.name }, { timeout: 8000 });
+  await screen.findByRole('cell', { name: rows[0].name }, { timeout: 8000 });
   /** Leaves the page and comes to it again, as a person's next visit does. */
+  const arrive = (next: PluginEntry) => {
+    act(() => {
+      entries = [next];
+      for (const listener of entryListeners) {
+        listener();
+      }
+    });
+  };
+
   const visitAgain = () => {
-    for (const next of [loading, ready]) {
-      act(() => {
-        entries = [next];
-        for (const listener of entryListeners) {
-          listener();
-        }
-      });
-    }
+    arrive(loading);
+    arrive(ready);
   };
 
   return { authority, visitAgain, user: userEvent.setup() };
@@ -213,11 +222,11 @@ async function mount({ ticked = [], source = gears() }: Mounted = {}) {
 
 const POOL = 'offer:gears/pool@label';
 const header = () => screen.queryByRole('columnheader', { name: 'Pool, from Gears' });
-const found = () => screen.findByRole('columnheader', { name: 'Pool, from Gears' }, { timeout: 8000 });
-const names = () => within(screen.getByRole('table')).getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell')[0]!.textContent);
+const found = async () => screen.findByRole('columnheader', { name: 'Pool, from Gears' }, { timeout: 8000 });
+const names = () => within(screen.getByRole('table')).getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell')[0].textContent);
 const cellsOf = (name: string) => within(screen.getByRole('cell', { name }).closest('tr')!).getAllByRole('cell');
-const cellOf = (name: string) => cellsOf(name)[1]!;
-const settle = () => act(async () => {
+const cellOf = (name: string) => cellsOf(name)[1];
+const settle = async () => act(async () => {
   await new Promise((resolve) => {
     setTimeout(resolve, 20);
   });
@@ -225,6 +234,7 @@ const settle = () => act(async () => {
 
 beforeEach(() => {
   wire.calls.length = 0;
+  wire.failing = false;
   wire.held.clear();
   wire.held.set('alpha', { pool: 'general' });
   wire.held.set('beta', {});
@@ -265,6 +275,31 @@ describe('with the module of the columns', () => {
 
     await user.click(box);
 
+    expect(await found()).toBeInTheDocument();
+    await waitFor(() => {
+      expect(cellOf('alpha')).toHaveTextContent('general');
+    });
+  });
+
+  it('keeps offering every column after a person unticked the last one, and draws it again when ticked', async () => {
+    const { user } = await mount({ ticked: [POOL], source: gears([column('pool', 'Pool', { label: 'pool' }), column('zone', 'Zone', { label: 'zone' })]) });
+    await found();
+    await user.click(screen.getByRole('button', { name: 'Columns' }));
+    const box = () => screen.getByRole('checkbox', { name: 'Pool' });
+
+    await user.click(box());
+    await settle();
+    expect(header()).toBeNull();
+    // Shut and opened again: the panel asks anew what is offered.
+    const command = screen.getByRole('button', { name: 'Columns' });
+    await user.click(command);
+    expect(command).toHaveAttribute('aria-expanded', 'false');
+    await user.click(command);
+    await settle();
+    expect(box()).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Zone' })).not.toBeChecked();
+
+    await user.click(box());
     expect(await found()).toBeInTheDocument();
     await waitFor(() => {
       expect(cellOf('alpha')).toHaveTextContent('general');
@@ -325,6 +360,22 @@ describe('with the module of the columns', () => {
     show(rows.map((row) => ({ ...row })));
     await settle();
     expect(wire.calls).toEqual([]);
+  });
+
+  it('keeps a value whose next read failed, muted and with when it was read, and says not known of a row it has none of', async () => {
+    await mount({ ticked: [POOL] });
+    await waitFor(() => {
+      expect(cellOf('alpha')).toHaveTextContent('general');
+    });
+    wire.failing = true;
+
+    show([{ name: 'alpha', revision: '2' }, ...rows.slice(1), { name: 'epsilon', revision: '1' }]);
+
+    await waitFor(() => {
+      expect(within(cellOf('epsilon')).getByRole('img')).toHaveAccessibleName('Pool: Could not be read.');
+    });
+    expect(cellOf('alpha')).toHaveTextContent('general');
+    expect(within(cellOf('alpha')).getByText('general').getAttribute('data-ov-tip')).toMatch(/^Read \d/);
   });
 
   it('sorts by the column, none and not known last, and draws the rows once in that order at the next visit', async () => {

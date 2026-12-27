@@ -37,14 +37,15 @@ export type Contributed<TRow> = {
   readonly held: boolean;
 };
 
-/** Whether the list is still `wanted` to wait: until it first is not, and for no longer than the layout is waited for. */
-function useFirstWait(wanted: boolean, settled: boolean): boolean {
-  const [over, setOver] = useState(false);
+/** Whether the list is still `wanted` to wait: until it first is not, and for no longer than the layout is waited for. `possible` says whether it ever could: a list that never waits is drawn no second time for this. */
+function useFirstWait(possible: boolean, wanted: boolean, settled: boolean): boolean {
+  const [over, setOver] = useState(() => !possible || (settled && !wanted));
   if (!over && settled && !wanted) {
     setOver(true);
   }
 
   const waits = !over && wanted;
+
   useEffect(() => {
     if (!waits) {
       return undefined;
@@ -68,8 +69,13 @@ export function useContributedColumns<TRow>({ window, entries, pluginID, readIn,
   const authority = useContext(ExtensionAuthorityContext);
   const active = authority !== null && readIn !== undefined && resourceType?.startsWith('type:') === true && columnLayout !== undefined;
   const ticked = useSyncExternalStore(columnLayout?.store.subscribe ?? NEVER, () => tickedOf(columnLayout?.store.snapshot(columnLayout.scope).layout));
-  const [opened, setOpened] = useState(false);
-  const load = active && (opened || ticked !== '');
+  // Once the module is brought it stays for the list: a person who unticks the last column finds it offered still.
+  const [brought, setBrought] = useState(false);
+  if (!brought && active && ticked !== '') {
+    setBrought(true);
+  }
+
+  const load = active && (brought || ticked !== '');
   const listed = `${readIn ?? ''}\n${resourceType ?? ''}`;
   const latestRecord = useRef(recordOf);
   const latestEntries = useRef(entries);
@@ -101,9 +107,11 @@ export function useContributedColumns<TRow>({ window, entries, pluginID, readIn,
       following.current = undefined;
     };
   }, [load, authority, window, pluginID, readIn, resourceType, listed]);
+  // A page may give its `record` later than its rows, and a new function on every render: only that it came is followed.
+  const vouches = recordOf !== undefined;
   useEffect(() => {
     following.current?.setRows(rows ?? []);
-  }, [rows, recordOf]);
+  }, [rows, vouches]);
 
   // What stands for the columns until their module is there: the Columns command asks it what is offered, which brings the module.
   const coming = useMemo<LinkedColumns<TRow> | undefined>(() => (active ? {
@@ -112,7 +120,7 @@ export function useContributedColumns<TRow>({ window, entries, pluginID, readIn,
     offered: () => {
       if (authority.point('host/list-column').length > 0) {
         queueMicrotask(() => {
-          setOpened(true);
+          setBrought(true);
         });
       }
 
@@ -121,10 +129,12 @@ export function useContributedColumns<TRow>({ window, entries, pluginID, readIn,
     refreshing: readRows => readRows,
   } : undefined), [active, authority]);
   const columns = active && published?.listed === listed ? published.columns : undefined;
-  const waiting = useFirstWait(active && ticked !== '' && columns === undefined, !choosing);
+  // The list waits for a ticked column: for the module, and for the window to have read what plugins offer, so that no column joins it on screen.
+  const waiting = useFirstWait(active, ticked !== '' && columns?.known !== true, !choosing);
   const [sorted] = useState(() => (memory?.read() as { readonly sort?: { readonly column?: unknown } } | null | undefined)?.sort?.column);
   const has = rows !== undefined && rows.length > 0;
-  const held = useFirstWait(active && has && typeof sorted === 'string' && ticked.split('\n').includes(sorted) && columns?.ready !== true, !choosing && has);
+  const sortsAnother = typeof sorted === 'string' && sorted.startsWith(OFFERED_COLUMN);
+  const held = useFirstWait(active && sortsAnother, sortsAnother && ticked.split('\n').includes(sorted) && columns?.ready !== true, !choosing && has);
   return { columns: columns ?? coming, waiting, held };
 }
 
