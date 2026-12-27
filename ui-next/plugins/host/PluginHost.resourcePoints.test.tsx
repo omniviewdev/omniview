@@ -1904,6 +1904,34 @@ describe('the host\'s panels on the page of a resource', () => {
     await shownCards('pools shows', 'pools more');
   });
 
+  it('keeps an open panel and what it drew while the window is hidden, with no demand, and draws it under a new one when it is seen', async () => {
+    const { authority } = await mount('detail', [paneled('pools')], { overview: true, layouts: stored() });
+    await shownCards('pools shows');
+    await open('pools shows', 'pools');
+    const body = await screen.findByText(/Panel of Wheel/);
+    const began = vi.spyOn(authority, 'beginDemand');
+    const ended = vi.spyOn(authority, 'endDemand');
+    const see = (hidden: boolean) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+    };
+
+    try {
+      see(true);
+      expect(ended).toHaveBeenCalled();
+      expect(began).not.toHaveBeenCalled();
+      expect(body.isConnected).toBe(true);
+      expect(body).not.toBeVisible();
+      see(false);
+      await vi.waitFor(() => expect(body).toBeVisible());
+      expect(screen.getByText(/Panel of Wheel/)).toBe(body);
+    } finally {
+      Reflect.deleteProperty(document, 'hidden');
+    }
+  });
+
   it('draws three panels of one plugin and no more', async () => {
     await mount('detail', [paneled('pools', ['blank', 'broken', 'fourth', 'more'])], { overview: true });
     await shownCards('pools blank', 'pools broken', 'pools fourth');

@@ -423,7 +423,8 @@ it('rejects hidden, retained, malformed and replacement contexts without reselec
     act(() => {
       document.dispatchEvent(new Event('visibilitychange'));
     });
-    expect(screen.queryByRole('tab', { name: /Peer panel/ })).toBeNull();
+    // Nothing is chosen for a window that is hidden; what stands on it stays.
+    expect(tab('Peer panel')).toBeInTheDocument();
     expect(detailMenuTarget(authority, origin, 'owner/panels', 'peer/inspect')).toBeUndefined();
   } finally {
     Reflect.deleteProperty(document, 'hidden');
@@ -433,6 +434,37 @@ it('rejects hidden, retained, malformed and replacement contexts without reselec
     document.dispatchEvent(new Event('visibilitychange'));
   });
   expect(tab('Overview')).toHaveAttribute('aria-selected', 'true');
+});
+
+it('keeps a contributor\u2019s chosen tab and what it drew while the window is hidden, with no demand, also over news of the object', async () => {
+  const { set, authority } = await mount();
+  act(() => {
+    detailMenuTarget(authority, origin, 'owner/panels', 'peer/inspect')!();
+  });
+  const body = await screen.findByText(/^Inspect /);
+  const began = vi.spyOn(authority, 'beginDemand');
+  const ended = vi.spyOn(authority, 'endDemand');
+  const see = (hidden: boolean) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+  };
+
+  try {
+    see(true);
+    expect(ended).toHaveBeenCalled();
+    expect(body).not.toBeVisible();
+    set(ready(view()));
+    expect(began).not.toHaveBeenCalled();
+    expect(body.isConnected).toBe(true);
+    see(false);
+    await vi.waitFor(() => expect(body).toBeVisible());
+    expect(screen.getByText(/^Inspect /)).toBe(body);
+    expect(screen.getByRole('tab', { selected: true })).toHaveAccessibleName(/inspect/i);
+  } finally {
+    Reflect.deleteProperty(document, 'hidden');
+  }
 });
 
 it('puts only the first section after owner sections and says that a repeated outlet was ignored', async () => {
