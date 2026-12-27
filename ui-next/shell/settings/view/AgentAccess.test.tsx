@@ -255,6 +255,11 @@ describe('Agent access', () => {
     expect(made.client.setPluginEnabled).toHaveBeenCalledWith('acme', false);
     await made.change([agentRow({ pluginOff: true, effectiveAccess: false, reach: 'never' })]);
     expect(screen.getByRole('switch', { name: 'Acme for agents' })).not.toBeChecked();
+    // A choice would not show while the plugin is off, so none is offered.
+    for (const choice of screen.getAllByRole('radio', { name: 'Change' })) {
+      expect(choice).toHaveAttribute('aria-disabled', 'true');
+    }
+    expect(screen.queryByRole('button', { name: /^Keep/u })).toBeNull();
     // On the group's own line, so that no row moves.
     expect(screen.getByText('Off for agents').closest('[data-ov-part="aside"]')).toContainElement(screen.getByRole('switch', { name: 'Acme for agents' }));
     await act(async () => {

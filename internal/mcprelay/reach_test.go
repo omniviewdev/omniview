@@ -527,6 +527,9 @@ func TestALoanOfAClosedConnectionCannotBeOpened(t *testing.T) {
 				require.ErrorIs(t, r.service.SetAgentReach(r.settingsCtx, reachLent(), reach), tc.want)
 			}
 			require.ErrorIs(t, r.service.SetConnectionAccess(r.settingsCtx, "gadgets", "widgets", "alpha", actions.AccessAllowed), tc.want)
+			// Nor does the old page's preset or tool switch, which would ask about something that does not open.
+			require.ErrorIs(t, r.service.ApplyPreset(r.settingsCtx, reachLent(), actions.PresetAll), tc.want)
+			require.ErrorIs(t, r.service.SetToolOverride(r.settingsCtx, reachLent(), "gadgets_borrow", ToolOverride{Enabled: new(true)}), tc.want)
 
 			require.Empty(t, person.questions())
 			require.Equal(t, before, relaySettingsConfig(r.relay).BorrowedConnections)

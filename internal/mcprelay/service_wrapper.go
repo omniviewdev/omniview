@@ -771,7 +771,10 @@ func (s *ServiceWrapper) SetToolOverride(ctx context.Context, scope Scope, mcpNa
 	if err != nil {
 		return err
 	}
-	return s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
+	return s.Relay.namedRefusal(s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
+		if refused := before.loanRefusal(scope); refused != nil && override.Enabled != nil && *override.Enabled {
+			return settingsWithoutConfirmation(refused)
+		}
 		// A global override is keyed by the tool's name alone: it records which plugin owns that name now, so that no other plugin can inherit it.
 		if scope.global() {
 			if override.Enabled != nil && *override.Enabled && before.keepsOff(mcpName, s.Relay.catalog) {
@@ -819,7 +822,7 @@ func (s *ServiceWrapper) SetToolOverride(ctx context.Context, scope Scope, mcpNa
 		return settingsConfirmation("tool-override", "Change agent tool permissions",
 			strings.Join(takes, "\n")+explains+"Mandatory confirmations still apply.",
 			"Allow override", scope, details), nil
-	})
+	}), scope)
 }
 
 // ClearQuarantine deletes the saved grants that are kept and applied to nothing (ConfigView.Quarantined). It deletes nothing that is in force: a denial or a required confirmation that was saved for the same tool stays.
@@ -839,7 +842,10 @@ func (s *ServiceWrapper) ApplyPreset(ctx context.Context, scope Scope, name stri
 	if err != nil {
 		return err
 	}
-	return s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
+	return s.Relay.namedRefusal(s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
+		if refused := before.loanRefusal(scope); refused != nil && name != "" && name != actions.PresetNone {
+			return settingsWithoutConfirmation(refused)
+		}
 		if err := next.ApplyPreset(scope, name); err != nil {
 			return settingsWithoutConfirmation(err)
 		}
@@ -859,7 +865,7 @@ func (s *ServiceWrapper) ApplyPreset(ctx context.Context, scope Scope, name stri
 		return settingsConfirmation("apply-preset", "Change agent tool preset",
 			"This preset can allow more tools now or through later global changes. Applying it clears enabled and disabled overrides in this scope.",
 			"Apply preset", scope, details), nil
-	})
+	}), scope)
 }
 
 // LiftInheritedNone takes away the preset none that a connection inherits from an earlier id, or that the app saved on it
@@ -1337,6 +1343,15 @@ func toolView(cfg *Config, scope Scope, t ToolInfo) ToolView {
 	return view
 }
 
+// inForceWhileOff says of the row of a plugin that is off for agents what holds now: nothing is on. What was chosen for it
+// stays on the row and holds again when the plugin is turned on.
+func (v *ConnectionPolicyView) inForceWhileOff() {
+	v.Reach, v.ChangingTools, v.EffectiveAccess = ReachNever, 0, false
+	for i := range v.Tools {
+		v.Tools[i].Reach = ReachNever
+	}
+}
+
 // ListConnectionPolicies joins every known connection with its policy: the plugins' own connections, and every connection that a
 // plugin may be granted of another plugin's (the host's one inventory of loans), whether or not a tool of the plugin can run on it
 // yet, so that a person can make the first grant. A borrowed row names its owner and is decided for it.
@@ -1404,6 +1419,11 @@ func (s *ServiceWrapper) ListConnectionPolicies(ctx context.Context) ([]Connecti
 			shown = all[loan.owner][i].Name
 		}
 		add(Scope{PluginID: loan.consumer, OwnerID: loan.owner, ConnectionID: loan.connection.ID}, shown, false)
+	}
+	for i := range out {
+		if out[i].PluginOff && !out[i].Gone {
+			out[i].inForceWhileOff()
+		}
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].PluginID != out[j].PluginID {

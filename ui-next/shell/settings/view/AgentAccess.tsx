@@ -54,12 +54,14 @@ function moveOnly(event: KeyboardEvent<HTMLElement>): void {
   }
 }
 
-export function ReachControl({ label, value, only, busy, onChange }: {
+export function ReachControl({ label, value, only, busy, closed, onChange }: {
   readonly label: string;
   readonly value: AgentReach;
   readonly only?: readonly AgentReach[] | undefined;
   /** A choice waits for its answer. */
   readonly busy: boolean;
+  /** Why nothing can be chosen now. */
+  readonly closed?: string | undefined;
   readonly onChange: (reach: AgentReach) => void;
 }) {
   const root = useRef<HTMLSpanElement>(null);
@@ -77,7 +79,7 @@ export function ReachControl({ label, value, only, busy, onChange }: {
       pressed.current = false;
       moveOnly(event);
     }}>
-      <SegmentedControl<AgentReach> label={label} value={value} options={REACHES.filter((option) => only === undefined || only.includes(option.value))} onValueChange={(reach) => {
+      <SegmentedControl<AgentReach> label={label} value={value} options={REACHES.filter((option) => only === undefined || only.includes(option.value)).map((option) => ({ ...option, disabledReason: closed }))} onValueChange={(reach) => {
         pressed.current = true;
         onChange(reach);
       }} />
@@ -125,7 +127,7 @@ function Connection({ row, title, twin, waiting, failure, onChoose }: {
         message={failure === undefined ? undefined : { kind: 'error', text: failure }}
       >
         <div className={styles.reach}>
-          <ReachControl label={named} value={row.reach} busy={waiting} onChange={(reach) => {
+          <ReachControl label={named} value={row.reach} busy={waiting} closed={row.pluginOff ? 'Off for agents' : undefined} onChange={(reach) => {
             onChoose({ reach });
           }} />
           {/* A loan that its lender closed has no tool on, and its row says why instead. */}

@@ -160,8 +160,8 @@ func TestRulesSavedWhileWritesAreAdmitted(t *testing.T) {
 	require.ErrorIs(t, run(), errAuthority)
 }
 
-// A write that began was allowed then: a rule that now asks about it ends it neither when the person saves that rule nor when
-// a new list of the connections has its connection inherit it.
+// A write that began, or has a yes, goes on under a rule that now asks, whether the person saved it or a new list of the
+// connections brought it. The call was admitted asking nobody, as a tool that need not ask is: a custom tool always asks.
 func TestAWriteThatBeganGoesOnUnderARuleThatNowAsks(t *testing.T) {
 	asks := ConnectionPolicy{Policy: Policy{ToolOverrides: map[string]ToolOverride{"plugin_write": {Confirm: new(true)}}}}
 	listed := func(former ...string) idView {
@@ -177,17 +177,31 @@ func TestAWriteThatBeganGoesOnUnderARuleThatNowAsks(t *testing.T) {
 			a.narrow(next)
 		},
 	} {
-		t.Run(name, func(t *testing.T) {
-			a, cfg, tool, ctx := savedRuleFixture(t, false)
-			cfg.Connections, cfg.ids = map[string]map[string]ConnectionPolicy{"plugin": {"old": asks}}, listed()
-			a.UpdatePolicy(cfg)
-			bound, err := a.Bind(ctx, tool, "c1", []byte(`{}`))
-			require.NoError(t, err)
-			require.True(t, a.begins(bound))
+		for state, tc := range map[string]struct {
+			run  func(*testing.T, *Authority, context.Context)
+			ends bool
+		}{
+			"began": {run: func(t *testing.T, a *Authority, bound context.Context) { require.True(t, a.begins(bound)) }},
+			"has a yes": {run: func(t *testing.T, a *Authority, bound context.Context) { require.NoError(t, a.Approve(bound)) }},
+			"neither": {run: func(*testing.T, *Authority, context.Context) {}, ends: true},
+		} {
+			t.Run(name+", "+state, func(t *testing.T) {
+				a, cfg, tool, ctx := savedRuleFixture(t, false)
+				cfg.Connections, cfg.ids = map[string]map[string]ConnectionPolicy{"plugin": {"old": asks}}, listed()
+				a.UpdatePolicy(cfg)
+				bound, err := a.Bind(ctx, tool, "c1", []byte(`{}`))
+				require.NoError(t, err)
+				call, ok := bound.Value(authorityContextKey{}).(*authorityCall)
+				require.True(t, ok)
+				a.mu.Lock()
+				call.confirm = false
+				a.mu.Unlock()
+				tc.run(t, a, bound)
 
-			change(a, cfg.clone())
+				change(a, cfg.clone())
 
-			require.NoError(t, bound.Err())
-		})
+				require.Equal(t, tc.ends, bound.Err() != nil)
+			})
+		}
 	}
 }

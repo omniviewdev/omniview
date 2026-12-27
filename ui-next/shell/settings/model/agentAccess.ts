@@ -101,7 +101,7 @@ export function titleOf(row: AgentAccessRow): string {
 export const hasOwnChoice = (row: AgentAccessRow): boolean => (row.access !== '' && row.blockedFrom === '') || (row.preset !== '' && row.noneFrom === '');
 
 /** Agents are kept out, and not by the person's own word on the connection: a later default, or a rule that goes, would let them in. */
-export const canKeepOut = (row: AgentAccessRow): boolean => row.reach === 'never' && (row.access !== 'blocked' || row.blockedFrom !== '');
+export const canKeepOut = (row: AgentAccessRow): boolean => !row.pluginOff && row.reach === 'never' && (row.access !== 'blocked' || row.blockedFrom !== '');
 
 /** The saved rules of other ids that hold the connection back, and what each makes of it. */
 export function rulesOf(row: AgentAccessRow): ReadonlyArray<{ readonly id: string; readonly word: 'Never' | 'Limited' }> {

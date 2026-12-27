@@ -429,3 +429,25 @@ func TestAToolSaysThatASavedRuleDecidesIt(t *testing.T) {
 	require.Equal(t, "saved-rule", sources["widgets_resource_read"].ConfirmSource)
 	require.Equal(t, "inherited", sources["widgets_resource_read"].EnabledSource)
 }
+
+// A plugin that is off for agents shows its own connections as they are in force, and keeps what was chosen for them.
+func TestAPluginThatIsOffShowsNeverAndKeepsTheChoice(t *testing.T) {
+	r, _, _ := newReach(t)
+	r.reach(t, reachAlpha(), ReachChange)
+	on := r.view(t, "alpha")
+
+	require.NoError(t, r.service.SetPluginEnabled(r.settingsCtx, "widgets", false))
+
+	off := r.view(t, "alpha")
+	require.Equal(t, ReachNever, off.Reach)
+	require.False(t, off.EffectiveAccess)
+	require.Zero(t, off.ChangingTools)
+	for _, tool := range off.Tools {
+		require.Equal(t, ReachNever, tool.Reach, tool.Name)
+	}
+	require.Equal(t, on.Access, off.Access)
+	require.Equal(t, on.Preset, off.Preset)
+
+	require.NoError(t, r.service.SetPluginEnabled(r.settingsCtx, "widgets", true))
+	require.Equal(t, ReachChange, r.view(t, "alpha").Reach)
+}
