@@ -139,7 +139,8 @@ func wordTraits(s string) traits {
 // looks for the start of every word, the words of nameWords included, wherever it is.
 func MayCarryCredential(text string) bool {
 	// What the patterns can read otherwise than a person does has to be read to tell.
-	if misread(text) {
+	// A value written as JSON holds a control as an escape: only a reading of the document shows what it says.
+	if holdsUnseen(text) || strings.Contains(text, `\u`) || strings.Contains(text, `\b`) || strings.Contains(text, `\f`) {
 		return true
 	}
 	if strings.Contains(text, "://") && strings.ContainsAny(text, "@?") {

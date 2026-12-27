@@ -648,7 +648,7 @@ func (r *batchReasons) add(name, reason string) {
 	if r.names[reason] == nil {
 		r.order = append(r.order, reason)
 	}
-	r.names[reason] = append(r.names[reason], apperror.CleanDisplayText(agentout.Redact(name)))
+	r.names[reason] = append(r.names[reason], apperror.RedactedDisplayText(name))
 }
 
 // String names the first reasons and counts the objects of the rest. A record refuses a text that is too long, so each part has a bound.

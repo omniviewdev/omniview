@@ -47,7 +47,7 @@ import "strings"
 // costs a few nanoseconds and no allocation.
 func SensitiveKey(key string) bool {
 	if misread(key) {
-		key, _ = shownText(key)
+		key = shownText(key, false).out.String()
 	}
 	return containsNameStart(key) && hasKeyWord(key)
 }

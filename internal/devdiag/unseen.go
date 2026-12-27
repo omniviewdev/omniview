@@ -1,18 +1,23 @@
 package devdiag
 
 import (
-	"bytes"
 	"cmp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
 // A control character, a character of no width or a mark of direction is not seen where a text is shown, and a space of
 // Unicode reads as a space. The patterns read bytes: one such character inside the word "Bearer", inside a token or in the
-// place of the space between them hides a credential from them. A text that holds one is therefore read twice, as it is
-// written and as it is shown, and what either reading finds is replaced.
+// place of the space between them hides a credential from them, and so does the escape that JSON writes for it, as in the
+// lines of a plugin's log. A text that holds one is therefore read twice, as it is written and as it is shown, with each
+// escape as the character it stands for, and what either reading finds is replaced.
+//
+// Not found: a credential written with letters that only look alike, with combining marks or with bytes that are not UTF-8,
+// escaped as a URL or as HTML, in base64, or broken by a line break.
 
 // unseen says whether r is not seen where a text is shown, or moves other text.
 func unseen(r rune) bool {
@@ -20,11 +25,17 @@ func unseen(r rune) bool {
 	case ' ', '\n', '\t', '\r':
 		return false
 	}
-	return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point)
+	return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Co, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point)
 }
 
+// escapeLetters are the letters that, after a backslash, write a control or a character in JSON.
+const escapeLetters = "nrtbfu"
+
 // misread says whether the patterns can read text otherwise than a person does.
-func misread(text string) bool {
+func misread(text string) bool { return holdsUnseen(text) || holdsEscape(text) }
+
+// holdsUnseen says whether text holds what is not seen, or a space that is not the plain one.
+func holdsUnseen(text string) bool {
 	for i := 0; i < len(text); i++ {
 		c := text[i]
 		// Printable ASCII first, told by one comparison: it is nearly all of every log line.
@@ -43,86 +54,200 @@ func misread(text string) bool {
 	return false
 }
 
+// holdsEscape says whether text holds a backslash and one of escapeLetters.
+func holdsEscape(text string) bool {
+	for {
+		i := strings.IndexByte(text, '\\')
+		if i < 0 || i+1 == len(text) {
+			return false
+		}
+		if strings.IndexByte(escapeLetters, text[i+1]) >= 0 {
+			return true
+		}
+		text = text[i+1:]
+	}
+}
+
+// jsonEscape is the character that the escape at the start of text writes and the bytes of the escape, or no bytes where
+// text starts with none. A run of backslashes counts as one: text that was written as JSON twice reads the same.
+func jsonEscape(text string) (rune, int) {
+	i := 0
+	for i < len(text) && text[i] == '\\' {
+		i++
+	}
+	if i == 0 || i == len(text) {
+		return 0, 0
+	}
+	if at := strings.IndexByte("nrtbf", text[i]); at >= 0 {
+		return rune("\n\r\t\b\f"[at]), i + 1
+	}
+	code, n := codeUnit(text[i:])
+	if n == 0 {
+		return 0, 0
+	}
+	// Two escapes of a surrogate pair are one character, as a tag character is written.
+	if rest := text[i+n:]; utf16.IsSurrogate(code) && strings.HasPrefix(rest, `\`) {
+		low, m := codeUnit(rest[1:])
+		if pair := utf16.DecodeRune(code, low); m > 0 && pair != utf8.RuneError {
+			return pair, i + n + 1 + m
+		}
+	}
+	return code, i + n
+}
+
+// codeUnit is jsonEscape for what stands after the backslash of an escape of a code unit, u0020.
+func codeUnit(text string) (rune, int) {
+	const long = 5
+	if len(text) < long || text[0] != 'u' {
+		return 0, 0
+	}
+	code, err := strconv.ParseUint(text[1:long], 16, 16)
+	if err != nil {
+		return 0, 0
+	}
+	return rune(code), long
+}
+
 const bearerWord = "bearer"
 
 // besideBearer says whether the word "bearer" ends what is shown so far or begins what follows.
-func besideBearer(before []byte, after string) bool {
+func besideBearer(before, after string) bool {
 	return hasPrefixFold(after, bearerWord) ||
-		len(before) >= len(bearerWord) && bytes.EqualFold(before[len(before)-len(bearerWord):], []byte(bearerWord))
+		len(before) >= len(bearerWord) && strings.EqualFold(before[len(before)-len(bearerWord):], bearerWord)
 }
 
-// shownText is text as a person reads it: without what is not seen and with every space as a space, and where each of its
-// bytes stands in text, with len(text) for its end. What is not seen beside the word "bearer" parts it from what stands
-// there, and is a space.
-func shownText(text string) (string, []int) {
-	out := make([]byte, 0, len(text))
-	at := make([]int, 0, len(text)+1)
-	dropped := -1 // where the first thing that was left out since the last byte of out stands
+// view is a shown text that is being written: with offsets, at and ends say where the character that each of its bytes is
+// of begins and ends in the text as written.
+type view struct {
+	out      strings.Builder
+	at, ends []int
+	offsets  bool
+	// dropped is where the first thing that was left out since the last byte that was written stands, or -1.
+	dropped int
+}
+
+// write puts the character r, which stands in text[from:to], as a person reads it: left out, a space or itself. rest is
+// the text from from on.
+func (v *view) write(r rune, from, to int, rest string) {
+	// A vertical tab, a form feed and U+0085 are controls: they are left out like any other, not read as a space.
+	space := r != '\n' && r != '\t' && r != '\r' && unicode.IsSpace(r) && !unicode.IsControl(r)
+	if !space && unseen(r) {
+		if v.dropped < 0 {
+			v.dropped = from
+		}
+		return
+	}
+	if v.dropped >= 0 && besideBearer(v.out.String(), rest) {
+		v.put(' ', v.dropped, from)
+	}
+	v.dropped = -1
+	if space {
+		r = ' '
+	}
+	var encoded [utf8.UTFMax]byte
+	n := utf8.EncodeRune(encoded[:], r)
+	for _, c := range encoded[:n] {
+		v.put(c, from, to)
+	}
+}
+
+func (v *view) put(c byte, from, to int) {
+	v.out.WriteByte(c)
+	if v.offsets {
+		v.at, v.ends = append(v.at, from), append(v.ends, to)
+	}
+}
+
+// shownText is text as a person reads it: without what is not seen, with every space as a space and every escape of JSON as
+// its character. What is not seen beside the word "bearer" parts it from what stands there, and is a space. With offsets
+// the view says where its bytes stand in text, and at ends with len(text): they are sixteen bytes for each, so only a text
+// that holds something is asked.
+func shownText(text string, offsets bool) *view {
+	v := &view{out: strings.Builder{}, at: nil, ends: nil, offsets: offsets, dropped: -1}
+	v.out.Grow(len(text))
+	if offsets {
+		v.at, v.ends = make([]int, 0, len(text)+1), make([]int, 0, len(text))
+	}
 	for i := 0; i < len(text); {
 		r, size := utf8.DecodeRuneInString(text[i:])
-		space := r != '\n' && r != '\t' && r != '\r' && unicode.IsSpace(r)
-		if !space && unseen(r) {
-			if r == esc {
-				size = EscapeEnd(text, i) - i
+		switch {
+		case r == utf8.RuneError && size == 1:
+			// Bytes that are not UTF-8 are read as they are.
+			v.dropped = -1
+			v.put(text[i], i, i+1)
+		case r == esc:
+			size = EscapeEnd(text, i) - i
+			v.write(r, i, i+size, text[i:])
+		default:
+			if r == '\\' {
+				if escaped, n := jsonEscape(text[i:]); n > 0 {
+					r, size = escaped, n
+				}
 			}
-			if dropped < 0 {
-				dropped = i
-			}
-			i += size
-			continue
-		}
-		if dropped >= 0 && besideBearer(out, text[i:]) {
-			out, at = append(out, ' '), append(at, dropped)
-		}
-		dropped = -1
-		if space {
-			out, at = append(out, ' '), append(at, i)
-		} else {
-			for j := range size {
-				out, at = append(out, text[i+j]), append(at, i+j)
-			}
+			v.write(r, i, i+size, text[i:])
 		}
 		i += size
 	}
-	return string(out), append(at, len(text))
+	if offsets {
+		v.at = append(v.at, len(text))
+	}
+	return v
+}
+
+// written is where text[from:to] of the shown text, a span of it, stands in the text as written.
+func (v *view) written(from, to int) (int, int) {
+	start := v.at[from]
+	if to <= from {
+		return start, start
+	}
+	return start, v.ends[to-1]
 }
 
 // shownSpans is what the patterns find in text as it is shown, at the places where it stands in text.
 func shownSpans(text string, limit int) ([]Span, int, bool) {
-	shown, at := shownText(text)
-	spans, again, complete := patternSpans(shown, limit)
+	spans, again, complete := patternSpans(shownText(text, false).out.String(), limit)
+	if len(spans) == 0 {
+		return nil, again, complete
+	}
+	shown := shownText(text, true)
 	for i, s := range spans {
-		from, secret, to := at[s.From], at[s.Secret], at[s.Secret]
-		if s.To > s.Secret {
-			// The last byte of what matched, not the first after it: what was left out behind it is not part of it.
-			to = at[s.To-1] + 1
-		}
-		spans[i] = Span{From: from, Secret: secret, To: to}
+		secret, to := shown.written(s.Secret, s.To)
+		spans[i] = Span{From: shown.at[s.From], Secret: secret, To: to}
 	}
 	return spans, again, complete
 }
 
-// redactMisread is [Redact] for a text that the patterns can read otherwise than a person does. It is what [Redact] makes
-// of any text, unless the text as it is shown holds more.
+// redactMisread is [Redact] for a text that the patterns can read otherwise than a person does: what either reading finds
+// is replaced. What a replacement leaves can read as more once what is not seen is left out, so the result is read again
+// until it holds nothing more: redacting twice changes nothing.
 func redactMisread(text string) string {
+	// A text that keeps holding more was made to do so, and none of it is kept.
+	const rounds = 4
+	for range rounds {
+		next := hideFound(text)
+		if next == text {
+			return text
+		}
+		if !misread(next) {
+			return redactWritten(next)
+		}
+		text = next
+	}
+	return redacted
+}
+
+// hideFound is one round of [redactMisread].
+func hideFound(text string) string {
 	// Past this many bytes read a second time the text was made to be expensive, and none of it is kept.
 	const perByte, atLeast = 16, 4096
-	limit := perByte*len(text) + atLeast
-	shown, again, complete := shownSpans(text, limit)
-	if !complete {
+	spans, _, complete := Spans(text, perByte*len(text)+atLeast)
+	switch {
+	case !complete:
 		return redacted
+	case len(spans) == 0:
+		return text
 	}
-	written, _, complete := patternSpans(text, limit-again)
-	if !complete {
-		return redacted
-	}
-	covered := func(s Span) bool {
-		return slices.ContainsFunc(written, func(w Span) bool { return w.Secret <= s.Secret && s.To <= w.To })
-	}
-	if !slices.ContainsFunc(shown, func(s Span) bool { return !covered(s) }) {
-		return redactWritten(text)
-	}
-	return hideSpans(text, append(written, shown...))
+	return hideSpans(text, spans)
 }
 
 // hideSpans is text with the credential of every span replaced, those that overlap as one.

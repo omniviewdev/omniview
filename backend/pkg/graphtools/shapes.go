@@ -242,7 +242,9 @@ func redactSpelling(s string, factKey bool) (string, bool) {
 		spelling = visibleKey(s)
 	}
 	plain := agentout.Plain(spelling)
-	if reserved(plain) || plain != s && reserved(s) {
+	// What follows a line break can be the rest of a credential, so a text of several lines that holds one is not said.
+	broken := strings.ContainsAny(s, "\n\v\f\r\u0085\u2028\u2029") && agentout.Redact(s) != s
+	if broken || reserved(plain) || plain != s && reserved(s) {
 		return devdiag.Placeholder, false
 	}
 	// Redacted as it was given, which finds a credential that a control parts from its word, then as it is shown.

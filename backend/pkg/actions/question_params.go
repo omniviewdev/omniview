@@ -187,7 +187,7 @@ func questionRecordTitle(descriptor *sdkaction.Descriptor, object string, input 
 	}
 	for i := range parts {
 		if parts[i].Value {
-			if parts[i].Text = apperror.CleanDisplayText(agentout.Redact(parts[i].Text)); parts[i].Text == "" {
+			if parts[i].Text = apperror.RedactedDisplayText(parts[i].Text); parts[i].Text == "" {
 				return ""
 			}
 		}
@@ -197,7 +197,8 @@ func questionRecordTitle(descriptor *sdkaction.Descriptor, object string, input 
 	}
 	var said access.Confirmation
 	setTitle(&said, parts)
-	title := apperror.CleanDisplayText(said.Title)
+	// The parts are joined now: a word of the title and a value can be a credential together.
+	title := apperror.RedactedDisplayText(said.Title)
 	if len(title) > maxRecordTitle {
 		title = strings.ToValidUTF8(title[:maxRecordTitle-len("…")], "") + "…"
 	}
