@@ -1,6 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
-import { ownPress } from '../../shared/ownPress';
 import { uniqueKeys } from '../../shared/uniqueKeys';
 import { Link, useShut, type LinkedRowLinkTarget, type LinkTarget } from '../Link/Link';
 import { PopoverPanel } from '../Popover/Popover';
@@ -60,7 +59,7 @@ export type ListRow = ListRowCells &
       readonly disabledReason?: string | undefined;
     }
     | {
-      /** The row is a link to a destination in the host, or to a row that the host named by a handle (`linked`): a native anchor (needs a `LinkProvider`). Where the host opens nothing for it the row is text, with a mark beside its title where it says why, and without a destination it is text. */
+      /** The row is a link to a destination in the host, or to a row that the host named by a handle (`linked`): a native anchor (needs a `LinkProvider`). The anchor is the title, with a `detail` that is a string, and its press covers the row: a control in another cell stands beside the anchor and takes its own press. The title holds no control, and the tip of plain words in `meta` does not show. Where the host opens nothing for it the row is text, with a mark beside its title where it says why, and without a destination it is text. */
       readonly to: LinkTarget | LinkedRowLinkTarget | undefined;
       readonly onActivate?: undefined;
       readonly panel?: undefined;
@@ -80,8 +79,8 @@ const drawn = (node: ReactNode) => node !== undefined && node !== null && node !
  * A list of rows that are text (the mock's `H.listrows` of `H.listrow`, as the Recent warnings card draws them): an optional glyph, a title
  * over an optional muted detail line, each clipped to one line with an ellipsis, and an optional trailing muted value. The rows share their
  * columns: a glyph, a meta, an aside or none is the same width in every row, so each cell starts at the same x in each row, and a row is 24 px
- * at the least (22 px compact) and as tall as its lines. A row is text unless it is given `onActivate` (a button) or `to` (a link): then its
- * cells are one control and one Tab stop, whose text is not selected by dragging; a press on a control that a cell holds is that control's alone, and the `aside` controls that follow it are siblings, each its own Tab stop. A link in a title of a
+ * at the least (22 px compact) and as tall as its lines. A row is text unless it is given `onActivate` (a button) or `to` (a link): then it
+ * is one control and one Tab stop, and the `aside` controls that follow it are siblings, each its own Tab stop. A link in a title of a
  * text row is the caller's. The list is a native `ul` named by `label`. A list whose rows open panels is one Tab stop (a `RovingGroup`): Up and Down move between its rows. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Tables & lists
  * @icon list
@@ -119,6 +118,17 @@ function Item({ row }: { readonly row: ListRow }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const shut = useShut(row.to);
+  // The words of a row that is a link are the link. What may hold a control of its own stands beside it, never in it.
+  const worded = typeof row.detail === 'string';
+  const detail = drawn(row.detail) ? <div className={styles.detail} data-ov-part="detail" data-ov-clip="">{row.detail}</div> : null;
+  const lines = (
+    <>
+      <div className={styles.title} data-ov-part="title" data-ov-clip="">
+        {shut && row.to !== undefined ? <Link to={row.to}>{row.title}</Link> : row.title}
+      </div>
+      {worded ? detail : null}
+    </>
+  );
   const cells = (
     <>
       {drawn(row.icon) ? (
@@ -127,14 +137,8 @@ function Item({ row }: { readonly row: ListRow }) {
         </span>
       ) : null}
       <div className={styles.text} data-ov-part="text">
-        <div className={styles.title} data-ov-part="title" data-ov-clip="">
-          {shut && row.to !== undefined ? <Link to={row.to}>{row.title}</Link> : row.title}
-        </div>
-        {drawn(row.detail) ? (
-          <div className={styles.detail} data-ov-part="detail" data-ov-clip="">
-            {row.detail}
-          </div>
-        ) : null}
+        {row.to === undefined || shut ? lines : <Link to={row.to} data-ov-stretch="">{lines}</Link>}
+        {worded ? null : detail}
       </div>
       {drawn(row.meta) ? (
         <span className={styles.meta} data-ov-part="meta">
@@ -146,19 +150,13 @@ function Item({ row }: { readonly row: ListRow }) {
 
   let body: ReactNode = cells;
   if (row.to !== undefined && !shut) {
-    body = (
-      <Link to={row.to} data-ov-action="link">
-        {cells}
-      </Link>
-    );
+    body = <div data-ov-action="link">{cells}</div>;
   } else if (row.panel !== undefined) {
     // The row's tip is the control's, so that it is not said over the panel, which is a child of the row.
     body = (
       <>
-        <button {...dataAttributes(tip(row.tip))} ref={trigger} type="button" data-ov-action="panel" aria-haspopup="dialog" aria-expanded={open} onClick={(event) => {
-          if (ownPress(event)) {
-            setOpen(!open);
-          }
+        <button {...dataAttributes(tip(row.tip))} ref={trigger} type="button" data-ov-action="panel" aria-haspopup="dialog" aria-expanded={open} onClick={() => {
+          setOpen(!open);
         }}>
           {cells}
         </button>
@@ -186,8 +184,8 @@ function Item({ row }: { readonly row: ListRow }) {
         aria-pressed={row.selected}
         aria-disabled={reason === undefined ? undefined : 'true'}
         aria-describedby={reason === undefined ? undefined : reasonId}
-        onClick={(event) => {
-          if (reason === undefined && ownPress(event)) {
+        onClick={() => {
+          if (reason === undefined) {
             activate();
           }
         }}

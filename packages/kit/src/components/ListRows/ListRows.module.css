@@ -203,7 +203,44 @@
     padding-inline-end: var(--ov-spacing-4);
   }
 
-  .row > [data-ov-action]:hover {
+  /* A row that is a link: its words are the anchor, whose press is stretched over the row, and what else it holds stands beside the anchor. The words stand above the stretch, so that a cut one says itself in a tip; so do the controls of the
+     other cells, which take their own press. */
+  .row > [data-ov-action='link'] {
+    position: relative;
+    isolation: isolate;
+  }
+
+  [data-ov-action='link'] > .text > [data-ov-stretch] {
+    display: block;
+    min-width: 0;
+    color: inherit;
+    text-decoration: none;
+    cursor: default;
+  }
+
+  [data-ov-action='link'] > .text > [data-ov-stretch]:focus-visible {
+    outline: none;
+  }
+
+  [data-ov-action='link'] > .text > [data-ov-stretch]::after {
+    position: absolute;
+    z-index: 0;
+    inset: 0;
+    content: '';
+  }
+
+  [data-ov-action='link'] > .text > [data-ov-stretch] > * {
+    position: relative;
+    z-index: 1;
+  }
+
+  :where(.row > [data-ov-action='link'] > * :is(a, button, input, select, textarea, label, summary, [role='button'], [role='img'][data-ov-tip], [tabindex], [contenteditable]):not([data-ov-stretch])) {
+    position: relative;
+    z-index: 1;
+  }
+
+  .row > [data-ov-action]:not([data-ov-action='link']):hover,
+  .row > [data-ov-action='link']:has(> .text > [data-ov-stretch]):hover {
     background-color: var(--ov-hover-row);
     text-decoration: none;
   }
@@ -212,7 +249,8 @@
     background-color: var(--ov-selection-inactive);
   }
 
-  .row > [data-ov-action]:focus-visible {
+  .row > [data-ov-action]:focus-visible,
+  .row > [data-ov-action='link']:has(> .text > [data-ov-stretch]:focus-visible) {
     outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
   }

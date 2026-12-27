@@ -1,6 +1,5 @@
 import { createContext, useContext, useEffect, useRef, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
-import { ownPress } from '../../shared/ownPress';
 import { MissingValue } from '../MissingValue';
 import styles from './Link.module.css';
 
@@ -272,7 +271,7 @@ export function Link({ to, children, mono, label, ...rest }: LinkProps): ReactEl
   };
 
   const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
-    if (event.defaultPrevented || event.button !== 0 || !ownPress(event)) {
+    if (event.defaultPrevented || event.button !== 0) {
       return;
     }
 
@@ -281,7 +280,7 @@ export function Link({ to, children, mono, label, ...rest }: LinkProps): ReactEl
 
   // The middle button fires auxclick, not click: it opens in the background, and the platform's own new tab is not wanted.
   const onAuxClick = (event: MouseEvent<HTMLAnchorElement>) => {
-    if (event.defaultPrevented || event.button !== 1 || !ownPress(event)) {
+    if (event.defaultPrevented || event.button !== 1) {
       return;
     }
 
