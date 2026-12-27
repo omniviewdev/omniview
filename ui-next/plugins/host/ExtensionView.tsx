@@ -79,7 +79,7 @@ function linksOf(authority: ExtensionAuthority, demand: ExtensionDemand, offer: 
 
 /** What the page's resource is linked to, as far as this offer reads it: rows by their handles, and no address, lease or owner context. */
 function LinkedBody({ authority, demand, offer, reads, Body }: {
-  readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly offer: OfferLinkedV2; readonly reads: (ViewGraphV2 & { readonly refreshes?: number }) | undefined; readonly Body: ExtensionBody;
+  readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly offer: OfferLinkedV2; readonly reads: (Partial<ViewGraphV2> & { readonly refreshes?: number }) | undefined; readonly Body: ExtensionBody;
 }) {
   const subscribe = useCallback((notify: () => void) => authority.subscribeLinked(notify), [authority]);
   const answer = useSyncExternalStore(subscribe, () => authority.linkedOf(demand));

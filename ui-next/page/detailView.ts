@@ -123,7 +123,7 @@ function offeredTabs(definition: DetailPageDefinition, view: DetailView | undefi
   return added.length === 0 ? definition.tabs : [...definition.tabs, ...added];
 }
 
-const NOTHING_ARRANGED: DetailArrangement = { tabs: [], sections: [] };
+const NOTHING_ARRANGED: DetailArrangement = { tabs: [], sections: [], panels: [] };
 
 /**
  * The owner's items as the person arranged them: the first `pinned` items stay where they are and are never hidden (the first tab), the ones the arrangement names follow in its order, the ones it does not name (new to the person) come
