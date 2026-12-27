@@ -8,8 +8,8 @@ import { ToolColumn } from '../ToolColumn';
 import { ConditionCell, LineContext } from './ConditionCell';
 import { sameFixes, UNSEARCHED } from './model';
 import styles from './Problems.module.css';
-import { PROBLEMS_EMPTY, PROBLEMS_EMPTY_ICON, OPEN_ICON } from './tool';
-import type { Condition, FacetCount, FindingRef, Problems, ProblemsSnapshot, Resolved } from './types';
+import { NOTHING_READ, PROBLEMS_EMPTY, connectionsRead, PROBLEMS_EMPTY_ICON, OPEN_ICON } from './tool';
+import type { Condition, Coverage, FacetCount, FindingRef, Problems, ProblemsSnapshot, Resolved } from './types';
 import { DETAILS_ICON, detailsLabel, FIX_ICON, fixLabel, leftOutLabel, membersLabel, NO_CONNECTION, NO_MATCH, NO_PAGE, NO_TARGET, openLabel, problemCount, PROBLEM_NOUNS, PROBLEMS_LABEL, READ_FAILED, RETRY_LABEL, SEARCH_LABEL, UNSURE_LABEL } from './words';
 
 // The body of the Problems tool (ch16 S121; the mock's shell-panel.js 2211-2238): the problems of now as one table, the Condition (a status of the severity, with the source's own word), the Source (the plugin),
@@ -294,9 +294,14 @@ type ProblemsBodyProps = {
   readonly details: (condition: Condition, finding: FindingRef, close: () => void) => ReactNode;
   /** What resolved. Absent: no group is drawn. */
   readonly resolved?: Resolved | undefined;
+  /** How much is looked at. Absent: the window has no connections. */
+  readonly coverage?: Coverage | undefined;
 };
 
-export function ProblemsBody({ problems, open, details, resolved }: ProblemsBodyProps): ReactElement {
+export function ProblemsBody({ problems, open, details, resolved, coverage }: ProblemsBodyProps): ReactElement {
+  const unreadMenu = useMenu(() => (coverage?.unread ?? []).map(({ id, label, state, run }) => ({ kind: 'action' as const, id, label, metadata: state, disabled: run === undefined, onSelect: () => {
+    run?.();
+  } })));
   const snapshot = useSyncExternalStore(problems.subscribe, problems.getSnapshot);
   const { rows, unsure, total, unsureTotal, putAway, open: openTotal, leftOut, query, answered, failed, loaded, checking } = snapshot;
   const gone = useSyncExternalStore(resolved?.subscribe ?? NOTHING_RESOLVED.subscribe, resolved?.getSnapshot ?? NOTHING_RESOLVED.getSnapshot);
@@ -426,7 +431,10 @@ export function ProblemsBody({ problems, open, details, resolved }: ProblemsBody
     }
 
     // Over what resolved it is one line: the group keeps its room.
-    const say = (icon: IconName, title: string): ReactNode => (under.length === 0 ? <PanelEmpty icon={icon} title={title} /> : <p className={styles.noneOpen}>{title}</p>);
+    // With something beside it, or under it, it is one line.
+    const say = (icon: IconName, title: string, beside?: ReactNode): ReactNode => (under.length === 0 && beside === undefined
+      ? <PanelEmpty icon={icon} title={title} />
+      : <p className={styles.noneOpen} role="status">{title}{beside}</p>);
 
     // Not known comes first: what could not be evaluated is listed below it.
     if (checking !== undefined && query === '' && !failed) {
@@ -438,11 +446,27 @@ export function ProblemsBody({ problems, open, details, resolved }: ProblemsBody
       return null;
     }
 
+    const partly = coverage && coverage.read < coverage.total
+      ? <Button size="compact" variant="ghost" {...menuTrigger(unreadMenu)}>{connectionsRead(coverage.read, coverage.total)}</Button>
+      : undefined;
     if (query !== '') {
-      return say(PROBLEMS_EMPTY_ICON, NO_MATCH);
+      return say(PROBLEMS_EMPTY_ICON, NO_MATCH, partly);
     }
 
-    return say(PROBLEMS_EMPTY_ICON, failed ? READ_FAILED : PROBLEMS_EMPTY);
+    if (failed) {
+      return say(PROBLEMS_EMPTY_ICON, READ_FAILED);
+    }
+
+    // Not known is never none: the sentence claims what was looked at, and says how much that was.
+    if (coverage?.pending === true) {
+      return coverage.retry === undefined ? null : say(PROBLEMS_EMPTY_ICON, READ_FAILED, <Button size="compact" variant="secondary" onClick={coverage.retry}>{RETRY_LABEL}</Button>);
+    }
+
+    if (coverage !== undefined && (coverage.failed || (coverage.read === 0 && coverage.total > 0))) {
+      return say(PROBLEMS_EMPTY_ICON, NOTHING_READ);
+    }
+
+    return say(PROBLEMS_EMPTY_ICON, PROBLEMS_EMPTY, partly);
   };
 
   const activate = (row: Condition, event: Parameters<OpenSubject>[1]): void => {

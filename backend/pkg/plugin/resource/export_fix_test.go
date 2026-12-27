@@ -24,6 +24,7 @@ type repairingProvider struct {
 	changes  []sdkaction.Change
 	blockers []string
 	writes   atomic.Int64
+	fails    []error
 }
 
 func (p *repairingProvider) Features(ctx context.Context) (resourcev2.FeatureSet, error) {
@@ -39,6 +40,11 @@ func (p *repairingProvider) PreviewActionPrepared(context.Context, resourcev2.Ac
 
 func (p *repairingProvider) ActionPrepared(context.Context, resourcev2.ActionRequest, resourcev2.ResourceType) (resourcev2.Value, error) {
 	p.writes.Add(1)
+	if len(p.fails) != 0 {
+		err := p.fails[0]
+		p.fails = p.fails[1:]
+		return resourcev2.Value{}, err
+	}
 	return resourcev2.Value{Kind: "bool", Bool: true}, nil
 }
 
@@ -127,6 +133,9 @@ func (r *RepairRig) Find(t *testing.T) string {
 
 // Block has the dry run find the blocker.
 func (r *RepairRig) Block(blocker string) { r.provider.blockers = []string{blocker} }
+
+// Fail has the next writes answer with these errors, in turn.
+func (r *RepairRig) Fail(errs ...error) { r.provider.fails = errs }
 
 // Writes is how many times the action ran.
 func (r *RepairRig) Writes() int64 { return r.provider.writes.Load() }

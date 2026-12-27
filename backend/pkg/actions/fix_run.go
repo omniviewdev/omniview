@@ -308,8 +308,15 @@ var errFixChanged = resourcev2.NewError("CONFLICT", "It changed while you were a
 // errFixBlocked is the cause of a fix that a blocker of its dry run stopped.
 var errFixBlocked = errors.New("the dry run of the fix found blockers")
 
-// FixBlocked says that a fix was not run for a blocker of its dry run.
-func FixBlocked(err error) bool { return errors.Is(err, errFixBlocked) }
+// FixBlocked gives the blockers of the dry run that a fix was not run for, redacted as a preview shows them, and says
+// whether that is what stopped it.
+func FixBlocked(err error) ([]string, bool) {
+	var stopped *resourcev2.ResourceOperationError
+	if !errors.Is(err, errFixBlocked) || !errors.As(err, &stopped) {
+		return nil, false
+	}
+	return stopped.Suggestions, true
+}
 
 // QuestionExpired says that a run was not made because nobody answered its question in time.
 func QuestionExpired(err error) bool {

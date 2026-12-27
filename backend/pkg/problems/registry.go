@@ -34,6 +34,10 @@ type Snapshot struct {
 	Records []*Record
 	// Lost counts, by source, the records that the bounds left out of what it published.
 	Lost map[Source]int
+
+	// links are what the sources linked, and graph lays them over Records, built when it is first asked for.
+	links []*linkSet
+	graph *graph
 }
 
 type subscriber struct {
@@ -81,6 +85,16 @@ type Registry struct {
 	snoozes   map[identity]snooze
 	// gone counts the removals of connections and of plugins, for [Registry.Seen].
 	gone map[removal]uint64
+	// links are what each source linked. linked holds them in the order of their sources, and heading, by each
+	// record that others are under, the links to those. orphaned are the ends of the links that no source says any more.
+	// graph is the latest snapshot's.
+	links    map[Source]*linkSet
+	linked   []*linkSet
+	heading  map[identity][]*heldLink
+	orphaned map[identity]bool
+	// unkept are the records whose kept links go before the list is shown next.
+	unkept map[identity]bool
+	graph  *graph
 	// cooling and flaps are the records that time alone changes: those that leave, and those whose flapping ends.
 	cooling map[identity]time.Time
 	flaps   map[identity]time.Time
@@ -115,6 +129,7 @@ func New(db Database) *Registry {
 		db: db, room: maxRecords, kept: maxSnoozes, past: maxResolved, sources: map[Source]map[string]*item{}, history: map[identity][]time.Time{}, lost: map[Source]int{},
 		snoozes: map[identity]snooze{}, gone: map[removal]uint64{}, cooling: map[identity]time.Time{}, flaps: map[identity]time.Time{},
 		moved: map[identity]bool{}, resolved: map[identity]*Resolved{}, watches: map[Connection]*watch{}, held: map[identity]*item{}, reopened: map[identity]bool{}, seed: maphash.MakeSeed(),
+		links: map[Source]*linkSet{}, heading: map[identity][]*heldLink{}, orphaned: map[identity]bool{}, unkept: map[identity]bool{},
 		// As the window orders names: numbers by value, and neither case nor accents count.
 		collator: collate.New(language.Und, collate.Numeric, collate.Loose),
 	}
@@ -177,6 +192,11 @@ func (r *Registry) Wake() {
 func (r *Registry) settle(now time.Time) bool {
 	for id, until := range r.cooling {
 		if !until.After(now) {
+			r.hurry(id, now)
+		}
+	}
+	for id, until := range r.cooling {
+		if !until.After(now) {
 			r.resolve(id, now)
 			r.remove(id)
 		}
@@ -236,6 +256,7 @@ func (r *Registry) standing(id identity, it *item, now time.Time) time.Duration 
 
 // show presents what moved, and ends a revision where something that is shown differs. mu is held.
 func (r *Registry) show(now time.Time, changed bool) {
+	r.dropUnkept()
 	for id := range r.moved {
 		delete(r.moved, id)
 		it := r.sources[id.source][id.key]
@@ -248,6 +269,12 @@ func (r *Registry) show(now time.Time, changed bool) {
 		}
 		clears := r.history[id]
 		next := present(it, clears, held, now)
+		if was := it.shown; was != nil {
+			next.freed = was.freed
+			if putAway(was) && !putAway(&next) {
+				next.freed = r.revision + 1
+			}
+		}
 		if next.Flapping {
 			r.flaps[id] = clears[len(clears)-flapCycles].Add(flapWindow)
 		} else {
@@ -263,7 +290,7 @@ func (r *Registry) show(now time.Time, changed bool) {
 	if r.changed || changed {
 		r.changed = false
 		r.revision++
-		r.sorted = nil
+		r.sorted, r.graph = nil, nil
 	}
 	r.arm(r.nextDue())
 }
@@ -392,13 +419,22 @@ func (r *Registry) publish(source Source, records []Record, gone []string, now t
 		record.Source = source
 		ended = r.upsert(held, record, &records[i], now) || ended
 	}
+	// The ones that problems are under leave last: whether any is left is known by then.
+	var heads []identity
 	for _, key := range gone {
-		delete(r.held, identity{source, key})
-		if it, ok := held[key]; ok && it.published != r.published {
-			r.remove(identity{source, key})
-			delete(r.history, identity{source, key})
+		id := identity{source, key}
+		delete(r.held, id)
+		it, ok := held[key]
+		switch {
+		case !ok || it.published == r.published || it.deleted:
+		case len(r.heading[id]) > 0 && it.shown != nil && it.coolUntil.IsZero():
+			heads = append(heads, id)
+		default:
+			r.remove(id)
+			delete(r.history, id)
 		}
 	}
+	r.leave(heads, held, now)
 	for key, it := range held {
 		if it.published != r.published && it.coolUntil.IsZero() {
 			r.clear(identity{source, key}, it, now)
@@ -443,13 +479,15 @@ func (r *Registry) upsert(held map[string]*item, record Record, said *Record, no
 		if r.resolved[id] != nil {
 			r.reopened[id] = true
 		}
-		it = &item{first: now} //nolint:exhaustruct // The rest is set below.
+		it = &item{first: now, born: r.revision + 1} //nolint:exhaustruct // The rest is set below.
 		held[record.Key] = it
 		r.count++
 		opens = 1
 		it.openedAt, it.seenAt = now, now
 	case !it.coolUntil.IsZero():
-		it.coolUntil, it.proof, it.blind = time.Time{}, presumed, false
+		it.coolUntil, it.proof, it.blind, it.deleted = time.Time{}, presumed, false, false
+		// What was held only while it cooled down is for its source to say again.
+		r.unkeep(id)
 		it.stood, it.stoodFor, it.titledAt = nil, 0, now
 		delete(r.cooling, id)
 		opens = 1
@@ -472,6 +510,7 @@ func (r *Registry) upsert(held map[string]*item, record Record, said *Record, no
 		it.first = record.FirstSeen
 	}
 	record = kept(record)
+	record.born = it.born
 	record.Group = groupOf(&record)
 	var owner []byte
 	if record.Group != "" {
@@ -540,6 +579,7 @@ func (r *Registry) remove(id identity) {
 	if len(held) == 0 {
 		delete(r.sources, id.source)
 	}
+	r.unkeep(id)
 }
 
 // owner is who the room of the list is shared among: a plugin, over all its sources, or else a producer of the host. A
@@ -645,15 +685,23 @@ func (r *Registry) Snapshot() Snapshot {
 			r.sorted[i] = it.shown
 		}
 	}
-	return Snapshot{Revision: r.revision, Records: r.sorted, Lost: maps.Clone(r.lost)}
+	if r.graph == nil && len(r.linked) > 0 {
+		r.graph = &graph{records: r.sorted, links: r.linked} //nolint:exhaustruct // Built when first asked for.
+	}
+	return Snapshot{Revision: r.revision, Records: r.sorted, Lost: maps.Clone(r.lost), links: r.linked, graph: r.graph}
 }
 
 // ForSubject are the records of one resource on one connection of plugin, in the order of the list.
 func (r *Registry) ForSubject(plugin, connection, addressKey string) []*Record {
+	return r.Snapshot().ForSubject(plugin, connection, addressKey)
+}
+
+// ForSubject are the records of one resource on one connection of plugin, in the order of the list.
+func (s Snapshot) ForSubject(plugin, connection, addressKey string) []*Record {
 	var out []*Record
-	for _, record := range r.Snapshot().Records {
-		s := &record.Subject
-		if s.Kind == SubjectResource && s.Plugin == plugin && s.Connection == connection && s.AddressKey == addressKey {
+	for _, record := range s.Records {
+		of := &record.Subject
+		if of.Kind == SubjectResource && of.Plugin == plugin && of.Connection == connection && of.AddressKey == addressKey {
 			out = append(out, record)
 		}
 	}

@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
@@ -287,14 +288,22 @@ func applyAnswer(applied fix.Applied, err error) (*ApplyAnswer, error) {
 	return &ApplyAnswer{Record: applied.Record, Fresh: nil}, nil
 }
 
+// blockedSentence names what blocked a fix. A rollback has no preview beside it that would show it.
+func blockedSentence(blockers []string) string {
+	if said, safe := apperror.PublicText(strings.Join(blockers, " "), sdkaction.MaxPreviewTextBytes); safe {
+		return "Nothing was asked. The preview found: " + said
+	}
+	return "The preview found blockers, so nothing was asked."
+}
+
 // fixError is an error of a fix as a window is told it: its code, and a sentence of this service. What the hub and the
 // plugin said is in the activity record.
 func fixError(err error) *apperror.AppError {
-	switch {
-	case actions.QuestionExpired(err):
+	if actions.QuestionExpired(err) {
 		return refusal(apperror.CodeDeclined, activity.QuestionExpired)
-	case actions.FixBlocked(err):
-		return refusal("CONFLICT", "The preview found blockers, so nothing was asked. Preview the fix to read them.")
+	}
+	if blockers, blocked := actions.FixBlocked(err); blocked {
+		return refusal("CONFLICT", blockedSentence(blockers))
 	}
 	code := resourcev2.ErrorCode(err)
 	var app *apperror.AppError

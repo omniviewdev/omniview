@@ -703,3 +703,45 @@ func TestAWriteWithNoAnswerIsNeverToldAsNotCleared(t *testing.T) {
 		assert.Equal(t, access.Note{Text: arrives, Source: access.NoteFromHost}, said[0])
 	})
 }
+
+// The note ends once a newer run of the finding shows that the write with no answer can no longer land.
+func TestTheNoteOfAnUnansweredWriteEndsWithANewerRunThatMovedTheObject(t *testing.T) {
+	for name, tc := range map[string]struct {
+		ended                    sdkaction.EventType
+		byRevision, clears, says bool
+	}{
+		"a newer fix cleared":                  {sdkaction.EventComplete, false, true, false},
+		"the revision refused the newer write": {sdkaction.EventError, true, false, false},
+		"the newer write was refused":          {sdkaction.EventError, false, false, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				v := running(t)
+				v.end(sdkaction.EventUnknown)
+				deadline()
+				apply := func(record string) actions.FixRun {
+					v.set(func(r *rig) { r.record = record })
+					answer, err := v.c.Offers(window(t), finding)
+					require.NoError(t, err)
+					_, err = v.c.ApplyFix(window(t), finding, "resume", answer.Offers[0].Hash)
+					require.NoError(t, err)
+					return v.runs[len(v.runs)-1]
+				}
+
+				require.NoError(t, apply("record-2").Fence(t.Context()))
+				if tc.clears {
+					v.set(clearedOnAChangedObject)
+				}
+				newer := ended(tc.ended)
+				newer.Event.RevisionRefused = tc.byRevision
+				v.observer(newer)
+				deadline()
+				v.set(func(r *rig) { r.judged.State, r.judged.Version = checks.JudgeFires, 5 })
+
+				notes := apply("record-3").Notes(t.Context(), nil)
+
+				assert.Equal(t, tc.says, len(notes) != 0, "%v", notes)
+			})
+		})
+	}
+}
