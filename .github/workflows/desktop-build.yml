@@ -63,8 +63,10 @@ env:
 
 jobs:
   # Signs the credential that this build shows when it registers for telemetry (build/credential). A job of its own, so that
-  # the signing key is never on a machine that runs install scripts.
+  # the signing key is never on a machine that runs install scripts. The key is in the environment, which admits only
+  # approved release refs.
   build-credential:
+    environment: desktop-history
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -80,6 +82,7 @@ jobs:
         id: sign
         env:
           INGEST_BUILD_CREDENTIAL_KEY: ${{ secrets.INGEST_BUILD_CREDENTIAL_KEY }}
+          INGEST_BUILD_CREDENTIAL_PUBLIC_KEY: ${{ vars.INGEST_BUILD_CREDENTIAL_PUBLIC_KEY }}
           BUILD_ID: ${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           credential=$(node build/credential/sign.mjs)
