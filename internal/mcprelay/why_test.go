@@ -146,7 +146,7 @@ func TestARuleOfAGoneConnectionIsListedAndRemovedOnTheQuestion(t *testing.T) {
 	require.True(t, gone.Gone)
 	require.Equal(t, actions.AccessBlocked, gone.Access)
 	require.False(t, r.view(t, "beta").Gone)
-	require.Error(t, r.service.RemoveConnectionRule(r.settingsCtx, "widgets", "beta"), "a listed connection's")
+	require.Error(t, r.service.RemoveConnectionRule(r.settingsCtx, Scope{PluginID: "widgets", ConnectionID: "beta"}), "a listed connection's")
 
 	// Nothing is listed: the list may only have failed, and no rule is called gone by it.
 	r.list(t)
@@ -157,23 +157,23 @@ func TestARuleOfAGoneConnectionIsListedAndRemovedOnTheQuestion(t *testing.T) {
 	}
 
 	r.claim(t, "one<alpha", "beta")
-	require.Error(t, r.service.RemoveConnectionRule(r.settingsCtx, "widgets", "alpha"), "a claimed id")
+	require.Error(t, r.service.RemoveConnectionRule(r.settingsCtx, Scope{PluginID: "widgets", ConnectionID: "alpha"}), "a claimed id")
 	r.hub.claiming = nil // Listed again by a plugin that states no former ids, so the rule restricts its connections.
 	r.list(t, "beta")
 
 	asked = nil
 	allow.Store(false)
-	require.Error(t, r.service.RemoveConnectionRule(r.settingsCtx, "widgets", "alpha"))
+	require.Error(t, r.service.RemoveConnectionRule(r.settingsCtx, Scope{PluginID: "widgets", ConnectionID: "alpha"}))
 	require.Len(t, asked, 1)
 	require.Equal(t, "relay.settings.connection-rule-remove", asked[0].MCPName)
 	require.False(t, graphReadable(r.relay, "widgets", "beta"), "denied keeps the rule")
 
 	allow.Store(true)
-	require.NoError(t, r.service.RemoveConnectionRule(r.settingsCtx, "widgets", "alpha"))
+	require.NoError(t, r.service.RemoveConnectionRule(r.settingsCtx, Scope{PluginID: "widgets", ConnectionID: "alpha"}))
 	require.NotContains(t, store.saved(t), "alpha")
 	require.False(t, graphReadable(r.relay, "widgets", "beta"), "the block written under the claimer's id is a rule of its own")
 	require.True(t, r.view(t, "one").Gone)
-	require.NoError(t, r.service.RemoveConnectionRule(r.settingsCtx, "widgets", "one"))
+	require.NoError(t, r.service.RemoveConnectionRule(r.settingsCtx, Scope{PluginID: "widgets", ConnectionID: "one"}))
 	require.True(t, graphReadable(r.relay, "widgets", "beta"))
 }
 
@@ -346,7 +346,7 @@ func TestTheQuestionToRemoveARuleSaysWhatItTakesAway(t *testing.T) {
 
 	asked = nil
 	deny.Store(true)
-	require.Error(t, r.service.RemoveConnectionRule(r.settingsCtx, "widgets", "alpha"))
+	require.Error(t, r.service.RemoveConnectionRule(r.settingsCtx, Scope{PluginID: "widgets", ConnectionID: "alpha"}))
 	require.Len(t, asked, 1)
 	require.Contains(t, asked[0].Message, "Removes the saved rule of a connection that is no longer listed. Agents may then do more, and connections that this rule restricted may be open to them again. "+
 		"If the connection comes back, it has no saved rule: one on a disk that is not mounted looks gone too.")
@@ -366,7 +366,7 @@ func TestARemovedBlockLeavesTheAllowancesOverIt(t *testing.T) {
 	require.Equal(t, []string{"alpha"}, store.saved(t)["one"].AllowedOver)
 	r.claim(t, "one")
 
-	require.NoError(t, r.service.RemoveConnectionRule(r.settingsCtx, "widgets", "alpha"))
+	require.NoError(t, r.service.RemoveConnectionRule(r.settingsCtx, Scope{PluginID: "widgets", ConnectionID: "alpha"}))
 	require.Empty(t, store.saved(t)["one"].AllowedOver)
 }
 
@@ -384,7 +384,7 @@ func TestARuleWhoseConnectionReturnsDuringTheQuestionIsKept(t *testing.T) {
 	r.access(t, "widgets", "", "alpha", actions.AccessBlocked)
 	r.list(t, "beta")
 	during.Store(true)
-	require.Error(t, r.service.RemoveConnectionRule(r.settingsCtx, "widgets", "alpha"))
+	require.Error(t, r.service.RemoveConnectionRule(r.settingsCtx, Scope{PluginID: "widgets", ConnectionID: "alpha"}))
 	require.Equal(t, actions.AccessBlocked, store.saved(t)["alpha"].Access)
 }
 

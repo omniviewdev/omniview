@@ -538,6 +538,7 @@ export type ChooserPanelProps = {
     readonly layout?: DataTableLayout | undefined;
     readonly onLayoutChange: (next: DataTableLayout) => void;
     readonly available?: (() => readonly ColumnChooserColumn[]) | undefined;
+    readonly missing?: ((id: string) => string | undefined) | undefined;
     readonly disabledReason?: string | undefined;
     readonly chosen?: {
         readonly heading: string;
@@ -759,6 +760,7 @@ export type ColumnChooserProps = {
     readonly layout?: DataTableLayout | undefined;
     readonly onLayoutChange: (next: DataTableLayout) => void;
     readonly available?: (() => readonly ColumnChooserColumn[]) | undefined;
+    readonly missing?: ((id: string) => string | undefined) | undefined;
     readonly disabledReason?: string | undefined;
     readonly iconOnly?: boolean | undefined;
     readonly below?: ReactNode;

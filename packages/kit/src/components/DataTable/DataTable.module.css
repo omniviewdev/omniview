@@ -258,7 +258,7 @@
     text-align: inherit;
   }
 
-  .sort svg {
+  .sort > svg {
     color: var(--ov-icon);
   }
 

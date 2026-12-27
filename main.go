@@ -1279,7 +1279,7 @@ func main() {
 		Registry: problemList, Windows: authenticatedWindows, Host: checkHost,
 		Checks: func() ([]problemsdesktop.Read, bool) {
 			// Asked first: what waits for a rebuild of the list is not in it yet.
-			checking := checkProblems.Behind()
+			checking := checkProblems.Behind("", "")
 			reads := checkHost.Reads()
 			read := make([]problemsdesktop.Read, len(reads))
 			for i, one := range reads {
@@ -1290,6 +1290,7 @@ func main() {
 		},
 		// The list's rebuild follows every change of what the checks of a connection hold, one that adds no row among them.
 		FollowChecks: checkProblems.Follow,
+		Behind:       checkProblems.Behind,
 		Emit:         func(topic, payload string) { app.Event.Emit(topic, payload) },
 	})
 	if problemServiceErr != nil {
@@ -1740,6 +1741,7 @@ func main() {
 		Notifier:            mcprelay.NewWailsNotifier(),
 		ContextWants:        pageEvents.SetSharing,
 		Resources:           []mcprelay.ResourceProvider{mcprelay.NewContextResources(pageView)},
+		Installed:           pluginManager.Installed,
 		RefusedPluginIDs:    pluginManager.RefusedPluginIDs,
 		QuarantineSettled:   pluginManager.SettleRefusedIDs,
 		// A plugin's name as a person reads it, from the manager's records alone (GetPlugin also reads the disk).
@@ -1750,6 +1752,8 @@ func main() {
 			return ""
 		},
 	})
+	// What a person let agents do with a plugin ends with its uninstall: one installed under its id again starts at the default.
+	pluginManager.AddUninstallObserver(mcpRelay)
 
 	// The opener refuses an address of the host's own servers: the application server (server build), the diagnostics endpoint, the Vite servers and the listeners that register themselves (the MCP relay, the trace receivers, the control server).
 	appService.setOwnServers(func() []string {

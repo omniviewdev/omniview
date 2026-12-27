@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 56,
+      "revision": 57,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:50916c1e2cc32eb1a79ee18609fe7e89064cb879868937e9b9ec297bf06f4153",
+      "digest": "sha256:335f8e3285b2838ce56815407c8f00af39c4ceaae7474bd70c40877c228e7a76",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -175,6 +175,18 @@
         {
           "key": "export:ConnectionAutoConnectTrigger",
           "since": 0
+        },
+        {
+          "key": "export:ConnectionFindingV1",
+          "since": 57
+        },
+        {
+          "key": "export:ConnectionFindingsOfV1",
+          "since": 57
+        },
+        {
+          "key": "export:ConnectionFindingsV1",
+          "since": 57
         },
         {
           "key": "export:ConnectionLifecycle",
@@ -881,6 +893,10 @@
           "since": 0
         },
         {
+          "key": "export:NotCheckedV1",
+          "since": 57
+        },
+        {
           "key": "export:ObjectBinding",
           "since": 0
         },
@@ -1579,6 +1595,10 @@
         {
           "key": "export:useBinding",
           "since": 0
+        },
+        {
+          "key": "export:useConnectionFindings",
+          "since": 57
         },
         {
           "key": "export:useConnectionMetadata",
@@ -2530,13 +2550,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 58,
+      "revision": 59,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:01f1a4e95d3fe651f321c0a011e8f8e2546c2f78ae6b4f7af872d1ae8cfbd837",
+      "digest": "sha256:777cfaef5fd599f5766c3dc909207b62985556ef991e9645aa18edbd461666f3",
       "items": [
         {
           "key": "export:AccessChip",
