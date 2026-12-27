@@ -5,7 +5,7 @@ import type { AppError } from '../../errors/types';
 import type { ProjectedValue } from './query-lease';
 import type { HostRecordVisuals } from '../../visuals/types';
 import type { DataState } from '../../viewdata/state';
-import type { CountsAnswer } from '../../viewdata/binding';
+import type { CountsAnswer, ProblemsAnswer } from '../../viewdata/binding';
 import type { SchemaAnswer } from './schema';
 import type { PlainBody } from './value';
 
@@ -27,6 +27,8 @@ export interface HostRecord {
   record: PlainRecord;
   /** The RFC 6901 pointers of the values of the body that the host left out because they may be secret, for a reader whose projection asked (`conceal`). */
   covered?: readonly string[];
+  /** Of a row another plugin lent a view: where a link of the view goes to open it (`<Link to={row.target}>`, `<ResourceRef target={row.target}>`). It names no connection. */
+  target?: { readonly linked: string };
   /** The route the record was read through. A view tells it once, and the store gives it to each record it holds. */
   route: AccessRoute;
   /** The record's non-default visuals, resolved by the host. The runtime hands them to the window's store; read them with `useVisual` or the kit's `ResourceGlyph`. */
@@ -124,7 +126,7 @@ export interface ViewDataEvent {
   viewGeneration: string;
   sequence: string;
   /** A `snapshot` that carries a status holds rows of a source that is still read: some of the list, until the `snapshotEnd` of the same generation. */
-  kind: 'snapshot' | 'snapshotEnd' | 'changes' | 'status' | 'reset' | 'schema' | 'counts' | 'answer' | 'delta';
+  kind: 'snapshot' | 'snapshotEnd' | 'changes' | 'status' | 'reset' | 'schema' | 'counts' | 'problems' | 'answer' | 'delta';
   records?: ViewDataRecord[];
   upserts?: ViewDataRecord[];
   /** The route and the target label that every record of the view shares, told once with the event that ends a snapshot. */
@@ -141,6 +143,8 @@ export interface ViewDataEvent {
   schema?: SchemaAnswer;
   /** The answer of a `counts` binding, told whole with an event of the kind `counts` that has one. */
   counts?: CountsAnswer;
+  /** The answer of a `problems` binding, told whole with an event of the kind `problems` that has one. */
+  problems?: ProblemsAnswer;
   /** The answer of a `read` binding: the output of its action, told with a snapshot and with each later answer that differs from the one before. */
   read?: { value: Value };
   /** What the graph arm tells: the answer of the read in full (`answer`), or one delta of the watch of a feed (`delta`), as the hub writes it. */

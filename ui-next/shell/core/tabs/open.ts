@@ -1,8 +1,8 @@
 import { lenientJson } from './json';
-import { normaliseRoute, routeSays, sameRoute } from './route';
-import { pushed, replaced, resolveDestination, type Context, type Moved, type Resolved } from './resolve';
-import { activeTab, applyKeepAlive, changeTab, flagsOf, freshId, makeTab, patch, pinnedCount, refuse, show, staleOrigin, unchanged, withTab, type Step } from './state';
-import type { Json, NavigateOptions, OpenChange, OpenHow, OpenOptions, OpenResult, Reveal, RouteInput, Scope, Tab, TabDestination, TabId, TabResult, TabRoute, TabsState } from './types';
+import { normaliseExtensionView, normaliseRoute, routeSays, sameMount, sameRoute, sameView } from './route';
+import { losesDraft, movedFlags, pushed, replaced, resolveDestination, type Context, type Moved, type Resolved } from './resolve';
+import { activeTab, applyKeepAlive, changeTab, freshId, makeTab, patch, pinnedCount, refuse, show, staleOrigin, stayed, unchanged, withTab, type Step } from './state';
+import type { ExtensionViewRoute, Json, NavigateOptions, OpenChange, OpenHow, OpenOptions, OpenResult, Reveal, RouteInput, Scope, Tab, TabDestination, TabId, TabResult, TabRoute, TabsState } from './types';
 
 // The open model (ch16 S26, S28, S63 to S65): where a destination lands. Smart open goes where the page already is, else stays in the plugin it is in, else opens a tab.
 
@@ -65,15 +65,17 @@ const done = (state: TabsState, id: TabId, change: OpenChange, focused: boolean)
  * The tab moved to the route of `plan`, and no preview. A push is a new entry in its history: the entry it leaves keeps what its page kept, and the page starts clean, but for a place the tab has been
  * at, which opens as it was left (`pushed`). A replace puts the route in the current entry (a change of scope): the page is another one, and starts clean (H7).
  */
-function moveTab(state: TabsState, plan: Plan, tab: Tab, mode: 'push' | 'replace'): TabsState {
+function moveTab(state: TabsState, plan: Plan, tab: Tab, mode: 'push' | 'replace', byPage = false): TabsState {
   const { route, face, key } = plan.resolved;
-  const arrived: Moved = mode === 'push' ? pushed(tab.history, route, tab.pageState) : { history: replaced(tab.history, route), pageState: null };
+  const arrived: Moved = mode === 'push' ? pushed(tab.history, route, tab.pageState, byPage) : { history: replaced(tab.history, route, byPage), pageState: null };
+  // What a view said of itself stands while only its parameters change: it is still drawn, and says nothing again of words that did not change.
+  const said = sameMount(tab.location.route, route) ? tab.said : undefined;
   const moved = changeTab(tab, {
     location: Object.freeze({ route, key, generation: tab.location.generation }),
-    face,
+    face: said === undefined ? face : plan.ctx.plugins.look(route, said).face,
     history: arrived.history,
     pageState: arrived.pageState,
-    flags: flagsOf({ ...tab.flags, preview: false, unsaved: false }),
+    flags: movedFlags(plan.ctx, tab, plan.resolved),
     reveal: undefined,
   });
   const next = applyKeepAlive(withTab(state, moved));
@@ -87,7 +89,7 @@ function navigateTab(state: TabsState, plan: Plan, tab: Tab, mode: 'push' | 'rep
     return done(next, tab.id, 'activated', next.active === tab.id);
   }
 
-  if (tab.flags.unsaved && !plan.confirmed) {
+  if (losesDraft(plan.ctx, tab, false) && !plan.confirmed) {
     return { state, result: { status: 'confirm', action: 'navigate', tabs: [tab.id] } };
   }
 
@@ -113,7 +115,7 @@ function openExisting(state: TabsState, plan: Plan, tab: Tab): Step<OpenResult> 
 
   const background = plan.how === 'background';
   const moves = plan.resolved.route.kind === undefined && tab.location.route.kind === undefined && routeSays(plan.resolved.route, tab.location.route);
-  if (moves && tab.flags.unsaved && !plan.confirmed) {
+  if (moves && losesDraft(plan.ctx, tab, false) && !plan.confirmed) {
     return background ? done(state, tab.id, 'activated', false) : { state: show(state, tab.id), result: { status: 'confirm', action: 'navigate', tabs: [tab.id] } };
   }
 
@@ -251,26 +253,40 @@ export function navigate(state: TabsState, ctx: Context, id: TabId, destination:
     return { state: show(state, elsewhere.id), result: { status: 'done', id: elsewhere.id } };
   }
 
-  if (tab.flags.unsaved && options.confirmed !== true) {
+  if (losesDraft(ctx, tab, options.byPage === true) && options.confirmed !== true) {
     return { state, result: { status: 'confirm', action: 'navigate', tabs: [id] } };
   }
 
   const plan: Plan = { ctx, resolved: resolution.resolved, how: 'here', ask: undefined, confirmed: true, after: undefined };
-  return { state: moveTab(state, plan, tab, options.history ?? 'push'), result: { status: 'done', id } };
+  return { state: moveTab(state, plan, tab, options.history ?? 'push', options.byPage), result: { status: 'done', id } };
 }
 
 /**
  * A change inside the page that is part of its route (a sub-tab, a filter): the current entry of the tab's history is replaced and nothing is pushed. The page state, the
- * unsaved flag and the preview are kept: the page is the same page.
+ * unsaved flag and the preview are kept: the page is the same page. Of a mounted view it is its parameters alone that change: another view or another connection is a move (`navigate`).
  */
-export function replace(state: TabsState, ctx: Context, id: TabId, input: RouteInput): Step<TabResult> {
+export function replace(state: TabsState, ctx: Context, id: TabId, input: RouteInput | ExtensionViewRoute): Step<TabResult> {
   const tab = state.tabs[id];
   if (!tab) {
     return refuse(state, 'missing', `There is no tab ${id}.`);
   }
 
-  if (tab.location.route.kind === 'extension-view') {
-    return refuse(state, 'invalid', 'A mounted view does not have page parameters.');
+  const now = tab.location.route;
+  if (now.kind === 'extension-view') {
+    const next = normaliseExtensionView(input);
+    if (!next || !sameView(now, next)) {
+      return refuse(state, 'invalid', 'A mounted view takes other parameters, never another place.');
+    }
+
+    if (sameRoute(now, next)) {
+      return unchanged(state);
+    }
+
+    const same = Object.freeze({ route: next, key: tab.location.key, generation: tab.location.generation });
+    // The view replaced what it shows and nobody moved: what a person started from here (a connection switch, a question about typed text) still holds.
+    stayed(tab.location, same);
+    const changed = changeTab(tab, { location: same, history: replaced(tab.history, next, true) });
+    return { state: withTab(state, changed), result: { status: 'done', id } };
   }
 
   const asked = normaliseRoute(input);
@@ -289,7 +305,7 @@ export function replace(state: TabsState, ctx: Context, id: TabId, input: RouteI
     return refuse(state, 'singleton', `Only one ${face.title} tab can exist`);
   }
 
-  const moved = changeTab(tab, { location: Object.freeze({ route, key, generation: tab.location.generation }), face, history: replaced(tab.history, route) });
+  const moved = changeTab(tab, { location: Object.freeze({ route, key, generation: tab.location.generation }), face, history: replaced(tab.history, route, true) });
   return { state: withTab(state, moved), result: { status: 'done', id } };
 }
 

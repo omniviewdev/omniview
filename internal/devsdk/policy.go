@@ -14,7 +14,7 @@ const (
 	// never converted. TestFloorMatchesTheControllerPin fails when the
 	// controller's own pin moves, so raising the floor is always a deliberate edit
 	// of this constant.
-	FloorVersion = "v0.78.0"
+	FloorVersion = "v0.85.0"
 
 	// minimumFloor is the lowest value FloorVersion may ever take: the first
 	// release with reviewed state-root isolation behavior. A drifting pin can
@@ -380,6 +380,51 @@ var reviewedReleases = []Published{
 	{
 		Module: Module, Version: "v0.78.0",
 		ModuleSum: "h1:58S30pL0yfmFxZvyUdZ8zOIL34HuCIDme/C28YR8h9k=",
+		GoModSum:  "h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=",
+	},
+	{
+		Module: Module, Version: "v0.79.0",
+		ModuleSum: "h1:UU/kJKwGwzUDoazjt6a43i6uanb79fd1V//girQomDw=",
+		GoModSum:  "h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=",
+	},
+	{
+		Module: Module, Version: "v0.80.0",
+		ModuleSum: "h1:bjmLQgRnfUIeACimp9RrM67SSfp8FcfEPNV2+Ge78Ds=",
+		GoModSum:  "h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=",
+	},
+	{
+		Module: Module, Version: "v0.80.1",
+		ModuleSum: "h1:m893TmFIaewDcRPSsHSV4gC0SIJ+51z49ApJPfkHDjY=",
+		GoModSum:  "h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=",
+	},
+	{
+		Module: Module, Version: "v0.81.0",
+		ModuleSum: "h1:3myZNCiGAb9QwprECMYrXslq6ujP1GN6eNNFW6zp+qQ=",
+		GoModSum:  "h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=",
+	},
+	{
+		Module: Module, Version: "v0.81.1",
+		ModuleSum: "h1:VgjkXk004iKcdLQhR9gMXP1ZGN5mrhGLWB9YZQz53c0=",
+		GoModSum:  "h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=",
+	},
+	{
+		Module: Module, Version: "v0.82.0",
+		ModuleSum: "h1:Fq4SXnoj8WZMF10iNJUclMb3iVzRNL5RW/xO7a6aJVM=",
+		GoModSum:  "h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=",
+	},
+	{
+		Module: Module, Version: "v0.83.0",
+		ModuleSum: "h1:9ikIal++OdR/Z5Ozmkhx9FXLBuVFq5oRJ8yo0g3pnu0=",
+		GoModSum:  "h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=",
+	},
+	{
+		Module: Module, Version: "v0.84.0",
+		ModuleSum: "h1:FbgjKzWDOFpPyBBq/Qw1ZJMR3Nr9Oj3LErj4E4Oj7d4=",
+		GoModSum:  "h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=",
+	},
+	{
+		Module: Module, Version: "v0.85.0",
+		ModuleSum: "h1:9iYPLyL4/Lk+MNVNpdnwFpAD9QVqOnd8UmzUh6z/Jpw=",
 		GoModSum:  "h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=",
 	},
 }

@@ -3,6 +3,8 @@ package plugin
 import (
 	"context"
 	"errors"
+	"runtime"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -24,11 +26,23 @@ import (
 // records are erased or owed at that start, and a plugin installed under the ID afterwards is served nothing of them.
 
 // killOn is an emitter that ends the process, as a crash does, when it is given the event: the panic unwinds the stack, so that
-// nothing after the event runs.
-type killOn struct{ event string }
+// nothing after the event runs. What the dead host still had running, such as the watch over a plugin's process, ends at its next event.
+type killOn struct {
+	event string
+	dead  atomic.Bool
+}
 
-func (k killOn) Emit(event string, _ ...any) {
-	if event == k.event {
+func newKillOn(event string) *killOn {
+	k := new(killOn)
+	k.event = event
+	return k
+}
+
+func (k *killOn) Emit(event string, _ ...any) {
+	if k.dead.Load() {
+		runtime.Goexit()
+	}
+	if event == k.event && k.dead.CompareAndSwap(false, true) {
 		panic(processKilled{})
 	}
 }
@@ -149,8 +163,8 @@ func TestAHostThatDiesDuringAFirstInstallationHasItsPluginsRecordsErasedByTheNex
 		// erased says that the erase was made before the host died.
 		erased bool
 	}{
-		{"after the plugin loaded, before the commit", nil, func(h *rollbackHost) { h.pm.emitter = killOn{EventStateChange} }, false},
-		{"after the candidate was unloaded, before the erase", refused, func(h *rollbackHost) { h.pm.emitter = killOn{EventUnloaded} }, false},
+		{"after the plugin loaded, before the commit", nil, func(h *rollbackHost) { h.pm.emitter = newKillOn(EventStateChange) }, false},
+		{"after the candidate was unloaded, before the erase", refused, func(h *rollbackHost) { h.pm.emitter = newKillOn(EventUnloaded) }, false},
 		{"inside the store's erase, before it", refused, func(h *rollbackHost) {
 			h.holding().hookErase(func(string, func() error) error { panic(processKilled{}) })
 		}, false},
@@ -208,7 +222,7 @@ func TestAHostThatDiesWhileARealPluginLoadsHasItsRecordsErasedByTheNextStart(t *
 	h := newRollbackHost(t)
 	pids := h.useChild()
 	archive := h.archive("1.0.0")
-	h.pm.emitter = killOn{EventStateChange}
+	h.pm.emitter = newKillOn(EventStateChange)
 	stage := h.holdLoad("start", nil)
 
 	killed := h.installingUntilKilled(archive)
@@ -297,7 +311,7 @@ func TestTheStartKeepsTheRecordsOfAPluginWhoseInstallationMayHaveCommitted(t *te
 			h := newRollbackHost(t)
 			h.useFake()
 			archive := h.archive("1.0.0")
-			h.pm.emitter = killOn{EventStateChange}
+			h.pm.emitter = newKillOn(EventStateChange)
 			stage := h.holdLoad("start", nil)
 			killed := h.installingUntilKilled(archive)
 			receive(t, stage.entered, "the plugin is loading, with its bind in place")
@@ -335,7 +349,7 @@ func TestTheStartKeepsTheRecordsOfAPluginWhoseUpdateTheHostDiedIn(t *testing.T) 
 			killed := h.installingUntilKilled(h.archive("1.1.0"))
 			receive(t, stage.entered, "the candidate is loading")
 			// The host dies once the candidate is running, and not as it stops the original, which tells the window its state changed.
-			h.pm.emitter = killOn{EventStateChange}
+			h.pm.emitter = newKillOn(EventStateChange)
 			stage.let()
 			require.True(t, receive(t, killed, "the update"), "the host must have died after the candidate loaded")
 			marker, err := h.pm.readArchiveRecovery(credentialPluginID)
@@ -363,7 +377,7 @@ func TestTheStartOwesWhatItCannotEraseForAnInstallationTheHostDiedIn(t *testing.
 	h := newRollbackHost(t)
 	h.useFake()
 	archive := h.archive("1.0.0")
-	h.pm.emitter = killOn{EventStateChange}
+	h.pm.emitter = newKillOn(EventStateChange)
 	stage := h.holdLoad("start", nil)
 	killed := h.installingUntilKilled(archive)
 	receive(t, stage.entered, "the plugin is loading, with its bind in place")
@@ -386,7 +400,7 @@ func TestTheStartSaysWhatItCanNeitherEraseNorOweForAnInstallationTheHostDiedIn(t
 	h := newRollbackHost(t)
 	h.useFake()
 	archive := h.archive("1.0.0")
-	h.pm.emitter = killOn{EventStateChange}
+	h.pm.emitter = newKillOn(EventStateChange)
 	stage := h.holdLoad("start", nil)
 	killed := h.installingUntilKilled(archive)
 	receive(t, stage.entered, "the plugin is loading, with its bind in place")

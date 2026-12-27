@@ -44,6 +44,8 @@ type oneObject struct {
 	listed, reached atomic.Value
 	// unread has its plugin answer no catalog.
 	unread atomic.Bool
+	// beside has it list a second connection.
+	beside atomic.Bool
 	// listFails has it answer no list of its connections.
 	listFails atomic.Bool
 	// unsaid has it give no revision any more.
@@ -51,6 +53,9 @@ type oneObject struct {
 	writes []resourcev2.MutationRequest
 	// before is called when a write arrives, which the object refuses when it is no longer at the revision that was named.
 	before func()
+	// asked counts the starts, and login is the code that each fails with, where it is set.
+	asked atomic.Int32
+	login atomic.Value
 }
 
 func (o *oneObject) set(uid, revision string, body map[string]resourcev2.Value) {
@@ -104,10 +109,17 @@ func (o *oneObject) LoadConnections(context.Context) ([]sdktypes.Connection, err
 	}
 	listed, _ := o.listed.Load().(sdktypes.Connection)
 	listed.ID, listed.Name = "route-a", "Disconnected cluster"
+	if o.beside.Load() {
+		return []sdktypes.Connection{listed, {ID: "route-b", Name: "Another cluster"}}, nil
+	}
 	return []sdktypes.Connection{listed}, nil
 }
 
 func (o *oneObject) StartConnection(ctx context.Context, id string) (sdktypes.ConnectionStatus, error) {
+	o.asked.Add(1)
+	if code, _ := o.login.Load().(string); code != "" {
+		return sdktypes.ConnectionStatus{}, resourcev2.NewError(code, "")
+	}
 	status, err := o.lazyCatalogProvider.StartConnection(ctx, id)
 	if status.Connection != nil {
 		listed, _ := o.listed.Load().(sdktypes.Connection)
@@ -523,16 +535,50 @@ func TestAYesHoldsWhileTheDefinitionItWasGivenForIsTheSame(t *testing.T) {
 		change(object.generatedNativeSource)
 	}
 	another := func(source *generatedNativeSource) { source.revision, source.typeCount = "two", 2 }
+	// Another connection of the plugin that the person blocked: the one that is asked about must not inherit its block while
+	// the plugin lists nothing.
+	blockedBeside := func(t *testing.T, h *harness, o *oneObject) {
+		o.beside.Store(true)
+		controller, ok := h.relay.connections.(resource.Controller)
+		require.True(t, ok)
+		_, err := controller.LoadConnections(invocation.HostContext(t.Context()), "alpha")
+		require.NoError(t, err)
+		h.relay.resync()
+		require.NoError(t, h.service.SetAgentReach(h.settingsCtx, Scope{PluginID: "alpha", ConnectionID: "route-b"}, ReachNever))
+	}
+	// A login that came to nothing while the question stood: the yes to the change begins no other.
+	noLogin := func(code string) func(*testing.T, *harness, *oneObject) {
+		return func(t *testing.T, h *harness, o *oneObject) {
+			restart(t, h, o)
+			o.login.Store(code)
+			_, err := h.relay.connections.StartConnection(invocation.HostContext(t.Context()), "alpha", "route-a")
+			require.Error(t, err)
+			asked := o.asked.Load()
+			t.Cleanup(func() { require.Equal(t, asked, o.asked.Load(), "no login is begun") })
+		}
+	}
 	for _, tc := range []struct {
 		name      string
+		setup     func(*testing.T, *harness, *oneObject)
 		meanwhile func(*testing.T, *harness, *oneObject)
 		want      consentError
 	}{
+		{name: "its plugin was restarted while another connection is blocked", setup: blockedBeside, meanwhile: restart},
 		{name: "another type was added", meanwhile: func(_ *testing.T, _ *harness, o *oneObject) { catalog(o, another) }},
 		{name: "its plugin was restarted", meanwhile: restart},
 		{name: "its plugin was restarted, and has another type", meanwhile: func(t *testing.T, h *harness, o *oneObject) {
 			catalog(o, another)
 			restart(t, h, o)
+		}},
+		{name: "its plugin was restarted, and its login is refused", want: errConsentUnread, meanwhile: noLogin("UNAUTHORIZED")},
+		{name: "its plugin was restarted, and its login is not finished", want: errConsentUnread, meanwhile: noLogin("CONFLICT")},
+		{name: "its plugin was restarted, and a login is refused as it is needed", want: errConsentUnread, meanwhile: func(t *testing.T, h *harness, o *oneObject) {
+			restart(t, h, o)
+			o.login.Store("UNAUTHORIZED")
+		}},
+		{name: "its plugin was restarted, and a login is not finished as it is needed", want: errConsentUnread, meanwhile: func(t *testing.T, h *harness, o *oneObject) {
+			restart(t, h, o)
+			o.login.Store("CONFLICT")
 		}},
 		{name: "its type is defined anew", want: errConsentChanged, meanwhile: func(_ *testing.T, _ *harness, o *oneObject) {
 			catalog(o, func(source *generatedNativeSource) { source.revision, source.displayName = "two", "Other items" })
@@ -563,6 +609,9 @@ func TestAYesHoldsWhileTheDefinitionItWasGivenForIsTheSame(t *testing.T) {
 			t.Run(operation+", "+tc.name, func(t *testing.T) {
 				h, object, write := newPinnedHarnessOf(t, "sha256:same")
 				object.set("one", "7", nil)
+				if tc.setup != nil {
+					tc.setup(t, h, object)
+				}
 				change := map[string]any{}
 				if operation == "update" {
 					change["input"] = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{}}

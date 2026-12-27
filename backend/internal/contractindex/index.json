@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 57,
+      "revision": 65,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:335f8e3285b2838ce56815407c8f00af39c4ceaae7474bd70c40877c228e7a76",
+      "digest": "sha256:71a303df51b9e4062b64f3bd30e97e4b7b5d6474ac107e979fc7a0859b88ffdd",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -263,6 +263,14 @@
         {
           "key": "export:Dimension",
           "since": 0
+        },
+        {
+          "key": "export:Draft",
+          "since": 64
+        },
+        {
+          "key": "export:DraftOptions",
+          "since": 64
         },
         {
           "key": "export:EditorSchemaDocument",
@@ -705,6 +713,14 @@
           "since": 56
         },
         {
+          "key": "export:LinkedRowV2",
+          "since": 61
+        },
+        {
+          "key": "export:LinkedV2",
+          "since": 61
+        },
+        {
           "key": "export:ListConnectionsOptions",
           "since": 0
         },
@@ -881,6 +897,10 @@
           "since": 0
         },
         {
+          "key": "export:MutedTargetV1",
+          "since": 59
+        },
+        {
           "key": "export:NamedResource",
           "since": 0
         },
@@ -899,6 +919,14 @@
         {
           "key": "export:ObjectBinding",
           "since": 0
+        },
+        {
+          "key": "export:OpenPageOptionsV1",
+          "since": 65
+        },
+        {
+          "key": "export:OpenPageTargetV1",
+          "since": 65
         },
         {
           "key": "export:OpenedResource",
@@ -987,6 +1015,22 @@
         {
           "key": "export:PreparedMetricUnit",
           "since": 0
+        },
+        {
+          "key": "export:ProblemRow",
+          "since": 63
+        },
+        {
+          "key": "export:ProblemSubject",
+          "since": 63
+        },
+        {
+          "key": "export:ProblemsAnswer",
+          "since": 63
+        },
+        {
+          "key": "export:ProblemsBinding",
+          "since": 63
         },
         {
           "key": "export:QueryScope",
@@ -1197,6 +1241,10 @@
           "since": 0
         },
         {
+          "key": "export:SetParamsOptionsV1",
+          "since": 65
+        },
+        {
           "key": "export:SignalCatalog",
           "since": 25
         },
@@ -1369,6 +1417,10 @@
           "since": 0
         },
         {
+          "key": "export:ViewTitle",
+          "since": 65
+        },
+        {
           "key": "export:VisualKey",
           "since": 0
         },
@@ -1497,6 +1549,10 @@
           "since": 0
         },
         {
+          "key": "export:linkedRead",
+          "since": 61
+        },
+        {
           "key": "export:listConnections",
           "since": 0
         },
@@ -1543,6 +1599,10 @@
         {
           "key": "export:projectGraph",
           "since": 4
+        },
+        {
+          "key": "export:readField",
+          "since": 61
         },
         {
           "key": "export:recordedOfVersion",
@@ -1613,6 +1673,10 @@
           "since": 0
         },
         {
+          "key": "export:useDraft",
+          "since": 64
+        },
+        {
           "key": "export:useFindings",
           "since": 39
         },
@@ -1627,6 +1691,10 @@
         {
           "key": "export:useMetricObservation",
           "since": 0
+        },
+        {
+          "key": "export:useOpenPage",
+          "since": 65
         },
         {
           "key": "export:useResolvedResourceTarget",
@@ -1655,6 +1723,18 @@
         {
           "key": "export:useTableSignalDemand",
           "since": 27
+        },
+        {
+          "key": "export:useUnsaved",
+          "since": 63
+        },
+        {
+          "key": "export:useViewParams",
+          "since": 65
+        },
+        {
+          "key": "export:useViewTitle",
+          "since": 65
         },
         {
           "key": "export:useVisual",
@@ -1701,12 +1781,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 21,
+      "revision": 26,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:eaa4015a1d9a621b601d94aeffdb35f507bc030bf8b2bb6d7983af15cdfbde1b",
+      "digest": "sha256:f96be0f52c86ee0e796155a0aead89f79fc97c4a9a148849d7ab693d1b19115d",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",
@@ -2081,6 +2161,10 @@
           "since": 0
         },
         {
+          "key": "export:OverviewContextV1",
+          "since": 25
+        },
+        {
           "key": "export:OverviewPageDefinition",
           "since": 0
         },
@@ -2301,6 +2385,14 @@
           "since": 0
         },
         {
+          "key": "export:StopRunResultV1",
+          "since": 24
+        },
+        {
+          "key": "export:StopRunTargetV1",
+          "since": 24
+        },
+        {
           "key": "export:TerminalMenuOriginV1",
           "since": 0
         },
@@ -2321,13 +2413,13 @@
     {
       "id": "host/ui-extensions@2",
       "native": "@omniviewdev/runtime/ui/extensions/v2",
-      "revision": 11,
+      "revision": 15,
       "kind": [
         "ts",
         "protocol"
       ],
       "direction": "provided",
-      "digest": "sha256:eb8a2fd64d109252d40f9ed45dada10fc59530cb309070a3c92ce0a52a0fcf62",
+      "digest": "sha256:b9dfd434f3a92ef7e5b4700d0ec90e0a60e400b6ffd27dc1cffc27553d24e63f",
       "items": [
         {
           "key": "export:CellWhenV1",
@@ -2414,6 +2506,14 @@
           "since": 0
         },
         {
+          "key": "export:PanelProps",
+          "since": 14
+        },
+        {
+          "key": "export:PanelSizeV1",
+          "since": 13
+        },
+        {
           "key": "export:PointContext",
           "since": 0
         },
@@ -2486,6 +2586,10 @@
           "since": 2
         },
         {
+          "key": "export:TypeFactsV1",
+          "since": 15
+        },
+        {
           "key": "export:ViewGraphV2",
           "since": 1
         },
@@ -2544,19 +2648,23 @@
         {
           "key": "export:types",
           "since": 2
+        },
+        {
+          "key": "negotiated:additions",
+          "since": 12
         }
       ]
     },
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 59,
+      "revision": 70,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:777cfaef5fd599f5766c3dc909207b62985556ef991e9645aa18edbd461666f3",
+      "digest": "sha256:5f9a30836810310d7462d0ed02e540291ecea385fe4a6c0c4d899cb17c4a3533",
       "items": [
         {
           "key": "export:AccessChip",
@@ -2705,6 +2813,30 @@
         {
           "key": "export:CanvasNode",
           "since": 0
+        },
+        {
+          "key": "export:CapacityMap",
+          "since": 61
+        },
+        {
+          "key": "export:CapacityMapGroup",
+          "since": 61
+        },
+        {
+          "key": "export:CapacityMapPart",
+          "since": 61
+        },
+        {
+          "key": "export:CapacityMapProps",
+          "since": 61
+        },
+        {
+          "key": "export:CapacityMapState",
+          "since": 61
+        },
+        {
+          "key": "export:CapacityMapUnit",
+          "since": 61
         },
         {
           "key": "export:CardGrid",
@@ -4739,6 +4871,26 @@
           "since": 7
         },
         {
+          "key": "export:PanelBodiesProps",
+          "since": 60
+        },
+        {
+          "key": "export:PanelBody",
+          "since": 60
+        },
+        {
+          "key": "export:PanelBodyProps",
+          "since": 60
+        },
+        {
+          "key": "export:PanelRead",
+          "since": 60
+        },
+        {
+          "key": "export:PanelReadState",
+          "since": 60
+        },
+        {
           "key": "export:PathTree",
           "since": 0
         },
@@ -5215,6 +5367,14 @@
           "since": 0
         },
         {
+          "key": "export:SectionPart",
+          "since": 64
+        },
+        {
+          "key": "export:SectionPartProps",
+          "since": 64
+        },
+        {
           "key": "export:SegmentedControl",
           "since": 0
         },
@@ -5241,6 +5401,10 @@
         {
           "key": "export:SelectWidth",
           "since": 0
+        },
+        {
+          "key": "export:Selected",
+          "since": 60
         },
         {
           "key": "export:SensitiveValue",
@@ -6031,6 +6195,10 @@
           "since": 0
         },
         {
+          "key": "export:absent",
+          "since": 60
+        },
+        {
           "key": "export:adjacentChange",
           "since": 0
         },
@@ -6053,6 +6221,10 @@
         {
           "key": "export:bucketMinutesFor",
           "since": 0
+        },
+        {
+          "key": "export:cellTip",
+          "since": 67
         },
         {
           "key": "export:changeDensityOf",
@@ -6227,6 +6399,10 @@
           "since": 0
         },
         {
+          "key": "export:notKnown",
+          "since": 60
+        },
+        {
           "key": "export:observedBandsOf",
           "since": 0
         },
@@ -6383,13 +6559,13 @@
     {
       "id": "host/kit-cells@0",
       "native": "@omniviewdev/kit/cells",
-      "revision": 0,
+      "revision": 1,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:e6d56f7d7dfdc035a8ff075d03119906f6b2cfe54b8e6db42ec77c09fe683036",
+      "digest": "sha256:34b858dbc91f894409fccf57320fa777664c67f7324419834c7897e42140d798",
       "items": [
         {
           "key": "export:Aggregate",
@@ -6756,12 +6932,12 @@
     {
       "id": "host/extension-manifest@2",
       "native": "extensions.v2.json",
-      "revision": 4,
+      "revision": 7,
       "kind": [
         "schema"
       ],
       "direction": "produced",
-      "digest": "sha256:0d0be49821dde761ff684f95999a7c1597eeb79c3b5d2eb7143cf91fc977b540",
+      "digest": "sha256:fb07999ad03b5bb4e6578cdda76322a6852dfa03ede2fc2c57ba3ef5f13627f6",
       "items": [
         {
           "key": "key:bindings",
@@ -6828,6 +7004,30 @@
           "since": 1
         },
         {
+          "key": "key:facts",
+          "since": 7
+        },
+        {
+          "key": "key:facts[].fields",
+          "since": 7
+        },
+        {
+          "key": "key:facts[].protocol",
+          "since": 7
+        },
+        {
+          "key": "key:facts[].types",
+          "since": 7
+        },
+        {
+          "key": "key:facts[].types[].provider",
+          "since": 7
+        },
+        {
+          "key": "key:facts[].types[].type",
+          "since": 7
+        },
+        {
           "key": "key:id",
           "since": 0
         },
@@ -6884,6 +7084,30 @@
           "since": 4
         },
         {
+          "key": "key:offers[].facts",
+          "since": 7
+        },
+        {
+          "key": "key:offers[].facts.fields",
+          "since": 7
+        },
+        {
+          "key": "key:offers[].facts.protocol",
+          "since": 7
+        },
+        {
+          "key": "key:offers[].facts.types",
+          "since": 7
+        },
+        {
+          "key": "key:offers[].facts.types[].provider",
+          "since": 7
+        },
+        {
+          "key": "key:offers[].facts.types[].type",
+          "since": 7
+        },
+        {
           "key": "key:offers[].fields",
           "since": 0
         },
@@ -6920,6 +7144,10 @@
           "since": 0
         },
         {
+          "key": "key:offers[].opens",
+          "since": 6
+        },
+        {
           "key": "key:offers[].optional",
           "since": 0
         },
@@ -6946,6 +7174,10 @@
         {
           "key": "key:offers[].schema.value",
           "since": 0
+        },
+        {
+          "key": "key:offers[].size",
+          "since": 6
         },
         {
           "key": "key:offers[].value",
@@ -7033,6 +7265,638 @@
         },
         {
           "key": "key:schemaVersion",
+          "since": 0
+        },
+        {
+          "key": "negotiated:additions",
+          "since": 5
+        }
+      ]
+    },
+    {
+      "id": "host/view-document@1",
+      "native": "omniview.view/v1",
+      "revision": 0,
+      "kind": [
+        "schema"
+      ],
+      "direction": "produced",
+      "digest": "sha256:f4d63c799fdae3e66d0fb00d93acf7b446a581c3c70b284144f2556e603ae57a",
+      "items": [
+        {
+          "key": "key:cell=none",
+          "since": 0
+        },
+        {
+          "key": "key:format",
+          "since": 0
+        },
+        {
+          "key": "key:format=omniview.view/v1",
+          "since": 0
+        },
+        {
+          "key": "key:kind",
+          "since": 0
+        },
+        {
+          "key": "key:kind=detail",
+          "since": 0
+        },
+        {
+          "key": "key:limit.file.bytes=65536",
+          "since": 0
+        },
+        {
+          "key": "key:limit.id.bytes=64",
+          "since": 0
+        },
+        {
+          "key": "key:limit.name.words=3",
+          "since": 0
+        },
+        {
+          "key": "key:limit.path.key-bytes=256",
+          "since": 0
+        },
+        {
+          "key": "key:limit.path.keys=16",
+          "since": 0
+        },
+        {
+          "key": "key:limit.plugin.bytes=262144",
+          "since": 0
+        },
+        {
+          "key": "key:limit.plugin.files=16",
+          "since": 0
+        },
+        {
+          "key": "key:limit.plugin.views-of-a-type=1",
+          "since": 0
+        },
+        {
+          "key": "key:limit.representation.bytes=256",
+          "since": 0
+        },
+        {
+          "key": "key:limit.representations.items=16",
+          "since": 0
+        },
+        {
+          "key": "key:limit.representations[].length=256",
+          "since": 0
+        },
+        {
+          "key": "key:limit.sections.items=16",
+          "since": 0
+        },
+        {
+          "key": "key:limit.sections[facts].rows.items=32",
+          "since": 0
+        },
+        {
+          "key": "key:limit.sections[facts].rows[].label.length=24",
+          "since": 0
+        },
+        {
+          "key": "key:limit.sections[facts].rows[].roles.words=64",
+          "since": 0
+        },
+        {
+          "key": "key:limit.sections[facts].title.length=24",
+          "since": 0
+        },
+        {
+          "key": "key:limit.sections[meters].meters.items=32",
+          "since": 0
+        },
+        {
+          "key": "key:limit.sections[meters].meters[].label.length=24",
+          "since": 0
+        },
+        {
+          "key": "key:limit.sections[meters].title.length=24",
+          "since": 0
+        },
+        {
+          "key": "key:limit.sections[table].columns.items=8",
+          "since": 0
+        },
+        {
+          "key": "key:limit.sections[table].columns[].roles.words=64",
+          "since": 0
+        },
+        {
+          "key": "key:limit.sections[table].columns[].title.length=24",
+          "since": 0
+        },
+        {
+          "key": "key:limit.sections[table].title.length=24",
+          "since": 0
+        },
+        {
+          "key": "key:limit.sections[tags].title.length=24",
+          "since": 0
+        },
+        {
+          "key": "key:limit.status-word.bytes=128",
+          "since": 0
+        },
+        {
+          "key": "key:limit.type.bytes=256",
+          "since": 0
+        },
+        {
+          "key": "key:limit.type.length=256",
+          "since": 0
+        },
+        {
+          "key": "key:path.digit-keys",
+          "since": 0
+        },
+        {
+          "key": "key:path.escape=~0",
+          "since": 0
+        },
+        {
+          "key": "key:path.escape=~1",
+          "since": 0
+        },
+        {
+          "key": "key:path=rfc6901",
+          "since": 0
+        },
+        {
+          "key": "key:provider",
+          "since": 0
+        },
+        {
+          "key": "key:representations",
+          "since": 0
+        },
+        {
+          "key": "key:sections",
+          "since": 0
+        },
+        {
+          "key": "key:sections[conditions].id",
+          "since": 0
+        },
+        {
+          "key": "key:sections[conditions].kind",
+          "since": 0
+        },
+        {
+          "key": "key:sections[conditions].kind=conditions",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].id",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].kind",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].kind=facts",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].rows",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].rows[].cell",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].rows[].cell=age",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].rows[].cell=bool",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].rows[].cell=duration",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].rows[].cell=number",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].rows[].cell=quantity",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].rows[].cell=status",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].rows[].cell=tags",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].rows[].cell=text",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].rows[].cell=time",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].rows[].id",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].rows[].label",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].rows[].roles",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].rows[].roles{}=attention",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].rows[].roles{}=error",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].rows[].roles{}=healthy",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].rows[].roles{}=info",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].rows[].roles{}=progress",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].rows[].roles{}=running",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].rows[].roles{}=stopped",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].rows[].unit",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].rows[].unit=bytes",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].rows[].unit=bytes_per_second",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].rows[].unit=cores",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].rows[].unit=count",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].rows[].unit=count_per_second",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].rows[].unit=none",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].rows[].unit=percent",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].rows[].unit=ratio",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].rows[].unit=seconds",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].rows[].value",
+          "since": 0
+        },
+        {
+          "key": "key:sections[facts].title",
+          "since": 0
+        },
+        {
+          "key": "key:sections[fields].id",
+          "since": 0
+        },
+        {
+          "key": "key:sections[fields].kind",
+          "since": 0
+        },
+        {
+          "key": "key:sections[fields].kind=fields",
+          "since": 0
+        },
+        {
+          "key": "key:sections[identity].id",
+          "since": 0
+        },
+        {
+          "key": "key:sections[identity].kind",
+          "since": 0
+        },
+        {
+          "key": "key:sections[identity].kind=identity",
+          "since": 0
+        },
+        {
+          "key": "key:sections[meters].id",
+          "since": 0
+        },
+        {
+          "key": "key:sections[meters].kind",
+          "since": 0
+        },
+        {
+          "key": "key:sections[meters].kind=meters",
+          "since": 0
+        },
+        {
+          "key": "key:sections[meters].meters",
+          "since": 0
+        },
+        {
+          "key": "key:sections[meters].meters[].id",
+          "since": 0
+        },
+        {
+          "key": "key:sections[meters].meters[].label",
+          "since": 0
+        },
+        {
+          "key": "key:sections[meters].meters[].of",
+          "since": 0
+        },
+        {
+          "key": "key:sections[meters].meters[].unit",
+          "since": 0
+        },
+        {
+          "key": "key:sections[meters].meters[].unit=bytes",
+          "since": 0
+        },
+        {
+          "key": "key:sections[meters].meters[].unit=bytes_per_second",
+          "since": 0
+        },
+        {
+          "key": "key:sections[meters].meters[].unit=cores",
+          "since": 0
+        },
+        {
+          "key": "key:sections[meters].meters[].unit=count",
+          "since": 0
+        },
+        {
+          "key": "key:sections[meters].meters[].unit=count_per_second",
+          "since": 0
+        },
+        {
+          "key": "key:sections[meters].meters[].unit=none",
+          "since": 0
+        },
+        {
+          "key": "key:sections[meters].meters[].unit=percent",
+          "since": 0
+        },
+        {
+          "key": "key:sections[meters].meters[].unit=ratio",
+          "since": 0
+        },
+        {
+          "key": "key:sections[meters].meters[].unit=seconds",
+          "since": 0
+        },
+        {
+          "key": "key:sections[meters].meters[].value",
+          "since": 0
+        },
+        {
+          "key": "key:sections[meters].title",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].columns",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].columns[].cell",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].columns[].cell=age",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].columns[].cell=bool",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].columns[].cell=duration",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].columns[].cell=number",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].columns[].cell=quantity",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].columns[].cell=status",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].columns[].cell=tags",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].columns[].cell=text",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].columns[].cell=time",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].columns[].id",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].columns[].roles",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].columns[].roles{}=attention",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].columns[].roles{}=error",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].columns[].roles{}=healthy",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].columns[].roles{}=info",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].columns[].roles{}=progress",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].columns[].roles{}=running",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].columns[].roles{}=stopped",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].columns[].title",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].columns[].unit",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].columns[].unit=bytes",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].columns[].unit=bytes_per_second",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].columns[].unit=cores",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].columns[].unit=count",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].columns[].unit=count_per_second",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].columns[].unit=none",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].columns[].unit=percent",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].columns[].unit=ratio",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].columns[].unit=seconds",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].columns[].value",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].id",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].items",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].kind",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].kind=table",
+          "since": 0
+        },
+        {
+          "key": "key:sections[table].title",
+          "since": 0
+        },
+        {
+          "key": "key:sections[tags].id",
+          "since": 0
+        },
+        {
+          "key": "key:sections[tags].items",
+          "since": 0
+        },
+        {
+          "key": "key:sections[tags].kind",
+          "since": 0
+        },
+        {
+          "key": "key:sections[tags].kind=tags",
+          "since": 0
+        },
+        {
+          "key": "key:sections[tags].title",
+          "since": 0
+        },
+        {
+          "key": "key:type",
+          "since": 0
+        },
+        {
+          "key": "key:unit-of.duration=seconds",
+          "since": 0
+        },
+        {
+          "key": "key:unit-of.number=optional",
+          "since": 0
+        },
+        {
+          "key": "key:unit-of.quantity=required",
+          "since": 0
+        },
+        {
+          "key": "key:value.amount",
+          "since": 0
+        },
+        {
+          "key": "key:value.bool=text",
+          "since": 0
+        },
+        {
+          "key": "key:value.duration=go",
+          "since": 0
+        },
+        {
+          "key": "key:value.duration=iso8601",
+          "since": 0
+        },
+        {
+          "key": "key:value.time=rfc3339",
           "since": 0
         }
       ]

@@ -34,6 +34,8 @@ export type ExtensionViewRoute = {
   readonly point: string;
   readonly offer: string;
   readonly connection?: string | undefined;
+  /** What the view keeps in its tab's address (`useViewParams`): what a plugin wrote, to be trusted by no one. In the order of the names; absent when there are none. Never a part of which place the location is (`sameView`). */
+  readonly params?: Readonly<Record<string, string>> | undefined;
 };
 
 export type TabRoute = Route | ExtensionViewRoute;
@@ -107,11 +109,18 @@ export type TabContext = {
   readonly resourceKey?: string | undefined;
 };
 
+/** The picture of the plugin that added a view to another's sidebar: its image on the window's own origin, else its brand's mark. */
+export type TabMark = { readonly image?: string | undefined; readonly brand?: string | undefined };
+
 /** What a plugin says about a route (ch16 DM1: the closed set `describe(route)` returns). The host reads nothing else. */
 export type Description = {
   /** The page's own name: `{name} · {Kind}` for an object (TI1), at most three words for a page (S17). */
   readonly title: string;
   readonly icon?: string | undefined;
+  /** The host's word on an extension view (`describeView`), read for no other route: the tab draws it in place of `icon`, which stays its fallback. */
+  readonly mark?: TabMark | undefined;
+  /** The host's word on an extension view as well: whose it is ("From Acme"), where the title does not say it. */
+  readonly note?: string | undefined;
   /** What the page is about, for the glyph of its tab (`VisualSubject`). Absent: the tab draws its `icon`. */
   readonly subject?: VisualSubject | undefined;
   /** Where the page belongs, for the tab's tooltip and its short label (`TabContext`). Absent: the host says none. */
@@ -151,11 +160,14 @@ export type Availability =
  * What the model asks of whoever owns the plugins (the plugin host). Every member is synchronous and pure, and a member that throws is
  * isolated: the model falls back and goes on, and `onError` hears of it (ch16 S89: one plugin never breaks the model).
  */
+/** The words of a view about what it shows: an object's name with the kind the host knows it as, or, with no kind, the words of a place that is no object. */
+export type ViewWords = { readonly name: string; readonly kind?: string | undefined };
+
 export type Contributions = {
   /** What a plugin says about a route. `undefined`: it says nothing, and the title comes from the route. */
   readonly describe: (route: Route) => Description | undefined;
   /** Static host metadata only. Never call a page hook, load a Body, or grant access to describe a place. */
-  readonly describeView?: ((route: ExtensionViewRoute) => Description | undefined) | undefined;
+  readonly describeView?: ((route: ExtensionViewRoute, said?: ViewWords) => Description | undefined) | undefined;
   /** Default: available. A route no plugin can serve (not installed, disabled, built for another version) is unavailable. */
   readonly availability?: ((route: Route) => Availability) | undefined;
   /**
@@ -192,6 +204,9 @@ export type Face = {
   readonly subject?: VisualSubject | undefined;
   /** Where the tab belongs (`TabContext`). */
   readonly context?: TabContext | undefined;
+  /** Whose the view is, where another plugin added it (`Description.mark`, `Description.note`). */
+  readonly mark?: TabMark | undefined;
+  readonly note?: string | undefined;
 };
 
 /** Where the page on screen is: all a page host needs to draw a tab's page. It changes when the route does, not when a title does. */
@@ -212,7 +227,11 @@ export type PersistedHistory = { readonly entries: readonly TabRoute[]; readonly
  * lives. The member is absent while no page has left anything (a history that saved nothing is the history it always was), and when present it is as long as `entries` and the oldest entry and its
  * state go together at the cap. Each state is at most `LIMITS.pageStateBytes`, so a tab holds at most `LIMITS.history + 1` of them. A closed tab and a saved session hold none: they are for the window's life.
  */
-export type History = PersistedHistory & { readonly states?: readonly Json[] | undefined };
+export type History = PersistedHistory & {
+  readonly states?: readonly Json[] | undefined;
+  /** `own[i]`: the page of `entries[i - 1]` pushed `entries[i]` itself (`NavigateOptions.byPage`), so a step between the two keeps what is typed in its forms. Absent while no entry is so, and for the window's life alone. */
+  readonly own?: readonly boolean[] | undefined;
+};
 
 export type Attention = false | 'warning' | 'error';
 
@@ -220,8 +239,14 @@ export type Flags = {
   readonly pinned: boolean;
   /** Muted, and replaced by the next preview open (ch16 S24). At most one in the strip. */
   readonly preview: boolean;
-  /** The page holds a draft that closing or leaving would discard (ch16 S27). */
+  /** The page holds a draft that closing would discard (ch16 S27): it says so itself (`reported`), a form in it holds typed text (`holding`), or the window keeps such text for it (`keeping`). Leaving the page asks for the first two only. */
   readonly unsaved: boolean;
+  /** What `setUnsaved` said of the page. */
+  readonly reported: boolean;
+  /** What `setHolding` said of the forms in the page. A move that the page makes itself asks nothing of them (`NavigateOptions.byPage`). */
+  readonly holding: boolean;
+  /** What `setKeeping` said: the window keeps typed text for this tab, wherever in it it was typed. A move within the tab loses none of it, so only an end of the tab asks. */
+  readonly keeping: boolean;
   /** An operation started here ended badly while the tab was not on screen (ch16 S22). Cleared when the tab is shown. */
   readonly attention: Attention;
 };
@@ -247,6 +272,8 @@ export type Tab = {
   readonly id: TabId;
   readonly location: Location;
   readonly face: Face;
+  /** What the view on screen said its tab shows (`setViewTitle`). A tab that moves says it no more (`changeTab`). */
+  readonly said?: ViewWords | undefined;
   readonly history: History;
   readonly flags: Flags;
   /**
@@ -327,6 +354,8 @@ export const LIMITS = Object.freeze({
   scopeLabel: 24,
   /** What a page says to tell it from another. */
   qualifier: 80,
+  /** The most of a view's words that its tab's title holds. */
+  viewTitle: 80,
   /** Facets read from a description. */
   facets: 4,
   /** Titles listed for Back and Forward (ch16 S50). */
@@ -438,6 +467,8 @@ export type NavigateOptions = NavigationGuard & {
   /** `push` (the default) adds an entry to the tab's history; `replace` swaps the current one, as a change of scope does (ch16 S60). */
   readonly history?: 'push' | 'replace' | undefined;
   readonly source?: string | undefined;
+  /** The page asks for itself, for a change of its own parameters (`setParams`): it stays drawn and knows what it keeps, so the typed text of its forms is not asked about (`Flags.holding`). */
+  readonly byPage?: boolean | undefined;
   /**
    * A place is one tab (ch16 S26: `{plugin}:{scope}:{page}`): `open` shows the tab that already shows a key instead of opening a second one, but a navigation moves THIS tab, so two tabs may come to show one place, as `new` and Duplicate let them. With `reuse`, a destination that another tab already
    * shows is that tab's: it is shown, and this tab stays where it is with its route and its history, as it does for a singleton page. A change of scope asks it (the connection of a tab chosen while an overview or a list of that connection is open in another tab: N4 of the review of HM3b).
@@ -494,6 +525,8 @@ export type StripItem = {
   readonly identity: Identity;
   readonly icon: string;
   readonly subject?: VisualSubject | undefined;
+  readonly mark?: TabMark | undefined;
+  readonly note?: string | undefined;
   /** Where the tab belongs: always an object, empty for a tab the host says nothing of. */
   readonly context: TabContext;
   /** The scope's label, for the face's muted text. */
@@ -530,13 +563,18 @@ export type Selectors = {
 /** What a saved tab holds: no page state (not the page on screen's, and none of its history's), no flags that mean "now" (unsaved, attention), no reveal request. */
 export type PersistedTab = {
   readonly id: TabId;
+  /** A view's is saved without its parameters, which stand beside it (`params`, `history.params`): an app that knows none of them then keeps the tab and opens the view at its start. */
   readonly route: TabRoute;
+  readonly params?: Readonly<Record<string, string>> | undefined;
   /** Only ordinary pages save a presentation. A mount is always described anew. */
   readonly key?: string;
   readonly face?: Face;
+  /** What the view of a sidebar said its tab shows, so that the tab says it again before the view is drawn. */
+  readonly said?: ViewWords;
   readonly pinned: boolean;
   readonly preview: boolean;
-  readonly history: PersistedHistory;
+  /** `params[i]`: those of the view of `entries[i]`; absent while no entry has any. */
+  readonly history: PersistedHistory & { readonly params?: ReadonlyArray<Readonly<Record<string, string>> | null> | undefined };
 };
 
 /** What the session saves for the strip: the version first, then the tabs in order and the one on screen (ch16 S32). */

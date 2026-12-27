@@ -262,3 +262,10 @@ New: the resource `omniview://context/current`, the template `omniview://context
 - **The answer is a hint.** It names where the person is. To act on a resource, call its own tool with the address; the call passes the same checks as before.
 - **Members may be absent.** A member that is missing is either not there or not shown to you. Read `sharing`, `withheld` and `truncated` before you conclude that nothing is there. `health.checked: false` means not checked, never healthy.
 
+## What is wrong now (C7)
+
+New: the read tools `omniview_problems_search` and `omniview_problems_get`, enabled by the read-only preset. `docs/agents/README.md` says what they answer.
+
+- **The rows are the Problems list's**, with the same search syntax. Causes come first; `under` counts what is under one, and `omniview_problems_get` lists it.
+- **An empty answer is not health.** `read` names the connections that were looked at and `notRead` what was not.
+

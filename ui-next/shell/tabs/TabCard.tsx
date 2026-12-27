@@ -1,11 +1,8 @@
-import { Icon, TabTooltip, isIconName } from '@omniviewdev/kit';
+import { TabTooltip } from '@omniviewdev/kit';
 import type { TabId, TabsStore } from '../core/tabs';
-import { SubjectGlyph } from '../SubjectGlyph';
 import { useStripItem } from './hooks';
+import { TabGlyph } from './Tab';
 import { tabStates } from './words';
-
-/** A plugin's glyph name is data from outside: a name the kit does not have draws the generic one. */
-const FALLBACK_GLYPH = 'box';
 
 /**
  * What the card of a tab of the strip says: the kit's `TabTooltip` over what the model and the host's context hold of the tab, and nothing worked out here: the title, the plugin and its icon, the connection by its name, the
@@ -19,13 +16,13 @@ export function TabCard({ store, id }: { readonly store: TabsStore; readonly id:
   }
 
   const { context, identity } = item;
-  const glyph = isIconName(item.icon) ? item.icon : FALLBACK_GLYPH;
   const { plugin, connection } = context;
   return (
     <TabTooltip
       data-shell-part="tabCard"
       title={identity.title}
-      glyph={item.subject === undefined ? <Icon name={glyph} /> : <SubjectGlyph icon={glyph} subject={item.subject} />}
+      glyph={<TabGlyph item={item} />}
+      note={item.note}
       plugin={plugin === undefined ? undefined : { name: plugin.name, icon: plugin.icon?.glyph, tone: plugin.icon?.tone, brand: plugin.icon?.brand }}
       connection={connection === undefined ? undefined : { name: connection.name, visual: connection.visual }}
       path={identity.place}

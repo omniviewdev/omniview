@@ -12,6 +12,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -33,16 +34,20 @@ type undo struct {
 
 const (
 	noUndoNote    = "The check says this fix cannot be undone: "
-	movedNote     = "Changed since the fix wrote it: "
-	notAsNote     = "Not as it was before the fix: "
-	unsureNote    = "It cannot be told whether this changed since the fix: "
+	movedNote     = "changed since the fix"
+	notAsNote     = "not as before the fix"
+	unsureNote    = "of which it cannot be told whether a change was made since the fix"
 	shortNote     = "Preview of the fix: Some changes were omitted."
-	stayedNote    = "Not shown as put back by this rollback: "
+	stayedNote    = "not shown as put back by this rollback"
 	noSuchRun     = "No rollback is offered for this run."
 	objectChanged = "The object is not the one that the fix wrote."
 	objectUnread  = "The object cannot be read now."
+	notLentNow    = "The other plugin may not suggest this change any more."
 	noRunNote     = "This fix cannot be undone here: the action that would undo it "
 )
+
+// ErrNotLent refuses a change that another plugin's check suggested and may suggest no more.
+var ErrNotLent = resourcev2.NewError("CONFLICT", notLentNow)
 
 // Rollback runs the action that undoes a fix, with the params that were made when the fix was applied. It is offered for
 // a fix that has ended and wrote, or may have written, and needs no firing finding: only the object that the fix wrote, read in
@@ -64,7 +69,7 @@ func (c *Coordinator) Rollback(ctx context.Context, plugin, connection, runID st
 		}
 	}()
 	f := run.finding
-	judged, err := c.same(ctx, f, was)
+	judged, err := c.same(ctx, f, was, of.action)
 	if err != nil {
 		return Applied{}, err
 	}
@@ -79,17 +84,20 @@ func (c *Coordinator) Rollback(ctx context.Context, plugin, connection, runID st
 		},
 		//nolint:exhaustruct // Nothing was found: the hub states the changes, warnings and notes.
 		Context: access.RunContext{
-			CheckID:    was.check,
-			CheckTitle: cut(agentout.Redact(judged.CheckTitle), actions.MaxCheckTitleBytes),
+			CheckID:     was.check,
+			SuggestedBy: c.suggester(was.lentTo),
+			CheckTitle:  cut(agentout.Redact(judged.CheckTitle), actions.MaxCheckTitleBytes),
 		},
 		Fence: func(ctx context.Context) error {
-			again, unread := c.same(ctx, f, was)
+			again, unread := c.same(ctx, f, was, of.action)
 			if unread == nil && !c.approve(run, again) {
 				return resourcev2.NewError("CONFLICT", "It changed while you were asked.")
 			}
 			return unread
 		},
-		Notes: func(_ context.Context, revision string, changes []sdkaction.Change) []access.Note {
+		Final: c.stillOpen(f, was.lentTo, of.action),
+		Notes: func(_ context.Context, preview sdkaction.Preview) []access.Note {
+			revision, changes := preview.Revision, preview.Changes
 			left := stayed(&of, changes)
 			c.mu.Lock()
 			run.revision, run.stayed, run.partial = revision, left, of.short
@@ -126,7 +134,7 @@ func (c *Coordinator) reserveRollback(plugin, connection, runID string) (*entry,
 	if err != nil {
 		return nil, undo{}, bound{}, err
 	}
-	run.of, run.bound = runID, of.bound
+	run.of, run.title, run.bound = runID, of.title, of.bound
 	c.asked(run)
 	taken := *of.undo
 	taken.unanswered = of.unanswered
@@ -136,7 +144,7 @@ func (c *Coordinator) reserveRollback(plugin, connection, runID string) (*entry,
 // same judges the finding and refuses unless it is of the object that the fix wrote, read in full now. What the check
 // says of the object does not matter, and neither does that it can no longer decide on it: that judgement too is of an
 // object that was read. A judgement of no object has no incarnation.
-func (c *Coordinator) same(ctx context.Context, f Finding, was bound) (checks.Judgement, error) {
+func (c *Coordinator) same(ctx context.Context, f Finding, was bound, action string) (checks.Judgement, error) {
 	judged, err := c.judge.Judge(ctx, f.Plugin, f.Connection, f.ID)
 	if err != nil {
 		return checks.Judgement{}, err
@@ -147,6 +155,11 @@ func (c *Coordinator) same(ctx context.Context, f Finding, was bound) (checks.Ju
 	switch {
 	case judged.State == checks.JudgeGone || read && now.incarnation != "" && now.incarnation != was.incarnation:
 		return checks.Judgement{}, resourcev2.NewError("CONFLICT", objectChanged)
+	// What another plugin's check suggested is undone only while the type is lent to it for changes and the action that
+	// undoes it is named for it. A judgement of no object names no loan: only a finding that is not held any more, as one
+	// that went with its loan, says so then.
+	case was.lentTo != "" && (read || judged.Reason == checks.JudgeNoFinding) && (!judged.LentWrites || !slices.Contains(judged.LentActions, action)):
+		return checks.Judgement{}, ErrNotLent
 	case !read || now.incarnation == "":
 		return checks.Judgement{}, resourcev2.NewError("CONFLICT", objectUnread)
 	}
@@ -162,7 +175,7 @@ func (c *Coordinator) undoRequest(ctx context.Context, f Finding, judged checks.
 	}
 	cannot := resourcev2.NewError("CONFLICT", "The action that undoes the fix cannot run now.")
 	descriptor := listedAction(listing{actions: listed, failed: false}, of.action)
-	if descriptor == nil || !changesOneObject(descriptor) || descriptor.Preview != sdkaction.PreviewDryRun {
+	if descriptor == nil || !changesOneObject(descriptor) || judged.LentTo != "" && destroys(descriptor) || descriptor.Preview != sdkaction.PreviewDryRun {
 		return none, cannot
 	}
 	params, value, reason := readParams(of.params)
@@ -352,12 +365,30 @@ func sinceTheFix(of *undo, changes []sdkaction.Change) []access.Note {
 	return notes
 }
 
-// naming is a note that names the first paths and counts the others.
-func naming(text string, paths []string) string {
+// naming is a note that says how many fields it is of, names the first of them whose paths fit it whole, and counts the
+// others: a path that was cut would read as the path of another field.
+func naming(said string, paths []string) string {
 	const named = 3
-	text += strings.Join(paths[:min(len(paths), named)], ", ")
-	if more := len(paths) - named; more > 0 {
+	fields := " fields "
+	if len(paths) == 1 {
+		fields = " field "
+	}
+	text := strconv.Itoa(len(paths)) + fields + said
+	room := actions.MaxRunNoteBytes - len(text) - len(": "+" and "+strconv.Itoa(len(paths))+" more")
+	var shown []string
+	for _, path := range paths {
+		path = agentout.Redact(path)
+		// The question spells a path, which makes it longer.
+		if size := max(len(path), len(apperror.SpelledName(path))) + len(", "); size <= room && len(shown) < named {
+			shown, room = append(shown, path), room-size
+		}
+	}
+	if len(shown) == 0 {
+		return text + "."
+	}
+	text += ": " + strings.Join(shown, ", ")
+	if more := len(paths) - len(shown); more > 0 {
 		text += " and " + strconv.Itoa(more) + " more"
 	}
-	return cut(agentout.Redact(text), actions.MaxRunNoteBytes)
+	return text
 }

@@ -50,7 +50,7 @@ func TestAnIdentifierThatReadsLikeACredentialIsAdvertisedAsDeclared(t *testing.T
 	})
 	ctrl, _ := selectorController(t, func(source *generatedNativeSource) any { return credentialSource{source} }, declared)
 
-	relay := &Relay{connections: ctrl}
+	relay := &Relay{connections: ctrl, authority: openAuthority()}
 	ctx := agentout.WithResponseBytes(invocation.HostContext(t.Context()), agentout.MaxResponseBytes)
 	result, err := relay.dispatchResourceGroup(ctx, resourceGroupTools("fixture", "fixture")[0], &sdktypes.Connection{ID: "route-a"},
 		[]byte(`{"operation":"catalog","arguments":{}}`))

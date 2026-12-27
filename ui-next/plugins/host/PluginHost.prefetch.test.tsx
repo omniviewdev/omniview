@@ -484,7 +484,7 @@ describe('a row of the palette that is highlighted', () => {
     mount();
     const store = paletteOf().store;
     store.registerProvider({
-      id: 'acme:slow', plugin: 'acme', section: { id: 'delayed', title: 'Delayed' },
+      id: 'host:slow', plugin: 'host', local: true, section: { id: 'delayed', title: 'Delayed' },
       supports: (_scope, query) => query === 'plain',
       search: async () => Promise.withResolvers<never>().promise,
     });

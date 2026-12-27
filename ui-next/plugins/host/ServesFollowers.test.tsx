@@ -9,6 +9,8 @@ const host = vi.hoisted(() => ({
   types: ['acme:cogs/Cog'],
   revision: '1',
   connected: true,
+  /** The server stopped answering: the connection stays connected and says so (`silent`). */
+  silent: false,
   /** The catalog cannot be read. */
   fails: false,
   readers: new Set<() => void>(),
@@ -30,7 +32,11 @@ vi.mock('@wailsio/runtime', async (original) => ({
   Events: {
     On: (name: string, listener: (event: { data: unknown }) => void) => {
       host.told.set(name, listener);
-      return () => undefined;
+      return () => {
+        if (host.told.get(name) === listener) {
+          host.told.delete(name);
+        }
+      };
     },
     Emit: () => undefined,
   },
@@ -55,9 +61,14 @@ vi.mock('../../../packages/omniviewdev-runtime/src/hooks/connection/useConnectio
     };
   };
 
-  return { useConnectionReadiness: () => ({ phase: useSyncExternalStore(subscribe, () => host.connected) ? 'connected' : 'disconnected' }) };
+  return {
+    useConnectionReadiness: () => ({
+      phase: useSyncExternalStore(subscribe, () => host.connected) ? 'connected' : 'disconnected',
+      silent: useSyncExternalStore(subscribe, () => host.silent),
+    }),
+  };
 });
-vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useConnectionGeneration', () => ({ useConnectionGeneration: () => 1 }));
+vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useConnectionGeneration', () => ({ useConnectionGeneration: () => (host.connected ? 1 : 2) }));
 vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useConnectionQueryGuard', () => ({
   useConnectionQueryGuard: () => (_key: unknown, _signal: unknown, read: () => unknown) => read(),
 }));
@@ -92,6 +103,11 @@ vi.mock('./servedNeeds', () => ({
     setServed(key, catalog);
   },
   setReading: () => undefined,
+  setFailed: () => undefined,
+  failuresOf: () => 0,
+  setReadingAgain: () => undefined,
+  isServed: (_: unknown, key: string) => setServed.mock.calls.findLast(([need]) => need === key)?.[1] !== undefined,
+  readingHeld: () => undefined,
 }));
 
 describe('the labels that conditions ask about', () => {
@@ -105,7 +121,7 @@ describe('the labels that conditions ask about', () => {
       expect(setServed).toHaveBeenLastCalledWith(lines[1], false);
     });
     const number = asked.calls.at(-1)![3];
-    expect(asked.calls.at(-1)).toEqual(['owner', 'c1', 'one', number, [{ label: 'app' }, { label: 'tier', equals: 'web' }]]);
+    expect(asked.calls.at(-1)).toEqual(['owner', 'c1', 'one', number, [{ label: 'app' }, { label: 'tier', equals: 'web' }], []]);
     const before = asked.calls.length;
 
     const tell = (key: string) => {
@@ -122,15 +138,17 @@ describe('the labels that conditions ask about', () => {
       expect(setServed).toHaveBeenLastCalledWith(lines[1], true);
     });
 
-    // A refused ask is made once more, and then nothing is known: an old answer is not kept.
+    // A refused ask is made once more, and then says nothing new: what was answered stands.
     asked.refuse = true;
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const asksBefore = asked.calls.length;
+    const answered = setServed.mock.calls.length;
     tell('one');
     await waitFor(() => {
-      expect(setServed).toHaveBeenLastCalledWith(lines[1], null);
+      expect(asked.calls).toHaveLength(asksBefore + 2);
     });
-    expect(asked.calls).toHaveLength(asksBefore + 2);
+    await act(async () => undefined);
+    expect(setServed).toHaveBeenCalledTimes(answered);
     logged.mockRestore();
     asked.refuse = false;
 
@@ -182,7 +200,7 @@ describe('the labels that conditions ask about', () => {
     shown.unmount();
   });
 
-  it('takes back what it was answered when the connection ends, and asks of no connection that is not open', async () => {
+  it('keeps what it was answered when the connection ends, asks of no connection that is not open, and keeps it while the host does not know', async () => {
     host.connected = true;
     asked.answer = 'yes';
     const asking = (needs: string) => ({ needs, retries: () => 0, subscribeSlots: () => () => undefined }) as unknown as ExtensionAuthority;
@@ -194,11 +212,88 @@ describe('the labels that conditions ask about', () => {
       expect(setServed).toHaveBeenLastCalledWith(line, true);
     });
     const made = asked.calls.length;
+    const answered = vi.mocked(setServed).mock.calls.length;
     connect(false);
+    await act(async () => undefined);
+    expect(setServed).toHaveBeenCalledTimes(answered);
+    expect(asked.calls).toHaveLength(made);
+    connect(true);
+    shown.unmount();
+  });
+});
+
+describe('a connection whose server stopped answering while it stays connected', () => {
+  it('asks nothing of it and keeps what was answered, also when the host says that something changed', async () => {
+    host.connected = true;
+    host.silent = false;
+    asked.answer = 'yes';
+    const line = JSON.stringify(['owner', 'c1', 'silent', 'app', null]);
+    const authority = ({ needs: line, retries: () => 0, subscribeSlots: () => () => undefined }) as unknown as ExtensionAuthority;
+    const shown = render(<QueryClientProvider client={new QueryClient()}><ServesFollowers authority={authority} /></QueryClientProvider>);
     await waitFor(() => {
-      expect(setServed).toHaveBeenLastCalledWith(line, undefined);
+      expect(setServed).toHaveBeenLastCalledWith(line, true);
+    });
+    const [made, answered] = [asked.calls.length, setServed.mock.calls.length];
+    host.silent = true;
+    connect(true);
+    asked.answer = 'unknown';
+    await act(async () => {
+      host.told.get('resource/shown/changed')?.({ data: { pluginId: '', connectionId: '', key: '' } });
     });
     expect(asked.calls).toHaveLength(made);
+    expect(setServed).toHaveBeenCalledTimes(answered);
+    host.silent = false;
+    connect(true);
+    shown.unmount();
+  });
+});
+
+describe('an answer of not known while the connection counts as open', () => {
+  it('takes nothing away that was known, also before the window hears that the server is silent', async () => {
+    host.connected = true;
+    host.silent = false;
+    asked.answer = 'yes';
+    const line = JSON.stringify(['owner', 'c1', 'race', 'app', null]);
+    const authority = ({ needs: line, retries: () => 0, subscribeSlots: () => () => undefined }) as unknown as ExtensionAuthority;
+    const shown = render(<QueryClientProvider client={new QueryClient()}><ServesFollowers authority={authority} /></QueryClientProvider>);
+    await waitFor(() => {
+      expect(setServed).toHaveBeenLastCalledWith(line, true);
+    });
+    const [made, answered] = [asked.calls.length, setServed.mock.calls.length];
+    const changed = async () => {
+      await act(async () => {
+        host.told.get('resource/shown/changed')?.({ data: { pluginId: '', connectionId: '', key: '' } });
+      });
+    };
+
+    asked.answer = 'unknown';
+    await changed();
+    expect(asked.calls).toHaveLength(made + 1);
+    expect(setServed).toHaveBeenCalledTimes(answered);
+    asked.refuse = true;
+    await changed();
+    expect(setServed).toHaveBeenCalledTimes(answered);
+    asked.refuse = false;
+    asked.answer = 'no';
+    await changed();
+    expect(setServed).toHaveBeenLastCalledWith(line, false);
+    shown.unmount();
+  });
+});
+
+describe('the catalog that conditions ask about', () => {
+  it('stands while its connection is silent', async () => {
+    host.connected = true;
+    const line = JSON.stringify(['owner', 'c1']);
+    const authority = ({ needs: line, retries: () => 0, subscribeSlots: () => () => undefined }) as unknown as ExtensionAuthority;
+    const shown = render(<QueryClientProvider client={new QueryClient()}><ServesFollowers authority={authority} /></QueryClientProvider>);
+    await waitFor(() => {
+      expect(setServed).toHaveBeenLastCalledWith(line, expect.objectContaining({ provider: expect.any(String) }));
+    });
+    const answered = vi.mocked(setServed).mock.calls.length;
+    connect(false);
+    await act(async () => undefined);
+    expect(setServed).toHaveBeenCalledTimes(answered);
     connect(true);
     shown.unmount();
   });

@@ -1795,25 +1795,36 @@ describe('a stale reply: the last rows stay on screen', () => {
       expect(screen.getByRole('button', { name: 'Create item' })).not.toHaveAttribute('aria-disabled');
     });
 
-    it('opens the page\'s own row items unavailable, and asks the host and its extensions for nothing', () => {
+    it('opens the page\'s own row items and its extensions\' unavailable, and runs none of them', () => {
       const edit = vi.fn();
       const rowMenu = vi.fn((row: Item): readonly MenuItem[] => [
         { kind: 'action', id: 'edit', label: `Edit ${row.name}`, onSelect: edit },
         { kind: 'submenu', id: 'more', label: 'More', items: [{ kind: 'action', id: 'copy', label: 'Copy', onSelect: edit }] },
       ]);
-      const extendRowMenu = vi.fn((_row: Item, items: readonly MenuItem[]): readonly MenuItem[] => items);
+      const extendRowMenu = vi.fn((_row: Item, items: readonly MenuItem[]): readonly MenuItem[] => [...items, { kind: 'action', id: 'restart', label: 'Restart', onSelect: edit }]);
       const { rerender } = render(<MenuHost><ListPage kind="filter-list" definition={{ ...DEFINITION, rowMenu }} source={source()} extendRowMenu={extendRowMenu} /></MenuHost>);
       rerender(<MenuHost><ListPage kind="filter-list" definition={{ ...DEFINITION, rowMenu }} source={stale()} extendRowMenu={extendRowMenu} /></MenuHost>);
       fireEvent.contextMenu(screen.getByRole('cell', { name: 'alpha/core' }).closest('tr')!, { button: 2, clientX: 40, clientY: 60 });
       const items = within(screen.getByRole('menu')).getAllByRole('menuitem');
-      expect(items.map((entry) => entry.getAttribute('aria-label'))).toEqual(['Edit alpha/core', 'More']);
+      expect(items.map((entry) => entry.getAttribute('aria-label'))).toEqual(['Edit alpha/core', 'More', 'Restart']);
       for (const entry of items) {
         expect(entry).toHaveAttribute('aria-disabled', 'true');
+        fireEvent.click(entry);
       }
 
-      fireEvent.click(items[0]);
       expect(edit).not.toHaveBeenCalled();
-      expect(extendRowMenu).not.toHaveBeenCalled();
+    });
+
+    it('closes an open menu that has nothing left once the rows are current again', () => {
+      const rowMenu = (row: Item): readonly MenuItem[] => row.node === 'Worker-09' ? [] : [{ kind: 'action', id: 'edit', label: `Edit ${row.name}`, onSelect: vi.fn() }];
+      const listed = (publication: ListFilterSource<Item>) => <MenuHost><ListPage kind="filter-list" definition={{ ...DEFINITION, rowMenu }} source={publication} /></MenuHost>;
+      const { rerender } = render(listed(source()));
+      rerender(listed(stale()));
+      fireEvent.contextMenu(screen.getByRole('cell', { name: 'alpha/core' }).closest('tr')!, { button: 2, clientX: 40, clientY: 60 });
+      expect(screen.getByRole('menu')).toBeVisible();
+
+      rerender(listed(source({}, ITEMS.map((row) => ({ ...row, node: 'Worker-09' })))));
+      expect(screen.queryByRole('menu')).toBeNull();
     });
 
     it('leaves the contextual menu alone on a page that has no row items of its own', () => {

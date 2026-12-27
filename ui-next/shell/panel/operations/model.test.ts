@@ -10,10 +10,10 @@ import type { CancelFailure, Operation, OperationRetry, OperationsSnapshot } fro
 // snapshot that keeps its object while it says the same, so the one React reader (`useSyncExternalStore`) renders only for what changed. Against the real feed (`createActivityFeed`), with invented plugins.
 
 /** A promise a test settles when it chooses, to force the order of two things. */
-const deferred = () => Promise.withResolvers<unknown>();
+const deferred = () => Promise.withResolvers<ActivityRecordLike | undefined>();
 
 type Options = {
-  readonly cancel?: (id: string) => Promise<unknown>;
+  readonly cancel?: ActivityFeed['cancel'];
   readonly markRead?: (ids: readonly string[]) => Promise<unknown>;
   readonly clear?: (id: string) => Promise<unknown>;
   readonly fail?: (failure: CancelFailure) => void;
@@ -25,7 +25,7 @@ type Options = {
 };
 
 function setup(options: Options = {}) {
-  const cancel = vi.fn<(id: string) => Promise<unknown>>(options.cancel ?? (async () => undefined));
+  const cancel = vi.fn<ActivityFeed['cancel']>(options.cancel ?? (async () => undefined));
   const markRead = vi.fn<(ids: readonly string[]) => Promise<unknown>>(options.markRead ?? (async () => undefined));
   const clear = vi.fn<(id: string) => Promise<unknown>>(options.clear ?? (async () => undefined));
   const control = createActivityFeed({ cancel, markRead, clear, restore: async () => undefined });
@@ -1061,8 +1061,8 @@ describe('cancelling a task', () => {
     const record = cancellable();
     push([record]);
     const call = operations.cancel('a');
-    gate.resolve({ accepted: true });
-    await expect(call).resolves.toBeUndefined();
+    gate.resolve(record);
+    await expect(call).resolves.toBe(record);
     expect(row('a').cancel).toBe('available');
     push([{ ...record, task: { state: 'running', cancellation: 'requested' } }]);
     expect(row('a').cancel).toBe('requested');
@@ -1113,7 +1113,7 @@ describe('cancelling a task', () => {
       },
     });
     push([cancellable()]);
-    await expect(operations.cancel('a')).resolves.toBeUndefined();
+    await expect(operations.cancel('a')).resolves.toBe('failed');
     expect(row('a').cancel).toBe('available');
     expect(fail).toHaveBeenCalledTimes(1);
     expect(fail).toHaveBeenCalledWith({ id: 'a', title: 'Reindexing the catalogue', plugin: 'alpha', error, running: true, retry: expect.any(Function) });
@@ -1150,7 +1150,7 @@ describe('cancelling a task', () => {
   });
 
   it('waits for the person again when the way it gave is used and a window of the host\'s asks: nothing stops yet', async () => {
-    const cancel = vi.fn<(id: string, question?: string) => Promise<unknown>>().mockRejectedValueOnce(new Error('nobody answered')).mockReturnValue(new Promise(() => undefined));
+    const cancel = vi.fn<ActivityFeed['cancel']>().mockRejectedValueOnce(new Error('nobody answered')).mockReturnValue(new Promise(() => undefined));
     const askStop = vi.fn().mockResolvedValueOnce({ id: 'q-1', apart: true }).mockResolvedValueOnce({ id: 'q-2', apart: true });
     const { operations, push, fail, row } = setup({ feed: { askStop, cancel } });
     push([cancellable()]);
@@ -1164,7 +1164,7 @@ describe('cancelling a task', () => {
   });
 
   it('waits for the person as well where the question failed at first and the host asks after the yes', async () => {
-    const cancel = vi.fn<(id: string, question?: string) => Promise<unknown>>().mockReturnValue(new Promise(() => undefined));
+    const cancel = vi.fn<ActivityFeed['cancel']>().mockReturnValue(new Promise(() => undefined));
     const askStop = vi.fn().mockRejectedValueOnce(new Error('no answer')).mockResolvedValueOnce({ id: 'q-2', apart: true });
     const { operations, push, row } = setup({ feed: { askStop, cancel } });
     push([cancellable()]);
@@ -1302,7 +1302,7 @@ describe('cancelling a task', () => {
       },
     });
     push([cancellable()]);
-    await expect(operations.cancel('a')).resolves.toBeUndefined();
+    await expect(operations.cancel('a')).resolves.toBe('failed');
     expect(row('a').cancel).toBe('available');
     expect(fail).toHaveBeenCalledWith(expect.objectContaining({ id: 'a', error }));
   });
@@ -1317,7 +1317,7 @@ describe('cancelling a task', () => {
       },
     });
     push([cancellable()]);
-    await expect(operations.cancel('a')).resolves.toBeUndefined();
+    await expect(operations.cancel('a')).resolves.toBe('failed');
     expect(row('a').cancel).toBe('available');
     expect(console.warn).toHaveBeenCalled();
   });
@@ -1376,8 +1376,8 @@ describe('cancelling a task', () => {
   });
 
   it('says the work is still running for the first failure and not running for the second, when the task finished while the way to ask again was in flight', async () => {
-    const again = Promise.withResolvers<unknown>();
-    const cancel = vi.fn<(id: string) => Promise<unknown>>().mockRejectedValueOnce(new Error('no')).mockReturnValueOnce(again.promise);
+    const again = Promise.withResolvers<undefined>();
+    const cancel = vi.fn<ActivityFeed['cancel']>().mockRejectedValueOnce(new Error('no')).mockReturnValueOnce(again.promise);
     const { operations, push, fail } = setup({ feed: { cancel } });
     const record = cancellable();
     push([record]);
@@ -1407,7 +1407,7 @@ describe('cancelling a task', () => {
     const operations = createOperations({ feed: control.feed, resolve: names().resolve });
     operations.attach();
     control.push([task('a', { cancellation: 'available' })]);
-    await expect(operations.cancel('a')).resolves.toBeUndefined();
+    await expect(operations.cancel('a')).resolves.toBe('failed');
   });
 });
 

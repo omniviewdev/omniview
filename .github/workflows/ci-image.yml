@@ -1,8 +1,8 @@
 name: Linux CI Image
 
 # The image the container jobs run in (ghcr.io/omniviewdev/omniview-ci, from .github/ci/Dockerfile): native libraries, WebKit and Chromium libraries, the Playwright browsers of the version
-# pnpm-lock.yaml resolves, Node, pnpm, Go, Task, goimports, golangci-lint, kind and kubectl. Its tags are immutable (ubuntu24-<yyyymmdd>-<git sha>); consumers pin the DIGEST that
-# .github/ci/image.lock records, so the image a job runs in changes only through a reviewed pull request. The old mutable tag `ubuntu24-v1` is no longer rebuilt: it stays what it was until
+# pnpm-lock.yaml resolves, Node, pnpm, Go, Task, goimports, golangci-lint, kind and kubectl. Its tags are immutable (ubuntu24-<yyyymmdd>-<git sha>); consumers run the DIGEST that
+# .github/ci/image.lock records, read by a job before them (never written into a workflow), so the image a job runs in changes only through a reviewed pull request. The old mutable tag `ubuntu24-v1` is no longer rebuilt: it stays what it was until
 # the consumers move to the digest.
 #
 # What runs when:

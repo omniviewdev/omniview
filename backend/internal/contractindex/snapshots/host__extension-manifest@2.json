@@ -1,12 +1,12 @@
 {
   "id": "host/extension-manifest@2",
   "native": "extensions.v2.json",
-  "revision": 4,
+  "revision": 7,
   "kind": [
     "schema"
   ],
   "direction": "produced",
-  "digest": "sha256:0d0be49821dde761ff684f95999a7c1597eeb79c3b5d2eb7143cf91fc977b540",
+  "digest": "sha256:fb07999ad03b5bb4e6578cdda76322a6852dfa03ede2fc2c57ba3ef5f13627f6",
   "items": [
     {
       "key": "key:bindings",
@@ -73,6 +73,30 @@
       "since": 1
     },
     {
+      "key": "key:facts",
+      "since": 7
+    },
+    {
+      "key": "key:facts[].fields",
+      "since": 7
+    },
+    {
+      "key": "key:facts[].protocol",
+      "since": 7
+    },
+    {
+      "key": "key:facts[].types",
+      "since": 7
+    },
+    {
+      "key": "key:facts[].types[].provider",
+      "since": 7
+    },
+    {
+      "key": "key:facts[].types[].type",
+      "since": 7
+    },
+    {
       "key": "key:id",
       "since": 0
     },
@@ -129,6 +153,30 @@
       "since": 4
     },
     {
+      "key": "key:offers[].facts",
+      "since": 7
+    },
+    {
+      "key": "key:offers[].facts.fields",
+      "since": 7
+    },
+    {
+      "key": "key:offers[].facts.protocol",
+      "since": 7
+    },
+    {
+      "key": "key:offers[].facts.types",
+      "since": 7
+    },
+    {
+      "key": "key:offers[].facts.types[].provider",
+      "since": 7
+    },
+    {
+      "key": "key:offers[].facts.types[].type",
+      "since": 7
+    },
+    {
       "key": "key:offers[].fields",
       "since": 0
     },
@@ -165,6 +213,10 @@
       "since": 0
     },
     {
+      "key": "key:offers[].opens",
+      "since": 6
+    },
+    {
       "key": "key:offers[].optional",
       "since": 0
     },
@@ -191,6 +243,10 @@
     {
       "key": "key:offers[].schema.value",
       "since": 0
+    },
+    {
+      "key": "key:offers[].size",
+      "since": 6
     },
     {
       "key": "key:offers[].value",
@@ -279,6 +335,10 @@
     {
       "key": "key:schemaVersion",
       "since": 0
+    },
+    {
+      "key": "negotiated:additions",
+      "since": 5
     }
   ]
 }

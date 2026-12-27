@@ -1,3 +1,4 @@
+import type { ActionOrigin } from '../../../packages/omniviewdev-runtime/src/action/types';
 import type { AccessRoute, ActionEffect, ActionScope, ResourceReference, TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
 import type { RunAnswer } from '../activity/run/types';
 import type { Subject } from './subject';
@@ -32,6 +33,8 @@ export type ActivityRecordLike = {
   };
   /** Immutable attribution from the host, not presentation supplied by a producer. */
   readonly actor?: { readonly kind: 'you' } | { readonly kind: 'agent' | 'automation'; readonly sessionLabel?: string | undefined } | undefined;
+  /** Of a run that the host made for a fix of a finding, or to undo one: which finding it is of. */
+  readonly origin?: ActionOrigin | undefined;
   /** Linked attempts share only a root, not an operation ID or a bulk parent. */
   readonly retryRootId?: string | undefined;
   readonly attempt?: number | undefined;
@@ -58,6 +61,8 @@ export type ActivityRecordLike = {
   readonly declined?: boolean | undefined;
   /** A person stopped following it, and its work goes on. */
   readonly unfollowed?: boolean | undefined;
+  /** The person's stop is not known to have reached the plugin: the host gives it again while the run lives. */
+  readonly stopPending?: boolean | undefined;
   /** The provider answered that it did not make the write, before anything of the run was reported: it can be asked again. */
   readonly refused?: boolean | undefined;
   /** The run waits for the answer to its question. */
@@ -124,8 +129,8 @@ export type ActivityFeed = {
   readonly subscribe: (listener: () => void) => () => void;
   /** The host's question before a task is stopped. `apart`: a window of the host's asks it. `undefined`: it asks nothing. */
   readonly askStop: (id: string) => Promise<StopAsked | undefined>;
-  /** Asks the host to stop a task (`StopRun`), with the question the person said yes to: resolves with the host's answer, rejects with its error. */
-  readonly cancel: (id: string, question?: string) => Promise<unknown>;
+  /** Asks the host to stop a task (`StopRun`), with the question the person said yes to: resolves with the run as the host has it then, or with nothing where the person said no in a window of the host's, and rejects with its error. */
+  readonly cancel: (id: string, question?: string) => Promise<ActivityRecordLike | undefined>;
   /** Marks records read (`MarkRead`), all with one write: the host keeps it, so every window and the next run agree. */
   readonly markRead: (ids: readonly string[]) => Promise<unknown>;
   /** Keeps that a person has dealt with a record (`SetPresentation { toastDismissed: true }`): no window asks for a look at it again. */

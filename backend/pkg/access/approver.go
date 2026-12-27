@@ -86,7 +86,9 @@ type EvidenceRow struct {
 
 // Change is a redacted change shown to the approver. Values are JSON text.
 type Change struct {
-	Path   string `json:"path"`
+	Path string `json:"path"`
+	// Name is the host's reading of Path as a person says it, for the lines of a plan.
+	Name   string `json:"name,omitempty"`
 	Op     string `json:"op"`
 	Before string `json:"before,omitempty"`
 	After  string `json:"after,omitempty"`
@@ -102,6 +104,12 @@ const (
 type Note struct {
 	Text   string `json:"text"`
 	Source string `json:"source"`
+}
+
+// Suggester is a plugin that suggests a run, as the question names it.
+type Suggester struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // RunContext explains a fix or rollback. The host supplies the finding. Only
@@ -123,6 +131,8 @@ type RunContext struct {
 	// store. It is set only for a checked apply. OmittedServerChanges counts the differences that are not listed.
 	ServerChanges        []Change `json:"serverChanges,omitempty"`
 	OmittedServerChanges int      `json:"omittedServerChanges,omitempty"`
+	// SuggestedBy is the plugin whose check suggests a fix that runs another plugin's action, on a type that is lent to it.
+	SuggestedBy *Suggester `json:"suggestedBy,omitempty"`
 	// Notes is what else the person is told of a fix or a rollback.
 	Notes []Note `json:"notes,omitempty"`
 	// Warnings is what the dry run of a fix said beside its changes: the plugin's text and the host's notices of what it left out.
@@ -340,6 +350,8 @@ type Confirmation struct {
 	// Facts are the rows of a question of the host's about data sources or a credential, and Detail the whole of it in lines, for the details.
 	Facts  []Fact `json:"facts,omitempty"`
 	Detail string `json:"detail,omitempty"`
+	// Planned is what a run on chosen objects would write on a borrowed connection. Only its question has it.
+	Planned *Planned `json:"planned,omitempty"`
 }
 
 // EndedOperation is one running operation of a question about an end. The title is a plugin's text, the state the host's word.
@@ -357,6 +369,44 @@ type EndChange struct {
 	Raise      bool             `json:"raise,omitempty"`
 	Title      string           `json:"title"`
 	Operations []EndedOperation `json:"operations"`
+}
+
+// Planned is the host's own writing of a plugin's plan: each object it would write and each line of what changes there,
+// taken from the objects the host itself read. The plugin's words are only Warnings and the reasons it gave.
+type Planned struct {
+	// Dangers are what the host says first: a whole block that is removed, what is secret, a right of access, or a count brought to nothing.
+	Dangers []string `json:"dangers,omitempty"`
+	// Targets are the objects that are written, in this order.
+	Targets []PlannedTarget `json:"targets"`
+	// Left are the chosen objects that are not changed.
+	Left []PlannedLeft `json:"left,omitempty"`
+	// Stops says that one object that is not written stops the rest.
+	Stops bool `json:"stops,omitempty"`
+	// Warnings are the plugin's own words.
+	Warnings []string `json:"warnings,omitempty"`
+	// OwnAccess says that the plugin that acts serves connections of its own: what it does there is not in this list.
+	OwnAccess bool `json:"ownAccess,omitempty"`
+	// Again says that the question takes the place of one whose yes came after the plan had changed.
+	Again bool `json:"again,omitempty"`
+}
+
+// PlannedTarget is one object of a plan.
+type PlannedTarget struct {
+	Kind  string   `json:"kind"`
+	ID    string   `json:"id"`
+	Scope []string `json:"scope,omitempty"`
+	// Chosen says that the person chose it: one that they did not is changed as well.
+	Chosen bool `json:"chosen"`
+	// Changes are empty where the object already holds what the plan would write.
+	Changes []Change `json:"changes,omitempty"`
+}
+
+// PlannedLeft is a chosen object that a plan leaves as it is. Reason is the plugin's, empty where it said nothing of it.
+type PlannedLeft struct {
+	Kind   string   `json:"kind"`
+	ID     string   `json:"id"`
+	Scope  []string `json:"scope,omitempty"`
+	Reason string   `json:"reason,omitempty"`
 }
 
 // Borrowed names the two plugins of a question about an action on a borrowed connection.

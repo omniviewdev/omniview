@@ -1,5 +1,6 @@
-import type { Binding, HandleBinding, LentBinding, ObjectBinding, ResourcesBinding } from './binding';
-import { lentLoaded, type LentPage, type LentReader } from './lentReader';
+import type { Binding, HandleBinding, LentBinding, ObjectBinding, ProblemsBinding, ResourcesBinding } from './binding';
+import { lentLoaded, type LentPage, type LentReader, type LentRow } from './lentReader';
+import type { HostRecord } from '../resource/v2/host';
 import { failedState, ownState, type DataState } from './state';
 
 // A contributor's read of the plugin whose page it is on. The host says who reads and which page it is on (`LentReaderContext`, around a contributed view), and no entry that a plugin imports exports this module: what the plugin's code writes names a plugin, a type and a handle, and never a connection
@@ -7,7 +8,7 @@ import { failedState, ownState, type DataState } from './state';
 
 /** What a lent binding comes to: the binding of the owner's data that the host is asked for, or why nothing is asked. */
 export type LentSelection =
-  | { readonly binding: Binding; readonly contributor: string; readonly connection: string; readonly refused?: undefined }
+  | { readonly binding: Exclude<Binding, ProblemsBinding>; readonly contributor: string; readonly connection: string; readonly refused?: undefined }
   | { readonly refused: DataState; readonly binding?: undefined; readonly contributor?: undefined; readonly connection?: undefined };
 
 const members: Readonly<Record<LentBinding['source'], Readonly<Record<string, true>>>> = {
@@ -34,7 +35,7 @@ export function lentSelection(asked: object, reader: LentReader): LentSelection 
 
   const page = reader.page === undefined ? undefined : JSON.parse(reader.page) as LentPage;
   if (page === undefined) {
-    return refusal('No resource is shown here, so there is nothing of another plugin to read.');
+    return refusal('This view is on no connection, so there is nothing of another plugin to read.');
   }
 
   // Said without a word about the other plugin: whether it exists or shares anything is not told.
@@ -42,16 +43,106 @@ export function lentSelection(asked: object, reader: LentReader): LentSelection 
     return { refused: notLentState };
   }
 
-  const read = (binding: Binding): LentSelection => ({ binding, contributor: reader.contributor, connection: page.connection });
+  const read = (binding: Exclude<Binding, ProblemsBinding>): LentSelection => ({ binding, contributor: reader.contributor, connection: page.connection });
   if (source === 'resources') {
     const { type, scope, updates } = written as Extract<LentBinding, { source: 'resources' }>;
     return read({ source, plugin: of, connection: page.connection, type, ...(scope === undefined ? {} : { scope }), ...(updates === undefined ? {} : { updates }) } satisfies ResourcesBinding);
   }
 
-  const { handle } = written as { readonly handle?: unknown };
-  return read(handle === undefined
-    ? { source, plugin: of, subject: { route: { connection: page.connection }, reference: page.reference } } satisfies ObjectBinding
-    : { source, plugin: of, handle: handle as string } satisfies HandleBinding);
+  // A handle that is written and names nothing is the author's mistake: it is not read as the page's own resource.
+  if (Object.hasOwn(written, 'handle')) {
+    const { handle } = written;
+    return typeof handle === 'string' && handle !== '' ? read({ source, plugin: of, handle } satisfies HandleBinding) : refusal('The handle of a lent object is the text that a row of linked carries.');
+  }
+
+  return page.reference === undefined
+    ? refusal('No resource is shown here: name one by the handle of a row, or read resources.')
+    : read({ source, plugin: of, subject: { route: { connection: page.connection }, reference: page.reference } } satisfies ObjectBinding);
+}
+
+type Held = { readonly records: readonly HostRecord[]; readonly handles: ReadonlySet<string> };
+
+/** The last answer of each list a reader was lent, and the handles of its rows. */
+const sent = new WeakMap<Map<string, LentRow>, Map<string, Held>>();
+
+const handleOf = (record: HostRecord): string => `lent:${record.addressKey}`;
+
+/**
+ * The list of `lending` now holds the rows of `records`; a row that none of the reader's lists holds any more is let go, and opens nothing. Nothing is done for an answer that the list holds already, which every drawing asks of again: unless its rows
+ * were cleared, as a view that starts anew does.
+ */
+function holds(rows: Map<string, LentRow>, lending: LentSelection, records: readonly HostRecord[]): boolean {
+  const source = lending.binding as { readonly plugin: string; readonly type?: unknown; readonly scope?: unknown };
+  const list = JSON.stringify([source.plugin, lending.connection, source.type, source.scope]);
+  let lists = sent.get(rows);
+  if (lists === undefined) {
+    sent.set(rows, lists = new Map());
+  }
+
+  const before = lists.get(list);
+  if (before?.records === records && (records.length === 0 || rows.has(handleOf(records[0])))) {
+    return false;
+  }
+
+  lists.set(list, { records, handles: new Set(records.map(handleOf)) });
+  for (const handle of before?.handles ?? []) {
+    if (![...lists.values()].some(held => held.handles.has(handle))) {
+      rows.delete(handle);
+    }
+  }
+
+  return true;
+}
+
+// One copy of each row and of each list, so that what is read stays the same object while the host says the same.
+const targeted = new WeakMap<object, unknown>();
+
+function rowTargeted(record: HostRecord, plugin: string, connection: string, rows: Map<string, LentRow>): HostRecord {
+  const handle = handleOf(record);
+  rows.set(handle, { plugin, connection, reference: record.record.reference });
+  let copy = targeted.get(record) as HostRecord | undefined;
+  if (copy === undefined) {
+    targeted.set(record, copy = { ...record, target: { linked: handle } });
+  }
+
+  return copy;
+}
+
+const NO_RECORDS: readonly HostRecord[] = [];
+
+/** The data of a lent read with each row's `target`, which a link of the view takes (`<ResourceRef target={row.target}>`). The data itself where nothing keeps the rows of this reader. `over`: the read gives no data and is not on its way to any. */
+export function lentTargets<Data>(data: Data, lending: LentSelection, { rows }: LentReader, over = false): Data {
+  if (rows === undefined || lending.binding === undefined) {
+    return data;
+  }
+
+  const listed = (lending.binding as { readonly source?: unknown }).source === 'resources';
+  if (data === undefined) {
+    if (over && listed) {
+      holds(rows, lending, NO_RECORDS);
+    }
+
+    return data;
+  }
+
+  const { plugin } = lending.binding as { readonly plugin: string };
+  const { connection } = lending;
+  if (!Array.isArray(data)) {
+    return rowTargeted(data as HostRecord, plugin, connection, rows) as Data;
+  }
+
+  const records = data as readonly HostRecord[];
+  const changed = holds(rows, lending, records);
+  let list = targeted.get(records) as readonly HostRecord[] | undefined;
+  if (changed || list === undefined) {
+    const copies = records.map(record => rowTargeted(record, plugin, connection, rows));
+    if (list === undefined) {
+      targeted.set(records, list = copies);
+    }
+  }
+
+  return list as Data;
 }
 
 lentLoaded.select = lentSelection;
+lentLoaded.targets = lentTargets;

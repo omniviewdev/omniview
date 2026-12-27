@@ -1,11 +1,12 @@
-import { Icon, Text, isIconName } from '@omniviewdev/kit';
+import { Icon, Text, isIconName, tip } from '@omniviewdev/kit';
 import type { ToolId } from '../core/panel';
 import { useTablist } from '../tablist';
 import { askShownBodyFocus } from './bodyFocus';
 import { usePanel } from './context';
 import { useActiveTool, useToolBadge, useToolIds, useToolItem } from './hooks';
 import styles from './Header.module.css';
-import { tabName, ToolBadgeMark } from './ToolBadge';
+import { NOT_ALL_READ } from './badge';
+import { isQuiet, tabName, ToolBadgeMark } from './ToolBadge';
 import { toolTabId } from './words';
 
 /** A plugin's glyph name is data from outside: a name the kit does not have draws the generic one rather than throwing in the strip. */
@@ -41,6 +42,7 @@ function ToolTab({ id, stop, selected, controls, prefix }: ToolTabProps) {
       id={toolTabId(prefix, id)}
       className={styles.toolTab}
       aria-label={badge === undefined ? undefined : tabName(item.label, badge)}
+      {...(badge !== undefined && isQuiet(badge) ? tip(NOT_ALL_READ) : {})}
       aria-selected={selected}
       aria-controls={controls}
       tabIndex={stop ? 0 : -1}

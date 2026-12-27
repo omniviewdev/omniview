@@ -126,6 +126,13 @@ export type ExtensionEdge = {
     readonly when?: readonly Comparison[];
 };
 
+// @public
+export type ExtensionFactSet = {
+    readonly protocol: string;
+    readonly types: readonly Selector[];
+    readonly fields: Fields;
+};
+
 // Warning: (ae-forgotten-export) The symbol "Named" needs to be exported by the entry point wire.d.ts
 //
 // @public
@@ -142,6 +149,7 @@ export type ExtensionManifest = {
     readonly points: readonly ExtensionPoint[];
     readonly offers: readonly ExtensionOffer[];
     readonly bindings: readonly ExtensionEdge[];
+    readonly facts?: readonly ExtensionFactSet[];
 };
 
 // Warning: (ae-forgotten-export) The symbol "Section" needs to be exported by the entry point wire.d.ts
@@ -174,10 +182,14 @@ export type ExtensionOffer = Named & {
     readonly kind: 'section' | 'view';
     readonly linked?: Linked;
     readonly order?: number;
+    readonly size?: 'small' | 'medium' | 'large';
+    readonly opens?: string;
+    readonly facts?: ExtensionFactSet;
 }) | (Published & {
     readonly kind: 'menu';
     readonly action: Action;
     readonly order?: number;
+    readonly facts?: ExtensionFactSet;
 }));
 
 // @public
@@ -228,7 +240,7 @@ type Fields = Readonly<Record<string, 'string' | 'number' | 'list'>>;
 type FilledFactV1 = 'id' | 'key' | 'incarnation' | `scope.${string}`;
 
 // @public
-export const HOST_GENERATION = "f4ddf1faf5b4fa09";
+export const HOST_GENERATION = "104eb069f953c74f";
 
 // @public
 export const HOST_OWNER = "host";
@@ -342,6 +354,46 @@ export const HOST_POINTS: Readonly<{
             readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
         }>;
         readonly placement: "resource-section";
+    }>;
+    readonly resourcePanel: Readonly<{
+        readonly owner: "host";
+        readonly id: "resource-panel";
+        readonly label: "Resource panel";
+        readonly protocol: Readonly<{
+            readonly id: "host/resource-panel@1";
+            readonly published: true;
+            readonly kind: "view";
+            readonly fields: Readonly<{
+                readonly plugin: "string";
+                readonly connection: "string";
+                readonly resourceType: "string";
+                readonly resourceKey: "string";
+                readonly provider: "string";
+                readonly type: "string";
+                readonly id: "string";
+                readonly name: "string";
+                readonly scope: "list";
+                readonly version: "string";
+            }>;
+            readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
+        }>;
+        readonly placement: "resource-panel";
+    }>;
+    readonly connectionPanel: Readonly<{
+        readonly owner: "host";
+        readonly id: "connection-panel";
+        readonly label: "Connection panel";
+        readonly protocol: Readonly<{
+            readonly id: "host/connection-panel@1";
+            readonly published: true;
+            readonly kind: "view";
+            readonly fields: Readonly<{
+                readonly plugin: "string";
+                readonly connection: "string";
+            }>;
+            readonly optional: readonly [];
+        }>;
+        readonly placement: "connection-panel";
     }>;
     readonly listColumn: Readonly<{
         readonly owner: "host";
@@ -473,10 +525,16 @@ export type Outlet = {
 export type OutletTests = {
     readonly cellRefusal: (offer: Readonly<Record<string, unknown>>, source: string) => readonly [at: string, expected: string] | undefined;
     readonly cellBindingRefusal: (offer: Readonly<Record<string, unknown>>, when: readonly Comparison[] | undefined) => readonly [at: string, expected: string] | undefined;
+    readonly panelRefusal: (offer: Readonly<Record<string, unknown>>) => readonly [at: string, expected: string] | undefined;
+    readonly panelBindingRefusal: (offer: Readonly<Record<string, unknown>>, target: string, when: readonly Comparison[] | undefined) => readonly [at: string, expected: string] | undefined;
     readonly typeMatches: (selector: string, type: string) => boolean;
+    readonly factSetRefusal: (set: unknown, owner?: string) => string | undefined;
+    readonly factSetFits: (asked: ExtensionFactSet, published: ExtensionFactSet) => boolean;
+    readonly offerFactsRefusal: (offer: Readonly<Record<string, unknown>>) => readonly [at: string, expected: string] | undefined;
     readonly refusalOf: (test: Readonly<Record<string, unknown>>, seen: Set<string>, target: string, bound: Placement | undefined, kind: PlacementKind) => string | undefined;
     readonly untestable: (test: object, target: string, placement: Placement) => string | undefined;
     readonly wordsOf: (test: Comparison) => string;
+    readonly answers: (test: Comparison, at: Outlet, served: ReadonlyMap<string, Connected>) => boolean | undefined;
     readonly holds: (test: Comparison, at: Outlet, served: ReadonlyMap<string, Connected>, placement: object) => boolean;
     readonly unshown: (when: readonly Comparison[] | undefined, at: Outlet, served: ReadonlyMap<string, Connected>) => string | undefined;
     readonly neededBy: (when: readonly Comparison[] | undefined, at: Outlet) => string[];
@@ -797,6 +855,66 @@ export const PLACEMENTS: Readonly<{
         readonly orderable: false;
         readonly hideable: false;
     }>;
+    readonly 'resource-panel': Readonly<{
+        readonly placement: "resource-panel";
+        readonly kind: "view";
+    } & {
+        readonly hostPoint: Readonly<{
+            readonly id: "resource-panel";
+            readonly protocol: "host/resource-panel@1";
+        }>;
+        readonly facts: Readonly<{
+            readonly plugin: "string";
+            readonly connection: "string";
+            readonly resourceType: "string";
+            readonly resourceKey: "string";
+            readonly provider: "string";
+            readonly type: "string";
+            readonly id: "string";
+            readonly name: "string";
+            readonly scope: "list";
+            readonly version: "string";
+        }>;
+        readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
+    } & {
+        readonly actions: readonly [];
+        readonly linked: true;
+        readonly scoped: true;
+        readonly caps: Readonly<{
+            readonly surface: 8;
+            readonly contributor: 3;
+            readonly edgeWindow: 32;
+        }>;
+        readonly load: "chosen";
+        readonly orderable: true;
+        readonly hideable: true;
+    }>;
+    readonly 'connection-panel': Readonly<{
+        readonly placement: "connection-panel";
+        readonly kind: "view";
+    } & {
+        readonly hostPoint: Readonly<{
+            readonly id: "connection-panel";
+            readonly protocol: "host/connection-panel@1";
+        }>;
+        readonly facts: Readonly<{
+            readonly plugin: "string";
+            readonly connection: "string";
+        }>;
+        readonly optional: readonly [];
+    } & {
+        readonly actions: readonly [];
+        readonly linked: false;
+        readonly scoped: true;
+        readonly caps: Readonly<{
+            readonly surface: 8;
+            readonly contributor: 3;
+            readonly edgeWindow: 32;
+        }>;
+        readonly load: "chosen";
+        readonly orderable: true;
+        readonly hideable: true;
+    }>;
     readonly 'list-column': Readonly<{
         readonly placement: "list-column";
         readonly kind: "cell";
@@ -826,7 +944,7 @@ export const PLACEMENTS: Readonly<{
 export const PLACEMENTS_BY_KIND: Readonly<{
     section: readonly ["overview-section", "resource-section"];
     menu: readonly ["context-menu", "resource-item"];
-    view: readonly ["detail-tab", "sidebar", "settings-editor", "settings-page", "resource-tab"];
+    view: readonly ["detail-tab", "sidebar", "settings-editor", "settings-page", "resource-tab", "resource-panel", "connection-panel"];
     item: readonly ["status-bar", "top-bar"];
     cell: readonly ["list-column"];
 }>;
@@ -921,6 +1039,34 @@ export const PUBLISHED_PROTOCOLS: Readonly<{
         }>;
         readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
     }>;
+    readonly 'host/resource-panel@1': Readonly<{
+        readonly id: "host/resource-panel@1";
+        readonly published: true;
+        readonly kind: "view";
+        readonly fields: Readonly<{
+            readonly plugin: "string";
+            readonly connection: "string";
+            readonly resourceType: "string";
+            readonly resourceKey: "string";
+            readonly provider: "string";
+            readonly type: "string";
+            readonly id: "string";
+            readonly name: "string";
+            readonly scope: "list";
+            readonly version: "string";
+        }>;
+        readonly optional: readonly ["resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"];
+    }>;
+    readonly 'host/connection-panel@1': Readonly<{
+        readonly id: "host/connection-panel@1";
+        readonly published: true;
+        readonly kind: "view";
+        readonly fields: Readonly<{
+            readonly plugin: "string";
+            readonly connection: "string";
+        }>;
+        readonly optional: readonly [];
+    }>;
     readonly 'host/column@1': Readonly<{
         readonly id: "host/column@1";
         readonly published: true;
@@ -1011,7 +1157,7 @@ export const SETTINGS_PAGE_V1_POINT_ID = "omniview/settings/page@1";
 export function subscribeExtensionRoot(root: ExtensionRootV1, listener: () => void): () => void;
 
 // @public
-export type Unit = (member: 'points' | 'offers' | 'bindings', at: number, check: () => void) => boolean;
+export type Unit = (member: 'points' | 'offers' | 'bindings' | 'facts', at: number, check: () => void) => boolean;
 
 // @public (undocumented)
 type View = {
@@ -1023,14 +1169,14 @@ type View = {
 // Warnings were encountered during analysis:
 //
 // dist/ui-v2/resource/v2/extensionRoot.d.ts:16:5 - (ae-forgotten-export) The symbol "ResourceAddress" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:212:5 - (ae-forgotten-export) The symbol "FilledFactV1" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:24:5 - (ae-forgotten-export) The symbol "Fields" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:233:5 - (ae-forgotten-export) The symbol "FilledFactV1" needs to be exported by the entry point wire.d.ts
 // dist/ui-v2/ui/extensions/wire.d.ts:63:5 - (ae-forgotten-export) The symbol "Locator" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:93:5 - (ae-forgotten-export) The symbol "Linked" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:96:5 - (ae-forgotten-export) The symbol "Action" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:105:5 - (ae-forgotten-export) The symbol "ColumnValueV1" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:106:5 - (ae-forgotten-export) The symbol "ColumnWidthV1" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:169:5 - (ae-forgotten-export) The symbol "Comparison" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:94:5 - (ae-forgotten-export) The symbol "Fields" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:99:5 - (ae-forgotten-export) The symbol "Linked" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:102:5 - (ae-forgotten-export) The symbol "Action" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:111:5 - (ae-forgotten-export) The symbol "ColumnValueV1" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:112:5 - (ae-forgotten-export) The symbol "ColumnWidthV1" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:179:5 - (ae-forgotten-export) The symbol "Comparison" needs to be exported by the entry point wire.d.ts
 
 // (No @packageDocumentation comment for this package)
 

@@ -1,6 +1,7 @@
 package fix
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strconv"
@@ -56,15 +57,16 @@ func (c *Coordinator) ApplyFix(ctx context.Context, f Finding, fixID, offerHash 
 		return Applied{Fresh: &fresh}, resourcev2.NewError("CONFLICT", "The offer is not what it was. Read it again.")
 	}
 	c.mu.Lock()
-	run.bound, run.verify, run.undo = boundTo(judged), offer.Verify, made.undo
+	run.title, run.bound, run.verify, run.undo = offer.Title, boundTo(judged), offer.Verify, made.undo
 	c.mu.Unlock()
 	record, err := c.actions.RunFix(ctx, f.Plugin, made.request, actions.FixRun{
 		Origin: access.Origin{
 			Kind: "fix", CheckID: judged.Check, CheckVersion: judged.CheckVersion, FindingID: f.ID, FixID: fixID,
 			EvidenceHash: offerHash, OfRun: "",
 		},
-		Context: explain(judged),
+		Context: c.explained(judged),
 		Fence:   c.fence(run, offerHash, judged, made),
+		Final:   c.stillOpen(f, judged.LentTo, made.request.Action),
 		Shortened: func() {
 			c.mu.Lock()
 			if run.undo != nil {
@@ -72,7 +74,10 @@ func (c *Coordinator) ApplyFix(ctx context.Context, f Finding, fixID, offerHash 
 			}
 			c.mu.Unlock()
 		},
-		Notes: func(_ context.Context, revision string, changes []sdkaction.Change) []access.Note {
+		Notes: func(ctx context.Context, preview sdkaction.Preview) []access.Note {
+			// Asked outside the lock, under which nothing is called.
+			notes := append(slices.Clip(made.notes), projectionNotes(c.project(ctx, f, preview))...)
+			revision, changes := preview.Revision, preview.Changes
 			c.mu.Lock()
 			run.revision = revision
 			// A preview that changes nothing found nothing to mend: the undo, made from what the host holds, would put there what never was.
@@ -84,9 +89,9 @@ func (c *Coordinator) ApplyFix(ctx context.Context, f Finding, fixID, offerHash 
 			}
 			defer c.mu.Unlock()
 			if c.ledger.mayArrive(run) {
-				return append(slices.Clip(made.notes), access.Note{Text: arrivesNote, Source: access.NoteFromHost})
+				notes = append(notes, access.Note{Text: arrivesNote, Source: access.NoteFromHost})
 			}
-			return made.notes
+			return notes
 		},
 	}, func(snapshot actions.ActionSnapshot) { c.ran(run, snapshot) })
 	if handed = record != ""; handed {
@@ -149,6 +154,24 @@ func (c *Coordinator) fence(run *entry, offerHash string, shown checks.Judgement
 	}
 }
 
+// stillOpen asks once more, after the second dry run, that another plugin's check may still suggest the action. It is
+// nil for a run of the connection's own checks.
+func (c *Coordinator) stillOpen(f Finding, lentTo, action string) func(context.Context) error {
+	if lentTo == "" {
+		return nil
+	}
+	return func(ctx context.Context) error {
+		judged, err := c.judge.Judge(ctx, f.Plugin, f.Connection, f.ID)
+		switch {
+		case err != nil:
+			return err
+		case !judged.LentWrites || !slices.Contains(judged.LentActions, action):
+			return ErrNotLent
+		}
+		return nil
+	}
+}
+
 // approve takes what was judged last before the write as what the run is bound to. It is false for a run that was
 // forgotten while the person was asked.
 func (c *Coordinator) approve(run *entry, judged checks.Judgement) bool {
@@ -162,6 +185,25 @@ func (c *Coordinator) approve(run *entry, judged checks.Judgement) bool {
 	c.ledger.trim()
 	c.wake()
 	return true
+}
+
+// explained is [explain] with who suggests the run.
+func (c *Coordinator) explained(judged checks.Judgement) access.RunContext {
+	told := explain(judged)
+	told.SuggestedBy = c.suggester(judged.LentTo)
+	return told
+}
+
+// suggester is the plugin that a question names as who suggests a run, nil for a run of the connection's own checks.
+func (c *Coordinator) suggester(plugin string) *access.Suggester {
+	if plugin == "" {
+		return nil
+	}
+	name := ""
+	if c.names != nil {
+		name = c.names(plugin)
+	}
+	return &access.Suggester{ID: plugin, Name: cut(agentout.Redact(cmp.Or(name, plugin)), maxSuggesterBytes)}
 }
 
 // explain is what the question tells of the finding, cut to what the hub takes. Text is redacted before it is cut: a cut
@@ -190,13 +232,17 @@ func explain(judged checks.Judgement) access.RunContext {
 	return told
 }
 
-// cut is the text in at most limit bytes that are whole runes.
+// cut is the text in at most limit bytes that are whole runes. What is left out is counted, so that no part of a text,
+// of a path least of all, passes for the whole.
 func cut(text string, limit int) string {
 	if len(text) <= limit {
 		return text
 	}
-	for limit > 0 && !utf8.RuneStart(text[limit]) {
-		limit--
+	left := func(characters int) string { return "… " + strconv.Itoa(characters) + " more characters" }
+	// No count of a part is longer than the count of the whole.
+	end := max(limit-len(left(utf8.RuneCountInString(text))), 0)
+	for end > 0 && !utf8.RuneStart(text[end]) {
+		end--
 	}
-	return text[:limit]
+	return text[:end] + left(utf8.RuneCountInString(text[end:]))
 }

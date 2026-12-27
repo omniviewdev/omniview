@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -77,7 +78,7 @@ func TestARollbackRunsWhatTheFixBoundToUndoIt(t *testing.T) {
 		require.Len(t, runs, 2)
 		assert.False(t, runs[1].Started.IsZero() || runs[1].Ended.IsZero(), "a run that ended says when it started and ended")
 		runs[1].Started, runs[1].Ended = time.Time{}, time.Time{}
-		assert.Equal(t, fix.Run{FixID: "resume", Record: "record-2", State: fix.StateRolledBack, OfRun: "record-1"}, runs[1])
+		assert.Equal(t, fix.Run{FixID: "resume", Title: "Resume the widget", Record: "record-2", State: fix.StateRolledBack, OfRun: "record-1"}, runs[1])
 		// Neither is undone again.
 		assert.False(t, runs[0].CanRollBack)
 		_, err = v.rollback(t)
@@ -118,6 +119,57 @@ func TestARollbackIsOfferedForAnyEndedFixAndNoOtherRun(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A run whose object is gone has nothing to write back to.
+func TestARunOfAnObjectThatIsGoneIsNotOfferedARollback(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := running(t)
+		v.set(func(r *rig) { r.judged.State = checks.JudgeGone })
+
+		v.end(sdkaction.EventComplete)
+
+		require.Equal(t, fix.StateGone, v.state(t))
+		assert.False(t, v.history(t)[0].CanRollBack)
+		_, err := v.rollback(t)
+		require.Error(t, err)
+	})
+}
+
+// The object can go after its finding cleared, which decides no run again: what is told of the run is asked then.
+func TestAClearedRunWhoseObjectWentIsNotOfferedARollback(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := running(t)
+		v.set(clearedOnAChangedObject)
+		v.end(sdkaction.EventComplete)
+		require.Equal(t, fix.StateCleared, v.state(t))
+		require.True(t, v.history(t)[0].CanRollBack)
+		was, other := v.judged.Reference.Incarnation, "uid-2"
+
+		v.set(func(r *rig) { r.judged.State = checks.JudgeGone })
+		assert.False(t, v.history(t)[0].CanRollBack, "gone")
+
+		v.set(func(r *rig) { r.judged.State, r.judged.Reference.Incarnation = checks.JudgeClear, &other })
+		assert.False(t, v.history(t)[0].CanRollBack, "replaced")
+
+		v.set(func(r *rig) { r.judged.Reference.Incarnation = was })
+		assert.True(t, v.history(t)[0].CanRollBack, "there again")
+	})
+}
+
+// A run says what its fix was called, which whoever reads it later may have no offer to learn from.
+func TestARunIsNamedByTheTitleOfItsFix(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := fixed(t)
+		_, err := v.rollback(t)
+		require.NoError(t, err)
+
+		runs := v.history(t)
+
+		require.Len(t, runs, 2)
+		assert.Equal(t, "Resume the widget", runs[0].Title)
+		assert.Equal(t, "Resume the widget", runs[1].Title)
+	})
 }
 
 func TestARollbackNeedsTheObjectThatTheFixWrote(t *testing.T) {
@@ -309,7 +361,7 @@ func TestAFixWhoseUndoCannotRunSaysWhy(t *testing.T) {
 			_, err := apply(t, c, offer(t, c).Hash)
 			require.NoError(t, err)
 
-			notes := r.runs[0].Notes(t.Context(), "r1", nil)
+			notes := r.runs[0].Notes(t.Context(), sdkaction.Preview{Revision: "r1"})
 
 			require.Len(t, notes, 1)
 			assert.Equal(t, access.NoteFromHost, notes[0].Source)
@@ -356,9 +408,9 @@ func TestOneRunOfAFindingAtATimeAlsoWithARollback(t *testing.T) {
 func TestTheQuestionSaysWhatChangedSinceTheFix(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		v := running(t)
-		require.Empty(t, v.rig.runs[0].Notes(t.Context(), "r1", []sdkaction.Change{
+		require.Empty(t, v.rig.runs[0].Notes(t.Context(), sdkaction.Preview{Revision: "r1", Changes: []sdkaction.Change{
 			{Path: "spec.paused", Before: "true", After: "false"}, {Path: "spec.note", Before: `""`, After: `"` + canary + `"`},
-		}))
+		}}))
 		v.end(sdkaction.EventComplete)
 		deadline()
 		v.set(func(r *rig) { r.record = "record-2" })
@@ -366,10 +418,10 @@ func TestTheQuestionSaysWhatChangedSinceTheFix(t *testing.T) {
 		require.NoError(t, err)
 		notes := v.runs1().Notes
 
-		assert.Empty(t, compared(notes(context.Background(), "r1", []sdkaction.Change{{Path: "spec.paused", Before: "false", After: "true"}})))
-		got := notes(context.Background(), "r1", []sdkaction.Change{
+		assert.Empty(t, compared(notes(context.Background(), sdkaction.Preview{Revision: "r1", Changes: []sdkaction.Change{{Path: "spec.paused", Before: "false", After: "true"}}})))
+		got := notes(context.Background(), sdkaction.Preview{Revision: "r1", Changes: []sdkaction.Change{
 			{Path: "spec.paused", Before: "false", After: "true"}, {Path: "spec.note", Before: `"edited"`, After: `""`},
-		})
+		}})
 
 		require.Len(t, got, 1)
 		assert.Equal(t, access.NoteFromHost, got[0].Source)
@@ -383,7 +435,7 @@ func TestTheQuestionSaysWhatChangedSinceTheFix(t *testing.T) {
 // compared is the notes without the one of what a rollback shows no change back at, which has tests of its own.
 func compared(notes []access.Note) []access.Note {
 	return slices.DeleteFunc(notes, func(note access.Note) bool {
-		return strings.HasPrefix(note.Text, "Not shown as put back by this rollback: ")
+		return strings.Contains(note.Text, " not shown as put back by this rollback")
 	})
 }
 
@@ -393,13 +445,13 @@ func asked(t *testing.T, wrote, reads []sdkaction.Change) []access.Note {
 	var notes []access.Note
 	synctest.Test(t, func(t *testing.T) {
 		v := running(t)
-		v.runs[0].Notes(t.Context(), "r1", wrote)
+		v.runs[0].Notes(t.Context(), sdkaction.Preview{Revision: "r1", Changes: wrote})
 		v.end(sdkaction.EventComplete)
 		deadline()
 		v.set(func(r *rig) { r.record = "record-2" })
 		_, err := v.rollback(t)
 		require.NoError(t, err)
-		notes = compared(v.runs1().Notes(t.Context(), "r1", reads))
+		notes = compared(v.runs1().Notes(t.Context(), sdkaction.Preview{Revision: "r1", Changes: reads}))
 	})
 	return notes
 }
@@ -415,7 +467,7 @@ func read(op sdkaction.ChangeOp, path, before string) []sdkaction.Change {
 // A preview leaves a value out when it is too long or may not be shown: nothing is equal to what is not there.
 func TestAValueThatCannotBeComparedIsSaidSo(t *testing.T) {
 	const replace, add, remove = sdkaction.ChangeReplace, sdkaction.ChangeAdd, sdkaction.ChangeRemove
-	const unsure, moved = "cannot be told", "Changed since the fix"
+	const unsure, moved = "cannot be told", "changed since the fix"
 	for name, tc := range map[string]struct {
 		wrote, read []sdkaction.Change
 		says        string
@@ -428,7 +480,7 @@ func TestAValueThatCannotBeComparedIsSaidSo(t *testing.T) {
 		"a path under":                  {wrote(replace, "/spec/a", `{"b":1}`), read(replace, "/spec/a/b", `2`), unsure},
 		"a path above":                  {wrote(replace, "/spec/a/b", `1`), read(remove, "/spec", `{}`), unsure},
 		"the whole object":              {wrote(replace, "/spec/a", `1`), read(remove, "", `{}`), unsure},
-		"a name that only starts alike": {wrote(replace, "/spec/a", `1`), read(replace, "/spec/ab", `2`), "Not as it was before the fix"},
+		"a name that only starts alike": {wrote(replace, "/spec/a", `1`), read(replace, "/spec/ab", `2`), "not as before the fix"},
 		"removed and still gone":        {wrote(remove, "/spec/a", ""), read(add, "/spec/a", ""), ""},
 		"removed and back":              {wrote(remove, "/spec/a", ""), read(replace, "/spec/a", `1`), moved},
 		"added and taken away":          {wrote(add, "/spec/a", `1`), read(add, "/spec/a", ""), moved},
@@ -472,7 +524,7 @@ func TestAFixThatCannotBeUndoneSaysSo(t *testing.T) {
 			r.judged.Fixes[0].Rollback = nil
 		})
 
-		notes := v.rig.runs[0].Notes(t.Context(), "r1", nil)
+		notes := v.rig.runs[0].Notes(t.Context(), sdkaction.Preview{Revision: "r1"})
 		v.end(sdkaction.EventError)
 
 		require.Len(t, notes, 1)
@@ -521,7 +573,7 @@ func TestAFixThatChangedNothingOffersNoRollback(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				v := running(t)
-				v.runs[0].Notes(t.Context(), "r1", changes)
+				v.runs[0].Notes(t.Context(), sdkaction.Preview{Revision: "r1", Changes: changes})
 				v.end(sdkaction.EventComplete)
 				deadline()
 				v.set(func(r *rig) { r.record = "record-2" })
@@ -539,7 +591,7 @@ func TestTheQuestionSaysWhereARollbackPutsBackWhatWasNotThere(t *testing.T) {
 	change := func(op sdkaction.ChangeOp, before, after string) []sdkaction.Change {
 		return []sdkaction.Change{{Path: "/spec/a", Op: op, Before: before, After: after}}
 	}
-	const notAs, unsure = "Not as it was before the fix: ", "It cannot be told whether this changed since the fix: "
+	const notAs, unsure = "1 field not as before the fix: ", "1 field of which it cannot be told whether a change was made since the fix: "
 	for name, tc := range map[string]struct {
 		fix, undo []sdkaction.Change
 		says      string
@@ -614,7 +666,7 @@ func TestAFixWhosePreviewWasShortenedKeepsItsRollback(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		v := running(t)
 		v.runs[0].Shortened()
-		v.runs[0].Notes(t.Context(), "r1", nil)
+		v.runs[0].Notes(t.Context(), sdkaction.Preview{Revision: "r1"})
 		v.end(sdkaction.EventComplete)
 		deadline()
 		v.set(func(r *rig) { r.record = "record-2" })
@@ -622,7 +674,7 @@ func TestAFixWhosePreviewWasShortenedKeepsItsRollback(t *testing.T) {
 		require.True(t, v.history(t)[0].CanRollBack)
 		_, err := v.rollback(t)
 		require.NoError(t, err)
-		notes := v.runs1().Notes(t.Context(), "r1", nil)
+		notes := v.runs1().Notes(t.Context(), sdkaction.Preview{Revision: "r1"})
 
 		require.Len(t, notes, 1)
 		assert.Equal(t, access.NoteFromHost, notes[0].Source)
@@ -636,7 +688,7 @@ func TestAWriteWithNoAnswerIsNeverToldAsNotCleared(t *testing.T) {
 	const arrives = "An earlier write for this finding got no answer and may still arrive."
 	synctest.Test(t, func(t *testing.T) {
 		v := running(t)
-		v.runs[0].Notes(t.Context(), "r1", []sdkaction.Change{{Path: "/paused", Op: sdkaction.ChangeReplace, Before: "true", After: "false"}})
+		v.runs[0].Notes(t.Context(), sdkaction.Preview{Revision: "r1", Changes: []sdkaction.Change{{Path: "/paused", Op: sdkaction.ChangeReplace, Before: "true", After: "false"}}})
 		v.end(sdkaction.EventUnknown)
 		deadline()
 		assert.Equal(t, fix.StateUnproven, v.state(t))
@@ -645,10 +697,10 @@ func TestAWriteWithNoAnswerIsNeverToldAsNotCleared(t *testing.T) {
 		_, err := v.rollback(t)
 		require.NoError(t, err)
 		// The object still reads as before the fix.
-		notes := compared(v.runs1().Notes(t.Context(), "r1", []sdkaction.Change{{Path: "/paused", Op: sdkaction.ChangeReplace, Before: "true", After: "true"}}))
+		notes := compared(v.runs1().Notes(t.Context(), sdkaction.Preview{Revision: "r1", Changes: []sdkaction.Change{{Path: "/paused", Op: sdkaction.ChangeReplace, Before: "true", After: "true"}}}))
 		require.Len(t, notes, 1)
 		assert.Contains(t, notes[0].Text, "cannot be told", "what differs may be a write that never landed")
-		assert.NotContains(t, notes[0].Text, "Changed since the fix wrote it")
+		assert.NotContains(t, notes[0].Text, "changed since the fix")
 		v.end(sdkaction.EventError)
 
 		v.set(func(r *rig) { r.record = "record-3" })
@@ -656,7 +708,7 @@ func TestAWriteWithNoAnswerIsNeverToldAsNotCleared(t *testing.T) {
 		require.NoError(t, err)
 		_, err = v.c.ApplyFix(window(t), finding, "resume", answer.Offers[0].Hash)
 		require.NoError(t, err)
-		said := v.runs[len(v.runs)-1].Notes(t.Context(), "r1", nil)
+		said := v.runs[len(v.runs)-1].Notes(t.Context(), sdkaction.Preview{Revision: "r1"})
 
 		require.Len(t, said, 1)
 		assert.Equal(t, access.Note{Text: arrives, Source: access.NoteFromHost}, said[0])
@@ -687,14 +739,14 @@ func TestARollbackThatCoversLessThanTheFixSaysWhatStays(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				v := running(t)
-				v.runs[0].Notes(t.Context(), "r1", wrote)
+				v.runs[0].Notes(t.Context(), sdkaction.Preview{Revision: "r1", Changes: wrote})
 				v.end(sdkaction.EventComplete)
 				deadline()
 				v.set(func(r *rig) { r.record = "record-2" })
 				_, err := v.rollback(t)
 				require.NoError(t, err)
 
-				notes := v.runs1().Notes(t.Context(), "r2", tc.undo)
+				notes := v.runs1().Notes(t.Context(), sdkaction.Preview{Revision: "r2", Changes: tc.undo})
 				require.NoError(t, v.runs1().Fence(t.Context()))
 				v.end(sdkaction.EventComplete)
 
@@ -702,7 +754,7 @@ func TestARollbackThatCoversLessThanTheFixSaysWhatStays(t *testing.T) {
 				assert.Equal(t, tc.stayed, rolled.Stayed)
 				var said []string
 				for _, note := range notes {
-					if rest, found := strings.CutPrefix(note.Text, "Not shown as put back by this rollback: "); found {
+					if _, rest, found := strings.Cut(note.Text, " not shown as put back by this rollback: "); found {
 						said = strings.Split(rest, ", ")
 					}
 				}
@@ -722,11 +774,16 @@ func TestARollbackThatCoversLessThanTheFixSaysWhatStays(t *testing.T) {
 func TestAnOfferPromisesNoRollbackWhoseParamsTheActionDoesNotTake(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		v := running(t, func(r *rig) { r.judged.Fixes[0].Rollback = json.RawMessage(`{"paused":"yes"}`) })
-		notes := v.runs[0].Notes(t.Context(), "r1", nil)
+		notes := v.runs[0].Notes(t.Context(), sdkaction.Preview{Revision: "r1"})
 		v.end(sdkaction.EventComplete)
 		deadline()
 
 		assert.False(t, v.history(t)[0].CanRollBack)
+		v.set(func(r *rig) { r.judged.State, r.judged.Version = checks.JudgeFires, 5 })
+		answer, err := v.c.Offers(window(t), finding)
+		require.NoError(t, err)
+		assert.Equal(t, fix.RollbackUnavailable, answer.Offers[0].Rollback)
+		assert.Equal(t, "This fix cannot be undone here: the action that would undo it does not take what the check gives it.", answer.Offers[0].RollbackReason)
 		require.Empty(t, v.runs[0].Context.Notes)
 		require.Len(t, notes, 1)
 		assert.Equal(t, "This fix cannot be undone here: the action that would undo it does not take what the check gives it.", notes[0].Text)
@@ -749,7 +806,7 @@ func TestTheNoteOfAnUnansweredWriteStaysWhileTheRevisionDoes(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				v := running(t)
-				v.runs[0].Notes(t.Context(), "r1", nil)
+				v.runs[0].Notes(t.Context(), sdkaction.Preview{Revision: "r1"})
 				v.end(sdkaction.EventUnknown)
 				deadline()
 				apply := func(record string) actions.FixRun {
@@ -762,7 +819,7 @@ func TestTheNoteOfAnUnansweredWriteStaysWhileTheRevisionDoes(t *testing.T) {
 				}
 
 				second := apply("record-2")
-				second.Notes(t.Context(), tc.revision, nil)
+				second.Notes(t.Context(), sdkaction.Preview{Revision: tc.revision})
 				require.NoError(t, second.Fence(t.Context()))
 				if tc.clears {
 					v.set(clearedOnAChangedObject)
@@ -772,7 +829,7 @@ func TestTheNoteOfAnUnansweredWriteStaysWhileTheRevisionDoes(t *testing.T) {
 				deadline()
 				v.set(func(r *rig) { r.judged.State, r.judged.Version = checks.JudgeFires, 5 })
 
-				notes := apply("record-3").Notes(t.Context(), tc.revision, nil)
+				notes := apply("record-3").Notes(t.Context(), sdkaction.Preview{Revision: tc.revision})
 
 				assert.Equal(t, tc.says, slices.ContainsFunc(notes, func(n access.Note) bool {
 					return n.Text == "An earlier write for this finding got no answer and may still arrive."
@@ -788,18 +845,83 @@ func TestARollbackOfAFixWhosePreviewWasShortenedIsNotProven(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		v := running(t)
 		v.runs[0].Shortened()
-		v.runs[0].Notes(t.Context(), "r1", []sdkaction.Change{{Path: "/spec/a", Op: sdkaction.ChangeReplace, Before: "1", After: "2"}})
+		v.runs[0].Notes(t.Context(), sdkaction.Preview{Revision: "r1", Changes: []sdkaction.Change{{Path: "/spec/a", Op: sdkaction.ChangeReplace, Before: "1", After: "2"}}})
 		v.end(sdkaction.EventComplete)
 		deadline()
 		v.set(func(r *rig) { r.record = "record-2" })
 		_, err := v.rollback(t)
 		require.NoError(t, err)
 
-		v.runs1().Notes(t.Context(), "r2", []sdkaction.Change{{Path: "/spec/a", Op: sdkaction.ChangeReplace, Before: "2", After: "1"}})
+		v.runs1().Notes(t.Context(), sdkaction.Preview{Revision: "r2", Changes: []sdkaction.Change{{Path: "/spec/a", Op: sdkaction.ChangeReplace, Before: "2", After: "1"}}})
 		require.NoError(t, v.runs1().Fence(t.Context()))
 		v.end(sdkaction.EventComplete)
 
 		assert.Equal(t, fix.StateUnproven, v.history(t)[1].State)
 		assert.Empty(t, v.history(t)[1].Stayed)
+	})
+}
+
+// A note that names fields says first how many there are, names only those whose paths fit it whole and counts the
+// others: no path is cut.
+func TestANoteOfARollbackNamesAPathWholeOrCountsIt(t *testing.T) {
+	long := func(field string) string { return "/spec/" + strings.Repeat("abc-", 40) + field }
+	change := func(path string) sdkaction.Change {
+		return sdkaction.Change{Path: path, Op: sdkaction.ChangeReplace, Before: "1", After: "2"}
+	}
+	other := []sdkaction.Change{change("/spec/other")}
+	for name, tc := range map[string]struct {
+		wrote []string
+		says  string
+	}{
+		"one that fits": {[]string{long("a")}, "1 field not shown as put back by this rollback: " + long("a")},
+		"one of five fits": {
+			[]string{long("a"), long("b"), long("c"), long("d"), long("e")},
+			"5 fields not shown as put back by this rollback: " + long("a") + " and 4 more",
+		},
+		"a short one fits where a long one does not": {
+			[]string{"/spec/" + strings.Repeat("x-", 150), "/spec/z"},
+			"2 fields not shown as put back by this rollback: /spec/z and 1 more",
+		},
+		"none fits": {[]string{"/spec/" + strings.Repeat("x-", 150)}, "1 field not shown as put back by this rollback."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var wrote []sdkaction.Change
+			for _, path := range tc.wrote {
+				wrote = append(wrote, change(path))
+			}
+
+			var said []string
+			synctest.Test(t, func(t *testing.T) {
+				v := running(t)
+				v.runs[0].Notes(t.Context(), sdkaction.Preview{Revision: "r1", Changes: wrote})
+				v.end(sdkaction.EventComplete)
+				deadline()
+				v.set(func(r *rig) { r.record = "record-2" })
+				_, err := v.rollback(t)
+				require.NoError(t, err)
+				for _, note := range v.runs1().Notes(t.Context(), sdkaction.Preview{Revision: "r1", Changes: other}) {
+					if strings.Contains(note.Text, "not shown as put back") {
+						said = append(said, note.Text)
+					}
+				}
+			})
+
+			require.Equal(t, []string{tc.says}, said)
+		})
+	}
+}
+
+// What the question is told of a finding is never cut without saying so.
+func TestWhatIsCutOfAFindingIsCounted(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		long := "/var/lib/" + strings.Repeat("abc-", 600)
+		v := running(t, func(r *rig) { r.judged.Result.Message = long })
+
+		told := v.runs[0].Context.Message
+
+		require.LessOrEqual(t, len(told), actions.MaxFindingBytes)
+		kept, count, found := strings.Cut(told, "… ")
+		require.True(t, found, told)
+		assert.Equal(t, strconv.Itoa(len(long)-len(kept))+" more characters", count)
 	})
 }

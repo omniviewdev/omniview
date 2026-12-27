@@ -383,6 +383,7 @@ func judgeSchema(published *resourcecatalog.Publication) hintVerdict {
 	}
 	if schema != nil {
 		verdict.writeOnly, verdict.sensitive = schema.WriteOnly(ctx), schema.Covered(ctx)
+		verdict.sensitive.Closed = schema.ClosedPlaces(ctx, secretTextName)
 		verdict.document, verdict.schemaRoot = weak.Make(schema.Document), schema.Root
 	}
 	return verdict

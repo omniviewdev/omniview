@@ -1,18 +1,19 @@
 import { Badge, Button, CellView, Count, ErrorBody, GraphViewToggle, Icon, IconButton, KeyValue, Line, ListRows, menuTrigger, Popover, ResourceRef, SectionCard, Text, type GraphFlowDirection, type GraphView, type KeyValueRow, type ListRow } from '@omniviewdev/kit';
 import type { GraphShowResultV1 } from '@omniviewdev/runtime/ui/v2';
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useGraphBinding } from '@omniviewdev/runtime/api';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { NotLiveMark } from '../../../shell/core/history/NotLive';
 import { RELATIONSHIPS_LAYOUTS } from '../layout/pageLayouts';
 import { usePageLayout } from '../layout/usePageLayout';
 import { useLinkedActions } from './LinkedActions';
-import type { Group, Relationships, Row, RowLink } from './model';
+import { leftOutOf, type Group, type Relationships, type Row, type RowLink } from './model';
 import type { RelationshipsPort } from './port';
-import { useRelationships, type Relisting, type RelationshipGraphData, type RelationshipsRequest } from './read';
+import { useRelationships, type Counting, type Relisting, type RelationshipGraphData, type RelationshipsRequest } from './read';
 import type { Refreshes } from './refreshes';
 import { RelationshipGraph } from './RelationshipGraph';
 import styles from './RelationshipsSection.module.css';
 import { SECTION_ID, TITLE } from './section';
-import { ACTIONS, FAILED, GRAPH, INDEX, LINKS, MARKS, MORE, NOT_READ, NO_PAGE, ROW_MARKS, STUBS } from './words';
+import { ACTIONS, FAILED, GRAPH, INDEX, LEFT_OUT, LINKS, MARKS, MORE, NOT_READ, NO_PAGE, ROW_MARKS, STUBS } from './words';
 
 // The Relationships section of a detail page (`host/relationships`): what the object is related to, from the hub, grouped by relationship and by which way it reads from the object, with how many of each. It draws only when it has something to say: an object
 // that is related to nothing, as far as could be read, has no section, and an answer that could not read everything says what it did not read and why, by marks, so that "nothing is related" is never told of a read that could not see. A row is a reference to the resource
@@ -53,7 +54,7 @@ export function RelationshipsSection({ port, request, refreshes, openInGraph }: 
         </SectionCard>
       );
     case 'ready':
-      return state.relationships.visible ? <Said port={port} refreshes={refreshes} relationships={state.relationships} graph={state.graph} live={live} relisting={relisting} openInGraph={openInGraph} /> : null;
+      return state.relationships.visible ? <Said port={port} refreshes={refreshes} relationships={state.relationships} graph={state.graph} counting={state.counting} live={live} relisting={relisting} openInGraph={openInGraph} /> : null;
   }
 }
 
@@ -165,11 +166,12 @@ function LinkMarks({ row }: { readonly row: Row }) {
 type SaidProps = Pick<Props, 'openInGraph' | 'port' | 'refreshes'> & {
   readonly relationships: Relationships;
   readonly graph: RelationshipGraphData | undefined;
+  readonly counting: Counting | undefined;
   readonly live: boolean;
   readonly relisting: Relisting;
 };
 
-function Said({ port, refreshes, relationships, live, graph, relisting, openInGraph }: SaidProps) {
+function Said({ port, refreshes, relationships, live, graph, counting, relisting, openInGraph }: SaidProps) {
   const { groups, count, exact, notRead, notReadAtLeast, stubs } = relationships;
   const linked = useLinkedActions(port, groups);
   // Graph or List is the person's, kept for every such section. L and the canvas's reductions ask for the full text alternative, including rows beyond "Show all": that is this section's, and changes nothing that is kept.
@@ -238,6 +240,7 @@ function Said({ port, refreshes, relationships, live, graph, relisting, openInGr
               />
             </section>
           )}
+          {counting === undefined ? null : <LeftOutKinds counting={counting} shown={relationships.shown} refreshes={refreshes} />}
           {notRead.length === 0 ? null : (
             <section className={styles.group} aria-label={NOT_READ.title}>
               <Line as="div" gap={8}>
@@ -256,6 +259,37 @@ function Said({ port, refreshes, relationships, live, graph, relisting, openInGr
       )}
       {linked.reader}
     </SectionCard>
+  );
+}
+
+/** The kinds that a bound cut from what is listed, with how many there are of each: the host counts them apart, once the answer says that it was cut. Nothing is said until it has answered. */
+function LeftOutKinds({ counting, shown, refreshes }: { readonly counting: Counting; readonly shown: Relationships['shown']; readonly refreshes: Refreshes }) {
+  const { data, state, refresh } = useGraphBinding(counting.binding);
+  useEffect(() => refreshes.subscribe(() => {
+    void refresh().catch(() => undefined);
+  }), [refreshes, refresh]);
+  if (data === undefined && (state.phase === 'loading' || state.phase === 'idle')) {
+    return null;
+  }
+
+  // While the view is read again it holds the count that it had.
+  const counts = state.phase === 'ready' || state.phase === 'loading' || state.phase === 'idle' ? data?.counts : undefined;
+  const kinds = leftOutOf(shown, counts, counting.names);
+  return (
+    <section className={styles.group} aria-label={LEFT_OUT.title}>
+      <Line as="div" gap={8}>
+        <Text as="h3" variant="title">
+          {LEFT_OUT.title}
+        </Text>
+      </Line>
+      {kinds === undefined ? <Text tone="muted">{LEFT_OUT.unknown}</Text> : (
+        <ListRows
+          label={LEFT_OUT.title}
+          rows={kinds.map((kind): ListRow => ({ id: kind.type, title: kind.name, meta: <Text tone="muted">{LEFT_OUT.of(kind)}</Text> }))}
+        />
+      )}
+      {kinds !== undefined && counts?.total?.atLeast === true ? <Text tone="muted">{LEFT_OUT.more}</Text> : null}
+    </section>
   );
 }
 

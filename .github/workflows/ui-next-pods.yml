@@ -7,6 +7,9 @@ name: UI next Pods cluster check
 # The job also runs four negative controls, each of which must make the same check fail, so a check that has gone blind turns this job red:
 #   a cluster without the fixture, a host without the plugin, the plugin installed without its bundle (`assets/` empty), and a cluster without the API group that cannot answer (INV4, next).
 #
+# C6. The job reads the Problems tool twice (scripts/ui-next-pods/problems.mjs): before the fixture a new cluster has no problem, and after it, past the longest wait of the checks, the tool and the Overview's Needs attention say the
+# fixture's four faults and nothing else.
+#
 # INV4 (the demo's finding O2, plugin #281). One aggregated API that cannot answer (a metrics-server that is down is the usual one) used to keep the first Pods page of a fresh connection from loading ("Connection admission requires
 # complete discovered support."; a press on Retry made it load). After the main check the job registers an APIService whose Service has no endpoints (scripts/ui-next-pods/unavailable-group.yaml), starts one more host AFTER that, so that
 # the plugin connects to a cluster that already has the group, and reads that host's first Pods page, never pressing Retry: the page must list the Pods as kubectl does, the host must refuse no request of it, and the host's facts for
@@ -202,6 +205,14 @@ jobs:
           OMNIVIEW_CHECK_MODE: control-fixture-absent
         run: node --test scripts/ui-next-pods/pods-cluster.check.mjs
 
+      # C6: what the checks say of a cluster nothing was done to. The connection is the one the control above opened.
+      - name: A new cluster has no problem
+        env:
+          OMNIVIEW_CHECK_BASE_URL: http://127.0.0.1:24201
+          OMNIVIEW_CHECK_KUBECONFIG: ${{ env.KUBECONFIG_PATH }}
+          OMNIVIEW_CHECK_MODE: problems-none
+        run: node --test scripts/ui-next-pods/pods-cluster.check.mjs
+
       - name: Apply the fixture
         run: |
           set -euo pipefail
@@ -246,6 +257,14 @@ jobs:
           OMNIVIEW_CHECK_BASE_URL: http://127.0.0.1:24201
           OMNIVIEW_CHECK_KUBECONFIG: ${{ env.KUBECONFIG_PATH }}
         run: node --test scripts/ui-next-pods/native-detail.check.mjs
+
+      # C6. After the checks above, so that most of the wait for the slowest check (five minutes) has passed, and before the API group that cannot answer is registered, which is a problem of its own.
+      - name: Problems and Needs attention say what broke
+        env:
+          OMNIVIEW_CHECK_BASE_URL: http://127.0.0.1:24201
+          OMNIVIEW_CHECK_KUBECONFIG: ${{ env.KUBECONFIG_PATH }}
+          OMNIVIEW_CHECK_MODE: problems
+        run: node --test scripts/ui-next-pods/pods-cluster.check.mjs
 
       # INV4. The same check, on the cluster the main check ran on, which holds no API group that cannot answer: it must stop at the group (GROUP_MISSING) before it opens a page.
       - name: Negative control, a cluster without the unavailable API group

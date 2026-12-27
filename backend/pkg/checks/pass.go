@@ -85,8 +85,10 @@ type pass struct {
 	out []eval.Evaluation
 	// part is the part that modeJudge judges, nil for a check without parts, and calls are what its fixes would call.
 	// stands, when set, is asked in the turn: a pass whose caller no longer stands judges nothing.
-	part   *resourcev2.Part
-	calls  []eval.FixCall
+	part  *resourcev2.Part
+	calls []eval.FixCall
+	// lentTo is the plugin of the check that modeJudge judged, where the type is lent to it.
+	lentTo string
 	stands func() bool
 	// capRuns are the checks that fired in the turns since their open findings were last counted.
 	capRuns []*checkRun
@@ -156,7 +158,7 @@ func (p *pass) turn(ctx context.Context, w *worker, subjects []Subject) (int, er
 	runs, epoch := p.runsAt()
 	p.epoch = epoch
 	accts := p.accountsFor(runs)
-	w.programs = p.e.programs(ts, runs, w.programs[:0])
+	w.programs = p.e.programs(p.c, ts, runs, w.programs[:0])
 	defer p.release(w)
 	// A type that is first seen through a change has had no list or scan to say what it refuses.
 	if first {
@@ -285,12 +287,14 @@ func (p *pass) need(s *Subject, d digest, rev uint64, held entry, known bool) ne
 	return n
 }
 
-// judge judges one object with the checks that the need includes.
+// judge judges one object with the checks that the need includes. w.eval holds the object as it is.
 func (p *pass) judge(ctx context.Context, w *worker, s *Subject, n need, seen uint32, runs []*checkRun, accts []*account) (int, error) {
 	count := 0
+	// bound is what w.eval holds, and view what is lent of the object to the plugin lentTo.
+	bound, view, lentTo := s, (*Subject)(nil), ""
 	for i, run := range runs {
 		// A check that the facts of the type refuse judges none of its objects: the coverage says so once.
-		if run.retired.Load() || !n.judges(run, seen) || len(w.programs[i].refused) > 0 {
+		if run.retired.Load() || !n.judges(run, seen) || w.programs[i].unread || len(w.programs[i].refused) > 0 {
 			continue
 		}
 		// A sensitive object is judged only by a check that names its type, whatever made the engine hold it.
@@ -306,6 +310,18 @@ func (p *pass) judge(ctx context.Context, w *worker, s *Subject, n need, seen ui
 			a.skipped++
 			continue
 		}
+		of := s
+		if w.programs[i].loan != nil {
+			if view == nil || lentTo != run.fc.Plugin {
+				lent := w.programs[i].loan.Subject(*s)
+				view, lentTo = &lent, run.fc.Plugin
+			}
+			of = view
+		}
+		if of != bound {
+			w.eval.Reset(eval.Subject{Source: of, Sensitive: of.Sensitive, Facts: of.Facts, Body: of.Body, Bindings: w.bindings})
+			bound = of
+		}
 		start := len(w.evals)
 		var spent uint64
 		if prog := w.programs[i].program; prog == nil {
@@ -316,7 +332,12 @@ func (p *pass) judge(ctx context.Context, w *worker, s *Subject, n need, seen ui
 			if p.mode == modeJudge {
 				var offer eval.Offer
 				if offer, err = w.eval.Offer(ctx, prog, request, p.part); err == nil {
-					w.evals, spent, p.calls = append(w.evals, offer.Evaluation), offer.Evaluation.Result.Cost, offer.Calls
+					w.evals, spent = append(w.evals, offer.Evaluation), offer.Evaluation.Result.Cost
+					// What a check of another plugin would call is bound from what is lent; the host says whether it may run.
+					p.calls = offer.Calls
+					if w.programs[i].loan != nil {
+						p.lentTo = run.fc.Plugin
+					}
 				}
 			} else {
 				w.evals, spent, err = w.eval.Evaluate(ctx, prog, request, w.evals)
@@ -327,7 +348,7 @@ func (p *pass) judge(ctx context.Context, w *worker, s *Subject, n need, seen ui
 		}
 		count++
 		evals := w.evals[start:len(w.evals):len(w.evals)]
-		w.verdicts = append(w.verdicts, Verdict{Subject: s, Check: run.fc, Evaluations: evals, OnePart: p.mode == modeJudge && p.part != nil})
+		w.verdicts = append(w.verdicts, Verdict{Subject: of, Check: run.fc, Evaluations: evals, OnePart: p.mode == modeJudge && p.part != nil})
 		p.record(a, evals, spent)
 	}
 	return count, nil
@@ -386,7 +407,12 @@ func (p *pass) finish() {
 	for _, run := range runs {
 		a := p.accounts[run]
 		if p.budgeted && a.skipped > 0 && !run.retired.Load() {
-			p.standing(func() { p.e.store.Skipped(p.c.conn.ID, p.ts.typ, run.fc.ID, a.skipped) })
+			p.standing(func() {
+				// Which checks run on the type may have changed since the pass judged.
+				if p.c.judges(run, p.ts.typ) {
+					p.e.store.Skipped(p.c.conn.ID, p.ts.typ, run.fc.ID, a.skipped)
+				}
+			})
 		}
 		// A pass that ended over its budget is a breach, and so is each evaluation the limit stopped: a stop that took
 		// the budget with it is one breach, not two.

@@ -441,7 +441,7 @@ export class ConnectionState {
     "readiness": types$0.ConnectionStatusCode;
 
     /**
-     * Held: a person disconnected it, and the host starts it for no one until a window asks with ConnectConnection (connection_held.go).
+     * Held: a person disconnected it, or its plugin keeps stopping (it then reads FAILED), and the host starts it for no one until a window asks with ConnectConnection (connection_held.go).
      */
     "held"?: boolean;
 
@@ -2831,12 +2831,14 @@ export class ShownAnswers {
 }
 
 /**
- * ShownAsk is one resource a window asks about: the count of the ask in the life of its page, and the label tests.
+ * ShownAsk is one resource a window asks about: the count of the ask in the life of its page, the label tests and the
+ * names of the facts to tell with the reading.
  */
 export class ShownAsk {
     "key": string;
     "number": number;
     "tests": LabelTest[];
+    "facts": string[];
 
     /** Creates a new ShownAsk instance. */
     constructor($$source: Partial<ShownAsk> = {}) {
@@ -2849,6 +2851,9 @@ export class ShownAsk {
         if (!("tests" in $$source)) {
             this["tests"] = [];
         }
+        if (!("facts" in $$source)) {
+            this["facts"] = [];
+        }
 
         Object.assign(this, $$source);
     }
@@ -2858,9 +2863,13 @@ export class ShownAsk {
      */
     static createFrom($$source: any = {}): ShownAsk {
         const $$createField2_0 = $$createType66;
+        const $$createField3_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("tests" in $$parsedSource) {
             $$parsedSource["tests"] = $$createField2_0($$parsedSource["tests"]);
+        }
+        if ("facts" in $$parsedSource) {
+            $$parsedSource["facts"] = $$createField3_0($$parsedSource["facts"]);
         }
         return new ShownAsk($$parsedSource as Partial<ShownAsk>);
     }
@@ -2923,6 +2932,12 @@ export class ShownResource {
      */
     "version"?: string;
 
+    /**
+     * Facts are those of the named facts that the object has: a text, a number or a list of texts. None is told of a type
+     * that is sensitive or hidden from agents.
+     */
+    "facts"?: { [_ in string]?: any };
+
     /** Creates a new ShownResource instance. */
     constructor($$source: Partial<ShownResource> = {}) {
         if (!("reference" in $$source)) {
@@ -2941,12 +2956,16 @@ export class ShownResource {
     static createFrom($$source: any = {}): ShownResource {
         const $$createField0_0 = $$createType17;
         const $$createField2_0 = $$createType0;
+        const $$createField4_0 = $$createType67;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField0_0($$parsedSource["reference"]);
         }
         if ("scope" in $$parsedSource) {
             $$parsedSource["scope"] = $$createField2_0($$parsedSource["scope"]);
+        }
+        if ("facts" in $$parsedSource) {
+            $$parsedSource["facts"] = $$createField4_0($$parsedSource["facts"]);
         }
         return new ShownResource($$parsedSource as Partial<ShownResource>);
     }
@@ -3096,7 +3115,7 @@ export class WindowCatalog {
      * Creates a new WindowCatalog instance from a string or object.
      */
     static createFrom($$source: any = {}): WindowCatalog {
-        const $$createField1_0 = $$createType68;
+        const $$createField1_0 = $$createType69;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("writeOnly" in $$parsedSource) {
             $$parsedSource["writeOnly"] = $$createField1_0($$parsedSource["writeOnly"]);
@@ -3128,8 +3147,8 @@ export class WindowSourcePage {
      * Creates a new WindowSourcePage instance from a string or object.
      */
     static createFrom($$source: any = {}): WindowSourcePage {
-        const $$createField0_0 = $$createType70;
-        const $$createField1_0 = $$createType71;
+        const $$createField0_0 = $$createType71;
+        const $$createField1_0 = $$createType72;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("records" in $$parsedSource) {
             $$parsedSource["records"] = $$createField0_0($$parsedSource["records"]);
@@ -3209,8 +3228,9 @@ const $$createType63 = ShownResource.createFrom;
 const $$createType64 = $Create.Nullable($$createType63);
 const $$createType65 = LabelTest.createFrom;
 const $$createType66 = $Create.Array($$createType65);
-const $$createType67 = resourcecatalog$0.WriteOnly.createFrom;
-const $$createType68 = $Create.Map($Create.Any, $$createType67);
-const $$createType69 = viewdata$0.ReadRecord.createFrom;
-const $$createType70 = $Create.Array($$createType69);
-const $$createType71 = SourcePageMetadata.createFrom;
+const $$createType67 = $Create.Map($Create.Any, $Create.Any);
+const $$createType68 = resourcecatalog$0.WriteOnly.createFrom;
+const $$createType69 = $Create.Map($Create.Any, $$createType68);
+const $$createType70 = viewdata$0.ReadRecord.createFrom;
+const $$createType71 = $Create.Array($$createType70);
+const $$createType72 = SourcePageMetadata.createFrom;

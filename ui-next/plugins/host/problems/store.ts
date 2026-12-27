@@ -24,11 +24,14 @@ export type Published = {
 };
 
 /** What each answer of the host says of its whole list. */
-export type Counted = Pick<SearchAnswer, 'open' | 'worst' | 'resolved' | 'unread'>;
+export type Counted = Pick<SearchAnswer, 'open' | 'worst' | 'resolved' | 'unread' | 'lost' | 'lostConnections'>;
+
+/** How long a connection is lost before the tab says so: a short restart does not flash. */
+const LOST_AFTER_MS = 5000;
 
 export type HostProblems = {
-  /** What the tool's tab carries, and whether something resolved and whether something was not read; the same object until it says another thing. */
-  readonly getSnapshot: () => { readonly badge: ToolBadge | undefined; readonly resolved?: boolean | undefined; readonly unread?: boolean | undefined };
+  /** What the tool's tab carries, whether something resolved and whether something was not read, and, exactly while the tab has its quiet dot, the connections that are lost, each as its plugin and its key with a line break between; the same object until it says another thing. */
+  readonly getSnapshot: () => { readonly badge: ToolBadge | undefined; readonly resolved?: boolean | undefined; readonly unread?: boolean | undefined; readonly lost?: readonly string[] | undefined };
   /** Called after each change of what the tab carries. */
   readonly subscribe: (listener: () => void) => () => void;
   /** Reads the badge and follows the host's changes until the function it answers is called. */
@@ -100,8 +103,39 @@ export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (
   let attached = false;
   let offered: ReadonlyMap<string, Fixes> = new Map();
 
+  /** The latest answer, the loss that it told, and whether that has lasted long enough for the tab to say it. */
+  let answered: Counted | undefined;
+  let lost: string | undefined;
+  let lasted = false;
+  let lasting: ReturnType<typeof setTimeout> | undefined;
+
   function counted(found: Counted): void {
-    const after = { badge: badgeOf(found.open, found.worst), resolved: found.resolved, unread: found.unread };
+    answered = found;
+    const since = found.lost === '' ? undefined : found.lost;
+    if (since !== lost) {
+      lost = since;
+      clearTimeout(lasting);
+      // From the beginning that the host tells, so that a window that was loaded again does not begin anew. One that lies ahead, as after a clock was set back, is waited for once, from now.
+      const wait = since === undefined ? 0 : Math.min(Date.parse(since) + LOST_AFTER_MS - Date.now(), LOST_AFTER_MS);
+      lasted = since !== undefined && wait <= 0;
+      if (wait > 0) {
+        lasting = setTimeout(() => {
+          lasted = true;
+          say();
+        }, wait);
+      }
+    }
+
+    say();
+  }
+
+  function say(): void {
+    const found = answered;
+    if (found === undefined) {
+      return;
+    }
+
+    const after = { badge: badgeOf(found.open, found.worst, lasted), resolved: found.resolved, unread: found.unread, lost: lasted ? found.lostConnections?.map((one) => `${one.plugin}\n${one.connection}`) : undefined };
     if (JSON.stringify(after) === JSON.stringify(snapshot)) {
       return;
     }
@@ -118,7 +152,7 @@ export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (
       return;
     }
 
-    const found = await api.search(JSON.stringify({ query: UNSEARCHED, limit: 1 }));
+    const found = await api.search(JSON.stringify({ query: UNSEARCHED, limit: 1, causes: true }));
     // The list can have answered meanwhile: its answer is the later one.
     if (found !== null && !isCounted()) {
       counted(found);
@@ -194,6 +228,9 @@ export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (
       changed();
       return () => {
         attached = false;
+        clearTimeout(lasting);
+        lost = undefined;
+        lasted = false;
         stop?.();
       };
     },

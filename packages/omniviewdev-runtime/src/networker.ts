@@ -7,7 +7,7 @@ import { encodeRequestJSON } from './resource/v2/requestJSON';
 export {
   FindPortForwardSessions, GetPortForwardSession,
   GetSupportedPortForwardTargets, HasPlugin, ListAllPortForwardSessions,
-  ListPlugins, ListPortForwardSessions, RestartPortForwardSession,
+  ListPlugins, ListPortForwardSessions, RestartPortForwardSession, RunningPortForwardSessions,
 } from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/networker/servicewrapper';
 
 export interface ResourcePortForwardTarget {

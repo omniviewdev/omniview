@@ -33,6 +33,7 @@ import { unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
 import { fakeProblemsService } from './problems/testing';
+import { windowViewFiles } from './viewFiles';
 import { createSourceDouble, link } from './relationships/testing';
 import { NO_ROUTE, type HostRoute, type PageLink } from './route';
 
@@ -80,13 +81,20 @@ const wire = await vi.hoisted(async () => {
     ids.set(Number(id), String(name));
   }
 
+  // The view files the host admitted, and the revision of that listing (`backend/pkg/views`).
+  const views = readFileSync(path.resolve(process.cwd(), 'packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/views/service.ts'), 'utf8');
+  for (const [, id] of views.matchAll(/\$Call\.ByID\((\d+)/g)) {
+    ids.set(Number(id), 'ListViews');
+  }
+
+  const files = { revision: 0, views: [] as unknown[] };
   const writeOnly: Record<string, unknown> = {};
   // What the host says of the connection, and what it answers when it is asked to start it.
   // `after` is run when the catalog has answered.
   const started = { checked: 'CONNECTED', start: (): { status: string; error: string } => ({ status: 'CONNECTED', error: '' }), after: undefined as (() => void) | undefined };
   // What the host holds of a resource, by address key (`ShownResource`).
   const shown = new Map<string, unknown>();
-  return { ids, calls: [] as WireCall[], handlers: new Map<string, Set<(event: { data: unknown }) => void>>(), types: [] as unknown[], writeOnly, covered: (): unknown => [], declared: (body: unknown): string[][] => everyName(body), views: 0, authority: 'a1', unresolved: false, preview: (): unknown => ({}), run: (): unknown => ({}), cancelled: [] as string[], shown, actions: [] as unknown[], ...started };
+  return { ids, calls: [] as WireCall[], handlers: new Map<string, Set<(event: { data: unknown }) => void>>(), types: [] as unknown[], writeOnly, files, covered: (): unknown => [], declared: (body: unknown): string[][] => everyName(body), views: 0, authority: 'a1', unresolved: false, preview: (): unknown => ({}), run: (): unknown => ({}), cancelled: [] as string[], shown, actions: [] as unknown[], ...started };
 });
 
 const afterwards = <T,>(given: T): T => {
@@ -111,6 +119,8 @@ function everyName(body: unknown, at: readonly string[] = []): string[][] {
 
 const answer = (method: string, args: readonly unknown[]): unknown => {
   switch (method) {
+    // A copy, as the transport gives: the binding's models are written into what they read.
+    case 'ListViews': return JSON.parse(JSON.stringify({ ...wire.files, refused: [], pending: [] })) as unknown;
     case 'CheckConnection': return { status: wire.checked, connection: { id: args[1], name: String(args[1]) }, error: '', details: '' };
     case 'StartConnection': return { ...wire.start(), connection: { id: args[1], name: String(args[1]) }, details: '' };
     case 'Catalog': return afterwards({
@@ -340,7 +350,19 @@ const width = window.innerWidth;
 beforeAll(() => {
   installPopover();
 });
-beforeEach(() => {
+/** What the host tells of the plugins' view files from now on. The window's holder of them outlives a test, so each listing is newer than the last. */
+const viewsAre = async (views: readonly unknown[]) => {
+  wire.files.revision += 1;
+  wire.files.views = [...views];
+  const held = windowViewFiles();
+  await tell('views:changed', { revision: wire.files.revision });
+  await waitFor(() => {
+    expect(held.getSnapshot()?.revision).toBe(wire.files.revision);
+  }, LONG);
+};
+
+beforeEach(async () => {
+  await viewsAre([]);
   // The handlers stay: the runtime subscribes to the views' events once for as long as a view it holds lingers.
   wire.calls.length = 0;
   wire.types = [...TYPES];
@@ -471,6 +493,78 @@ describe('the schema list of a type no page claims', () => {
     show(at('cogs'));
     await rows([Object.assign(record('cogs', 'beta', map({ phase: { kind: 'null' } })), { covered: ['/phase'] })]);
     expect(await screen.findByRole('img', { name: 'Hidden: may be secret' }, LONG)).toBeVisible();
+  });
+
+  // A time long past and one not yet reached, so that no run of the test stands anywhere near the time the warning starts.
+  it.each([['2000-01-01T00:00:00Z', 'attention'], ['2999-01-01T00:00:00Z', 'info']])('says Deleting over the condition of an object that was asked to go at %s', async (asked, role) => {
+    wire.types = [typed('cogs', 'Cog', { leavingField: ['gone'], conditionsField: { path: ['checks'], type: 'name', status: 'ok' }, statusConditions: [{ type: 'Ready', true: 'Ready' }], statusRoles: { Ready: 'healthy' } }), ...TYPES.slice(2)];
+    show(at('cogs'));
+    await rows([record('cogs', 'beta', map({ gone: text(asked), checks: list([map({ name: text('Ready'), ok: text('True') })]) }))]);
+    const region = await table('Cog');
+    expect(cellsOf(region, 'beta').join('|')).toContain('Deleting');
+    expect(within(region).getByText('Deleting').closest('[data-ov-role]')).toHaveAttribute('data-ov-role', role);
+    expect(within(region).queryByText('Ready')).toBeNull();
+    expect(opens()[0]?.projection).toMatchObject({ fields: expect.arrayContaining(['/gone']) });
+  });
+
+  it('marks the name of an object that is leaving in a list of a type that says no status', async () => {
+    wire.types = [typed('cogs', 'Cog', { leavingField: ['gone'] }), ...TYPES.slice(2)];
+    show(at('cogs'));
+    await rows([record('cogs', 'beta', map({ gone: text('2000-01-01T00:00:00Z') }))]);
+    const region = await table('Cog');
+    expect(headers(region)).toEqual(['Name', 'Bay']);
+    expect(within(region).getByText(/^Deleting since /)).toBeInTheDocument();
+  });
+
+  // What a clock is at these tests; an object asked to go four minutes before it has a minute left to be neutral.
+  const NOW = Date.parse('2026-12-21T12:00:00Z');
+  const ago = (seconds: number) => new Date(NOW - seconds * 1000).toISOString();
+  const roleOf = (element: HTMLElement) => element.closest('[data-ov-role]')?.getAttribute('data-ov-role');
+
+  it('turns into a warning on screen five minutes after it was asked to go, with nothing new read', async () => {
+    vi.useFakeTimers({ now: NOW, shouldAdvanceTime: true });
+    try {
+      wire.types = [typed('cogs', 'Cog', { leavingField: ['gone'], statusField: ['phase'] }), ...TYPES.slice(2)];
+      show(at('cogs'));
+      await rows([record('cogs', 'beta', map({ gone: text(ago(240)), phase: text('Spinning') }))]);
+      const region = await table('Cog');
+      expect(roleOf(within(region).getByText('Deleting'))).toBe('info');
+      await act(async () => vi.advanceTimersByTimeAsync(60_000));
+      expect(roleOf(within(region).getByText('Deleting'))).toBe('attention');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('takes no time of day without a zone, and not the empty time of Go, for a time of leaving', async () => {
+    wire.types = [typed('cogs', 'Cog', { leavingField: ['gone'], statusField: ['phase'] }), ...TYPES.slice(2)];
+    show(at('cogs'));
+    await rows([record('cogs', 'beta', map({ gone: text('2000-01-01T00:00:00'), phase: text('Spinning') })), record('cogs', 'gamma', map({ gone: text('0001-01-01T00:00:00Z'), phase: text('Turning') }))]);
+    const region = await table('Cog');
+    expect(within(region).getByText('Spinning')).toBeInTheDocument();
+    expect(within(region).getByText('Turning')).toBeInTheDocument();
+    expect(within(region).queryByText('Deleting')).toBeNull();
+  });
+
+  it('finds an object that is leaving by the word in a list of a type that says no status', async () => {
+    wire.types = [typed('cogs', 'Cog', { leavingField: ['gone'] }), ...TYPES.slice(2)];
+    show(at('cogs'));
+    await rows([record('cogs', 'beta', map({ gone: text('2000-01-01T00:00:00Z') })), record('cogs', 'gamma', map({}))]);
+    await userEvent.setup().type(screen.getByRole('searchbox', { name: /^Search/ }), 'deleting{Enter}');
+    await waitFor(() => {
+      expect(within(screen.getByRole('region', { name: 'Cog' })).queryByText('gamma')).toBeNull();
+    }, LONG);
+    expect(within(screen.getByRole('region', { name: 'Cog' })).getByText('beta')).toBeInTheDocument();
+  });
+
+  it('keeps the title of the column that is the status, and says Deleting in it', async () => {
+    wire.types = [typed('cogs', 'Cog', { leavingField: ['gone'], statusField: ['health'], columns: [{ id: 'health', title: 'Health Status', path: ['health'], cell: 'status', priority: 0 }] }), ...TYPES.slice(2)];
+    show(at('cogs'));
+    await rows([record('cogs', 'beta', map({ gone: text('2000-01-01T00:00:00Z'), health: text('Healthy') })), record('cogs', 'gamma', map({ health: text('Degraded') }))]);
+    const region = await table('Cog');
+    expect(headers(region)).toEqual(['Name', 'Bay', 'Health Status']);
+    expect(cellsOf(region, 'beta').join('|')).toContain('Deleting');
+    expect(cellsOf(region, 'gamma').join('|')).toContain('Degraded');
   });
 
   it('takes back the rows it was told of a list that is still read, when the host does', async () => {
@@ -633,6 +727,115 @@ async function copyPath(user: ReturnType<typeof userEvent.setup>, field: string,
   await user.click(await screen.findByRole('menuitem', { name: 'Copy path' }, LONG));
 }
 
+describe('the schema page of one object with a view file of its plugin', () => {
+  const FILE = {
+    plugin: 'acme', provider: 'acme', type: 'pumps', representations: ['raw'],
+    sections: [
+      { id: 'machine', kind: 'facts', title: 'Machine', rows: [{ id: 'note', label: 'Note', value: '/note' }, { id: 'gone', label: 'Gone', value: '/gone' }] },
+      { id: 'load', kind: 'meters', title: 'Load', meters: [{ id: 'size', label: 'Size', value: '/config/size' }] },
+      { id: 'checks', kind: 'table', title: 'Checks', items: '/checks', columns: [{ id: 'name', title: 'Name', value: '/name' }] },
+    ],
+  };
+  const drawn = ['view:machine', 'view:load', 'view:checks', 'conditions'];
+
+  it('draws the sections of the file and the conditions it does not name, with no trees and no identity it does not place', async () => {
+    await viewsAre([FILE]);
+    show(objectAt('pumps'));
+    await tellObject(whole('pumps', 'alpha', PUMP));
+
+    await waitFor(() => {
+      expect(within(section('view:machine')).getByText('hand-written')).toBeInTheDocument();
+    }, LONG);
+    expect(sections()).toEqual(drawn);
+    expect(within(section('view:machine')).getByRole('img', { name: 'Not applicable' })).toBeInTheDocument();
+    expect(within(section('conditions')).getByRole('button', { name: /Ready/ })).toBeInTheDocument();
+    expect(schemaCalls()).toEqual([]);
+  });
+
+  it('has the same sections and rows before the values are judged as after, and keeps them when the file changes while the page is open', async () => {
+    const { promise, resolve } = Promise.withResolvers<string[][]>();
+    wire.covered = async () => promise;
+    await viewsAre([{ ...FILE, sections: [...FILE.sections, { id: 'fields', kind: 'fields' }] }]);
+    show(objectAt('pumps'));
+    await tellObject(whole('pumps', 'alpha', PUMP));
+    await new Promise((done) => setTimeout(done, 1000));
+
+    await waitFor(() => {
+      expect(sections()).toEqual(drawn);
+    }, LONG);
+    const labels = () => [...section('view:machine').querySelectorAll('dt')].map((label) => label.textContent);
+    expect(labels()).toEqual(['Note', 'Gone']);
+    expect(within(section('view:machine')).getAllByRole('img', { name: 'Loading' })).toHaveLength(2);
+
+    await act(async () => {
+      resolve([['note']]);
+      await promise;
+    });
+    await waitFor(() => {
+      expect(sections()).toEqual([...drawn, 'field:config', 'field:fields']);
+    }, LONG);
+    expect(labels()).toEqual(['Note', 'Gone']);
+    expect(within(section('view:machine')).getByRole('img', { name: 'Hidden' })).toBeInTheDocument();
+    expect(section('view:machine').textContent).not.toContain('hand-written');
+
+    await viewsAre([]);
+    expect(sections()).toEqual([...drawn, 'field:config', 'field:fields']);
+  });
+
+  it('draws the trees a file does not place where the host names no conditions of the type, and keeps them when it names them later', async () => {
+    const hint = { createdField: ['made'], statusField: ['phase'] };
+    wire.types = [addressed('pumps', 'Pump', { presentation: hint }), ...TYPES.slice(1)];
+    await viewsAre([FILE]);
+    show(objectAt('pumps'));
+    await tellObject(whole('pumps', 'alpha', PUMP));
+    await waitFor(() => {
+      expect(sections()).toContain('field:checks');
+    }, LONG);
+    const first = sections();
+
+    wire.types = [addressed('pumps', 'Pump', { presentation: { ...hint, conditionsField: { path: ['checks'], type: 'name', status: 'ok' } } }), ...TYPES.slice(1)];
+    await changed('pumps');
+    await new Promise((done) => setTimeout(done, 200));
+    expect(sections()).toEqual(first);
+  });
+
+  it.each([
+    ['another representation', { ...FILE, representations: ['other'] }],
+    ['another plugin\u2019s own type', { ...FILE, plugin: 'gears', provider: 'gears' }],
+    ['another type', { ...FILE, type: 'cogs' }],
+  ])('draws the page of today where the file is for %s', async (_, file) => {
+    await viewsAre([file]);
+    show(objectAt('pumps'));
+    await object(whole('pumps', 'alpha', PUMP));
+    await waitFor(() => {
+      expect(sections()).toEqual(['identity', 'conditions', 'field:config', 'field:fields']);
+    }, LONG);
+  });
+
+  it('shows the first rows of a long table and the rest on request', async () => {
+    await viewsAre([FILE]);
+    show(objectAt('pumps'));
+    await tellObject(whole('pumps', 'alpha', map({ checks: list(Array.from({ length: 25 }, (_, at) => map({ name: text(`check-${String(at)}`), ok: text('True') }))) })));
+    const more = () => within(section('view:checks')).queryByRole('button', { name: 'Show 5 more rows' });
+    await waitFor(() => {
+      expect(more()).toBeInTheDocument();
+    }, LONG);
+    fireEvent.click(more()!);
+    expect(more()).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(document.activeElement).toHaveAttribute('aria-rowindex', '22');
+    });
+  });
+
+  it('draws no file for a type that is marked sensitive', async () => {
+    await viewsAre([{ ...FILE, type: 'vaults' }]);
+    show(objectAt('vaults'));
+    expect(await screen.findByText('This type is marked sensitive, so its values are not shown.', undefined, LONG)).toBeVisible();
+    expect(sections()).toEqual(['identity']);
+    expect(opens()).toEqual([]);
+  });
+});
+
 describe('the schema page of one object', () => {
   it('reads that one object, and draws identity, status, conditions, a tree of each other field and the relationships, with no schema read', async () => {
     show(objectAt('pumps'), undefined, related().sources);
@@ -660,6 +863,51 @@ describe('the schema page of one object', () => {
       subject: { route: { connection: 'north' }, reference: { address: { provider: 'acme', authority: 'a1', type: 'pumps', scope: [{ dimension: 'bay', value: 'east' }], id: 'alpha' } } },
     })]);
     expect(reads()).toEqual([]);
+  });
+
+  it('says Deleting in the header and the Status row of an object that is leaving, with since when', async () => {
+    wire.types = [addressed('pumps', 'Pump', { presentation: { ...TYPES.find(({ type }) => type === 'pumps')!.presentation, leavingField: ['gone'] } }), ...TYPES.filter(({ type }) => type !== 'pumps')];
+    show(objectAt('pumps'), undefined, related().sources);
+    await object(whole('pumps', 'alpha', map({ ...(PUMP as { readonly value: Record<string, Value> }).value, gone: text('2000-01-01T00:00:00Z') })));
+
+    await waitFor(() => {
+      expect(pair('Status')).toHaveTextContent('Deleting');
+    }, LONG);
+    expect(pair('Status').querySelector('[data-ov-role]')).toHaveAttribute('data-ov-role', 'attention');
+    expect(screen.getByText(/^Deleting for \d+/)).toBeVisible();
+  });
+
+  const leavingPump = async (gone: string) => {
+    wire.types = [addressed('pumps', 'Pump', { presentation: { ...TYPES.find(({ type }) => type === 'pumps')!.presentation, leavingField: ['gone'] } }), ...TYPES.filter(({ type }) => type !== 'pumps')];
+    show(objectAt('pumps'), undefined, related().sources);
+    return object(whole('pumps', 'alpha', map({ ...(PUMP as { readonly value: Record<string, Value> }).value, gone: text(gone) })));
+  };
+
+  it('turns the Status row and the header into a warning five minutes on, with nothing new read', async () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-21T12:00:00Z'), shouldAdvanceTime: true });
+    try {
+      await leavingPump('2026-12-21T11:56:00Z');
+      await waitFor(() => {
+        expect(pair('Status')).toHaveTextContent('Deleting');
+      }, LONG);
+      expect(pair('Status').querySelector('[data-ov-role]')).toHaveAttribute('data-ov-role', 'info');
+      await act(async () => vi.advanceTimersByTimeAsync(60_000));
+      expect(pair('Status').querySelector('[data-ov-role]')).toHaveAttribute('data-ov-role', 'attention');
+      expect(screen.getByText('Deleting for 5m').closest('[data-ov-role]')).toHaveAttribute('data-ov-role', 'attention');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says only Deleting of a time the clock of this computer has not reached, and keeps the status the object reports in its trees', async () => {
+    await leavingPump('2999-01-01T00:00:00Z');
+    await waitFor(() => {
+      expect(pair('Status')).toHaveTextContent('Deleting');
+    }, LONG);
+    expect(screen.queryByText(/^Deleting for/)).toBeNull();
+    expect(screen.getAllByText('Deleting').length).toBeGreaterThan(1);
+    // A person looks at what the object last reported when its delete hangs.
+    expect(screen.getByText('Spinning')).toBeInTheDocument();
   });
 
   it('lists the findings of the object it read, after its values', async () => {
@@ -1832,7 +2080,7 @@ describe('the status of a type that reads it from conditions', () => {
 const restored = (tabs: Readonly<Record<string, PageLink>>, active: string) => {
   const saved = JSON.stringify({
     version: SESSION_VERSION,
-    tabs: { version: 1, active, tabs: Object.entries(tabs).map(([id, { plugin, page, params, connection }]) => ({ id, route: { plugin, contribution: page, params: { ...params, connection } }, key: `${plugin}:${String(page)}:${id}`, pinned: false, preview: false })) },
+    tabs: { version: 2, active, tabs: Object.entries(tabs).map(([id, { plugin, page, params, connection }]) => ({ id, route: { plugin, contribution: page, params: { ...params, connection } }, key: `${plugin}:${String(page)}:${id}`, pinned: false, preview: false })) },
     rail: null,
     panel: { version: 1 },
   });

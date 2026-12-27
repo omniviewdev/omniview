@@ -94,7 +94,7 @@ const columns: ReadonlyArray<DataTableColumn<Service>> = [
   { id: 'version', header: 'Version', fit: 'fixed', width: 160, cell: (row) => row.version },
   { id: 'ready', header: 'Ready', fit: 'fixed', width: 160, cell: (row) => row.ready },
 ];
-const panel = staticPanel({ tools: [OPERATIONS_TOOL], open: params.get('panel') === '1', renderTool: () => <OperationsBody operations={operations} open={() => undefined} /> });
+const panel = staticPanel({ tools: [OPERATIONS_TOOL], open: params.get('panel') === '1', renderTool: () => <OperationsBody finding={() => null} operations={operations} open={() => undefined} /> });
 
 createRoot(document.getElementById('root')!).render(
   <ThemeProvider>

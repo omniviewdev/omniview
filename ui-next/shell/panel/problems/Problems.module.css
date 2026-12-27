@@ -42,6 +42,16 @@
     outline: 1px solid var(--ov-fg-muted);
   }
 
+  /* Under the foot of a list of rows, its words where those of the foot begin. */
+  .unread {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    margin: 0;
+    padding-block: var(--ov-spacing-4);
+    padding-inline: var(--ov-spacing-4);
+  }
+
   .leftOut {
     padding: var(--ov-spacing-4);
     color: var(--ov-fg-muted);
@@ -92,6 +102,21 @@
     color: var(--ov-fg-muted);
   }
 
+  /* How many are under one that lists none: beside a muted cause it is never cut, as the count of a head is not. Of one that
+     resolved it gives way before the word does, and the time stays whole. */
+  .under {
+    flex: none;
+    color: var(--ov-fg-muted);
+  }
+
+  .gone .under {
+    flex: 0 100 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .more {
     flex: 0 1000 auto;
     min-inline-size: 0;
@@ -136,11 +161,61 @@
     margin-inline-start: var(--ov-spacing-16);
   }
 
+  /* Under a head the table's own tree indents. */
+  .view tr[aria-level]:not([aria-level='1']) [data-problem-member] {
+    margin-inline-start: 0;
+  }
+
+  .beside {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .beside .word,
+  .gone .word {
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The word ends in "…" where it is cut: the status is a line of text there, as a direct child of a cell is. */
+  .beside .word > [data-ov-role],
+  .gone .word > [data-ov-role] {
+    display: inline;
+  }
+
+  .count,
+  .cause {
+    flex: none;
+    color: var(--ov-fg-muted);
+  }
+
+  .cause {
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    max-inline-size: 45%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .count[data-severity='fatal'],
+  .count[data-severity='error'] {
+    color: var(--ov-status-error);
+  }
+
+  .count[data-severity='warning'] {
+    color: var(--ov-status-attention);
+  }
+
   .member {
     padding-inline-start: var(--ov-spacing-16);
   }
 
-  .view td > [data-ov-role] > svg {
+  .view td > [data-ov-role] > svg,
+  .beside .word > [data-ov-role] > svg,
+  .gone .word > [data-ov-role] > svg {
     margin-inline-end: var(--ov-spacing-4);
     /* In an inline box the glyph's own baseline offset makes Chromium's 16 px line 16.27 px: the row grew past the 24 px the table windows by, so End stopped short of the last row. */
     vertical-align: top;

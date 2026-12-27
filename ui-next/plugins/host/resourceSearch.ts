@@ -11,7 +11,7 @@ import type { ContributionV1, PageV1, PaletteResourceAddressV1 } from '@omniview
 import { isVisualKey } from '../../../packages/omniviewdev-runtime/src/ui/contract/visualRef';
 import { askedPage, askedParams, objectOf, type PluginSource } from './contributions';
 import { HOST_PLUGIN } from './hostPages';
-import { MAX_PARAM, MAX_PARAMS } from './openLimits';
+import { MAX_PARAM, MAX_PARAMS } from '../../shell/core/tabs';
 import { sameLoad, type PluginEntry } from './pluginStore';
 import { claimsDetail } from './schemaPages/claims';
 import { schemaObjectTarget } from './schemaPages/routes';

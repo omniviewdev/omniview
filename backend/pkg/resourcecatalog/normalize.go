@@ -570,7 +570,7 @@ func (b *nodeBuilder) keywords(m map[string]any) error {
 		return err
 	}
 	if preserveUnknown {
-		b.node.Additional, b.node.AdditionalOf = AdditionalAny, 0
+		b.node.Additional, b.node.AdditionalOf, b.node.Free = AdditionalAny, 0, true
 	}
 	if intOrString != "" {
 		return b.intOrString(intOrString)
@@ -776,7 +776,7 @@ func (b *nodeBuilder) additional(value any) error {
 	switch v := value.(type) {
 	case bool:
 		if v {
-			b.node.Additional = AdditionalAny
+			b.node.Additional, b.node.Free = AdditionalAny, true
 		} else {
 			b.node.Additional = AdditionalForbidden
 		}
@@ -786,7 +786,7 @@ func (b *nodeBuilder) additional(value any) error {
 		if err != nil {
 			return err
 		}
-		b.node.Additional, b.node.AdditionalOf = AdditionalSchema, id
+		b.node.Additional, b.node.AdditionalOf, b.node.Free = AdditionalSchema, id, true
 		return nil
 	}
 }

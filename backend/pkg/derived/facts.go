@@ -84,6 +84,25 @@ func (v Value) AllText(accept func(key, text string) bool) bool {
 	return true
 }
 
+// Plain is the value of a text, a number or a list of texts, as JSON would decode it; false for a map or a flag, which no
+// condition of an extension tests. A list is a copy.
+func (v Value) Plain() (any, bool) {
+	switch v.kind {
+	case valueString:
+		return v.text, true
+	case valueNumber:
+		return v.num, true
+	case valueStrings:
+		list := make([]any, len(v.list))
+		for i, item := range v.list {
+			list[i] = item
+		}
+		return list, true
+	case valueStringMap, valueBool:
+	}
+	return nil, false
+}
+
 // MarshalJSON encodes the plain JSON value, as the SDK's FactValue does.
 func (v Value) MarshalJSON() ([]byte, error) {
 	switch v.kind {

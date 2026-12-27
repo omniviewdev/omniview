@@ -12,7 +12,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	"github.com/omniviewdev/plugin-sdk/pkg/typeselect"
 )
 
 // NeverLent says that no other plugin is lent anything of a type: its history is sensitive, or it is hidden from agents.
@@ -27,8 +26,12 @@ type PluginLending struct {
 	Running bool
 	// Requirement is what the borrower's manifest asks of the owner.
 	Requirement config.ConnectionRequirement
-	// Grant is what the owner's exports give of it: all of it or nothing.
+	// Offered is what the owner's exports hold of it, met or not. It grants nothing.
+	Offered config.ConnectionGrant
+	// Grant is what the two give: a required connection whole or nothing, an optional one what is offered.
 	Grant config.ConnectionGrant
+	// Actions are the owner's actions that its exports name for others' fixes.
+	Actions []string
 }
 
 type windowLenders struct {
@@ -44,18 +47,23 @@ func NewLenders(plugins func(contributor, owner string) PluginLending, ctrl Cont
 	return windowLenders{plugins: plugins, held: implementation}
 }
 
+// terms is what the two manifests say of one operation on a type. It says nothing of the type itself.
+func (l PluginLending) terms(operation, typ string) access.Terms {
+	return access.Terms{
+		Running:  l.Running,
+		Asked:    l.Requirement.Asks(operation, typ),
+		Exported: l.Offered.Allows(operation, typ),
+		Granted:  l.Grant.Allows(operation, typ),
+		Listed:   false, NeverLent: false,
+	}
+}
+
 // Terms is [access.Lenders.Terms].
 func (l windowLenders) Terms(_ context.Context, contributor string, owner access.Key, operation string, types []string) ([]access.Terms, error) {
 	lending := l.plugins(contributor, owner.Plugin)
-	asks := slices.Contains(lending.Requirement.Operations, operation)
 	terms := make([]access.Terms, len(types))
 	for i, typ := range types {
-		terms[i] = access.Terms{
-			Running:  lending.Running,
-			Asked:    asks && slices.ContainsFunc(lending.Requirement.ResourceTypes, func(pattern string) bool { return typeselect.Matches(pattern, typ) }),
-			Exported: lending.Grant.Allows(operation, typ),
-			Listed:   false, NeverLent: false,
-		}
+		terms[i] = lending.terms(operation, typ)
 		if l.held != nil {
 			declared, listed, known := l.held.heldDeclaration(owner.Plugin, owner.Connection, typ, true)
 			terms[i].Listed, terms[i].NeverLent = known, listed && NeverLent(declared)

@@ -32,6 +32,8 @@ type Thing struct {
 	// State is a word of the host, which the window words.
 	State              string
 	Plugin, Connection string
+	// Type is the id of the type of what is named, empty where none is known and for what is no object.
+	Type string
 }
 
 // Link says that the record To is under the record From, or under Thing where that is set.
@@ -96,6 +98,9 @@ type heldLink struct {
 	part, weak bool
 	// kept is of a link that its source says no longer and that is held while one of its ends cools down.
 	kept bool
+	// shared is of a link to a thing that two rows or more named, as when they were last all said: the thing keeps its
+	// head while what is left of them cools down.
+	shared bool
 }
 
 func compareLinks(a, b heldLink) int {
@@ -104,7 +109,7 @@ func compareLinks(a, b heldLink) int {
 
 func sameLinks(a, b heldLink) bool {
 	return a.to == b.to && sameCauses(a.from, b.from) && a.reason == b.reason && a.since == b.since && a.part == b.part &&
-		a.weak == b.weak && a.kept == b.kept
+		a.weak == b.weak && a.kept == b.kept && a.shared == b.shared
 }
 
 // sameCauses says that two ends are one, worded alike.
@@ -130,11 +135,9 @@ func (r *Registry) Link(source Source, links []Link, unread map[string]int) {
 		return
 	}
 	given, counted := boundedLinks(links, unread)
-	// Nothing of a link is kept over a restart, so no write can fail.
-	_ = r.mutate(func(time.Time) bool {
-		r.relink(source, given, counted)
-		return false
-	})
+	// Nothing of a link is kept over a restart. A link can end what a snooze hides: a write that fails leaves it ended
+	// here.
+	_ = r.mutate(func(time.Time) bool { return r.relink(source, given, counted) })
 }
 
 // boundedLinks are the links of a publication within their bounds, in the order of compareLinks and with no pair
@@ -163,7 +166,7 @@ func boundedLinks(links []Link, unread map[string]int) ([]heldLink, map[string]i
 		}
 		out = append(out, heldLink{
 			to: words.identity(link.To.Source, link.To.Key), from: shared, reason: words.of(clip(oneLine(link.Reason), maxTitleBytes)),
-			since: 0, part: link.Kind == LinkPartOf, weak: link.Weak, kept: false,
+			since: 0, part: link.Kind == LinkPartOf, weak: link.Weak, kept: false, shared: false,
 		})
 	}
 	// Of the links of one pair the surest stands: strong before weak, a cause before an owner, then the first given.
@@ -210,6 +213,10 @@ func causeEnd(link *Link) (causeKey, bool) {
 	}
 	thing.TypeName, thing.Name = clip(oneLine(thing.TypeName), maxNameBytes), clip(oneLine(thing.Name), maxNameBytes)
 	thing.State = clip(oneLine(thing.State), maxWordBytes)
+	// An id is never cut: a type that is longer than it can be is not known.
+	if len(thing.Type) > maxLabelValueBytes {
+		thing.Type = ""
+	}
 	out.thing = thing
 	return out, true
 }
@@ -294,8 +301,8 @@ func named(ref Ref) bool { return ref.Key != "" && len(ref.Key) <= maxKeyBytes &
 
 // relink takes what source links now. A link that was held keeps its revision. One whose ends one is cooling down
 // stays though the source says it no longer: it links what is open, and the group of a cause that went holds for as
-// long as the cause is shown. mu is held.
-func (r *Registry) relink(source Source, given []heldLink, unread map[string]int) {
+// long as the cause is shown. It says whether a link ended what a snooze hides. mu is held.
+func (r *Registry) relink(source Source, given []heldLink, unread map[string]int) bool {
 	before := r.links[source]
 	var was []heldLink
 	var counted map[string]int
@@ -335,11 +342,79 @@ func (r *Registry) relink(source Source, given []heldLink, unread map[string]int
 			i, j = i+1, j+1
 		}
 	}
+	r.share(was, merged)
 	if slices.EqualFunc(was, merged, sameLinks) && maps.Equal(counted, unread) {
-		return
+		return false
 	}
 	r.hold(source, merged, unread)
 	r.relinked()
+	return r.causedAnew(merged, at)
+}
+
+// naming is what names one thing: whether two rows of the list do, whether one of them cools down, and whether two did
+// when they were last all said.
+type naming struct {
+	first                         identity
+	group                         string
+	named, several, cools, shared bool
+}
+
+// share marks the links to each thing that two rows or more of the list name. While one of what names a thing cools
+// down, what was so of it stays so. mu is held.
+func (r *Registry) share(was, merged []heldLink) {
+	things := r.namings(merged)
+	if len(things) == 0 {
+		return
+	}
+	for i := range was {
+		// Only what was held for a record that cooled down carries the mark over: what is still said is counted anew.
+		if link := &was[i]; link.shared && link.kept {
+			if of := things[link.from.thing.Key]; of != nil {
+				of.shared = true
+			}
+		}
+	}
+	for i := range merged {
+		if link := &merged[i]; link.from.isThing() {
+			of := things[link.from.thing.Key]
+			link.shared = of.several || of.cools && of.shared
+		}
+	}
+}
+
+// namings are what names each thing of the links, by its key. mu is held.
+func (r *Registry) namings(links []heldLink) map[string]*naming {
+	var things map[string]*naming
+	for i := range links {
+		link := &links[i]
+		if !link.from.isThing() {
+			continue
+		}
+		if things == nil {
+			things = map[string]*naming{}
+		}
+		of := things[link.from.thing.Key]
+		if of == nil {
+			of = &naming{} //nolint:exhaustruct // Nothing names it yet.
+			things[link.from.thing.Key] = of
+		}
+		// What somebody put away is no row under the thing.
+		if it := r.sources[link.to.source][link.to.key]; it != nil && (it.shown == nil || !putAway(it.shown)) {
+			of.take(link.to, it)
+		}
+	}
+	return things
+}
+
+// take notes one record of the list that names a thing. The records of one owner are one row.
+func (n *naming) take(id identity, it *item) {
+	n.cools = n.cools || !it.coolUntil.IsZero()
+	switch group := it.said.Group; {
+	case !n.named:
+		n.first, n.group, n.named = id, group, true
+	case id != n.first && (group == "" || group != n.group):
+		n.several = true
+	}
 }
 
 // hold takes the links of a source for what it linked. mu is held.

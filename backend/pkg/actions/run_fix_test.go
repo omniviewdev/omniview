@@ -3,15 +3,18 @@ package actions
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -43,8 +46,8 @@ func (r *runFixRig) fix() FixRun {
 }
 
 // hostNotes answers the notes of a run, in the host's words.
-func hostNotes(texts ...string) func(context.Context, string, []sdkaction.Change) []access.Note {
-	return func(context.Context, string, []sdkaction.Change) []access.Note {
+func hostNotes(texts ...string) func(context.Context, sdkaction.Preview) []access.Note {
+	return func(context.Context, sdkaction.Preview) []access.Note {
 		notes := make([]access.Note, len(texts))
 		for i, text := range texts {
 			notes[i] = access.Note{Text: text, Source: access.NoteFromHost}
@@ -127,7 +130,8 @@ func TestRunFixAsksWithItsNotesAndTellsTheObserverHowItEnded(t *testing.T) {
 				run := r.fix()
 				run.Context.Notes = []access.Note{{Text: "a caller's own note is not taken", Source: access.NoteFromHost}}
 				run.Context.Warnings = []string{"nor its own warning"}
-				run.Notes = func(_ context.Context, _ string, changes []sdkaction.Change) []access.Note {
+				run.Notes = func(_ context.Context, preview sdkaction.Preview) []access.Note {
+					changes := preview.Changes
 					require.Len(t, changes, 1)
 					changes[0].After = "overwritten"
 					return []access.Note{{Text: "No rollback: it cannot be undone.", Source: access.NoteFromCheck}}
@@ -246,11 +250,11 @@ func TestRunFixAHookThatPanicsOrBlocksRefusesTheRun(t *testing.T) {
 	}
 	for name, arrange := range map[string]func(*FixRun){
 		"notes that panic": func(run *FixRun) {
-			run.Notes = func(context.Context, string, []sdkaction.Change) []access.Note { panic("private-detail") }
+			run.Notes = func(context.Context, sdkaction.Preview) []access.Note { panic("private-detail") }
 		},
 		"a fence that panics": func(run *FixRun) { run.Fence = func(context.Context) error { panic("private-detail") } },
 		"notes that block": func(run *FixRun) {
-			run.Notes = func(ctx context.Context, _ string, _ []sdkaction.Change) []access.Note {
+			run.Notes = func(ctx context.Context, _ sdkaction.Preview) []access.Note {
 				_ = blocked(ctx)
 				return nil
 			}
@@ -326,11 +330,11 @@ func TestRunFixAsksWithTheDryRunsWarnings(t *testing.T) {
 }
 
 func TestRunFixRefusesNotesOverTheirBoundsBeforeAsking(t *testing.T) {
-	for name, say := range map[string]func(context.Context, string, []sdkaction.Change) []access.Note{
+	for name, say := range map[string]func(context.Context, sdkaction.Preview) []access.Note{
 		"six notes":  hostNotes("a", "b", "c", "d", "e", "f"),
 		"a long one": hostNotes(strings.Repeat("n", 257)),
 		"no text":    hostNotes("\xff"),
-		"no source": func(context.Context, string, []sdkaction.Change) []access.Note {
+		"no source": func(context.Context, sdkaction.Preview) []access.Note {
 			return []access.Note{{Text: "a", Source: ""}}
 		},
 	} {
@@ -379,7 +383,8 @@ func TestRunFixSaysWhenItsPreviewWasShortened(t *testing.T) {
 		told, listed := 0, 0
 		run := r.fix()
 		run.Shortened = func() { told++ }
-		run.Notes = func(_ context.Context, _ string, changes []sdkaction.Change) []access.Note {
+		run.Notes = func(_ context.Context, preview sdkaction.Preview) []access.Note {
+			changes := preview.Changes
 			require.Equal(t, 1, told, "before the notes")
 			listed = len(changes)
 			return nil
@@ -446,17 +451,22 @@ func TestRunFixSpellsTheSpaceThatAQuestionWouldDrop(t *testing.T) {
 func TestAQuestionSpellsEveryCharacterThatIsNotSeen(t *testing.T) {
 	const limit = 256
 	for name, tc := range map[string]struct{ text, want string }{
-		"a zero-width space":        {"a\u200bb", `a\u200bb`},
-		"a right-to-left override":  {"a\u202eb", `a\u202eb`},
-		"a left-to-right override":  {"a\u202db", `a\u202db`},
-		"a byte order mark":         {"a\ufeffb", `a\ufeffb`},
-		"a control":                 {"a\u0007b", `a\u0007b`},
-		"a terminal escape":         {"a\u001b[31mb", `a\u001b[31mb`},
-		"a tag beyond the plane":    {"a\U000e0041b", `a\udb40\udc41b`},
-		"a variation selector":      {"a\u2764\ufe0fb", "a\u2764\ufe0fb"},
-		"a combining mark":          {"cafe\u0301", "cafe\u0301"},
-		"an emoji":                  {"a \U0001f680 b", "a \U0001f680 b"},
-		"Chinese and Japanese text": {"\u8a2d\u5b9a\u30e2\u30fc\u30c9", "\u8a2d\u5b9a\u30e2\u30fc\u30c9"},
+		"a zero-width space":          {"a\u200bb", `a\u200bb`},
+		"a right-to-left override":    {"a\u202eb", `a\u202eb`},
+		"a left-to-right override":    {"a\u202db", `a\u202db`},
+		"a byte order mark":           {"a\ufeffb", `a\ufeffb`},
+		"a control":                   {"a\u0007b", `a\u0007b`},
+		"a terminal escape":           {"a\u001b[31mb", `a\u001b[31mb`},
+		"a tag beyond the plane":      {"a\U000e0041b", `a\udb40\udc41b`},
+		"a selector after an emoji":   {"team \u2764\ufe0f", "team \u2764\\ufe0f"},
+		"a joiner between emoji":      {"\U0001f680\u200d\U0001f680", "\U0001f680\\u200d\U0001f680"},
+		"a blank Braille pattern":     {"prod\u2800", `prod\u2800`},
+		"a selector beyond the plane": {"a\U000e0100b", `a\udb40\udd00b`},
+		"a grapheme joiner":           {"a\u034fb", `a\u034fb`},
+		"a Hangul filler":             {"a\u3164b", `a\u3164b`},
+		"a combining mark":            {"cafe\u0301", "cafe\u0301"},
+		"an emoji":                    {"a \U0001f680 b", "a \U0001f680 b"},
+		"Chinese and Japanese text":   {"\u8a2d\u5b9a\u30e2\u30fc\u30c9", "\u8a2d\u5b9a\u30e2\u30fc\u30c9"},
 	} {
 		require.Equal(t, `"`+tc.want+`"`, consentValue(`"`+tc.text+`"`, limit), name)
 		require.Equal(t, "/spec/"+tc.want, consentPath("/spec/"+tc.text, limit), name)
@@ -468,4 +478,120 @@ func TestAQuestionSpellsEveryCharacterThatIsNotSeen(t *testing.T) {
 	}
 	require.Equal(t, `""`, consentValue(`""`, limit))
 	require.Equal(t, "{}", consentValue("{}", limit))
+}
+
+// A name that holds what reads as a spelled character is not one that holds the character: its backslash is doubled. A
+// value is JSON, which has doubled its own.
+func TestAQuestionDoublesTheBackslashOfAName(t *testing.T) {
+	const limit = 256
+	require.Equal(t, `/spec/a\\u200bb`, consentPath(`/spec/a\u200bb`, limit))
+	require.NotEqual(t, consentPath("/spec/a\u200bb", limit), consentPath(`/spec/a\u200bb`, limit))
+	require.Equal(t, `a\\u200bb`, apperror.SpelledDisplayText(`a\u200bb`))
+	require.Equal(t, `"a\\u200bb"`, consentValue(`"a\\u200bb"`, limit))
+}
+
+// Two values that differ never read as the same in a question, also where they differ in what was cut off.
+func TestAQuestionNeverShowsTwoValuesAsOne(t *testing.T) {
+	long := `"a` + strings.Repeat("  ", 200)
+	r := newRunFixRig(t)
+	r.provider.preview = func(context.Context, resourcev2.ActionRequest) (sdkaction.Preview, error) {
+		return sdkaction.Preview{Revision: "r1", Changes: []sdkaction.Change{
+			{Path: "/spec/long", Op: sdkaction.ChangeReplace, Before: long + `x"`, After: long + `y"`},
+			{Path: "/spec/same", Op: sdkaction.ChangeReplace, Before: long + `x"`, After: long + `x"`},
+		}}, nil
+	}
+
+	_, err := r.hub.RunFix(r.window, pipelineGuardPlugin, r.request, r.fix(), nil)
+
+	require.NoError(t, err)
+	require.Len(t, r.asked, 1)
+	told := r.asked[0].Context.Changes
+	require.NotEqual(t, told[0].Before, told[0].After)
+	require.True(t, strings.HasSuffix(told[0].After, " (differs in a part that is not shown)"), told[0].After)
+	require.LessOrEqual(t, utf8.RuneCountInString(told[0].After), sdkaction.MaxPreviewValueBytes)
+	require.Equal(t, told[1].Before, told[1].After, "what does not differ is not said to")
+}
+
+// A name too long to be asked about whole is not asked about in part: the question is refused. What a long value leaves
+// out is counted.
+func TestAQuestionLeavesNoPartOfANameOutUnsaid(t *testing.T) {
+	// Spelled, the first part is past what a text may be, and the last is not.
+	name := "prod/customers" + strings.Repeat(" ", 700) + "\U0001f680\u200d\U0001f680 old-logs"
+	require.Empty(t, apperror.SpelledDisplayText(name))
+	r := newRunFixRig(t)
+	r.request.Reference.Address.ID = name
+
+	_, err := r.hub.RunFix(r.window, pipelineGuardPlugin, r.request, r.fix(), nil)
+
+	requirePipelineCode(t, classifyRunError(err, false), "INVALID_REQUEST")
+	require.Empty(t, r.asked)
+
+	const limit = 100
+	padded := `"safe` + strings.Repeat(" ", 400) + `rm"`
+	shown := consentValue(padded, limit)
+	require.LessOrEqual(t, utf8.RuneCountInString(shown), limit)
+	kept, count, found := strings.Cut(shown, "… ")
+	require.True(t, found, shown)
+	hidden, err := strconv.Atoi(strings.TrimSuffix(count, " more characters"))
+	require.NoError(t, err, shown)
+	require.Equal(t, apperror.Spelled(string([]rune(padded)[:len([]rune(padded))-hidden])), kept, "as many as are not shown")
+}
+
+// A path too long to be shown whole keeps the field that changes and says how much is left out between; where the name
+// of the field does not fit, nothing says which field changes, and the question is refused.
+func TestAQuestionKeepsTheFieldOfALongPath(t *testing.T) {
+	const limit = 100
+	middle := strings.Repeat("abc-", 40)
+	require.Equal(t, "/spec/… 160 more characters …/image", consentPath("/spec/"+middle+"/image", limit))
+	require.Equal(t, "/spec/"+middle+"/image", consentPath("/spec/"+middle+"/image", 256))
+	require.Empty(t, consentPath("/spec/"+middle, limit))
+	// The name alone, spelled and cut, would fit beside what stands before it.
+	require.Empty(t, consentPath("/abc"+strings.Repeat(" ", 60)+"image", 256))
+
+	// Spelled, this path is past what a question shows of one, though it is within what a dry run states.
+	r := newRunFixRig(t)
+	r.provider.preview = func(context.Context, resourcev2.ActionRequest) (sdkaction.Preview, error) {
+		return sdkaction.Preview{Revision: "r1", Changes: []sdkaction.Change{
+			{Path: "/spec/a" + strings.Repeat(" ", 60) + "image", Op: sdkaction.ChangeReplace, Before: "1", After: "2"},
+		}}, nil
+	}
+
+	_, err := r.hub.RunFix(r.window, pipelineGuardPlugin, r.request, r.fix(), nil)
+
+	requirePipelineCode(t, classifyRunError(err, false), "UNSUPPORTED")
+	require.Empty(t, r.asked)
+}
+
+// Who suggests a run is told to the person, cleaned as every other word of the question.
+func TestRunFixTellsWhoSuggestsIt(t *testing.T) {
+	r := newRunFixRig(t)
+	run := r.fix()
+	run.Context.SuggestedBy = &access.Suggester{ID: "acme", Name: "Acme token=ghp_0123456789012345678901234567890123456"}
+
+	_, err := r.hub.RunFix(r.window, pipelineGuardPlugin, r.request, run, nil)
+
+	require.NoError(t, err)
+	require.Len(t, r.asked, 1)
+	require.NotNil(t, r.asked[0].Context.SuggestedBy)
+	require.Equal(t, "acme", r.asked[0].Context.SuggestedBy.ID)
+	require.NotContains(t, r.asked[0].Context.SuggestedBy.Name, "ghp_0123")
+	require.NoError(t, r.hub.ShutdownActions(context.Background()))
+}
+
+// Final is the last look before the write, after the second preview.
+func TestRunFixRefusesWhatFinalRefuses(t *testing.T) {
+	r := newRunFixRig(t)
+	run := r.fix()
+	asked := 0
+	run.Final = func(context.Context) error {
+		asked++
+		return resourcev2.NewError("CONFLICT", "Taken back.")
+	}
+
+	_, err := r.hub.RunFix(r.window, pipelineGuardPlugin, r.request, run, nil)
+
+	require.ErrorContains(t, err, "Taken back")
+	require.Equal(t, 1, asked)
+	require.Zero(t, r.plugin.writes)
+	require.NoError(t, r.hub.ShutdownActions(context.Background()))
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -38,6 +39,8 @@ type tunnels struct {
 	answer   chan struct{}
 	closed   []string
 	closeErr map[string]error
+	// closing runs before a close is answered.
+	closing func()
 	// oneID: every forward is given the id that the first one had.
 	oneID bool
 }
@@ -91,6 +94,9 @@ func (p *tunnels) GetPortForwardSession(_ *sdktypes.PluginContext, id string) (*
 func (p *tunnels) ClosePortForwardSession(_ *sdktypes.PluginContext, id string) (*networker.PortForwardSession, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.closing != nil {
+		p.closing()
+	}
 	if err := p.closeErr[id]; err != nil {
 		return nil, err
 	}
@@ -357,24 +363,112 @@ func TestACloseThatComesAsTheNewOneIsFiledClosesBoth(t *testing.T) {
 
 func (p *tunnels) StopAll() {}
 
-func TestWhatAPluginHeldGoesWithIt(t *testing.T) {
+// A plugin's forwards end with its process, and the host is the one that still knows of them: they stay on the list, and say why they ended.
+func TestAForwardOfAPluginThatStoppedStaysAndStartsAgain(t *testing.T) {
+	for name, stop := range map[string]func(*controller) error{
+		"it was stopped": func(c *controller) error { return c.OnPluginStop("p", config.PluginMeta{}) },
+		"it was lost":    func(c *controller) error { c.OnPluginLost("p"); return c.OnPluginStop("p", config.PluginMeta{}) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				c, plugin, heard := watched(t)
+				first, second := start(t, c), start(t, c)
+				plugin.set(func() {
+					plugin.states[second] = networker.SessionStateFailed
+					plugin.stands = map[string]networker.ForwarderUpdate{second: {Reason: networker.ReasonTargetDeleted}}
+				})
+				pass()
+				require.NoError(t, stop(c))
+				require.NoError(t, stop(c))
+				pass()
+				require.Equal(t, []told{{PortForwardSessionEnded, second, "FAILED"}, {PortForwardSessionEnded, first, "FAILED"}}, heard(), "each ends once")
+				require.Zero(t, c.CountSessions("p", "c"))
+				why := func() map[string]networker.Reason {
+					sessions, err := c.ListAllPortForwardSessions()
+					require.NoError(t, err)
+					all := map[string]networker.Reason{}
+					for _, session := range sessions {
+						require.Equal(t, networker.SessionStateFailed, session.State)
+						all[session.ID] = session.Reason
+					}
+					return all
+				}
+				gone := map[string]networker.Reason{first: ReasonPluginStopped, second: networker.ReasonTargetDeleted}
+				require.Equal(t, gone, why())
+
+				_, err := c.RestartPortForwardSession(t.Context(), first, 0)
+				var app *apperror.AppError
+				require.ErrorAs(t, err, &app)
+				require.Equal(t, string(ReasonPluginStopped), app.Code, "it is not back")
+
+				back := &tunnels{states: map[string]networker.SessionState{}, started: make([]networker.PortForwardSessionOptions, 5)}
+				c.mu.Lock()
+				c.clients["p"] = back
+				c.mu.Unlock()
+				require.Equal(t, gone, why(), "the new process knows nothing of them")
+				started, err := c.RestartPortForwardSession(t.Context(), first, 0)
+				require.NoError(t, err)
+				require.Equal(t, 40000, int(back.started[5].LocalPort), "on the port it had")
+				require.Empty(t, back.closed, "it never had the old one")
+				require.False(t, c.holds(first))
+				require.Equal(t, 1, c.CountSessions("p", "c"))
+				_, err = c.ClosePortForwardSession(started.ID, 0)
+				require.NoError(t, err)
+				pass()
+			})
+		})
+	}
+}
+
+func TestAForwardOfAPluginThatIsGoneIsRemovedWithoutIt(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		c, plugin, heard := watched(t)
-		start(t, c)
-		start(t, c)
+		c, _, _ := watched(t)
+		var closed []string
+		tell := c.told
+		c.told = func(event string, session *networker.PortForwardSession) {
+			if event == PortForwardSessionClosed {
+				closed = append(closed, session.ID)
+			}
+			tell(event, session)
+		}
+		first, second := start(t, c), start(t, c)
 		require.NoError(t, c.OnPluginStop("p", config.PluginMeta{}))
-		require.Zero(t, c.CountSessions("p", "c"))
-		plugin.set(func() { plugin.states = map[string]networker.SessionState{} })
-		c.mu.Lock()
-		c.clients["p"] = plugin
-		c.mu.Unlock()
+		_, err := c.ClosePortForwardSession(first, 0)
+		require.NoError(t, err)
+		require.NoError(t, c.CloseSessionsOf("p", "c"), "its connection reaches another system")
+		require.Equal(t, []string{first, second}, closed)
+		sessions, err := c.ListAllPortForwardSessions()
+		require.NoError(t, err)
+		require.Empty(t, sessions)
+		pass()
+	})
+}
+
+func TestAStopThatThePluginDidNotLiveToAnswerIsDone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, plugin, _ := watched(t)
 		id := start(t, c)
-		pass()
-		pass()
-		pass()
-		require.Empty(t, heard(), "a forward of the process that is gone does not end again")
-		require.Equal(t, 1, c.CountSessions("p", "c"))
+		plugin.set(func() { plugin.closeErr = map[string]error{id: errors.New("the transport is closing")} })
+		plugin.closing = func() { require.NoError(t, c.OnPluginStop("p", config.PluginMeta{})) }
 		_, err := c.ClosePortForwardSession(id, 0)
+		require.NoError(t, err)
+		require.False(t, c.holds(id))
+		pass()
+	})
+}
+
+// A plugin that does not answer the list says nothing of its forwards, and they do not vanish for it.
+func TestAForwardIsListedWhereItsPluginDoesNotAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, plugin, _ := watched(t)
+		id := start(t, c)
+		plugin.set(func() { plugin.listErr = errors.New("the transport is closing") })
+		sessions, err := c.ListAllPortForwardSessions()
+		require.NoError(t, err)
+		require.Len(t, sessions, 1)
+		require.Equal(t, id, sessions[0].ID)
+		require.Equal(t, networker.SessionStateActive, sessions[0].State)
+		_, err = c.ClosePortForwardSession(id, 0)
 		require.NoError(t, err)
 		pass()
 	})
@@ -424,22 +518,80 @@ func TestAForwardThatStartsAgainUnderItsOwnIDRuns(t *testing.T) {
 }
 
 func TestAForwardOfAProcessThatIsGoneIsNotFiled(t *testing.T) {
+	for name, stop := range map[string]func(*controller) error{
+		"it was stopped":             func(c *controller) error { return c.OnPluginStop("p", config.PluginMeta{}) },
+		"it was lost and still runs": func(c *controller) error { c.OnPluginLost("p"); return nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				c, plugin, _ := watched(t)
+				plugin.starting, plugin.answer = make(chan struct{}), make(chan struct{})
+				refused := make(chan error)
+				go func() {
+					_, err := c.StartResourcePortForwardingSession(context.Background(), "p", "c", networker.PortForwardSessionOptions{})
+					refused <- err
+				}()
+				<-plugin.starting
+				require.NoError(t, stop(c))
+				next := &tunnels{states: map[string]networker.SessionState{}}
+				c.mu.Lock()
+				c.clients["p"] = next
+				c.mu.Unlock()
+				close(plugin.answer)
+				require.Error(t, <-refused)
+				require.Empty(t, c.sessionIndex)
+				pass()
+				plugin.set(func() {
+					require.Equal(t, []string{"a"}, plugin.closed, "a process that still runs would listen with no row")
+				})
+				require.Empty(t, next.closed)
+			})
+		})
+	}
+}
+
+func TestOnlyForwardsThatRunAreAnsweredAsRunning(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c, plugin, _ := watched(t)
-		plugin.starting, plugin.answer = make(chan struct{}), make(chan struct{})
-		refused := make(chan error)
-		go func() {
-			_, err := c.StartResourcePortForwardingSession(context.Background(), "p", "c", networker.PortForwardSessionOptions{})
-			refused <- err
-		}()
-		<-plugin.starting
+		first, second := start(t, c), start(t, c)
+		running := func() []string {
+			sessions, err := c.RunningPortForwardSessions()
+			require.NoError(t, err)
+			var ids []string
+			for _, session := range sessions {
+				ids = append(ids, session.ID)
+			}
+			require.Len(t, ids, c.CountSessions("p", "c"))
+			return ids
+		}
+		require.ElementsMatch(t, []string{first, second}, running())
+		plugin.set(func() { plugin.states[second] = networker.SessionStateFailed })
+		pass()
+		require.Equal(t, []string{first}, running(), "its tunnel broke")
 		require.NoError(t, c.OnPluginStop("p", config.PluginMeta{}))
-		c.mu.Lock()
-		c.clients["p"] = &tunnels{states: map[string]networker.SessionState{}}
-		c.mu.Unlock()
-		close(plugin.answer)
-		require.Error(t, <-refused)
-		require.Empty(t, c.sessionIndex)
+		require.Empty(t, running(), "its plugin stopped")
+		pass()
+	})
+}
+
+func TestTheForwardsOfAPluginGoWithItsUninstall(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, _, _ := watched(t)
+		id := start(t, c)
+		require.NoError(t, c.OnPluginStop("p", config.PluginMeta{}))
+		var closed []string
+		c.told = func(event string, session *networker.PortForwardSession) {
+			if event == PortForwardSessionClosed {
+				closed = append(closed, session.ID)
+			}
+		}
+		require.NoError(t, c.OnPluginUninstalled("another"))
+		require.True(t, c.holds(id))
+		require.NoError(t, c.OnPluginUninstalled("p"))
+		require.False(t, c.holds(id))
+		require.Equal(t, []string{id}, closed)
+		_, err := c.RestartPortForwardSession(t.Context(), id, 0)
+		require.Error(t, err, "a plugin of the same id that is installed later is another")
 		pass()
 	})
 }
@@ -519,4 +671,59 @@ func TestARefusedStartHasTheReasonOfThePlugin(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The authority of a reference ends with the process of its plugin.
+func TestAForwardOfAnObjectStartsAgainInTheNextProcess(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, _, _ := watched(t)
+		authority := "first"
+		var refused error
+		c.SetReferenceAdmitter(func(ctx context.Context, _, _ string, _ resourcev2.AccessRoute, reference resourcev2.ResourceReference) (context.Context, error) {
+			if refused != nil {
+				return ctx, refused
+			}
+			if was, renews := resource.RenewedReferenceOf(ctx); renews {
+				require.Equal(t, "the system of "+reference.Address.Authority, was.System.ID)
+				reference.Address.Authority = authority
+			}
+			if reference.Address.Authority != authority {
+				return ctx, resourcev2.NewError("RESET_REQUIRED", "Reference authority is no longer current for this route.")
+			}
+			return resource.WithAdmittedReference(ctx, resource.AdmittedReference{
+				Reference: reference, System: resourcev2.NativeAuthorityHint{Scheme: "s", ID: "the system of " + authority, Continuity: ""},
+			}), nil
+		})
+		uid := "uid-1"
+		reference := resourcev2.ResourceReference{Incarnation: &uid, Address: resourcev2.ResourceAddress{Provider: "p", Authority: "first", Type: "pod", ID: "pod", Scope: []resourcev2.ScopeEntry{}}}
+		started, err := c.StartResourcePortForwardingSession(t.Context(), "p", "c", networker.PortForwardSessionOptions{
+			ConnectionType: networker.PortForwardConnectionTypeResource,
+			Connection:     networker.PortForwardResourceConnection{Reference: &reference, Route: &resourcev2.AccessRoute{Connection: "c"}},
+		})
+		require.NoError(t, err)
+		for _, next := range []string{"second", "third"} {
+			require.NoError(t, c.OnPluginStop("p", config.PluginMeta{}))
+			authority = next
+			plugin := &tunnels{states: map[string]networker.SessionState{}}
+			c.mu.Lock()
+			c.clients["p"] = plugin
+			c.mu.Unlock()
+
+			refused = resourcev2.NewError("RESET_REQUIRED", "Observation authority retired.")
+			_, err = c.RestartPortForwardSession(t.Context(), started.ID, 0)
+			require.Equal(t, "The connection is changing. Try again.", apperror.ForResource(err, "").Detail, "words for a person")
+			refused = nil
+
+			started, err = c.RestartPortForwardSession(t.Context(), started.ID, 0)
+			require.NoError(t, err)
+			sent, ok := plugin.started[0].Connection.(networker.PortForwardResourceConnection)
+			require.True(t, ok)
+			require.Equal(t, next, sent.Reference.Address.Authority)
+			require.Equal(t, "uid-1", *sent.Reference.Incarnation)
+		}
+		require.Equal(t, "first", reference.Address.Authority, "the caller's own is not written to")
+		_, err = c.ClosePortForwardSession(started.ID, 0)
+		require.NoError(t, err)
+		pass()
+	})
 }

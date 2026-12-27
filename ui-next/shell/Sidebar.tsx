@@ -309,7 +309,9 @@ function Column({ sidebar, revision, onChoose, onOpen, onIntent, toggle }: Colum
     <RailItem
       key={paneNodeId(pane)}
       icon={pane.icon}
-      visual={{ visual: pane.visual, fallback: pane.icon }}
+      visual={pane.mark === undefined ? { visual: pane.visual, fallback: pane.icon } : undefined}
+      image={pane.mark?.image}
+      brand={pane.mark?.brand}
       label={pane.note === undefined ? pane.title : `${pane.title}, ${pane.note}`}
       status={pane.status?.role}
       problem={pane.status?.label}
@@ -317,7 +319,7 @@ function Column({ sidebar, revision, onChoose, onOpen, onIntent, toggle }: Colum
       data-shell-focus={paneNodeId(pane) === landing ? '' : undefined}
       data-shell-part="sidebarNode"
       data-ov-menu-label={pane.title}
-      {...menuTrigger(flyout, paneNodeId(pane), 'flyout')}
+      {...(pane.onPress === undefined ? menuTrigger(flyout, paneNodeId(pane), 'flyout') : { onClick: pane.onPress })}
     />
   );
   return (

@@ -1,9 +1,12 @@
 package actions
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -26,6 +29,7 @@ const (
 	MaxEvidenceLabelBytes = 128
 	MaxEvidenceValueBytes = 512
 	maxRunNotes           = 5
+	maxSuggesterBytes     = 128
 	MaxRunNoteBytes       = 256
 )
 
@@ -41,8 +45,12 @@ type FixRun struct {
 	Context access.RunContext
 	// Fence runs after the approval and before the second preview, with no lock held. An error refuses the run.
 	Fence func(context.Context) error
-	// Notes says what the question tells beside the changes of the first preview, which it is given a copy of.
-	Notes func(ctx context.Context, revision string, changes []sdkaction.Change) []access.Note
+	// Final, where it is set, runs after the second preview, just before the write, with no lock held: that preview
+	// takes as long as the plugin does. An error refuses the run.
+	Final func(context.Context) error
+	// Notes says what the question tells beside the first preview, which it is given a copy of: its revision, its changes
+	// and its warnings.
+	Notes func(ctx context.Context, preview sdkaction.Preview) []access.Note
 	// Shortened is told, before Notes, that the first preview left changes out for its size: what it lists is not all.
 	Shortened func()
 }
@@ -64,7 +72,8 @@ func OfFix(ctx context.Context) bool {
 // fixHooks is what an admission calls of a FixRun: the rest of it travels as the origin and the run context do.
 type fixHooks struct {
 	fence     func(context.Context) error
-	notes     func(context.Context, string, []sdkaction.Change) []access.Note
+	final     func(context.Context) error
+	notes     func(context.Context, sdkaction.Preview) []access.Note
 	shortened func()
 }
 
@@ -82,7 +91,7 @@ func (h *Hub) RunFix(ctx context.Context, plugin string, request resourcev2.Acti
 		return "", resourcev2.NewError("INVALID_REQUEST", "Only a finite change of one resource, with a dry run and a fence, runs as a fix.")
 	}
 	ctx = WithRunContext(WithOrigin(ctx, run.Origin), run.Context)
-	ctx = context.WithValue(ForFix(ctx), fixHooksKey{}, fixHooks{fence: run.Fence, notes: run.Notes, shortened: run.Shortened})
+	ctx = context.WithValue(ForFix(ctx), fixHooksKey{}, fixHooks{fence: run.Fence, final: run.Final, notes: run.Notes, shortened: run.Shortened})
 	// No yes that a call carries is one to this run: it is asked whatever the context says.
 	ctx = context.WithValue(ctx, approvedKey{}, false)
 	ctx, ask, err := h.askingFix(ctx, plugin, request)
@@ -151,6 +160,13 @@ func checkExplanation(reason access.RunContext) *access.RunContext {
 		!explanationText(&reason.Message, MaxFindingBytes) || !explanationText(&reason.Verification, maxVerificationBytes) {
 		return nil
 	}
+	if reason.SuggestedBy != nil {
+		suggester := *reason.SuggestedBy
+		if !explanationText(&suggester.ID, maxSuggesterBytes) || !explanationText(&suggester.Name, maxSuggesterBytes) {
+			return nil
+		}
+		reason.SuggestedBy = &suggester
+	}
 	reason.Evidence = slices.Clone(reason.Evidence)
 	for i := range reason.Evidence {
 		row := &reason.Evidence[i]
@@ -180,6 +196,10 @@ func explanationNote(text *string, limit int) bool {
 	return len(*text) <= limit
 }
 
+// RunNoteFits says that the hub takes a note of a question with this text: it cleans the text before it holds it to
+// [MaxRunNoteBytes], and cleaning can make it longer.
+func RunNoteFits(text string) bool { return explanationNote(&text, MaxRunNoteBytes) }
+
 // Only clean the presentation. Never rewrite a typed input, a JSON pointer
 // used for rollback, or the evidence compared across the two observations.
 func consentText(value string, limit int) string {
@@ -193,30 +213,65 @@ func consentText(value string, limit int) string {
 }
 
 // consentPath cleans a JSON Pointer name by name: the "/" between two is none of either, and a long pointer is no opaque
-// run of a credential. A name that is shaped as one is not shown.
+// run of a credential. A name that is shaped as one is not shown. A pointer longer than limit characters keeps the names
+// it starts with and the name of the field, and says how many characters stand between; it is never cut at its end. It is
+// empty where the name of the field does not fit, so that nothing would say which field it is.
 func consentPath(path string, limit int) string {
 	names := strings.Split(path, "/")
+	shown := make([]string, len(names))
 	for i, name := range names {
-		names[i] = consentValue(name, limit)
+		shown[i] = consentName(name, limit)
 	}
-	joined := strings.Join(names, "/")
-	if len(joined) > limit {
-		joined = strings.ToValidUTF8(joined[:limit-len("…")], "") + "…"
+	// The field's name is asked first: cut to fit, it would pass for a whole pointer that fits.
+	last := len(names) - 1
+	if shown[last] != "[REDACTED]" && utf8.RuneCountInString(apperror.SpelledName(names[last])) > limit {
+		return ""
 	}
-	return joined
+	if whole := strings.Join(shown, "/"); utf8.RuneCountInString(whole) <= limit {
+		return whole
+	}
+	// The most of the start that fits beside what is left out and the field.
+	for kept := last - 1; kept > 0; kept-- {
+		left := utf8.RuneCountInString(strings.Join(names[kept:last], "/"))
+		cut := strings.Join(shown[:kept], "/") + "/… " + strconv.Itoa(left) + " more characters …/" + shown[last]
+		if utf8.RuneCountInString(cut) <= limit {
+			return cut
+		}
+	}
+	return ""
 }
 
-// consentValue is [consentText] of a name or a value of a change, [apperror.Spelled], so that the question shows no
-// other name or value than the change has. Nothing of one with no letter or digit, as {} or "", can be a credential.
+// consentValue is [consentText] of a value of a change, [apperror.Spelled], so that the question shows no other value
+// than the change has.
 func consentValue(value string, limit int) string {
-	if !strings.ContainsFunc(value, isLetterOrDigit) {
-		return apperror.CleanDisplayText(apperror.Spelled(value))
-	}
-	if consentText(value, limit) == "[REDACTED]" {
+	return consentSpelled(value, apperror.Spelled, limit)
+}
+
+// consentName is [consentValue] of a name, [apperror.SpelledName].
+func consentName(value string, limit int) string {
+	return consentSpelled(value, apperror.SpelledName, limit)
+}
+
+// consentSpelled shows value spelled unless it may be a credential; nothing of one with no letter or digit, as {} or "",
+// can be one. Where that is longer than limit characters, what fits of value is shown with the count of those left out.
+func consentSpelled(value string, spell func(string) string, limit int) string {
+	if strings.ContainsFunc(value, isLetterOrDigit) && consentText(value, limit) == "[REDACTED]" {
 		return "[REDACTED]"
 	}
-	return consentText(apperror.Spelled(value), limit)
+	shown := spell(value)
+	if utf8.RuneCountInString(shown) <= limit {
+		return shown
+	}
+	runes := []rune(value)
+	cut := func(kept int) string {
+		return spell(string(runes[:kept])) + "… " + strconv.Itoa(len(runes)-kept) + " more characters"
+	}
+	return cut(sort.Search(len(runes), func(kept int) bool { return utf8.RuneCountInString(cut(kept+1)) > limit }))
 }
+
+// differsUnshown is said of the new value of a change where it reads as the old one does and is not it, for what was cut
+// off or hidden.
+const differsUnshown = " (differs in a part that is not shown)"
 
 func isLetterOrDigit(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
 
@@ -227,7 +282,7 @@ func noteText(text string, limit int) string {
 	read := slices.Clone(words)
 	for i, word := range words {
 		if strings.HasPrefix(word, "/") {
-			words[i], read[i] = consentPath(word, limit), "path"
+			words[i], read[i] = cmp.Or(consentPath(word, limit), "[a long path]"), "path"
 		}
 	}
 	if _, safe := apperror.PublicText(strings.Join(read, " "), limit); !safe {
@@ -246,6 +301,7 @@ type fixRun struct {
 	revision string
 	warnings []string
 	fence    func(context.Context) error
+	final    func(context.Context) error
 }
 
 const unpinnedFix = "This action cannot hold a fix to the previewed object."
@@ -261,7 +317,7 @@ func (h *Hub) prepareFix(ctx context.Context, plugin string, action *preparedAct
 	}
 	fix.reason.CheckID = origin.CheckID
 	hooks, _ := ctx.Value(fixHooksKey{}).(fixHooks)
-	fix.fence = hooks.fence
+	fix.fence, fix.final = hooks.fence, hooks.final
 	// Without a dry run there is no revision to hold the write to.
 	if action.Request.ExpectedDescriptor.Preview != sdkaction.PreviewDryRun {
 		return nil, resourcev2.NewError("UNSUPPORTED", unpinnedFix)
@@ -282,7 +338,9 @@ func (h *Hub) prepareFix(ctx context.Context, plugin string, action *preparedAct
 	}
 	var notes []access.Note
 	if err := h.runHook(ctx, action.Request.Action, func(ctx context.Context) error {
-		notes = hooks.notes(ctx, fix.revision, slices.Clone(fix.changes))
+		notes = hooks.notes(ctx, sdkaction.Preview{
+			Revision: fix.revision, Changes: slices.Clone(fix.changes), Warnings: slices.Clone(fix.reason.Warnings), Blockers: nil,
+		})
 		return nil
 	}); err != nil {
 		return nil, err
@@ -339,10 +397,16 @@ func (h *Hub) showFixPreview(ctx context.Context, plugin string, action *prepare
 	if n != 0 {
 		fix.reason.Changes = make([]access.Change, n)
 		for i, change := range changes[:n] {
-			fix.reason.Changes[i] = access.Change{
-				Path: consentPath(change.Path, sdkaction.MaxPreviewPathBytes), Op: string(change.Op),
-				Before: consentValue(change.Before, sdkaction.MaxPreviewValueBytes), After: consentValue(change.After, sdkaction.MaxPreviewValueBytes),
+			before, after := consentValue(change.Before, sdkaction.MaxPreviewValueBytes), consentValue(change.After, sdkaction.MaxPreviewValueBytes)
+			// Two values that differ never read as one.
+			if change.Before != change.After && before == after {
+				after = consentValue(change.After, sdkaction.MaxPreviewValueBytes-len(differsUnshown)) + differsUnshown
 			}
+			path := consentPath(change.Path, sdkaction.MaxPreviewPathBytes)
+			if path == "" && change.Path != "" {
+				return resourcev2.NewError("UNSUPPORTED", "A change of the fix is of a field whose name is too long to be shown.")
+			}
+			fix.reason.Changes[i] = access.Change{Path: path, Op: string(change.Op), Before: before, After: after}
 		}
 	}
 	return nil

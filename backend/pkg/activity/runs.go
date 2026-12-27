@@ -82,6 +82,10 @@ func (s *Service) holdRunLocked(id, owner string, run *resourcev2.ActivityRun) {
 	if err != nil {
 		return // The presentation was validated, which encodes it.
 	}
+	// A run that goes on and is stalled no more changes no record that says so.
+	if was := s.runs[id].summary.Stalled; was && s.troubleChanged != nil && !Stalled(run) {
+		s.troubleChanged()
+	}
 	s.dropRunLocked(id)
 	if s.runBytes+len(data) > maxHeldRunBytes {
 		s.evictRunsLocked(owner, maxHeldRunBytes-len(data))
@@ -208,6 +212,7 @@ func (s *Service) dropRunsLocked(removed []string) {
 		delete(s.answered, id)
 		delete(s.repeats, id)
 		delete(s.refusals, id)
+		delete(s.objects, id)
 		s.dropPageLocked(id)
 	}
 	if len(s.runs) != before || s.newPages {

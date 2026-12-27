@@ -2,6 +2,8 @@ import type { RunAnswer } from '../../activity/run/types';
 import type { MutedPlugins, Unseen } from '../../activity/unseen';
 import type { ActivityFeed, ActivityRecordLike, ActivitySeverity, SourceResolver, TaskState } from '../activity';
 import type { ToolBadge } from '../badge';
+import type { ReactNode } from 'react';
+import type { FindingRef } from '../problems/types';
 import type { Subject } from '../subject';
 
 // What the Operations tool says of the host's tasks (ch16 S122: "an `H.dataView` over the record store"). The model turns the feed's records (`../activity`) into rows that already hold every word and every
@@ -27,6 +29,9 @@ export type BatchParent = {
   readonly unfollowed?: number;
 };
 
+/** Draws the sheet of a finding: mounting it is opening it, and `close` takes it away. */
+export type DrawFinding = (finding: FindingRef, close: () => void) => ReactNode;
+
 export type Operation = {
   /** Stable row key: the first attempt ID for a linked run, even when history no longer holds it. */
   readonly id: string;
@@ -46,6 +51,8 @@ export type Operation = {
   readonly note?: string;
   /** A person stopped watching it, and its work goes on. */
   readonly unfollowed?: boolean;
+  /** The person's stop is not known to have reached the plugin. */
+  readonly stopPending?: boolean;
   /** A stop ends only the watching of what it has begun, which goes on. */
   readonly leavesWork?: boolean;
   /** It is what a plugin, or Omniview, told, and not a run: how bad it says it is, and how often it was told. Its `state` is `failed` for an error and `unknown` for a warning, as what needs a look. */
@@ -97,6 +104,8 @@ export type Operation = {
   readonly unread: 'error' | 'warning' | undefined;
   /** Where the row goes (the object when a page shows it, else the connection when the window knows it, else the plugin); `undefined` for the host's own work, which has no page. */
   readonly subject: Subject | undefined;
+  /** Of a run that a fix of a finding made, or one that undoes it: the finding, which its sheet opens by. */
+  readonly origin?: { readonly kind: 'fix' | 'rollback'; readonly finding: FindingRef };
   /** What the producer says of the state (a failure's cause), else why the host says it ended so. */
   readonly message: string | undefined;
   /** The text it came in, where `message` says it in other words. */
@@ -161,6 +170,9 @@ export type OperationsDeps = {
   readonly unanswerable?: ((title: string, another?: AnotherQuestion) => void) | undefined;
 };
 
+/** The run as the host has it after a stop, or why there is none: the person said no in a window of the host's, or it could not be asked. */
+export type StopOutcome = ActivityRecordLike | 'declined' | 'failed';
+
 export type Operations = {
   /** The same object until a row, the counts or the badge change. */
   readonly getSnapshot: () => OperationsSnapshot;
@@ -172,7 +184,7 @@ export type Operations = {
   /** Has the host ready its question for a stop, whose yes is `cancel`. `true`: nothing is drawn here, as a window of the host's asks it or there is nothing to ask. Never rejects. */
   readonly askStop: (id: string, attemptId?: string) => Promise<boolean>;
   /** Asks the host to stop this attempt. Never rejects: a failure goes to `fail`, with a way to ask again. */
-  readonly cancel: (id: string, attemptId?: string) => Promise<void>;
+  readonly cancel: (id: string, attemptId?: string) => Promise<StopOutcome>;
   /** Brings the question the operation waits for to the front. Never rejects: what could not be shown goes to `unanswerable`. */
   readonly answer: (id: string) => Promise<void>;
   /** Opens a fresh launch for the specified attempt, only while it remains the latest eligible attempt. */

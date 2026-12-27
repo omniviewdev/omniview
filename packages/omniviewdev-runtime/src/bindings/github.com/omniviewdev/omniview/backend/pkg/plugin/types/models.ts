@@ -13,6 +13,39 @@ import * as config$0 from "../../../../../plugin-sdk/pkg/config/models.js";
 import * as capability$0 from "../../../../../plugin-sdk/pkg/types/capability/models.js";
 
 /**
+ * AccessPair is an operation on a type of an owner, as the manifest of the plugin that asks writes them.
+ */
+export class AccessPair {
+    "operation": string;
+    "type": string;
+
+    /**
+     * Partly says of a group that the owner exports some of it.
+     */
+    "partly"?: boolean;
+
+    /** Creates a new AccessPair instance. */
+    constructor($$source: Partial<AccessPair> = {}) {
+        if (!("operation" in $$source)) {
+            this["operation"] = "";
+        }
+        if (!("type" in $$source)) {
+            this["type"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new AccessPair instance from a string or object.
+     */
+    static createFrom($$source: any = {}): AccessPair {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new AccessPair($$parsedSource as Partial<AccessPair>);
+    }
+}
+
+/**
  * ArchiveProvenance is an install receipt issued by the host, never by plugin.yaml.
  * A zero receipt means that the origin of this installation was not recorded.
  */
@@ -38,6 +71,39 @@ export class ArchiveProvenance {
     static createFrom($$source: any = {}): ArchiveProvenance {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new ArchiveProvenance($$parsedSource as Partial<ArchiveProvenance>);
+    }
+}
+
+/**
+ * ConnectionAccess is what a plugin gets of one owner's connections: the pairs that the grant of the two manifests
+ * gives, made by the function that makes the grant. Empty pairs mean that nothing is given.
+ */
+export class ConnectionAccess {
+    "plugin": string;
+    "pairs": AccessPair[];
+
+    /** Creates a new ConnectionAccess instance. */
+    constructor($$source: Partial<ConnectionAccess> = {}) {
+        if (!("plugin" in $$source)) {
+            this["plugin"] = "";
+        }
+        if (!("pairs" in $$source)) {
+            this["pairs"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ConnectionAccess instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ConnectionAccess {
+        const $$createField1_0 = $$createType1;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("pairs" in $$parsedSource) {
+            $$parsedSource["pairs"] = $$createField1_0($$parsedSource["pairs"]);
+        }
+        return new ConnectionAccess($$parsedSource as Partial<ConnectionAccess>);
     }
 }
 
@@ -157,6 +223,18 @@ export class Incompatibility {
      */
     "minOmniview"?: HostVersion | null;
 
+    /**
+     * Contract marks a refusal by the contract.json of this plugin, or of the one it waits for. Which way it does not
+     * fit, and what it lacks, are on the plugin's inventory entry (PluginInfo.unfit), not here: these facts hold no names.
+     */
+    "contract"?: boolean;
+
+    /**
+     * Fit is which way, one of the check's three words (too-new, too-old, missing), so that the window says the right
+     * thing before it has read the inventory again.
+     */
+    "fit"?: string;
+
     /** Creates a new Incompatibility instance. */
     constructor($$source: Partial<Incompatibility> = {}) {
         if (!("pluginProtocol" in $$source)) {
@@ -173,8 +251,8 @@ export class Incompatibility {
      * Creates a new Incompatibility instance from a string or object.
      */
     static createFrom($$source: any = {}): Incompatibility {
-        const $$createField1_0 = $$createType0;
-        const $$createField4_0 = $$createType2;
+        const $$createField1_0 = $$createType2;
+        const $$createField4_0 = $$createType4;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("accepted" in $$parsedSource) {
             $$parsedSource["accepted"] = $$createField1_0($$parsedSource["accepted"]);
@@ -241,8 +319,8 @@ export class KeptPluginFiles {
      * Creates a new KeptPluginFiles instance from a string or object.
      */
     static createFrom($$source: any = {}): KeptPluginFiles {
-        const $$createField2_0 = $$createType3;
-        const $$createField3_0 = $$createType3;
+        const $$createField2_0 = $$createType5;
+        const $$createField3_0 = $$createType5;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("folders" in $$parsedSource) {
             $$parsedSource["folders"] = $$createField2_0($$parsedSource["folders"]);
@@ -251,6 +329,59 @@ export class KeptPluginFiles {
             $$parsedSource["stays"] = $$createField3_0($$parsedSource["stays"]);
         }
         return new KeptPluginFiles($$parsedSource as Partial<KeptPluginFiles>);
+    }
+}
+
+/**
+ * Lack is one thing a plugin uses that this build does not offer: a surface, or an item of one. Needs and Has are the
+ * revisions where the plugin needs a later one. The names are of the format of facts, which holds no free text.
+ */
+export class Lack {
+    "surface": string;
+    "item"?: string;
+    "needs"?: number;
+    "has"?: number;
+
+    /** Creates a new Lack instance. */
+    constructor($$source: Partial<Lack> = {}) {
+        if (!("surface" in $$source)) {
+            this["surface"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Lack instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Lack {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Lack($$parsedSource as Partial<Lack>);
+    }
+}
+
+/**
+ * LentType is one type pattern of an export, and whether any grant lends changing it.
+ */
+export class LentType {
+    "type": string;
+    "changes"?: boolean;
+
+    /** Creates a new LentType instance. */
+    constructor($$source: Partial<LentType> = {}) {
+        if (!("type" in $$source)) {
+            this["type"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new LentType instance from a string or object.
+     */
+    static createFrom($$source: any = {}): LentType {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new LentType($$parsedSource as Partial<LentType>);
     }
 }
 
@@ -296,15 +427,39 @@ export class PluginInfo {
     "incompatible"?: Incompatibility | null;
 
     /**
+     * Unfit says how the plugin, or the one it waits for, does not fit this build, where its contract.json is why.
+     */
+    "unfit"?: Unfit | null;
+
+    /**
+     * Lends are the types of its connections that the plugin lends to others, each once, as the SDK reads its exports
+     * (config.ConnectionExport.Pairs): the window shows these and reads no grant of the manifest itself.
+     */
+    "lends"?: LentType[];
+
+    /**
+     * Fits says that the plugin's contract.json was judged when it was loaded and everything it uses is here. False is
+     * not a refusal: it was not judged.
+     */
+    "fits"?: boolean;
+
+    /**
      * UndeclaredCapabilities lists the capabilities the running process reports and its manifest does not declare. The host does not activate them. The names come from the host's own capability list, never from plugin text, and the window words the notice itself.
      */
     "undeclaredCapabilities"?: capability$0.Capability[];
 
     /**
-     * RefusedRequirements are the optional connection requirements that give nothing now. Like IconURL, it is made by the
-     * inventory reads (ListPlugins, GetPlugin).
+     * RefusedRequirements are the connection requirements that give less than they ask now: an optional one that gives
+     * nothing or a part, and a required one of which the owner does not export all. Like IconURL, it is made by the inventory
+     * reads (ListPlugins, GetPlugin).
      */
     "refusedRequirements"?: RefusedRequirement[];
+
+    /**
+     * ConnectionAccess is what each connection requirement of the manifest gives, made by the inventory reads. It is what a
+     * page shows: no window works it out from the manifest.
+     */
+    "connectionAccess"?: ConnectionAccess[];
 
     /**
      * IDRefused is set on a plugin the host refused because its ID breaks the plugin ID rule: the rule's sentence, never the ID. The window words the refusal itself and draws no Retry.
@@ -371,15 +526,18 @@ export class PluginInfo {
      * Creates a new PluginInfo instance from a string or object.
      */
     static createFrom($$source: any = {}): PluginInfo {
-        const $$createField1_0 = $$createType4;
-        const $$createField6_0 = $$createType5;
-        const $$createField13_0 = $$createType6;
-        const $$createField17_0 = $$createType8;
-        const $$createField18_0 = $$createType10;
-        const $$createField19_0 = $$createType5;
-        const $$createField20_0 = $$createType12;
-        const $$createField21_0 = $$createType14;
-        const $$createField23_0 = $$createType16;
+        const $$createField1_0 = $$createType6;
+        const $$createField6_0 = $$createType7;
+        const $$createField13_0 = $$createType8;
+        const $$createField17_0 = $$createType10;
+        const $$createField18_0 = $$createType12;
+        const $$createField19_0 = $$createType14;
+        const $$createField20_0 = $$createType16;
+        const $$createField22_0 = $$createType7;
+        const $$createField23_0 = $$createType18;
+        const $$createField24_0 = $$createType20;
+        const $$createField25_0 = $$createType22;
+        const $$createField27_0 = $$createType24;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("metadata" in $$parsedSource) {
             $$parsedSource["metadata"] = $$createField1_0($$parsedSource["metadata"]);
@@ -396,17 +554,26 @@ export class PluginInfo {
         if ("incompatible" in $$parsedSource) {
             $$parsedSource["incompatible"] = $$createField18_0($$parsedSource["incompatible"]);
         }
+        if ("unfit" in $$parsedSource) {
+            $$parsedSource["unfit"] = $$createField19_0($$parsedSource["unfit"]);
+        }
+        if ("lends" in $$parsedSource) {
+            $$parsedSource["lends"] = $$createField20_0($$parsedSource["lends"]);
+        }
         if ("undeclaredCapabilities" in $$parsedSource) {
-            $$parsedSource["undeclaredCapabilities"] = $$createField19_0($$parsedSource["undeclaredCapabilities"]);
+            $$parsedSource["undeclaredCapabilities"] = $$createField22_0($$parsedSource["undeclaredCapabilities"]);
         }
         if ("refusedRequirements" in $$parsedSource) {
-            $$parsedSource["refusedRequirements"] = $$createField20_0($$parsedSource["refusedRequirements"]);
+            $$parsedSource["refusedRequirements"] = $$createField23_0($$parsedSource["refusedRequirements"]);
+        }
+        if ("connectionAccess" in $$parsedSource) {
+            $$parsedSource["connectionAccess"] = $$createField24_0($$parsedSource["connectionAccess"]);
         }
         if ("idRefused" in $$parsedSource) {
-            $$parsedSource["idRefused"] = $$createField21_0($$parsedSource["idRefused"]);
+            $$parsedSource["idRefused"] = $$createField25_0($$parsedSource["idRefused"]);
         }
         if ("interruptedProcess" in $$parsedSource) {
-            $$parsedSource["interruptedProcess"] = $$createField23_0($$parsedSource["interruptedProcess"]);
+            $$parsedSource["interruptedProcess"] = $$createField27_0($$parsedSource["interruptedProcess"]);
         }
         return new PluginInfo($$parsedSource as Partial<PluginInfo>);
     }
@@ -441,11 +608,17 @@ export class ProtocolRange {
 }
 
 /**
- * RefusedRequirement is an optional connection requirement that gives nothing: its owner's id and the host's own code.
+ * RefusedRequirement is a connection requirement that gives less than it asks: its owner's id, the host's own code, and
+ * the pairs that the owner does not offer.
  */
 export class RefusedRequirement {
     "plugin": string;
     "code": string;
+
+    /**
+     * Missing are the asked pairs that the owner does not export; empty where the reason is another.
+     */
+    "missing"?: AccessPair[];
 
     /** Creates a new RefusedRequirement instance. */
     constructor($$source: Partial<RefusedRequirement> = {}) {
@@ -463,26 +636,78 @@ export class RefusedRequirement {
      * Creates a new RefusedRequirement instance from a string or object.
      */
     static createFrom($$source: any = {}): RefusedRequirement {
+        const $$createField2_0 = $$createType1;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("missing" in $$parsedSource) {
+            $$parsedSource["missing"] = $$createField2_0($$parsedSource["missing"]);
+        }
         return new RefusedRequirement($$parsedSource as Partial<RefusedRequirement>);
     }
 }
 
+/**
+ * Unfit is why a plugin's contract.json does not fit this build. It is apart from Incompatibility because it holds names,
+ * and the facts that travel with `plugin/unloaded` hold none.
+ */
+export class Unfit {
+    /**
+     * Fit is the check's word (contract.Fit: too-new, too-old, missing).
+     */
+    "fit": string;
+
+    /**
+     * Lacks are the first of what this build does not offer, and More the number of the rest.
+     */
+    "lacks"?: Lack[];
+    "more"?: number;
+
+    /** Creates a new Unfit instance. */
+    constructor($$source: Partial<Unfit> = {}) {
+        if (!("fit" in $$source)) {
+            this["fit"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Unfit instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Unfit {
+        const $$createField1_0 = $$createType26;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("lacks" in $$parsedSource) {
+            $$parsedSource["lacks"] = $$createField1_0($$parsedSource["lacks"]);
+        }
+        return new Unfit($$parsedSource as Partial<Unfit>);
+    }
+}
+
 // Private type creation functions
-const $$createType0 = ProtocolRange.createFrom;
-const $$createType1 = HostVersion.createFrom;
-const $$createType2 = $Create.Nullable($$createType1);
-const $$createType3 = $Create.Array($Create.Any);
-const $$createType4 = config$0.PluginMeta.createFrom;
+const $$createType0 = AccessPair.createFrom;
+const $$createType1 = $Create.Array($$createType0);
+const $$createType2 = ProtocolRange.createFrom;
+const $$createType3 = HostVersion.createFrom;
+const $$createType4 = $Create.Nullable($$createType3);
 const $$createType5 = $Create.Array($Create.Any);
-const $$createType6 = ArchiveProvenance.createFrom;
-const $$createType7 = ExtensionSource.createFrom;
-const $$createType8 = $Create.Nullable($$createType7);
-const $$createType9 = Incompatibility.createFrom;
+const $$createType6 = config$0.PluginMeta.createFrom;
+const $$createType7 = $Create.Array($Create.Any);
+const $$createType8 = ArchiveProvenance.createFrom;
+const $$createType9 = ExtensionSource.createFrom;
 const $$createType10 = $Create.Nullable($$createType9);
-const $$createType11 = RefusedRequirement.createFrom;
-const $$createType12 = $Create.Array($$createType11);
-const $$createType13 = IDRefusal.createFrom;
+const $$createType11 = Incompatibility.createFrom;
+const $$createType12 = $Create.Nullable($$createType11);
+const $$createType13 = Unfit.createFrom;
 const $$createType14 = $Create.Nullable($$createType13);
-const $$createType15 = InterruptedProcess.createFrom;
-const $$createType16 = $Create.Nullable($$createType15);
+const $$createType15 = LentType.createFrom;
+const $$createType16 = $Create.Array($$createType15);
+const $$createType17 = RefusedRequirement.createFrom;
+const $$createType18 = $Create.Array($$createType17);
+const $$createType19 = ConnectionAccess.createFrom;
+const $$createType20 = $Create.Array($$createType19);
+const $$createType21 = IDRefusal.createFrom;
+const $$createType22 = $Create.Nullable($$createType21);
+const $$createType23 = InterruptedProcess.createFrom;
+const $$createType24 = $Create.Nullable($$createType23);
+const $$createType25 = Lack.createFrom;
+const $$createType26 = $Create.Array($$createType25);

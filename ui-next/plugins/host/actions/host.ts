@@ -1,5 +1,6 @@
 import { Events } from '@omniviewdev/runtime/runtime';
-import { addressKey, exactBody, type ResourceRecord, type ResourceReference, type Value } from '@omniviewdev/runtime/ui/v2';
+import { noAnswer } from '../../../../packages/omniviewdev-runtime/src/connection/silentSentence';
+import { addressKey, exactBody, parseAppError, type ResourceRecord, type ResourceReference, type Value } from '@omniviewdev/runtime/ui/v2';
 import { accessActions, Features, GetActions, GetHostActions } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { observeEventsLink } from '../../../../packages/omniviewdev-runtime/src/eventsReconnect';
 import type { SubjectV1 } from '../../../../packages/omniviewdev-runtime/src/resource/v2/subject';
@@ -225,6 +226,8 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
   const connectionLeases = new Map<string, Lease>();
   const pageLeases = new Map<string, () => void>();
   const blocked = new Set<string>();
+  /** The blocked connections whose server only stopped answering: what was read of their catalogs stays, for a menu to draw, and none of it runs. */
+  const silent = new Set<string>();
   const listeners = new Set<() => void>();
   let attached = false;
   let retired = false;
@@ -362,7 +365,10 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
       return undefined;
     }
 
-    const key = waitingForConnections ? undefined : page.connection.verified;
+    // A silent connection is verified no more, and the page is still read in it: what was retained of it, and what it lent, stays.
+    const { named } = page.connection;
+    const kept = named !== undefined && silent.has(connectionKey(plugin.owner.id, named)) ? named : undefined;
+    const key = waitingForConnections ? undefined : page.connection.verified ?? kept;
     const connection = key == null ? undefined : connectionLeases.get(connectionKey(plugin.owner.id, key));
     return foreground?.tabId === tabId && foreground.visit === visit && foreground.location === location &&
       foreground.plugin === plugin && foreground.connection === connection ? foreground : { tabId, visit, location, plugin, connection };
@@ -501,7 +507,13 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
       for (const { plugin, key, state, busy } of known.connections) {
         const owner = owners.get(plugin);
         const id = connectionKey(plugin, key);
-        if (owner && state === 'connected' && busy === undefined && !blocked.has(id)) {
+        // It was silent until the window's list of connections says that it is back.
+        if (state === 'connected' && !blocked.has(id)) {
+          silent.delete(id);
+        }
+
+        // A silent one is wanted while the window has it, whatever it says of its state, and only what was retained of it.
+        if (owner && (silent.has(id) ? connectionLeases.has(id) : state === 'connected' && busy === undefined && !blocked.has(id))) {
           wanted.set(id, { owner, connection: key });
         }
       }
@@ -958,19 +970,35 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
           }
 
           const key = connectionKey(data.pluginID, data.connectionID);
+          // Said only of a connection that had started: its server stopped answering, which is no end of it.
+          const wentSilent = data.status === 'FAILED' && data.since != null && data.error != null && noAnswer(parseAppError(data.error).code);
+          const answersAgain = data.status === 'CONNECTED' && silent.has(key);
           update(() => {
             if (data.status === 'CONNECTED') {
               blocked.delete(key);
             } else {
               blocked.add(key);
+              if (wentSilent) {
+                silent.add(key);
+              } else {
+                silent.delete(key);
+              }
             }
 
+            // Neither going silent nor answering again after it retires what was offered: an open menu keeps its items.
             const lease = connectionLeases.get(key);
-            if (lease) {
+            if (lease && !wentSilent && !answersAgain) {
               retireConnection(key, lease);
             }
 
             syncCatalogs();
+            if (answersAgain) {
+              runtime?.store.reread(data.pluginID, data.connectionID);
+            }
+
+            if (wentSilent || answersAgain) {
+              changed();
+            }
           });
         }));
       }
@@ -987,6 +1015,7 @@ export function createActionHost({ plugins, tabs, facts, connections, contributo
           // An event told while the connection was down is not replayed: the list is read again, as the connections' states are.
           lifecycle.store.readHost();
           blocked.clear();
+          silent.clear();
           void connections?.changed().then(() => {
             if (attached && runtime === lifecycle && eventsEpoch === epoch) {
               waitingForConnections = false;

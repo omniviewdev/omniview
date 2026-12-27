@@ -42,6 +42,8 @@ export type ShellProps = {
   readonly tabs: TabsStore;
   /** Draws the page of one tab. Called for every tab the model keeps mounted, so a hidden page keeps its state. */
   readonly renderPage: (tab: PageTab) => ReactNode;
+  /** What stands around the pages of the tabs (`PageHost`). */
+  readonly around?: ((pages: ReactNode) => ReactNode) | undefined;
   /** What a tab's page is drawn from scratch for (`PageHost`): by default its place, so a new route is a new page. A page that keeps part of its route in its own state gives a key without that part, and is given the new location instead of being drawn again. */
   readonly pageKey?: ((tab: PageTab) => string) | undefined;
   /** What the island shows while no tab is on screen: the plugins are loading, or none is installed. */
@@ -117,7 +119,7 @@ export type ShellProps = {
 
 // A page settling changes only the island. Keep the release update below the
 // surrounding navigation, providers and window controls.
-function PageIsland({ registration, tabs, renderPage, pageKey, empty, prefix, panelId }: Pick<ShellProps, 'registration' | 'tabs' | 'renderPage' | 'pageKey' | 'empty'> & {
+function PageIsland({ registration, tabs, renderPage, around, pageKey, empty, prefix, panelId }: Pick<ShellProps, 'registration' | 'tabs' | 'renderPage' | 'around' | 'pageKey' | 'empty'> & {
   readonly prefix: string;
   readonly panelId: string;
 }) {
@@ -126,7 +128,7 @@ function PageIsland({ registration, tabs, renderPage, pageKey, empty, prefix, pa
   const shown = hold.held?.layout ?? layout;
   return (
     <main className={styles.island} data-shell-region="island" data-split={shown === 'split' ? '' : undefined} data-shell-focus="" tabIndex={-1} aria-label={`${plugin.name} workspace`}>
-      <PageHost renderPage={renderPage} pageKey={pageKey} empty={empty} layout={layout} hold={hold} prefix={prefix} panelId={panelId} />
+      <PageHost renderPage={renderPage} around={around} pageKey={pageKey} empty={empty} layout={layout} hold={hold} prefix={prefix} panelId={panelId} />
     </main>
   );
 }
@@ -135,7 +137,7 @@ function PageIsland({ registration, tabs, renderPage, pageKey, empty, prefix, pa
  * The window header owns navigation, tabs, scope and window actions. The plugin frame holds the rail, sidebar and page island; the page host fills the island in either layout.
  * F6 and Escape move between named regions. A loading plugin reserves its navigation, never a scope slot. See README.md for the frame contract.
  */
-export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose, onSidebarOpen, onSidebarIntent, onSelectRail, onSelectRailFooter, onMoveRail, onHideRail, onNewTab, onCloseWindow, panel, palette, notices, settings, chrome, activity, tabLabels = DEFAULT_TAB_LABELS }: ShellProps) {
+export function Shell({ registration, tabs, renderPage, around, pageKey, empty, onChoose, onSidebarOpen, onSidebarIntent, onSelectRail, onSelectRailFooter, onMoveRail, onHideRail, onNewTab, onCloseWindow, panel, palette, notices, settings, chrome, activity, tabLabels = DEFAULT_TAB_LABELS }: ShellProps) {
   const { plugin, rail, sidebar, scope, pending = false, held = false, inspector } = registration;
   const ids = useId();
   const prefix = `${ids}-tab`;
@@ -183,7 +185,7 @@ export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose
         <div className={styles.frame} data-shell-part="frame" data-rail={hasRail ? '' : undefined} data-sidebar={hasSidebar ? '' : undefined} data-inspector={drawn === undefined ? undefined : ''}>
           {hasRail ? <Rail rail={rail} onSelect={onSelectRail} onSelectFooter={onSelectRailFooter} onMove={onMoveRail} onHide={onHideRail} /> : null}
           {hasSidebar ? <Sidebar sidebar={sidebar} owner={rail?.current} onChoose={onChoose} onOpen={onSidebarOpen} memory={treeMemory} onIntent={onSidebarIntent} platform={platform} /> : null}
-          <PageIsland registration={registration} tabs={tabs} renderPage={renderPage} pageKey={pageKey} empty={empty} prefix={prefix} panelId={panelId} />
+          <PageIsland registration={registration} tabs={tabs} renderPage={renderPage} around={around} pageKey={pageKey} empty={empty} prefix={prefix} panelId={panelId} />
           <InspectorSlot tabs={tabs} pageKey={pageKey} inspector={inspector} room={room} />
         </div>
         {panel === undefined ? null : <Panel platform={platform} />}

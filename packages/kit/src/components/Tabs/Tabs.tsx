@@ -42,6 +42,78 @@ export type TabsProps = {
 /** Where the thumb sits: the selected face's offset from the strip's padding edge and its width, in pixels. */
 type Thumb = { readonly x: number; readonly w: number };
 
+/** The room a face that comes into view keeps from the strip's edge, as its `scroll-padding` says (Tabs.module.css). */
+const EDGE = 40;
+
+// The strip has no bar. It says it has more by fading the side that has it, shows the face it is on when that one is out of sight, and takes a plain mouse wheel.
+function scrollable(strip: HTMLElement, at: number): () => void {
+  const faces = strip.querySelectorAll<HTMLElement>('[role="tab"]');
+  const more = () => {
+    const before = strip.scrollLeft > 1;
+    const after = strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1;
+    if (before || after) {
+      strip.setAttribute('data-ov-more', before && after ? 'both' : before ? 'start' : 'end');
+    } else {
+      strip.removeAttribute('data-ov-more');
+    }
+  };
+
+  const wheel = (event: WheelEvent) => {
+    // A wheel that already goes sideways is the browser's; a chord (a zoom) is not the strip's.
+    if (event.deltaX !== 0 || event.ctrlKey) {
+      return;
+    }
+
+    const from = strip.scrollLeft;
+    strip.scrollLeft += event.deltaY;
+    // At an end the wheel is the page's again.
+    if (strip.scrollLeft !== from) {
+      event.preventDefault();
+    }
+  };
+
+  // Only the strip moves: `scrollIntoView` would move the page too where the strip is below its fold.
+  const face = faces[at];
+  let width = -1;
+  const reveal = () => {
+    if (face === undefined || strip.clientWidth === width) {
+      return;
+    }
+
+    width = strip.clientWidth;
+    const box = strip.getBoundingClientRect();
+    const stands = face.getBoundingClientRect();
+    // A strip with little more room than the face gives it what there is on each side.
+    const edge = Math.max(0, Math.min(EDGE, (box.width - stands.width) / 2));
+    if (stands.left < box.left) {
+      strip.scrollLeft += stands.left - box.left - edge;
+    } else if (stands.right > box.right) {
+      strip.scrollLeft += stands.right - box.right + edge;
+    }
+  };
+
+  // On open, and again when the strip's own box changes (a panel narrowed, a page laid out late): a face that grows does not take the strip from where the person left it.
+  const laid = () => {
+    reveal();
+    more();
+  };
+
+  laid();
+  strip.addEventListener('scroll', more, { passive: true });
+  strip.addEventListener('wheel', wheel, { passive: false });
+  const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(laid);
+  observer?.observe(strip);
+  for (const one of faces) {
+    observer?.observe(one);
+  }
+
+  return () => {
+    observer?.disconnect();
+    strip.removeEventListener('scroll', more);
+    strip.removeEventListener('wheel', wheel);
+  };
+}
+
 const tabId = (base: string, id: string) => `${base}-tab-${id}`;
 const panelId = (base: string) => `${base}-panel`;
 
@@ -93,6 +165,7 @@ export function Tabs({ label, tabs, selected, onSelect, id, variant = 'plain', .
   const segmented = variant === 'segmented';
   // A selected id that names no tab leaves the strip without a stop; the first tab is it then.
   const stopIndex = Math.max(0, tabs.findIndex((tab) => tab.id === selected));
+  useLayoutEffect(() => (strip.current === null ? undefined : scrollable(strip.current, stopIndex)), [stopIndex, tabs.length]);
 
   // The thumb follows the selected face: placed before the paint when the selection changes, and again when any face or the strip
   // changes size (a font arrives, a count grows, the text size changes). The faces are observed, not only the strip: a face before
@@ -211,6 +284,8 @@ export function Tabs({ label, tabs, selected, onSelect, id, variant = 'plain', .
             onClick={(event) => {
               const face = event.currentTarget;
               face.focus({ preventScroll: true });
+              // With no bar to drag, a face that is cut at the edge comes into view when it is pressed, clear of the edge, so that the next one shows.
+              face.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
               if (!isSelected) {
                 pending.current = face;
                 onSelect(tab.id);
@@ -240,6 +315,8 @@ export type TabPanelProps = {
   readonly id: string;
   /** The id of the selected tab: the panel is labelled by it. */
   readonly selected: string;
+  /** No strip is drawn over this panel, as the page has nothing to choose between: it is then no tab's panel. It stays the same element where a strip comes. */
+  readonly alone?: boolean | undefined;
   readonly children?: ReactNode;
 } & DataAttributes;
 
@@ -248,9 +325,9 @@ export type TabPanelProps = {
  * whose first content is not a control (text, a status line, a skeleton) could not be reached from the keyboard otherwise, and the tabs pattern asks for the stop in that case (WAI-ARIA
  * Authoring Practices, Tabs). A panel that starts with a control has one stop more than it needs, and that is the pattern's own example.
  */
-export function TabPanel({ id, selected, children, ...rest }: TabPanelProps): ReactElement {
+export function TabPanel({ id, selected, alone, children, ...rest }: TabPanelProps): ReactElement {
   return (
-    <div {...dataAttributes(rest)} id={panelId(id)} className={styles.panel} role="tabpanel" aria-labelledby={tabId(id, selected)} tabIndex={0} data-ov-scroll-region="" data-ov-part="tab-panel">
+    <div {...dataAttributes(rest)} id={panelId(id)} className={styles.panel} role={alone === true ? undefined : 'tabpanel'} aria-labelledby={alone === true ? undefined : tabId(id, selected)} tabIndex={alone === true ? undefined : 0} data-ov-scroll-region="" data-ov-part="tab-panel">
       {children}
     </div>
   );

@@ -1,7 +1,8 @@
 import { GraphQueryClient, type Cancellable } from '@omniviewdev/runtime/api';
 import type { ListPageV1, ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { GraphLinkedRequest } from '@omniviewdev/runtime/ui/v2';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { rowCells } from '@omniviewdev/kit';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ColumnLayoutsContext, createColumnLayouts } from '../../page/columnLayout';
@@ -38,7 +39,7 @@ vi.mock('@omniviewdev/runtime/api', async (original) => ({
     return {
       state: link.overtaken ? { phase: 'unavailable', error: { reason: 'population_changed', message: 'Changed.' } } : { phase: 'ready' }, refresh: async () => undefined,
       data: {
-        roots: (binding.request.roots ?? []).map(() => ({ found: true, edges: [], count: { n: link.count, atLeast: false }, nodes: [{ resource: { reference: { address: { id: 'gadget-1' } } } }] })),
+        roots: (binding.request.roots ?? []).map(() => ({ found: true, edges: [], count: { n: link.count, atLeast: false }, nodes: [{ resource: { pluginID: 'acme', route: { connection: 'north' }, reference: { address: { provider: 'acme', type: 'gadgets', scope: [], id: 'gadget-1' } } } }] })),
         coverage: { partial: false, unobserved: [] }, truncation: {},
       },
     };
@@ -105,6 +106,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** The cell of a row in the linked column: the column after the name. */
+const linkedCell = (row: string): HTMLElement => {
+  const cell = screen.getByText(row, { selector: 'td, td *' }).closest('tr')?.querySelectorAll<HTMLElement>('td')[1];
+  expect(cell).toBeDefined();
+  return cell!;
+};
+
 it('draws the column the person chose with what each row is linked to, rows with no incarnation among them', async () => {
   const backend = fakeBackend({ version: 1, lists: { 'acme/type:acme/res:/widgets': { columns: [{ id: 'name' }, { id: 'linked:gadgets' }] } } });
   const layouts = createColumnLayouts({ backend, lifecycle: { onHide: () => () => undefined }, report: vi.fn() });
@@ -112,7 +120,7 @@ it('draws the column the person chose with what each row is linked to, rows with
   backend.answer();
   const text = JSON.stringify({
     version: SESSION_VERSION,
-    tabs: { version: 1, active: 't1', tabs: [{ id: 't1', route: { plugin: 'acme', contribution: 'widgets', params: {} }, key: 'acme:widgets:', pinned: false, preview: false }] },
+    tabs: { version: 2, active: 't1', tabs: [{ id: 't1', route: { plugin: 'acme', contribution: 'widgets', params: {} }, key: 'acme:widgets:', pinned: false, preview: false }] },
     rail: null, panel: { version: 1 },
   });
   const session = openSession({ read: async () => text, write: async () => undefined, keep: async () => undefined }, text);
@@ -125,7 +133,11 @@ it('draws the column the person chose with what each row is linked to, rows with
   );
 
   expect(await screen.findByRole('columnheader', { name: 'Linked: Gadget' }, { timeout: 8000 })).toBeInTheDocument();
-  expect(await screen.findAllByText('1 · gadget-1', { selector: '*' }, { timeout: 8000 })).not.toHaveLength(0);
+  // The cell names what it is linked to, and Copy says it on one line, as the cell reads.
+  await waitFor(() => {
+    expect(linkedCell('alpha')).toHaveTextContent('1 · gadget-1');
+  }, { timeout: 8000 });
+  expect(rowCells(linkedCell('alpha'))).toContainEqual({ header: 'Linked: Gadget', text: '1 · gadget-1' });
   await act(async () => {
     await Promise.resolve();
   });
@@ -142,7 +154,7 @@ it.each([[1, '1 · gadget-1'], [0, '0']])('shows a count of %i from before chang
   backend.answer();
   const text = JSON.stringify({
     version: SESSION_VERSION,
-    tabs: { version: 1, active: 't1', tabs: [{ id: 't1', route: { plugin: 'acme', contribution: 'widgets', params: {} }, key: 'acme:widgets:', pinned: false, preview: false }] },
+    tabs: { version: 2, active: 't1', tabs: [{ id: 't1', route: { plugin: 'acme', contribution: 'widgets', params: {} }, key: 'acme:widgets:', pinned: false, preview: false }] },
     rail: null, panel: { version: 1 },
   });
   const session = openSession({ read: async () => text, write: async () => undefined, keep: async () => undefined }, text);
@@ -154,7 +166,9 @@ it.each([[1, '1 · gadget-1'], [0, '0']])('shows a count of %i from before chang
     </ColumnLayoutsContext.Provider>,
   );
 
-  expect(await screen.findAllByText(shownAs, { selector: '*' }, { timeout: 8000 })).not.toHaveLength(0);
+  await waitFor(() => {
+    expect(linkedCell('alpha')).toHaveTextContent(shownAs);
+  }, { timeout: 8000 });
 
   link.overtaken = true;
   await act(async () => {

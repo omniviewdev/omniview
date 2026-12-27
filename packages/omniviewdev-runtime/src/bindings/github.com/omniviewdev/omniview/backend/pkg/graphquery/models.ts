@@ -909,7 +909,7 @@ export class ChangesRequest {
  */
 export class Contribution {
     /**
-     * Unrecorded says that nothing can be said of the subject: nothing of it is recorded or listed, or the person records no resource history and nothing declared links it. No ask is then known to
+     * Unrecorded says that nothing can be said of the subject: nothing of it is recorded or listed, or no resource history is recorded (the person's choice, or a build that has none) and nothing declared links it. No ask is then known to
      * be linked.
      */
     "unrecorded"?: boolean;
@@ -1215,7 +1215,7 @@ export class Coverage {
     "left"?: LeftOut[];
 
     /**
-     * HistoryOff says that the person records no resource history, so that the links that keys make are not followed: an answer to a contributor lacks them, and asking again does not bring them.
+     * HistoryOff says that the person records no resource history, or that this build has none, so that the links that keys make are not followed: an answer to a contributor lacks them, and asking again does not bring them.
      */
     "historyOff"?: boolean;
 

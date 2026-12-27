@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { DetailPageDefinition, DetailState, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
-import { DetailPage } from '../../page';
+import type { DetailPageDefinition, DetailState, DetailView, ListPageDefinition } from '@omniviewdev/runtime/ui/pages/v1';
+import { DetailPage, ListPage } from '../../page';
 import { createConnectionsStore, faceOf, loginActOf, type ConnectionsApi, type HostConnections } from './connections';
 import type { StateRecord } from './connections/api';
 import { HeldPage } from './HeldPage';
@@ -177,4 +177,48 @@ it('says in the place of the start why it was not cancelled', async () => {
   finish?.({ status: 'CONNECTED' });
   await started;
   expect(store.getSnapshot().connections[0]).toMatchObject({ state: 'connected', reason: undefined });
+});
+
+// A start can run a login program, so only a person's press makes one. A page that read again by its own Retry would begin the next login as each one fails, for ever.
+it('presses nothing on a page by itself: it reads again once the connection is up, and never by Retry', async () => {
+  let record: Omit<StateRecord, 'connection'> = { readiness: 'CONNECTED' };
+  const start = vi.fn(async () => ({ status: 'CONNECTED' }));
+  const api: ConnectionsApi = { ...unusedVerbs, states: async () => ({ acme: [{ connection: { id: 'north', name: 'North' }, ...record }] }), start, onStatus: () => () => undefined, onSync: () => () => undefined };
+  const store = createConnectionsStore(api);
+  await store.refresh();
+  const retry = vi.fn(() => {
+    void store.connect('acme', 'north');
+  });
+  const reread = vi.fn();
+  const refresh = vi.fn(async () => undefined);
+  const list: ListPageDefinition<{ readonly key: string }> = { title: 'Widgets', nouns: { one: 'Widget', other: 'Widgets' }, columns: [{ id: 'name', header: 'Name', fit: 'id', text: ({ key }) => key, cell: ({ key }) => key }], lines: 1, getRowKey: ({ key }) => key, searchText: ({ key }) => key };
+  const pages = (kind: 'loading' | 'failed') => {
+    const state = kind === 'loading' ? { kind } : { kind, message: 'Nobody answered.', retry, reread };
+    return (
+      <HeldPage connections={{ store } as HostConnections} plugin="acme" connection="north" header={{} as never}>
+        <DetailPage definition={definition} params={{ name: 'lathe-4' }} source={{ state, view: undefined, refreshing: false, refresh }} />
+        <ListPage definition={list} source={{ state, rows: [], complete: false, refreshing: false, refresh }} />
+      </HeldPage>
+    );
+  };
+
+  const { rerender } = render(pages('loading'));
+  const stands = async (next: typeof record) => act(async () => {
+    record = next;
+    await store.refresh();
+  });
+  const failed = { type: 'omniview:connection/failed', title: 'Source unavailable', status: 503, detail: 'The source is unavailable.', code: 'UNAVAILABLE' };
+  for (let login = 0; login < 3; login += 1) {
+    await stands({ readiness: 'CONNECTED', pending: 'login' });
+    expect(screen.getAllByText('Logging in')).toHaveLength(2);
+    rerender(pages('failed'));
+    await stands({ readiness: 'FAILED', readinessError: failed });
+    expect(screen.queryByText('Logging in')).toBeNull();
+  }
+
+  expect(reread).not.toHaveBeenCalled();
+  await stands({ readiness: 'CONNECTED', pending: 'login' });
+  await stands({ readiness: 'CONNECTED' });
+  expect(reread).toHaveBeenCalledTimes(2);
+  expect([retry, refresh, start].map((call) => call.mock.calls.length)).toEqual([0, 0, 0]);
 });

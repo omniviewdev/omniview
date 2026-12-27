@@ -1,7 +1,9 @@
 package fix
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"slices"
 	"time"
@@ -12,7 +14,8 @@ import (
 
 const (
 	// maxRuns is how many runs are remembered, and maxLivePerConnection how many of one connection can be under way.
-	// What a run holds is bounded: ids, a record id and the values of the params of its check.
+	// What a run holds is bounded, under 64 KiB: ids, a record id, a digest of the values of the params of its check, the
+	// params that undo it and a digest for each path of the preview.
 	maxRuns              = 256
 	maxLivePerConnection = 32
 )
@@ -46,8 +49,11 @@ func (s State) live() bool { return s == StateAsking || s == StateRunning || s =
 // bound is what a run was bound to: what a later judgement is compared with.
 type bound struct {
 	check, checkVersion, bodyRevision, incarnation string
-	version                                        uint64
-	params                                         map[string]json.RawMessage
+	// lentTo is the plugin of the check where the type was lent to it.
+	lentTo  string
+	version uint64
+	// params is a digest of the values of the check's params: the settings allow more of them than a run may hold.
+	params [sha256.Size]byte
 }
 
 func boundTo(judged checks.Judgement) bound {
@@ -57,13 +63,27 @@ func boundTo(judged checks.Judgement) bound {
 	}
 	return bound{
 		check: judged.Check, checkVersion: judged.CheckVersion, bodyRevision: judged.BodyRevision, incarnation: incarnation,
-		version: judged.Version, params: maps.Clone(judged.Params),
+		lentTo:  judged.LentTo,
+		version: judged.Version, params: digestOf(judged.Params),
 	}
+}
+
+// digestOf tells one set of values of params from another.
+func digestOf(params map[string]json.RawMessage) [sha256.Size]byte {
+	digest := sha256.New()
+	for _, name := range slices.Sorted(maps.Keys(params)) {
+		// The lengths tell where each name and value ends.
+		fmt.Fprintf(digest, "%d:%d:%s%s", len(name), len(params[name]), name, params[name])
+	}
+	var out [sha256.Size]byte
+	digest.Sum(out[:0])
+	return out
 }
 
 type entry struct {
 	finding Finding
 	fixID   string
+	title   string
 	record  string
 	state   State
 	bound   bound
@@ -91,8 +111,11 @@ type entry struct {
 	of   string
 }
 
-// undoable says a fix has ended and can be undone. A rollback is not undone.
-func (e *entry) undoable() bool { return e.undo != nil && !e.state.live() && e.of == "" }
+// undoable says a fix has ended and can be undone. A rollback is not undone, and nothing is written back to an object
+// that is gone.
+func (e *entry) undoable() bool {
+	return e.undo != nil && !e.state.live() && e.state != StateGone && e.of == ""
+}
 
 // ledger holds the runs, oldest first. It is in memory: a restart forgets them, with the findings. Coordinator.mu guards
 // it.

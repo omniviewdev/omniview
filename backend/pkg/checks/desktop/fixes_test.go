@@ -24,13 +24,15 @@ import (
 
 // fixer answers for the fixes, and remembers what it was asked.
 type fixer struct {
-	mu      sync.Mutex
-	asked   []string
-	offers  fix.Answer
-	preview fix.Previewed
-	applied fix.Applied
-	runs    []fix.Run
-	err     error
+	// runsRead counts the reads of runs, each of which can judge a finding.
+	runsRead int
+	mu       sync.Mutex
+	asked    []string
+	offers   fix.Answer
+	preview  fix.Previewed
+	applied  fix.Applied
+	runs     []fix.Run
+	err      error
 }
 
 func (f *fixer) note(ctx context.Context, call ...string) {
@@ -60,7 +62,19 @@ func (f *fixer) Rollback(ctx context.Context, pluginID, connection, runID string
 	return f.applied, f.err
 }
 
-func (f *fixer) Runs(_ context.Context, _ fix.Finding) ([]fix.Run, error) { return f.runs, nil }
+func (f *fixer) Runs(_ context.Context, _ fix.Finding) ([]fix.Run, error) {
+	f.runsRead++
+	return f.runs, nil
+}
+
+func (f *fixer) UnderWay(_ context.Context, _ fix.Finding) (fix.State, error) {
+	for _, run := range f.runs {
+		if run.State == fix.StateAsking || run.State == fix.StateRunning || run.State == fix.StateVerifying {
+			return run.State, nil
+		}
+	}
+	return "", nil
+}
 
 const findingText = `"plugin":"` + plugin + `","connection":"one","id":"f1"`
 
@@ -139,7 +153,7 @@ func TestTheFixesAreAskedAsTheWindowAndAnsweredWithoutParams(t *testing.T) {
 			Changes: []sdkaction.Change{{Path: "/size", Op: sdkaction.ChangeReplace, Before: "1", After: "2"}},
 		}}
 		r.fixes.applied = fix.Applied{Record: "record-1"}
-		r.fixes.runs = []fix.Run{{FixID: "restart", Record: "record-1", State: fix.State("verifying"), CanRollBack: true}}
+		r.fixes.runs = []fix.Run{{FixID: "restart", Title: "Restart it", Record: "record-1", State: fix.State("verifying"), CanRollBack: true}}
 
 		answers := map[string]string{}
 		for request, call := range fixCalls(r) {
@@ -160,10 +174,10 @@ func TestTheFixesAreAskedAsTheWindowAndAnsweredWithoutParams(t *testing.T) {
 			answers[`{`+findingText+`}`])
 		assert.JSONEq(t, `{"fix":{"id":"restart","title":"Restart","kind":"action","effect":"write","rollback":"none",
 			"rollbackReason":"A restart is not undone.","offer":"abc"},
-			"changes":[{"path":"/size","op":"replace","before":"1","after":"2"}],"warnings":[],"blockers":[]}`,
+			"changes":[{"path":"/size","op":"replace","before":"1","after":"2"}],"warnings":[],"opens":[],"blockers":[]}`,
 			answers[`{`+findingText+`,"fix":"restart"}`])
 		assert.JSONEq(t, `{"record":"record-1"}`, answers[`{`+findingText+`,"fix":"restart","offer":"abc"}`])
-		assert.JSONEq(t, `{"runs":[{"fix":"restart","record":"record-1","state":"verifying","canRollBack":true}]}`,
+		assert.JSONEq(t, `{"runs":[{"fix":"restart","title":"Restart it","record":"record-1","state":"verifying","canRollBack":true}]}`,
 			answers[`{`+findingText+` }`])
 	})
 }
@@ -244,7 +258,7 @@ func TestTheAnswersTellWhatAWindowShows(t *testing.T) {
 		ended := started.Add(time.Minute)
 		offer := fix.Offer{ID: "restart", Kind: fix.KindAction, Verify: 90 * time.Second, Hash: "abc"}
 		r.fixes.offers = fix.Answer{State: checks.JudgeUnproven, Unproven: checks.JudgeOff, Offers: []fix.Offer{offer}}
-		r.fixes.preview = fix.Previewed{Offer: offer, Preview: sdkaction.Preview{Warnings: []string{"w"}, Blockers: []string{"b"}}}
+		r.fixes.preview = fix.Previewed{Offer: offer, Preview: sdkaction.Preview{Warnings: []string{"w"}, Blockers: []string{"b"}}, Projection: checks.Projection{Finding: checks.ProjectedFires, Opens: []string{"o"}}}
 		r.fixes.runs = []fix.Run{
 			{FixID: "restart", Record: "r2", State: fix.StateCleared, OfRun: "r1", Started: started, Ended: ended},
 			{FixID: "restart", Record: "r3", State: fix.StateRunning, Started: started},
@@ -258,6 +272,8 @@ func TestTheAnswersTellWhatAWindowShows(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []string{"w"}, previewed.Warnings)
 		assert.Equal(t, []string{"b"}, previewed.Blockers)
+		assert.Equal(t, "still-fires", previewed.Projected)
+		assert.Equal(t, []string{"o"}, previewed.Opens)
 		runs, err := r.service.Fixes(context.Background(), `{`+findingText+`}`)
 		require.NoError(t, err)
 		assert.Equal(t, "r1", runs.Runs[0].OfRun)
@@ -310,6 +326,19 @@ func TestAListedFindingNamesItsFixesAndWhereTheyStand(t *testing.T) {
 	})
 }
 
+// Why a suggested change is refused is said, and not only that something conflicts.
+func TestAChangeThatMayNoMoreBeSuggestedSaysSo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, nil)
+		r.fixes.err = fix.ErrNotLent
+
+		_, err := r.service.ApplyFix(context.Background(), `{`+findingText+`,"fix":"restart","offer":"abc"}`)
+
+		refused := requireCode(t, err, "CONFLICT")
+		assert.Contains(t, refused.Detail, "may not suggest this change")
+	})
+}
+
 // A plugin that answers a dry run as it answers a run may have written: the words do not say that nothing was done.
 func TestARunWhoseOutcomeWasLostSaysSo(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -321,5 +350,21 @@ func TestARunWhoseOutcomeWasLostSaysSo(t *testing.T) {
 
 		refused := requireCode(t, err, "ACTIVITY_OBSERVATION_LOST")
 		assert.Equal(t, "It is not known whether this was done.", refused.Detail)
+	})
+}
+
+// The runs of a finding are judged to say whether one can be rolled back. A list only names where one under way stands,
+// which the ledger knows.
+func TestAListOfFindingsJudgesNoneToNameItsRun(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, nil)
+		r.fixes.runs = []fix.Run{{FixID: "restart", State: fix.State("cleared"), CanRollBack: true}}
+		r.connect(t, "one", 1)
+
+		listed := r.list(t, nil)
+
+		require.NotEmpty(t, listed.Findings)
+		assert.NotEmpty(t, listed.Findings[0].Fixes)
+		assert.Zero(t, r.fixes.runsRead)
 	})
 }

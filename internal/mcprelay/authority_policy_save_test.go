@@ -159,3 +159,124 @@ func TestRulesSavedWhileWritesAreAdmitted(t *testing.T) {
 	a.UpdatePolicy(blocked)
 	require.ErrorIs(t, run(), errAuthority)
 }
+
+// A write that began, or has a yes, goes on under a rule that now asks, whether the person saved it or a new list of the
+// connections brought it. The call was admitted asking nobody, as a tool that need not ask is: a custom tool always asks.
+func TestAWriteThatBeganGoesOnUnderARuleThatNowAsks(t *testing.T) {
+	asks := ConnectionPolicy{Policy: Policy{ToolOverrides: map[string]ToolOverride{"plugin_write": {Confirm: new(true)}}}}
+	listed := func(former ...string) idView {
+		return idView{"plugin": {"c1": {stated: true, former: former}}}
+	}
+	for name, change := range map[string]func(*Authority, Config){
+		"a saved rule": func(a *Authority, next Config) {
+			next.Connections = map[string]map[string]ConnectionPolicy{"plugin": {"c1": asks}}
+			a.UpdatePolicy(next)
+		},
+		"a new list": func(a *Authority, next Config) {
+			next.ids = listed("old")
+			a.narrow(next)
+		},
+	} {
+		for state, tc := range map[string]struct {
+			run  func(*testing.T, *Authority, context.Context)
+			ends bool
+		}{
+			"began":     {run: func(t *testing.T, a *Authority, bound context.Context) { require.True(t, a.begins(bound)) }},
+			"has a yes": {run: func(t *testing.T, a *Authority, bound context.Context) { require.NoError(t, a.Approve(bound)) }},
+			"neither":   {run: func(*testing.T, *Authority, context.Context) {}, ends: true},
+		} {
+			t.Run(name+", "+state, func(t *testing.T) {
+				a, cfg, tool, ctx := savedRuleFixture(t, false)
+				cfg.Connections, cfg.ids = map[string]map[string]ConnectionPolicy{"plugin": {"old": asks}}, listed()
+				a.UpdatePolicy(cfg)
+				bound, err := a.Bind(ctx, tool, "c1", []byte(`{}`))
+				require.NoError(t, err)
+				call, ok := bound.Value(authorityContextKey{}).(*authorityCall)
+				require.True(t, ok)
+				a.mu.Lock()
+				call.confirm = false
+				a.mu.Unlock()
+				tc.run(t, a, bound)
+
+				change(a, cfg.clone())
+
+				require.Equal(t, tc.ends, bound.Err() != nil)
+			})
+		}
+	}
+}
+
+// The answer of a grouped read is of one connection, and depends on the rules only by whether the tool may read there, and asks first.
+func TestASavedRuleEndsOnlyTheGroupedReadsThatItConcerns(t *testing.T) {
+	no, yes := false, true
+	for name, tc := range map[string]struct {
+		save func(*Config)
+		ends bool
+	}{
+		"another tool is off": {save: func(cfg *Config) { cfg.Global.ToolOverrides["plugin_other"] = ToolOverride{Enabled: &no} }},
+		"another tool is off on the same connection": {save: func(cfg *Config) {
+			row := connectionRule("c1", "", "")
+			rule := row["plugin"]["c1"]
+			rule.ToolOverrides = map[string]ToolOverride{"plugin_other": {Enabled: &no}}
+			row["plugin"]["c1"] = rule
+			cfg.Connections = row
+		}},
+		"another connection is blocked":  {save: func(cfg *Config) { cfg.Connections = connectionRule("c2", actions.AccessBlocked, "") }},
+		"another plugin is switched off": {save: func(cfg *Config) { cfg.PluginEnabled["other"] = false }},
+		"changes are off":                {save: func(cfg *Config) { cfg.Global.Preset = actions.PresetReadOnly }},
+		"the size of a reply":            {save: func(cfg *Config) { cfg.Response.Bytes = 64 << 10 }},
+		"the tool is off":                {save: func(cfg *Config) { cfg.Global.ToolOverrides["plugin_write"] = ToolOverride{Enabled: &no} }, ends: true},
+		"the tool now asks":              {save: func(cfg *Config) { cfg.Global.ToolOverrides["plugin_write"] = ToolOverride{Confirm: &yes} }, ends: true},
+		"nothing may be read":            {save: func(cfg *Config) { cfg.Global.Preset = actions.PresetNone }, ends: true},
+		"the connection is blocked":      {save: func(cfg *Config) { cfg.Connections = connectionRule("c1", actions.AccessBlocked, "") }, ends: true},
+		"the plugin is switched off":     {save: func(cfg *Config) { cfg.PluginEnabled["plugin"] = false }, ends: true},
+		"the server is off":              {save: func(cfg *Config) { cfg.Enabled = false }, ends: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, cfg, tool, ctx := savedRuleFixture(t, true)
+			tool.Group = resourceReadGroup
+			a.UpdateCatalog([]ToolInfo{tool})
+			cfg.ids = listedAs(map[string][]string{"plugin": {"c1", "c2"}, "other": {"c1"}})
+			a.UpdatePolicy(cfg)
+			bound, err := a.Bind(ctx, tool, "c1", []byte(`{}`))
+			require.NoError(t, err)
+			next := cfg.clone()
+			tc.save(&next)
+			err = a.Dispatch(bound, func(callCtx context.Context) error {
+				a.UpdatePolicy(next)
+				require.Equal(t, tc.ends, callCtx.Err() != nil)
+				return nil
+			})
+			if tc.ends {
+				require.ErrorIs(t, err, errResultRetired)
+				return
+			}
+			require.NoError(t, err, "its answer is given")
+		})
+	}
+}
+
+// A read whose question waits until its object is found asked before the change, so the same question is no new one.
+func TestAReadThatStillOwesItsQuestionIsNotEndedByARuleOfAnotherTool(t *testing.T) {
+	for name, change := range map[string]func(*Authority, Config){"saved": (*Authority).UpdatePolicy, "narrowed": (*Authority).narrow} {
+		t.Run(name, func(t *testing.T) {
+			a, cfg, tool, ctx := savedRuleFixture(t, true)
+			tool.Group = resourceReadGroup
+			a.UpdateCatalog([]ToolInfo{tool})
+			cfg.ids = listedAs(map[string][]string{"plugin": {"c1", "c2"}})
+			cfg.Global.ToolOverrides["plugin_write"] = ToolOverride{Confirm: new(true)}
+			a.UpdatePolicy(cfg)
+			bound, err := a.Bind(ctx, tool, "c1", []byte(`{}`))
+			require.NoError(t, err)
+			require.True(t, a.goOn(bound))
+			next := cfg.clone()
+			next.Global.ToolOverrides["plugin_other"] = ToolOverride{Enabled: new(false)}
+			change(a, next)
+			require.NoError(t, bound.Err())
+			next = next.clone()
+			next.Global.ToolOverrides["plugin_write"] = ToolOverride{Enabled: new(false)}
+			change(a, next)
+			require.Error(t, bound.Err(), "a rule that forbids it ends it")
+		})
+	}
+}

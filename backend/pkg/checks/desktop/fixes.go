@@ -1,8 +1,10 @@
 package desktop
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,6 +26,7 @@ type Fixes interface {
 	ApplyFix(ctx context.Context, f fix.Finding, fixID, offerHash string) (fix.Applied, error)
 	Rollback(ctx context.Context, plugin, connection, runID string) (fix.Applied, error)
 	Runs(ctx context.Context, f fix.Finding) ([]fix.Run, error)
+	UnderWay(ctx context.Context, f fix.Finding) (fix.State, error)
 }
 
 // FixOffer is one fix of a finding as a window is told it. It holds no param: a window names the fix and the offer.
@@ -33,7 +36,7 @@ type FixOffer struct {
 	// Kind is "action" or "manual".
 	Kind   string `json:"kind"`
 	Effect string `json:"effect,omitempty"`
-	// Rollback is "bound" or "none".
+	// Rollback is "bound", "none" where the check says why in RollbackReason, or "unavailable" where the host does.
 	Rollback       string `json:"rollback,omitempty"`
 	RollbackReason string `json:"rollbackReason,omitempty"`
 	// Offer names what is offered, for an apply. It is empty when the fix cannot be applied, and Reason says why.
@@ -42,6 +45,8 @@ type FixOffer struct {
 	Detail string `json:"detail,omitempty"`
 	// VerifySeconds is how long the check has to clear after the fix ran.
 	VerifySeconds int `json:"verifySeconds,omitempty"`
+	// Steps is the Markdown of what a person does, of a manual fix.
+	Steps string `json:"steps,omitempty"`
 }
 
 // OffersAnswer is what a finding offers now. There are no fixes when its check could not be asked, and State and
@@ -58,6 +63,10 @@ type PreviewAnswer struct {
 	Changes  []sdkaction.Change `json:"changes"`
 	Warnings []string           `json:"warnings"`
 	Blockers []string           `json:"blockers"`
+	// Projected says what the finding's check would say after the changes, clears, still-fires or not-projected, and is
+	// empty where nothing was previewed. Opens are the titles of the checks that would come to fire.
+	Projected string   `json:"projected,omitempty"`
+	Opens     []string `json:"opens"`
 }
 
 // ApplyAnswer is what came of an apply or a rollback: the activity record of the run, or what the finding offers now
@@ -69,7 +78,9 @@ type ApplyAnswer struct {
 
 // FixRun is one run of a fix of a finding, and where it stands.
 type FixRun struct {
-	Fix    string `json:"fix"`
+	Fix string `json:"fix"`
+	// Title is what the check calls the fix, empty until the run has read it and for a fix that has none.
+	Title  string `json:"title,omitempty"`
 	Record string `json:"record"`
 	State  string `json:"state"`
 	// OfRun is the record of the fix that this run undoes.
@@ -149,7 +160,26 @@ func (s *Service) Offers(ctx context.Context, request string) (*OffersAnswer, er
 	if err != nil {
 		return nil, fixError(err)
 	}
-	return offersAnswer(&answer), nil
+	out := offersAnswer(&answer)
+	s.stepsOf(in, out)
+	return out, nil
+}
+
+// stepsOf puts on each manual fix what its check's pack says a person does.
+func (s *Service) stepsOf(in findingRequest, out *OffersAnswer) {
+	if !slices.ContainsFunc(out.Fixes, func(one FixOffer) bool { return one.Kind == string(fix.KindManual) }) {
+		return
+	}
+	_, f, _, err := s.detail(in)
+	if err != nil {
+		return
+	}
+	steps := s.config.Packs.CheckPackReport(f.Plugin).Steps[f.Check]
+	for i := range out.Fixes {
+		if out.Fixes[i].Kind == string(fix.KindManual) {
+			out.Fixes[i].Steps = steps[out.Fixes[i].ID]
+		}
+	}
 }
 
 // PreviewFix answers what one fix of a finding would change.
@@ -164,10 +194,12 @@ func (s *Service) PreviewFix(ctx context.Context, request string) (*PreviewAnswe
 		return nil, fixError(err)
 	}
 	return &PreviewAnswer{
-		Fix:      fixOffer(&previewed.Offer),
-		Changes:  append([]sdkaction.Change{}, previewed.Preview.Changes...),
-		Warnings: append([]string{}, previewed.Preview.Warnings...),
-		Blockers: append([]string{}, previewed.Preview.Blockers...),
+		Fix:       fixOffer(&previewed.Offer),
+		Changes:   append([]sdkaction.Change{}, previewed.Preview.Changes...),
+		Warnings:  append([]string{}, previewed.Preview.Warnings...),
+		Blockers:  append([]string{}, previewed.Preview.Blockers...),
+		Projected: string(previewed.Projection.Finding),
+		Opens:     append([]string{}, previewed.Projection.Opens...),
 	}, nil
 }
 
@@ -206,7 +238,8 @@ func (s *Service) Fixes(ctx context.Context, request string) (*FixesAnswer, erro
 	answer := &FixesAnswer{Runs: make([]FixRun, len(runs))}
 	for i, run := range runs {
 		answer.Runs[i] = FixRun{
-			Fix: run.FixID, Record: run.Record, State: string(run.State), OfRun: run.OfRun, CanRollBack: run.CanRollBack, Unanswered: run.Unanswered, Stayed: redacted(run.Stayed),
+			Fix: run.FixID, Title: run.Title, Record: run.Record, State: string(run.State), OfRun: run.OfRun, CanRollBack: run.CanRollBack,
+			Unanswered: run.Unanswered, Stayed: redacted(run.Stayed),
 			StartedAt: timeOf(run.Started), EndedAt: timeOf(run.Ended),
 		}
 	}
@@ -245,18 +278,13 @@ func (s *Service) nameFixes(ctx context.Context, loaded []checks.LoadedCheck, fi
 		}
 	}
 	for _, f := range findings {
-		if f.Fixes = ids[named{f.Plugin, f.Check}]; f.Fixes == nil {
+		// A check is its own plugin's, which on a lent type is not the connection's.
+		if f.Fixes = ids[named{cmp.Or(f.By, f.Plugin), f.Check}]; f.Fixes == nil {
 			continue
 		}
 		// One that may not be told of the runs is told of none.
-		runs, err := s.config.Fixes.Runs(ctx, fix.Finding{Plugin: f.Plugin, Connection: f.Connection, ID: f.ID})
-		if err != nil || len(runs) == 0 {
-			continue
-		}
-		switch last := runs[len(runs)-1].State; last {
-		case fix.StateAsking, fix.StateRunning, fix.StateVerifying:
-			f.FixState = string(last)
-		case fix.StateCleared, fix.StateNotCleared, fix.StateGone, fix.StateUnproven, fix.StateRunFailed, fix.StateRolledBack:
+		if state, err := s.config.Fixes.UnderWay(ctx, fix.Finding{Plugin: f.Plugin, Connection: f.Connection, ID: f.ID}); err == nil {
+			f.FixState = string(state)
 		}
 	}
 }
@@ -319,6 +347,9 @@ func blockedSentence(blockers []string) string {
 func fixError(err error) *apperror.AppError {
 	if actions.QuestionExpired(err) {
 		return refusal(apperror.CodeDeclined, activity.QuestionExpired)
+	}
+	if errors.Is(err, fix.ErrNotLent) {
+		return refusal("CONFLICT", "No write was sent. The other plugin may not suggest this change any more.")
 	}
 	if actions.FixUncompared(err) {
 		return refusal("CONFLICT", "No write was sent. The preview could not be compared with the one you approved. Preview it again.")

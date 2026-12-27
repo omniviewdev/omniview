@@ -287,6 +287,23 @@ func (s *Store) undecidedUnlisted(connection, typ string, listed func(key string
 	return keys
 }
 
+// Undecided counts the checks of a type that could not decide of the object of key when they last judged it.
+func (s *Store) Undecided(connection, typ, key string) int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	p := s.parts[connection]
+	if p == nil {
+		return 0
+	}
+	count := 0
+	for of, row := range p.rows {
+		if _, ok := row.undecided[key]; ok && of.typ == typ {
+			count++
+		}
+	}
+	return count
+}
+
 // Settle is told when the full pass that follows a relist of a type has ended. What the pass reached is confirmed or
 // resolved. What it did not reach stays stale.
 func (s *Store) Settle(connection, typ string) {

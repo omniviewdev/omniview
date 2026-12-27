@@ -1,12 +1,12 @@
 {
   "id": "host/ui-contribution@1",
   "native": "@omniviewdev/runtime/ui/pages/v1",
-  "revision": 21,
+  "revision": 26,
   "kind": [
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:eaa4015a1d9a621b601d94aeffdb35f507bc030bf8b2bb6d7983af15cdfbde1b",
+  "digest": "sha256:f96be0f52c86ee0e796155a0aead89f79fc97c4a9a148849d7ab693d1b19115d",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -381,6 +381,10 @@
       "since": 0
     },
     {
+      "key": "export:OverviewContextV1",
+      "since": 25
+    },
+    {
       "key": "export:OverviewPageDefinition",
       "since": 0
     },
@@ -599,6 +603,14 @@
     {
       "key": "export:SidebarV1",
       "since": 0
+    },
+    {
+      "key": "export:StopRunResultV1",
+      "since": 24
+    },
+    {
+      "key": "export:StopRunTargetV1",
+      "since": 24
     },
     {
       "key": "export:TerminalMenuOriginV1",
@@ -1205,6 +1217,10 @@
       "since": 21
     },
     {
+      "key": "member:CustomPageContextV1.stopRun",
+      "since": 24
+    },
+    {
       "key": "member:CustomPageV1.Body",
       "since": 0
     },
@@ -1741,6 +1757,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailListRow.meta[kind=none].state",
+      "since": 26
+    },
+    {
       "key": "member:DetailListRow.meta[kind=number].kind",
       "since": 0
     },
@@ -1895,6 +1915,18 @@
     {
       "key": "member:DetailListRow.removed",
       "since": 0
+    },
+    {
+      "key": "member:DetailListRow.tile",
+      "since": 25
+    },
+    {
+      "key": "member:DetailListRow.tile.icon",
+      "since": 25
+    },
+    {
+      "key": "member:DetailListRow.tile.tone",
+      "since": 25
     },
     {
       "key": "member:DetailListRow.tip",
@@ -2765,6 +2797,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailState.reread",
+      "since": 22
+    },
+    {
       "key": "member:DetailState.retry",
       "since": 0
     },
@@ -2795,6 +2831,10 @@
     {
       "key": "member:DetailState[kind=failed].message",
       "since": 0
+    },
+    {
+      "key": "member:DetailState[kind=failed].reread",
+      "since": 22
     },
     {
       "key": "member:DetailState[kind=failed].retry",
@@ -3453,6 +3493,10 @@
       "since": 0
     },
     {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=action].mark",
+      "since": 23
+    },
+    {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=action].metadata",
       "since": 0
     },
@@ -3515,6 +3559,10 @@
     {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].label",
       "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].mark",
+      "since": 23
     },
     {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].metadata",
@@ -3627,6 +3675,10 @@
     {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].label",
       "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].mark",
+      "since": 23
     },
     {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].metadata",
@@ -4189,6 +4241,10 @@
       "since": 0
     },
     {
+      "key": "member:ListSourceState.reread",
+      "since": 22
+    },
+    {
       "key": "member:ListSourceState.retry",
       "since": 0
     },
@@ -4203,6 +4259,10 @@
     {
       "key": "member:ListSourceState[kind=failed].message",
       "since": 0
+    },
+    {
+      "key": "member:ListSourceState[kind=failed].reread",
+      "since": 22
     },
     {
       "key": "member:ListSourceState[kind=failed].retry",
@@ -4751,6 +4811,42 @@
     {
       "key": "member:OpenPageTargetV1.params",
       "since": 0
+    },
+    {
+      "key": "member:OverviewContextV1.connections",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.deleteResources",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.findings",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.graph",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.panel",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.plugin",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.route",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.scope",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.settings",
+      "since": 25
     },
     {
       "key": "member:OverviewPageDefinition.tabs",
@@ -6091,6 +6187,18 @@
     {
       "key": "member:SidebarV1.usePanes",
       "since": 8
+    },
+    {
+      "key": "member:StopRunTargetV1.activityId",
+      "since": 24
+    },
+    {
+      "key": "member:StopRunTargetV1.reference",
+      "since": 24
+    },
+    {
+      "key": "member:StopRunTargetV1.typeTarget",
+      "since": 24
     },
     {
       "key": "member:TerminalMenuOriginV1.connection",

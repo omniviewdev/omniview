@@ -117,11 +117,24 @@ describe('the host-only sidebar view address', () => {
     '#~view/1//sidebar/peer/manager', '#~view/1/owner/sidebar/peer%2Fother/manager', '#~view/1/owner/sidebar/peer/%252F',
     '#~view/1/host/sidebar/peer/manager', '#~view/1/owner/sidebar/navigation/manager', '#~view/1/owner/prototype/peer/manager',
     '#~view/1/owner/sidebar/%FF/manager', '#~view/1/owner/sidebar/peer/odd%', `${base}?`, `${base}?connection=`,
-    `${base}?other=west`, `${base}?connection=west&connection=east`, `${base}?connection=west&%63onnection=east`,
-    `${base}?connection=west&`, `${base}?connection=west?other=east`, `${base}?connection=%C3%28`, `${base}?connection=%`,
+    `${base}?connection=west&connection=east`, `${base}?connection=west&%63onnection=east`,
+    `${base}?connection=west?other=east`, `${base}?connection=%C3%28`, `${base}?connection=%`,
   ])('rejects %s without falling through to ordinary routing', (hash) => {
     expect(parseRoute(hash)).toEqual({ kind: 'invalid-view' });
   });
+
+  it('round trips a view’s own parameters after its connection', () => {
+    const target = { ...route, connection: 'west', params: { pool: 'a b+c&d=e#?', zone: '雪' } };
+    const address = addressOf(target);
+    expect(address).toBe(`${base}?connection=west&pool=${encodeURIComponent('a b+c&d=e#?')}&zone=${encodeURIComponent('雪')}`);
+    expect(parseRoute(address)).toEqual(target);
+    expect(parseRoute(addressOf({ ...route, params: { pool: 'a' } }))).toEqual({ ...route, params: { pool: 'a' } });
+  });
+
+  it.each(['&pool', '&pool=a&pool=b', '&=a', '&pool=%C3%28', '&pool=%', '&', '&pool=a%00b', '&__proto__=a', `&pool=${'a'.repeat(1025)}`, '&ok=1&pool=%'])(
+    'opens the view at its start where a parameter of %s is damaged: all of them go', (bad) => {
+      expect(parseRoute(`${base}?connection=west${bad}`)).toEqual({ ...route, connection: 'west' });
+    });
 
   it('enforces the pre-decode 8 KiB address and decoded 2 KiB connection bounds in bytes', () => {
     const exact = '😀'.repeat(512);

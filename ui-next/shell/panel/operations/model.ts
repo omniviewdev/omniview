@@ -7,7 +7,7 @@ import { cleanText } from '../../core/fields/text';
 import { capped } from '../../core/notices';
 import { rowOfMessage, sourceNamed } from './message';
 import { progressOf } from './progress';
-import type { BatchParent, CancelFailure, Operation, OperationState, Operations, OperationsDeps, OperationsSnapshot } from './types';
+import type { BatchParent, CancelFailure, Operation, OperationState, Operations, OperationsDeps, OperationsSnapshot, StopOutcome } from './types';
 import { CONTACT_LOST } from './words';
 
 // The model of the Operations tool (ch16 S122, S74, S81, S84, S114). It reads the feed's task records (`../activity`: the one subscription the window has to the host's activity service, which the Problems tool reads too) and
@@ -230,8 +230,11 @@ function rowOf(id: string, record: TaskRecord, pending: Pending, retry: Operatio
   const actorLabel = actor?.kind === 'agent' ? (actor.sessionLabel ? `Agent · Session ${actor.sessionLabel}` : 'Agent')
     : actor?.kind === 'automation' ? (actor.sessionLabel ? `Automation · Grant ${actor.sessionLabel}` : 'Automation')
       : actor?.kind === 'you' ? 'You' : undefined;
+  const origin = record.origin === undefined || plugin === undefined || connection === undefined ? undefined
+    : { kind: record.origin.kind, finding: { plugin, connection, id: record.origin.findingID } };
   return {
     id,
+    ...(origin === undefined ? {} : { origin }),
     ...(record.attempt === undefined ? {} : { attempt: { id: record.id, number: record.attempt } }),
     ...(batch === undefined ? {} : { batch }),
     ...(address === undefined ? {} : { object: cleanText(address.id, LINE) }),
@@ -241,6 +244,7 @@ function rowOf(id: string, record: TaskRecord, pending: Pending, retry: Operatio
     ...(record.action === undefined && record.batchSize === undefined ? {} : { ofAction: true }),
     ...(note === undefined ? {} : { note }),
     ...(record.unfollowed ? { unfollowed: true } : {}),
+    ...(active && record.stopPending ? { stopPending: true } : {}),
     ...(active && task.cancelEffect === 'detach' ? { leavesWork: true } : {}),
     ...(active && record.asking ? { asks: true, turn: record.turn ?? 0 } : {}),
     ...(record.run === undefined ? {} : { run: record.run }),
@@ -325,7 +329,7 @@ export function createOperations(deps: OperationsDeps): Operations {
   const { feed, resolve, retry: retryAction } = deps;
   const listeners = new Set<() => void>();
   /** The cancels this window asked for and the host has not answered: while one is here the row says `requested`. */
-  const inflight = new Map<string, { readonly done: Promise<void>; readonly says: Pending }>();
+  const inflight = new Map<string, { readonly done: Promise<StopOutcome>; readonly says: Pending }>();
   /** The host's question for the stop of an attempt, from when the window drew it until the yes. */
   const questions = new Map<string, { readonly answer: Promise<StopAsked | undefined>; apart: boolean; failed: boolean }>();
   /** Attempt ID to root ID, from explicit launch through admission until the feed catches up. */
@@ -503,7 +507,7 @@ export function createOperations(deps: OperationsDeps): Operations {
     return question.apart || answer?.none === true;
   }
 
-  async function cancel(id: string, attemptId = id): Promise<void> {
+  async function cancel(id: string, attemptId = id): Promise<StopOutcome> {
     // Who asks is known before the row says that the run stops.
     if (questions.get(attemptId)?.failed === true) {
       await askStop(id, attemptId);
@@ -520,19 +524,19 @@ export function createOperations(deps: OperationsDeps): Operations {
     read();
     const entry = currentAttempt(id, attemptId);
     if (entry?.row.cancel !== 'available') {
-      return Promise.resolve();
+      return entry?.record ?? 'failed';
     }
 
     const { title } = entry.row;
     const plugin = pluginOf(entry.record);
     // The app's TypeScript library (ES2023) has no `Promise.withResolvers`: the promise is made with the executor.
-    let resolveDone: () => void = () => undefined;
-    const done = new Promise<void>((resolve) => {
+    let resolveDone: (outcome: StopOutcome) => void = () => undefined;
+    const done = new Promise<StopOutcome>((resolve) => {
       resolveDone = resolve;
     });
     inflight.set(attemptId, { done, says: question?.apart === true ? 'asking' : 'requested' });
     derive(false);
-    const finish = (failed: { readonly error: unknown } | undefined): void => {
+    const finish = (outcome: StopOutcome, failed?: { readonly error: unknown }): void => {
       try {
         inflight.delete(attemptId);
         // The row says what it said before the call, and has said it before the host is told: a way to ask again that is used at once finds a row that can be asked for.
@@ -543,16 +547,16 @@ export function createOperations(deps: OperationsDeps): Operations {
           } });
         }
       } finally {
-        resolveDone();
+        resolveDone(outcome);
       }
     };
 
     void asked(async () => feed.cancel(attemptId, question === undefined ? undefined : (await question.answer)?.id)).then(
-      () => {
-        finish(undefined);
+      (record) => {
+        finish(record ?? 'declined');
       },
       (error: unknown) => {
-        finish({ error });
+        finish('failed', { error });
       },
     );
     return done;

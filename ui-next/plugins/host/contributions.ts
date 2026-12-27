@@ -11,7 +11,7 @@ import { skeletonOf } from '../../../packages/omniviewdev-runtime/src/ui/contrac
 import { failureWords } from '../loader/failure';
 import { ConnectionNames, laneNameOf, pathSaid, restoredContext, restoredFace } from './connectionName';
 import { HOME_ROUTE, hostPageOf } from './hostPages';
-import { MAX_PARAM, MAX_PARAMS } from './openLimits';
+import { MAX_PARAM, MAX_PARAMS } from '../../shell/core/tabs';
 import type { PluginEntry } from './pluginStore';
 import type { Published } from './published';
 import { isSchemaPage } from './schemaPages/routes';
@@ -112,7 +112,7 @@ export function askedParams(route: Route, next: unknown): ParamsAsked {
 
 /**
  * The route a custom page asks for with `context.openPage` (LH1): a page of its own plugin, with the parameters it names, in the connection the calling page is read in (none for a page read in none), or what is wrong with the call. Plugin data, read as such and never trusted to its type. The plugin is not
- * in the target: `pages` is the calling plugin's own, so no other plugin's page can be named, and a page that is not a key of it is a problem. So are parameters that `askedParams` refuses (not text, or called `connection`) and parameters beyond the bounds a contributed command's `openPage` is held to (`openLimits.ts`): the call is ignored, and the problem names what was wrong.
+ * in the target: `pages` is the calling plugin's own, so no other plugin's page can be named, and a page that is not a key of it is a problem. So are parameters that `askedParams` refuses (not text, or called `connection`) and parameters beyond the bounds a contributed command's `openPage` is held to (`MAX_PARAMS`, `MAX_PARAM`): the call is ignored, and the problem names what was wrong.
  */
 export function askedPage(pages: Readonly<Record<string, PageV1>>, plugin: string, connection: string | undefined, target: unknown): ParamsAsked {
   if (typeof target !== 'object' || target === null) {
@@ -148,6 +148,8 @@ export type PluginSource = {
   readonly subscribe: (listener: () => void) => () => void;
   /** What an installed plugin is called, whether or not it is on. */
   readonly nameOf?: ((id: string) => string | undefined) | undefined;
+  /** Says when a plugin is uninstalled (`PluginStore.onUninstalled`). */
+  readonly onUninstalled?: ((listener: (id: string) => void) => () => void) | undefined;
 };
 
 /** What the window knows of a plugin's connections (`ContributionsDeps.choice`). */
@@ -256,11 +258,14 @@ export const overviewAsDetail = (definition: OverviewPageDefinition): DetailPage
  * is the page of a scope, so its face is the definition's, the plugin's and the connection's NAME alone, as an object's is (`describeDetail`): the same before the page's hook has run (a tab restored in the background, never drawn) and after it, and the key a route
  * carries is drawn nowhere.
  */
-export function describeOverview(pluginName: string, route: Route, definition: OverviewPageDefinition, connectionName?: string): Description {
+/** The glyph of the tab of an overview: the one of the sidebar entry that opens it, else the page's own. */
+export const iconOfOverview = (contribution: ContributionV1, page: string, definition: OverviewPageDefinition): IconName => openerOf(skeletonOf(contribution.sidebar), page)?.icon ?? definition.tile.icon;
+
+export function describeOverview(pluginName: string, route: Route, definition: OverviewPageDefinition, connectionName?: string, icon: IconName = definition.tile.icon): Description {
   const connection = connectionOf(route);
   return {
     title: definition.title,
-    icon: definition.tile.icon,
+    icon,
     pluginName,
     path: [pluginName, ...(connectionName === undefined ? [] : [connectionName])],
     scope: connection === undefined ? undefined : { id: connection, label: connectionName ?? '' },
@@ -366,7 +371,7 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
 
       if (found?.kind === 'overview') {
         // A scope's face is the same, from the definition, the plugin and the connection's name alone: what the page publishes says the same words, so a tab that was never shown names its place as the tab on screen does.
-        return { ...describeOverview(contribution.plugin.name, route, found.definition, name), context: tabContextOf({ entry, connection, connectionName: name }) };
+        return { ...describeOverview(contribution.plugin.name, route, found.definition, name, iconOfOverview(contribution, pageOf(contribution, route), found.definition)), context: tabContextOf({ entry, connection, connectionName: name }) };
       }
 
       if (found?.kind === 'custom') {

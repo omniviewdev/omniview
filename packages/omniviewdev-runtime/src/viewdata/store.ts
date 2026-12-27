@@ -6,7 +6,7 @@ import type { AccessRoute, Value } from '../resource/v2/domain';
 import { CollectionRootSource } from '../resource/v2/extensionRoot';
 import type { HostRecord, HostRecordRemoval, HostSourceStatus, ViewDataBatch, ViewDataEvent, ViewDataOpened, ViewDataRecord } from '../resource/v2/host';
 import type { SchemaAnswer } from '../resource/v2/schema';
-import type { CountsAnswer } from './binding';
+import type { CountsAnswer, ProblemsAnswer } from './binding';
 import { visualStore } from '../visuals/host';
 import * as ViewData from './client';
 import { noteAdmittedAuthority } from '../resource/v2/admittedAuthority';
@@ -14,7 +14,7 @@ import { membershipFailureFromStatus, openSourceDenial, retiredSourceSnapshots, 
 import { freshAnswers } from './freshness';
 import { hiddenPausePassed } from './limits';
 import { failedState, loadingState, ownState, withdraws, refusedState, type DataState } from './state';
-import { backoff, mayPass, retryWait } from './retry';
+import { backoff, lostOpens, mayPass, retryWait } from './retry';
 import { openingTraces, rejection, sourceSpan, tracedState, type SyncMode, type SyncReason, type SyncSpan } from './trace';
 
 export interface SourceViewSnapshot {
@@ -37,8 +37,8 @@ export interface SourceViewSnapshot {
    * An equal state is the same object, so a reader that compares by identity re-renders on a change and on nothing else.
    */
   readonly state: DataState;
-  /** The answer of a `schema` or a `counts` binding, as the host last told it, and nothing of a binding of another source. */
-  readonly answer?: SchemaAnswer | CountsAnswer;
+  /** The answer of a `schema`, a `counts` or a `problems` binding, as the host last told it, and nothing of a binding of another source. */
+  readonly answer?: SchemaAnswer | CountsAnswer | ProblemsAnswer;
   /**
    * How many fresh answers the host has delivered to this view (`freshAnswers`). An answer is fresh when it changes what the view holds, or when it is told after any status-only event since the last fresh answer
    * (loading, replaced, reset, failed, unavailable, denied, not found, a view opened again), even if it equals the data held: it is judged by its own event, and not by the status that came before it (the host tells a
@@ -612,10 +612,15 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
    */
   function stateNow(status: HostSourceStatus | undefined): DataState {
     const held = hostState ?? loadingState;
-    return revoked ?? (membershipFailure ? failedState(membershipFailure.statusError.code, held)
+    // A failure of the membership let the rows go, so nothing is said of how many there were.
+    return revoked ?? (membershipFailure ? failedState(membershipFailure.statusError.code, { ...held, coverage: 'unknown', heldCoverage: 'unknown' })
       : status?.state === 'closed' ? ownState('idle', held)
-        : awaitingGeneration ? ownState('loading', held) : held);
+        // What was said to be old stays old until something newer is told: a view that is opened again has said nothing yet.
+        : awaitingGeneration && !old(held) ? ownState('loading', held) : held);
   }
+
+  /** Rows of a server that did not answer, as of when they were read. */
+  const old = (state: DataState) => state.phase === 'unavailable' && state.asOf !== undefined;
 
   function update(patch: Partial<SourceViewSnapshot>, kind?: 'snapshotEnd' | 'changes' | 'reset', viewSyncFailed = false, answered = false) {
     const priorFailure = membershipFailure;
@@ -828,6 +833,11 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
 
   function accept(event: NativeSourceViewEvent) {
     if (closed || failed || !unsubscribe || event.viewId !== opened.viewId || snapshot.status?.state === 'closed') return;
+    // A view that only says that it has nothing, and no time of what it had, confirms nothing and takes nothing away: the old rows stand as old. Its refusals, and a view with rows of its own, are told as they are.
+    if (hostState && old(hostState) && snapshot.records.size > 0 && !staging?.size && (event.kind === 'snapshotEnd' || event.kind === 'status') &&
+        (event.state?.phase === 'failed' || event.state?.phase === 'unavailable') && !event.state.asOf) {
+      return;
+    }
     // Reset is a control event: overflow can discard events preceding it.
     if (event.kind === 'reset') {
       if (event.reset?.reason === 'revoked') {
@@ -991,6 +1001,7 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
   }
 
   function resetForReopen(attempt = 1) {
+    lostOpens.delete(client);
     void stopView();
     if (staging) releaseAbsent(snapshot.records);
     staging = undefined;
@@ -1037,6 +1048,7 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
             if (delay === undefined && pending) pending.reason = 'exhausted';
             const denial = openSourceDenial(error);
             if (denial?.notLent) revoked = refusedState(parseAppError(error), denial);
+            lostOpens.set(client, error);
             fail('Could not reopen this source view.', error, denial?.cause.code);
             throw error;
           }

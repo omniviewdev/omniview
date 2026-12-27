@@ -1,5 +1,5 @@
 import { isCancelledError, parseAppError } from '@omniviewdev/runtime/ui/v2';
-import type { TabsItem } from '@omniviewdev/kit';
+import type { IconName, TabsItem } from '@omniviewdev/kit';
 import { createCentre, createNoticesAnnouncer, createNoticesStore, type Contributions, type LoadedNotices, type NoticesBindings, type NoticesStore, type Route, type TabsStore } from '../../shell';
 import { activePageIn } from '../../shell/core/context';
 import { line } from '../../shell/core/notices/text';
@@ -110,6 +110,9 @@ export function contributorSignature(entries: readonly PluginEntry[], authority:
   return line(entries.find((entry) => entry.id === id)?.name ?? authority.sourceName(id) ?? id, SIGNATURE_LIMIT);
 }
 
+/** What a card or a panel says after its title: whose it is, and nothing where the title is that name already. */
+export const besides = (title: string, by: string): string | undefined => (title.toLowerCase() === by.toLowerCase() ? undefined : by);
+
 /** What a contributor's own tab is marked with: what the rail draws for a plugin it lists, else what the manifest declares (a plugin with no page). */
 export function contributorMark(entries: readonly PluginEntry[], authority: Pick<ExtensionAuthority, 'sourceMark'>, id: string): NonNullable<TabsItem['mark']> {
   const listed = railOf(entries).find((entry) => entry.id === id);
@@ -119,6 +122,12 @@ export function contributorMark(entries: readonly PluginEntry[], authority: Pick
 
   const declared = authority.sourceMark(id);
   return { icon: declared?.glyph ?? DEFAULT_RAIL_ICON, image: declared?.image, brand: declared?.brand };
+}
+
+/** The mark of a contributor that has a picture of its own (an image, or its brand's), in a place that draws `glyph` for one that has none. */
+export function ownMark(authority: Pick<ExtensionAuthority, 'sourceMark'>, id: string, glyph: IconName): NonNullable<TabsItem['mark']> | undefined {
+  const { image, brand } = authority.sourceMark(id) ?? {};
+  return image === undefined && brand === undefined ? undefined : { icon: glyph, image, brand };
 }
 
 export function createHostNotices(deps: HostNoticesDeps): HostNotices {

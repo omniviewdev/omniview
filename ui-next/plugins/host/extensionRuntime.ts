@@ -1,6 +1,10 @@
 import type * as Runtime from '@omniviewdev/runtime/ui/v2';
 import { endingWith } from '../../../packages/omniviewdev-runtime/src/hooks/boundPlugin';
 import { boundCalls } from '../boundCalls';
+import { draftHook } from '../draftHook';
+import { unsavedHook } from '../unsavedHook';
+import { useOpenPage, viewParamsHook } from '../viewParamsHook';
+import { useViewTitle } from '../viewTitleHook';
 
 // What a contributor's code is given when it imports `@omniviewdev/runtime/ui/v2` (A29): a copy of the curated entry in which every plugin ID is the contributor's, so that a view of a contributor reads the data of the contributor's own backend and of no other plugin's, but for
 // what the plugin of the page it is on lends it (`useBinding` with `of`). The
@@ -22,11 +26,15 @@ export type RuntimeScope = {
   readonly signal: AbortSignal;
   /** False for a plugin with no process: it has nothing to read from. `undefined` when the inventory did not say, and the host answers the call. */
   readonly backend: boolean | undefined;
+  /** The contributor is linked to its source tree, and each edit of it is another load. */
+  readonly dev?: boolean | undefined;
+  /** What the inventory calls the contributor, where it gives a name. */
+  readonly name?: string | undefined;
   readonly calls: RuntimeCalls;
 };
 
 /** Pure helpers, and the window's visuals (the host resolves them for the window, not for a plugin): they take no plugin ID, so the contributor gets the entry's own. */
-type Passed = 'addressKey' | 'connectionVisualKey' | 'coverageUnitsOf' | 'describedVisualKey' | 'detailStateOf' | 'exactAt' | 'exactBody' | 'folderVisualKey' | 'isCancelledError' | 'jsonToValue' | 'listSourceStateOf' | 'parseAppError' | 'populationOf' | 'resourceVisualKey' | 'scopeKeyOf' | 'sortedScope'
+type Passed = 'addressKey' | 'connectionVisualKey' | 'coverageUnitsOf' | 'describedVisualKey' | 'detailStateOf' | 'exactAt' | 'exactBody' | 'folderVisualKey' | 'isCancelledError' | 'jsonToValue' | 'linkedRead' | 'listSourceStateOf' | 'readField' | 'parseAppError' | 'populationOf' | 'resourceVisualKey' | 'scopeKeyOf' | 'sortedScope'
   | 'typeVisualKey' | 'unobservedSet' | 'useVisual' | 'useWatchedVisual' | 'valueToJSON' | 'visualSource';
 /** Graph helpers and deeply frozen presets grant no graph access. The demand hook schedules caller-supplied inputs only; metric reads stay bound below. */
 const GRAPH = ['axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'graphAttributes', 'graphHintAttributes', 'graphLensChoices', 'graphLenses', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions',
@@ -34,7 +42,7 @@ const GRAPH = ['axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'g
 type PassedGraph = (typeof GRAPH)[number];
 /** Given as a frozen copy: the entry's own object is shared by every plugin and by the host. */
 type Copied = 'ErrorTypes';
-/** `useFindings` and `useConnectionFindings` (a contributor is given no handle to read through), native roots, owner data and the running of a backend's action (`callAction`, `runAction`) are capabilities of a plugin's own pages, not its contributions: the copy a contributor is given is made for reads, and an action changes or reveals something on a person's press. Opening a resource moves the window to another page, which a person's press does and a contributor's background code does not: a Body draws a link to a row it was given (`to={{ linked: handle }}`), and the host opens what the row names; its other links open nothing. */
+/** `useFindings` and `useConnectionFindings` (a contributor is given no handle to read through), native roots, owner data and the running of a backend's action (`callAction`, `runAction`) are capabilities of a plugin's own pages, not its contributions: the copy a contributor is given is made for reads, and an action changes or reveals something on a person's press. Opening a resource moves the window to another page, which a person's press does and a contributor's background code does not: a Body draws a link to a row it was given (`to={{ linked: handle }}`), and the host opens what the row names, or one to a view of its own plugin (`to={{ page, params }}`, `useOpenPage`); its other links open nothing. */
 type Withheld = 'callAction' | 'extensionRootOf' | 'openResource' | 'pluginData' | 'runAction' | 'telemetry' | 'useConnectionFindings' | 'useFindings';
 /** Every other export reads or opens something of a plugin, so each is bound. A name added to the entry does not build here until it is classified. */
 type Bound = Exclude<keyof typeof Runtime, Passed | PassedGraph | Copied | Withheld>;
@@ -114,6 +122,12 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
   // Every plugin ID of a call is the contributor's, as a page's is its plugin's (`boundCalls.ts`).
   const own = boundCalls(contributor, runtime);
   const bound = {
+    // It reads nothing of anyone, so it is neither counted nor refused: a form that is drawn once more as its load ends must not throw.
+    useUnsaved: unsavedHook(contributor, scope.signal, scope.dev === true, scope.name),
+    useViewTitle,
+    useViewParams: viewParamsHook(contributor, scope.dev === true),
+    useOpenPage,
+    useDraft: draftHook(contributor, scope.signal, scope.dev === true, scope.name),
     useConnectionReadiness: options => {
       ready('useConnectionReadiness');
       return fence(own.useConnectionReadiness(options), 'useConnectionReadiness');
@@ -207,9 +221,9 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
 
   const graph = Object.fromEntries(GRAPH.map((name) => [name, runtime[name]]));
 
-  const { addressKey, connectionVisualKey, coverageUnitsOf, describedVisualKey, detailStateOf, exactAt, exactBody, folderVisualKey, isCancelledError, jsonToValue, listSourceStateOf, parseAppError, populationOf, resourceVisualKey, scopeKeyOf, sortedScope, typeVisualKey, unobservedSet, useVisual, useWatchedVisual, valueToJSON, visualSource } = runtime;
+  const { addressKey, connectionVisualKey, coverageUnitsOf, describedVisualKey, detailStateOf, exactAt, exactBody, folderVisualKey, isCancelledError, jsonToValue, linkedRead, listSourceStateOf, readField, parseAppError, populationOf, resourceVisualKey, scopeKeyOf, sortedScope, typeVisualKey, unobservedSet, useVisual, useWatchedVisual, valueToJSON, visualSource } = runtime;
   return Object.freeze(Object.assign(Object.create(null) as Record<string, unknown>, bound, {
-    addressKey, connectionVisualKey, coverageUnitsOf, describedVisualKey, detailStateOf, exactAt, exactBody, folderVisualKey, isCancelledError, jsonToValue, listSourceStateOf, parseAppError, populationOf, resourceVisualKey, scopeKeyOf, sortedScope, typeVisualKey, unobservedSet, useVisual, useWatchedVisual, valueToJSON, visualSource,
+    addressKey, connectionVisualKey, coverageUnitsOf, describedVisualKey, detailStateOf, exactAt, exactBody, folderVisualKey, isCancelledError, jsonToValue, linkedRead, listSourceStateOf, parseAppError, populationOf, readField, resourceVisualKey, scopeKeyOf, sortedScope, typeVisualKey, unobservedSet, useVisual, useWatchedVisual, valueToJSON, visualSource,
     ErrorTypes: Object.freeze({ ...runtime.ErrorTypes }),
     ...graph,
   }));

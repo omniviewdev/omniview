@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 59,
+  "revision": 70,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:777cfaef5fd599f5766c3dc909207b62985556ef991e9645aa18edbd461666f3",
+  "digest": "sha256:5f9a30836810310d7462d0ed02e540291ecea385fe4a6c0c4d899cb17c4a3533",
   "items": [
     {
       "key": "export:AccessChip",
@@ -156,6 +156,30 @@
     {
       "key": "export:CanvasNode",
       "since": 0
+    },
+    {
+      "key": "export:CapacityMap",
+      "since": 61
+    },
+    {
+      "key": "export:CapacityMapGroup",
+      "since": 61
+    },
+    {
+      "key": "export:CapacityMapPart",
+      "since": 61
+    },
+    {
+      "key": "export:CapacityMapProps",
+      "since": 61
+    },
+    {
+      "key": "export:CapacityMapState",
+      "since": 61
+    },
+    {
+      "key": "export:CapacityMapUnit",
+      "since": 61
     },
     {
       "key": "export:CardGrid",
@@ -2190,6 +2214,26 @@
       "since": 7
     },
     {
+      "key": "export:PanelBodiesProps",
+      "since": 60
+    },
+    {
+      "key": "export:PanelBody",
+      "since": 60
+    },
+    {
+      "key": "export:PanelBodyProps",
+      "since": 60
+    },
+    {
+      "key": "export:PanelRead",
+      "since": 60
+    },
+    {
+      "key": "export:PanelReadState",
+      "since": 60
+    },
+    {
       "key": "export:PathTree",
       "since": 0
     },
@@ -2666,6 +2710,14 @@
       "since": 0
     },
     {
+      "key": "export:SectionPart",
+      "since": 64
+    },
+    {
+      "key": "export:SectionPartProps",
+      "since": 64
+    },
+    {
       "key": "export:SegmentedControl",
       "since": 0
     },
@@ -2692,6 +2744,10 @@
     {
       "key": "export:SelectWidth",
       "since": 0
+    },
+    {
+      "key": "export:Selected",
+      "since": 60
     },
     {
       "key": "export:SensitiveValue",
@@ -3482,6 +3538,10 @@
       "since": 0
     },
     {
+      "key": "export:absent",
+      "since": 60
+    },
+    {
       "key": "export:adjacentChange",
       "since": 0
     },
@@ -3504,6 +3564,10 @@
     {
       "key": "export:bucketMinutesFor",
       "since": 0
+    },
+    {
+      "key": "export:cellTip",
+      "since": 67
     },
     {
       "key": "export:changeDensityOf",
@@ -3676,6 +3740,10 @@
     {
       "key": "export:menuTrigger",
       "since": 0
+    },
+    {
+      "key": "export:notKnown",
+      "since": 60
     },
     {
       "key": "export:observedBandsOf",
@@ -4376,6 +4444,138 @@
     {
       "key": "member:CanvasNode.visual",
       "since": 0
+    },
+    {
+      "key": "member:CapacityMapGroup.aside",
+      "since": 61
+    },
+    {
+      "key": "member:CapacityMapGroup.hue",
+      "since": 61
+    },
+    {
+      "key": "member:CapacityMapGroup.id",
+      "since": 61
+    },
+    {
+      "key": "member:CapacityMapGroup.label",
+      "since": 61
+    },
+    {
+      "key": "member:CapacityMapGroup.note",
+      "since": 61
+    },
+    {
+      "key": "member:CapacityMapGroup.to",
+      "since": 66
+    },
+    {
+      "key": "member:CapacityMapGroup.units",
+      "since": 61
+    },
+    {
+      "key": "member:CapacityMapPart.faint",
+      "since": 61
+    },
+    {
+      "key": "member:CapacityMapPart.hue",
+      "since": 61
+    },
+    {
+      "key": "member:CapacityMapPart.id",
+      "since": 61
+    },
+    {
+      "key": "member:CapacityMapPart.label",
+      "since": 61
+    },
+    {
+      "key": "member:CapacityMapPart.marked",
+      "since": 61
+    },
+    {
+      "key": "member:CapacityMapPart.value",
+      "since": 61
+    },
+    {
+      "key": "member:CapacityMapProps.cardOf",
+      "since": 61
+    },
+    {
+      "key": "member:CapacityMapProps.form",
+      "since": 61
+    },
+    {
+      "key": "member:CapacityMapProps.groups",
+      "since": 61
+    },
+    {
+      "key": "member:CapacityMapProps.label",
+      "since": 61
+    },
+    {
+      "key": "member:CapacityMapProps.onSelect",
+      "since": 61
+    },
+    {
+      "key": "member:CapacityMapProps.selectedId",
+      "since": 61
+    },
+    {
+      "key": "member:CapacityMapProps.step",
+      "since": 61
+    },
+    {
+      "key": "member:CapacityMapState.icon",
+      "since": 61
+    },
+    {
+      "key": "member:CapacityMapState.label",
+      "since": 61
+    },
+    {
+      "key": "member:CapacityMapState.passing",
+      "since": 61
+    },
+    {
+      "key": "member:CapacityMapState.tone",
+      "since": 61
+    },
+    {
+      "key": "member:CapacityMapUnit.dim",
+      "since": 61
+    },
+    {
+      "key": "member:CapacityMapUnit.hue",
+      "since": 61
+    },
+    {
+      "key": "member:CapacityMapUnit.id",
+      "since": 61
+    },
+    {
+      "key": "member:CapacityMapUnit.label",
+      "since": 61
+    },
+    {
+      "key": "member:CapacityMapUnit.parts",
+      "since": 61
+    },
+    {
+      "key": "member:CapacityMapUnit.size",
+      "since": 61
+    },
+    {
+      "key": "member:CapacityMapUnit.state",
+      "since": 61
+    },
+    {
+      "key": "member:CapacityMapUnit.used",
+      "since": 61
+    },
+    {
+      "key": "member:CapacityMapUnit.valueText",
+      "since": 61
     },
     {
       "key": "member:CardGridContent.getKey",
@@ -5590,12 +5790,20 @@
       "since": 0
     },
     {
+      "key": "member:DataTableColumn.chosen",
+      "since": 68
+    },
+    {
       "key": "member:DataTableColumn.defaultHidden",
       "since": 0
     },
     {
       "key": "member:DataTableColumn.fit",
       "since": 0
+    },
+    {
+      "key": "member:DataTableColumn.givesWay",
+      "since": 65
     },
     {
       "key": "member:DataTableColumn.head",
@@ -8574,6 +8782,10 @@
       "since": 0
     },
     {
+      "key": "member:GraphSceneNode.rollup.moving",
+      "since": 69
+    },
+    {
       "key": "member:GraphSceneNode.rollup.observed",
       "since": 0
     },
@@ -10858,6 +11070,10 @@
       "since": 0
     },
     {
+      "key": "member:MenuAction.mark",
+      "since": 62
+    },
+    {
       "key": "member:MenuAction.metadata",
       "since": 0
     },
@@ -10922,6 +11138,10 @@
       "since": 0
     },
     {
+      "key": "member:MenuCheckbox.mark",
+      "since": 62
+    },
+    {
       "key": "member:MenuCheckbox.metadata",
       "since": 0
     },
@@ -10976,6 +11196,10 @@
     {
       "key": "member:MenuEntry.label",
       "since": 0
+    },
+    {
+      "key": "member:MenuEntry.mark",
+      "since": 62
     },
     {
       "key": "member:MenuEntry.metadata",
@@ -11102,6 +11326,10 @@
       "since": 0
     },
     {
+      "key": "member:MenuItem.mark",
+      "since": 62
+    },
+    {
       "key": "member:MenuItem.metadata",
       "since": 0
     },
@@ -11218,6 +11446,10 @@
       "since": 0
     },
     {
+      "key": "member:MenuRadioOption.mark",
+      "since": 62
+    },
+    {
       "key": "member:MenuRadioOption.metadata",
       "since": 0
     },
@@ -11292,6 +11524,10 @@
     {
       "key": "member:MenuSubmenu.label",
       "since": 0
+    },
+    {
+      "key": "member:MenuSubmenu.mark",
+      "since": 62
     },
     {
       "key": "member:MenuSubmenu.metadata",
@@ -11572,6 +11808,10 @@
     {
       "key": "member:NoneCell.reason",
       "since": 0
+    },
+    {
+      "key": "member:NoneCell.state",
+      "since": 67
     },
     {
       "key": "member:NoticeDetails.defaultOpen",
@@ -12486,8 +12726,16 @@
       "since": 7
     },
     {
+      "key": "member:PaneStackPane.mark",
+      "since": 70
+    },
+    {
       "key": "member:PaneStackPane.note",
       "since": 7
+    },
+    {
+      "key": "member:PaneStackPane.onPress",
+      "since": 70
     },
     {
       "key": "member:PaneStackPane.status",
@@ -12528,6 +12776,78 @@
     {
       "key": "member:PaneStackState.weight",
       "since": 7
+    },
+    {
+      "key": "member:PanelBodiesProps.children",
+      "since": 60
+    },
+    {
+      "key": "member:PanelBodiesProps.read",
+      "since": 60
+    },
+    {
+      "key": "member:PanelBodiesProps.select",
+      "since": 60
+    },
+    {
+      "key": "member:PanelBodyProps.children",
+      "since": 60
+    },
+    {
+      "key": "member:PanelBodyProps.read",
+      "since": 60
+    },
+    {
+      "key": "member:PanelBodyProps.select",
+      "since": 60
+    },
+    {
+      "key": "member:PanelRead.data",
+      "since": 60
+    },
+    {
+      "key": "member:PanelRead.refresh",
+      "since": 60
+    },
+    {
+      "key": "member:PanelRead.state",
+      "since": 60
+    },
+    {
+      "key": "member:PanelReadState.asOf",
+      "since": 60
+    },
+    {
+      "key": "member:PanelReadState.coverage",
+      "since": 60
+    },
+    {
+      "key": "member:PanelReadState.error",
+      "since": 60
+    },
+    {
+      "key": "member:PanelReadState.error.code",
+      "since": 66
+    },
+    {
+      "key": "member:PanelReadState.error.message",
+      "since": 60
+    },
+    {
+      "key": "member:PanelReadState.error.reason",
+      "since": 66
+    },
+    {
+      "key": "member:PanelReadState.freshness",
+      "since": 60
+    },
+    {
+      "key": "member:PanelReadState.phase",
+      "since": 60
+    },
+    {
+      "key": "member:PanelReadState.truncated",
+      "since": 60
     },
     {
       "key": "member:PathTreeColumn.align",
@@ -14094,6 +14414,10 @@
       "since": 26
     },
     {
+      "key": "member:SchemaFormLive.unset",
+      "since": 70
+    },
+    {
       "key": "member:SchemaFormProps.additional",
       "since": 0
     },
@@ -14446,12 +14770,20 @@
       "since": 0
     },
     {
+      "key": "member:SectionCardProps.mark",
+      "since": 60
+    },
+    {
       "key": "member:SectionCardProps.meta",
       "since": 0
     },
     {
       "key": "member:SectionCardProps.pad",
       "since": 0
+    },
+    {
+      "key": "member:SectionCardProps.rows",
+      "since": 60
     },
     {
       "key": "member:SectionCardProps.title",
@@ -14472,6 +14804,30 @@
     {
       "key": "member:SectionGridSection.span",
       "since": 0
+    },
+    {
+      "key": "member:SectionPartProps.actions",
+      "since": 64
+    },
+    {
+      "key": "member:SectionPartProps.by",
+      "since": 64
+    },
+    {
+      "key": "member:SectionPartProps.children",
+      "since": 64
+    },
+    {
+      "key": "member:SectionPartProps.collapse",
+      "since": 64
+    },
+    {
+      "key": "member:SectionPartProps.rows",
+      "since": 64
+    },
+    {
+      "key": "member:SectionPartProps.title",
+      "since": 64
     },
     {
       "key": "member:SegmentedControlProps.label",
@@ -15142,6 +15498,14 @@
       "since": 0
     },
     {
+      "key": "member:StatItem.reason",
+      "since": 70
+    },
+    {
+      "key": "member:StatItem.state",
+      "since": 70
+    },
+    {
       "key": "member:StatItem.tone",
       "since": 0
     },
@@ -15164,6 +15528,14 @@
     {
       "key": "member:StatProps.note",
       "since": 0
+    },
+    {
+      "key": "member:StatProps.reason",
+      "since": 70
+    },
+    {
+      "key": "member:StatProps.state",
+      "since": 70
     },
     {
       "key": "member:StatProps.tone",
@@ -15440,6 +15812,10 @@
     {
       "key": "member:TRUNCATION_CAUSES.length",
       "since": 0
+    },
+    {
+      "key": "member:TabPanelProps.alone",
+      "since": 67
     },
     {
       "key": "member:TabPanelProps.children",
@@ -16614,6 +16990,10 @@
       "since": 43
     },
     {
+      "key": "member:TimelineProps.tickEvery",
+      "since": 63
+    },
+    {
       "key": "member:TimelineProps.unit",
       "since": 0
     },
@@ -16684,6 +17064,10 @@
     {
       "key": "member:TimelineSpan.shape",
       "since": 0
+    },
+    {
+      "key": "member:TimelineSpan.text",
+      "since": 63
     },
     {
       "key": "member:TimelineSpan.to",
@@ -16866,8 +17250,16 @@
       "since": 0
     },
     {
+      "key": "member:TreeNode.mark",
+      "since": 62
+    },
+    {
       "key": "member:TreeNode.modified",
       "since": 0
+    },
+    {
+      "key": "member:TreeNode.note",
+      "since": 62
     },
     {
       "key": "member:TreeNode.spoken",
@@ -16920,6 +17312,10 @@
     {
       "key": "member:TreeProps.holdFocus",
       "since": 0
+    },
+    {
+      "key": "member:TreeProps.inset",
+      "since": 70
     },
     {
       "key": "member:TreeProps.label",

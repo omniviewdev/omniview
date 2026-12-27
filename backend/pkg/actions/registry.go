@@ -1062,6 +1062,7 @@ func ownActionRequest(input resourcev2.ActionRequest) resourcev2.ActionRequest {
 		input.ExpectedDescriptor = new(input.ExpectedDescriptor.Clone())
 	}
 	input.Input = ownActionValue(input.Input)
+	input.Chosen = slices.Clone(input.Chosen)
 	return input
 }
 

@@ -98,6 +98,34 @@ export class Facets {
 }
 
 /**
+ * LostConnection is a connection that is lost.
+ */
+export class LostConnection {
+    "plugin": string;
+    "connection": string;
+
+    /** Creates a new LostConnection instance. */
+    constructor($$source: Partial<LostConnection> = {}) {
+        if (!("plugin" in $$source)) {
+            this["plugin"] = "";
+        }
+        if (!("connection" in $$source)) {
+            this["connection"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new LostConnection instance from a string or object.
+     */
+    static createFrom($$source: any = {}): LostConnection {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new LostConnection($$parsedSource as Partial<LostConnection>);
+    }
+}
+
+/**
  * NotRead counts the problems whose causes could not be read, for one reason.
  */
 export class NotRead {
@@ -210,6 +238,7 @@ export class Row {
     "stale"?: boolean;
     "unknown"?: boolean;
     "flapping"?: boolean;
+    "fixable"?: boolean;
     "reason"?: string;
 
     /**
@@ -232,6 +261,11 @@ export class Row {
      * UnderWorst is the worst severity under a cause, where that is worse than the cause's own.
      */
     "underWorst"?: string;
+
+    /**
+     * SnoozedUntil is when a snoozed row shows again, absent for one that does when what it says changes.
+     */
+    "snoozedUntil"?: string;
 
     /** Creates a new Row instance. */
     constructor($$source: Partial<Row> = {}) {
@@ -275,8 +309,8 @@ export class Row {
     static createFrom($$source: any = {}): Row {
         const $$createField3_0 = $$createType2;
         const $$createField12_0 = $$createType3;
-        const $$createField24_0 = $$createType5;
-        const $$createField26_0 = $$createType7;
+        const $$createField25_0 = $$createType5;
+        const $$createField27_0 = $$createType7;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("subject" in $$parsedSource) {
             $$parsedSource["subject"] = $$createField3_0($$parsedSource["subject"]);
@@ -285,10 +319,10 @@ export class Row {
             $$parsedSource["labels"] = $$createField12_0($$parsedSource["labels"]);
         }
         if ("cause" in $$parsedSource) {
-            $$parsedSource["cause"] = $$createField24_0($$parsedSource["cause"]);
+            $$parsedSource["cause"] = $$createField25_0($$parsedSource["cause"]);
         }
         if ("thing" in $$parsedSource) {
-            $$parsedSource["thing"] = $$createField26_0($$parsedSource["thing"]);
+            $$parsedSource["thing"] = $$createField27_0($$parsedSource["thing"]);
         }
         return new Row($$parsedSource as Partial<Row>);
     }
@@ -311,9 +345,19 @@ export class RowCause {
     "probable"?: boolean;
 
     /**
+     * Part says the row is part of it, its owner, and not because of it.
+     */
+    "part"?: boolean;
+
+    /**
      * Reason says why the link holds, as whoever declared it worded it.
      */
     "reason"?: string;
+
+    /**
+     * State is that of a cause that is no problem: the word of the host for what it is in.
+     */
+    "state"?: string;
 
     /** Creates a new RowCause instance. */
     constructor($$source: Partial<RowCause> = {}) {
@@ -384,6 +428,11 @@ export class SearchAnswer {
     "open": number;
 
     /**
+     * OpenUnder counts those of the whole list that are under a cause, which Open does not.
+     */
+    "openUnder"?: number;
+
+    /**
      * Worst is the worst severity of the open ones, and is empty when there is none.
      */
     "worst": string;
@@ -410,6 +459,17 @@ export class SearchAnswer {
      * Unread says that a connection was not read for a time: Problems says that beside what resolved, Home does not.
      */
     "unread"?: boolean;
+
+    /**
+     * Lost is when the oldest loss began that lasts now, and is empty while everything is read that nobody switched
+     * off.
+     */
+    "lost"?: string;
+
+    /**
+     * LostConnections are the connections that are lost now, and whose loss the number of open problems says nothing of.
+     */
+    "lostConnections"?: LostConnection[];
 
     /**
      * UnderTotal counts the matching problems that are under a cause, which Total does not.
@@ -477,8 +537,9 @@ export class SearchAnswer {
     static createFrom($$source: any = {}): SearchAnswer {
         const $$createField0_0 = $$createType9;
         const $$createField2_0 = $$createType10;
-        const $$createField11_0 = $$createType12;
-        const $$createField16_0 = $$createType14;
+        const $$createField12_0 = $$createType12;
+        const $$createField17_0 = $$createType14;
+        const $$createField19_0 = $$createType16;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("rows" in $$parsedSource) {
             $$parsedSource["rows"] = $$createField0_0($$parsedSource["rows"]);
@@ -487,10 +548,13 @@ export class SearchAnswer {
             $$parsedSource["facets"] = $$createField2_0($$parsedSource["facets"]);
         }
         if ("reads" in $$parsedSource) {
-            $$parsedSource["reads"] = $$createField11_0($$parsedSource["reads"]);
+            $$parsedSource["reads"] = $$createField12_0($$parsedSource["reads"]);
+        }
+        if ("lostConnections" in $$parsedSource) {
+            $$parsedSource["lostConnections"] = $$createField17_0($$parsedSource["lostConnections"]);
         }
         if ("causesNotRead" in $$parsedSource) {
-            $$parsedSource["causesNotRead"] = $$createField16_0($$parsedSource["causesNotRead"]);
+            $$parsedSource["causesNotRead"] = $$createField19_0($$parsedSource["causesNotRead"]);
         }
         return new SearchAnswer($$parsedSource as Partial<SearchAnswer>);
     }
@@ -518,8 +582,8 @@ export class Subject {
      * Creates a new Subject instance from a string or object.
      */
     static createFrom($$source: any = {}): Subject {
-        const $$createField4_0 = $$createType16;
-        const $$createField6_0 = $$createType18;
+        const $$createField4_0 = $$createType18;
+        const $$createField6_0 = $$createType20;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField4_0($$parsedSource["reference"]);
@@ -573,9 +637,11 @@ const $$createType9 = $Create.Array($$createType8);
 const $$createType10 = Facets.createFrom;
 const $$createType11 = Read.createFrom;
 const $$createType12 = $Create.Array($$createType11);
-const $$createType13 = NotRead.createFrom;
+const $$createType13 = LostConnection.createFrom;
 const $$createType14 = $Create.Array($$createType13);
-const $$createType15 = resourcev2$0.ResourceReference.createFrom;
-const $$createType16 = $Create.Nullable($$createType15);
-const $$createType17 = resourcev2$0.Part.createFrom;
+const $$createType15 = NotRead.createFrom;
+const $$createType16 = $Create.Array($$createType15);
+const $$createType17 = resourcev2$0.ResourceReference.createFrom;
 const $$createType18 = $Create.Nullable($$createType17);
+const $$createType19 = resourcev2$0.Part.createFrom;
+const $$createType20 = $Create.Nullable($$createType19);

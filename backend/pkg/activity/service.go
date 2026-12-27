@@ -134,6 +134,9 @@ type Service struct {
 	cancellations map[string]taskCancellation
 	// leaves are the tasks whose stop ends only the following of the work: see [Service.StopLeavesWork].
 	leaves map[string]bool
+	// pendingStops are the runs whose stop is not known to have reached their plugin, see [Service.setPendingLocked].
+	// The value says whether the plugin may have heard of it: its answer is under way, or was lost.
+	pendingStops map[string]bool
 	// stopWaits are the questions of stops that are open in a window of the host's.
 	stopWaits map[*stopWait]struct{}
 	// asking holds the tasks whose question is open, each with the id of its question.
@@ -159,6 +162,12 @@ type Service struct {
 	// the system tells of those, see [Service.HoldNotices].
 	runsChanged func()
 	awaySince   time.Time
+	// troubleChanged is told of each change that [Service.TroubledRuns] may show, see [Service.OnTroubleChange], and troubleSince
+	// is what it lists ended runs since, "" until it is asked.
+	troubleChanged func()
+	troubleSince   string
+	// objects are the names of the objects of runs that no record says the object of. They are held in memory only.
+	objects map[string]string
 	// toOpen is what a window is to open: see [Service.AskToOpen].
 	toOpen *askedToOpen
 
@@ -472,6 +481,11 @@ func (s *Service) publishLocked(removed []string, records ...*storedRecord) {
 	}
 	if len(removed) > 0 || slices.ContainsFunc(records, func(v *storedRecord) bool { return v.Record.Task != nil && !active(v.Record) }) {
 		s.tellRunsChangedLocked()
+	}
+	if s.troubleChanged != nil && (len(removed) > 0 || slices.ContainsFunc(records, func(v *storedRecord) bool {
+		return v.Record.Task != nil && (!active(v.Record) || s.runs[v.Record.ID].summary.Stalled)
+	})) {
+		s.troubleChanged()
 	}
 	if s.emit == nil {
 		return
@@ -1038,7 +1052,7 @@ func (s *Service) finishOwnedTask(owner string, req sdk.FinishTaskRequest, skipp
 	switch req.State {
 	case stateCancelled:
 		if v.NativeAction != nil && (v.Record.Task.Cancellation == cancellationRequested || s.cancellations[req.ID].actionState == cancellationRequested) &&
-			(!s.leaves[req.ID] || v.NativeAction.BatchSize != 0) {
+			(!s.leaves[req.ID] || v.NativeAction.BatchSize != 0) && s.mayHaveStoppedLocked(req.ID) {
 			why = StoppedByPerson
 		}
 		v.Record.Task.Cancellation = cancellationAcknowledged

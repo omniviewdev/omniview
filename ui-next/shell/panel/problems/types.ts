@@ -27,12 +27,27 @@ export type Condition = {
   readonly subject: Subject | undefined;
   /** Where the problem stands when it is not simply open: clearing, silenced by a rule, snoozed, or what was seen before and cannot be confirmed now. */
   readonly state?: 'resolving' | 'suppressed' | 'snoozed' | 'not confirmed' | undefined;
+  /** Of a snoozed one, when it shows again: absent for one that does when what it says changes. */
+  readonly snoozedUntil?: string | undefined;
   /** Catalog commands offered for this problem. They never replace Open. */
   readonly fixes?: Fixes | undefined;
-  /** The finding the row is of, where it is one: it has a sheet. */
+  /** The finding the row is of, or names: it has a sheet. */
   readonly finding?: FindingRef | undefined;
+  /** The row is not the finding's own, it is of a run that names it: the sheet opens by the finding's ids alone. */
+  readonly linked?: boolean | undefined;
+  /** The finding's check declares a fix that runs: its sheet says what it offers. */
+  readonly fixable?: boolean | undefined;
   /** A row that stands for what one check says of the things of one owner: how many of what, and whether they are listed under it. */
-  readonly group?: { readonly id: string; readonly count: number; readonly owner: string; readonly things: string; readonly open: boolean } | undefined;
+  /** With `under`, the head of the problems that are because of it: the count is of those, and `worst` is the worst severity among them where that is worse than its own. */
+  readonly group?: { readonly id: string; readonly count: number; readonly owner: string; readonly things: string; readonly open: boolean; readonly under?: boolean | undefined; readonly worst?: Severity | undefined; readonly loading?: boolean | undefined } | undefined;
+  /** What the problem is because of, or with `part` what it is part of. Said of a row that does not stand under it. `id` is of a cause that is a problem. */
+  readonly cause?: { readonly id?: string | undefined; readonly name: string; readonly label?: string | undefined; readonly probable: boolean; readonly part: boolean; readonly reason?: string | undefined } | undefined;
+  /** Of a cause that draws nothing under it, how many problems of it are rows of the list. */
+  readonly inList?: number | undefined;
+  /** Of a muted cause, or one that resolved with what was under it: how many, where nothing is listed under it. */
+  readonly under?: number | undefined;
+  /** A row listed two steps in: under a folded row that is itself under a head. */
+  readonly deep?: boolean | undefined;
   /** A row listed under its group. */
   readonly member?: boolean | undefined;
   /** Of one that resolved: when, as the row says it in the place of its state; then how often, and its connection where no column says it. */
@@ -62,6 +77,10 @@ export type ProblemsSnapshot = {
   readonly total: number;
   /** The ones of `total` that the host could not evaluate or cannot confirm. */
   readonly unsureTotal: number;
+  /** How many matching problems are under a head, which `total` does not count. */
+  readonly under: number;
+  /** What the host could not read of causes, a line for each reason. */
+  readonly notRead: readonly string[];
   /** How many of `total` somebody snoozed or suppressed, the ones that could not be evaluated left out: they are none of `open`. */
   readonly putAway: number;
   /** How many problems the host left out, its list being full. */
@@ -84,6 +103,8 @@ export type ProblemsSnapshot = {
   readonly off: readonly string[];
   /** How many problems are open, whatever is searched for: the number on the tool's tab. */
   readonly open: number;
+  /** The open ones that are under a head, which `open` does not count: a search can list them as rows of their own. */
+  readonly openUnder: number;
   /** How many rows the search of the notes lists, the stale ones among them, whatever is searched for. A note says what may break later or is weakly secured: it is no problem and is none of `open`. */
   readonly notes: number;
 };
@@ -141,6 +162,8 @@ export type Problems = {
   readonly subscribe: (listener: () => void) => () => void;
   /** Lists what matches this search, in the host's query language: the text is sent as it is. */
   readonly search: (query: string) => void;
+  /** Opens what is under a head from elsewhere than its row, folding the list anew where no row draws it. */
+  readonly showUnder: (group: string) => void;
   /** Lists the members of a group under its row, or stops listing them. */
   readonly toggle: (group: string) => void;
   /** Reads the list again. */
@@ -154,6 +177,8 @@ export type Coverage = {
   readonly read: number;
   /** The ones that are not, each with what a person can do about it; with no `run` there is nothing to do now. */
   readonly unread: ReadonlyArray<{ readonly id: string; readonly label: string; readonly state: string; readonly run?: (() => void) | undefined }>;
+  /** The ones that are lost now: not those a person left off, nor those that were never read. */
+  readonly lost?: Coverage['unread'] | undefined;
   /** The list of connections is not known. */
   readonly failed: boolean;
   /** The connections were not listed yet: nothing is claimed. */

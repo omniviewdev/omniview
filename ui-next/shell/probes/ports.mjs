@@ -124,7 +124,7 @@ const COLUMNS = ['Resource', 'Mapping', 'Connection', 'Status', 'Actions'];
 const KEYS = ['resource', 'mapping', 'connection', 'status', 'actions'];
 /** What the mock's glyphs are called in the kit's registry: the mock's own roles name the glyph of a state (`H.statusRoles`), and the registry names its own. */
 const GLYPH_OF = { LuPlay: 'play', LuCircleMinus: 'circle-minus', IntUiError: 'status-error', LuLoaderCircle: 'loader-circle' };
-const REASON_PLUGIN = 'Its plugin stopped.';
+const REASON_PLUGIN = 'The plugin stopped.';
 /** The menu of a forward that ended: there is nothing to open or to copy. */
 const ENDED_ITEMS = ['Start again', 'Remove'];
 const NOT_RUNNING = 'The forward must be running.';
@@ -895,7 +895,7 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
   }
 
   /**
-   * The window's own facts: Stop is pressed for the worker (the host does not answer, so the row says Stopping) and the plugin of the queue stops (the host drops its forwards from the list and says so, so the row says Stopped and why). The
+   * The window's own facts: Stop is pressed for the worker (the host does not answer, so the row says Stopping) and the plugin of the queue stops (the host says that its forward ended with it, so the row says Ended and why). The
    * pointer is put away after, so that no tooltip is open.
    */
   async function stage(page) {
@@ -906,16 +906,16 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
     await page.evaluate((rest) => {
       window.__ports.set(rest);
       window.__ports.emit('plugin/unloaded', { pluginID: 'other', cause: 'crashed' });
-    }, SET.filter((entry) => entry.id !== 'queue'));
-    const staged = await waitFor(page, () => window.__t.stateOf('worker') === 'stopping' && window.__t.stateOf('queue') === 'stopped', null, 6000);
+    }, SET.map((entry) => (entry.id === 'queue' ? { ...entry, state: 'FAILED', reason: 'PLUGIN_STOPPED' } : entry)));
+    const staged = await waitFor(page, () => window.__t.stateOf('worker') === 'stopping' && window.__t.stateOf('queue') === 'failed', null, 6000);
     const found = await page.evaluate(() => ({ worker: window.__t.stateOf('worker'), queue: window.__t.stateOf('queue'), ids: window.__t.ids() }));
     await page.mouse.move(1, 1);
     await frames(page);
-    // What was not staged, for the check that scans the table: the rows of the forwards, the worker stopping and the queue stopped.
+    // What was not staged, for the check that scans the table: the rows of the forwards, the worker stopping and the queue ended.
     const unstaged = [];
     if (JSON.stringify([...found.ids].sort()) !== JSON.stringify(SET.map((entry) => entry.id).sort())) unstaged.push(`the rows are ${JSON.stringify(found.ids)}, not the ${String(SET.length)} forwards`);
     if (!staged || found.worker !== 'stopping') unstaged.push(`the worker is ${JSON.stringify(found.worker)}, not stopping`);
-    if (!staged || found.queue !== 'stopped') unstaged.push(`the queue is ${JSON.stringify(found.queue)}, not stopped`);
+    if (!staged || found.queue !== 'failed') unstaged.push(`the queue is ${JSON.stringify(found.queue)}, not failed`);
     return unstaged;
   }
 
@@ -952,7 +952,7 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
         gateway: { word: 'Ended', state: 'stopped', role: 'stopped', glyph: 'circle-minus' },
         proxy: { word: 'Ended', state: 'failed', role: 'error', glyph: 'status-error' },
         worker: { word: 'Stopping', state: 'stopping', role: 'progress', glyph: 'loader-circle' },
-        queue: { word: 'Ended', state: 'stopped', role: 'stopped', glyph: 'circle-minus' },
+        queue: { word: 'Ended', state: 'failed', role: 'error', glyph: 'status-error' },
         payments: { word: 'Running', state: 'running', role: 'running', glyph: 'play' },
         db: { word: 'Running', state: 'running', role: 'running', glyph: 'play' },
         cache: { word: 'Running', state: 'running', role: 'running', glyph: 'play' },
@@ -1192,7 +1192,7 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
           ['api', 'Copy address', 'Copy address'],
           ['proxy', 'Start again', 'Start again'],
           ['proxy', 'Copy address', `Copy address ${NOT_RUNNING}`],
-          ['queue', 'Remove', `Remove ${REASON_PLUGIN}`],
+          ['queue', 'Start again', `Start again ${REASON_PLUGIN}`],
         ];
         const ACTION = { Stop: 'stop', Remove: 'stop', 'Open in browser': 'open', 'Start again': 'again', 'Copy address': 'copy' };
         for (const [id, name, want] of tips) {
@@ -1232,7 +1232,7 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
         note(`glyphs ${tag}: Stop ${String(drawn.stop)} (the mock draws ${String(mock?.table.rows[0].buttons[0].glyph[0])}), Open in browser ${String(drawn.open)}, Copy address ${String(drawn.copy)}, the tab ${String(tab)}; the registry has ${JSON.stringify(wanted.registry)} of square, external-link and cable`);
       }
 
-      // ports.disabled: a command that cannot be used now is unavailable and not disabled, so that the keyboard reaches it and says why: Open in browser and Copy address of a forward that does not run, Stop of a forward whose plugin stopped and of
+      // ports.disabled: a command that cannot be used now is unavailable and not disabled, so that the keyboard reaches it and says why: Open in browser and Copy address of a forward that does not run, Start again of a forward whose plugin stopped and of
       // one that is stopping; pressed, it makes no call; and a command that can be used is not unavailable.
       {
         const problems = [];
@@ -1240,7 +1240,6 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
           ['proxy', 'Copy address', NOT_RUNNING],
           ['jobs', 'Open in browser', OPEN_UNSTATED],
           ['gateway', 'Copy address', NOT_RUNNING],
-          ['queue', 'Remove', REASON_PLUGIN],
           ['queue', 'Start again', REASON_PLUGIN],
           ['db', 'Open in browser', OPEN_UNSTATED],
           ['cache', 'Open in browser', OPEN_BEYOND],
@@ -1460,7 +1459,7 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
         await page.keyboard.press('Escape');
         await menuShown(page, false);
         menu = await openByPointer(page, 'queue');
-        expectMenu('a forward whose plugin stopped', menu, ENDED_ITEMS, ENDED_ITEMS);
+        expectMenu('a forward whose plugin stopped', menu, ENDED_ITEMS, ['Start again']);
         await page.keyboard.press('Escape');
         await menuShown(page, false);
         // What an item does.
@@ -1955,6 +1954,8 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
 
   // ports.hidden: the tool listens to the host only while it is on screen: before it was ever shown, with the panel open on another tool, with the panel hidden and after the person went to another tool, the host was asked for nothing and nothing of the
   // tool is listened to (every handler taken off: the counts of On and of its removals say so), and what the host says meanwhile is not read; shown again, it asks and listens again.
+  /** How many of the host's events the tool listens to while it is on screen (PortsStore.ts, `registrations`). */
+  const HEARD = 7;
   sections.hidden = async (ctx) => {
     const { engine, vp } = ctx;
     const tag = `${engine} ${vp}`;
@@ -1980,11 +1981,11 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
       expectState('with the panel open on another tool', await state(), { listed: 0, on: 0, handlers: 0, names: 0 });
       await page.getByRole('tab', { name: 'Ports' }).click();
       await waitFor(page, (count) => window.__t.ids().length === count, SET.length, 8000);
-      expectState('with the tool on screen', await state(), { listed: 1, on: 6, off: 0, handlers: 6, names: 1 });
+      expectState('with the tool on screen', await state(), { listed: 1, on: HEARD, off: 0, handlers: HEARD, names: 1 });
       await page.click('[data-shell-part="panelToggle"]');
       await waitFor(page, () => window.__ports.handlers() === 0, null, 3000);
       await frames(page, 3);
-      expectState('with the panel hidden', await state(), { listed: 1, on: 6, off: 6, handlers: 0, names: 0 });
+      expectState('with the panel hidden', await state(), { listed: 1, on: HEARD, off: HEARD, handlers: 0, names: 0 });
       // What the host says while nobody looks is not read: no handler is there for it, and the list is not asked for. The list the host answers with changes meanwhile (the forward `api` is gone and another, `late`, is there: as many forwards as before),
       // and the tool, shown again, draws that one.
       const meanwhile = SET.map((entry) => (entry.id === 'api' ? { ...entry, id: 'late' } : entry));
@@ -1999,20 +2000,20 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
         { session: SET[0], list: meanwhile },
       );
       await frames(page, 3);
-      expectState('after the host said things to a window that was not looking', await state(), { listed: 1, on: 6, off: 6, handlers: 0, names: 0 });
+      expectState('after the host said things to a window that was not looking', await state(), { listed: 1, on: HEARD, off: HEARD, handlers: 0, names: 0 });
       await perturb(ctx, page, 'reopen');
       await page.click('[data-shell-part="panelToggle"]');
       const wantedIds = meanwhile.map((entry) => entry.id).sort();
       const refreshed = await waitFor(page, (want) => JSON.stringify([...window.__t.ids()].sort()) === JSON.stringify(want), wantedIds, 6000);
       if (!refreshed) problems.push(`shown again, the tool draws ${JSON.stringify(await page.evaluate(() => window.__t.ids()))}, not the forwards the host lists now (${JSON.stringify(wantedIds)}): the list it read was not drawn`);
-      expectState('with the panel shown again', await state(), { listed: 2, on: 12, off: 6, handlers: 6, names: 1 });
+      expectState('with the panel shown again', await state(), { listed: 2, on: 2 * HEARD, off: HEARD, handlers: HEARD, names: 1 });
       await page.getByRole('tab', { name: 'Terminal' }).click();
       await waitFor(page, () => window.__ports.handlers() === 0, null, 3000);
       await frames(page, 3);
-      expectState('with another tool on screen', await state(), { listed: 2, on: 12, off: 12, handlers: 0, names: 0 });
+      expectState('with another tool on screen', await state(), { listed: 2, on: 2 * HEARD, off: 2 * HEARD, handlers: 0, names: 0 });
       await page.getByRole('tab', { name: 'Ports' }).click();
       await waitFor(page, (count) => window.__t.ids().length === count, SET.length, 8000);
-      expectState('with the tool chosen again', await state(), { listed: 3, on: 18, off: 12, handlers: 6, names: 1 });
+      expectState('with the tool chosen again', await state(), { listed: 3, on: 3 * HEARD, off: 2 * HEARD, handlers: HEARD, names: 1 });
       check('ports.hidden', problems.length === 0, `${tag}: ${problems.slice(0, 5).join('; ')}`);
     } finally {
       await page.context().close();
@@ -2554,8 +2555,8 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
       await perturb(ctx, page, 'axe');
       // The states are read again after the perturbation, before the scan: a table that is no longer the staged one is not the table this check says it covers.
       const still = await page.evaluate(() => ({ worker: window.__t.stateOf('worker'), queue: window.__t.stateOf('queue') }));
-      if (still.worker !== 'stopping' || still.queue !== 'stopped') {
-        check('axe.table', false, `${tag}: the worker is ${JSON.stringify(still.worker)} and the queue ${JSON.stringify(still.queue)} when the table is to be scanned, not stopping and stopped: it was not scanned`);
+      if (still.worker !== 'stopping' || still.queue !== 'failed') {
+        check('axe.table', false, `${tag}: the worker is ${JSON.stringify(still.worker)} and the queue ${JSON.stringify(still.queue)} when the table is to be scanned, not stopping and failed: it was not scanned`);
         return;
       }
 

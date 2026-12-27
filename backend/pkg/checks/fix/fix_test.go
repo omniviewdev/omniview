@@ -49,6 +49,9 @@ type rig struct {
 	listings int
 	previews int
 	preview  sdkaction.Preview
+	// projection is what a projection answers, and projected the changes each was asked of.
+	projection checks.Projection
+	projected  [][]sdkaction.Change
 
 	requests []resourcev2.ActionRequest
 	runs     []actions.FixRun
@@ -108,6 +111,11 @@ func (r *rig) Judge(context.Context, string, string, string) (checks.Judgement, 
 	return r.judged, nil
 }
 
+func (r *rig) Project(_ context.Context, _, _, _ string, changes []sdkaction.Change) (checks.Projection, error) {
+	r.projected = append(r.projected, changes)
+	return r.projection, nil
+}
+
 func (r *rig) ListTypeActions(context.Context, string, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error) {
 	r.listings++
 	return r.listed, r.unlisted
@@ -130,7 +138,9 @@ func (r *rig) coordinator() *fix.Coordinator { return r.verifying(checks.SystemC
 
 // verifying is a coordinator that the test stops.
 func (r *rig) verifying(clock checks.Clock, published func()) *fix.Coordinator {
-	c := fix.New(r, r, fix.Options{Clock: clock, Published: published})
+	c := fix.New(r, r, fix.Options{Clock: clock, Published: published, PluginName: func(plugin string) string {
+		return map[string]string{"acme": "Acme tools"}[plugin]
+	}})
 	r.cleanup(c.Close)
 	return c
 }
@@ -616,7 +626,8 @@ func TestARollbackIsBoundOnlyToAnActionThatRuns(t *testing.T) {
 
 		unbound := offer(t, r.coordinator())
 
-		assert.Empty(t, unbound.Rollback, name)
+		assert.Equal(t, fix.RollbackUnavailable, unbound.Rollback, name)
+		assert.Contains(t, unbound.RollbackReason, "cannot be undone here", name)
 		assert.Len(t, unbound.Hash, 64, name)
 	}
 }

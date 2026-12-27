@@ -55,7 +55,7 @@ function recordIn<TRow>(row: TRow, recordOf: NonNullable<BulkOptions<TRow>['reco
 }
 
 /** Observe the admitted parent in the window's existing feed, never by reopening a native subscription. */
-function clearOnSuccess(
+export function clearOnSuccess(
   activity: ActivityFeed,
   id: string,
   current: (phase: 'pending' | 'success') => boolean,

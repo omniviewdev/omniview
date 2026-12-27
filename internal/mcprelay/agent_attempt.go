@@ -46,8 +46,8 @@ type agentAttempt struct {
 	hostOutcome sdkaction.Outcome
 	unresolved  bool
 	dispatched  bool
-	// title is what the run does, as a person reads it.
-	title string
+	// title is what the run does, as a person reads it, and object the name of what it does it to, or "".
+	title, object string
 	// up says that the call was let go on because its connection was up: it does not start it.
 	up bool
 	// written are the arguments of an action that is not yet known to read or to write.
@@ -141,6 +141,10 @@ func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktype
 		if refusal := r.cannotRun(tool, args); refusal != nil {
 			r.authority.Record(ctx, string(sdkaction.OutcomeFailed))
 			return refusal, toolResultError{code: codeInvalidRequest}
+		}
+		if refused := r.needsPerson(ctx, tool, attempt); refused != nil {
+			r.authority.Record(ctx, string(sdkaction.OutcomeFailed))
+			return nil, refused
 		}
 		confirm = !r.goesOn(ctx, tool, attempt, args)
 	}
@@ -252,6 +256,7 @@ func (r *Relay) prepareAgentAttempt(ctx context.Context, attempt *agentAttempt, 
 	// A write group's row may already exist. Only this resolution can add
 	// resource evidence, even when policy does not require another question.
 	if exact != nil && attempt.run != nil && !tool.ReadOnly {
+		attempt.run.NameObject(attempt.object)
 		if err := attempt.run.Retitle(attempt.title); err != nil {
 			r.log.Warnw(ctx, "MCP operation keeps the title of its group", errorLogFields(err)...)
 		}
@@ -365,6 +370,24 @@ func withPlugin(does, plugin string) string {
 	return does + " (" + name + ")"
 }
 
+// say keeps what the record of the call says of it: what it does, and the object it does it to.
+func (a *agentAttempt) say(ctx context.Context, tool ToolInfo, exact *resourceInvocation) {
+	a.title, a.object = saidTitle(ctx, tool, exact), runObject(exact)
+}
+
+// runObject is the name of the object of a call: as the host read it, else as the arguments of the call name it, which is
+// what the call is sent to. It is cleaned as a word of a title is, and "" where the call names no object.
+func runObject(exact *resourceInvocation) string {
+	var name string
+	switch {
+	case exact.observed != nil:
+		name = exact.observed.Reference.Address.ID
+	case exact.args.Reference != nil:
+		name = exact.args.Reference.Address.ID
+	}
+	return agentout.Redact(titleWord(name))
+}
+
 // saidTitle is what the record of the call of ctx says it does: the words of [runTitle]. A call of the catalog says those
 // of its entry until the object of the call is known, and from then on names it, with the plugin.
 func saidTitle(ctx context.Context, tool ToolInfo, exact *resourceInvocation) string {
@@ -428,7 +451,7 @@ func runWords(tool ToolInfo, exact *resourceInvocation) string {
 }
 
 func (r *Relay) beginAgentAttempt(ctx context.Context, attempt *agentAttempt, req access.Confirmation) (context.Context, error) {
-	recordCtx, run, err := r.recorder.Begin(actions.WithRecordedTitle(ctx, attempt.title), req)
+	recordCtx, run, err := r.recorder.Begin(actions.WithRecordedObject(actions.WithRecordedTitle(ctx, attempt.title), attempt.object), req)
 	if err != nil {
 		r.authority.Record(ctx, "activity-begin-failed")
 		r.log.Warnw(context.WithoutCancel(ctx), "MCP operation record could not be started", errorLogFields(err)...)

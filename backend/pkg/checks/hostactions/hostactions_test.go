@@ -84,6 +84,8 @@ func (h *host) remove() {
 	h.gone = true
 }
 
+func (h *host) Lenders(string, string) []string { return nil }
+
 func (h *host) Connected(p, c string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()

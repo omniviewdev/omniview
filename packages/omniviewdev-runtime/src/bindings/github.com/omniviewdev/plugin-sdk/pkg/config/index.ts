@@ -13,6 +13,7 @@ export {
     PluginRole,
     PluginTheme,
     PluginThemeColors,
+    RequirementGrant,
     RequiresSpec,
     StateIsolationProvenance,
     TelemetrySpec,
@@ -24,5 +25,6 @@ export {
     UIMetricSpec,
     UISpanSpec,
     UITelemetrySpec,
+    ViewsSpec,
     VisualsSpec
 } from "./models.js";

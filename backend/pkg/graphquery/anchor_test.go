@@ -647,6 +647,42 @@ func TestAnAnchoredNeighbourhoodAsksTheHistoryForTheMostItHoldsAndCutsWhatTheCal
 	assert.Equal(t, Truncation{Truncated: true, Causes: []Cause{CauseNodes}}, hood.Truncation)
 }
 
+// Where the hub makes the cut itself, of what the caller may read, it cuts as the history does.
+func TestTheHubsOwnCutSharesItsRoomBetweenTheKinds(t *testing.T) {
+	for _, c := range graphhistorytest.CutCases() {
+		root := graphhistory.Ref{Environment: "env", Type: "widgets", Name: "w-0"}
+		out := graphhistory.NeighbourhoodResult{Nodes: []graphhistory.Node{{Ref: root, State: graphhistory.NodeLive}}}
+		want := map[string]int{"widgets": 1}
+		for _, kind := range c.Kinds {
+			sense := graphhistory.SenseForward
+			if kind.Down {
+				sense = graphhistory.SenseInverse
+			}
+			for i := range kind.Have {
+				far := graphhistory.Ref{Environment: "env", Type: kind.Type, Name: fmt.Sprintf("m-%02d", i)}
+				out.Nodes = append(out.Nodes, graphhistory.Node{Ref: far, State: graphhistory.NodeLive})
+				out.Links = append(out.Links, graphhistory.Link{Source: far, Target: root, Sense: sense})
+			}
+			if kind.Kept > 0 {
+				want[kind.Type] = kind.Kept
+			}
+		}
+
+		reads := make([]graphhistory.Population, len(out.Nodes))
+		for i := range out.Nodes {
+			reads[i] = graphhistory.Population{Environment: "env", Type: out.Nodes[i].Ref.Type}
+		}
+		(&call{root: root, laid: graphhistory.NewAllowSet(reads), isLaid: true}).keepVisible(&out, &NeighbourhoodRequest{Up: 1, Down: 1, MaxNodes: c.MaxNodes})
+
+		got := make(map[string]int)
+		for i := range out.Nodes {
+			got[out.Nodes[i].Ref.Type]++
+		}
+		assert.Equal(t, want, got, c.Name)
+		assert.Len(t, out.Links, len(out.Nodes)-1, c.Name)
+	}
+}
+
 func TestAPluginUICannotWatchEvenItsOwnConnection(t *testing.T) {
 	w := newAnchorWorld(t, false)
 	ctx, caller := admittedAs(t, w.ui("acme"), OperationWatch)

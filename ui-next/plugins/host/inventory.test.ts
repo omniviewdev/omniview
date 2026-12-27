@@ -166,3 +166,14 @@ describe('describePlugins', () => {
     expect(JSON.stringify(described)).not.toMatch(/abc123|Users|panic/);
   });
 });
+
+describe('a plugin that no load is served of', () => {
+  it.each([
+    ['an installed package whose process is gone', { phase: 'Recovering', hasPage: true }, true],
+    ['one linked to its source tree whose process is gone', { phase: 'Recovering', devMode: true }, true],
+    ['one linked that runs', { phase: 'Running', devMode: true }, undefined],
+    ['any with the extensions turned off', { phase: 'Running', hasPage: true, extensionsOff: true }, undefined],
+  ] as const)('%s', (_name, over, unserved) => {
+    expect(describePlugins([plugin({ id: 'acme', ...over })])[0].unserved).toBe(unserved);
+  });
+});

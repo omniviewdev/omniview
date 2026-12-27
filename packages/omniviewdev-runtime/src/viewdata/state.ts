@@ -1,5 +1,6 @@
 import { classOf, type FailureClass } from '../errors/failureClass';
 import type { AppError } from '../errors/types';
+import { NOT_OFFERED } from './failure';
 
 /**
  * The one state that every binding reports, and the two words of the page contract that it maps onto.
@@ -26,6 +27,11 @@ export interface DataState {
   readonly truncated?: DataTruncation;
   /** When the owner last confirmed the data (RFC 3339). Left out when the owner never has. */
   readonly asOf?: string;
+  /**
+   * How much of the answer that `asOf` dates there was when the owner confirmed it, told where `coverage` no longer says it: by a state that holds the answer over while it is read again, cannot be
+   * reached or is hidden. `complete` or `partial` (also of an answer that a bound cut short, which `truncated` no longer says); left out where that was not known. It says nothing of what the answer would hold if it were read now.
+   */
+  readonly heldCoverage?: DataCoverage;
   /** The owner that answers the binding and the key of its upstream, for a provenance line: the key names the audience and a digest, and nothing of the binding. */
   readonly source: { readonly owner: string; readonly key: string };
   /** The code and the host's own sentence of a failure. Text that a plugin wrote never reaches a page through it. */
@@ -45,12 +51,17 @@ const NONE = Object.freeze({ owner: 'sessions', key: '' });
 
 /**
  * A state that the runtime says in its own words, where the host's last word is not the current one: nothing is kept current and nothing is known of the coverage. `held` is the last state the host told: its owner and
- * key stay, and so does the time it last confirmed the data, except for a denial, which tells nothing of what it withheld. What the host said before (a bound that cut the data short, a failure) is not said again.
+ * key stay, and so does the time it last confirmed the data with how much of it there then was, except for a denial, which tells nothing of what it withheld. What the host said before (a bound that cut the data
+ * short, a failure) is not said again.
  */
 export function ownState(phase: DataPhase, held?: DataState, error?: DataState['error']): DataState {
+  const dated = phase === 'denied' || held?.asOf === undefined ? undefined : held;
+  // A bound that cut an answer short is not said again, so what was held of such an answer was a part, whatever its owner had read.
+  const heldCoverage = dated?.coverage === 'unknown' ? dated.heldCoverage : dated?.truncated ? 'partial' : dated?.coverage;
   return {
     phase, freshness: 'stale', coverage: 'unknown',
-    ...(held?.asOf !== undefined && phase !== 'denied' ? { asOf: held.asOf } : {}),
+    ...(dated ? { asOf: dated.asOf! } : {}),
+    ...(heldCoverage && heldCoverage !== 'unknown' ? { heldCoverage } : {}),
     source: held?.source ?? NONE,
     ...(error ? { error } : {}),
   };
@@ -83,12 +94,13 @@ export function failedState(code = 'INTERNAL', held?: DataState, refusal?: strin
 }
 
 /** The state of a binding whose open the host refused: the denial that the refusal is, if it is one, or the problem. */
-export const refusedState = (problem: AppError, denial?: { readonly cause: AppError; readonly notLent?: boolean }): DataState => {
+export const refusedState = (problem: AppError, denial?: { readonly cause: AppError; readonly notLent?: boolean; readonly notOffered?: boolean }): DataState => {
   // What the plugin has not been lent keeps the host's code, which is also the code of a lending that the host ends.
   const state = failedState(denial?.notLent ? 'GRANT_DENIED' : denial?.cause.code ?? problem.code, loadingState, problem.detail, denial ? 'denied' : problem.class);
   // The host's sentence for the limit on lent reads is known by its whole text, so that no other text of an error is told.
   const reason = denial?.notLent ? 'not_lent' : problem.code === 'OWNER_UNAVAILABLE' ? 'not_running' : problem.detail === REASONS.get('read_limit') && 'read_limit';
-  return reason ? { ...state, error: { ...state.error!, reason, message: REASONS.get(reason)! } } : state;
+  // What the owner does not offer is said apart from what this plugin was not given: both are not shared.
+  return reason ? { ...state, error: { ...state.error!, reason, message: denial?.notOffered ? NOT_OFFERED : REASONS.get(reason)! } } : state;
 };
 
 // Never interpolate a backend code, reason or message into a page.

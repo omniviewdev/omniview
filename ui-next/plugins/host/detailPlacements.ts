@@ -17,8 +17,10 @@ type Slot = { readonly holder: Record<string, unknown>; readonly place: string |
 const EMPTY: readonly DetailPoint[] = Object.freeze([]);
 const NONE: readonly DetailRequest[] = Object.freeze([]);
 
+export type NamedOutlet = { readonly point: string; readonly context: Readonly<Record<string, unknown>> };
+
 /** The point an owner's outlet names, qualified by the owner, and the facts it gives it: the adapter must be exactly a local point ID and an object, and nothing it holds is called or read through an accessor. */
-export function outletOf(owner: string, adapter: unknown): { readonly point: string; readonly context: Readonly<Record<string, unknown>> } | undefined {
+export function outletOf(owner: string, adapter: unknown): NamedOutlet | undefined {
   try {
     if (!adapter || typeof adapter !== 'object' || Array.isArray(adapter) || Reflect.ownKeys(adapter).length !== 2) {
       return undefined;
@@ -91,25 +93,27 @@ function ownDataLength(entries: readonly unknown[]): number {
 }
 
 /**
- * The person's order and hiding of a page's tabs, kept in the authority under the page's place while a slot of its tab strip stands: pushed once now and again when the scope's tabs change, by the one subscription of the slot (an arrangement
- * the authority already holds is nothing to it). Only the strip is arranged; no other surface names a place.
+ * The person's order and hiding of a page's tabs, and their hiding of its panels, kept in the authority under the page's place while a slot of its tab strip or its panels stands: pushed once now and again when what is kept changes, by the one
+ * subscription of the slot (an arrangement the authority already holds is nothing to it). No other surface names a place. A panel keeps its place among the panels until it can be moved.
  */
 function arrangementOf(scope: DetailScope, surface: Placement): { readonly place: string; readonly stop: () => void } | undefined {
-  if ((surface !== 'detail-tab' && surface !== 'resource-tab') || !scope.layout) {
+  const panels = surface === 'resource-panel' || surface === 'connection-panel';
+  if ((surface !== 'detail-tab' && surface !== 'resource-tab' && !panels) || !scope.layout) {
     return undefined;
   }
 
   const { store, scope: kept } = scope.layout;
-  const place = `details/${scope.subject}/${kept}/tabs`;
+  const place = `details/${scope.subject}/${kept}/${panels ? 'panels' : 'tabs'}`;
   let pushed: readonly ArrangedItem[] | undefined;
   const push = () => {
-    const { tabs } = store.snapshot(kept);
-    if (tabs === pushed) {
+    const snapshot = store.snapshot(kept);
+    const items = panels ? snapshot.panels : snapshot.tabs;
+    if (items === pushed) {
       return;
     }
 
-    pushed = tabs;
-    scope.authority.setArrangement(place, { order: tabs.map(t => t.id), hidden: new Set(tabs.filter(t => t.hidden).map(t => t.id)) });
+    pushed = items;
+    scope.authority.setArrangement(place, { order: panels ? [] : items.map(t => t.id), hidden: new Set(items.filter(t => t.hidden).map(t => t.id)) });
   };
 
   push();
@@ -136,6 +140,11 @@ class DetailPoints {
 
   update(next: readonly DetailRequest[]): void {
     this.#wanted = next;
+    // A window that is hidden has left nothing: what is placed stands as it was placed, and is looked at again when the window is seen.
+    if (document.hidden) {
+      return;
+    }
+
     this.#apply(next.length && this.scope?.current() ? next : NONE);
   }
 
@@ -143,18 +152,33 @@ class DetailPoints {
   attach(): () => void {
     const scope = this.scope;
     let visible = scope?.current() ?? false;
+    let unseen = false;
     const stop = scope?.watch(() => {
+      if (document.hidden) {
+        unseen = true;
+        return;
+      }
+
       const current = scope.current();
-      if (visible === current) {
+      if (visible === current && !unseen) {
         return;
       }
 
       visible = current;
+      unseen = false;
       this.#apply(current ? this.#wanted : NONE);
+      // What changed while nobody looked.
+      for (const key of this.#slots.keys()) {
+        this.#scan(key);
+      }
+
+      this.#publish();
     });
     return () => {
       stop?.();
-      this.update(NONE);
+      this.#wanted = NONE;
+      this.#apply(NONE);
+      this.#publish();
     };
   }
 
@@ -203,7 +227,7 @@ class DetailPoints {
   #scan(key: string): void {
     const scope = this.scope;
     const slot = this.#slots.get(key);
-    if (!slot || !scope) {
+    if (!slot || !scope || document.hidden) {
       return;
     }
 

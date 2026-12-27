@@ -34,6 +34,10 @@ type Delegator func(ctx context.Context, consumer string, descriptor sdkaction.D
 // SetDelegator installs the delegator during native composition, before the hub serves a request.
 func (h *Hub) SetDelegator(delegator Delegator) { h.delegator = delegator }
 
+// SetPlanDelegator installs what mints the grant of a plan: one that reads what the action's plugin is lent and writes
+// nothing, whatever the action's effect. Without it no action that accepts chosen objects runs.
+func (h *Hub) SetPlanDelegator(delegator Delegator) { h.planDelegator = delegator }
+
 // Borrowing is the host's side of a window's run on a borrowed connection. A person presses the item; the hub asks them every time,
 // and the grant for the one call is made after their yes, as for an agent.
 type Borrowing interface {
@@ -60,6 +64,9 @@ type Loan struct {
 	// Check refuses a loan whose grant ended, or whose chosen object is gone or replaced. It is asked again as the grant for the
 	// call is made.
 	Check func() error
+	// Object refuses an address of the owner's connection whose type is not lent for what the action does, as the manifests
+	// are now, and answers what the owner calls the type.
+	Object func(resourcev2.ResourceAddress) (string, error)
 }
 
 // SetBorrowing installs what lends a window's run during native composition, before the hub serves a request. Without it no
@@ -72,6 +79,7 @@ type loanKey struct{}
 // and its connection as the record does. It travels in the run's context, which every lane keeps as far as the call.
 type lentRun struct {
 	check   func() error
+	object  func(resourcev2.ResourceAddress) (string, error)
 	plugins access.Borrowed
 	record  recordedOwner
 	// kind is what the question calls the chosen object, empty where the host filled nothing.
@@ -117,7 +125,7 @@ func (h *Hub) borrow(ctx context.Context, consumer string, descriptor sdkaction.
 		}
 	}
 	return context.WithValue(loan.Context, loanKey{}, &lentRun{
-		check: loan.Check, record: recordedOwner{owner: descriptor.ConnectionOwner, connectionID: connection, connection: called},
+		check: loan.Check, object: loan.Object, record: recordedOwner{owner: descriptor.ConnectionOwner, connectionID: connection, connection: called},
 		kind: consentText(loan.ChosenKind, subjectLabelRunes),
 		plugins: access.Borrowed{
 			Asks: consentText(loan.PluginName, subjectLabelRunes), AsksID: consumer,
@@ -241,7 +249,9 @@ func (h *Hub) ObserveAgentActions(ctx context.Context, pluginID string, route re
 	}
 	eligible := list[:0:0]
 	for i := range list {
-		if MCPConnectionActionEligible(&list[i]) {
+		// One that borrows and could reach nothing by the two manifests is not offered. An owner that does not run hides nothing: its actions stay listed.
+		// A plan is asked of a person about objects they chose: an agent is offered none.
+		if list[i].Accepts == nil && MCPConnectionActionEligible(&list[i]) && (!borrows(&list[i]) || h.borrowing == nil || resourcev2.ErrorCode(h.borrowing.MayBorrow(pluginID, list[i])) != "GRANT_DENIED") {
 			eligible = append(eligible, list[i])
 		}
 	}

@@ -1,4 +1,4 @@
-import type { ColumnChooserColumn, DataTableLayout, IconName, ScopePickerModel, StatusRole } from '@omniviewdev/kit';
+import type { ColumnChooserColumn, DataTableLayout, IconName, ScopePickerModel, StatusRole, TreeNode } from '@omniviewdev/kit';
 import type { ShellAccent, ShellRowStatus, ShellScopeFace, ShellTreeNode } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ReactNode } from 'react';
 import type { ModifierEvent } from './core/tabs';
@@ -14,7 +14,7 @@ export type ShellSidebar = {
   /** The title of the sidebar's header. */
   readonly title: string;
   readonly nodes: readonly ShellTreeNode[];
-  /** The host-owned group, excluded from the ordinary node hook's open groups. Its leaves also support middle-button activation. */
+  /** The host's own entries in this sidebar: `group`, the one of its main tree (empty where there is none), is excluded from the ordinary node hook's open groups. `leaves`, in whichever tree, also support middle-button activation. */
   readonly auxiliary?: { readonly group: string; readonly leaves: readonly string[] } | undefined;
   /** The groups open at first. Every ancestor of `current` is open as well. */
   readonly open?: readonly string[];
@@ -72,6 +72,12 @@ export type ShellSidebarPane = {
   readonly status?: ShellRowStatus | undefined;
   /** The commands of its header: the first two are buttons, the others are in its More menu. */
   readonly actions?: readonly ShellPaneAction[] | undefined;
+  /** Whose the tree is, where it is another's than the sidebar's: that owner's mark in its header. */
+  readonly mark?: TreeNode['mark'];
+  /** The pane is one entry: its header opens it, and there is nothing under it to show. */
+  readonly onPress?: ((event: ModifierEvent | undefined) => void) | undefined;
+  /** A closed pane opens when the page on screen becomes one of its entries, and stays as the person leaves it. */
+  readonly revealed?: boolean | undefined;
 };
 
 export type ShellPaneAction = {

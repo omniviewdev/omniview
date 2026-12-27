@@ -16,6 +16,7 @@ const HOST_SENTENCE: ReadonlySet<string> = new Set([
   'omniview:plugin/theme-consent-mismatch',
   'omniview:plugin/owner-update-needed',
   'omniview:plugin/needs-newer-omniview',
+  'omniview:plugin/incompatible',
   'omniview:settings/invalid-config',
 ]);
 // A release that is in, or may be, has the words of the Plugins page: the host's own name the recovery folder.

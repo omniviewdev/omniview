@@ -145,7 +145,7 @@ type sourceCoordinator struct {
 
 // sourceStatusOf is the status of a state and a mode, and nothing else.
 func sourceStatusOf(state, mode string) viewdata.HostSourceStatus {
-	return viewdata.HostSourceStatus{State: state, Mode: mode, Continuity: "", Coverage: nil, Count: resourcev2.Count{Kind: "", Value: nil}, Error: nil, Degraded: false, Unanswered: time.Time{}, Answers: 0}
+	return viewdata.HostSourceStatus{State: state, Mode: mode, Continuity: "", Coverage: nil, Count: resourcev2.Count{Kind: "", Value: nil}, Error: nil, Degraded: false, Unanswered: time.Time{}, HeldEnumeration: "", Answers: 0}
 }
 
 func newSourceCoordinator(c *controller) *sourceCoordinator {

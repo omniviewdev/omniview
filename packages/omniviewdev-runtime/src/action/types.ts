@@ -15,6 +15,8 @@ export type SchemaProperty<Numeric extends string | number = string> = {
   title?: string;
   /** What the action uses when the property is not sent, as its JSON text (`false`, `30`, `"fast"`). Absent: none is stated, which is not false or zero. A host shows it and never sends it. */
   default?: string;
+  /** Where in a chosen object the value that this parameter sets stands now: a JSON Pointer. Only a parameter of an action that accepts chosen objects has one. */
+  path?: string;
 } & (
   | Schema<Numeric>
   | { type: 'array'; items?: SchemaProperty<Numeric> }
@@ -108,6 +110,8 @@ export interface ActionDescriptor {
   preview?: ActionPreviewMode;
   /** The plugin that owns the connection a connection action borrows. Connection actions only. */
   connectionOwner?: string;
+  /** The types of the owner's objects that a planned action runs on, and whether it takes one or many. The host plans it, asks and writes: it is never run. */
+  accepts?: { types: string[]; selection: 'one' | 'many' };
 }
 
 export type ActionEventType = 'ready' | 'progress' | 'complete' | 'error' | 'cancelled' | 'unknown';

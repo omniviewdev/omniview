@@ -3,6 +3,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
+import { factSetFits } from '../../omniviewdev-runtime/src/ui/extensions/outletTests';
 import { prepareExtensions } from '../src/extensions/build';
 import { omniviewBundleV1 } from '../src/index';
 import { OWNER, PEER, POINTS, RUNTIME, SDK, compile as compileWith, features, json, modulesOf, owner, ownerProject, packOwnerContract, peerDescriptor, peerProject, read, views, write } from './fixtures/extension-pair';
@@ -46,7 +47,7 @@ test('route-less peer ships distinct anonymous modules, pinned declarations, and
   const data = JSON.parse(read(path.join(assets(root), 'extensions.v2.json')));
   assert.deepEqual(Object.keys(data), ['schemaVersion','id','points','offers','bindings']);
   assert.deepEqual(data.points, []);
-  assert.equal(data.offers.length, 19);
+  assert.equal(data.offers.length, 20);
   assert.deepEqual(data.offers[1].action, {kind:'openView',point:`${OWNER}/sidebar`,offer:'tools-view'});
   assert.deepEqual(data.offers[2].action, {kind:'openView',point:`${OWNER}/tabs`,offer:'detail'});
   assert.deepEqual(data.bindings[0], {offer:'note',target:`${OWNER}/actions`,when:[{field:'kind',equals:'Thing'},{field:'manager',equals:'tools'}]});
@@ -80,6 +81,43 @@ test('route-less peer ships distinct anonymous modules, pinned declarations, and
   assert.deepEqual(deps(read(path.join(assets(root), 'extensions.js'))), [RUNTIME]); // The commands read their own plugin's backend through the curated runtime entry.
   assert.deepEqual(deps(read(path.join(assets(root), 'views.js'))).sort(), [RUNTIME,'react','react/jsx-runtime']); // The view reads its own plugin's data (the Edges tab), so it imports the curated runtime entry.
   assert.ok(read(path.join(assets(root), 'views.js')).includes('tools-view'));
+});
+
+// An archive is public to anyone who can install the plugin, and the publishing workflow refuses a script with line comments.
+test('the role modules carry none of the author\'s comments, keep what a licence asks for, and change nothing that only looks like a comment', async () => {
+  const root = peerProject(base);
+  const added = [
+    '/*! Peer, under the MIT licence */',
+    "Reflect.set(globalThis, '__one', 'https://example.com/*kept*/'); // SECRET-NOTE after a statement",
+    '/** @license Peer too */',
+    "Reflect.set(globalThis, '__two', /* SECRET-NOTE inside */ `// kept ${1 /* SECRET-NOTE in a template */}`);",
+    '/** SECRET-NOTE as documentation */',
+    "Reflect.set(globalThis, '__three', /\\/\\*kept\\*\\//);",
+    'export function hidden() {',
+    '  // SECRET-NOTE alone in a block',
+    '}',
+    "Reflect.set(globalThis, '__four', hidden);",
+    '//! Peer in a line */ and after',
+    "Reflect.set(globalThis, '__five', 5); // @license Peer at a line end",
+    '// SECRET-NOTE at the end',
+  ].join('\n');
+  for (const name of ['features.ts', 'views.tsx']) {
+    const file = path.join(root, 'src', name);
+    write(file, `${read(file)}\n${added.replace('export function', 'function')}\n`);
+  }
+  await compile(root);
+  for (const asset of ['extensions.js', 'views.js']) {
+    const code = read(path.join(assets(root), asset));
+    assert.doesNotMatch(code, /SECRET-NOTE/, asset);
+    assert.doesNotMatch(code, /^\s*\/\/(?! kept)/m, asset);
+    // A licence that was a line comment is kept as a block: the publishing workflow takes a line that starts with `//` for source. What would end the block early is opened.
+    for (const block of ['/*! Peer in a line * / and after */', '/* @license Peer at a line end */']) {
+      assert.ok(code.includes(block), `${asset}: ${block}\n${code}`);
+    }
+    for (const kept of ['/*! Peer, under the MIT licence */', '/** @license Peer too */', 'https://example.com/*kept*/', '`// kept ${1', '/\\/\\*kept\\*\\//']) {
+      assert.ok(code.includes(kept), `${asset}: ${kept}\n${code}`);
+    }
+  }
 });
 
 test('a contributor project with no package.json that pins its contract says which file to write and what it must hold, and is not a bare ENOENT', async () => {
@@ -423,7 +461,7 @@ test('a column is data alone: it is lowered with no role module, and a type of a
   assert.deepEqual(written.offers[0], { id:'pool', label:'Pool', value:{label:'acme.io/pool'}, width:'wide', align:'end', order:5, requests:[], protocol:'host/column@1', kind:'cell' });
   assert.deepEqual(written.bindings[0], { offer:'pool', target:'host/list-column', when:[{type:[{provider:OWNER,type:'widgets:/cogs'}]}] });
   for (const [requires, change, reason] of [
-    [asks('enumerate', 'widgets:acme.io/*'), items(...offers), /value\.linked of offer "claim": expected a type that requires of plugin\.yaml asks get for/],
+    [asks('enumerate', 'widgets:acme.io/*'), items(...offers), /value\.linked of offer "claim": "widgets:acme\.io\/claims" is not among the types that requires of plugin\.yaml asks get for/],
     [asks('get', 'widgets:/cogs'), items(...offers), /value\.linked of offer "claim"/],
     [`id: ${PEER}\nname: Fixture\n`, items(...offers), /value\.linked of offer "claim"/],
     [asks('get', 'widgets:acme.io/*'), items(`pool: ${column("{label:'tier',linked:{kind:'pools'}}")}`), /value of offer "pool": expected one source/],
@@ -434,6 +472,118 @@ test('a column is data alone: it is lowered with no role module, and a type of a
     write(yaml, requires);
     write(descriptor, change);
     await assert.rejects(compile(root), reason);
+  }
+});
+
+test('a type of another plugin that any offer links to, by its link or by a condition, is one that requires asks get for', async () => {
+  const root = peerProject(base), src = path.join(root, 'src'), descriptor = path.join(src, 'extension.ts'), yaml = path.join(root, '../plugin.yaml');
+  const tab = (more: string, when = `{type:{provider:'${OWNER}',type:'widgets:/cogs'}}`) => `import {definePlugin, defineViewOffer, hostPoints} from '${SDK}';
+    export default definePlugin({id:'${PEER}', offers:{ tab: defineViewOffer(hostPoints.resourceTab,{label:'Tab',requests:[],when:[${when}]${more}}) }});`;
+  const asks = (operations: string, types: string) => `id: ${PEER}\nname: Fixture\nrequires:\n  connections:\n    - {plugin: ${OWNER}, operations: [${operations}], resource_types: ['${types}']}\n`;
+  write(path.join(src, 'features.ts'), 'export {};');
+  write(path.join(src, 'views.tsx'), 'export function tab() { return null; }');
+  const linked = `,linked:{of:'${OWNER}',kinds:['widgets:acme.io/claims']}`;
+  write(yaml, asks('get', 'widgets:acme.io/*'));
+  write(descriptor, tab(linked));
+  await compile(root);
+  for (const [requires, change, reason] of [
+    [asks('get', 'widgets:/cogs'), tab(linked), /linked of offer "tab": "widgets:acme\.io\/claims" is not among the types that requires of plugin\.yaml asks get for, of /],
+    [asks('enumerate', 'widgets:acme.io/*'), tab(linked), /linked of offer "tab"/],
+    [asks('get', 'widgets:acme.io/*'), tab(linked.replace(`of:'${OWNER}'`, "of:'kubernets'")), /linked of offer "tab": "widgets:acme\.io\/claims" is not among the types that requires of plugin\.yaml asks get for, of kubernets/],
+    [asks('get', 'widgets:/cogs'), tab('', `{type:{provider:'${OWNER}',type:'widgets:/cogs'}},{linked:'widgets:acme.io/claims',of:'${OWNER}'}`), /condition 2 of offer "tab": "widgets:acme\.io\/claims" is not among the types that requires of plugin\.yaml asks get for/],
+  ] as const) {
+    write(yaml, requires);
+    write(descriptor, change);
+    await assert.rejects(compile(root), reason);
+  }
+
+  // `requires` may be written as grants, where an operation of one grant never reaches a type of another.
+  const grants = (...written: string[]) => `id: ${PEER}\nname: Fixture\nrequires:\n  connections:\n    - plugin: ${OWNER}\n      grants: [${written.join(', ')}]\n`;
+  write(descriptor, tab(linked));
+  write(yaml, grants(`{operations: [enumerate], resource_types: ['widgets:/cogs']}`, `{operations: [get], resource_types: ['widgets:acme.io/*']}`));
+  await compile(root);
+  for (const [requires, change, reason] of [
+    [grants(`{operations: [get], resource_types: ['widgets:/cogs']}`, `{operations: [enumerate], resource_types: ['widgets:acme.io/*']}`), tab(linked), /linked of offer "tab": "widgets:acme\.io\/claims" is not among/],
+    [`${grants(`{operations: [get], resource_types: ['widgets:acme.io/*']}`)}      operations: [get]\n`, tab(linked), /operations and resource_types, or grants/],
+    [asks('get', 'widgets:acme.io/*'), tab(linked.replace("'widgets:acme.io/claims'", "'widgets:acme.io/*'")), /linked of offer "tab": "widgets:acme\.io\/\*" is not among/],
+  ] as const) {
+    write(yaml, requires);
+    write(descriptor, change);
+    await assert.rejects(compile(root), reason);
+  }
+
+  // A panel is lowered with its size and what its heading opens.
+  write(yaml, asks('get', 'widgets:acme.io/*'));
+  write(path.join(src, 'views.tsx'), 'export function tab() { return null; }\nexport function limits() { return null; }');
+  write(descriptor, tab(linked).replace('offers:{ ', `offers:{ limits: defineViewOffer(hostPoints.resourcePanel,{label:'Limits',size:'small',when:[{type:{provider:'${OWNER}',type:'widgets:/cogs'}}]}), `));
+  await compile(root);
+  const panel = JSON.parse(read(path.join(assets(root), 'extensions.v2.json'))).offers.find((offer: { id: string }) => offer.id === 'limits');
+  assert.deepEqual([panel.size, panel.requests, panel.protocol], ['small', [], 'host/resource-panel@1']);
+
+  // A heading is pressed where no resource is chosen: what it opens is a view of the plugin's at a sidebar, not a tab of a resource.
+  const opening = (point: string) => `import {definePlugin, defineViewOffer, hostPoints} from '${SDK}';import {${point}} from '${POINTS}';
+    export default definePlugin({id:'${PEER}', offers:{ about: defineViewOffer(${point}.protocol,{label:'About',requests:[],targets:[${point}]}),
+      limits: defineViewOffer(hostPoints.connectionPanel,{label:'Limits',size:'small',opens:'about',when:[{serves:{provider:'${OWNER}',type:'widgets:/cogs'}}]}) }});`;
+  write(path.join(src, 'views.tsx'), 'export function about() { return null; }\nexport function limits() { return null; }');
+  write(descriptor, opening('sidebar'));
+  await compile(root);
+  write(descriptor, opening('details'));
+  await assert.rejects(compile(root), /opens of offer "limits": expected a view offer of this plugin at a sidebar/);
+
+  // A panel of a resource may also open the tab the plugin adds to that page.
+  write(path.join(src, 'views.tsx'), 'export function tab() { return null; }\nexport function limits() { return null; }');
+  write(descriptor, tab('').replace('offers:{ ', `offers:{ limits: defineViewOffer(hostPoints.resourcePanel,{label:'Limits',size:'small',opens:'tab',when:[{type:{provider:'${OWNER}',type:'widgets:/cogs'}}]}), `));
+  await compile(root);
+
+  // Types of one's own need no requires.
+  write(path.join(src, 'views.tsx'), 'export function tab() { return null; }');
+  write(yaml, `id: ${PEER}\nname: Fixture\n`);
+  write(descriptor, tab(",linked:{kinds:['pools']}"));
+  await compile(root);
+});
+
+// The sample of the guide is what an author copies. The kit is not installed here, so its `PanelBody` and the sample's own parts are stood in for.
+test('the guide\'s own sample of a panel builds, with the count of the person\'s Refresh', async () => {
+  const root = peerProject(base), src = path.join(root, 'src');
+  const guide = read(path.resolve(import.meta.dirname, '../../../docs/ui-next/slices/extension-api-v1.md'));
+  const sample = /### Panels[\s\S]*?```tsx\n([\s\S]*?)```/.exec(guide)?.[1];
+  assert.ok(sample, 'the guide has a tsx sample under Panels');
+  write(path.join(src, 'extension.ts'), `import {definePlugin, defineViewOffer, hostPoints} from '${SDK}';
+    export default definePlugin({id:'${PEER}', offers:{ limits: defineViewOffer(hostPoints.resourcePanel,{label:'Limits',size:'small',when:[{type:{provider:'${PEER}',type:'widgets:/cogs'}}]}) }});`);
+  rmSync(path.join(src, 'features.ts'));
+  write(path.join(src, 'parts.tsx'), `import type {ReactElement} from 'react';
+    export function PanelBody<Read extends {readonly data: unknown}, Answer>(props: {read: Read; select: (data: NonNullable<Read['data']>) => Answer; empty: string; children: (answer: Answer) => ReactElement}): ReactElement { return props.children(props.select(props.read.data as NonNullable<Read['data']>)); }
+    export function Meters({limits}: {limits: unknown}) { return <p>{String(limits)}</p>; }
+    export function limitsOf(value: unknown) { return value; }`);
+  const views = (body: string) => write(path.join(src, 'views.tsx'), `import type plugin from './extension.js';
+    import {PanelBody, Meters, limitsOf} from './parts.js';
+    type Offers = typeof plugin.offers;
+    ${body}`);
+  views(sample.replace("import { PanelBody } from '@omniviewdev/kit';\n", ''));
+  await compile(root);
+  // The count is the panel's alone: the same component is no body of a view that is not given it.
+  write(path.join(src, 'extension.ts'), `import {definePlugin, defineViewOffer, hostPoints} from '${SDK}';import {sidebar} from '${POINTS}';
+    export default definePlugin({id:'${PEER}', offers:{ limits: defineViewOffer(sidebar.protocol,{label:'Limits',requests:[],targets:[sidebar]}) }});`);
+  views(`import type {PanelProps} from '${SDK}';
+    export function limits({refreshes}: PanelProps<Offers['limits']>) { return <p>{refreshes}</p>; }`);
+  await assert.rejects(compile(root), /not assignable|does not satisfy/);
+  // A panel of a connection is given the count too.
+  write(path.join(src, 'extension.ts'), `import {definePlugin, defineViewOffer, hostPoints} from '${SDK}';
+    export default definePlugin({id:'${PEER}', offers:{ limits: defineViewOffer(hostPoints.connectionPanel,{label:'Limits',size:'small',when:[{serves:{provider:'${PEER}',type:'widgets:/cogs'}}]}) }});`);
+  await compile(root);
+});
+
+// The check of the extension files is compiled against the plugin's own runtime, which may be older than the packager.
+test('a plugin whose runtime has no PanelProps yet still builds its views', async () => {
+  const types = path.join(modules, '@omniviewdev/runtime/dist/ui-v2/ui/extensions/v2.d.ts');
+  const current = read(types);
+  const older = current.replace(/export type PanelProps[\s\S]*?\n\};\n/, '');
+  assert.notEqual(older, current, 'the installed runtime declares PanelProps');
+  write(types, older);
+  try {
+    await compile(peerProject(base));
+  } finally {
+    write(types, current);
   }
 });
 
@@ -623,6 +773,7 @@ test('offers at the host\'s points of a resource test its type, and a menu item 
 
 test('the feature of a section that reads links is given what was read as its second argument, of its own types and of those the page\'s plugin lends', async () => {
   const root = peerProject(base), src = path.join(root, 'src'), featureFile = path.join(src, 'features.ts');
+  write(path.join(root, '../plugin.yaml'), `id: ${PEER}\nname: Fixture\nrequires:\n  connections:\n    - {plugin: acme, operations: [get], resource_types: ['widgets:/cogs']}\n`);
   write(path.join(src, 'extension.ts'), `import {definePlugin, defineOffer, hostPoints, types} from '${SDK}';
     export default definePlugin({id:'${PEER}', offers:{
       own: defineOffer(hostPoints.resourceSection,{label:'Own',requests:['name'],linked:{kinds:['widgets']}}),
@@ -649,4 +800,45 @@ test('the feature of a section that reads links is given what was read as its se
     [written('linked: LinkedV2', 'signal: AbortSignal', 'signal: AbortSignal'), 'a signal where what was read is given, for a lent type'],
     [written('linked: LinkedV2', 'linked: LinkedV2', 'linked: LinkedV2'), 'what was read, by a section that reads no links'],
   ] as const) { write(featureFile, change); await assert.rejects(compile(root), /TS2344/, what); }
+});
+
+test('a set of facts that the owner publishes from its contract package is written whole where it is published and on each offer that names it', async () => {
+  const published = ownerProject(base), peer = peerProject(base);
+  const set = { protocol: `${OWNER}/thing-facts@1`, types: [{ provider: OWNER, type: 'things' }], fields: { phase: 'string', restarts: 'number' } };
+  write(path.join(published, 'src/extension.ts'), `import { definePlugin } from '${SDK}'; import { things } from '${POINTS}';
+    export default definePlugin({id:'${OWNER}', facts:[things]});`);
+  write(path.join(published, 'src/entry.ts'), `export const contributionV1 = { schemaVersion: 1 };`);
+  await compile(published);
+  assert.deepEqual(JSON.parse(read(path.join(assets(published), 'extensions.v2.json'))), { schemaVersion: 2, id: OWNER, points: [], offers: [], bindings: [], facts: [set] });
+
+  write(path.join(peer, 'src/extension.ts'), `import {definePlugin, defineViewOffer, hostPoints} from '${SDK}'; import { things } from '${POINTS}';
+    export default definePlugin({id:'${PEER}', offers:{ tab: defineViewOffer(hostPoints.resourceTab,{label:'Tab',facts:things,requests:['name','restarts'],when:[{field:'restarts',equals:0}]}) }});`);
+  write(path.join(peer, 'src/features.ts'), 'export {};');
+  write(path.join(peer, 'src/views.tsx'), `import type plugin from './extension.js'; import type {ViewProps} from '${SDK}';
+    export const tab = (props: ViewProps<typeof plugin.offers.tab>) => { const restarts: number | undefined = props.input.restarts; void restarts; return null; };`);
+  await compile(peer);
+  const manifest = JSON.parse(read(path.join(assets(peer), 'extensions.v2.json')));
+  // The offer has what it requests of the set, so that an owner of an older set that has it gives it.
+  assert.deepEqual(manifest.offers, [{ id: 'tab', label: 'Tab', requests: ['name', 'restarts'], protocol: 'host/resource-tab@1', kind: 'view', facts: { ...set, fields: { restarts: 'number' } } }]);
+  assert.deepEqual(manifest.bindings, [{ offer: 'tab', target: 'host/resource-tab', when: [{ field: 'restarts', equals: 0 }] }]);
+  // An owner that takes away a fact nothing of the offer asks still gives it what it asks.
+  assert.equal(factSetFits(manifest.offers[0].facts, { types: set.types, fields: { restarts: 'number' } }), true);
+  assert.equal(Object.hasOwn(manifest, 'facts'), false, 'a plugin that publishes none says nothing of facts');
+});
+
+test('an author is told where a requested fact of a set can restart a view or refuse a command', async () => {
+  const peer = peerProject(base), warnings: string[] = [];
+  write(path.join(peer, 'src/extension.ts'), `import {definePlugin, defineMenuOffer, defineViewOffer, hostPoints} from '${SDK}'; import { things } from '${POINTS}';
+    export default definePlugin({id:'${PEER}', offers:{
+      tab: defineViewOffer(hostPoints.resourceTab,{label:'Tab',facts:things,requests:['phase','restarts']}),
+      steady: defineViewOffer(hostPoints.resourceTab,{label:'Steady',facts:things,requests:['phase']}),
+      purge: defineMenuOffer(hostPoints.resourceItem,{label:'Purge',facts:things,requests:['phase'],action:{kind:'command'}}),
+    }});`);
+  write(path.join(peer, 'src/features.ts'), 'export const purge = async () => ({ok: true as const});');
+  write(path.join(peer, 'src/views.tsx'), 'export const tab = () => null; export const steady = () => null;');
+  const at = realpathSync(peer);
+  await prepareExtensions(at, path.join(at, 'src/extension.ts'), false, () => {}, undefined, message => warnings.push(message));
+  assert.equal(warnings.length, 2);
+  assert.match(warnings[0], /offer "tab": a change of restarts, a number/);
+  assert.match(warnings[1], /offer "purge": a command that requests phase/);
 });

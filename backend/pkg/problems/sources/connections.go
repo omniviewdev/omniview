@@ -119,6 +119,8 @@ type ConnectionsConfig struct {
 	Registry Registry
 	// Listed are the ids of the connections that the host lists of each plugin. It asks no plugin.
 	Listed func() map[string][]string
+	// SignIns says how the listed connections sign in, by plugin and connection. It asks no plugin, and may be nil.
+	SignIns func() map[string]map[string]resource.SignInValues
 	// States reads of one plugin what GetAllConnectionStates answers a window.
 	States     func(ctx context.Context, plugin string) ([]resource.ConnectionState, error)
 	PluginName func(plugin string) string
@@ -138,6 +140,9 @@ type Connections struct {
 	// mu is held while what the plugins said is put together and published.
 	mu      sync.Mutex
 	listed  map[string][]string
+	signIns map[string]map[string]resource.SignInValues
+	// under are the records that the last publication linked to what they sign in with.
+	under   headed
 	plugins map[string]*readPlugin
 	// gone are the connections of the plugins that stopped by themselves, which the person may still turn off.
 	gone map[string][]string
@@ -155,6 +160,8 @@ type readPlugin struct {
 	// cooling are those that are well again or on their way, true for the ones that are well.
 	cooling map[string]bool
 	names   map[string]string
+	// connected are those that the last read found connected.
+	connected map[string]bool
 }
 
 // NewConnections reads the connections now and after each Changed.
@@ -209,10 +216,14 @@ func idKey(plugin, connection string) string {
 // read takes the list of the host and has each plugin of it read, one read of a plugin at a time.
 func (c *Connections) read(ctx context.Context) {
 	listed := c.config.Listed()
+	var signIns map[string]map[string]resource.SignInValues
+	if c.config.SignIns != nil {
+		signIns = c.config.SignIns()
+	}
 	// Asked once of each plugin that lists nothing now, and not under the lock.
 	off, uninstalled := c.askTurnedOff(listed)
 	c.mu.Lock()
-	c.listed = listed
+	c.listed, c.signIns = listed, signIns
 	for plugin, ids := range c.gone {
 		switch {
 		case len(listed[plugin]) != 0 || uninstalled[plugin]:
@@ -307,7 +318,7 @@ func (c *Connections) readPlugin(ctx context.Context, plugin string, held *readP
 		got.err, late = limited.Err(), true
 	}
 	off := got.err == nil && slices.ContainsFunc(got.states, func(state resource.ConnectionState) bool {
-		return state.Readiness != types.ConnectionStatusConnected && !state.Held
+		return state.Readiness != types.ConnectionStatusConnected && !leftOff(state)
 	}) && c.turnedOff(plugin)
 	c.mu.Lock()
 	current := c.plugins[plugin] == held
@@ -377,6 +388,12 @@ func (c *Connections) turnedOff(plugin string) bool {
 	return off
 }
 
+// leftOff says that a person disconnected the connection, which is no loss. The host holds one so too where its plugin keeps stopping, and says
+// that it failed: a disconnect leaves no failure.
+func leftOff(state resource.ConnectionState) bool {
+	return state.Held && state.Readiness != types.ConnectionStatusFailed
+}
+
 // watched tells the list which connections were read, before what was read of them is published. mu is held.
 func (c *Connections) watched(plugin string, states []resource.ConnectionState, off bool, asked time.Time) {
 	for i := range states {
@@ -384,8 +401,7 @@ func (c *Connections) watched(plugin string, states []resource.ConnectionState, 
 		switch {
 		case states[i].Readiness == types.ConnectionStatusConnected:
 			missing = problems.Watched
-		case states[i].Held:
-			// A person disconnected it (the controller's hold): that is no loss.
+		case leftOff(states[i]):
 			missing = problems.LeftOff
 		case off:
 			missing = problems.PluginOff
@@ -402,7 +418,7 @@ func now() time.Time { return time.Now().Round(0) }
 
 // take words what a plugin answered.
 func (p *readPlugin) take(pluginName, plugin string, states []resource.ConnectionState) {
-	p.records, p.cooling, p.names = nil, map[string]bool{}, map[string]string{}
+	p.records, p.cooling, p.names, p.connected = nil, map[string]bool{}, map[string]string{}, map[string]bool{}
 	for i := range states {
 		state := &states[i]
 		id := state.Connection.ID
@@ -416,6 +432,7 @@ func (p *readPlugin) take(pluginName, plugin string, states []resource.Connectio
 		switch state.Readiness { //nolint:exhaustive // Every other word is as a connection that is not connected.
 		case types.ConnectionStatusConnected, types.ConnectionStatusPending:
 			p.cooling[key] = state.Readiness == types.ConnectionStatusConnected
+			p.connected[id] = p.cooling[key]
 			continue
 		case types.ConnectionStatusFailed:
 		default:
@@ -458,6 +475,7 @@ func (c *Connections) publish() {
 		connected, cools := cooling[key]
 		return cools, connected
 	})
+	c.linkSignIns(records)
 }
 
 // unread is the row of a plugin whose connections could not be read: what is not checked is said, and never reads as

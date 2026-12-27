@@ -41,8 +41,6 @@ type Group struct {
 	Place string
 	// Unsure says that the head and every member is stale or unknown.
 	Unsure bool
-	// Late says that nothing was under this cause in the list that is on screen: it is new to it.
-	Late bool
 }
 
 // Arrangement says which problem stands under which, for one caller.
@@ -82,9 +80,8 @@ type graph struct {
 	records []*Record
 	links   []*linkSet
 
-	// nodes are the records that a link is of, in the order of the list, and at is the position of each in records.
+	// nodes are the records that a link is of, in the order of the list.
 	nodes []*Record
-	at    []int
 	node  map[*Record]int
 	// edges are the causes of the node i from first[i] to first[i+1].
 	edges []edge
@@ -99,7 +96,9 @@ type edge struct {
 	record, thing int
 	since         uint64
 	part, weak    bool
-	reason        string
+	// shared is as [heldLink.shared].
+	shared bool
+	reason string
 }
 
 // Linked says that a link stands between records of the snapshot, or to a thing: only then can one row stand for
@@ -141,11 +140,11 @@ func (g *graph) number(links int) map[identity]int {
 			}
 		}
 	}
-	for at, record := range g.records {
+	for _, record := range g.records {
 		id := identity{record.Source, record.Key}
 		if _, ok := numbers[id]; ok {
 			numbers[id] = len(g.nodes)
-			g.nodes, g.at = append(g.nodes, record), append(g.at, at)
+			g.nodes = append(g.nodes, record)
 		}
 	}
 	g.node = make(map[*Record]int, len(g.nodes))
@@ -172,7 +171,7 @@ func (g *graph) causeEdges(numbers map[identity]int, links int) []nodeEdge {
 			if under < 0 {
 				continue
 			}
-			e := edge{record: -1, thing: -1, since: link.since, part: link.part, weak: link.weak, reason: link.reason}
+			e := edge{record: -1, thing: -1, since: link.since, part: link.part, weak: link.weak, shared: link.shared, reason: link.reason}
 			if link.from.isThing() {
 				thing := *link.from.thing
 				key := [3]string{thing.Plugin, thing.Connection, thing.Key}
@@ -231,7 +230,9 @@ type arranging struct {
 	// stand are the records that stand for the things, nil for one that no caller's problem is under, or that the
 	// caller does not see.
 	stand []*Record
-	top   []int
+	// lasting says of each thing that two rows named it and that all that name it now cool down: it keeps its head.
+	lasting []bool
+	top     []int
 	// past arranges what there was at asOf, and was is what each node was under in that, or noTop: a problem that was
 	// in the list by then stays there.
 	past bool
@@ -239,6 +240,8 @@ type arranging struct {
 	// of is the arrangement of the whole list, for that of what a search asks for, and has no things for that of the
 	// whole list itself.
 	of Arrangement
+	// kept says of a record that came after asOf that the list on screen has had it as a row, or is nil.
+	kept func(*Record) bool
 }
 
 // eligible says that a node can be under a cause or be one: the caller sees it and nobody put it away.
@@ -255,8 +258,10 @@ func (a *arranging) eligible(node int) bool {
 // old says that a node was in the list at the revision asked for.
 func (a *arranging) old(node int) bool { return a.g.nodes[node].born <= a.asOf }
 
-// pinned says that a node stays where it was at the revision asked for.
-func (a *arranging) pinned(node int) bool { return !a.past && a.asOf > 0 && a.old(node) }
+// pinned says that a node stays where it was: at the revision asked for, or where the list on screen has had it since.
+func (a *arranging) pinned(node int) bool {
+	return !a.past && a.asOf > 0 && (a.old(node) || a.kept != nil && a.kept(a.g.nodes[node]))
+}
 
 // there says that a record could be grouped at the revision asked for: it was in the list, and nobody had put it away.
 func (a *arranging) there(r *Record) bool { return r.born <= a.asOf && r.freed <= a.asOf }
@@ -309,16 +314,21 @@ func (a *arranging) things() {
 		a.stand[i] = standIn(&g.things[i], g.from[i])
 	}
 	named := newRows(len(g.things))
+	shared, open := make([]bool, len(g.things)), make([]bool, len(g.things))
 	for node := range g.nodes {
 		for _, e := range g.of(node) {
 			if e.thing >= 0 && a.folds(node, &e) {
 				member := g.nodes[node]
+				shared[e.thing] = shared[e.thing] || e.shared
+				open[e.thing] = open[e.thing] || member.State != StateResolving
 				take(a.stand[e.thing], member, named.add(e.thing, member))
 			}
 		}
 	}
+	a.lasting = make([]bool, len(g.things))
 	for i, stand := range a.stand {
-		if !named.several[i] {
+		a.lasting[i] = shared[i] && !open[i] && !named.several[i]
+		if !named.several[i] && (!a.lasting[i] || named.first[i] == "") {
 			a.stand[i] = nil
 			continue
 		}
@@ -575,91 +585,66 @@ func (a *arranging) tops() {
 	}
 }
 
-// owners keeps a folded row whole: the problems of one owner go under a cause when all of them that are open are under
-// that one. A part that others are under is a row of its own, so an owner that keeps its parts out can end what made
-// another owner whole: it goes on until nothing changes.
-func (a *arranging) owners() {
-	for a.keepWhole() {
-	}
-}
-
-// keepWhole takes out of its cause every owner that is not whole under it, and says whether there was one.
-func (a *arranging) keepWhole() bool {
-	g := a.g
-	changed := false
-	heads := make([]bool, len(g.nodes))
-	for _, top := range a.top {
-		if top >= 0 {
-			heads[top] = true
-		}
-	}
-	looked := map[string]bool{}
-	for node, top := range a.top {
-		group := g.nodes[node].Group
-		if top == noTop || group == "" || heads[node] || looked[group] {
-			continue
-		}
-		looked[group] = true
-		if parts := g.owned(node); !a.allUnder(parts, top, heads) {
-			for _, part := range parts {
-				// What is pinned was whole when it was folded: what came since is what does not join it.
-				if n, linked := g.node[part]; linked && a.top[n] != noTop && !a.pinned(n) {
-					a.top[n], changed = noTop, true
-				}
-			}
-		}
-	}
-	return changed
-}
-
-// owned are the records of the owner of a node: they stand together in the list.
-func (g *graph) owned(node int) []*Record {
-	group, from := g.nodes[node].Group, g.at[node]
-	to := from + 1
-	for from > 0 && g.records[from-1].Group == group {
-		from--
-	}
-	for to < len(g.records) && g.records[to].Group == group {
-		to++
-	}
-	return g.records[from:to]
-}
-
-// allUnder says that every open part of an owner is under top. A part that others are under is a row of its own.
-func (a *arranging) allUnder(parts []*Record, top int, heads []bool) bool {
-	for _, part := range parts {
-		n, linked := a.g.node[part]
-		if linked && heads[n] || putAway(part) || a.past && !a.there(part) || !a.access(part) {
-			continue
-		}
-		if !linked || a.top[n] != top {
-			return false
-		}
-	}
-	return true
-}
-
 // Arrange says which problem of a snapshot stands under which for a caller: access is what it sees and, for a search,
 // asks for. asOf is the revision of the list that is on screen: a problem that was a row of it stays one, unless its
 // link and the cause it leads to were both there by then. Zero is the list now. Every record that access has is a row
 // or under one, and under one only.
 func Arrange(s Snapshot, access func(*Record) bool, asOf uint64) Arrangement {
-	return arrange(s, access, asOf, Arrangement{}) //nolint:exhaustruct // There is no list that it is out of.
+	return arrange(s, access, asOf, Arrangement{}, nil) //nolint:exhaustruct // There is no list that it is out of.
+}
+
+// Below are the problems that the list draws under a record for a caller, at every step of the chain: what a person
+// hides with it. A record under one of several causes is below that one alone, which it is drawn under.
+func Below(s Snapshot, access func(*Record) bool, of *Record) []*Record {
+	g := s.resolved()
+	at := slices.IndexFunc(g.nodes, func(r *Record) bool { return r.Source == of.Source && r.Key == of.Key })
+	if at < 0 {
+		return nil
+	}
+	a := newArranging(g, access)
+	a.things()
+	a.settle()
+	parent := a.parents()
+	const yes, no = 1, 2
+	below := make([]uint8, len(g.nodes))
+	below[at] = yes
+	var chain []int
+	var out []*Record
+	for node := range g.nodes {
+		chain = chain[:0]
+		top := node
+		// No chain comes back: a circle has no parent.
+		for below[top] == 0 && parent[top] >= 0 {
+			chain = append(chain, top)
+			top = parent[top]
+		}
+		if below[top] == 0 {
+			below[top] = no
+		}
+		for _, one := range chain {
+			below[one] = below[top]
+		}
+		if below[node] == yes && node != at {
+			out = append(out, g.nodes[node])
+		}
+	}
+	return out
 }
 
 // Search is the arrangement of what a search asks for, out of this one of the whole list of the snapshot. Which things
 // are causes is decided there: one is a row where asked has it, with those of its problems that asked has, or none.
-func (a Arrangement) Search(s Snapshot, asked func(*Record) bool, asOf uint64) Arrangement {
-	return arrange(s, asked, asOf, a)
+// kept, which may be nil, says of a record that came after asOf that the list on screen has had it as a row: it stays one.
+func (a Arrangement) Search(s Snapshot, asked func(*Record) bool, asOf uint64, kept func(*Record) bool) Arrangement {
+	return arrange(s, asked, asOf, a, kept)
 }
 
-func arrange(s Snapshot, access func(*Record) bool, asOf uint64, of Arrangement) Arrangement {
+func arrange(s Snapshot, access func(*Record) bool, asOf uint64, of Arrangement, kept func(*Record) bool) Arrangement {
 	g := s.resolved()
 	if len(g.edges) == 0 {
 		return Arrangement{Groups: nil, under: nil, heads: nil, things: nil, stands: nil, access: access}
 	}
 	a := newArranging(g, access)
-	a.of = of
+	a.of, a.kept = of, kept
 	// Which things are causes, and the records that stand for them, are of the list now.
 	a.things()
 	if asOf > 0 {
@@ -713,12 +698,11 @@ func (a *arranging) then(asOf uint64) []*Record {
 }
 
 // settle arranges until every thing that is a cause has two rows or more: one that is left with one row, where a
-// folded one could not go under it, is none, and what named it is arranged again without it. Each round drops one or
+// part of it went under another cause, is none, and what named it is arranged again without it. Each round drops one or
 // more.
 func (a *arranging) settle() {
 	for {
 		a.tops()
-		a.owners()
 		if !a.dropLonely() {
 			return
 		}
@@ -739,7 +723,7 @@ func (a *arranging) dropLonely() bool {
 	}
 	dropped := false
 	for n, first := range under.first {
-		if first != "" && !under.several[n] {
+		if first != "" && !under.several[n] && !a.lasting[n] {
 			a.stand[n], dropped = nil, true
 		}
 	}
@@ -761,11 +745,14 @@ func (a *arranging) groups() Arrangement {
 		if group.Thing != nil {
 			group.Place += "\x00" + group.ID
 			group.Head.Order, group.Head.Stale = group.Place, group.Unsure
+			// A search has the head of the whole list, which says this of all that is under it.
+			if !a.searching() {
+				group.Head.State = stateOf(group.Members)
+			}
 			out.heads[group.Head] = group
 		}
 	}
 	for top, group := range byTop {
-		group.Late = a.asOf > 0 && !slices.Contains(a.was, top)
 		if top < noTop {
 			out.things[topThing(top)] = group
 		}
@@ -773,6 +760,14 @@ func (a *arranging) groups() Arrangement {
 	a.alone(&out)
 	slices.SortFunc(out.Groups, func(x, y *Group) int { return strings.Compare(x.Place, y.Place) })
 	return out
+}
+
+// stateOf is that of a thing: what is under it cools down when the thing is there again.
+func stateOf(members []*Record) State {
+	if slices.ContainsFunc(members, func(r *Record) bool { return r.State != StateResolving }) {
+		return StateOpen
+	}
+	return StateResolving
 }
 
 // standing is where a group stands and whether it is unsure.
@@ -811,7 +806,7 @@ func (a *arranging) gather(out *Arrangement) (map[int]*Group, map[*Group]standin
 // group is that of a top, with no member yet.
 func (a *arranging) group(top int) *Group {
 	head := a.head(top)
-	out := &Group{ID: "", Head: head, Thing: nil, Members: nil, Place: "", Unsure: true, Late: false}
+	out := &Group{ID: "", Head: head, Thing: nil, Members: nil, Place: "", Unsure: true}
 	if top >= 0 {
 		out.ID = CauseID(head)
 		return out
@@ -855,7 +850,7 @@ func (a *arranging) alone(out *Arrangement) {
 		}
 		whole := a.of.things[n]
 		group := &Group{
-			ID: whole.ID, Head: stand, Thing: whole.Thing, Members: nil, Place: whole.Place, Unsure: whole.Unsure, Late: a.asOf > 0,
+			ID: whole.ID, Head: stand, Thing: whole.Thing, Members: nil, Place: whole.Place, Unsure: whole.Unsure,
 		}
 		stand.Order, stand.Stale = group.Place, group.Unsure
 		out.Groups, out.heads[stand], out.things[n] = append(out.Groups, group), group, group
@@ -880,6 +875,8 @@ type Cause struct {
 	// Weak is of a cause that is probable and not sure.
 	Weak   bool
 	Reason string
+	// Part says the problem is part of the cause, an owner, and not because of it.
+	Part bool
 }
 
 // Causes says what the links of a snapshot hold of each problem, whatever folds and whenever it was linked.
@@ -918,7 +915,7 @@ func (c *Causes) edgesOf(r *Record) []edge {
 }
 
 func (c *Causes) cause(e *edge) Cause {
-	out := Cause{Head: nil, Thing: nil, Weak: e.weak, Reason: e.reason}
+	out := Cause{Head: nil, Thing: nil, Weak: e.weak, Reason: e.reason, Part: e.part}
 	if e.thing >= 0 {
 		thing := c.a.g.things[e.thing]
 		out.Head, out.Thing = c.a.stand[e.thing], &thing
@@ -928,18 +925,36 @@ func (c *Causes) cause(e *edge) Cause {
 	return out
 }
 
+// All are the causes of a record that the caller sees: the sure ones first.
+func (c *Causes) All(r *Record) []Cause {
+	var out []Cause
+	edges := c.edgesOf(r)
+	for i := range edges {
+		if c.sees(&edges[i]) {
+			out = append(out, c.cause(&edges[i]))
+		}
+	}
+	slices.SortStableFunc(out, func(a, b Cause) int { return compareBool(a.Weak, b.Weak) })
+	return out
+}
+
 // Of is the cause that is named for a record: a sure one before a probable one, then as the list draws it.
-func (c *Causes) Of(r *Record) (Cause, bool) {
+func (c *Causes) Of(r *Record) (Cause, bool) { return c.named(r, true) }
+
+// Because is [Causes.Of] without the owners: what the record is because of, not what it is part of.
+func (c *Causes) Because(r *Record) (Cause, bool) { return c.named(r, false) }
+
+func (c *Causes) named(r *Record, owners bool) (Cause, bool) {
 	var best *edge
 	edges := c.edgesOf(r)
 	for i := range edges {
 		e := &edges[i]
-		if c.sees(e) && (best == nil || best.weak && !e.weak || best.weak == e.weak && c.a.better(e, best)) {
+		if (owners || !e.part) && c.sees(e) && (best == nil || best.weak && !e.weak || best.weak == e.weak && c.a.better(e, best)) {
 			best = e
 		}
 	}
 	if best == nil {
-		return Cause{Head: nil, Thing: nil, Weak: false, Reason: ""}, false
+		return Cause{Head: nil, Thing: nil, Weak: false, Reason: "", Part: false}, false
 	}
 	return c.cause(best), true
 }

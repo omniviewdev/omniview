@@ -2,8 +2,8 @@ import type { LinkedResource } from '@omniviewdev/kit';
 import { placementTakes, type PlacementOf } from '@omniviewdev/runtime/internal/extensions-v2';
 import { createContext, useLayoutEffect, useMemo, useState } from 'react';
 import { nameOf } from '../../page';
-import type { NoticesStore, Route, TabId, TabsStore } from '../../shell';
-import { navigationOrigin, sameRoute, staleOrigin, type NavigationOrigin } from '../../shell/core/tabs';
+import type { ModifierEvent, NoticesStore, Route, TabId, TabsStore } from '../../shell';
+import { navigationOrigin, sameRoute, staleOrigin, type ExtensionViewRoute, type NavigationOrigin } from '../../shell/core/tabs';
 import { detailMenuTarget } from './detailMenuTarget';
 import { detailIdentityOf, detailResourceParams, type DetailOrigin } from './detailScope';
 import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
@@ -21,6 +21,19 @@ export type DetailLaunch = Pick<ShellOrigin, 'entry' | 'connection' | 'extension
 export type ExtensionMenuNavigation = {
   readonly canOpenSidebar: (menu: ExtensionBinding, connection: string | undefined) => boolean;
   readonly openSidebar: (menu: ExtensionBinding, connection: string | undefined, current: () => boolean) => boolean;
+  /** A view that a panel's heading opens: the offer's own, at the sidebar the window has mounted, in the connection of the page. */
+  readonly canOpenOwnView: (offer: string, connection: string | undefined) => boolean;
+  readonly openOwnView: (offer: string, connection: string | undefined, current: () => boolean) => boolean;
+  /**
+   * A contributed view opens one of its OWN plugin's views of the sidebar, with parameters (`useOpenPage`, a `Link`): `target` is `{ page, params? }` as the plugin wrote it, `page` the id of its offer alone, so that no other plugin's view can
+   * be named. It takes a person's press, one for each opening. `views` finds it in the sidebar of the calling view's own place; one that is not there now is said to the person. `current` must hold until the move is made.
+   */
+  readonly openOwnPage: (contributor: string, views: OwnViews | undefined, target: unknown, how: OwnPageHow, current: () => boolean) => void;
+  /**
+   * The views of the sidebar of `owner` in `connection`, for a view that stands on one of that plugin's pages and has no lease of its own there (a tab, a panel): as the sidebar lists them where the rail shows it. Where the rail shows another
+   * plugin's, any that the owner's point declares: its conditions are not judged, and the view that opens says it if it cannot show.
+   */
+  readonly viewsAt: (owner: string, connection: string | undefined) => OwnViews;
   readonly canOpenDetail: (menu: ExtensionBinding, origin: DetailLaunch) => boolean;
   readonly openDetail: (menu: ExtensionBinding, origin: DetailLaunch, current: () => boolean) => boolean;
   readonly onDetailReady: (tabId: TabId, origin: DetailOrigin | undefined, awaited?: boolean) => void;
@@ -33,6 +46,12 @@ export type ExtensionMenuNavigation = {
 };
 
 export const ExtensionMenuNavigationContext = createContext<ExtensionMenuNavigation | null>(null);
+
+/** Finds a view of one sidebar by its offer, as it is offered now: where the move to it goes, and whether it is still offered when the move is made. */
+export type OwnViews = (offer: string) => { readonly route: ExtensionViewRoute; readonly stands: () => boolean } | undefined;
+
+/** How the person asked for a view: the press of a link, or a call that wants a new tab. */
+export type OwnPageHow = { readonly event?: ModifierEvent | undefined; readonly newTab?: boolean | undefined };
 
 /**
  * Resolve the exact admitted destination of a menu item or of an item of a bar. Never use the first matching label or expose a contributor page. A menu's destination is a view of its own owner, of the load of it that the menu was issued from. An item of a bar, and an item of the host's menu of a resource that names a

@@ -62,12 +62,15 @@ type Held = {
   ended: ((reason: PortForwardEndReasonV1) => void) | undefined;
 };
 
+/** How the host says a forward ended. */
+type Ended = Parameters<typeof endReasonOf>[0];
+
 export function createForwardLedger(deps: LedgerDeps, limits: Limits): ForwardLedger {
   const places = new Set<Held>();
   const perConnection = new Map<string, number>();
   const bySession = new Map<string, Held>();
   /** What the host said of ids while a place did not yet know its own: a forward can be closed, or end, before the call that started it has heard that it started. */
-  const early = new Map<string, 'closed' | { readonly state: string }>();
+  const early = new Map<string, 'closed' | Ended>();
   /** The places that do not yet know their id. */
   let unassigned = 0;
   let stopListening: (() => void) | undefined;
@@ -85,8 +88,8 @@ export function createForwardLedger(deps: LedgerDeps, limits: Limits): ForwardLe
     ended?.(reason);
   };
 
-  const endedBy = (held: Held, state: string): void => {
-    end(held, endReasonOf(state, deps.ends.connected(held.plugin, held.connection)));
+  const endedBy = (held: Held, how: Ended): void => {
+    end(held, endReasonOf(how, deps.ends.connected(held.plugin, held.connection)));
   };
 
   const release = (held: Held, reason: PortForwardEndReasonV1): void => {
@@ -136,7 +139,7 @@ export function createForwardLedger(deps: LedgerDeps, limits: Limits): ForwardLe
     unassigned -= 1;
     forgetEarly();
     if (told !== undefined) {
-      endedBy(held, told.state);
+      endedBy(held, told);
     }
   };
 
@@ -149,12 +152,12 @@ export function createForwardLedger(deps: LedgerDeps, limits: Limits): ForwardLe
     }
   };
 
-  const heardEnd = ({ id, state }: { readonly id: string; readonly state: string }): void => {
+  const heardEnd = ({ id, ...how }: Ended & { readonly id: string }): void => {
     const held = bySession.get(id);
     if (held !== undefined) {
-      endedBy(held, state);
+      endedBy(held, how);
     } else if (unassigned > 0 && !early.has(id)) {
-      early.set(id, { state });
+      early.set(id, how);
     }
   };
 
@@ -162,11 +165,11 @@ export function createForwardLedger(deps: LedgerDeps, limits: Limits): ForwardLe
   const caughtUp = async (): Promise<void> => {
     const asked = [...bySession.values()];
     try {
-      const states = new Map((await deps.ends.list() ?? []).flatMap((session) => (session === null ? [] : [[session.id, session.state] as const])));
+      const sessions = new Map((await deps.ends.list() ?? []).flatMap((session) => (session === null ? [] : [[session.id, session] as const])));
       for (const held of asked) {
-        const state = states.get(held.session ?? '');
-        if (state !== undefined && hasEnded(state)) {
-          endedBy(held, state);
+        const session = sessions.get(held.session ?? '');
+        if (session !== undefined && hasEnded(session.state)) {
+          endedBy(held, session);
         }
       }
     } catch (error) {

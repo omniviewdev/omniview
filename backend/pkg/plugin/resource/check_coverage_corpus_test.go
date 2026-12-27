@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 )
@@ -35,7 +36,11 @@ type corpusCoverage struct {
 	TurnedOff []string    `json:"turnedOff"`
 	Rows      []corpusRow `json:"rows"`
 	// Reads are the types that the checks that are on target, which the page is not told.
-	Reads []string `json:"reads"`
+	Reads  []string `json:"reads"`
+	NotRun []struct {
+		Type  string `json:"type"`
+		Check string `json:"check"`
+	} `json:"notRun"`
 }
 
 func (c *corpusCoverage) host() CheckConnectionCoverage {
@@ -54,6 +59,9 @@ func (c *corpusCoverage) host() CheckConnectionCoverage {
 		var target checks.Target
 		target.Check.ID, target.Type = "p/reads-"+strconv.Itoa(i), typ
 		coverage.Reads = append(coverage.Reads, target)
+	}
+	for _, one := range c.NotRun {
+		coverage.NotRun = append(coverage.NotRun, CheckNotRun{Check: one.Check, Plugin: "p", Type: one.Type, Reason: access.LendingNotAsked})
 	}
 	return coverage
 }

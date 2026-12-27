@@ -180,7 +180,7 @@ func TestABlockFollowsTheConnectionToItsNewID(t *testing.T) {
 	r.access(t, "widgets", "", "alpha", actions.AccessBlocked)
 
 	r.claim(t, "alpha-1111111111<alpha", "beta<beta")
-	r.access(t, "gadgets", "widgets", "alpha-1111111111", actions.AccessAllowed)
+	r.lentAllowed(t, "alpha-1111111111")
 	rediscover(r.relay)
 	session := r.connect(t, nil)
 

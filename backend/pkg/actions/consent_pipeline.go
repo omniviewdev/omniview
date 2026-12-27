@@ -435,8 +435,12 @@ func (h *Hub) cleanSubject(confirmation *access.Confirmation) error {
 	if subject.Name == "" {
 		return resourcev2.NewError("INVALID_REQUEST", "The confirmation target cannot be displayed safely.")
 	}
-	subject.Kind = consentValue(subject.Kind, maxIdentityBytes)
-	subject.Meta = apperror.SpelledDisplayText(subject.Meta)
+	subject.Kind = consentName(subject.Kind, maxIdentityBytes)
+	meta := apperror.SpelledDisplayText(subject.Meta)
+	if meta == "" && subject.Meta != "" {
+		return resourcev2.NewError("INVALID_REQUEST", "The confirmation target cannot be displayed safely.")
+	}
+	subject.Meta = meta
 	// A command's connection is not the asking plugin's: its subject names it already, where it has one.
 	if confirmation.ConnectionID == "" || confirmation.Stage == "command" {
 		return nil
@@ -733,6 +737,13 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 			return recording, err
 		}
 	}
+	if err == nil && fix != nil && fix.final != nil {
+		if err = h.runHook(ctx, action.Request.Action, fix.final); err != nil && ctx.Err() == nil {
+			denyRecording(recording, nil)
+			action.consent.end()
+			return recording, err
+		}
+	}
 	if err != nil {
 		recordPredispatchFailure(ctx, recording, err)
 		action.consent.end()
@@ -879,6 +890,10 @@ type batchApproval struct {
 
 // batchRecordTitle calls the record of a batch by what is done, as its question does not: "Restart 10 Deployments". One object keeps the words of its question, which name it.
 func batchRecordTitle(confirmation access.Confirmation, first *resourcev2.ActionRequest, count int) string {
+	// A plan's subject is its connection: its record is named by the objects it writes.
+	if p := confirmation.Planned; p != nil && len(p.Targets) == count {
+		return plannedRecordTitle(actionRecordTitle(first), p.Targets)
+	}
 	if count == 1 {
 		return strings.TrimSuffix(confirmation.Title, "?")
 	}
@@ -891,6 +906,17 @@ func batchRecordTitle(confirmation access.Confirmation, first *resourcev2.Action
 		return verb + " " + counted(strconv.Itoa(count), s.Kind)
 	}
 	return fmt.Sprintf("%s %d objects", verb, count)
+}
+
+func plannedRecordTitle(verb string, targets []access.PlannedTarget) string {
+	kind := targets[0].Kind
+	if len(targets) == 1 {
+		return verb + " " + kind + " " + visibleText(targets[0].ID)
+	}
+	if slices.ContainsFunc(targets, func(t access.PlannedTarget) bool { return t.Kind != kind }) {
+		return fmt.Sprintf("%s %d objects", verb, len(targets))
+	}
+	return verb + " " + counted(strconv.Itoa(len(targets)), kind)
 }
 
 // confirmBatch atomically records the parent and its immutable membership
@@ -1108,7 +1134,7 @@ func recordPredispatchSnapshot(recording Recording, snapshot ActionSnapshot) {
 			}
 			said.Details = hostactivity.QuestionDeclined
 			presentation = &said
-		} else if said := recording.Current().Presentation; presentation == nil && isSaidYes(said.Message) {
+		} else if said := recording.Current().Presentation; presentation == nil && hostactivity.SaidYes(said.Message) {
 			said.Message, said.Details = snapshot.Event.Error.Detail, said.Message
 			presentation = &said
 		}

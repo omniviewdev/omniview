@@ -18,6 +18,7 @@ import type { Questions } from './questions';
 import type { ConnectionsState, ConnectionsStore } from './store';
 import type { ConnectOutcome, HostConnection, MoveNotice } from './types';
 import { verbFailure } from './words';
+import { dropConnectionDrafts } from '../../../shell/core/keptDrafts';
 
 // What a window does about a connection that now reaches another system, loaded the first time the host says one has moved. A window that knew the connection before draws none of its pages until its person dismisses the notice, whoever
 // answered the host, and its tabs leave that cluster's objects, so that none of them ever shows, or acts on, the object of the same name on the other.
@@ -89,7 +90,8 @@ function shownConnectionOf(entries: readonly PluginEntry[], known: ConnectionsSt
  */
 function leftAt(entry: PluginEntry | undefined, route: TabRoute, final: boolean): TabRoute | undefined {
   if (route.kind === 'extension-view') {
-    return route;
+    const { params: _kept, ...view } = route;
+    return view;
   }
 
   const connection = connectionOf(route);
@@ -340,6 +342,10 @@ export function createMoves(
           const shown = shownConnectionOf(entries, known, route);
           return shown?.plugin === plugin && shown.key === key ? leftAt(entries.find((entry) => entry.id === route.plugin), route, final) : undefined;
         };
+
+        if (anew) {
+          dropConnectionDrafts(plugin, key);
+        }
 
         const id = idOf(plugin, key);
         const kept = moves.get(id);

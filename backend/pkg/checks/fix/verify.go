@@ -1,10 +1,7 @@
 package fix
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"maps"
 	"slices"
 	"time"
 
@@ -15,7 +12,9 @@ import (
 
 // Run is one run of a fix of a finding, and where it stands.
 type Run struct {
-	FixID  string
+	FixID string
+	// Title is what the check calls the fix, empty until the run has read it and for a fix that has none.
+	Title  string
 	Record string
 	State  State
 	// OfRun is the record of the fix that this run undoes, empty for a fix.
@@ -26,8 +25,9 @@ type Run struct {
 	Unanswered bool
 	// Stayed are the paths that the fix wrote and of which the preview of its rollback showed no change back.
 	Stayed []string
-	// CanRollBack says Rollback takes the record of this run. It does not say the rollback will be asked: the ledger
-	// does not know whether the finding is still held, and Rollback refuses one that is not.
+	// CanRollBack says Rollback takes the record of this run, and that the object was not found gone or replaced when
+	// the runs were read. It does not say the rollback will be asked: the finding may be held no longer, which Rollback
+	// refuses.
 	CanRollBack bool
 }
 
@@ -36,9 +36,50 @@ func (c *Coordinator) Runs(ctx context.Context, f Finding) ([]Run, error) {
 	if err := admit(ctx, f, ""); err != nil {
 		return nil, err
 	}
+	runs, wrote := c.remembered(f)
+	if !slices.ContainsFunc(runs, func(run Run) bool { return run.CanRollBack }) {
+		return runs, nil
+	}
+	// The object can go after its run was decided, which nothing tells the ledger.
+	judged, err := c.judge.Judge(ctx, f.Plugin, f.Connection, f.ID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range runs {
+		// What another plugin suggested is offered for undoing only while it may still suggest that.
+		may := wrote[i].lentTo == "" || judged.LentWrites && slices.Contains(judged.LentActions, wrote[i].undo)
+		runs[i].CanRollBack = runs[i].CanRollBack && may && !gone(judged, wrote[i].incarnation)
+	}
+	return runs, nil
+}
+
+// UnderWay is where the run of a finding that is under way stands, empty where none is. It reads the ledger alone: a
+// list asks it of every finding, and [Coordinator.Runs] judges.
+func (c *Coordinator) UnderWay(ctx context.Context, f Finding) (State, error) {
+	if err := admit(ctx, f, ""); err != nil {
+		return "", err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if run := c.ledger.live(f); run != nil {
+		return run.state, nil
+	}
+	return "", nil
+}
+
+// boundRun is what a run was bound to that says whether it can be undone now.
+type boundRun struct {
+	incarnation string
+	// lentTo is the plugin that suggested the run, and undo the action that undoes it, both empty where there is none.
+	lentTo, undo string
+}
+
+// remembered is the runs of a finding as the ledger has them, and what each was bound to.
+func (c *Coordinator) remembered(f Finding) ([]Run, []boundRun) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	var runs []Run
+	var wrote []boundRun
 	for _, e := range c.ledger {
 		if e.finding == f {
 			var left []string
@@ -47,12 +88,17 @@ func (c *Coordinator) Runs(ctx context.Context, f Finding) ([]Run, error) {
 			}
 			runs = append(runs, Run{
 				Stayed: left,
-				FixID:  e.fixID, Record: e.record, State: e.state, OfRun: e.of, Unanswered: e.unanswered, CanRollBack: e.undoable(),
+				FixID:  e.fixID, Title: e.title, Record: e.record, State: e.state, OfRun: e.of, Unanswered: e.unanswered, CanRollBack: e.undoable(),
 				Started: e.started, Ended: e.ended,
 			})
+			was := boundRun{incarnation: e.bound.incarnation, lentTo: e.bound.lentTo, undo: ""}
+			if e.undo != nil {
+				was.undo = e.undo.action
+			}
+			wrote = append(wrote, was)
 		}
 	}
-	return runs, nil
+	return runs, wrote
 }
 
 // Changed says that a finding changed. It only marks the runs that wait for it and returns.
@@ -179,7 +225,7 @@ func (c *Coordinator) rolledBack(e *entry, kind sdkaction.EventType) {
 }
 
 func (c *Coordinator) decideLocked(e *entry, state State) {
-	e.state, e.finished, e.dirty, e.bound.params = state, c.clock.Now(), false, nil
+	e.state, e.finished, e.dirty = state, c.clock.Now(), false
 	if e.ended.IsZero() {
 		e.ended = e.finished
 	}
@@ -300,9 +346,8 @@ func old(judged checks.Judgement, e *entry) bool {
 // the params that the run was bound to, shows that the run cleared it.
 func outcome(judged checks.Judgement, e *entry, atDeadline bool) State {
 	now := boundTo(judged)
-	replaced := now.incarnation != "" && e.bound.incarnation != "" && now.incarnation != e.bound.incarnation
 	switch {
-	case judged.State == checks.JudgeGone || replaced:
+	case gone(judged, e.bound.incarnation):
 		return StateGone
 	case judged.State == checks.JudgeClear && proves(judged, now, e):
 		return StateCleared
@@ -315,9 +360,14 @@ func outcome(judged checks.Judgement, e *entry, atDeadline bool) State {
 	return StateUnproven
 }
 
+// gone says a judgement is of no object, or of another one than incarnation names.
+func gone(judged checks.Judgement, incarnation string) bool {
+	now := judged.Reference.Incarnation
+	return judged.State == checks.JudgeGone || now != nil && *now != "" && incarnation != "" && *now != incarnation
+}
+
 func proves(judged checks.Judgement, now bound, e *entry) bool {
-	sameCheck := now.checkVersion == e.bound.checkVersion && maps.EqualFunc(now.params, e.bound.params,
-		func(a, b json.RawMessage) bool { return bytes.Equal(a, b) })
+	sameCheck := now.checkVersion == e.bound.checkVersion && now.params == e.bound.params
 	changedSince := now.version != e.bound.version || now.bodyRevision != e.bound.bodyRevision
 	return sameCheck && !old(judged, e) && (changedSince || judged.Clocked)
 }

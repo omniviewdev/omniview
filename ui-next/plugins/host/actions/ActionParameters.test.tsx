@@ -45,6 +45,22 @@ const select = (root: HTMLElement, name: string, option: string) => {
 
 const click = (name: string, scope: Pick<typeof screen, 'getByRole'> = screen) => fireEvent.click(scope.getByRole('button', { name }));
 
+it('marks a field that is refused while the form waits for its answer, keeps what was typed, and offers to cancel the run it waits for', () => {
+  const action = item({ type: 'object', properties: { mode: { type: 'string', title: 'Mode' } } });
+  const form = (sent: Partial<Parameters<typeof ActionParameters>[0]>) => <ActionParameters item={action} onSubmit={vi.fn()} onCancel={vi.fn()} {...sent} />;
+  const view = render(form({}));
+  text('Mode', 'lots');
+  view.rerender(form({ sending: true, stops: true }));
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
+  view.rerender(form({ refused: { draft: { mode: 'lots' }, fields: { '/mode': 'Write a number.' } } }));
+  expect(typed('Mode')).toHaveValue('lots');
+  expect(typed('Mode')).toHaveAccessibleDescription(expect.stringContaining('test says: “Write a number.”'));
+  // Sent again, and answered with something that names no field: the old mark goes.
+  view.rerender(form({ sending: true, stops: true, refused: { draft: { mode: 'lots' }, fields: { '/mode': 'Write a number.' } } }));
+  view.rerender(form({ failure: 'It changed.' }));
+  expect(screen.queryByText('test says: “Write a number.”')).toBeNull();
+});
+
 it('distinguishes undeclared, closed empty, and open empty schemas', () => {
   expect(needsParameters(descriptor)).toBe(false);
   expect(emptyParameters(descriptor)).toEqual({ kind: 'null' });
@@ -930,3 +946,35 @@ it('does not hold a value that was typed as the default states it', () => {
   expect(heldDrafts()).toHaveLength(1);
 });
 
+
+it('starts a field that names a path with what stands, sends only what the person changed, and says what an emptied one does', async () => {
+  const path = (member: string) => ({ type: 'string' as const, path: `/spec/${member}` });
+  const action = item({ type: 'object', properties: { cpu: path('cpu'), memory: path('memory'), disk: path('disk'), gpu: path('gpu'), mode: { ...path('mode'), enum: ['auto'] }, note: { type: 'string' } } });
+  const current = (value: string): Value => ({ kind: 'map', value: { current: { kind: 'string', value } } });
+  const stands = (value: string): Value => ({ kind: 'map', value: { stands: { kind: 'string', value } } });
+  const read = vi.fn(async (): Promise<Value> => ({ kind: 'map', value: { fields: { kind: 'map', value: { cpu: current('96'), memory: current('64Gi'), disk: stands('differs'), gpu: stands('unknown'), mode: current('manual') } } } }));
+  const onSubmit = vi.fn();
+  render(<ActionParameters item={action} state={{ version: undefined, host: true, read }} onSubmit={onSubmit} onCancel={vi.fn()} />);
+  await waitFor(() => {
+    expect(typed(/^Cpu/)).toHaveValue('96');
+  });
+  expect(typed(/^Disk/)).toHaveProperty('placeholder', 'Stays as is');
+  expect(typed(/^Note/)).toHaveProperty('placeholder', 'Default');
+  for (const [name, said] of [[/^Cpu/, 'Now 96'], [/^Disk/, 'Differs'], [/^Gpu/, 'Not known']] as const) {
+    expect(typed(name).closest('[data-ov-part]')?.parentElement?.textContent).toContain(said);
+  }
+
+  // Nothing typed, nothing held, and nothing sent: a value left as it stood is not written back.
+  expect(heldDrafts()).toEqual([]);
+  click('Test input');
+  expect(onSubmit.mock.lastCall?.[0]).toEqual({ kind: 'map', value: {} });
+  text(/^Cpu/, '128');
+  text(/^Memory/, '');
+  click('Test input');
+  expect(onSubmit.mock.lastCall?.[0]).toEqual({ kind: 'map', value: { cpu: { kind: 'string', value: '128' } } });
+  expect(typed(/^Memory/)).toHaveProperty('placeholder', 'Stays as is');
+  // Typed back to what stood, it is the person's own value, and is sent.
+  text(/^Cpu/, '96');
+  click('Test input');
+  expect(onSubmit.mock.lastCall?.[0]).toEqual({ kind: 'map', value: { cpu: { kind: 'string', value: '96' } } });
+});

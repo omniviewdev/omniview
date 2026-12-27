@@ -2,7 +2,7 @@
 // four facts of its own and says them as its own: that Stop was pressed and has not ended it (`Stopping`), that the plugin that holds the forward stopped (`Stopped`, with the second line "Its plugin stopped."), why the last Stop could not end it,
 // and the name the window knows for the forward's connection. Nothing else is said: the mock's bytes, errors and latency are not stated by the producer (docs/ui-next/status/PF1.md, section 1.1), so no row has them.
 
-import { madeAt, reasonWords } from '../../../plugins/host/portEnds';
+import { madeAt, PLUGIN_STOPPED, reasonWords } from '../../../plugins/host/portEnds';
 
 /** Where a forward listens, as far as the producer states it: not at all, on this computer only, on every network interface, or on another address (which others may reach it at). */
 export type Listens = 'unstated' | 'loopback' | 'everywhere' | 'elsewhere';
@@ -171,8 +171,6 @@ export type PortRow = {
 
 export const STATE_WORDS: Readonly<Record<PortState, string>> = Object.freeze({ running: 'Running', reconnecting: 'Reconnecting', paused: 'Paused', stopped: 'Ended', failed: 'Ended', stopping: 'Stopping' });
 
-/** The second line of a forward whose plugin stopped: two facts the window has (the plugin's stop was announced, and the forward is the plugin's), and no guess about what became of the tunnel. */
-export const PLUGIN_STOPPED = 'Its plugin stopped.';
 /** Why a forward ended, where the window knows it. Of one that failed it knows that alone, and guesses no reason. */
 const NOT_CONNECTED = 'Its connection is not connected.';
 export const STARTING = 'Waiting for the start.';
@@ -305,7 +303,7 @@ export const sameRow = (a: PortRow, b: PortRow): boolean =>
 
 /**
  * What a person can do with a row: for each action, why it cannot be done now (a sentence, which the control says in its description and its tip), nothing when it can, and for Open in browser `null` when it is never
- * offered for the row (a browser speaks TCP only). Stop is open to every forward whose plugin runs, whatever state it is in: the host's close removes a session that has ended as it ends one that runs, and a forward that
+ * offered for the row (a browser speaks TCP only). Stop is open to every forward, whatever state it is in and whether its plugin runs: the host's close removes a session that has ended as it ends one that runs, and a forward that
  * ended on its own has no other way off the list (there it is called Remove). It is open while the forward is being started again, and ends that start. Copy needs a forward that runs and has a local port to name. Open needs that too, and a forward that listens on this computer: where a forward listens is the producer's to say,
  * and the tool does not guess it (one that states none cannot be opened from here, nor can one that listens beyond this computer: a browser is not sent to another machine, nor to an address that is not one to reach it at).
  */
@@ -320,7 +318,7 @@ export type Availability = {
 export function availabilityOf(row: PortRow): Availability {
   const reach = row.state !== 'running' ? NOT_RUNNING : row.local === 0 ? NO_LOCAL_PORT : undefined;
   return {
-    stop: row.pluginStopped ? PLUGIN_STOPPED : row.state === 'stopping' ? STOP_WAITING : row.removing ? REMOVE_WAITING : undefined,
+    stop: row.state === 'stopping' ? STOP_WAITING : row.removing ? REMOVE_WAITING : undefined,
     open: row.protocol === 'UDP' ? null : row.listens === 'unstated' ? OPEN_HOST_UNSTATED : row.listens === 'loopback' ? reach : OPEN_BEYOND,
     copy: reach,
     again: row.state === 'stopped' || row.state === 'failed' ? { blocked: row.pluginStopped ? PLUGIN_STOPPED : row.starting ? STARTING : row.removing ? REMOVE_WAITING : undefined } : undefined,

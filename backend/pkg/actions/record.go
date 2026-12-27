@@ -133,6 +133,9 @@ func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourc
 	if user {
 		r.service.StartedIn(started.ID, caller.Principal())
 	}
+	if automation && input.Scope() == sdkaction.ScopeInstance {
+		r.service.NameRunObject(started.ID, input.Reference.Address.ID)
+	}
 	recording := r.recording(ctx, owner, started)
 	recording.diagnostic, recording.title = diagnostic, via
 	if (user || automation) && r.history != nil {
@@ -216,6 +219,14 @@ func (r *nativeRecorder) beginBatch(ctx context.Context, plugin, title string, r
 		title = actionRecordTitle(&requests[0])
 	}
 	owner := nativeActionOwnerPrefix + plugin
+	// A batch on a borrowed connection is recorded as a run on one is (see Begin): no connection and no object of the
+	// plugin's own is named, and the title names the owner and its connection.
+	lent := loanOf(ctx)
+	var via string
+	if lent != nil {
+		via = titleVia(title, lent.record)
+		title = via
+	}
 	parent := sdkactivity.Spec{
 		Presentation: resourcev2.ActivityPresentation{Title: title, Message: saidYes(ctx), Details: "", Progress: nil, Metrics: nil, Actions: nil, Run: nil},
 		Source:       &sdkactivity.Source{PluginID: plugin, ConnectionID: target.Connection, Resource: nil},
@@ -234,10 +245,20 @@ func (r *nativeRecorder) beginBatch(ctx context.Context, plugin, title string, r
 			Severity:     "",
 			ParentID:     "",
 		}
+		if lent != nil {
+			parent.Source.ConnectionID, children[i].Source.ConnectionID, children[i].Source.Resource = "", "", nil
+			children[i].Presentation.Title = titleVia(children[i].Presentation.Title+" "+visibleText(input.Reference.Address.ID), lent.record)
+		}
 	}
 	started, startedChildren, err := r.service.BeginUserActionBatchForCaller(owner, caller, parent, children, cancel)
 	if err != nil {
 		return nil, nil, notBegun(err)
+	}
+	if lent != nil {
+		r.service.LendOwnedTask(owner, started.ID, lent.record.owner, lent.record.connectionID)
+		for _, child := range startedChildren {
+			r.service.LendOwnedTask(owner, child.ID, lent.record.owner, lent.record.connectionID)
+		}
 	}
 	r.service.StartedIn(started.ID, caller.Principal())
 	if d := requests[0].ExpectedDescriptor; d != nil && d.Cancellation == sdkaction.CancellationDetach {
@@ -520,7 +541,7 @@ func failedPresentation(p resourcev2.ActivityPresentation, last *resourcev2.Acti
 	if last != nil && last.Message != "" {
 		before = ""
 	}
-	note := isSaidYes(before)
+	note := hostactivity.SaidYes(before)
 	if note {
 		p.Message = ""
 	}

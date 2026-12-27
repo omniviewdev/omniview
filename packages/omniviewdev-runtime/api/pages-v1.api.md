@@ -174,6 +174,7 @@ export type ContributionV1 = {
 
 // @public
 export type CustomPageContextV1 = ContextV1 & {
+    readonly stopRun?: ((target: StopRunTargetV1) => Promise<StopRunResultV1>) | undefined;
     readonly connections: ConnectionsHostV1;
     readonly setParams: (next: Readonly<Record<string, string>>, options?: SetParamsOptionsV1) => void;
     readonly openPage?: ((target: OpenPageTargetV1, options?: OpenPageOptionsV1) => void) | undefined;
@@ -289,6 +290,7 @@ export type DetailKvSection = DetailSectionBase & {
 // @public
 export type DetailListRow = {
     readonly id: string;
+    readonly tile?: Pick<DetailPageDefinition['tile'], 'icon' | 'tone'> | undefined;
     readonly lead?: StatusCell | FindingCell | undefined;
     readonly title: Cell;
     readonly detail?: string | undefined;
@@ -378,7 +380,8 @@ export type DetailState =
 | { readonly kind: 'ready' }
 | { readonly kind: 'not-found'; readonly title?: string | undefined; readonly message?: string | undefined }
 | { readonly kind: 'denied'; readonly traceId?: string; readonly message?: string | undefined }
-| { readonly kind: 'failed'; readonly traceId?: string; readonly message?: string | undefined; readonly retry?: (() => void) | undefined };
+/** `retry` and `reread` are as those of a list (`ListSourceState`). */
+| { readonly kind: 'failed'; readonly traceId?: string; readonly message?: string | undefined; readonly retry?: (() => void) | undefined; readonly reread?: (() => void) | undefined };
 
 // @public
 export type DetailStatsSection = DetailSectionBase & {
@@ -622,9 +625,11 @@ export type ListSourceState =
 | { readonly kind: 'ready' }
 /**
 * A read failed. With no rows the failure is the page's body; beside rows they stay and the page keeps listing them. `retry` is
-* given only when asking again can help; without it the page draws no Retry (a button that does nothing is a stub).
+* given only when asking again can help; without it the page draws no Retry (a button that does nothing is a stub). It is a
+* person's press. `reread` is what the host calls by itself, once the login is done and the connection is up: it reads, and never starts a
+* connection. Absent: `retry`, else the source's `refresh`. A source whose `retry` may start the connection gives it. An older host ignores it.
 */
-| { readonly kind: 'failed'; readonly traceId?: string; readonly message?: string | undefined; readonly retry?: (() => void) | undefined };
+| { readonly kind: 'failed'; readonly traceId?: string; readonly message?: string | undefined; readonly retry?: (() => void) | undefined; readonly reread?: (() => void) | undefined };
 
 // @public
 export type ListSummaryV1 = {
@@ -874,6 +879,11 @@ export type OpenPageTargetV1 = {
 };
 
 // @public
+export type OverviewContextV1 = ContextV1 & {
+    readonly connections?: ConnectionsHostV1 | undefined;
+};
+
+// @public
 export type OverviewPageDefinition = {
     readonly title: string;
     readonly tile: DetailPageDefinition['tile'];
@@ -884,7 +894,7 @@ export type OverviewPageDefinition = {
 export type OverviewPageV1 = {
     readonly kind: 'overview';
     readonly definition: OverviewPageDefinition;
-    readonly usePage: (context: ContextV1) => DetailPageViewV1;
+    readonly usePage: (context: OverviewContextV1) => DetailPageViewV1;
     readonly usePrefetch?: ((context: ContextV1) => void) | undefined;
 };
 
@@ -1294,6 +1304,14 @@ export type SidebarV1 = {
     readonly usePanes?: ((context: SidebarContextV1) => readonly SidebarPaneV1[] | undefined) | undefined;
     readonly useOutletContext?: ((context: SidebarContextV1) => Readonly<Record<string, string | number | readonly string[]>> | undefined) | undefined;
 };
+
+// @public
+export type StopRunResultV1 = 'reached' | 'asked' | 'ended' | 'unfollowed' | 'cancelled' | 'several' | 'none' | 'failed';
+
+// @public
+export type StopRunTargetV1 =
+| { readonly reference: ResourceReference; readonly activityId?: string | undefined; readonly typeTarget?: undefined }
+| { readonly typeTarget: TypeActionTarget; readonly activityId: string; readonly reference?: undefined };
 
 // @public
 export type TerminalMenuOriginV1 = {

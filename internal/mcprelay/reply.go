@@ -206,6 +206,8 @@ type fitted struct {
 	result *mcp.CallToolResult
 	kept   int
 	whole  bool
+	// refused says that nothing of the value is in the reply: it is the notice that it is too large.
+	refused bool
 }
 
 // fitPlan makes the reply for the value of plan: the whole value when it fits, else the most whole entries that do, found by
@@ -237,11 +239,11 @@ func fitPlan[E any](f replyFrame, p cutPlan[E]) (fitted, error) {
 			return fitted{}, err
 		}
 		if ok {
-			return fitted{result: result, kept: most, whole: true}, nil
+			return fitted{result: result, kept: most, whole: true, refused: false}, nil
 		}
 	}
 	if p.total == 0 {
-		return fitted{result: f.tooLarge(p.refuse), kept: 0, whole: false}, nil
+		return fitted{result: f.tooLarge(p.refuse), kept: 0, whole: false, refused: true}, nil
 	}
 	var best *mcp.CallToolResult
 	bestN := -1
@@ -258,9 +260,9 @@ func fitPlan[E any](f replyFrame, p cutPlan[E]) (fitted, error) {
 		}
 	}
 	if bestN < 0 || (bestN == 0 && !p.partial) {
-		return fitted{result: f.tooLarge(p.refuse), kept: 0, whole: false}, nil
+		return fitted{result: f.tooLarge(p.refuse), kept: 0, whole: false, refused: true}, nil
 	}
-	return fitted{result: best, kept: bestN, whole: false}, nil
+	return fitted{result: best, kept: bestN, whole: false, refused: false}, nil
 }
 
 // cutOf is the member "cut" of a value that keeps n entries.

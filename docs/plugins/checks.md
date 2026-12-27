@@ -26,9 +26,26 @@ Every check names a fixture for each of `fires`, `clears` and `unknown` under `t
 
 An installed plugin's checks may read their subject's facts, its body (`needs: [body]`) and the clock (`clock`). A body is read without its sensitive values, and only under a schema the host can tell them from. A type that withholds label values has no body.
 
-A pack runs on its own plugin's connections only, and each check on those whose provider is its `target.provider`. A check that targets a provider no connection of the plugin serves, such as another plugin's, never runs: the host warns of it in its log once a connection is read, and lists the check with the refusal `provider`.
+A pack runs on its own plugin's connections, and each check on those whose provider is its `target.provider`. A check that targets a provider no connection of the plugin serves never runs on them: the host warns of it in its log once a connection is read, and lists the check with the refusal `provider`.
+
+A pack also runs on the connections of a plugin that yours asks for in `requires.connections`, for the types that plugin lends to it with `enumerate`. See [Checks on another plugin's connection](#checks-on-another-plugins-connection).
 
 The host computes `metric` and `events` bindings (`bind`), from the signals that the plugin of the connection serves, and from a source that a person saved for the connection while it is connected. A check with a binding of another kind is refused, which refuses the one check, not its pack. `checktest` runs one with the values its fixture gives.
+
+## Checks on another plugin's connection
+
+A check with `target.provider` of the other plugin judges each type of its target that is lent to your plugin, with that connection's settings, and its finding names your plugin. A type that is not lent is not judged. A type that only checks of other plugins target, none of which runs, reads as not checked. A type marked sensitive or hidden from agents is never lent. When the grant, your plugin or the connection goes, the findings go with it.
+
+Such a check reads less than on your own connections:
+
+- **Facts:** only those the host derives from any object: `name`, `type`, `labels` and one for each scope dimension. A check that reads another is refused for the type.
+- **Body:** as your plugin's windows are lent it: without write-only values, without what a page would cover as a secret, and without copies of the object kept as text.
+- **No `bind`:** a check with a metric, events or other binding is refused for the type.
+- **No action fixes:** manual steps are shown. A fix that calls an action is offered as not supported.
+
+**Only what is already read.** A lent check runs on a type only where all of this holds: your plugin asks for the type and is lent it, a check of the connection's own plugin, or one of the person's, reads the type already, a check that reads a body finds one that such a check reads, and the check reads no signals and no fact that is not lent. It opens no source and asks for no schema of its own.
+
+**A check that does not run is not counted.** It adds nothing to what is said of an object: not to the number of checks, not to the ones that could not judge, and not to the Problems list. The one exception is a type that only checks of other plugins target, none of which runs: since nothing looks at it, it is listed as not checked, on the Problems list too. The Checks page of the connection lists it, with why (`not-asked`, `not-lent`, `not-followed`, `reads-signals`, `reads-facts`). When the connection's own checks stop reading a type, the findings of lent checks on it are withdrawn.
 
 ## Metric bindings
 
@@ -80,3 +97,13 @@ What was refused is tried again. A metric signal is asked for in every round. A 
 ## When a fault began
 
 A check that explains others, or that can be explained, gives the time its fault began as the evidence `since`. A problem whose fault began more than a minute before its cause's is not put under it. A problem with no `since` counts from when it opened. Under a cause with no `since`, the time is not looked at.
+
+## What a finding names
+
+A check can say, in its evidence, what its finding hangs on. The list then draws those problems under it, with no read of the graph.
+
+- `causeType`, `causeName` and `causeState` name a thing that the subject names and that is not there: a type of the plugin, a name of at most 253 bytes, and `missing` or `incomplete`. The thing is in the scope of the subject. It becomes a head where two rows or more name it, and is named by the type's display name.
+- One thing that subjects in several scopes name is one thing in each scope.
+- `ownerKind` and `ownerName` name what owns the subject. Where the owner has a problem of its own, above `info`, the finding is under it. The owner is matched by scope, display name of the type and name: where two types of the connection have the display name, nothing is linked.
+
+A value that the host withholds names nothing.

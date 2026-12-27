@@ -89,8 +89,6 @@ type Live = {
   held: Map<string, Held>;
   /** The plugins the host said stopped, and has not said run again. */
   gone: Set<string>;
-  /** The plugins said stopped that the events connection may have missed running again: the next list the host gives decides, and a plugin it lists forwards of serves. */
-  recheck: Set<string>;
   /** The forwards Stop or Remove was pressed for and the host has not closed. */
   stopping: Map<string, Closing>;
   /** The forwards Start again was pressed for and the host has not answered. */
@@ -260,25 +258,13 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
     return { forward, seq: ++mine.seq, incarnation: ++mine.incarnations };
   };
 
-  /** What the host answered: the forwards it holds now. A plugin that is gone keeps the rows it had, and a forward that Stop was pressed for and is not listed any more is closed. */
+  /** What the host answered: the forwards it holds now. It lists those whose plugin is gone too. A forward that Stop was pressed for and is not listed any more is closed. */
   const take = (mine: Live, sessions: readonly unknown[] | null | undefined): void => {
     const next = new Map<string, Held>();
     for (const raw of sessions ?? []) {
       const forward = readForward(raw);
       if (forward !== undefined) {
-        // A forward the host lists is the proof that its plugin serves: the host reaches only the plugins that run. A plugin that was said stopped, and that may have run again while the events were down, is no longer stopped when the list names
-        // forwards of it.
-        if (mine.recheck.delete(forward.plugin)) {
-          mine.gone.delete(forward.plugin);
-        }
-
         next.set(forward.id, hold(mine, forward));
-      }
-    }
-
-    for (const [id, held] of mine.held) {
-      if (!next.has(id) && held.forward.plugin !== '' && mine.gone.has(held.forward.plugin)) {
-        next.set(id, held);
       }
     }
 
@@ -296,7 +282,6 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
 
     mine.held = next;
     mine.status = 'ready';
-    mine.recheck.clear();
   };
 
   const landed = (mine: Live, started: number, outcome: Outcome): void => {
@@ -382,7 +367,7 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
     touch(mine);
   };
 
-  /** The host says a plugin stopped: what it held stopped with it. A Stop that waited for it will not end, so the row stops waiting. The list is read again, which will no longer name them. */
+  /** The host says a plugin stopped: what it held stopped with it. A Stop that waited for it will not end, so the row stops waiting. The list is read again, which says it of them. */
   const unloaded = (mine: Live, data: unknown): void => {
     const stopped = readUnloaded(data);
     if (stopped === undefined) {
@@ -401,19 +386,11 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
     read(mine);
   };
 
-  /** The host says a plugin runs again: what it held before is gone for good (its process is a new one), so its rows go, and the list says what the new one holds. */
+  /** The host says a plugin runs again: what it held before stays ended (its process is a new one), and can be started again. */
   const running = (mine: Live, data: unknown): void => {
     const plugin = readRunning(data);
     if (plugin === undefined || !mine.gone.delete(plugin)) {
       return;
-    }
-
-    for (const [id, { forward }] of [...mine.held]) {
-      if (forward.plugin === plugin) {
-        mine.held.delete(id);
-        mine.stopping.delete(id);
-        mine.failures.delete(id);
-      }
     }
 
     mine.generation += 1;
@@ -426,7 +403,6 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
       status: 'loading',
       held: new Map(),
       gone: new Set(),
-      recheck: new Set(),
       stopping: new Map(),
       starting: new Map(),
       failures: new Map(),
@@ -490,11 +466,9 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
       () =>
         deps.reconnect(() => {
           // What the host did while the events connection was down was not told, and an answer that began before it is not the truth either: the read that follows says what is so. What was said of the plugins that stopped may have
-          // been overtaken the same way (one may have run again), and the list decides that.
+          // been overtaken the same way: one may have run again, and the list says which forwards ended with one.
           mine.generation += 1;
-          for (const plugin of mine.gone) {
-            mine.recheck.add(plugin);
-          }
+          mine.gone.clear();
 
           read(mine);
         }),

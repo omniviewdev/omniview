@@ -7,6 +7,8 @@ export type ActionStore = {
   retain(target: ActionTargetV1): () => void;
   /** Retire retained catalogs for one connection, or all catalogs of a plugin. */
   invalidate(pluginID: string, connection?: string): void;
+  /** Reads a connection's catalogs again, its own and what it lent: what is held stays until the answer, and what the person may do with it is asked anew. */
+  reread(pluginID: string, connection: string): void;
   /** Refresh only the retained observation that issued a rejected action. */
   refreshAfterReset(itemOrToken: ActionItemV1 | string): void;
   /** Try discovery again only for retained catalogs that failed to load. */
@@ -487,13 +489,12 @@ export function createActionStore(
       (actions[descriptor.scope] ??= []).push(descriptor);
     }
 
-    if (actions) {
-      if (actions.instance) {
-        Object.freeze(actions.instance);
-      }
-
-      entry.actions = actions;
+    if (actions?.instance) {
+      Object.freeze(actions.instance);
     }
+
+    // What a catalog that is read again offers no more goes with its answer.
+    entry.actions = actions;
 
     publish();
   }
@@ -572,6 +573,25 @@ export function createActionStore(
 
       for (const { entry, observation } of retired) {
         void refresh(entry, observation);
+      }
+    },
+    reread(pluginID, connection) {
+      for (const entry of catalogs.values()) {
+        const { observation } = entry;
+        if (entry.route.connection !== connection || (entry.pluginID !== pluginID && (entry.from as { readonly owner?: string }).owner !== pluginID) || observation.loading) {
+          continue;
+        }
+
+        void refresh(entry, observation).then(() => {
+          for (const [key, access] of accesses) {
+            if (access.observation === observation) {
+              accesses.delete(key);
+              access.abort.abort();
+            }
+          }
+
+          publish();
+        });
       }
     },
     refreshAfterReset(itemOrToken) {

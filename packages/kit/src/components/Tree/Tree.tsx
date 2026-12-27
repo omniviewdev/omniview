@@ -4,12 +4,14 @@ import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes
 import { fallbackOf, type VisualRef } from '../../shared/visualRef';
 import { isTyping, TYPING_MS, type Typed } from '../../shared/typeahead';
 import { countText } from '../Count/Count';
+import type { FacetVisual } from '../FacetLabel';
 import { Highlight, type Matcher } from '../Highlight';
 import { Icon } from '../Icon';
+import { PluginIcon } from '../PluginIcon';
 import { tip } from '../TooltipHost';
 import { menuTrigger, useMenu, type MenuItem } from '../Menu';
 import { ResourceGlyph } from '../ResourceGlyph';
-import type { StatusRole } from '../Status/roles';
+import type { StatusIndicator, StatusRole } from '../Status/roles';
 import { StatusGlyph, statusPaintClass } from '../Status/StatusGlyph';
 import { rangeOf, scrollFor, topRowOf } from './window';
 import styles from './Tree.module.css';
@@ -30,6 +32,10 @@ export type TreeNode = {
   readonly expanded?: boolean | undefined;
   /** The glyph of what the row stands for, as the window's visual store has it, with the registry glyph to draw until it has one. When any node in the tree has one, every row reserves the glyph slot, so labels of one level line up. */
   readonly visual?: VisualRef | undefined;
+  /** Whose the row is, where it is another's than the tree's: that owner's mark in the glyph's slot, in place of `visual`. Decoration: the label says what the row is. */
+  readonly mark?: Exclude<FacetVisual, StatusIndicator> | undefined;
+  /** What the row's name does not say of it (whose it is): its tip, and its description for assistive technology. */
+  readonly note?: string | undefined;
   /** `strong`: a top-level entry of a navigation, in semibold (the settings navigation's categories). */
   readonly emphasis?: 'strong' | undefined;
   /** Muted words after the label ("inherited from Default"), clipped on their own line before the label is. */
@@ -98,6 +104,8 @@ export type TreeProps<Node extends TreeNode = TreeNode> = {
   readonly virtual?: boolean | undefined;
   /** `fill` (default): as tall as its place, scrolling inside. `content`: as tall as its rows. */
   readonly height?: 'fill' | 'content' | undefined;
+  /** The rows stand one indent step in, as the children of a group do: under a header whose words start past a mark. Their levels, as a reader hears them, stay. */
+  readonly inset?: boolean | undefined;
   /** `pane` (default): edge to edge in a pane that owns its edges. `bordered`: a box of its own with an edge and a radius. */
   readonly surface?: 'pane' | 'bordered' | undefined;
   /** Receives the handle that moves the tree from outside. */
@@ -125,6 +133,7 @@ type RowProps = {
   readonly matcher: Matcher | undefined;
   readonly trailing: ((node: TreeNode) => ReactNode) | undefined;
   readonly menu: string;
+  readonly inset: boolean;
 };
 
 /** What a screen reader says of a row: its words, then each fact the row shows. The trailing slot is left out: it is the caller's and may be interactive. */
@@ -138,7 +147,7 @@ function nameOf(node: TreeNode): string {
  * One row. Every prop is a primitive or an object that only changes when the row's own data does, so the row draws again only when it
  * gains or loses the Tab stop or the selection, opens or closes, moves, or is given other data: an arrow key draws two rows.
  */
-const Row = memo(function Row({ node, index, level, expandable, expanded, setSize, position, selectable, selected, stop, glyphs, matcher, trailing, menu }: RowProps): ReactElement {
+const Row = memo(function Row({ node, index, level, expandable, expanded, setSize, position, selectable, selected, stop, glyphs, matcher, trailing, menu, inset }: RowProps): ReactElement {
   const end = trailing?.(node);
   return (
     <div
@@ -152,6 +161,8 @@ const Row = memo(function Row({ node, index, level, expandable, expanded, setSiz
       aria-selected={selectable ? selected : undefined}
       aria-disabled={node.disabled === true ? true : undefined}
       aria-label={nameOf(node)}
+      aria-description={node.note}
+      data-ov-tip={node.note}
       tabIndex={stop ? 0 : -1}
       data-ov-part="row"
       data-ov-id={node.id}
@@ -160,14 +171,15 @@ const Row = memo(function Row({ node, index, level, expandable, expanded, setSiz
       data-ov-selected={selected ? 'true' : undefined}
       data-ov-emphasis={node.emphasis}
       data-ov-tone={node.tone}
-      style={{ '--_depth': level - 1, '--_row': index }}
+      style={{ '--_depth': inset ? level : level - 1, '--_row': index }}
     >
       <span className={styles.disclosure} data-ov-part="disclosure" aria-hidden="true">
         {expandable ? <Icon name="chevron-right" size={12} /> : null}
       </span>
       {glyphs ? (
         <span className={styles.glyph} data-ov-part="glyph" aria-hidden="true">
-          {node.visual === undefined ? null : <ResourceGlyph visual={node.visual.visual} type={node.visual.type} fallback={fallbackOf(node.visual)} marked={node.visual.marked} size={16} />}
+          {node.mark !== undefined ? <PluginIcon src={node.mark.image} fallback={node.mark.icon} brand={node.mark.brand} tone={node.mark.tone ?? 'inherit'} size={16} />
+            : node.visual === undefined ? null : <ResourceGlyph visual={node.visual.visual} type={node.visual.type} fallback={fallbackOf(node.visual)} marked={node.visual.marked} size={16} />}
         </span>
       ) : null}
       <span className={styles.label} data-ov-part="label" data-ov-clip="">
@@ -199,7 +211,7 @@ const Row = memo(function Row({ node, index, level, expandable, expanded, setSiz
   );
 });
 
-const hasVisual = (nodes: readonly TreeNode[]): boolean => nodes.some((node) => node.visual !== undefined || (node.children !== undefined && hasVisual(node.children)));
+const hasVisual = (nodes: readonly TreeNode[]): boolean => nodes.some((node) => node.visual !== undefined || node.mark !== undefined || (node.children !== undefined && hasVisual(node.children)));
 
 /** The row an event came from, and whether the event was on the row itself rather than on something the caller put inside it. */
 function rowOf(event: { readonly target: EventTarget; readonly currentTarget: Element }): { readonly element: HTMLElement; readonly own: boolean } | undefined {
@@ -238,6 +250,7 @@ export function Tree<Node extends TreeNode = TreeNode>({
   virtual,
   height = 'fill',
   surface = 'pane',
+  inset = false,
   handle,
   ...rest
 }: TreeProps<Node>): ReactElement {
@@ -597,6 +610,7 @@ export function Tree<Node extends TreeNode = TreeNode>({
             setSize={row.setSize}
             position={row.position}
             selectable={selectable}
+            inset={inset}
             selected={row.id === selected}
             stop={row.id === stop}
             glyphs={glyphs}

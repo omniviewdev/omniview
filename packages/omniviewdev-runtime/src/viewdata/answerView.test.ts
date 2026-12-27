@@ -224,6 +224,17 @@ describe('a schema view', () => {
     void view.close();
   });
 
+  it('says of a denied reopen that it is not shared, where the host says so, and not that the person has no access', async () => {
+    const view = await openAnswerView(open, 'schema');
+    tell('one', '1', 'schema', { schema: answer('private'), state: ready });
+    await view.visible(false);
+    mocks.visible.mockRejectedValueOnce({ code: 'NOT_FOUND', title: '', message: 'Gone.' });
+    mocks.open.mockRejectedValueOnce({ type: 'resource', title: 'Not shared', status: 403, detail: 'Not shared.', code: 'GRANT_DENIED' });
+    await view.visible(true);
+    expect(view.getSnapshot().state).toMatchObject({ phase: 'denied', error: { code: 'GRANT_DENIED', reason: 'not_lent' } });
+    await view.close();
+  });
+
   it('withdraws the old schema when the host denies a reopen and never retries that denial automatically', async () => {
     const view = await openAnswerView(open, 'schema');
     tell('one', '1', 'schema', { schema: answer('private'), state: ready });

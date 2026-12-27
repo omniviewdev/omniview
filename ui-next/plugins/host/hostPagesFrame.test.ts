@@ -54,7 +54,7 @@ describe('the window\'s frame for a host page', () => {
   /** A window saved with one tab, the page of the host's own, on screen. */
   function saved() {
     const route = { plugin: HOST_PLUGIN, contribution: 'plugins', params: {} };
-    const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: 1, active: 'host-tab', tabs: [{ id: 'host-tab', route, key: 'host:plugins', pinned: false, preview: false }] }, rail: null, panel: { version: 1 } });
+    const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: 2, active: 'host-tab', tabs: [{ id: 'host-tab', route, key: 'host:plugins', pinned: false, preview: false }] }, rail: null, panel: { version: 1 } });
     return openSession({ read: async () => text, write: async () => undefined, keep: async () => undefined }, text);
   }
 
@@ -113,7 +113,7 @@ describe('the window\'s frame for a host page', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const plugins: PluginSource = { getSnapshot: () => entries, subscribe: () => () => undefined };
     const tabs = list.map((tab) => ({ id: tab.id, route: { plugin: HOST_PLUGIN, contribution: tab.contribution, params: {} }, key: `host:${tab.contribution}`, pinned: false, preview: false }));
-    const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: 1, active: list[0]?.id ?? null, tabs }, rail: null, panel: { version: 1 } });
+    const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: 2, active: list[0]?.id ?? null, tabs }, rail: null, panel: { version: 1 } });
     render(createElement(PluginHost, { plugins, inventory: 'ready', link: NO_ROUTE, onRetry: vi.fn(), onRetryInventory: vi.fn(), session: openSession({ read: async () => text, write: async () => undefined, keep: async () => undefined }, text) }));
   };
 

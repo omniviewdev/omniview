@@ -51,8 +51,8 @@ export function isManifestShape(value: unknown): boolean {
   return misfit(value, MANIFEST_SHAPE) === undefined;
 }
 
-// The shape of one point, offer or binding.
-function shapeOf(member: 'points' | 'offers' | 'bindings'): Shape {
+// The shape of one point, offer, binding or set of facts.
+function shapeOf(member: 'points' | 'offers' | 'bindings' | 'facts'): Shape {
   const manifest = MANIFEST_SHAPE as Extract<Shape, { kind: 'object' }>;
   return (manifest.members[member] as Extract<Shape, { kind: 'list' }>).of;
 }
@@ -76,7 +76,7 @@ function memberOf(message: string): string {
   const at = /^Extension manifest (.*?): expected /.exec(message)?.[1] ?? '';
   const condition = /^condition (\d+) of /.exec(at);
   if (condition) return `when[${Number(condition[1]) - 1}]`;
-  const indexed = /^(?:points|offers|bindings)\[\d+\]\.?(.*)$/.exec(at);
+  const indexed = /^(?:points|offers|bindings|facts)\[\d+\]\.?(.*)$/.exec(at);
   if (indexed) return indexed[1]!;
   const [, member, confirmation] = /^(?:(\w+) of )?(the confirmation of )?/.exec(at)!;
   if (confirmation) return member ? `action.confirm.${member}` : 'action.confirm';
@@ -155,8 +155,10 @@ export function readExtensionManifest(installedId: string, json: string): ReadEx
     delete value[member];
     tell(nameAt(member, position), 'a member that this version does not know');
   }
-  type Member = 'points' | 'offers' | 'bindings';
-  const lists = { points: value.points, offers: value.offers, bindings: value.bindings } as Record<Member, readonly unknown[]>;
+  type Member = 'points' | 'offers' | 'bindings' | 'facts';
+  // A manifest need not publish facts: where it has none, it gains no member.
+  const members: readonly Member[] = value.facts === undefined ? ['points', 'offers', 'bindings'] : ['points', 'offers', 'bindings', 'facts'];
+  const lists = { points: value.points, offers: value.offers, bindings: value.bindings, facts: value.facts } as Record<Member, readonly unknown[]>;
   const listed = (member: Member): readonly unknown[] => (Array.isArray(lists[member]) ? lists[member] : []);
   const offerOf = (binding: unknown): unknown => (isObject(binding) ? binding.offer : undefined);
   // One id twice refuses the manifest, whether this version reads both or not.
@@ -207,13 +209,13 @@ export function readExtensionManifest(installedId: string, json: string): ReadEx
   };
   // A binding of an offer that is left out goes with it.
   const trim = (): void => {
-    for (const member of ['points', 'offers', 'bindings'] as const) {
+    for (const member of members) {
       value[member] = (value[member] as readonly unknown[]).filter(item => !out.has(item) && !(member === 'bindings' && lost.has(offerOf(item))));
     }
   };
   // Keeps of each list what the decoder's own checks take.
   const read = (): void => {
-    const current = { points: value.points, offers: value.offers, bindings: value.bindings } as Record<Member, readonly unknown[]>;
+    const current = { points: value.points, offers: value.offers, bindings: value.bindings, facts: value.facts } as Record<Member, readonly unknown[]>;
     const unit: Unit = (member, at, check) => {
       const item = current[member][at];
       // A binding of an offer that is left out goes with it.

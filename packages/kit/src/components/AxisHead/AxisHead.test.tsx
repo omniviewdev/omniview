@@ -321,3 +321,50 @@ describe('the times of the axis', () => {
     expect(container.querySelector('[data-ov-part="readout"]')?.textContent).toBe('Nov 30, 01:00');
   });
 });
+
+describe('a mark on the axis keys', () => {
+  const at = (mark: number) => {
+    const picked = vi.fn();
+    function Lanes() {
+      const cursor = useAxisCursor([0, 100], 'UTC');
+      const spans = ['one', 'two', 'three'].map((label) => ({ from: 0, to: 50, label }));
+      const columns: Array<DataTableColumn<string>> = [
+        { id: 'time', header: 'Time', fit: 'flex', width: 220, head: <AxisHead cursor={cursor} label="Time" />, cell: (row) => <LaneCell label={row} domain={cursor.domain} spans={spans} marks={[{ at: mark, label: 'Failed', id: 'f' }]} onSelect={picked} onSelectMark={picked} /> },
+      ];
+      return <DataTable label="Items" rows={['a']} getRowKey={(row) => row} columns={columns} />;
+    }
+
+    render(<Lanes />);
+    const slider = screen.getByRole('slider', { name: 'Time' });
+    act(() => {
+      slider.focus();
+    });
+    fireEvent.keyDown(slider, { key: 'ArrowDown' });
+    fireEvent.keyDown(slider, { key: 'Home' });
+    const said = slider.getAttribute('aria-valuetext')!;
+    fireEvent.keyDown(slider, { key: 'Enter' });
+    return { said, picked };
+  };
+
+  it('says first what Enter takes: the mark, also one a few px from the cursor', () => {
+    // 2.5 of 100 on the 200 px an unmeasured lane has: 5 px.
+    const { said, picked } = at(2.5);
+    expect(said).toMatch(/, a: Failed; one; two and 1 more$/);
+    expect(picked).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'f' }));
+  });
+
+  it('takes what a click there takes, and reaches further only where that finds nothing', () => {
+    // On 2,000 px half a step of the keys is 10 px. A mark 8 px from the cursor is beyond a click's reach, and a click there takes the span.
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, right: 2000, top: 0, bottom: 20, width: 2000, height: 20 } as DOMRect);
+    const { said, picked } = at(0.4);
+    vi.restoreAllMocks();
+    expect(said).toMatch(/, a: one; two; three$/);
+    expect(picked).toHaveBeenLastCalledWith(expect.objectContaining({ label: 'one' }));
+  });
+
+  it('says first the span, where Enter takes the span', () => {
+    const { said, picked } = at(20);
+    expect(said).toMatch(/, a: one; two; three$/);
+    expect(picked).toHaveBeenLastCalledWith(expect.objectContaining({ label: 'one' }));
+  });
+});

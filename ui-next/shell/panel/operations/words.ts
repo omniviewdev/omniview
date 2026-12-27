@@ -41,6 +41,8 @@ export const CANCELING = 'Stopping…';
 export const ASKING_STOP = 'Waiting for your answer';
 /** Why Stop cannot be pressed now, if it cannot. */
 export const stopHeld = (cancel: Operation['cancel']): string | undefined => (cancel === 'asking' ? ASKING_STOP : cancel === 'requested' ? CANCELING : undefined);
+/** The person asked to stop it, and its plugin is not known to have heard of it. */
+export const STOP_ASKED_FACE: StateFace = { role: 'progress', queued: true, word: 'Stop asked' };
 export const CANCELING_FACE: StateFace = { role: 'progress', queued: false, word: CANCELING };
 
 export const ASKS_FACE: StateFace = { role: 'attention', word: 'Needs an answer' };
@@ -64,3 +66,7 @@ export const onlyWatches = ({ leavesWork, batch }: Operation): boolean =>
 export const stopLabel = (row: Operation): string => (onlyWatches(row) ? 'Stop watching' : 'Stop');
 /** The words of the button: `…` is of a stop that asks first. */
 export const stopCommand = (row: Operation): string => (onlyWatches(row) ? stopLabel(row) : STOP);
+
+/** What a run that a fix made says of where it came from: the chip of its row, and the button of the run that opens the finding. */
+export const ORIGIN_CHIPS = { fix: 'Fix', rollback: 'Rollback' } as const;
+export const ORIGIN_WORDS = { fix: 'Fix for a finding', rollback: 'Rollback for a finding' } as const;

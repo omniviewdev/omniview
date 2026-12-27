@@ -12,17 +12,18 @@ import type { PluginEntry } from './pluginStore';
 
 /**
  * The plugins the window could not keep running: the entries that are failed and whose failure `failureWords` says is a fault. A plugin that is `reloaded` is starting again, and one that is loading or ready has no
- * fault, so none of them is listed. The row is about the plugin and goes to its own page (the one that says what happened and offers the Retry).
+ * fault, so none of them begins a row. A row of `before` stays as it was while its plugin is being started again: nothing has healed until it runs, and a start that fails goes on in the same row. The row is about the plugin and goes to its own page (the one that says what happened and offers the Retry).
  */
-export function pluginConditions(entries: readonly PluginEntry[]): readonly Condition[] {
+export function pluginConditions(entries: readonly PluginEntry[], before: readonly Condition[] = []): readonly Condition[] {
   const conditions: Condition[] = [];
   for (const entry of entries) {
-    if (entry.phase !== 'failed') {
-      continue;
-    }
+    const words = entry.phase === 'failed' ? failureWords(entry.failure) : undefined;
+    if (entry.phase !== 'failed' || words?.faulted !== true) {
+      const held = entry.phase === 'ready' ? undefined : before.find((row) => row.key === `plugin:${entry.id}`);
+      if (held !== undefined) {
+        conditions.push(held);
+      }
 
-    const words = failureWords(entry.failure);
-    if (!words.faulted) {
       continue;
     }
 

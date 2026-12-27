@@ -1,10 +1,15 @@
-import { useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
+import type { TabsItem } from '@omniviewdev/kit';
+import { useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { Description, TabsStore } from '../../shell';
-import type { ExtensionViewRoute, TabRoute } from '../../shell/core/tabs';
+import type { ExtensionViewRoute, TabRoute, ViewWords } from '../../shell/core/tabs';
 import type { ContributionV1, ShellTreeNode, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import type { ConnectionsState } from './connections/store';
+import { LIMITS } from '../../shell/core/tabs/types';
+import { line } from '../../shell/core/notices/text';
+import type { ConnectionsState, ConnectionsStore } from './connections/store';
 import { connectionOf, readsNoConnection } from './contributions';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionPlacement } from './extensionAuthority';
+import { pluginOf } from './extensionDeclarations';
+import { contributorSignature, ownMark } from './notices';
 import type { PluginEntry } from './pluginStore';
 
 type Ready = Extract<PluginEntry, { phase: 'ready' }>;
@@ -66,6 +71,28 @@ export function sidebarScope(entry: Ready, route: TabRoute, known: ConnectionsSt
   return verified;
 }
 
+/**
+ * How often each connection of a window stopped being one that a view is read in (`sidebarScope`): what a view that rested compares when it is seen, as the view of a tab behind another hears nothing meanwhile. It follows the store from the call on.
+ */
+export function countLosses(store: ConnectionsStore): (plugin: string, key: string) => number {
+  const lost = new Map<string, number>();
+  let verified = new Set<string>();
+  const look = () => {
+    const now = new Set(store.getSnapshot().connections.filter(row => row.state === 'connected' && row.busy === undefined).map(row => JSON.stringify([row.plugin, row.key])));
+    for (const connection of verified) {
+      if (!now.has(connection)) {
+        lost.set(connection, (lost.get(connection) ?? 0) + 1);
+      }
+    }
+
+    verified = now;
+  };
+
+  store.subscribe(look);
+  look();
+  return (plugin, key) => lost.get(JSON.stringify([plugin, key])) ?? 0;
+}
+
 /** Whether the window has yet to hear of the connection a view is in: its list is on its way, or the connection is being started or asked. */
 export function connectionComing(route: ExtensionViewRoute, known: ConnectionsState | undefined): boolean {
   if (route.connection === undefined || known === undefined || known.failed) {
@@ -76,10 +103,42 @@ export function connectionComing(route: ExtensionViewRoute, known: ConnectionsSt
   return row ? row.state === 'connecting' || (row.state === 'connected' && row.busy !== undefined) : !known.loaded;
 }
 
-export type SidebarLeaf = { readonly node: ShellTreeNode; readonly binding: ExtensionBinding };
-export type SidebarGroup = { readonly node: ShellTreeNode; readonly leaves: readonly SidebarLeaf[] };
+/** `alone`: its plugin's manifest declares this one page at the point. `by`: what its plugin is called and marked with, held with the row so that a plugin that is updated, which is away for a while, keeps both. */
+export type SidebarLeaf = { readonly node: ShellTreeNode; readonly binding: ExtensionBinding; readonly alone: boolean; readonly by: { readonly name: string; readonly mark: NonNullable<TabsItem['mark']> } };
+export type SidebarGroup = {
+  readonly node: ShellTreeNode;
+  readonly leaves: readonly SidebarLeaf[];
+};
+/** The entries of one other plugin, which stand as a tree of its own under the sidebar's main one. */
+export type PluginTree = {
+  /** The pane's id: the window keeps the pane's size, its place and whether it is closed by it. */
+  readonly id: string;
+  readonly name: string;
+  /** Its id, where another plugin goes by the same name. */
+  readonly note?: string | undefined;
+  readonly mark: NonNullable<TabsItem['mark']>;
+  /** The plugin has declared one page here: it is one entry and no tree. */
+  readonly single: boolean;
+  readonly leaves: readonly SidebarLeaf[];
+};
+/** What the sidebar lists of its point: the owner's own entries, in a group under its own nodes, and a tree for each other plugin. `above` stand before the owner's other trees, by name; `below`, which came after the sidebar was first drawn, after them. */
+export type SidebarTrees = {
+  readonly own: SidebarGroup | undefined;
+  readonly above: readonly PluginTree[];
+  readonly below: readonly PluginTree[];
+  /** Whether another plugin declares a page here: the sidebar is then a stack of trees from the start, so that none is drawn anew when a tree comes. */
+  readonly stacked: boolean;
+};
+
+export const PLUGIN_TREE_PREFIX = '~plugin/';
+export const isPluginTree = (pane: string) => pane.startsWith(PLUGIN_TREE_PREFIX);
 export type SidebarMount = {
+  /** The rows there are to open. */
   readonly group: SidebarGroup | undefined;
+  /** The rows the sidebar lists: those, and in their places the rows of a plugin that is on its way. */
+  readonly listed: SidebarGroup | undefined;
+  /** `listed` as the sidebar draws it. */
+  readonly trees: SidebarTrees;
   readonly scope: string | null | undefined;
   readonly placement: ExtensionPlacement | undefined;
   /** The owner has a hook for the facts of its point that has not answered yet: an entry with a condition is neither listed nor refused until it does. */
@@ -137,22 +196,101 @@ export function sidebarGroup(authority: ExtensionAuthority | null, entry: Ready,
     return undefined;
   }
 
+  // Two entries of one plugin with one label are told apart: each plugin's entries stand in a tree of their own.
+  const labelled = (binding: ExtensionBinding) => `${pluginOf(binding.offer)}\n${binding.declaration.label}`;
   const labels = new Set<string>();
   const duplicates = new Set<string>();
-  for (const { declaration: { label } } of rows) {
-    if (labels.has(label)) {
-      duplicates.add(label);
+  for (const binding of rows) {
+    if (labels.has(labelled(binding))) {
+      duplicates.add(labelled(binding));
     }
 
-    labels.add(label);
+    labels.add(labelled(binding));
   }
 
-  const leaves = rows.map((binding): SidebarLeaf => ({ binding, node: {
-    id: `${groupId}/${binding.offer}`, icon: 'box',
-    label: duplicates.has(binding.declaration.label) ? `${binding.declaration.label} (${binding.offer})` : binding.declaration.label,
-  } }));
+  const leaves = rows.map((binding): SidebarLeaf => {
+    const plugin = pluginOf(binding.offer);
+    return { binding, alone: authority.declaredAt(point, plugin) === 1, by: { name: contributorSignature([], authority, plugin), mark: ownMark(authority, plugin, 'box') ?? { icon: 'box' } },
+      node: { id: `${groupId}/${binding.offer}`, icon: 'box', label: duplicates.has(labelled(binding)) ? `${binding.declaration.label} (${binding.offer})` : binding.declaration.label } };
+  });
   return { leaves, node: { id: groupId, label: info.declaration.label, icon: 'layers', children: leaves.map(leaf => leaf.node) } };
 }
+
+const NO_TREES: readonly PluginTree[] = [];
+
+/** Whether a plugin that has entries at the owner's sidebar point is called what the owner or another of them is called, so that its ID has to tell them apart. `held`: rows that are drawn while their plugin is away. */
+function isAlike(authority: ExtensionAuthority, entry: Ready, plugin: string, held: readonly SidebarLeaf[] = []): boolean {
+  const point = pointOf(entry);
+  const names = new Map(held.map(leaf => [pluginOf(leaf.binding.offer), leaf.by.name.toLowerCase()]));
+  for (const { offer } of point === undefined ? [] : authority.point(point)) {
+    const other = pluginOf(offer);
+    if (!names.has(other)) {
+      names.set(other, contributorSignature([], authority, other).toLowerCase());
+    }
+  }
+
+  const name = names.get(plugin) ?? contributorSignature([], authority, plugin).toLowerCase();
+  return name === entry.contribution.plugin.name.toLowerCase() || [...names].some(([other, its]) => other !== plugin && other !== entry.id && its === name);
+}
+
+/** What `group` lists, parted by whose it is. `late` says which plugins came after the sidebar was drawn. */
+export function sidebarTrees(authority: ExtensionAuthority | null, entry: Ready | undefined, group: SidebarGroup | undefined, late: ReadonlySet<string>): SidebarTrees {
+  const point = entry && pointOf(entry);
+  // A held entry counts: a plugin that is updated is away from the point while its rows stand.
+  const another = ({ offer }: { readonly offer: string }) => pluginOf(offer) !== entry?.id;
+  const stacked = (authority && point ? authority.point(point).some(another) : false) || (group?.leaves.some(leaf => another(leaf.binding)) ?? false);
+  if (!authority || !entry || !group) {
+    return { own: undefined, above: NO_TREES, below: NO_TREES, stacked };
+  }
+
+  const own = group.leaves.filter(leaf => pluginOf(leaf.binding.offer) === entry.id);
+  const others = new Map<string, SidebarLeaf[]>();
+  for (const leaf of group.leaves) {
+    const plugin = pluginOf(leaf.binding.offer);
+    if (plugin !== entry.id) {
+      const leaves = others.get(plugin) ?? [];
+      others.set(plugin, leaves);
+      leaves.push(leaf);
+    }
+  }
+
+  // The inventory's name, as the contributor's tabs and cards say it: nothing of one plugin signs itself as another.
+  const named = [...others].map(([plugin, leaves]) => ({ plugin, leaves, name: leaves[0].by.name }))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.plugin.localeCompare(b.plugin));
+  const trees = named.map(({ plugin, leaves, name }) => ({
+    plugin,
+    tree: {
+      id: `${PLUGIN_TREE_PREFIX}${plugin}`, name, leaves,
+      ...(isAlike(authority, entry, plugin, group.leaves) ? { note: plugin } : {}),
+      mark: leaves[0].by.mark,
+      single: leaves[0].alone,
+    },
+  }));
+  return {
+    own: own.length === 0 ? undefined : { leaves: own, node: { ...group.node, children: own.map(leaf => leaf.node) } },
+    above: trees.filter(({ plugin }) => !late.has(plugin)).map(({ tree }) => tree),
+    below: trees.filter(({ plugin }) => late.has(plugin)).map(({ tree }) => tree),
+    stacked,
+  };
+}
+
+/** The group as the sidebar lists it: the one there is, and in their places the rows of a plugin that is on its way (`staying`, their ids a line each), as they were listed. */
+function standingGroup(group: SidebarGroup | undefined, drawn: SidebarGroup | undefined, staying: string): SidebarGroup | undefined {
+  const ids = staying === '' ? [] : staying.split('\n');
+  const kept = drawn?.leaves.flatMap((leaf, at) => (ids.includes(leaf.node.id) && !group?.leaves.some(one => one.node.id === leaf.node.id) ? [[leaf, at] as const] : [])) ?? [];
+  if (!drawn || kept.length === 0) {
+    return group;
+  }
+
+  const leaves = [...group?.leaves ?? []];
+  for (const [leaf, at] of kept) {
+    leaves.splice(at, 0, leaf);
+  }
+
+  return { leaves, node: { ...(group ?? drawn).node, children: leaves.map(leaf => leaf.node) } };
+}
+
+const rowsOf = (group: SidebarGroup | undefined) => group?.leaves.map(leaf => `${leaf.node.id}\t${leaf.node.label}\t${String(leaf.alone)}\t${leaf.by.name}\t${leaf.by.mark.image ?? ''}\t${leaf.by.mark.brand ?? ''}`).join('\n') ?? '';
 
 export function leafRoute(entry: Ready, leaf: SidebarLeaf, scope: string | null): ExtensionViewRoute {
   return { kind: 'extension-view', plugin: entry.id, point: entry.contribution.sidebar.outlet!, offer: leaf.binding.offer,
@@ -171,14 +309,39 @@ export function viewLeaf(authority: ExtensionAuthority | null, entry: PluginEntr
   return group?.leaves.find(leaf => leaf.binding.offer === route.offer);
 }
 
-export function viewFace(authority: ExtensionAuthority | null, entry: PluginEntry | undefined, route: ExtensionViewRoute, known: ConnectionsState | undefined, dynamic: Nodes): Description {
+/** `said`: what the view said its tab shows (`useViewTitle`). An object stands with its kind; words of a place stand before whose view it is. */
+export function viewFace(authority: ExtensionAuthority | null, entry: PluginEntry | undefined, route: ExtensionViewRoute, known: ConnectionsState | undefined, dynamic: Nodes, said?: ViewWords): Description {
   const ownerName = entry?.phase === 'ready' ? entry.contribution.plugin.name : entry?.name ?? route.plugin;
   // A view of a connection that the window lists, or has yet to hear of, is called by its entry's name: what keeps it from showing is said in its place.
   const listed = known?.connections.some(row => row.plugin === route.plugin && row.key === route.connection) === true;
   const leaf = entry?.phase === 'ready' && (listed || connectionComing(route, known) || sidebarScope(entry, route, known) !== undefined) ? viewLeaf(authority, entry, route, dynamic) : undefined;
   const connectionName = known?.connections.find(row => row.plugin === route.plugin && row.key === route.connection)?.name;
-  const title = leaf?.node.label ?? 'View unavailable';
-  return { title, icon: 'box', pluginName: ownerName, path: [ownerName, ...(connectionName ? [connectionName] : []), title],
+  // The tab of another plugin's view says what it shows and whose it is, and carries that plugin's mark, as its tree does.
+  const contributor = leaf && pluginOf(route.offer);
+  const theirs = authority && contributor !== undefined && contributor !== route.plugin ? authority : undefined;
+  const whose = theirs && `${contributorSignature([], theirs, contributor!)}${isAlike(theirs, entry as Ready, contributor!) ? ` (${contributor!})` : ''}`;
+  const label = leaf?.node.label ?? 'View unavailable';
+  // The path says the place, whatever the view says of what it shows there.
+  const place = whose === undefined || label === whose ? [label] : [whose, label];
+  let title = place.length === 1 ? label : `${label} · ${whose}`;
+  // Made one clean line here, where words said now and words read back from a saved session both become a title.
+  const name = line(said?.name, LIMITS.viewTitle);
+  if (leaf && name !== '') {
+    const by = whose ?? ownerName;
+    const kind = line(said?.kind, LIMITS.viewTitle);
+    if (kind === '') {
+      title = name === by ? by : `${name} · ${by}`;
+    } else {
+      // Nothing says that an object of this name is there: a name that reads as a sentence says whose view says it.
+      title = /\s/.test(name) ? `${name} · ${kind} · ${by}` : `${name} · ${kind}`;
+    }
+  }
+
+  const mark = theirs?.sourceMark(contributor!);
+  // While the view's plugin or its owner is updated or started again there is no entry to say: what is said here is a stand-in, and a tab that has a face keeps it.
+  const away = leaf === undefined && (authority?.standing(pluginOf(route.offer)) === 'starting' || authority?.standing(route.plugin) === 'starting');
+  return { title, icon: 'box', ...(away ? { provisional: true } : {}), ...(mark === undefined ? {} : { mark: { image: mark.image, brand: mark.brand } }), ...(theirs === undefined ? {} : { note: `From ${contributorSignature([], theirs, contributor!)}` }),
+    pluginName: ownerName, path: [ownerName, ...(connectionName ? [connectionName] : []), ...place],
     scope: route.connection === undefined ? undefined : { id: route.connection, label: connectionName ?? '' }, facets: connectionName ? [connectionName] : [] };
 }
 
@@ -273,9 +436,36 @@ export function useSidebarMount(authority: ExtensionAuthority | null, entry: Plu
   const observation = useMemo(() => observeSidebar(authority, owner, scope), [authority, owner, scope]);
   useLayoutEffect(() => observation.attach(visit), [observation, visit]);
   const { bindings, placement, pending } = useSyncExternalStore(observation.subscribe, observation.snapshot);
-  const group = useMemo(() => owner && bindings.length ? sidebarGroup(authority, owner, dynamic, bindings) : undefined, [authority, owner, bindings, dynamic]);
+  const eligible = useMemo(() => owner && bindings.length ? sidebarGroup(authority, owner, dynamic, bindings) : undefined, [authority, owner, bindings, dynamic]);
+  // A plugin that is updated or started again keeps its rows where they were until its new build lists them: the list is not drawn without them and then with them.
+  const [drawn, setDrawn] = useState<{ readonly of: unknown; readonly group: SidebarGroup | undefined }>();
+  const before = drawn?.of === observation ? drawn.group : undefined;
+  const subscribe = useCallback((notify: () => void) => authority?.subscribeCatalogue(notify) ?? (() => undefined), [authority]);
+  const staying = useSyncExternalStore(subscribe, () => before?.leaves.filter(leaf => authority?.standing(pluginOf(leaf.binding.offer)) === 'starting').map(leaf => leaf.node.id).join('\n') ?? '');
+  const group = standingGroup(eligible, before, staying);
+  if (drawn?.of !== observation || rowsOf(group) !== rowsOf(before)) {
+    setDrawn({ of: observation, group });
+  }
+
+  // The plugins that had entries when this sidebar was first answered stand in their places; one that comes later stands at the very end, so that nothing moves under the pointer. Drawn anew, it takes its place.
+  const [first, setFirst] = useState<{ readonly of: unknown; readonly plugins: ReadonlySet<string> }>();
+  const initial = first?.of === observation ? first.plugins : undefined;
+  if (initial === undefined && placement !== undefined && !pending) {
+    setFirst({ of: observation, plugins: new Set(group?.leaves.map(leaf => pluginOf(leaf.binding.offer))) });
+  }
+
+  const late = new Set(initial === undefined ? [] : group?.leaves.map(leaf => pluginOf(leaf.binding.offer)).filter(plugin => !initial.has(plugin)));
+  const parted = sidebarTrees(authority, owner, group, late);
+  // A stack stays a stack for as long as this sidebar is drawn: the main tree is never drawn anew because the last of others went.
+  const [wasStacked, setWasStacked] = useState<unknown>();
+  if (parted.stacked && wasStacked !== observation && observation !== INACTIVE_SIDEBAR) {
+    setWasStacked(observation);
+  }
+
+  const trees = wasStacked === observation && !parted.stacked ? { ...parted, stacked: true } : parted;
+
   // Metadata may survive a visit change; dispatch still needs the lease for this exact visit.
-  return { group, scope, placement, pending, provide: observation.provide, clear: observation.clear };
+  return { group: eligible, listed: group, trees, scope, placement, pending, provide: observation.provide, clear: observation.clear };
 }
 
 /** The strip shows faces for background tabs, but subscribes only to the points it actually names. Never create a background placement. */
@@ -336,7 +526,8 @@ export function watchViewFaces(tabs: TabsStore, authority: ExtensionAuthority, s
     }
   };
 
-  const unsubscribe = sources.map(source => source?.subscribe(refresh));
+  // An update that ends with the plugin gone changes no point's rows: where the plugins stand is watched too, so that a face that was kept through it is said anew.
+  const unsubscribe = [...sources.map(source => source?.subscribe(refresh)), authority.subscribeCatalogue(refresh)];
   refresh();
   return () => {
     stop();

@@ -1,5 +1,5 @@
 import type { HostSourceViewRequest } from '../resource/v2/host';
-import { BINDING_VERSION, type Binding, type BindingProjection, type ObjectBinding } from './binding';
+import { BINDING_VERSION, type Binding, type BindingProjection, type ObjectBinding, type ProblemsBinding } from './binding';
 import type { OpenRequest } from './client';
 import type { ViewOpen } from './store';
 
@@ -31,7 +31,7 @@ const MOST_MEMBERS = 65_536;
 const MOST_DEPTH = 128;
 
 /**
- * What a caller wrote, taken once as data alone: of an object its own enumerable data members, in a record with no prototype, and of a list the elements that are such members; no function. No getter is run, no member of a prototype is read, and
+ * What a caller wrote, taken once as data alone: of an object its own enumerable data members, in a record with no prototype (one that is a function is `undefined`), and of a list the elements that are such members; no function. No getter is run, no member of a prototype is read, and
  * nothing of the caller's is left to answer for the copy when it is hashed or serialised (a `toJSON`), so that what is decided, hashed and sent is the one same value.
  */
 export function dataOf(value: unknown): unknown {
@@ -49,7 +49,12 @@ export function dataOf(value: unknown): unknown {
       // Of a list, its elements alone: any other member of one is nothing it lists.
       if (list !== undefined && String(Number(name) >>> 0) !== name) continue;
       const member = Object.getOwnPropertyDescriptor(held, name);
-      if (member === undefined || !('value' in member) || typeof member.value === 'function') continue;
+      if (member === undefined || !('value' in member)) continue;
+      if (typeof member.value === 'function') {
+        // Written, and no data: the name stays, so that what reads the copy does not take the member for one that nobody wrote.
+        if (list === undefined) record[name] = undefined;
+        continue;
+      }
       const taken = take(member.value, depth + 1);
       if (list === undefined) record[name] = taken;
       else list.push(taken);
@@ -68,11 +73,14 @@ export function dataOf(value: unknown): unknown {
 const isText = (value: unknown): value is string => typeof value === 'string';
 const isTextOrAbsent = (value: unknown): boolean => value === undefined || isText(value);
 
+/** A binding that is opened for a connection, in the views that connections share: every binding but the problems one, which is of none. */
+export type ConnectionBinding = Exclude<Binding, ProblemsBinding>;
+
 /**
  * Whether a binding holds what its open and the readiness of its connection read of it (`bindingOpenOf`). A value that a plugin's code wrote may lack any of it, or hold another kind of thing there; what else a binding holds is the host's to
  * refuse.
  */
-export function isComplete(binding: Binding): boolean {
+export function isComplete(binding: ConnectionBinding): boolean {
   if (!isText(binding.plugin) || binding.plugin === '') return false;
   switch (binding.source) {
     case 'resources':
@@ -95,7 +103,7 @@ export function isComplete(binding: Binding): boolean {
  * What the store is asked to open for a binding. A reader of a binding holds no resolved target, so it gives the host no label for its records and no provider and authority to check the host's resolution against:
  * the host resolves the target itself, and answers the one it resolved (`ViewDataOpened.target`). The version of the format is written last, so that a value that came from elsewhere cannot name another.
  */
-export function bindingOpenOf(binding: Binding, projection?: BindingProjection, contributor?: string): ViewOpen {
+export function bindingOpenOf(binding: ConnectionBinding, projection?: BindingProjection, contributor?: string): ViewOpen {
   const text = JSON.stringify({ ...binding, binding: BINDING_VERSION });
   const request: OpenRequest = { binding: text, ...(projection === undefined ? {} : { projection: JSON.stringify(projection) }), ...(contributor === undefined ? {} : { contributor }) };
   switch (binding.source) {

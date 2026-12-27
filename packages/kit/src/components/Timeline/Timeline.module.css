@@ -419,6 +419,62 @@
     inline-size: calc(var(--_size, 0) * 1% - 5px);
   }
 
+  /* Words in a span: it is as high as a line and pale. What does not fit is cut, never written over the next span. */
+  .span[data-ov-text] {
+    inset-block-start: calc(50% - 8px);
+    block-size: 16px;
+    border: 0;
+    background-color: transparent;
+    background-image: none;
+  }
+
+  .span[data-ov-text]::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--_fill);
+    opacity: 0.35;
+  }
+
+  .span[data-ov-text][data-ov-shape='hatch']::before {
+    background-color: transparent;
+    background-image: repeating-linear-gradient(135deg, var(--_fill) 0 2px, transparent 2px 5px);
+  }
+
+  /* Words that do not fit are left out whole: a number that is cut is another number. They wrap under a line of no width, and the second line is clipped. */
+  .words {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    box-sizing: border-box;
+    inline-size: fit-content;
+    max-inline-size: min(100%, calc(var(--_room, 200) * 1% - 8px));
+    block-size: 16px;
+    padding-inline: var(--ov-spacing-4);
+    overflow: hidden;
+    border-radius: var(--ov-radius-mark);
+    color: var(--ov-fg);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--ov-lh-16);
+    white-space: nowrap;
+  }
+
+  .words::before {
+    content: '';
+    flex: none;
+    inline-size: 0;
+    block-size: 16px;
+  }
+
+  /* Stripes would run through the words. The ground is theirs, so that it goes with words that do not fit. */
+  .span[data-ov-shape='hatch'] .plate {
+    margin-inline: calc(-1 * var(--ov-spacing-4));
+    padding-inline: var(--ov-spacing-4);
+    background-color: var(--ov-surface-content-cover);
+  }
+
   /* The rest of a span that is still going on: the bar fades out toward the end of the axis. */
   .tail {
     background-color: transparent;
@@ -540,6 +596,13 @@
     transform: rotate(45deg);
   }
 
+  /* A glyph on a bar stands on a plate: its ink and the bar's colour can be one. */
+  .mark[data-ov-plate] > svg {
+    border-radius: 50%;
+    background-color: var(--ov-surface-content-cover);
+    box-shadow: 0 0 0 1px var(--ov-surface-content-cover);
+  }
+
   .mark[data-ov-tone='success'] {
     --_tone: var(--ov-success-fg);
   }
@@ -626,7 +689,8 @@
     display: flex;
     justify-content: center;
     inline-size: 2px;
-    background-color: var(--_tone);
+    /* Painted from under the ticks' line: a moment at the start of the axis would else run through its "0". */
+    background: linear-gradient(to bottom, transparent calc(var(--ov-row-height) - var(--ov-spacing-8)), var(--_tone) 0);
     color: var(--_tone);
     pointer-events: auto;
   }

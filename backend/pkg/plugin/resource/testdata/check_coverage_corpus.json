@@ -32,5 +32,12 @@
       {"type": "widgets", "check": "p/stopped", "quarantined": true},
       {"type": "widgets", "check": "p/unknown", "unknown": {"forbidden": 1}}
     ]}
-  }
+  },
+  {
+    "name": "a check of another plugin that did not run lowers no verdict",
+    "type": "widgets",
+    "unjudged": 0,
+    "coverage": {"reads": ["widgets", "widgets"], "notRun": [{"type": "widgets", "check": "p/reads-1"}], "rows": [{"type": "widgets", "check": "p/reads-0", "cleared": 1}]}
+  },
+  {"name": "only checks of another plugin that the type is not shared with", "type": "widgets", "coverage": {"reads": ["widgets"], "types": [{"type": "widgets", "reason": "not-lent"}], "notRun": [{"type": "widgets", "check": "p/reads-0"}]}, "gap": "not-lent"}
 ]

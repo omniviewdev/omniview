@@ -2,10 +2,11 @@ import { PluginContext, type PluginContextType } from '@omniviewdev/runtime';
 import type * as RuntimeApi from '@omniviewdev/runtime/api';
 import * as shared from '@omniviewdev/runtime/ui/v2';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { type ReactElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActivityActionsContext, NotificationCountContext } from '../../../packages/omniviewdev-runtime/src/activity/context';
+import { heldDrafts, reportDrafts, watchLostDrafts } from '../../shell/core/drafts';
 import type { LentPage } from '../../../packages/omniviewdev-runtime/src/viewdata/lentReader';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
@@ -323,7 +324,7 @@ describe('the runtime entry a contributor’s view imports', () => {
     const h = await host();
     render(h.frame());
     expect(await screen.findByText('View unavailable', { selector: 'strong' })).toBeVisible();
-    expect(recordOf(h.authority, `${point}|peer/panel`)?.failure?.sentence).toBe('peer › Panel failed in workspace › Tools: Its views module is not valid.');
+    expect(recordOf(h.authority, `${point}|peer/panel`)?.failure?.sentence).toBe('peer › Panel failed in workspace: Its views module is not valid.');
     expect(seen).toEqual([]);
   });
 
@@ -341,7 +342,7 @@ describe('the runtime entry a contributor’s view imports', () => {
     wire.read.mockReturnValue(cancellable(draw('rt.useConnections({}); return jsx("p", { children: "read" });')));
     const h = await host(peerSource({ backend: false }));
     render(h.frame(withProviders(new QueryClient())));
-    const sentence = 'peer › Panel failed in workspace › Tools: It has no backend, so it has no data to read.';
+    const sentence = 'peer › Panel failed in workspace: It has no backend, so it has no data to read.';
     expect(await screen.findByText(sentence)).toBeVisible();
     expect(recordOf(h.authority, `${point}|peer/panel`)?.failure?.sentence).toBe(sentence);
     expect(wire.calls).toEqual([]);
@@ -448,5 +449,91 @@ describe('what a contributed view reads of the plugin whose page it is on', () =
     expect(request.contributor).toBe(PEER);
     expect(JSON.parse(request.binding)).toMatchObject({ source: 'object', plugin: OWNER, subject: { route: { connection: 'tarn' }, reference } });
     expect(wire.calls.filter(call => call.method === 'CheckConnection').map(call => call.args[0])).toEqual([OWNER]);
+  });
+});
+
+describe('a contributed view that holds typed text', () => {
+  const FORM = views(['react', 'react/jsx-runtime', RUNTIME], ['React', 'runtime_jsx', 'rt'], `
+    var jsx = runtime_jsx.jsx, jsxs = runtime_jsx.jsxs;
+    var name = React.useState(''), broken = React.useState(false);
+    rt.useUnsaved('Rename widget', name[0] !== '');
+    if (broken[0]) { throw new Error('The form broke.'); }
+    return jsxs('form', { children: [
+      jsx('input', { 'aria-label': 'Name', value: name[0], onChange: function (event) { name[1](event.target.value); } }),
+      jsx('button', { type: 'button', onClick: function () { name[1](''); }, children: 'Send' }),
+      jsx('button', { type: 'button', onClick: function () { broken[1](true); }, children: 'Break' })
+    ] });`);
+  const held = [{ id: expect.any(String), title: 'Rename widget', plugin: PEER }];
+  const type = (text: string) => {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: text } });
+  };
+
+  async function open(extra: Partial<ExtensionSource> = {}) {
+    wire.read.mockReturnValue(cancellable(FORM));
+    const h = await host(peerSource(extra));
+    const shown = render(h.frame());
+    await screen.findByRole('textbox', { name: 'Name' });
+    return { ...h, shown };
+  }
+
+  it('tells the host of it under the contributor\'s plugin and the form\'s title, and takes it back when it is sent or closed', async () => {
+    const told = vi.fn<(drafts: readonly unknown[]) => Promise<void>>(async () => undefined);
+    const report = reportDrafts(told);
+    const h = await open();
+    expect(heldDrafts()).toEqual([]);
+
+    type('north');
+    await report.told();
+    expect(told.mock.lastCall?.[0]).toEqual(held);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await report.told();
+    expect(told.mock.lastCall?.[0]).toEqual([]);
+
+    type('north');
+    h.shown.unmount();
+    await report.told();
+    expect(told.mock.lastCall?.[0]).toEqual([]);
+    report.stop();
+  });
+
+  it('holds nothing of a view that threw', async () => {
+    await open();
+    type('north');
+    expect(heldDrafts()).toEqual(held);
+    fireEvent.click(screen.getByRole('button', { name: 'Break' }));
+    expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();
+    expect(heldDrafts()).toEqual([]);
+  });
+
+  it.each([['is linked for development', true], ['is installed', false]] as const)('drops it when the load ends, and says so where the contributor %s', async (_which, dev) => {
+    const lost = vi.fn<(plugin: string) => void>();
+    const stop = watchLostDrafts(lost);
+    const h = await open({ dev });
+    type('north');
+
+    await act(async () => h.authority.replaceSources([ownerSource, peerSource({ dev }, 'peer-2')]));
+
+    await waitFor(() => {
+      expect(heldDrafts()).toEqual([]);
+    });
+    await Promise.resolve();
+    stop();
+    expect(lost.mock.calls).toEqual(dev ? [[PEER, undefined]] : []);
+  });
+
+  // A contributor with no pages is in no list of the window while it loads again: its name is taken from the load that held the text.
+  it('says whose text was lost by the name of the load that held it, also where the plugin is gone', async () => {
+    const lost = vi.fn<(plugin: string, name?: string) => void>();
+    const stop = watchLostDrafts(lost);
+    const h = await open({ dev: true, name: 'Peer tools' });
+    type('north');
+
+    await act(async () => h.authority.replaceSources([ownerSource]));
+
+    await waitFor(() => {
+      expect(lost.mock.calls).toEqual([[PEER, 'Peer tools']]);
+    });
+    stop();
   });
 });

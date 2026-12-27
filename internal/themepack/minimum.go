@@ -4,42 +4,39 @@ import (
 	"bytes"
 	"errors"
 	"regexp"
-	"slices"
 
 	"gopkg.in/yaml.v3"
 )
 
-// min_ide_version is the oldest Omniview that runs a plugin. The host takes it out of the manifest before the SDK's
-// strict decode and reads it itself, so that it does not depend on the SDK that it is built with knowing the key.
+// min_ide_version is the oldest Omniview that runs a plugin. The host reads it beside the SDK's strict decode, which
+// holds it in the manifest too, so that a refusal can name the release and nothing else that the manifest says.
 
 const minimumKey = "min_ide_version"
 
 var errMinimum = errors.New(`plugin.yaml: min_ide_version must be a version such as "0.37.0" (at min_ide_version)`)
 
-// takeMinimum answers the manifest without the key, and the version that it named: none where it is absent, null or
-// empty. What is not one mapping with the key once is left to the strict decode to refuse.
-func takeMinimum(raw []byte) ([]byte, string, error) {
+// statedMinimum is the version that the manifest names: none where the key is absent, null or empty. What is not one
+// mapping with the key once is left to the strict decode to refuse.
+func statedMinimum(raw []byte) (string, error) {
 	if !bytes.Contains(raw, []byte(minimumKey)) {
-		return raw, "", nil
+		return "", nil
 	}
 	var value *yaml.Node
-	stripped, ok := editMapping(raw, func(mapping *yaml.Node) bool {
-		index := keyAt(mapping, minimumKey)
-		if index < 0 {
-			return false
+	// Nothing is edited: the mapping is only looked into.
+	editMapping(raw, func(mapping *yaml.Node) bool {
+		if index := keyAt(mapping, minimumKey); index >= 0 {
+			value = mapping.Content[index+1]
 		}
-		value = mapping.Content[index+1]
-		mapping.Content = slices.Delete(mapping.Content, index, index+mappingPair)
-		return true
+		return false
 	})
-	if !ok {
-		return raw, "", nil
+	if value == nil {
+		return "", nil
 	}
 	minimum, ok := minimumOf(value)
 	if !ok {
-		return nil, "", errMinimum
+		return "", errMinimum
 	}
-	return stripped, minimum, nil
+	return minimum, nil
 }
 
 // release is a release of Omniview: three numbers and nothing else, so no word of a plugin's can travel in one.

@@ -22,7 +22,7 @@ type visualPacks struct {
 	read   func(id string) (location string, packs []string, running bool)
 }
 
-// packQueue reconciles both kinds of declarative packs off the lifecycle
+// packQueue reconciles declarative packs and view files off the lifecycle
 // goroutine. A change during a read schedules another pass for that plugin.
 type packQueue struct {
 	mu      sync.Mutex
@@ -60,15 +60,24 @@ func (pm *pluginManager) observePacks(id string, machine *lifecycle.PluginStateM
 		return
 	}
 	if transition.From == lifecycle.PhaseRunning {
-		pm.retireCheckPacks(id, machine)
+		pm.retireDeclared(id, machine)
+	}
+	if transition.To == lifecycle.PhaseRunning {
+		pm.awaitViewFiles(id, machine)
 	}
 	if transition.To == lifecycle.PhaseRunning || (transition.From == lifecycle.PhaseRunning && pm.visualPacks != nil) {
 		pm.queuePacks(id)
 	}
 }
 
+// retireDeclared withdraws the checks and the views of one runtime of a plugin, or of any where machine is nil.
+func (pm *pluginManager) retireDeclared(id string, machine *lifecycle.PluginStateMachine) {
+	pm.retireViewFiles(id, machine)
+	pm.retireCheckPacks(id, machine)
+}
+
 func (pm *pluginManager) queuePacks(id string) {
-	if pm.visualPacks == nil && pm.checkPacks == nil {
+	if pm.visualPacks == nil && pm.checkPacks == nil && pm.viewFiles == nil {
 		return
 	}
 	q := &pm.packs
@@ -107,6 +116,9 @@ func (pm *pluginManager) runPacks() {
 		}
 		if pm.visualPacks != nil {
 			pm.visualPacks.load(id)
+		}
+		if pm.viewFiles != nil {
+			pm.publishViewFiles(id, pm.readViewFiles(id))
 		}
 	}
 }

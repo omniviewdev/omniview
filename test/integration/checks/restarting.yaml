@@ -1,0 +1,21 @@
+# A workload that restarts for ever: it lives long enough to be seen running, and then fails.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: restarting
+  labels:
+    app: restarting
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: restarting
+  template:
+    metadata:
+      labels:
+        app: restarting
+    spec:
+      containers:
+        - name: fail
+          image: busybox:1.37
+          command: ["sh", "-c", "sleep 20; exit 1"]

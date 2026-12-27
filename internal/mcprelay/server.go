@@ -36,6 +36,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	"github.com/omniviewdev/omniview/internal/devsession"
@@ -112,6 +113,8 @@ type Options struct {
 	RefusedPluginIDs func() ([]string, error)
 	// QuarantineSettled tells the application that the grants that these refused ids could have owned are quarantined in the saved document, so that it may forget the ids once their plugins are gone. nil: nobody is told.
 	QuarantineSettled func(ids []string)
+	// NotRunning are the plugins that are turned on and that the host holds back for this build of the app, with why. The list of connections names those that an agent may hear of. nil: none.
+	NotRunning func() map[string]plugintypes.Held
 	// Names says a plugin's name as a person reads it, for the tools the host builds over its resources; nil or "": its ID.
 	Names func(pluginID string) string
 	// Resources and Prompts are the providers of the resources and prompts the host serves to agents (providers.go). The
@@ -172,6 +175,7 @@ type Relay struct {
 	watchBorrowedRoute   func(context.Context, string, string, string) context.Context
 	hostTools            []toolcatalog.HostTools
 	names                func(pluginID string) string
+	notRunning           func() map[string]plugintypes.Held
 	installed            func(pluginID string) bool
 	refusedPluginIDs     func() ([]string, error)
 	quarantineSettled    func(ids []string)
@@ -269,6 +273,9 @@ func New(o Options) *Relay {
 	if r.authority == nil {
 		r.authority = NewAuthority()
 	}
+	if starts, ok := r.connections.(interface{ AgentRightsChanged() }); ok {
+		r.authority.OnRightsChanged(starts.AgentRightsChanged)
+	}
 	r.broker = o.Broker
 	r.recorder = o.Recorder
 	r.logs = o.Logs
@@ -281,6 +288,7 @@ func New(o Options) *Relay {
 	r.names = o.Names
 	r.refusedPluginIDs, r.installed = o.RefusedPluginIDs, o.Installed
 	r.quarantineSettled = o.QuarantineSettled
+	r.notRunning = o.NotRunning
 	r.access = o.Access
 	r.contextWants = o.ContextWants
 	r.resourceProviders = o.Resources
@@ -469,6 +477,7 @@ func (r *Relay) save(cfg Config) error {
 		return fmt.Errorf("mcp relay: save config: %w", err)
 	}
 	r.unsaved = false // the document holds all that is in force
+	clear(r.owedUninstalls)
 	return nil
 }
 
@@ -1593,7 +1602,7 @@ func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, arg
 	}
 	if confirm {
 		if err = r.observeTarget(ctx, tool, &exact); err != nil {
-			attempt.title = saidTitle(ctx, tool, &exact)
+			attempt.say(ctx, tool, &exact)
 			if attempt.run == nil {
 				ctx, _ = r.beginAgentAttempt(ctx, attempt, r.authority.confirmation(ctx, false)) // The person sees what was refused.
 			}
@@ -1601,7 +1610,7 @@ func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, arg
 		}
 	}
 	exact.tool, exact.again = tool, again
-	attempt.title = saidTitle(ctx, tool, &exact)
+	attempt.say(ctx, tool, &exact)
 	ctx, err = r.prepareAgentAttempt(ctx, attempt, tool, &exact, confirm, r.authority.approveResolvedResource)
 	if err != nil {
 		return nil, err

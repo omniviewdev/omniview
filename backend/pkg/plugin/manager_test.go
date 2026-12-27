@@ -276,3 +276,25 @@ func TestShutdown_StopsAllBackends(t *testing.T) {
 	assert.True(t, backendA.Exited())
 	assert.True(t, backendB.Exited())
 }
+
+// Only a plugin that is turned on and is held back for this build of the app is one that does not run for what it is: not
+// one that a person turned off, not one that runs, and not one that failed for another reason.
+func TestNotRunning(t *testing.T) {
+	refusal := plugintypes.Incompatibility{Wire: true, Contract: true, Fit: "too-new"}
+	record := func(phase lifecycle.PluginPhase, enabled bool, incompatible *plugintypes.Incompatibility) *plugintypes.PluginRecord {
+		return &plugintypes.PluginRecord{Phase: phase, Enabled: enabled, Incompatible: incompatible}
+	}
+	resources := record(lifecycle.PhaseFailed, true, &refusal)
+	resources.Metadata.Capabilities = []string{"resource"}
+	pm := &pluginManager{logger: testLogger(t), records: map[string]*plugintypes.PluginRecord{
+		"cluster": resources,
+		"held":    record(lifecycle.PhaseFailed, true, &refusal),
+		"off":     record(lifecycle.PhaseFailed, false, &refusal),
+		"broken":  record(lifecycle.PhaseFailed, true, nil),
+		"runs":    record(lifecycle.PhaseRunning, true, nil),
+	}}
+
+	assert.Equal(t, map[string]plugintypes.Held{
+		"cluster": {Why: refusal, Connections: true}, "held": {Why: refusal, Connections: false},
+	}, pm.NotRunning())
+}

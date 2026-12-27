@@ -44,6 +44,8 @@ const (
 	// checksSource is the checks' own name, and findingKey begins the key of one of its findings.
 	checksSource = "checks"
 	findingKey   = "f:"
+	// runsSource is the name of what failed or stalled runs say.
+	runsSource = "actions"
 	// windowSource begins the name of what a window says.
 	windowSource = "window:"
 	// reportedByWindow marks a record that a window said, which anything on its page can say.
@@ -123,6 +125,8 @@ type Service struct {
 	// publishing is held while what the windows say is put together and published, so that it reaches the list in the
 	// order it was taken. It guards windows and said.
 	publishing sync.Mutex
+	// open are the lists that windows have open.
+	open lists
 	// windows hold what each open window said last, by source and key.
 	windows map[*invocation.Scope]map[string]map[string]saying
 	said    uint64
@@ -246,6 +250,7 @@ func (s *Service) retired(_ invocation.WindowIdentity, scope *invocation.Scope) 
 	s.publishing.Lock()
 	defer s.publishing.Unlock()
 	s.drop(scope)
+	s.open.drop(scope)
 }
 
 // drop takes a window out: what only it said leaves at once. publishing is held.
@@ -397,6 +402,7 @@ type Row struct {
 	Stale          bool              `json:"stale,omitempty"`
 	Unknown        bool              `json:"unknown,omitempty"`
 	Flapping       bool              `json:"flapping,omitempty"`
+	Fixable        bool              `json:"fixable,omitempty"`
 	Reason         string            `json:"reason,omitempty"`
 	// Members is how many problems a row of a folded search stands for, where that is more than one. Group is what its
 	// members are asked for by, and TypeName what one of them is.
@@ -410,6 +416,8 @@ type Row struct {
 	Thing *RowThing `json:"thing,omitempty"`
 	// UnderWorst is the worst severity under a cause, where that is worse than the cause's own.
 	UnderWorst string `json:"underWorst,omitempty"`
+	// SnoozedUntil is when a snoozed row shows again, absent for one that does when what it says changes.
+	SnoozedUntil time.Time `json:"snoozedUntil,omitzero"`
 }
 
 // RowCause is the cause that a row names. Every text of it is drawn as text.
@@ -420,8 +428,12 @@ type RowCause struct {
 	Label string `json:"label,omitempty"`
 	// Probable is of a cause that is not sure, under which nothing is counted.
 	Probable bool `json:"probable,omitempty"`
+	// Part says the row is part of it, its owner, and not because of it.
+	Part bool `json:"part,omitempty"`
 	// Reason says why the link holds, as whoever declared it worded it.
 	Reason string `json:"reason,omitempty"`
+	// State is that of a cause that is no problem: the word of the host for what it is in.
+	State string `json:"state,omitempty"`
 }
 
 // RowThing is what a cause that is no problem is: its type, and a word of the host for what it is in.
@@ -437,9 +449,11 @@ type NotRead struct {
 }
 
 func causeOf(cause *problems.Cause) *RowCause {
-	out := &RowCause{ID: "", Name: cause.Head.TargetName, Label: cause.Head.Label, Probable: cause.Weak, Reason: cause.Reason}
+	out := &RowCause{ID: "", Name: cause.Head.TargetName, Label: cause.Head.Label, Probable: cause.Weak, Part: cause.Part, Reason: cause.Reason, State: ""}
 	if cause.Thing == nil {
 		out.ID = idOf(cause.Head)
+	} else {
+		out.State = cause.Thing.State
 	}
 	if out.Name == "" {
 		out.Name = cause.Head.Title
@@ -468,6 +482,21 @@ func linkedRows(snapshot problems.Snapshot, access query.Access, records []*prob
 	return rows
 }
 
+// untils says of each snoozed row until when it is hidden, and of one that stands for no other how many problems its
+// snooze hides with it: they are under it no more.
+func (s *Service) untils(rows []Row) {
+	for i := range rows {
+		if row := &rows[i]; row.State == string(problems.StateSnoozed) && row.Members == 0 {
+			if source, key, ok := parseID(row.ID); ok {
+				row.SnoozedUntil, _ = s.config.Registry.SnoozeOf(source, key)
+				if row.Under == 0 {
+					row.Under = s.config.Registry.MutedWith(source, key)
+				}
+			}
+		}
+	}
+}
+
 // idOf names one record to a window: its source and key.
 func idOf(r *problems.Record) string {
 	// Texts alone, which always encode.
@@ -489,7 +518,7 @@ func rowOf(r *problems.Record) Row {
 		Severity: string(r.Severity), Category: r.Category, Class: r.Class, Label: r.Label, Title: r.Title,
 		SourceName: r.SourceName, TargetName: r.TargetName, ConnectionName: r.ConnectionName, Labels: r.Labels,
 		FirstSeen: r.FirstSeen, LastSeen: r.LastSeen, Count: r.Count, State: string(r.State), Stale: r.Stale,
-		Unknown: r.Unknown, Flapping: r.Flapping, Reason: r.Reason,
+		Unknown: r.Unknown, Flapping: r.Flapping, Fixable: r.Fixable, Reason: r.Reason,
 	}
 }
 
@@ -575,6 +604,8 @@ type SearchAnswer struct {
 	PutAway int `json:"putAway"`
 	// Open counts the open problems of the whole list, whatever was asked for: what the tool's tab says.
 	Open int `json:"open"`
+	// OpenUnder counts those of the whole list that are under a cause, which Open does not.
+	OpenUnder int `json:"openUnder,omitempty"`
 	// Worst is the worst severity of the open ones, and is empty when there is none.
 	Worst string `json:"worst"`
 	// Notes counts the rows that a search of the notes lists, the stale ones among them.
@@ -588,6 +619,11 @@ type SearchAnswer struct {
 	Resolved bool `json:"resolved,omitempty"`
 	// Unread says that a connection was not read for a time: Problems says that beside what resolved, Home does not.
 	Unread bool `json:"unread,omitempty"`
+	// Lost is when the oldest loss began that lasts now, and is empty while everything is read that nobody switched
+	// off.
+	Lost string `json:"lost,omitempty"`
+	// LostConnections are the connections that are lost now, and whose loss the number of open problems says nothing of.
+	LostConnections []LostConnection `json:"lostConnections,omitempty"`
 	// UnderTotal counts the matching problems that are under a cause, which Total does not.
 	UnderTotal int `json:"underTotal,omitempty"`
 	// CausesNotRead counts, by the reason, the problems of which it is not known whether they have a cause.
@@ -615,7 +651,8 @@ func counts(of []query.Count) []Count {
 // Search answers one page of the problems that the query asks for.
 func (s *Service) Search(ctx context.Context, encoded string) (*SearchAnswer, error) {
 	var in searchRequest
-	if _, err := s.admit(ctx, encoded, maxRequestBytes, &in); err != nil {
+	scope, err := s.admit(ctx, encoded, maxRequestBytes, &in)
+	if err != nil {
 		return nil, err
 	}
 	asked, err := query.Parse(in.Query, time.Now(), time.Local)
@@ -627,6 +664,9 @@ func (s *Service) Search(ctx context.Context, encoded string) (*SearchAnswer, er
 	asked.Fold, asked.Group, asked.AsOf = in.Fold && (in.Group == "" || problems.IsGroup(in.Group)), in.Group, in.AsOf
 	// What is under a cause is asked for only by who draws causes.
 	asked.Causes = in.Causes || problems.IsGroup(in.Group)
+	if asked.Causes {
+		asked.Shown = s.open.of(scope, &in)
+	}
 	if err = in.narrow(&asked); err != nil {
 		return nil, errInvalid()
 	}
@@ -656,9 +696,11 @@ func (s *Service) Search(ctx context.Context, encoded string) (*SearchAnswer, er
 			rows[i].ID, rows[i].Thing = fold.Group, &RowThing{TypeName: thing.TypeName, State: thing.State}
 		}
 	}
+	s.untils(rows)
+	lost, lostConnections := lostOf(s.config.Registry)
 	return &SearchAnswer{
 		UnderTotal: found.UnderTotal, CausesNotRead: notRead(snapshot.Unread(access.Source)), Behind: behind,
-		Rows: rows, Cursor: found.Cursor, Total: found.Total, Unsure: found.Unsure, PutAway: found.PutAway, Open: found.Open, Worst: string(found.Worst),
+		Rows: rows, Cursor: found.Cursor, Total: found.Total, Unsure: found.Unsure, PutAway: found.PutAway, Open: found.Open, OpenUnder: found.OpenUnder, Worst: string(found.Worst),
 		Notes:    found.Notes,
 		LeftOut:  found.LeftOut,
 		Revision: found.Revision,
@@ -666,11 +708,31 @@ func (s *Service) Search(ctx context.Context, encoded string) (*SearchAnswer, er
 		Checking: checking,
 		Resolved: s.config.Registry.HasResolved(s.started, AccessOf(s.config.Host).Record),
 		Unread:   s.config.Registry.HasGaps(s.started),
+		Lost:     lost, LostConnections: lostConnections,
 		Facets: Facets{
 			Severity: counts(found.Facets.Severity), Category: counts(found.Facets.Category),
 			Connection: counts(found.Facets.Connection), Class: counts(found.Facets.Class), Scope: counts(found.Facets.Scope),
 		},
 	}, nil
+}
+
+// LostConnection is a connection that is lost.
+type LostConnection struct {
+	Plugin     string `json:"plugin"`
+	Connection string `json:"connection"`
+}
+
+// lostOf words [problems.Registry.Lost], "" and none where nothing is lost.
+func lostOf(registry *problems.Registry) (string, []LostConnection) {
+	lost, since := registry.Lost()
+	if len(lost) == 0 {
+		return "", nil
+	}
+	out := make([]LostConnection, len(lost))
+	for i, one := range lost {
+		out[i] = LostConnection{Plugin: one.Plugin, Connection: one.ID}
+	}
+	return since.UTC().Format(time.RFC3339Nano), out
 }
 
 type getRequest struct {
@@ -695,7 +757,9 @@ func (s *Service) Get(ctx context.Context, encoded string) (*Row, error) {
 	}
 	access, snapshot := AccessOf(s.config.Host), s.config.Registry.Snapshot()
 	if r := findIn(snapshot, in.ID); r != nil && access.Record(r) {
-		return &linkedRows(snapshot, access, []*problems.Record{r})[0], nil
+		rows := linkedRows(snapshot, access, []*problems.Record{r})
+		s.untils(rows)
+		return &rows[0], nil
 	}
 	return nil, errNotFound()
 }
@@ -748,7 +812,9 @@ func (s *Service) ForSubject(ctx context.Context, encoded string) (*SubjectAnswe
 			records = append(records, r)
 		}
 	}
-	return &SubjectAnswer{Rows: linkedRows(snapshot, access, records)}, nil
+	rows := linkedRows(snapshot, access, records)
+	s.untils(rows)
+	return &SubjectAnswer{Rows: rows}, nil
 }
 
 type publishedSubject struct {

@@ -1,4 +1,4 @@
-import type { CatalogueEntry, DeclaredExtensionPoint, ExtensionCatalogue, ExtensionState, ExtensionSwitches, SourceInfo } from '../extensionAuthority';
+import type { CatalogueEntry, DeclaredExtensionPoint, ExtensionCatalogue, ExtensionState, ExtensionSwitches, Selector, SourceInfo } from '../extensionAuthority';
 import { pluginOf } from '../extensionDeclarations';
 import type { ExtensionRecord } from '../extensionDiagnostics';
 import type { RuntimeCalls } from '../extensionRuntime';
@@ -16,6 +16,46 @@ export type ExtensionsFilter = {
 
 export const NO_FILTER: ExtensionsFilter = { query: '', state: null };
 
+export type ServedTypes = ReadonlyMap<string, { readonly none: boolean; readonly words: string }>;
+
+export const selectorKey = ({ provider, type }: Selector): string => JSON.stringify([provider, type]);
+
+/** A label key that a condition asks, of the objects of the types that it names, or of any where it names none. */
+export type LabelAsk = { readonly label: string; readonly types: readonly Selector[] };
+
+export const labelKey = ({ label, types }: LabelAsk): string => JSON.stringify([label, types.map(selectorKey)]);
+
+// The label is of the object in view: what its connection serves (`serves`) says nothing of that object's type.
+const labelsOf = ({ labels = [], objectTypes = [] }: Pick<CatalogueEntry, 'labels' | 'objectTypes'>): LabelAsk[] => labels.map(label => ({ label, types: objectTypes }));
+
+/** The label keys that the plugins in development name in their conditions, each once: what the page asks the host about. */
+export function developedLabels(catalogue: ExtensionCatalogue, source: (plugin: string) => SourceInfo | undefined): readonly LabelAsk[] {
+  const named = new Map<string, LabelAsk>();
+  for (const entry of [...catalogue.points.flatMap(point => point.entries), ...catalogue.waiting]) {
+    if (source(pluginOf(entry.offer))?.dev === true) {
+      for (const ask of labelsOf(entry)) {
+        named.set(labelKey(ask), ask);
+      }
+    }
+  }
+
+  return [...named.values()];
+}
+
+/** The types that the plugins in development name in their conditions, each once: what the page asks the open connections about. */
+export function developed(catalogue: ExtensionCatalogue, source: (plugin: string) => SourceInfo | undefined): readonly Selector[] {
+  const named = new Map<string, Selector>();
+  for (const { offer, selectors = [] } of [...catalogue.points.flatMap(point => point.entries), ...catalogue.waiting]) {
+    if (source(pluginOf(offer))?.dev === true) {
+      for (const selector of selectors.flat()) {
+        named.set(selectorKey(selector), selector);
+      }
+    }
+  }
+
+  return [...named.values()];
+}
+
 export type ExtensionsInput = {
   readonly catalogue: ExtensionCatalogue;
   /** The diagnostics' records, by `<point>|<offer>`: the latest time of each step and what failed or was slow. */
@@ -29,6 +69,10 @@ export type ExtensionsInput = {
   /** What the point says of itself beyond the catalogue's: what it accepts and the version of the contract it was built against. */
   readonly declared: (point: string) => DeclaredExtensionPoint | undefined;
   readonly switches: ExtensionSwitches;
+  /** Whether no page of a connection of these plugins, or of any plugin where none is named, can hold a panel: each is loaded and has no overview page. Not known is false. */
+  readonly noOverview?: ((plugins: readonly string[]) => boolean) | undefined;
+  /** What the open connections say of a type that a plugin in development names, by `selectorKey`; nothing for a type that is not known of (`served.ts`). */
+  readonly served?: ServedTypes | undefined;
   /** Why no switch of a row can be changed, for a window that keeps none. */
   readonly unswitchable?: string | undefined;
 };
@@ -153,13 +197,13 @@ function summaryOf(counts: Readonly<Record<ExtensionState, number>>, total: numb
   return STATES.filter((state) => counts[state] > 0).map((state) => `${String(counts[state])} ${STATE_WORD[state].toLowerCase()}`).join(' · ');
 }
 
-type Facts = { readonly record: ExtensionRecord | undefined; readonly calls: Readonly<RuntimeCalls> | undefined; readonly source: SourceInfo | undefined };
+type Facts = { readonly record: ExtensionRecord | undefined; readonly calls: Readonly<RuntimeCalls> | undefined; readonly source: SourceInfo | undefined; readonly served: ServedTypes | undefined };
 
 /**
  * What an extension's row says in its Why column. An extension that is not showing says what is wrong and what to do about it. One that is active says when it shows (a condition on the facts of the page in view: active is not showing, it is showing where it holds) and what a developer
  * looks for: its times (the slow step says so), the stage and time of a failure, what its plugin's code asked of its backend (and what failed), and the load it came from. The whole of it is the tooltip.
  */
-function whyOf(entry: CatalogueEntry, { record, calls, source }: Facts): Why {
+function whyOf(entry: CatalogueEntry, { record, calls, source, served }: Facts): Why {
   const times = STEPS.flatMap((step) => {
     const ms = record?.timings[step];
     return ms === undefined ? [] : [`${milliseconds(ms)} ${step}${record?.slow?.stage === step ? ' (slow)' : ''}`];
@@ -170,9 +214,17 @@ function whyOf(entry: CatalogueEntry, { record, calls, source }: Facts): Why {
   const ran = [times, asked].filter((part) => part !== '').join(' · ');
   const details = [failure, ran, load].filter((part) => part !== '').join(' · ');
   const when = entry.when === undefined || entry.state === 'over' ? '' : `Shows when ${entry.when}`;
+  // Told of a plugin in development alone: of an installed one, a type that no connection serves is nothing a person can mend.
+  // A label key is a test of its own.
+  const keys = source?.dev === true ? [...(entry.selectors ?? []).map(test => test.map(selectorKey)), ...labelsOf(entry).map(ask => [labelKey(ask)])] : [];
+  const tests = keys.map(test => test.flatMap(key => served?.get(key) ?? []));
+  const types = [...new Set(tests.flat())];
+  // A test holds for any of its types: one that is served somewhere is no reason why the extension does not show.
+  const missing = [...new Set(tests.filter(test => test.every(({ none }) => none)).flat())];
+  const absent = missing.length === 0 ? '' : `${missing[0].words}${missing.length === 1 ? '' : `, and ${String(missing.length - 1)} more`}`;
   const [problem, remedy] = entry.brief === undefined ? [entry.sentence, ''] : [entry.brief.problem, entry.brief.remedy ?? ''];
-  const [first, second] = entry.sentence === '' ? (when === '' ? [ran, load] : [when, details]) : [problem, remedy === '' ? details : remedy];
-  return { first, second, full: [entry.sentence, when, details].filter((part) => part !== '').join(' · ') };
+  const [first, second] = entry.sentence === '' ? absent !== '' ? [absent, when] : (when === '' ? [ran, load] : [when, details]) : [problem, remedy === '' ? details : remedy];
+  return { first, second, full: [entry.sentence, ...types.map(({ words }) => words), when, details].filter((part) => part !== '').join(' · ') };
 }
 
 /** The rows of the page, and the counts the state filters show, for what the person chose. */
@@ -182,7 +234,10 @@ export function buildExtensionsView(input: ExtensionsInput, filter: ExtensionsFi
   const matches = (text: string): boolean => query === '' || text.toLowerCase().includes(query);
   const counts = noCounts();
 
-  const entryRow = (entry: CatalogueEntry): EntryRow => {
+  const entryRow = (said: CatalogueEntry): EntryRow => {
+    // A panel of a connection stands on an overview page alone: one that no such page can hold is not active.
+    const entry: CatalogueEntry = said.point === 'host/connection-panel' && said.state === 'active' && input.noOverview?.(said.ofPlugins ?? []) === true
+      ? { ...said, state: 'waiting', sentence: 'No overview page', brief: { problem: 'No overview page' } } : said;
     const contributor = pluginOf(entry.offer);
     const key = `${entry.point}|${entry.offer}`;
     const record = records.get(key);
@@ -199,7 +254,7 @@ export function buildExtensionsView(input: ExtensionsInput, filter: ExtensionsFi
       state: entry.state,
       sentence: entry.sentence,
       action: entry.action === undefined ? '' : actionWord(entry.action),
-      why: whyOf(entry, { record, calls: input.calls(contributor), source }),
+      why: whyOf(entry, { record, calls: input.calls(contributor), source, served: input.served }),
       timings: { ...(record?.timings.load === undefined ? {} : { load: record.timings.load }), ...(record?.timings.evaluate === undefined ? {} : { evaluate: record.timings.evaluate }), ...(record?.timings.render === undefined ? {} : { render: record.timings.render }) },
       slow: record?.slow?.stage,
       on: entry.state !== 'off',
@@ -293,7 +348,7 @@ export function buildExtensionsView(input: ExtensionsInput, filter: ExtensionsFi
 
   if (waitingRows.length > 0) {
     shown += waitingShown;
-    rows.push({ kind: 'group', key: 'waiting', title: 'Waiting for an owner', hint: 'Extensions built for a plugin or a point that is not here yet. They appear when it is.', count: waitingShown }, ...waitingRows);
+    rows.push({ kind: 'group', key: 'waiting', title: 'Waiting for an owner', hint: 'Extensions built for a plugin or a point that is not here.', count: waitingShown }, ...waitingRows);
   }
 
   // A plugin whose manifest was refused is one more refusal in the counts, as an extension that is refused is. One that is made in part for a later Omniview is not: its other parts are above, so it is no extension and

@@ -240,7 +240,7 @@ func (r *rig) crashed(n int, fingerprint string, uptime time.Duration) *crash.Re
 	rep := &crash.Report{
 		SessionID: fmt.Sprintf("%032x", n), Service: "omniview", Kind: crash.KindPanic, ExitClass: "panic", AppVersion: "1.2.3", Channel: "stable",
 		OS: "linux", Arch: "amd64", StartTime: r.clk.now().Add(-uptime), EndTime: r.clk.now(), Fingerprint: fingerprint,
-		Message: "boom", GoroutineCount: 4, RawScrubbed: "SECRET-CRASH-TEXT",
+		Message: "SECRET-PANIC-MESSAGE", GoroutineCount: 4, RawScrubbed: "SECRET-CRASH-TEXT",
 		Crashed: &crash.Goroutine{ID: 1, State: "running", Frames: []crash.Frame{{Function: "main.run", File: "main.go", Line: 10, InApp: true}}},
 	}
 	r.mu.Lock()
@@ -442,6 +442,7 @@ func TestSendFromTheNoticeSendsTheSummaryOnly(t *testing.T) {
 	got := r.gw.received()
 	require.Len(t, got, 1)
 	assert.NotContains(t, got[0].raw, "SECRET-CRASH-TEXT", "the crash text is the report window's opt-in")
+	assert.NotContains(t, got[0].raw, "SECRET-PANIC-MESSAGE", "a panic message can name a cluster")
 	assert.Equal(t, "go_panic", got[0].meta["kind"])
 	assert.Equal(t, rep.Fingerprint, got[0].meta["fingerprint"])
 	assert.Equal(t, "webkitgtk", got[0].payload.WebView)

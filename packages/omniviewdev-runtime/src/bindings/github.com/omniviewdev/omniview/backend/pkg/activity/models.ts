@@ -199,6 +199,11 @@ export class Record {
      * Unfollowed says that a person stopped following the run, whose work goes on. Its saved state is "cancelled".
      */
     "unfollowed"?: boolean;
+
+    /**
+     * StopPending says that the person's stop is not known to have reached the plugin. The host gives it again while the run lives. It is held in memory only.
+     */
+    "stopPending"?: boolean;
     "run"?: RunSummary | null;
 
     /**
@@ -282,7 +287,7 @@ export class Record {
         const $$createField16_0 = $$createType11;
         const $$createField17_0 = $$createType13;
         const $$createField22_0 = $$createType15;
-        const $$createField30_0 = $$createType17;
+        const $$createField31_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("source" in $$parsedSource) {
             $$parsedSource["source"] = $$createField2_0($$parsedSource["source"]);
@@ -312,7 +317,7 @@ export class Record {
             $$parsedSource["typeTarget"] = $$createField22_0($$parsedSource["typeTarget"]);
         }
         if ("run" in $$parsedSource) {
-            $$parsedSource["run"] = $$createField30_0($$parsedSource["run"]);
+            $$parsedSource["run"] = $$createField31_0($$parsedSource["run"]);
         }
         return new Record($$parsedSource as Partial<Record>);
     }

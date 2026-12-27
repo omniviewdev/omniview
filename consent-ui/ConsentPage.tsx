@@ -20,7 +20,7 @@ const requestFields = [
 // The members of access.Subject, access.Origin, access.RunContext, access.EvidenceRow and access.Change, as Go encodes them.
 const subjectFields = ['name', 'kind', 'meta'] as const;
 const originFields = ['kind', 'checkID', 'checkVersion', 'findingID', 'fixID', 'evidenceHash', 'ofRun'] as const;
-const contextFields = ['checkID', 'checkTitle', 'message', 'evidence', 'verification', 'changes', 'omittedChanges', 'previewedAt', 'unchecked', 'serverChanges', 'omittedServerChanges', 'notes', 'warnings'] as const;
+const contextFields = ['checkID', 'checkTitle', 'message', 'evidence', 'verification', 'changes', 'omittedChanges', 'previewedAt', 'unchecked', 'serverChanges', 'omittedServerChanges', 'notes', 'warnings', 'suggestedBy'] as const;
 const noteFields = ['text', 'source'] as const;
 // The host's bounds of a fix run's notes, and the SDK's of a preview's warnings.
 const MAX_NOTES = 5;
@@ -29,7 +29,7 @@ const MAX_NOTE_LENGTH = 256;
 // access.Borrowed, as Go encodes it.
 const borrowedFields = ['asks', 'asksID', 'owner', 'ownerID'] as const;
 const evidenceFields = ['label', 'value'] as const;
-const changeFields = ['path', 'op', 'before', 'after'] as const;
+const changeFields = ['path', 'name', 'op', 'before', 'after'] as const;
 const changeOps = ['add', 'replace', 'remove'] as const;
 // invocation.Target is encoded with these Go field names. The values are strings, not JS numbers.
 const targetFields = ['Provider', 'Connection', 'ResourceType', 'Object', 'Action'] as const;
@@ -78,6 +78,8 @@ export type EvidenceRow = Readonly<Record<typeof evidenceFields[number], string>
 export type Change = {
   readonly path: string;
   readonly op: typeof changeOps[number];
+  /** The host's reading of `path`, on the lines of a plan. */
+  readonly name?: string;
   readonly before?: string;
   readonly after?: string;
 };
@@ -102,6 +104,8 @@ export type RunContext = {
   readonly unchecked?: true;
   /** What else the person is told of the run. */
   readonly notes?: readonly Note[];
+  /** The plugin whose check suggests a run of another plugin's action. */
+  readonly suggestedBy?: { readonly id: string; readonly name: string };
   /** What the preview of a fix said beside its changes: the plugin's text and the host's notices of what it left out. */
   readonly warnings?: readonly string[];
 };
@@ -157,8 +161,27 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
   readonly linkedEvidence?: LinkedEvidence;
 };
 
+/** One object of a plan, as the host read it. `changes` is empty where it already holds what would be written. */
+export type PlannedTarget = { readonly kind: string; readonly id: string; readonly scope?: readonly string[]; readonly chosen: boolean; readonly changes?: readonly Change[] };
+/** A chosen object that is not changed. No reason: the plugin said nothing of it. */
+export type PlannedLeft = { readonly kind: string; readonly id: string; readonly scope?: readonly string[]; readonly reason?: string };
+/** What a run on chosen objects would write on a borrowed connection: access.Planned. The warnings and the reasons are the plugin's words, the rest the host's. */
+export type Planned = {
+  readonly targets: readonly PlannedTarget[];
+  readonly left?: readonly PlannedLeft[];
+  readonly dangers?: readonly string[];
+  /** One object that is not written stops the rest. */
+  readonly stops?: boolean;
+  readonly warnings?: readonly string[];
+  /** The plugin that acts serves connections of its own, which the list does not cover. */
+  readonly ownAccess?: boolean;
+  /** It takes the place of a question whose plan had changed by its yes. */
+  readonly again?: boolean;
+};
+
 type Confirmation = BaseConfirmation & (
   | { readonly stage: 'group' | 'exact' | 'settings' | 'credential' | 'plugin-install' }
+  | { readonly stage: 'action-plan'; readonly planned: Planned }
   | { readonly stage: NativeStage; readonly details: NativeDetails }
   /** What an end of the app, a plugin or a connection would cut off. `stopping`: they were asked to stop, and the window shows the wait. */
   | { readonly stage: 'end-operations'; readonly operations: readonly EndedOperation[]; readonly stopping: boolean; /** What else ends, in the host's words. */ readonly alsoEnds: string; /** A yes loses unsaved changes, which the title says. */ readonly unsaved: boolean; /** The tabs whose changes are lost, where the title counts them. */ readonly discards: readonly string[] }
@@ -277,6 +300,37 @@ function isBorrowed(value: unknown): boolean {
     && (value.given === undefined || Array.isArray(value.given) && value.given.every(isGiven));
 }
 
+function decodeObject(value: unknown, more: readonly string[]): value is JsonObject {
+  return isJsonObject(value) && hasOnly(value, ['kind', 'id', 'scope', ...more]) && isText(value.kind) && isText(value.id) && value.id !== ''
+    && (value.scope === undefined || Array.isArray(value.scope) && value.scope.every(isText));
+}
+
+/** A plan that cannot be drawn whole is no question: nothing of it is left out. */
+function decodePlanned(value: unknown): Planned | undefined {
+  if (!isJsonObject(value) || !hasOnly(value, ['targets', 'left', 'dangers', 'stops', 'warnings', 'ownAccess', 'again']) || !Array.isArray(value.targets) || value.targets.length === 0
+    || (value.stops !== undefined && value.stops !== true) || (value.ownAccess !== undefined && value.ownAccess !== true) || (value.again !== undefined && value.again !== true)
+    || ![value.dangers, value.warnings].every(lines => lines === undefined || Array.isArray(lines) && lines.every(isText))
+    || (value.left !== undefined && !(Array.isArray(value.left) && value.left.every(left => decodeObject(left, ['reason']) && (left.reason === undefined || isText(left.reason)))))) {
+    return undefined;
+  }
+
+  const targets: PlannedTarget[] = [];
+  for (const target of value.targets as unknown[]) {
+    if (!decodeObject(target, ['chosen', 'changes']) || typeof target.chosen !== 'boolean') {
+      return undefined;
+    }
+
+    const changes = target.changes === undefined ? undefined : decodeChanges(target.changes);
+    if (target.changes !== undefined && changes === undefined) {
+      return undefined;
+    }
+
+    targets.push({ ...(target as unknown as PlannedTarget), changes });
+  }
+
+  return { ...(value as unknown as Planned), targets };
+}
+
 function decodeChanges(value: unknown): readonly Change[] | undefined {
   if (!Array.isArray(value)) {
     return undefined;
@@ -284,16 +338,16 @@ function decodeChanges(value: unknown): readonly Change[] | undefined {
 
   const changes: Change[] = [];
   for (const change of value as unknown[]) {
-    if (!isJsonObject(change) || !hasOnly(change, changeFields) || !isText(change.path) || !isOptionalText(change.before) || !isOptionalText(change.after)) {
+    if (!isJsonObject(change) || !hasOnly(change, changeFields) || !isText(change.path) || !isOptionalText(change.name) || !isOptionalText(change.before) || !isOptionalText(change.after)) {
       return undefined;
     }
 
-    const { path, op, before, after } = change;
+    const { path, name, op, before, after } = change;
     if (op !== 'add' && op !== 'replace' && op !== 'remove') {
       return undefined;
     }
 
-    changes.push({ path, op, before, after });
+    changes.push({ path, name, op, before, after });
   }
 
   return changes;
@@ -305,6 +359,10 @@ const isShortText = (value: unknown): value is string => isText(value) && value.
 function isNotes(value: unknown): value is readonly Note[] {
   return Array.isArray(value) && value.length <= MAX_NOTES && value.every((note) =>
     isJsonObject(note) && hasOnly(note, noteFields) && isShortText(note.text) && (note.source === 'host' || note.source === 'check'));
+}
+
+function isSuggester(value: unknown): value is NonNullable<RunContext['suggestedBy']> {
+  return isJsonObject(value) && hasOnly(value, ['id', 'name']) && isShortText(value.id) && isShortText(value.name);
 }
 
 function isWarnings(value: unknown): value is readonly string[] {
@@ -320,7 +378,7 @@ function decodeContext(value: unknown): RunContext | undefined {
     return undefined;
   }
 
-  const { checkID, checkTitle, message, verification, evidence, changes, omittedChanges, unchecked, serverChanges, omittedServerChanges, notes, warnings } = value;
+  const { checkID, checkTitle, message, verification, evidence, changes, omittedChanges, unchecked, serverChanges, omittedServerChanges, notes, warnings, suggestedBy } = value;
   const rows = evidence === undefined ? undefined : decodeEvidence(evidence);
   const listed = changes === undefined ? undefined : decodeChanges(changes);
   const stored = serverChanges === undefined ? undefined : decodeChanges(serverChanges);
@@ -331,6 +389,7 @@ function decodeContext(value: unknown): RunContext | undefined {
     || (value.previewedAt !== undefined && previewedAt === undefined)
     || (notes !== undefined && !isNotes(notes))
     || (warnings !== undefined && !isWarnings(warnings))
+    || (suggestedBy !== undefined && !isSuggester(suggestedBy))
     // The host sends the mark only when it is true, and only with the time it computed the changes.
     || (unchecked !== undefined && (unchecked !== true || previewedAt === undefined))
     // What the server would store is known only from its dry run.
@@ -344,7 +403,7 @@ function decodeContext(value: unknown): RunContext | undefined {
     return undefined;
   }
 
-  return { checkID, checkTitle, message, verification, evidence: rows, changes: listed, omittedChanges, previewedAt, unchecked: unchecked === true ? true : undefined, serverChanges: stored, omittedServerChanges, notes, warnings };
+  return { checkID, checkTitle, message, verification, evidence: rows, changes: listed, omittedChanges, previewedAt, unchecked: unchecked === true ? true : undefined, serverChanges: stored, omittedServerChanges, notes, warnings, suggestedBy };
 }
 
 function decodePrompt(value: unknown): Prompt | undefined {
@@ -354,7 +413,7 @@ function decodePrompt(value: unknown): Prompt | undefined {
     return undefined;
   }
 
-  const data = value.request as Partial<BaseConfirmation> & { readonly stage?: unknown; readonly pluginID?: unknown; readonly operations?: unknown; readonly stopping?: unknown; readonly alsoEnds?: unknown; readonly unsaved?: unknown; readonly discards?: unknown };
+  const data = value.request as Partial<BaseConfirmation> & { readonly stage?: unknown; readonly pluginID?: unknown; readonly operations?: unknown; readonly stopping?: unknown; readonly alsoEnds?: unknown; readonly unsaved?: unknown; readonly discards?: unknown; readonly planned?: unknown };
   const { stage } = data;
   if ((data.kind !== 'window' && data.kind !== 'agent')
     || typeof data.providerDeclared !== 'boolean'
@@ -399,6 +458,17 @@ function decodePrompt(value: unknown): Prompt | undefined {
 
   const request: BaseConfirmation = { ...(data as BaseConfirmation), subject, origin, context, dependentCounts, linkedEvidence };
   const { challenge } = value;
+  if (stage === 'action-plan') {
+    const planned = decodePlanned(data.planned);
+    // A window's question about another plugin's connection, with what would be written there.
+    return planned !== undefined && request.kind === 'window' && request.borrowed !== undefined && (request.effect === 'write' || request.effect === 'destructive')
+      ? { challenge, request: { ...request, stage, planned } } : undefined;
+  }
+
+  if (data.planned !== undefined) {
+    return undefined;
+  }
+
   if (stage === 'group' || stage === 'exact' || stage === 'settings' || stage === 'credential' || stage === 'plugin-install') {
     return { challenge, request: { ...request, stage } };
   }

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -25,6 +26,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/connshare"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/replylimit"
 	hostresource "github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/appstate"
@@ -94,6 +96,8 @@ type borrowedRun struct {
 	resources connshare.Resources
 	mu        sync.Mutex
 	settings  string
+	// closed says that the owner's object holds what the plan writes.
+	closed atomic.Bool
 }
 
 const borrowedRunConnection = "cluster"
@@ -166,7 +170,8 @@ func newBorrowedRun(t *testing.T) *borrowedRun {
 		if binder != nil {
 			plug.BindConnections(binder)
 		}
-		client := resourceplugin.NewClient(bufconnClient(t, func(server *grpc.Server) {
+		// The host's own client: it announces what the host does, a plan among it.
+		client := replylimit.NewClient(bufconnClient(t, func(server *grpc.Server) {
 			require.NoError(t, plug.GRPCServer(nil, server))
 		}, resourceplugin.ServerOptions()...))
 		record := newLoadRecord(id, meta, nil)
@@ -186,12 +191,32 @@ func newBorrowedRun(t *testing.T) *borrowedRun {
 		Catalog: catalog("widgets-provider"),
 		Registrations: []resourcev2.Registration[string]{{
 			Type: "opaque/items", Scope: resourcev2.QueryScope{},
+			Get: func(_ context.Context, _ *string, request resourcev2.GetRequest) (resourcev2.Record, error) {
+				reference := request.Reference
+				reference.Incarnation = new("uid-1")
+				var spec, body resourcev2.Value
+				spec.Kind, spec.Map = "map", map[string]resourcev2.Value{}
+				if rig.closed.Load() {
+					var yes resourcev2.Value
+					yes.Kind, yes.Bool = "bool", true
+					spec.Map["unschedulable"] = yes
+				}
+				body.Kind, body.Map = "map", map[string]resourcev2.Value{"spec": spec}
+				return resourcev2.Record{
+					Reference: reference, Body: body, SourceRevision: new("7"),
+					Representation: resourcev2.Representation{ID: "native", Revision: "one"}, Coverage: resourcev2.Coverage{Kind: "complete", Paths: []string{}},
+				}, nil
+			},
 			Enumerate: func(context.Context, *string, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 				rig.sent <- "enumerate"
 				return resourcev2.SourcePage{Records: []resourcev2.Record{}, Count: resourcev2.Count{Kind: "unknown"}, Coverage: resourcev2.Coverage{Kind: "complete", Paths: []string{}}, Consistency: "bestEffort"}, nil
 			},
 			Mutate: func(_ context.Context, _ *string, request resourcev2.MutationRequest) (resourcev2.Record, error) {
 				rig.sent <- "update " + request.Reference.Address.ID
+				if request.Input.Map["spec"].Map["unschedulable"].Bool {
+					rig.closed.Store(true)
+					rig.sent <- "closed under " + *request.ExpectedRevision
+				}
 				return resourcev2.Record{Reference: request.Reference, Body: request.Input, Representation: resourcev2.Representation{ID: "native", Revision: "one"}, Coverage: resourcev2.Coverage{Kind: "complete", Paths: []string{}}}, nil
 			},
 		}},
@@ -229,7 +254,12 @@ func newBorrowedRun(t *testing.T) *borrowedRun {
 				ParamsSchema: &sdkaction.Schema{
 					Properties: map[string]sdkaction.SchemaProperty{"node": {Type: sdkaction.SchemaString}}, AdditionalProperties: new(false),
 				},
+			}, {
+				ID: "drain", Label: "Stop new pods here", Description: "Closes the chosen objects.", Scope: sdkaction.ScopeConnection,
+				Effect: sdkaction.EffectWrite, ConnectionOwner: "widgets",
+				Accepts: &sdkaction.Accepts{Types: []string{"opaque/items"}, Selection: sdkaction.SelectOne},
 			}},
+			PlanAction: planClose,
 			Action: func(ctx context.Context, _ *string, request resourcev2.ActionRequest) (resourcev2.Value, error) {
 				if request.Action == "poke" {
 					rig.read <- writeBorrowed(ctx, request.Route)
@@ -259,6 +289,31 @@ func newBorrowedRun(t *testing.T) *borrowedRun {
 func testBorrowedRunContext(t *testing.T) context.Context {
 	t.Helper()
 	return invocation.HostContext(t.Context())
+}
+
+// planClose is the consumer's planner: it reads the chosen object through the lent connection, and says what closes it.
+func planClose(ctx context.Context, _ *string, request resourcev2.ActionRequest) (resourcev2.ActionPlan, error) {
+	var plan resourcev2.ActionPlan
+	owner, err := hostconnections.FromContext(ctx)
+	if err != nil {
+		return plan, err
+	}
+	for _, chosen := range request.Chosen {
+		record, readErr := hostconnections.Chosen(ctx, owner, "widgets", request.Route, chosen)
+		if readErr != nil {
+			return plan, readErr
+		}
+		if _, done := hostconnections.Field(record, "spec", "unschedulable"); done {
+			continue
+		}
+		var closed resourcev2.Value
+		closed.Kind, closed.Bool = "bool", true
+		plan.Targets = append(plan.Targets, resourcev2.PlanTarget{
+			Reference: record.Reference, Revision: *record.SourceRevision,
+			Changes: []resourcev2.PlanChange{{Path: "/spec/unschedulable", Op: resourcev2.PlanAdd, Value: &closed}},
+		})
+	}
+	return plan, nil
 }
 
 // readBorrowed reads the lent connection as a plugin's handler does: its catalog, and a target of one of its types.
@@ -314,7 +369,7 @@ func (rig *borrowedRun) person(t *testing.T) (*actions.Service, context.Context,
 		Descriptor sdkaction.Descriptor `json:"descriptor"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(listed), &options))
-	require.Len(t, options, 2)
+	require.Len(t, options, 3)
 	descriptors := map[string]sdkaction.Descriptor{}
 	for _, option := range options {
 		descriptors[option.Descriptor.ID] = option.Descriptor
@@ -577,4 +632,58 @@ func TestAnObservationFromBeforeAReconfigureIsReset(t *testing.T) {
 	})
 	require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err), "%v", err)
 	require.Empty(t, rig.given, "the plugin is not called")
+}
+
+// A plan's whole way through the broker: the plugin reads and plans under a grant that writes nothing, the person is asked
+// with the host's own reading, and the host writes the owner's object. A yes that a window sends with the call, of no
+// question or of one that was never asked, is none.
+func TestAPersonsPlanIsAskedAndWrittenByTheHost(t *testing.T) {
+	for name, run := range map[string]func(*actions.Service, context.Context, string) (actions.RunResult, error){
+		"a run": func(s *actions.Service, ctx context.Context, request string) (actions.RunResult, error) {
+			return s.Run(ctx, "gadgets", "plan", request)
+		},
+		"with the yes of a form": func(s *actions.Service, ctx context.Context, request string) (actions.RunResult, error) {
+			return s.RunApproved(ctx, "gadgets", "plan", request, "")
+		},
+		"with the yes of a question never asked": func(s *actions.Service, ctx context.Context, request string) (actions.RunResult, error) {
+			return s.RunApproved(ctx, "gadgets", "plan", request, "made-up")
+		},
+	} {
+		t.Run(name, func(t *testing.T) { plansAndAsks(t, run) })
+	}
+}
+
+func plansAndAsks(t *testing.T, run func(*actions.Service, context.Context, string) (actions.RunResult, error)) {
+	t.Helper()
+	rig := newBorrowedRun(t)
+	service, owner, offered := rig.person(t)
+	descriptor := offered["drain"]
+	target, err := rig.resources.ResolveTarget(testBorrowedRunContext(t), "widgets", hostresource.ResolveTargetRequest{
+		Route: resourcev2.AccessRoute{Connection: borrowedRunConnection}, Type: "opaque/items", Representation: "native",
+	})
+	require.NoError(t, err)
+	request, err := json.Marshal(map[string]any{
+		"token": "6f3c1f0e-5d0a-4c0b-9a53-0c5a4f0f7a11",
+		"route": resourcev2.AccessRoute{Connection: borrowedRunConnection}, "action": "drain", "expectedDescriptor": &descriptor, "input": noInput(),
+		"chosen": []resourcev2.ResourceReference{{Address: resourcev2.ResourceAddress{
+			Provider: "widgets-provider", Authority: target.Target.Authority, Type: "opaque/items", ID: "ip-10-0-1-7", Scope: []resourcev2.ScopeEntry{},
+		}, Incarnation: new("uid-1")}},
+	})
+	require.NoError(t, err)
+	result, err := run(service, owner, string(request))
+	require.NoError(t, err)
+	require.NotNil(t, result.Record)
+	asked := <-rig.asked
+	require.Equal(t, "action-plan", asked.Stage)
+	require.Equal(t, "gadgets", asked.Borrowed.AsksID)
+	require.Equal(t, []access.PlannedTarget{{
+		Kind: "Items", ID: "ip-10-0-1-7", Chosen: true,
+		Changes: []access.Change{{Path: "/spec/unschedulable", Name: "spec.unschedulable", Op: "add", Before: "", After: "true"}},
+	}}, asked.Planned.Targets)
+	require.Empty(t, asked.Planned.Dangers)
+	require.Equal(t, "update ip-10-0-1-7", <-rig.sent)
+	require.Equal(t, "closed under 7", <-rig.sent)
+	// The plan of what was left found nothing: one question, one write.
+	require.Empty(t, result.Message)
+	require.Empty(t, rig.asked)
 }

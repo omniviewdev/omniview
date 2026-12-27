@@ -1,6 +1,7 @@
 import { EmptyState, PageHeader, ViewFrame, type IconName } from '@omniviewdev/kit';
 import type { ContributionV1, PageV1, ShellScopeFace } from '@omniviewdev/runtime/ui/pages/v1';
 import { useLayoutEffect } from 'react';
+import type { PageSignIn } from '../../page/signIn';
 import { useReportSettled, type Route, type TabsStore } from '../../shell';
 import type { ConnectionsStore } from './connections/store';
 import type { HostConnection } from './connections/types';
@@ -39,18 +40,24 @@ function Header({ name, header: { frames, route, tabs, tabId, found, contributio
 }
 
 /** What the host says in the place of a page of a held connection (`HeldPage`). A chunk of its own: most windows never draw it. */
-export default function Held({ entry, store, header }: { readonly entry: HostConnection; readonly store: ConnectionsStore | undefined; readonly header: HeldHeader | undefined }) {
+export default function Held({ entry, store, header, signIn }: {
+  readonly entry: HostConnection; readonly store: ConnectionsStore | undefined; readonly header: HeldHeader | undefined;
+  /** What a connection whose login was refused, or is not done, offers in the place of Connect. */
+  readonly signIn: PageSignIn | undefined;
+}) {
   useReportSettled(true);
+  // The host holds it itself, and no person disconnected it: its plugin keeps stopping.
+  const stopped = entry.held && entry.state === 'failed' ? entry.reason : undefined;
   return (
     <>
       <SelectionCleared />
       {header === undefined ? null : <Header name={entry.name} header={header} />}
       {entry.state === 'connecting' ? <PlaceholderPage title={entry.name} state={{ kind: 'loading' }} /> : (
         <ViewFrame label={entry.name} header={<PageHeader title={entry.name} />}>
-          <EmptyState icon="unplug" title="Disconnected" action={{ label: 'Connect', onSelect: () => {
+          <EmptyState icon="unplug" title={signIn?.title ?? stopped ?? 'Disconnected'} hint={entry.reason === '' || entry.reason === stopped ? undefined : entry.reason} action={signIn === undefined ? { label: 'Connect', onSelect: () => {
             // A start never rejects: why it failed is what the connection then says, on the page.
             store?.connect(entry.plugin, entry.key).catch(() => undefined);
-          } }} />
+          } } : { label: signIn.label, onSelect: signIn.onSelect }} />
         </ViewFrame>
       )}
     </>

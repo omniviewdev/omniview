@@ -132,6 +132,19 @@ jobs:
           bash -n build/darwin/build-universal.sh
           bash -n build/darwin/verify-release-package.sh
 
+      # The packager makes every plugin's UI bundle. Its tests build real projects and take minutes (186 s on two CPUs), so they run here and in no pull request's job.
+      - uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
+        with:
+          version: 12.14.0
+          node-version-file: "false"
+          install: false
+
+      - name: Test the plugin packager
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter "@omniviewdev/runtime..." run build
+          pnpm --filter @omniviewdev/vite-plugin test
+
   # Only the default branch publishes native Go snapshots. PR checks, lint and C02 are readers.
   cache-primer-go:
     name: Go build cache primer

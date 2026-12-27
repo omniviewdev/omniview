@@ -1,4 +1,5 @@
-import { useCallback, useId, useMemo, useRef, useState, type FocusEvent, type MouseEvent } from 'react';
+import { CELL_INSET, FIT_FLOOR } from '../TableFit/fitColumns';
+import { useLayoutEffect, useCallback, useId, useMemo, useRef, useState, type FocusEvent, type MouseEvent } from 'react';
 import { dataAttributes } from '../../shared/dataAttributes';
 import { useVirtualRows } from '../../table/useVirtualRows';
 import { useTableFit, type FitColumn } from '../TableFit/useTableFit';
@@ -10,7 +11,7 @@ import type { Pins } from './Row';
 import { TableBody } from './TableBody';
 import { TableHeader } from './TableHeader';
 import type { DataTableColumn, DataTableDirection, DataTableLayout, DataTableProps, DataTableSort } from './types';
-import { heightOf, useMeasure, widthOf } from './useMeasure';
+import { heightOf, useMeasure, viewHeightOf, widthOf } from './useMeasure';
 import { useDrawnRows } from './useDrawnRows';
 import { useNestRows } from './useNestRows';
 import { useNestView } from './useNestView';
@@ -70,11 +71,17 @@ function widthGiven<TRow>(widths: DataTableLayout['widths'], column: DataTableCo
 
 /** The width the menu button adds to the commands that end a row. */
 const MENU_ROOM = 30;
+const SELECTION_WIDTH = 46;
 /** What the identity column makes room for in a nested table: the chevron, its gap and two levels of indent. A deeper name is cut sooner. */
 const NEST_ROOM = 52;
 const NO_ROWS: never[] = [];
 /** What `count` row buttons add to the column of the menu button: 24 px and a gap of 4 for each. */
 const buttonsRoom = (count: number) => count * 28;
+
+/** The narrowest the columns go while a table still fits: what a fixed one declares, and the least text of the others with its cell's insets. */
+function leastWidth<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>): number {
+  return columns.reduce((total, column) => total + (column.fit === 'fixed' ? column.width ?? 0 : FIT_FLOOR[column.fit] + 2 * CELL_INSET), 0);
+}
 
 /** The columns drawn, in the form the fit takes; the selection column leads the table when there is one. */
 function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSelection: boolean, menu: 'none' | 'own' | 'shared', sortable: boolean, widths: DataTableLayout['widths'], buttons: number, identity: number): Array<FitColumn<SortedRow<TRow>>> {
@@ -104,12 +111,19 @@ function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSele
       tail: column.keepEnd === undefined ? undefined : (item: SortedRow<TRow>) => column.keepEnd?.(item.original) ?? 0,
     };
   });
-  const led: Array<FitColumn<SortedRow<TRow>>> = hasSelection ? [{ id: 'selection', kind: 'fixed', header: '', sortable: false, width: 46, utility: true, text: () => '' }, ...declared] : declared;
+  const led: Array<FitColumn<SortedRow<TRow>>> = hasSelection ? [{ id: 'selection', kind: 'fixed', header: '', sortable: false, width: SELECTION_WIDTH, utility: true, text: () => '' }, ...declared] : declared;
   return menu === 'own' ? [...led, { id: 'row-menu', kind: 'fixed', header: '', sortable: false, width: 46 + buttonsRoom(buttons), trailing: true, text: () => '' }] : led;
 }
 
 /** `data-ov-scrolled` for each set of scrolled axes (bit 1 sideways, bit 2 down): a word list the stylesheet reads with `~=`. */
 const SCROLLED_AXES = [undefined, 'inline', 'block', 'inline block'] as const;
+
+/** Which way a region is scrolled: 1 sideways, 2 down, and 4 where the far side is reached, so no column is behind that edge. */
+function scrolledOf({ scrollLeft, scrollTop, scrollWidth, clientWidth }: HTMLElement): number {
+  // A region that reads right to left counts its sideways scroll downwards from 0.
+  const across = Math.abs(scrollLeft);
+  return (across > 0 ? 1 : 0) | (scrollTop > 0 ? 2 : 0) | (across > 0 && across >= scrollWidth - clientWidth - 1 ? 4 : 0);
+}
 
 /**
  * A table of rows: a named scroll region holding a native table, with a sticky header, sortable columns, an optional selection column and
@@ -167,9 +181,13 @@ export function DataTable<TRow>({
   const flat = useRowModel({ rows: nest === undefined ? rows : NO_ROWS, getRowKey, columns, sort, rowsAreImmutable });
   const nested = useNestRows({ rows, nest, getRowKey, columns, sort, rowsAreImmutable });
   const sorted: ReadonlyArray<SortedRow<TRow>> = nested ?? flat;
-  const visible = useVisibleColumns(columns, layout);
+  const chosen = useVisibleColumns(columns, layout);
   const rowHeight = useMeasure(probeRef, heightOf, lines === 2 ? TWO_LINES : ONE_LINE);
   const width = useMeasure(regionRef, widthOf, initialFit?.width ?? 0);
+  const viewHeight = useMeasure(regionRef, viewHeightOf, 0);
+  const beside = (selection === undefined ? 0 : SELECTION_WIDTH) + (rowMenu === undefined || rowMenuLabel === undefined ? 0 : MENU_ROOM + buttonsRoom(rowButtons?.items.length ?? 0));
+  const tight = width > 0 && beside + leastWidth(chosen) > width;
+  const visible = useMemo(() => (tight && chosen.some((column) => column.givesWay) ? chosen.filter((column) => !column.givesWay) : chosen), [tight, chosen]);
   // One visible row plus overscan covers a short list. Draw it directly but
   // keep observing the viewport so a burst of rows needs no second commit.
   const count = sorted.length;
@@ -226,6 +244,16 @@ export function DataTable<TRow>({
   const drawsWidths = useMemo(() => (visible.some((column) => !!column.head) ? new Map(fitted.map((column, slot) => [column.id, plan.widths[slot] ?? 0])) : undefined), [visible, fitted, plan.widths]);
 
   const offset = (slot: number) => `${plan.offsets[slot] ?? 0}px`;
+  // Another width of the table or of its columns moves the far side with no scroll: at the end of a table that then narrows, columns are behind that edge again.
+  useLayoutEffect(() => {
+    const region = regionRef.current;
+    const next = region === null ? 0 : scrolledOf(region);
+    if (region !== null && next !== scrolledRef.current) {
+      scrolledRef.current = next;
+      setScrolled(next);
+    }
+  }, [width, plan.total]);
+
   // What the pinned columns cover at each edge, while the table scrolls. The browser scrolls a focused control into the region, and only a scroll padding keeps it from stopping under them.
   const lastPinned = plan.scroll ? plan.pinned.lastIndexOf(true) : -1;
   const coverStart = lastPinned < 0 ? 0 : (plan.offsets[lastPinned] ?? 0) + (plan.widths[lastPinned] ?? 0);
@@ -409,12 +437,12 @@ export function DataTable<TRow>({
       data-ov-glyph={rowGlyph}
       data-ov-nest={nest === undefined ? undefined : ''}
       style={{ '--_max-height': maxHeight === undefined ? undefined : `${maxHeight}px`, '--_cover-start': coverStart === 0 ? undefined : `${coverStart}px`, '--_cover-end': coverEnd === 0 ? undefined : `${coverEnd}px` }}
-      data-ov-scrolled={SCROLLED_AXES[scrolled]}
+      data-ov-scrolled={SCROLLED_AXES[scrolled & 3]}
       onScroll={(event) => {
         // Only a change is state: a scroll event that leaves it as it is must not ask React to render, because a same-value update on a
         // fiber that has just rendered still costs one render (the table counted two commits for every window change).
         scrollTopRef.current = event.currentTarget.scrollTop;
-        const next = (event.currentTarget.scrollLeft > 0 ? 1 : 0) | (event.currentTarget.scrollTop > 0 ? 2 : 0);
+        const next = scrolledOf(event.currentTarget);
         if (next !== scrolledRef.current) {
           scrolledRef.current = next;
           setScrolled(next);
@@ -441,6 +469,16 @@ export function DataTable<TRow>({
         </span>
       )}
       {resizing ? <span ref={statusRef} className={styles.hidden} aria-live="polite" aria-atomic="true" /> : null}
+      {/* A soft shade at each edge that has columns behind it. It is of no height, so it takes no room. */}
+      {plan.scroll && viewHeight > 0 ? (
+        <div className={styles.shades} aria-hidden="true" style={{ '--_table-width': `${plan.total}px`, '--_view-width': `${width}px`, '--_view-height': `${viewHeight}px` }}>
+          {/* A box as wide as the table, and in it one as wide as the region that stays put: WebKit holds a box in a region that reads right to left only within what holds it. */}
+          <div className={styles.held}>
+            {(scrolled & 1) === 0 ? null : <span className={styles.shade} data-ov-shade="start" />}
+            {(scrolled & 4) !== 0 ? null : <span className={styles.shade} data-ov-shade="end" />}
+          </div>
+        </div>
+      ) : null}
       <table
         ref={resizeRef}
         className={styles.table}

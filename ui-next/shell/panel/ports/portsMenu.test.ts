@@ -1,6 +1,7 @@
 import { isIconName } from '@omniviewdev/kit';
 import { describe, expect, it, vi, type Mock } from 'vitest';
-import { NOT_RUNNING, PLUGIN_STOPPED, rowOf, STOP_WAITING, type Facts, type Forward } from './model';
+import { NOT_RUNNING, rowOf, STOP_WAITING, type Facts, type Forward } from './model';
+import { PLUGIN_STOPPED } from '../../../plugins/host/portEnds';
 import { portsMenu, type PortsActions } from './portsMenu';
 
 // The row's context menu as data: the three actions of the row's buttons, in the same order and with the same words, each unavailable for the reason its button gives. Pure, so that its test can read it whole. The hook that gives the
@@ -82,9 +83,10 @@ describe('the menu of a row', () => {
     expect(items[0]).toMatchObject({ id: 'stop', disabled: STOP_WAITING });
   });
 
-  it('says that the plugin stopped, for a forward that cannot be stopped from here', () => {
+  it('says that the plugin stopped, for a forward that cannot be started again yet, and removes it', () => {
     const items = portsMenu(rowOf(forward(), facts({ pluginStopped: true })), actions());
-    expect(items).toMatchObject([{ id: 'again', disabled: PLUGIN_STOPPED }, { id: 'stop', disabled: PLUGIN_STOPPED }]);
+    expect(items).toMatchObject([{ id: 'again', disabled: PLUGIN_STOPPED }, { id: 'stop' }]);
+    expect(items[1]).not.toHaveProperty('disabled', PLUGIN_STOPPED);
   });
 
   it('names no shortcut: the row\'s actions have no chord, and a menu that drew one would not be named by all that it draws', () => {

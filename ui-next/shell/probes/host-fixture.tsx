@@ -89,7 +89,7 @@ function savedTab(id: string, plugin: string, page: string, title: string) {
   };
 }
 
-const savedWindow = (tabs: readonly unknown[], active: string): string => JSON.stringify({ version: 1, tabs: { version: 1, active, tabs }, rail: null, panel: { version: 1 } });
+const savedWindow = (tabs: readonly unknown[], active: string): string => JSON.stringify({ version: 2, tabs: { version: 2, active, tabs }, rail: null, panel: { version: 1 } });
 const PRESETS: Readonly<Record<string, string | undefined>> = {
   none: undefined,
   one: savedWindow([savedTab('t1', 'alpha', 'widgets', 'Widgets')], 't1'),

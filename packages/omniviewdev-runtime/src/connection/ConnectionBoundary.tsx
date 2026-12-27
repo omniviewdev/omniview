@@ -62,7 +62,7 @@ export function ConnectionBoundaryFallback({ state, connectionName, connectionDe
         {state.message && <Text as="p" size="sm" style={detailStyle} role={busy ? 'status' : 'alert'}>{state.message}</Text>}
         <div style={actionsStyle}>
           {state.phase !== 'not-found' && (
-            <Button size="sm" variant="solid" color="brand" disabled={busy} onClick={() => { void state.connect(); }}>Connect and continue</Button>
+            <Button size="sm" variant="solid" color="brand" disabled={busy} onClick={() => { void (state.retryByPress ?? state.connect)(); }}>Connect and continue</Button>
           )}
           <Button size="sm" variant="outline" color="neutral" disabled={state.phase === 'checking'} onClick={() => { void state.retry(); }}>Retry check</Button>
           {onEditConnection && <Button size="sm" variant="outline" color="neutral" onClick={onEditConnection}>Edit connection</Button>}

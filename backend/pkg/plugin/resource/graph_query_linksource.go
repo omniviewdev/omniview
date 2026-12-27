@@ -20,6 +20,9 @@ type graphLinkSource struct{ ingest *GraphIngest }
 
 var _ graphquery.LinkSource = graphLinkSource{ingest: nil}
 
+// Follows says whether the host keeps an index of keys: a build without a history installs none.
+func (s graphLinkSource) Follows() bool { return s.ingest.keyFeed() != nil }
+
 // DeclaredKind resolves a plugin kind only from readable catalogs. A single find cannot compare two different normalizations of the same kind.
 func (s graphLinkSource) DeclaredKind(allowed []access.Key, name string) (link.Kind, bool) {
 	var none link.Kind

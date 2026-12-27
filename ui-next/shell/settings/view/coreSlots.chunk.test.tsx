@@ -16,6 +16,7 @@ describe('the Agent access page where the code for the server cannot be read', (
     const agents: AgentAccessClient = {
       list: vi.fn(async () => []),
       setReach: async () => undefined,
+      setPluginEnabled: async () => undefined,
       remove: async () => undefined,
       onChanged: () => () => undefined,
     };

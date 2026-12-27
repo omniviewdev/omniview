@@ -42,8 +42,10 @@ describe('the catalogue', () => {
     // The host declares points of its own, which no plugin offers to here: they come first, as the owner `host` sorts before any plugin's.
     const own = (a.catalogue().points).filter((candidate) => candidate.owner === 'host');
     expect(own.map((candidate) => [candidate.point, candidate.label, candidate.placement, candidate.protocol, candidate.entries.length])).toEqual([
+      ['host/connection-panel', 'Connection panel', 'connection-panel', 'host/connection-panel@1', 0],
       ['host/list-column', 'List column', 'list-column', 'host/column@1', 0],
       ['host/resource-item', 'Resource item', 'resource-item', 'host/resource-item@1', 0],
+      ['host/resource-panel', 'Resource panel', 'resource-panel', 'host/resource-panel@1', 0],
       ['host/resource-section', 'Resource section', 'resource-section', 'host/resource-section@1', 0],
       ['host/resource-tab', 'Resource tab', 'resource-tab', 'host/resource-tab@1', 0],
       ['host/status-bar', 'Status bar', 'status-bar', 'host/status-item@1', 0], ['host/top-bar', 'Top bar', 'top-bar', 'host/top-item@1', 0],
@@ -80,6 +82,14 @@ describe('the catalogue', () => {
     a.dispose();
   });
 
+  it('says of a panel of a connection that it is active, as one of a resource', async () => {
+    const offers = [{ id: 'limits', label: 'Limits', kind: 'view', protocol: 'host/connection-panel@1', requests: [], size: 'small' }] as const satisfies readonly ExtensionOffer[];
+    const a = new ExtensionAuthority();
+    await a.replaceSources([source('peer', [], offers, [{ offer: 'limits', target: 'host/connection-panel', when: [{ serves: [{ provider: 'acme', type: 'widgets:/cogs' }] }] }], { name: 'Peer' })]);
+    expect(entriesOf(a, 'host/connection-panel').map((entry) => [entry.state, entry.sentence])).toEqual([['active', '']]);
+    a.dispose();
+  });
+
   it('lists at most 8 columns of one plugin on a list, and says of the rest that they are over the limit', async () => {
     const offers = Array.from({ length: 9 }, (_, index) => ({ id: `c${String(index)}`, label: `C${String(index)}`, kind: 'cell' as const, protocol: 'host/column@1' as const, requests: [] as const, value: { label: `l${String(index)}` } }));
     const when = [{ type: [{ provider: 'acme', type: 'widgets:/cogs' }] }];
@@ -110,6 +120,11 @@ describe('the catalogue', () => {
     await c.replaceSources([peer]);
     expect(c.catalogue().waiting[0]?.brief).toEqual({ problem: 'It is waiting for the owner to declare tabs.' });
     c.dispose();
+    // The owner is here and has no such point: nothing says that one is coming.
+    const d = new ExtensionAuthority();
+    await d.replaceSources([source('owner', [], [], [], { name: 'owner' }), peer]);
+    expect(d.catalogue().waiting[0]).toMatchObject({ sentence: 'Peer › Detail was built for tabs, which owner does not declare.', brief: { problem: 'The owner does not declare tabs.', remedy: 'Update the owner or the extension: they were made for different versions.' } });
+    d.dispose();
   });
 
   it('refuses an offer built for another definition than its owner declares, with a sentence that names both sides', async () => {

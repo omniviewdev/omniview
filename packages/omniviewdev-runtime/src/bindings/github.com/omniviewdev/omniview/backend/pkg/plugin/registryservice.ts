@@ -18,6 +18,13 @@ import * as registry$0 from "./registry/models.js";
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
+/**
+ * CancelSharedSignIn gives up the sign-in under way.
+ */
+export function CancelSharedSignIn(): $CancellablePromise<void> {
+    return $Call.ByID(96249529);
+}
+
 export function GetRegistryReadme(source: string, pluginID: string): $CancellablePromise<string> {
     return $Call.ByID(1208356149, source, pluginID);
 }
@@ -68,6 +75,15 @@ export function ListRegistryPlugins(source: string): $CancellablePromise<registr
     });
 }
 
+/**
+ * ListSharedPlugins lists the plugins shared with the person.
+ */
+export function ListSharedPlugins(source: string): $CancellablePromise<$models.SharedCatalog> {
+    return $Call.ByID(3018999591, source).then(($result: any) => {
+        return $$createType9($result);
+    });
+}
+
 export function RemoveRegistry(source: string): $CancellablePromise<void> {
     return $Call.ByID(3711093059, source);
 }
@@ -86,6 +102,23 @@ export function SetRegistryToken(source: string, token: string): $CancellablePro
     return $Call.ByID(2703313752, source, token);
 }
 
+/**
+ * SignOutShared ends the sign-in on this computer, and on the marketplace if it can be reached. Installed plugins stay.
+ */
+export function SignOutShared(): $CancellablePromise<void> {
+    return $Call.ByID(1308638742);
+}
+
+/**
+ * StartSharedSignIn begins the sign-in to the plugins shared with the person, or returns the one under way. The person approves
+ * it in a browser. EventRegistriesChanged says that it ended.
+ */
+export function StartSharedSignIn(): $CancellablePromise<$models.SharedSignIn> {
+    return $Call.ByID(2120517643).then(($result: any) => {
+        return $$createType10($result);
+    });
+}
+
 // Private type creation functions
 const $$createType0 = $models.RegistryReleaseHistory.createFrom;
 const $$createType1 = registry$0.Review.createFrom;
@@ -96,3 +129,5 @@ const $$createType5 = $models.RegistryList.createFrom;
 const $$createType6 = $Create.Array($Create.Any);
 const $$createType7 = registry$0.AvailablePlugin.createFrom;
 const $$createType8 = $Create.Array($$createType7);
+const $$createType9 = $models.SharedCatalog.createFrom;
+const $$createType10 = $models.SharedSignIn.createFrom;

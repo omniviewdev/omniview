@@ -218,7 +218,7 @@ function fakeNavigation(initial: ExtensionMenuNavigation | null) {
 function navigationOf(can: (connection: string | undefined) => boolean = () => true) {
   const canOpenSidebar = vi.fn<ExtensionMenuNavigation['canOpenSidebar']>((_menu, connection) => can(connection));
   const openSidebar = vi.fn<ExtensionMenuNavigation['openSidebar']>((_menu, connection, current) => current() && can(connection));
-  const navigation: ExtensionMenuNavigation = { canOpenSidebar, openSidebar, canOpenDetail: () => false, openDetail: () => false, onDetailReady: () => undefined, openPage: () => false };
+  const navigation: ExtensionMenuNavigation = { canOpenSidebar, openSidebar, canOpenOwnView: () => false, openOwnView: () => false, canOpenDetail: () => false, openDetail: () => false, onDetailReady: () => undefined, openPage: () => false, openOwnPage: () => undefined, viewsAt: () => () => undefined };
   return { navigation, canOpenSidebar, openSidebar };
 }
 

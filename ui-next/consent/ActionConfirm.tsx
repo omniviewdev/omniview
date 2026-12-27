@@ -1,6 +1,6 @@
 import { Badge, Button, Chip, Disclosure, Field, FormActions, Icon, MissingValue, Status, Text, TextInput, TooltipHost, formatTime, type IconName } from '@omniviewdev/kit';
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { CONSENT_ALLOW, CONSENT_TITLE, breakableAfterDots, ConsentDetails, cut, dependentsFact, dependentsRollup, isolatedText, linkedFact, linkedRollup, reachLabel, stoppedText, Titled, useAskedText, visibleText, whichText, type Fact } from '../../consent-ui/ConsentDetails';
+import { CONSENT_ALLOW, CONSENT_TITLE, breakableAfterDots, ConsentDetails, cut, dependentsFact, dependentsRollup, isolatedText, linkedFact, linkedRollup, PlannedChanges, reachLabel, stoppedText, Titled, useAskedText, visibleText, whichText, type Fact } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps, Change, RunContext } from '../../consent-ui/ConsentPage';
 import { useSafeFocus } from '../../consent-ui/safeFocus';
 import { scopeOfTarget, type DependentCounts, type Scope, type ScopePart } from '../../consent-ui/NativeArguments';
@@ -30,7 +30,7 @@ const ID_ENDS = { head: 28, tail: 40 } as const;
 // A name over this many characters may not fit two lines. Its start then gives way on the first, and its end, these many characters, stands below it and is never cut.
 const NAME_ENDS = { whole: 40, tail: 20 } as const;
 // The labels that are the host's own. A plugin's label that reads as one of them says that it is a scope's.
-const HOST_LABELS: ReadonlySet<string> = new Set(['target', 'object', 'connection', 'connection id', 'asked by', 'dependents', 'linked', 'plugin', 'owned by', 'changes', 'reads', 'parameters', 'file', 'scope', 'details', 'why', 'stopped', 'asked']);
+const HOST_LABELS: ReadonlySet<string> = new Set(['target', 'object', 'connection', 'connection id', 'asked by', 'dependents', 'linked', 'plugin', 'owned by', 'changes', 'reads', 'parameters', 'file', 'scope', 'details', 'why', 'stopped', 'asked', 'suggested by']);
 // What a person types when the page has no name to ask for that can be typed. It is the host's own word, by the effect, and never one that a plugin wrote.
 const hostVerb = (effect: string) => (effect === 'destructive' ? 'delete' : 'confirm');
 
@@ -372,13 +372,13 @@ function nameOf({ name, label, alike }: Called) {
 
 // One group of the parameters, each a row as the facts above are: the name in the label's track and the value in its own, so that a title that reads as "name: value" is not taken for one. A title is the
 // plugin's: one that reads as a label of the host's says that it is a parameter's. A line feed in a value is drawn as its escape, so that no value passes for a second parameter.
-function ParameterRows({ label, parameters }: { readonly label: string; readonly parameters: readonly Called[] }) {
+function ParameterRows({ label, parameters, whole }: { readonly label: string; readonly parameters: readonly Called[]; readonly whole: boolean }) {
   return (
     <section aria-label={label}>
       <dl className={styles.rows}>
         {parameters.map(parameter => {
           const { title, exact, hidden } = nameOf(parameter);
-          const shown = cut(parameter.value, VALUE_LIMIT);
+          const shown = whole ? { text: parameter.value, hidden: 0 } : cut(parameter.value, VALUE_LIMIT);
           return (
             <Row key={parameter.name} label={(
               <span className={styles.name}>
@@ -421,7 +421,7 @@ function FactLine({ label, value: { text, was, note = '', help = '', warn = '', 
 
 // What an action on a borrowed connection was given. Its descriptor names no object, so this is all the host can say of what it is about.
 // What the host filled stands under a heading of its own, apart from the rest: no value given to the action can pass for one of them.
-function Given({ parameters, lent }: { readonly parameters: Parameters; readonly lent: boolean }) {
+function Given({ parameters, lent, whole }: { readonly parameters: Parameters; readonly lent: boolean; readonly whole: boolean }) {
   const headingId = useId();
   const labels = parameters.map(parameter => parameter.label ?? worded(parameter.name));
   // Spaces are collapsed where a title is drawn, so they are collapsed where it is compared.
@@ -440,11 +440,11 @@ function Given({ parameters, lent }: { readonly parameters: Parameters; readonly
       <div id={headingId}><Text as="h2" variant="title">Parameters</Text></div>
       {taken.length > 0 && <>
         <Text as="h3" variant="body">Taken by Omniview from the object</Text>
-        <ParameterRows label="Parameters taken from the object" parameters={taken} />
+        <ParameterRows label="Parameters taken from the object" parameters={taken} whole={whole} />
       </>}
       {given.length > 0 && <>
         {lent && <Text as="h3" variant="body">Given to the action</Text>}
-        <ParameterRows label="Parameters given" parameters={given} />
+        <ParameterRows label="Parameters given" parameters={given} whole={whole} />
       </>}
       {/* Nothing states what these will be: they are named, so that a short list is not read as all there is. Each name is a chip of its own. */}
       {unset.length > 0 && <dl className={styles.rows}>
@@ -641,6 +641,7 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
           )}
           {isOfPlugin && <Row icon="server" label="Connection">None</Row>}
           <ScopeRows parts={scope} />
+          {context?.suggestedBy !== undefined && <Row icon="blocks" label="Suggested by"><Plugin name={context.suggestedBy.name} id={context.suggestedBy.id} /></Row>}
           {borrowed !== undefined && <Row icon="blocks" label="Owned by"><Plugin name={borrowed.owner} id={borrowed.ownerID} /></Row>}
           {facts.map(({ label, values }) => (
             <Row key={label} icon={FACT_ICONS[label] ?? 'info'} label={label}>
@@ -653,10 +654,10 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
               <Plugin name={pageName} id={pageOf} />
             </>}
           </Row>}
-          {(allParameters ?? (borrowed === undefined ? undefined : []))?.length === 0 && <Row icon="sliders-horizontal" label="Parameters">None</Row>}
+          {request.stage !== 'action-plan' && (allParameters ?? (borrowed === undefined ? undefined : []))?.length === 0 && <Row icon="sliders-horizontal" label="Parameters">None</Row>}
         </dl>
       </header>
-      <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || message !== '' || titled.whole.length > 0 || parameters !== undefined || context !== undefined || hasReach ? 0 : undefined}>
+      <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || message !== '' || titled.whole.length > 0 || parameters !== undefined || context !== undefined || hasReach || request.stage === 'action-plan' ? 0 : undefined}>
         {changedFirst && said}
         {hasReach && <dl id={reachId} className={styles.reach}>
           {dependentCounts !== undefined && dependents !== undefined && <Dependents fact={dependents} counts={dependentCounts} />}
@@ -670,11 +671,13 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
             <Row key={name} icon="sliders-horizontal" label={<bdi className={styles.line}>{scopeLabel(name, 'Parameter')}</bdi>}><Quote text={text} label={name} /></Row>
           ))}
         </dl>}
-        {parameters !== undefined && parameters.length > 0 && <Given parameters={parameters} lent={borrowed !== undefined} />}
+        {/* A value that another plugin's check made is shown whole: it is what the person says yes to. */}
+        {parameters !== undefined && parameters.length > 0 && <Given parameters={parameters} lent={borrowed !== undefined} whole={context?.suggestedBy !== undefined} />}
         {context !== undefined && <Why context={context} />}
+        {request.stage === 'action-plan' && <div className={styles.planned}><PlannedChanges planned={request.planned} plugin={[borrowed?.asks, borrowed?.asksID].find(Boolean) ?? ''} /></div>}
         <Disclosure title="Details" open={open} onOpenChange={setOpen}>
           <div className={styles.details}>
-            <ConsentDetails request={request} />
+            <ConsentDetails request={request} plan={false} />
           </div>
         </Disclosure>
       </div>
