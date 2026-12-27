@@ -252,6 +252,26 @@ func TestATypeOfAPluginThatResolvesNoSchemaHasNoWriteOnlyValue(t *testing.T) {
 	require.Zero(t, f.calls.Load())
 }
 
+// No verdict is ever made of the types of a plugin that resolves no schema: its values are judged by name and shape, as
+// those of a type with no schema are, and a page of one of its objects is not left without them.
+func TestAValueOfAPluginThatResolvesNoSchemaIsJudgedByNameAndShape(t *testing.T) {
+	f := newPresentationFixture(t, nil, presentedType("widgets", nil))
+	body := coveredObject(map[string]resource.Value{"spec": coveredObject(map[string]resource.Value{"password": coveredText("hunter2"), "size": coveredText("3")})})
+	route := resource.AccessRoute{Connection: "conn-1"}
+	f.answerTo(t, f.window, "conn-1")
+	_, err := f.ctrl.ConcealedValues(testInvocationContext(), "p1", route, "widgets", body)
+	require.Equal(t, "UNAVAILABLE", resource.ErrorCode(err), "a plugin that resolves schemas, of which none was read")
+
+	registerMockPlugin(f.ctrl, "p1", &schemaless{f.provider})
+	f.answerTo(t, f.window, "conn-1")
+	told, err := f.ctrl.ConcealedValues(testInvocationContext(), "p1", route, "widgets", body)
+
+	require.NoError(t, err)
+	assert.Equal(t, [][]string{{"spec", "password"}}, told.Covered)
+	assert.Empty(t, told.Declared)
+	require.Zero(t, f.calls.Load())
+}
+
 // schemaless states what it can do, and resolving a schema is not among it.
 type schemaless struct{ *mockProvider }
 
