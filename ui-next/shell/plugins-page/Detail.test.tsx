@@ -601,6 +601,20 @@ describe('what a plugin reads of another and shares', () => {
     expect(part('card')).toHaveTextContent('ReadsThrough Gadgets: Change Widgets.');
   });
 
+  it('names a change that stands after a thousand reads, and words a long group before it cuts it', async () => {
+    const reads = pairs(['get'], ...Array.from({ length: 1000 }, (_, index) => `acme/t${String(index)}`));
+    const group = `${'a'.repeat(100)}/*`;
+    await open([borrower(given(...reads, ...pairs(['update'], 'acme/secrets', group))), owner]);
+
+    expect(part('card')).toHaveTextContent('Change Secrets, all of aaaa');
+  });
+
+  it('names an owner that gives no pair and no reason as not there', async () => {
+    await open([borrower(given()), owner]);
+
+    expect(part('card')).toHaveTextContent('Gadgets isn\'t installed or didn\'t start.');
+  });
+
   it('names a thirteenth owner that gives something, before those that give nothing', async () => {
     const nothing = Array.from({ length: 12 }, (_, index) => ({ plugin: `dummy${String(index)}`, pairs: [] }));
     await open([borrower({ connectionAccess: [...nothing, { plugin: 'gadgets', pairs: pairs(['update'], 'acme/widgets') }] }), owner]);

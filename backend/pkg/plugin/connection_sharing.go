@@ -370,9 +370,21 @@ func (pm *pluginManager) validateDependencies(root config.PluginMeta) error {
 	return visit(root)
 }
 
+// currentOwner is the manifest that a grant of the owner id is made of now: the running one's, else the installed one.
+func (pm *pluginManager) currentOwner(id string) (config.PluginMeta, error) {
+	pm.recordsMu.RLock()
+	if record := pm.records[id]; record != nil && record.Phase == lifecycle.PhaseRunning {
+		meta := record.Metadata
+		pm.recordsMu.RUnlock()
+		return meta, nil
+	}
+	pm.recordsMu.RUnlock()
+	return pm.ownerManifest(id)
+}
+
 // connectionAccess is what each requirement of meta gives by the manifests as they are: the pairs it asks, without
 // those that the owner does not export, a group that it exports in part said as a part, and none where no grant can be
-// made though the owner is there. An owner that is not there leaves the pairs as asked: refusedRequirements says so.
+// made. An owner that is not there gives no pair.
 func (pm *pluginManager) connectionAccess(meta config.PluginMeta) []plugintypes.ConnectionAccess {
 	if meta.Requires == nil {
 		return nil
@@ -382,8 +394,8 @@ func (pm *pluginManager) connectionAccess(meta config.PluginMeta) []plugintypes.
 		one := plugintypes.ConnectionAccess{Plugin: requirement.Plugin, Pairs: []plugintypes.AccessPair{}}
 		var missing []config.ConnectionPair
 		var within config.PluginMeta
-		granted := true
-		if owner, err := pm.ownerManifest(requirement.Plugin); err == nil {
+		granted := false
+		if owner, err := pm.currentOwner(requirement.Plugin); err == nil && slices.Contains(owner.Capabilities, string(capability.Resource)) {
 			_, missing = offeredOf(meta, owner)
 			_, err = grantConnections(meta, owner)
 			granted, within = err == nil, owner
@@ -433,7 +445,7 @@ func (pm *pluginManager) refusalOf(meta config.PluginMeta, requirement config.Co
 	if !running && pm.leftOnACycle(meta.ID, requirement) {
 		return codeDependencyCycle, nil
 	}
-	owner, err := pm.ownerManifest(requirement.Plugin)
+	owner, err := pm.currentOwner(requirement.Plugin)
 	if err != nil || !slices.Contains(owner.Capabilities, string(capability.Resource)) {
 		return unless(v2.ErrorCode(ownerUnavailable()))
 	}

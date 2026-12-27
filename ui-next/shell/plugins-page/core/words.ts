@@ -76,7 +76,8 @@ export function readsSentence(owner: string, given: readonly TypePair[], refused
     return unoffered === '' ? `${owner} doesn't share what it asks for.` : unoffered;
   }
 
-  if (code !== undefined && code !== 'NOT_OFFERED') {
+  // No pair and no reason is an owner that is not there: nothing is said to be read through it, and it is still named.
+  if (code === undefined ? given.length === 0 : code !== 'NOT_OFFERED') {
     return `${owner} isn't installed or didn't start.`;
   }
 

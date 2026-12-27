@@ -131,7 +131,9 @@ func TestACycleIsSaidOnlyWhileTheOwnerDoesNotRun(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []plugintypes.RefusedRequirement{{Plugin: "two", Code: codeDependencyCycle}}, pm.refusedRequirements(meta))
 
-	owner := newLoadRecord("two", meta, nil)
+	two, err := pm.ownerManifest("two")
+	require.NoError(t, err)
+	owner := newLoadRecord("two", two, nil)
 	owner.Phase, owner.StateMachine = lifecycle.PhaseRunning, nil
 	pm.records["two"] = owner
 

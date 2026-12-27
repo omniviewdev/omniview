@@ -238,3 +238,17 @@ func TestWhatIsShownIsWhatIsGranted(t *testing.T) {
 		}
 	}
 }
+
+// The page shows what the running owner gives, and no pair of an owner that is not there.
+func TestThePageShowsNoPairOfAnAbsentOwnerAndReadsTheRunningOne(t *testing.T) {
+	guest := guestAsking(config.ConnectionRequirement{Plugin: "owner", Operations: []string{"get"}, ResourceTypes: []string{"acme/nodes"}})
+	pm := newTestManager(t)
+	require.Empty(t, pm.connectionAccess(guest)[0].Pairs, "not installed")
+
+	installManifest(t, pm, "owner", "id: owner\ncapabilities: [resource]\nexports:\n  connections:\n    operations: [get]\n    resource_types: [acme/pools]\n")
+	require.Empty(t, pm.connectionAccess(guest)[0].Pairs, "installed, and it does not export the type")
+	owner := newLoadRecord("owner", exportingAll("acme/nodes"), nil)
+	owner.Phase, owner.StateMachine = lifecycle.PhaseRunning, nil
+	pm.records["owner"] = owner
+	require.Len(t, pm.connectionAccess(guest)[0].Pairs, 1, "the running manifest, not the one on disk")
+}
