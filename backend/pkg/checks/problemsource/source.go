@@ -50,7 +50,7 @@ type Registry interface {
 	Publish(source problems.Source, records []problems.Record, gone []string)
 	Keys(source problems.Source) []string
 	Proofs(source problems.Source, proofs map[string]problems.Proof)
-	Answered(source problems.Source, full bool)
+	Answered(source problems.Source, gone func(typ, check string) bool)
 	Link(source problems.Source, links []problems.Link, unread map[string]int)
 }
 
@@ -220,16 +220,16 @@ func (s *Source) rebuild(of connection, check func(pluginID, id string) checks.L
 	s.withhold(of, false)
 	before := s.said[of]
 	next := map[string]held{}
-	// kept says the findings of the connection are still looked at, so that one that is cleared may cool down, and
-	// full that they are all there is of it.
-	kept, full := false, false
+	// kept says the findings of the connection are still looked at, so that one that is cleared may cool down.
+	kept := false
+	var knows func(typ, check string) bool
 	switch {
 	case of.id == "":
 		if !s.config.Background() {
 			say(next, "background", uncertain("Background checks are off: nothing is checked.", "background-off"))
 		}
 	case s.config.Host.Connected(of.plugin, of.id):
-		kept, full = s.connectionRows(of, before, next, check)
+		kept, knows = s.connectionRows(of, before, next, check)
 	}
 
 	records := make([]problems.Record, 0, len(next))
@@ -246,16 +246,11 @@ func (s *Source) rebuild(of connection, check func(pluginID, id string) checks.L
 	} else {
 		s.said[of] = next
 	}
-	// What is not all there is is said before what is gone with it leaves, and what is all there is after it was said.
-	if !full {
-		s.config.Registry.Answered(source, false)
-	}
 	if len(records) != 0 || len(before) != 0 || len(gone) != 0 {
 		s.config.Registry.Publish(source, records, gone)
 	}
-	if full {
-		s.config.Registry.Answered(source, true)
-	}
+	// After what was published: it is what that knows.
+	s.config.Registry.Answered(source, knows)
 	s.prove(of, source, next, kept, cleared, resolved)
 	// The links are of the findings: with each what it was, they are what they were.
 	if !maps.EqualFunc(before, next, func(a, b held) bool { return a.finding == b.finding }) {
@@ -354,25 +349,57 @@ var partly = []resource.CheckCoverageReason{ //nolint:gochecknoglobals // Read a
 	resource.CheckCoverageOverLimit, resource.CheckCoverageIncomplete,
 }
 
-// answeredInFull says that the findings of a connection are all there is: every type that its checks read was listed,
-// and each has had its first pass. A connection that checks are turned off for is known to have none.
-func answeredInFull(coverage *resource.CheckConnectionCoverage) bool {
-	if coverage.Off {
-		return true
-	}
-	// Types that are listed and no check that has begun is a connection that has not been judged yet.
+// knows says what the publication of a connection knows of a cause that it does not hold, as [problems.Registry.Answered]
+// takes it, or nil where the checks of the connection are not there to be read: nothing of it was listed, what was listed
+// anew is not judged again, or no check has begun. waiting are the types of the findings that are held back.
+//
+// A cause is gone where its check is loaded, for a plugin that stops or crashes takes its checks first, its type was read
+// in full, and the check is off or has ended its first pass over the type. A connection that checks are turned off for has
+// no findings.
+func (s *Source) knows(of connection, coverage resource.CheckConnectionCoverage, waiting []string) func(typ, check string) bool {
 	if coverage.Unread != "" || coverage.Engine.Stale || len(coverage.Reads) != 0 && len(coverage.Engine.Rows) == 0 {
-		return false
+		return nil
 	}
-	return !slices.ContainsFunc(coverage.Types, func(one resource.CheckTypeCoverage) bool { return slices.Contains(partly, one.Reason) }) &&
-		!slices.ContainsFunc(coverage.Engine.Rows, func(row checks.CoverageRow) bool {
-			return row.First && !row.Quarantined && len(row.Refused) == 0
-		})
+	loaded, own := map[string]bool{}, false
+	for _, one := range s.config.Checks() {
+		loaded[one.Data.ID], own = true, own || one.Owner == of.plugin
+	}
+	types, judged := judgedOf(&coverage, waiting)
+	return func(typ, check string) bool {
+		if check == "" && !own || check != "" && !loaded[check] {
+			return false
+		}
+		if typ == "" {
+			return len(types) == 0
+		}
+		// A check that is on has judged the type once it has its row there.
+		on := slices.ContainsFunc(coverage.Readers(typ), func(one checks.Target) bool { return one.Check.ID == check })
+		return !slices.Contains(types, typ) && (!on || judged[[2]string{typ, check}])
+	}
 }
 
-// connectionRows puts what is said of a connected connection, and says whether it is checked and whether what is said is
-// all there is.
-func (s *Source) connectionRows(of connection, before, next map[string]held, check func(pluginID, id string) checks.LoadedCheck) (bool, bool) {
+// judgedOf are the types of a connection that are not read in full, those of waiting among them, and the types and
+// checks that have been judged.
+func judgedOf(coverage *resource.CheckConnectionCoverage, waiting []string) ([]string, map[[2]string]bool) {
+	types, judged := waiting, map[[2]string]bool{}
+	for _, one := range coverage.Types {
+		if slices.Contains(partly, one.Reason) {
+			types = append(types, one.Type)
+		}
+	}
+	for _, row := range coverage.Engine.Rows {
+		if row.First && !row.Quarantined && len(row.Refused) == 0 {
+			types = append(types, row.Type)
+			continue
+		}
+		judged[[2]string{row.Type, row.Check}] = true
+	}
+	return types, judged
+}
+
+// connectionRows puts what is said of a connected connection, and says whether it is checked and what is known of what it
+// does not say.
+func (s *Source) connectionRows(of connection, before, next map[string]held, check func(pluginID, id string) checks.LoadedCheck) (bool, func(typ, check string) bool) {
 	unsure := func(key, title, reason string) {
 		record := uncertain(title, reason)
 		record.Subject = problems.Subject{ //nolint:exhaustruct // Of the connection.
@@ -386,7 +413,10 @@ func (s *Source) connectionRows(of connection, before, next map[string]held, che
 	}
 	coverage := s.config.Host.Coverage(of.plugin, of.id)
 	if coverage.Off {
-		return false, !s.config.Damaged(of.plugin, of.id)
+		if s.config.Damaged(of.plugin, of.id) {
+			return false, nil
+		}
+		return false, s.knows(of, coverage, nil)
 	}
 	var query checks.Query
 	live := s.config.Host.Findings(of.plugin, of.id, query)
@@ -394,8 +424,8 @@ func (s *Source) connectionRows(of connection, before, next map[string]held, che
 	if s.config.Holding != nil {
 		holds = s.config.Holding(of.plugin, of.id, live)
 	}
-	// One that waits for its cause is there and not listed.
-	waiting := false
+	// The types of those that wait for their cause: they are there and not listed.
+	var waiting []string
 	for f := range live.All() {
 		key := FindingKey + f.ID
 		// A finding that is the same is not made into a record again.
@@ -407,13 +437,17 @@ func (s *Source) connectionRows(of connection, before, next map[string]held, che
 		// A new one whose cause is being read is listed once, under it.
 		if !listed && holds != nil && holds(f) {
 			s.withhold(of, true)
-			waiting = true
+			waiting = append(waiting, f.Type)
 			continue
 		}
 		next[key] = held{finding: f, record: s.finding(of, f, check(f.Plugin, f.Check)), cause: causeOf(f)}
 	}
 	s.gaps(of, coverage, unsure, check, next)
-	return true, !waiting && !s.config.Damaged(of.plugin, of.id) && answeredInFull(&coverage)
+	// Asked again: a connection that stopped since its coverage was read has no findings to read.
+	if s.config.Damaged(of.plugin, of.id) || !s.config.Host.Connected(of.plugin, of.id) {
+		return true, nil
+	}
+	return true, s.knows(of, coverage, waiting)
 }
 
 // gaps says what of a checked connection was not checked, and why.

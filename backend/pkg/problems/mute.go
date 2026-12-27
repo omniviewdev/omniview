@@ -15,9 +15,10 @@ import (
 // holds of each of those problems the words and the severity that it was hidden at, and the causes that any of them had.
 // One that says another thing, gets worse or gets a cause that it did not have is hidden no more. One that came under the
 // cause later was never hidden. It all ends when the snooze of the cause does, and also when the cause is seen to be
-// well, or is not among what its source says where that is all there is: it is deleted, its check is off, or it went while
-// the application was closed. What is still open then is so for a reason of its own. A connection that stops or is read in
-// part proves nothing and frees nothing. After a restart nothing is hidden with a cause until that is listed again.
+// well, or is not among what its source says though the source read what would say it: it is deleted, its check is off, or
+// it went while the application was closed. What is still open then is so for a reason of its own. A connection that stops,
+// one whose plugin is not there to check it, and one that read the cause's type in part prove nothing and free nothing.
+// After a restart nothing is hidden with a cause until that is listed again.
 
 // MaxMuted is the most problems that one snooze of a cause hides with it: past that it hides the cause alone.
 const MaxMuted = 1000
@@ -116,6 +117,9 @@ func (r *Registry) cover(cause identity, held *snooze, under []*Record, asked []
 	}
 	then, now := causesOf(asked, keys), causesOf(r.linked, keys)
 	held.under = make(map[coverKey]muted, len(keys))
+	if it := r.sources[cause.source][cause.key]; it != nil && it.shown != nil {
+		held.causeType, held.causeCheck = it.shown.Labels[typeLabel], it.shown.Labels[checkLabel]
+	}
 	for id, key := range keys {
 		if slices.ContainsFunc(now[id], func(mark short) bool { return !slices.Contains(then[id], mark) }) {
 			continue
@@ -156,7 +160,7 @@ func (r *Registry) freeUnder(cause identity) {
 			delete(r.covered, key)
 		}
 	}
-	held.under, held.causes, held.unseen = nil, nil, false
+	held.under, held.causes, held.causeType, held.causeCheck, held.unseen = nil, nil, "", "", false
 	r.snoozes[cause] = held
 	r.unsaved = true
 }
@@ -276,6 +280,7 @@ func encodeMuted(held *snooze, entry map[string]any) {
 		under[encodeShort(key[:])] = written.String()
 	}
 	entry["causes"], entry["under"] = causes, under
+	entry["type"], entry["check"] = held.causeType, held.causeCheck
 }
 
 // decodeInto reads exactly the bytes of one hash.
@@ -297,6 +302,8 @@ func decodeMuted(held *snooze, entry map[string]any) {
 		// One that cannot be read is no cause that a problem has: what it hid for it shows at its next link.
 		decodeInto(held.causes[i][:], text)
 	}
+	held.causeType, _ = entry["type"].(string)
+	held.causeCheck, _ = entry["check"].(string)
 	held.under = make(map[coverKey]muted, len(under))
 	for name, raw := range under {
 		text, _ := raw.(string)

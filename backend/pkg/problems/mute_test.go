@@ -2,6 +2,7 @@ package problems
 
 import (
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -32,6 +33,16 @@ func lost(pods int) ([]Record, []Link) {
 
 func onIt(cause, symptom string) Link {
 	return Link{To: Ref{Source: checks, Key: symptom}, From: Ref{Source: checks, Key: cause}, Kind: LinkCauses}
+}
+
+// read is the answer of a source that read all but the types partly.
+func read(partly ...string) func(typ, check string) bool {
+	return func(typ, _ string) bool {
+		if typ == "" {
+			return len(partly) == 0
+		}
+		return !slices.Contains(partly, typ)
+	}
 }
 
 // mute snoozes the record of key with what is under it, as a person who was asked about it does.
@@ -358,17 +369,17 @@ func TestACauseThatAFullAnswerDoesNotHoldFreesWhatItCovered(t *testing.T) {
 		records, links := lost(5)
 		r.Publish(checks, records, nil)
 		r.Link(checks, links, nil)
-		r.Answered(checks, true)
+		r.Answered(checks, read())
 		mute(t, r, "node", time.Time{})
 
 		r.Publish(checks, records[1:], []string{"node"})
-		r.Answered(checks, true)
+		r.Answered(checks, read())
 		assert.Empty(t, shownKeys(r), "while it heads them it may still be back")
 		time.Sleep(cooldown)
 		synctest.Wait()
 		assert.Len(t, shownKeys(r), 5)
 		r.Publish(checks, records, nil)
-		r.Answered(checks, true)
+		r.Answered(checks, read())
 		assert.Len(t, shownKeys(r), 5, "it covers them no more")
 	})
 }
@@ -381,15 +392,15 @@ func TestACauseThatIsBackWithinItsCooldownKeepsWhatItCovered(t *testing.T) {
 		records, links := lost(5)
 		r.Publish(checks, records, nil)
 		r.Link(checks, links, nil)
-		r.Answered(checks, true)
+		r.Answered(checks, read())
 		mute(t, r, "node", time.Time{})
 
 		r.Publish(checks, records[1:], nil)
 		r.Unproven(checks, []string{"node"})
-		r.Answered(checks, true)
+		r.Answered(checks, read())
 		time.Sleep(cooldown / 2)
 		r.Publish(checks, records, nil)
-		r.Answered(checks, true)
+		r.Answered(checks, read())
 		time.Sleep(time.Hour)
 		synctest.Wait()
 		assert.Empty(t, shownKeys(r))
@@ -411,17 +422,63 @@ func TestAnAnswerThatIsNotFullFreesNothing(t *testing.T) {
 				records, links := lost(5)
 				r.Publish(checks, records, nil)
 				r.Link(checks, links, nil)
-				r.Answered(checks, true)
+				r.Answered(checks, read())
 				mute(t, r, "node", time.Time{})
 
-				r.Answered(checks, false)
+				r.Answered(checks, nil)
 				gone(r, records)
 				time.Sleep(time.Hour)
 				synctest.Wait()
 				assert.Empty(t, shownKeys(r))
 				r.Publish(checks, records, nil)
-				r.Answered(checks, true)
+				r.Answered(checks, read())
 				assert.Empty(t, shownKeys(r))
+			})
+		})
+	}
+}
+
+// Only what was read of the cause's own type tells whether it is there.
+func TestACauseIsGoneWhereItsOwnTypeWasReadInFull(t *testing.T) {
+	for name, at := range map[string]struct {
+		partly []string
+		freed  bool
+		// closed has the cause go while the application is closed.
+		closed bool
+	}{
+		"another type was refused":               {partly: []string{"Secret"}, freed: true, closed: false},
+		"its type was refused":                   {partly: []string{"Node"}, freed: false, closed: false},
+		"another type, and it went while closed": {partly: []string{"Secret"}, freed: true, closed: true},
+		"its type, and it went while closed":     {partly: []string{"Node"}, freed: false, closed: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				db := &database{}
+				r := New(db)
+				records, links := lost(5)
+				records[0].Labels = map[string]string{typeLabel: "Node"}
+				r.Publish(checks, records, nil)
+				r.Link(checks, links, nil)
+				r.Answered(checks, read())
+				mute(t, r, "node", time.Time{})
+				gone := []string{"node"}
+				if at.closed {
+					r.Close()
+					r, gone = New(db), nil
+				}
+				t.Cleanup(r.Close)
+
+				r.Publish(checks, records[1:], gone)
+				r.Answered(checks, read(at.partly...))
+				time.Sleep(time.Hour)
+				synctest.Wait()
+				if at.freed {
+					assert.Len(t, shownKeys(r), 5)
+				} else {
+					r.Publish(checks, records, nil)
+					r.Answered(checks, read())
+					assert.Empty(t, shownKeys(r), "it is still with its cause")
+				}
 			})
 		})
 	}
@@ -435,14 +492,14 @@ func TestAListThatWasCutFreesNothingByWhatItDoesNotHold(t *testing.T) {
 		records, links := lost(5)
 		r.Publish(checks, records, nil)
 		r.Link(checks, links, nil)
-		r.Answered(checks, true)
+		r.Answered(checks, read())
 		mute(t, r, "node", time.Time{})
 
 		// The node is too big to be read, so it is left out of a list that is otherwise all there is.
 		big := records[0]
 		big.Key = strings.Repeat("k", maxKeyBytes+1)
 		r.Publish(checks, append(records[1:], big), []string{"node"})
-		r.Answered(checks, true)
+		r.Answered(checks, read())
 		time.Sleep(time.Hour)
 		synctest.Wait()
 		assert.Empty(t, shownKeys(r))
@@ -463,7 +520,7 @@ func TestACauseThatWentWhileTheApplicationWasClosedFreesWhatItCovered(t *testing
 		r = New(db)
 		t.Cleanup(r.Close)
 		r.Publish(checks, records[1:], nil)
-		r.Answered(checks, true)
+		r.Answered(checks, read())
 		written, err := json.Marshal(db.stored)
 		require.NoError(t, err)
 		assert.NotContains(t, string(written), `"under"`)

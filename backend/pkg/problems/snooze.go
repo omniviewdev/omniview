@@ -44,6 +44,8 @@ type snooze struct {
 	// under are the problems that it hides with its record, a cause, and causes what any of them was because of.
 	under  map[coverKey]muted
 	causes []short
+	// causeType and causeCheck are of the cause, where it has them: what is to be read for it to be known gone.
+	causeType, causeCheck string
 	// unseen is of one that was read from the settings and whose record has not been listed since: it hides nothing
 	// with it yet.
 	unseen bool
@@ -98,7 +100,7 @@ func (r *Registry) snoozeIf(id identity, until time.Time, tied bool, asked func(
 		}
 		r.taken = max(r.taken+1, now.UnixNano())
 		plugin, connection := ownerOf(&it.said, id.source)
-		held := snooze{until: until.Round(0), fingerprint: "", tied: tied, plugin: plugin, connection: connection, taken: r.taken, rank: it.said.Severity.Rank(), under: nil, causes: nil, unseen: false}
+		held := snooze{until: until.Round(0), fingerprint: "", tied: tied, plugin: plugin, connection: connection, taken: r.taken, rank: it.said.Severity.Rank(), under: nil, causes: nil, causeType: "", causeCheck: "", unseen: false}
 		held.fingerprint = held.against(it.marks)
 		// Taken anew, it hides what it is asked to hide now.
 		r.drop(id)
@@ -280,7 +282,7 @@ func (r *Registry) load() {
 		id := identity{Source{Name: parts[0], Plugin: parts[1], Connection: parts[2], Window: parts[3]}, parts[4]}
 		held := snooze{
 			until: until, fingerprint: text("fingerprint"), tied: value["tied"] == true, plugin: text("plugin"), connection: text("connection"), taken: taken,
-			rank: rank, under: nil, causes: nil, unseen: false,
+			rank: rank, under: nil, causes: nil, causeType: "", causeCheck: "", unseen: false,
 		}
 		decodeMuted(&held, value)
 		held.unseen = len(held.under) != 0

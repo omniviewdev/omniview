@@ -95,8 +95,8 @@ type counted struct {
 	mu        sync.Mutex
 	published int
 	proofs    int
-	// full is what was said of the connection, each time: whether all there is was said.
-	full []bool
+	// knows is what was last said of the connection to be known of what it does not hold.
+	knows func(typ, check string) bool
 }
 
 func (c *counted) Publish(source problems.Source, records []problems.Record, gone []string) {
@@ -113,13 +113,13 @@ func (c *counted) Proofs(source problems.Source, proofs map[string]problems.Proo
 	c.Registry.Proofs(source, proofs)
 }
 
-func (c *counted) Answered(source problems.Source, full bool) {
+func (c *counted) Answered(source problems.Source, gone func(typ, check string) bool) {
 	if source.Connection == connection {
 		c.mu.Lock()
-		c.full = append(c.full, full)
+		c.knows = gone
 		c.mu.Unlock()
 	}
-	c.Registry.Answered(source, full)
+	c.Registry.Answered(source, gone)
 }
 
 func (c *counted) count() int {
@@ -171,7 +171,7 @@ func newRig(t *testing.T) *rig {
 	}}}}))
 	require.NoError(t, r.engine.Observe(observed()))
 	r.host = &host{engine: r.engine, mu: sync.Mutex{}, gone: false, damaged: false, coverage: resource.CheckConnectionCoverage{}, background: true}
-	r.registry = &counted{Registry: problems.New(nil), mu: sync.Mutex{}, published: 0, proofs: 0, full: nil}
+	r.registry = &counted{Registry: problems.New(nil), mu: sync.Mutex{}, published: 0, proofs: 0, knows: nil}
 	t.Cleanup(r.registry.Close)
 	r.source = problemsource.New(problemsource.Config{
 		Host: r.host, Registry: r.registry, Checks: r.engine.Checks,
@@ -428,39 +428,58 @@ func keys(rows map[string]*problems.Record) []string {
 	return out
 }
 
-// Only a connection that is live and whose types were all listed has answered in full.
-func TestOnlyALiveConnectionReadInFullHasAnsweredInFull(t *testing.T) {
+// When a finding of a type and a check that is not listed is known not to be there.
+func TestWhatIsNotListedIsKnownGoneOnlyWhereItWasRead(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t)
 		r.put(failed("a", "failed"))
-		said := func(change func()) bool {
-			r.host.set(change)
+		row := checks.CoverageRow{Type: "widget", Check: checkID}
+		full := resource.CheckConnectionCoverage{
+			Reads:  []checks.Target{{Check: checks.CheckInfo{ID: checkID}, Type: "widget"}},
+			Engine: checks.Coverage{Rows: []checks.CoverageRow{row}},
+		}
+		// gone says whether a widget's finding of a check is known not to be there, once the connection is as change has it.
+		gone := func(check string, change func(coverage *resource.CheckConnectionCoverage)) bool {
+			r.host.set(func() {
+				r.host.gone, r.host.coverage = false, full
+				r.host.coverage.Engine.Rows = []checks.CoverageRow{row}
+				change(&r.host.coverage)
+			})
 			r.changed()
 			r.registry.mu.Lock()
 			defer r.registry.mu.Unlock()
-			require.NotEmpty(t, r.registry.full)
-			return r.registry.full[len(r.registry.full)-1]
+			return r.registry.knows != nil && r.registry.knows("widget", check)
 		}
-		row := []checks.CoverageRow{{Type: "widget", Check: checkID}}
-		read := resource.CheckConnectionCoverage{Engine: checks.Coverage{Rows: row}}
-		assert.True(t, said(func() { r.host.coverage = read }))
+		asIs := func(*resource.CheckConnectionCoverage) {}
+		assert.True(t, gone(checkID, asIs))
+		assert.False(t, gone("demo/unloaded", asIs), "a plugin that stopped or crashed took its checks")
+		refused := func(typ string, reason resource.CheckCoverageReason) func(*resource.CheckConnectionCoverage) {
+			return func(c *resource.CheckConnectionCoverage) {
+				c.Types = []resource.CheckTypeCoverage{{Type: typ, Reason: reason}}
+			}
+		}
 		for _, reason := range []resource.CheckCoverageReason{
 			resource.CheckCoverageWaiting, resource.CheckCoverageDenied, resource.CheckCoverageUnavailable,
 			resource.CheckCoverageOverLimit, resource.CheckCoverageIncomplete,
 		} {
-			assert.False(t, said(func() {
-				r.host.coverage = read
-				r.host.coverage.Types = []resource.CheckTypeCoverage{{Type: "widget", Reason: reason}}
-			}), reason)
+			assert.False(t, gone(checkID, refused("widget", reason)), reason)
+			assert.True(t, gone(checkID, refused("gadget", reason)), "another type: %s", reason)
 		}
-		assert.True(t, said(func() {
-			r.host.coverage = read
-			r.host.coverage.Types = []resource.CheckTypeCoverage{{Type: "gadget", Reason: resource.CheckCoverageUnsupported}}
-		}), "a type that the connection does not have is known not to be there")
-		assert.False(t, said(func() { r.host.coverage = resource.CheckConnectionCoverage{Unread: resource.CheckCoverageWaiting} }))
-		assert.False(t, said(func() { r.host.coverage, r.host.coverage.Engine.Stale = read, true }), "relisted and not yet judged again")
-		assert.True(t, said(func() { r.host.coverage = resource.CheckConnectionCoverage{Off: true} }), "checks that are turned off find nothing")
-		assert.False(t, said(func() { r.host.coverage, r.host.gone = read, true }), "a connection that stopped")
+		assert.True(t, gone(checkID, refused("widget", resource.CheckCoverageUnsupported)), "the connection does not have it")
+		assert.False(t, gone(checkID, func(c *resource.CheckConnectionCoverage) { c.Engine.Rows[0].First = true }), "not judged yet")
+		assert.False(t, gone(checkID, func(c *resource.CheckConnectionCoverage) {
+			c.Engine.Rows = []checks.CoverageRow{{Type: "gadget", Check: checkID}}
+		}), "on, and not begun on the type")
+		assert.True(t, gone(checkID, func(c *resource.CheckConnectionCoverage) {
+			c.Reads, c.Engine.Rows = nil, nil
+		}), "turned off")
+		assert.True(t, gone(checkID, func(c *resource.CheckConnectionCoverage) { *c = resource.CheckConnectionCoverage{Off: true} }), "off for the connection")
+		assert.False(t, gone(checkID, func(c *resource.CheckConnectionCoverage) { c.Unread = resource.CheckCoverageWaiting }))
+		assert.False(t, gone(checkID, func(c *resource.CheckConnectionCoverage) { c.Engine.Stale = true }), "relisted and not judged again")
+		assert.False(t, gone(checkID, func(*resource.CheckConnectionCoverage) { r.host.gone = true }), "a connection that stopped")
+		assert.False(t, gone(checkID, func(*resource.CheckConnectionCoverage) {
+			r.host.during = func() { r.host.gone = true }
+		}), "one that stopped while it was read")
 	})
 }
 

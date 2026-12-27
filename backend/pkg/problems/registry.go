@@ -89,8 +89,8 @@ type Registry struct {
 	unmuted map[identity]bool
 	// unsaved says that a change of the facts ended something that is written in the settings.
 	unsaved bool
-	// full are the sources whose last word was all there is of them.
-	full map[Source]bool
+	// knows are what the sources said with their last publications of what is not there: see [Registry.Answered].
+	knows map[Source]func(typ, check string) bool
 	// gone counts the removals of connections and of plugins, for [Registry.Seen].
 	gone map[removal]uint64
 	// links are what each source linked. linked holds them in the order of their sources, and heading, by each
@@ -135,7 +135,7 @@ type Registry struct {
 func New(db Database) *Registry {
 	r := &Registry{ //nolint:exhaustruct // The zero values are those of an empty list.
 		db: db, room: maxRecords, kept: maxSnoozes, past: maxResolved, sources: map[Source]map[string]*item{}, history: map[identity][]time.Time{}, lost: map[Source]int{},
-		snoozes: map[identity]snooze{}, covered: map[coverKey]identity{}, unmuted: map[identity]bool{}, full: map[Source]bool{}, gone: map[removal]uint64{}, cooling: map[identity]time.Time{}, flaps: map[identity]time.Time{},
+		snoozes: map[identity]snooze{}, covered: map[coverKey]identity{}, unmuted: map[identity]bool{}, knows: map[Source]func(string, string) bool{}, gone: map[removal]uint64{}, cooling: map[identity]time.Time{}, flaps: map[identity]time.Time{},
 		moved: map[identity]bool{}, resolved: map[identity]*Resolved{}, watches: map[Connection]*watch{}, held: map[identity]*item{}, reopened: map[identity]bool{}, seed: maphash.MakeSeed(),
 		links: map[Source]*linkSet{}, heading: map[identity][]*heldLink{}, orphaned: map[identity]bool{}, unkept: map[identity]bool{},
 		// As the window orders names: numbers by value, and neither case nor accents count.
@@ -415,6 +415,8 @@ func (r *Registry) Publish(source Source, records []Record, gone []string) {
 // publish takes one publication into the facts, and says whether a snooze ended by it. mu is held.
 func (r *Registry) publish(source Source, records []Record, gone []string, now time.Time) bool {
 	r.published++
+	// What this one knows is said after it.
+	delete(r.knows, source)
 	held := r.sources[source]
 	if held == nil {
 		held = map[string]*item{}
@@ -581,22 +583,20 @@ func (r *Registry) collated(name string) []byte {
 	return slices.Clone(r.collator.KeyFromString(&r.buffer, name))
 }
 
-// Answered says whether what a source has just said is all there is of it: what it speaks of is live and was read in
-// full. A cause that such a source does not say is gone for certain, and what was hidden with it is free. A source says
-// this before a publication that is not all, and after one that is.
-func (r *Registry) Answered(source Source, full bool) {
+// Answered says what a source knows with the publication before it. gone says of a cause that the list does not hold,
+// by its type and its check, each "" where it has none, that the source read what would say it: it is not there, and what
+// was hidden with it is free. It is nil where what the source speaks of is not there to be read. It must not call the
+// registry.
+func (r *Registry) Answered(source Source, gone func(typ, check string) bool) {
 	_ = r.mutate(func(time.Time) bool {
-		if !full {
-			delete(r.full, source)
+		if gone == nil {
+			delete(r.knows, source)
 			return false
 		}
-		r.full[source] = true
-		if !r.whole(source) {
-			return false
-		}
+		r.knows[source] = gone
 		// What cools down is still in the list, and may be back: it frees as it leaves.
 		for id, held := range r.snoozes {
-			if id.source == source && len(held.under) != 0 && r.sources[source][id.key] == nil {
+			if id.source == source && len(held.under) != 0 && r.sources[source][id.key] == nil && r.goneForSure(id) {
 				r.freeUnder(id)
 			}
 		}
@@ -604,9 +604,12 @@ func (r *Registry) Answered(source Source, full bool) {
 	})
 }
 
-// whole says that what the list holds of a source is all there is of it: the source said so, and the list cut none of it.
-// mu is held.
-func (r *Registry) whole(source Source) bool { return r.full[source] && r.lost[source] == 0 }
+// goneForSure says that a cause that the list does not hold is not there: its source says so, and the list cut none of
+// what the source said. mu is held.
+func (r *Registry) goneForSure(cause identity) bool {
+	gone, held := r.knows[cause.source], r.snoozes[cause]
+	return gone != nil && r.lost[cause.source] == 0 && gone(held.causeType, held.causeCheck)
+}
 
 // remove takes one record out of the list. mu is held.
 func (r *Registry) remove(id identity) {
@@ -625,7 +628,7 @@ func (r *Registry) remove(id identity) {
 		delete(r.sources, id.source)
 	}
 	r.unkeep(id)
-	if r.whole(id.source) {
+	if r.goneForSure(id) {
 		r.freeUnder(id)
 	}
 }
