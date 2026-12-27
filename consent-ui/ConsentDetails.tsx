@@ -53,6 +53,9 @@ export function stoppedText(stoppedAt: string): string {
 
 const NOT_CHECKED = 'Not checked which one';
 
+/** What the row of the types that a grant lets a borrowed action reach is called. It bounds the lent connection only, which is said with it: what the action does by another route is not in it. */
+export const reachLabel = (effect: string) => effect === 'read' ? 'May read' : 'May change';
+
 /** Which object an agent's change is for, where the name alone does not say it: another one may have the name by now. */
 export function whichText({ kind, stage, target, incarnation, createdAt }: ActionConfirmProps['request']): string | undefined {
   if (createdAt !== undefined) {
@@ -486,6 +489,12 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
           <dd><bdi>{visibleText(request.borrowed.asks)}</bdi> <code><bdi>{visibleText(request.borrowed.asksID)}</bdi></code></dd>
           <dt>Owner of the connection</dt>
           <dd><bdi>{visibleText(request.borrowed.owner)}</bdi> <code><bdi>{visibleText(request.borrowed.ownerID)}</bdi></code></dd>
+          {request.borrowed.reach !== undefined && request.borrowed.reach.length > 0 && <>
+            <dt>{reachLabel(request.effect)} on this connection</dt>
+            <dd>
+              <ul aria-label={`${reachLabel(request.effect)} on this connection, all`}>{request.borrowed.reach.map((name, index) => <li key={index}><bdi>{visibleText(name)}</bdi></li>)}</ul>
+            </dd>
+          </>}
           <dt>{request.effect === 'read' ? 'Objects read' : 'Objects changed'}</dt>
           <dd>Unknown: Omniview checks neither which nor how many</dd>
         </>}
