@@ -47,6 +47,8 @@ const (
 	// The reasons of a state that a lent read alone has.
 	lentReasonNotLent    = "not_lent"
 	lentReasonNotRunning = "not_running"
+	// lentReasonNotOffered ends a view of a type that the owner stopped offering. The window is told lentReasonNotLent, with the sentence of its own.
+	lentReasonNotOffered = "not_offered"
 
 	codeGrantDenied      = "GRANT_DENIED"
 	codeOwnerUnavailable = "OWNER_UNAVAILABLE"
@@ -275,6 +277,8 @@ func (l *lentRead) still() string {
 		return ""
 	case lending.Reason == access.LendingNotRunning:
 		return lentReasonNotRunning
+	case lending.Reason == access.LendingNotLent:
+		return lentReasonNotOffered
 	}
 	return lentReasonNotLent
 }
@@ -300,8 +304,11 @@ func (c *controller) revokeLent(l *lentRead, reason string) {
 	}
 	v := l.view
 	phase, code, message := viewdata.PhaseDenied, codeGrantDenied, lentNotLent
-	if reason == lentReasonNotRunning {
+	switch reason {
+	case lentReasonNotRunning:
 		phase, code, message = viewdata.PhaseUnavailable, codeOwnerUnavailable, lentNotRunning
+	case lentReasonNotOffered:
+		reason, message = lentReasonNotLent, lentNotOffered
 	}
 	v.mu.Lock()
 	if v.generation == "" {

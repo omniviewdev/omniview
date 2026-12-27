@@ -63,7 +63,7 @@ function readsOf(entry: InventoryEntry, nameOf: (id: string) => string): string 
     }
 
     const refused = entry.refusedRequirements?.find(({ plugin }) => plugin === connection.plugin);
-    const missing = (refused?.missing ?? []).slice(0, BOUNDS.asked).map(({ operation, type }) => ({ operation, type: bounded(type, BOUNDS.type) }));
+    const missing = (refused?.missing ?? []).slice(0, BOUNDS.asked).map(({ operation, type, partly }) => ({ operation, type: bounded(type, BOUNDS.type), partly }));
     return readsSentence(nameOf(connection.plugin), asked, refused === undefined ? undefined : { code: refused.code, missing });
   }).filter((sentence) => sentence !== '').join(' ');
 }

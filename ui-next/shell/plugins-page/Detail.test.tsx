@@ -564,6 +564,12 @@ describe('what a plugin reads of another and shares', () => {
     expect(part('card')).not.toHaveTextContent('Through Gadgets');
   });
 
+  it('says part of a group that is offered in part, on both sides', async () => {
+    await open([borrower({ metadata: { requires: { connections: [{ plugin: 'gadgets', optional: true, operations: ['get'], resource_types: ['acme.example/*'] }] } }, refusedRequirements: [{ plugin: 'gadgets', code: 'NOT_OFFERED', missing: [{ operation: 'get', type: 'acme.example/*', partly: true }] }] }), owner]);
+
+    expect(part('card')).toHaveTextContent('Through Gadgets: Read part of acme.example. Gadgets doesn\'t offer: Read part of acme.example.');
+  });
+
   it('counts the types of a long list instead of leaving them out', async () => {
     const types = Array.from({ length: 15 }, (_, index) => `acme/t${String(index)}`);
     await open([borrower({ metadata: { requires: { connections: [{ plugin: 'gadgets', operations: ['update'], resource_types: types }] } } }), owner]);

@@ -262,6 +262,11 @@ export class MissingPair {
     "operation": string;
     "type": string;
 
+    /**
+     * Partly says of a group that the owner exports some of it.
+     */
+    "partly"?: boolean;
+
     /** Creates a new MissingPair instance. */
     constructor($$source: Partial<MissingPair> = {}) {
         if (!("operation" in $$source)) {

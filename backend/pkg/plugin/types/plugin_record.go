@@ -73,6 +73,8 @@ type PluginInfo struct {
 type MissingPair struct {
 	Operation string `json:"operation"`
 	Type      string `json:"type"`
+	// Partly says of a group that the owner exports some of it.
+	Partly bool `json:"partly,omitempty"`
 }
 
 // RefusedRequirement is a connection requirement that gives less than it asks: its owner's id, the host's own code, and

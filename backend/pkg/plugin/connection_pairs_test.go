@@ -142,6 +142,9 @@ func TestARequiredTypeThatIsNotExportedStopsThePluginAndIsNamed(t *testing.T) {
 	require.NoError(t, pm.validateDependencies(guestAsking(nodesAndClaimsOnly(true))), "an optional one loses the pools alone")
 
 	missing := []plugintypes.MissingPair{{Operation: "catalog", Type: "acme/pools"}, {Operation: "get", Type: "acme/pools"}}
+	// The hint of what could not be read is of catalog pairs, as far as they are exported.
+	assert.Equal(t, []string{"acme/nodes", "acme/claims"},
+		narrowed(nodesAndClaimsOnly(true), []config.ConnectionPair{{Operation: "catalog", ResourceType: "acme/pools"}}, exportingAll("acme/nodes", "acme/claims"), "catalog"))
 	refused := func(requirement config.ConnectionRequirement) []plugintypes.RefusedRequirement {
 		return pm.refusedRequirements(guestAsking(requirement))
 	}
@@ -170,4 +173,18 @@ func TestAReleasedRequirementIsGrantedAsItIsWritten(t *testing.T) {
 		assert.True(t, grant.Allows(operation, "k8s:source.toolkit.fluxcd.io/gitrepositories"), operation)
 		assert.False(t, grant.Allows(operation, "k8s:/pods"), operation)
 	}
+}
+
+// A group that is exported in part is narrowed to the part, and an action that could reach nothing is not asked about.
+func TestOnlyTheExportedPartOfAGroupIsNamedAndNothingIsNotAsked(t *testing.T) {
+	group := config.ConnectionRequirement{Plugin: "owner", Optional: true, Operations: []string{"catalog", "get"}, ResourceTypes: []string{"acme/*"}}
+	owner := exportingAll("acme/nodes")
+	_, missing := offeredOf(guestAsking(group), owner)
+
+	assert.Equal(t, []string{"acme/nodes"}, narrowed(group, missing, owner, "catalog"))
+
+	pm := runningPair(t, guestAsking(config.ConnectionRequirement{Plugin: "owner", Operations: []string{"catalog"}, ResourceTypes: []string{"acme/nodes"}}),
+		exportingAll("acme/nodes"))
+	err := pm.MayBorrow("guest", sdkaction.Descriptor{ID: "peek", Effect: sdkaction.EffectRead, ConnectionOwner: "owner"})
+	require.Equal(t, "GRANT_DENIED", v2.ErrorCode(err), "catalog alone reads nothing")
 }

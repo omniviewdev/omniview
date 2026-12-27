@@ -126,6 +126,104 @@ func requirementOf(meta config.PluginMeta, owner string) (config.ConnectionRequi
 	return meta.Requires.Connections[at], true
 }
 
+// narrowed are the patterns that the requirement asks for one of the operations, each as far as the owner exports it: the asked pattern where the pair is not
+// missing, and otherwise the exports that it covers. It is never a pattern of another pair.
+func narrowed(requirement config.ConnectionRequirement, missing []config.ConnectionPair, owner config.PluginMeta, operations ...string) []string {
+	lacks := pairSet(missing)
+	var patterns []string
+	seen := map[string]bool{}
+	add := func(pattern string) {
+		if !seen[pattern] {
+			seen[pattern] = true
+			patterns = append(patterns, pattern)
+		}
+	}
+	for _, pair := range requirement.Pairs() {
+		switch {
+		case !slices.Contains(operations, pair.Operation):
+		case !lacks[pair]:
+			add(pair.ResourceType)
+		default:
+			for _, exported := range exportedWithin(owner, pair) {
+				add(exported)
+			}
+		}
+	}
+	return patterns
+}
+
+// exportedWithin are the patterns of the owner's exports that hold a part, and not all, of an asked pair that is missing. The export of every type covers
+// every pattern, so it is never a part of one.
+func exportedWithin(owner config.PluginMeta, pair config.ConnectionPair) []string {
+	if owner.Exports == nil || owner.Exports.Connections == nil || !slices.Contains(owner.Exports.Connections.Operations, pair.Operation) {
+		return nil
+	}
+	var within []string
+	for _, exported := range owner.Exports.Connections.ResourceTypes {
+		if exported != "*" && typeselect.Covers(pair.ResourceType, exported) {
+			within = append(within, exported)
+		}
+	}
+	return within
+}
+
+func pairSet(pairs []config.ConnectionPair) map[config.ConnectionPair]bool {
+	set := make(map[config.ConnectionPair]bool, len(pairs))
+	for _, pair := range pairs {
+		set[pair] = true
+	}
+	return set
+}
+
+// operationsOf are the operations that an action of effect takes of a type: a read gets or lists it, every other effect updates it.
+func operationsOf(effect sdkaction.Effect) []string {
+	if effect == sdkaction.EffectRead {
+		return []string{"get", "enumerate"}
+	}
+	return []string{operationUpdate}
+}
+
+// lentOf is what a grant between two running plugins is made of: their records and the declarations in them, which are replaced whole.
+type lentOf struct {
+	borrower, lender *plugintypes.PluginRecord
+	requires         *config.RequiresSpec
+	exports          *config.ExportsSpec
+}
+
+// lentPair is what the manifests of two running plugins give the one of the other.
+type lentPair struct {
+	of             lentOf
+	grant, offered config.ConnectionGrant
+	missing        []config.ConnectionPair
+	err            error
+}
+
+// lentBetween makes the grant between two running plugins once, and answers it while neither record nor declaration changes: a lent view asks for it at
+// every delivery, and a manifest may be large.
+func (pm *pluginManager) lentBetween(of lentOf, borrower, lender config.PluginMeta) *lentPair {
+	key := [2]string{borrower.ID, lender.ID}
+	if held, ok := pm.lent.Load(key); ok {
+		if pair := held.(*lentPair); pair.of == of { //nolint:forcetypeassert // Only lentBetween stores.
+			return pair
+		}
+	}
+	pair := &lentPair{of: of}
+	pair.grant, pair.err = grantConnections(borrower, lender)
+	pair.offered, pair.missing = offeredOf(borrower, lender)
+	pm.lent.Store(key, pair)
+	return pair
+}
+
+// forgetLent drops the grants that the plugin id has a part in.
+func (pm *pluginManager) forgetLent(id string) {
+	pm.lent.Range(func(key, _ any) bool {
+		if pair := key.([2]string); pair[0] == id || pair[1] == id { //nolint:forcetypeassert // Only lentBetween stores.
+			pm.lent.Delete(key)
+		}
+		return true
+	})
+}
+
 // refusedGrant is the refusal of a plugin whose required connection is not granted. It names what the owner does not
 // offer: the types are those of the plugin's own manifest.
 func refusedGrant(owner config.PluginMeta, cause error) error {
@@ -134,8 +232,10 @@ func refusedGrant(owner config.PluginMeta, cause error) error {
 		return grantDenied()
 	}
 	var types []string
+	seen := map[string]bool{}
 	for _, pair := range refused.Missing {
-		if !slices.Contains(types, pair.ResourceType) {
+		if !seen[pair.ResourceType] {
+			seen[pair.ResourceType] = true
 			types = append(types, pair.ResourceType)
 		}
 	}
@@ -216,12 +316,13 @@ func LendingOf(manager Manager, consumer, owner string) resource.PluginLending {
 		return lending
 	}
 	borrowing, lends := borrower.Metadata, lender.Metadata
+	of := lentOf{borrower: borrower, lender: lender, requires: borrowing.Requires, exports: lends.Exports}
 	pm.recordsMu.RUnlock()
 	lending.Running = true
 	lending.Requirement, _ = requirementOf(borrowing, owner)
-	lending.Offered, _ = offeredOf(borrowing, lends)
 	// A grant that cannot be made is the empty one, which allows nothing: the window is told that the type is not shared.
-	lending.Grant, _ = grantConnections(borrowing, lends)
+	pair := pm.lentBetween(of, borrowing, lends)
+	lending.Offered, lending.Grant = pair.offered, pair.grant
 	return lending
 }
 
@@ -309,7 +410,7 @@ func (pm *pluginManager) refusalOf(meta config.PluginMeta, requirement config.Co
 	_, pairs := offeredOf(meta, owner)
 	missing := make([]plugintypes.MissingPair, 0, len(pairs))
 	for _, pair := range pairs {
-		missing = append(missing, plugintypes.MissingPair{Operation: pair.Operation, Type: pair.ResourceType})
+		missing = append(missing, plugintypes.MissingPair{Operation: pair.Operation, Type: pair.ResourceType, Partly: len(exportedWithin(owner, pair)) != 0})
 	}
 	if _, err = grantConnections(meta, owner); err != nil {
 		return v2.ErrorCode(grantDenied()), missing
@@ -454,6 +555,7 @@ func (pm *pluginManager) retireConnectionSharing(id string) {
 }
 
 func (pm *pluginManager) detachConnectionSharing(id string) callbackServer {
+	pm.forgetLent(id)
 	// Every end of a plugin passes here: the windows that read through it, or for it, are told no more.
 	if lent, ok := pm.controllerFor(capability.Resource).(interface{ RevokeLent(string) }); ok {
 		lent.RevokeLent(id)
@@ -525,8 +627,8 @@ type loanParties struct {
 	missing []config.ConnectionPair
 }
 
-// loanOf answers the parties of a window's loan, or refuses it: both plugins run, the grant can be made, and an action that
-// does more than read is of a plugin that asks `update` of some type.
+// loanOf answers the parties of a window's loan, or refuses it: both plugins run, the grant can be made, and the owner exports
+// a pair of what the action takes.
 func (pm *pluginManager) loanOf(consumer string, descriptor sdkaction.Descriptor) (loanParties, error) {
 	var parties loanParties
 	pm.recordsMu.RLock()
@@ -536,16 +638,16 @@ func (pm *pluginManager) loanOf(consumer string, descriptor sdkaction.Descriptor
 		return parties, ownerUnavailable()
 	}
 	borrower, lender := source.Metadata, owner.Metadata
+	of := lentOf{borrower: source, lender: owner, requires: borrower.Requires, exports: lender.Exports}
 	pm.recordsMu.RUnlock()
 	requirement, asked := requirementOf(borrower, descriptor.ConnectionOwner)
-	parties.requirement = requirement
-	writes := slices.ContainsFunc(requirement.Pairs(), func(pair config.ConnectionPair) bool { return pair.Operation == operationUpdate })
-	_, parties.missing = offeredOf(borrower, lender)
-	grant, err := grantConnections(borrower, lender)
-	if err != nil || !asked || !writes && descriptor.Effect != sdkaction.EffectRead {
+	pair := pm.lentBetween(of, borrower, lender)
+	parties.requirement, parties.missing = requirement, pair.missing
+	// An action that could reach nothing by the two manifests is neither offered nor asked about.
+	if pair.err != nil || !asked || len(narrowed(requirement, pair.missing, lender, operationsOf(descriptor.Effect)...)) == 0 {
 		return parties, grantDenied()
 	}
-	parties.asks, parties.owner, parties.grant = borrower.Name, lender.Name, grant
+	parties.asks, parties.owner, parties.grant = borrower.Name, lender.Name, pair.grant
 	return parties, nil
 }
 
@@ -573,15 +675,15 @@ func lentKind(grant config.ConnectionGrant, catalog v2.Catalog, address v2.Resou
 // that the owner exports one of those pairs.
 func (parties loanParties) askedFor(operations []string) ([]string, map[string]bool) {
 	var patterns []string
-	offered := map[string]bool{}
+	offered, lacks := map[string]bool{}, pairSet(parties.missing)
 	for _, pair := range parties.requirement.Pairs() {
 		if !slices.Contains(operations, pair.Operation) {
 			continue
 		}
-		if !slices.Contains(patterns, pair.ResourceType) {
+		if _, listed := offered[pair.ResourceType]; !listed {
 			patterns = append(patterns, pair.ResourceType)
 		}
-		offered[pair.ResourceType] = offered[pair.ResourceType] || !slices.Contains(parties.missing, pair)
+		offered[pair.ResourceType] = offered[pair.ResourceType] || !lacks[pair]
 	}
 	return patterns, offered
 }
@@ -590,10 +692,7 @@ func (parties loanParties) askedFor(operations []string) ([]string, map[string]b
 // is, by name: the borrower's manifest does not choose which of them a question names first. A read reaches what it may get or enumerate, every other effect what it may update.
 // A type that the catalog does not list stands by its key, as does a group of which it lists none. What the owner does not export is not named.
 func lentReach(parties loanParties, catalog v2.Catalog, effect sdkaction.Effect) []string {
-	operations := []string{operationUpdate}
-	if effect == sdkaction.EffectRead {
-		operations = []string{"get", "enumerate"}
-	}
+	operations := operationsOf(effect)
 	patterns, offered := parties.askedFor(operations)
 	lends := func(typ string) bool {
 		return slices.ContainsFunc(operations, func(operation string) bool { return parties.grant.Allows(operation, typ) })
@@ -683,8 +782,8 @@ func (pm *pluginManager) Borrow(
 	loan.PluginName, loan.OwnerName = parties.asks, parties.owner
 	// The grant for the call is made on the catalog and the plugins read here, or not at all, so it reaches no more than this says.
 	loan.Reach = lentReach(parties, catalog, descriptor.Effect)
-	// A change of nothing is not put to the person.
-	if descriptor.Effect != sdkaction.EffectRead && len(loan.Reach) == 0 {
+	// What reaches nothing is not put to the person.
+	if len(loan.Reach) == 0 {
 		return loan, grantDenied()
 	}
 	return loan, nil
@@ -789,13 +888,10 @@ func (pm *pluginManager) delegate(ctx context.Context, consumer string, desc sdk
 		}
 		return nil
 	}
+	// What the borrower is told of types the owner could not read is of those it may see in the catalog, and of no other.
 	requirement, _ := requirementOf(consumerMeta, desc.ConnectionOwner)
-	var asked []string
-	for _, pair := range requirement.Pairs() {
-		if !slices.Contains(asked, pair.ResourceType) {
-			asked = append(asked, pair.ResourceType)
-		}
-	}
+	_, missing := offeredOf(consumerMeta, ownerMeta)
+	asked := narrowed(requirement, missing, ownerMeta, "catalog")
 	// A read declaration only narrows the manifest grant; no effect expands it.
 	return process.service.Begin(ctx, desc.ConnectionOwner, v2.AccessRoute{Connection: connection}, grant, desc.Effect == sdkaction.EffectRead, &pinned, validate, asked...)
 }

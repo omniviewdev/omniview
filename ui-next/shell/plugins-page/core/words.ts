@@ -20,21 +20,21 @@ function typeWords(pattern: string): string {
 export const typesWords = (types: readonly string[]): string => types.map(typeWords).join(', ');
 
 /** One operation that a manifest asks on a type pattern. */
-export type TypePair = { readonly operation: string; readonly type: string };
+export type TypePair = { readonly operation: string; readonly type: string; /** Of a group: the owner offers some of it. */ readonly partly?: boolean | undefined };
 
 /** How many types one list of a sentence names; the rest are counted, so that none is left out unsaid. */
 const NAMED = 12;
 
-function listed(types: readonly string[]): string {
-  const unique = [...new Set(types)];
+function listed(pairs: readonly TypePair[]): string {
+  const unique = [...new Set(pairs.map(({ type, partly }) => (partly === true ? typesWords([type]).replace(/^all of /, 'part of ') : typesWords([type]))))];
   const more = unique.length - NAMED;
-  return more > 0 ? `${typesWords(unique.slice(0, NAMED))} and ${String(more)} more` : typesWords(unique);
+  return more > 0 ? `${unique.slice(0, NAMED).join(', ')} and ${String(more)} more` : unique.join(', ');
 }
 
 /** Pairs in few words: what is read and what is changed, each list of its own pairs alone. `update` changes; every other operation reads. */
 export function pairsWords(pairs: readonly TypePair[]): string {
-  const read = listed(pairs.filter(({ operation }) => operation !== 'update').map(({ type }) => type));
-  const change = listed(pairs.filter(({ operation }) => operation === 'update').map(({ type }) => type));
+  const read = listed(pairs.filter(({ operation }) => operation !== 'update'));
+  const change = listed(pairs.filter(({ operation }) => operation === 'update'));
   return [read === '' ? '' : `Read ${read}.`, change === '' ? '' : `Change ${change}.`].filter((part) => part !== '').join(' ');
 }
 
@@ -55,8 +55,11 @@ export function readsSentence(owner: string, asked: readonly TypePair[], refused
     return `${owner} isn't installed or didn't start.`;
   }
 
-  // A type that is not offered is not said to be read. A group may be offered in part, and stays: nothing that is lent goes unsaid.
-  const given = asked.filter((pair) => pair.type.endsWith('/*') || !missing.some((one) => one.operation === pair.operation && one.type === pair.type));
+  // A pair that is not offered is not said to be read. A group that is offered in part stays, as a part.
+  const given = asked.flatMap((pair) => {
+    const lacking = missing.find((one) => one.operation === pair.operation && one.type === pair.type);
+    return lacking === undefined ? [pair] : lacking.partly === true ? [lacking] : [];
+  });
   return [`Through ${owner}: ${pairsWords(given)}`, unoffered].filter((part) => part !== '').join(' ');
 }
 
