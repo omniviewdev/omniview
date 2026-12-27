@@ -95,7 +95,8 @@ type HostRecordRemoval struct {
 	AddressKey string `json:"addressKey"`
 }
 
-// HostSourceViewReset says why a view is to be built again, or that it was closed.
+// HostSourceViewReset says why a view is to be built again, or that it was closed. The reason "revoked" says that what a lent view told is no longer lent: its reader forgets it, and the event's
+// state says why.
 type HostSourceViewReset struct {
 	Reason  string `json:"reason"`
 	Message string `json:"message"`

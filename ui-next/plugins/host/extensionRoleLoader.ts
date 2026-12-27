@@ -158,6 +158,8 @@ const copies = new WeakMap<AbortSignal, Readonly<Record<string, unknown>>>();
 
 async function runtimeOf(authority: ExtensionAuthority, binding: ExtensionBinding, contributor: string): Promise<Readonly<Record<string, unknown>>> {
   const runtime = await SHARED_V1[UI_RUNTIME_V2]() as typeof Runtime;
+  // What a lent binding comes to is no part of the window's entry: it is here before the contributor's code runs.
+  await import('../../../packages/omniviewdev-runtime/src/viewdata/lent');
   const scope = authority.contributorOf(binding);
   if (!scope) {
     throw new Withdrawn();

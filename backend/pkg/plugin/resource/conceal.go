@@ -180,14 +180,19 @@ func coverFields(body *resourcev2.Value, fields [][]string, places resourcecatal
 	var covered []string
 	for _, path := range found {
 		setNull(body, path)
-		var pointer strings.Builder
-		for _, step := range path {
-			pointer.WriteByte('/')
-			pointer.WriteString(strings.ReplaceAll(strings.ReplaceAll(step, "~", "~0"), "/", "~1"))
-		}
-		covered = append(covered, pointer.String())
+		covered = append(covered, coveredPointer(path))
 	}
 	return covered
+}
+
+// coveredPointer is the RFC 6901 pointer of the steps to a covered value.
+func coveredPointer(steps []string) string {
+	var pointer strings.Builder
+	for _, step := range steps {
+		pointer.WriteByte('/')
+		pointer.WriteString(strings.ReplaceAll(strings.ReplaceAll(step, "~", "~0"), "/", "~1"))
+	}
+	return pointer.String()
 }
 
 // coveredAt lists the values to cover at or beneath the field at steps of body.

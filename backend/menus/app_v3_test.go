@@ -515,3 +515,12 @@ func TestHelpMenuHoldsTheTwoReportItems(t *testing.T) {
 	})
 	assert.Equal(t, []menuRow{{Label: "Report a Problem…"}, {Label: "Report Slowness…"}}, rows)
 }
+
+// With a dialog up no window is in front on Linux, and nothing behind it is reloaded.
+func TestNothingIsActedOnBehindADialogOnLinux(t *testing.T) {
+	main, front := &application.WebviewWindow{}, &application.WebviewWindow{}
+	assert.Same(t, front, inFrontOrMain(front, main, "linux"))
+	assert.Nil(t, inFrontOrMain(nil, main, "linux"))
+	assert.Same(t, main, inFrontOrMain(nil, main, "darwin"), "elsewhere none in front is no window focused")
+	assert.NotPanics(t, func() { reloadInFront(func() application.Window { return nil }, true)(nil) })
+}

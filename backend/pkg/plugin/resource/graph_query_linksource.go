@@ -7,6 +7,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	"github.com/omniviewdev/omniview/backend/pkg/hostgraph"
 	"github.com/omniviewdev/omniview/backend/pkg/links"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -203,9 +204,20 @@ func (s graphLinkSource) LiveScopes(plugin, connection, typ string) ([]string, b
 	return source.observed.units, true
 }
 
+// HostNodes lists the nodes with keys that the writers of the host listed last.
+func (s graphLinkSource) HostNodes() []hostgraph.Node {
+	if host := s.ingest.host.Load(); host != nil {
+		return host.Keyed()
+	}
+	return nil
+}
+
 // Binding names what the resources of a type of a connection are addressed by: the provider of the route and the authority its binding gives the type. It asks the plugin for the binding
 // only when the host does not hold it already, as the host's own reads do.
 func (s graphLinkSource) Binding(ctx context.Context, plugin, connection, typ string) (string, string, bool) {
+	if plugin == access.HostPlugin && connection == access.HostConnection {
+		return access.HostPlugin, access.HostAuthority, true
+	}
 	if s.ingest == nil || s.ingest.ctrl == nil || s.ingest.connection(plugin, connection) == nil {
 		return "", "", false
 	}

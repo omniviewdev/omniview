@@ -334,7 +334,9 @@ export type Binding = ResourcesBinding | ObjectBinding | HandleBinding | SchemaB
 // Warning: (ae-forgotten-export) The symbol "GraphFeed" needs to be exported by the entry point v2.d.ts
 //
 // @public
-export type BindingData<B extends Binding | PluginGraphBinding | undefined> = B extends PluginGraphBinding ? {
+export type BindingData<B extends Binding | LentBinding | PluginGraphBinding | undefined> = B extends LentBinding ? B extends {
+    readonly source: 'resources';
+} ? readonly HostRecord[] : HostRecord | undefined : B extends PluginGraphBinding ? {
     readonly [Read in PluginGraphRead]: Read extends GraphFeedRead ? GraphFeed<Read> : GraphAnswers[Read];
 }[B['read']] | undefined : B extends ResourcesBinding ? readonly HostRecord[] : B extends ObjectBinding | HandleBinding ? HostRecord | undefined : B extends SchemaBinding ? SchemaAnswer | undefined : B extends CountsBinding ? CountsAnswer | undefined : B extends ReadBinding ? Value | undefined : undefined;
 
@@ -2167,6 +2169,19 @@ interface LastSignal {
     readonly result: SignalResult;
 }
 
+// @public
+export type LentBinding = {
+    readonly of: string;
+    readonly source: 'object';
+    readonly handle?: string;
+} | {
+    readonly of: string;
+    readonly source: 'resources';
+    readonly type: string;
+    readonly scope?: QueryScope;
+    readonly updates?: 'ifSupported' | 'none';
+};
+
 declare namespace link$0 {
     export {
         ConnectionKey
@@ -3817,7 +3832,7 @@ export type UnobservedPopulations = {
 export function unobservedSet(populations: readonly GraphPopulation[]): UnobservedPopulations;
 
 // @public
-export function useBinding<B extends Binding | PluginGraphBinding | undefined>(binding: B, projection?: BindingProjection): BindingResult<BindingData<B>>;
+export function useBinding<B extends Binding | LentBinding | PluginGraphBinding | undefined>(binding: B, projection?: BindingProjection): BindingResult<BindingData<B>>;
 
 // @public
 export function useConnectionMetadata(input: UseConnectionMetadataOptions): ConnectionMetadataState & {

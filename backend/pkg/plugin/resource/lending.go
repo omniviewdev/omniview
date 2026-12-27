@@ -75,18 +75,32 @@ func (l windowLenders) Terms(_ context.Context, contributor string, owner access
 func (c *controller) Withheld(
 	ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ, representation string, records []resourcev2.Record,
 ) ([]resourcev2.Record, bool, error) {
-	notRead := resourcev2.NewError(sourceReadUnavailableCode, "The schema of this type is not read, so what it may show is not known. Try again.")
-	catalog, err := c.Catalog(ctx, pluginID, resourcev2.CatalogRequest{Route: route, Refresh: false})
+	schema, err := c.lendingSchema(ctx, pluginID, route, typ, representation)
 	if err != nil {
 		return nil, false, err
 	}
+	if schema == nil {
+		return records, false, nil
+	}
+	schema.lendEach(ctx, records)
+	return records, true, ctx.Err()
+}
+
+// lendingSchema is the schema that records of a type are withheld by, or nil where nothing is to be taken out of them. It asks the plugin for its catalog, so a reader that lends
+// many times holds what it answered.
+func (c *controller) lendingSchema(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ, representation string) (*checkSchema, error) {
+	notRead := resourcev2.NewError(sourceReadUnavailableCode, "The schema of this type is not read, so what it may show is not known. Try again.")
+	catalog, err := c.Catalog(ctx, pluginID, resourcev2.CatalogRequest{Route: route, Refresh: false})
+	if err != nil {
+		return nil, err
+	}
 	at := typeIndex(&catalog, typ)
 	if at < 0 {
-		return nil, false, notRead
+		return nil, notRead
 	}
 	format := slices.IndexFunc(catalog.Types[at].Representations, func(r resourcev2.Representation) bool { return r.ID == representation })
 	if format < 0 {
-		return nil, false, notRead
+		return nil, notRead
 	}
 	schema, err := c.readCheckSchema(ctx, pluginID, resourcev2.SchemaRequest{
 		Route: route, Type: typ,
@@ -95,26 +109,30 @@ func (c *controller) Withheld(
 	if err != nil {
 		// A plugin that resolves no schemas marks nothing. For any other, a schema that did not come is not known.
 		if !c.resolvesSchemas(ctx, pluginID) {
-			return records, false, nil
+			return nil, nil //nolint:nilnil // nothing is marked
 		}
 		if resourcecatalog.Permanent(err) {
-			return nil, false, resourcev2.NewError(sourceReadUnavailableCode, "The schema of this type cannot be read, so what it may show is not known.")
+			return nil, resourcev2.NewError(sourceReadUnavailableCode, "The schema of this type cannot be read, so what it may show is not known.")
 		}
-		return nil, false, notRead
+		return nil, notRead
 	}
 	if !schema.places.Everything && len(schema.places.Paths) == 0 {
-		return records, false, nil
+		return nil, nil //nolint:nilnil // nothing is marked
 	}
+	return &schema, nil
+}
+
+// lendEach takes every marked value out of the records, which are changed.
+func (s *checkSchema) lendEach(ctx context.Context, records []resourcev2.Record) {
 	for i := range records {
 		records[i].Derived = nil
-		body, whole := schema.lend(ctx, records[i])
+		body, whole := s.lend(ctx, records[i])
 		records[i].Body = body
 		if !whole {
 			records[i].Coverage.Kind = "partial"
 			records[i].Coverage.Reason = "The body is withheld: the values that may not be shown could not be told apart."
 		}
 	}
-	return records, true, ctx.Err()
 }
 
 // lend is the body of a record with every marked value taken out, or an empty object, and false, where that cannot be
