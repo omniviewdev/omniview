@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -307,5 +308,66 @@ func TestAWriteTheRevisionRefusedEndsTheNoteOfAnUnansweredOne(t *testing.T) {
 		}
 		assert.Contains(t, said(1), arrives)
 		assert.NotContains(t, said(2), arrives)
+	})
+}
+
+// What a dry run shows of an object is what a page of that object shows, or less: in the preview that a window is
+// answered, in the question, and in what activity keeps.
+func TestADryRunShowsNoMoreThanAPageOfTheObject(t *testing.T) {
+	text := func(s string) resourcev2.Value { return resourcev2.Value{Kind: "string", String: s} }
+	group := func(members map[string]resourcev2.Value) resourcev2.Value {
+		return resourcev2.Value{Kind: "map", Map: members}
+	}
+	list := func(items ...resourcev2.Value) resourcev2.Value { return resourcev2.Value{Kind: "list", List: items} }
+	secret := func(value string) resourcev2.Value {
+		return group(map[string]resourcev2.Value{"name": text("DB_PASSWORD"), "value": text(value)})
+	}
+	blob := base64.StdEncoding.EncodeToString([]byte(`{"password":"c4n4ry-blob"}`))
+	object := map[string]resourcev2.Value{"spec": group(map[string]resourcev2.Value{
+		"mode": text("broken"), "note": text("c4n4ry-note"), "image": text("c4n4ry-image"), "token": text("c4n4ry-token"),
+		"client_key": text("c4n4ry-client"), "option": secret("c4n4ry-option"), "env": list(secret("c4n4ry-env")),
+		"groups": list(group(map[string]resourcev2.Value{"ports": group(map[string]resourcev2.Value{
+			"8080": group(map[string]resourcev2.Value{"code": text("c4n4ry-code"), "label": text("c4n4ry-label")}),
+		})})),
+		"blob": text(blob),
+	})}
+	at := map[string]string{
+		"/spec/note": "c4n4ry-note", "/spec/image": "c4n4ry-image", "/spec/token": "c4n4ry-token", "/spec/client_key": "c4n4ry-client",
+		"/spec/option/value": "c4n4ry-option", "/spec/env/0/value": "c4n4ry-env", "/spec/groups/0/ports/8080/code": "c4n4ry-code",
+		"/spec/groups/0/ports/8080/label": "c4n4ry-label", "/spec/blob": blob,
+	}
+	synctest.Test(t, func(t *testing.T) {
+		var changes []sdkaction.Change
+		for path, value := range at {
+			changes = append(changes, sdkaction.Change{Path: path, Op: sdkaction.ChangeReplace, Before: `"` + value + `"`, After: `"` + value + `-next"`})
+		}
+		r := newRepairWindow(t, changes...)
+		r.Holds(object)
+		// A page shows the string that carries a credential: a dry run does not.
+		hidden := append(r.PageCovers(t), "/spec/blob")
+		offer := r.offer(t)
+
+		previewed, err := r.service.PreviewFix(r.Window, "{"+r.of+`,"fix":"repair"}`)
+		require.NoError(t, err)
+		require.Len(t, previewed.Changes, len(at))
+		applied, err := r.apply(offer)
+		require.NoError(t, err)
+
+		require.Len(t, r.Asked, 1)
+		kept, _ := r.History.PreImageOf(applied.Record)
+		encoded, err := json.Marshal([]any{previewed, r.Asked, r.History.Snapshot(), kept})
+		require.NoError(t, err)
+		for _, change := range previewed.Changes {
+			value := at[change.Path]
+			if slices.Contains(hidden, change.Path) {
+				assert.Empty(t, change.Before+change.After, change.Path)
+				assert.NotContains(t, string(encoded), value, change.Path)
+			} else {
+				assert.Equal(t, `"`+value+`"`, change.Before, change.Path)
+			}
+		}
+		assert.ElementsMatch(t, []string{
+			"/spec/token", "/spec/client_key", "/spec/option/value", "/spec/env/0/value", "/spec/groups/0/ports/8080/code", "/spec/blob",
+		}, hidden)
 	})
 }

@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -82,6 +83,8 @@ type RepairRig struct {
 	rig      *checkRig
 	provider *repairingProvider
 	open     scriptedSourceOpen
+	// object is what a read of the object answers.
+	object map[string]resourcev2.Value
 }
 
 // NewRepairRig builds the rig whose action answers its dry run with the changes.
@@ -94,6 +97,13 @@ func NewRepairRig(t *testing.T, changes ...sdkaction.Change) *RepairRig {
 		ID: "repair", Label: "Repair", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite, Preview: sdkaction.PreviewDryRun,
 		ParamsSchema: &sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{"mode": {Type: sdkaction.SchemaString}}},
 	})
+	r.object = checkBody("broken")
+	rig.provider.GetFunc = func(_ context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
+		record := canonicalTestRecord(request.Reference.Address.Provider, request.Reference.Address.Authority, request.Reference.Address.Type, request.Reference.Address.ID)
+		record.Reference, record.SourceRevision = request.Reference, new("r1")
+		record.Body = resourcev2.Value{Kind: "map", Map: r.object}
+		return record, nil
+	}
 	registerMockPlugin(rig.ctrl, "p1", r.provider)
 	rig.ctrl.SetChangeListConsent(true)
 	state := appstate.NewTestService(t)
@@ -136,6 +146,22 @@ func (r *RepairRig) Block(blocker string) { r.provider.blockers = []string{block
 
 // Fail has the next writes answer with these errors, in turn.
 func (r *RepairRig) Fail(errs ...error) { r.provider.fails = errs }
+
+// Holds is what a read of the object answers from now on.
+func (r *RepairRig) Holds(body map[string]resourcev2.Value) { r.object = body }
+
+// PageCovers is the JSON pointers that a page of the object covers, as the host answers one.
+func (r *RepairRig) PageCovers(t *testing.T) []string {
+	t.Helper()
+	told, err := r.rig.ctrl.ConcealedValues(testInvocationContext(), "p1", resourcev2.AccessRoute{Connection: checkRigConnection}, "pods",
+		resourcev2.Value{Kind: "map", Map: r.object})
+	require.NoError(t, err)
+	covered := make([]string, len(told.Covered))
+	for i, steps := range told.Covered {
+		covered[i] = "/" + strings.Join(steps, "/")
+	}
+	return covered
+}
 
 // Writes is how many times the action ran.
 func (r *RepairRig) Writes() int64 { return r.provider.writes.Load() }

@@ -10,11 +10,34 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
+// withheldAlone says whether a value at a path is withheld of an object that holds it there, a segment "0" being an item of a
+// list.
+func withheldAlone(t *testing.T, places resourcecatalog.WriteOnly) func(path, value string) bool {
+	t.Helper()
+	return func(path, value string) bool {
+		var body any
+		require.NoError(t, json.Unmarshal([]byte(value), &body))
+		steps, _ := pointerSteps(path)
+		for i := len(steps) - 1; i >= 0; i-- {
+			if steps[i] == "0" {
+				body = []any{body}
+			} else {
+				body = map[string]any{steps[i]: body}
+			}
+		}
+		object, err := resourcev2.ValueFromNative(body)
+		require.NoError(t, err)
+		change := sdkaction.Change{Path: path, Op: sdkaction.ChangeReplace, Before: value, After: value}
+		return withheldChanges(object, places, []sdkaction.Change{change})[0]
+	}
+}
+
 func TestAPluginDryRunStillTellsOrdinaryValues(t *testing.T) {
-	withholds := withholdsDryRun(resourcecatalog.WriteOnly{Everything: false, Paths: nil})
+	withholds := withheldAlone(t, resourcecatalog.WriteOnly{Everything: false, Paths: nil})
 
 	for path, value := range map[string]string{
 		"/spec/replicas":                         "3",
@@ -27,7 +50,7 @@ func TestAPluginDryRunStillTellsOrdinaryValues(t *testing.T) {
 
 // A page covers what lies under root data, stringData and binaryData, and a dry run tells no more than a page does.
 func TestAPluginDryRunTellsNoValueUnderARootPayload(t *testing.T) {
-	withholds := withholdsDryRun(resourcecatalog.WriteOnly{Everything: false, Paths: nil})
+	withholds := withheldAlone(t, resourcecatalog.WriteOnly{Everything: false, Paths: nil})
 
 	for path, value := range map[string]string{
 		"/data":                `{"app.conf":"listen 80"}`,
@@ -46,7 +69,7 @@ func TestAPluginDryRunHidesWhatAPageHides(t *testing.T) {
 	places := resourcecatalog.WriteOnly{Everything: false, Paths: [][]resourcecatalog.WriteOnlyStep{
 		{{Kind: resourcecatalog.SegmentField, Name: "spec"}, {Kind: resourcecatalog.SegmentField, Name: "issued"}},
 	}}
-	withholds := withholdsDryRun(places)
+	withholds := withheldAlone(t, places)
 
 	for path, value := range map[string]string{
 		"/spec/automountServiceAccountToken": `true`,
@@ -95,7 +118,7 @@ func TestAPluginDryRunHidesWhatAPageHides(t *testing.T) {
 // A credential that only a decoding shows is not told, though a page shows the string: the dry run reads it as the params
 // of a fix are read. What is secret by its name alone is judged as a page judges it.
 func TestAPluginDryRunTellsNoEncodedCredential(t *testing.T) {
-	withholds := withholdsDryRun(resourcecatalog.WriteOnly{Everything: false, Paths: nil})
+	withholds := withheldAlone(t, resourcecatalog.WriteOnly{Everything: false, Paths: nil})
 	encoded := func(text string) string { return base64.StdEncoding.EncodeToString([]byte(text)) }
 	document, line := encoded(`{"password":"c4n4ry-value"}`), encoded("token=c4n4ry-value-0123456789")
 
@@ -116,13 +139,54 @@ func TestAPluginDryRunTellsNoEncodedCredential(t *testing.T) {
 	}
 }
 
-// A segment of digits is an item of a list or a member of a map, and the path alone does not say which.
-func TestAPluginDryRunReadsADigitSegmentBothWays(t *testing.T) {
-	withholds := withholdsDryRun(resourcecatalog.WriteOnly{Everything: false, Paths: [][]resourcecatalog.WriteOnlyStep{
+// A segment of digits is an item of a list or a member of a map, as the object says: each step is followed by itself.
+func TestAPluginDryRunFollowsAPathAsTheObjectHasIt(t *testing.T) {
+	places := resourcecatalog.WriteOnly{Everything: false, Paths: [][]resourcecatalog.WriteOnlyStep{
 		{{Kind: resourcecatalog.SegmentField, Name: "limits"}, {Kind: resourcecatalog.SegmentMapValue}},
-		{{Kind: resourcecatalog.SegmentField, Name: "keys"}, {Kind: resourcecatalog.SegmentItem}},
-	}})
+		{
+			{Kind: resourcecatalog.SegmentField, Name: "groups"}, {Kind: resourcecatalog.SegmentItem},
+			{Kind: resourcecatalog.SegmentField, Name: "ports"}, {Kind: resourcecatalog.SegmentMapValue}, {Kind: resourcecatalog.SegmentField, Name: "code"},
+		},
+	}}
+	var native any
+	require.NoError(t, json.Unmarshal([]byte(`{"limits":{"8080":3},"groups":[{"ports":{"8080":{"code":"a","label":"b"}}}],
+		"option":{"name":"DB_PASSWORD","value":"c"},"list":["a"]}`), &native))
+	object, err := resourcev2.ValueFromNative(native)
+	require.NoError(t, err)
 
-	assert.True(t, withholds("/limits/8080", `3`), "a member of a map")
-	assert.True(t, withholds("/keys/0", `3`), "an item of a list")
+	for name, tc := range map[string]struct {
+		path, before, after string
+		withheld            bool
+	}{
+		"a number-named member":                  {"/limits/8080", "3", "4", true},
+		"below a list and a number-named member": {"/groups/0/ports/8080/code", `"a"`, `"d"`, true},
+		"beside what is marked":                  {"/groups/0/ports/8080/label", `"b"`, `"d"`, false},
+		"a value beside the name of a secret":    {"/option/value", `"c"`, `"d"`, true},
+		"a new name that makes it one":           {"/option/name", `"DB_PASSWORD"`, `"mode"`, false},
+		"a new member of a new group":            {"/metadata/notes/owner", "", `"me"`, false},
+		"a new item of a list that is not there": {"/absent/0", "", `"me"`, true},
+		"an item past the end":                   {"/list/4", `"a"`, `"b"`, true},
+		"through a text":                         {"/option/name/of", `"a"`, `"b"`, true},
+		"no pointer":                             {"option.name", `"a"`, `"b"`, true},
+		"no JSON":                                {"/option/name", `a`, `"b"`, true},
+	} {
+		change := sdkaction.Change{Path: tc.path, Op: sdkaction.ChangeReplace, Before: tc.before, After: tc.after}
+
+		assert.Equal(t, []bool{tc.withheld}, withheldChanges(object, places, []sdkaction.Change{change}), name)
+	}
+}
+
+// What stands beside a value may come with the dry run itself.
+func TestAPluginDryRunJudgesAValueBesideWhatItWouldBeNamed(t *testing.T) {
+	var native any
+	require.NoError(t, json.Unmarshal([]byte(`{"option":{"name":"mode","value":"c4n4ry"}}`), &native))
+	object, err := resourcev2.ValueFromNative(native)
+	require.NoError(t, err)
+
+	withheld := withheldChanges(object, resourcecatalog.WriteOnly{Everything: false, Paths: nil}, []sdkaction.Change{
+		{Path: "/option/name", Op: sdkaction.ChangeReplace, Before: `"mode"`, After: `"DB_PASSWORD"`},
+		{Path: "/option/value", Op: sdkaction.ChangeReplace, Before: `"c4n4ry"`, After: `"c4n4ry-next"`},
+	})
+
+	assert.True(t, withheld[1])
 }

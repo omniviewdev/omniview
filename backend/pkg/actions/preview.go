@@ -178,7 +178,7 @@ func unexpectedPreviewResult(err error) bool {
 
 // Bound the provider's answer before touching its text, then validate the
 // host's own copy too: a replacement can grow a string or invalidate JSON.
-func redactPreview(preview sdkaction.Preview, sensitive bool, withholds func(path, value string) bool) (sdkaction.Preview, error) {
+func redactPreview(preview sdkaction.Preview, sensitive bool, withholds func([]sdkaction.Change) []bool) (sdkaction.Preview, error) {
 	if err := resourcev2.ValidateActionPreview(preview); err != nil {
 		return sdkaction.Preview{}, err
 	}
@@ -214,15 +214,15 @@ func redactPreview(preview sdkaction.Preview, sensitive bool, withholds func(pat
 	return preview, nil
 }
 
-// withholdValues takes both values out of each change of which either is withheld, and says that it took one.
-func withholdValues(changes []sdkaction.Change, withholds func(path, value string) bool) bool {
-	if withholds == nil {
+// withholdValues takes both values out of each change that is withheld, and says that it took one.
+func withholdValues(changes []sdkaction.Change, withholds func([]sdkaction.Change) []bool) bool {
+	if withholds == nil || len(changes) == 0 {
 		return false
 	}
 	took := false
-	for i := range changes {
+	for i, withheld := range withholds(changes) {
 		c := &changes[i]
-		if withholds(c.Path, c.Before) || withholds(c.Path, c.After) {
+		if withheld && (c.Before != "" || c.After != "") {
 			c.Before, c.After, took = "", "", true
 		}
 	}

@@ -84,6 +84,11 @@ func mayReadSecret(reads eval.ParamReads, facts checks.FactReader, body func() (
 	if err != nil {
 		return true, walk.looked
 	}
+	// What a page of the object covers is bound into no param. The marks of the schema are withheld from the body already.
+	covered, err := coveredOf(root, resourcecatalog.WriteOnly{Everything: false, Paths: nil})
+	if err != nil {
+		return true, walk.looked
+	}
 	if facts != nil {
 		if name, found := facts.Lookup("name"); found && name.String != nil {
 			walk.own = *name.String
@@ -91,7 +96,7 @@ func mayReadSecret(reads eval.ParamReads, facts checks.FactReader, body func() (
 	}
 	for _, path := range reads.Body {
 		named := func(segment string) bool { return segment != eval.EveryElement && agentout.CredentialKey(segment) }
-		if slices.ContainsFunc(path, named) || walk.secretOn(root, path, walk.ownName(root, path)) {
+		if slices.ContainsFunc(path, named) || touches(covered, path) || walk.secretOn(root, path, walk.ownName(root, path)) {
 			return true, walk.looked
 		}
 	}
