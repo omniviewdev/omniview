@@ -594,7 +594,14 @@ export const approvedRemovals: readonly OwnerApprovedRemoval[] = [
     ],
     pr: 2501,
     reason: 'The owner approved on 27 December 2026 that the finite metric hooks and their types leave the plugin entry before 0.37, with no new major. No plugin calls them.',
-    revision: 66,
+    revision: 67,
+  },
+  {
+    surface: 'host/ui-contribution@1',
+    exports: ['ListQuickFilter', 'ListQuickFilters', 'ListPageDefinition.quickFilters', 'ListFilterDefinition.quickFilters', 'ListFilterCatalog.legacy'],
+    pr: 2506,
+    reason: 'The owner approved on 27 December 2026 that quick filters and the legacy filter map of list pages leave before 0.37, with no new major.',
+    revision: 27,
   },
 ];
 
