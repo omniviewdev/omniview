@@ -1259,7 +1259,8 @@ func main() {
 			enabled, installed := pluginManager.PluginEnabled(id)
 			return installed && !enabled, !installed
 		},
-		Listed: func() map[string][]string { return resource.ListedConnections(resourceController) },
+		Listed:  func() map[string][]string { return resource.ListedConnections(resourceController) },
+		SignIns: func() map[string]map[string]resource.SignInValues { return resource.ListedSignIns(resourceController) },
 		States: func(ctx context.Context, plugin string) ([]resource.ConnectionState, error) {
 			return resource.PluginConnectionStates(invocation.HostContext(ctx), resourceController, plugin)
 		},

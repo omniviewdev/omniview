@@ -1,0 +1,159 @@
+package sources_test
+
+import (
+	"fmt"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	"github.com/omniviewdev/omniview/backend/pkg/problems"
+	"github.com/omniviewdev/omniview/backend/pkg/problems/sources"
+	"github.com/omniviewdev/plugin-sdk/pkg/link"
+)
+
+const (
+	digested = "prod@0123456789abcdef"
+	origin   = "https://sso.example.com"
+)
+
+func profile(value string) resource.SignInValues {
+	return resource.SignInValues{Refers: []link.ConnectionKey{{Kind: link.KindAWSProfile, Value: value}}}
+}
+
+func refusedAs(id string, status int, code string) resource.ConnectionState {
+	out := connection(id, "FAILED")
+	out.ReadinessError = &apperror.AppError{Status: status, Code: code}
+	return out
+}
+
+func signedOut(id string) resource.ConnectionState { return refusedAs(id, 401, "UNAUTHORIZED") }
+
+// signingIn is an account connection that holds value and three clusters that sign in with it, with a source over them.
+type signingIn struct {
+	list   *problems.Registry
+	host   *states
+	source *sources.Connections
+}
+
+func newSigningIn(t *testing.T, value string, account func(string) resource.ConnectionState, cluster func(string) resource.ConnectionState) signingIn {
+	t.Helper()
+	host := hostOf(map[string][]resource.ConnectionState{
+		"cloud": {account("account")}, "clusters": {cluster("one"), cluster("two"), cluster("three")},
+	})
+	values := map[string]map[string]resource.SignInValues{
+		"cloud":    {"account": {Holds: []link.ConnectionKey{{Kind: link.KindAWSProfile, Value: value}}}},
+		"clusters": {"one": profile(value), "two": profile(value), "three": profile(value)},
+	}
+	r := list(t)
+	source := sources.NewConnections(sources.ConnectionsConfig{
+		Registry: r, Listed: host.listed, States: host.read, PluginName: func(id string) string { return id },
+		SignIns: func() map[string]map[string]resource.SignInValues { return values },
+	})
+	t.Cleanup(source.Close)
+	settle()
+	return signingIn{list: r, host: host, source: source}
+}
+
+func arranged(r *problems.Registry) problems.Arrangement {
+	return problems.Arrange(r.Snapshot(), func(*problems.Record) bool { return true }, 0)
+}
+
+// Connections that are refused and sign in with one thing are under one head, which says the profile by its name.
+func TestConnectionsThatShareARefusedSignInAreUnderOneHead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		at := newSigningIn(t, digested, signedOut, signedOut)
+
+		got := arranged(at.list)
+		require.Len(t, got.Groups, 1)
+		head := got.Groups[0]
+		assert.Len(t, head.Members, 4)
+		assert.Equal(t, "Needs sign-in", head.Head.Label)
+		assert.Equal(t, "prod", head.Head.TargetName)
+		require.NotNil(t, head.Thing)
+		assert.Equal(t, "needs-sign-in", head.Thing.State)
+		assert.NotContains(t, fmt.Sprintf("%+v %+v %s", *head.Head, *head.Thing, head.ID), "0123456789abcdef")
+	})
+}
+
+// One connection with the sign-in that works says that the sign-in does.
+func TestASignInThatWorksForOneConnectionHeadsNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		at := newSigningIn(t, digested, func(id string) resource.ConnectionState { return connection(id, "CONNECTED") }, signedOut)
+
+		assert.Empty(t, arranged(at.list).Groups)
+	})
+}
+
+// A name of a profile alone may be of another file: it is probable, and folds nothing.
+func TestABareProfileNameIsProbableAndFoldsNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		at := newSigningIn(t, "prod", signedOut, signedOut)
+
+		assert.Empty(t, arranged(at.list).Groups)
+		snapshot := at.list.Snapshot()
+		causes := problems.CausesOf(snapshot, func(*problems.Record) bool { return true })
+		for _, record := range snapshot.Records {
+			cause, ok := causes.Of(record)
+			require.True(t, ok, record.TargetName)
+			assert.True(t, cause.Weak)
+			assert.Equal(t, "prod", cause.Head.TargetName)
+		}
+	})
+}
+
+// Only a refused login is of a sign-in.
+func TestOtherFailuresNeverGroup(t *testing.T) {
+	for name, cluster := range map[string]func(string) resource.ConnectionState{
+		"certificate":    func(id string) resource.ConnectionState { return refusedAs(id, 0, "CERTIFICATE_ERROR") },
+		"not responding": func(id string) resource.ConnectionState { return refusedAs(id, 504, "TIMEOUT") },
+		"access denied":  func(id string) resource.ConnectionState { return refusedAs(id, 403, "FORBIDDEN") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				at := newSigningIn(t, digested, func(id string) resource.ConnectionState { return connection(id, "CONNECTED") }, cluster)
+				assert.Empty(t, arranged(at.list).Groups)
+
+				at = newSigningIn(t, digested, cluster, cluster)
+				assert.Empty(t, arranged(at.list).Groups)
+			})
+		})
+	}
+}
+
+// A plugin whose connections could not be read may have the one that is connected: nothing is said of the sign-in.
+func TestASignInWithAConnectionThatIsNotKnownHeadsNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		at := newSigningIn(t, digested, signedOut, signedOut)
+		require.Len(t, arranged(at.list).Groups, 1)
+
+		at.host.set(func() { at.host.fails["cloud"] = true })
+		at.source.Changed()
+		settle()
+
+		assert.Empty(t, arranged(at.list).Groups)
+	})
+}
+
+// The person signs in: the head cools down with what came back, and a connection that is still refused stands alone.
+func TestAfterTheSignInAConnectionThatIsStillRefusedStandsAlone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		at := newSigningIn(t, digested, signedOut, signedOut)
+
+		at.host.set(func() {
+			at.host.value["cloud"] = []resource.ConnectionState{connection("account", "CONNECTED")}
+			at.host.value["clusters"] = []resource.ConnectionState{connection("one", "CONNECTED"), connection("two", "CONNECTED"), signedOut("three")}
+		})
+		at.source.Changed()
+		settle()
+		time.Sleep(2 * time.Minute)
+		synctest.Wait()
+
+		assert.Empty(t, arranged(at.list).Groups)
+		assert.Len(t, at.list.Snapshot().Records, 1)
+	})
+}
