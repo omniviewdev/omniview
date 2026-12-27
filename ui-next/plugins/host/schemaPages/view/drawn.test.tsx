@@ -1,9 +1,9 @@
-import { KeyValue } from '@omniviewdev/kit';
+import { KeyValue, type Cell } from '@omniviewdev/kit';
 import { jsonToValue, type Value } from '@omniviewdev/runtime/ui/v2';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { keyValueRows, tableColumns } from '../../../../page/sectionCells';
+import { keyValueRows, listRows, tableColumns } from '../../../../page/sectionCells';
 import { HIDDEN_CELL, PENDING_CELL } from '../../../../page/sectionClip';
 import { cover, COVERED } from '../conceal';
 import { createLowering } from './lower';
@@ -35,6 +35,29 @@ describe('the rows of a view on the page', () => {
   it.each([['Hidden', HIDDEN_CELL], ['Loading', PENDING_CELL]])('draws a cell of a table that is %s as a row of facts does', (name, cell) => {
     const [column] = tableColumns([{ id: 'key', header: 'Key', cell: () => cell }]);
     render(<>{column?.cell?.({})}</>);
+    expect(screen.getByRole('img', { name })).toBeInTheDocument();
+  });
+
+  it('sizes each column of a table from the view alone, so that none moves when the values arrive', () => {
+    const tabled: View = { sections: [{ id: 'needs', kind: 'table', title: 'Needs', items: '/needs', columns: [{ id: 'key', title: 'Key', value: '/key' }, { id: 'values', title: 'Values', value: '/values', cell: 'tags' }] }] };
+    const lower = createLowering();
+    const sized = (body: Value | undefined) => {
+      const [section] = lower(tabled, { address, displayName: undefined, body, missing: 'pending', presentation: undefined });
+      if (section?.kind !== 'table') {
+        return [];
+      }
+
+      return tableColumns(section.columns).map((column) => [column.fit, section.rows.map((row) => column.text?.(row))[0]]);
+    };
+
+    const waiting = sized(undefined);
+    expect(waiting).toEqual([['flex', 'n'.repeat(16)], ['flex', 'n'.repeat(32)]]);
+    expect(sized(jsonToValue({ needs: [{ key: 'a very long key of an object that would widen its column', values: ['one'] }] }))).toEqual(waiting);
+  });
+
+  it.each<[string, Cell]>([['Hidden', HIDDEN_CELL], ['Loading', PENDING_CELL]])('draws a set of tags that lists nothing as %s under one title', (name, cell) => {
+    const [row] = listRows([{ id: 'why', title: cell }]);
+    render(<>{row?.title}</>);
     expect(screen.getByRole('img', { name })).toBeInTheDocument();
   });
 

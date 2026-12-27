@@ -1,7 +1,7 @@
 import { cellTip, CellView, HiddenValue, Link, MiddleEllipsis, MissingValue, PendingValue, formatUnit, type Cell, type CellTag, type DataTableAlign, type DataTableColumn, type KeyValueRow, type LinkTarget, type ListRow, type TextRun, KindTile, isKindTileTone, isIconName } from '@omniviewdev/kit';
 import { lazy, Suspense, type ReactNode } from 'react';
 import { admitCell, admitLinkTarget, CELL_LIMITS, type CellRefusal } from '../../packages/omniviewdev-runtime/src/ui/contract/cell';
-import { clipCell, clipText, HIDDEN_CELL, isRecord, PENDING_CELL } from './sectionClip';
+import { clipCell, clipText, COLUMN_ROOM, HIDDEN_CELL, isRecord, PENDING_CELL } from './sectionClip';
 import styles from './sectionCells.module.css';
 import { own, SECTION_LIMITS } from './sectionLimits';
 
@@ -308,18 +308,24 @@ function requiredText(value: unknown, limit: number, kind: SectionKind, fallback
 const drawn = (cell: Cell | undefined, missing: string): ReactNode => (cell === undefined ? <MissingValue name={missing} /> : <CellView cell={cell} />);
 
 /** The pairs of a key-value section. A refused value is a pair with no value, which the kit's list draws as the dash named for its label. A `text` cell is the row's own text, not `CellView`'s one clipped line: a value of this list (a selector, a command, an address) is read whole and wraps in its column. */
+/** What draws one of the host's own two values, told by what it is: nothing for any other, such as a plugin's cell that reads like one. */
+function ofTheHost(cell: unknown): ReactNode {
+  if (cell === PENDING_CELL) {
+    return <PendingValue />;
+  }
+
+  return cell === HIDDEN_CELL ? <HiddenValue label="Hidden" /> : undefined;
+}
+
 export function keyValueRows(rows: readonly unknown[]): readonly KeyValueRow[] {
   return rows.map((row) => {
     const label = requiredText(own(row, 'label'), CELL_LIMITS.word, 'key-value', DASH);
     const id = optionalText(own(row, 'id'), WHOLE_ID, 'key-value');
     const wide = own(row, 'wide') === true ? true : undefined;
     const given = own(row, 'cell');
-    if (given === PENDING_CELL) {
-      return { id, label, value: <PendingValue />, wide };
-    }
-
-    if (given === HIDDEN_CELL) {
-      return { id, label, value: <HiddenValue label="Hidden" />, wide };
+    const host = ofTheHost(given);
+    if (host !== undefined) {
+      return { id, label, value: host, wide };
     }
 
     const shown = admitted(given, 'key-value');
@@ -402,7 +408,7 @@ export function listRows(rows: readonly unknown[]): readonly ListRow[] {
       id: requiredText(own(row, 'id'), WHOLE_ID, 'list', `row-${String(index)}`),
       icon: state === undefined ? tileOf(row) : <CellView cell={state} />,
       // A title that is only words is given as words: the row's title line clips them and says them in a tip where they are cut. A cell of its own says them in a tip wherever the pointer rests, over the row below.
-      title: heading?.kind === 'text' && heading.mono !== true && heading.tip === undefined ? heading.text : drawn(heading, 'No title'),
+      title: ofTheHost(own(row, 'title')) ?? (heading?.kind === 'text' && heading.mono !== true && heading.tip === undefined ? heading.text : drawn(heading, 'No title')),
       detail: optionalText(own(row, 'detail'), CELL_LIMITS.tip, 'list'),
       meta: own(row, 'meta') === undefined ? undefined : drawn(hold(admitted(own(row, 'meta'), 'list')), 'No value'),
       tip: optionalText(own(row, 'tip'), CELL_LIMITS.tip, 'list'),
@@ -552,12 +558,9 @@ export function tableColumns(columns: readonly unknown[]): ReadonlyArray<DataTab
         return <MissingValue name={missing} />;
       }
 
-      if (cell === HIDDEN_CELL) {
-        return <HiddenValue label="Hidden" />;
-      }
-
-      if (cell === PENDING_CELL) {
-        return <PendingValue />;
+      const host = ofTheHost(cell);
+      if (host !== undefined) {
+        return host;
       }
 
       if (cell.kind !== 'text' || keep === 0) {
@@ -573,16 +576,17 @@ export function tableColumns(columns: readonly unknown[]): ReadonlyArray<DataTab
       );
     };
 
+    const room = typeof column === 'object' && column !== null ? COLUMN_ROOM.get(column) : undefined;
     const shared = {
       id,
       header,
-      text: (row: unknown) => runsOf(read(row).cell),
+      text: room === undefined ? (row: unknown) => runsOf(read(row).cell) : () => room,
       cell: draw,
       ...(align === undefined ? {} : { align }),
       ...(tail === undefined ? {} : { keepEnd: (row: unknown) => read(row).keep }),
     };
-    // The first column names the row and keeps its words whole; a column with a width has it; the rest share what is left.
-    if (index === 0) {
+    // The first column names the row and keeps its words whole; a column with a width has it; the rest share what is left. A column that says its room is sized like the rest, the first too.
+    if (index === 0 && room === undefined) {
       return { ...shared, fit: 'id' };
     }
 

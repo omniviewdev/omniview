@@ -2,7 +2,7 @@ import { formatUnit, isStatusRole, type Cell, type CellTag, type MeterStripItem,
 import type { DetailKvRow, DetailSection, DetailTableColumn } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ResourceAddress, TypePresentation, Value } from '@omniviewdev/runtime/ui/v2';
 import { CELL_LIMITS } from '../../../../../packages/omniviewdev-runtime/src/ui/contract/cell';
-import { clipText, HIDDEN_CELL, HIDDEN_DOTS, PENDING_CELL } from '../../../../page/sectionClip';
+import { clipText, COLUMN_ROOM, HIDDEN_CELL, HIDDEN_DOTS, PENDING_CELL, UNSHOWN_TAGS } from '../../../../page/sectionClip';
 import { SECTION_LIMITS } from '../../../../page/sectionLimits';
 import { own } from '../cells';
 import { COVERED } from '../conceal';
@@ -103,9 +103,9 @@ function roleOf(roles: ValueSpec['roles'], word: string): StatusRole {
 }
 
 /**
- * The tags of a list of texts, or of an object of texts, as a name and a value; `undefined` for any other form. No more than a cell holds: the last then says how many more there are.
+ * The tags of a list of texts, or of an object of texts, as a name and a value; `undefined` for any other form. No more are made than a cell holds, and `more` says how many were left.
  */
-function tagsOf(value: unknown): readonly TagItem[] | undefined {
+function tagsOf(value: unknown): { readonly tags: TagItem[]; readonly more: number } | undefined {
   const kind = own(value, 'kind');
   const members = own(value, 'value');
   if ((kind !== 'list' && kind !== 'map') || typeof members !== 'object' || members === null) {
@@ -134,11 +134,7 @@ function tagsOf(value: unknown): readonly TagItem[] | undefined {
     tags.push(kind === 'map' && text !== '' ? { key: clipText(key, CELL_LIMITS.word), value: clipText(text, CELL_LIMITS.word) } : { key: clipText(key, CELL_LIMITS.word) });
   }
 
-  if (more > 0) {
-    tags[CELL_LIMITS.tags - 1] = { key: `${String(more + 1)} more` };
-  }
-
-  return tags;
+  return { tags, more };
 }
 
 /** A value in the form the view asks for; `undefined` for another one. */
@@ -191,12 +187,18 @@ function drawn({ cell, unit, roles }: ValueSpec, value: Value): Cell | undefined
     }
 
     case 'tags': {
-      const tags = tagsOf(value);
-      if (tags === undefined) {
+      const read = tagsOf(value);
+      if (read === undefined) {
         return undefined;
       }
 
-      return tags.length === 0 ? DASH : { kind: 'tags', items: tags.map(({ key, value }): CellTag => (value === undefined ? { text: key } : { text: key, value })) };
+      const items = read.tags.map(({ key, value }): CellTag => (value === undefined ? { text: key } : { text: key, value }));
+      // A cell that holds no more says it as every cell of a page does: in the place of its last tag.
+      if (read.more > 0) {
+        items[CELL_LIMITS.tags - 1] = { text: `${String(read.more + 1)} more` };
+      }
+
+      return items.length === 0 ? DASH : { kind: 'tags', items };
     }
   }
 }
@@ -228,12 +230,13 @@ function meterItem({ id, label, value, of, unit = 'none' }: Meter, body: Value |
   const boundAt = of === undefined ? 'absent' : walk(body, of);
   const bound = typeof boundAt === 'string' ? undefined : amountOf(boundAt, unit);
   let note: string | undefined;
+  // The word stands with the dots, for who hears the page.
   if (at === 'hidden') {
-    note = HIDDEN_DOTS;
+    note = `Hidden ${HIDDEN_DOTS}`;
   } else if (amount === undefined && at !== 'absent') {
     note = 'Not known';
   } else if (boundAt === 'hidden') {
-    note = `Limit ${HIDDEN_DOTS}`;
+    note = `Limit hidden ${HIDDEN_DOTS}`;
   } else if (bound === undefined && boundAt !== 'absent') {
     note = 'Limit not known';
   } else if (bound !== undefined && bound <= 0) {
@@ -253,8 +256,13 @@ type TableRow = { readonly key: string; readonly cells: readonly Cell[] };
 const CUT: TableRow = { key: '', cells: [] };
 const rowKey = (row: TableRow): string => row.key;
 
+/** A table of a view is as wide where its values are on their way as where they are drawn: each column has its room from the file alone, a column of tags twice as much. */
 const columnsOf = (columns: readonly Column[]): ReadonlyArray<DetailTableColumn<TableRow>> =>
-  columns.map(({ id, title }, at) => ({ id, header: title, cell: (row) => row.cells[at] ?? DASH }));
+  columns.map(({ id, title, cell }, at) => {
+    const column: DetailTableColumn<TableRow> = { id, header: title, cell: (row) => row.cells[at] ?? DASH };
+    COLUMN_ROOM.set(column, 'n'.repeat(cell === 'tags' ? 32 : 16));
+    return column;
+  });
 
 /** The items of a table: a list of objects. An object that is covered is a row of dots. */
 function itemsOf(at: Value | Not): readonly unknown[] | Not {
@@ -310,7 +318,7 @@ export function createLowering(): (view: View, object: ViewObject) => readonly D
 
     const read = (path: string, from: unknown = body): Value | Not => (body === undefined ? missing : walk(from, path));
     const sections: DetailSection[] = [];
-    const listed = () => {
+    const conditionsHere = () => {
       const said = body === undefined || presentation?.conditionsField === undefined ? undefined : conditions(body, presentation, presentation.conditionsField);
       if (said !== undefined) {
         sections.push(said);
@@ -323,7 +331,7 @@ export function createLowering(): (view: View, object: ViewObject) => readonly D
           sections.push(identity(address, displayName, body, presentation));
           break;
         case 'conditions':
-          listed();
+          conditionsHere();
           break;
         case 'facts':
           sections.push({
@@ -336,13 +344,17 @@ export function createLowering(): (view: View, object: ViewObject) => readonly D
           break;
         case 'tags': {
           const at = read(section.items);
-          const tags = typeof at === 'string' ? undefined : tagsOf(at);
-          // A set of tags that has nothing to list says why in one row, so that it is never an empty box.
-          if (tags === undefined || tags.length === 0) {
-            const why = typeof at === 'string' ? at : tags === undefined ? 'unknown' : 'absent';
-            sections.push({ id: section.id, kind: 'kv', title: section.title, rows: [{ label: section.title, cell: SAID[why] }] });
+          const listed = typeof at === 'string' ? undefined : tagsOf(at);
+          // A set of tags that has nothing to list says why in one row under its title, so that it is never an empty box.
+          if (listed === undefined || listed.tags.length === 0) {
+            const why = typeof at === 'string' ? at : listed === undefined ? 'unknown' : 'absent';
+            sections.push({ id: section.id, kind: 'list', title: section.title, rows: [{ id: 'why', title: SAID[why] }] });
           } else {
-            sections.push({ id: section.id, kind: 'tags', title: section.title, items: tags });
+            if (listed.more > 0) {
+              UNSHOWN_TAGS.set(listed.tags, listed.more);
+            }
+
+            sections.push({ id: section.id, kind: 'tags', title: section.title, items: listed.tags });
           }
 
           break;
@@ -361,7 +373,8 @@ export function createLowering(): (view: View, object: ViewObject) => readonly D
             : items.map((item, index): TableRow => (index < SECTION_LIMITS.tableRows
               ? keep(section.id, String(index), { key: String(index), cells: section.columns.map((column) => cellOf(column, walk(item, column.value))) })
               : CUT));
-          sections.push({ id: section.id, kind: 'table', title: section.title, columns, rows, getRowKey: rowKey });
+          const count = typeof items !== 'string' ? items.length : items === 'absent' ? 0 : undefined;
+          sections.push({ id: section.id, kind: 'table', title: section.title, ...(count === undefined ? {} : { count }), columns, rows, getRowKey: rowKey });
           break;
         }
 
@@ -371,7 +384,7 @@ export function createLowering(): (view: View, object: ViewObject) => readonly D
     }
 
     if (!view.sections.some(({ kind }) => kind === 'conditions')) {
-      listed();
+      conditionsHere();
     }
 
     before = next;

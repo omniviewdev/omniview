@@ -4,6 +4,7 @@ import { parseAmount, parseDuration, parseTime } from './amounts';
 // The SDK's cases (`pkg/view/testdata`), so that `ov view check` and the page never say two things of one value.
 import amounts from './testdata/amounts.json';
 import durations from './testdata/durations.json';
+import times from './testdata/times.json';
 
 describe('the amounts of a view', () => {
   it.each(Object.entries(amounts.amounts))('reads %j', (text, value) => {
@@ -34,11 +35,11 @@ describe('the lengths of time of a view', () => {
 });
 
 describe('the times of a view', () => {
-  it('reads RFC 3339 alone', () => {
-    expect(parseTime('2026-11-17T02:08:43Z')).toBe(Date.parse('2026-11-17T02:08:43Z'));
-    expect(parseTime('2028-02-29T23:59:59.5+01:30')).toBe(Date.parse('2028-02-29T23:59:59.5+01:30'));
-    for (const text of ['2026-11-17', '2026-11-17 02:08:43Z', '2026-11-17T02:08:43', '2026-11-17t02:08:43z', '2026-02-30T00:00:00Z', '2026-13-01T00:00:00Z', '2026-11-17T24:00:00Z', '1763345323']) {
-      expect(parseTime(text), text).toBeUndefined();
-    }
+  it.each(Object.entries(times.milliseconds))('reads %j', (text, at) => {
+    expect(parseTime(text)).toBe(at);
+  });
+
+  it.each(times.not)('does not read %j', (text) => {
+    expect(parseTime(text)).toBeUndefined();
   });
 });

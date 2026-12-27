@@ -19,6 +19,14 @@ export const HIDDEN_DOTS = '••••••••';
 /** A value that is not shown, in a cell of the host's own section: it is drawn as the lists draw one, and reads as its dots wherever else it is read. */
 export const HIDDEN_CELL: Cell = Object.freeze({ kind: 'text', text: HIDDEN_DOTS, tip: 'Hidden' });
 
+/**
+ * For a column of a host's table whose width is not to follow what its rows say: the words it is sized for, in their place. A table whose columns all have them keeps them where they are while its values arrive and change.
+ */
+export const COLUMN_ROOM = new WeakMap<WeakKey, string>();
+
+/** How many tags the host left out of the tags it gives a section, by that list: the card says it under them, where no tag can be taken for it. */
+export const UNSHOWN_TAGS = new WeakMap<WeakKey, number>();
+
 const isHighSurrogate = (unit: number): boolean => unit >= 0xd800 && unit <= 0xdbff;
 const isLowSurrogate = (unit: number): boolean => unit >= 0xdc00 && unit <= 0xdfff;
 

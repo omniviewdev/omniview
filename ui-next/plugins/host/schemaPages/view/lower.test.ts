@@ -1,9 +1,9 @@
 import type { Cell } from '@omniviewdev/kit';
-import type { DetailKvSection, DetailMetersSection, DetailSection, DetailTableSection, DetailTagsSection } from '@omniviewdev/runtime/ui/pages/v1';
+import type { DetailKvSection, DetailListSection, DetailMetersSection, DetailSection, DetailTableSection, DetailTagsSection } from '@omniviewdev/runtime/ui/pages/v1';
 import { jsonToValue, type TypePresentation, type Value } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it } from 'vitest';
 
-import { PENDING_CELL } from '../../../../page/sectionClip';
+import { PENDING_CELL, UNSHOWN_TAGS } from '../../../../page/sectionClip';
 import { limitSections } from '../../../../page/sectionLimits';
 import { cover, COVERED } from '../conceal';
 import { HIDDEN, WITHHELD } from '../withheld';
@@ -127,9 +127,9 @@ describe('the meters of a view', () => {
 
   it('draws dots for a covered amount and a covered limit', () => {
     const covered = cover(jsonToValue({ used: 'canary', limit: 'canary' }), [['used']], COVERED);
-    expect((draw(view, covered)[0] as DetailMetersSection).items[0]?.note).toBe('••••••••');
+    expect((draw(view, covered)[0] as DetailMetersSection).items[0]?.note).toBe('Hidden ••••••••');
     const bound = draw(view, cover(jsonToValue({ used: '40', limit: 'canary' }), [['limit']], COVERED))[0] as DetailMetersSection;
-    expect(bound.items[0]).toMatchObject({ value: 40, note: 'Limit ••••••••' });
+    expect(bound.items[0]).toMatchObject({ value: 40, note: 'Limit hidden ••••••••' });
   });
 });
 
@@ -142,13 +142,13 @@ describe('a table and tags of a view', () => {
   };
   const table = (sections: readonly DetailSection[]) => sections[0] as DetailTableSection<{ readonly key: string }>;
   const tableCells = (section: DetailTableSection<{ readonly key: string }>) => section.rows.map((row) => section.columns.map((column) => column.cell(row)));
-  /** Why each lists nothing: the table says it in every column of one row, so that it stays a table, and the tags in one row of a fact. */
+  /** Why each lists nothing: the table says it in every column of one row, so that it stays a table, and the tags in one row with no second title. */
   const why = (sections: readonly DetailSection[]) => {
-    expect(sections.map(({ kind }) => kind)).toEqual(['table', 'kv']);
+    expect(sections.map(({ kind }) => kind)).toEqual(['table', 'list']);
     expect(table(sections).rows).toHaveLength(1);
     const [needs] = tableCells(table(sections));
     expect(needs?.[1]).toBe(needs?.[0]);
-    return [needs?.[0], (sections[1] as DetailKvSection).rows[0]?.cell];
+    return [needs?.[0], (sections[1] as DetailListSection).rows[0]?.title];
   };
 
   it('draw a row for each object of the list and a tag for each label', () => {
@@ -164,6 +164,13 @@ describe('a table and tags of a view', () => {
     expect(why(draw(view, undefined))).toEqual([PENDING_CELL, PENDING_CELL]);
   });
 
+  it('say how many a table lists, so that an empty one is not read as one item with no values', () => {
+    const count = (body: unknown) => table(draw(view, body === undefined ? undefined : jsonToValue(body))).count;
+    expect([count({ needs: [{}] }), count({ needs: [] }), count({})]).toEqual([1, 0, 0]);
+    expect([count({ needs: 'none' }), count(undefined)]).toEqual([undefined, undefined]);
+    expect(table(draw(view, cover(jsonToValue({ needs: [{}] }), [['needs']], COVERED))).count).toBeUndefined();
+  });
+
   it('draw a covered item as a row of dots', () => {
     const body = cover(jsonToValue({ needs: [{ key: 'canary' }] }), [['needs', '0']], COVERED);
     expect(tableCells(table(draw(view, body)))).toEqual([[DOTS, DOTS]]);
@@ -177,8 +184,9 @@ describe('a table and tags of a view', () => {
     const { sections, cuts } = limitSections([section]);
     expect(cuts.get(sections[0])?.hiddenRows).toBe(9500);
     const tags = draw(view, jsonToValue({ labels: Object.fromEntries(many.map(({ key }) => [key, 'v'])) }))[1] as DetailTagsSection;
-    expect(tags.items).toHaveLength(64);
-    expect(tags.items.at(-1)).toEqual({ key: '9937 more' });
+    // Every tag is a tag of the object: how many were left is said beside them and by none of them.
+    expect(tags.items.map(({ key }) => key)).toEqual(many.slice(0, 64).map(({ key }) => key));
+    expect(UNSHOWN_TAGS.get(tags.items)).toBe(9936);
   });
 });
 
