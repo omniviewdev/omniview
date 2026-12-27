@@ -489,6 +489,31 @@ func TestGraphLiveNeighbourhoodAnswersFromItsLastRoundWhenAListingChanges(t *tes
 	}
 }
 
+// A root that others only point at declares nothing itself: it is listed for its facts alone. Gone by the last round, it is not answered as if it were there.
+func TestGraphLiveNeighbourhoodOfARootThatOthersPointAtAndThatIsGoneIsNotFound(t *testing.T) {
+	set := liveTestSources(t, false)
+	owners := set.list(t, "owners", 2)
+	set.list(t, "children", 2)
+	ctx := set.context(t, graphquery.OperationNeighbourhood)
+	root := set.target(set.pools, "member-00000")
+	walk, err := NewGraphLive(set.ctrl, nil).newWalk(ctx, graphquery.LiveRequest{Operation: graphquery.OperationNeighbourhood, Target: root, Up: 1, Down: 1, Attributes: []string{"phase"}})
+	require.NoError(t, err)
+	defer walk.close()
+	node, err := nodeAt(root.Reference.Address)
+	require.NoError(t, err)
+	require.NoError(t, walk.addTarget(ctx, "owners", nil, false))
+	require.NoError(t, walk.load(ctx))
+	require.NotNil(t, walk.observed[node.ref])
+	gone := liveDatasetRow(owners, "owners", 0).Record.Reference
+	sourceSend(owners.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeRemove, Reference: &gone}}}})
+	set.waitChanged(walk.populations[0])
+	require.NoError(t, walk.levels(ctx, node, 1, 1))
+
+	_, err = walk.answer(ctx, node)
+
+	require.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(err))
+}
+
 // What a resource links to beyond the first level is read of the one that the last round names, not only of the one that the first did.
 func TestGraphLiveNeighbourhoodGoesOnFromAResourceThatAChangeBrought(t *testing.T) {
 	set := liveTestSources(t, false)

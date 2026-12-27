@@ -65,6 +65,10 @@ func (w *liveWalk) answer(ctx context.Context, root liveNode) (graphquery.LiveNe
 			return graphquery.LiveNeighbourhood{}, err
 		}
 		if w.request.Counts || len(w.request.Attributes) > 0 {
+			// The root was listed first, and can be gone by a later round.
+			if w.observed[root.ref] == nil {
+				return graphquery.LiveNeighbourhood{}, liveNotFound()
+			}
 			if err = w.loadFacts(ctx, root.ref, walked.refs); err != nil {
 				return graphquery.LiveNeighbourhood{}, err
 			}
