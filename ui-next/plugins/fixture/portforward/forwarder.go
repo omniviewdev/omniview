@@ -19,6 +19,9 @@ const (
 	// ResourceKey is the key the forwarder is registered under: a start for the target names it as the `resource_key`, and the SDK's manager picks the forwarder by it.
 	ResourceKey = "fixture:/targets"
 
+	// ResourceType is the type that the target has in the catalog, and the key it is registered under as well: a start that names the target by a reference has its type as the key.
+	ResourceType = "fixture::v1::Target"
+
 	// TargetID is the one resource the forwarder knows. A start for another is refused.
 	TargetID = "fixture-target"
 

@@ -104,6 +104,42 @@ func TestACrashTakesThePluginsSignalsProviderAway(t *testing.T) {
 	assert.Equal(t, []string{"fixture-plugin"}, controller.stopCalls)
 }
 
+type lostForwards struct {
+	*trackingController
+	lost, uninstalled []string
+}
+
+func (l *lostForwards) OnPluginUninstalled(id string) error {
+	l.uninstalled = append(l.uninstalled, id)
+	return nil
+}
+
+func (l *lostForwards) OnPluginLost(id string) { l.lost = append(l.lost, id) }
+
+func TestAnUninstallForgetsThePluginsPortForwards(t *testing.T) {
+	h := newCutHost(t)
+	require.NoError(t, h.install("1.0.0"))
+	controller := &lostForwards{trackingController: &trackingController{}}
+	h.pm.connlessControllers[capability.Networker] = controller
+	require.NoError(t, h.install("2.0.0"))
+	require.Empty(t, controller.uninstalled, "an update keeps them")
+
+	_, err := h.pm.UninstallPlugin(cutPlugin)
+	require.NoError(t, err)
+
+	require.Equal(t, []string{cutPlugin}, controller.uninstalled)
+}
+
+func TestACrashEndsThePluginsPortForwards(t *testing.T) {
+	pm := crashingManager(t, "fixture-plugin")
+	controller := &lostForwards{trackingController: &trackingController{}}
+	pm.connlessControllers[capability.Networker] = controller
+
+	pm.reportCrash("fixture-plugin")
+
+	assert.Equal(t, []string{"fixture-plugin"}, controller.lost)
+}
+
 // signalsProcess is the backend of a plugin's process that serves signals alone. onDispense runs while the host takes its
 // provider, which is while the plugin is being started.
 type signalsProcess struct {

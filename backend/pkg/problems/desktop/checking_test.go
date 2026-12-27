@@ -29,6 +29,7 @@ func (firstListing) Connected(string, string) bool                         { ret
 func (firstListing) Findings(string, string, checks.Query) checks.Snapshot { return checks.Snapshot{} }
 func (firstListing) TypeNamed(string, string, string) string               { return "" }
 func (firstListing) TypeNames(string, string, string) [3]string            { return [3]string{} }
+func (firstListing) Suggestible(string, string, string, string) []string   { return nil }
 func (firstListing) Coverage(string, string) resource.CheckConnectionCoverage {
 	return resource.CheckConnectionCoverage{Types: []resource.CheckTypeCoverage{
 		{Type: "nodes", Reason: resource.CheckCoverageWaiting},

@@ -2,7 +2,7 @@ module github.com/omniviewdev/workspace-probe
 
 go 1.27.0
 
-require github.com/omniviewdev/plugin-sdk v0.84.1-0.20261227201807-e135ce3ac1dc
+require github.com/omniviewdev/plugin-sdk v0.85.0
 
 require (
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect

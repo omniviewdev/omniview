@@ -3,7 +3,7 @@ module github.com/omniviewdev/fakevault
 go 1.27.0
 
 require (
-	github.com/omniviewdev/plugin-sdk v0.84.1-0.20261227201807-e135ce3ac1dc
+	github.com/omniviewdev/plugin-sdk v0.85.0
 	google.golang.org/grpc v1.85.0
 )
 
