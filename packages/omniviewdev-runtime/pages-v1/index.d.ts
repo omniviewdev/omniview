@@ -40,8 +40,6 @@ export type {
   ListFilterLabel,
   ListFilterSource,
   ListPageDefinition,
-  ListQuickFilter,
-  ListQuickFilters,
   ListSource,
   ListSourceState,
   MenuOutlet,

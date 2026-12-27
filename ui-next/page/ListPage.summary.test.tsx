@@ -28,13 +28,6 @@ const definition: ListPageDefinition<Item> = {
   lines: 1,
   getRowKey: (row) => row.key,
   searchText: (row) => row.name,
-  quickFilters: {
-    label: 'Item state',
-    filters: [
-      { id: 'running', label: 'Running', tone: 'success', test: (row) => row.state === 'Running' },
-      { id: 'failed', label: 'Failed', tone: 'error', test: (row) => row.state === 'Failed' },
-    ],
-  },
 };
 
 const SUMMARY: ListSummaryV1 = {
@@ -68,12 +61,10 @@ describe('the summary of a list', () => {
     const heading = screen.getByRole('heading', { level: 1, name: 'Items' });
     const values = screen.getByRole('group', { name: 'Items summary' });
     const bar = screen.getByRole('img', { name: 'Items by state: Running 2 (67%); Failed 1 (33%)' });
-    const filters = screen.getByRole('group', { name: 'Item state' });
     const search = screen.getByRole('searchbox', { name: 'Search Items' });
     expect(before(heading, values)).toBe(true);
     expect(before(values, bar)).toBe(true);
-    expect(before(bar, filters)).toBe(true);
-    expect(before(filters, search)).toBe(true);
+    expect(before(bar, search)).toBe(true);
     expect([...values.querySelectorAll('[data-ov-part="stat"]')].map((stat) => stat.textContent)).toEqual(['Items3', 'Running2']);
     expect(within(summary() ?? document.body).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Running2', 'Failed1']);
     // The whole set is here: nothing says the figures are of part of it.

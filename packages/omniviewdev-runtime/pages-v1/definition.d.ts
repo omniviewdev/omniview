@@ -4,23 +4,6 @@ import type { ChipTone, DataTableColumn, DataTableSort, FacetVisual, IconName, K
 // it (slice 1a plan 2.4: the shape of the mock's definition record). The page is a pure function of `(definition, source)`: the source is a
 // prop, never a hook the definition calls, so the page reads no data layer and knows no plugin.
 
-/** One state filter of the strip: a chip with the count of the rows it matches. */
-export type ListQuickFilter<TRow> = {
-  readonly id: string;
-  /** The filter in the user's words ("Running"), never a column name (design 13 QF1). */
-  readonly label: string;
-  /** The state the chip stands for; it paints the chip only while the filter has rows in it. */
-  readonly tone: ChipTone;
-  readonly test: (row: TRow) => boolean;
-};
-
-export type ListQuickFilters<TRow> = {
-  /** The strip's accessible name: what the filters are about ("Item state"). */
-  readonly label: string;
-  /** The filters after All, in order. The strip always starts with All. */
-  readonly filters: ReadonlyArray<ListQuickFilter<TRow>>;
-};
-
 /** Display label shared by a filter field and its fixed choices. */
 export type ListFilterLabel = {
   readonly label: string;
@@ -48,12 +31,11 @@ export type ListFilterField<TRow> = ListFilterLabel & {
   }
 );
 
-/** Owner-declared fields in display order, recommended pins and explicit old preset mappings. */
+/** Owner-declared fields in display order and recommended pins. */
 export type ListFilterCatalog<TRow> = {
   readonly fields: ReadonlyArray<ListFilterField<TRow>>;
   readonly primary?: string;
   readonly pinned?: readonly string[];
-  readonly legacy?: Readonly<Record<string, { readonly field: string; readonly value: string }>>;
 };
 
 /** One menu point an owner gives contributors, and the facts it gives for it: the point's local ID and its declared fields (strings, numbers and lists of strings). The SDK's `menuOutlet(point, facts)` builds it and checks the point's exact fields before its type is erased here. */
@@ -75,7 +57,6 @@ export type ListPageDefinition<TRow> = {
   readonly tile?: { readonly icon: IconName; readonly tone?: KindTileTone | undefined; readonly type?: string | undefined } | undefined;
   /** The page's own commands. The Refresh command is the page's, not the definition's: it is not here. A command that acts on one of several targets gives them as its `menu` (the kit Menu's items) and its button then opens them; an overflow entry with `items` opens a submenu of its own. The `onSelect` of a target is the plugin's callback, like a command's. */
   readonly commands?: Omit<PageHeaderCommands, 'utility'> | undefined;
-  readonly quickFilters?: ListQuickFilters<TRow> | undefined;
   readonly columns: ReadonlyArray<DataTableColumn<TRow>>;
   /**
    * The order the page opens in: a column of `columns` and a direction. A column sorts only where it declares a `sortKey` (and a `sortKind` where its keys are numbers): its header is then a button that says
@@ -130,10 +111,9 @@ export type ListPageDefinition<TRow> = {
   readonly rowLabel?: ((row: TRow) => string | undefined) | undefined;
 };
 
-/** Opt-in list with structured local filters instead of the old predicate strip. */
-export type ListFilterDefinition<TRow> = Omit<ListPageDefinition<TRow>, 'quickFilters'> & {
+/** A list with structured local filters. */
+export type ListFilterDefinition<TRow> = ListPageDefinition<TRow> & {
   readonly filters: ListFilterCatalog<TRow>;
-  readonly quickFilters?: never;
 };
 
 /** Where the source is, as the page words it. */

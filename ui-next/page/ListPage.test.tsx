@@ -43,14 +43,6 @@ const definition: ListPageDefinition<Item> = {
   lines: 1,
   getRowKey: (row) => row.key,
   searchText: (row) => `${row.name}\n${row.state}`.toLowerCase(),
-  quickFilters: {
-    label: 'Item state',
-    filters: [
-      { id: 'running', label: 'Running', tone: 'success', test: (row) => row.state === 'Running' },
-      { id: 'failed', label: 'Failed', tone: 'error', test: (row) => row.state === 'Failed' },
-      { id: 'done', label: 'Done', tone: 'muted', test: (row) => row.state === 'Done' },
-    ],
-  },
 };
 
 const source = (over: Partial<ListSource<Item>> = {}): ListSource<Item> => ({
@@ -99,12 +91,10 @@ describe('ListPage: the composition', () => {
     expect(screen.queryByText(traceId)).toBeNull();
   });
 
-  it('draws the heading, the Refresh command, the quick filters, the search, the table and the count, in one pane', () => {
+  it('draws the heading, the Refresh command, the search, the table and the count, in one pane', () => {
     const { container } = render(page());
     expect(screen.getByRole('heading', { level: 1, name: 'Items' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Refresh Items' })).toBeInTheDocument();
-    const strip = screen.getByRole('group', { name: 'Item state' });
-    expect(within(strip).getAllByRole('button').map((chip) => chip.textContent)).toEqual(['All 5', 'Running 3', 'Failed 1', 'Done 1']);
     expect(screen.getByRole('group', { name: 'Search and filter Items' })).toBeInTheDocument();
     expect(screen.getByRole('searchbox', { name: 'Search Items' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Items' })).toBeInTheDocument();
@@ -125,12 +115,6 @@ describe('ListPage: the composition', () => {
     const { rerender } = render(page());
     rerender(page({ rows: [item('z', 'zeta', 'Done')] }));
     expect(rowNames()).toEqual(['zeta']);
-    expect(screen.getByRole('button', { name: 'All 1' })).toBeInTheDocument();
-  });
-
-  it('draws no strip when the definition has no quick filters, and no tile when it has none', () => {
-    render(page({}, { ...definition, quickFilters: undefined }));
-    expect(screen.queryByRole('group', { name: 'Item state' })).toBeNull();
   });
 
   it('draws the commands the definition gives, before the Refresh command', () => {
@@ -155,7 +139,7 @@ describe('ListPage: the search (applied 500 ms after the last key)', () => {
     expect(rowNames()).toEqual(['beta-one', 'beta-two']);
   });
 
-  it('shows what is typed at once and narrows the list, the counts and the footer when the delay is over', async () => {
+  it('shows what is typed at once and narrows the list and the footer when the delay is over', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const { container } = render(page());
     await user.type(screen.getByRole('searchbox', { name: 'Search Items' }), 'beta');
@@ -166,9 +150,6 @@ describe('ListPage: the search (applied 500 ms after the last key)', () => {
     });
     expect(rowNames()).toEqual(['beta-one', 'beta-two']);
     expect(footer(container)).toBe('2 of 5 Items');
-    // counted after the search, before the chosen filter
-    const strip = screen.getByRole('group', { name: 'Item state' });
-    expect(within(strip).getAllByRole('button').map((chip) => chip.textContent)).toEqual(['All 2', 'Running 1', 'Failed 0', 'Done 1']);
   });
 
   // MNR-T13 (T-19): a search that re-filters the whole collection on every key costs that each time; a burst of keys inside the delay is one change.
@@ -213,42 +194,18 @@ describe('ListPage: the search (applied 500 ms after the last key)', () => {
   });
 });
 
-describe('ListPage: the quick filters', () => {
-  it('narrows the list to the chosen filter, and says so in the footer, leaving the other counts as they were', () => {
-    const { container } = render(page());
-    fireEvent.click(screen.getByRole('button', { name: 'Running 3' }));
-    expect(rowNames()).toEqual(['alpha-one', 'beta-one', 'gamma']);
-    expect(footer(container)).toBe('3 of 5 Items');
-    expect(screen.getByRole('button', { name: 'Running 3' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: 'Failed 1' })).toBeInTheDocument();
-  });
-
-  it('clears the filter when the chosen chip is chosen again, and when All is', () => {
-    render(page());
-    fireEvent.click(screen.getByRole('button', { name: 'Running 3' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Running 3' }));
-    expect(rowNames()).toHaveLength(5);
-    fireEvent.click(screen.getByRole('button', { name: 'Failed 1' }));
-    expect(rowNames()).toEqual(['alpha-two']);
-    fireEvent.click(screen.getByRole('button', { name: 'All 5' }));
-    expect(rowNames()).toHaveLength(5);
-    expect(screen.getByRole('button', { name: 'All 5' })).toHaveAttribute('aria-pressed', 'true');
-  });
-});
-
 describe('ListPage: Clear filters (one, in the toolbar)', () => {
   it('is absent while nothing narrows the list', () => {
     render(page());
     expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
   });
 
-  it('appears with a filter, drops the filter and the search, and hands the focus to the search', async () => {
+  it('appears with a search, drops it, and hands the focus to the search', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     render(page());
     const field = screen.getByRole('searchbox', { name: 'Search Items' });
     await user.type(field, 'beta{Enter}');
-    fireEvent.click(screen.getByRole('button', { name: 'Running 1' }));
-    expect(rowNames()).toEqual(['beta-one']);
+    expect(rowNames()).toEqual(['beta-one', 'beta-two']);
     const clear = screen.getByRole('button', { name: 'Clear filters' });
     clear.focus();
     fireEvent.click(clear);
@@ -271,11 +228,9 @@ describe('ListPage: Clear filters (one, in the toolbar)', () => {
 });
 
 describe('ListPage: the states of the body', () => {
-  it('says it is loading, in a busy status, while the first rows are on their way, with no number on the chips and a count of what is loaded', () => {
+  it('says it is loading, in a busy status, while the first rows are on their way, with a count of what is loaded', () => {
     const { container } = render(page({ rows: [], state: { kind: 'loading' }, complete: false }));
     expect(screen.getByRole('status', { name: 'Loading Items' })).toHaveAttribute('aria-busy', 'true');
-    const strip = screen.getByRole('group', { name: 'Item state' });
-    expect(within(strip).getAllByRole('button').map((chip) => chip.textContent)).toEqual(['All', 'Running', 'Failed', 'Done']);
     expect(footer(container)).toBe('0 Items loaded');
   });
 

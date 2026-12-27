@@ -25,7 +25,7 @@ Object.defineProperty(HTMLElement.prototype, 'scrollWidth', { configurable: true
 } });
 
 // What the list keeps of what the person chose in it, for the host to give back when the page is drawn again (H7: Back, Forward, a reload, a page the keep-alive cap let go): the sort (K3a,
-// `ListPage.sort.test.tsx`), the search they applied, the quick filter they chose, and where the table is scrolled. The page is plugin-agnostic, so the tests are too: invented items.
+// `ListPage.sort.test.tsx`), the search they applied, and where the table is scrolled. The page is plugin-agnostic, so the tests are too: invented items.
 type Item = { readonly key: string; readonly name: string; readonly state: string };
 
 const item = (key: string, name: string, state: string): Item => ({ key, name, state });
@@ -46,13 +46,6 @@ const definition: ListPageDefinition<Item> = {
   getRowKey: (row) => row.key,
   searchText: (row) => `${row.name}\n${row.state}`.toLowerCase(),
   defaultSort: { column: 'name', direction: 'ascending' },
-  quickFilters: {
-    label: 'Item state',
-    filters: [
-      { id: 'running', label: 'Running', tone: 'success', test: (row) => row.state === 'Running' },
-      { id: 'failed', label: 'Failed', tone: 'error', test: (row) => row.state === 'Failed' },
-    ],
-  },
 };
 
 const source = (over: Partial<ListSource<Item>> = {}): ListSource<Item> => ({ state: { kind: 'ready' }, rows: ITEMS, complete: true, refreshing: false, refresh: async () => undefined, ...over });
@@ -62,7 +55,6 @@ const page = (memory?: PageMemory, over: Partial<ListSource<Item>> = {}) => <Lis
 const rowNames = () => within(screen.getByRole('table')).getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell')[0]?.textContent);
 const field = () => screen.getByRole('searchbox', { name: 'Search Items' });
 const region = () => screen.getByRole('region', { name: 'Items' });
-const chip = (name: RegExp) => screen.getByRole('button', { name });
 
 /** The page's memory as a host holds it: a value that a write replaces, and the writes in order. */
 function memoryOf(initial: unknown = null) {
@@ -107,7 +99,7 @@ afterEach(() => {
 
 describe('ListPage: what it keeps of the search', () => {
   it('writes nothing when it opens and nothing while it is left alone: the page does not write what it has not been asked to', () => {
-    const kept = memoryOf({ other: 'kept', search: 'beta', filter: 'running', scroll: { top: 40, left: 0 } });
+    const kept = memoryOf({ other: 'kept', search: 'beta', scroll: { top: 40, left: 0 } });
     render(page(kept.memory));
     settle(5 * SEARCH_DELAY_MS);
     expect(kept.writes).toEqual([]);
@@ -171,54 +163,9 @@ describe('ListPage: what it keeps of the search', () => {
   });
 });
 
-describe('ListPage: what it keeps of the quick filter', () => {
-  it('writes the filter when it is chosen and takes it out when it is chosen again, and keeps what else the host holds', () => {
-    const kept = memoryOf({ other: 'kept' });
-    render(page(kept.memory));
-    fireEvent.click(chip(/^Running/));
-    expect(kept.writes).toEqual([{ other: 'kept', filter: 'running' }]);
-    fireEvent.click(chip(/^Running/));
-    expect(kept.held()).toEqual({ other: 'kept' });
-    fireEvent.click(chip(/^Failed/));
-    expect(kept.held()).toEqual({ other: 'kept', filter: 'failed' });
-    fireEvent.click(chip(/^All/));
-    expect(kept.held()).toEqual({ other: 'kept' });
-    expect(kept.writes).toHaveLength(4);
-  });
-
-  it('writes nothing for All when no filter was chosen', () => {
-    const kept = memoryOf();
-    render(page(kept.memory));
-    fireEvent.click(chip(/^All/));
-    expect(kept.writes).toEqual([]);
-  });
-
-  it('opens with the filter the host gives back: its chip is pressed and the list is narrowed to it', () => {
-    render(page(memoryOf({ filter: 'running' }).memory));
-    expect(chip(/^Running/)).toHaveAttribute('aria-pressed', 'true');
-    expect(rowNames()).toEqual(['beta-one', 'beta-two', 'gamma']);
-  });
-
-  it('opens with every item when what the host gives back is not a filter of this list: another version of the plugin had it, or it is not text', () => {
-    for (const given of [{ filter: 'completed' }, { filter: 7 }, { filter: ['running'] }, { filter: null }, { filter: '' }, 'running']) {
-      const { unmount } = render(page(memoryOf(given).memory));
-      expect(rowNames()).toHaveLength(5);
-      expect(chip(/^All/)).toHaveAttribute('aria-pressed', 'true');
-      unmount();
-    }
-  });
-
-  it('opens with the filter and the search together, and counts as the list does', () => {
-    render(page(memoryOf({ search: 'beta', filter: 'failed' }).memory));
-    expect(field()).toHaveValue('beta');
-    expect(chip(/^Failed 0/)).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('table')).toBeInTheDocument();
-  });
-});
-
 describe('ListPage: Clear filters', () => {
-  it('takes the search and the filter out of what the page keeps, and leaves the sort and the position', () => {
-    const kept = memoryOf({ sort: { column: 'state', direction: 'descending' }, search: 'beta', filter: 'running', scroll: { top: 40, left: 0 } });
+  it('takes the search out of what the page keeps, and leaves the sort and the position', () => {
+    const kept = memoryOf({ sort: { column: 'state', direction: 'descending' }, search: 'beta', scroll: { top: 40, left: 0 } });
     render(page(kept.memory));
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(kept.held()).toEqual({ sort: { column: 'state', direction: 'descending' }, scroll: { top: 40, left: 0 } });
@@ -229,13 +176,13 @@ describe('ListPage: Clear filters', () => {
 
 describe('ListPage: what it keeps of where the table is scrolled', () => {
   it('writes where the table is scrolled once the scrolling stops, as plain data, and keeps what else the host holds', () => {
-    const kept = memoryOf({ filter: 'running' });
+    const kept = memoryOf({ other: 'kept' });
     render(page(kept.memory));
     scrollTo(120);
     settle(SCROLL_SETTLE_MS - 1);
     expect(kept.writes).toEqual([]);
     settle(1);
-    expect(kept.writes).toEqual([{ filter: 'running', scroll: { top: 120, left: 0 } }]);
+    expect(kept.writes).toEqual([{ other: 'kept', scroll: { top: 120, left: 0 } }]);
   });
 
   it('writes once for a burst of scroll events, with the position it stopped at', () => {

@@ -207,7 +207,7 @@ import { countPresses, lastPress } from './presses';
 import { windowActivation, type PortForwardNetwork, type PortForwarding } from './portForward';
 import { useGuardedHeader } from './pageFailures';
 import { linkedPageOf, useDetailCommands, useReturnOnceDeleted, useHostDeleteEntry } from './detailResource';
-import { usePageMemory, type TabPageMemory } from './pageMemory';
+import { usePageMemory } from './pageMemory';
 import { ownData } from './detailScope';
 import { askedRecord } from './inspectRecord';
 import { Inspectors } from './inspectors';
@@ -1392,7 +1392,7 @@ type ListProps = {
   /** The window's `ctx.graph` handles and its own readers of the graph (`graphHost.ts`). */
   readonly graphs: Graphs;
   /** Where the page keeps what the person chose in it (the sort of the list), for this window to give back when the page is drawn again: the tab's own. */
-  readonly memory: TabPageMemory;
+  readonly memory: PageMemory;
   /** The tab model and the tab this page is drawn for, what the window knows of its connections and the installed plugins, by which a contributor is named: the menus of the rows and of the header are placed in the tab on screen, in a connection that is connected. */
   readonly tabs: TabsStore;
   readonly tabId: TabId;
@@ -1462,7 +1462,7 @@ function Settled(): null {
   return null;
 }
 
-/** Check saved filters before dispatching either list hook, including a legacy list after a bundle rollback. */
+/** Check saved filters before dispatching either list hook, including a list without filters after a bundle rollback. */
 function ListContribution(props: ListProps & { /** The page the route names: the plugin's, or the one the host made for a type. */ readonly list: PageV1 | undefined }) {
   const { list: page, page: pageId, memory } = props;
   if (page?.kind !== 'list' && page?.kind !== 'filter-list') {
@@ -1471,10 +1471,7 @@ function ListContribution(props: ListProps & { /** The page the route names: the
 
   const [retry, setRetry] = useState<{ readonly revision: number; readonly problem?: string }>({ revision: 0 });
   const kept = memory.read();
-  const valid = useMemo(() => {
-    return page.kind === 'filter-list' ? checkListFilterMemory(kept, page.definition.filters)
-      : checkListFilterMemory(kept) && memory.boundLegacyFilterScope(kept) === undefined;
-  }, [kept, memory, page]);
+  const valid = useMemo(() => checkListFilterMemory(kept, page.kind === 'filter-list' ? page.definition.filters : undefined), [kept, page]);
   if (!valid) {
     // What the tab kept that this page cannot apply is its own state, drawn at once.
     return (
@@ -1704,7 +1701,7 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
       return <><SelectionCleared /><ListStatusPage definition={page.definition} state={{ kind: 'error', message: 'This plugin did not supply a valid filtering source.' }} /></>;
     }
 
-    return <ListPage kind="filter-list" definition={page.definition} source={source} memory={memory} ownerKey={ownerKey} selectionHint={selectionHint} legacyFilterScope={memory.legacyFilterScope}
+    return <ListPage kind="filter-list" definition={page.definition} source={source} memory={memory} ownerKey={ownerKey} selectionHint={selectionHint}
       asked={'params' in route && typeof route.params.filter === 'string' ? route.params.filter : undefined}
       selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} onSelected={onSelected} linked={contributed.columns} columnLayout={columnLayout} summary={view.summary} onDrawnRows={drawn.report} />;
   }
@@ -1731,7 +1728,7 @@ function ListDeleteBinding<TRow>({ rows, chosen, scope, bind, clear, verifyFilte
   return null;
 }
 
-/** A hook answer is not part of static admission. Missing evidence must not fall back to the legacy list. */
+/** A hook answer is not part of static admission. Missing evidence must not fall back to the list without filters. */
 function isFilterListSource<TRow>(source: ListSource<TRow>): source is ListFilterSource<TRow> {
   const filtering = ownData(source, 'filtering');
   const contextKey = ownData(filtering, 'contextKey');
