@@ -1030,7 +1030,9 @@ function ListCollection<TRow>({
     if (actionRows === undefined) {
       // A menu of rows that are kept stays, with what acts unavailable (`heldMenu`).
       if (heldReason !== undefined) {
-        target.incarnation ??= rowIncarnation?.(target.row);
+        // Read once. (Not `??=`: the compiler leaves a component with one as it is.)
+        const incarnation = target.incarnation ?? rowIncarnation?.(target.row);
+        target.incarnation = incarnation;
       } else if (target.bound) {
         target.dismiss();
       }

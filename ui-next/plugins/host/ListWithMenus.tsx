@@ -108,6 +108,17 @@ function rowEvidence<TRow>(
   }
 }
 
+/** Which object a row's record says it is of, where it says. Outside the component: the compiler leaves a component with such a `try` in it as it is. */
+function incarnationOf<TRow>(resolve: ListPageViewV1<TRow>['record'], row: TRow): string | undefined {
+  try {
+    const incarnation = resolve?.(row)?.record.reference.incarnation;
+    return incarnation === '' ? undefined : incarnation;
+  } catch {
+    // A faulty page adapter says nothing of its rows' objects.
+    return undefined;
+  }
+}
+
 /** Publish committed evidence to the open menu or invocation, not to the table. */
 function createMenuBinding<T>() {
   let value: T | undefined;
@@ -203,15 +214,7 @@ export function ListWithMenus<TRow>({ definition, rows: current, held, visibleRo
   const notices = useMaybeNotices();
   const announcer = notices?.announcer.polite;
   // A copy that worked is only said. One that did not, and a menu that closed under the person, are notices: they see why nothing happened.
-  const rowIncarnation = useCallback((row: TRow) => {
-    try {
-      const incarnation = recordOf?.(row)?.record.reference.incarnation;
-      return incarnation === '' ? undefined : incarnation;
-    } catch {
-      // A faulty page adapter says nothing of its rows' objects.
-      return undefined;
-    }
-  }, [recordOf]);
+  const rowIncarnation = useCallback((row: TRow) => incarnationOf(recordOf, row), [recordOf]);
   const copyValue = useCallback((text: string) => {
     void copyToClipboard(text).then((copied) => {
       if (copied) {
