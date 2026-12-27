@@ -586,6 +586,19 @@ export const approvedRemovals: readonly OwnerApprovedRemoval[] = [
     reason: 'The owner approved removing the header\'s layout slot: the Data sources page, its only user, has the switch in its tabs\' row.',
     revision: 39,
   },
+  {
+    surface: 'host/ui-extensions@2',
+    exports: [
+      'defineViewOffer', 'defineMenuOffer', 'defineItemOffer', 'defineCellOffer', 'ColumnOfferV1', 'CellWhenV1',
+      // Types the removed builders named without exporting them, and members the one builder has no more.
+      'CellOffer', 'CellPoint', 'CellTest', 'CheckHost', 'CheckItem', 'CheckLinked', 'CheckOptions', 'CheckedAction.point', 'CheckedTarget', 'CheckedTargets', 'HostBuilder', 'HostOffer', 'HostOptions', 'ItemOffer', 'ItemOptions', 'KindBuilder', 'Match',
+      'OfferBuilder', 'OneToFour', 'Options', 'PanelOptions', 'PluginOffers.action', 'PluginOffers.fields', 'PluginOffers.id', 'PluginOffers.kind', 'PluginOffers.label', 'PluginOffers.optional', 'PluginOffers.protocol', 'PluginOffers.published', 'PluginOffers.requests',
+      'PluginOffers.schema', 'PluginOffers.targets', 'Target',
+    ],
+    pr: 2397,
+    reason: 'Alpha: one builder and `when` replace the four builders in place, with no new major; a packed manifest is the same, so no installed plugin changes (XT7 PR 4).',
+    revision: 15,
+  },
 ];
 
 /** An item's path: `export:Row` and `member:Row.label` are `Row` and `Row.label`. */

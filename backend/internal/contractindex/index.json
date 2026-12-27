@@ -2341,21 +2341,17 @@
     {
       "id": "host/ui-extensions@2",
       "native": "@omniviewdev/runtime/ui/extensions/v2",
-      "revision": 14,
+      "revision": 15,
       "kind": [
         "ts",
         "protocol"
       ],
       "direction": "provided",
-      "digest": "sha256:1e89c2167e9b9cc5b1e7789b6dde3f52a54db0789c95b36b24809e0356eba68e",
+      "digest": "sha256:59bbd3c5e5443f8c4eb0dabefdd53158a154de9770e33a3af51eb3821d4602fb",
       "items": [
         {
-          "key": "export:CellWhenV1",
-          "since": 11
-        },
-        {
-          "key": "export:ColumnOfferV1",
-          "since": 11
+          "key": "export:ColumnSourceV2",
+          "since": 15
         },
         {
           "key": "export:ColumnValueV1",
@@ -2402,12 +2398,20 @@
           "since": 11
         },
         {
+          "key": "export:LabelsV2",
+          "since": 15
+        },
+        {
           "key": "export:LinkedConditionV2",
           "since": 0
         },
         {
           "key": "export:LinkedRowV2",
           "since": 0
+        },
+        {
+          "key": "export:LinkedToV2",
+          "since": 15
         },
         {
           "key": "export:LinkedV2",
@@ -2420,6 +2424,10 @@
         {
           "key": "export:MenuActionItemV1",
           "since": 0
+        },
+        {
+          "key": "export:NamedTypeV2",
+          "since": 15
         },
         {
           "key": "export:OfferInput",
@@ -2514,6 +2522,10 @@
           "since": 2
         },
         {
+          "key": "export:TypeRefV2",
+          "since": 15
+        },
+        {
           "key": "export:ViewGraphV2",
           "since": 1
         },
@@ -2522,16 +2534,8 @@
           "since": 0
         },
         {
-          "key": "export:defineCellOffer",
-          "since": 11
-        },
-        {
-          "key": "export:defineItemOffer",
-          "since": 0
-        },
-        {
-          "key": "export:defineMenuOffer",
-          "since": 0
+          "key": "export:WhenV2",
+          "since": 15
         },
         {
           "key": "export:defineOffer",
@@ -2547,10 +2551,6 @@
         },
         {
           "key": "export:defineProtocol",
-          "since": 0
-        },
-        {
-          "key": "export:defineViewOffer",
           "since": 0
         },
         {
