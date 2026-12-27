@@ -129,6 +129,7 @@ const MATRIX: Readonly<Record<string, Row>> = {
   WithReason: { name: 'Not available: The source has not reported it yet', drawn: '\u2014' },
   NotKnown: { name: 'Not known: Resource history is off', drawn: '' },
   NotShared: { name: 'Not shared', drawn: '' },
+  NoAccess: { name: 'No access', drawn: '' },
   Pending: { name: 'Loading', drawn: '' },
 };
 

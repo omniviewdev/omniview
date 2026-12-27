@@ -55,7 +55,7 @@ export function readField<Value = PlainValue>(record: HostRecord | undefined, pa
   return map(value) ?? notKnown;
 }
 
-const NOT_SHARED = Object.freeze({ message: 'This is not shared with this plugin.' });
+const NOT_SHARED = Object.freeze({ code: 'GRANT_DENIED', reason: 'not_lent', message: 'This is not shared with this plugin.' });
 
 /**
  * The linked resources of one exact type, as a read that `PanelBody` takes: `<PanelBody read={linkedRead(linked, claims)} empty="No NodeClaims">`. "None" is drawn only where all there is was read; a type that is not shared says so, and a link

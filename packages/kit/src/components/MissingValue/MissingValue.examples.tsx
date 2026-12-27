@@ -15,5 +15,8 @@ export const NotKnown = () => <MissingValue state="unknown" reason="Resource his
 /** It is not told to this view: a muted lock. */
 export const NotShared = () => <MissingValue state="refused" />;
 
+/** The person has no access to it. */
+export const NoAccess = () => <MissingValue state="forbidden" />;
+
 /** A value on its way: the still placeholder bar, after 250 ms. */
 export const Pending = () => <PendingValue />;
