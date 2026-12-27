@@ -58,4 +58,22 @@ describe('a list row of a kind of thing', () => {
     expect(odd.icon).toBeUndefined();
     expect(later.icon).toBeUndefined();
   });
+
+  it('is drawn without a tile where the tile cannot be read', () => {
+    const revoked = Proxy.revocable({ icon: 'server' }, {});
+    revoked.revoke();
+    const half = new Proxy({ icon: 'server', tone: 'orange' }, {
+      getOwnPropertyDescriptor: (target, key) => {
+        if (key === 'tone') {
+          throw new Error('no');
+        }
+
+        return Reflect.getOwnPropertyDescriptor(target, key);
+      },
+    });
+    for (const row of listRows([{ id: 'a', title, tile: revoked.proxy }, { id: 'b', title, tile: half }])) {
+      expect(row.icon).toBeUndefined();
+      expect(row.title).toBe('Instances');
+    }
+  });
 });

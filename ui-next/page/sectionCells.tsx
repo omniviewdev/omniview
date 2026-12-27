@@ -357,7 +357,16 @@ function unlinked(cell: Cell | undefined): Cell | undefined {
 }
 
 /** The tile of what a list row is, before its title: nothing where the plugin gives none or no glyph in it. */
-function tileOf(tile: unknown): ReactNode {
+function tileOf(row: unknown): ReactNode {
+  // The tile is an ornament: one that throws as it is read costs its row nothing else.
+  try {
+    return tileRead(own(row, 'tile'));
+  } catch {
+    return undefined;
+  }
+}
+
+function tileRead(tile: unknown): ReactNode {
   const icon = typeof tile === 'object' && tile !== null ? optionalText(own(tile, 'icon'), CELL_LIMITS.word, 'list') : undefined;
   // A glyph that this host's kit does not have draws no tile: the row is said without it.
   if (icon === undefined || !isIconName(icon)) {
@@ -382,7 +391,7 @@ export function listRows(rows: readonly unknown[]): readonly ListRow[] {
     const heading = hold(admitted(own(row, 'title'), 'list'));
     const cells = {
       id: requiredText(own(row, 'id'), WHOLE_ID, 'list', `row-${String(index)}`),
-      icon: state === undefined ? tileOf(own(row, 'tile')) : <CellView cell={state} />,
+      icon: state === undefined ? tileOf(row) : <CellView cell={state} />,
       // A title that is only words is given as words: the row's title line clips them and says them in a tip where they are cut. A cell of its own says them in a tip wherever the pointer rests, over the row below.
       title: heading?.kind === 'text' && heading.mono !== true && heading.tip === undefined ? heading.text : drawn(heading, 'No title'),
       detail: optionalText(own(row, 'detail'), CELL_LIMITS.tip, 'list'),
