@@ -499,6 +499,18 @@ describe('a failure that is shown while the connection is tried again', () => {
     expect(phases).toEqual(['error', 'connecting', 'connected']);
   });
 
+  it('leaves nothing behind: a server that goes silent after the try is asked again by itself', async () => {
+    const { result } = await failedPage();
+    transport.start.mockResolvedValue(answer('CONNECTED'));
+    await focus();
+    await waitFor(() => expect(result.current.phase).toBe('connected'));
+    transport.check.mockReset().mockResolvedValue(answer('UNAVAILABLE'));
+    emit({ ...failed, since: new Date().toISOString() });
+    expect(result.current.phase).toBe('connected');
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(transport.check.mock.calls.length).toBeGreaterThan(1);
+  });
+
   it('is not tried again for a window that only reads the connection', async () => {
     transport.check.mockResolvedValue(answer('DISCONNECTED'));
     transport.start.mockReset().mockRejectedValue(unavailable);

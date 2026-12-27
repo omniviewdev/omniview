@@ -249,3 +249,85 @@ func TestAStartWithoutAnAnswerIsPendingUntilThePluginSaysWhatRuns(t *testing.T) 
 		})
 	}
 }
+
+// A start can run a login program that waits for a person, also one that nobody pressed: whoever sees the browser has to find who asks. It is told as
+// soon as the plugin says so, over a failure that stands too, and Start over ends that login and begins another.
+//
+//nolint:gocognit // One table over a start with and without a login, and a press during it.
+func TestAStartWhoseLoginWaitsForAPersonIsTold(t *testing.T) {
+	for name, c := range map[string]struct{ failedBefore, waits, startsOver bool }{
+		"a first start":                 {waits: true},
+		"a try that nobody pressed":     {failedBefore: true, waits: true},
+		"such a try, and Start over":    {failedBefore: true, waits: true, startsOver: true},
+		"a try that waits for no login": {failedBefore: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctrl, emitter, plugin := newClientNaming(t)
+				ctrl.connsMu.Lock()
+				ctrl.connections["p1"] = []types.Connection{{ID: "a"}}
+				ctrl.connsMu.Unlock()
+				wrapper := &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewScope(invocation.KindWindow)}
+				if c.failedBefore {
+					plugin.failure = resource.NewError("UNAVAILABLE", "")
+					plugin.running = types.ConnectionStatus{Status: types.ConnectionStatusDisconnected}
+					_, err := wrapper.StartConnection(context.Background(), "p1", "a")
+					require.Error(t, err)
+				}
+				plugin.running = types.ConnectionStatus{Status: types.ConnectionStatusPending}
+				if c.waits {
+					plugin.running.WaitsFor = types.ConnectionWaitsForLogin
+				}
+				starts, ended, signedIn := 0, 0, make(chan struct{})
+				plugin.StartConnectionFunc = func(ctx context.Context, _ string) (types.ConnectionStatus, error) {
+					starts++
+					select {
+					case <-signedIn:
+						return answeredBy("1"), nil
+					case <-ctx.Done():
+						ended++
+						return types.ConnectionStatus{}, ctx.Err()
+					}
+				}
+				done := make(chan error, 2)
+				go func() {
+					_, err := wrapper.StartConnection(context.Background(), "p1", "a")
+					done <- err
+				}()
+				time.Sleep(loginAskedFirst - time.Second)
+				require.Empty(t, listedState(t, ctrl, "a").Pending, "a login that is soon done is no word")
+				before := len(emitter.EventsWithKey("p1/connection/sync"))
+				time.Sleep(2 * time.Second)
+				synctest.Wait()
+				state := listedState(t, ctrl, "a")
+				require.Equal(t, c.failedBefore, state.Readiness == types.ConnectionStatusFailed)
+				require.Equal(t, c.waits, state.Pending == pendingLogin)
+				require.Equal(t, c.waits, ctrl.LoginPending("p1", "a"))
+				time.Sleep(5 * loginAskedEvery)
+				synctest.Wait()
+				told := len(emitter.EventsWithKey("p1/connection/sync")) - before
+				if c.waits {
+					require.Equal(t, 1, told, "the windows read the list once for it")
+				} else {
+					require.Zero(t, told)
+				}
+				if c.startsOver {
+					go func() {
+						_, err := wrapper.StartOverConnection(context.Background(), "p1", "a")
+						done <- err
+					}()
+					synctest.Wait()
+					require.Error(t, <-done)
+					require.Equal(t, 1, ended)
+					require.Equal(t, 2, starts)
+				}
+				close(signedIn)
+				require.NoError(t, <-done)
+				plugin.running = answeredBy("1")
+				state = listedState(t, ctrl, "a")
+				require.Empty(t, state.Pending)
+				require.False(t, ctrl.LoginPending("p1", "a"))
+			})
+		})
+	}
+}

@@ -3,6 +3,8 @@ package resource
 import (
 	"cmp"
 	"context"
+	"sync/atomic"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -53,6 +55,47 @@ func (c *controller) CancelStart(pluginID, connectionID string) {
 type runningStart struct {
 	cancel context.CancelFunc
 	failed *apperror.AppError
+	// login says that its login program waits for a person.
+	login *atomic.Bool
+}
+
+// A plugin is asked first after loginAskedFirst whether the start that runs waits for a login, and then every loginAskedEvery. A login without a
+// person, as of a cloud's own program, is done before, and is told as no login: so it is at a renewal too.
+const (
+	loginAskedFirst = 9 * time.Second
+	loginAskedEvery = 5 * time.Second
+)
+
+// watchLogin asks the plugin that until ctx ends, and has the windows read their list when it begins and ends. Whoever sees the browser of a login
+// has to find who asks for it, also where nobody pressed.
+func (c *controller) watchLogin(ctx context.Context, provider resource.ConnectionReadinessProvider, pluginID, connectionID string, start runningStart) {
+	next := time.NewTimer(loginAskedFirst)
+	defer next.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-next.C:
+			next.Reset(loginAskedEvery)
+		}
+		asking, cancel := context.WithTimeout(ctx, healthProbeTimeout)
+		status, err := provider.GetConnectionStatus(asking, connectionID)
+		cancel()
+		if ctx.Err() != nil || err != nil {
+			continue
+		}
+		waits := status.Status == types.ConnectionStatusPending && status.WaitsFor == types.ConnectionWaitsForLogin
+		if start.login.Swap(waits) != waits {
+			c.emitConnectionSync(pluginID)
+		}
+	}
+}
+
+// startWaitsForLogin says that a start of the connection runs whose login waits for a person.
+func (c *controller) startWaitsForLogin(pluginID, connectionID string) bool {
+	running, _ := c.starting.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
+	start, runs := running.(runningStart)
+	return runs && start.login.Load()
 }
 
 // StandingFailure is the failure that stays while a start runs that nobody pressed, for every reader: it would go and come back with each try.

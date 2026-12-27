@@ -172,6 +172,9 @@ func (s *ServiceWrapper) signIn(ctx context.Context, key connectionKey, run *sig
 		return
 	}
 	ctx = s.realmContext(context.WithoutCancel(ctx))
+	if s.Ctrl.LoginPending(key.plugin, key.connection) {
+		s.Ctrl.CancelStart(key.plugin, key.connection) // The stop would wait for the login that is to end.
+	}
 	defer s.Ctrl.ExpectStart(key.plugin, key.connection)()
 	_, run.err = s.Ctrl.StopConnection(ctx, key.plugin, key.connection)
 	release() // The start is none of what the yes was for: whoever ends it is asked about what came up since.

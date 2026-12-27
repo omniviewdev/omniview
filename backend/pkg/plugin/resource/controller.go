@@ -1019,8 +1019,9 @@ func (c *controller) startConnection(
 	if !pressed {
 		standing = c.lastStartFailure(pluginID, connectionID)
 	}
+	run := runningStart{cancel: cancel, failed: standing, login: new(atomic.Bool)}
 	// It runs before it is no longer expected: a page that asks between the two would hear that the connection is stopped.
-	c.starting.Store(call.key, runningStart{cancel: cancel, failed: standing})
+	c.starting.Store(call.key, run)
 	defer c.starting.Delete(call.key)
 	_, isUnderWay = c.expected.LoadAndDelete(call.key)
 	if restart != nil && !c.connectionStarted(pluginID, connectionID) {
@@ -1143,7 +1144,13 @@ func (c *controller) startConnection(
 	if agentStartOf(ctx) != nil {
 		defer c.endAgentLogin(ctx, provider, pluginID, connectionID)
 	}
+	watching, watched := context.WithCancel(ctx)
+	if readiness, ok := provider.(resource.ConnectionReadinessProvider); ok && !joins {
+		go c.watchLogin(watching, readiness, pluginID, connectionID, run)
+	}
 	conn, err := provider.StartConnection(ctx, connectionID)
+	watched()
+	run.login.Store(false)
 	if ctx.Err() == nil && saysNothingOfTheClient(held, conn, err) {
 		// Nothing is ended for an answer that may be older than the client that runs, or that never arrived: the plugin says
 		// which client it has.
@@ -1725,6 +1732,9 @@ func (c *controller) connectionState(ctx context.Context, pluginID string, conn 
 				state.Readiness, state.ReadinessError = types.ConnectionStatusPending, nil
 				if failed := c.StandingFailure(pluginID, conn.ID); failed != nil {
 					state.Readiness, state.ReadinessError = types.ConnectionStatusFailed, failed
+				}
+				if c.startWaitsForLogin(pluginID, conn.ID) {
+					state.Pending = pendingLogin
 				}
 			} else {
 				c.withStartFailure(pluginID, &state)

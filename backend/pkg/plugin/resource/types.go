@@ -50,7 +50,7 @@ type ConnectionState struct {
 	// When the host found the connection not answering (connection_health.go). Set only with a ReadinessError that is a loss of health, never for a failed start.
 	ReadinessSince *time.Time `json:"readinessSince,omitempty"`
 
-	// Pending: the connection is started, and its last check was not done: `login` where the plugin says that a login is under way, such as one that waits for a person in a browser, else `connecting` (connection_health.go).
+	// Pending: the connection is started, and its last check was not done, or its start runs and waits for a login: `login` where the plugin says that a login is under way, such as one that waits for a person in a browser, else `connecting` (connection_health.go).
 	Pending string `json:"pending,omitempty"`
 
 	// Per-resource source states (resource key → source state).

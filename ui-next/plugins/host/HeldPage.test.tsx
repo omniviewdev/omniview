@@ -179,6 +179,36 @@ it('says in the place of the start why it was not cancelled', async () => {
   expect(store.getSnapshot().connections[0]).toMatchObject({ state: 'connected', reason: undefined });
 });
 
+// Whoever sees a browser that asks for a login has to find who opened it, also where nobody pressed anything here.
+it.each([['over a failure that stands', { readiness: 'FAILED', readinessError: { type: 'omniview:connection/failed', title: 'Source unavailable', status: 503, detail: 'The source is unavailable.', code: 'UNAVAILABLE' } }], ['in a first start', { readiness: 'PENDING' }]] as const)('says that a start waits for a login, %s', async (_, stands) => {
+  let record: Omit<StateRecord, 'connection'> = { ...stands };
+  const startOver = vi.fn(async () => {
+    record = { readiness: 'CONNECTED' };
+    return { status: 'CONNECTED' };
+  });
+  const api: ConnectionsApi = { ...unusedVerbs, states: async () => ({ acme: [{ connection: { id: 'north', name: 'North' }, ...record }] }), start: async () => new Promise<never>(() => undefined), startUnasked: async () => new Promise<never>(() => undefined), startOver, onStatus: () => () => undefined, onSync: () => () => undefined };
+  const store = createConnectionsStore(api);
+  await store.refresh();
+  render(
+    <HeldPage connections={{ store } as HostConnections} plugin="acme" connection="north" header={{} as never}>
+      <DetailPage definition={definition} params={{ name: 'lathe-4' }} source={{ state: { kind: 'failed', message: 'The source is unavailable.', retry: () => undefined }, view: undefined, refreshing: false, refresh: async () => undefined }} />
+    </HeldPage>,
+  );
+  act(() => {
+    void store.startUnasked('acme', 'north');
+  });
+  expect(screen.queryByText('Logging in')).toBeNull();
+  record = { ...stands, pending: 'login' };
+  await act(async () => store.refresh());
+  expect(screen.getByText('Logging in')).toBeInTheDocument();
+  expect(faceOf(store.getSnapshot().connections[0]).word).toBe('Logging in');
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+  });
+  expect(startOver).toHaveBeenCalledExactlyOnceWith('acme', 'north');
+  expect(screen.queryByText('Logging in')).toBeNull();
+});
+
 // A start can run a login program, so only a person's press makes one. A page that read again by its own Retry would begin the next login as each one fails, for ever.
 it('presses nothing on a page by itself: it reads again once the connection is up, and never by Retry', async () => {
   let record: Omit<StateRecord, 'connection'> = { readiness: 'CONNECTED' };
