@@ -3,6 +3,7 @@ import path from 'node:path';
 import ts from 'typescript';
 import { loadOutletTests } from '@omniviewdev/runtime/internal/extensions-v2';
 import { parse } from 'yaml';
+import { holdRequiresFile, REQUIRES_FILE } from './requires';
 import type { ExtensionEvidence } from '../bundle/facts';
 import { ownModules } from '../workspace';
 import { fail, type Watch } from './data';
@@ -45,6 +46,14 @@ export async function prepareExtensions(root: string, descriptor: string, develo
   if (typeof plugin?.id !== 'string') {
     fail('plugin.yaml: expected a string id');
   }
+
+  // Before the compiler reads the project: a stale file would be refused by it for what follows from being stale.
+  const requiresGen = path.join(root, REQUIRES_FILE);
+  if (existsSync(requiresGen)) {
+    seen(requiresGen);
+  }
+
+  holdRequiresFile(root, plugin.requires, false);
 
   const config = authorConfig(root, descriptor, seen);
   const graph = new StaticGraph(root, config.options, seen);

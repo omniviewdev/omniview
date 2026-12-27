@@ -336,9 +336,7 @@ export type Binding = ResourcesBinding | ObjectBinding | HandleBinding | SchemaB
 // Warning: (ae-forgotten-export) The symbol "GraphFeed" needs to be exported by the entry point v2.d.ts
 //
 // @public
-export type BindingData<B extends Binding | LentBinding | PluginGraphBinding | undefined> = B extends LentBinding ? B extends {
-    readonly source: 'resources';
-} ? readonly HostRecord[] : HostRecord | undefined : B extends PluginGraphBinding ? {
+export type BindingData<B extends Binding | PluginGraphBinding | undefined> = B extends PluginGraphBinding ? {
     readonly [Read in PluginGraphRead]: Read extends GraphFeedRead ? GraphFeed<Read> : GraphAnswers[Read];
 }[B['read']] | undefined : B extends ResourcesBinding ? readonly HostRecord[] : B extends ObjectBinding | HandleBinding ? HostRecord | undefined : B extends SchemaBinding ? SchemaAnswer | undefined : B extends CountsBinding ? CountsAnswer | undefined : B extends ReadBinding ? Value | undefined : undefined;
 
@@ -2224,19 +2222,6 @@ interface LastSignal {
     readonly result: SignalResult;
 }
 
-// @public
-export type LentBinding = {
-    readonly of: string;
-    readonly source: 'object';
-    readonly handle?: string;
-} | {
-    readonly of: string;
-    readonly source: 'resources';
-    readonly type: string;
-    readonly scope?: QueryScope;
-    readonly updates?: 'ifSupported' | 'none';
-};
-
 declare namespace link$0 {
     export {
         ConnectionKey
@@ -2740,6 +2725,15 @@ export interface ObjectBinding {
 }
 
 // @public
+export type ObjectRow = LinkedRowV2 | HostRecord;
+
+// @public
+export type ObjectsOptions = BindingProjection & {
+    readonly scope?: QueryScope;
+    readonly updates?: 'ifSupported' | 'none';
+};
+
+// @public
 export function offeredGraphLenses(choices: readonly GraphLens[], roles: readonly GraphEdgeRole[] | undefined, active?: GraphLens): readonly GraphLens[];
 
 // @public
@@ -2954,6 +2948,9 @@ export function projectGraph(nodes: readonly SceneNode[], edges: readonly GraphP
 
 // @public (undocumented)
 export type QueryScope = readonly ScopeConstraint[];
+
+// @public (undocumented)
+type Readable<Operation extends string> = Requires extends Record<Operation, infer T> ? T : never;
 
 // @public
 export interface ReadActionTarget {
@@ -3187,6 +3184,10 @@ export interface Representation {
     id: string;
     // (undocumented)
     revision: string;
+}
+
+// @public
+export interface Requires {
 }
 
 // @public (undocumented)
@@ -3925,6 +3926,13 @@ export interface TypePresentation {
 }
 
 // @public
+export type TypeValue = {
+    readonly owner: string;
+    readonly provider: string;
+    readonly type: string;
+};
+
+// @public
 export function typeVisualKey(provider: string, type: string): VisualKey;
 
 // @public
@@ -3937,7 +3945,7 @@ export type UnobservedPopulations = {
 export function unobservedSet(populations: readonly GraphPopulation[]): UnobservedPopulations;
 
 // @public
-export function useBinding<B extends Binding | LentBinding | PluginGraphBinding | undefined>(binding: B, projection?: BindingProjection): BindingResult<BindingData<B>>;
+export function useBinding<B extends Binding | PluginGraphBinding | undefined>(binding: B, projection?: BindingProjection): BindingResult<BindingData<B>>;
 
 // @public
 export function useConnectionFindings(host: FindingsHostV1 | undefined, of: ConnectionFindingsOfV1 | undefined): ConnectionFindingsV1;
@@ -4021,6 +4029,19 @@ export interface UseMetricObservationOptions {
     // (undocumented)
     targets: readonly MetricTarget[];
 }
+
+// @public
+export function useObject(row: ObjectRow | undefined, projection?: BindingProjection): BindingResult<HostRecord | undefined>;
+
+// Warning: (ae-forgotten-export) The symbol "Readable" needs to be exported by the entry point v2.d.ts
+//
+// @public
+export function useObjects<const T extends Readable<'enumerate'>>(type: T & (T extends {
+    readonly type: `${string}*${string}`;
+} ? never : unknown), options?: ObjectsOptions): BindingResult<readonly HostRecord[]>;
+
+// @public
+export function usePageObject(projection?: BindingProjection): BindingResult<HostRecord | undefined>;
 
 // @public
 export function useResolvedResourceTarget(input: ResolveTargetRequest & {

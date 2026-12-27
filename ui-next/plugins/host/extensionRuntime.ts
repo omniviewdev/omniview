@@ -44,7 +44,7 @@ type Bound = Exclude<keyof typeof Runtime, Passed | PassedGraph | Copied | Withh
  * is closed when the load ends, and a function that a hook handed back is refused from then on too. Every call is counted in `scope.calls`. The copy has no prototype and is frozen, so that nothing of the entry is reached through it and nothing in it can be replaced.
  */
 export function contributorRuntime(contributor: string, runtime: typeof Runtime, scope: RuntimeScope): Readonly<Record<string, unknown>> {
-  // `lent`: the call reads what the page's plugin lends (`useBinding` with `of`), which needs that plugin's backend and none of the contributor's.
+  // `lent`: the call reads what the page's plugin lends (`usePageObject`, `useObject`, `useObjects`), which needs that plugin's backend and none of the contributor's.
   const ready = (call: string, lent = false): void => {
     const { calls } = scope;
     calls.calls++;
@@ -134,19 +134,16 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
       ready('useResolvedResourceTarget');
       return fence(own.useResolvedResourceTarget(options), 'useResolvedResourceTarget');
     },
-    // The binding is rebuilt from what the caller wrote, once, with the contributor's plugin last, so that what it reads is the contributor's own plugin's. One that names `of` is handed on as written: it reads what the page's plugin lends, which the
-    // runtime takes from the page (`viewdata/lent.ts`) and the Go host decides.
-    useBinding: <B extends Runtime.Binding | Runtime.LentBinding | Runtime.PluginGraphBinding | undefined>(binding: B, projection?: Runtime.BindingProjection) => {
+    // The binding is rebuilt from what the caller wrote, once, with the contributor's plugin last, so that what it reads is the contributor's own plugin's. One that names `of` the runtime refuses, with the words that say what to write.
+    useBinding: <B extends Runtime.Binding | Runtime.PluginGraphBinding | undefined>(binding: B, projection?: Runtime.BindingProjection) => {
       // What the caller wrote is read once, and everything below is decided on what was read: a member that answers another value the next time is not asked twice.
-      // Only a text in `of` makes a lent read. Anything else there (a function, which the runtime drops, among it) is the contributor's own binding, with its plugin written into it.
-      const taken: { of?: unknown; plugin?: string } | undefined = binding && { ...(binding as Record<string, unknown>) };
-      const lending = typeof taken?.of === 'string';
-      ready('useBinding', lending);
-      if (taken && !lending) {
+      const taken: { plugin?: string } | undefined = binding && { ...(binding as { plugin?: string }) };
+      ready('useBinding');
+      if (taken) {
         taken.plugin = contributor;
       }
 
-      const copied = taken as unknown as Exclude<B, Runtime.LentBinding | undefined>;
+      const copied = taken as unknown as Exclude<B, undefined>;
       // Like callAction, an action needs a person's press, and a contributor reads no graph: the entry's `useBinding` serves a graph binding to the page of a plugin only (`PluginGraphBinding`), and a contributor is
       // not that page. Check the copy we pass on and refuse serialization hooks that could substitute another source.
       const source: unknown = copied?.source;
@@ -155,10 +152,24 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
         throw new Error(source === 'graph' ? 'Extension views cannot read the graph.' : 'Extension views cannot open read actions.');
       }
 
-      // A lent read is made by the entry's own function: under the contributor's bound one, every hook inside would ask about the contributor's connection, and this reads the page's.
-      const reading = lending ? runtime : own;
-      return fence(reading.useBinding(copied, projection), 'useBinding', 0, lending) as Runtime.BindingResult<Runtime.BindingData<B>>;
+      return fence(own.useBinding(copied, projection), 'useBinding') as Runtime.BindingResult<Runtime.BindingData<B>>;
     },
+    // What the page's plugin lends is read by the entry's own hooks, which take the plugin and the connection from the page and the Go host's decision: under the contributor's bound calls every hook inside would ask about the contributor's connection.
+    usePageObject: projection => {
+      ready('usePageObject', true);
+      return fence(runtime.usePageObject(projection), 'usePageObject', 0, true);
+    },
+    useObject: (row, projection) => {
+      // A linked row may be of the contributor's own plugin, and then it is its backend that is asked.
+      const lent = !(typeof row === 'object' && 'plugin' in row && row.plugin === contributor);
+      ready('useObject', lent);
+      return fence(runtime.useObject(row, projection), 'useObject', 0, lent);
+    },
+    // The type is checked by the runtime and the host, not by the copy: what a contributor's types say of it are its own project's (`requires.gen.ts`).
+    useObjects: ((type: never, options?: Runtime.ObjectsOptions) => {
+      ready('useObjects', true);
+      return fence(runtime.useObjects(type, options), 'useObjects', 0, true);
+    }) as typeof Runtime.useObjects,
     // A session that a signal hook opens ends with the load, though the view that asked may still stand.
     useSignalCatalog: subject => {
       ready('useSignalCatalog');

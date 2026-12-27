@@ -28,7 +28,7 @@ import { useGraphBinding } from './useGraphBinding';
  * What a binding's data is: the records of a `resources` binding, the one record (or none) of an `object` binding, the answer (or none yet) of a `schema` or a `counts` binding, the output (or none yet) of the action of a `read`
  * binding, the answer of a plugin page's `graph` binding, or for `history` and `changes` its first page and deltas (none yet until the host answers), and nothing of no binding.
  */
-export type BindingData<B extends Binding | LentBinding | PluginGraphBinding | undefined> = B extends LentBinding ? B extends { readonly source: 'resources' } ? readonly HostRecord[] : HostRecord | undefined : B extends PluginGraphBinding ? { readonly [Read in PluginGraphRead]: Read extends GraphFeedRead ? GraphFeed<Read> : GraphAnswers[Read] }[B['read']] | undefined : B extends ResourcesBinding ? readonly HostRecord[]
+export type BindingData<B extends Binding | PluginGraphBinding | undefined> = B extends PluginGraphBinding ? { readonly [Read in PluginGraphRead]: Read extends GraphFeedRead ? GraphFeed<Read> : GraphAnswers[Read] }[B['read']] | undefined : B extends ResourcesBinding ? readonly HostRecord[]
   : B extends ObjectBinding | HandleBinding ? HostRecord | undefined
     : B extends SchemaBinding ? SchemaAnswer | undefined
     : B extends CountsBinding ? CountsAnswer | undefined
@@ -98,9 +98,17 @@ const shownOf = (snapshot: SourceViewSnapshot, source: Binding['source']): Shown
  * An equal delivery changes nothing: the data and the state are the same objects, and nothing renders, unless the binding was not steadily `ready` (see `generation`), when the answer is fresh and renders once.
  *
  * The binding and the projection are taken as data alone (`dataOf`), and one that lacks what its open reads is refused. The plugin of a binding is the one the render is for (`useOwnerPluginId`), over what the binding says, so that the code of a
- * plugin's bundle, which the loader binds to it, learns from an answer nothing of another plugin's types. But for a binding that names `of` in a contributed view (`lent.ts`): what the page's plugin lends it, which the Go host decides.
+ * plugin's bundle, which the loader binds to it, learns from an answer nothing of another plugin's types. What the plugin of a contributed view's page lends it is read with `usePageObject`, `useObject` and `useObjects` (`lentHooks.ts`).
  */
-export function useBinding<B extends Binding | LentBinding | PluginGraphBinding | undefined>(binding: B, projection?: BindingProjection): BindingResult<BindingData<B>> {
+export function useBinding<B extends Binding | PluginGraphBinding | undefined>(binding: B, projection?: BindingProjection): BindingResult<BindingData<B>> {
+  return useRead(binding, projection, false) as BindingResult<BindingData<B>>;
+}
+
+/** A binding that names `of` is of another plugin's data, and only the hooks of a contributed view write one: by hand it is refused, with the words that say what to write. */
+const byHand: DataState = Object.freeze(failedState('UNSUPPORTED', undefined, "useBinding reads your own plugin. Read what the page's plugin lends with usePageObject, useObject or useObjects."));
+
+/** [useBinding], and for the hooks of a contributed view (`lends`) also of what the page's plugin lends it (`lent.ts`), which the Go host decides. */
+export function useRead(binding: Binding | LentBinding | PluginGraphBinding | undefined, projection: BindingProjection | undefined, lends: boolean): BindingResult<unknown> {
   // The compiler's cache would only hold what the state below already holds, in the bytes of every window's entry.
   'use no memo';
   const queryClient = useQueryClient();
@@ -124,7 +132,7 @@ export function useBinding<B extends Binding | LentBinding | PluginGraphBinding 
   // for it.
   // A binding that names `of` is of another plugin's data: a contributor's reader says what it comes to, and no other reader has one.
   const ofAnother = typeof asked === 'object' && asked !== null && 'of' in asked;
-  const lending = ofAnother && lent ? lentLoaded.select?.(asked as object, lent) : undefined;
+  const lending = ofAnother && lends && lent ? lentLoaded.select?.(asked as object, lent) : undefined;
   const unserved = unreadable || ofAnother && !lending || asked !== undefined && !isGraph && !served.includes(asked?.source as string);
   const sessionBinding = unserved || isGraph ? undefined : (asked as Binding | undefined);
   const written = lending ? lending.binding : sessionBinding && { ...sessionBinding, plugin: owner ?? sessionBinding.plugin };
@@ -229,9 +237,9 @@ export function useBinding<B extends Binding | LentBinding | PluginGraphBinding 
   const kept = Array.isArray(shown?.data) ? shown.data.length > 0 : shown?.data !== undefined;
   useOldAnswer(kept && shown?.state.phase === 'unavailable' && shown.state.asOf !== undefined ? Date.parse(shown.state.asOf) : undefined);
   // A list's data is a list whatever is wrong with its binding.
-  const stopped = lending?.refused ?? (elsewhere ? ownState('not-found', loadingState) : refused ? unsupported : undefined);
-  if (stopped) return { data: asked?.source === 'resources' ? emptyRecords : undefined, state: stopped, generation: 0, refresh: async () => undefined } as BindingResult<BindingData<B>>;
-  if (isGraph) return graph as BindingResult<BindingData<B>>;
+  const stopped = lending?.refused ?? (elsewhere ? ownState('not-found', loadingState) : ofAnother && !lends ? byHand : refused ? unsupported : undefined);
+  if (stopped) return { data: asked?.source === 'resources' ? emptyRecords : undefined, state: stopped, generation: 0, refresh: async () => undefined };
+  if (isGraph) return graph;
   // A row of another plugin's says where it is, as the view may link to it.
   const data = contributor === undefined ? shown?.data : lentLoaded.targets?.(shown?.data, lending!, lent!, shown !== undefined && shown.state.phase !== 'loading');
   return {
@@ -241,5 +249,5 @@ export function useBinding<B extends Binding | LentBinding | PluginGraphBinding 
     generation: answered,
     publication: shown?.publication,
     refresh,
-  } as BindingResult<BindingData<B>>;
+  };
 }

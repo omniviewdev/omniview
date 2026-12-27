@@ -12,7 +12,7 @@ const WITHDRAWN = 'Its load was withdrawn, so it can read nothing more.';
 
 /** Every function of the entry that reads or opens something of a plugin. */
 const BOUND = ['useConnectionReadiness', 'useConnectionMetadata', 'useConnections', 'useResourceTypes', 'useResolvedResourceTarget', 'useBinding', 'useMetricCatalog', 'useMetricObservation',
-  'useTableMetricObservation', 'openLogSession', 'openSignalLogs', 'listConnections', 'useSignalCatalog', 'useSignalQuery', 'useTableSignalDemand', 'useSignalEvents'];
+  'useTableMetricObservation', 'openLogSession', 'openSignalLogs', 'listConnections', 'useSignalCatalog', 'useSignalQuery', 'useTableSignalDemand', 'useSignalEvents', 'usePageObject', 'useObject', 'useObjects'];
 const PASSED = ['addressKey', 'connectionVisualKey', 'coverageUnitsOf', 'describedVisualKey', 'detailStateOf', 'exactAt', 'exactBody', 'folderVisualKey', 'isCancelledError', 'jsonToValue', 'linkedRead', 'listSourceStateOf', 'parseAppError', 'populationOf', 'readField', 'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'typeVisualKey', 'unobservedSet', 'valueToJSON'];
 /** The window's visuals, as they are: the host resolves them for the window, not for a plugin. */
 const WINDOW = ['useVisual', 'useWatchedVisual', 'visualSource'];
@@ -98,13 +98,16 @@ describe('the curated entry as a contributor sees it', () => {
 
   it('lets a contributor with no backend read what a page\'s plugin lends it, its refresh too, and nothing of its own', () => {
     const { copy: seen, spies } = copy({ backend: false });
-    spies.useBinding.mockImplementation(() => ({ refresh: () => 'asked' }));
+    for (const name of ['usePageObject', 'useObject', 'useObjects']) {
+      spies[name].mockImplementation(() => ({ refresh: () => 'asked' }));
+    }
 
-    const read = seen.useBinding({ of: OWNER, source: 'object' }) as { refresh: () => string };
+    for (const read of [seen.usePageObject(), seen.useObject({ plugin: OWNER, handle: 'row' }), seen.useObject(undefined), seen.useObjects({ owner: OWNER, type: 'things' })]) {
+      expect((read as { refresh: () => string }).refresh()).toBe('asked');
+    }
 
-    expect(read.refresh()).toBe('asked');
+    expect(() => seen.useObject({ plugin: CONTRIBUTOR, handle: 'row' })).toThrow('It has no backend, so it has no data to read.');
     expect(() => seen.useBinding({ source: 'object' })).toThrow('It has no backend, so it has no data to read.');
-    expect(() => seen.useBinding({ of: () => undefined, source: 'object' })).toThrow('It has no backend, so it has no data to read.');
   });
 
   it('refuses read actions before a contributor can open a binding, even through a getter or JSON override', () => {
@@ -261,7 +264,9 @@ describe('the curated entry as a contributor sees it', () => {
 
   it('refuses every call of a plugin that has no backend, with the sentence that says so, and answers the helpers and a plugin that does not say', () => {
     const none = copy({ backend: false });
-    for (const name of BOUND) {
+    // What the page's plugin lends needs none of the contributor's backend (below).
+    const own = BOUND.filter(name => !['usePageObject', 'useObject', 'useObjects'].includes(name));
+    for (const name of own) {
       expect(() => none.copy[name]({}), name).toThrow('It has no backend, so it has no data to read.');
       expect(none.spies[name]).not.toHaveBeenCalled();
     }
@@ -282,7 +287,7 @@ describe('the curated entry as a contributor sees it', () => {
     expect(none.copy.projectGraph([node], [{ id: 'link', source: 'local', target: 'missing', edge: { type: 'uses', to: '' } }], {
       lens: real.graphLenses.dependencies, kindName: (type) => type, words: { relationship: (type) => type, stateLabel: (state) => state },
     } satisfies real.GraphProjectionOptions)).toMatchObject({ nodes: [{ id: 'local' }], edges: [] });
-    expect(none.calls).toMatchObject({ calls: BOUND.length, failed: BOUND.length });
+    expect(none.calls).toMatchObject({ calls: own.length, failed: own.length });
     for (const backend of [true, undefined]) {
       const some = copy({ backend });
       for (const name of BOUND) {
