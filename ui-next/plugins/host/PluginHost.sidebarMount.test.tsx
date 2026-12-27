@@ -1,7 +1,7 @@
 import { MenuHost } from '@omniviewdev/kit';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type * as RuntimeApi from '@omniviewdev/runtime/api';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { use, useContext, useMemo, useState, useSyncExternalStore } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,7 +18,7 @@ import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
 import type { ShellOrigin } from './resourceShells';
 import { ServesGate } from './ServesGate';
-import { connectionComing } from './sidebarMount';
+import { connectionComing, useSidebarMount } from './sidebarMount';
 import { pluginSource, unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 // The list of all tabs is a lazy chunk of the strip's: its load is not counted against a wait below.
@@ -1423,6 +1423,13 @@ describe('the trees of other plugins in the owner’s sidebar', () => {
     expect(row).toHaveAttribute('aria-current', 'page');
   });
 
+  it('names no group that the person does not see where a page of one fails', async () => {
+    await workspace({ others: [alone], documents: [saved('T', [list])] });
+    // The module exports more than the manifest of this plugin declares, so it is refused.
+    fireEvent.click(await screen.findByRole('button', { name: 'alpha-tools' }));
+    expect(await screen.findByText('alpha-tools › Probe failed in inventory: Its views module is not valid.', { exact: false })).toBeVisible();
+  });
+
   it('opens the tree whose page is on screen', async () => {
     await workspace({ documents: [saved('T', [list, view()])] });
     expect(await screen.findByRole('treeitem', { name: 'Tool Manager', selected: true })).toBeVisible();
@@ -1436,5 +1443,33 @@ describe('the trees of other plugins in the owner’s sidebar', () => {
     const late = await screen.findByRole('button', { name: peer });
     expect(before(single, head('Releases'))).toBe(true);
     expect(before(head('Releases'), late)).toBe(true);
+  });
+
+  it('tells apart by its ID a plugin that is called what another, the owner or one of its trees is called', async () => {
+    const named = (id: string, name: string): ExtensionSource => ({ id, name, generation: `${id}-generation`, ordinaryReady: false,
+      manifest: JSON.stringify({ schemaVersion: 2, id, points: [], offers: [{ ...protocol, id: 'manager', label: 'Probe', requests: [] }], bindings: [{ offer: 'manager', target }] }) });
+    const { tabs } = await workspace({ owner: paned, roles: [], others: [named('one', 'Twin'), named('two', 'Twin'), named('three', 'Inventory'), named('four', 'Releases'), named('five', 'Solo')],
+      documents: [saved('T', [list])] });
+    const note = async (row: string) => screen.findByRole('region', { name: row });
+    expect(await note('Twin one')).toBeVisible();
+    expect(await note('Twin two')).toBeVisible();
+    expect(await note('Inventory three')).toBeVisible();
+    expect(await note('Releases four')).toBeVisible();
+    expect(await note('Solo')).toBeVisible();
+    fireEvent.click(within(await note('Twin two')).getByRole('button', { name: 'Twin' }));
+    await waitFor(() => {
+      expect(tabs.getSnapshot().tabs.T?.face.title).toBe('Probe · Twin (two)');
+    });
+  });
+
+  it('remembers no stack for a sidebar that has no connection: the next plugin’s is not drawn as one', async () => {
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([ownerSource, peerSource]);
+    const entry = (id: string): PluginEntry => ({ id, name: id, generation: 'owner-generation', phase: 'ready', contribution });
+    const visit = {};
+    const { result, rerender } = renderHook(({ shown }) => useSidebarMount(authority, shown, undefined, undefined, undefined, visit), { initialProps: { shown: entry(owner) } });
+    expect(result.current.trees.stacked).toBe(true);
+    rerender({ shown: entry('other') });
+    expect(result.current.trees.stacked).toBe(false);
   });
 });

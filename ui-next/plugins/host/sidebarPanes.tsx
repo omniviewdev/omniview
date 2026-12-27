@@ -6,6 +6,7 @@ import type { ContributionV1, PaneContextV1, SidebarNodeV1, SidebarPaneActionV1,
 import { openable, paneHeader, readPanes, readTree, unconnected, type TreeLimits } from '../../../packages/omniviewdev-runtime/src/ui/contract/admit';
 import { Published } from './published';
 import { tellAuthor, useSidebarContext, type SidebarHookProps } from './sidebarContext';
+import { PLUGIN_TREE_PREFIX } from './sidebarMount';
 import { arrangeViews } from './sidebarViews';
 
 // The panes under the main tree of a sidebar (`SidebarV1.panes`): what each has to draw, from its plugin's words and from what its hooks answered. A pane's header hook is always mounted. Its tree's hook is in the element the shell mounts in the
@@ -294,9 +295,22 @@ export function useSidebarPanes(stores: PaneStores, contribution: ContributionV1
   const kept = useSyncExternalStore(layouts?.subscribe ?? NO_STOP, layouts?.snapshot ?? (() => NONE_KEPT));
   const choosing = useSyncExternalStore(stores.choosing.subscribe, () => stores.choosing.get('open') === plugin);
   const title = (bare ? contribution?.sidebar.pluginScope?.title : undefined) ?? contribution?.sidebar.title ?? '';
-  const theirs = [...others.above, ...others.below];
-  // Others' trees are bounded where they are placed, and take none of the plugin's own places.
-  const { shown, list } = arrangeViews([{ id: MAIN_PANE, title }, ...others.above, ...all, ...others.below], kept.trees, SIDEBAR_LIMITS.panes + theirs.length, kept.writable ? layouts?.write : undefined);
+  // A tree of another plugin that is called what one of this plugin's is called says which it is.
+  const taken = new Set([title, ...all.map((pane) => pane.title)].map((one) => one.toLowerCase()));
+  const told = (pane: DrawnPane): DrawnPane => (pane.note === undefined && taken.has(pane.title.toLowerCase()) ? { ...pane, note: pane.id.slice(PLUGIN_TREE_PREFIX.length) } : pane);
+  const above = others.above.map(told);
+  const below = others.below.map(told);
+  const theirs = [...above, ...below];
+  // The list is made anew only when its trees change: what is drawn from it stays as it was through a render of the window.
+  const listed = `${JSON.stringify([[MAIN_PANE, title], ...[...above, ...all, ...below].map((pane) => [pane.id, pane.title])])}`;
+  const lastOnes = `${JSON.stringify(below.map((pane) => pane.id))}`;
+  const { shown, list } = useMemo(() => {
+    const views = (JSON.parse(listed) as ReadonlyArray<readonly [string, string]>).map(([id, name]) => ({ id, title: name }));
+    const last = JSON.parse(lastOnes) as readonly string[];
+    // Others' trees are bounded where they are placed, and take none of the plugin's own places.
+    const most = SIDEBAR_LIMITS.panes + views.filter(({ id }) => id.startsWith(PLUGIN_TREE_PREFIX)).length;
+    return arrangeViews(views, kept.trees, most, kept.writable ? layouts?.write : undefined, new Set(last));
+  }, [listed, lastOnes, kept, layouts]);
   const panes = useMemo(() => shown.flatMap((id) => all.filter((pane) => pane.id === id)), [shown, all]);
   const keys = panes.map((pane) => paneKey(plugin, pane.id));
   const headers = useHeld(stores.headers, keys);

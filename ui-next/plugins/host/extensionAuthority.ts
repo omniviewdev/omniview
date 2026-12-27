@@ -2077,7 +2077,8 @@ export class ExtensionAuthority {
   #describe(binding: ExtensionBinding): ExtensionNames | undefined {
     const row = this.#cache.get(binding.point)?.rows.get(binding.offer);
     return row?.binding === binding
-      ? { contributor: nameOf(row.peer.source), offer: said(binding.declaration.label), owner: nameOf(row.owner.source), point: said(row.owner.point.info.declaration.label) }
+      ? { contributor: nameOf(row.peer.source), offer: said(binding.declaration.label), owner: nameOf(row.owner.source), point: said(row.owner.point.info.declaration.label),
+        sidebar: row.owner.point.info.declaration.placement === 'sidebar' }
       : undefined;
   }
 

@@ -106,7 +106,7 @@ export type SidebarTrees = {
   readonly stacked: boolean;
 };
 
-const PLUGIN_TREE_PREFIX = '~plugin/';
+export const PLUGIN_TREE_PREFIX = '~plugin/';
 export const isPluginTree = (pane: string) => pane.startsWith(PLUGIN_TREE_PREFIX);
 export type SidebarMount = {
   /** The rows there are to open. */
@@ -193,6 +193,17 @@ export function sidebarGroup(authority: ExtensionAuthority | null, entry: Ready,
 
 const NO_TREES: readonly PluginTree[] = [];
 
+/** Whether a plugin that has entries at the owner's sidebar point is called what the owner or another of them is called, so that its ID has to tell them apart. */
+function isAlike(authority: ExtensionAuthority, entry: Ready, plugin: string): boolean {
+  const said = (id: string) => contributorSignature([], authority, id).toLowerCase();
+  const name = said(plugin);
+  const point = pointOf(entry);
+  return name === entry.contribution.plugin.name.toLowerCase() || (point !== undefined && authority.point(point).some(({ offer }) => {
+    const other = pluginOf(offer);
+    return other !== plugin && other !== entry.id && said(other) === name;
+  }));
+}
+
 /** What `group` lists, parted by whose it is. `late` says which plugins came after the sidebar was drawn. */
 export function sidebarTrees(authority: ExtensionAuthority | null, entry: Ready | undefined, group: SidebarGroup | undefined, late: ReadonlySet<string>): SidebarTrees {
   const point = entry && pointOf(entry);
@@ -221,7 +232,7 @@ export function sidebarTrees(authority: ExtensionAuthority | null, entry: Ready 
     plugin,
     tree: {
       id: `${PLUGIN_TREE_PREFIX}${plugin}`, name, leaves,
-      ...(named.filter(one => one.name === name).length > 1 ? { note: plugin } : {}),
+      ...(isAlike(authority, entry, plugin) ? { note: plugin } : {}),
       mark: ownMark(authority, plugin, 'box') ?? { icon: 'box' as const },
       single: leaves[0].alone,
     },
@@ -278,7 +289,7 @@ export function viewFace(authority: ExtensionAuthority | null, entry: PluginEntr
   // The tab of another plugin's view says what it shows and whose it is, and carries that plugin's mark, as its tree does.
   const contributor = leaf && pluginOf(route.offer);
   const theirs = authority && contributor !== undefined && contributor !== route.plugin ? authority : undefined;
-  const whose = theirs && contributorSignature([], theirs, contributor!);
+  const whose = theirs && `${contributorSignature([], theirs, contributor!)}${isAlike(theirs, entry as Ready, contributor!) ? ` (${contributor!})` : ''}`;
   const label = leaf?.node.label ?? 'View unavailable';
   const title = whose === undefined || label === whose ? label : `${label} · ${whose}`;
   const mark = theirs?.sourceMark(contributor!);
@@ -400,7 +411,7 @@ export function useSidebarMount(authority: ExtensionAuthority | null, entry: Plu
   const parted = sidebarTrees(authority, owner, group, late);
   // A stack stays a stack for as long as this sidebar is drawn: the main tree is never drawn anew because the last of others went.
   const [wasStacked, setWasStacked] = useState<unknown>();
-  if (parted.stacked && wasStacked !== observation) {
+  if (parted.stacked && wasStacked !== observation && observation !== INACTIVE_SIDEBAR) {
     setWasStacked(observation);
   }
 

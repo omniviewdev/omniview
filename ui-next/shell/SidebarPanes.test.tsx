@@ -341,6 +341,21 @@ describe('a pane whose tree is asked for', () => {
   });
 });
 
+describe('a closed tree that shows the page on screen', () => {
+  const panes: ShellSidebar['panes'] = [{ id: 'extra', title: 'Extra', icon: 'box', weight: 60, collapsed: true, revealed: true, current: 'one', nodes: [{ id: 'one', label: 'One', icon: 'box' }] }];
+
+  it('opens once, and stays closed where the person closed it, also when the sidebar is drawn anew', () => {
+    const store = createPanelStore();
+    const first = setup({ panes }, store);
+    expect(first.title('Extra')).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(first.title('Extra'));
+    expect(first.title('Extra')).toHaveAttribute('aria-expanded', 'false');
+    cleanup();
+    const again = setup({ panes }, store);
+    expect(again.title('Extra')).toHaveAttribute('aria-expanded', 'false');
+  });
+});
+
 describe('the header of a pane', () => {
   it('has its first two commands as buttons, and the others and the window\'s own in More', async () => {
     const user = userEvent.setup();

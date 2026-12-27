@@ -417,6 +417,11 @@ describe('a pane that is a row', () => {
     fireEvent.keyDown(row, { key: 'ArrowRight' });
     fireEvent.keyDown(row, { key: 'ArrowLeft' });
     expect(press).toHaveBeenCalledTimes(1);
+    // The middle button opens it too; the right one, which asks for a menu, opens nothing.
+    fireEvent(row, new MouseEvent('auxclick', { bubbles: true, button: 2 }));
+    expect(press).toHaveBeenCalledTimes(1);
+    fireEvent(row, new MouseEvent('auxclick', { bubbles: true, button: 1 }));
+    expect(press).toHaveBeenCalledTimes(2);
     expect(onChanged).not.toHaveBeenCalled();
     // The pane beside it is a disclosure as before.
     expect(screen.getByRole('button', { name: 'Releases' }).getAttribute('aria-expanded')).toBe('false');

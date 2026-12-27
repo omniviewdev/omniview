@@ -454,7 +454,10 @@ export function PaneStack({ panes, onChange, onMove, ...rest }: PaneStackProps) 
                     }
                   }}
                   onAuxClick={pane.onPress === undefined ? undefined : (event) => {
-                    pane.onPress?.(event);
+                    // The middle button alone: a right click asks for a menu.
+                    if (event.button === 1) {
+                      pane.onPress?.(event);
+                    }
                   }}
                   onKeyDown={(event) => {
                     onTitleKey(pane, at, event);
