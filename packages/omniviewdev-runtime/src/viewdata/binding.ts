@@ -182,7 +182,7 @@ export interface ProblemSubject {
   readonly page?: string;
   readonly reference?: ResourceReference;
   readonly addressKey?: string;
-  readonly part?: Part;
+  readonly part?: { readonly kind: string; readonly name: string };
 }
 
 /**

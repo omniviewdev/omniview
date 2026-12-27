@@ -330,7 +330,7 @@ export interface AuxiliarySchemaTarget {
 export const axisChangesOf: (pages: readonly ReadChanges[]) => AxisChange[];
 
 // @public
-export type Binding = ResourcesBinding | ObjectBinding | HandleBinding | SchemaBinding | ReadBinding | CountsBinding;
+export type Binding = ResourcesBinding | ObjectBinding | HandleBinding | SchemaBinding | ReadBinding | CountsBinding | ProblemsBinding;
 
 // Warning: (ae-forgotten-export) The symbol "GraphFeedRead" needs to be exported by the entry point v2.d.ts
 // Warning: (ae-forgotten-export) The symbol "GraphFeed" needs to be exported by the entry point v2.d.ts
@@ -340,7 +340,7 @@ export type BindingData<B extends Binding | LentBinding | PluginGraphBinding | u
     readonly source: 'resources';
 } ? readonly HostRecord[] : HostRecord | undefined : B extends PluginGraphBinding ? {
     readonly [Read in PluginGraphRead]: Read extends GraphFeedRead ? GraphFeed<Read> : GraphAnswers[Read];
-}[B['read']] | undefined : B extends ResourcesBinding ? readonly HostRecord[] : B extends ObjectBinding | HandleBinding ? HostRecord | undefined : B extends SchemaBinding ? SchemaAnswer | undefined : B extends CountsBinding ? CountsAnswer | undefined : B extends ReadBinding ? Value | undefined : undefined;
+}[B['read']] | undefined : B extends ResourcesBinding ? readonly HostRecord[] : B extends ObjectBinding | HandleBinding ? HostRecord | undefined : B extends SchemaBinding ? SchemaAnswer | undefined : B extends CountsBinding ? CountsAnswer | undefined : B extends ProblemsBinding ? ProblemsAnswer | undefined : B extends ReadBinding ? Value | undefined : undefined;
 
 // @public
 export type BindingDetailState = {
@@ -2948,6 +2948,83 @@ export type PreparedMetricUnit = {
     readonly kind: 'rate';
     readonly numerator: 'count' | 'bytes';
 };
+
+// @public
+export interface ProblemRow {
+    // (undocumented)
+    readonly category?: string;
+    // (undocumented)
+    readonly class?: string;
+    // (undocumented)
+    readonly connectionName?: string;
+    // (undocumented)
+    readonly count: number;
+    // (undocumented)
+    readonly firstSeen: string;
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly label?: string;
+    // (undocumented)
+    readonly lastSeen: string;
+    // (undocumented)
+    readonly severity: 'trace' | 'debug' | 'info' | 'warning' | 'error' | 'fatal';
+    readonly source: string;
+    // (undocumented)
+    readonly sourceName?: string;
+    readonly stale?: boolean;
+    // (undocumented)
+    readonly state: 'open' | 'suppressed' | 'snoozed' | 'resolving';
+    // (undocumented)
+    readonly subject: ProblemSubject;
+    // (undocumented)
+    readonly targetName?: string;
+    // (undocumented)
+    readonly title: string;
+    readonly unknown?: boolean;
+}
+
+// @public
+export interface ProblemsAnswer {
+    readonly checking?: boolean;
+    readonly leftOut?: number;
+    readonly rows: readonly ProblemRow[];
+    readonly total: number;
+    readonly unread?: number;
+    // (undocumented)
+    readonly unsure: number;
+}
+
+// @public
+export interface ProblemsBinding {
+    readonly filter?: string;
+    readonly limit?: number;
+    // (undocumented)
+    readonly plugin?: string;
+    // (undocumented)
+    readonly source: 'problems';
+}
+
+// @public
+export interface ProblemSubject {
+    // (undocumented)
+    readonly addressKey?: string;
+    // (undocumented)
+    readonly connection?: string;
+    // (undocumented)
+    readonly kind?: 'plugin' | 'connection' | 'page' | 'resource';
+    // (undocumented)
+    readonly page?: string;
+    // (undocumented)
+    readonly part?: {
+        readonly kind: string;
+        readonly name: string;
+    };
+    // (undocumented)
+    readonly plugin?: string;
+    // (undocumented)
+    readonly reference?: ResourceReference;
+}
 
 // @public
 export function projectGraph(nodes: readonly SceneNode[], edges: readonly GraphProjectionEdge[], options: GraphProjectionOptions): GraphProjection;

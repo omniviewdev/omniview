@@ -62,7 +62,7 @@ export interface BindingResult<Data> {
   readonly refresh: () => Promise<void>;
 }
 
-type Shown = { readonly data: readonly HostRecord[] | HostRecord | SchemaAnswer | CountsAnswer | Value | undefined; readonly state: DataState; readonly answers: number; readonly publication?: string | undefined };
+type Shown = { readonly data: readonly HostRecord[] | HostRecord | SchemaAnswer | CountsAnswer | ProblemsAnswer | Value | undefined; readonly state: DataState; readonly answers: number; readonly publication?: string | undefined };
 type Published = Shown & { readonly key: string; readonly entry: ViewEntry };
 
 const emptyRecords: readonly HostRecord[] = [];
