@@ -199,7 +199,8 @@ export type SourceInfo = {
 /** An installed plugin that could publish extension points and offers and is not running (turned off, stopped, failed, incompatible): it is no source, so nothing of it is read. */
 export type NotRunning = { readonly id: string; readonly name: string; readonly version?: string; readonly sentence: string;
   /** Where it stands: turned off (the default), did not start or cannot run, or on its way. */
-  readonly state?: 'off' | 'failed' | 'starting' };
+  readonly state?: 'off' | 'failed' | 'starting';
+};
 /** Where a plugin's extensions stand for a view of one of them. */
 export type Standing = 'starting' | 'off' | 'failed' | 'ready';
 

@@ -124,7 +124,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-type Options = { owner?: ContributionV1; documents?: readonly PersistedTab[]; active?: string | null; link?: PluginHostProps['link']; roles?: readonly Offer[]; routeLess?: boolean; noConnections?: boolean; windows?: WindowService; peerPending?: boolean; west?: 'DISCONNECTED' | 'PENDING' | 'FAILED'; refused?: number; held?: true; menu?: 'sidebar' | 'detail-tab'; capable?: boolean; contributor?: ExtensionSource; item?: true; mark?: ExtensionSource['mark'] };
+type Options = { owner?: ContributionV1; documents?: readonly PersistedTab[]; active?: string | null; link?: PluginHostProps['link']; roles?: readonly Offer[]; routeLess?: boolean; noConnections?: boolean; windows?: WindowService; peerPending?: boolean; west?: 'CONNECTED' | 'DISCONNECTED' | 'PENDING' | 'FAILED'; refused?: number; held?: true; menu?: 'sidebar' | 'detail-tab'; capable?: boolean; contributor?: ExtensionSource; item?: true; mark?: ExtensionSource['mark'] };
 async function workspace(options: Options = {}) {
   const authority = new ExtensionAuthority();
   const roles = options.roles ?? offers;
@@ -1156,7 +1156,7 @@ describe('a sidebar entry that asks what its connection serves', () => {
     }
 
     if (of !== 'ready') {
-      setOwner(of === 'off' ? undefined : { id: entry.id, name: entry.name, generation: entry.generation, phase: 'loading' } as PluginEntry);
+      setOwner(of === 'off' ? undefined : { id: entry.id, name: entry.name, generation: entry.generation, phase: 'loading' });
     }
 
     const connect = () => screen.queryByRole('button', { name: 'Connect' });
