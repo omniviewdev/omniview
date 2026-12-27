@@ -309,7 +309,7 @@ func (p *pass) judge(ctx context.Context, w *worker, s *Subject, n need, seen ui
 			continue
 		}
 		of := s
-		if w.programs[i].lent {
+		if w.programs[i].loan != nil {
 			if view == nil || lentTo != run.fc.Plugin {
 				lent := w.programs[i].loan.Subject(*s)
 				view, lentTo = &lent, run.fc.Plugin
@@ -332,7 +332,7 @@ func (p *pass) judge(ctx context.Context, w *worker, s *Subject, n need, seen ui
 				if offer, err = w.eval.Offer(ctx, prog, request, p.part); err == nil {
 					w.evals, spent = append(w.evals, offer.Evaluation), offer.Evaluation.Result.Cost
 					// A check of another plugin than the connection's calls no action: what would run is bound for none.
-					if !w.programs[i].lent {
+					if w.programs[i].loan == nil {
 						p.calls = offer.Calls
 					}
 				}

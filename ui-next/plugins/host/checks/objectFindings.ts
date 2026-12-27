@@ -112,9 +112,10 @@ async function readObject(api: FindingApi, object: Asked): Promise<FindingsV1> {
   const ofPlugin = findings.filter((row) => own.has(row.labels?.check ?? ''));
   const open = Object.freeze(ofPlugin.filter((row) => row.state === 'open').map(findingOf));
   const checks = mine.filter((check) => check.enabled && !check.refusals?.includes('provider') && judges(check.type, type));
-  const { missed, pending } = judgement({ ...coverage, notRun: [] }, checks, type, new Set(ofPlugin.map((row) => row.labels?.check ?? '')));
+  const { missed, pending } = judgement(coverage, checks, type, new Set(ofPlugin.map((row) => row.labels?.check ?? '')));
   // The words are those the host answers agents with.
-  const why = (gap?.reason === 'not-lent' ? undefined : gap?.reason) ?? (checks.length === 0 ? 'no-check' : pending ? 'not-yet' : missed >= checks.length ? 'could-not-judge' : undefined);
+  // Why only another plugin's check does not look at a type is nothing to a plugin that has none of its own there.
+  const why = (gap?.reason === 'not-lent' || gap?.reason === 'not-followed' ? undefined : gap?.reason) ?? (checks.length === 0 ? 'no-check' : pending ? 'not-yet' : missed >= checks.length ? 'could-not-judge' : undefined);
   return Object.freeze(why === undefined
     ? { state: 'ready', checked: true, couldNotJudge: missed, findings: open }
     : { state: 'ready', checked: false, why, findings: open });

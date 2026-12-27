@@ -41,7 +41,7 @@ func (e *Engine) Reads(connection string) []Read {
 		facts, sensitive := ts.declared.Load(), ts.sensitive.Load()
 		for _, run := range c.runsFor(ts.typ) {
 			if !run.binds || run.retired.Load() || run.quarantined.Load() ||
-				(sensitive && !run.names(ts.typ)) || run.refusedBy(facts) || c.lentTo(run.fc.Plugin, ts.typ) {
+				(sensitive && !run.names(ts.typ)) || run.refusedBy(facts) {
 				continue
 			}
 			for _, read := range run.c.Reads(run.params) {

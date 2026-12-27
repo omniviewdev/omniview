@@ -34,7 +34,7 @@ The host computes `metric` and `events` bindings (`bind`), from the signals that
 
 ## Checks on another plugin's connection
 
-A check with `target.provider` of the other plugin judges each type of its target that is lent to your plugin, with that connection's settings, and its finding names your plugin. A type that is not lent is not judged: the connection's coverage lists the check and the type under `notRun`, with why, and an object of the type never reads as clean for it. A type marked sensitive or hidden from agents is never lent. When the grant, your plugin or the connection goes, the findings go with it.
+A check with `target.provider` of the other plugin judges each type of its target that is lent to your plugin, with that connection's settings, and its finding names your plugin. A type that is not lent is not judged. A type that only checks of other plugins target, none of which runs, reads as not checked. A type marked sensitive or hidden from agents is never lent. When the grant, your plugin or the connection goes, the findings go with it.
 
 Such a check reads less than on your own connections:
 
@@ -43,7 +43,9 @@ Such a check reads less than on your own connections:
 - **No `bind`:** a check with a metric, events or other binding is refused for the type.
 - **No action fixes:** manual steps are shown. A fix that calls an action is offered as not supported.
 
-**Only what is already read.** A lent check judges only the types that a check of the connection's own plugin, or one of the person's, reads already, and reads a body only where such a check reads it. It opens no source and asks for no schema of its own; where nothing reads what it needs, coverage lists it under `notRun` as `not-followed`.
+**Only what is already read.** A lent check runs on a type only where all of this holds: your plugin asks for the type and is lent it, a check of the connection's own plugin, or one of the person's, reads the type already, a check that reads a body finds one that such a check reads, and the check reads no signals and no fact that is not lent. It opens no source and asks for no schema of its own.
+
+**A check that does not run is not counted.** It adds nothing to what is said of an object: not to the number of checks, not to the ones that could not judge, and not to the Problems list. The Checks page of the connection lists it, with why (`not-asked`, `not-lent`, `not-followed`, `reads-signals`, `reads-facts`). When the connection's own checks stop reading a type, the findings of lent checks on it are withdrawn.
 
 ## Metric bindings
 

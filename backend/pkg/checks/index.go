@@ -260,16 +260,13 @@ func (c *connState) detach(ts *typeState) {
 }
 
 // judges says whether a run judges the objects of a type: its check targets it and, where the check is of another plugin
-// than the connection's, the type is lent to it.
+// than the connection's, it runs on what is lent.
 func (c *connState) judges(run *checkRun, typ string) bool {
 	if !run.c.Matches(c.conn.Provider, typ) {
 		return false
 	}
-	if c.lender == nil {
-		return true
-	}
-	_, reads := c.lender.Loan(c.conn, run.fc.Plugin, typ)
-	return reads
+	_, runs := c.loanOf(run, typ)
+	return runs
 }
 
 // typeState returns the state of a type, making it if there is none and create is set.

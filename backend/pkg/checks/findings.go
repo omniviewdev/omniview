@@ -922,6 +922,25 @@ func (s *Store) ForgetPluginType(connection, typ, plugin string) {
 	s.sweep(now)
 }
 
+// WithdrawFrom takes back what one check holds of one type of a connection, as [Store.Withdraw] does of every type: its
+// live findings are withdrawn and its counts of the type are gone.
+func (s *Store) WithdrawFrom(connection, typ, checkID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.clock.Now()
+	p := s.parts[connection]
+	if p == nil {
+		return
+	}
+	p.each(func(f *Finding) {
+		if f.Type == typ && f.Check == checkID && f.State.Live() {
+			s.resolve(p, f, TransitionWithdrawn, now)
+		}
+	})
+	delete(p.rows, rowKey{typ: typ, checkID: checkID})
+	s.sweep(now)
+}
+
 // forget drops the records of the findings that of picks, which are resolved.
 func (p *partition) forget(of func(*Finding) bool) {
 	for key, records := range p.bySubject {

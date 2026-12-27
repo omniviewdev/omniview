@@ -40,11 +40,13 @@ export const readsWords = ({ type, needs, clock, by }: Check): string => [type, 
   .filter((one) => one !== undefined && one !== '')
   .join(' · ');
 
-/** Why a type is not shared with the plugin of a check. */
+/** Why a check of another plugin does not run on a type. */
 const UNLENT = {
   'not-lent': 'the type is not shared',
   'not-followed': 'nothing else reads what it needs',
   'not-asked': 'the plugin does not ask to read the type',
+  'reads-signals': 'it reads signals, which are not shared',
+  'reads-facts': 'it reads a fact that is not shared',
 };
 
 const SOURCES = {

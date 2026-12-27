@@ -21,6 +21,10 @@ import (
 // the owner's own checks, and asks the other plugin nothing. What they read of a lent object is masked as every other
 // lent read is, they read no binding and only the facts that the host derives from the object itself, and nothing that
 // was found is kept once the type is not lent.
+//
+// Which of them count for a type is worked out in one place ([checkConnection.count]): the loan of the type names them.
+// The engine runs no other, and every reader of the coverage hears of no other, but the list of the checks that did not
+// run. What a connection reads is said by the checks of its own plugin alone, since a lent check reads nothing more.
 
 const (
 	// checkNotFollowed says that a lent check does not run because no check of the connection's own plugin, and none of
@@ -33,8 +37,8 @@ const (
 	lentLabelSteps = 3
 )
 
-// CheckNotRun is a check of another plugin than the connection's that judges no object of a type, since the type is not
-// lent to it.
+// CheckNotRun is a check of another plugin than the connection's that judges no object of a type: the type is not lent
+// to it, or not all that it reads is. Only the Checks page lists them.
 type CheckNotRun struct {
 	Check, Plugin, Type string
 	Reason              access.LendingReason
@@ -63,7 +67,8 @@ type checkLending struct {
 
 var _ checks.Lender = (*checkFeed)(nil)
 
-// Loan implements checks.Lender. A plugin reads nothing of a connection that is not its own but what a loan says.
+// Loan implements checks.Lender. A plugin reads nothing of a connection that is not its own but what a loan says, and
+// only the checks that the loan names run on it.
 func (f *checkFeed) Loan(connection checks.Connection, plugin, typ string) (*checks.Loan, bool) {
 	f.lending.mu.RLock()
 	defer f.lending.mu.RUnlock()
@@ -91,8 +96,8 @@ func (f *checkFeed) disowned(connection checks.Connection) {
 	delete(f.lending.of, connection)
 }
 
-// setLoans makes loans the ones of a connection, and returns the types of which what a plugin may read is not what it was,
-// ordered.
+// setLoans makes loans the ones of a connection, and returns the types of which what a plugin may read, or which of its
+// checks run, is not what it was, ordered.
 func (f *checkFeed) setLoans(connection checks.Connection, loans map[checkLoanKey]*checks.Loan) []checks.Relent {
 	f.lending.mu.Lock()
 	defer f.lending.mu.Unlock()
@@ -102,13 +107,16 @@ func (f *checkFeed) setLoans(connection checks.Connection, loans map[checkLoanKe
 	}
 	var changed []checks.Relent
 	for key, loan := range lent.loans {
-		if now := loans[key]; now == nil || now.Facts.ContentKey() != loan.Facts.ContentKey() {
-			changed = append(changed, checks.Relent{Type: key.typ, Plugin: key.plugin})
+		switch now := loans[key]; {
+		case now == nil || now.Facts.ContentKey() != loan.Facts.ContentKey():
+			changed = append(changed, checks.Relent{Type: key.typ, Plugin: key.plugin, Forget: true})
+		case !slices.Equal(now.Checks, loan.Checks):
+			changed = append(changed, checks.Relent{Type: key.typ, Plugin: key.plugin, Forget: false})
 		}
 	}
 	for key := range loans {
 		if lent.loans[key] == nil {
-			changed = append(changed, checks.Relent{Type: key.typ, Plugin: key.plugin})
+			changed = append(changed, checks.Relent{Type: key.typ, Plugin: key.plugin, Forget: false})
 		}
 	}
 	lent.loans = loans
@@ -128,6 +136,22 @@ func (f *checkFeed) held(connection checks.Connection, key checkLoanKey) *checks
 	return nil
 }
 
+// runsSomewhere says whether a check of another plugin runs on any type of a connection.
+func (f *checkFeed) runsSomewhere(connection checks.Connection, check string) bool {
+	f.lending.mu.RLock()
+	defer f.lending.mu.RUnlock()
+	lent := f.lending.of[connection]
+	if lent == nil {
+		return false
+	}
+	for key, loan := range lent.loans {
+		if key.plugin == checkOwner(check) && loan.Runs(check) {
+			return true
+		}
+	}
+	return false
+}
+
 // lendingOf is what the manifests give the checks of plugin of the connections of owner: nothing where nothing lends.
 func (h *CheckHost) lendingOf(plugin, owner string) PluginLending {
 	if h.lending == nil {
@@ -137,34 +161,39 @@ func (h *CheckHost) lendingOf(plugin, owner string) PluginLending {
 	return h.lending(plugin, owner)
 }
 
-// lend works out what the checks of other plugins read of a connection by its catalog and by the manifests as they are
-// now, and takes back what they may read no more before it returns. It does nothing while neither the catalog nor what is
-// lent has changed (LendingChanged). Only the connection's goroutine calls it.
+// lend works out what the checks of other plugins read of a connection, and which of them run, by its catalog, by the
+// manifests and by what the connection's own checks read now, and takes back what they may read or run no more before it
+// returns. The manifests are asked again only once the catalog or what is lent changed (LendingChanged). Only the
+// connection's goroutine calls it.
 func (c *checkConnection) lend(asked context.Context, connection checks.Connection, catalog *resourcev2.Catalog) {
 	h := c.host
 	h.mu.Lock()
 	seq, done := c.lendingSeq, c.lentBy == catalog && c.lentSeq == c.lendingSeq
 	h.mu.Unlock()
-	if done {
-		return
-	}
-	lenders, loans, refused := c.judgeLoans(catalog)
-
-	h.mu.Lock()
-	if !c.stands(asked) {
+	covered, lendersChanged := false, false
+	if !done {
+		lenders, lent, refused := c.judgeLoans(catalog)
+		h.mu.Lock()
+		if !c.stands(asked) {
+			h.mu.Unlock()
+			return
+		}
+		lendersChanged = !slices.Equal(c.lenders, lenders)
+		covered = lendersChanged || !maps.Equal(c.refused, refused)
+		c.lenders, c.refused, c.lent, c.lentBy, c.lentSeq = lenders, refused, lent, catalog, seq
 		h.mu.Unlock()
-		return
 	}
-	lendersChanged := !slices.Equal(c.lenders, lenders)
-	covered := lendersChanged || !maps.Equal(c.refused, refused)
-	c.lenders, c.refused, c.lentBy, c.lentSeq = lenders, refused, catalog, seq
-	reread := h.changed
-	h.mu.Unlock()
 
+	loans, notRun := c.count(connection)
 	if changed := h.feed.setLoans(connection, loans); len(changed) != 0 {
 		h.engine.Relend(connection.ID, changed)
 		covered = true
 	}
+	h.mu.Lock()
+	covered = covered || !slices.Equal(c.unrun, notRun)
+	c.unrun = notRun
+	reread := h.changed
+	h.mu.Unlock()
 	// Which checks run on the connection is another thing now: the engine reads the settings again.
 	if lendersChanged && reread != nil {
 		reread(connection.ID)
@@ -172,6 +201,50 @@ func (c *checkConnection) lend(asked context.Context, connection checks.Connecti
 	if covered {
 		h.announceCoverage(c.key)
 	}
+}
+
+// count is the one place that says which checks of other plugins run on each type that is lent to theirs: those that read
+// nothing but what is lent and what the connection's own checks read of the type already. A lent check so opens no source
+// and causes no read of a schema or a body. It returns the loans, which name them, and the others, ordered by type and
+// check.
+func (c *checkConnection) count(connection checks.Connection) (map[checkLoanKey]*checks.Loan, []CheckNotRun) {
+	h := c.host
+	own, _ := h.targets(c.key, &connection)
+	loans := make(map[checkLoanKey]*checks.Loan, len(c.lent))
+	targets := make(map[string][]checks.Target)
+	var notRun []CheckNotRun
+	for key, lent := range c.lent {
+		theirs, known := targets[key.plugin]
+		if !known {
+			theirs = h.engine.Targets(key.plugin)
+			targets[key.plugin] = theirs
+		}
+		read, body := checkTargetsMatch(own, key.typ)
+		loan := *lent
+		// The engine lists the checks by id, which keeps these ordered.
+		for i := range theirs {
+			if theirs[i].Provider != connection.Provider || !checkPatternMatches(theirs[i].Type, key.typ) {
+				continue
+			}
+			id := theirs[i].Check.ID
+			reason := access.LendingReason(h.engine.Unlent(id, lent.Facts))
+			if reason == "" && (!read || theirs[i].Body && !body) {
+				reason = checkNotFollowed
+			}
+			if reason == "" {
+				loan.Checks = append(loan.Checks, id)
+				continue
+			}
+			notRun = append(notRun, CheckNotRun{Check: id, Plugin: key.plugin, Type: key.typ, Reason: reason})
+		}
+		loans[key] = &loan
+	}
+	slices.SortFunc(notRun, compareNotRun)
+	return loans, notRun
+}
+
+func compareNotRun(a, b CheckNotRun) int {
+	return cmp.Or(strings.Compare(a.Type, b.Type), strings.Compare(a.Check, b.Check))
 }
 
 // unsaid says that nothing is listed of a refused type: a target that names many types says nothing of those that its
@@ -233,7 +306,7 @@ func (h *CheckHost) loanOf(c *checkConnection, descriptor *resourcev2.ResourceTy
 		facts = nil
 	}
 	typ := descriptor.Type
-	return &checks.Loan{Facts: facts, Subject: func(subject checks.Subject) checks.Subject { return h.lentSubject(c, typ, subject) }}
+	return &checks.Loan{Facts: facts, Checks: nil, Subject: func(subject checks.Subject) checks.Subject { return h.lentSubject(c, typ, subject) }}
 }
 
 // lentSubject is an object as the checks of another plugin read it.
@@ -320,36 +393,22 @@ func checkTargetsMatch(targets []checks.Target, typ string) (bool, bool) {
 	return matched, body
 }
 
-// restrict holds what the checks of other plugins read to what the checks of the connection's own plugin, and the
-// person's, read already: another plugin's check opens no source, and asks for no schema and no body. It returns the
-// checks that therefore do not run, type by type.
-func (c *checkConnection) restrict(connection checks.Connection, want map[string]checkWant) []CheckNotRun {
-	on, _ := c.host.targets(c.key, &connection)
-	var own, others []checks.Target
-	for _, target := range on {
-		if owner := checkOwner(target.Check.ID); owner == c.key.pluginID || owner == userChecks {
-			own = append(own, target)
-		} else {
-			others = append(others, target)
-		}
-	}
+// restrict holds what a connection reads to what the checks of its own plugin read: another plugin's check opens no
+// source, and asks for no schema and no body. A type that only other plugins' checks target says why none looks at it,
+// unless the checks of its own are turned off for it, which is what is said of it then.
+func (c *checkConnection) restrict(connection checks.Connection, want map[string]checkWant) {
+	own, off := c.host.targets(c.key, &connection)
+	others := c.host.lentTargets(c.key, &connection)
 	if len(others) == 0 {
-		return nil
+		return
 	}
-	var missed []CheckNotRun
 	for typ, w := range want {
-		borrowed, unlent := c.borrowedBy(connection, others, typ)
+		lent, unlent := c.borrowedBy(others, typ)
 		// What nothing of another plugin wants stands as it did.
-		if borrowed == nil && !unlent {
+		if !lent && !unlent {
 			continue
 		}
 		owned, body := checkTargetsMatch(own, typ)
-		for i := range borrowed {
-			if !owned || borrowed[i].Body && !body {
-				id := borrowed[i].Check.ID
-				missed = append(missed, CheckNotRun{Check: id, Plugin: checkOwner(id), Type: typ, Reason: checkNotFollowed})
-			}
-		}
 		switch {
 		case owned && w.spec.sensitive() && !slices.ContainsFunc(own, func(target checks.Target) bool { return target.Type == typ }):
 			// A sensitive type is read for a check that names it, and another plugin's names it for nothing.
@@ -358,36 +417,35 @@ func (c *checkConnection) restrict(connection checks.Connection, want map[string
 		case w.spec.target.Type == "":
 			// A type that another plugin names and the connection does not have is absent, which is said apart.
 			continue
-		case borrowed != nil:
-			w.reason = CheckCoverageNotFollowed
-		case c.askedBy(others, typ):
-			w.reason = CheckCoverageNotLent
-		default:
-			// Nobody asked for it: the type stands as with no check of another plugin.
+		case slices.ContainsFunc(off, func(target checks.Target) bool { return checkPatternMatches(target.Type, typ) }),
+			!lent && !c.askedBy(others, typ):
+			// Its own checks are turned off, or nobody asked for it: it stands as with no check of another plugin.
 			delete(want, typ)
 			continue
+		case lent:
+			w.reason = CheckCoverageNotFollowed
+		default:
+			w.reason = CheckCoverageNotLent
 		}
 		w.body = body
 		want[typ] = w
 	}
-	return missed
 }
 
-// borrowedBy lists the checks of other plugins that read a type, which is lent to theirs, and says whether one targets it
+// borrowedBy says whether a check of another plugin targets a type that is lent to its plugin, and whether one targets it
 // that it is not lent to.
-func (c *checkConnection) borrowedBy(connection checks.Connection, others []checks.Target, typ string) ([]checks.Target, bool) {
-	var borrowed []checks.Target
-	unlent := false
+func (c *checkConnection) borrowedBy(others []checks.Target, typ string) (bool, bool) {
+	lent, unlent := false, false
 	for i := range others {
 		switch {
 		case !checkPatternMatches(others[i].Type, typ):
-		case c.host.feed.held(connection, checkLoanKey{plugin: checkOwner(others[i].Check.ID), typ: typ}) != nil:
-			borrowed = append(borrowed, others[i])
+		case c.lent[checkLoanKey{plugin: checkOwner(others[i].Check.ID), typ: typ}] != nil:
+			lent = true
 		default:
 			unlent = true
 		}
 	}
-	return borrowed, unlent
+	return lent, unlent
 }
 
 // Lenders lists the plugins, other than the connection's own, whose checks run on a connected connection where its types
@@ -415,11 +473,11 @@ func (h *CheckHost) LendingChanged() {
 	}
 }
 
-// notRunLocked lists the checks of other plugins that are on and judge no object of a type, ordered by type and check.
+// notRunLocked lists the checks of other plugins that are on and do not run on a type, ordered by type and check.
 // h.mu is held.
 func (c *checkConnection) notRunLocked(on []checks.Target) []CheckNotRun {
 	var out []CheckNotRun
-	for _, one := range c.unfollowed {
+	for _, one := range c.unrun {
 		if slices.ContainsFunc(on, func(target checks.Target) bool { return target.Check.ID == one.Check }) {
 			out = append(out, one)
 		}
@@ -431,9 +489,7 @@ func (c *checkConnection) notRunLocked(on []checks.Target) []CheckNotRun {
 			}
 		}
 	}
-	slices.SortFunc(out, func(a, b CheckNotRun) int {
-		return cmp.Or(strings.Compare(a.Type, b.Type), strings.Compare(a.Check, b.Check))
-	})
+	slices.SortFunc(out, compareNotRun)
 	return out
 }
 
@@ -460,19 +516,19 @@ func (c *checkConnection) askedBy(others []checks.Target, typ string) bool {
 	})
 }
 
-// runsLocked is which checks run on which type of the connection: those of its own plugin and the person's, and another
-// plugin's where the type is lent to it and it is not left out. h.mu is held.
+// runsLocked is which checks count for which type of the connection: those of its own plugin and the person's, and
+// those of another plugin that the loan of the type names. h.mu is held.
 func (c *checkConnection) runsLocked(observed *checks.Connection) func(check, typ string) bool {
-	left := make(map[[2]string]bool, len(c.unfollowed))
-	for _, one := range c.unfollowed {
-		left[[2]string{one.Check, one.Type}] = true
-	}
 	own, feed := c.key.pluginID, c.host.feed
 	return func(check, typ string) bool {
 		plugin := checkOwner(check)
 		if plugin == own || plugin == userChecks {
 			return true
 		}
-		return observed != nil && !left[[2]string{check, typ}] && feed.held(*observed, checkLoanKey{plugin: plugin, typ: typ}) != nil
+		if observed == nil {
+			return false
+		}
+		loan := feed.held(*observed, checkLoanKey{plugin: plugin, typ: typ})
+		return loan != nil && loan.Runs(check)
 	}
 }

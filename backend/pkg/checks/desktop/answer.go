@@ -212,7 +212,7 @@ type CoverageAnswer struct {
 	Quarantines []Quarantine     `json:"quarantines"`
 	// Sources are the sources of signals that keep something from the checks.
 	Sources []SourceCoverage `json:"sources"`
-	// NotRun are the checks of other plugins that judge no object of a type, since it is not lent to them.
+	// NotRun are the checks of other plugins that do not run on a type. Only the Checks page lists them.
 	NotRun []NotRun `json:"notRun"`
 }
 
@@ -221,6 +221,7 @@ type NotRun struct {
 	Type   string `json:"type"`
 	Check  string `json:"check"`
 	Plugin string `json:"plugin"`
-	// Reason is why the type is not lent, in the words of the lending: not-lent, not-asked, not-running or not-read.
+	// Reason is why it does not: not-lent, not-asked, not-running or not-read, in the words of the lending, or
+	// not-followed, reads-signals or reads-facts.
 	Reason string `json:"reason"`
 }

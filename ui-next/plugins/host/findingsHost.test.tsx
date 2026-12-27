@@ -162,6 +162,10 @@ describe('what a page reads of the findings of its own objects', () => {
     ['no check of the plugin targets the type', 'no-check', (held) => {
       held.runsChecks([{ id: 'fixture/check', type: 'group::v1::Gadget' }]);
     }],
+    ['only a check of another plugin targets the type', 'no-check', (held) => {
+      held.runsChecks([{ id: 'fixture/check', type: 'group::v1::Gadget' }]);
+      held.covers({ types: [{ type: TYPE, reason: 'not-followed' }] });
+    }],
     ['the only check of the type is another provider\'s', 'no-check', (held) => {
       held.runsChecks([{ id: 'fixture/check', refusals: ['provider'] }]);
     }],

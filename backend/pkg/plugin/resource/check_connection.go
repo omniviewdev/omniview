@@ -1,7 +1,6 @@
 package resource
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"reflect"
@@ -69,8 +68,10 @@ type checkConnection struct {
 	lenders []string
 	refused map[checkLoanKey]access.LendingReason
 
-	// unfollowed are the lent checks that nothing reads for.
-	unfollowed          []CheckNotRun
+	// lent are the loans of the types that are lent to the plugins that have checks for them, and unrun the lent checks
+	// that do not run on such a type.
+	lent                map[checkLoanKey]*checks.Loan
+	unrun               []CheckNotRun
 	lentBy              *resourcev2.Catalog
 	lendingSeq, lentSeq uint64
 }
@@ -417,7 +418,7 @@ func (c *checkConnection) withdraw() {
 	h.mu.Lock()
 	observed := c.observed
 	c.observed, c.pending, c.state.applied = nil, nil, false
-	c.lenders, c.refused, c.lentBy, c.unfollowed = nil, nil, nil, nil
+	c.lenders, c.refused, c.lent, c.lentBy, c.unrun = nil, nil, nil, nil, nil
 	for _, entry := range c.table {
 		entry.end(entry.reason)
 	}
@@ -460,7 +461,7 @@ func (c *checkConnection) apply(asked context.Context, catalog *resourcev2.Catal
 	c.lend(asked, connection, catalog)
 	patterns := h.feed.patterns(connection)
 	want := checkTable(*catalog, patterns, h.feed.bodyPatterns(connection))
-	unfollowed := c.restrict(connection, want)
+	c.restrict(connection, want)
 
 	h.mu.Lock()
 	if !c.stands(asked) {
@@ -469,16 +470,7 @@ func (c *checkConnection) apply(asked context.Context, catalog *resourcev2.Catal
 		return
 	}
 	change := c.retableLocked(connection, catalog, want, checkDecisionOf(catalog, patterns, c.settings))
-	// The order of a map is none: what is compared is sorted.
-	slices.SortFunc(unfollowed, func(a, b CheckNotRun) int {
-		return cmp.Or(strings.Compare(a.Type, b.Type), strings.Compare(a.Check, b.Check))
-	})
-	announce := !slices.Equal(c.unfollowed, unfollowed)
-	c.unfollowed = unfollowed
 	h.mu.Unlock()
-	if announce {
-		h.announceCoverage(c.key)
-	}
 	c.carryOut(connection, change)
 }
 

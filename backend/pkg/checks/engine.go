@@ -916,11 +916,9 @@ func (e *Engine) dropEnv(key string) {
 // typeProgram is what a check has for one type: its program, or why the facts of the type refuse it.
 type typeProgram struct {
 	program *eval.Program
-	// loan is how the run reads the type where it is lent to its plugin, and nil where it reads it as it is. lent says
-	// that the run judges what the loan shapes. unread says the run may not read the type: it judges none of it and
-	// nothing is said of it here.
+	// loan is how the run reads the type where it is lent to its plugin, and nil where it reads it as it is. unread says
+	// the run does not run on the type: it judges none of it and nothing is said of it here.
 	loan   *Loan
-	lent   bool
 	unread bool
 	// refused says which facts the check reads that the type does not declare.
 	refused []check.Issue
@@ -931,17 +929,15 @@ type typeProgram struct {
 func (e *Engine) programs(c *connState, ts *typeState, runs []*checkRun, dst []typeProgram) []typeProgram {
 	for _, run := range runs {
 		var p typeProgram
-		if c.lender != nil {
-			loan, reads := c.lender.Loan(c.conn, run.fc.Plugin, ts.typ)
-			// A run that may not read the type any more judges nothing: what takes the loan back tells the engine next.
-			if !reads {
-				dst = append(dst, typeProgram{program: nil, loan: nil, lent: false, unread: true, refused: nil})
-				continue
-			}
-			if loan != nil {
-				dst = append(dst, e.lentProgram(ts, run, loan))
-				continue
-			}
+		loan, runs := c.loanOf(run, ts.typ)
+		// A run that does not run on the type any more judges nothing: what takes the loan back tells the engine next.
+		if !runs {
+			dst = append(dst, typeProgram{program: nil, loan: nil, unread: true, refused: nil})
+			continue
+		}
+		if loan != nil {
+			dst = append(dst, e.lentProgram(ts, run, loan))
+			continue
 		}
 		if !run.c.NeedsBody() || ts.envErr == nil {
 			p.program, _ = run.c.Program(ts.env)
@@ -1428,7 +1424,8 @@ func (e *Engine) scan(c *connState, ts *typeState, runs []*checkRun, join map[*c
 	ts.mu.Unlock()
 	p.standing(func() {
 		for _, run := range runs {
-			if !run.retired.Load() && !join[run] {
+			// Which checks run on the type may have changed since they were taken.
+			if !run.retired.Load() && !join[run] && c.judges(run, ts.typ) {
 				e.store.BeginPass(c.conn.ID, ts.typ, run.fc.ID)
 			}
 		}
