@@ -739,6 +739,21 @@ func TestAnAlertIsTheHostsOnlyWhereTheHostToldIt(t *testing.T) {
 	})
 }
 
+// The row of an alert of a connection that the host lists no such thing as goes to the plugin, and still says whose it is.
+func TestAnAlertOfAConnectionThatIsNotListedKeepsWhichItIsOf(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := list(t)
+		said := alert("1", "firing", "Disk")
+		said.Source.ConnectionID = "c-removed"
+		alerts(t, r, func() []sdkactivity.Record { return []sdkactivity.Record{said} })
+
+		records := r.Snapshot().Records
+		require.Len(t, records, 1)
+		assert.Equal(t, problems.SubjectPlugin, records[0].Subject.Kind)
+		assert.Equal(t, "c-removed", records[0].Unlisted)
+	})
+}
+
 // A plugin that is not loaded has no name, so its row says its id: the host says Changed once the plugin has one.
 func TestAlertsAreWordedAgainWithAPluginNameThatCameLater(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

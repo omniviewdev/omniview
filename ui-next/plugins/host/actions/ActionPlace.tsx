@@ -1,18 +1,20 @@
 import { Chip, Sheet, Stack, tip, type SheetProps } from '@omniviewdev/kit';
-import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useId, useSyncExternalStore } from 'react';
+import { QueryClientContext } from '@tanstack/react-query';
+import { useCallback, useContext, useId, useSyncExternalStore } from 'react';
 import { catalogQueryKey } from '../../../../packages/omniviewdev-runtime/src/hooks/resource/useResourceCatalog';
-import type { Catalog } from '../../../../packages/omniviewdev-runtime/src/resource/v2/domain';
+import type { Catalog, ResourceAddress } from '../../../../packages/omniviewdev-runtime/src/resource/v2/domain';
 import { connectionNameOf, type ConnectionNames } from '../connectionName';
 import { drawnText } from '../../../consent/words';
+import { actionTitle, counted } from './title';
 import type { ActionItemV1 } from './types';
 import styles from './ActionPlace.module.css';
 
 /** The types of the catalogs the window already holds of a route. Nothing is read for them: a dialog opens over a page that has read them, or says no type. */
 function useHeldTypes(plugin: string, route: ActionItemV1['ref']['target']['route']): Catalog['types'] {
-  const client = useQueryClient();
+  // A form is also drawn where nothing was read, with no store of reads: there are no types then.
+  const client = useContext(QueryClientContext);
   // The key ends in the connection's generation: every generation the window holds is looked at.
-  const held = client.getQueriesData<Catalog>({ queryKey: catalogQueryKey(plugin, route, undefined).slice(0, -1) });
+  const held = client?.getQueriesData<Catalog>({ queryKey: catalogQueryKey(plugin, route, undefined).slice(0, -1) }) ?? [];
   return held.flatMap(([, catalog]) => catalog?.types ?? []);
 }
 
@@ -25,6 +27,17 @@ export function useHeldType(plugin: string, route: ActionItemV1['ref']['target']
 /** The names of the types of the held catalogs, by their tokens. */
 export function useHeldKinds(plugin: string, route: ActionItemV1['ref']['target']['route']): ReadonlyMap<string, string> {
   return new Map(useHeldTypes(plugin, route).map(({ type, displayName }) => [type, displayName]));
+}
+
+/** `actionTitle` of a dialog, which names several chosen objects of one kind by that kind where the window holds its name. */
+export function useActionTitle(items: readonly ActionItemV1[], targets: number, subject?: string): string {
+  const [first] = items;
+  const { descriptor, ref: { target } } = first;
+  const kinds = useHeldKinds(descriptor.connectionOwner ?? target.pluginID, target.route);
+  const type = target.reference?.address.type;
+  const one = descriptor.accepts !== undefined && items.every(({ ref }) => ref.target.reference?.address.type === type);
+  const kind = one && type !== undefined ? kinds.get(type) : undefined;
+  return actionTitle(first, targets, subject, kind === '' ? undefined : kind);
 }
 
 /** The most values of a scope that the tip and the name of its count list before they count the rest. */
@@ -42,18 +55,33 @@ function scopesOf(items: readonly ActionItemV1[]): ReadonlyArray<readonly [strin
   return [...parts].map(([dimension, values]) => [dimension, [...values]]);
 }
 
-/** "5 zones"; a part whose name is not one plain word is said as it is named. */
-function counted(dimension: string, count: number): string {
-  if (!/^[a-z]+$/i.test(dimension)) {
-    return `${drawnText(dimension)}: ${String(count)}`;
-  }
-
-  const plural = /(?:s|x|ch|sh)$/.test(dimension) ? `${dimension}es` : /[^aeiou]y$/.test(dimension) ? `${dimension.slice(0, -1)}ies` : `${dimension}s`;
-  return `${String(count)} ${plural}`;
-}
-
 /** A name that is cut in its middle where the line is too short, so that the end that tells it from its siblings is kept. */
 const chip = (key: string, text: string, said: string = text) => <Chip key={key} size="small" tone="neutral" cut="middle" tip={said}>{text}</Chip>;
+
+/** What a person chose: one object by its kind and name, several as their number with the list of them. */
+function Chosen({ chosen, kinds }: { readonly chosen: readonly ResourceAddress[]; readonly kinds: ReadonlyMap<string, string> }) {
+  const [first, second] = chosen;
+  const mixed = chosen.some(({ type }) => type !== first.type);
+  const named = ({ type, id, scope }: ResourceAddress, kind: boolean) => {
+    // One name in two places is told apart by where.
+    const where = chosen.filter((other) => other.id === id && other.type === type).length > 1 ? scope.map(({ value }) => drawnText(value)).join(', ') : '';
+    return `${kind && kinds.get(type) ? `${drawnText(kinds.get(type)!)} ` : ''}${drawnText(id)}${where === '' ? '' : ` (${where})`}`;
+  };
+
+  if (second === undefined) {
+    return chip('chosen', named(first, true));
+  }
+
+  // All of them: an action takes at most 64.
+  const listed = chosen.map((one) => named(one, mixed));
+  const kind = mixed ? '' : kinds.get(first.type) ?? '';
+  const count = counted(kind === '' ? 'object' : kind, chosen.length);
+  return (
+    <button type="button" tabIndex={0} className={styles.count} aria-label={`${count}: ${listed.join(', ')}`} {...tip(listed.join('\n'))}>
+      <Chip size="small" tone="neutral">{count}</Chip>
+    </button>
+  );
+}
 
 /**
  * Where an action runs, as chips: first the connection, which is said by its name and never by its key (`../connectionName.ts`), then the type of its target and the parts of its scope. All are shown. The items are one action's
@@ -67,10 +95,15 @@ export function ActionPlace({ id, items, names }: { readonly id?: string | undef
   const subscribe = useCallback((changed: () => void) => names.onListed(changed), [names]);
   const name = useSyncExternalStore(subscribe, () => (connection === '' ? undefined : connectionNameOf(undefined, names, owner, connection)));
   const type = useHeldType(owner, target.route, reference?.address.type)?.displayName;
+  const kinds = useHeldKinds(owner, target.route);
+  // A run on chosen objects says which they are, in every one of its dialogs: the connection alone would not.
+  const chosen = descriptor.accepts === undefined ? [] : items.flatMap((one) => one.ref.target.reference?.address ?? []);
   return (
     <div id={id} className={styles.place} data-ov-action-place="">
       {connection === '' ? null : chip('connection', name === undefined ? 'Connection not known' : drawnText(name))}
-      {type === undefined || type === '' ? null : chip('type', drawnText(type))}
+      {chosen.length === 0
+        ? type === undefined || type === '' ? null : chip('type', drawnText(type))
+        : <Chosen chosen={chosen} kinds={kinds} />}
       {scopesOf(items).map(([dimension, values]) => {
         const [first, second] = values;
         if (second === undefined) {

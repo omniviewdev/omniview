@@ -2,7 +2,7 @@ import { Icon, Status, tip } from '@omniviewdev/kit';
 import { createContext, useContext } from 'react';
 import styles from './Problems.module.css';
 import type { Condition } from './types';
-import { causeLabel, inTheList, RESOLVED_LABEL, ROLE_OF, underIt } from './words';
+import { causeLabel, inTheList, RESOLVED_LABEL, ROLE_OF, snoozedWords, underIt } from './words';
 
 /** What a press on the button of a line does. */
 export const LineContext = createContext<((key: string) => void) | null>(null);
@@ -34,7 +34,7 @@ export function ConditionCell({ condition }: { readonly condition: Condition }) 
     );
   }
 
-  const state = resolved ?? condition.state;
+  const state = resolved ?? (condition.state === 'snoozed' ? snoozedWords(condition.snoozedUntil) : condition.state);
   const said = state === undefined ? condition.title : `${condition.title} (${state})`;
   const status = (
     <Status role={ROLE_OF[condition.severity]} data-problem-member={condition.member === true ? (condition.deep === true ? 'deep' : '') : undefined} {...tip(said)}>
@@ -42,11 +42,13 @@ export function ConditionCell({ condition }: { readonly condition: Condition }) 
     </Status>
   );
   // What stands beside the word is never cut: the word gives way to it.
+  // Where nothing is listed under it, of a muted cause or a resolved one, the count is quiet.
+  const quiet = condition.under === undefined ? null : <span className={styles.under} {...tip(underIt(condition.under))}>{`${String(condition.under)} under it`}</span>;
   const count = condition.group?.under === true && resolved === undefined ? (
     <span className={styles.count} data-severity={condition.group.worst ?? condition.severity} {...tip(underIt(condition.group.count))}>{`${String(condition.group.count)} under it`}</span>
-  ) : condition.inList !== undefined && resolved === undefined ? (
+  ) : quiet ?? (condition.inList !== undefined && resolved === undefined ? (
     <span className={styles.cause} {...tip(inTheList(condition.inList))}>{`${String(condition.inList)} in the list`}</span>
-  ) : null;
+  ) : null);
   const cause = condition.cause !== undefined && condition.member !== true && resolved === undefined ? (
     <span className={styles.cause} {...tip(causeLabel(condition.cause))}>{`\u21b3 ${condition.cause.name}`}</span>
   ) : null;
@@ -56,6 +58,7 @@ export function ConditionCell({ condition }: { readonly condition: Condition }) 
         // When it resolved is never cut: how often gives way first, then the word.
         <span className={styles.gone}>
           <span className={styles.word}>{status}</span>
+          {quiet}
           <span className={styles.description}>{RESOLVED_LABEL}</span>
           <span className={styles.when}>{resolved}</span>
           {more === undefined ? null : <span className={styles.more}>{more}</span>}

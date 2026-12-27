@@ -54,3 +54,9 @@ describe('the trees of a sidebar as a person arranged them', () => {
     expect(arrangeViews(views, [], 16, undefined).list).toMatchObject({ onChange: undefined, onMove: undefined });
   });
 });
+
+it('puts one that is to stand last at the very end of the person’s order, and leaves one the person placed where it is', () => {
+  const views = [{ id: 'main', title: 'Main' }, { id: 'releases', title: 'Releases' }, { id: 'late', title: 'Late' }];
+  expect(arrangeViews(views, [{ id: 'releases' }, { id: 'main' }], 16, undefined, new Set(['late'])).shown).toEqual(['releases', 'main', 'late']);
+  expect(arrangeViews(views, [{ id: 'late' }, { id: 'releases' }, { id: 'main' }], 16, undefined, new Set(['late'])).shown).toEqual(['late', 'releases', 'main']);
+});

@@ -555,7 +555,7 @@ export function backendActionActs(authority: ExtensionAuthority, { store, runner
 
         handedOff = true;
         await runner.runAction(item, {
-          current: allowed, signal: demand.signal, release, ...filling, planned: planned && [planned],
+          current: allowed, signal: demand.signal, release, ...filling, planned: planned && [planned], onPage: planned && current,
           ...(origin === undefined ? {} : { authorize: origin.verify }),
         });
       } finally {

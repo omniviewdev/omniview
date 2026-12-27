@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 64,
+  "revision": 65,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:a78c284492cb1947f31f0ce539367ed23b3c3a577de81ff03f3062b5cc4f8ea8",
+  "digest": "sha256:73f10b441735a31b6f6ed2c9a65abd7e9b199811c5bde2ac96173d6ae60439bd",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -2952,6 +2952,10 @@
     {
       "key": "member:DataState.freshness",
       "since": 0
+    },
+    {
+      "key": "member:DataState.heldCoverage",
+      "since": 65
     },
     {
       "key": "member:DataState.phase",

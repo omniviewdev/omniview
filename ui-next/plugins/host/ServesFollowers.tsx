@@ -7,7 +7,7 @@ import { askShown, releaseShown } from '../../../packages/omniviewdev-runtime/sr
 import type { ExtensionAuthority } from './extensionAuthority';
 import { servedOf } from './servedCatalog';
 import { setDisagreements, type DeclaringType } from './setDisagreements';
-import { answered, factsAsked, failuresOf, isServed, readingHeld, servedNeeds, setFailed, setReading, setServed, setTold } from './servedNeeds';
+import { answered, factsAsked, failuresOf, isServed, readingHeld, servedNeeds, setFailed, setReading, setReadingAgain, setServed, setTold } from './servedNeeds';
 
 // What `serves` and `label` conditions ask about, and what the host reads of the resources its own points are at. The catalogs that `serves` conditions ask about: one reader for each connection that a placement needs, over the query that every screen of the window shares, so that it is read once, again when the host tells another revision
 // (`presentationSignal.ts`), and never for a connection that is not open. What a connection says goes to the authority; a connection that ends, and a placement that no longer asks, takes it back.
@@ -116,15 +116,17 @@ function FollowResource({ authority, resource, lines, wanted, facts, retries }: 
       }
     };
 
-    const ask = (again = false) => {
+    const ask = async (again = false): Promise<void> => {
       const turn = ++asks;
       asked = turn;
       const tests = needs.map(need => {
         const [, , , label, equals] = JSON.parse(need) as LabelLine;
         return equals === null ? { label } : { label, equals };
       });
-      askShown(plugin, connection, key, turn, tests, names.slice(0, 64)).then(({ labels: answers, resource: reading }) => {
+      return askShown(plugin, connection, key, turn, tests, names.slice(0, 64)).then(({ labels: answers, resource: reading }) => {
         if (live && turn === asked) {
+          // The read a person asked for is over with the answer of the newest ask, its own or one that overtook it.
+          setReadingAgain(authority, resource, false);
           const before = readingHeld(authority, resource);
           const another = !!before && !!reading && before.reference.incarnation !== reading.reference.incarnation;
           needs.forEach((need, at) => {
@@ -145,7 +147,7 @@ function FollowResource({ authority, resource, lines, wanted, facts, retries }: 
         } else if (!live) {
           releaseShown(plugin, connection, key, turn).catch(() => undefined);
         }
-      }, (error: unknown) => {
+      }, async (error: unknown) => {
         console.error('Failed to ask the labels of a resource', error);
         if (!live || turn !== asked) {
           return;
@@ -161,15 +163,18 @@ function FollowResource({ authority, resource, lines, wanted, facts, retries }: 
           } else if (wanted && !answered(authority, resource)) {
             setFailed(authority, resource);
           }
+
+          setReadingAgain(authority, resource, false);
         } else {
-          ask(true);
+          await ask(true);
         }
       });
     };
 
     again.current = () => {
       if (failuresOf(authority, resource) > 0) {
-        ask();
+        setReadingAgain(authority, resource, true);
+        void ask();
       }
     };
 
@@ -177,13 +182,14 @@ function FollowResource({ authority, resource, lines, wanted, facts, retries }: 
     const stop = Events.On('resource/shown/changed', event => {
       const change = event.data;
       if (!change.pluginId || (change.pluginId === plugin && change.connectionId === connection && change.key === key)) {
-        ask();
+        void ask();
       }
     });
-    ask();
+    void ask();
     return () => {
       live = false;
       again.current = undefined;
+      setReadingAgain(authority, resource, false);
       stop();
       releaseShown(plugin, connection, key, asked).catch(() => undefined);
     };

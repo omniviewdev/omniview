@@ -50,6 +50,13 @@
   }
 
   /* The line of a section the limits cut: its rows that are not drawn, said once and in the same words for every plugin. */
+  /* What stands in the place of the tags of a section: as high as one line of them, so that the tags that come move nothing. */
+  .tagLine {
+    display: flex;
+    align-items: center;
+    min-block-size: calc(var(--ov-lh-16) + 2 * var(--ov-spacing-2) + 2px);
+  }
+
   .more {
     padding: var(--ov-spacing-8) var(--ov-spacing-12);
   }
@@ -90,5 +97,23 @@
     block-size: 0;
     overflow: clip;
     visibility: hidden;
+  }
+
+  /* Rows that stand are one line each. In a narrow card the label goes above its value, so that the value has the card's width: a value
+     with less room than the end it keeps shows a piece of that end, which reads as another value. */
+  .standing {
+    container-type: inline-size;
+  }
+
+  @container (width < 280px) {
+    .standing [data-ov-part='row'] {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .standing [data-ov-part='label'] {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
   }
 }

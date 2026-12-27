@@ -363,8 +363,11 @@ func TestTheChosenObjectIsTheHostsOwnReadAndNoOther(t *testing.T) {
 	r := newPlannedRig(t, sdkaction.SelectOne, "a")
 	r.store.change("a", func(o *heldObject) { o.incarnation = "uid-later" })
 	// The person chose several: the sentence says which.
-	require.ErrorContains(t, (<-r.choose(t, "a")).err, "Node a is gone, or another one is in its place. Choose it again.")
-	r.refusedPlan(t, r.choose(t, "a"), "CONFLICT")
+	// It is no conflict, after which the form stays to be sent again: sending it again could only fail.
+	said := apperror.ForResource((<-r.choose(t, "a")).err, "")
+	require.Equal(t, "Nothing was written", said.Title)
+	require.Equal(t, "Node a is gone, or another one is in its place. Choose it again.", said.Detail)
+	r.refusedPlan(t, r.choose(t, "a"), "NOT_FOUND")
 	require.Zero(t, r.planner.calls(), "the plugin was told of an object that is gone")
 
 	r = newPlannedRig(t, sdkaction.SelectOne, "a")
