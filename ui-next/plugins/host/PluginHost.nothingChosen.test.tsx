@@ -33,7 +33,7 @@ async function reopen(records: readonly StateRecord[], page: string, params: Rea
   };
   const saved = JSON.stringify({
     version: SESSION_VERSION,
-    tabs: { version: 1, active: 't', tabs: [{ id: 't', route: { plugin: 'acme', contribution: page, params }, key: `acme:${page}:t`, pinned: false, preview: false }] },
+    tabs: { version: 2, active: 't', tabs: [{ id: 't', route: { plugin: 'acme', contribution: page, params }, key: `acme:${page}:t`, pinned: false, preview: false }] },
     rail: null,
     panel: { version: 1 },
   });

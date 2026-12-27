@@ -7,7 +7,7 @@ import type { OpenSubject, Subject } from '../../../shell/panel/subject';
 import type { ModifierEvent } from '../../../shell/core/tabs';
 import { subjectOf } from '../problems/condition';
 import type { HostProblems } from '../problems/store';
-import { underIt } from '../../../shell/panel/problems/words';
+import { snoozedWords, underIt } from '../../../shell/panel/problems/words';
 import styles from './FindingDetail.module.css';
 import { useHeldDraft } from '../../../shell/useHeldDraft';
 import { FixSection, latestRun } from './FixSection';
@@ -55,7 +55,9 @@ function Banners({ snapshot, fromRow, retry }: { readonly snapshot: FindingSnaps
     }
 
     if (problem?.state === 'snoozed') {
-      notice('snoozed', 'info', 'Snoozed: hidden from the list.');
+      // Of a muted cause, one sentence says how long and how many with it.
+      const under = problem.under ?? 0;
+      notice('snoozed', 'info', `${snoozedWords(problem.snoozedUntil)}${under > 0 ? `, with ${String(under)} under it` : ''}.`);
     }
   }
 
@@ -66,7 +68,8 @@ function Banners({ snapshot, fromRow, retry }: { readonly snapshot: FindingSnaps
 function Cause({ snapshot, openCause, showUnder }: { readonly snapshot: FindingSnapshot; readonly openCause: (id: string, event: ModifierEvent) => void; readonly showUnder: ((group: string) => void) | undefined }) {
   const { problem } = snapshot;
   const cause = problem?.cause ?? undefined;
-  const under = problem?.under ?? 0;
+  // What is hidden with a muted cause is said by the line about its snooze.
+  const under = problem?.state === 'snoozed' ? 0 : problem?.under ?? 0;
   if (cause === undefined && under === 0) {
     return null;
   }

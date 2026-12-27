@@ -115,3 +115,12 @@ func TestReadMetadataReportingDropsInvalidTelemetry(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, manifest.Meta, plain)
 }
+
+// The SDK holds some declarations to the release that a manifest names, and a grant checks the manifest again: the
+// manifest that is kept names it too.
+func TestDecodeManifestKeepsTheMinimumVersion(t *testing.T) {
+	manifest, err := DecodeManifest([]byte(uiManifest + "min_ide_version: 0.37.0\n"))
+	require.NoError(t, err)
+	assert.Equal(t, "0.37.0", manifest.Meta.MinIDEVersion)
+	assert.Equal(t, "0.37.0", manifest.MinIDEVersion)
+}

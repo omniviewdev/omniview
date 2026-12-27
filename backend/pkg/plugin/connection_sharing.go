@@ -324,6 +324,9 @@ func LendingOf(manager Manager, consumer, owner string) resource.PluginLending {
 	lending.Requirement, _ = requirementOf(borrowing, owner)
 	// A grant that cannot be made is the empty one, which allows nothing: the window is told that the type is not shared.
 	lending.Offered, lending.Grant = pair.offered, pair.grant
+	if exports := pair.of.exports; exports != nil && exports.Connections != nil {
+		lending.Actions = exports.Connections.Actions
+	}
 	return lending
 }
 

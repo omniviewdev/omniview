@@ -22,7 +22,10 @@ import (
 // The checks of a plugin on another's connection. The rig's plugin is p1, the owner, and acme brings the checks.
 
 // lends makes p1 lend acme the types that acme's manifest asks: none, with no types, where acme asks nothing.
-type lends struct{ asked atomic.Pointer[[]string] }
+type lends struct{ asked, written atomic.Pointer[[]string] }
+
+// writes makes p1 lend acme the write of the types too, of those that it lends to be read.
+func (l *lends) writes(types ...string) { l.written.Store(&types) }
 
 func (l *lends) set(types ...string) { l.asked.Store(&types) }
 
@@ -35,11 +38,19 @@ func (l *lends) of(contributor, owner string) PluginLending {
 	requirement := config.ConnectionRequirement{Plugin: owner, Operations: []string{"catalog", "enumerate"}, ResourceTypes: *types, Optional: true}
 	consumer := config.PluginMeta{ID: contributor, Requires: &config.RequiresSpec{Connections: []config.ConnectionRequirement{requirement}}}
 	lender := config.PluginMeta{ID: owner, Exports: &config.ExportsSpec{Connections: &config.ConnectionExport{Operations: []string{"catalog", "enumerate"}, ResourceTypes: []string{"*"}}}}
+	if written := l.written.Load(); written != nil && len(*written) != 0 {
+		write := config.RequirementGrant{Operations: []string{"catalog", "enumerate", "update"}, ResourceTypes: *written}
+		requirement.Operations, requirement.ResourceTypes = nil, nil
+		requirement.Grants = []config.RequirementGrant{{Operations: []string{"catalog", "enumerate"}, ResourceTypes: *types}, write}
+		consumer.Requires.Connections[0] = requirement
+		lender.Exports.Connections.Grants = []config.RequirementGrant{write}
+		lender.Exports.Connections.Actions = []string{"restart"}
+	}
 	grant, err := config.GrantConnections(consumer, lender, config.LendEveryType())
 	if err != nil {
 		panic(err)
 	}
-	return PluginLending{Running: true, Requirement: requirement, Offered: grant, Grant: grant}
+	return PluginLending{Running: true, Requirement: requirement, Offered: grant, Grant: grant, Actions: lender.Exports.Connections.Actions}
 }
 
 func newLendingRig(t *testing.T, asked ...string) (*checkRig, *lends) {
@@ -155,6 +166,23 @@ func TestACheckOfAPluginThatAsksNothingIsNoConcernOfTheConnection(t *testing.T) 
 		require.Empty(t, rig.provider.opens)
 		require.Empty(t, rig.lentCoverage().NotRun)
 		require.Empty(t, rig.lentCoverage().Reads)
+	})
+}
+
+// The owner's check has the type read, and a check of a plugin that asks nothing judges none of what is read.
+func TestACheckOfAPluginThatAsksNothingJudgesNothingOfWhatTheOwnerReads(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig, _ := newLendingRig(t)
+		loadAcme(t, rig, acmeCheck("web", "pods", webLabel, nil))
+		ownsPods(t, rig, nil)
+
+		rig.start(t, "p1", checkRigConnection)
+		rig.list(t, "pods", resourcev2.EnumerationExhausted)
+
+		require.Zero(t, rig.findings().Len())
+		for _, row := range rig.lentCoverage().Engine.Rows {
+			require.NotEqual(t, "acme/web", row.Check)
+		}
 	})
 }
 

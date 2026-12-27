@@ -75,6 +75,12 @@ const react = (file: string) => (): SurfaceItems => {
   return moduleItems(require(path.join(path.dirname(manifest), 'cjs', `${file}.production.js`)) as object);
 };
 
+/** The words of a data-file format, which a Go test writes from the reader of the format: its items, and those that every file has to write. */
+const words = (file: string) => (from: Repository): SurfaceItems => {
+  const { items, required } = JSON.parse(source(from, file)) as { items: readonly string[]; required: readonly string[] };
+  return { keys: new Set(items), required: new Set(required) };
+};
+
 /** The role modules of a contributor that may import a name: in every build, in a development build only, or never. */
 type RoleImport = boolean | 'development';
 interface SharedModule {
@@ -169,6 +175,10 @@ export const surfaces: readonly Surface[] = [
   {
     id: 'host/extension-manifest@2', native: 'extensions.v2.json', kind: ['schema'], direction: 'produced',
     items: leftOut((from) => schemaItems(source(from, 'packages/omniviewdev-runtime/src/ui/extensions/extensions.v2.schema.json'))),
+  },
+  {
+    id: 'host/view-document@1', native: 'omniview.view/v1', kind: ['schema'], direction: 'produced',
+    items: words('backend/pkg/views/document.json'),
   },
   {
     id: 'host/css-tokens@1', native: '--ov-* custom properties', kind: ['css'], direction: 'provided',

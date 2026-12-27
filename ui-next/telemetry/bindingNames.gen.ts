@@ -7,6 +7,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   30155788: '_resource_servicewrapper.GetSourceStates',
   35689240: '_desktop_service.DeleteDatasource',
   93318075: '_exec_servicewrapper.AttachSession',
+  94684574: '_views_service.List',
   96249529: '_plugin_registryservice.CancelSharedSignIn',
   100455747: '_desktop_service.Search',
   102403700: '_resource_graphqueryservice.History',

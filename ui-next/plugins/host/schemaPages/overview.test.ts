@@ -2,6 +2,9 @@ import type { DetailListSection } from '@omniviewdev/runtime/ui/pages/v1';
 import type { TypePresentation, Value } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it } from 'vitest';
 
+import { HIDDEN_CELL } from '../../../page/sectionClip';
+import { COVERED } from './conceal';
+import { identity } from './overview';
 import { derivedSections } from './view/derived.corpus';
 
 const text = (value: string): Value => ({ kind: 'string', value });
@@ -83,5 +86,12 @@ describe('the conditions of a type whose conditions have no status', () => {
     const [identity, conditions] = read([]);
     expect(identity).toMatchObject({ rows: expect.arrayContaining([expect.objectContaining({ id: 'status', cell: { kind: 'status', label: 'Degraded', role: 'error' } })]) as unknown });
     expect(conditions).toMatchObject({ id: 'conditions', count: 0, rows: [] });
+  });
+});
+
+describe('what identifies an object in rows that stand', () => {
+  it('shows the dots for a covered creation time and a covered status, and no dash, which would say there is none', () => {
+    const rows = identity({ provider: 'acme', authority: 'a1', type: 'pumps', scope: [], id: 'alpha' }, undefined, map({ made: COVERED, phase: COVERED }), { createdField: ['made'], statusField: ['phase'] }, { kind: 'none' });
+    expect(rows.kind === 'kv' && rows.rows.filter(({ id }) => id === 'age' || id === 'status').map(({ id, cell }) => [id, cell])).toEqual([['age', HIDDEN_CELL], ['status', HIDDEN_CELL]]);
   });
 });

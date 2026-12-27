@@ -15,7 +15,7 @@ import { DetailPage } from './DetailPage';
 // The chunks a page loads late are loaded with the file, so that their load is not on a test's clock.
 import './RowNote';
 import { forgetRefusals } from './sectionCells';
-import { UNSHOWN_TAGS } from './sectionClip';
+import { PENDING_CELL, TAGS_STATE, UNSHOWN_TAGS } from './sectionClip';
 import { SECTION_LIMITS } from './sectionLimits';
 
 // jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view, and it has no canvas to measure text on.
@@ -1442,5 +1442,15 @@ describe('a list of tags the host cut', () => {
     render(page([{ id: 'labels', kind: 'tags', title: 'Labels', items }, { id: 'more', kind: 'tags', title: 'More', items: [{ key: 'tier' }] }]));
     expect(section('labels')).toHaveTextContent('9936 more not shown');
     expect(section('more')).not.toHaveTextContent('not shown');
+  });
+});
+
+describe('a set of tags of the host with no tags to draw', () => {
+  it('says why in their place, under one title, and draws no tag', () => {
+    const items = [{ key: 'pending' }];
+    TAGS_STATE.set(items, PENDING_CELL);
+    render(page([{ id: 'labels', kind: 'tags', title: 'Labels', items }]));
+    expect(within(section('labels')).getByRole('img', { name: 'Loading' })).toBeInTheDocument();
+    expect(section('labels')).not.toHaveTextContent('pending');
   });
 });

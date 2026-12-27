@@ -29,6 +29,48 @@
     --_row-height: max(var(--ov-table-metadata-height), calc(2 * var(--ov-lh-16) + 2 * var(--ov-row-pad)));
   }
 
+  .shades {
+    --_table-width: 0px;
+    --_view-width: 0px;
+    --_view-height: 0px;
+
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 5;
+    width: var(--_table-width);
+    height: 0;
+    pointer-events: none;
+  }
+
+  .held {
+    position: sticky;
+    inset-inline-start: 0;
+    width: var(--_view-width);
+  }
+
+  .shade {
+    position: absolute;
+    inset-block-start: 0;
+    width: var(--ov-spacing-12);
+    height: var(--_view-height);
+    opacity: 0.35;
+  }
+
+  .shade[data-ov-shade='start'] {
+    inset-inline-start: var(--_cover-start, 0);
+    background: linear-gradient(to right, var(--ov-shadow-color), transparent);
+  }
+
+  .shade[data-ov-shade='end'] {
+    inset-inline-start: calc(var(--_view-width) - var(--_cover-end, 0px) - var(--ov-spacing-12));
+    background: linear-gradient(to left, var(--ov-shadow-color), transparent);
+  }
+
+  /* The edges are the reading direction's, so each shade fades the other way where it reads right to left. */
+  .shade:dir(rtl) {
+    transform: scaleX(-1);
+  }
+
   /* A table that fits never scrolls sideways, not for one frame either. A vertical scrollbar that takes room (rows arriving in a table drawn at the full width) narrows the region before the columns are
      planned again: a horizontal scrollbar would come for the old width and go with the new one inside one ResizeObserver delivery, changing the region's height twice (the engine reports an observer loop). */
   .region:has(> .table[data-ov-fits]:not([data-ov-drag-overflow])) {

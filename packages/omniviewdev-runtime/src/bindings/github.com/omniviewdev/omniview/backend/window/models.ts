@@ -479,6 +479,11 @@ export class UnsavedTab {
      */
     "kept"?: boolean;
 
+    /**
+     * Stays is text that the window holds for a plugin's load, so that a new load of the page's plugin, another, does not lose it.
+     */
+    "stays"?: boolean;
+
     /** Creates a new UnsavedTab instance. */
     constructor($$source: Partial<UnsavedTab> = {}) {
         if (!("id" in $$source)) {

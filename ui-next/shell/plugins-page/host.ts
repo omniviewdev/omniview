@@ -3,6 +3,7 @@ import { Events } from '@omniviewdev/runtime/runtime';
 import type { QueryClient } from '@tanstack/react-query';
 import * as RegistryService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/registryservice';
 import { INVENTORY_KEY } from '../../plugins/host/useInstalledPlugins';
+import { windowViewFiles } from '../../plugins/host/viewFiles';
 import { isNativeWindow } from '../core/native';
 import { readRegistryDirectory, type ConfiguredRegistry } from '../registryDirectory';
 import type { SharedClient } from './sharedRegistry';
@@ -129,6 +130,7 @@ const development: DevelopmentClient = {
 
 export const productionDeps: PluginsPageDeps = {
   read, actions, events: Events, seed, registry: primary, development,
+  viewFiles: windowViewFiles,
   kept: {
     read: async () => (await PluginManager.ListKeptPluginFiles()) ?? [],
     remove: async (id) => PluginManager.DeleteKeptPluginFiles(id),

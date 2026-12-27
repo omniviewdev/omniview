@@ -49,7 +49,9 @@ func (s State) live() bool { return s == StateAsking || s == StateRunning || s =
 // bound is what a run was bound to: what a later judgement is compared with.
 type bound struct {
 	check, checkVersion, bodyRevision, incarnation string
-	version                                        uint64
+	// lentTo is the plugin of the check where the type was lent to it.
+	lentTo  string
+	version uint64
 	// params is a digest of the values of the check's params: the settings allow more of them than a run may hold.
 	params [sha256.Size]byte
 }
@@ -61,6 +63,7 @@ func boundTo(judged checks.Judgement) bound {
 	}
 	return bound{
 		check: judged.Check, checkVersion: judged.CheckVersion, bodyRevision: judged.BodyRevision, incarnation: incarnation,
+		lentTo:  judged.LentTo,
 		version: judged.Version, params: digestOf(judged.Params),
 	}
 }

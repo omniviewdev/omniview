@@ -214,7 +214,7 @@ func (s *sourceSession) retireMembersLocked() {
 	s.confirmed.Store(0)
 	s.admission = nil
 	s.admissionContext = nil
-	s.status.Coverage = nil
+	s.status.Coverage, s.status.HeldEnumeration = nil, ""
 	s.status.Continuity = ""
 }
 
@@ -1224,7 +1224,7 @@ func (s *sourceSession) commitSnapshotLocked(frame sourceFrameContext, end *reso
 		removed = s.removedByListing(held)
 	}
 	s.tellLeftOpenLocked(nil, removed)
-	s.status.Coverage = &provenance.coverage
+	s.status.Coverage, s.status.HeldEnumeration = &provenance.coverage, provenance.coverage.Enumeration
 	s.status.Continuity = end.Continuity
 	s.readObservedAt = s.coordinator.now()
 	s.readLastRefreshAt = s.readObservedAt
@@ -1757,6 +1757,10 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 		s.tellLeftOpenLocked(touched, removes)
 		if frame.Changes.Coverage != nil {
 			s.status.Coverage = &provenance.coverage
+			// What the rows were is kept while the source no longer knows: it is what was last confirmed of them.
+			if provenance.coverage.Enumeration != resourcev2.EnumerationUnknown {
+				s.status.HeldEnumeration = provenance.coverage.Enumeration
+			}
 		}
 		if readPublishing {
 			s.readObservedAt = s.coordinator.now()

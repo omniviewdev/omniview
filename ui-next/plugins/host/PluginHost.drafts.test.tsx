@@ -178,7 +178,10 @@ describe('a draft that the window keeps', () => {
     await screen.findByRole('button', { name: 'Return' });
     const close = async () => user.pointer({ keys: '[MouseMiddle]', target: marked()! });
     await close();
-    await user.click(within(await screen.findByRole('dialog', { name: 'Discard unsaved changes?' })).getByRole('button', { name: 'Cancel' }));
+    const asked = await screen.findByRole('dialog', { name: 'Discard unsaved changes?' });
+    // Also where no window of the host's can ask: the page on screen is another by now.
+    expect(asked).toHaveTextContent('Closing discards the changes in New widget · Form.');
+    await user.click(within(asked).getByRole('button', { name: 'Cancel' }));
     expect(heldDrafts()).toHaveLength(1);
 
     await close();

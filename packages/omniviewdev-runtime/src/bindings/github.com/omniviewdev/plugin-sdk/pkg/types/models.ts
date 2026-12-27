@@ -111,6 +111,26 @@ export class Connection {
     "target"?: string;
 
     /**
+     * UnpromptedSignIn says two things about the configuration of the connection, which a plugin knows together or not
+     * at all: which connections use one sign-in, as an opaque key of at most [MaxUnpromptedSignInBytes] bytes of
+     * visible ASCII, and that a start of this connection with it asks nobody, in everything the start does: no browser,
+     * no program or dialog that prompts, no code to type, no security key to touch, no fingerprint, no keychain or
+     * password manager to unlock. A host compares the value only between connections of one plugin. It may then start a
+     * connection that was refused for that sign-in once another one with the same key is proven good. Empty says neither.
+     * 
+     * State it only where both are certain from the configuration, read without a call to the target and without
+     * running the login. Where a login program could prompt under any condition, leave it empty. Equal keys mean one
+     * sign-in: derive it (a digest) from what the sign-in is, never from the name of a connection, and put in it no
+     * secret, account or profile name, since a host treats it as it treats Target: not logged, recorded or shown.
+     * 
+     * It is the plugin's: a host never writes it, and it travels only to a host that announced
+     * resourcev2.FeatureConnectionUnpromptedSignIn. An override that keeps the client configuration of a native
+     * connection keeps it; one that changes the configuration has none.
+     * +optional
+     */
+    "unpromptedSignIn"?: string;
+
+    /**
      * ID is the unique identifier for the connection that makes sense to the plugin implementation.
      * +required
      */

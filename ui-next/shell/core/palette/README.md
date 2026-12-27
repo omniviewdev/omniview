@@ -46,8 +46,6 @@ Use double quotes around a name or filter value to keep it together. Inside quot
 
 Literal names outrank weaker matches. You can type separate words instead of a punctuated identifier, or make a single spelling error in a sufficiently long word. Enter verifies the selected identity before opening its read-only snapshot; it never retries by name against a replacement.
 
-The ranking comparison lives in `bench/resourcenamesearch`. From that directory, `GOWORK=off GOMAXPROCS=2 go run -mod=readonly . -short` compares the host index, an exhaustive scan, and an in-memory Bleve index against identical queries. Bleve is not a desktop dependency.
-
 ## What the snapshot says, and the rules it keeps
 
 - **Sections** in the order Recent, Tabs, Go to, Commands, Settings, then one per plugin source; with a query the section that holds the best match leads (SE1: `cart` before Helm Charts), equal sections keep the order, rows of an earlier query do not lead. At most 50 rows, taken from the longest section one at a time; "N more in X" opens the kind.

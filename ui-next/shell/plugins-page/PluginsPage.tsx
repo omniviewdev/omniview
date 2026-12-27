@@ -6,6 +6,7 @@ import type { TabRoute, TabsStore } from '../core/tabs';
 import { usePageLocation } from '../tabs/drawn';
 import { usePageMemory } from '../../plugins/host/pageMemory';
 import type { EventSource } from '../../plugins/host/lifecycle';
+import type { ViewFiles } from '../../plugins/host/viewFiles';
 import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../../plugins/host/hostPages';
 import { openExternal } from '../../plugins/host/openExternal';
 import { useNotices } from '../notices/context';
@@ -73,6 +74,8 @@ export type PluginsPageDeps = {
     readonly linkFolder: (token: string) => Promise<void>;
   } | undefined;
   readonly development?: DevelopmentClient | undefined;
+  /** The window's holder of the plugins' view files, asked when a plugin is shown: what of them was refused. */
+  readonly viewFiles?: (() => ViewFiles) | undefined;
   /** What recoveries of interrupted installations kept (`PluginManager.ListKeptPluginFiles`), and the deletion of one plugin's. */
   readonly kept?: KeptSource | undefined;
   /** The runtime's `Events`. */
@@ -180,7 +183,7 @@ function releaseOperations(client: RegistryClient) {
   };
 }
 
-function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlugin, openSettings, deps, operations }: HostPageProps & {
+function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlugin, openSettings, connections, deps, operations }: HostPageProps & {
   readonly deps: PluginsPageDeps;
   readonly operations: ReturnType<typeof releaseOperations>;
 }) {
@@ -509,6 +512,9 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
         source={source}
         offered={source === 'installed' && offered?.id === id ? offered : undefined}
         development={deps.development}
+        viewFiles={deps.viewFiles}
+        connections={connections?.store}
+        plugins={plugins}
         events={deps.events}
         readInstalledReadme={deps.readInstalledReadme}
         onOpenLink={openLink}
