@@ -869,6 +869,15 @@ describe('the notes', () => {
     expect(chip(30)?.getAttribute('aria-pressed')).toBe('false');
   });
 
+  it('have their chip last, so that the chips which leave with a press do not move it from under the pointer', () => {
+    const { problems } = mount([ERROR]);
+    act(() => {
+      problems.answer({ notes: 1, severities: [{ value: 'error', count: 5 }, { value: 'info', count: 1 }], categories: [{ value: 'availability', count: 10 }] });
+    });
+
+    expect(within(chip(1)!.parentElement!).getAllByRole('button').at(-1)).toBe(chip(1));
+  });
+
   it('go back to the search that they took the place of', async () => {
     const { problems, user } = mount([ERROR]);
     act(() => {

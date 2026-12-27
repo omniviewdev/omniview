@@ -202,8 +202,9 @@ function Search({ problems, snapshot }: { readonly problems: Problems; readonly 
         setDraft(value); setAsked(value); problems.search(value); 
       }} />
       {severities.map((facet) => (noted && facet.value === 'info' ? null : <Facet key={facet.value} problems={problems} name="severity" facet={facet} query={query} />))}
-      {noted ? <NotesFacet problems={problems} notes={notes} query={query} /> : null}
       {categories.map((facet) => <Facet key={facet.value} problems={problems} name="category" facet={facet} query={query} />)}
+      {/* Last: the chips are at the end of the row, and those before it change with its press. */}
+      {noted ? <NotesFacet problems={problems} notes={notes} query={query} /> : null}
       <span role="status" className={styles.refusal}>{refusal ?? (stale ? READ_FAILED : '')}</span>
       {failed ? <Button size="compact" variant="secondary" onClick={problems.retry}>{RETRY_LABEL}</Button> : null}
     </div>
