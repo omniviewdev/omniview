@@ -146,6 +146,16 @@ export function extensionsPreset({ page: entryPath, descriptor: compiles, eviden
       }
 
       const root = realpathSync(config.root), descriptor = path.join(root, 'src/extension.ts');
+      // Views written in TypeScript, and the files they were written to, which are held to their sources.
+      if (existsSync(path.join(root, 'src/views')) || existsSync(path.join(root, '../views'))) {
+        const { writeViews } = await import('./viewfiles');
+        const { CI, OMNIVIEW_VIEWS } = process.env;
+        // A check writes nothing: what is committed must already be what the sources say.
+        writeViews(root, OMNIVIEW_VIEWS === 'check' || (CI !== undefined && CI !== '' && CI !== 'false'), file => {
+          this.addWatchFile(file);
+        });
+      }
+
       this.addWatchFile(descriptor);
       assets = new Map();
       routeLess = false;
@@ -229,8 +239,13 @@ export function extensionsPreset({ page: entryPath, descriptor: compiles, eviden
 
       staged.delete(bundle);
     } },
-    configureServer(server) {
+    async configureServer(server) {
       stopDevServer = attachExtensionDevServer(server, entryPath, compiles);
+      // A test runner's server writes nothing.
+      const root = server.config.root;
+      if (server.config.mode !== 'test' && (existsSync(path.join(root, 'src/views')) || existsSync(path.join(root, '../views')))) {
+        (await import('./viewfiles')).watchViews(server);
+      }
     },
     async closeBundle() {
       // Rollup also closes the page build after each of its rebuilds, and that is not the end of the dev server.

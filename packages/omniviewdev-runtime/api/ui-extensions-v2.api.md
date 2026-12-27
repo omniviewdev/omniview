@@ -34,6 +34,29 @@ interface ActionOrigin {
 }
 
 // @public
+type Cell = {
+    readonly cell?: 'text' | 'bool' | 'age' | 'time' | 'tags';
+    readonly unit?: never;
+    readonly roles?: never;
+} | {
+    readonly cell: 'number';
+    readonly unit?: ViewUnitV1;
+    readonly roles?: never;
+} | {
+    readonly cell: 'quantity';
+    readonly unit: ViewUnitV1;
+    readonly roles?: never;
+} | {
+    readonly cell: 'duration';
+    readonly unit?: 'seconds';
+    readonly roles?: never;
+} | {
+    readonly cell: 'status';
+    readonly unit?: never;
+    readonly roles: Readonly<Record<string, ViewRoleV1>>;
+};
+
+// @public
 const CELLS: Readonly<{
     readonly 'host/column@1': Readonly<{
         readonly label: 24;
@@ -293,6 +316,9 @@ export function defineProtocol<const Id extends Versioned, const D extends Facts
     readonly id: Id;
     readonly published: false;
 };
+
+// @public
+export function defineView(view: ViewFileV1): ViewFileV1;
 
 // @public (undocumented)
 type Definition = OwnerDefinition | {
@@ -1746,6 +1772,9 @@ type NeedsWhen<P extends Protocol> = P extends ProtocolOf<'cell'> ? {
 // @public (undocumented)
 type NonEmpty<T> = readonly [T, ...T[]];
 
+// @public (undocumented)
+type NonEmpty_2<T> = readonly [T, ...T[]];
+
 // Warning: (ae-forgotten-export) The symbol "RequestTargets" needs to be exported by the entry point v2.d.ts
 //
 // @public (undocumented)
@@ -1893,6 +1922,9 @@ const PANELS: Readonly<{
 //
 // @public
 export type PanelSizeV1 = (typeof PANELS)['host/resource-panel@1']['sizes'][number];
+
+// @public
+type Path = `/${string}`;
 
 // @public
 type Placement = keyof typeof PLACEMENTS;
@@ -2746,6 +2778,23 @@ type Values<F extends Fields> = {
 // @public (undocumented)
 type Versioned = `${string}/${string}@${number}`;
 
+// Warning: (ae-forgotten-export) The symbol "Cell" needs to be exported by the entry point v2.d.ts
+//
+// @public (undocumented)
+export type ViewColumnV1 = {
+    readonly id: string;
+    readonly title: string;
+    readonly value: Path;
+} & Cell;
+
+// @public
+export type ViewFileV1 = {
+    readonly provider?: string;
+    readonly type: string;
+    readonly representations?: NonEmpty_2<string>;
+    readonly sections: NonEmpty_2<ViewSectionV1>;
+};
+
 // @public
 export type ViewGraphV2 = {
     readonly graph: GraphHostV1;
@@ -2757,6 +2806,15 @@ type ViewKeys<R extends Offers> = {
     [K in keyof R]: R[K]['protocol']['kind'] extends 'view' ? K : never;
 }[keyof R];
 
+// @public (undocumented)
+export type ViewMeterV1 = {
+    readonly id: string;
+    readonly label: string;
+    readonly value: Path;
+    readonly of?: Path;
+    readonly unit?: ViewUnitV1;
+};
+
 // Warning: (ae-forgotten-export) The symbol "LinkedMember" needs to be exported by the entry point v2.d.ts
 //
 // @public
@@ -2767,6 +2825,46 @@ export type ViewProps<O extends Offer> = O extends {
 } ? {
     readonly input: OfferInput<O>;
 } & ViewGraphV2 & LinkedMember<O> : never;
+
+// @public (undocumented)
+export type ViewRoleV1 = 'healthy' | 'running' | 'progress' | 'attention' | 'error' | 'stopped' | 'info';
+
+// @public (undocumented)
+export type ViewRowV1 = {
+    readonly id: string;
+    readonly label: string;
+    readonly value: Path;
+} & Cell;
+
+// @public (undocumented)
+export type ViewSectionV1 = {
+    readonly id: string;
+    readonly kind: 'facts';
+    readonly title: string;
+    readonly rows: NonEmpty_2<ViewRowV1>;
+} | {
+    readonly id: string;
+    readonly kind: 'meters';
+    readonly title: string;
+    readonly meters: NonEmpty_2<ViewMeterV1>;
+} | {
+    readonly id: string;
+    readonly kind: 'table';
+    readonly title: string;
+    readonly items: Path;
+    readonly columns: NonEmpty_2<ViewColumnV1>;
+} | {
+    readonly id: string;
+    readonly kind: 'tags';
+    readonly title: string;
+    readonly items: Path;
+} | {
+    readonly id: string;
+    readonly kind: 'identity' | 'conditions' | 'fields';
+};
+
+// @public (undocumented)
+export type ViewUnitV1 = 'none' | 'cores' | 'bytes' | 'seconds' | 'count' | 'ratio' | 'percent' | 'bytes_per_second' | 'count_per_second';
 
 // Warning: (ae-forgotten-export) The symbol "ResourceTest" needs to be exported by the entry point v2.d.ts
 //
@@ -2864,31 +2962,33 @@ export type WhenV2<P extends Protocol = Protocol, K extends Key<P['fields']> = K
 // dist/ui-v2/resource/v2/graph-history.d.ts:1393:5 - (ae-forgotten-export) The symbol "GraphKeyKind" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/resource/v2/graph-history.d.ts:1394:5 - (ae-forgotten-export) The symbol "GraphCoverage" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/resource/v2/graph-history.d.ts:1402:5 - (ae-forgotten-export) The symbol "GraphLinkedTypes" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:47:5 - (ae-forgotten-export) The symbol "Fields" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:53:5 - (ae-forgotten-export) The symbol "Selectors" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:85:5 - (ae-forgotten-export) The symbol "PlacementOf" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:109:5 - (ae-forgotten-export) The symbol "ClosedMap" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:113:5 - (ae-forgotten-export) The symbol "FactSchema" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:117:5 - (ae-forgotten-export) The symbol "Key" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:148:5 - (ae-forgotten-export) The symbol "ConcreteProtocol" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:196:5 - (ae-forgotten-export) The symbol "NamingPointId" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:264:5 - (ae-forgotten-export) The symbol "PLACEMENTS" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:264:5 - (ae-forgotten-export) The symbol "HostPointOf" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:297:5 - (ae-forgotten-export) The symbol "ActionIn" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:321:5 - (ae-forgotten-export) The symbol "When" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:331:9 - (ae-forgotten-export) The symbol "Facts" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:339:9 - (ae-forgotten-export) The symbol "TypeSet" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:370:5 - (ae-forgotten-export) The symbol "CheckEach" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:394:5 - (ae-forgotten-export) The symbol "CheckWhen" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:398:5 - (ae-forgotten-export) The symbol "CheckLinked" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:402:5 - (ae-forgotten-export) The symbol "CheckValue" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:406:5 - (ae-forgotten-export) The symbol "CheckedAction" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:650:5 - (ae-forgotten-export) The symbol "Literal" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:654:5 - (ae-forgotten-export) The symbol "PluginPoints" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:656:5 - (ae-forgotten-export) The symbol "Offers" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:658:5 - (ae-forgotten-export) The symbol "PluginOffers" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:713:5 - (ae-forgotten-export) The symbol "Signal" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:763:5 - (ae-forgotten-export) The symbol "GraphHostV1" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:49:5 - (ae-forgotten-export) The symbol "Fields" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:55:5 - (ae-forgotten-export) The symbol "Selectors" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:87:5 - (ae-forgotten-export) The symbol "PlacementOf" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:111:5 - (ae-forgotten-export) The symbol "ClosedMap" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:115:5 - (ae-forgotten-export) The symbol "FactSchema" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:119:5 - (ae-forgotten-export) The symbol "Key" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:150:5 - (ae-forgotten-export) The symbol "ConcreteProtocol" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:198:5 - (ae-forgotten-export) The symbol "NamingPointId" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:266:5 - (ae-forgotten-export) The symbol "PLACEMENTS" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:266:5 - (ae-forgotten-export) The symbol "HostPointOf" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:299:5 - (ae-forgotten-export) The symbol "ActionIn" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:323:5 - (ae-forgotten-export) The symbol "When" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:333:9 - (ae-forgotten-export) The symbol "Facts" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:341:9 - (ae-forgotten-export) The symbol "TypeSet" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:372:5 - (ae-forgotten-export) The symbol "CheckEach" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:396:5 - (ae-forgotten-export) The symbol "CheckWhen" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:400:5 - (ae-forgotten-export) The symbol "CheckLinked" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:404:5 - (ae-forgotten-export) The symbol "CheckValue" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:408:5 - (ae-forgotten-export) The symbol "CheckedAction" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:652:5 - (ae-forgotten-export) The symbol "Literal" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:656:5 - (ae-forgotten-export) The symbol "PluginPoints" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:658:5 - (ae-forgotten-export) The symbol "Offers" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:660:5 - (ae-forgotten-export) The symbol "PluginOffers" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:715:5 - (ae-forgotten-export) The symbol "Signal" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:765:5 - (ae-forgotten-export) The symbol "GraphHostV1" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/viewFile.d.ts:40:5 - (ae-forgotten-export) The symbol "Path" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/viewFile.d.ts:81:5 - (ae-forgotten-export) The symbol "NonEmpty_2" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/graphHost.d.ts:19:5 - (ae-forgotten-export) The symbol "GraphResourceTarget" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/graphHost.d.ts:30:5 - (ae-forgotten-export) The symbol "GraphPageActionRun" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/graphHost.d.ts:79:5 - (ae-forgotten-export) The symbol "GraphByHandleV1" needs to be exported by the entry point v2.d.ts

@@ -7,7 +7,7 @@ import * as sdk from './v2.js';
 describe('@omniviewdev/runtime/ui/extensions/v2', () => {
   it('exports only literal author builders, the points of the host and the outlet presenters', () => {
     expect(Object.keys(sdk).sort()).toEqual([
-      'defineOffer', 'definePlugin', 'definePoint', 'defineProtocol',
+      'defineOffer', 'definePlugin', 'definePoint', 'defineProtocol', 'defineView',
       'hostPoints', 'menuOutlet', 'outlet', 'tabOutlet', 'types',
     ]);
   });

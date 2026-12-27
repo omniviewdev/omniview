@@ -5,6 +5,8 @@ import type { Selector } from './typeselect.js';
 import { HOST_POINTS, type HostPoint, type PLACEMENTS, type PlacementOf, type PublishedProtocol, type ResultOf } from './placements.js';
 
 export type { ItemV1, TopItemV1 } from './placements.js';
+export { defineView } from './viewFile.js';
+export type { ViewColumnV1, ViewFileV1, ViewMeterV1, ViewRoleV1, ViewRowV1, ViewSectionV1, ViewUnitV1 } from './viewFile.js';
 export type {
   ScopedSettingReadV1, ScopedSettingsV1, ScopedSetResultV1, SettingsEditorMetadataV2, SettingsEditorPropsV2, SettingsEditorV2, SettingsPagePropsV1, SettingsPageV1, SettingsFocusTarget, SettingsViewComponent,
 } from './settingsViews.js';

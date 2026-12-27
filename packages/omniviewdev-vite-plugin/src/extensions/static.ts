@@ -7,12 +7,13 @@ import { closed, fail, list, object, sdkData, SDK, type Data, type DataObject, t
 import { contractPackage, localFile, packageName, publishedTypes, type ContractPackage } from './resolve';
 
 const builders = { defineProtocol: sdk.defineProtocol, definePoint: sdk.definePoint,
-  defineOffer: sdk.defineOffer, definePlugin: sdk.definePlugin, types: sdk.types };
-const arity = { defineProtocol: 2, definePoint: 4, defineOffer: 2, definePlugin: 1, types: 1 };
+  defineOffer: sdk.defineOffer, definePlugin: sdk.definePlugin, types: sdk.types, defineView: sdk.defineView };
+const arity = { defineProtocol: 2, definePoint: 4, defineOffer: 2, definePlugin: 1, types: 1, defineView: 1 };
 const optionKeys = {
   defineProtocol: ['kind', 'fields', 'optional', 'schema', 'types'],
   definePoint: ['label', 'placement'], definePlugin: ['id', 'points', 'offers', 'facts'], types: ['owner', 'provider', 'type'],
   defineOffer: ['label', 'requests', 'when', 'order', 'facts', 'linked', 'action', 'value', 'width', 'align', 'size', 'opens'],
+  defineView: ['provider', 'type', 'representations', 'sections'],
 };
 type Builder = keyof typeof builders;
 type Get = () => Data;
@@ -434,6 +435,16 @@ export class StaticGraph {
     }
 
     this.proofs.push({ file, name: 'default', value });
+    return value;
+  }
+
+  /** What a view file module default-exports (see ./viewfiles). */
+  view(file: string): DataObject {
+    const value = object(this.module(realpathSync(file)).named('default'), 'default');
+    if (this.built.get(value) !== 'defineView') {
+      fail('a view file default-exports defineView data');
+    }
+
     return value;
   }
 }
