@@ -53,7 +53,7 @@ const page = ({ findings, relationships, aside = false }: Drawn) => (
     source={sources[aside ? 'aside' : 'alone']}
     hostSections={findings && host('findings', true, findings)}
     relationships={relationships && host('relationships', false, relationships)}
-    renderStrip={(strip) => <div>{strip.header}{strip.panel(<p>from a contributor</p>)}</div>}
+    renderStrip={(strip) => <div>{strip.header}{strip.section(strip.selected).panel(<p>from a contributor</p>)}</div>}
   />
 );
 

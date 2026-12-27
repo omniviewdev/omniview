@@ -9,6 +9,7 @@ import { useActionHost } from './actions/context';
 import { DetailFocus } from './DetailFocus';
 import { reloadable } from './reloadable';
 import { ExtensionView, Restarting } from './ExtensionView';
+import { KeptSections } from '../../page/KeptSections';
 import { ViewStays } from './ViewStays';
 import { Staying } from '../../page/Staying';
 import { pluginOf } from './extensionDeclarations';
@@ -301,6 +302,43 @@ const partsOf = (block: ReactElement | undefined) => (block === undefined ? [] :
 const contributing = (authority: ExtensionAuthority | undefined, binding: ExtensionBinding | undefined, content: ReactNode): ReactNode =>
   authority === undefined ? content : <ViewStays authority={authority} binding={binding}>{content}</ViewStays>;
 
+type Failure = Pick<Selection, 'scope' | 'point' | 'offer'> & { readonly why: string };
+
+/** A section that another plugin adds to the strip: its view, with what the view reads through, which is the same whether it is on screen or kept. */
+function ContributedSection({ face, linked, graphOf, authority, failed, onFailed }: {
+  readonly face: ReturnType<typeof tabFaces>[number]; readonly linked: LinkedPage | undefined; readonly graphOf: Graphs['page']; readonly authority: ExtensionAuthority | undefined;
+  readonly failed: Failure | undefined; readonly onFailed: (failure: Failure | undefined) => void;
+}) {
+  'use no memo'; // The view is drawn again with the page: it asks the authority, which React does not watch, whether it still stands.
+  const contributor = pluginOf(face.binding.offer);
+  // A string, so that the graph of a view is the same one for as long as its contributor and the page's resource are.
+  const subject = face.subject ?? (linked && JSON.stringify(linked.subject));
+  const reads = useViewReads(graphOf, contributor, subject, face.scope.current);
+  return <ExtensionView placement={face.point.placement} binding={face.binding} surface={face.scope.owner === HOST_OWNER ? 'resource-tab' : undefined} reads={reads} page={subject}
+    // Of a plugin in development a new build is a person's save: it runs.
+    held={failed?.scope === face.scope && failed.point === face.binding.point && failed.offer === face.binding.offer && authority?.sourceInfo(contributor)?.dev !== true ? failed.why : undefined}
+    onFailed={(why) => {
+      onFailed({ scope: face.scope, point: face.binding.point, offer: face.binding.offer, why });
+    }}
+    onDrawn={() => {
+      onFailed(undefined);
+    }} />;
+}
+
+/** A section of the page's own, with the cards of others where it is an overview. */
+function OwnSection({ tab, strip, scope, selected, outleted, around, cards, graphOf }: {
+  readonly tab: string; readonly strip: OwnerDetailStrip; readonly scope: DetailScope | undefined; readonly selected: ReturnType<typeof overviewPoints> | undefined; readonly outleted: boolean;
+  readonly around: (content: ReactNode) => ReactNode; readonly cards: Hosted['cards']; readonly graphOf: Graphs['page'];
+}): ReactNode {
+  const { overview, panel } = strip.section(tab);
+  const kept = tab !== strip.selected && scope && overview ? overviewPoints(scope, overview) : undefined;
+  const shown = { ...strip, selected: tab };
+  const drawn = <Staying around={around} items={partsOf(cards?.(shown, graphOf))} />;
+  return panel(overview && (outleted
+    ? <OwnerCards key={tab} scope={scope} overview={tab === strip.selected ? selected : kept} strip={shown}>{drawn}</OwnerCards>
+    : <Fragment key={tab}>{drawn}</Fragment>));
+}
+
 /** Only the strip and its one tabpanel change. No document navigation, peer page hook or persisted peer selection. */
 function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked, graphOf, ...host }: Pick<DetailHost, 'route' | 'tabs' | 'tabId' | 'source'> & { readonly strip: OwnerDetailStrip; readonly entries: readonly PluginEntry[]; readonly owner: OwnerScope; readonly hosted: Hosted | undefined; readonly awaited: boolean; readonly filling: boolean | undefined; readonly linked: LinkedPage | undefined; readonly graphOf: Graphs['page'] }) {
   const { scope, pending } = owner;
@@ -345,7 +383,7 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
   }
 
   // The view's own code failed here: a build that replaces it does not run by itself.
-  const [failed, setFailed] = useState<Pick<Selection, 'scope' | 'point' | 'offer'> & { readonly why: string }>();
+  const [failed, setFailed] = useState<Failure>();
 
   const resolve = useCallback((qualifiedPoint: string, offer: string) => {
     const [at, point] = lanes.find(([, lane]) => lane?.placement.point === qualifiedPoint) ?? [];
@@ -397,10 +435,6 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
   // While its plugin is on its way, the chosen tab keeps its place in the strip.
   const listed: readonly TabsItem[] = faces;
   const others = coming ? listed.toSpliced(coming.at, 0, coming.tab) : listed;
-  const contributor = selected && pluginOf(selected.binding.offer);
-  // A string, so that the graph of a view is the same one for as long as its contributor and the page's resource are.
-  const subject = selected?.subject ?? (linked && JSON.stringify(linked.subject));
-  const reads = useViewReads(graphOf, contributor, subject, selected?.scope.current);
   const slot = [requests[0]?.point, hosted?.scope && 'host/resource-tab'].filter(Boolean).join(' ') || undefined;
   const cards = filling ? undefined : hosted?.cards;
   const places = [...overview?.requests.map(request => request.point) ?? [], ...strip.overview && cards ? hosted?.cardPoints ?? ['host/resource-section', 'host/resource-panel'] : []].join(' ') || undefined;
@@ -419,19 +453,16 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
       }
     }} />}>
       <TabPanel id={strip.id} selected={selectedId} alone={strip.bare} data-extension-slot={(selected ?? coming) ? undefined : places}>
-        {contributing(authority, selected?.binding, selected ? <ExtensionView key={`${selected.point.placement.generation}/${selected.binding.generation}`} placement={selected.point.placement} binding={selected.binding} surface={selected.scope.owner === HOST_OWNER ? 'resource-tab' : undefined} reads={reads} page={subject}
-          // Of a plugin in development a new build is a person's save: it runs.
-          held={failed?.scope === selected.scope && failed.point === selected.binding.point && failed.offer === selected.binding.offer && authority?.sourceInfo(pluginOf(selected.binding.offer))?.dev !== true ? failed.why : undefined}
-          onFailed={(why) => {
-            setFailed({ scope: selected.scope, point: selected.binding.point, offer: selected.binding.offer, why });
-          }}
-          onDrawn={() => {
-            setFailed(undefined);
-          }} />
-          : coming ? (restarting ? <Restarting /> : <LoadingRegion label={coming.tab.label} />)
-            : strip.panel(strip.overview && (outleted
-              ? <OwnerCards key={strip.selected} scope={scope} overview={overview} strip={strip}><Staying around={around} items={partsOf(cards?.(strip, graphOf))} /></OwnerCards>
-              : <Fragment key={strip.selected}><Staying around={around} items={partsOf(cards?.(strip, graphOf))} /></Fragment>)))}
+        {contributing(authority, selected?.binding, <KeptSections current={selectedId} has={id => faces.some(face => face.id === id) || strip.tabs.some(tab => tab.id === id) || coming?.tab.id === id}>{id => {
+          const face = faces.find(each => each.id === id);
+          if (face) {
+            return <ContributedSection key={`${face.point.placement.generation}/${face.binding.generation}`} face={face} linked={linked} graphOf={graphOf} authority={authority}
+              failed={failed} onFailed={setFailed} />;
+          }
+
+          return coming?.tab.id === id ? (restarting ? <Restarting /> : <LoadingRegion label={coming.tab.label} />)
+            : <OwnSection tab={id} strip={strip} scope={scope} selected={overview} outleted={outleted} around={around} cards={cards} graphOf={graphOf} />;
+        }}</KeptSections>)}
       </TabPanel>
     </ViewFrame>
   </DetailFocus>;

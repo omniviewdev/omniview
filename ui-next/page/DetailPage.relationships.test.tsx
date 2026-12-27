@@ -54,7 +54,7 @@ describe('the Relationships section of the Overview', () => {
         renderStrip={(strip) => (
           <div>
             {strip.header}
-            {strip.panel(<p data-testid="after">from a contributor</p>)}
+            {strip.section(strip.selected).panel(<p data-testid="after">from a contributor</p>)}
           </div>
         )}
       />,

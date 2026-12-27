@@ -4,6 +4,24 @@ import { draftId, holdDraft, keyOf } from './core/drafts';
 /** Told of each draft that is held under it, and answers what to call at its end: a page that holds one is kept when another is shown (Settings, `view/Body.tsx`). */
 export const DraftScope = createContext<(() => () => void) | undefined>(undefined);
 
+/** A `DraftScope` that knows whether something is held under it, and passes each draft on to the scope around it. `changed` is told where nothing may be drawn. */
+export function countedDrafts(around: (() => () => void) | undefined, changed?: () => void) {
+  let held = 0;
+  return {
+    holds: (): boolean => held > 0,
+    scope: (): (() => void) => {
+      held += 1;
+      changed?.();
+      const leave = around?.();
+      return () => {
+        held -= 1;
+        changed?.();
+        leave?.();
+      };
+    },
+  };
+}
+
 /** The tab whose page is drawn under it (`tabs/PageHost.tsx`). */
 export const DraftTab = createContext<string | undefined>(undefined);
 

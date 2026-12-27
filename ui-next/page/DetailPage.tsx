@@ -57,6 +57,7 @@ import { PlacementBoundary } from './PlacementBoundary';
 import { refreshReason } from './refresh';
 import { keyValueRows, listRows, tableColumns } from './sectionCells';
 import { useRefreshFeedback } from './useRefreshFeedback';
+import { KeptSections } from './KeptSections';
 import { useScrollMemory } from './useScrollMemory';
 
 /** The host can add admitted choices to one detail strip. The owner keeps its own selection and panel. */
@@ -67,7 +68,8 @@ export type OwnerDetailStrip = Pick<TabsProps, 'id' | 'label' | 'tabs' | 'select
   readonly region: string;
   /** The page header, as the frame's fixed chrome above the strip: the renderer draws it in the frame it builds. */
   readonly header: ReactNode;
-  readonly panel: (afterMainSections?: ReactNode) => ReactNode;
+  /** A section of the strip by its id, the selected one or another that is kept out of sight: what its overview offers to others, and the section as it is drawn. */
+  readonly section: (tab: string) => { readonly overview: Extract<DetailTabContent, { kind: 'overview' }> | undefined; readonly panel: (afterMainSections?: ReactNode) => ReactNode };
   /** How many times the person has pressed Refresh on this page: what the page draws beside the source is read again with each. */
   readonly refreshes: number;
   /** The page has one tab and takes no other: no strip is drawn. */
@@ -596,6 +598,16 @@ export function DetailPage({ definition, params, source: given, memory, renderSt
     },
   };
 
+  // The selected section, or another that is drawn out of sight from what the source has of it.
+  const bodyOf = (tab: string): DetailBody => (tab === model.selected ? model.body : { kind: 'tab', tab, content: source.view?.tabs[tab] });
+  const section = (tab: string) => {
+    const body = bodyOf(tab);
+    return {
+      overview: body.kind === 'tab' && body.content?.kind === 'overview' ? body.content : undefined,
+      panel: (afterMainSections?: ReactNode) => <Body body={body} reading={source.refreshing} hostSections={hostSections} relationships={relationships} afterMainSections={afterMainSections} arranged={arrangement.sections} notFoundAction={notFoundAction} />,
+    };
+  };
+
   // One tab is nothing to choose between: no strip is drawn for it, where no other can come. What says so is known before the first frame.
   const bare = lone === true && model.tabs.length === 1;
   const header = (
@@ -626,10 +638,12 @@ export function DetailPage({ definition, params, source: given, memory, renderSt
       <div ref={root} className={styles.page} onScrollCapture={scroll.onScrollCapture} onPointerDownCapture={scroll.flush} onKeyDownCapture={scroll.flush}>
         {renderStrip ? renderStrip({
           ...strip, bare, header, fill, refreshes, region: regionLabel, overview: model.body.kind === 'tab' && model.body.content?.kind === 'overview' ? model.body.content : undefined,
-          panel: afterMainSections => <Body body={model.body} reading={source.refreshing} hostSections={hostSections} relationships={relationships} afterMainSections={afterMainSections} arranged={arrangement.sections} notFoundAction={notFoundAction} />,
+          section,
         }) : (
           <ViewFrame label={regionLabel} header={header} fill={fill} resetKey={model.selected} tabs={bare ? undefined : <Tabs {...strip} />}>
-            <TabPanel id={id} selected={model.selected} alone={bare}><Body body={model.body} reading={source.refreshing} hostSections={hostSections} relationships={relationships} arranged={arrangement.sections} notFoundAction={notFoundAction} /></TabPanel>
+            <TabPanel id={id} selected={model.selected} alone={bare}>
+              <KeptSections current={model.selected} has={tab => model.tabs.some(each => each.id === tab)}>{tab => section(tab).panel()}</KeptSections>
+            </TabPanel>
           </ViewFrame>
         )}
         <span className={styles.live} role="status">

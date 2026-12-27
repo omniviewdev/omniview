@@ -4,13 +4,14 @@ import type { PlacementOf } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { OfferLinkedV2, ViewGraphV2 } from '@omniviewdev/runtime/ui/extensions/v2';
 // The runtime's own context object, by the path the build resolves `@omniviewdev/runtime` to (`vite.config.ts`, `resolve.alias`): the package's entry does not export it, and the hooks of the curated entry read this one.
 import { ActivityActionsContext } from '../../../packages/omniviewdev-runtime/src/activity/context';
-import { Component, createRef, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ContextType, type ReactElement, type ReactNode } from 'react';
+import { Component, createRef, Suspense, useCallback, useContext, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ContextType, type ReactElement, type ReactNode } from 'react';
 import { PlacementBoundary } from '../../page';
 import { NoticesProvider } from '../../shell/notices/context';
 import { PaletteProvider } from '../../shell/palette/context';
 import { PanelProvider } from '../../shell/panel/context';
 import { SettingsProvider } from '../../shell/settings/context';
 import { TabsProvider } from '../../shell/tabs/context';
+import { countedDrafts, DraftScope } from '../../shell/useHeldDraft';
 import { EXTENSION_INPUT_CHANGED, type ExtensionAuthority, type ExtensionBinding, type ExtensionDemand, type ExtensionPlacement } from './extensionAuthority';
 import { ContributorLinksContext, ExtensionAuthorityContext, type ContributorLinks } from './extensionAuthorityContext';
 import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
@@ -234,11 +235,47 @@ export function Restarting() {
   return <EmptyState icon="unplug" title="Starting again" hint="The plugin stopped. Omniview is starting it again." />;
 }
 
+/** What a view's place knows that the view cannot: whether it holds typed text, and whether it is going for good or only out of sight (`Activity` tells a class of both the same way). */
+function createSeat(around: Parameters<typeof countedDrafts>[0]) {
+  const drafts = countedDrafts(around);
+  let gone = false;
+  let end: (() => void) | undefined;
+  return {
+    drafts,
+    isGone: (): boolean => gone,
+    /** Told how to end a view that is kept out of sight, and told that none is kept. */
+    kept: (next: (() => void) | undefined): void => {
+      end = next;
+    },
+    /** The place is taken away. */
+    leave: (): void => {
+      gone = true;
+      if (end !== undefined) {
+        // Nothing may be drawn again from here, and the end of a view tells the window.
+        queueMicrotask(end);
+      }
+    },
+  };
+}
+
+type Seat = ReturnType<typeof createSeat>;
+
+export function ExtensionView(props: Props) {
+  const around = useContext(DraftScope);
+  // A place has one scope around it for as long as it lasts.
+  const [seat] = useState(() => createSeat(around));
+  // Runs before the view's own release at the end of its place, and not when it is only hidden.
+  useInsertionEffect(() => () => {
+    seat.leave();
+  }, [seat]);
+  return <DraftScope value={seat.drafts.scope}><MountedView {...props} seat={seat} /></DraftScope>;
+}
+
 /**
  * Mounted only for the foreground tab, keyed by its visit, not by admission. Once withdrawn, only a fresh visit or Retry can run. It owns the contributor's view and the demand behind it; a view that throws while it renders is contained by the one
  * boundary for what a placement draws (`PlacementBoundary`), which this reports to the extension diagnostics, so that the failure is told under the contributor's name.
  */
-export class ExtensionView extends Component<Props, State> {
+class MountedView extends Component<Props & { readonly seat: Seat }, State> {
   static contextType = ExtensionAuthorityContext;
 
   declare context: ContextType<typeof ExtensionAuthorityContext>;
@@ -249,12 +286,26 @@ export class ExtensionView extends Component<Props, State> {
   private hidden = document.hidden;
   private paused?: ExtensionBinding;
   private updatedView?: ExtensionDemand;
+  private parked = false;
   private live?: Visit;
   /** Where each row another plugin lent the view is, by the handle the row was given (`LentReader.rows`). */
   private readonly lentRows = new Map<string, LentRow>();
 
   componentDidMount(): void {
     document.addEventListener('visibilitychange', this.visibilityChanged);
+    if (this.parked) {
+      this.parked = false;
+      this.props.seat.kept(undefined);
+      if (this.live && this.current(this.live.demand)) {
+        this.live.authority.resume(this.live.demand);
+        return;
+      }
+
+      // It was withdrawn while it was out of sight: it starts as a view that is opened.
+      this.retire();
+      this.attempted = false;
+    }
+
     this.autostart();
   }
 
@@ -282,6 +333,18 @@ export class ExtensionView extends Component<Props, State> {
 
   componentWillUnmount(): void {
     document.removeEventListener('visibilitychange', this.visibilityChanged);
+    const { seat } = this.props;
+    // Out of sight and not gone, with text in it: the view stays as it is, and so does what was typed.
+    if (this.live !== undefined && !seat.isGone() && seat.drafts.holds()) {
+      this.parked = true;
+      this.live.authority.park(this.live.demand);
+      seat.kept(() => {
+        this.retire();
+      });
+
+      return;
+    }
+
     this.retire();
     this.attempted = false;
   }

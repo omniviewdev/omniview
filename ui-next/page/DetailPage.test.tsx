@@ -1,8 +1,9 @@
 import { MenuHost, PageLiveProvider, VisualSourceProvider, type TileVisual, type VisualSource, focusEntry } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DetailPageDefinition, DetailSource, DetailState, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
+import { useHeldDraft } from '../shell/useHeldDraft';
 import { DetailPage } from './DetailPage';
 import { SignInContext } from './signIn';
 import { FELT_MS, REFRESH_LIMIT_MS } from './useRefreshFeedback';
@@ -460,3 +461,33 @@ describe('a page that nothing keeps current', () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 });
+
+it('keeps a section in which a form holds typed text while another is shown, and draws a section that holds none anew', () => {
+  function Form({ label }: { readonly label: string }) {
+    const [text, setText] = useState('');
+    useHeldDraft(text === '' ? undefined : label);
+    return <input aria-label={label} value={text} onChange={(event) => {
+      setText(event.target.value);
+    }} />;
+  }
+
+  const two: DetailView = { ...view, tabs: { first: { kind: 'custom', content: <Form label="First" /> }, second: { kind: 'custom', content: <Form label="Second" /> } } };
+  render(<DetailPage definition={{ ...definition, tabs: [{ id: 'first', label: 'First tab' }, { id: 'second', label: 'Second tab' }] }} params={params} source={source({ kind: 'ready' }, two)} />);
+  const show = (name: string) => {
+    fireEvent.click(screen.getByRole('tab', { name }));
+  };
+
+  const type = (label: string, value: string) => {
+    fireEvent.change(screen.getByRole('textbox', { name: label }), { target: { value } });
+  };
+
+  type('First', 'kept');
+  show('Second tab');
+  expect(screen.queryByRole('textbox', { name: 'First' })).toBeNull();
+  type('Second', 'typed');
+  type('Second', '');
+  show('First tab');
+  expect(screen.getByRole('textbox', { name: 'First' })).toHaveValue('kept');
+  expect(screen.queryByRole('textbox', { name: 'Second', hidden: true })).toBeNull();
+});
+

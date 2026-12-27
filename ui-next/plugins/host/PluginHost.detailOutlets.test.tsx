@@ -4,11 +4,13 @@ import { PluginManager } from '@omniviewdev/runtime/api';
 import type { ExtensionEdge, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { memoryBindings } from '../../shell/chords/testing';
 import { provideKeymapBindings } from '../../shell/chords/windowBindings';
-import { useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { useNotices, type NoticesStore } from '../../shell';
+import { heldDrafts } from '../../shell/core/drafts';
+import { useHeldDraft } from '../../shell/useHeldDraft';
 import { STATE_VERSION, type TabsStore } from '../../shell/core/tabs';
 import { installPopover, teardown } from '../../shell/notices/testing';
 import { installDialog } from '../../shell/palette/testing';
@@ -1016,4 +1018,113 @@ it.each([
     gate.resolve({ ok: true, message: 'Done anyway' });
   });
   expect(told(mounted.notices())).toEqual(ended ? [] : [['cmd', 'Run it · wheel', 'Done anyway', 'info']]);
+});
+
+describe('a section of a page that holds typed text', () => {
+  // The peer's view with a form in the place of its button.
+  const forms = `System.register(['react','react/jsx-runtime','@omniviewdev/runtime/ui/v2'],function(ex){var React,jsx,rt;return {setters:[function(m){React=m;},function(m){jsx=m.jsx;},function(m){rt=m;}],execute:function(){
+    ex('inspect',function Inspect(){var held=React.useState('');rt.useUnsaved('Peer form',held[0]!=='');return jsx('input',{'aria-label':'Peer field',value:held[0],onChange:function(e){held[1](e.target.value);}});});
+    ex('notes',function Notes(p){return jsx('p',{children:'Peer notes: '+p.linked.state});});
+  }};});`;
+  function OwnerForm() {
+    const [text, setText] = useState('');
+    useHeldDraft(text === '' ? undefined : 'Owner form', 'owner');
+    return <input aria-label="Owner field" value={text} onChange={(event) => {
+      setText(event.target.value);
+    }} />;
+  }
+
+  const open = async () => {
+    readAsset.mockReset().mockImplementation((_id, _generation, role) => assetRead(role === 'features' ? features : forms));
+    const initial = view();
+    return mount({ ...initial, tabs: { ...initial.tabs, activity: { kind: 'custom', content: <OwnerForm /> } } });
+  };
+
+  const show = async (name: string) => {
+    await act(async () => {
+      fireEvent.click(tab(name));
+    });
+  };
+
+  const type = (label: string, value: string) => {
+    fireEvent.change(screen.getByRole('textbox', { name: label }), { target: { value } });
+  };
+
+  const unsaved = () => screen.queryByRole('tab', { name: /unsaved changes/ });
+
+  it('is kept while another section is shown, one of the page\'s own and one that a plugin adds', async () => {
+    const { tabs } = await open();
+    await show('Activity');
+    type('Owner field', 'mine');
+    await show('Peer panel (peer/inspect)');
+    await screen.findByRole('textbox', { name: 'Peer field' });
+    type('Peer field', 'theirs');
+    for (const other of ['Overview', 'Activity', 'Peer panel (peer/notes)']) {
+      await show(other);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(tabs.getSnapshot().tabs.T.flags.unsaved).toBe(true);
+    }
+
+    expect(screen.queryByRole('textbox')).toBeNull();
+    await show('Activity');
+    expect(screen.getByRole('textbox', { name: 'Owner field' })).toHaveValue('mine');
+    await show('Peer panel (peer/inspect)');
+    expect(screen.getByRole('textbox', { name: 'Peer field' })).toHaveValue('theirs');
+    expect(heldDrafts().map(({ title }) => title).sort()).toEqual(['Owner form', 'Peer form']);
+    expect(unsaved()).not.toBeNull();
+  });
+
+  it('is still there after another window tab was shown, for a section of the page\'s own', async () => {
+    const { tabs } = await open();
+    await show('Activity');
+    type('Owner field', 'mine');
+    await show('Overview');
+    await act(async () => {
+      tabs.open({ route: { plugin: 'owner', contribution: 'landing', params: { connection: 'west' } } }, { how: 'new' });
+    });
+    await act(async () => {
+      tabs.activate('T');
+    });
+    await show('Activity');
+    expect(screen.getByRole('textbox', { name: 'Owner field' })).toHaveValue('mine');
+  });
+
+  it('is drawn anew where it holds nothing, as before', async () => {
+    await open();
+    await show('Activity');
+    type('Owner field', 'mine');
+    type('Owner field', '');
+    await show('Overview');
+    expect(screen.queryByRole('textbox', { hidden: true })).toBeNull();
+    expect(unsaved()).toBeNull();
+  });
+
+  it('goes with its place when its plugin takes the section away', async () => {
+    const { authority } = await open();
+    await show('Peer panel (peer/inspect)');
+    await screen.findByRole('textbox', { name: 'Peer field' });
+    type('Peer field', 'theirs');
+    await show('Overview');
+    await act(async () => {
+      authority.retireSource('peer');
+    });
+    expect(screen.queryByRole('textbox', { hidden: true })).toBeNull();
+    expect(heldDrafts()).toEqual([]);
+  });
+
+  it('ends a view that was kept out of sight when its place goes with the page', async () => {
+    const { tabs, authority } = await open();
+    const ended = vi.spyOn(authority, 'endDemand');
+    await show('Peer panel (peer/inspect)');
+    await screen.findByRole('textbox', { name: 'Peer field' });
+    type('Peer field', 'theirs');
+    await show('Overview');
+    expect(ended).not.toHaveBeenCalled();
+
+    await act(async () => {
+      tabs.close('T', { confirmed: true });
+    });
+    expect(ended).toHaveBeenCalledTimes(1);
+    expect(heldDrafts()).toEqual([]);
+  });
 });

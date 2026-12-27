@@ -1155,6 +1155,26 @@ export class ExtensionAuthority {
     return demand.token;
   }
 
+  /** A view that holds typed text is out of sight and keeps its mount: it is no choice now, so the view that is chosen next does not end it. */
+  park(token: ExtensionDemand): void {
+    const demand = this.#demands.get(token);
+    if (this.#foreground === demand) {
+      this.#foreground = undefined;
+    }
+
+    if (this.#selectedView === demand) {
+      this.#selectedView = undefined;
+    }
+  }
+
+  /** A parked view is on screen again: it is the chosen view where no other has been chosen meanwhile. */
+  resume(token: ExtensionDemand): void {
+    const demand = this.#demands.get(token);
+    if (demand && !panelPlaced(demand.lease.outlet.placement) && demand.row.binding.declaration.kind === 'view') {
+      this.#selectedView ??= demand;
+    }
+  }
+
   /** A committed Body no longer loads on the foreground lane. A menu may run beside it without acquiring or retiring its mount/read. */
   viewCommitted(token: ExtensionDemand): void {
     const demand = this.#demands.get(token);
