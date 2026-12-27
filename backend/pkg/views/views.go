@@ -18,7 +18,7 @@ import (
 )
 
 // ChangedEvent says that the views changed. It carries the revision and nothing of a view: every window and socket hears
-// it, and a window of the host asks for the views.
+// it, and a window asks for the views.
 const ChangedEvent = "views:changed"
 
 // View is an admitted view file.

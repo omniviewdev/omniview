@@ -105,21 +105,23 @@ func TestTheStoreSaysOnlyWhatChanged(t *testing.T) {
 	require.Len(t, store.List().Views, 1)
 }
 
-type windows struct{ own bool }
+// windows admits the calls that a window made, the native one and the page of a browser alike, and no other.
+type windows struct{ made bool }
 
-func (w windows) HostWindow(invocation.Principal) bool { return w.own }
-
-func (windows) AdmitCaller(context.Context) (invocation.WindowIdentity, *invocation.Scope, error) {
+func (w windows) AdmitCaller(context.Context) (invocation.WindowIdentity, *invocation.Scope, error) {
 	var identity invocation.WindowIdentity
+	if !w.made {
+		return identity, nil, invocation.ErrWindowUnavailable
+	}
 	return identity, invocation.NewScope(invocation.KindWindow), nil
 }
 
-// A page of a plugin, a browser page and a remote window are no window that the host created.
-func TestOnlyTheHostsOwnWindowReadsTheViews(t *testing.T) {
+// A page in a browser (server mode) is admitted as a window, though the host did not create it: it reads the views.
+func TestOnlyAWindowReadsTheViews(t *testing.T) {
 	store := new(views.Store)
-	_, err := views.NewService(store, windows{own: false}).List(t.Context())
+	_, err := views.NewService(store, windows{made: false}).List(t.Context())
 	require.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err))
-	listing, err := views.NewService(store, windows{own: true}).List(t.Context())
+	listing, err := views.NewService(store, windows{made: true}).List(t.Context())
 	require.NoError(t, err)
 	require.NotNil(t, listing.Views)
 	require.NotNil(t, listing.Refused)
