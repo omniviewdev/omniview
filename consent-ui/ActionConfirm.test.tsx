@@ -2578,7 +2578,7 @@ describe('the next window for a fix run’s notes and warnings', () => {
 
   const note = { text: 'a', source: 'host' };
   it.each([
-    ['five notes', { notes: [note, note, note, note, note] }],
+    ['six notes', { notes: [note, note, note, note, note, note] }],
     ['a note over the bound', { notes: [{ text: 'n'.repeat(257), source: 'host' }] }],
     ['a note that is only text', { notes: ['a'] }],
     ['a note of another source', { notes: [{ text: 'a', source: 'plugin' }] }],
