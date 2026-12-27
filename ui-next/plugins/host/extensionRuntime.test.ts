@@ -20,7 +20,7 @@ const WINDOW = ['useVisual', 'useWatchedVisual', 'visualSource'];
 const GRAPH = ['axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'graphAttributes', 'graphHintAttributes', 'graphLensChoices', 'graphLenses', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions',
   'membersOf', 'notedGroups', 'offeredGraphLenses', 'projectGraph', 'recordedOfVersion', 'roleOf', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'useGraphSignalDemand', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost'];
 /** What the copy holds in the window for the contributor: it reads nothing, so it is neither counted nor refused. */
-const HELD = ['useDraft', 'useUnsaved'];
+const HELD = ['useDraft', 'useUnsaved', 'useViewTitle'];
 /** Owner-page capabilities that never reach a contribution. */
 const WITHHELD = ['callAction', 'extensionRootOf', 'openResource', 'pluginData', 'runAction', 'telemetry', 'useConnectionFindings', 'useFindings'];
 

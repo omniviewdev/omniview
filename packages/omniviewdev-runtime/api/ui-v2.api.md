@@ -4341,6 +4341,9 @@ export interface UseTableSignalDemandOptions {
 export function useUnsaved(title: string, unsaved: boolean): void;
 
 // @public
+export function useViewTitle(title: ViewTitle | null | undefined): void;
+
+// @public
 export function useVisual(key?: VisualKey, typeKey?: VisualKey): VisualStyle | undefined;
 
 // @public
@@ -4463,6 +4466,13 @@ export type VersionWords = {
         readonly endB: string;
         readonly endNow: string;
     };
+};
+
+// @public
+export type ViewTitle = {
+    readonly resource: LinkedResource;
+} | {
+    readonly words: string;
 };
 
 // @public

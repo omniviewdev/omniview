@@ -292,3 +292,57 @@ describe('the host-only mounted location', () => {
     expect(read.state.tabs.a?.history).toEqual({ entries: [list, detail, view], index: 2 });
   });
 });
+
+describe('what a view said its tab shows', () => {
+  const said = () => {
+    const world = fixture();
+    world.describeView.mockImplementation((_route, words) => ({ title: words ? `${words.name}${words.kind ? ` · ${words.kind}` : ''}` : 'Manager' }));
+    const id = doneId(world.tabs.open({ route: view }));
+    return { ...world, id };
+  };
+
+  it('names the tab while that view is on it, and is told of no other', () => {
+    const { tabs, id } = said();
+    expect(tabs.setViewTitle(id, { ...view, connection: 'east' }, { name: 'gateway' })).toBe(false);
+    expect(tabs.setViewTitle(id, view, { name: 'gateway', kind: 'Deployment' })).toBe(true);
+    expect(tab(tabs, id).face.title).toBe('gateway · Deployment');
+    tabs.refresh();
+    expect(tab(tabs, id).face.title).toBe('gateway · Deployment');
+    tabs.navigate(id, { route: list });
+    expect(tab(tabs, id).face.title).toBe('items');
+    expect(tabs.setViewTitle(id, view, { name: 'late' })).toBe(false);
+    expect(tabs.serialise().tabs.find((saved) => saved.id === id)?.said).toBeUndefined();
+    expect(checkInvariants(tabs.getSnapshot())).toEqual([]);
+  });
+
+  it('is saved with its tab and said again when the session is restored, cut to a title’s length, and nothing else of what was saved is', () => {
+    const { tabs, id, contributions } = said();
+    tabs.setViewTitle(id, view, { name: 'gateway', kind: 'Deployment' });
+    const session = tabs.serialise();
+    expect(session.tabs.find((saved) => saved.id === id)?.said).toEqual({ name: 'gateway', kind: 'Deployment' });
+    expect(tab({ getSnapshot: () => restored(session, contributions).state } as TabsStore, id).face.title).toBe('gateway · Deployment');
+    const bent = { ...session, tabs: session.tabs.map((saved) => (saved.id === id ? { ...saved, said: { name: 'n'.repeat(500), kind: 7 } } : saved)) };
+    expect(tab({ getSnapshot: () => restored(bent, contributions).state } as TabsStore, id).face.title).toBe(`${'n'.repeat(LIMITS.viewTitle - 1)}…`);
+  });
+
+  it('is of the place it was said at: Back and Forward bring none of it back, and the view says it again', () => {
+    const { tabs, id } = said();
+    tabs.setViewTitle(id, view, { name: 'Spot' });
+    tabs.navigate(id, { route: list });
+    tabs.back(id);
+    expect(tab(tabs, id).face.title).toBe('Manager');
+    expect(tabs.setViewTitle(id, view, { name: 'Spot' })).toBe(true);
+    expect(tab(tabs, id).face.title).toBe('Spot');
+    tabs.back(id);
+    tabs.forward(id);
+    tabs.back(id);
+    tabs.forward(id);
+    tabs.refresh();
+    expect(tab(tabs, id).location.route).toEqual(list);
+    tabs.back(id);
+    tabs.refresh();
+    expect(tab(tabs, id).face.title).toBe('Manager');
+    expect(checkInvariants(tabs.getSnapshot())).toEqual([]);
+  });
+});
+

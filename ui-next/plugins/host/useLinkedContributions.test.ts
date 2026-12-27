@@ -112,6 +112,29 @@ describe('the reads of what a subject is linked to', () => {
     expect(port.bound).toHaveLength(1);
   });
 
+  it('asks no contributor for a window that is hidden, and reads what came to be owed when it is seen', async () => {
+    const { asked, connectionChanged } = await page();
+    asked.length = 0;
+    const see = async (hidden: boolean) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+    };
+
+    try {
+      await see(true);
+      await act(async () => {
+        connectionChanged();
+      });
+      expect(asked).toEqual([]);
+      await see(false);
+      expect(asked.map(([contributor]) => contributor)).toEqual(['other', 'peer']);
+    } finally {
+      Reflect.deleteProperty(document, 'hidden');
+    }
+  });
+
   it('asks for weak links when an offer asks for them and the person turned them on', async () => {
     const { asked, port } = await page();
     asked.length = 0;

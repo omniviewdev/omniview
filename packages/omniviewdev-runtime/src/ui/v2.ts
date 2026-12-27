@@ -22,6 +22,7 @@
 import { collectionRootOf, type ExtensionRootV1 } from '../resource/v2/extensionRoot';
 import type { HostRecord } from '../resource/v2/host';
 import { noTelemetry, type PluginTelemetry } from './pluginTelemetry';
+import type { LinkedResource } from '@omniviewdev/kit';
 import { useCallback, useState } from 'react';
 
 /**
@@ -38,6 +39,22 @@ export function useUnsaved(title: string, unsaved: boolean): void {
   // Only a host that draws the plugin has anyone to tell.
   void title;
   void unsaved;
+}
+
+/**
+ * What a view of a sidebar says its tab shows: an object, by reference, which the window names with its kind in its own words ("web-1 · Pod"), or the words of a place that is no object, which the window puts before the name of the view's plugin ("Spot · Karpenter").
+ */
+export type ViewTitle = { readonly resource: LinkedResource } | { readonly words: string };
+
+/**
+ * Says what the tab of the view that calls it shows, as a person moves within the view. A title names a place, never a state or a count: it changes when the person moves, not when what is there changes. One line, which the window cleans and cuts. The tab keeps it, and
+ * says it again when the window opens again, before the view is drawn. `null`: the view shows its own page, whose label the tab has without the call. `undefined`: nothing to say yet (the object is not read), and the tab keeps what it says. Call it where the place is drawn: a part of the view that goes takes its words with it, `null` elsewhere never takes their place, and a view in which nothing calls is called by its entry's label once it is drawn. It does nothing anywhere but
+ * in a view of a sidebar that is a tab of its own, and an object that the window shows no page of, or one of another connection, leaves the title as it was.
+ * A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the name, so a plugin tests for it.
+ */
+export function useViewTitle(title: ViewTitle | null | undefined): void {
+  // Only a host that draws the view has a tab to name.
+  void title;
 }
 
 /** What `useDraft` answers: the value, what changes it (as the setter of `useState` does), and what goes back to the opening value and lets go of what was kept: call it when the form is sent or cancelled. */
