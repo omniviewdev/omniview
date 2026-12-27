@@ -1,12 +1,12 @@
 {
   "id": "host/ui-contribution@1",
   "native": "@omniviewdev/runtime/ui/pages/v1",
-  "revision": 24,
+  "revision": 25,
   "kind": [
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:c9d1880f481835825e3109353efb7cbcdee5f63830fe436465a3d178b6847f34",
+  "digest": "sha256:594b25ccff531d90d0e862b8a09239c996f6bf6a5690e6398c3bdd0b4d9e6784",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -379,6 +379,10 @@
     {
       "key": "export:OpenPageTargetV1",
       "since": 0
+    },
+    {
+      "key": "export:OverviewContextV1",
+      "since": 25
     },
     {
       "key": "export:OverviewPageDefinition",
@@ -1907,6 +1911,18 @@
     {
       "key": "member:DetailListRow.removed",
       "since": 0
+    },
+    {
+      "key": "member:DetailListRow.tile",
+      "since": 25
+    },
+    {
+      "key": "member:DetailListRow.tile.icon",
+      "since": 25
+    },
+    {
+      "key": "member:DetailListRow.tile.tone",
+      "since": 25
     },
     {
       "key": "member:DetailListRow.tip",
@@ -4791,6 +4807,42 @@
     {
       "key": "member:OpenPageTargetV1.params",
       "since": 0
+    },
+    {
+      "key": "member:OverviewContextV1.connections",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.deleteResources",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.findings",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.graph",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.panel",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.plugin",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.route",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.scope",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.settings",
+      "since": 25
     },
     {
       "key": "member:OverviewPageDefinition.tabs",
