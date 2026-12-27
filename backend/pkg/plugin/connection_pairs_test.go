@@ -199,7 +199,7 @@ func TestWhatIsShownIsWhatIsGranted(t *testing.T) {
 			{Operations: []string{"get", "update"}, ResourceTypes: []string{"acme/secrets"}},
 			{Operations: []string{"get"}, ResourceTypes: []string{"acme/pools"}},
 		}},
-		"a part": {Plugin: "owner", Optional: true, Operations: []string{"get"}, ResourceTypes: []string{"acme/nodes", "acme/other"}},
+		"a part":  {Plugin: "owner", Optional: true, Operations: []string{"get"}, ResourceTypes: []string{"acme/nodes", "acme/other"}},
 		"refused": {Plugin: "owner", Operations: []string{"get"}, ResourceTypes: []string{"acme/nodes", "acme/other"}},
 	} {
 		pm := runningPair(t, guestAsking(requirement), owner)

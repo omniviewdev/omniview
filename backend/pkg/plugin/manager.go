@@ -331,7 +331,7 @@ type DevServerChecker interface {
 // pluginManager is the concrete implementation.
 type pluginManager struct {
 	// lent holds the grants between running plugins (lentBetween), by the ids of the borrower and the owner.
-	lent sync.Map
+	lent      sync.Map
 	ctx       context.Context
 	logger    logging.Logger
 	stateRoot *appstate.ScopedRoot // scoped to ~/.omniview (for state files)
