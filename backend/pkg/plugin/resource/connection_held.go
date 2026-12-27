@@ -16,6 +16,7 @@ type heldConnection struct{ plugin, connection string }
 // HoldConnection holds the connection, and answers the function that takes this hold back, for a disconnect that failed.
 func (c *controller) HoldConnection(pluginID, connectionID string) func() {
 	key := heldConnection{pluginID, connectionID}
+	c.cameBack(pluginID, connectionID)
 	if _, before := c.held.LoadOrStore(key, struct{}{}); before {
 		return func() {}
 	}
@@ -58,33 +59,33 @@ func (c *controller) FirstStartRuns(pluginID, connectionID string) bool {
 	return (expected || c.StartRuns(pluginID, connectionID)) && !c.connectionStarted(pluginID, connectionID)
 }
 
-// ExpectStart says that a start of the connection follows, from now until it begins: no reader hears between the two that it is disconnected.
+// ExpectStart says that a start of the connection that a person pressed follows, from now until it begins: no reader hears between the two that it is disconnected.
 // The function that it answers ends what is left where no start followed.
 func (c *controller) ExpectStart(pluginID, connectionID string) func() {
-	return c.expectStart(pluginID, connectionID).end
+	return c.expectStart(pluginID, connectionID, true).end
 }
 
-// expectedStart is a start that follows, as ExpectStart says it.
+// expectedStart is a start that follows. pressed says that a person asked for it, and not the host by itself.
 type expectedStart struct {
-	c    *controller
-	key  connectionCallKey
-	mine *int
+	c       *controller
+	key     connectionCallKey
+	pressed bool
 }
 
-func (c *controller) expectStart(pluginID, connectionID string) *expectedStart {
-	expected := &expectedStart{c: c, key: connectionCallKey{plugin: pluginID, connection: connectionID}, mine: new(int)}
-	c.expected.Store(expected.key, expected.mine)
+func (c *controller) expectStart(pluginID, connectionID string, pressed bool) *expectedStart {
+	expected := &expectedStart{c: c, key: connectionCallKey{plugin: pluginID, connection: connectionID}, pressed: pressed}
+	c.expected.Store(expected.key, expected)
 	return expected
 }
 
 // stands says that no start has begun since, and nobody else is about to make one.
 func (e *expectedStart) stands() bool {
 	now, _ := e.c.expected.Load(e.key)
-	return now == any(e.mine)
+	return now == any(e)
 }
 
 func (e *expectedStart) end() {
-	if e.c.expected.CompareAndDelete(e.key, e.mine) {
+	if e.c.expected.CompareAndDelete(e.key, e) {
 		e.c.emitConnectionSync(e.key.plugin)
 	}
 }

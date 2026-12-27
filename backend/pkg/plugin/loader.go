@@ -1079,11 +1079,21 @@ func (pm *pluginManager) RetryFailedPlugin(id string) (_ plugintypes.PluginInfo,
 
 // UnloadPlugin unloads a plugin, stopping it if running.
 // If the plugin is already unloaded, this is a no-op.
-func (pm *pluginManager) UnloadPlugin(id string) (resultErr error) {
+func (pm *pluginManager) UnloadPlugin(id string) error {
+	return pm.unloadPlugin(id, false)
+}
+
+// unloadPlugin is UnloadPlugin. reloads says that a load of the plugin follows.
+func (pm *pluginManager) unloadPlugin(id string, reloads bool) (resultErr error) {
 	end := pm.lifecycleOp("plugin.Unload", id)
 	defer func() { end(resultErr) }()
 	if err := pm.guardArchiveRecovery(id); err != nil {
 		return err
+	}
+	if reloads {
+		pm.noteConnections(id, false)
+	} else {
+		pm.noteTurnedOff(id)
 	}
 	return pm.unloadPluginLocked(id)
 }

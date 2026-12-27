@@ -728,14 +728,14 @@ func TestWhatEndsAFailureClearsItAndTheConnectionReadsAsThePluginReportsIt(t *te
 			requireNoStartFailures(t, h.ctrl, "while the connection is gone")
 			h.setList(c1, c2)
 			h.load()
-		}, true, false},
+		}, true, true},
 		{"a watch refresh that no longer lists the connection", func(t *testing.T, h *failureHarness) {
 			h.setList(c2)
 			h.watchRefresh()
 			requireNoStartFailures(t, h.ctrl, "while the connection is gone")
 			h.setList(c1, c2)
 			h.watchRefresh()
-		}, true, false},
+		}, true, true},
 		{"the removal of the connection", func(t *testing.T, h *failureHarness) {
 			require.NoError(t, h.ctrl.RemoveConnection(testInvocationContext(), failurePlugin, "c1"))
 		}, false, false},
@@ -750,7 +750,7 @@ func TestWhatEndsAFailureClearsItAndTheConnectionReadsAsThePluginReportsIt(t *te
 			requireNoStartFailures(t, h.ctrl, "while the list is empty")
 			h.setListErr(nil)
 			h.load()
-		}, true, false},
+		}, true, true},
 		{"the plugin initialising again", func(t *testing.T, h *failureHarness) {
 			h.ctrl.OnPluginInit(failurePlugin, defaultMeta())
 			requireNoStartFailures(t, h.ctrl, "while the list is empty")

@@ -548,6 +548,13 @@ func (pm *pluginManager) noteConnections(pluginID string, died bool) {
 	}
 }
 
+// noteTurnedOff says that a person ends the plugin: its connections do not come back by themselves.
+func (pm *pluginManager) noteTurnedOff(pluginID string) {
+	if ctrl, ok := pm.controllerFor(capability.Resource).(interface{ PluginTurnedOff(pluginID string) }); ok {
+		ctrl.PluginTurnedOff(pluginID)
+	}
+}
+
 // handlePluginCrash retires what the crashed process owned and hands the plugin to recovery. The caller holds the
 // plugin's lifecycle lock, which unlock releases, and expected is the generation that crashed.
 func (pm *pluginManager) handlePluginCrash(pluginID string, expected *probedCrash, unlock func()) {

@@ -347,9 +347,11 @@ type controller struct {
 	// or it leaves the list. It is guarded by connsMu and bounded by the lists. See
 	// connection_start_failures.go.
 	startFailures map[string]map[string]*apperror.AppError
-	// refusedLogins holds, from a stop of a plugin until it lists its connections again, those that only a person starts, and why
-	// (keepRefusedLogins). Guarded by connsMu.
-	refusedLogins map[string]map[string]*apperror.AppError
+	// refusedLogins holds, by plugin and connection, what only a person starts, and why, also while it is not listed (keepRefusedLogins).
+	// Guarded by connsMu.
+	refusedLogins map[string]map[string]keptRefusal
+	// startPauses are how long no start is made by itself of a connection whose last one failed. Guarded by connsMu.
+	startPauses map[healthKey]startPause
 	// comebacks are the connections that are started again with their plugin (connection_comeback.go).
 	comebacks comebacks
 
@@ -933,6 +935,13 @@ func (c *controller) VisitConnections(visit func(pluginID string, connection *ty
 	}
 }
 
+// isAgents says that no person makes the call, but an agent or an automation.
+func isAgents(ctx context.Context) bool {
+	request, _ := invocation.FromContext(ctx)
+	kind := request.Principal().Kind()
+	return kind == invocation.KindAgent || kind == invocation.KindAutomation
+}
+
 func (c *controller) StartConnection(ctx context.Context, pluginID, connectionID string) (types.ConnectionStatus, error) {
 	return c.startConnection(ctx, pluginID, connectionID, nil)
 }
@@ -951,7 +960,7 @@ func (c *controller) startConnection(
 	}
 	defer finishResource(ctx, &retErr)
 	// An agent does not sign in for a person: each try can run a login program.
-	if request, _ := invocation.FromContext(ctx); request.Principal().Kind() == invocation.KindAgent || request.Principal().Kind() == invocation.KindAutomation {
+	if isAgents(ctx) {
 		if refusal := c.LoginRefused(pluginID, connectionID); refusal != nil && !c.loginGoodAgain(ctx, pluginID, connectionID) {
 			return types.ConnectionStatus{}, resource.NewError(refusal.Code, "")
 		}
@@ -990,6 +999,15 @@ func (c *controller) startConnection(
 	}
 	if refused := c.mayStart(pluginID, connectionID); refused != nil {
 		return types.ConnectionStatus{}, refused
+	}
+	if startsByItself(ctx) {
+		if refused := c.mayStartByItself(pluginID, connectionID); refused != nil {
+			return types.ConnectionStatus{}, refused
+		}
+	} else if !isAgents(ctx) {
+		c.endStartPause(pluginID, connectionID)
+	} else if open := c.loginUnfinished(pluginID, connectionID); open != nil && !c.connectionStarted(pluginID, connectionID) {
+		return types.ConnectionStatus{}, open // An agent that asks in a loop opens no browser each time.
 	}
 	isUnderWay = true
 	reached := c.listedTarget(pluginID, connectionID)
@@ -1105,6 +1123,11 @@ func (c *controller) startConnection(
 		// cannot help. The start fails as an error of the host's class does, which sends them to the credential. The class of the plugin's
 		// own failure stays what the steps below read: that the plugin has no sources is what it said.
 		err = resource.NewError(apperror.CodeCredentialUnusable, "")
+	}
+	if err != nil && ctx.Err() != nil && isAgents(ctx) {
+		// The time of its call is over, or it was called off. A server that is silent answers sooner: what waited is a login, which ended with it.
+		c.publishStartFailure(context.WithoutCancel(ctx), pluginID, connectionID, startGeneration, startEpoch,
+			resource.NewError(applyConflictCode, "The login was not finished."))
 	}
 	if err != nil {
 		c.dropBelievedCredentialSources(credentials, believed, startGeneration, pluginID, connectionID, code)
@@ -1471,6 +1494,9 @@ func (c *controller) CheckConnection(ctx context.Context, pluginID, connectionID
 		status.Status = types.ConnectionStatusUnavailable
 	}
 	c.noteReplaced(pluginID, connectionID, err)
+	if asked == nil && err == nil && status.Status == types.ConnectionStatusConnected && c.LoginRefused(pluginID, connectionID) != nil {
+		c.forgetRefusal(pluginID, connectionID) // The list lost it for a while, and its client takes the login.
+	}
 	if err != nil {
 		telemetryutil.RecordError(span, err)
 		c.logger.Errorw(
@@ -1937,8 +1963,8 @@ func (c *controller) scheduleAutoConnect(
 		}
 
 		if trigger == types.ConnectionAutoConnectTriggerPluginStart &&
-			(c.LoginRefused(pluginID, conn.ID) != nil || c.FirstStartRuns(pluginID, conn.ID)) {
-			continue // A person starts it, or the host brings it back already.
+			c.FirstStartRuns(pluginID, conn.ID) {
+			continue // The host brings it back already.
 		}
 
 		signature := autoConnectConnectionSignature(conn)
@@ -1953,7 +1979,7 @@ func (c *controller) scheduleAutoConnect(
 				"trigger", string(trigger),
 			)
 
-			status, err := c.StartConnection(invocation.HostContext(quit), pluginID, conn.ID)
+			status, err := c.startByItself(quit, pluginID, conn.ID)
 			if quit.Err() != nil {
 				return // The quit ended it: nothing to tell of.
 			}

@@ -139,6 +139,8 @@ func (c *controller) keepStartFailure(pluginID, connectionID string, failure *ap
 			c.startFailures[pluginID] = make(map[string]*apperror.AppError)
 		}
 		c.startFailures[pluginID][connectionID] = failure
+		delete(c.refusedLogins[pluginID], connectionID)
+		c.pauseStartsLocked(pluginID, connectionID)
 		c.healthUntrack(pluginID, connectionID)
 		if listed[i].Name != "" {
 			return listed[i].Name
@@ -153,12 +155,15 @@ func (c *controller) keepStartFailure(pluginID, connectionID string, failure *ap
 func (c *controller) forgetStartFailure(pluginID, connectionID string) {
 	c.connsMu.RLock()
 	_, kept := c.startFailures[pluginID][connectionID]
+	_, refused := c.refusedLogins[pluginID][connectionID]
 	c.connsMu.RUnlock()
-	if !kept {
+	if !kept && !refused {
 		return
 	}
 	c.connsMu.Lock()
 	defer c.connsMu.Unlock()
+	delete(c.refusedLogins[pluginID], connectionID)
+	delete(c.startPauses, healthKey{pluginID, connectionID})
 	failures := c.startFailures[pluginID]
 	delete(failures, connectionID)
 	if len(failures) == 0 {
@@ -183,6 +188,7 @@ func (c *controller) pruneStartFailuresLocked(pluginID string) {
 	}
 	for id := range failures {
 		if _, listedStill := stays[id]; !listedStill {
+			delete(c.startPauses, healthKey{pluginID, id})
 			delete(failures, id)
 		}
 	}
@@ -213,15 +219,14 @@ func (c *controller) withStartFailure(pluginID string, state *ConnectionState) {
 // Nil: it does not.
 func (c *controller) LoginRefused(pluginID, connectionID string) *apperror.AppError {
 	c.connsMu.RLock()
-	refusal := c.startFailures[pluginID][connectionID]
-	if refusal == nil {
-		refusal = c.refusedLogins[pluginID][connectionID]
-	}
+	refusal, before := c.startFailures[pluginID][connectionID], c.refusedLogins[pluginID][connectionID].failure
 	c.connsMu.RUnlock()
 	if refusal == nil {
 		c.health.mu.Lock()
 		if entry := c.health.entries[healthKey{pluginID, connectionID}]; entry != nil {
 			refusal = entry.lost
+		} else {
+			refusal = before // It is not listed, or not listed yet.
 		}
 		c.health.mu.Unlock()
 	}

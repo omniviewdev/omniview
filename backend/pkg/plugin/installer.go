@@ -306,7 +306,7 @@ func (pm *pluginManager) unloadForReinstall(pluginID string, cause UnloadCause, 
 				"Failed to stop existing dev server").WithInstance(pluginID)
 		}
 	}
-	if err := pm.UnloadPlugin(pluginID); err != nil {
+	if err := pm.unloadPlugin(pluginID, cause == UnloadReloaded); err != nil {
 		return apperror.Wrap(err, apperror.TypePluginLoadFailed, http.StatusConflict,
 			"Failed to unload existing plugin").WithInstance(pluginID)
 	}
