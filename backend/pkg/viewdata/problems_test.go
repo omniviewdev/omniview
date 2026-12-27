@@ -1,12 +1,17 @@
 package viewdata
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
 
 const problemsHead = `{"binding":"omniview.binding/v1","source":"problems"`
@@ -68,4 +73,51 @@ func TestTheStateOfProblemsSaysWhatItDoesNotHold(t *testing.T) {
 		assert.Equal(t, test.truncated, state.Truncated, name)
 		assert.Equal(t, OwnerProblems, state.Source.Owner, name)
 	}
+}
+
+// fakeProblemsOwner answers one row of the list.
+type fakeProblemsOwner struct{ boundary *invocation.Boundary }
+
+func (o fakeProblemsOwner) Admit(ctx context.Context, _ ProblemsBinding) (context.Context, error) {
+	return o.boundary.Admit(ctx, OperationOpen, invocation.Target{}) // Of no connection.
+}
+
+func (fakeProblemsOwner) Reader(context.Context, access.Audience, ProblemsBinding) (ProblemsReader, error) {
+	return fakeProblemsReader{}, nil
+}
+
+type fakeProblemsReader struct{}
+
+func (fakeProblemsReader) Read(context.Context, bool) (ProblemsPayload, error) {
+	return ProblemsPayload{Rows: []ProblemRow{{Title: "Disk almost full"}}, Total: 1}, nil
+}
+
+func (fakeProblemsReader) Current() bool             { return true }
+func (fakeProblemsReader) Follow(_, _ func()) func() { return func() {} }
+func (fakeProblemsReader) Close()                    {}
+
+// The source that the service refused as unsupported is opened, and its rows are told to the window that opened it.
+func TestAWindowThatOpensAProblemsBindingIsToldItsRows(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newSchemaRig(t)
+		arm := NewProblemsArm(fakeProblemsOwner{invocation.NewBoundary(nil)}, rig.d.Delivery, WithAnswerClock(rig.d.clock.Now))
+		rig.service = NewService(rig.windows, &fakePuller{}, arm)
+		w := rig.window(1)
+
+		opened, err := rig.service.Open(w.ctx, OpenRequest{Binding: problemsHead + `}`})
+		require.NoError(t, err)
+		require.NoError(t, rig.service.Sync(w.ctx, opened.ViewID))
+		synctest.Wait()
+
+		events := w.events(opened.ViewID)
+		require.NotEmpty(t, events)
+		last := events[len(events)-1]
+		assert.Equal(t, KindProblems, last.Kind)
+		require.NotNil(t, last.Problems)
+		assert.Equal(t, "Disk almost full", last.Problems.Rows[0].Title)
+		assert.Equal(t, PhaseReady, last.State.Phase)
+		require.NoError(t, rig.service.Close(w.ctx, opened.ViewID))
+		synctest.Wait()
+		assert.Zero(t, arm.Upstreams())
+	})
 }
