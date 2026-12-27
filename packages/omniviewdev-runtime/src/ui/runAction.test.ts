@@ -112,13 +112,18 @@ describe('runAction', () => {
   describe('denied', () => {
     it.each([
       ['the person declined the confirmation', problem('DECLINED', 'The request was not approved.', { type: ErrorTypes.ACTION_DECLINED, status: 499 })],
-      ['the host found no authority before dispatch', problem('UNAUTHORIZED', 'The provider requires authentication.', { notDispatched: true, status: 401 })],
     ])('when %s', async (_name, error) => {
       expect(await outcomeOf(error)).toEqual({ status: 'denied' });
     });
 
     it('says when nobody was asked because permission was refused', async () => {
       expect(await outcomeOf(problem('FORBIDDEN', 'The operation is not permitted.', { notDispatched: true, status: 403 }))).toEqual({ status: 'denied', code: 'FORBIDDEN' });
+    });
+
+    it('says that the login was not accepted, which is no answer of the person\'s', async () => {
+      expect(await outcomeOf(problem('UNAUTHORIZED', 'The provider requires authentication.', { notDispatched: true, status: 401 }))).toEqual({ status: 'denied', code: 'UNAUTHORIZED' });
+      transport.check.mockResolvedValue({ status: 'UNAUTHORIZED', error: 'private-text' });
+      expect(await runAction({ pluginID, request })).toEqual({ status: 'denied', code: 'UNAUTHORIZED' });
     });
 
     it('says for how long the host asks nobody, and takes no other word for it', async () => {

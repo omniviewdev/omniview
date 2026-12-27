@@ -733,7 +733,7 @@ describe('what a person can do', () => {
       within(detail).getByRole('button', { name: 'Stop…' }).focus();
     });
     await user.keyboard('{Enter}');
-    expect(screen.getByRole('dialog', { name: 'Stop Restart web?' })).toContainElement(document.activeElement as HTMLElement);
+    expect(screen.getByRole('dialog', { name: 'Stop “Restart web”?' })).toContainElement(document.activeElement as HTMLElement);
     if (keys === '{Escape}') {
       // jsdom has no close request of its own.
       fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
@@ -759,7 +759,7 @@ describe('what a person can do', () => {
     const answer = Promise.withResolvers<ActivityRecordLike | undefined>();
     const { user, cancel } = mount([onObject('a', 'web', { cancellation: 'available' })], { cancel: async () => answer.promise });
     await user.click(screen.getByRole('button', { name: 'Stop Restart web' }));
-    expect(screen.getByRole('dialog', { name: 'Stop Restart web?' })).toHaveTextContent('north / dock');
+    expect(screen.getByRole('dialog', { name: 'Stop “Restart web”?' })).toHaveTextContent('north / dock');
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(cancel).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Stop Restart web' }));

@@ -6000,7 +6000,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
       await page.keyboard.press(nextControl);
       assert.equal(await stopOf(), 'Stop…', `${engine}: from the operation the control key comes to its Stop`);
       await page.keyboard.press('Enter');
-      const question = page.getByRole('dialog', { name: 'Stop Copying orders-api?' });
+      const question = page.getByRole('dialog', { name: 'Stop “Copying orders-api”?' });
       await question.waitFor({ timeout: 5000 });
       await page.keyboard.press('Escape');
       await question.waitFor({ state: 'detached', timeout: 5000 });

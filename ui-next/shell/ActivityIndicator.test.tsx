@@ -86,7 +86,7 @@ it('shows nothing when nothing was ever done', () => {
 
 describe('Stop', () => {
   const runs = (cancellation: 'unsupported' | 'available' | 'requested', state: TaskState = 'running') => [record('web', state, { task: { state, cancellation } })];
-  const question = () => screen.getByRole('dialog', { name: 'Stop Restart web?' });
+  const question = () => screen.getByRole('dialog', { name: 'Stop “Restart web”?' });
 
   it('asks first, in this window, and stops the run once', async () => {
     const user = userEvent.setup();
@@ -138,12 +138,12 @@ describe('Stop', () => {
     mount([record('web', 'running', { task }), record('all', 'running', { task, batchSize: 2 })], true, cancel);
     await user.click(trigger());
     await user.click(list().getByRole('button', { name: 'Stop Restart all' }));
-    const batch = within(screen.getByRole('dialog', { name: 'Stop Restart all?' }));
+    const batch = within(screen.getByRole('dialog', { name: 'Stop “Restart all”?' }));
     expect(batch.getByText('What has begun goes on.')).toBeInTheDocument();
     await user.click(batch.getByRole('button', { name: 'Cancel' }));
     await user.click(trigger());
     await user.click(list().getByRole('button', { name: 'Stop watching Restart web' }));
-    expect(screen.getByRole('dialog', { name: 'Stop watching Restart web?' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Stop watching “Restart web”?' })).toBeInTheDocument();
     expect(cancel).not.toHaveBeenCalled();
   });
 
@@ -155,12 +155,12 @@ describe('Stop', () => {
     mount(runs('available'), true, cancel, async () => asked.promise);
     await user.click(trigger());
     await user.click(list().getByRole('button', { name: 'Stop Restart web' }));
-    expect(screen.queryByRole('dialog', { name: 'Stop Restart web?' }), 'not before it is known who asks').not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Stop “Restart web”?' }), 'not before it is known who asks').not.toBeInTheDocument();
     await act(async () => {
       asked.resolve({ id: 'q-2', apart: true });
     });
     expect(cancel).toHaveBeenCalledExactlyOnceWith('web', 'q-2');
-    expect(screen.queryByRole('dialog', { name: 'Stop Restart web?' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Stop “Restart web”?' })).not.toBeInTheDocument();
     await user.click(trigger());
     expect(list().getByRole('listitem')).toHaveTextContent('Running');
     expect(list().getByRole('listitem')).not.toHaveTextContent('Stopping…');
