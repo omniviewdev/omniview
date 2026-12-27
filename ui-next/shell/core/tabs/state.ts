@@ -21,6 +21,7 @@ import {
   type Tab,
   type TabId,
   type TabsState,
+  type ViewSaid,
 } from './types';
 
 // The state's shape and the helpers every operation uses. An operation is a function from a state to a new state and a result: it returns the same state object when it
@@ -84,6 +85,7 @@ export type TabInput = {
   readonly route: TabRoute;
   readonly key: string;
   readonly face: Face;
+  readonly said?: ViewSaid | undefined;
   readonly generation?: number;
   readonly history?: History;
   readonly flags?: Partial<Flags>;
@@ -97,6 +99,7 @@ export function makeTab(input: TabInput): Tab {
     id: input.id,
     location: place,
     face: input.face,
+    ...(input.said === undefined ? {} : { said: input.said }),
     history: input.history ?? historyOf([input.route], 0),
     flags: flagsOf(input.flags),
     pageState: input.pageState ?? null,

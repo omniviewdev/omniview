@@ -1503,3 +1503,74 @@ describe('the trees of other plugins in the owner’s sidebar', () => {
     expect(result.current.trees.stacked).toBe(false);
   });
 });
+
+describe('what a view says its tab shows (`useViewTitle`)', () => {
+  // A view whose words a person moves by a press, as a view that has places of its own does.
+  const titled = `System.register(['react/jsx-runtime','react','@omniviewdev/runtime/ui/v2'],function(ex){var jsx,jsxs,React,runtime;return {setters:[function(m){jsx=m.jsx;jsxs=m.jsxs;},function(m){React=m;},function(m){runtime=m;}],execute:function(){
+    var west={plugin:'inventory',connection:'west',reference:{address:{provider:'acme',type:'acme:deployments',id:'gateway',scope:[]}}};
+    ex('manager',function Manager(){
+      var held=React.useState(undefined);
+      runtime.useViewTitle(held[0]);
+      var press=function(label,title){return jsx('button',{onClick:function(){held[1](title);},children:label},label);};
+      return jsxs('div',{children:[press('words',{words:'  Spot\\n nodes '}),press('object',{resource:west}),press('elsewhere',{resource:Object.assign({},west,{connection:'east'})}),press('long',{words:'x'.repeat(500)}),press('none',null),press('nonsense',{words:7})]});
+    });
+    ex('audit',function Audit(){return jsx('p',{children:'Audit Body'});});
+  }};});`;
+  const mapped = { ...contribution, palette: { resourceTarget: (address: { id: string }) => ({ page: 'deployment', params: { name: address.id } }) } };
+  const title = (tabs: TabsStore) => tabs.getSnapshot().tabs.T?.face.title;
+
+  it('titles the tab with an object and its kind, or with words before whose view it is, and takes neither a kind nor whose from the view', async () => {
+    readRole.mockReturnValue(Object.assign(Promise.resolve(titled), { cancel: async () => undefined }));
+    const { tabs } = await workspace({ owner: mapped, documents: [saved('T', [list, view()])] });
+    const press = async (name: string) => {
+      fireEvent.click(await screen.findByRole('button', { name }));
+      await act(async () => Promise.resolve());
+    };
+
+    await press('words');
+    expect(title(tabs)).toBe(`Spot nodes · ${peer}`);
+    // The path says the place as before.
+    expect(tabs.getSnapshot().tabs.T.face.path.map(c => c.label)).toEqual(['Inventory', 'West cluster', peer, 'Tool Manager']);
+    await press('object');
+    expect(title(tabs)).toBe('gateway · Deployment');
+    await press('elsewhere');
+    expect(title(tabs)).toBe('gateway · Deployment');
+    await press('nonsense');
+    expect(title(tabs)).toBe('gateway · Deployment');
+    await press('long');
+    expect(title(tabs)).toBe(`${'x'.repeat(79)}… · ${peer}`);
+    await press('none');
+    expect(title(tabs)).toBe(`Tool Manager · ${peer}`);
+  });
+
+  it('says it again before the view is drawn when the window opens again, and nothing of it on the next page', async () => {
+    const kept: PersistedTab = { ...saved('T', [list, view()]), said: { name: 'Spot' } };
+    const { tabs } = await workspace({ documents: [kept] });
+    await screen.findByText(managerBody);
+    expect(title(tabs)).toBe(`Spot · ${peer}`);
+    act(() => {
+      tabs.back('T');
+    });
+    expect(title(tabs)).not.toContain('Spot');
+  });
+
+  it('keeps its title and mark while its plugin is updated, and gives them up where the plugin does not come back', async () => {
+    const { tabs, authority } = await workspace({ mark: { image: '/_/plugins/peer-tools/icon?v=1' }, documents: [saved('T', [list, view()])] });
+    await screen.findByText(managerBody);
+    const face = tabs.getSnapshot().tabs.T.face;
+    act(() => {
+      authority.setUpdating(peer, true);
+      authority.retireSource(peer);
+      authority.setListed([owner]);
+    });
+    await act(async () => Promise.resolve());
+    expect(tabs.getSnapshot().tabs.T.face).toBe(face);
+    act(() => {
+      authority.setUpdating(peer, false);
+    });
+    await waitFor(() => {
+      expect(title(tabs)).toBe('View unavailable');
+    });
+  });
+});
+

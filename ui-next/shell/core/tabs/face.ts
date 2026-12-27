@@ -2,7 +2,7 @@ import { normaliseContext } from './context';
 import { isObject } from './json';
 import { normaliseRoute, paramsText } from './route';
 import { normaliseSubject } from './subject';
-import { LIMITS, type Crumb, type CrumbInput, type Description, type Face, type Route, type Scope, type TabMark, type TabRoute } from './types';
+import { LIMITS, type Crumb, type CrumbInput, type Description, type Face, type Route, type Scope, type Tab, type TabMark, type TabRoute, type ViewWords } from './types';
 
 // What a plugin says about a route, made into what a tab keeps: every field present, text trimmed, the scope label short (ch16 S10, S17, DM1).
 
@@ -78,6 +78,9 @@ export function faceOf(route: TabRoute, description: Description | undefined): F
     ...(context === undefined ? {} : { context }),
   });
 }
+
+/** What the view on a tab said of itself, when the tab is still on that view. */
+export const saidOf = (tab: Pick<Tab, 'said' | 'location'>): ViewWords | undefined => (tab.said?.key === tab.location.key ? tab.said : undefined);
 
 /**
  * Which place a tab shows (ch16 S26): `{plugin}:{scope}:{page}`. A singleton page is one place whatever its parameters. For any other page the plugin's own `key` says

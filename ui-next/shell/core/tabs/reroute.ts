@@ -1,3 +1,4 @@
+import { saidOf } from './face';
 import { sameRoute } from './route';
 import type { Context } from './resolve';
 import { changeTab, flagsOf, historyOf, patch, type Step } from './state';
@@ -43,7 +44,7 @@ export function reroute(state: TabsState, ctx: Context, to: (route: TabRoute) =>
 
     if (next !== tab) {
       changed = true;
-      tabs[id] = changeTab(next, next.location === tab.location ? {} : { face: ctx.plugins.look(next.location.route).face, reveal: undefined });
+      tabs[id] = changeTab(next, next.location === tab.location ? {} : { face: ctx.plugins.look(next.location.route, saidOf(next)).face, reveal: undefined });
     }
   }
 

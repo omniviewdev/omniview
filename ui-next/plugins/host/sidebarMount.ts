@@ -1,7 +1,7 @@
 import type { TabsItem } from '@omniviewdev/kit';
 import { useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { Description, TabsStore } from '../../shell';
-import type { ExtensionViewRoute, TabRoute } from '../../shell/core/tabs';
+import type { ExtensionViewRoute, TabRoute, ViewWords } from '../../shell/core/tabs';
 import type { ContributionV1, ShellTreeNode, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ConnectionsState } from './connections/store';
 import { connectionOf, readsNoConnection } from './contributions';
@@ -266,7 +266,7 @@ function standingGroup(group: SidebarGroup | undefined, drawn: SidebarGroup | un
   return { leaves, node: { ...(group ?? drawn).node, children: leaves.map(leaf => leaf.node) } };
 }
 
-const rowsOf = (group: SidebarGroup | undefined) => group?.leaves.map(leaf => `${leaf.node.id}\t${leaf.node.label}\t${leaf.by.name}\t${leaf.by.mark.image ?? ''}`).join('\n') ?? '';
+const rowsOf = (group: SidebarGroup | undefined) => group?.leaves.map(leaf => `${leaf.node.id}\t${leaf.node.label}\t${String(leaf.alone)}\t${leaf.by.name}\t${leaf.by.mark.image ?? ''}\t${leaf.by.mark.brand ?? ''}`).join('\n') ?? '';
 
 export function leafRoute(entry: Ready, leaf: SidebarLeaf, scope: string | null): ExtensionViewRoute {
   return { kind: 'extension-view', plugin: entry.id, point: entry.contribution.sidebar.outlet!, offer: leaf.binding.offer,
@@ -285,7 +285,8 @@ export function viewLeaf(authority: ExtensionAuthority | null, entry: PluginEntr
   return group?.leaves.find(leaf => leaf.binding.offer === route.offer);
 }
 
-export function viewFace(authority: ExtensionAuthority | null, entry: PluginEntry | undefined, route: ExtensionViewRoute, known: ConnectionsState | undefined, dynamic: Nodes): Description {
+/** `said`: what the view said its tab shows (`useViewTitle`). An object stands with its kind; words of a place stand before whose view it is. */
+export function viewFace(authority: ExtensionAuthority | null, entry: PluginEntry | undefined, route: ExtensionViewRoute, known: ConnectionsState | undefined, dynamic: Nodes, said?: ViewWords): Description {
   const ownerName = entry?.phase === 'ready' ? entry.contribution.plugin.name : entry?.name ?? route.plugin;
   // A view of a connection that the window lists, or has yet to hear of, is called by its entry's name: what keeps it from showing is said in its place.
   const listed = known?.connections.some(row => row.plugin === route.plugin && row.key === route.connection) === true;
@@ -296,10 +297,19 @@ export function viewFace(authority: ExtensionAuthority | null, entry: PluginEntr
   const theirs = authority && contributor !== undefined && contributor !== route.plugin ? authority : undefined;
   const whose = theirs && `${contributorSignature([], theirs, contributor!)}${isAlike(theirs, entry as Ready, contributor!) ? ` (${contributor!})` : ''}`;
   const label = leaf?.node.label ?? 'View unavailable';
-  const title = whose === undefined || label === whose ? label : `${label} · ${whose}`;
+  // The path says the place, whatever the view says of what it shows there.
+  const place = whose === undefined || label === whose ? [label] : [whose, label];
+  let title = place.length === 1 ? label : `${label} · ${whose}`;
+  if (leaf && said !== undefined) {
+    const by = whose ?? ownerName;
+    title = said.kind === undefined ? (said.name === by ? by : `${said.name} · ${by}`) : `${said.name} · ${said.kind}`;
+  }
+
   const mark = theirs?.sourceMark(contributor!);
-  return { title, icon: 'box', ...(mark === undefined ? {} : { mark: { image: mark.image, brand: mark.brand } }), ...(theirs === undefined ? {} : { note: `From ${contributorSignature([], theirs, contributor!)}` }),
-    pluginName: ownerName, path: [ownerName, ...(connectionName ? [connectionName] : []), ...(title === label ? [label] : [whose!, label])],
+  // While the view's plugin or its owner is updated or started again there is no entry to say: what is said here is a stand-in, and a tab that has a face keeps it.
+  const away = leaf === undefined && (authority?.standing(pluginOf(route.offer)) === 'starting' || authority?.standing(route.plugin) === 'starting');
+  return { title, icon: 'box', ...(away ? { provisional: true } : {}), ...(mark === undefined ? {} : { mark: { image: mark.image, brand: mark.brand } }), ...(theirs === undefined ? {} : { note: `From ${contributorSignature([], theirs, contributor!)}` }),
+    pluginName: ownerName, path: [ownerName, ...(connectionName ? [connectionName] : []), ...place],
     scope: route.connection === undefined ? undefined : { id: route.connection, label: connectionName ?? '' }, facets: connectionName ? [connectionName] : [] };
 }
 
@@ -484,7 +494,8 @@ export function watchViewFaces(tabs: TabsStore, authority: ExtensionAuthority, s
     }
   };
 
-  const unsubscribe = sources.map(source => source?.subscribe(refresh));
+  // An update that ends with the plugin gone changes no point's rows: where the plugins stand is watched too, so that a face that was kept through it is said anew.
+  const unsubscribe = [...sources.map(source => source?.subscribe(refresh)), authority.subscribeCatalogue(refresh)];
   refresh();
   return () => {
     stop();

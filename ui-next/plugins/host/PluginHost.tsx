@@ -154,6 +154,8 @@ import { Still } from './Still';
 import { readPanelStarts } from './panelStarts';
 import { couldNotRead, doesNotServe, PLUGIN_FAILED, PLUGIN_OFF } from './extensionWords';
 import { pluginOf } from './extensionDeclarations';
+import { ViewTitleContext } from '../viewTitleHook';
+import { viewWords } from './viewTitle';
 import { ExtensionMenuNavigationContext, menuDestination, useDetailMenuNavigation, type ExtensionMenuNavigation } from './extensionMenuNavigation';
 import { createTabNavigation, useViewNavigation, type AskDiscard, type OpenView, type TabNavigation } from './useViewNavigation';
 import { homePage, type HomeProblems } from './homePage';
@@ -389,6 +391,8 @@ type Host = {
   readonly reportSidebarOpen: (owner: string | undefined, open: readonly string[], pane?: string) => void;
   /** The route each plugin was last shown at, by plugin: where its sidebar picks up when the rail shows it while another plugin's tab is on screen. */
   readonly routes: Published<TabRoute>;
+  /** What the view of a sidebar on a tab said its title shows (`useViewTitle`), as the tab is to say it. */
+  readonly sayViewTitle: (tabId: TabId, view: ExtensionViewRoute, title: unknown) => void;
   readonly tabs: TabsStore;
   /** What a page says it is focused on and what is selected in it, for each open tab: never saved, and dropped with the tab (`shell/core/context`). Attached to the tabs while the window is on screen. */
   readonly parts: TabContextStore;
@@ -780,9 +784,9 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   const known: { current: HostConnections | undefined } = { current: undefined };
   const ownerOf = (id: string) => plugins.getSnapshot().find(entry => entry.id === id);
   const mountNodes = (route: ExtensionViewRoute) => (route.connection === undefined ? pluginScopeNodes : nodes).get(route.plugin);
-  const contributions = createContributions({ plugins, frames, names, choice: (plugin) => choiceOf(known.current, plugin), describeView: route => {
+  const contributions = createContributions({ plugins, frames, names, choice: (plugin) => choiceOf(known.current, plugin), describeView: (route, said) => {
     const owner = ownerOf(route.plugin);
-    return viewFace(authority, owner, route, known.current?.store.getSnapshot(), mountNodes(route));
+    return viewFace(authority, owner, route, known.current?.store.getSnapshot(), mountNodes(route), said);
   } });
   const restored = session?.restore({ contributions });
   const store = panel ?? createPanelStore({ initial: restored?.panel });
@@ -975,6 +979,12 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     nodes,
     pluginScopeNodes,
     sidebarOpen,
+    sayViewTitle: (tabId, view, title) => {
+      const words = viewWords(title, view, plugins, contributions.describe);
+      if (words !== undefined) {
+        tabs.setViewTitle(tabId, view, words ?? undefined);
+      }
+    },
     panes: createPaneStores(),
     reportSidebarOpen: (owner, open, pane) => {
       if (owner !== undefined) {
@@ -2292,6 +2302,10 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
   // Of a plugin in development a new build is a person's save: it runs.
   const held = authority?.sourceInfo(pluginOf(route.offer))?.dev === true ? undefined : failed;
 
+  const say = useCallback((title: unknown) => {
+    host.sayViewTitle(tabId, route, title);
+  }, [host, tabId, route]);
+
   const viewDrawn = (): void => {
     setFailed(undefined);
   };
@@ -2369,15 +2383,17 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
       <ViewFrame label="View content">
         <div hidden={entry?.phase !== 'ready'}>
           {/* An update of the view's plugin shows what the view drew until the new build has drawn. */}
-          <Still authority={authority ?? undefined} plugin={pluginOf(route.offer)}>
-            {loading ? (restarting ? <Restarting /> : <Coming label={label ?? 'view'} />) : (
-              <ExtensionView surface="sidebar" placement={placement} binding={binding} why={why} unserved={!binding && unshown === 'unserved'} onReread={unread ? () => {
-                authority?.retryServed();
-              } : undefined} reads={binding && { graph: host.graphs.page(pluginOf(binding.offer)) }} page={route.connection === undefined ? undefined : JSON.stringify({ plugin: route.plugin, connection: route.connection })} onBack={tabs.canBack(tabId) ? () => {
-                tabs.back(tabId, { origin: visit });
-              } : undefined} held={held} onFailed={setFailed} onDrawn={viewDrawn} />
-            )}
-          </Still>
+          <ViewTitleContext.Provider value={say}>
+            <Still authority={authority ?? undefined} plugin={pluginOf(route.offer)}>
+              {loading ? (restarting ? <Restarting /> : <Coming label={label ?? 'view'} />) : (
+                <ExtensionView surface="sidebar" placement={placement} binding={binding} why={why} unserved={!binding && unshown === 'unserved'} onReread={unread ? () => {
+                  authority?.retryServed();
+                } : undefined} reads={binding && { graph: host.graphs.page(pluginOf(binding.offer)) }} page={route.connection === undefined ? undefined : JSON.stringify({ plugin: route.plugin, connection: route.connection })} onBack={tabs.canBack(tabId) ? () => {
+                  tabs.back(tabId, { origin: visit });
+                } : undefined} held={held} onFailed={setFailed} onDrawn={viewDrawn} />
+              )}
+            </Still>
+          </ViewTitleContext.Provider>
         </div>
         {entry?.phase === 'ready' ? null : <UnavailableOwner entry={entry} plugin={route.plugin} pluginName={pluginName} inventory={inventory} onRetry={onRetry} onRetryInventory={onRetryInventory} />}
       </ViewFrame>

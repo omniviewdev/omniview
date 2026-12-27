@@ -1,11 +1,11 @@
-import { keepSaid } from './face';
+import { keepSaid, saidOf } from './face';
 import { equalJson, lenientJson } from './json';
 import { normaliseKeepAlive } from './keepAlive';
 import { ensureHome, findByKey } from './open';
 import { losesDraft, movedFlags, replaced, stepped, type Context, type Resolved } from './resolve';
 import { sameRoute } from './route';
 import { applyKeepAlive, changeTab, fits, flagsOf, patch, pinnedCount, refuse, show, staleOrigin, unchanged, withTab, type Step } from './state';
-import { LIMITS, type Attention, type HistoryDirection, type HistoryItem, type KeepAlive, type NavigationGuard, type Tab, type TabId, type TabResult, type TabsState } from './types';
+import { LIMITS, type Attention, type HistoryDirection, type HistoryItem, type KeepAlive, type ExtensionViewRoute, type NavigationGuard, type Tab, type TabId, type TabResult, type TabsState, type ViewWords } from './types';
 
 // Showing a tab, pinning, reordering, and the small facts a page reports about its tab: its state, its draft, its attention (ch16 S22, S29, S38, S45, S47, S48).
 // And a tab's history (S50, S60), and the model describing its tabs again when the plugins changed.
@@ -252,7 +252,7 @@ export function refresh(state: TabsState, ctx: Context, plugin?: string): TabsSt
 
     const route = ctx.plugins.complete(tab.location.route, undefined, 'refresh') ?? tab.location.route;
     const rerouted = !sameRoute(route, tab.location.route);
-    const looked = ctx.plugins.look(route);
+    const looked = ctx.plugins.look(route, saidOf(tab));
     if (!looked.described && !rerouted) {
       // The plugin has said nothing yet, so the tab keeps its face; the host may still correct it (the name of its connection, once the host's list has it).
       const kept = route.kind === undefined ? ctx.plugins.restoreFace(tab.face, route) : tab.face;
@@ -290,4 +290,21 @@ export function setKeepAlive(state: TabsState, change: Partial<KeepAlive>): Step
   }
 
   return { state: applyKeepAlive(patch(state, { keepAlive })), result: true };
+}
+
+/** A view says what its tab shows, or (`undefined`) that it has nothing of its own to say. Told of a view that is no longer on screen, it changes nothing. */
+export function setViewTitle(state: TabsState, ctx: Context, id: TabId, view: ExtensionViewRoute, words: ViewWords | undefined): Step<boolean> {
+  const tab = state.tabs[id];
+  if (!tab || !sameRoute(tab.location.route, view)) {
+    return { state, result: false };
+  }
+
+  const said = words && Object.freeze({ key: tab.location.key, name: words.name, ...(words.kind === undefined ? {} : { kind: words.kind }) });
+  const before = saidOf(tab);
+  if (before?.name === said?.name && before?.kind === said?.kind) {
+    return { state, result: true };
+  }
+
+  const looked = ctx.plugins.look(view, said);
+  return { state: withTab(state, changeTab(tab, { said, face: equalFace(looked.face, tab.face) ? tab.face : looked.face })), result: true };
 }

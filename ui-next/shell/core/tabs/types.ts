@@ -158,11 +158,17 @@ export type Availability =
  * What the model asks of whoever owns the plugins (the plugin host). Every member is synchronous and pure, and a member that throws is
  * isolated: the model falls back and goes on, and `onError` hears of it (ch16 S89: one plugin never breaks the model).
  */
+/** The words of a view about what it shows: an object's name with the kind the host knows it as, or, with no kind, the words of a place that is no object. */
+export type ViewWords = { readonly name: string; readonly kind?: string | undefined };
+
+/** What a view said its tab shows, for the view it was said of: `key` is the tab's key while that view is on screen. */
+export type ViewSaid = ViewWords & { readonly key: string };
+
 export type Contributions = {
   /** What a plugin says about a route. `undefined`: it says nothing, and the title comes from the route. */
   readonly describe: (route: Route) => Description | undefined;
   /** Static host metadata only. Never call a page hook, load a Body, or grant access to describe a place. */
-  readonly describeView?: ((route: ExtensionViewRoute) => Description | undefined) | undefined;
+  readonly describeView?: ((route: ExtensionViewRoute, said?: ViewWords) => Description | undefined) | undefined;
   /** Default: available. A route no plugin can serve (not installed, disabled, built for another version) is unavailable. */
   readonly availability?: ((route: Route) => Availability) | undefined;
   /**
@@ -267,6 +273,8 @@ export type Tab = {
   readonly id: TabId;
   readonly location: Location;
   readonly face: Face;
+  /** What the view on screen, or one that was, said its tab shows (`setViewTitle`). It is that view's alone: it names the tab only while its `key` is the tab's. */
+  readonly said?: ViewSaid | undefined;
   readonly history: History;
   readonly flags: Flags;
   /**
@@ -347,6 +355,8 @@ export const LIMITS = Object.freeze({
   scopeLabel: 24,
   /** What a page says to tell it from another. */
   qualifier: 80,
+  /** The most of a view's words that its tab's title holds. */
+  viewTitle: 80,
   /** Facets read from a description. */
   facets: 4,
   /** Titles listed for Back and Forward (ch16 S50). */
@@ -558,6 +568,8 @@ export type PersistedTab = {
   /** Only ordinary pages save a presentation. A mount is always described anew. */
   readonly key?: string;
   readonly face?: Face;
+  /** What the view of a sidebar said its tab shows, so that the tab says it again before the view is drawn. */
+  readonly said?: ViewWords;
   readonly pinned: boolean;
   readonly preview: boolean;
   readonly history: PersistedHistory;

@@ -1,4 +1,4 @@
-import { keepSaid } from './face';
+import { keepSaid, saidOf } from './face';
 import { findByKey } from './open';
 import { readTab } from './persist';
 import { repairHistory, type Context } from './resolve';
@@ -228,13 +228,14 @@ export function duplicate(state: TabsState, ctx: Context, id: TabId | null): Ste
     return refuse(state, 'singleton', `Only one ${tab.face.title} tab can exist`);
   }
 
-  const looked = ctx.plugins.look(tab.location.route);
+  const looked = ctx.plugins.look(tab.location.route, saidOf(tab));
   const route = tab.location.route;
   const copy = makeTab({
     id: freshId(state, ctx.newId),
     route,
     key: looked.described ? looked.key : tab.location.key,
     face: looked.described ? keepSaid(looked.face, tab.face) : tab.face,
+    said: tab.said,
     history: historyOf([route], 0),
   });
   const index = Math.max(state.order.indexOf(tab.id) + 1, pinnedCount(state));
