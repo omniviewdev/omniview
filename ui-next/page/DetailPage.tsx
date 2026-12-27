@@ -125,18 +125,32 @@ function SectionTable({ section, initialFit }: { readonly section: Extract<Detai
   const columns = useMemo(() => tableColumns(given), [given]);
   const [all, setAll] = useState(false);
   // Only the tables of a view say what room their columns keep.
-  const folded = !all && section.rows.length > FIRST_ROWS && typeof given[0] === 'object' && given[0] !== null && COLUMN_ROOM.has(given[0]);
+  const long = section.rows.length > FIRST_ROWS && typeof given[0] === 'object' && given[0] !== null && COLUMN_ROOM.has(given[0]);
+  const folded = long && !all;
   const rows = useMemo(() => (folded ? section.rows.slice(0, FIRST_ROWS) : section.rows), [folded, section.rows]);
+  const card = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // A row's index counts the header and starts at 1.
+    const first = all ? card.current?.querySelector<HTMLElement>(`tr[aria-rowindex="${String(FIRST_ROWS + 2)}"]`) : null;
+    if (first) {
+      first.tabIndex = -1;
+      first.focus();
+    }
+  }, [all]);
   const table = <DataTable label={section.title} initialFit={initialFit} rows={rows} getRowKey={section.getRowKey} columns={columns} lines={section.lines} groupStart={section.groupStart} rowsAreImmutable />;
-  return !folded ? table : (
-    <>
+  // The button goes when it is pressed: the keyboard goes on at the first of the rows it brought.
+  const more = section.rows.length - FIRST_ROWS;
+  return !long ? table : (
+    <div ref={card}>
       {table}
-      <div className={styles.more}>
-        <Button variant="ghost" size="row" onClick={() => {
-          setAll(true);
-        }}>{`Show ${String(section.rows.length - FIRST_ROWS)} more rows`}</Button>
-      </div>
-    </>
+      {folded ? (
+        <div className={styles.more}>
+          <Button variant="ghost" size="row" onClick={() => {
+            setAll(true);
+          }}>{`Show ${String(more)} more ${more === 1 ? 'row' : 'rows'}`}</Button>
+        </div>
+      ) : null}
+    </div>
   );
 }
 

@@ -95,8 +95,16 @@ describe('the view of one visit', () => {
     held.listing = listing(file);
     const visit = renderHook((asked: number) => useOwnView(viewed, asked), { initialProps: 0 });
     const first = visit.result.current;
-    tell({ ...listing(), stale: true } as unknown as Listing);
     visit.rerender(1);
+    // Right after a save the host has not read the file yet.
+    act(() => {
+      vi.advanceTimersByTime(150);
+    });
+    expect(visit.result.current).toBe(first);
+    tell({ ...listing(file), stale: true } as unknown as Listing);
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
     expect(visit.result.current).toBe(first);
     tell(listing({ ...file, sections: [] }));
     expect(visit.result.current).toEqual({ file: true, sections: [] });

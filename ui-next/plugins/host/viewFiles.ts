@@ -35,10 +35,11 @@ export function createViewFiles(api: ViewFilesApi): ViewFiles {
   const read = () => {
     const mine = ++asked;
     api.list().then((listing) => {
-      // Answers may arrive out of order: the revision says which is newer.
+      // Answers may arrive out of order: of an earlier read, the revision says whether it is newer. The answer of the last read is taken whatever it says: a host that started again counts from the beginning.
       const stale = held?.stale === true;
-      if (held === undefined || listing.revision > held.revision || (stale && mine === asked && listing.revision === held.revision)) {
-        hold(stale && mine !== asked ? { ...listing, stale } : listing);
+      const last = mine === asked;
+      if (held === undefined || listing.revision > held.revision || (last && (stale || listing.revision < held.revision))) {
+        hold(stale && !last ? { ...listing, stale } : listing);
       }
     }, () => {
       // A read that fails leaves what is held: the next change, or the next reader, asks again. With nothing held it is an answer all the same, of no view, so that no page waits for what will not come.

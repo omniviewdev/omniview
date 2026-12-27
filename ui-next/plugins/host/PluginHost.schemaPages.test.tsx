@@ -822,6 +822,9 @@ describe('the schema page of one object with a view file of its plugin', () => {
     }, LONG);
     fireEvent.click(more()!);
     expect(more()).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(document.activeElement).toHaveAttribute('aria-rowindex', '22');
+    });
   });
 
   it('draws no file for a type that is marked sensitive', async () => {

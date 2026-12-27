@@ -104,3 +104,21 @@ it('asks again for a later reader where every read so far has failed, a change b
     expect(files.getSnapshot()?.revision).toBe(1);
   });
 });
+
+it('takes the answer of the last read where the host counts from the beginning again', async () => {
+  const answers = [listing(7)];
+  let changed = () => undefined as void;
+  const files = createViewFiles({
+    list: async () => answers.shift() ?? listing(1),
+    subscribe: (heard) => {
+      changed = heard;
+    },
+  });
+  await vi.waitFor(() => {
+    expect(files.getSnapshot()?.revision).toBe(7);
+  });
+  changed();
+  await vi.waitFor(() => {
+    expect(files.getSnapshot()).toEqual(listing(1));
+  });
+});
