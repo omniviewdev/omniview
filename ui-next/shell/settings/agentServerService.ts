@@ -4,7 +4,8 @@ import { Events } from '@omniviewdev/runtime/runtime';
 import type { AgentReach } from './model/agentAccess';
 import type { AgentServerClient, ContextSharing } from './model/agentServer';
 
-const CHANGED = ['mcp/config_changed', 'mcp/status'] as const;
+// The tools too: how many of them the default lets change something is counted over those that the plugins list now.
+const CHANGED = ['mcp/config_changed', 'mcp/status', 'mcp/tools_changed'] as const;
 
 // A dynamic import on purpose: the settings window's first code holds this module, and the calls are made only once the page is open.
 const relay = async () => import('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/internal/mcprelay/servicewrapper');
