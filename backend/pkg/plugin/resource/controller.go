@@ -118,6 +118,10 @@ type Controller interface {
 	StartRuns(pluginID, connectionID string) bool
 	// FirstStartRuns says that a start runs of a connection that is not up.
 	FirstStartRuns(pluginID, connectionID string) bool
+	// MayStartByItself says whether the connection may be started now that nobody pressed. An AppError is the failure that stands.
+	MayStartByItself(pluginID, connectionID string) error
+	// StandingFailure is the failure that stays while a start runs that nobody pressed.
+	StandingFailure(pluginID, connectionID string) *apperror.AppError
 	// ExpectStart says that a start of a connection follows, and answers what ends that.
 	ExpectStart(pluginID, connectionID string) func()
 	// LoginPending says that a connection waits for its login.
@@ -350,6 +354,15 @@ type controller struct {
 	// or it leaves the list. It is guarded by connsMu and bounded by the lists. See
 	// connection_start_failures.go.
 	startFailures map[string]map[string]*apperror.AppError
+	// refusedLogins holds, by plugin and connection, what only a person starts, and why, also while it is not listed (keepRefusedLogins).
+	// Guarded by connsMu.
+	refusedLogins map[string]map[string]keptRefusal
+	// startPauses are how long no start is made by itself of a connection whose last one failed. Guarded by connsMu.
+	startPauses map[healthKey]startPause
+	// agentStarts are the starts that run for agents (startForAgent).
+	agentStarts agentStarts
+	// comebacks are the connections that are started again with their plugin (connection_comeback.go).
+	comebacks comebacks
 
 	// health watches the connections that are started (connection_health.go).
 	health healthMonitor
@@ -362,7 +375,7 @@ type controller struct {
 	held sync.Map
 	// expected holds each connection whose start follows and did not begin yet, by its connectionCallKey (ExpectStart).
 	expected sync.Map
-	// starting holds the cancel of each start that runs, by its connectionCallKey (CancelStart).
+	// starting holds each start that runs (runningStart), by its connectionCallKey.
 	starting            sync.Map
 	autoConnectMu       sync.Mutex
 	autoConnectAttempts map[string]string
@@ -588,6 +601,7 @@ func (c *controller) OnPluginInit(pluginID string, _ config.PluginMeta) {
 	c.lifecycleMu.Lock()
 	defer c.lifecycleMu.Unlock()
 	c.graphIngest.Load().pluginInstalled(pluginID)
+	c.keepRefusedLogins(pluginID)
 
 	// The legacy mixed cache is passive review/import data, not source truth.
 	// Leave its bytes untouched so failed discovery and restarts cannot erase it.
@@ -712,6 +726,14 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 		}
 	}
 
+	// Before anybody can ask the plugin.
+	back, stopped, pause := c.comingBack(pluginID)
+	defer func() {
+		for _, one := range back {
+			one.expected.end()
+		}
+	}()
+
 	c.pluginsMu.Lock()
 	if c.plugins[pluginID] != state || watchCtx.Err() != nil {
 		c.pluginsMu.Unlock()
@@ -744,6 +766,9 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 					c.scheduleAutoConnect(pluginID, c.getConnections(pluginID), types.ConnectionAutoConnectTriggerPluginStart)
 				}
 			}
+			c.holdStopped(pluginID, stopped)
+			c.bringBack(pluginID, state, back, pause)
+			back = nil
 		}
 	}
 	if features.Has(resource.FeatureConnectionBrowser) {
@@ -812,6 +837,7 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	c.queueCatalogRetirement(pluginID, "")
 	c.sources.invalidate(pluginID, "")
 
+	c.keepRefusedLogins(pluginID)
 	c.connsMu.Lock()
 	c.rememberOwnedLocked(pluginID)
 	delete(c.connections, pluginID)
@@ -834,6 +860,7 @@ func (c *controller) OnPluginShutdown(pluginID string, meta config.PluginMeta) e
 func (c *controller) OnPluginDestroy(pluginID string, _ config.PluginMeta) error {
 	logger := c.logger.With(logging.Any("pluginID", pluginID))
 	logger.Debugw(context.Background(), "OnPluginDestroy")
+	c.forgetPlugin(pluginID)
 	if storeRoot, err := c.pluginStoreFn(pluginID); err != nil {
 		logger.Errorw(
 			context.Background(),
@@ -946,8 +973,13 @@ func (c *controller) startConnection(
 		return _result, admissionErr
 	}
 	defer finishResource(ctx, &retErr)
+	if !isAgents(ctx) {
+		defer c.agentStarts.waits(connectionCallKey{plugin: pluginID, connection: connectionID})()
+	} else if agentStartOf(ctx) == nil && insideConnectionCall(ctx) == nil {
+		return c.startForAgent(ctx, pluginID, connectionID)
+	}
 	// An agent does not sign in for a person: each try can run a login program.
-	if request, _ := invocation.FromContext(ctx); request.Principal().Kind() == invocation.KindAgent || request.Principal().Kind() == invocation.KindAutomation {
+	if isAgents(ctx) {
 		if refusal := c.LoginRefused(pluginID, connectionID); refusal != nil && !c.loginGoodAgain(ctx, pluginID, connectionID) {
 			return types.ConnectionStatus{}, resource.NewError(refusal.Code, "")
 		}
@@ -971,9 +1003,13 @@ func (c *controller) startConnection(
 	defer call.end()
 	// It is not cancelled when the start ends: what the provider made of it can live on.
 	ctx, cancel := context.WithCancel(ctx)
-	c.starting.Store(call.key, cancel)
+	var standing *apperror.AppError
+	pressed := c.pressExpected(call.key)
+	if _, isUnderWay = c.expected.LoadAndDelete(call.key); !pressed {
+		standing = c.lastStartFailure(pluginID, connectionID)
+	}
+	c.starting.Store(call.key, runningStart{cancel: cancel, failed: standing})
 	defer c.starting.Delete(call.key)
-	_, isUnderWay = c.expected.LoadAndDelete(call.key)
 	if restart != nil && !c.connectionStarted(pluginID, connectionID) {
 		// A stop that was asked for since the change that wants this restart was applied wins: the connection is not started
 		// again, and the caller is told so.
@@ -987,12 +1023,30 @@ func (c *controller) startConnection(
 	if refused := c.mayStart(pluginID, connectionID); refused != nil {
 		return types.ConnectionStatus{}, refused
 	}
+	switch {
+	case startsByItself(ctx):
+		if refused := c.mayStartByItself(pluginID, connectionID); refused != nil {
+			return types.ConnectionStatus{}, refused
+		}
+	case isAgents(ctx):
+		if refused := c.mayStartForAgent(ctx, pluginID, connectionID); refused != nil {
+			return types.ConnectionStatus{}, refused
+		}
+	case restart == nil && !startsByPress(ctx):
+		// It says nothing of who asks, such as a call of a plugin, whose Retry goes past the pause and past no login.
+		if refused := c.refusedOnce(pluginID, connectionID); refused != nil {
+			return types.ConnectionStatus{}, refused
+		}
+		c.endStartPause(pluginID, connectionID)
+	default:
+		c.endStartPause(pluginID, connectionID)
+	}
 	isUnderWay = true
 	reached := c.listedTarget(pluginID, connectionID)
 	// Whether the start makes a client or joins the one that the host takes to be running is asked here, once. A start
 	// that joins is no start to what is kept of a client: everything that a new client is owed asks joins.
 	joins := c.connectionStarted(pluginID, connectionID)
-	if !joins {
+	if !joins && standing == nil {
 		c.tellStarting(pluginID, connectionID)
 	}
 	// The hook fields are read here, under profilesMu (see credentialSources).
@@ -1072,6 +1126,9 @@ func (c *controller) startConnection(
 	held := ""
 	if joins {
 		held = c.heldClient(pluginID, connectionID)
+	}
+	if agentStartOf(ctx) != nil {
+		defer c.endAgentLogin(ctx, provider, pluginID, connectionID)
 	}
 	conn, err := provider.StartConnection(ctx, connectionID)
 	if ctx.Err() == nil && saysNothingOfTheClient(held, conn, err) {
@@ -1432,7 +1489,7 @@ func (c *controller) stopNative(
 		PluginID:     pluginID,
 		ConnectionID: connectionID,
 		Status:       string(status),
-		Name:         conn.Name,
+		Name:         cmp.Or(conn.Name, c.connectionNameOf(pluginID, connectionID), connectionID),
 		Error:        nil,
 	})
 
@@ -1467,6 +1524,9 @@ func (c *controller) CheckConnection(ctx context.Context, pluginID, connectionID
 		status.Status = types.ConnectionStatusUnavailable
 	}
 	c.noteReplaced(pluginID, connectionID, err)
+	if asked == nil && err == nil && status.Status == types.ConnectionStatusConnected && c.LoginRefused(pluginID, connectionID) != nil {
+		c.forgetRefusal(pluginID, connectionID) // The list lost it for a while, and its client takes the login.
+	}
 	if err != nil {
 		telemetryutil.RecordError(span, err)
 		c.logger.Errorw(
@@ -1649,6 +1709,9 @@ func (c *controller) connectionState(ctx context.Context, pluginID string, conn 
 			if isStarting() {
 				// The plugin may know nothing of the start yet, and why the last one failed is no word of this one.
 				state.Readiness, state.ReadinessError = types.ConnectionStatusPending, nil
+				if failed := c.StandingFailure(pluginID, conn.ID); failed != nil {
+					state.Readiness, state.ReadinessError = types.ConnectionStatusFailed, failed
+				}
 			} else {
 				c.withStartFailure(pluginID, &state)
 				c.withHealth(pluginID, &state)
@@ -1932,6 +1995,11 @@ func (c *controller) scheduleAutoConnect(
 			continue
 		}
 
+		if trigger == types.ConnectionAutoConnectTriggerPluginStart &&
+			c.FirstStartRuns(pluginID, conn.ID) {
+			continue // The host brings it back already.
+		}
+
 		signature := autoConnectConnectionSignature(conn)
 		if !c.shouldAttemptAutoConnect(pluginID, conn.ID, signature, auto.Retry) {
 			continue
@@ -1944,7 +2012,7 @@ func (c *controller) scheduleAutoConnect(
 				"trigger", string(trigger),
 			)
 
-			status, err := c.StartConnection(invocation.HostContext(quit), pluginID, conn.ID)
+			status, err := c.startByItself(quit, pluginID, conn.ID)
 			if quit.Err() != nil {
 				return // The quit ended it: nothing to tell of.
 			}
@@ -2093,6 +2161,14 @@ func (c *controller) triggerCrashRecovery(pluginID string, generation *pluginSta
 		"pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err), "listener", listener)
 
 	if generation != nil && c.onCrashCallback != nil {
-		generation.crashOnce.Do(func() { go c.onCrashCallback(pluginID, generation.backend) })
+		generation.crashOnce.Do(func() {
+			c.pluginsMu.RLock()
+			current := c.plugins[pluginID] == generation
+			c.pluginsMu.RUnlock()
+			if current {
+				c.PluginGone(pluginID, false) // Now, before a start that joins finds the client gone. The death itself is the manager's to tell.
+			}
+			go c.onCrashCallback(pluginID, generation.backend)
+		})
 	}
 }

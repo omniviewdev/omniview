@@ -115,6 +115,8 @@ type Authority struct {
 	// call it makes until the SDK says that it ended, as it is in sessions.
 	sessionIDs map[string]*authoritySession
 	observers  map[access.AgentObserver]struct{}
+	// rightsChanged is told that the policy changed, or that every credential ended (startFor). It is called with no lock held.
+	rightsChanged func()
 	// sessionEnd is told that a session ended, once for each (see [Authority.OnSessionEnd]).
 	sessionEnd func(session string)
 }
@@ -163,11 +165,21 @@ func (a *Authority) retireLocked() []string {
 	return ended
 }
 
+// OnRightsChanged has changed called after each change of the policy, and after the end of every credential.
+func (a *Authority) OnRightsChanged(changed func()) {
+	a.mu.Lock()
+	a.rightsChanged = changed
+	a.mu.Unlock()
+}
+
 // Retire revokes listener, credential and all outstanding consent ownership.
 func (a *Authority) Retire() {
 	a.mu.Lock()
-	ended := a.retireLocked()
+	ended, tell := a.retireLocked(), a.rightsChanged
 	a.unlockAndNotify(ended)
+	if tell != nil {
+		tell()
+	}
 }
 
 func (a *Authority) UpdatePolicy(cfg Config) {
@@ -189,7 +201,25 @@ func (a *Authority) UpdatePolicy(cfg Config) {
 			a.carryLocked(c)
 		}
 	}
+	tell := a.rightsChanged
 	a.unlockAndNotify(changed)
+	if tell != nil {
+		tell()
+	}
+}
+
+// standing says whether tools stay on for the connection, under the policy in force whenever it is asked, and the credential of now.
+func (a *Authority) standing(plugin, connection string, tools []ToolInfo) func() bool {
+	a.mu.Lock()
+	epoch := a.epoch
+	a.mu.Unlock()
+	return func() bool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return a.epoch == epoch && a.cfg.Enabled && !slices.ContainsFunc(tools, func(tool ToolInfo) bool {
+			return !a.cfg.ConnectionEnabled(plugin, connection, tool)
+		})
+	}
 }
 
 // carryLocked holds a change that the policy now in force still allows to that policy, and ends every other bound call. A

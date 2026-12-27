@@ -15,7 +15,7 @@ const (
 	Asleep       Why = "asleep"
 	NotConnected Why = "not connected"
 	NotReadable  Why = "not readable"
-	// LeftOff is of a connection that a person disconnected: the host holds it until they connect it.
+	// LeftOff is of a connection that a person disconnected: the host holds it until they connect it. One that the host holds for its plugin is not.
 	LeftOff Why = "left off"
 	// PluginOff is of a connection whose plugin the person turned off.
 	PluginOff Why = "turned off"

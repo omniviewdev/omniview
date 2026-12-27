@@ -90,6 +90,9 @@ func (s *ServiceWrapper) startFresh(ctx context.Context, pluginID string, connec
 	if !ends {
 		status, err = s.Ctrl.CheckConnection(s.realmContext(ctx), pluginID, connectionID)
 		ends = err == nil && status.Status == types.ConnectionStatusUnauthorized
+		if ends && !startsByPress(ctx) {
+			return status, nil
+		}
 	}
 	if ctx.Err() != nil {
 		return types.ConnectionStatus{}, apperror.ForResource(ctx.Err(), "") // A start that was taken back is not made.

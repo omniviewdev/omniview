@@ -111,6 +111,17 @@ describe('a page of a connection a person disconnected', () => {
     expect(running).toBe(1);
   });
 
+  it('says why the host holds the connection itself, where its plugin keeps stopping', async () => {
+    const { api, start } = host({ readiness: 'FAILED', readinessError: { type: 'omniview:resource/provider', title: 'Provider operation failed', status: 502, code: 'PROVIDER_ERROR', detail: 'Plugin keeps stopping' }, held: true });
+    mount(api);
+
+    expect(await screen.findByText('Plugin keeps stopping')).toBeTruthy();
+    expect(screen.queryByText('Disconnected')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    await screen.findByLabelText('Draft');
+    expect(start).toHaveBeenCalledExactlyOnceWith('acme', 'north');
+  });
+
   it('is stopped when the connection is disconnected while it is on screen, and keeps what was typed in it', async () => {
     const { api, say } = host({});
     mount(api);

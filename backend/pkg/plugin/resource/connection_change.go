@@ -231,6 +231,7 @@ func (c *controller) emptyConnections(pluginID string, generation *pluginState) 
 	if c.plugins[pluginID] != generation {
 		return
 	}
+	c.keepRefusedLogins(pluginID)
 	c.connsMu.Lock()
 	c.keepBaselineLocked(pluginID)
 	c.connections[pluginID] = nil
@@ -291,6 +292,7 @@ func (c *controller) loadConfiguredConnections(ctx context.Context, pluginID str
 		return nil, err
 	}
 	defer cleanup()
+	c.keepRefusedLogins(pluginID)
 	features, err := c.providerFeatures(ctx, pluginID, raw)
 	if err != nil {
 		return nil, err
@@ -444,6 +446,7 @@ func (c *controller) publishProfileConnections(ctx context.Context, pluginID str
 	}
 	c.profileNative[pluginID] = native
 	c.connections[pluginID] = effective
+	c.giveRefusedLoginsLocked(pluginID)
 	c.pruneStartFailuresLocked(pluginID)
 	c.connsMu.Unlock()
 	c.connectionListChanged(pluginID)
@@ -465,6 +468,7 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	c.keepRefusedLogins(pluginID)
 	// What the plugin lists itself is read on both sides of the list: a list is published with the one it was made of.
 	before := c.watchedNative(ctx, pluginID)
 	connections, err := provider.ListConnections(ctx)
