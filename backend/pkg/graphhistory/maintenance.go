@@ -44,7 +44,8 @@ type Maintenance interface {
 	// a pass still deletes them. The history never starts before its first write, so a horizon earlier than that, which the
 	// host asks for while the history is younger than the retention it keeps, moves nothing and deletes nothing. The host
 	// calls it again, paced, while the result says More. A call whose horizon is empty, or at or before the history start,
-	// continues an unfinished pass and does nothing when none is unfinished. A horizon later than the clock of the history is
+	// continues an unfinished pass and does nothing when none is unfinished. An implementation may finish an unfinished pass
+	// before it raises the start to a later horizon, and says More until it has. A horizon later than the clock of the history is
 	// [ErrInvalid]. A writer that still records at or before the horizon will find its next batch refused, and meets
 	// [ErrRelist].
 	Expire(ctx context.Context, request ExpireRequest) (ExpireResult, error)
@@ -197,8 +198,9 @@ type ExpireRequest struct {
 // ExpireResult says what one step did.
 type ExpireResult struct {
 	// HistoryStart is the history start after the step: the horizon asked for when it is later than the start before the
-	// step, and that start otherwise. The history never starts before its first write, so a horizon earlier than that does
-	// not move it. It is empty while nothing has been recorded.
+	// step, and that start otherwise. A pass of an earlier horizon that is unfinished is finished first: its steps leave
+	// the start where it is, and a step after its end moves it. The history never starts before its first write, so a
+	// horizon earlier than that does not move it. It is empty while nothing has been recorded.
 	HistoryStart Instant `json:"historyStart"`
 	// Removed is the number of intervals and action runs the step deleted and identities it released.
 	Removed int `json:"removed"`
