@@ -40,7 +40,7 @@ const savedTab = (id: string, plugin: string, page: string, title: string, plugi
   history: { entries: [{ plugin, contribution: page, params: {} }], index: 0 },
 });
 const savedWindow = (tabs: readonly unknown[], active: string | null, extra: Record<string, unknown> = {}) =>
-  JSON.stringify({ version: SESSION_VERSION, tabs: { version: 1, active, tabs }, rail: null, panel: { version: 1 }, ...extra });
+  JSON.stringify({ version: SESSION_VERSION, tabs: { version: 2, active, tabs }, rail: null, panel: { version: 1 }, ...extra });
 
 type World = {
   readonly memory: Memory;

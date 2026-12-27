@@ -46,7 +46,7 @@ describe('the chunk of a menu item that fills a parameter', () => {
     // A menu hears that the item can now be offered.
     const heard = vi.fn();
     const host = { store: { subscribe: () => () => undefined }, runner: {} } as unknown as ExtensionActionHost;
-    const stop = backendActionActs(filling, host, () => true).subscribe(heard);
+    const stop = backendActionActs(filling, host, { current: () => true, watch: () => () => undefined }).subscribe(heard);
     chunk.arrive();
     await vi.waitFor(() => {
       expect(heard).toHaveBeenCalled();

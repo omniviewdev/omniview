@@ -23,7 +23,7 @@ func (j judgedAs) Judge(context.Context, string, string, string) (checks.Judgeme
 func TestAFixThatWasBoundToNoIncarnationIsNotUndone(t *testing.T) {
 	c := &Coordinator{judge: judgedAs{judgement: checks.Judgement{State: checks.JudgeClear}}}
 
-	_, err := c.same(t.Context(), Finding{}, bound{})
+	_, err := c.same(t.Context(), Finding{}, bound{}, "")
 
 	require.Error(t, err)
 }

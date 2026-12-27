@@ -26,6 +26,10 @@ type plannedController struct {
 	rig *plannedRig
 }
 
+func (c plannedController) PlannedForm(ctx context.Context, consumer string, input resourcev2.ActionRequest) (resourcev2.Value, error) {
+	return c.rig.hub.PlannedForm(ctx, consumer, input, c.rig.store.prepare)
+}
+
 func (c plannedController) RunPlanned(ctx context.Context, consumer string, input resourcev2.ActionRequest) (PlannedOutcome, error) {
 	return c.rig.hub.RunPlanned(ctx, consumer, input, c.rig.store.prepare)
 }

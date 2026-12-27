@@ -229,10 +229,11 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
         }, demand);
       }
 
+      const watch: MenuActs['watch'] = changed => tabs?.subscribe(changed) ?? (() => undefined);
       const acts: MenuActs = {
         current,
         name,
-        watch: changed => tabs?.subscribe(changed) ?? (() => undefined),
+        watch,
         destination: destinationOf,
         info: (binding, demand) => {
           void select(binding, demand);
@@ -243,7 +244,7 @@ export function createTerminalExtensionMenu({ shells, panel, sessions, authority
         ...(notices === undefined ? {} : { command: { commands: commandsOf(authority), run: (binding: ExtensionBinding, demand: ExtensionDemand, held: CommandChosen) => {
           run(binding, demand, held, notices);
         } } }),
-        ...(actions === undefined ? {} : { action: backendActionActs(authority, actions, current, {
+        ...(actions === undefined ? {} : { action: backendActionActs(authority, actions, { current, watch }, {
           claim(binding, demand) {
             if (!begin(binding, demand)) {
               return false;

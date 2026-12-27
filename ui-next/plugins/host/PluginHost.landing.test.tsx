@@ -424,7 +424,7 @@ const saved = (...tabs: ReadonlyArray<readonly [string, string, string, string, 
     JSON.stringify({
       version: SESSION_VERSION,
       tabs: {
-        version: 1,
+        version: 2,
         active: tabs.at(-1)?.[0] ?? null,
         tabs: tabs.map(([id, plugin, page, title, params = {}]) => ({
           id,

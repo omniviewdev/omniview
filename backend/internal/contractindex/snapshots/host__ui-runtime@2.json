@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 64,
+  "revision": 65,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:a78c284492cb1947f31f0ce539367ed23b3c3a577de81ff03f3062b5cc4f8ea8",
+  "digest": "sha256:71a303df51b9e4062b64f3bd30e97e4b7b5d6474ac107e979fc7a0859b88ffdd",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -914,6 +914,14 @@
       "since": 0
     },
     {
+      "key": "export:OpenPageOptionsV1",
+      "since": 65
+    },
+    {
+      "key": "export:OpenPageTargetV1",
+      "since": 65
+    },
+    {
       "key": "export:OpenedResource",
       "since": 0
     },
@@ -1226,6 +1234,10 @@
       "since": 0
     },
     {
+      "key": "export:SetParamsOptionsV1",
+      "since": 65
+    },
+    {
       "key": "export:SignalCatalog",
       "since": 25
     },
@@ -1396,6 +1408,10 @@
     {
       "key": "export:VersionWords",
       "since": 0
+    },
+    {
+      "key": "export:ViewTitle",
+      "since": 65
     },
     {
       "key": "export:VisualKey",
@@ -1670,6 +1686,10 @@
       "since": 0
     },
     {
+      "key": "export:useOpenPage",
+      "since": 65
+    },
+    {
       "key": "export:useResolvedResourceTarget",
       "since": 0
     },
@@ -1700,6 +1720,14 @@
     {
       "key": "export:useUnsaved",
       "since": 63
+    },
+    {
+      "key": "export:useViewParams",
+      "since": 65
+    },
+    {
+      "key": "export:useViewTitle",
+      "since": 65
     },
     {
       "key": "export:useVisual",
@@ -2534,6 +2562,10 @@
       "since": 19
     },
     {
+      "key": "member:Connection.(0).unpromptedSignIn",
+      "since": 65
+    },
+    {
       "key": "member:Connection.Client",
       "since": 0
     },
@@ -2588,6 +2620,10 @@
     {
       "key": "member:Connection.uid",
       "since": 0
+    },
+    {
+      "key": "member:Connection.unpromptedSignIn",
+      "since": 65
     },
     {
       "key": "member:ConnectionAutoConnect.(0).enabled",
@@ -2952,6 +2988,10 @@
     {
       "key": "member:DataState.freshness",
       "since": 0
+    },
+    {
+      "key": "member:DataState.heldCoverage",
+      "since": 65
     },
     {
       "key": "member:DataState.phase",
@@ -7182,6 +7222,18 @@
       "since": 19
     },
     {
+      "key": "member:OpenPageOptionsV1.newTab",
+      "since": 65
+    },
+    {
+      "key": "member:OpenPageTargetV1.page",
+      "since": 65
+    },
+    {
+      "key": "member:OpenPageTargetV1.params",
+      "since": 65
+    },
+    {
       "key": "member:PathSegment.Kind",
       "since": 0
     },
@@ -8818,6 +8870,10 @@
       "since": 19
     },
     {
+      "key": "member:Schema.properties.items.path",
+      "since": 65
+    },
+    {
       "key": "member:Schema.properties.items.properties",
       "since": 19
     },
@@ -8844,6 +8900,10 @@
     {
       "key": "member:Schema.properties.minimum",
       "since": 19
+    },
+    {
+      "key": "member:Schema.properties.path",
+      "since": 65
     },
     {
       "key": "member:Schema.properties.properties",
@@ -8986,6 +9046,10 @@
       "since": 0
     },
     {
+      "key": "member:SchemaProperty.path",
+      "since": 65
+    },
+    {
       "key": "member:SchemaProperty.properties",
       "since": 0
     },
@@ -9028,6 +9092,10 @@
     {
       "key": "member:ScopeEntry.value",
       "since": 0
+    },
+    {
+      "key": "member:SetParamsOptionsV1.history",
+      "since": 65
     },
     {
       "key": "member:SignalCatalog.error",
@@ -10120,6 +10188,14 @@
     {
       "key": "member:VersionWords.thisVersion",
       "since": 0
+    },
+    {
+      "key": "member:ViewTitle.resource",
+      "since": 65
+    },
+    {
+      "key": "member:ViewTitle.words",
+      "since": 65
     },
     {
       "key": "member:VisualReader.get",

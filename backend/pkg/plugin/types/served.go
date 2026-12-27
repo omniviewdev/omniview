@@ -11,7 +11,7 @@ func HostServes(c capability.Capability) bool {
 		return false
 	case capability.Resource, capability.Exec, capability.Networker, capability.Log, capability.LogV2, capability.Metric,
 		capability.Settings, capability.Credential, capability.UI, capability.Visuals, capability.Themes, capability.Checks,
-		capability.Signals:
+		capability.Signals, capability.Views:
 		return true
 	}
 	return false

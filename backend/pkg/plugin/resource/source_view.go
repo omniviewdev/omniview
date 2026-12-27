@@ -445,7 +445,7 @@ func (v *sourceView) withState(event *viewdata.Event) int {
 	state := viewdata.StateOfSession(v.viewKey, *event.Status, v.session.confirmedAt())
 	if sourceStatusDenied(event.Status) {
 		// A denial outlives its view, and tells the reader nothing of what the others read: no time of the rows that it is not told.
-		state.AsOf = time.Time{}
+		state.AsOf, state.HeldCoverage = time.Time{}, ""
 	}
 	if event.Kind == sourceEventSnapshot {
 		state.Coverage = viewdata.CoveragePartial // Rows of a session that is still read (loadingRows).
@@ -816,13 +816,14 @@ func (c *sourceCovers) of(body *resourcev2.Value) []string {
 }
 
 // coversOf is nil for a reader that did not ask to have covered what may be secret. A type whose schema the host has not
-// read has every text of it covered: what the host has not judged is not shown.
+// read has every text of it covered: what the host has not judged is not shown. A plugin that resolves no schema marks
+// nothing, so that names and shapes judge its values, as on the page of one object (ConcealedValues).
 func (item *queuedSourceViewEvent) coversOf(ctrl *controller, pluginID string) *sourceCovers {
 	if !item.projection.Conceal {
 		return nil
 	}
 	places, _, known := ctrl.sensitivePlaces(pluginID, item.target.Route.Connection, item.target.Type)
-	if !known {
+	if !known && ctrl.resolvesSchemas(context.Background(), pluginID) {
 		places = resourcecatalog.WriteOnly{Everything: true, Paths: nil}
 	}
 	covers := &sourceCovers{fields: make([][]string, 0, len(item.projection.Fields)), places: places}
@@ -1124,6 +1125,8 @@ func (v *sourceView) failSnapshotLocked(message string) {
 			Error:      &resourcev2.ResourceOperationError{Err: nil, Code: scopeCodeResourceLimit, Title: "", Message: message, Suggestions: nil},
 			Degraded:   false,
 			Answers:    v.refreshes,
+			// The view holds no answer once it failed to make one.
+			HeldEnumeration: "",
 		},
 		state:        nil,
 		bytes:        viewdata.ControlBytes,

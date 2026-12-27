@@ -218,7 +218,5 @@ const ResourceTableContainer: React.FC<Props> = ({
   );
 };
 
-
 ResourceTableContainer.displayName = 'ResourceTableContainer';
-ResourceTableContainer.whyDidYouRender = true;
 export default ResourceTableContainer;

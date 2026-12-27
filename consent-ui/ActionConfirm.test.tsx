@@ -1990,6 +1990,27 @@ async function showWire(wire: Record<string, unknown>) {
 
 const follows = (first: Element, second: Element) => (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 
+// A fix that another plugin's check suggests runs the owner's action with what that check made: the question says who, and shows every value whole.
+describe('the next window for a fix that another plugin suggests', () => {
+  const value = `${'v'.repeat(600)}-end`;
+  const wire = { ...fixRun, parameters: [{ name: 'note', value }] };
+
+  it('names who suggests it and cuts no value of its parameters', async () => {
+    const { prompt } = await showWire({ ...wire, context: { ...fixRun.context, suggestedBy: { id: 'acme', name: 'Acme Tools' } } });
+
+    expect(factOf(prompt, 'Suggested by')).toHaveTextContent(/^Acme Tools acme$/);
+    expect(within(prompt.getByRole('region', { name: 'Parameters given' })).getByText(value)).toBeInTheDocument();
+    expect(prompt.queryByText(/more characters/)).toBeNull();
+  });
+
+  it('names nobody for a plugin\'s own fix, whose long values are cut as everywhere', async () => {
+    const { prompt } = await showWire(wire);
+
+    expect(prompt.queryByText('Suggested by')).toBeNull();
+    expect(within(prompt.getByRole('region', { name: 'Parameters given' })).queryByText(value)).toBeNull();
+  });
+});
+
 describe('the next window for a question that names its subject', () => {
   it('names the plugin and no connection where the action is of the plugin itself, with its id, as it may call itself anything', async () => {
     const target = { Provider: 'acme', Connection: '', ResourceType: '', Object: '', Action: 'sources.remove', Scope: null };

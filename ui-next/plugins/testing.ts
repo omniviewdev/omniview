@@ -83,7 +83,7 @@ export function startedOn(entries: readonly PluginEntry[]): LoadedSession | unde
   const route = { plugin: entry.id, contribution: entry.phase === 'ready' ? entry.contribution.home : HOME_PAGE, params: {} };
   const text = JSON.stringify({
     version: SESSION_VERSION,
-    tabs: { version: 1, active: 'started', tabs: [{ id: 'started', route, key: `${entry.id}:${route.contribution}`, pinned: false, preview: false }] },
+    tabs: { version: 2, active: 'started', tabs: [{ id: 'started', route, key: `${entry.id}:${route.contribution}`, pinned: false, preview: false }] },
     rail: null,
     panel: { version: 1 },
   });

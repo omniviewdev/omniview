@@ -110,19 +110,16 @@ export async function recentChanges(gitSha, token, signal = AbortSignal.timeout(
 export async function releaseComposition(channel, version, rawOverrides) {
   const overrides = parseBuildOverrides(rawOverrides, channel);
   const files = new URL('../../', import.meta.url);
-  const [source, mod, lock] = await Promise.all([
+  const [source, mod, kit] = await Promise.all([
     channel === 'stable' ? '' : readFile(new URL('internal/version/version.go', files), 'utf8'),
     overrides.sdk ? '' : readFile(new URL('go.mod', files), 'utf8'),
-    overrides.ui || channel === 'feature-ui-next' ? '' : readFile(new URL('pnpm-lock.yaml', files), 'utf8'),
+    overrides.ui || channel === 'feature-ui-next' ? '' : readFile(new URL('packages/kit/package.json', files), 'utf8'),
   ]);
   const baseline = channel === 'stable' ? version.split('+')[0]
     : /^const sourceCompatibilityVersion = \"(\d+\.\d+\.\d+)\"/m.exec(source)?.[1];
   const sdk = overrides.sdk || { version: /^\s*github\.com\/omniviewdev\/plugin-sdk\s+(v\S+)/m.exec(mod)?.[1] };
-  // pnpm can prepend a separate package-manager document. Read only root app dependencies.
-  const root = /^importers:\r?\n\s*  \.:\r?\n    dependencies:\r?\n((?:      .*\r?\n)*)/m.exec(lock)?.[1];
-  const ui = channel === 'feature-ui-next' ? { source: 'workspace' } : overrides.ui || {
-    version: /^      '@omniviewdev\/base-ui':\r?\n        specifier: .*\r?\n        version: ([\w.+-]+)/m.exec(root)?.[1],
-  };
+  // The UI is built from this checkout. The update service takes a full version for it, which is the kit's.
+  const ui = channel === 'feature-ui-next' ? { source: 'workspace' } : overrides.ui || { version: kit && JSON.parse(kit).version };
   if (!baseline || !(sdk.version || sdk.sha) || !(ui.version || ui.sha || ui.source)) {
     throw new Error('cannot determine desktop build inputs from the release checkout');
   }

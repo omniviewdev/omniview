@@ -57,6 +57,10 @@ const (
 	ReasonActionMissing Reason = "action-missing"
 	// ReasonUnsupported says the fix is of a kind that does not run.
 	ReasonUnsupported Reason = "unsupported"
+	// ReasonNotLent says the fix is of a check of another plugin, and the type is not lent to it for changes.
+	ReasonNotLent Reason = "not-lent"
+	// ReasonNotOpened says the connection's plugin does not name the action for other plugins' fixes.
+	ReasonNotOpened Reason = "not-opened"
 	// ReasonNoPreview says what the fix would do cannot be previewed for the object.
 	ReasonNoPreview Reason = "no-preview"
 	// ReasonParams says the params of the fix cannot be made, or do not fit the action.
@@ -130,6 +134,7 @@ type Coordinator struct {
 	actions   Actions
 	clock     checks.Clock
 	published func()
+	names     func(plugin string) string
 
 	woken  chan struct{}
 	done   chan struct{}
@@ -146,20 +151,22 @@ type Options struct {
 	Clock checks.Clock
 	// Published is told that the state of a run changed. It may be nil.
 	Published func()
+	// PluginName is what a person calls a plugin: its id where it is nil or answers nothing.
+	PluginName func(plugin string) string
 }
 
 // New returns a coordinator that judges with judge and runs through hub. Close stops it.
 func New(judge Judger, hub Actions, options Options) *Coordinator {
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &Coordinator{
-		judge: judge, actions: hub, clock: options.Clock, published: options.Published,
+		judge: judge, actions: hub, clock: options.Clock, published: options.Published, names: options.PluginName,
 		woken: make(chan struct{}, 1), done: make(chan struct{}), cancel: cancel, mu: sync.Mutex{}, ledger: nil, changed: false, closed: false,
 	}
 	go c.work(ctx)
 	return c
 }
 
-const maxIDBytes, maxNameBytes = 128, 256
+const maxIDBytes, maxNameBytes, maxSuggesterBytes = 128, 256, 128
 
 // admit is the one place that says who may ask for fixes: a window of the host, and nobody else. It also bounds what
 // names the finding.

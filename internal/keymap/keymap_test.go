@@ -231,24 +231,10 @@ func TestParseSelectionResolvesTheUserSchemeChain(t *testing.T) {
 	require.Empty(t, selection.Bound)
 }
 
-func TestParseSelectionReadsAVersion1DocumentAsTheRootScheme(t *testing.T) {
-	selection := ParseSelection(`{"version":1,"revision":3,"bindings":[
-		{"kind":"command","command":"host.panel.toggle","chord":"Mod+Shift+Y"},
-		{"kind":"command","command":"host.search","chord":null},
-		{"kind":"action","pluginID":"acme","action":"restart","scope":"plugin","chord":"Mod+Alt+R","revision":"r"},
-		{"kind":"command"},
-		7
-	]}`)
-	require.Equal(t, RootScheme, selection.Scheme)
-	require.Len(t, selection.Bound, 2)
-	require.Equal(t, "Mod+Shift+Y", *selection.Bound["host.panel.toggle"])
-	require.Nil(t, selection.Bound["host.search"])
-	require.Contains(t, selection.Bound, "host.search")
-}
-
 func TestParseSelectionFallsBackToTheRootScheme(t *testing.T) {
 	for name, text := range map[string]string{
 		"not json":       "not json",
+		"version 1":      `{"version":1,"revision":3,"bindings":[{"kind":"command","command":"host.search","chord":null}]}`,
 		"unknown":        `{"version":3,"revision":1,"active":"x","schemes":[]}`,
 		"missing active": `{"version":2,"revision":1,"active":"x","schemes":[]}`,
 		"a cycle":        `{"version":2,"revision":1,"active":"a","schemes":[{"id":"a","title":"A","parent":"b","bindings":[]},{"id":"b","title":"B","parent":"a","bindings":[]}]}`,

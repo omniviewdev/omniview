@@ -16,6 +16,8 @@ type Seen struct {
 
 	fingerprint string
 	removals    uint64
+	// links are what was linked as it was seen: what was under it then, and why.
+	links []*linkSet
 }
 
 // removed counts the removals of what a record is about. mu is held.
@@ -48,7 +50,7 @@ func (r *Registry) Seen(source Source, key string) (Seen, bool) {
 	if it == nil || it.shown == nil {
 		return Seen{}, false //nolint:exhaustruct // Of no problem.
 	}
-	return Seen{Record: it.shown, fingerprint: it.marks.shown, removals: r.removed(it.shown)}, true
+	return Seen{Record: it.shown, fingerprint: it.marks.shown, removals: r.removed(it.shown), links: r.linked}, true
 }
 
 // holds says why what was seen is not what holds, or nil. mu is held.
@@ -94,8 +96,7 @@ func (r *Registry) forget(of removal, matches func(snooze) bool) error {
 		r.unlink(of)
 		for id, held := range r.snoozes {
 			if matches(held) {
-				delete(r.snoozes, id)
-				r.moved[id] = true
+				r.drop(id)
 			}
 		}
 		return true

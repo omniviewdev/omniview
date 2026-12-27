@@ -54,7 +54,7 @@ describe('the tabs with unsaved changes a disconnect reaches', () => {
 
 describe('the tabs of the other windows', () => {
   /** The session a window saved: its tabs by the routes they are at. */
-  const saved = (tabs: readonly unknown[]) => ({ session: JSON.stringify({ version: SESSION_VERSION, tabs: { version: 1, active: null, tabs }, panel: {} }) });
+  const saved = (tabs: readonly unknown[]) => ({ session: JSON.stringify({ version: SESSION_VERSION, tabs: { version: 2, active: null, tabs }, panel: {} }) });
   const at = (...routes: readonly TabRoute[]) => saved(routes.map((route) => ({ route })));
   const windows = (states: () => Promise<Readonly<Record<string, Readonly<Record<string, string>>>>>) => ({ name: async () => Promise.resolve('main'), states });
 

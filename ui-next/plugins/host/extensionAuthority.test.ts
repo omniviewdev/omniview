@@ -429,15 +429,17 @@ describe('what one contributor can place at one point', () => {
     a.dispose();
   });
 
-  it('shows at most sixteen rows at a sidebar, and at most eight from each contributor', async () => {
+  it('shows the rows of at most sixteen contributors at a sidebar, and at most eight of each', async () => {
     const tools: ExtensionPoint = { id: 'tools', label: 'Tools', kind: 'view', placement: 'sidebar', protocol: 'owner/tools@1', fields: {}, contract: locator };
     const roles = Array.from({ length: 9 }, (_, i) => `r${String(i)}`);
     const contributor = (id: string) => source(id, [], roles.map((role): ExtensionOffer => ({ id: role, label: role, kind: 'view', protocol: tools.protocol, fields: {}, requests: [] })),
       roles.map(role => ({ offer: role, target: 'owner/tools' })));
     const a = new ExtensionAuthority();
-    await a.replaceSources([source('owner', [tools], [], []), ...['aa', 'bb', 'cc'].map(contributor)]);
+    // Each contributor's rows are a tree of their own, so one that has many takes no other's place.
+    const ids = Array.from({ length: 17 }, (_, i) => `p${String(i).padStart(2, '0')}`);
+    await a.replaceSources([source('owner', [tools], [], []), ...ids.map(contributor)]);
     const l = a.setPlacement({}, outlet({ point: 'owner/tools', placement: 'sidebar', scopeKey: undefined, subject: 'workspace' }))!;
-    expect(a.eligible(l).map(b => b.offer)).toEqual(['aa', 'bb'].flatMap(id => roles.slice(0, 8).map(role => `${id}/${role}`)));
+    expect(a.eligible(l).map(b => b.offer)).toEqual(ids.slice(0, 16).flatMap(id => roles.slice(0, 8).map(role => `${id}/${role}`)));
     a.dispose();
   });
 });
