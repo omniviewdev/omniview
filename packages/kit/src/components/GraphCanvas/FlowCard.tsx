@@ -349,7 +349,7 @@ function Drawing({ node, zoom, selected, focused, hovered, hover, muted, inGap =
               </span>
               {!full || small ? observation : null}
               {aggregate !== undefined && (stack || !full) ? (
-                // The number affected beside their glyph; with none, the total, since "0 of 12" reads as none ready. An eye struck out says that not all were observed: the words would cut the name and the status.
+                // The number affected beside their glyph, or the number in progress; with neither, the total, since "0 of 12" reads as none ready. An eye struck out says that not all were observed: the words would cut the name and the status.
                 <span
                   className={aggregate.affected === 0 || aggregate.role === undefined ? styles.count : statusPaintClass(styles.count, aggregate.role, true)}
                   data-ov-part="status-rollup"
@@ -357,7 +357,7 @@ function Drawing({ node, zoom, selected, focused, hovered, hover, muted, inGap =
                   {...dataAttributes(tip(statusRollupLabel(aggregate)))}
                 >
                   {aggregate.affected > 0 && aggregate.role !== undefined ? <StatusGlyph role={aggregate.role} size={12} /> : aggregate.observed < aggregate.total ? <Icon name="eye-off" size={12} /> : null}
-                  {aggregate.affected > 0 ? `${String(aggregate.affected)} of ${String(aggregate.total)}` : String(aggregate.total)}
+                  {aggregate.affected > 0 ? `${String(aggregate.affected)} of ${String(aggregate.total)}` : aggregate.moving === undefined ? String(aggregate.total) : `${String(aggregate.moving)} of ${String(aggregate.total)}`}
                 </span>
               ) : stack ? <span className={styles.count}>{String(rollup.count)}</span> : null}
               {activity === undefined ? null : <Verdict activity={activity} progressId={!inGap && node.state === 'present' && role !== 'progress' ? node.id : undefined} />}

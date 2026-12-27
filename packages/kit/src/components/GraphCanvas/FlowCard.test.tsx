@@ -224,6 +224,18 @@ describe('what a card says at a glance', () => {
     expect(screen.getByRole('img', { name: /3 of 12 not healthy/ })).toBeTruthy();
   });
 
+  it('says how many members of a stack are in progress, not only how many it holds', () => {
+    const node = (observed: number) => ({ ...folded('stack', [member(0), member(1)]), rollup: { role: 'progress' as const, affected: 0, moving: 1, observed, total: 13 } });
+    const { container, rerender } = render(<FlowCard node={node(13)} zoom="full" onImageError={vi.fn()} />);
+    const count = () => container.querySelector('[data-ov-part="status-rollup"]')!;
+    expect(count().textContent).toBe('1 of 13');
+    expect(count().getAttribute('data-ov-tip')).toBe('1 of 13 in progress');
+    expect(screen.getByRole('img', { name: /1 of 13 in progress/ }).getAttribute('aria-label')).not.toContain('not healthy');
+    rerender(<FlowCard node={node(12)} zoom="compact" onImageError={vi.fn()} />);
+    expect(count().textContent).toBe('1 of 13');
+    expect(count().getAttribute('data-ov-tip')).toBe('1 of 13 in progress, 12 of 13 observed');
+  });
+
   it('says the kind and the place beside a status word only where they fit whole, and a reason also where it is cut', () => {
     const line = (label: string, more: Partial<GraphSceneNode> = {}) => {
       const { container, unmount } = render(<FlowCard node={{ ...card, reason: undefined, status: { role: 'attention', label }, ...more }} zoom="full" onImageError={vi.fn()} />);
