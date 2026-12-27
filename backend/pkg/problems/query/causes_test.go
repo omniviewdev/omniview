@@ -513,6 +513,19 @@ func TestAThingLeftWithOneRowGroupsNothing(t *testing.T) {
 	assert.Equal(t, []string{"node-7 +1", "w-a x2"}, drawn(asked(t, r, all(), "", nil)))
 }
 
+// A thing that was left with one row is no cause as that row resolves either: it would jump under a new head.
+func TestARowGetsNoHeadAsItResolves(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		head, web, api := machine("node-7"), worker("w-a", "web"), worker("w-c", "api")
+		r := listed(t, head, web, api)
+		r.Link(connection(), append(thing(under(head, web, api)), under(head, api)...), nil)
+		require.Equal(t, []string{"node-7 +1", "w-a ^db-password"}, drawn(asked(t, r, all(), "", nil)))
+
+		r.Publish(connection(), []problems.Record{head}, nil)
+		assert.Equal(t, []string{"node-7 +1", "w-a ^db-password"}, drawn(asked(t, r, all(), "", nil)))
+	})
+}
+
 func TestTheWordsOfCauses(t *testing.T) {
 	top, middle, bottom, lone := machine("node-7"), machine("middle"), worker("w1", ""), worker("lone", "")
 	r := listed(t, top, middle, bottom, lone)

@@ -325,7 +325,7 @@ func (a *arranging) things() {
 	}
 	a.lasting = make([]bool, len(g.things))
 	for i, stand := range a.stand {
-		a.lasting[i] = shared[i] && !open[i]
+		a.lasting[i] = shared[i] && !open[i] && !named.several[i]
 		if !named.several[i] && (!a.lasting[i] || named.first[i] == "") {
 			a.stand[i] = nil
 			continue
