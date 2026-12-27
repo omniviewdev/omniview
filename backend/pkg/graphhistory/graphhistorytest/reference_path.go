@@ -53,7 +53,7 @@ func (r *Reference) Path(ctx context.Context, query graphhistory.PathQuery) (gra
 	}
 	spec := &walkSpec{
 		root: query.From, at: at, up: 0, down: 0, relationships: query.Relationships, links: query.Links && !r.is(mutPathIgnoresLinks), beyond: false,
-		cache: newLinkCache(query.Weak), report: newLinkReport(), capNodes: graphhistory.MaxNeighbourhoodNodes, allow: allow, peek: false,
+		cache: newLinkCache(query.Weak), report: newLinkReport(), capNodes: graphhistory.MaxNeighbourhoodNodes, allow: allow, peek: false, window: false,
 	}
 	if r.is(mutPathIgnoresRelationships) {
 		spec.relationships = nil
