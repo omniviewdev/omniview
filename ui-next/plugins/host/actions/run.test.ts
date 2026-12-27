@@ -2231,11 +2231,20 @@ describe('a Cancel of a run on chosen objects', () => {
   });
 
   it('says that the outcome is not known where the connection to the host is lost', async () => {
-    native.StopPlan.mockRejectedValue(new Error('the connection was lost'));
     const { runner, run, call, dismiss } = await pressed();
     dismiss();
     call.reject(new Error('the connection was lost'));
     await run;
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'failure', message: untold });
+    runner.dispose();
+  });
+
+  it('withdraws the call at once where the stop is refused or lost, so that nothing more is written', async () => {
+    native.StopPlan.mockRejectedValue(new Error('refused'));
+    const { runner, run, cancel, dismiss } = await pressed();
+    dismiss();
+    await run;
+    expect(cancel).toHaveBeenCalledOnce();
     expect(runner.getSnapshot()).toMatchObject({ kind: 'failure', message: untold });
     runner.dispose();
   });

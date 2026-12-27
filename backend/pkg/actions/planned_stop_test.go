@@ -13,6 +13,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -292,4 +293,56 @@ func TestAStopIsRefusedForWhatIsNoToken(t *testing.T) {
 		done := r.call(r.windows.caller(1), t, token, "a")
 		require.Error(t, r.answered(t, done).err, token)
 	}
+}
+
+// muted is a recorder whose store takes no text of a finished write, as where the history is full or cannot be saved.
+type muted struct{ Recorder }
+
+type mutedRecording struct{ Recording }
+
+func (r mutedRecording) Current() sdkactivity.Record {
+	record := r.Recording.Current()
+	record.Presentation.Details = ""
+	return record
+}
+
+func (m muted) beginBatch(ctx context.Context, plugin, title string, requests []resourcev2.ActionRequest, cancel func() error) (Recording, []Recording, error) {
+	batches, ok := m.Recorder.(batchRecorder)
+	if !ok {
+		return nil, nil, missingRecorder()
+	}
+	parent, children, err := batches.beginBatch(ctx, plugin, title, requests, cancel)
+	for i := range children {
+		children[i] = mutedRecording{children[i]}
+	}
+	return parent, children, err
+}
+
+func TestAWriteThatWasMadeIsSaidThoughItsRecordKeptNoText(t *testing.T) {
+	r, token := newStopRig(t, "a", "b"), uuid.NewString()
+	r.hub.SetRecorder(muted{NewRecorder(newRecorderTestService(t), nil, nil)})
+	r.store.sending = func(string) { r.stop(t, 1, token) }
+	done := r.call(r.windows.caller(1), t, token, "a", "b")
+	reached(t, r.person.asked, done)
+	r.person.answer <- true
+	end := r.answered(t, done)
+	require.NoError(t, end.err)
+	require.Len(t, r.store.writes(), 1)
+	require.Equal(t, []string{"Node a: /spec/unschedulable: false -> true"}, end.result.Sent)
+}
+
+// A window whose stops meet no press fills no more than its own places.
+func TestStopsWithoutAPressDoNotKeepAnotherWindowFromPlanning(t *testing.T) {
+	r := newStopRig(t, "a")
+	last := ""
+	for range maxPlanStops + 1 {
+		last = uuid.NewString()
+		r.stop(t, 1, last)
+	}
+	r.quiet(t, r.call(r.windows.caller(1), t, last, "a"))
+	done := r.call(r.windows.caller(2), t, uuid.NewString(), "a")
+	reached(t, r.person.asked, done)
+	r.person.answer <- true
+	require.NoError(t, (<-done).err)
+	require.Len(t, r.store.writes(), 1)
 }

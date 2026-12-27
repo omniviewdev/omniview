@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -695,7 +696,7 @@ func (h *Hub) writePlanned(
 		recordActionSnapshot(child, ended)
 		tally.add(snapshotOutcome(ended))
 		if sent {
-			wrote = append(wrote, sentLines(target, event.Type, child)...)
+			wrote = append(wrote, sentLines(target, event.Type)...)
 		}
 		if err == nil {
 			written++
@@ -710,9 +711,10 @@ func (h *Hub) writePlanned(
 	return written, wrote
 }
 
-// sentLines say what became of a target that a write was sent for: the lines its record keeps of the changes made, and
-// else, in the host's words, that it was not written or that this is not known.
-func sentLines(target *plannedTarget, ended sdkaction.EventType, child Recording) []string {
+// sentLines say what became of a target that a write was sent for, always in a line at least: the changes made, cleaned
+// as its record's are, or in the host's words that it was not written or that this is not known. Nothing is read back
+// from the record: a store that is full, or cannot save, keeps no text of it.
+func sentLines(target *plannedTarget, ended sdkaction.EventType) []string {
 	object := target.shown.Kind + " " + visibleText(target.shown.ID)
 	if len(target.shown.Scope) != 0 {
 		object += " (" + visibleText(strings.Join(target.shown.Scope, ", ")) + ")"
@@ -720,8 +722,11 @@ func sentLines(target *plannedTarget, ended sdkaction.EventType, child Recording
 	switch ended {
 	case sdkaction.EventComplete:
 		var lines []string
-		for line := range strings.Lines(child.Current().Presentation.Details) {
+		for line := range strings.Lines(agentout.Redact(plannedLines(target.shown.Changes))) {
 			lines = append(lines, object+": "+strings.TrimSuffix(line, "\n"))
+		}
+		if len(lines) == 0 {
+			return []string{object + ": written."}
 		}
 		return lines
 	case sdkaction.EventUnknown:

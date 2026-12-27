@@ -20,6 +20,9 @@ const (
 	planStopLife = time.Minute
 	// maxPlanStops bounds the presses that run and the stops that wait for theirs.
 	maxPlanStops = 256
+	// maxWaitingStops is how many stops of one window wait for a press: its oldest makes way, so a page that stops what
+	// it never pressed fills no other window's places.
+	maxWaitingStops = 8
 )
 
 // errPlanStopped is why the call of a stopped press counts as over: the person said so.
@@ -80,11 +83,32 @@ func (p *planStops) stop(key planStopKey) error {
 		entry.stop(errPlanStopped)
 		return nil
 	}
-	if !held && !p.roomLocked() {
-		return resourcev2.NewError("RESOURCE_LIMIT", "Too many runs on chosen objects are waiting.")
+	if !held {
+		p.makeWayLocked(key.owner)
+		if !p.roomLocked() {
+			return resourcev2.NewError("RESOURCE_LIMIT", "Too many runs on chosen objects are waiting.")
+		}
 	}
 	p.entries[key] = planStop{stop: nil, expires: time.Now().Add(planStopLife)}
 	return nil
+}
+
+// makeWayLocked drops the oldest waiting stop of a window that has as many as it may.
+func (p *planStops) makeWayLocked(owner invocation.Principal) {
+	var oldest planStopKey
+	var first time.Time
+	waiting := 0
+	for key, entry := range p.entries {
+		if entry.stop == nil && key.owner == owner {
+			waiting++
+			if first.IsZero() || entry.expires.Before(first) {
+				oldest, first = key, entry.expires
+			}
+		}
+	}
+	if waiting >= maxWaitingStops {
+		delete(p.entries, oldest)
+	}
 }
 
 func (p *planStops) roomLocked() bool {

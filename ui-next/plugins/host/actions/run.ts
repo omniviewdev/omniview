@@ -1519,8 +1519,11 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
             overdue = setTimeout(() => {
               giveUp(new RunIssue(planUnheard));
             }, stopAnswerMs);
-            // A stop that fails is one that is not answered: the time above says so.
-            void Promise.resolve(StopPlan(pluginID, token)).catch(() => undefined);
+            // A stop that is refused or lost stops nothing: the wait ends at once, which withdraws the call, so that nothing
+            // more is written.
+            void Promise.resolve(StopPlan(pluginID, token)).catch(() => {
+              giveUp(new RunIssue(planUnheard));
+            });
           };
 
           const planningNow = () => {
