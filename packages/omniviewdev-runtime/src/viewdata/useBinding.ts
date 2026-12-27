@@ -54,8 +54,8 @@ export interface BindingResult<Data> {
    */
   readonly publication?: string | undefined;
   /**
-   * Reads the upstream again, once for every reader of it and at most once in 5 s for an upstream. It resolves when the host has taken the request and rejects when it could not; a view that went away
-   * meanwhile is no failure. A binding that is not open reads nothing.
+   * Reads the upstream again, once for every reader of it and at most once in 5 s for an upstream. It resolves when the host has taken the request, and for a binding that stood refused or failed
+   * when the host has answered it (the binding itself says nothing new while it is read again); it rejects when the host could not take it, and a view that went away meanwhile is no failure. A binding that is not open reads nothing.
    */
   readonly refresh: () => Promise<void>;
 }

@@ -533,7 +533,7 @@ func TestForeignAndAbsentViewsAreNotFoundAlike(t *testing.T) {
 
 		for name, call := range map[string]func(context.Context, string) error{
 			"sync":    rig.service.Sync,
-			"refresh": rig.service.Refresh,
+			"refresh": func(ctx context.Context, id string) error { return refreshErr(rig.service.Refresh(ctx, id)) },
 			"visible": func(ctx context.Context, id string) error { return rig.service.Visible(ctx, id, false) },
 		} {
 			foreign, absent := call(second.ctx, one.ViewID), call(second.ctx, "absent")
@@ -578,7 +578,7 @@ func TestASchemaPanelThatStaysHiddenHasItsViewClosedAndTheUpstreamGoesWithItsLas
 		for name, call := range map[string]func(context.Context, string) error{
 			"visible": func(ctx context.Context, id string) error { return rig.service.Visible(ctx, id, true) },
 			"sync":    rig.service.Sync,
-			"refresh": rig.service.Refresh,
+			"refresh": func(ctx context.Context, id string) error { return refreshErr(rig.service.Refresh(ctx, id)) },
 		} {
 			require.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(call(w.ctx, opened.ViewID)), "%s: a reader that is shown again asks for a view again", name)
 		}
@@ -650,11 +650,11 @@ func TestARefreshWithinTheIntervalIsServedAndAFailedUpstreamIsReadAgainWheneverA
 		reader := rig.owner.readers()[0]
 
 		rig.d.clock.advance(time.Second)
-		require.NoError(t, rig.service.Refresh(window.ctx, opened.ViewID))
+		require.NoError(t, refreshErr(rig.service.Refresh(window.ctx, opened.ViewID)))
 		synctest.Wait()
 		require.Equal(t, 1, reader.count(), "a read that began within the interval serves the reader")
 		rig.d.clock.advance(AnswerRefreshInterval)
-		require.NoError(t, rig.service.Refresh(window.ctx, opened.ViewID))
+		require.NoError(t, refreshErr(rig.service.Refresh(window.ctx, opened.ViewID)))
 		synctest.Wait()
 		require.Equal(t, 2, reader.count())
 
@@ -662,7 +662,7 @@ func TestARefreshWithinTheIntervalIsServedAndAFailedUpstreamIsReadAgainWheneverA
 		reader.catalogChanged()
 		synctest.Wait()
 		rig.d.clock.advance(time.Second)
-		require.NoError(t, rig.service.Refresh(window.ctx, opened.ViewID))
+		require.NoError(t, refreshErr(rig.service.Refresh(window.ctx, opened.ViewID)))
 		synctest.Wait()
 		require.Equal(t, 4, reader.count(), "an upstream that failed is read again whenever a reader asks")
 	})
@@ -686,7 +686,7 @@ func TestAnEqualSchemaAnswerIsToldAfterAFailedReadAndNotWhileSteadyARefreshInclu
 		synctest.Wait()
 		rig.owner.answers(func(int) (SchemaPayload, error) { return widgetAnswer("a"), nil })
 		rig.d.clock.advance(time.Second)
-		require.NoError(t, rig.service.Refresh(window.ctx, opened.ViewID))
+		require.NoError(t, refreshErr(rig.service.Refresh(window.ctx, opened.ViewID)))
 		synctest.Wait()
 		require.Equal(t, []string{"a", "a"}, window.answers(opened.ViewID), "after a failed read the next answer is told, equal as it is")
 
@@ -694,7 +694,7 @@ func TestAnEqualSchemaAnswerIsToldAfterAFailedReadAndNotWhileSteadyARefreshInclu
 		synctest.Wait()
 		require.Equal(t, []string{"a", "a"}, window.answers(opened.ViewID), "and steady again")
 		rig.d.clock.advance(AnswerRefreshInterval)
-		require.NoError(t, rig.service.Refresh(window.ctx, opened.ViewID))
+		require.NoError(t, refreshErr(rig.service.Refresh(window.ctx, opened.ViewID)))
 		synctest.Wait()
 		require.Equal(t, []string{"a", "a"}, window.answers(opened.ViewID), "a refresh that the host takes, in steady state, tells an equal answer to nobody")
 	})
