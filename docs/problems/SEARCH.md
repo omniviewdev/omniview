@@ -30,7 +30,7 @@ One key given twice holds either value (`severity:error severity:fatal`). Differ
 
 A note is a row of severity `info` that could be evaluated: what may break later, or what is weakly secured. It is no
 problem. It is not counted, the list leaves it out while nothing is searched, and it is not listed once it resolves. The
-`info` chip of the list shows the notes, and among them what was not checked where only notes would have been said. A search that you type finds them as it finds any row.
+`info` chip of the list shows the notes, also those that are stale, with the number of rows that it lists, and among them what was not checked where only notes would have been said. A search that you type finds them as it finds any row.
 
 ## Causes
 
@@ -44,8 +44,10 @@ its name and its kind. It is a row then also where none of the problems under it
 While a list is on screen, nothing in it moves: a problem that was a row stays one, also where a cause for it has
 appeared since. The new cause is a row of its own, which counts and opens what is under it now.
 
-A cause under which only notes stand, and that is a note or no problem of its own, is a note: the chip counts it once. A
-cause that joins a problem and notes is a problem, also where the cause itself is of severity `info`. The notes under it
-are not counted under it while nothing is searched: each is a row of its own behind the `info` chip, which names its cause.
+The number of the list's tab is the number of rows that the list holds while nothing is searched, those that could not be
+evaluated left out, and the number of the chip is the number of rows that the notes are listed in. A cause under which only
+notes stand, and that is a note or no problem of its own, is a note. A cause that joins a problem and notes is a problem,
+also where the cause itself is of severity `info`, and so is every note between the cause and the problem. The other notes
+under it are not counted under it while nothing is searched: they are behind the `info` chip, which names their cause.
 
 A key that is not in the table is refused. To search for text with a colon in it, quote it: `"main.go:12"`.

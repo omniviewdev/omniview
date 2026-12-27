@@ -865,6 +865,20 @@ describe('the notes', () => {
     expect(problems.searched).toEqual(['name:north', NOTES, 'name:north']);
   });
 
+  it('go back to it also after the panel was closed and opened', async () => {
+    const { problems, user, view } = mount([ERROR]);
+    act(() => {
+      problems.search('name:north');
+      problems.answer({ notes: 2 });
+    });
+
+    await user.click(chip(2)!);
+    view.unmount();
+    mount([], vi.fn(), problems);
+    await user.click(chip(2)!);
+    expect(problems.searched).toEqual(['name:north', NOTES, 'name:north']);
+  });
+
   it('leave the sentence of no problem as it is, with the chip beside it', () => {
     const { problems } = mount();
     act(() => {

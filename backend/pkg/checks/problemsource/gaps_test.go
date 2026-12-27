@@ -78,8 +78,49 @@ func TestWhatWasNotCheckedIsNamed(t *testing.T) {
 			ten[i] = "t" + strconv.Itoa(i)
 		}
 		many := said(ten...)
-		assert.Equal(t, "Not checked: 10 types (denied): t0, t1, t2 and 7 more.", many.Title)
+		assert.Equal(t, "Not checked: 10 types (denied): t0, t1, t2, t3, t4, t5, t6, t7, t8, t9.", many.Title)
 		assert.True(t, many.Unknown, "what nobody is known to read is not called a note")
+	})
+}
+
+// Security checks are named first, by the category that they declare, and the row holds the whole list, within its bounds.
+func TestSecurityIsNamedFirstAndTheRowHoldsTheWholeList(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		var packed []check.Check
+		var reads []checks.Target
+		for _, id := range []string{"demo/a", "demo/b", "demo/c", "demo/z"} {
+			category := check.CategoryReliability
+			if id == "demo/z" {
+				category = check.CategorySecurity
+			}
+			packed = append(packed, check.Check{
+				ID: id, Version: "1.0.0", Title: "Title of " + id, Category: category, Severity: severity.Info,
+				Maturity: check.MaturityStable, Target: check.Target{Provider: plugin, Type: "binding"}, When: "true", Message: "it is so",
+			})
+			reads = append(reads, checks.Target{Check: checks.CheckInfo{ID: id}, Type: "*", Provider: plugin})
+		}
+		require.Empty(t, r.engine.LoadPacks(plugin, []check.Pack{{Schema: check.PackSchema, Checks: packed}}))
+		said := func(types []string) string {
+			r.host.set(func() {
+				r.host.named = 0
+				r.host.coverage = resource.CheckConnectionCoverage{Types: denied(types...), Reads: reads}
+			})
+			r.changed()
+			return r.rows()["types:denied"].Title
+		}
+		assert.Equal(t, "Not checked: 1 type (denied): binding. Checks: Title of demo/z, Title of demo/a, Title of demo/b, Title of demo/c.",
+			said([]string{"binding"}))
+
+		many := make([]string, 10_000)
+		for i := range many {
+			many[i] = "t" + strconv.Itoa(100_000+i)
+		}
+		title := said(many)
+		assert.Regexp(t, `^Not checked: 10000 types \(denied\): t100000, .* and \d+ more\. Checks: Title of demo/z, .*demo/c\.$`, title)
+		r.host.mu.Lock()
+		defer r.host.mu.Unlock()
+		assert.LessOrEqual(t, r.host.named, 100, "only the names that are shown are looked up")
 	})
 }
 

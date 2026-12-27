@@ -40,7 +40,7 @@ func TestNotesAreNoProblems(t *testing.T) {
 	listed := search("-is:snoozed -is:suppressed -is:note")
 	assert.Equal(t, 1, listed.Open)
 	assert.Equal(t, severity.Error, listed.Worst)
-	assert.Equal(t, 30, listed.Notes)
+	assert.Equal(t, 31, listed.Notes, "the stale one is behind the chip too")
 	assert.Equal(t, 2, listed.Total, "the error and what was not checked")
 	assert.Equal(t, 1, listed.Unsure)
 
@@ -101,6 +101,16 @@ func TestNotesAndCauses(t *testing.T) {
 			links:   []problems.Link{under("cause", "b")},
 			open:    1, notes: 1, listed: []string{"cause"}, behind: []string{"b"},
 		},
+		"a note causes a note that causes a problem": {
+			records: map[string]severity.Severity{"cause": severity.Info, "a": severity.Info, "b": severity.Error},
+			links:   []problems.Link{under("cause", "a"), under("a", "b")},
+			open:    1, listed: []string{"cause"}, behind: []string{},
+		},
+		"a problem causes a note that causes a note": {
+			records: map[string]severity.Severity{"cause": severity.Error, "a": severity.Info, "b": severity.Info},
+			links:   []problems.Link{under("cause", "a"), under("a", "b")},
+			open:    1, notes: 1, listed: []string{"cause"}, behind: []string{"a"},
+		},
 		"a thing with notes only": {
 			records: map[string]severity.Severity{"a": severity.Info, "b": severity.Info},
 			links:   []problems.Link{thing("tls", "a"), thing("tls", "b")},
@@ -137,7 +147,7 @@ func TestNotesAndCauses(t *testing.T) {
 				assert.Equal(t, tc.notes, answer.Notes, "the number of the chip")
 				// The chips of severity say what the rows listed are, so that the list finds no note where it has none.
 				listedNotes := slices.ContainsFunc(answer.Facets.Severity, func(c Count) bool { return c.Value == "info" })
-				assert.Equal(t, text == "is:note", listedNotes, "the chip info of the facets")
+				assert.Equal(t, text == "is:note" && len(tc.behind) > 0, listedNotes, "the chip info of the facets")
 			}
 		})
 	}

@@ -84,7 +84,7 @@ export type ProblemsSnapshot = {
   readonly off: readonly string[];
   /** How many problems are open, whatever is searched for: the number on the tool's tab. */
   readonly open: number;
-  /** How many notes are open, whatever is searched for. A note says what may break later or is weakly secured: it is no problem and is none of `open`. */
+  /** How many rows the search of the notes lists, the stale ones among them, whatever is searched for. A note says what may break later or is weakly secured: it is no problem and is none of `open`. */
   readonly notes: number;
 };
 

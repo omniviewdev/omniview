@@ -63,7 +63,7 @@ type Answer struct {
 	// Worst is the worst severity among them.
 	Open  int
 	Worst severity.Severity
-	// Notes counts the open notes of the whole list, which are none of Open.
+	// Notes counts the rows that a search of the notes lists, the stale ones among them.
 	Notes int
 	// LeftOut counts the records that the bounds of the list left out.
 	LeftOut  int
@@ -151,6 +151,8 @@ type search struct {
 	// whole is the arrangement of the whole list, which the tab counts; now that of what the query asks for; and view
 	// that of the rows, as of the revision that the list was asked for.
 	whole, now, view problems.Arrangement
+	// linked says that the list has causes, which can make one row of several records.
+	linked bool
 	// heads are the causes that are rows apart from their records' places, in the order of their places, and next the
 	// one that comes next.
 	heads []*problems.Group
@@ -178,6 +180,8 @@ func (s *search) arrange() {
 	if !s.q.Causes {
 		return
 	}
+	// Also where the whole list folds nothing: a circle has no cause there, and a search of a part of it can.
+	s.linked = s.snapshot.Linked()
 	s.whole = problems.Arrange(s.snapshot, s.access.Record, 0)
 	s.now = s.whole
 	s.join()
@@ -218,51 +222,95 @@ func (s *search) arrange() {
 	slices.SortFunc(s.heads, func(a, b *problems.Group) int { return strings.Compare(a.Place, b.Place) })
 }
 
-// join makes a problem of a note that a problem stands under: the list then draws the cause and counts it, and what a
-// query says of notes does not hold of it.
+// join makes a problem of a note that a problem stands under, at the head of its group and at every step between: the
+// list then draws the cause and counts it, and what a query says of notes does not hold of it.
 func (s *search) join() {
+	reached := map[*problems.Record]severity.Severity{}
 	for _, group := range s.whole.Groups {
-		if group.Thing != nil || !group.Head.Note() {
-			continue
-		}
-		worst := group.Head.Severity
 		for _, member := range group.Members {
-			if isOpen(member) && member.Severity.Rank() > worst.Rank() {
-				worst = member.Severity
+			if !isOpen(member) {
+				continue
 			}
-		}
-		if worst == group.Head.Severity {
-			continue
-		}
-		if s.joined == nil {
-			s.joined = map[*problems.Record]*problems.Record{}
-			matches := s.matches
-			s.matches = func(r *problems.Record) bool {
-				if as := s.joined[r]; as != nil {
-					r = as
+			if group.Thing == nil {
+				s.raise(reached, group.Head, member.Severity)
+			}
+			for r := member; s.whole.Under(r) != nil; {
+				cause, ok := s.causes.Of(r)
+				if !ok || cause.Thing != nil || cause.Weak {
+					break
 				}
-				return matches(r)
+				// One that was reached with as much already has had its own causes raised: no circle goes round twice.
+				if !s.raise(reached, cause.Head, member.Severity) {
+					break
+				}
+				r = cause.Head
 			}
 		}
-		as := *group.Head
-		as.Severity = worst
-		s.joined[group.Head] = &as
 	}
 }
 
-// noteOnly says that a cause and all that is under it are notes: the chip counts them once, as the list has one row of
-// them.
-func noteOnly(group *problems.Group) bool {
-	return (group.Thing != nil || group.Head.Note()) && !slices.ContainsFunc(group.Members, isOpen)
+// raise says that a problem of a severity stands under a record, and whether that is more than was known of it.
+func (s *search) raise(reached map[*problems.Record]severity.Severity, r *problems.Record, under severity.Severity) bool {
+	if under.Rank() <= reached[r].Rank() {
+		return false
+	}
+	reached[r] = under
+	if !r.Note() {
+		return true
+	}
+	if s.joined == nil {
+		s.joined = map[*problems.Record]*problems.Record{}
+		matches := s.matches
+		s.matches = func(r *problems.Record) bool {
+			if as := s.joined[r]; as != nil {
+				r = as
+			}
+			return matches(r)
+		}
+	}
+	as := *r
+	as.Severity = under
+	s.joined[r] = &as
+	return true
 }
 
-// countsNote says that an open note is one of those that the chip counts.
-func (s *search) countsNote(record *problems.Record) bool {
-	if heading := s.whole.Heading(record); heading != nil {
-		return noteOnly(heading)
+// countSearches counts the tab and the chip of a list with causes as the rows of the two searches that they stand for:
+// what is listed while nothing is searched, and what the chip lists.
+func (s *search) countSearches() {
+	note := func(r *problems.Record) bool { return s.joined[r] == nil && r.Note() }
+	rows := func(notes bool) (evaluated, unsure int) {
+		asked := func(r *problems.Record) bool { return s.access.Record(r) && !isPutAway(r) && note(r) == notes }
+		arranged := s.whole.Search(s.snapshot, asked, 0)
+		count := func(in bool) {
+			if in {
+				unsure++
+			} else {
+				evaluated++
+			}
+		}
+		for _, record := range s.snapshot.Records {
+			if !asked(record) || arranged.Under(record) != nil {
+				continue
+			}
+			if heading := arranged.Heading(record); heading != nil {
+				count(heading.Unsure)
+			} else {
+				count(isUnsure(record))
+			}
+		}
+		for _, group := range arranged.Groups {
+			if group.Thing != nil {
+				count(group.Unsure)
+			}
+		}
+		return evaluated, unsure
 	}
-	under := s.whole.Under(record)
-	return under == nil || !noteOnly(under)
+	s.out.Open, _ = rows(false)
+	// Most lists have no note, and are not arranged for their number.
+	if slices.ContainsFunc(s.snapshot.Records, func(r *problems.Record) bool { return note(r) && !isPutAway(r) && s.access.Record(r) }) {
+		evaluated, unsure := rows(true)
+		s.out.Notes = evaluated + unsure
+	}
 }
 
 // read takes one record, which follows in the order every one taken before.
@@ -271,15 +319,17 @@ func (s *search) read(record *problems.Record) {
 	if !s.access.Record(record) {
 		return
 	}
+	// Where nothing is linked each record is a row of its own, and is counted as it is read.
+	linked := s.linked
 	switch {
 	case isOpen(record):
-		if s.whole.Under(record) == nil && s.whole.Heading(record) == nil {
+		if !linked {
 			s.out.Open++
 		}
 		if s.out.Worst == "" || record.Severity.Rank() > s.out.Worst.Rank() {
 			s.out.Worst = record.Severity
 		}
-	case isListed(record) && s.countsNote(record):
+	case !linked && record.Note() && !isPutAway(record):
 		s.out.Notes++
 	}
 	listed := s.q.Group != ""
@@ -287,11 +337,13 @@ func (s *search) read(record *problems.Record) {
 		return
 	}
 	evaluated := !isUnsure(record)
+	as := cmp.Or(s.joined[record], record)
 	if evaluated {
-		s.seen.add(cmp.Or(s.joined[record], record))
+		s.seen.add(as, as.Severity != severity.Info)
 	}
 	heading := s.now.Heading(record)
 	if listed {
+		s.facetNote(as, !evaluated)
 		s.member(record, !evaluated)
 		return
 	}
@@ -299,8 +351,10 @@ func (s *search) read(record *problems.Record) {
 	case s.now.Under(record) != nil:
 		s.out.UnderTotal++
 	case heading != nil:
+		s.facetNote(as, heading.Unsure)
 		s.count(heading.Unsure, record)
 	default:
+		s.facetNote(as, !evaluated)
 		s.count(!evaluated, record)
 	}
 	// Under a cause, or a row of its own where the causes are.
@@ -335,13 +389,21 @@ func (s *search) member(record *problems.Record, unsure bool) {
 	s.add(record, false, row)
 }
 
+// facetNote counts a row of the severity info that was evaluated. The facet of the notes counts rows, as the foot of
+// the list does, and not the records that stand under one.
+func (s *search) facetNote(as *problems.Record, unsure bool) {
+	if !unsure && as.Severity == severity.Info && !as.Unknown {
+		s.seen.severities.add(string(severity.Info))
+	}
+}
+
 // count takes one problem into the counts.
 func (s *search) count(unsure bool, record *problems.Record) {
 	s.out.Total++
 	switch {
 	case unsure:
 		s.out.Unsure++
-	case record.State == problems.StateSnoozed || record.State == problems.StateSuppressed:
+	case isPutAway(record):
 		s.out.PutAway++
 	}
 }
@@ -451,17 +513,10 @@ func (s *search) put(part byte, order, group string, record *problems.Record, al
 	}
 }
 
-// countCauses adds what the causes themselves add to the counts: a group counts once for the tab, and a cause that is
-// no record is one problem.
+// countCauses adds what the causes themselves add to the counts: a cause that is no record is one problem.
 func (s *search) countCauses() {
-	for _, group := range s.whole.Groups {
-		switch {
-		case isOpen(group.Head) || slices.ContainsFunc(group.Members, isOpen):
-			s.out.Open++
-		// A record that heads is counted where it is read.
-		case group.Thing != nil && slices.ContainsFunc(group.Members, isListed):
-			s.out.Notes++
-		}
+	if s.linked {
+		s.countSearches()
 	}
 	if s.q.Group != "" {
 		return
@@ -471,8 +526,11 @@ func (s *search) countCauses() {
 			continue
 		}
 		s.out.Total++
-		if group.Unsure {
+		switch {
+		case group.Unsure:
 			s.out.Unsure++
+		case group.Head.Severity == severity.Info:
+			s.seen.severities.add(string(severity.Info))
 		}
 	}
 }
@@ -681,8 +739,10 @@ const (
 // facets counts records by what a person narrows by.
 type facets struct{ severities, categories, connections, classes, scopes tally }
 
-func (f *facets) add(record *problems.Record) {
-	f.severities.add(string(record.Severity))
+func (f *facets) add(record *problems.Record, severe bool) {
+	if severe {
+		f.severities.add(string(record.Severity))
+	}
 	f.categories.add(record.Category)
 	f.connections.add(connectionOf(record))
 	f.classes.add(record.Class)
@@ -725,8 +785,11 @@ func isUnsure(r *problems.Record) bool { return r.Stale || r.Unknown }
 func isOpen(r *problems.Record) bool { return isListed(r) && !r.Note() }
 
 // isListed says that a record was evaluated and is put away by nobody.
-func isListed(r *problems.Record) bool {
-	return r.State != problems.StateSnoozed && r.State != problems.StateSuppressed && !r.Stale && !r.Unknown
+func isListed(r *problems.Record) bool { return !isPutAway(r) && !isUnsure(r) }
+
+// isPutAway says that somebody snoozed or suppressed a record.
+func isPutAway(r *problems.Record) bool {
+	return r.State == problems.StateSnoozed || r.State == problems.StateSuppressed
 }
 
 // tally counts records by a value.

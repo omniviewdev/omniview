@@ -577,7 +577,7 @@ type SearchAnswer struct {
 	Open int `json:"open"`
 	// Worst is the worst severity of the open ones, and is empty when there is none.
 	Worst string `json:"worst"`
-	// Notes counts the open notes of the whole list, which are none of Open.
+	// Notes counts the rows that a search of the notes lists, the stale ones among them.
 	Notes    int    `json:"notes"`
 	LeftOut  int    `json:"leftOut"`
 	Revision uint64 `json:"revision"`

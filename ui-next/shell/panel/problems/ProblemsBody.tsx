@@ -152,16 +152,18 @@ function Facet({ problems, name, facet, query }: { readonly problems: Problems; 
   );
 }
 
+/** The search that the notes of a list took the place of, which outlives the tool's body. */
+const BEFORE_NOTES = new WeakMap<Problems, string>();
+
 /** The one chip of the notes, with how many are open: it lists them in the place of the search, and a second press goes back to that. */
 function NotesFacet({ problems, notes, query }: { readonly problems: Problems; readonly notes: number; readonly query: string }) {
-  const before = useRef('');
   const pressed = ` ${query} `.includes(' is:note ');
   return (
     <button type="button" tabIndex={0} className={styles.facet} aria-pressed={pressed} onClick={() => {
       if (pressed) {
-        problems.search(before.current);
+        problems.search(BEFORE_NOTES.get(problems) ?? '');
       } else {
-        before.current = query;
+        BEFORE_NOTES.set(problems, query);
         problems.search(NOTES);
       }
     }}>
