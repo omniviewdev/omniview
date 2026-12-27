@@ -133,6 +133,8 @@ export function installActivityFixture(): ActivityFixture {
     'activity.FrontendService.Attach': counted('Attach', attach(false)),
     'activity.FrontendService.SnapshotWithText': counted('Snapshot', () => snapshot()),
     'activity.FrontendService.Snapshot': counted('Snapshot', () => snapshot()),
+    // Every window asks it as it opens: no notification of the system was pressed.
+    'activity.FrontendService.TakeOpened': counted('TakeOpened', () => ({ open: false })),
     'activity.FrontendService.Heartbeat': counted('Heartbeat', (id: string) => { session(id); }),
     'activity.FrontendService.Unsubscribe': counted('Unsubscribe', (id: string) => { session(id); subscriptions.delete(id); }),
     'activity.FrontendService.BeginTask': counted('BeginTask', (sessionID: string, encoded: string) => {
