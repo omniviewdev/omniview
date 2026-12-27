@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 59,
+  "revision": 60,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:777cfaef5fd599f5766c3dc909207b62985556ef991e9645aa18edbd461666f3",
+  "digest": "sha256:8286e202ee59074ea5e806def99a54c72e6eb427adc345ce8d135ec01c7f8093",
   "items": [
     {
       "key": "export:AccessChip",
@@ -156,6 +156,30 @@
     {
       "key": "export:CanvasNode",
       "since": 0
+    },
+    {
+      "key": "export:CapacityMap",
+      "since": 60
+    },
+    {
+      "key": "export:CapacityMapGroup",
+      "since": 60
+    },
+    {
+      "key": "export:CapacityMapPart",
+      "since": 60
+    },
+    {
+      "key": "export:CapacityMapProps",
+      "since": 60
+    },
+    {
+      "key": "export:CapacityMapState",
+      "since": 60
+    },
+    {
+      "key": "export:CapacityMapUnit",
+      "since": 60
     },
     {
       "key": "export:CardGrid",
@@ -4376,6 +4400,130 @@
     {
       "key": "member:CanvasNode.visual",
       "since": 0
+    },
+    {
+      "key": "member:CapacityMapGroup.aside",
+      "since": 60
+    },
+    {
+      "key": "member:CapacityMapGroup.hue",
+      "since": 60
+    },
+    {
+      "key": "member:CapacityMapGroup.id",
+      "since": 60
+    },
+    {
+      "key": "member:CapacityMapGroup.label",
+      "since": 60
+    },
+    {
+      "key": "member:CapacityMapGroup.note",
+      "since": 60
+    },
+    {
+      "key": "member:CapacityMapGroup.units",
+      "since": 60
+    },
+    {
+      "key": "member:CapacityMapPart.faint",
+      "since": 60
+    },
+    {
+      "key": "member:CapacityMapPart.hue",
+      "since": 60
+    },
+    {
+      "key": "member:CapacityMapPart.id",
+      "since": 60
+    },
+    {
+      "key": "member:CapacityMapPart.label",
+      "since": 60
+    },
+    {
+      "key": "member:CapacityMapPart.marked",
+      "since": 60
+    },
+    {
+      "key": "member:CapacityMapPart.value",
+      "since": 60
+    },
+    {
+      "key": "member:CapacityMapProps.form",
+      "since": 60
+    },
+    {
+      "key": "member:CapacityMapProps.groups",
+      "since": 60
+    },
+    {
+      "key": "member:CapacityMapProps.label",
+      "since": 60
+    },
+    {
+      "key": "member:CapacityMapProps.onSelect",
+      "since": 60
+    },
+    {
+      "key": "member:CapacityMapProps.selectedId",
+      "since": 60
+    },
+    {
+      "key": "member:CapacityMapProps.step",
+      "since": 60
+    },
+    {
+      "key": "member:CapacityMapState.icon",
+      "since": 60
+    },
+    {
+      "key": "member:CapacityMapState.label",
+      "since": 60
+    },
+    {
+      "key": "member:CapacityMapState.passing",
+      "since": 60
+    },
+    {
+      "key": "member:CapacityMapState.tone",
+      "since": 60
+    },
+    {
+      "key": "member:CapacityMapUnit.dim",
+      "since": 60
+    },
+    {
+      "key": "member:CapacityMapUnit.hue",
+      "since": 60
+    },
+    {
+      "key": "member:CapacityMapUnit.id",
+      "since": 60
+    },
+    {
+      "key": "member:CapacityMapUnit.label",
+      "since": 60
+    },
+    {
+      "key": "member:CapacityMapUnit.parts",
+      "since": 60
+    },
+    {
+      "key": "member:CapacityMapUnit.size",
+      "since": 60
+    },
+    {
+      "key": "member:CapacityMapUnit.state",
+      "since": 60
+    },
+    {
+      "key": "member:CapacityMapUnit.used",
+      "since": 60
+    },
+    {
+      "key": "member:CapacityMapUnit.valueText",
+      "since": 60
     },
     {
       "key": "member:CardGridContent.getKey",

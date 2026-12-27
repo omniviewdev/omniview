@@ -2550,13 +2550,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 59,
+      "revision": 60,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:777cfaef5fd599f5766c3dc909207b62985556ef991e9645aa18edbd461666f3",
+      "digest": "sha256:8286e202ee59074ea5e806def99a54c72e6eb427adc345ce8d135ec01c7f8093",
       "items": [
         {
           "key": "export:AccessChip",
@@ -2705,6 +2705,30 @@
         {
           "key": "export:CanvasNode",
           "since": 0
+        },
+        {
+          "key": "export:CapacityMap",
+          "since": 60
+        },
+        {
+          "key": "export:CapacityMapGroup",
+          "since": 60
+        },
+        {
+          "key": "export:CapacityMapPart",
+          "since": 60
+        },
+        {
+          "key": "export:CapacityMapProps",
+          "since": 60
+        },
+        {
+          "key": "export:CapacityMapState",
+          "since": 60
+        },
+        {
+          "key": "export:CapacityMapUnit",
+          "since": 60
         },
         {
           "key": "export:CardGrid",
