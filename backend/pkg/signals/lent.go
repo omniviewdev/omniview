@@ -71,29 +71,42 @@ func (h *Hub) joinLenders(r *reader, owner access.Key, route routes) error {
 		if plugin == owner.Plugin || !r.every && !slices.ContainsFunc(route.types, func(typ string) bool { return r.mayRead(&route, plugin, owner, typ) }) {
 			continue
 		}
-		key := lentKey(plugin)
-		if _, joined := r.lent[key]; !joined {
-			provider, found := h.providers.Provider(plugin)
-			if !found || provider == nil {
-				continue
-			}
-			if err := h.reserve(r, key); err != nil {
-				// Room for the connection's own sources is never given up for another plugin's definitions.
-				if ClassOf(err) == ClassTooLarge || ClassOf(err) == ClassInvalid {
-					continue
-				}
-				return err
-			}
-			r.serving[key] = provider
-			if r.lent == nil {
-				r.lent = make(map[access.Key]bool)
-			}
-			r.lent[key] = true
+		joined, err := h.reserveLender(r, plugin)
+		if err != nil {
+			return err
 		}
-		route.lenders = append(route.lenders, plugin)
+		if joined {
+			route.lenders = append(route.lenders, plugin)
+		}
 	}
 	r.routes[owner] = route
 	return nil
+}
+
+// reserveLender registers the catalog of a plugin that lends definitions to the read, once, and says whether the read
+// has it.
+func (h *Hub) reserveLender(r *reader, plugin string) (bool, error) {
+	key := lentKey(plugin)
+	if r.lent[key] {
+		return true, nil
+	}
+	provider, found := h.providers.Provider(plugin)
+	if !found || provider == nil {
+		return false, nil
+	}
+	if err := h.reserve(r, key); err != nil {
+		// Room for the connection's own sources is never given up for another plugin's definitions.
+		if ClassOf(err) == ClassTooLarge || ClassOf(err) == ClassInvalid {
+			return false, nil
+		}
+		return false, err
+	}
+	r.serving[key] = provider
+	if r.lent == nil {
+		r.lent = make(map[access.Key]bool)
+	}
+	r.lent[key] = true
+	return true, nil
 }
 
 // mayRead says whether plugin is lent the objects of a type of owner's connection, asked once for a read.

@@ -83,7 +83,8 @@ func contributed(t *testing.T, own signals.Catalog, lending hub.Lending, lenders
 	t.Helper()
 	other := evaluating()
 	config := withSources(plain(own), other)
-	providers := config.Providers.(hubtest.Providers)
+	providers, ok := config.Providers.(hubtest.Providers)
+	require.True(t, ok)
 	for plugin, fake := range lenders {
 		providers[plugin] = fake
 	}
