@@ -3243,11 +3243,11 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
       host.notices.store.notify({ severity: 'warning', title: TEXT_SIZE_UNSAVED, initiator: 'user' });
     }
   }, [unsavedTextSize, host]);
-  // Native menu events reach every window and bypass keyboard routing. Only the focused window runs them, and not behind a workspace modal. The zoom items are `TextZoom`'s.
+  // A native menu's command bypasses keyboard routing. The host sends it to the window it was chosen in alone, which may not say it has the focus: the menu bar can hold it. Nothing runs behind a workspace modal. The zoom items are `TextZoom`'s.
   useEffect(
     () =>
       windows?.on('menu/command', (id) => {
-        if (typeof id !== 'string' || id.startsWith('host.view.zoom') || !document.hasFocus() || host.palette.store.getSnapshot().open || host.terminals.modal.open() || updates?.getSnapshot().open === true ||
+        if (typeof id !== 'string' || id.startsWith('host.view.zoom') || host.palette.store.getSnapshot().open || host.terminals.modal.open() || updates?.getSnapshot().open === true ||
             host.settings.getSnapshot().open || host.actions.runner.getSnapshot() !== null) {
           return;
         }
