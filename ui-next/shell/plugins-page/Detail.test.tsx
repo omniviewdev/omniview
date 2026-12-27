@@ -535,6 +535,17 @@ describe('what a plugin reads of another and shares', () => {
     expect(part('card')).toHaveTextContent('SharesWidgets, Gadgets, for reading; Widgets can be changed too');
   });
 
+  const changing = Array.from({ length: 12 }, (_, at) => ({ type: `acme:/kind${String(at)}`, changes: true }));
+  const readOnly = [{ type: 'acme:/overlays' }, { type: 'acme:/buffers' }];
+
+  it.each([['last', [...changing, ...readOnly]], ['first', [...readOnly, ...changing]]])('counts every lent type, with the ones for reading %s', async (_, lends) => {
+    await open([inventoryEntry('alpha', { lends })]);
+    expect(part('card')).toHaveTextContent('Shares14 types, for reading; 12 can be changed too');
+    const tip = part('card')?.querySelector('[data-ov-tip]')?.getAttribute('data-ov-tip') ?? '';
+    expect(tip).toContain('Overlays');
+    expect(tip.split('Can be changed: ')[1]).not.toContain('Overlays');
+  });
+
   it('says what a plugin reads through another, by that plugin\'s name', async () => {
     await open([borrower(), owner]);
 

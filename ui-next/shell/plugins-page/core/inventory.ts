@@ -1,7 +1,7 @@
 import { readIncompatibility } from '../../../plugins/loader/failure';
 import { brandMarkOfIconName } from '@omniviewdev/kit';
 import type { Installed, InventoryEntry } from './types';
-import { readsSentence, sharesSentence, typesWords, type TypePair } from './words';
+import { readsSentence, sharesNames, sharesSentence, type TypePair } from './words';
 
 // What the page keeps of the host's inventory (`PluginManager.ListPlugins`). The inventory comes over the wire from Go, so a list that is empty may arrive as `null`; the text in it is the plugin's own (its manifest's name,
 // description and author), so it is read as text and cut to what a row and a card can hold. The member that holds the text of the last error (`lastError`) is not read at all (`types.ts`).
@@ -85,10 +85,12 @@ export function pluginWebAddress(text: unknown): string {
 export function installedOf(entry: InventoryEntry, nameOf: (id: string) => string = (id) => bounded(id, BOUNDS.name)): Installed {
   const { metadata } = entry;
   const reads = readsOf(entry, nameOf);
+  // Every lent type is counted and compared: only the names that are shown are cut.
   const lends = entry.lends ?? [];
-  const lent = wordsOf(lends.map(({ type }) => type), BOUNDS.type, BOUNDS.types);
-  const changeable = wordsOf(lends.filter(({ changes }) => changes === true).map(({ type }) => type), BOUNDS.type, BOUNDS.types);
+  const lent = wordsOf(lends.map(({ type }) => type), BOUNDS.type, lends.length);
+  const changeable = wordsOf(lends.filter(({ changes }) => changes === true).map(({ type }) => type), BOUNDS.type, lends.length);
   const shares = lent.length === 0 ? '' : sharesSentence(lent, changeable);
+  const sharesTypes = lent.length === 0 ? undefined : sharesNames(lent, changeable);
   const name = bounded(metadata.name, BOUNDS.name);
   const brand = brandMarkOfIconName(metadata.icon);
   const incompatible = readIncompatibility(entry.incompatible, entry.unfit);
@@ -111,7 +113,7 @@ export function installedOf(entry: InventoryEntry, nameOf: (id: string) => strin
     requires: wordsOf(metadata.requires?.connections?.map((connection) => connection.plugin), BOUNDS.required, BOUNDS.asked),
     ...(reads === '' ? {} : { reads }),
     ...(shares === '' ? {} : { shares }),
-    ...(shares.startsWith(`${String(lent.length)} types`) ? { sharesTypes: typesWords(lent) } : {}),
+    ...(sharesTypes === undefined ? {} : { sharesTypes }),
     capabilities: wordsOf(metadata.capabilities, BOUNDS.capability, BOUNDS.capabilities),
     declarationsKnown: entry.declarationsKnown,
     undeclaredCapabilities: wordsOf(entry.undeclaredCapabilities, BOUNDS.capability, BOUNDS.capabilities),

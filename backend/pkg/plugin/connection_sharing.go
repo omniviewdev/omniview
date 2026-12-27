@@ -159,9 +159,14 @@ func exportedWithin(owner config.PluginMeta, pair config.ConnectionPair) []strin
 		return nil
 	}
 	var within []string
-	for _, lent := range owner.Exports.Connections.Pairs() {
-		if lent.Operation == pair.Operation && lent.ResourceType != "*" && typeselect.Covers(pair.ResourceType, lent.ResourceType) {
-			within = append(within, lent.ResourceType)
+	for _, grant := range owner.Exports.Connections.AsGrants() {
+		if !slices.Contains(grant.Operations, pair.Operation) {
+			continue
+		}
+		for _, exported := range grant.ResourceTypes {
+			if exported != "*" && typeselect.Covers(pair.ResourceType, exported) {
+				within = append(within, exported)
+			}
 		}
 	}
 	return within
