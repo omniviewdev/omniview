@@ -412,7 +412,7 @@ The rows C5-1 to C5-12 are the phase's decisions, **Proposed** in the same sense
 | C5-11 | A retry of a fix or rollback run is refused | It has no fence. Run it again from the finding |
 | C5-12 | Verification waits 5 minutes unless the fix says otherwise, at most 1 hour | An entry of the ledger must end |
 
-Bounds: 256 runs remembered and 32 under way for a connection (the brief's 64 KiB for an entry is not enforced: BASELINE.md); one timer; a revision of at most 256 bytes; a value of a param at most 4 KiB and the params of a call 16 KiB. A preview is one dry run; an approved apply is two dry runs and one write; offers ask for no dry run; an apply that is refused before the question writes nothing (`plugin/resource/check_journey_test.go`).
+Bounds: 256 runs remembered and 32 under way for a connection, each under 64 KiB; one timer; a revision of at most 256 bytes; a value of a param at most 4 KiB and the params of a call 16 KiB. A preview is one dry run; an approved apply is two dry runs and one write; offers ask for no dry run; an apply that is refused before the question writes nothing (`plugin/resource/check_journey_test.go`).
 
 Limits.
 

@@ -293,7 +293,7 @@ Local approximation on Apple arm64 (macOS, 18 cores, a loaded machine), 20 itera
 | Path | Bound | Benchmark or test | Measured |
 | --- | --- | --- | --- |
 | Registry: apply one source's change, 20,000 records | allocates for changed records only | `BenchmarkPublishOneChange` (`backend/pkg/problems`) | 14 allocations, 1,192 B |
-| Registry memory, 20,000 open records | under 32 MiB, no evidence | `BenchmarkRegistryMemory` and `TestTwentyThousandOpenRecordsAreHeldWithinTheBound` (`backend/pkg/problems`) | Records that hold little more than their names: 27.5 MiB, 1,441 B a record (39.1 MiB, 2,049 B while a shown record was held twice). **Records like a check's finding, with labels and a reference: 45.3 MiB, 2,377 B a record (56.9 MiB before): over the bound. The bound holds for the bare records only** |
+| Registry memory, 20,000 open records | under 32 MiB, no evidence | `BenchmarkRegistryMemory` and `TestTwentyThousandBareOpenRecordsAreHeldWithinTheBound` (`backend/pkg/problems`) | Records that hold little more than their names: 27.5 MiB, 1,441 B a record (39.1 MiB, 2,049 B while a shown record was held twice). **Records like a check's finding, with labels and a reference: 45.3 MiB, 2,377 B a record (56.9 MiB before): over the bound. The bound holds for the bare records only** |
 | Search, 20,000 records, none matching, with facets | one pass; no allocation for a record that does not match | `BenchmarkSearchNoMatch` (`backend/pkg/problems/query`) | 5 allocations, 2,096 B |
 | Rebuild of one connection, 20,000 findings, one change | reuses the records that did not change | `BenchmarkRebuildOneChange` (`backend/pkg/checks/problemsource`); the reuse is held by `TestAFindingIsARecordThatStaysWhileItSaysTheSame` | One object changes, on which four checks fire, so four findings change. 40,227 allocations and 29.4 MB a rebuild, about 1.5 KB a row: an unchanged record is kept, and each row is still listed, sorted and compared |
 | `problems:changes` | at most 10 a second | `TestManyChangesAreAtMostTenEventsASecondAndCarryNoRow` (`backend/pkg/problems/desktop`) | held by test |
@@ -303,5 +303,5 @@ Local approximation on Apple arm64 (macOS, 18 cores, a loaded machine), 20 itera
 | The section of an object's findings | one `ForSubject` per subject | `FindingsSection.test.tsx` holds what is asked, not how often | Not recorded |
 | The list of a window | one read in flight | `has one read out however often the host says it changed` (`ui-next/plugins/host/problems/store.test.ts`) | held by test |
 | Ledger of fix runs | 256 entries, 32 under way for a connection | `TestThirtyTwoRunsOfAConnectionAtOnceAndNoMore` (`backend/pkg/checks/fix`) | held by test |
-| Memory of a ledger entry | at most 64 KiB | none | **Not enforced, and it can be passed**: an entry keeps the values of the check's params, which the settings allow up to 64 of 4 KiB each (256 KiB), and the params and paths of its undo on top |
+| Memory of a ledger entry | at most 64 KiB | `TestAnEntryOfTheLedgerHoldsAtMostItsBound` (`backend/pkg/checks/fix`) | held by test, with every param the settings take and every change of a preview |
 | Preview latency | | | Not recorded |
