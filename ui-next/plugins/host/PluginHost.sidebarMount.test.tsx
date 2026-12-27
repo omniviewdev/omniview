@@ -1462,6 +1462,36 @@ describe('the trees of other plugins in the owner’s sidebar', () => {
     });
   });
 
+  it('keeps the name, the mark and the note of a tree in every frame while its plugin is updated', async () => {
+    const image = '/_/plugins/zz-tools/icon?v=1';
+    // Its name sorts first and its ID last: a tree that fell back to its ID would move.
+    const made = (id: string, name: string, generation = 'first'): ExtensionSource => ({ id, name, generation, ordinaryReady: false, ...(id === 'zz-tools' ? { mark: { image } } : {}),
+      manifest: JSON.stringify({ schemaVersion: 2, id, points: [], offers: [{ ...protocol, id: 'manager', label: 'Probe', requests: [] }], bindings: [{ offer: 'manager', target }] }) });
+    const others = [made('zz-tools', 'Aaa Tools'), made('mm', 'Twin'), made('nn', 'Twin')];
+    const { authority } = await workspace({ roles: [], others, documents: [saved('T', [list])] });
+    await screen.findByRole('region', { name: 'Twin nn' });
+    const read = () => [...document.querySelectorAll('[data-ov-part="pane"]')].map(pane => `${pane.getAttribute('aria-labelledby')?.split(' ').map(id => document.getElementById(id)?.textContent).join(' ') ?? ''} ${pane.querySelector('h2 img')?.getAttribute('src') ?? ''}`).join('|');
+    const frames = new Set([read()]);
+    const observer = new MutationObserver(() => {
+      frames.add(read());
+    });
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+    for (const id of ['zz-tools', 'mm']) {
+      act(() => {
+        authority.setUpdating(id, true);
+        authority.retireSource(id);
+        authority.setListed([owner]);
+      });
+      await act(async () => authority.replaceSources([ownerSource, peerWith([]), ...others.map(one => (one.id === id ? made(one.id, one.name!, 'second') : one))]));
+      act(() => {
+        authority.setUpdating(id, false);
+      });
+    }
+
+    observer.disconnect();
+    expect([...frames]).toEqual([expect.stringContaining(`Aaa Tools ${image}`)]);
+  });
+
   it('remembers no stack for a sidebar that has no connection: the next plugin’s is not drawn as one', async () => {
     const authority = new ExtensionAuthority();
     await authority.replaceSources([ownerSource, peerSource]);

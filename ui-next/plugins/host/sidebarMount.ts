@@ -79,8 +79,8 @@ export function connectionComing(route: ExtensionViewRoute, known: ConnectionsSt
   return row ? row.state === 'connecting' || (row.state === 'connected' && row.busy !== undefined) : !known.loaded;
 }
 
-/** `alone`: its plugin's manifest declares this one page at the point. */
-export type SidebarLeaf = { readonly node: ShellTreeNode; readonly binding: ExtensionBinding; readonly alone: boolean };
+/** `alone`: its plugin's manifest declares this one page at the point. `by`: what its plugin is called and marked with, held with the row so that a plugin that is updated, which is away for a while, keeps both. */
+export type SidebarLeaf = { readonly node: ShellTreeNode; readonly binding: ExtensionBinding; readonly alone: boolean; readonly by: { readonly name: string; readonly mark: NonNullable<TabsItem['mark']> } };
 export type SidebarGroup = {
   readonly node: ShellTreeNode;
   readonly leaves: readonly SidebarLeaf[];
@@ -184,24 +184,29 @@ export function sidebarGroup(authority: ExtensionAuthority | null, entry: Ready,
     labels.add(labelled(binding));
   }
 
-  const leaves = rows.map((binding): SidebarLeaf => ({ binding, alone: authority.declaredAt(point, pluginOf(binding.offer)) === 1, node: {
-    id: `${groupId}/${binding.offer}`, icon: 'box',
-    label: duplicates.has(labelled(binding)) ? `${binding.declaration.label} (${binding.offer})` : binding.declaration.label,
-  } }));
+  const leaves = rows.map((binding): SidebarLeaf => {
+    const plugin = pluginOf(binding.offer);
+    return { binding, alone: authority.declaredAt(point, plugin) === 1, by: { name: contributorSignature([], authority, plugin), mark: ownMark(authority, plugin, 'box') ?? { icon: 'box' } },
+      node: { id: `${groupId}/${binding.offer}`, icon: 'box', label: duplicates.has(labelled(binding)) ? `${binding.declaration.label} (${binding.offer})` : binding.declaration.label } };
+  });
   return { leaves, node: { id: groupId, label: info.declaration.label, icon: 'layers', children: leaves.map(leaf => leaf.node) } };
 }
 
 const NO_TREES: readonly PluginTree[] = [];
 
-/** Whether a plugin that has entries at the owner's sidebar point is called what the owner or another of them is called, so that its ID has to tell them apart. */
-function isAlike(authority: ExtensionAuthority, entry: Ready, plugin: string): boolean {
-  const said = (id: string) => contributorSignature([], authority, id).toLowerCase();
-  const name = said(plugin);
+/** Whether a plugin that has entries at the owner's sidebar point is called what the owner or another of them is called, so that its ID has to tell them apart. `held`: rows that are drawn while their plugin is away. */
+function isAlike(authority: ExtensionAuthority, entry: Ready, plugin: string, held: readonly SidebarLeaf[] = []): boolean {
   const point = pointOf(entry);
-  return name === entry.contribution.plugin.name.toLowerCase() || (point !== undefined && authority.point(point).some(({ offer }) => {
+  const names = new Map(held.map(leaf => [pluginOf(leaf.binding.offer), leaf.by.name.toLowerCase()]));
+  for (const { offer } of point === undefined ? [] : authority.point(point)) {
     const other = pluginOf(offer);
-    return other !== plugin && other !== entry.id && said(other) === name;
-  }));
+    if (!names.has(other)) {
+      names.set(other, contributorSignature([], authority, other).toLowerCase());
+    }
+  }
+
+  const name = names.get(plugin) ?? contributorSignature([], authority, plugin).toLowerCase();
+  return name === entry.contribution.plugin.name.toLowerCase() || [...names].some(([other, its]) => other !== plugin && other !== entry.id && its === name);
 }
 
 /** What `group` lists, parted by whose it is. `late` says which plugins came after the sidebar was drawn. */
@@ -226,14 +231,14 @@ export function sidebarTrees(authority: ExtensionAuthority | null, entry: Ready 
   }
 
   // The inventory's name, as the contributor's tabs and cards say it: nothing of one plugin signs itself as another.
-  const named = [...others].map(([plugin, leaves]) => ({ plugin, leaves, name: contributorSignature([], authority, plugin) }))
+  const named = [...others].map(([plugin, leaves]) => ({ plugin, leaves, name: leaves[0].by.name }))
     .sort((a, b) => a.name.localeCompare(b.name) || a.plugin.localeCompare(b.plugin));
   const trees = named.map(({ plugin, leaves, name }) => ({
     plugin,
     tree: {
       id: `${PLUGIN_TREE_PREFIX}${plugin}`, name, leaves,
-      ...(isAlike(authority, entry, plugin) ? { note: plugin } : {}),
-      mark: ownMark(authority, plugin, 'box') ?? { icon: 'box' as const },
+      ...(isAlike(authority, entry, plugin, group.leaves) ? { note: plugin } : {}),
+      mark: leaves[0].by.mark,
       single: leaves[0].alone,
     },
   }));
@@ -261,7 +266,7 @@ function standingGroup(group: SidebarGroup | undefined, drawn: SidebarGroup | un
   return { leaves, node: { ...(group ?? drawn).node, children: leaves.map(leaf => leaf.node) } };
 }
 
-const rowsOf = (group: SidebarGroup | undefined) => group?.leaves.map(leaf => `${leaf.node.id}\t${leaf.node.label}`).join('\n') ?? '';
+const rowsOf = (group: SidebarGroup | undefined) => group?.leaves.map(leaf => `${leaf.node.id}\t${leaf.node.label}\t${leaf.by.name}\t${leaf.by.mark.image ?? ''}`).join('\n') ?? '';
 
 export function leafRoute(entry: Ready, leaf: SidebarLeaf, scope: string | null): ExtensionViewRoute {
   return { kind: 'extension-view', plugin: entry.id, point: entry.contribution.sidebar.outlet!, offer: leaf.binding.offer,
