@@ -284,35 +284,40 @@ func TestARollbackThatABlockerStopsNamesIt(t *testing.T) {
 	})
 }
 
-// A write that the revision refused shows that the object has moved past an earlier write with no answer, which can no
-// longer be made.
-func TestAWriteTheRevisionRefusedEndsTheNoteOfAnUnansweredOne(t *testing.T) {
+// A conflict says nothing by itself of an earlier write with no answer: only the object's having another revision does.
+func TestTheNoteOfAnUnansweredWriteEndsWhenTheObjectHasMoved(t *testing.T) {
 	const arrives = "An earlier write for this finding got no answer and may still arrive."
-	synctest.Test(t, func(t *testing.T) {
-		r := newRepairWindow(t, ordinaryChange())
-		r.Fail(resourcev2.NewError("UNAVAILABLE", "The connection was reset."), resourcev2.NewError("CONFLICT", "The object has been modified."))
-		apply := func() {
-			_, _ = r.apply(r.offer(t))
-			time.Sleep(10 * time.Minute)
-			synctest.Wait()
-		}
+	for name, moves := range map[string]bool{"it has another revision": true, "the conflict was of something else": false} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newRepairWindow(t, ordinaryChange())
+				r.Fail(resourcev2.NewError("UNAVAILABLE", "The connection was reset."), resourcev2.NewError("CONFLICT", "A rollout is under way."))
+				apply := func() {
+					_, _ = r.apply(r.offer(t))
+					time.Sleep(10 * time.Minute)
+					synctest.Wait()
+				}
+				apply()
+				apply()
+				if moves {
+					r.Moves("r2")
+				}
+				r.Refused = true
+				apply()
 
-		apply()
-		apply()
-		r.Refused = true
-		apply()
-
-		require.Len(t, r.Asked, 3)
-		said := func(asked int) []string {
-			var texts []string
-			for _, note := range r.Asked[asked].Context.Notes {
-				texts = append(texts, note.Text)
-			}
-			return texts
-		}
-		assert.Contains(t, said(1), arrives)
-		assert.NotContains(t, said(2), arrives)
-	})
+				require.Len(t, r.Asked, 3)
+				said := func(asked int) []string {
+					var texts []string
+					for _, note := range r.Asked[asked].Context.Notes {
+						texts = append(texts, note.Text)
+					}
+					return texts
+				}
+				assert.Contains(t, said(1), arrives)
+				assert.Equal(t, !moves, slices.Contains(said(2), arrives))
+			})
+		})
+	}
 }
 
 // What a dry run shows of an object is what a page of that object shows, or less: in the preview that a window is
@@ -373,5 +378,19 @@ func TestADryRunShowsNoMoreThanAPageOfTheObject(t *testing.T) {
 		assert.ElementsMatch(t, []string{
 			"/spec/token", "/spec/client_key", "/spec/option/value", "/spec/env/0/value", "/spec/groups/0/ports/8080/code", "/spec/blob",
 		}, hidden)
+	})
+}
+
+// A read that answers another revision than the dry run was made of says nothing of what stands beside its values.
+func TestADryRunOfAnObjectThatMovedTellsNoValue(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRepairWindow(t, ordinaryChange())
+		r.ReadsAs("r2")
+
+		previewed, err := r.service.PreviewFix(r.Window, "{"+r.of+`,"fix":"repair"}`)
+
+		require.NoError(t, err)
+		require.Len(t, previewed.Changes, 1)
+		assert.Empty(t, previewed.Changes[0].Before+previewed.Changes[0].After)
 	})
 }

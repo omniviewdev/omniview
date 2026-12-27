@@ -178,13 +178,13 @@ func unexpectedPreviewResult(err error) bool {
 
 // Bound the provider's answer before touching its text, then validate the
 // host's own copy too: a replacement can grow a string or invalidate JSON.
-func redactPreview(preview sdkaction.Preview, sensitive bool, withholds func([]sdkaction.Change) []bool) (sdkaction.Preview, error) {
+func redactPreview(preview sdkaction.Preview, sensitive bool, withholds func(sdkaction.Preview) []bool) (sdkaction.Preview, error) {
 	if err := resourcev2.ValidateActionPreview(preview); err != nil {
 		return sdkaction.Preview{}, err
 	}
 	// The revision is opaque and the plugin's: a fix run is held to it as it is, and no window is told it.
 	preview.Changes = slices.Clone(preview.Changes)
-	withheld := !sensitive && withholdValues(preview.Changes, withholds)
+	withheld := !sensitive && withholdValues(preview, withholds)
 	for i := range preview.Changes {
 		c := &preview.Changes[i]
 		c.Path = agentout.Redact(c.Path)
@@ -215,13 +215,13 @@ func redactPreview(preview sdkaction.Preview, sensitive bool, withholds func([]s
 }
 
 // withholdValues takes both values out of each change that is withheld, and says that it took one.
-func withholdValues(changes []sdkaction.Change, withholds func([]sdkaction.Change) []bool) bool {
-	if withholds == nil || len(changes) == 0 {
+func withholdValues(preview sdkaction.Preview, withholds func(sdkaction.Preview) []bool) bool {
+	if withholds == nil || len(preview.Changes) == 0 {
 		return false
 	}
 	took := false
-	for i, withheld := range withholds(changes) {
-		c := &changes[i]
+	for i, withheld := range withholds(preview) {
+		c := &preview.Changes[i]
 		if withheld && (c.Before != "" || c.After != "") {
 			c.Before, c.After, took = "", "", true
 		}

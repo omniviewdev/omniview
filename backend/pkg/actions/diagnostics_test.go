@@ -464,7 +464,7 @@ func (h diagnosticHost) Acquire(ctx context.Context, plugin string, route resour
 
 func (diagnosticHost) Log(context.Context, logging.Level, string, ...logging.Field) {}
 
-func (diagnosticHost) PreviewWithholds(context.Context, string, resourcev2.ActionRequest, resourcev2.ResourceType) (func([]sdkaction.Change) []bool, error) {
+func (diagnosticHost) PreviewWithholds(context.Context, string, resourcev2.ActionRequest, resourcev2.ResourceType) (func(sdkaction.Preview) []bool, error) {
 	return nil, nil
 }
 

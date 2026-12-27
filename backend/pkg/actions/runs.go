@@ -50,9 +50,6 @@ type ActionEventDTO struct {
 	// Run is how the run stands, apart from Activity: only the activity of the action takes it. It is in no JSON, so that no window,
 	// agent or store that a snapshot is sent to gets a producer's log.
 	Run *resourcev2.ActivityRun `json:"-"`
-	// RevisionRefused says that the plugin refused the write itself for a conflict, which a write that is held to a
-	// revision meets once the object has moved. It is in no JSON.
-	RevisionRefused bool `json:"-"`
 	// refused says that the event is the provider's refusal of the action, made before the run reported anything ([refusedRun]). The activity of the action says it; no window reads it here.
 	refused bool
 	// wroteNothing says that the end of a run carries the plugin's proof that nothing was written.

@@ -175,7 +175,7 @@ func (c *Coordinator) ran(e *entry, snapshot actions.ActionSnapshot) {
 		// A failure or a cancel is the plugin's answer that it did not write, or an end before the write: nothing of the
 		// run is there to undo. What nobody knows of ends as unknown.
 		// Nothing of a rollback that did not write is named as left: all of it is.
-		e.undo, e.stayed, e.moved = nil, nil, snapshot.Event.RevisionRefused
+		e.undo, e.stayed = nil, nil
 		c.decideLocked(e, StateRunFailed)
 		return
 	}

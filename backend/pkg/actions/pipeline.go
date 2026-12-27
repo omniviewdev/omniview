@@ -26,8 +26,8 @@ type Host interface {
 	Acquire(context.Context, string, resourcev2.AccessRoute) (Source, func(), error)
 	Log(context.Context, logging.Level, string, ...logging.Field)
 	// PreviewWithholds says which changes of a dry run of the request are never told: those with a value that may be a
-	// secret. The answer of what it gives is by the index of the change.
-	PreviewWithholds(context.Context, string, resourcev2.ActionRequest, resourcev2.ResourceType) (func([]sdkaction.Change) []bool, error)
+	// secret, by the object that the dry run was made of. The answer of what it gives is by the index of the change.
+	PreviewWithholds(context.Context, string, resourcev2.ActionRequest, resourcev2.ResourceType) (func(sdkaction.Preview) []bool, error)
 }
 
 // Hub owns resource action admission, execution and run observation.
@@ -567,7 +567,6 @@ func nativeActionFailureEvent(err error, requestID string, writes bool) ActionEv
 	event := failedActionEvent(err, requestID)
 	event.refused = refusedRun(MarkRefused(err))
 	event.wroteNothing = resourcev2.IsWriteRefused(err)
-	event.RevisionRefused = writes && resourcev2.ErrorCode(err) == applyConflictCode
 	return event
 }
 

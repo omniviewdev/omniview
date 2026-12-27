@@ -80,10 +80,8 @@ type entry struct {
 	lost bool
 	// unanswered says that no answer came to the write, which may still be made.
 	unanswered bool
-	// revision is what the write of the run was held to, and moved says that the write was refused by it: the object was
-	// no longer as the run was shown it.
+	// revision is what the write of the run was held to.
 	revision string
-	moved    bool
 	// stayed are the paths that a fix wrote and of which the preview of this rollback of it showed no change back.
 	stayed []string
 	// undo is what undoes the fix, nil for one that cannot be undone, and of is the record of the fix that a rollback
@@ -115,21 +113,12 @@ func (l ledger) live(f Finding) *entry {
 const arrivesNote = "An earlier write for this finding got no answer and may still arrive."
 
 // mayArrive says that a run of the finding of next got no answer to its write, and that the write may still be made: the
-// object still has the revision that it was held to, and no newer write held to it has been refused by it. A finding
-// that cleared says nothing of that: what a check reads may change with the object as it was.
+// object still has the revision that it was held to. A finding that cleared, or a conflict that a newer write was
+// answered with, says nothing of that.
 func (l ledger) mayArrive(next *entry) bool {
-	may := false
-	// Oldest first: what a run shows holds for those before it.
-	for _, e := range l {
-		switch {
-		case e == next || e.finding != next.finding:
-		case e.moved:
-			may = false
-		case e.unanswered && e.revision == next.revision:
-			may = true
-		}
-	}
-	return may
+	return slices.ContainsFunc(l, func(e *entry) bool {
+		return e != next && e.finding == next.finding && e.unanswered && e.revision == next.revision
+	})
 }
 
 // reserve holds the finding for one run. No run that is remembered gives way yet: what is asked may be declined.

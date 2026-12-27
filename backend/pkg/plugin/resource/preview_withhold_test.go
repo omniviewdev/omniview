@@ -190,3 +190,29 @@ func TestAPluginDryRunJudgesAValueBesideWhatItWouldBeNamed(t *testing.T) {
 
 	assert.True(t, withheld[1])
 }
+
+// The values of a dry run are judged as the object would be without what it removes, and where the object does not say
+// which item a path is of, or what stood there, they are not told.
+func TestAPluginDryRunJudgesAValueAsTheObjectWouldBe(t *testing.T) {
+	var native any
+	require.NoError(t, json.Unmarshal([]byte(`{"spec":{"data":{"n":1,"x":"old"},"list":["a","b","c"]},"option":{"name":"mode","value":"c"}}`), &native))
+	object, err := resourcev2.ValueFromNative(native)
+	require.NoError(t, err)
+	replace := func(path, before, after string) sdkaction.Change {
+		return sdkaction.Change{Path: path, Op: sdkaction.ChangeReplace, Before: before, After: after}
+	}
+	remove := func(path, before string) sdkaction.Change {
+		return sdkaction.Change{Path: path, Op: sdkaction.ChangeRemove, Before: before, After: ""}
+	}
+	for name, tc := range map[string]struct {
+		changes  []sdkaction.Change
+		withheld []bool
+	}{
+		"a removal that leaves only texts under data": {[]sdkaction.Change{remove("/spec/data/n", "1"), replace("/spec/data/x", `"old"`, `"new"`)}, []bool{false, true}},
+		"a list that loses an item and changes":       {[]sdkaction.Change{remove("/spec/list/0", `"a"`), replace("/spec/list/1", `"b"`, `"d"`)}, []bool{true, true}},
+		"a list that loses one item":                  {[]sdkaction.Change{remove("/spec/list/2", `"c"`)}, []bool{false}},
+		"a before that the object does not hold":      {[]sdkaction.Change{replace("/option/value", `"other"`, `"d"`)}, []bool{true}},
+	} {
+		assert.Equal(t, tc.withheld, withheldChanges(object, resourcecatalog.WriteOnly{Everything: false, Paths: nil}, tc.changes), name)
+	}
+}

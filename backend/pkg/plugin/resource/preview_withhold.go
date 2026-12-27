@@ -1,7 +1,9 @@
 package resource
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"slices"
@@ -17,26 +19,28 @@ import (
 )
 
 // PreviewWithholds says which changes of a dry run are never told (see [actions.Host]). The object of the dry run is read
-// whole and as the host, when the changes are at hand, and only to judge them: where it cannot be read, no value is told.
-func (h actionHost) PreviewWithholds(ctx context.Context, pluginID string, request resourcev2.ActionRequest, descriptor resourcev2.ResourceType) (func([]sdkaction.Change) []bool, error) {
+// whole and as the host, when the dry run is at hand, and only to judge it. No value is told where it cannot be read, or
+// is not shown to be the version that the dry run was made of: a read of another says nothing of what stands beside a
+// value.
+func (h actionHost) PreviewWithholds(ctx context.Context, pluginID string, request resourcev2.ActionRequest, descriptor resourcev2.ResourceType) (func(sdkaction.Preview) []bool, error) {
 	places, err := h.ctrl.previewPlaces(ctx, pluginID, request, descriptor)
 	if err != nil {
 		return nil, err
 	}
-	return func(changes []sdkaction.Change) []bool {
-		object, unread := h.ctrl.previewObject(ctx, pluginID, request, descriptor)
-		if unread != nil {
-			return withholdsAll(changes)
+	return func(preview sdkaction.Preview) []bool {
+		record, unread := h.ctrl.previewObject(ctx, pluginID, request, descriptor)
+		if unread != nil || preview.Revision == "" || record.SourceRevision == nil || *record.SourceRevision != preview.Revision {
+			return withholdsAll(preview.Changes)
 		}
-		return withheldChanges(object, places, changes)
+		return withheldChanges(record.Body, places, preview.Changes)
 	}, nil
 }
 
 var errNoObject = errors.New("the dry run has no object that can be read whole")
 
-// previewObject is the body of the object that a dry run is of, as it reads now.
-func (c *controller) previewObject(ctx context.Context, pluginID string, request resourcev2.ActionRequest, descriptor resourcev2.ResourceType) (_ resourcev2.Value, err error) {
-	var none resourcev2.Value
+// previewObject is the object that a dry run is of, read whole as it is now.
+func (c *controller) previewObject(ctx context.Context, pluginID string, request resourcev2.ActionRequest, descriptor resourcev2.ResourceType) (_ resourcev2.Record, err error) {
+	var none resourcev2.Record
 	representation := deleteRepresentation(descriptor)
 	if request.TypeTarget != nil || representation == "" {
 		return none, errNoObject
@@ -65,7 +69,7 @@ func (c *controller) previewObject(ctx context.Context, pluginID string, request
 	if record.Coverage.Kind != readCoverageComplete {
 		return none, errNoObject
 	}
-	return record.Body, nil
+	return record, nil
 }
 
 func withholdsAll(changes []sdkaction.Change) []bool {
@@ -74,9 +78,10 @@ func withholdsAll(changes []sdkaction.Change) []bool {
 
 // withheldChanges says which changes of a dry run over object are not told. A value is judged by the two rules that the
 // host has and no third: what a page covers ([coveredOf]) and what the decoding of a fix's params finds a secret in
-// ([readWalk.secretText]). A page's rule is asked of the object as it stands, and with the dry run's values in place of
-// what it holds, before and after: so what stands beside a value counts, and a segment of a path is the item or the
-// member that the object says it is. A change whose place the object does not say is not told.
+// ([readWalk.secretText]). A page's rule is asked of the object as it stands, with the dry run's values in place of what
+// it holds, before and after, and after without what it removes: so what stands beside a value counts, and a segment of a
+// path is the item or the member that the object says it is. A change is not told where the object does not say its
+// place, or does not hold what the change says was there.
 func withheldChanges(object resourcev2.Value, places resourcecatalog.WriteOnly, changes []sdkaction.Change) []bool {
 	withheld := make([]bool, len(changes))
 	// The object as it stands, and as the dry run says it was and would be.
@@ -84,15 +89,25 @@ func withheldChanges(object resourcev2.Value, places resourcecatalog.WriteOnly, 
 	at := make([][3][]string, len(changes))
 	for i, change := range changes {
 		at[i], withheld[i] = placeChange(&sides, change)
+		withheld[i] = withheld[i] || change.Before != "" && !saidToHold(object, at[i][0], change.Before)
 	}
-	for side := range sides {
-		covered, err := coveredOf(sides[side], places)
+	// What the object would be without what is removed, which what is left beside it is judged in too.
+	left := sides[2]
+	for i, change := range changes {
+		if change.Op != sdkaction.ChangeRemove {
+			continue
+		}
+		left = withoutAt(left, at[i][2])
+		withholdMoved(withheld, object, at, i)
+	}
+	for side, value := range [4]resourcev2.Value{sides[0], sides[1], sides[2], left} {
+		covered, err := coveredOf(value, places)
 		if err != nil {
 			return withholdsAll(changes)
 		}
 		for i := range changes {
-			told := side == 1 && changes[i].Before == "" || side == 2 && changes[i].After == ""
-			withheld[i] = withheld[i] || !told && touches(covered, at[i][side])
+			told := side == 1 && changes[i].Before == "" || side >= 2 && changes[i].After == ""
+			withheld[i] = withheld[i] || !told && touches(covered, at[i][min(side, 2)])
 		}
 	}
 	return withheld
@@ -118,6 +133,102 @@ func placeChange(sides *[3]resourcev2.Value, change sdkaction.Change) ([3][]stri
 		withheld = withheld || !pointed
 	}
 	return at, withheld || !pointed
+}
+
+// saidToHold says that the object has the value of the JSON text at the steps.
+func saidToHold(object resourcev2.Value, steps []string, text string) bool {
+	value, held := valueAt(object, steps)
+	said, read := readDocument(text)
+	if !held || !read {
+		return false
+	}
+	one, err := resourcev2.NativeFromValue(value)
+	other, unsaid := resourcev2.NativeFromValue(said)
+	if err != nil || unsaid != nil {
+		return false
+	}
+	first, err := json.Marshal(one)
+	second, unsaid := json.Marshal(other)
+	return err == nil && unsaid == nil && bytes.Equal(first, second)
+}
+
+func valueAt(object resourcev2.Value, steps []string) (resourcev2.Value, bool) {
+	var none resourcev2.Value
+	for _, step := range steps {
+		switch object.Kind {
+		case packedSourceMapKind:
+			member, held := object.Map[step]
+			if !held {
+				return none, false
+			}
+			object = member
+		case packedSourceListKind:
+			i, err := strconv.Atoi(step)
+			if err != nil || i < 0 || i >= len(object.List) {
+				return none, false
+			}
+			object = object.List[i]
+		default:
+			return none, false
+		}
+	}
+	return object, true
+}
+
+// withoutAt is object without what is at the steps, which shares what lies beside the way to it.
+func withoutAt(object resourcev2.Value, steps []string) resourcev2.Value {
+	if len(steps) == 0 {
+		var nothing resourcev2.Value
+		nothing.Kind = packedSourceNullKind
+		return nothing
+	}
+	if _, held := valueAt(object, steps[:1]); !held {
+		return object
+	}
+	step, rest := steps[0], steps[1:]
+	if object.Kind == packedSourceMapKind {
+		members := maps.Clone(object.Map)
+		if len(rest) == 0 {
+			delete(members, step)
+		} else {
+			members[step] = withoutAt(members[step], rest)
+		}
+		object.Map = members
+		return object
+	}
+	i, err := strconv.Atoi(step)
+	if err != nil {
+		return object
+	}
+	items := slices.Clone(object.List)
+	if len(rest) == 0 {
+		items = slices.Delete(items, i, i+1)
+	} else {
+		items[i] = withoutAt(items[i], rest)
+	}
+	object.List = items
+	return object
+}
+
+// withholdMoved withholds every change of a list that loses the item of the change at removal and has another change: the
+// dry run does not say which item a number beside a removal is of.
+func withholdMoved(withheld []bool, object resourcev2.Value, at [][3][]string, removal int) {
+	steps := at[removal][0]
+	if len(steps) == 0 {
+		return
+	}
+	list := steps[:len(steps)-1]
+	if value, held := valueAt(object, list); !held || value.Kind != packedSourceListKind {
+		return
+	}
+	beside := func(i int) bool {
+		return i != removal && len(at[i][0]) > len(list) && slices.Equal(at[i][0][:len(list)], list)
+	}
+	for i := range at {
+		if beside(i) {
+			withheld[i], withheld[removal] = true, true
+		}
+	}
 }
 
 // secretString says that a string of a value may hold a secret by the reading of the params of a fix (see

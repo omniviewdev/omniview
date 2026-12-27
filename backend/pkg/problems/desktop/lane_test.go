@@ -37,7 +37,7 @@ func (laneHost) Acquire(context.Context, string, resourcev2.AccessRoute) (action
 
 func (laneHost) Log(context.Context, logging.Level, string, ...logging.Field) {}
 
-func (laneHost) PreviewWithholds(context.Context, string, resourcev2.ActionRequest, resourcev2.ResourceType) (func([]sdkaction.Change) []bool, error) {
+func (laneHost) PreviewWithholds(context.Context, string, resourcev2.ActionRequest, resourcev2.ResourceType) (func(sdkaction.Preview) []bool, error) {
 	return nil, nil
 }
 
