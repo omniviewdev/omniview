@@ -1,16 +1,25 @@
-import { createContext, useContext, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { createContext, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 
-// What an Overview draws beside the page's own sections comes late: the host's sections are read after the page's first paint, and the cards of plugins stand under them. Drawn as each comes, a card is pushed down by every section above it that comes after
-// it. So they are drawn together: once each of the host's sections has said what it has, or after `LATE_SECTIONS_MS` at the latest.
+// What an Overview draws beside the page's own sections comes late: the host's sections are read after the page's first paint, and the cards of plugins stand under them. A card is to be on screen at once and stay where it is, so:
 //
-// Each part that waits is in an element with `data-late` (DetailPage.module.css): it takes no room and draws nothing while the element around them all says `data-waiting`, and is laid out at its width meanwhile, so that what it measures of itself holds. The
-// place of a host section says `data-awaited` until the section in it has come. The elements are the list of what is waited for, and are shown by their attributes, not by state: a page is not drawn again for it. React sets an attribute of these when the
-// element is made and never again, so what was taken away stays away.
+// - A section that takes long, as the cluster is read for it, and that nearly every object has (Relationships) keeps its place: the height the window last drew it at, for this object or else for its kind of page, from the first frame and under its title.
+//   The section fills it: what is longer scrolls inside, what is shorter leaves the place its height, until the person asks the section for more or leaves the page. An object whose section had nothing has no place the next time.
+// - A section that answers at once, from what the host holds (Findings), and a place of a kind the window has not drawn, are waited for: what waits (`data-late`) takes no room and draws nothing while the element around it says `data-waiting`, until each
+//   `data-awaited` section is there or `LATE_SECTIONS_MS` are over. A place of an unseen kind then keeps its first height (`data-guess`), unless its section came before.
+//
+// All of it is said by attributes and not by state, so that a page is not drawn again for it; React sets one when the element is made, and what was taken away stays away (DetailPage.module.css). This module is carried by the entry of the window; what a
+// section says of itself (`sectionCome.ts`) comes with the section.
 
-/** How long what comes late is waited for, at the most. */
-export const LATE_SECTIONS_MS = 1000;
+/** How long what comes late is waited for. */
+export const LATE_SECTIONS_MS = 300;
 
-/** The Overview that draws its late parts together. */
+/** The heights the host's sections that keep a place were last drawn at in this window, by object and by kind of page: 0 where one drew nothing. */
+export const heights = new Map<string, number>();
+
+/** What a height is remembered by. Without an `identity` it is that of the kind of page. */
+export const heightKey = (kind: string, layout: string, identity = ''): string => `${kind} ${layout} ${identity}`;
+
+/** The Overview that draws its late parts together where it must wait for them. */
 export function LateSections({ children }: { readonly children: ReactNode }) {
   'use no memo';
 
@@ -35,18 +44,7 @@ export function LateSections({ children }: { readonly children: ReactNode }) {
   return <div ref={around} data-waiting="">{children}</div>;
 }
 
-/** The place of a host section, as the section in it is given it. */
-export const SectionPlace = createContext<RefObject<HTMLElement | null> | undefined>(undefined);
+/** The place of a host section, as the section in it is given it: its element, and whether it was made with a height to keep. */
+export type Place = { readonly ref: RefObject<HTMLDivElement | null>; readonly expected: boolean };
 
-/** Says that the section has its first answer, in the commit that draws it, and shows what waits where it was the last. */
-export function useSectionCome(answered: boolean): void {
-  const place = useContext(SectionPlace);
-  useLayoutEffect(() => {
-    const element = answered ? place?.current : undefined;
-    element?.removeAttribute('data-awaited');
-    const around = element?.closest('[data-waiting]');
-    if (around?.querySelector('[data-awaited]') === null) {
-      around.removeAttribute('data-waiting');
-    }
-  }, [answered, place]);
-}
+export const SectionPlace = createContext<Place | undefined>(undefined);

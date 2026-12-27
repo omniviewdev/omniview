@@ -74,9 +74,37 @@
     white-space: nowrap;
   }
 
-  /* What an Overview draws beside its own sections, shown together (lateSections.tsx). While it waits it takes no room and draws nothing, and is laid out at its width. */
+  /* What an Overview draws beside its own sections (lateSections.tsx). The place of a host section keeps the height it was last drawn at, and what is longer scrolls inside. While a part is waited for it takes no room and draws nothing, and is laid out at its width. */
   [data-late] {
     display: contents;
+  }
+
+  /* Before the window drew the type: a list of a few relationships is about 200 px high, and a graph as high as its own stylesheet makes it. */
+  [data-late][data-held] {
+    display: block;
+    block-size: var(--_held, 200px);
+  }
+
+  [data-late][data-held][data-layout='graph'] {
+    block-size: var(--_held, calc(clamp(240px, 42vh, 420px) + 47px));
+  }
+
+  /* The card fills the place; what it holds beyond that scrolls under its title. A title that has been taken away stays away. */
+  [data-late][data-held] > [data-ov-part='section-card']:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    block-size: 100%;
+  }
+
+  [data-late][data-held] > [data-ov-part='section-card'] > [data-ov-part='body'] {
+    flex: 0 1 auto;
+    min-block-size: 0;
+    overflow: auto;
+  }
+
+  /* The title a section draws where it has nothing is only for a place that is kept. */
+  [data-late]:not([data-held]) > [data-empty] {
+    display: none;
   }
 
   [data-waiting] [data-late] {

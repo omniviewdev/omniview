@@ -1,6 +1,6 @@
 import { ErrorBody, SectionCard } from '@omniviewdev/kit';
-import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
-import { SectionPlace } from '../../page/lateSections';
+import { createRef, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { heightKey, heights, SectionPlace } from '../../page/lateSections';
 import { PlacementBoundary } from '../../page/PlacementBoundary';
 import { afterFrames } from './afterFrames';
 
@@ -15,6 +15,11 @@ type HostSectionProps = {
   readonly title: string;
   /** What the section is for: another is another section, which reads once when it is drawn and carries no failure over. */
   readonly identity: string;
+  /**
+   * Given by a section that takes long and that nearly every object has, which keeps its place; without it the section is waited for. Its height is remembered by `kind` (the section and the type of what the page shows) and by the `layout` it is drawn in,
+   * beside the object (`identity`).
+   */
+  readonly keeps?: { readonly kind: string; readonly layout: string } | undefined;
   /** The section's lazy component. */
   readonly children: ReactNode;
 };
@@ -27,23 +32,40 @@ function AfterDetailPaint({ children }: { readonly children: ReactNode }) {
   return ready ? <Suspense fallback={null}>{children}</Suspense> : null;
 }
 
-export function HostSection({ id, title, identity, children }: HostSectionProps) {
+export function HostSection({ id, title, identity, keeps, children }: HostSectionProps) {
   'use no memo';
 
-  const place = useRef<HTMLDivElement>(null);
+  // As the page is made: what the window knows then holds until the page is left.
+  const [own] = useState(() => {
+    const last = keeps && (heights.get(heightKey(keeps.kind, keeps.layout, identity)) ?? heights.get(heightKey(keeps.kind, keeps.layout)));
+    return { ref: createRef<HTMLDivElement>(), expected: keeps !== undefined && last !== 0, awaited: !keeps || last === undefined, last };
+  });
   return (
-    <div ref={place} data-late="" data-awaited="">
-      <PlacementBoundary
-        placement={id}
-        resetKey={identity}
-        fallback={(retry) => (
-          <SectionCard title={title} data-detail-section={id}>
-            <ErrorBody title={`${title} failed to display.`} onRetry={retry} />
-          </SectionCard>
-        )}
-      >
-        <SectionPlace value={place}><AfterDetailPaint key={identity}>{children}</AfterDetailPaint></SectionPlace>
-      </PlacementBoundary>
+    <div
+      ref={own.ref}
+      data-late=""
+      data-kind={keeps?.kind}
+      data-identity={keeps && identity}
+      data-layout={keeps?.layout}
+      data-awaited={own.awaited ? '' : undefined}
+      data-guess={own.expected && own.awaited ? '' : undefined}
+      data-held={own.expected ? '' : undefined}
+      style={{ '--_held': own.last ? `${String(own.last)}px` : undefined }}
+    >
+      {own.expected ? <SectionCard title={title} data-placeholder="" /> : null}
+      <SectionPlace value={own}>
+        <PlacementBoundary
+          placement={id}
+          resetKey={identity}
+          fallback={(retry) => (
+            <SectionCard title={title} data-detail-section={id}>
+              <ErrorBody title={`${title} failed to display.`} onRetry={retry} />
+            </SectionCard>
+          )}
+        >
+          <AfterDetailPaint key={identity}>{children}</AfterDetailPaint>
+        </PlacementBoundary>
+      </SectionPlace>
     </div>
   );
 }

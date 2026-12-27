@@ -5,7 +5,8 @@ import { useLayoutEffect, useRef, type RefObject } from 'react';
 /** Where the sections that take most of the view stood, below the top of the region, and which sections there were. A section is held by its id: its element may be drawn anew when one comes above it. */
 type Held = { readonly sections: string; readonly places: ReadonlyArray<readonly [string | null, number]> };
 
-const sectionsOf = (root: Element) => [...root.querySelectorAll('[data-detail-section]')];
+/** The sections that are drawn: one that is still waited for (lateSections.tsx) has a height in the page and shows nothing. */
+const sectionsOf = (root: Element) => [...root.querySelectorAll('[data-detail-section]')].filter((section) => section.closest('[data-waiting] [data-late]') === null);
 const idOf = (section: Element) => section.getAttribute('data-detail-section');
 
 /**

@@ -2,4 +2,4 @@
 "omniview": patch
 ---
 
-The cards that plugins add to an object's page are no longer pushed down when Relationships or Findings arrive after them.
+An object’s page shows the cards that plugins add at once, and they stay where they are when Relationships or Findings arrive after them.

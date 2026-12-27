@@ -1,7 +1,7 @@
 import { Button, DataTable, IconButton, Line, Notice, SectionCard, Text, type DataTableColumn } from '@omniviewdev/kit';
 import { useContext, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { CoveredChecks } from '../../../page/coveredChecks';
-import { useSectionCome } from '../../../page/lateSections';
+import { useSectionCome } from '../../../page/sectionCome';
 import { ConditionCell } from '../../../shell/panel/problems/ConditionCell';
 import type { Condition } from '../../../shell/panel/problems/types';
 import { DETAILS_ICON, detailsLabel, RETRY_LABEL } from '../../../shell/panel/problems/words';
