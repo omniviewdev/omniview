@@ -367,10 +367,12 @@ export function listRows(rows: readonly unknown[]): readonly ListRow[] {
       refuse('list', 'field');
     }
 
+    const heading = hold(admitted(own(row, 'title'), 'list'));
     const cells = {
       id: requiredText(own(row, 'id'), WHOLE_ID, 'list', `row-${String(index)}`),
       icon: state === undefined ? undefined : <CellView cell={state} />,
-      title: drawn(hold(admitted(own(row, 'title'), 'list')), 'No title'),
+      // A title that is only words is given as words: the row's title line clips them and says them in a tip where they are cut. A cell of its own says them in a tip wherever the pointer rests, over the row below.
+      title: heading?.kind === 'text' && heading.mono !== true && heading.tip === undefined ? heading.text : drawn(heading, 'No title'),
       detail: optionalText(own(row, 'detail'), CELL_LIMITS.tip, 'list'),
       meta: own(row, 'meta') === undefined ? undefined : drawn(hold(admitted(own(row, 'meta'), 'list')), 'No value'),
       tip: optionalText(own(row, 'tip'), CELL_LIMITS.tip, 'list'),

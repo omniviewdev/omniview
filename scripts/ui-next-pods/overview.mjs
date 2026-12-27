@@ -217,8 +217,8 @@ function compareIdentity(read, { context, id }) {
   return problems;
 }
 
-// The Workloads table: the six kinds in its order; for each, the Total is the number kubectl lists, the Status is Needs attention when an object of the kind fails and Healthy when none does, and the Failing figure is
-// their number or None failing.
+// The Workloads table: the six kinds in its order; for each, the Total is the number kubectl lists, the Status is Needs attention when an object of the kind fails, Healthy when there are some and none does and a dash when there is none, and
+// the Failing figure is their number or None failing.
 function compareWorkloads(workloads, expected) {
   const problems = [];
   const kinds = workloads.map((entry) => entry.kind);
@@ -234,7 +234,8 @@ function compareWorkloads(workloads, expected) {
     }
 
     const failing = expected.failing[kind].length;
-    const status = failing > 0 ? 'Needs attention' : 'Healthy';
+    // None of a kind is not healthy: its row says no state, only the dash.
+    const status = failing > 0 ? 'Needs attention' : expected.totals[kind] === 0 ? '—' : 'Healthy';
     const figure = failing > 0 ? grouped(failing) : 'None failing';
     if (entry.status !== status) {
       problems.push(`status: ${kind}: the page says ${JSON.stringify(entry.status)}, wanted ${JSON.stringify(status)} (kubectl lists ${String(failing)} failing)`);

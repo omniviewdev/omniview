@@ -113,7 +113,7 @@ const SETTLED = {
         ['StatefulSets', 'Healthy', '1', 'None failing'],
         ['DaemonSets', 'Healthy', '3', 'None failing'],
         ['Jobs', 'Needs attention', '2', '1'],
-        ['CronJobs', 'Healthy', '0', 'None failing'],
+        ['CronJobs', '—', '0', 'None failing'],
       ],
     },
   ],
@@ -162,7 +162,7 @@ test('readOverview reads a settled page: the tab, the one heading, the current e
     ['StatefulSets', 'Healthy', '1', 'none'],
     ['DaemonSets', 'Healthy', '3', 'none'],
     ['Jobs', 'Needs attention', '2', 'count'],
-    ['CronJobs', 'Healthy', '0', 'none'],
+    ['CronJobs', '—', '0', 'none'],
   ]);
   assert.deepEqual(read.cluster, [
     { label: 'Kubernetes version', value: 'v1.35.0', loading: false },
@@ -316,7 +316,7 @@ test('control status: a stale Healthy, on a row of a kind that has a failing obj
 });
 
 test('control status: a row that still says Loading, or Needs attention for a kind that has none failing, is reported', () => {
-  assert.match(problemsOf(seeded((dom) => (row(dom, 'workloads', 'CronJobs')[1] = 'Loading'))).join('\n'), /^status: CronJobs: the page says "Loading", wanted "Healthy" \(kubectl lists 0 failing\)$/m);
+  assert.match(problemsOf(seeded((dom) => (row(dom, 'workloads', 'CronJobs')[1] = 'Loading'))).join('\n'), /^status: CronJobs: the page says "Loading", wanted "—" \(kubectl lists 0 failing\)$/m);
   assert.match(problemsOf(seeded((dom) => (row(dom, 'workloads', 'Deployments')[1] = 'Needs attention'))).join('\n'), /^status: Deployments: the page says "Needs attention", wanted "Healthy" \(kubectl lists 0 failing\)$/m);
 });
 
