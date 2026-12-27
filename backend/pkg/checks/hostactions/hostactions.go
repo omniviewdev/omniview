@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -36,6 +37,8 @@ import (
 type Host interface {
 	Connected(pluginID, connection string) bool
 	Watched() []resource.CheckWatched
+	// Lenders are the other plugins whose checks run on the connection.
+	Lenders(pluginID, connection string) []string
 	Findings(pluginID, connection string, query checks.Query) checks.Snapshot
 }
 
@@ -191,10 +194,10 @@ func written(err error) error {
 	return err
 }
 
-// loaded is the check of an id that the plugin ships.
-func (a *runner) loaded(pluginID, id string) (checks.LoadedCheck, bool) {
+// loaded is the check of an id that runs on a connection of the plugin: one it ships, or one of a plugin it lends to.
+func (a *runner) loaded(pluginID, connection, id string) (checks.LoadedCheck, bool) {
 	for _, one := range a.config.Engine.Checks() {
-		if one.Owner == pluginID && one.Data.ID == id {
+		if one.Data.ID == id && (one.Owner == pluginID || slices.Contains(a.config.Host.Lenders(pluginID, connection), one.Owner)) {
 			return one, true
 		}
 	}
@@ -349,7 +352,7 @@ type suppressArguments struct {
 }
 
 // shownOf are the arguments of a suppression. f is the live finding it was read from, or nil.
-func (a *runner) shownOf(pluginID string, one checks.Suppression, note string, f *checks.Finding) suppressArguments {
+func (a *runner) shownOf(on target, one checks.Suppression, note string, f *checks.Finding) suppressArguments {
 	arguments := suppressArguments{
 		Scope: one.Scope, Object: "", Check: shown(one.Check), Title: "", Finding: "", Dimension: shown(one.Dimension),
 		Value: shown(one.Value), Reason: one.Reason, Note: shown(note), Expires: "",
@@ -364,7 +367,7 @@ func (a *runner) shownOf(pluginID string, one checks.Suppression, note string, f
 	if f != nil && one.Scope == checks.SuppressByFinding {
 		arguments.Check, arguments.Finding = shown(f.Check), shown(f.Message)
 	}
-	if loaded, ok := a.loaded(pluginID, arguments.Check); ok {
+	if loaded, ok := a.loaded(on.Plugin, on.Connection, arguments.Check); ok {
 		arguments.Title = shown(loaded.Data.Title)
 	}
 	return arguments
@@ -374,7 +377,7 @@ func (a *runner) shownOf(pluginID string, one checks.Suppression, note string, f
 func (a *runner) cover(in *suppressInput, one *checks.Suppression) (*checks.Finding, error) {
 	if in.Finding == "" {
 		if in.Scope == checks.SuppressByCheck {
-			if _, ok := a.loaded(in.Plugin, in.Check); !ok {
+			if _, ok := a.loaded(in.Plugin, in.Connection, in.Check); !ok {
 				return nil, noCheck()
 			}
 			one.Check = in.Check
@@ -448,7 +451,7 @@ func (a *runner) suppress(_ context.Context, encoded []byte) (actions.HubCall, e
 	subject, kind := named(in.target, one, objectOf(f))
 	call, err := a.call(in.target, subject, kind, "Suppress "+reach(one.Scope)+"?",
 		fmt.Sprintf("It hides %s %s. %d open %s now.", reach(one.Scope), until(one.Expires), hidden, matching),
-		a.shownOf(in.Plugin, one, in.Note, f), func(since settings.Since) error { return since.PutSuppression(stored) })
+		a.shownOf(in.target, one, in.Note, f), func(since settings.Since) error { return since.PutSuppression(stored) })
 	if err != nil || f == nil {
 		return call, err
 	}
@@ -505,7 +508,7 @@ func (a *runner) unsuppress(_ context.Context, encoded []byte) (actions.HubCall,
 		subject, kind := named(in.target, held.Suppression, objectOf(f))
 		return a.call(in.target, subject, kind, "Stop suppressing "+reach(held.Scope)+"?",
 			"What was hidden is shown again. The suppression holds "+until(held.Expires)+".",
-			a.shownOf(in.Plugin, held.Suppression, held.Note, f),
+			a.shownOf(in.target, held.Suppression, held.Note, f),
 			func(since settings.Since) error { return since.RemoveSuppression(held.ID) })
 	}
 	return none, actions.Refuse(codeNotFound, "The suppression was not found.")
@@ -618,7 +621,7 @@ func (a *runner) setEnabled(_ context.Context, encoded []byte) (actions.HubCall,
 			"This is about every check on the connection.", arguments,
 			func(since settings.Since) error { return since.SetOff(!enabled) })
 	}
-	loaded, ok := a.loaded(in.Plugin, in.Check)
+	loaded, ok := a.loaded(in.Plugin, in.Connection, in.Check)
 	if !ok {
 		return none, noCheck()
 	}
@@ -665,7 +668,7 @@ func (a *runner) setParams(_ context.Context, encoded []byte) (actions.HubCall, 
 	if err := a.ready(in.target); err != nil {
 		return none, err
 	}
-	loaded, ok := a.loaded(in.Plugin, in.Check)
+	loaded, ok := a.loaded(in.Plugin, in.Connection, in.Check)
 	if !ok {
 		return none, noCheck()
 	}
@@ -697,7 +700,7 @@ func (a *runner) setParams(_ context.Context, encoded []byte) (actions.HubCall, 
 	}
 	return a.call(in.target, in.Check, "check", "Change this check?", message, arguments,
 		func(since settings.Since) error {
-			now, still := a.loaded(in.Plugin, in.Check)
+			now, still := a.loaded(in.Plugin, in.Connection, in.Check)
 			if !still {
 				return settings.ErrChanged
 			}
@@ -725,7 +728,7 @@ func (a *runner) reenable(_ context.Context, encoded []byte) (actions.HubCall, e
 		return none, notConnected()
 	}
 	stopped, quarantined := a.stoppedSince(id, in.Check)
-	if _, ok := a.loaded(in.Plugin, in.Check); !ok || !quarantined {
+	if _, ok := a.loaded(in.Plugin, in.Connection, in.Check); !ok || !quarantined {
 		return none, actions.Refuse(codeNotFound, "The check is not stopped on the connection.")
 	}
 	call, err := a.call(in.target, in.Check, "check", "Run this check again?",

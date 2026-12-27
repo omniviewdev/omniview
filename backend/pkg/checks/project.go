@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -42,9 +43,13 @@ type Projection struct {
 }
 
 // Project says what a change of the body of a subject would do to what is said of it: whether the part of a finding's
-// check would still fire, and which checks of the type would come to. Only a check that reads the body and nothing
-// else can be asked: no fact, which the plugin makes of the object it holds, no clock and no binding. Nothing is said of
-// a subject of a sensitive type, or of a change that does not fit the body as it is.
+// check would still fire, and which checks of the type would come to. Only a check of the connection's own plugin that
+// reads the body and nothing else can be asked: no fact, which the plugin makes of the object it holds, no clock and no
+// binding. A check of a plugin that the type is lent to is judged of what is lent to it, and is not asked. Nothing is said
+// of a subject of a sensitive type, or of a change that does not fit the body as it is.
+//
+// A check that reads the status of the object is not named as one that would fire: a controller writes the status after
+// the change, which no dry run shows.
 //
 // Nothing is recorded, no check is charged for it, and the subject and its body are left as they are.
 func (e *Engine) Project(ctx context.Context, subject Subject, checkID string, part *resourcev2.Part, changes []sdkaction.Change) (Projection, error) {
@@ -96,7 +101,8 @@ func (e *Engine) Project(ctx context.Context, subject Subject, checkID string, p
 	return compare(runs, before, then, checkID, part), nil
 }
 
-// projectable are the checks of a type that can be asked of a changed body, with their programs. c.turns is held.
+// projectable are the checks of a type that can be asked of a changed body, with their programs. A check that is lent the
+// type, or runs on it no more, is none of them. c.turns is held.
 func (e *Engine) projectable(c *connState, ts *typeState) ([]*checkRun, []typeProgram) {
 	all := c.runsFor(ts.typ)
 	runs := make([]*checkRun, 0, len(all))
@@ -111,7 +117,13 @@ func (e *Engine) projectable(c *connState, ts *typeState) ([]*checkRun, []typePr
 	if !ts.envRead {
 		return nil, nil
 	}
-	return runs, e.programs(ts, runs, nil)
+	programs := e.programs(c, ts, runs, nil)
+	for i := range programs {
+		if programs[i].loan != nil || programs[i].unread {
+			programs[i].program = nil
+		}
+	}
+	return runs, programs
 }
 
 // judgeBody is what each run says of a subject with this body: nothing for one that has no program.
@@ -167,7 +179,7 @@ func compare(runs []*checkRun, before, after [][]eval.Evaluation, checkID string
 		}
 		for j := range after[i] {
 			evaluation := &after[i][j]
-			if evaluation.Result.Outcome != check.OutcomeFire {
+			if evaluation.Result.Outcome != check.OutcomeFire || readsStatus(run.c.Data()) {
 				continue
 			}
 			if was, held := outcomeOf(before[i], evaluation.Part); !held || was != check.OutcomeFire {
@@ -178,6 +190,15 @@ func compare(runs []*checkRun, before, after [][]eval.Evaluation, checkID string
 	slices.Sort(told.Opens)
 	told.Opens = slices.Compact(told.Opens)
 	return told
+}
+
+// ofStatus is a read of the status of an object in an expression of a check.
+var ofStatus = regexp.MustCompile(`\bself\s*\.\s*body\s*(\.\s*\??\s*status\b|\[\s*\??\s*["']status["']\s*\])`)
+
+// readsStatus says that what a check finds depends on the status of the object: an expression that decides it, or names
+// its parts, reads it.
+func readsStatus(data check.Check) bool {
+	return ofStatus.MatchString(data.When) || data.Each != nil && (ofStatus.MatchString(data.Each.In) || ofStatus.MatchString(data.Each.Key))
 }
 
 // outcomeOf is what was said of one part of a subject, nil for the subject as a whole.
@@ -215,7 +236,8 @@ func change(body resourcev2.Value, c *sdkaction.Change) (resourcev2.Value, bool)
 	var after *resourcev2.Value
 	if c.Op != sdkaction.ChangeRemove {
 		value, ok := valueOf(c.After)
-		if !ok {
+		// The host takes the nulls that a schema refuses out of a body before a check reads it, and not out of a change.
+		if !ok || holdsNull(value) {
 			return none, false
 		}
 		after = &value
@@ -316,6 +338,23 @@ func valueOf(text string) (resourcev2.Value, bool) {
 	}
 	value, err := resourcev2.ValueFromNative(native)
 	return value, err == nil
+}
+
+// holdsNull says a value is a null, or has one within.
+func holdsNull(v resourcev2.Value) bool {
+	switch v.Kind {
+	case "null":
+		return true
+	case kindList:
+		return slices.ContainsFunc(v.List, holdsNull)
+	case kindMap:
+		for _, member := range v.Map {
+			if holdsNull(member) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // holds says whether a value of a body is what JSON text said, which knows no timestamp and one kind of number.

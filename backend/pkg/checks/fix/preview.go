@@ -3,6 +3,7 @@ package fix
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -60,9 +61,17 @@ func projectionNotes(told checks.Projection) []access.Note {
 		notes = append(notes, access.Note{Text: firesNote, Source: access.NoteFromHost})
 	case checks.ProjectedNothing:
 	}
-	if len(told.Opens) != 0 {
-		text := cut(opensNote+strings.Join(told.Opens, ", "), actions.MaxRunNoteBytes)
-		notes = append(notes, access.Note{Text: text, Source: access.NoteFromCheck})
+	if n := len(told.Opens); n != 0 {
+		note := access.Note{Text: opensNote + strings.Join(told.Opens, ", "), Source: access.NoteFromCheck}
+		// The hub refuses a run over a note that it does not take: titles that do not fit are counted.
+		if !actions.RunNoteFits(note.Text) {
+			counted := "1 check"
+			if n > 1 {
+				counted = strconv.Itoa(n) + " checks"
+			}
+			note = access.Note{Text: opensNote + counted, Source: access.NoteFromHost}
+		}
+		notes = append(notes, note)
 	}
 	return notes
 }

@@ -114,14 +114,23 @@ func TestTheQuestionOfAFixSaysNothingOfAPreviewThatIsNotWhole(t *testing.T) {
 	}
 }
 
-// A note is bounded by the hub, which refuses the run over it: no number of titles makes one that is over.
+// A note is bounded by the hub, which cleans it before it counts and refuses the run over it: what does not fit is
+// counted.
 func TestWhatWouldOpenFitsItsNote(t *testing.T) {
-	r := newRig(t)
-	r.projection = checks.Projection{Finding: checks.ProjectedClear, Opens: []string{strings.Repeat("a long title ", 20), strings.Repeat("another one ", 20)}}
+	for name, opens := range map[string][]string{
+		"long titles": {strings.Repeat("a long title ", 20), strings.Repeat("another one ", 20)},
+		// The hub spells a word that starts with a slash, which makes it longer.
+		"titles that grow": {strings.Repeat(`/a\b `, 40), "Too few"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			r.projection = checks.Projection{Finding: checks.ProjectedClear, Opens: opens}
 
-	notes := question(t, r, resumed())
+			notes := question(t, r, resumed())
 
-	require.Len(t, notes, 2)
-	assert.LessOrEqual(t, len(notes[1].Text), actions.MaxRunNoteBytes)
-	assert.Contains(t, notes[1].Text, "more characters")
+			require.Len(t, notes, 2)
+			assert.Equal(t, "Projected to open: 2 checks", notes[1].Text)
+			assert.True(t, actions.RunNoteFits(notes[1].Text))
+		})
+	}
 }

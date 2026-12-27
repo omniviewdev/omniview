@@ -258,6 +258,16 @@ describe('useConnectionFindings', () => {
     expect(answer()).toMatchObject(expected);
   });
 
+  it('says nothing of the checks of another plugin that run on what is shared with it', async () => {
+    const { handle } = host((findings) => {
+      findings.runsChecks([{ id: 'fixture/check' }, { id: 'other/check', by: 'other' }]);
+      findings.covers({ rows: [judged()], notRun: [{ type: TYPE, check: 'other/check', plugin: 'other', reason: 'not-asked' }] });
+    });
+    const { answer } = await reading(handle);
+
+    expect(ready(answer())).toMatchObject({ checked: true });
+  });
+
   it('names the types in the order of their ids', async () => {
     const { handle } = host((findings) => {
       findings.runsChecks([{ id: 'fixture/check', type: '*' }]);

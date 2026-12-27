@@ -184,6 +184,10 @@ func explanationNote(text *string, limit int) bool {
 	return len(*text) <= limit
 }
 
+// RunNoteFits says that the hub takes a note of a question with this text: it cleans the text before it holds it to
+// [MaxRunNoteBytes], and cleaning can make it longer.
+func RunNoteFits(text string) bool { return explanationNote(&text, MaxRunNoteBytes) }
+
 // Only clean the presentation. Never rewrite a typed input, a JSON pointer
 // used for rollback, or the evidence compared across the two observations.
 func consentText(value string, limit int) string {

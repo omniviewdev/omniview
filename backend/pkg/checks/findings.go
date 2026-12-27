@@ -887,10 +887,66 @@ func (s *Store) ForgetType(connection, typ string) {
 			s.resolve(p, f, TransitionWithdrawn, now)
 		}
 	})
+	p.forget(func(f *Finding) bool { return f.Type == typ })
+	for key := range p.rows {
+		if key.typ == typ {
+			delete(p.rows, key)
+		}
+	}
+	delete(p.relisting, typ)
+	s.sweep(now)
+}
+
+// ForgetPluginType drops what the store holds of the checks of one plugin on one type of a connection, as ForgetType
+// does for every check of it: their live findings are withdrawn first.
+func (s *Store) ForgetPluginType(connection, typ, plugin string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.clock.Now()
+	p := s.parts[connection]
+	if p == nil {
+		return
+	}
+	of := func(f *Finding) bool { return f.Type == typ && f.Plugin == plugin }
+	p.each(func(f *Finding) {
+		if of(f) && f.State.Live() {
+			s.resolve(p, f, TransitionWithdrawn, now)
+		}
+	})
+	p.forget(of)
+	for key := range p.rows {
+		if key.typ == typ && strings.HasPrefix(key.checkID, plugin+"/") {
+			delete(p.rows, key)
+		}
+	}
+	s.sweep(now)
+}
+
+// WithdrawFrom takes back what one check holds of one type of a connection, as [Store.Withdraw] does of every type: its
+// live findings are withdrawn and its counts of the type are gone.
+func (s *Store) WithdrawFrom(connection, typ, checkID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.clock.Now()
+	p := s.parts[connection]
+	if p == nil {
+		return
+	}
+	p.each(func(f *Finding) {
+		if f.Type == typ && f.Check == checkID && f.State.Live() {
+			s.resolve(p, f, TransitionWithdrawn, now)
+		}
+	})
+	delete(p.rows, rowKey{typ: typ, checkID: checkID})
+	s.sweep(now)
+}
+
+// forget drops the records of the findings that of picks, which are resolved.
+func (p *partition) forget(of func(*Finding) bool) {
 	for key, records := range p.bySubject {
 		kept := records[:0]
 		for _, f := range records {
-			if f.Type == typ {
+			if of(f) {
 				// A finding that is forgotten is resolved, and leaves the count of the ones kept.
 				p.kept--
 				continue
@@ -904,16 +960,9 @@ func (s *Store) ForgetType(connection, typ string) {
 			p.bySubject[key] = kept
 		}
 	}
-	for key := range p.rows {
-		if key.typ == typ {
-			delete(p.rows, key)
-		}
-	}
 	// A place in the queue would hold the sentence of a finding that is forgotten.
-	p.resolved = slices.DeleteFunc(p.resolved, func(f *Finding) bool { return f.Type == typ })
-	delete(p.relisting, typ)
+	p.resolved = slices.DeleteFunc(p.resolved, of)
 	p.view = nil
-	s.sweep(now)
 }
 
 // SetSuppressions replaces the suppressions of a connection and marks the findings they cover suppressed, and the ones
