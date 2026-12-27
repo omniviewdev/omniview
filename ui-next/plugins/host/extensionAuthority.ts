@@ -151,6 +151,8 @@ export type CatalogueEntry = {
   readonly selectors?: ReadonlyArray<readonly Selector[]>;
   /** The types that the `type` tests of its condition name, of which the object in view is. Absent where there is no such test. */
   readonly objectTypes?: readonly Selector[];
+  /** The plugins whose connections its condition keeps it to, by the field `plugin` or a served provider: any of them. Absent where it names none. */
+  readonly ofPlugins?: readonly string[];
   /** The label keys that its condition asks of the object in view. Absent where it asks none. */
   readonly labels?: readonly string[];
 };
@@ -1953,7 +1955,9 @@ export class ExtensionAuthority {
     const selectors = (peer.edge.edge.when ?? []).flatMap(test => [test.type ?? test.serves ?? []]).filter(named => named.length > 0);
     const objectTypes = (peer.edge.edge.when ?? []).flatMap(test => test.type ?? []);
     const labels = (peer.edge.edge.when ?? []).flatMap(test => test.label ?? []);
-    return { point, offer, label: said(declared.label), ...(version ? { version } : {}), ...(action ? { action } : {}), state, sentence, ...(brief === undefined ? {} : { brief }), ...(when === '' ? {} : { when }), ...(selectors.length === 0 ? {} : { selectors }), ...(labels.length === 0 ? {} : { labels }), ...(objectTypes.length === 0 ? {} : { objectTypes }) };
+    const byName = (peer.edge.edge.when ?? []).flatMap(test => (test.field === 'plugin' && 'equals' in test && typeof test.equals === 'string' ? [test.equals] : []));
+    const ofPlugins = byName.length > 0 ? byName : [...new Set((peer.edge.edge.when ?? []).flatMap(test => test.serves?.map(selector => selector.provider) ?? []))];
+    return { point, offer, label: said(declared.label), ...(version ? { version } : {}), ...(action ? { action } : {}), state, sentence, ...(brief === undefined ? {} : { brief }), ...(when === '' ? {} : { when }), ...(selectors.length === 0 ? {} : { selectors }), ...(labels.length === 0 ? {} : { labels }), ...(ofPlugins.length === 0 ? {} : { ofPlugins }), ...(objectTypes.length === 0 ? {} : { objectTypes }) };
   }
 
   /** Why an offer is not considered: a person turned it off, or all of them. Nothing for one that is on, and for every one while the switches are not known: no row is made then, and the catalogue lists none. */
