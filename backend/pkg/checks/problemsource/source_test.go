@@ -9,6 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
@@ -94,6 +95,8 @@ type counted struct {
 	mu        sync.Mutex
 	published int
 	proofs    int
+	// full is what was said of the connection, each time: whether all there is was said.
+	full []bool
 }
 
 func (c *counted) Publish(source problems.Source, records []problems.Record, gone []string) {
@@ -108,6 +111,15 @@ func (c *counted) Proofs(source problems.Source, proofs map[string]problems.Proo
 	c.proofs++
 	c.mu.Unlock()
 	c.Registry.Proofs(source, proofs)
+}
+
+func (c *counted) Answered(source problems.Source, full bool) {
+	if source.Connection == connection {
+		c.mu.Lock()
+		c.full = append(c.full, full)
+		c.mu.Unlock()
+	}
+	c.Registry.Answered(source, full)
 }
 
 func (c *counted) count() int {
@@ -159,7 +171,7 @@ func newRig(t *testing.T) *rig {
 	}}}}))
 	require.NoError(t, r.engine.Observe(observed()))
 	r.host = &host{engine: r.engine, mu: sync.Mutex{}, gone: false, damaged: false, coverage: resource.CheckConnectionCoverage{}, background: true}
-	r.registry = &counted{Registry: problems.New(nil), mu: sync.Mutex{}, published: 0, proofs: 0}
+	r.registry = &counted{Registry: problems.New(nil), mu: sync.Mutex{}, published: 0, proofs: 0, full: nil}
 	t.Cleanup(r.registry.Close)
 	r.source = problemsource.New(problemsource.Config{
 		Host: r.host, Registry: r.registry, Checks: r.engine.Checks,

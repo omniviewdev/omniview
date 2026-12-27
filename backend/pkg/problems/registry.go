@@ -89,6 +89,8 @@ type Registry struct {
 	unmuted map[identity]bool
 	// unsaved says that a change of the facts ended something that is written in the settings.
 	unsaved bool
+	// full are the sources whose last word was all there is of them.
+	full map[Source]bool
 	// gone counts the removals of connections and of plugins, for [Registry.Seen].
 	gone map[removal]uint64
 	// links are what each source linked. linked holds them in the order of their sources, and heading, by each
@@ -133,7 +135,7 @@ type Registry struct {
 func New(db Database) *Registry {
 	r := &Registry{ //nolint:exhaustruct // The zero values are those of an empty list.
 		db: db, room: maxRecords, kept: maxSnoozes, past: maxResolved, sources: map[Source]map[string]*item{}, history: map[identity][]time.Time{}, lost: map[Source]int{},
-		snoozes: map[identity]snooze{}, covered: map[coverKey]identity{}, unmuted: map[identity]bool{}, gone: map[removal]uint64{}, cooling: map[identity]time.Time{}, flaps: map[identity]time.Time{},
+		snoozes: map[identity]snooze{}, covered: map[coverKey]identity{}, unmuted: map[identity]bool{}, full: map[Source]bool{}, gone: map[removal]uint64{}, cooling: map[identity]time.Time{}, flaps: map[identity]time.Time{},
 		moved: map[identity]bool{}, resolved: map[identity]*Resolved{}, watches: map[Connection]*watch{}, held: map[identity]*item{}, reopened: map[identity]bool{}, seed: maphash.MakeSeed(),
 		links: map[Source]*linkSet{}, heading: map[identity][]*heldLink{}, orphaned: map[identity]bool{}, unkept: map[identity]bool{},
 		// As the window orders names: numbers by value, and neither case nor accents count.
@@ -579,6 +581,33 @@ func (r *Registry) collated(name string) []byte {
 	return slices.Clone(r.collator.KeyFromString(&r.buffer, name))
 }
 
+// Answered says whether what a source has just said is all there is of it: what it speaks of is live and was read in
+// full. A cause that such a source does not say is gone for certain, and what was hidden with it is free. A source says
+// this before a publication that is not all, and after one that is.
+func (r *Registry) Answered(source Source, full bool) {
+	_ = r.mutate(func(time.Time) bool {
+		if !full {
+			delete(r.full, source)
+			return false
+		}
+		r.full[source] = true
+		if !r.whole(source) {
+			return false
+		}
+		// What cools down is still in the list, and may be back: it frees as it leaves.
+		for id, held := range r.snoozes {
+			if id.source == source && len(held.under) != 0 && r.sources[source][id.key] == nil {
+				r.freeUnder(id)
+			}
+		}
+		return false
+	})
+}
+
+// whole says that what the list holds of a source is all there is of it: the source said so, and the list cut none of it.
+// mu is held.
+func (r *Registry) whole(source Source) bool { return r.full[source] && r.lost[source] == 0 }
+
 // remove takes one record out of the list. mu is held.
 func (r *Registry) remove(id identity) {
 	held := r.sources[id.source]
@@ -596,6 +625,9 @@ func (r *Registry) remove(id identity) {
 		delete(r.sources, id.source)
 	}
 	r.unkeep(id)
+	if r.whole(id.source) {
+		r.freeUnder(id)
+	}
 }
 
 // owner is who the room of the list is shared among: a plugin, over all its sources, or else a producer of the host. A

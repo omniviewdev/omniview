@@ -14,9 +14,10 @@ import (
 // A snooze of a cause hides with it what was under it when the person was asked and is as it was then: one entry, which
 // holds of each of those problems the words and the severity that it was hidden at, and the causes that any of them had.
 // One that says another thing, gets worse or gets a cause that it did not have is hidden no more. One that came under the
-// cause later was never hidden. It all ends when the snooze of the cause does, and also when the cause is seen to be well:
-// what is still open then is so for a reason of its own. A connection that stops or is not read proves nothing and frees
-// nothing. After a restart nothing is hidden with a cause until that is listed again.
+// cause later was never hidden. It all ends when the snooze of the cause does, and also when the cause is seen to be
+// well, or is not among what its source says where that is all there is: it is deleted, its check is off, or it went while
+// the application was closed. What is still open then is so for a reason of its own. A connection that stops or is read in
+// part proves nothing and frees nothing. After a restart nothing is hidden with a cause until that is listed again.
 
 // MaxMuted is the most problems that one snooze of a cause hides with it: past that it hides the cause alone.
 const MaxMuted = 1000

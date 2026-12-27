@@ -348,6 +348,129 @@ func keysOf(records []Record) []string {
 	return out
 }
 
+// A source whose connection is live and read in full says all there is of it: a cause that it does not say is gone,
+// deleted or of a check that was turned off, and what was under it is open for a reason of its own.
+func TestACauseThatAFullAnswerDoesNotHoldFreesWhatItCovered(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := New(nil)
+		t.Cleanup(r.Close)
+		records, links := lost(5)
+		r.Publish(checks, records, nil)
+		r.Link(checks, links, nil)
+		r.Answered(checks, true)
+		mute(t, r, "node", time.Time{})
+
+		r.Publish(checks, records[1:], []string{"node"})
+		r.Answered(checks, true)
+		assert.Empty(t, shownKeys(r), "while it heads them it may still be back")
+		time.Sleep(cooldown)
+		synctest.Wait()
+		assert.Len(t, shownKeys(r), 5)
+		r.Publish(checks, records, nil)
+		r.Answered(checks, true)
+		assert.Len(t, shownKeys(r), 5, "it covers them no more")
+	})
+}
+
+// One that is back before it has left was never gone.
+func TestACauseThatIsBackWithinItsCooldownKeepsWhatItCovered(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := New(nil)
+		t.Cleanup(r.Close)
+		records, links := lost(5)
+		r.Publish(checks, records, nil)
+		r.Link(checks, links, nil)
+		r.Answered(checks, true)
+		mute(t, r, "node", time.Time{})
+
+		r.Publish(checks, records[1:], nil)
+		r.Unproven(checks, []string{"node"})
+		r.Answered(checks, true)
+		time.Sleep(cooldown / 2)
+		r.Publish(checks, records, nil)
+		r.Answered(checks, true)
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		assert.Empty(t, shownKeys(r))
+	})
+}
+
+// A stop says every key is gone, and a partial read may lack the cause: neither is a full answer.
+func TestAnAnswerThatIsNotFullFreesNothing(t *testing.T) {
+	for name, gone := range map[string]func(r *Registry, records []Record){
+		"stopped": func(r *Registry, records []Record) { r.Publish(checks, nil, keysOf(records)) },
+		"read in part": func(r *Registry, records []Record) {
+			r.Publish(checks, records[1:], []string{"node"})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := New(nil)
+				t.Cleanup(r.Close)
+				records, links := lost(5)
+				r.Publish(checks, records, nil)
+				r.Link(checks, links, nil)
+				r.Answered(checks, true)
+				mute(t, r, "node", time.Time{})
+
+				r.Answered(checks, false)
+				gone(r, records)
+				time.Sleep(time.Hour)
+				synctest.Wait()
+				assert.Empty(t, shownKeys(r))
+				r.Publish(checks, records, nil)
+				r.Answered(checks, true)
+				assert.Empty(t, shownKeys(r))
+			})
+		})
+	}
+}
+
+// A list that cut some of what its source says does not know what is not there.
+func TestAListThatWasCutFreesNothingByWhatItDoesNotHold(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := New(nil)
+		t.Cleanup(r.Close)
+		records, links := lost(5)
+		r.Publish(checks, records, nil)
+		r.Link(checks, links, nil)
+		r.Answered(checks, true)
+		mute(t, r, "node", time.Time{})
+
+		// The node is too big to be read, so it is left out of a list that is otherwise all there is.
+		big := records[0]
+		big.Key = strings.Repeat("k", maxKeyBytes+1)
+		r.Publish(checks, append(records[1:], big), []string{"node"})
+		r.Answered(checks, true)
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		assert.Empty(t, shownKeys(r))
+	})
+}
+
+// A cause that went while the application was closed is in no publication: the first full answer says so.
+func TestACauseThatWentWhileTheApplicationWasClosedFreesWhatItCovered(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db := &database{}
+		r := New(db)
+		records, links := lost(5)
+		r.Publish(checks, records, nil)
+		r.Link(checks, links, nil)
+		mute(t, r, "node", time.Time{})
+		r.Close()
+
+		r = New(db)
+		t.Cleanup(r.Close)
+		r.Publish(checks, records[1:], nil)
+		r.Answered(checks, true)
+		written, err := json.Marshal(db.stored)
+		require.NoError(t, err)
+		assert.NotContains(t, string(written), `"under"`)
+		r.Publish(checks, records, nil)
+		assert.Len(t, shownKeys(r), 5, "days later the node takes none of them back")
+	})
+}
+
 // After a restart nobody has seen whether the cause is still there: what it covers is hidden from when it is listed.
 func TestAfterARestartNothingIsHiddenUnderACauseThatIsNotListed(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
