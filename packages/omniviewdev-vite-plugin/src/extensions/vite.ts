@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { lstat, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { OutputAsset, OutputBundle } from 'rollup';
@@ -11,6 +11,18 @@ const manifest = 'extensions.v2.json';
 const modules = ['extensions.js', 'views.js'] as const;
 const reserved = [manifest, ...modules];
 const emptyEntry = '\0omniview:route-less-extension';
+
+/** View files that nothing reads: each stands elsewhere than in `src/views` itself. */
+function misplacedViews(root: string): string[] {
+  const src = path.join(root, 'src');
+  if (!existsSync(src)) {
+    return [];
+  }
+
+  return readdirSync(src, { recursive: true, encoding: 'utf8' })
+    .filter(name => name.endsWith('.view.ts') && path.dirname(name) !== 'views' && readFileSync(path.join(src, name), 'utf8').includes('defineView('))
+    .map(name => `src/${name.replaceAll('\\', '/')} is not read: a view file stands in src/views itself`);
+}
 
 function removeBundleFile(bundle: OutputBundle, fileName: string): void {
   if (!Reflect.deleteProperty(bundle, fileName)) {
@@ -146,12 +158,15 @@ export function extensionsPreset({ page: entryPath, descriptor: compiles, eviden
       }
 
       const root = realpathSync(config.root), descriptor = path.join(root, 'src/extension.ts');
+      for (const misplaced of misplacedViews(root)) {
+        this.warn(misplaced);
+      }
+
       // Views written in TypeScript, and the files they were written to, which are held to their sources.
       if (existsSync(path.join(root, 'src/views')) || existsSync(path.join(root, '../views'))) {
-        const { writeViews } = await import('./viewfiles');
-        const { CI, OMNIVIEW_VIEWS } = process.env;
+        const { checksViews, writeViews } = await import('./viewfiles');
         // A check writes nothing: what is committed must already be what the sources say.
-        writeViews(root, OMNIVIEW_VIEWS === 'check' || (CI !== undefined && CI !== '' && CI !== 'false'), file => {
+        writeViews(root, checksViews(), file => {
           this.addWatchFile(file);
         });
       }
@@ -242,10 +257,35 @@ export function extensionsPreset({ page: entryPath, descriptor: compiles, eviden
     async configureServer(server) {
       stopDevServer = attachExtensionDevServer(server, entryPath, compiles);
       // A test runner's server writes nothing.
-      const root = server.config.root;
-      if (server.config.mode !== 'test' && (existsSync(path.join(root, 'src/views')) || existsSync(path.join(root, '../views')))) {
-        (await import('./viewfiles')).watchViews(server);
+      if (server.config.mode === 'test' || process.env.VITEST) {
+        return;
       }
+
+      const root = server.config.root, views = path.join(root, 'src/views');
+      for (const misplaced of misplacedViews(root)) {
+        server.config.logger.warn(`[omniview] ${misplaced}`, { timestamp: true });
+      }
+
+      const watch = async () => {
+        (await import('./viewfiles')).watchViews(server);
+      };
+
+      if (existsSync(views) || existsSync(path.join(root, '../views'))) {
+        await watch();
+        return;
+      }
+
+      // A project's first view starts it.
+      const first = (file: string) => {
+        if (file.endsWith('.view.ts') && path.dirname(file) === views) {
+          server.watcher.off('add', first);
+          watch().catch((error: unknown) => {
+            server.config.logger.error(`[omniview] ${String(error)}`, { timestamp: true });
+          });
+        }
+      };
+
+      server.watcher.on('add', first);
     },
     async closeBundle() {
       // Rollup also closes the page build after each of its rebuilds, and that is not the end of the dev server.

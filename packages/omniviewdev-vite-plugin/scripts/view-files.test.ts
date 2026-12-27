@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
@@ -69,7 +69,7 @@ test('a file that says what its source says is left alone, whatever its text loo
 
 test('a check writes nothing and fails where a file is behind its source or not there', () => {
   const { root, source, yaml } = project();
-  assert.throws(() => run(root, true), /views\/pools\.yaml is behind ui\/src\/views\/pools\.view\.ts: run pnpm run build/);
+  assert.throws(() => run(root, true), /views\/pools\.yaml is not written yet from ui\/src\/views\/pools\.view\.ts: run pnpm run build without CI/);
   assert.equal(existsSync(yaml), false);
   run(root);
   const held = readFileSync(yaml, 'utf8');
@@ -87,6 +87,39 @@ test('a file written by hand is never written over', () => {
   assert.equal(readFileSync(yaml, 'utf8'), 'format: omniview.view/v1\n');
 });
 
+test('a file that only starts like a written one is a file written by hand', () => {
+  const { plugin, root, yaml } = project();
+  const taken = '# Written from pools.view.ts once, now kept by hand\nformat: omniview.view/v1\n';
+  write(path.join(plugin, 'views/pools.yaml'), taken);
+  assert.throws(() => run(root), /views\/pools\.yaml is written by hand/);
+  assert.equal(readFileSync(yaml, 'utf8'), taken);
+});
+
+test('nothing is written through a link', () => {
+  const file = project();
+  mkdirSync(path.join(file.plugin, 'views'));
+  const target = path.join(file.plugin, 'elsewhere.yaml');
+  symlinkSync(target, file.yaml);
+  assert.throws(() => run(file.root), /views\/pools\.yaml: expected a regular file/);
+  assert.equal(existsSync(target), false);
+
+  const folder = project();
+  const other = path.join(folder.plugin, 'other');
+  mkdirSync(other);
+  symlinkSync(other, path.join(folder.plugin, 'views'));
+  assert.throws(() => run(folder.root), /views: expected a folder/);
+  assert.equal(existsSync(path.join(other, 'pools.yaml')), false);
+});
+
+test('a text that one reader of YAML takes for a number is quoted', () => {
+  const { root, source, yaml } = project();
+  write(source, view('Spec').replace("True: 'healthy'", "True: 'healthy', '0o17': 'info', '0X1F': 'info', '0B1': 'info', '-.5': 'info'"));
+  run(root);
+  for (const word of ['0o17', '0X1F', '0B1', '-.5']) {
+    assert.ok(readFileSync(yaml, 'utf8').includes(`"${word}": info`), word);
+  }
+});
+
 test('a file whose source is gone is named and kept', () => {
   const { root, source, yaml } = project();
   run(root);
@@ -102,8 +135,11 @@ test('a view that plugin.yaml does not list, and one that is not data, are refus
 
   const computed = project();
   write(computed.source, view('Spec').replace("title: 'Spec'", "title: 'spec'.toUpperCase()"));
-  assert.throws(() => run(computed.root), /ui\/src\/views\/pools\.view\.ts: .*only named SDK builders|ui\/src\/views\/pools\.view\.ts: .*literal/);
+  assert.throws(() => run(computed.root), /ui\/src\/views\/pools\.view\.ts:7: only text, numbers, lists and constants are read here/);
   assert.equal(existsSync(computed.yaml), false);
+
+  write(computed.source, "export const spec = 'Spec';\n");
+  assert.throws(() => run(computed.root), /pools\.view\.ts: write export default defineView/);
 });
 
 test('a dev server writes a view again when it or what it reads changes, and says a mistake at each save', async () => {
@@ -139,6 +175,28 @@ test('a dev server writes a view again when it or what it reads changes, and say
   } finally {
     await server.close();
   }
+});
+
+test('a dev server of a check writes nothing and says what is behind', async () => {
+  const { root, yaml } = project();
+  const errors: string[] = [];
+  const customLogger = createLogger('silent');
+  customLogger.error = message => void errors.push(message);
+  const warnings: string[] = [];
+  customLogger.warn = message => void warnings.push(message);
+  // A view file anywhere else is read by nothing, and that is said.
+  write(path.join(root, 'src/views/deeper/nodes.view.ts'), view('Nodes'));
+  process.env.OMNIVIEW_VIEWS = 'check';
+  try {
+    const server = await createServer({ root, configFile: false, mode: 'development', customLogger, plugins: [omniviewBundleV1()], server: { middlewareMode: true, hmr: false } });
+    await server.close();
+  } finally {
+    delete process.env.OMNIVIEW_VIEWS;
+  }
+
+  assert.equal(existsSync(yaml), false);
+  assert.match(errors.join('\n'), /is not written yet/);
+  assert.match(warnings.join('\n'), /src\/views\/deeper\/nodes\.view\.ts is not read/);
 });
 
 test('a build writes the views of its project, and defineView is nothing that the plugin asks of the app', async () => {

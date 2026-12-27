@@ -2,7 +2,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSy
 import path from 'node:path';
 import ts from 'typescript';
 import type { ViteDevServer } from 'vite';
-import { parse, stringify } from 'yaml';
+import { Document, parse, visit } from 'yaml';
 import { slashed } from '../paths';
 import { equal, inside, type Data, type Watch } from './data';
 import { StaticGraph } from './static';
@@ -26,6 +26,35 @@ function refuse(message: string): never {
   throw new Error(`Omniview views: ${message}`);
 }
 
+/** Whether a run writes nothing and only holds the files to their sources: what a check of the committed files asks. */
+export function checksViews(): boolean {
+  const { CI, OMNIVIEW_VIEWS } = process.env;
+  return OMNIVIEW_VIEWS === 'check' || (CI !== undefined && CI !== '' && CI !== 'false');
+}
+
+/** The source that a written file names: none where its first line is not the whole of the one that is written. */
+function namedSource(text: string): string | undefined {
+  const first = text.split(/\r?\n/u, 1)[0];
+  return first.startsWith(written) && first.endsWith(headerEnd) ? first.slice(written.length, -headerEnd.length) : undefined;
+}
+
+/** What is at a path itself, a link not followed. */
+const at = (file: string) => lstatSync(file, { throwIfNoEntry: false });
+
+function yamlOf(data: Data): string {
+  // The quoting of YAML 1.1, under which `yes` and a date are not text, and a quote around what starts as a number does:
+  // readers differ in what is one. Every text stays a text to every reader.
+  const document = new Document(data, { version: '1.1' });
+  visit(document, {
+    Scalar(_, node) {
+      if (typeof node.value === 'string' && /^[-+]?\.?\d/u.test(node.value)) {
+        node.type = 'QUOTE_DOUBLE';
+      }
+    },
+  });
+  return document.toString({ lineWidth: 0 });
+}
+
 type Output = { readonly file: string; readonly name: string; readonly source: string; readonly text: string; readonly data: Data };
 
 function sources(root: string): string[] {
@@ -33,29 +62,51 @@ function sources(root: string): string[] {
   return existsSync(dir) ? readdirSync(dir).filter(name => name.endsWith(suffix)).sort().map(name => path.join(dir, name)) : [];
 }
 
+/** `views` is written into, so it is a folder of the plugin's own and no link to another. */
+function holdFolder(plugin: string): boolean {
+  const found = at(path.join(plugin, 'views'));
+  if (found && !found.isDirectory()) {
+    refuse('views: expected a folder, not a link or a file');
+  }
+
+  return found !== undefined;
+}
+
 /** A file is an orphan where its first line names a source of this project that is gone: after a rename, say. */
 function holdOrphans(root: string, plugin: string): void {
-  const dir = path.join(plugin, 'views');
-  if (!existsSync(dir)) {
+  if (!holdFolder(plugin)) {
     return;
   }
 
+  const dir = path.join(plugin, 'views');
   for (const name of readdirSync(dir)) {
     const file = path.join(dir, name);
-    if (!/\.ya?ml$/u.test(name) || !lstatSync(file).isFile()) {
+    if (!/\.ya?ml$/u.test(name) || !at(file)?.isFile()) {
       continue;
     }
 
-    const first = readFileSync(file, 'utf8').split(/\r?\n/u, 1)[0];
-    if (!first.startsWith(written) || !first.endsWith(headerEnd)) {
+    const named = namedSource(readFileSync(file, 'utf8'));
+    if (named === undefined) {
       continue;
     }
 
-    const source = path.resolve(plugin, first.slice(written.length, -headerEnd.length));
+    const source = path.resolve(plugin, named);
     if (inside(path.join(root, folder), source) && !existsSync(source)) {
       refuse(`views/${name} was written from ${slashed(path.relative(plugin, source))}, which is gone: delete it, and take it out of views.files in plugin.yaml`);
     }
   }
+}
+
+/** The reader speaks of the extension descriptor: what it says of a value that is not data, in a view's words. */
+const notData = /named SDK builders|literal initializer|own data properties|literal declarations|literal scalars|own literal member|not literal/u;
+
+function said(error: unknown): string {
+  const message = error instanceof Error ? error.message.replace(/^Omniview extensions v2: /u, '') : String(error);
+  if (notData.test(message)) {
+    return 'only text, numbers, lists and constants are read here';
+  }
+
+  return message === 'default: missing named JavaScript export' ? 'write export default defineView({ … })' : message;
 }
 
 function read(graph: StaticGraph, plugin: string, file: string): Output {
@@ -65,34 +116,36 @@ function read(graph: StaticGraph, plugin: string, file: string): Output {
   try {
     view = graph.view(file);
   } catch (error) {
-    const message = error instanceof Error ? error.message.replace(/^Omniview extensions v2: /u, '') : String(error);
-    refuse(`${source}: ${message}`);
+    const stopped = graph.failedAt;
+    const where = stopped ? `${slashed(path.relative(plugin, stopped.file))}:${stopped.line}` : source;
+    refuse(`${where}: ${said(error)}`);
   }
 
   // The members in the order that a view file is read in.
   const { provider, type, representations, sections } = view;
   const data = JSON.parse(JSON.stringify({ format: 'omniview.view/v1', kind: 'detail', provider, type, representations, sections })) as Data;
-  // The quoting of YAML 1.1, under which `yes` and a date are not text: every text stays a text to every reader.
-  const text = `${written}${source}${headerEnd}\n${stringify(data, { version: '1.1', lineWidth: 0 })}`;
+  const text = `${written}${source}${headerEnd}\n${yamlOf(data)}`;
   return { file: path.join(plugin, name), name, source, text, data };
 }
 
 /** Whether the file on disk says what the source says now, whatever a formatter or a checkout did to its text. */
 function current({ file, name, source, text, data }: Output): boolean {
-  if (!existsSync(file)) {
+  const found = at(file);
+  if (!found) {
     return false;
   }
 
-  if (!lstatSync(file).isFile()) {
-    refuse(`${name}: expected a regular file`);
+  if (!found.isFile()) {
+    refuse(`${name}: expected a regular file, not a link or a folder`);
   }
 
   const held = readFileSync(file, 'utf8');
-  if (!held.startsWith(written)) {
+  const named = namedSource(held);
+  if (named === undefined) {
     refuse(`${name} is written by hand and ${source} would replace it: delete one of the two`);
   }
 
-  if (held.split(/\r?\n/u, 1)[0] !== text.slice(0, text.indexOf('\n'))) {
+  if (named !== namedSource(text)) {
     return false;
   }
 
@@ -130,7 +183,8 @@ export function writeViews(projectRoot: string, check: boolean, watch: Watch): v
 
   const behind = outputs.filter(output => !current(output));
   if (check && behind.length) {
-    refuse(behind.map(output => `${output.name} is behind ${output.source}`).join('; ') + ': run pnpm run build');
+    const late = behind.map(({ file, name, source }) => at(file) ? `${name} is behind ${source}` : `${name} is not written yet from ${source}`);
+    refuse(`${late.join('; ')}: run pnpm run build without CI or OMNIVIEW_VIEWS=check set`);
   }
 
   for (const { file, text } of behind) {
@@ -150,7 +204,7 @@ export function watchViews(server: ViteDevServer): void {
   const read = new Set<string>();
   const run = (): void => {
     try {
-      writeViews(root, false, file => {
+      writeViews(root, checksViews(), file => {
         read.add(path.resolve(file));
         server.watcher.add(file);
       });

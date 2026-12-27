@@ -138,6 +138,7 @@ class DataModule {
         continue;
       }
 
+      graph.failedAt ??= { file, line: sf.getLineAndCharacterOfPosition(statement.getStart(sf)).line + 1 };
       fail(`${path.basename(file)}: metadata modules may contain only literal declarations and static imports/exports`);
     }
   }
@@ -261,6 +262,17 @@ class DataModule {
   }
 
   private expression(node: ts.Expression): Data {
+    try {
+      return this.data(node);
+    } catch (error) {
+      // The innermost expression that could not be read is the place of the mistake.
+      const source = node.getSourceFile();
+      this.graph.failedAt ??= { file: this.file, line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1 };
+      throw error;
+    }
+  }
+
+  private data(node: ts.Expression): Data {
     if (ts.isParenthesizedExpression(node) || ts.isSatisfiesExpression(node)) {
       return this.expression(node.expression);
     }
@@ -384,6 +396,8 @@ export class StaticGraph {
   readonly locators = new WeakMap<DataObject, Locator>();
   readonly built = new WeakMap<DataObject, Builder>();
   readonly proofs: LiteralExport[] = [];
+  /** Where the first module that could not be read stopped. */
+  failedAt: { readonly file: string; readonly line: number } | undefined;
   private readonly modules = new Map<string, DataModule>();
   private readonly packages = new Map<string, ContractPackage>();
   private readonly points = new Map<string, DataObject>();
