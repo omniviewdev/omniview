@@ -122,7 +122,7 @@ const notProse = [
   'docs/ui-next/status/1a.2/scale.yaml',
   'docs/ui-next/status/1a.2/raw/results-N25.json',
   'docs/ui-next/status/L2/shot.png',
-  'docs/superpowers/specs/2026-10-17-cel-numeric-evidence.zip', // unzipped by bench/resourcequeryspike/retained-driver.mjs
+  'docs/superpowers/specs/2026-10-17-cel-numeric-evidence.zip',
   'docs/dev-cli-sdk-verify-evidence-20261031.json',
   'docs/evidence/visual-sizing/review.html',
   'docs/notes.txt', // .txt is prose only under docs/ui-next/status/
