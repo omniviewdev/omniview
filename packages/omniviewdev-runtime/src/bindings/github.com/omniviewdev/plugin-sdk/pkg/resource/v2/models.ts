@@ -1354,6 +1354,12 @@ export enum Feature {
     FeatureStatusConditions = "statusConditions",
 
     /**
+     * FeatureLeavingField is announced by a host that reads TypePresentation.LeavingField. A plugin sends the member
+     * only on calls that announce it, so a host from before it is never sent a field its strict admission would refuse.
+     */
+    FeatureLeavingField = "leavingField",
+
+    /**
      * FeatureConditionsWithoutStatus is announced by a host that reads
      * ConditionsHint.WithoutStatus. A plugin sends a hint that says it only on calls that
      * announce it: a host from before the field refuses the whole catalog that carries
