@@ -376,6 +376,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   2978400480: '_plugin_credentialservice.ListCredentialTypes',
   2991415449: 'DataClient.Keys',
   3006426324: '_exec_servicewrapper.ListPlugins',
+  3009735284: '_resource_servicewrapper.ColumnLabels',
   3020587070: '_derived_resourcevisuals.Types',
   3022152625: '_report_binding.Begin',
   3024854267: 'DiagnosticsClient.ReadLog',
