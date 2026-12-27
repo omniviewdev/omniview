@@ -1000,11 +1000,11 @@ func (pm *pluginManager) ReloadPlugin(id string) (plugintypes.PluginInfo, error)
 	return info, err
 }
 
-// endWaitingRecovery ends the crash recovery that waits to reload a plugin, for a reload that takes its place. A reload
+// endWaitingRecovery ends the crash recovery that waits to reload a plugin, for a reload that takes its place, and says whether one waited. A reload
 // that is refused before it changes anything takes no place: the plugin has no record to reload, or an archive
 // replacement is still pending. The recovery then goes on, as the plugin's one owner. The caller holds the plugin's
 // lifecycle lock, which a recovery holds while it makes an attempt.
-func (pm *pluginManager) endWaitingRecovery(id string) (waited bool) {
+func (pm *pluginManager) endWaitingRecovery(id string) bool {
 	if pm.healthChecker != nil && pm.holds(id) && pm.guardArchiveRecovery(id) == nil {
 		return pm.healthChecker.CancelRecovery(id)
 	}
