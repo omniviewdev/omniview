@@ -3,7 +3,7 @@ import { TabPanel, Tabs, ViewFrame, focusEntry, type MenuItem, type PageHeaderPr
 import { Fragment, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
-import { useConnectionReadiness, type ConnectionReadiness } from '../../../packages/omniviewdev-runtime/src/hooks/connection/useConnectionReadiness';
+import { awayOf } from './serverAway';
 import { useMaybeNotices } from '../../shell/notices/context';
 import { useActionHost } from './actions/context';
 import { DetailFocus } from './DetailFocus';
@@ -156,8 +156,7 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
   const [openings] = useState(() => new Set<{ readonly menu: Contributed; readonly point: string }>());
   const outlet = useMemo(() => scope && headerMenuPoint(scope, adapter), [scope, adapter]);
   const linked = useSameObject(object);
-  const { silent } = useConnectionReadiness({ pluginID: linked?.plugin, connectionID: linked?.connection ?? '', enabled: linked !== undefined }) as ConnectionReadiness & { readonly silent?: boolean };
-  const away = silent ? 'The source is unavailable.' : undefined;
+  const away = useMemo(() => (linked === undefined ? undefined : awayOf(linked.plugin, linked.connection)), [linked]);
   const acts = useMemo<MenuActs | undefined>(() => {
     if (!scope || !notices) {
       return undefined;

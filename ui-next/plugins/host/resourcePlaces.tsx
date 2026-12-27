@@ -11,6 +11,7 @@ import { useMaybeNotices } from '../../shell/notices/context';
 import { useActionHost } from './actions/context';
 import type { ConnectionNames } from './connectionName';
 import { DetailFocus } from './DetailFocus';
+import { awayOf } from './serverAway';
 import { UnlinkedPage, useHeaderMenu, useResourceOffers, type Hosted } from './DetailOutlets';
 import { cardMark, DetailFact } from './DetailScalar';
 import { joinRowMenu } from './actions/project/rowMenu';
@@ -552,7 +553,7 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, men
         return contributedMenu(authority, itemsOf(menu), {
           owner: HOST_OWNER, ownerGeneration: HOST_GENERATION, point: 'host/resource-item', context: facts, subject: entry.id, connection,
           scopeKey: named.incarnation, resource: { plugin: entry.id, key: named.key }, visit: place.visit, about: facts.name ?? facts.id,
-        }, { ...acts, linked: { plugin: entry.id, connection, reference: () => reading.reference, tab: () => tabs.getSnapshot().active } });
+        }, { ...acts, away: awayOf(entry.id, connection), linked: { plugin: entry.id, connection, reference: () => reading.reference, tab: () => tabs.getSnapshot().active } });
       };
 
       // Asked for here too: a menu may open before the row was read with the list.
