@@ -5,6 +5,7 @@ import { typeVisualKey, type HostRecord } from '@omniviewdev/runtime/ui/v2';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ShownReading } from '../../../packages/omniviewdev-runtime/src/resource/v2/shown';
 import type { DetailLayoutBinding } from '../../page/columnLayout';
+import { ROWS_REST_MS, type DrawnRows } from '../../page/drawnRows';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
 import { useMaybeNotices } from '../../shell/notices/context';
 import { useActionHost } from './actions/context';
@@ -52,8 +53,6 @@ const SEPARATOR: MenuItem = { id: 'extension:host:separator', kind: 'separator' 
 const BEFORE_LATER: MenuItem = { ...SEPARATOR };
 /** How long a row's menu says that it reads. Nothing else ends that read: neither the call to the host nor the host has a limit of its own for it. */
 const READING_LIMIT_MS = 10_000;
-/** How long the table rests before the rows it draws are asked about, so that the rows a scroll passes are not. */
-const ROWS_REST_MS = 80;
 /** The most rows of one list that are asked about: the host keeps 256 asks of a window, for every list on screen. */
 const READ_ROWS = 100;
 /** What a row's menu has in place of the host's items while the host has not answered of the row. */
@@ -313,6 +312,8 @@ export type RowPlacesProps<TRow> = {
   readonly recordOf: (row: TRow) => HostRecord | undefined;
   readonly menuScope: string | undefined;
   readonly publish: (extension: RowExtension<TRow>) => void;
+  /** Which rows are on screen. */
+  readonly drawn: DrawnRows<TRow>;
 };
 
 /**
@@ -413,9 +414,9 @@ type RowOpening = { readonly menu: Contributed; readonly need: string; readonly 
 
 /**
  * The host's points of a list's rows. The host is asked about the rows the table draws, where something offered at a row's menu could hold for their type, so that a press on any of them finds its items. A menu that opens before the answer has one row that says so,
- * and takes the items in when the answer comes. The rows are the table's own (`data-ov-menu-key` is what its menu is opened by).
+ * and takes the items in when the answer comes. The rows are the ones the table says it draws (`page/drawnRows.ts`).
  */
-export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, menuScope, publish }: RowPlacesProps<TRow>) {
+export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, menuScope, publish, drawn }: RowPlacesProps<TRow>) {
   const authority = useContext(ExtensionAuthorityContext)!;
   const navigation = useContext(ExtensionMenuNavigationContext);
   const notices = useMaybeNotices();
@@ -442,16 +443,16 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, men
         ? { place, connection: place.connection, named, resourceType, need: needOf(entry.id, place.connection, named.key) } : undefined;
     };
 
-    /** What is asked about for the rows of these keys: nothing for a row that nothing offered could hold for. */
-    const needsOf = (keys: Set<string>): Set<string> => {
+    /** What is asked about for the drawn rows: nothing for a row that nothing offered could hold for. */
+    const needsOf = (rows: readonly TRow[]): Set<string> => {
       const needs = new Set<string>();
       const offered = new Map<string | undefined, boolean>();
-      for (const row of latest.current.rows ?? []) {
-        if (keys.size === 0 || needs.size === READ_ROWS) {
+      for (const row of rows) {
+        if (needs.size === READ_ROWS) {
           break;
         }
 
-        const at = keys.delete(getRowKey(row)) ? rowNeed(row) : undefined;
+        const at = rowNeed(row);
         if (!at) {
           continue;
         }
@@ -560,15 +561,16 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, men
     publish(extension);
   }, [publish, extension]);
 
-  // The drawn rows are followed: what is asked of one is held while it is drawn, and read a moment after the table draws other rows, or comes to rest after a scroll.
+  // What is asked of a drawn row is held while it is drawn, and read when the table draws other rows and has come to rest.
   const later = useRef<() => void>(undefined);
   useLayoutEffect(() => {
-    const page = [...document.querySelectorAll('[data-page-slot]')].find((slot) => slot.getAttribute('data-tab-id') === tabId);
     const held = new Map<string, () => void>();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const read = () => {
+      clearTimeout(timer);
       timer = undefined;
-      const needs = extension.needsOf(new Set([...page?.querySelectorAll('tr[data-ov-menu-key]') ?? []].map((row) => row.getAttribute('data-ov-menu-key')!)));
+      // A list whose rows may not be acted on has none to ask about, whatever is still on screen.
+      const needs = extension.needsOf(latest.current.rows === undefined ? [] : drawn.rows());
       for (const need of needs) {
         if (!held.has(need)) {
           held.set(need, authority.want(need));
@@ -587,26 +589,14 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, men
       timer ??= setTimeout(read, ROWS_REST_MS);
     };
 
-    const scrolled = () => {
-      clearTimeout(timer);
-      timer = undefined;
-      soon();
-    };
-
-    const drawn = new MutationObserver(soon);
-    if (page) {
-      drawn.observe(page, { childList: true, subtree: true, attributeFilter: ['data-ov-menu-key'] });
-      page.addEventListener('scroll', scrolled, true);
-    }
-
+    const stopDrawn = drawn.subscribe(read);
     const stop = authority.subscribePoint('host/resource-item', soon);
     later.current = soon;
     soon();
     return () => {
       later.current = undefined;
       clearTimeout(timer);
-      drawn.disconnect();
-      page?.removeEventListener('scroll', scrolled, true);
+      stopDrawn();
       stop();
       for (const release of held.values()) {
         release();
@@ -614,7 +604,7 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, men
 
       extension.sweep(true);
     };
-  }, [authority, extension, tabId, menuScope]);
+  }, [authority, extension, drawn, menuScope]);
 
   // A row's record can come, or name another object, with no row drawn anew.
   useEffect(() => later.current?.(), [rows, recordOf]);

@@ -378,7 +378,8 @@ export type DetailState =
 | { readonly kind: 'ready' }
 | { readonly kind: 'not-found'; readonly title?: string | undefined; readonly message?: string | undefined }
 | { readonly kind: 'denied'; readonly traceId?: string; readonly message?: string | undefined }
-| { readonly kind: 'failed'; readonly traceId?: string; readonly message?: string | undefined; readonly retry?: (() => void) | undefined };
+/** `retry` and `reread` are as those of a list (`ListSourceState`). */
+| { readonly kind: 'failed'; readonly traceId?: string; readonly message?: string | undefined; readonly retry?: (() => void) | undefined; readonly reread?: (() => void) | undefined };
 
 // @public
 export type DetailStatsSection = DetailSectionBase & {
@@ -622,9 +623,11 @@ export type ListSourceState =
 | { readonly kind: 'ready' }
 /**
 * A read failed. With no rows the failure is the page's body; beside rows they stay and the page keeps listing them. `retry` is
-* given only when asking again can help; without it the page draws no Retry (a button that does nothing is a stub).
+* given only when asking again can help; without it the page draws no Retry (a button that does nothing is a stub). It is a
+* person's press. `reread` is what the host calls by itself, once the login is done and the connection is up: it reads, and never starts a
+* connection. Absent: `retry`, else the source's `refresh`. A source whose `retry` may start the connection gives it. An older host ignores it.
 */
-| { readonly kind: 'failed'; readonly traceId?: string; readonly message?: string | undefined; readonly retry?: (() => void) | undefined };
+| { readonly kind: 'failed'; readonly traceId?: string; readonly message?: string | undefined; readonly retry?: (() => void) | undefined; readonly reread?: (() => void) | undefined };
 
 // @public
 export type ListSummaryV1 = {
