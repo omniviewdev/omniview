@@ -272,7 +272,9 @@ function LeftOutKinds({ counting, shown, refreshes }: { readonly counting: Count
     return null;
   }
 
-  const kinds = leftOutOf(shown, state.phase === 'ready' ? data?.counts : undefined, counting.names);
+  // While the view is read again it holds the count that it had.
+  const counts = state.phase === 'ready' || state.phase === 'loading' || state.phase === 'idle' ? data?.counts : undefined;
+  const kinds = leftOutOf(shown, counts, counting.names);
   return (
     <section className={styles.group} aria-label={LEFT_OUT.title}>
       <Line as="div" gap={8}>
@@ -286,6 +288,7 @@ function LeftOutKinds({ counting, shown, refreshes }: { readonly counting: Count
           rows={kinds.map((kind): ListRow => ({ id: kind.type, title: kind.name, meta: <Text tone="muted">{LEFT_OUT.of(kind)}</Text> }))}
         />
       )}
+      {kinds !== undefined && counts?.total?.atLeast === true ? <Text tone="muted">{LEFT_OUT.more}</Text> : null}
     </section>
   );
 }

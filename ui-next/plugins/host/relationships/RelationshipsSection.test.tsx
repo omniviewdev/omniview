@@ -190,7 +190,14 @@ describe('what is drawn', () => {
 
     const rows = within(screen.getByRole('region', { name: 'Not all shown' })).getAllByRole('listitem');
     expect(rows.map((row) => row.textContent)).toEqual(['Gadget512 in all, 2 shown', 'Sprocket40+ in all, none shown']);
-    expect(binding.asked.filter(({ counts }) => counts)).toEqual([expect.objectContaining({ counts: true, maxNodes: 1, up: 1, down: 1 })]);
+    expect(binding.asked.filter(({ counts }) => counts)).toEqual([expect.objectContaining({ counts: true, maxNodes: 1, links: 'off', up: 1, down: 1 })]);
+    expect(screen.getByRole('region', { name: 'Not all shown' })).toHaveTextContent('The count stopped at a limit, so there can be more.');
+
+    // The view is read again, as it is when the window comes back: what was counted stands.
+    act(() => {
+      binding.sayState(stateOf({ phase: 'loading', freshness: 'stale' }));
+    });
+    expect(screen.getByRole('region', { name: 'Not all shown' })).toHaveTextContent('512 in all, 2 shown');
   });
 
   it('says that it is not known how many there are when the host counts nothing, and when the count does not explain the cut', async () => {

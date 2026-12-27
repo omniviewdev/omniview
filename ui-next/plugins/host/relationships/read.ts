@@ -65,7 +65,7 @@ const STATE_FACTS = ['statusRole'];
 
 /**
  * The read that counts what is related to the resource, for an answer that a bound cut and for no other: to count, the host lists the kind of the resource itself, which the relationships alone do not need. It holds the resource
- * and no neighbour.
+ * and no neighbour, and follows no key, for a link by key is in no count.
  */
 export type Counting = { readonly binding: NeighbourhoodBinding; readonly names: KindNames };
 
@@ -375,7 +375,7 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
 
   const isRecorded = connection?.recording?.connected === true && connection.recording.types.some(({ type, state: following }) => type === held.reference.address.type && following === 'recording');
   const states = useMemo<NeighbourhoodBinding | undefined>(() => isRecorded && binding !== undefined && !withheld ? { ...binding, request: { ...binding.request, attributes: STATE_FACTS } } : undefined, [isRecorded, binding, withheld]);
-  const counted = useMemo<NeighbourhoodBinding | undefined>(() => binding !== undefined && !withheld ? { ...binding, request: { ...binding.request, counts: true, maxNodes: 1 } } : undefined, [binding, withheld]);
+  const counted = useMemo<NeighbourhoodBinding | undefined>(() => binding !== undefined && !withheld ? { ...binding, request: { ...binding.request, counts: true, maxNodes: 1, links: 'off' } } : undefined, [binding, withheld]);
   const ready = useMemo(() => {
     if (data === undefined || names === undefined) {
       return undefined;
