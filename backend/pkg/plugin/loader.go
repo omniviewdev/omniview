@@ -710,8 +710,17 @@ func (pm *pluginManager) teardownFailure(record *plugintypes.PluginRecord, err e
 	}
 	// The connection of a process that ends is gone a moment before the host has reaped it. A quit does not wait for that.
 	for deadline := time.Now().Add(endedReapBound); !backend.Exited(); time.Sleep(refusedReapPoll) {
-		if pm.quit.retiring.Load() || time.Now().After(deadline) {
+		if pm.quit.retiring.Load() {
 			return controllerFailure(err)
+		}
+		if time.Now().After(deadline) {
+			// A process can be gone and not reaped for as long as something it started holds its output open. One
+			// that does not answer the host's own health probe either has nothing left to close: refusing would keep a
+			// crashed plugin from being turned off or loaded again.
+			if backend.Healthy() {
+				return controllerFailure(err)
+			}
+			return nil
 		}
 	}
 	return nil
