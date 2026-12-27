@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -32,7 +33,8 @@ type ConnectionIdentity struct {
 	Manual bool
 }
 
-// ListConnectionIdentities answers the connections of every plugin from what the host holds, with no call to a plugin.
+// ListConnectionIdentities answers the connections of every plugin from what the host holds, with no call to a plugin. Where
+// the last list of a plugin failed, it answers those listed before.
 //
 //nolint:nonamedreturns // The deferred completion observes the returned error.
 func (c *controller) ListConnectionIdentities(ctx context.Context) (_result map[string][]ConnectionIdentity, retErr error) {
@@ -83,7 +85,8 @@ func (c *controller) heldIdentities() map[string][]ConnectionIdentity {
 	c.connsMu.RLock()
 	defer c.connsMu.RUnlock()
 	result := make(map[string][]ConnectionIdentity, len(c.connections))
-	for pluginID, connections := range c.connections {
+	for pluginID, listed := range c.connections {
+		connections := c.lastListedLocked(pluginID, listed)
 		stated, overlaid := c.statesFormerIDsLocked(pluginID)
 		var native map[string]bool
 		if stated && overlaid {
@@ -104,6 +107,22 @@ func (c *controller) heldIdentities() map[string][]ConnectionIdentity {
 		result[pluginID] = identities
 	}
 	return result
+}
+
+// lastListedLocked is listed, what the list of a plugin holds, with the connections that a list that failed emptied from it
+// and none has listed since: a failure says nothing about which connections the plugin has. The caller holds connsMu.
+func (c *controller) lastListedLocked(pluginID string, listed []types.Connection) []types.Connection {
+	lost := c.lostConnections[pluginID]
+	if len(lost) == 0 {
+		return listed
+	}
+	out := slices.Clone(listed)
+	for _, id := range slices.Sorted(maps.Keys(lost)) {
+		if held := lost[id]; len(held) > 0 && !slices.ContainsFunc(listed, hasID(id)) {
+			out = append(out, held[len(held)-1])
+		}
+	}
+	return out
 }
 
 // statesFormerIDsLocked says, from the features the plugin answered when it started, whether it states the former ids of its
