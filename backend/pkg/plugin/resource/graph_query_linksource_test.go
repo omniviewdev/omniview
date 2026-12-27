@@ -61,7 +61,7 @@ func TestATypeThatDeclaresNoKeyBearsNoneWhereThePlanLeftItOut(t *testing.T) {
 		held.plan = plan
 		held.mu.Unlock()
 
-		assert.Equal(t, []graphquery.KeyBearing{{Plugin: "p1", Connection: "conn-1", Planned: true, Types: []string{"claims"}}}, graphLinkSource{ingest: rig.ingest}.Bearing())
+		assert.Equal(t, []graphquery.KeyBearing{{Plugin: "p1", Connection: "conn-1", Planned: true, Types: []string{"claims"}, LeftOut: []string{"pools"}}}, graphLinkSource{ingest: rig.ingest}.Bearing())
 	})
 }
 

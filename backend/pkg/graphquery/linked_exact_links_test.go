@@ -130,6 +130,24 @@ func TestACountThatCannotBeProvedExactIsALowerBound(t *testing.T) {
 			},
 			nil, Count{N: 1, AtLeast: true},
 		},
+		"a type asked for that the connection of the root leaves out of its record": {
+			[]linktest.Resource{gadget(), recorded},
+			func(w *hubWorld) {
+				for i := range w.src.bearing {
+					w.src.bearing[i].LeftOut = []string{"parts"}
+				}
+			},
+			[]string{"widgets", "parts"}, Count{N: 1, AtLeast: true},
+		},
+		"a type that was not asked for and that the connection leaves out of its record": {
+			[]linktest.Resource{gadget(), recorded},
+			func(w *hubWorld) {
+				for i := range w.src.bearing {
+					w.src.bearing[i].LeftOut = []string{"parts"}
+				}
+			},
+			nil, Count{N: 1, AtLeast: false},
+		},
 		"a bearing type that nothing observes or follows": {
 			[]linktest.Resource{gadget(), recorded},
 			func(w *hubWorld) {
