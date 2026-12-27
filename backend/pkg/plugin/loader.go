@@ -692,6 +692,31 @@ func controllerFailure(err error) error {
 	return err
 }
 
+// endedReapBound is the longest that a teardown waits for the end of a process whose provider is out of reach. One that has
+// ended is reaped in a few milliseconds.
+const endedReapBound = 500 * time.Millisecond
+
+// teardownFailure is controllerFailure for a plugin that is stopped. A provider that cannot be reached because its process
+// has ended is closed, so that is no failure: a crashed plugin can be reloaded, updated and turned off.
+func (pm *pluginManager) teardownFailure(record *plugintypes.PluginRecord, err error) error {
+	if err == nil {
+		return nil
+	}
+	pm.recordsMu.RLock()
+	backend := record.Backend
+	pm.recordsMu.RUnlock()
+	if backend == nil || telemetryutil.ErrorClass(err) != "UNAVAILABLE" {
+		return controllerFailure(err)
+	}
+	// The connection of a process that ends is gone a moment before the host has reaped it. A quit does not wait for that.
+	for deadline := time.Now().Add(endedReapBound); !backend.Exited(); time.Sleep(refusedReapPoll) {
+		if pm.quit.retiring.Load() || time.Now().After(deadline) {
+			return controllerFailure(err)
+		}
+	}
+	return nil
+}
+
 // startFailure is the error of a capability controller's failed start, as the load reports it.
 func startFailure(capability string, err error) error {
 	return fmt.Errorf("start %s controller: %w", capability, controllerFailure(err))
@@ -1003,8 +1028,14 @@ func (pm *pluginManager) tracedReload(
 			pm.logger.Infow(pm.lifecycleCtx(id), "plugin reloaded", "pluginID", id,
 				"durationMs", time.Since(started).Milliseconds())
 		} else {
-			pm.logger.Errorw(pm.lifecycleCtx(id), "plugin reload failed", "pluginID", id,
-				"errorClass", telemetryutil.ErrorClass(resultErr), "durationMs", time.Since(started).Milliseconds())
+			// The reload's own error is the host's, whatever it failed on.
+			cause := resultErr
+			if wrapped := new(apperror.AppError); errors.As(resultErr, &wrapped) && wrapped.Err != nil {
+				cause = wrapped.Err
+			}
+			telemetryutil.LogError(pm.lifecycleCtx(id), pm.logger, logging.LevelError, "plugin reload failed", resultErr, "pluginID", id,
+				"errorClass", telemetryutil.ErrorClass(resultErr), "causeClass", telemetryutil.ErrorClass(cause),
+				"durationMs", time.Since(started).Milliseconds())
 		}
 	}()
 	return pm.reloadPluginLocked(id)
@@ -1037,6 +1068,7 @@ func (pm *pluginManager) reloadPluginLocked(id string) (plugintypes.PluginInfo, 
 		packageRevision: revision,
 	}
 
+	pm.noteConnections(id, false)
 	// Listed, stopped, until the load replaces it: what writes the state file meanwhile writes it too.
 	if err := pm.unloadLocked(id, true); err != nil {
 		return plugintypes.PluginInfo{}, apperror.Wrap(err, apperror.TypePluginLoadFailed, http.StatusInternalServerError,
@@ -1078,11 +1110,21 @@ func (pm *pluginManager) RetryFailedPlugin(id string) (_ plugintypes.PluginInfo,
 
 // UnloadPlugin unloads a plugin, stopping it if running.
 // If the plugin is already unloaded, this is a no-op.
-func (pm *pluginManager) UnloadPlugin(id string) (resultErr error) {
+func (pm *pluginManager) UnloadPlugin(id string) error {
+	return pm.unloadPlugin(id, false)
+}
+
+// unloadPlugin is UnloadPlugin. reloads says that a load of the plugin follows.
+func (pm *pluginManager) unloadPlugin(id string, reloads bool) (resultErr error) {
 	end := pm.lifecycleOp("plugin.Unload", id)
 	defer func() { end(resultErr) }()
 	if err := pm.guardArchiveRecovery(id); err != nil {
 		return err
+	}
+	if reloads {
+		pm.noteConnections(id, false)
+	} else {
+		pm.noteTurnedOff(id)
 	}
 	return pm.unloadPluginLocked(id)
 }
@@ -1362,7 +1404,7 @@ func (pm *pluginManager) stopPlugin(record *plugintypes.PluginRecord) error {
 		}
 	}
 	if ctrl := pm.connlessControllers[capability.Settings]; ctrl != nil {
-		if err := controllerFailure(ctrl.OnPluginStop(pluginID, record.Metadata)); err != nil {
+		if err := pm.teardownFailure(record, ctrl.OnPluginStop(pluginID, record.Metadata)); err != nil {
 			errs = append(errs, fmt.Errorf("stop settings: %w", err))
 		}
 	}
@@ -1371,7 +1413,7 @@ func (pm *pluginManager) stopPlugin(record *plugintypes.PluginRecord) error {
 			continue
 		}
 		if ctrl := pm.controllerFor(cap); ctrl != nil {
-			if err := controllerFailure(ctrl.OnPluginStop(pluginID, record.Metadata)); err != nil {
+			if err := pm.teardownFailure(record, ctrl.OnPluginStop(pluginID, record.Metadata)); err != nil {
 				errs = append(errs, fmt.Errorf("stop %s: %w", cap, err))
 			}
 		}
@@ -1427,7 +1469,7 @@ func (pm *pluginManager) shutdownPlugin(pluginID string, record *plugintypes.Plu
 	}
 	endShutdown(result)
 	if result != nil {
-		pm.logger.Warnw(ctx, "plugin shutdown failed", "pluginID", pluginID,
+		telemetryutil.LogError(ctx, pm.logger, logging.LevelWarn, "plugin shutdown failed", result, "pluginID", pluginID,
 			"errorClass", telemetryutil.ErrorClass(result), "durationMs", time.Since(shutdownStarted).Milliseconds())
 	} else {
 		pm.logger.Infow(ctx, "plugin stopped", "pluginID", pluginID,
@@ -1449,7 +1491,7 @@ func (pm *pluginManager) shutdownPluginRuntime(ctx context.Context, pluginID str
 		if ctrl == nil {
 			continue
 		}
-		if err := controllerFailure(ctrl.OnPluginShutdown(pluginID, record.Metadata)); err != nil {
+		if err := pm.teardownFailure(record, ctrl.OnPluginShutdown(pluginID, record.Metadata)); err != nil {
 			errs = append(errs, fmt.Errorf("shutdown %s: %w", cap, err))
 		}
 	}
@@ -1457,12 +1499,12 @@ func (pm *pluginManager) shutdownPluginRuntime(ctx context.Context, pluginID str
 		if cap == capability.Settings || ctrl == nil {
 			continue
 		}
-		if err := controllerFailure(ctrl.OnPluginShutdown(pluginID, record.Metadata)); err != nil {
+		if err := pm.teardownFailure(record, ctrl.OnPluginShutdown(pluginID, record.Metadata)); err != nil {
 			errs = append(errs, fmt.Errorf("shutdown %s: %w", cap, err))
 		}
 	}
 	if ctrl := pm.connlessControllers[capability.Settings]; ctrl != nil {
-		if err := controllerFailure(ctrl.OnPluginShutdown(pluginID, record.Metadata)); err != nil {
+		if err := pm.teardownFailure(record, ctrl.OnPluginShutdown(pluginID, record.Metadata)); err != nil {
 			errs = append(errs, fmt.Errorf("shutdown settings: %w", err))
 		}
 	}

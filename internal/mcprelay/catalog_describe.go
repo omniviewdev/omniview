@@ -487,7 +487,7 @@ func (r *Relay) describeLive(
 		refuse(codeNotFound, noteNoEntry)
 		return
 	}
-	catalog, err := r.readLiveCatalog(bound, live.key, start)
+	catalog, err := r.readLiveCatalog(bound, live.key, start, live.tools)
 	for i := range catalog {
 		if binding := catalog[i].Resource; binding != nil {
 			_, lifetime := binding.Observation.Generation()
@@ -506,9 +506,9 @@ func (r *Relay) describeLive(
 
 // readLiveCatalog is the live catalog of one connection, of one type where key names one. The actions of the type are
 // listed, so that no run can be made of them and no evidence is recorded.
-func (r *Relay) readLiveCatalog(ctx context.Context, key liveKey, start bool) ([]ToolInfo, error) {
+func (r *Relay) readLiveCatalog(ctx context.Context, key liveKey, start bool, tools []ToolInfo) ([]ToolInfo, error) {
 	if start {
-		if _, err := r.connections.StartConnection(ctx, key.plugin, key.connection); err != nil && resourcev2.ErrorCode(err) != codeUnsupported {
+		if _, err := r.startFor(ctx, key.plugin, key.connection, tools...); err != nil && resourcev2.ErrorCode(err) != codeUnsupported {
 			return nil, err
 		}
 	}

@@ -744,7 +744,7 @@ func BenchmarkCatalogDescribe(b *testing.B) {
 	ctx := invocation.HostContext(b.Context())
 	b.ReportAllocs()
 	for b.Loop() {
-		catalog, readErr := relay.readLiveCatalog(ctx, key, false)
+		catalog, readErr := relay.readLiveCatalog(ctx, key, false, nil)
 		if readErr != nil {
 			b.Fatal(readErr)
 		}

@@ -9,6 +9,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/internal/testexec"
 )
 
 // The address reaches the platform's program as one element of an argument array: a program of the test's own stands where xdg-open does and writes what
@@ -17,7 +19,7 @@ func TestTheAddressIsOneArgumentOfTheProgramAndNoShellReadsIt(t *testing.T) {
 	dir := t.TempDir()
 	out := filepath.Join(dir, "args")
 	script := "#!/bin/sh\nprintf '%s\\n' \"$#\" \"$@\" > \"${0%/*}/args.tmp\" && mv \"${0%/*}/args.tmp\" \"${0%/*}/args\"\n"
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "xdg-open"), []byte(script), 0o755))
+	require.NoError(t, testexec.WriteFile(filepath.Join(dir, "xdg-open"), []byte(script), 0o755))
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	target := "https://example.com/p?a=1&b=2&c='x'(y)*~!&touch&pwned"

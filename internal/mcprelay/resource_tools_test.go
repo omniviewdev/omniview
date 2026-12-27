@@ -732,7 +732,7 @@ func TestGroupedDiscoveryKeepsOtherOperationsWithoutActionDiscovery(t *testing.T
 	ctrl, source := generatedController(t)
 	source.actions = true
 	source.actionDiscoveryError = resourcev2.NewError("UNSUPPORTED", "No action discovery on this route.")
-	relay := &Relay{connections: ctrl}
+	relay := &Relay{connections: ctrl, authority: openAuthority()}
 	const plugin, cluster = "fixture", "route-a"
 	tool := actionBaselineDiscoverTool(t, resourceGroupTools(plugin, plugin))
 	ctx := invocation.HostContext(t.Context())

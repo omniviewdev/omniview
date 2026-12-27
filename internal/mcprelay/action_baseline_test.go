@@ -327,7 +327,7 @@ func BenchmarkActionBaselineGroupedDiscovery(b *testing.B) {
 		// and encodes its response. The provider has no connection lifecycle,
 		// and no network, MCP transport, or relay policy runs here.
 		source := newActionBaselineSource(b)
-		relay := &Relay{connections: actionBaselineController(b, source)}
+		relay := &Relay{connections: actionBaselineController(b, source), authority: openAuthority()}
 		tool := actionBaselineDiscoverTool(b, actionBaselineGroupList(relay, configured))
 		connection := &sdktypes.Connection{ID: actionBaselineConnection}
 		args := []byte(`{"operation":"catalog","arguments":{}}`)
@@ -393,7 +393,7 @@ func TestActionBaselineGroupedDiscovery(t *testing.T) {
 	stream.ID, stream.Streaming = "restart-stream", true
 	source.actions[firstType] = append(source.actions[firstType], stream)
 	ctrl := actionBaselineController(t, source)
-	relay := &Relay{connections: ctrl}
+	relay := &Relay{connections: ctrl, authority: openAuthority()}
 	groups := actionBaselineGroupList(relay, map[string][]string{route.PluginID: {route.Route.Connection}})
 	var names []string
 	for _, tool := range groups {
@@ -481,4 +481,13 @@ func TestActionBaselineGroupedDiscovery(t *testing.T) {
 	require.NoError(t, resolved.Validate(args))
 	delete(params, "reason")
 	require.Error(t, resolved.Validate(args))
+}
+
+// openAuthority is the authority of a relay that is on, with every tool.
+func openAuthority() *Authority {
+	cfg := DefaultConfig("baseline")
+	cfg.Enabled, cfg.Global.Preset = true, hostactions.PresetAll
+	authority := NewAuthority()
+	authority.UpdatePolicy(cfg)
+	return authority
 }

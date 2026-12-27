@@ -442,7 +442,7 @@ func (r *Relay) dispatchResourceGroup(ctx context.Context, t ToolInfo, connectio
 	attempt, _ := ctx.Value(agentAttemptKey{}).(*agentAttempt)
 	up := attempt != nil && attempt.up
 	if !up {
-		if _, err = r.connections.StartConnection(ctx, t.PluginID, connection.ID); err != nil && resourcev2.ErrorCode(err) != codeUnsupported {
+		if _, err = r.startFor(ctx, t.PluginID, connection.ID, t); err != nil && resourcev2.ErrorCode(err) != codeUnsupported {
 			return nil, err
 		}
 	}
@@ -488,6 +488,6 @@ func (r *Relay) dispatchResourceGroup(ctx context.Context, t ToolInfo, connectio
 	reached := r.reaches(t.PluginID, connection.ID)
 	return r.dispatchResolvedResource(ctx, tool, args, func() (ToolInfo, error) {
 		// Not in the context of the write, which is held to the catalog that the question was made of.
-		return r.offeredAgain(ctx, tool, route, selection, reached)
+		return r.offeredAgain(ctx, t, tool, route, selection, reached)
 	})
 }

@@ -245,4 +245,20 @@
     place-content: center;
     min-inline-size: 0;
   }
+
+  /* A publisher's own lines, kept as they were written. */
+  .testNotes {
+    padding-block-end: var(--ov-spacing-16);
+  }
+
+  .testNotes p {
+    margin: var(--ov-spacing-4) 0 0;
+    max-inline-size: 72ch;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-13);
+    line-height: var(--ov-lh-20);
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+  }
 }

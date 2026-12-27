@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/internal/testexec"
 )
 
 // A dev server for `acme` must not start while `Acme` is installed: on a file system that ignores case they are one directory, and the watcher would overwrite the installed manifest and remove its binary. Every start
@@ -16,7 +18,7 @@ func TestDevServerIsNeverStartedForAnIDThatOnlyDiffersInCaseFromAnInstalledPlugi
 	ran := filepath.Join(t.TempDir(), "ran")
 	tools := t.TempDir()
 	for _, tool := range []string{"pnpm", "node", "go", "vite"} {
-		require.NoError(t, os.WriteFile(filepath.Join(tools, tool), []byte("#!/bin/sh\ntouch "+ran+"\nexit 1\n"), 0700))
+		require.NoError(t, testexec.WriteFile(filepath.Join(tools, tool), []byte("#!/bin/sh\ntouch "+ran+"\nexit 1\n"), 0700))
 	}
 	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
 	mgr := newTestManager(t)
@@ -58,7 +60,7 @@ func TestDevServerIsNeverStartedForAPluginIDTheRuleRefuses(t *testing.T) {
 			ran := filepath.Join(t.TempDir(), "ran")
 			tools := t.TempDir()
 			for _, tool := range []string{"pnpm", "node", "go", "vite"} {
-				require.NoError(t, os.WriteFile(filepath.Join(tools, tool), []byte("#!/bin/sh\ntouch "+ran+"\nexit 1\n"), 0700))
+				require.NoError(t, testexec.WriteFile(filepath.Join(tools, tool), []byte("#!/bin/sh\ntouch "+ran+"\nexit 1\n"), 0700))
 			}
 			t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
 			mgr := newTestManager(t)
