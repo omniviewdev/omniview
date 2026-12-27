@@ -54,6 +54,8 @@ type host struct {
 	reading []desktop.Read
 	// down are the connections that are not connected.
 	down map[string]bool
+	// filling says that the list lags behind what was read.
+	filling bool
 }
 
 func (h host) Connected(_, c string) bool        { return !h.down[c] }
@@ -66,7 +68,7 @@ func (host) Owners(string) []string { return []string{plugin} }
 func (host) HeldType(_, _, typ string) (resourcev2.ResourceType, bool) {
 	return resourcev2.ResourceType{Type: typ}, true
 }
-func (h host) reads() ([]desktop.Read, bool) { return h.reading, false }
+func (h host) reads() ([]desktop.Read, bool) { return h.reading, h.filling }
 
 type windows struct{ scope *invocation.Scope }
 
@@ -82,7 +84,7 @@ type world struct {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	w := &world{registry: problems.New(nil), host: host{down: nil, reading: []desktop.Read{
+	w := &world{registry: problems.New(nil), host: host{down: nil, filling: false, reading: []desktop.Read{
 		{Plugin: plugin, Connection: open, Answered: true, Off: false}, {Plugin: plugin, Connection: shut, Answered: true, Off: false},
 	}}}
 	t.Cleanup(w.registry.Close)

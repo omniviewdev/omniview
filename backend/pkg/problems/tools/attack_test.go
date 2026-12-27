@@ -249,3 +249,12 @@ func TestWhyIsNotSaidOfAProblemWhoseWordsAreHidden(t *testing.T) {
 	require.Len(t, rows(t, under), 1)
 	assert.NotContains(t, body, "it runs on it")
 }
+
+func TestAListThatIsStillFillingSaysSoAlsoWhereEveryConnectionHasAnswered(t *testing.T) {
+	w := newWorld(t)
+	w.host.filling = true
+
+	found, _ := w.call(t, gate{}, searchTool, `{}`)
+	assert.Len(t, found["read"], 2)
+	assert.Equal(t, []any{"The list is still filling."}, found["notRead"])
+}

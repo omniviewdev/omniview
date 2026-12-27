@@ -597,8 +597,9 @@ func (v *view) looked() ([]string, []string, bool) {
 // notRead says what was looked at, and what was not of what the agent may be told.
 func (v *view) notRead(leftOut int) ([]string, []string) {
 	read, missed, checking := v.looked()
-	if checking && len(read)+len(missed) == 0 {
-		missed = append(missed, "Connections are still being read.")
+	// Also of a connection that has answered: the list can lag behind what was read of it.
+	if checking {
+		missed = append(missed, "The list is still filling.")
 	}
 	// No numbers: they would count what the agent may not be told of.
 	for reason := range v.snapshot.Unread(v.access.Source) {
