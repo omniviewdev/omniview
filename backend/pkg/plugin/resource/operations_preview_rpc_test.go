@@ -105,6 +105,13 @@ func newPreviewRPCFixture(ctx context.Context, tb testing.TB, trait, declared bo
 	return previewRPCFixture{ctrl, wire, p, request}
 }
 
+// withoutObjectRead is the counts without what the read of the object asks. It runs beside a dry run, and of one that
+// fails it may or may not have left when the answer is in.
+func withoutObjectRead(counts actionBaselineCounts) actionBaselineCounts {
+	counts[actionBaselineCatalog], counts[actionBaselineOtherUnary] = 0, 0
+	return counts
+}
+
 func TestPreviewRPCDispatch(t *testing.T) {
 	for _, tc := range []struct {
 		name                     string
@@ -129,7 +136,11 @@ func TestPreviewRPCDispatch(t *testing.T) {
 				// never told.
 				want[actionBaselineCatalog], want[actionBaselineOtherUnary] = 2, 2
 			}
-			require.Equal(t, want, f.wire.since(mark))
+			sent := f.wire.since(mark)
+			if tc.code != "" {
+				sent = withoutObjectRead(sent)
+			}
+			require.Equal(t, want, sent)
 			require.Zero(t, f.provider.writes.Load())
 			if tc.code == "" {
 				require.NoError(t, err)
@@ -173,7 +184,7 @@ func TestPreviewValueReplyMeansOutcomeUnknown(t *testing.T) {
 	var unknown interface{ ActionOutcomeUnknown() bool }
 	require.ErrorAs(t, err, &unknown)
 	require.True(t, unknown.ActionOutcomeUnknown())
-	require.Equal(t, actionBaselineCounts{actionBaselineUnary: 1}, f.wire.since(mark))
+	require.Equal(t, actionBaselineCounts{actionBaselineUnary: 1}, withoutObjectRead(f.wire.since(mark)))
 	records := sink.Records()
 	require.Len(t, records, 1)
 	require.Equal(t, logging.LevelWarn, records[0].Level)

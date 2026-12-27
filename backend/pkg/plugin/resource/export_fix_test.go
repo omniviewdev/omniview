@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -27,7 +28,8 @@ type repairingProvider struct {
 	writes   atomic.Int64
 	fails    []error
 	// revision is that of the object, which a dry run is made of and a read of it says.
-	revision string
+	revision     string
+	beforeAnswer func()
 }
 
 func (p *repairingProvider) Features(ctx context.Context) (resourcev2.FeatureSet, error) {
@@ -38,6 +40,9 @@ func (p *repairingProvider) Features(ctx context.Context) (resourcev2.FeatureSet
 }
 
 func (p *repairingProvider) PreviewActionPrepared(context.Context, resourcev2.ActionRequest, resourcev2.ResourceType) (sdkaction.Preview, error) {
+	if p.beforeAnswer != nil {
+		p.beforeAnswer()
+	}
 	return sdkaction.Preview{Changes: p.changes, Blockers: p.blockers, Revision: p.revision}, nil
 }
 
@@ -86,7 +91,10 @@ type RepairRig struct {
 	provider *repairingProvider
 	open     scriptedSourceOpen
 	// object is what a read of the object answers.
-	object map[string]resourcev2.Value
+	object        map[string]resourcev2.Value
+	readRevisions []string
+	readRefused   error
+	readBegan     chan struct{}
 }
 
 // NewRepairRig builds the rig whose action answers its dry run with the changes.
@@ -100,12 +108,7 @@ func NewRepairRig(t *testing.T, changes ...sdkaction.Change) *RepairRig {
 		ParamsSchema: &sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{"mode": {Type: sdkaction.SchemaString}}},
 	})
 	r.object = checkBody("broken")
-	rig.provider.GetFunc = func(_ context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
-		record := canonicalTestRecord(request.Reference.Address.Provider, request.Reference.Address.Authority, request.Reference.Address.Type, request.Reference.Address.ID)
-		record.Reference, record.SourceRevision = request.Reference, new(r.provider.revision)
-		record.Body = resourcev2.Value{Kind: "map", Map: r.object}
-		return record, nil
-	}
+	rig.provider.GetFunc = r.get
 	registerMockPlugin(rig.ctrl, "p1", r.provider)
 	rig.ctrl.SetChangeListConsent(true)
 	state := appstate.NewTestService(t)
@@ -125,6 +128,24 @@ func NewRepairRig(t *testing.T, changes ...sdkaction.Change) *RepairRig {
 	windows, openWindow := newActionTestWindows(t.Context(), t, rig.ctrl.RetireSourceOwner)
 	r.Windows, r.Window = windows, openWindow(1)
 	return r
+}
+
+func (r *RepairRig) get(_ context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
+	select {
+	case r.readBegan <- struct{}{}:
+	default:
+	}
+	if r.readRefused != nil {
+		return resourcev2.Record{}, r.readRefused
+	}
+	revision := r.provider.revision
+	if len(r.readRevisions) != 0 {
+		revision, r.readRevisions = r.readRevisions[0], r.readRevisions[1:]
+	}
+	record := canonicalTestRecord(request.Reference.Address.Provider, request.Reference.Address.Authority, request.Reference.Address.Type, request.Reference.Address.ID)
+	record.Reference, record.SourceRevision = request.Reference, &revision
+	record.Body = resourcev2.Value{Kind: "map", Map: r.object}
+	return record, nil
 }
 
 // Find connects and lists a broken object, and names the finding as a request of the window service does.
@@ -152,14 +173,27 @@ func (r *RepairRig) Fail(errs ...error) { r.provider.fails = errs }
 // Moves gives the object a new revision.
 func (r *RepairRig) Moves(revision string) { r.provider.revision = revision }
 
-// ReadsAs has a read of the object say another revision than the one that a dry run is made of.
-func (r *RepairRig) ReadsAs(revision string) {
-	r.rig.provider.GetFunc = func(_ context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
-		record := canonicalTestRecord(request.Reference.Address.Provider, request.Reference.Address.Authority, request.Reference.Address.Type, request.Reference.Address.ID)
-		record.Reference, record.SourceRevision = request.Reference, &revision
-		record.Body = resourcev2.Value{Kind: "map", Map: r.object}
-		return record, nil
+// ReadsAs has the next reads of the object say these revisions, in turn, in place of the one that a dry run is made of.
+func (r *RepairRig) ReadsAs(revisions ...string) { r.readRevisions = revisions }
+
+// ReadFails has a read of the object refused, as where the person may dry run it and not read it.
+func (r *RepairRig) ReadFails() {
+	r.readRefused = resourcev2.NewError("FORBIDDEN", "The object may not be read.")
+}
+
+// DryRunAwaitsRead has a dry run answer only once a read of the object has begun, or after a second. The answer is
+// whether one had.
+func (r *RepairRig) DryRunAwaitsRead() func() bool {
+	began, seen := make(chan struct{}, 1), false
+	r.readBegan = began
+	r.provider.beforeAnswer = func() {
+		select {
+		case <-began:
+			seen = true
+		case <-time.After(time.Second):
+		}
 	}
+	return func() bool { return seen }
 }
 
 // Holds is what a read of the object answers from now on.
