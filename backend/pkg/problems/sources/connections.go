@@ -324,8 +324,12 @@ func (c *Connections) readPlugin(ctx context.Context, plugin string, held *readP
 func (c *Connections) watched(plugin string, states []resource.ConnectionState, asked time.Time) {
 	for i := range states {
 		missing := problems.NotConnected
-		if states[i].Readiness == types.ConnectionStatusConnected {
+		switch {
+		case states[i].Readiness == types.ConnectionStatusConnected:
 			missing = problems.Watched
+		case states[i].Held:
+			// A person disconnected it (the controller's hold): that is no loss.
+			missing = problems.LeftOff
 		}
 		c.config.Registry.Watching(plugin, states[i].Connection.ID, missing, asked)
 	}

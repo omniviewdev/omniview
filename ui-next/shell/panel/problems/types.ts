@@ -135,3 +135,14 @@ export type Problems = {
   /** Reads the list again. */
   readonly retry: () => void;
 };
+
+/** How much of what there is to look at is looked at now: what an empty list may claim. */
+export type Coverage = {
+  /** The connections that count, and how many of them are read now. */
+  readonly total: number;
+  readonly read: number;
+  /** The ones that are not, each with what a person can do about it; with no `run` there is nothing to do now. */
+  readonly unread: ReadonlyArray<{ readonly id: string; readonly label: string; readonly state: string; readonly run?: (() => void) | undefined }>;
+  /** The list of connections is not known. */
+  readonly failed: boolean;
+};

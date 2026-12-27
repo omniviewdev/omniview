@@ -186,20 +186,8 @@ func (r *Registry) HasResolved(since time.Time, serves func(*Record) bool) bool 
 	return slices.ContainsFunc(entries, func(entry *Resolved) bool { return serves(entry.Record) })
 }
 
-// HasGaps says that [Registry.Gaps] of since has a connection that was read and then was not.
-func (r *Registry) HasGaps(since time.Time) bool {
-	r.settleDue()
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for of, w := range r.watches {
-		for _, g := range w.gaps {
-			if of.ID != "" && g.Why != NotStarted && (g.To.IsZero() || !g.To.Before(since)) {
-				return true
-			}
-		}
-	}
-	return false
-}
+// HasGaps says that [Registry.Lines] of since has something.
+func (r *Registry) HasGaps(since time.Time) bool { return len(r.Lines(since)) != 0 }
 
 // forgetResolved drops what had resolved, and the gaps, a connection that was removed, or with no connection of a plugin. mu is held.
 func (r *Registry) forgetResolved(of removal) {

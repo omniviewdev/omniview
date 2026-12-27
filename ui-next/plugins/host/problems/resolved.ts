@@ -91,7 +91,7 @@ function gapLine(host: HostProblems, { plugin, connection, gaps }: ResolvedAnswe
   let summary = `Not seen ${spans[spans.length - 1] ?? ''}`;
   // One that lasts is what a person needs: since when nothing was read. Of several that are over, how often and how long.
   if (last !== undefined && (last.to === undefined || last.to === '')) {
-    summary = `Not read since ${clock(new Date(last.from), now)}`;
+    summary = `Not seen since ${clock(new Date(last.from), now)}`;
   } else if (all.length > 1) {
     const total = all.reduce((sum, gap) => sum + (Date.parse(gap.to ?? '') - Date.parse(gap.from)), 0);
     summary = `Not seen ${String(all.length)} times \u00b7 ${length(total)}`;
@@ -124,13 +124,9 @@ export function createResolved(host: HostProblems): Resolved {
 
   /** The rows of the table: the head, and where it is open the resolved ones and one line for each connection that was not read, with its times under it. */
   function listedOf({ rows, total, gaps, since }: Omit<ResolvedSnapshot, 'listed'>): readonly Condition[] {
-    // What was not read stands beside what resolved, and is no heading of its own.
-    if (total === 0) {
-      return NOTHING.listed;
-    }
-
-    const head = lineRow(HEAD, RESOLVED_LABEL, `${COUNT.format(total)} \u00b7 since ${since}`, open.has(HEAD));
-    if (!open.has(HEAD)) {
+    // With nothing resolved the gaps are said alone, under no heading.
+    const head = total === 0 ? undefined : lineRow(HEAD, RESOLVED_LABEL, `${COUNT.format(total)} \u00b7 since ${since}`, open.has(HEAD));
+    if (head !== undefined && !open.has(HEAD)) {
       return [head];
     }
 
@@ -143,7 +139,12 @@ export function createResolved(host: HostProblems): Resolved {
     const last = total > rows.length ? [lineRow(`${HEAD}:newest`, `Newest ${COUNT.format(rows.length)} of ${COUNT.format(total)}`, '')] : [];
     const rest = `${HEAD}:more`;
     const more = gaps.length > GAPS ? [lineRow(rest, `and ${COUNT.format(gaps.length - GAPS)} more`, '', open.has(rest)), ...(open.has(rest) ? said(gaps.slice(GAPS)) : [])] : [];
-    return [head, ...rows, ...last, ...said(gaps.slice(0, GAPS)), ...more];
+    const lines = [...said(gaps.slice(0, GAPS)), ...more];
+    if (head === undefined) {
+      return lines.length === 0 ? NOTHING.listed : lines;
+    }
+
+    return [head, ...rows, ...last, ...lines];
   }
 
   function relist(after: Omit<ResolvedSnapshot, 'listed'>): void {

@@ -176,3 +176,66 @@ func TestOneConnectionThatComesBackResolvesNoOtherThatIsStillOnItsWay(t *testing
 		assert.Equal(t, "c2", entries[0].Record.Subject.Connection)
 	})
 }
+
+// What a person left off is no line. What was lost against their will is one, until a row says it itself.
+func TestOnlyALostConnectionHasALine(t *testing.T) {
+	held := func(state string) resource.ConnectionState {
+		one := connection("c1", state)
+		one.Held = true
+		return one
+	}
+	for name, test := range map[string]struct {
+		then  []resource.ConnectionState
+		lines int
+	}{
+		"dropped":                       {[]resource.ConnectionState{connection("c1", "DISCONNECTED")}, 1},
+		"disconnected by a person":      {[]resource.ConnectionState{held("DISCONNECTED")}, 0},
+		"dropped then disconnected":     {[]resource.ConnectionState{connection("c1", "DISCONNECTED"), held("DISCONNECTED")}, 0},
+		"dropped with a row of its own": {[]resource.ConnectionState{connection("c1", "FAILED")}, 0},
+		"left, back and dropped":        {[]resource.ConnectionState{held("DISCONNECTED"), connection("c1", "CONNECTED"), connection("c1", "DISCONNECTED")}, 1},
+		"never started":                 {nil, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := list(t)
+				first := connection("c1", "CONNECTED")
+				if test.then == nil {
+					first = connection("c1", "DISCONNECTED")
+				}
+				host := hostOf(map[string][]resource.ConnectionState{"p": {first}})
+				source := connections(t, r, host, nil)
+				for _, next := range test.then {
+					time.Sleep(time.Second)
+					host.set(func() { host.value["p"] = []resource.ConnectionState{next} })
+					source.Changed()
+					settle()
+				}
+				if name == "stopped by a person" {
+					r.Left("p", "c1")
+				}
+				assert.Len(t, r.Lines(time.Time{}), test.lines)
+				assert.Equal(t, test.lines > 0, r.HasGaps(time.Time{}))
+			})
+		})
+	}
+}
+
+func TestALossAfterADisconnectIsOneAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := list(t)
+		host := hostOf(map[string][]resource.ConnectionState{"p": {connection("c1", "CONNECTED")}})
+		source := connections(t, r, host, nil)
+		say := func(state string) {
+			time.Sleep(time.Second)
+			host.set(func() { host.value["p"] = []resource.ConnectionState{connection("c1", state)} })
+			source.Changed()
+			settle()
+		}
+		say("DISCONNECTED")
+		r.Left("p", "c1")
+		require.Empty(t, r.Lines(time.Time{}))
+		say("CONNECTED")
+		say("DISCONNECTED")
+		assert.Len(t, r.Lines(time.Time{}), 1)
+	})
+}

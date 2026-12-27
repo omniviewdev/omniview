@@ -1,0 +1,67 @@
+import { MenuHost } from '@omniviewdev/kit';
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ConnectionState, ConnectionsState, HostConnection, HostConnections } from '../connections';
+import ProblemsTool from './ProblemsTool';
+import { createHostProblems } from './store';
+import { fakeProblemsService } from './testing';
+
+// What the empty list claims: only what was looked at.
+
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 600 });
+
+afterEach(cleanup);
+
+function draw(states: ReadonlyArray<readonly [string, ConnectionState]>, over: Partial<ConnectionsState> = {}) {
+  const service = fakeProblemsService();
+  const host = createHostProblems(service.api, (plugin) => plugin, () => undefined);
+  host.attach();
+  const state: ConnectionsState = { loaded: true, failed: false, connections: states.map(([name, at]): HostConnection => ({ plugin: 'alpha', key: name, name, state: at, reason: undefined })), ...over };
+  const connect = vi.fn(async () => ({ status: 'connected' as const }));
+  const startOver = vi.fn(async () => ({ status: 'connected' as const }));
+  const connections = { store: { subscribe: () => () => undefined, getSnapshot: () => state, connect, startOver } } as unknown as HostConnections;
+  render(
+    <MenuHost>
+      <ProblemsTool problems={host} open={vi.fn()} connections={connections} />
+    </MenuHost>,
+  );
+  return { connect, startOver };
+}
+
+describe('the empty list of problems', () => {
+  it.each([
+    ['with no connection at all', []],
+    ['with every connection read', [['a', 'connected'], ['b', 'connected']]],
+  ] as const)('says that none was found %s', async (_name, states) => {
+    draw(states);
+    expect(await screen.findByText('No problems found')).toBeDefined();
+    expect(screen.queryByText(/connections read/)).toBeNull();
+  });
+
+  it('claims nothing while no connection is read', async () => {
+    draw([['a', 'disconnected'], ['b', 'unauthorized']]);
+    expect(await screen.findByText('Nothing is read')).toBeDefined();
+    expect(screen.queryByText('No problems found')).toBeNull();
+  });
+
+  it('claims nothing where the connections could not be read', async () => {
+    draw([], { failed: true });
+    expect(await screen.findByText('Nothing is read')).toBeDefined();
+  });
+
+  it('says how many are read, and offers each of the others what the host can do', async () => {
+    const user = userEvent.setup();
+    const { connect, startOver } = draw([['a', 'connected'], ['b', 'connected'], ['cold', 'disconnected'], ['locked', 'unauthorized'], ['coming', 'connecting']]);
+    expect(await screen.findByText('No problems found')).toBeDefined();
+    await user.click(screen.getByRole('button', { name: '2 of 5 connections read' }));
+    expect(connect).not.toHaveBeenCalled();
+    expect(await screen.findAllByRole('menuitem', { hidden: true })).toHaveLength(3);
+    expect(screen.getByRole('menuitem', { name: /coming/, hidden: true }).getAttribute('aria-disabled')).toBe('true');
+    await user.click(screen.getByRole('menuitem', { name: /Sign in to locked/, hidden: true }));
+    expect(startOver).toHaveBeenCalledWith('alpha', 'locked');
+    await user.click(screen.getByRole('button', { name: '2 of 5 connections read' }));
+    await user.click(screen.getByRole('menuitem', { name: /Connect cold/, hidden: true }));
+    expect(connect).toHaveBeenCalledWith('alpha', 'cold');
+  });
+});
