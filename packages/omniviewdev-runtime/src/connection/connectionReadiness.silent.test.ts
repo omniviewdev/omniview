@@ -53,7 +53,8 @@ async function connectedPage() {
 }
 
 beforeEach(() => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
+  // `performance` too: how long a check took is read from it.
+  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
   vi.setSystemTime(new Date(2026, 11, 7, 15, 0));
   transport.check.mockReset().mockResolvedValue(answer('CONNECTED'));
 });
@@ -277,4 +278,153 @@ it('starts the connection at a press of Retry, where asking again only checks it
   await act(() => result.current.retryByPress!());
   expect(transport.start).toHaveBeenCalledTimes(1);
   expect(result.current.phase).toBe('connected');
+});
+
+describe('a connection that is asked again while its server does not answer', () => {
+  const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const host = (status: string, more: Record<string, unknown> = {}) => emit({ pluginID: 'kubernetes', connectionID: 'cluster', status, ...more });
+  const silenced = async () => {
+    const page = await connectedPage();
+    transport.check.mockReset().mockResolvedValue(answer('UNAVAILABLE'));
+    emit(lost(new Date()));
+    return page;
+  };
+  const shown = (state: 'visible' | 'hidden') => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+  };
+  // No random part, so that each wait ends when its number says.
+  beforeEach(() => { vi.spyOn(Math, 'random').mockReturnValue(0); });
+  afterEach(() => { vi.mocked(Math.random).mockRestore(); shown('visible'); });
+
+  // Each window asks for itself: two windows that show a connection are twice the checks, and the host counts both.
+  it('is asked every 5 s for the first 2 minutes of the silence, then every 15 s, and no more once it answers', async () => {
+    const { result } = await silenced();
+    await advance(4900);
+    expect(transport.check).not.toHaveBeenCalled();
+    await advance(200);
+    expect(transport.check).toHaveBeenCalledTimes(1);
+    await advance(115_000);
+    const soon = transport.check.mock.calls.length;
+    expect(soon).toBeGreaterThanOrEqual(23);
+    expect(soon).toBeLessThanOrEqual(24);
+    await advance(60_000);
+    expect(transport.check.mock.calls.length - soon).toBeLessThanOrEqual(5);
+    expect(transport.check.mock.calls.length - soon).toBeGreaterThanOrEqual(3);
+
+    transport.check.mockResolvedValue(answer('CONNECTED'));
+    await advance(15_100);
+    expect(result.current.phase).toBe('connected');
+    expect(result.current.message).toBeUndefined();
+    const answered = transport.check.mock.calls.length;
+    await advance(120_000);
+    expect(transport.check).toHaveBeenCalledTimes(answered);
+  });
+
+  it.each([
+    ['the sign-in is refused', () => host('UNAUTHORIZED')],
+    ['the program that signs in failed', () => host('FAILED', { error: { ...unavailable, code: 'CREDENTIAL_UNUSABLE', title: 'Credential', detail: 'The helper failed.' } })],
+    ['nothing is allowed', () => host('FORBIDDEN')],
+  ])('is not asked again by itself once %s, also when a later check gets no answer', async (_name, fail) => {
+    const page = await silenced();
+    fail();
+    await advance(600_000);
+    expect(transport.check).not.toHaveBeenCalled();
+    // A check that runs out of time now may be the program that waits for a person.
+    emit(lost(new Date()));
+    await advance(600_000);
+    expect(transport.check).not.toHaveBeenCalled();
+    page.unmount();
+  });
+
+  it('is not asked again by itself once a check waits for a login', async () => {
+    await silenced();
+    transport.check.mockResolvedValue(answer('PENDING'));
+    await advance(5100);
+    expect(transport.check).toHaveBeenCalledTimes(1);
+    await advance(600_000);
+    expect(transport.check).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not asked while the window is hidden, and at once when the network is back or a page shows it again', async () => {
+    const page = await silenced();
+    shown('hidden');
+    await advance(600_000);
+    expect(transport.check).not.toHaveBeenCalled();
+    shown('visible');
+
+    await act(async () => { window.dispatchEvent(new Event('online')); await vi.advanceTimersByTimeAsync(20); });
+    expect(transport.check).toHaveBeenCalledTimes(1);
+
+    page.unmount();
+    await advance(60_000);
+    expect(transport.check).toHaveBeenCalledTimes(1);
+    renderHook(() => useConnectionReadiness(options));
+    await advance(20);
+    expect(transport.check).toHaveBeenCalledTimes(2);
+  });
+
+  it('holds no connection back for the long wait of another, and asks one shown again at once', async () => {
+    const show = (connectionID: string) => renderHook(() => useConnectionReadiness({ pluginID: 'kubernetes', connectionID }));
+    show('old');
+    const page = show('new');
+    await advance(20);
+    transport.check.mockReset().mockResolvedValue(answer('UNAVAILABLE'));
+    emit({ ...lost(new Date(Date.now() - 600_000)), connectionID: 'old' });
+    emit({ ...lost(new Date()), connectionID: 'new' });
+    await advance(5100);
+    expect(transport.check.mock.calls).toEqual([['kubernetes', 'new']]);
+
+    page.unmount();
+    await advance(1000);
+    transport.check.mockClear();
+    show('new');
+    await advance(600);
+    expect(transport.check.mock.calls).toEqual([['kubernetes', 'new']]);
+  });
+
+  const online = () => act(async () => { window.dispatchEvent(new Event('online')); await vi.advanceTimersByTimeAsync(20); });
+
+  it('is asked at once when the network is back during a wait', async () => {
+    await silenced();
+    await advance(1000);
+    expect(transport.check).not.toHaveBeenCalled();
+    await online();
+    expect(transport.check).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks the first of many at once when the network is back, and the rest half a second apart', async () => {
+    const ids = Array.from({ length: 100 }, (_, at) => `c${at}`);
+    renderHook(() => ids.map((connectionID) => useConnectionReadiness({ pluginID: 'kubernetes', connectionID })));
+    await advance(20);
+    transport.check.mockReset().mockResolvedValue(answer('UNAVAILABLE'));
+    for (const connectionID of ids) emit({ ...lost(new Date()), connectionID });
+    await advance(1000);
+    await online();
+    expect(transport.check).toHaveBeenCalledTimes(1);
+    await advance(1000);
+    expect(transport.check).toHaveBeenCalledTimes(3);
+  });
+
+  it('waits 15 s after a check that took 5 s or more: it may have run a program that waits for a person', async () => {
+    await silenced();
+    transport.check.mockImplementation(() => new Promise((resolve) => { setTimeout(() => { resolve(answer('UNAVAILABLE')); }, 6000); }));
+    await advance(11_100);
+    expect(transport.check).toHaveBeenCalledTimes(1);
+    await advance(14_800);
+    expect(transport.check).toHaveBeenCalledTimes(1);
+    await advance(300);
+    expect(transport.check).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks many silent connections one after another, half a second apart', async () => {
+    const ids = Array.from({ length: 100 }, (_, at) => `c${at}`);
+    renderHook(() => ids.map((connectionID) => useConnectionReadiness({ pluginID: 'kubernetes', connectionID })));
+    await advance(20);
+    transport.check.mockReset().mockResolvedValue(answer('UNAVAILABLE'));
+    for (const connectionID of ids) emit({ ...lost(new Date()), connectionID });
+    await advance(5100);
+    expect(transport.check).toHaveBeenCalledTimes(1);
+    await advance(10_000);
+    expect(transport.check).toHaveBeenCalledTimes(21);
+  });
 });
