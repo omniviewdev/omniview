@@ -262,7 +262,7 @@ func TestChosenObjectsArePlannedAskedAndWrittenByTheHost(t *testing.T) {
 	require.Equal(t, borrowConsumer, asked.Borrowed.AsksID)
 	require.Equal(t, borrowOwner, asked.Borrowed.OwnerID)
 	require.Len(t, asked.Planned.Targets, 2)
-	require.Equal(t, []access.Change{{Path: "/spec/unschedulable", Op: "replace", Before: "false", After: "true"}},
+	require.Equal(t, []access.Change{{Path: "/spec/unschedulable", Name: "spec.unschedulable", Op: "replace", Before: "false", After: "true"}},
 		asked.Planned.Targets[0].Changes)
 	require.True(t, asked.Planned.Targets[0].Chosen)
 	require.Equal(t, []access.PlannedLeft{{Kind: "Node", ID: "b", Reason: "Already closed"}}, asked.Planned.Left)
@@ -561,7 +561,7 @@ func TestTheRecordOfALostWriteSaysWhatWasTried(t *testing.T) {
 	said := false
 	for _, item := range service.Snapshot().Records {
 		if item.Task != nil {
-			said = said || strings.Contains(item.Presentation.Details, "/spec/unschedulable: false -> true")
+			said = said || strings.Contains(item.Presentation.Details, "spec.unschedulable: false -> true")
 		}
 	}
 	require.True(t, said, "no record says what was tried: %+v", service.Snapshot().Records)
