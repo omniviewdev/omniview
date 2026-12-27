@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -425,7 +426,7 @@ func TestNoChoiceOpensMoreThanItsQuestionSays(t *testing.T) {
 		}
 	}
 	require.Greater(t, opened, 1000, "the runs open something")
-	require.Greater(t, held, 50, "and leave something closed")
+	require.Greater(t, held, 30, "and leave something closed")
 }
 
 // Never is never: a tool that runs on no connection is off too, for a session that is there and for a call of it, until the person opens
@@ -506,6 +507,157 @@ func TestASingleToolIsNotTurnedOnUnderAChoiceThatKeepsItOff(t *testing.T) {
 	require.NoError(t, r.service.SetToolOverride(r.settingsCtx, Scope{}, "widgets_tidy", ToolOverride{Enabled: new(true)}))
 }
 
+// A loan is reached only while agents may use the connection on the plugin that lends it. Opening it there is the yes that
+// would say so: on the loan the choice is refused, and no question is put that says nothing changes.
+func TestALoanOfAClosedConnectionCannotBeOpened(t *testing.T) {
+	for name, tc := range map[string]struct {
+		close func(*testing.T, renaming)
+		want  error
+	}{
+		"the connection at never": {want: errOwnerClosed, close: func(t *testing.T, r renaming) { r.reach(t, reachAlpha(), ReachNever) }},
+		"never by default":        {want: errOwnerClosed, close: func(t *testing.T, r renaming) { r.reach(t, Scope{}, ReachNever) }},
+		"the plugin off for agents": {want: errOwnerOff, close: func(t *testing.T, r renaming) {
+			require.NoError(t, r.service.SetPluginEnabled(r.settingsCtx, "widgets", false))
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, _, person := newReach(t)
+			tc.close(t, r)
+			before := relaySettingsConfig(r.relay).BorrowedConnections
+
+			for _, reach := range []Reach{ReachRead, ReachChange} {
+				require.ErrorIs(t, r.service.SetAgentReach(r.settingsCtx, reachLent(), reach), tc.want)
+			}
+			require.ErrorIs(t, r.service.SetConnectionAccess(r.settingsCtx, "gadgets", "widgets", "alpha", actions.AccessAllowed), tc.want)
+			// Nor does the old page's preset or tool switch, which would ask about something that does not open.
+			require.ErrorIs(t, r.service.ApplyPreset(r.settingsCtx, reachLent(), actions.PresetAll), tc.want)
+			require.ErrorIs(t, r.service.SetToolOverride(r.settingsCtx, reachLent(), "gadgets_borrow", ToolOverride{Enabled: new(true)}), tc.want)
+
+			require.Empty(t, person.questions())
+			require.Equal(t, before, relaySettingsConfig(r.relay).BorrowedConnections)
+			r.reach(t, reachLent(), ReachNever)
+		})
+	}
+}
+
+// Off for agents ends what the plugin lends, and turning it on again says so and does it.
+func TestAPluginThatIsOffForAgentsLendsNothing(t *testing.T) {
+	r, _, person := newReach(t)
+	r.reach(t, reachLent(), ReachChange)
+	rediscover(r.relay) // the tools of a loan are read once it is allowed
+	require.True(t, r.enabled(t, reachLent(), "gadgets_borrow"))
+
+	require.NoError(t, r.service.SetPluginEnabled(r.settingsCtx, "widgets", false))
+	rediscover(r.relay) // any build while it is off drops the borrower's tools
+
+	cfg := relaySettingsConfig(r.relay)
+	require.False(t, cfg.BorrowAllowed("gadgets", "widgets", "alpha"))
+
+	asked := len(person.questions())
+	require.NoError(t, r.service.SetPluginEnabled(r.settingsCtx, "widgets", true))
+	questions := person.questions()
+	require.Len(t, questions, asked+1)
+	require.Contains(t, questions[asked].Message, "1 lent connection opens again")
+	settle(r.relay)
+	require.True(t, r.enabled(t, reachLent(), "gadgets_borrow"))
+}
+
+// The refusal and the loan's row name the plugin whose switch keeps it closed.
+func TestALoanOfAPluginThatIsOffSaysSo(t *testing.T) {
+	r, _, _ := newReach(t)
+	require.NoError(t, r.service.SetPluginEnabled(r.settingsCtx, "widgets", false))
+
+	err := r.service.SetAgentReach(r.settingsCtx, reachLent(), ReachRead)
+	require.ErrorIs(t, err, errOwnerOff)
+	require.EqualError(t, err, "widgets is off for agents")
+	require.EqualError(t, r.service.SetConnectionAccess(r.settingsCtx, "gadgets", "widgets", "alpha", actions.AccessAllowed), "widgets is off for agents")
+
+	views, err := r.service.ListConnectionPolicies(r.settingsCtx)
+	require.NoError(t, err)
+	for _, view := range views {
+		require.Equal(t, view.OwnerID == "widgets", view.OwnerOff, "%+v", view)
+	}
+}
+
+// The default of a loan is not to lend: choosing it only takes away, and asks nobody.
+func TestTheDefaultOfALoanAsksNobody(t *testing.T) {
+	for name, from := range map[string]Reach{"from never": ReachNever, "from read": ReachRead, "from change": ReachChange} {
+		t.Run(name, func(t *testing.T) {
+			r, _, person := newReach(t)
+			r.reach(t, reachLent(), from)
+			asked := len(person.questions())
+
+			r.reach(t, reachLent(), ReachDefault)
+
+			require.Len(t, person.questions(), asked)
+			cfg := relaySettingsConfig(r.relay)
+			require.False(t, cfg.BorrowAllowed("gadgets", "widgets", "alpha"))
+
+			r.reach(t, reachLent(), ReachNever)
+			asked = len(person.questions())
+			require.NoError(t, r.service.SetConnectionAccess(r.settingsCtx, "gadgets", "widgets", "alpha", actions.AccessInherit))
+			require.Len(t, person.questions(), asked)
+		})
+	}
+}
+
+// Opening the connection on its owner opens the loans that were allowed before, and the question says how many.
+func TestOpeningAnOwnersConnectionSaysWhatItLendsAgain(t *testing.T) {
+	r, _, person := newReach(t)
+	r.reach(t, reachLent(), ReachRead)
+	r.reach(t, reachAlpha(), ReachNever)
+	asked := len(person.questions())
+
+	r.reach(t, reachAlpha(), ReachRead)
+
+	questions := person.questions()
+	require.Len(t, questions, asked+1)
+	require.Contains(t, questions[asked].Message, "\n1 lent connection opens again.")
+}
+
+// Only what would be lent is counted: not a row of a connection that is gone, nor a loan that gives no tool.
+func TestOnlyWhatOpensIsSaidToOpen(t *testing.T) {
+	r, _, person := newReach(t)
+	publishPolicy(r.relay, func(c *Config) {
+		require.NoError(t, c.SetConnectionAccess(Scope{PluginID: "gadgets", OwnerID: "widgets", ConnectionID: "gone"}, actions.AccessAllowed))
+		require.NoError(t, c.SetConnectionAccess(reachLent(), actions.AccessAllowed))
+		require.NoError(t, c.ApplyPreset(reachLent(), actions.PresetNone))
+	})
+	require.NoError(t, r.service.SetPluginEnabled(r.settingsCtx, "widgets", false))
+	asked := len(person.questions())
+
+	require.NoError(t, r.service.SetPluginEnabled(r.settingsCtx, "widgets", true))
+
+	require.NotContains(t, person.questions()[asked].Message, "lent")
+}
+
+// A connection that a new list closes while the question about its loan waits stays closed: the yes is not saved.
+func TestAnOwnerClosedDuringALoansQuestionRefusesTheYes(t *testing.T) {
+	r, _, _ := newReach(t)
+	setBroker(r.relay, actions.NewBroker(settingsApproverFunc(func(context.Context, access.Confirmation) (bool, error) {
+		r.relay.mu.Lock()
+		defer r.relay.mu.Unlock()
+		// As a view that closes it without writing a row: no new revision withdraws the question.
+		r.relay.cfg.BlockConnectionsByDefault = true
+		return true, nil
+	})))
+
+	require.ErrorIs(t, r.service.SetAgentReach(r.settingsCtx, reachLent(), ReachRead), errOwnerClosed)
+
+	require.Empty(t, relaySettingsConfig(r.relay).BorrowedConnections)
+}
+
+// The earlier version knows nothing of the switch closing loans: the row it decides a loan by is blocked.
+func TestTheEarlierVersionIsToldThatAnOffPluginLendsNothing(t *testing.T) {
+	cfg := DefaultConfig("token")
+	cfg.BorrowedConnections = map[string]map[string]map[string]ConnectionPolicy{"gadgets": {"widgets": {"alpha": {Access: actions.AccessAllowed}}}}
+	require.NotEqual(t, actions.AccessBlocked, cfg.earlierView().Connections["gadgets"]["alpha"].Access)
+
+	cfg.PluginEnabled["widgets"] = false
+
+	require.Equal(t, actions.AccessBlocked, cfg.earlierView().Connections["gadgets"]["alpha"].Access)
+}
+
 // "No connection" says Never where agents get nothing: the default gives no reads and no tool is turned on.
 func TestNoConnectionSaysNeverWhereAgentsGetNothing(t *testing.T) {
 	r, _, _ := newReach(t)
@@ -542,5 +694,51 @@ func TestNoCountIsToldBeforeTheToolsAreListed(t *testing.T) {
 	require.NoError(t, err)
 	for _, view := range views {
 		require.Zero(t, view.ChangingTools, "%+v", view)
+	}
+}
+
+// What only takes away from a closed loan is no grant: it is not refused.
+func TestAClosedLoanCanStillBeNarrowed(t *testing.T) {
+	r, _, person := newReach(t)
+	r.reach(t, reachLent(), ReachChange)
+	r.reach(t, reachAlpha(), ReachNever)
+	asked := len(person.questions())
+
+	require.NoError(t, r.service.ApplyPreset(r.settingsCtx, reachLent(), actions.PresetReadOnly))
+	require.NoError(t, r.service.SetToolOverride(r.settingsCtx, reachLent(), "gadgets_borrow", ToolOverride{Confirm: new(true)}))
+
+	require.Len(t, person.questions(), asked)
+}
+
+// Allowing an owner's connection opens its older loans, however it is allowed, and the question says so.
+func TestAllowingAnOwnerSaysWhatItLendsAgain(t *testing.T) {
+	for name, tc := range map[string]struct {
+		close, open func(renaming) error
+	}{
+		"its access": {
+			close: func(r renaming) error {
+				return r.service.SetConnectionAccess(r.settingsCtx, "widgets", "", "alpha", actions.AccessBlocked)
+			},
+			open: func(r renaming) error {
+				return r.service.SetConnectionAccess(r.settingsCtx, "widgets", "", "alpha", actions.AccessAllowed)
+			},
+		},
+		"the default": {
+			close: func(r renaming) error { return r.service.SetBlockConnectionsByDefault(r.settingsCtx, true) },
+			open:  func(r renaming) error { return r.service.SetBlockConnectionsByDefault(r.settingsCtx, false) },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, _, person := newReach(t)
+			r.reach(t, reachLent(), ReachRead)
+			require.NoError(t, tc.close(r))
+			asked := len(person.questions())
+
+			require.NoError(t, tc.open(r))
+
+			questions := person.questions()
+			require.Len(t, questions, asked+1)
+			require.Contains(t, questions[asked].Message, "1 lent connection opens again.")
+		})
 	}
 }

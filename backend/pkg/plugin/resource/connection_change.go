@@ -340,6 +340,9 @@ func (c *controller) loadConfiguredConnections(ctx context.Context, pluginID str
 	if len(retire) != 0 {
 		// The plugin discovered these changes itself, so this is as early as the host can know of them, before it
 		// publishes anything or starts a connection under them.
+		// Before the revocation, which forgets them: a route whose sources were attached for another configuration ends
+		// also where the list is the last one again.
+		stale := c.staleCredentialAttachments(pluginID, loaded)
 		c.revokeCredentialSources(pluginID, retire)
 		// A list that failed emptied `before`, so that every connection seems new: routes are retired against what was
 		// listed last, and what runs or waits on a connection that is still the same goes on.
@@ -348,7 +351,7 @@ func (c *controller) loadConfiguredConnections(ctx context.Context, pluginID str
 		c.connsMu.RUnlock()
 		_, moved := profileConnectionChanges(last, loaded, emptyDesiredConnections())
 		ended := slices.DeleteFunc(slices.Clone(retire), func(id string) bool {
-			return !slices.Contains(moved, id) && !slices.ContainsFunc(before, hasID(id))
+			return !slices.Contains(moved, id) && !slices.Contains(stale, id) && !slices.ContainsFunc(before, hasID(id))
 		})
 		if err = c.invalidateProfileRoutes(pluginID, ended); err != nil {
 			return nil, err

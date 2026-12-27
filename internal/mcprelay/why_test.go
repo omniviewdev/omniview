@@ -148,13 +148,9 @@ func TestARuleOfAGoneConnectionIsListedAndRemovedOnTheQuestion(t *testing.T) {
 	require.False(t, r.view(t, "beta").Gone)
 	require.Error(t, r.service.RemoveConnectionRule(r.settingsCtx, Scope{PluginID: "widgets", ConnectionID: "beta"}), "a listed connection's")
 
-	// Nothing is listed: the list may only have failed, and no rule is called gone by it.
+	// Nothing is listed: the list may only have failed, so what was gone before it stays so.
 	r.list(t)
-	views, err := r.service.ListConnectionPolicies(r.settingsCtx)
-	require.NoError(t, err)
-	for _, view := range views {
-		require.NotEqual(t, "alpha", view.ConnectionID)
-	}
+	require.True(t, r.view(t, "alpha").Gone)
 
 	r.claim(t, "one<alpha", "beta")
 	require.Error(t, r.service.RemoveConnectionRule(r.settingsCtx, Scope{PluginID: "widgets", ConnectionID: "alpha"}), "a claimed id")
@@ -432,4 +428,44 @@ func TestAToolSaysThatASavedRuleDecidesIt(t *testing.T) {
 	require.True(t, sources["widgets_resource_read"].Confirm)
 	require.Equal(t, "saved-rule", sources["widgets_resource_read"].ConfirmSource)
 	require.Equal(t, "inherited", sources["widgets_resource_read"].EnabledSource)
+}
+
+// A plugin that is off for agents shows its own connections as they are in force, and keeps what was chosen for them.
+func TestAPluginThatIsOffShowsNeverAndKeepsTheChoice(t *testing.T) {
+	r, _, _ := newReach(t)
+	r.reach(t, reachAlpha(), ReachChange)
+	on := r.view(t, "alpha")
+
+	require.NoError(t, r.service.SetPluginEnabled(r.settingsCtx, "widgets", false))
+
+	off := r.view(t, "alpha")
+	require.Equal(t, ReachNever, off.Reach)
+	require.False(t, off.EffectiveAccess)
+	require.Zero(t, off.ChangingTools)
+	for _, tool := range off.Tools {
+		require.Equal(t, ReachNever, tool.Reach, tool.Name)
+	}
+	require.Equal(t, on.Access, off.Access)
+	require.Equal(t, on.Preset, off.Preset)
+
+	require.NoError(t, r.service.SetPluginEnabled(r.settingsCtx, "widgets", true))
+	require.Equal(t, ReachChange, r.view(t, "alpha").Reach)
+}
+
+// The question that turns a plugin on says what its own connections open to: nothing on the page said it while it was off.
+func TestTurningAPluginOnSaysWhatItsOwnConnectionsOpenTo(t *testing.T) {
+	r, _, person := newReach(t)
+	r.reach(t, reachAlpha(), ReachChange)
+	// With its agent content off, the question has a line behind the help glyph: what opens must not land there.
+	require.NoError(t, r.service.SetAgentContent(r.settingsCtx, "widgets", false))
+	require.NoError(t, r.service.SetPluginEnabled(r.settingsCtx, "widgets", false))
+	asked := len(person.questions())
+
+	require.NoError(t, r.service.SetPluginEnabled(r.settingsCtx, "widgets", true))
+
+	message := person.questions()[asked].Message
+	require.Contains(t, message, "Its agent content stays off.")
+	open, _, _ := strings.Cut(message, explains)
+	require.Contains(t, open, "\nAgents may change 1 of its connections.")
+	require.Contains(t, open, "\nAgents may read 1 of its connections.")
 }
