@@ -6497,7 +6497,7 @@
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:8e48cfa32f9deba76be0b9ed5bf913b66d66516b5f887e6d903ee1bd3876a5c3",
+      "digest": "sha256:34b858dbc91f894409fccf57320fa777664c67f7324419834c7897e42140d798",
       "items": [
         {
           "key": "export:Aggregate",
@@ -6546,10 +6546,6 @@
         {
           "key": "export:LaneSpan",
           "since": 0
-        },
-        {
-          "key": "export:LaneTarget",
-          "since": 1
         },
         {
           "key": "export:OutcomeItem",
