@@ -1,5 +1,5 @@
 import { Button, GroupHeader, Notice, NumberInput, Select, SettingsRow, Stack, Status, Toggle } from '@omniviewdev/kit';
-import { useContext, useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { hostAgentServer } from '../agentServerService';
 import { SettingsWindowShown } from '../context';
 import { useHeldDraft } from '../../useHeldDraft';
@@ -68,45 +68,67 @@ type PortDraft = { readonly port: string | undefined; readonly setPort: (port: s
 function Server({ level, client, port, setPort, children }: AgentServerProps & PortDraft & { readonly client: AgentServerClient }) {
   const [state, setState] = useState<AgentServerState>();
   const [stale, setStale] = useState(false);
-  const [serial, reread] = useReducer((n: number) => n + 1, 0);
+  const reread = useRef<() => void>(() => undefined);
   const [waiting, setWaiting] = useState<ReadonlySet<Control>>(new Set<Control>());
   const [said, setSaid] = useState<ReadonlyMap<Control, Message>>(new Map());
   const readPort = useRef<number>(undefined);
   const toolsStatus = useRef<HTMLSpanElement>(null);
   const toolsDone = said.get('tools')?.kind === 'info';
 
-  useEffect(() => client.onChanged(reread), [client]);
   // The reset's own button goes once there is nothing left to reset: what it did takes the focus.
   useEffect(() => {
     if (toolsDone) {
       toolsStatus.current?.focus();
     }
   }, [toolsDone]);
+  // One read at a time. What changes while it is under way is read once more when it ends: a run of changes, as of tools
+  // that are listed one plugin after another, still shows what each read answered.
   useEffect(() => {
     let live = true;
-    client.read().then(
-      (next) => {
-        if (live) {
-          // What was copied names the port that was: it is no longer said to have been copied.
-          if (readPort.current !== undefined && readPort.current !== next.port) {
-            setSaid((now) => new Map([...now].filter(([lane]) => lane !== 'copy')));
-          }
+    let reading = false;
+    let changed = false;
+    const read = (): void => {
+      if (reading) {
+        changed = true;
+        return;
+      }
 
-          readPort.current = next.port;
-          setState(next);
-          setStale(false);
+      reading = true;
+      void client.read().then(
+        (next) => {
+          if (live) {
+            // What was copied names the port that was: it is no longer said to have been copied.
+            if (readPort.current !== undefined && readPort.current !== next.port) {
+              setSaid((now) => new Map([...now].filter(([lane]) => lane !== 'copy')));
+            }
+
+            readPort.current = next.port;
+            setState(next);
+            setStale(false);
+          }
+        },
+        () => {
+          if (live) {
+            setStale(true);
+          }
+        },
+      ).finally(() => {
+        reading = false;
+        if (live && changed) {
+          changed = false;
+          read();
         }
-      },
-      () => {
-        if (live) {
-          setStale(true);
-        }
-      },
-    );
+      });
+    };
+
+    const stop = client.onChanged(read);
+    reread.current = read;
+    read();
     return () => {
       live = false;
+      stop();
     };
-  }, [client, serial]);
+  }, [client]);
 
   const say = (control: Control, message: Message | undefined): void => {
     const lane = LANE[control] ?? control;
@@ -135,11 +157,13 @@ function Server({ level, client, port, setPort, children }: AgentServerProps & P
       say(control, { kind: 'error', text: failureText(failed, error, refused) });
     } finally {
       setWaiting((now) => new Set([...now].filter((other) => other !== control)));
-      reread();
+      reread.current();
     }
   };
 
-  const retry = <Button size="row" onClick={reread}>Retry</Button>;
+  const retry = <Button size="row" onClick={() => {
+    reread.current();
+  }}>Retry</Button>;
   if (state === undefined) {
     return (
       <Stack gap={12}>
