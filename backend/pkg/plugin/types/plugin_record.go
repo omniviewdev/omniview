@@ -57,9 +57,13 @@ type PluginInfo struct {
 	Fits bool `json:"fits,omitempty"`
 	// UndeclaredCapabilities lists the capabilities the running process reports and its manifest does not declare. The host does not activate them. The names come from the host's own capability list, never from plugin text, and the window words the notice itself.
 	UndeclaredCapabilities []capability.Capability `json:"undeclaredCapabilities,omitempty"`
-	// RefusedRequirements are the optional connection requirements that give nothing now. Like IconURL, it is made by the
-	// inventory reads (ListPlugins, GetPlugin).
+	// RefusedRequirements are the connection requirements that give less than they ask now: an optional one that gives
+	// nothing or a part, and a required one of which the owner does not export all. Like IconURL, it is made by the inventory
+	// reads (ListPlugins, GetPlugin).
 	RefusedRequirements []RefusedRequirement `json:"refusedRequirements,omitempty"`
+	// ConnectionAccess is what each connection requirement of the manifest gives, made by the inventory reads. It is what a
+	// page shows: no window works it out from the manifest.
+	ConnectionAccess []ConnectionAccess `json:"connectionAccess,omitempty"`
 	// IDRefused is set on a plugin the host refused because its ID breaks the plugin ID rule: the rule's sentence, never the ID. The window words the refusal itself and draws no Retry.
 	IDRefused *IDRefusal `json:"idRefused,omitempty"`
 	// Interrupted is set on a plugin whose installation was cut off and that the start could not end: it is held back until a person ends
@@ -72,10 +76,28 @@ type PluginInfo struct {
 	ExtensionsOff bool `json:"extensionsOff,omitempty"`
 }
 
-// RefusedRequirement is an optional connection requirement that gives nothing: its owner's id and the host's own code.
+// AccessPair is an operation on a type of an owner, as the manifest of the plugin that asks writes them.
+type AccessPair struct {
+	Operation string `json:"operation"`
+	Type      string `json:"type"`
+	// Partly says of a group that the owner exports some of it.
+	Partly bool `json:"partly,omitempty"`
+}
+
+// ConnectionAccess is what a plugin gets of one owner's connections: the pairs that the grant of the two manifests
+// gives, made by the function that makes the grant. Empty pairs mean that nothing is given.
+type ConnectionAccess struct {
+	Plugin string       `json:"plugin"`
+	Pairs  []AccessPair `json:"pairs"`
+}
+
+// RefusedRequirement is a connection requirement that gives less than it asks: its owner's id, the host's own code, and
+// the pairs that the owner does not offer.
 type RefusedRequirement struct {
 	Plugin string `json:"plugin"`
 	Code   string `json:"code"`
+	// Missing are the asked pairs that the owner does not export; empty where the reason is another.
+	Missing []AccessPair `json:"missing,omitempty"`
 }
 
 // IDRefusal is why the host refused a plugin by its ID: the sentence of the rule that the ID breaks (ident.CheckPluginID), which holds no text of the ID. It rides the plugin's inventory entry
@@ -132,6 +154,8 @@ type PluginRecord struct {
 	InstalledAt       time.Time             `json:"archiveInstalledAt,omitzero"`
 	ReleaseChannel    string                `json:"releaseChannel,omitempty"`
 	ArchiveProvenance ArchiveProvenance     `json:"archiveProvenance,omitzero"`
+	// UnfitReleases are the releases this app build refused (8 at most); a good install drops them.
+	UnfitReleases []UnfitRelease `json:"unfitReleases,omitempty"`
 
 	// Runtime-only fields (not persisted).
 	Origin         string                        `json:"-"`
@@ -175,7 +199,7 @@ func (r *PluginRecord) ToInfo() PluginInfo {
 	info := PluginInfo{
 		Origin: origin, FrontendModule: r.FrontendModule, ReleaseChannel: r.ReleaseChannel,
 		Revision: r.Revision, InstalledAt: r.InstalledAt, ArchiveProvenance: r.ArchiveProvenance, DeclarationsKnown: r.Metadata.Capabilities != nil,
-		HasPage: nil, Extension: nil, ExtensionsOff: false, Incompatible: nil, Unfit: r.Unfit, Fits: r.Fits, IDRefused: nil, Interrupted: r.Interrupted, InterruptedProcess: r.InterruptedProcess, UndeclaredCapabilities: slices.Clone(r.UndeclaredCapabilities), RefusedRequirements: nil, PluginInfo: sdktypes.PluginInfo{
+		HasPage: nil, Extension: nil, ExtensionsOff: false, Incompatible: nil, Unfit: r.Unfit, Fits: r.Fits, IDRefused: nil, Interrupted: r.Interrupted, InterruptedProcess: r.InterruptedProcess, UndeclaredCapabilities: slices.Clone(r.UndeclaredCapabilities), RefusedRequirements: nil, ConnectionAccess: nil, PluginInfo: sdktypes.PluginInfo{
 			ID:           r.ID,
 			Metadata:     r.Metadata,
 			Phase:        phase,
@@ -251,6 +275,8 @@ type PluginStateRecord struct {
 	InstalledAt       time.Time             `json:"archiveInstalledAt,omitzero"`
 	ReleaseChannel    string                `json:"releaseChannel,omitempty"`
 	ArchiveProvenance ArchiveProvenance     `json:"archiveProvenance,omitzero"`
+	// UnfitReleases are the releases this app build refused (8 at most); a good install drops them.
+	UnfitReleases []UnfitRelease `json:"unfitReleases,omitempty"`
 }
 
 // ToStateRecord converts a PluginRecord to its persistable form.
@@ -270,5 +296,17 @@ func (r *PluginRecord) ToStateRecord() PluginStateRecord {
 		InstalledAt:       r.InstalledAt,
 		ReleaseChannel:    r.ReleaseChannel,
 		ArchiveProvenance: r.ArchiveProvenance,
+		UnfitReleases:     r.UnfitReleases,
 	}
+}
+
+// UnfitRelease is a release that did not fit: the package by its checksum, which way (contract.Fit), and the offer of
+// the app build that said so (contractindex.Build), and that build itself.
+type UnfitRelease struct {
+	Version  string `json:"version"`
+	Checksum string `json:"checksum"`
+	Fit      string `json:"fit"`
+	Build    string `json:"build"`
+	// App is the version and commit of that app build: a later one may judge the same offer better.
+	App string `json:"app"`
 }

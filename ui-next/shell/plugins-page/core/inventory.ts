@@ -1,13 +1,13 @@
 import { readIncompatibility } from '../../../plugins/loader/failure';
 import { brandMarkOfIconName } from '@omniviewdev/kit';
 import type { Installed, InventoryEntry } from './types';
-import { readsSentence, sharesSentence, typesWords } from './words';
+import { readsSentence, sharesSentence, typesWords, type TypePair } from './words';
 
 // What the page keeps of the host's inventory (`PluginManager.ListPlugins`). The inventory comes over the wire from Go, so a list that is empty may arrive as `null`; the text in it is the plugin's own (its manifest's name,
 // description and author), so it is read as text and cut to what a row and a card can hold. The member that holds the text of the last error (`lastError`) is not read at all (`types.ts`).
 
 /** How much of each member a row and a card can hold; a longer text is cut with an ellipsis, a longer list to its first members. */
-export const BOUNDS = Object.freeze({ name: 80, version: 40, description: 280, publisher: 80, license: 40, category: 40, address: 300, tag: 32, tags: 12, required: 80, requires: 12, capability: 24, capabilities: 12, type: 80, types: 12, path: 1024 });
+export const BOUNDS = Object.freeze({ name: 80, version: 40, description: 280, publisher: 80, license: 40, category: 40, address: 300, tag: 32, tags: 12, required: 80, capability: 24, capabilities: 12, type: 80, types: 12, asked: 1000, path: 1024 });
 
 /** `text` as a trimmed line of at most `max` characters, with an ellipsis where it was cut; empty for what is not text. */
 function bounded(text: unknown, max: number): string {
@@ -40,22 +40,20 @@ function wordsOf(list: unknown, max: number, count: number): readonly string[] {
   return words;
 }
 
-/** What an entry reads through other plugins, each named as the inventory names it. */
+/** The pairs as the host sends them, every one and whole: a sentence cuts the word it makes of a type, never the type or the list. */
+function pairsOf(pairs: ReadonlyArray<{ readonly operation: string; readonly type: string; readonly partly?: boolean | undefined }> | null | undefined): readonly TypePair[] {
+  return (pairs ?? []).map(({ operation, type, partly }) => ({ operation, type, partly }));
+}
+
+/** What an entry reads through other plugins, each named as the inventory names it: what the host says is given, never worked out from the manifest. */
 function readsOf(entry: InventoryEntry, nameOf: (id: string) => string): string {
-  const connections = entry.metadata.requires?.connections;
-  if (!Array.isArray(connections)) {
-    return '';
-  }
-
-  return connections.slice(0, BOUNDS.requires).map((connection) => {
-    const owner = bounded(connection.plugin, BOUNDS.required);
-    const types = wordsOf(connection.resource_types, BOUNDS.type, BOUNDS.types);
-    if (owner === '' || types.length === 0) {
-      return '';
-    }
-
-    const refused = entry.refusedRequirements?.find(({ plugin }) => plugin === connection.plugin);
-    return readsSentence(nameOf(connection.plugin), types, connection.operations?.includes('update') === true, refused?.code);
+  // Every owner is said, those that give something first: none goes unnamed for standing late in a manifest.
+  const refusal = (id: string) => entry.refusedRequirements?.find((one) => one.plugin === id);
+  const gives = ({ plugin, pairs }: { readonly plugin: string; readonly pairs: readonly unknown[] | null }): number => Number((pairs?.length ?? 0) > 0 && (refusal(plugin)?.code ?? 'NOT_OFFERED') === 'NOT_OFFERED');
+  return [...entry.connectionAccess ?? []].sort((a, b) => gives(b) - gives(a)).map(({ plugin, pairs }) => {
+    const owner = bounded(plugin, BOUNDS.required);
+    const refused = refusal(plugin);
+    return owner === '' ? '' : readsSentence(nameOf(plugin), pairsOf(pairs), refused === undefined ? undefined : { code: refused.code, missing: pairsOf(refused.missing) });
   }).filter((sentence) => sentence !== '').join(' ');
 }
 
@@ -115,7 +113,7 @@ export function installedOf(entry: InventoryEntry, nameOf: (id: string) => strin
     repository: pluginWebAddress(metadata.repository),
     website: pluginWebAddress(metadata.website),
     tags: wordsOf(metadata.tags, BOUNDS.tag, BOUNDS.tags),
-    requires: wordsOf(metadata.requires?.connections?.map((connection) => connection.plugin), BOUNDS.required, BOUNDS.requires),
+    requires: wordsOf(metadata.requires?.connections?.map((connection) => connection.plugin), BOUNDS.required, BOUNDS.asked),
     ...(reads === '' ? {} : { reads }),
     ...(shares === '' ? {} : { shares }),
     ...(shares.startsWith(`${String(lent.length)} types`) ? { sharesTypes: typesWords(lent) } : {}),

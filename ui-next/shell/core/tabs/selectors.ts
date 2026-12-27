@@ -31,12 +31,13 @@ const stripItemOf = (id: TabId, identity: Identity, tab: Tab): StripItem =>
     singleton: tab.face.singleton,
     ...(tab.face.subject === undefined ? {} : { subject: tab.face.subject }),
     ...(tab.face.mark === undefined ? {} : { mark: tab.face.mark }),
+    ...(tab.face.note === undefined ? {} : { note: tab.face.note }),
   });
 
 const sameStripItem = (item: StripItem, identity: Identity, tab: Tab): boolean =>
   item.identity === identity && item.icon === tab.face.icon && item.scope === (tab.face.scope?.label ?? '') && item.pinned === tab.flags.pinned && item.preview === tab.flags.preview
   && item.unsaved === tab.flags.unsaved && item.attention === tab.flags.attention && item.singleton === tab.face.singleton && sameSubject(item.subject, tab.face.subject) && sameContext(item.context, tab.face.context ?? NO_CONTEXT)
-  && item.mark?.image === tab.face.mark?.image && item.mark?.brand === tab.face.mark?.brand;
+  && item.mark?.image === tab.face.mark?.image && item.mark?.brand === tab.face.mark?.brand && item.note === tab.face.note;
 
 /** The selectors of one store. Their caches belong to it: two stores share nothing. */
 export function createSelectors(): Selectors {

@@ -61,10 +61,12 @@ export function faceOf(route: TabRoute, description: Description | undefined): F
   const subject = normaliseSubject(source.subject);
   const context = normaliseContext(source.context);
   const mark = route.kind === 'extension-view' ? markOf(source.mark) : undefined;
+  const note = route.kind === 'extension-view' ? text(source.note) : '';
   return Object.freeze({
     title: text(source.title) || titleOf(route),
     icon: text(source.icon),
     ...(mark === undefined ? {} : { mark }),
+    ...(note === '' ? {} : { note }),
     ...(scope ? { scope } : {}),
     path: Object.freeze(path),
     facets: Object.freeze(facets),

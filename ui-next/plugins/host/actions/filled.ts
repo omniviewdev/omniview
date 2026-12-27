@@ -3,6 +3,7 @@ import type { ChosenObject } from '../../../../packages/omniviewdev-runtime/src/
 import { matches } from '../../../../packages/omniviewdev-runtime/src/ui/extensions/typeselect';
 import type { ExtensionSource } from '../extensionContract';
 import type { LinkedObject } from '../extensionMenu';
+import { grantsOf } from '../requirement';
 import type { LentConnection } from './project/extension';
 import type { ActionItemV1 } from './types';
 
@@ -25,7 +26,7 @@ function refusal(error: unknown): string | undefined {
 
 /**
  * The filling of an action's parameters from the object a menu is on, where that object is of the lent connection, has each fact, is of a type that the contributor requires (`requires`), and the action takes
- * each named parameter as text. A type it does not require is not lent to it: the host would refuse the run.
+ * each named parameter as text. A type it does not require is not lent to it, and an action that does more than read takes `update` of that type: the host would refuse the run.
  */
 export function filledFrom(
   { requires }: Pick<ExtensionSource, 'requires'>, item: ActionItemV1, fill: ChosenObject['fill'], lent: LentConnection | undefined, object: LinkedObject | undefined,
@@ -33,7 +34,9 @@ export function filledFrom(
   const reference = lent && object?.plugin === lent.owner && object.connection === lent.connection ? object.reference() : undefined;
   const { descriptor } = item;
   const schema = descriptor.paramsSchema;
-  if (!reference || !schema || !requires?.connections?.some(({ plugin, resource_types }) => plugin === lent?.owner && resource_types?.some(pattern => matches(pattern, reference.address.type)))) {
+  const connection = requires?.connections?.find(({ plugin }) => plugin === lent?.owner);
+  const asks = (operation: string, type: string) => connection !== undefined && grantsOf(connection).some(({ operations, resource_types }) => operations?.includes(operation) === true && resource_types?.some(pattern => matches(pattern, type)) === true);
+  if (!reference || !schema || !asks('catalog', reference.address.type) || (descriptor.effect !== 'read' && !asks('update', reference.address.type))) {
     return undefined;
   }
 
