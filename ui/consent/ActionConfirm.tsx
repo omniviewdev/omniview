@@ -3,6 +3,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { CONSENT_ALLOW, CONSENT_MESSAGE, CONSENT_TITLE, ConsentDetails, KEEP_EDITING, KEEP_RUNNING, sourceOf, visibleText } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps } from '../../consent-ui/ConsentPage';
 import { useRefusedNo } from '../../consent-ui/refused';
+import { useSafeFocus } from '../../consent-ui/safeFocus';
 import styles from './ActionConfirm.module.css';
 
 const TYPED_LIMIT = 100;
@@ -13,6 +14,7 @@ export function ActionConfirm({ request, onDecision, refusedNos }: ActionConfirm
   const messageId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const deny = useRef<HTMLElement>(null);
+  const typedField = useRef<HTMLInputElement>(null);
   const ending = request.stage === 'end-operations' ? request : undefined;
   // A name with a hidden character, or too long to read, cannot be typed as it is: the word is then the host's.
   const word = request.typedName;
@@ -39,6 +41,7 @@ export function ActionConfirm({ request, onDecision, refusedNos }: ActionConfirm
 
     deny.current?.focus();
   }, []);
+  useSafeFocus(() => typedField.current ?? deny.current);
 
   return (
     <dialog ref={dialog} className={styles.dialog} aria-labelledby={titleId} aria-describedby={messageId}
@@ -67,7 +70,7 @@ export function ActionConfirm({ request, onDecision, refusedNos }: ActionConfirm
       {phrase !== undefined && (
         <label className={styles.typed}>
           {`Type ${phrase} to confirm`}
-          <Input.Root><Input.Control autoComplete="off" spellCheck={false} value={typed} onChange={event => {
+          <Input.Root><Input.Control ref={typedField} autoComplete="off" spellCheck={false} value={typed} onChange={event => {
             setTyped(event.target.value);
           }} /></Input.Root>
         </label>

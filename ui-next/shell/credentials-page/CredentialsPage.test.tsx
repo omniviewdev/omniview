@@ -1,4 +1,5 @@
 import { HoverCardHost, MenuHost, TooltipHost } from '@omniviewdev/kit';
+import { heldDrafts } from '../core/drafts';
 import { fieldLabel, typeTitle } from './core/titles';
 import { kindOf } from './core/kinds';
 import { act, cleanup, createEvent, fireEvent, render, screen, within, type RenderResult } from '@testing-library/react';
@@ -1495,6 +1496,21 @@ describe('entering a credential', () => {
     expect(screen.queryByRole('dialog', { name: 'New credential' })).toBeNull();
     expect(labels()).toContain('staging login');
     expect(document.body.innerHTML).not.toContain(SECRET);
+  });
+
+  // What is typed for a credential is kept nowhere: it is asked about before the window goes.
+  it('holds what is typed for a new credential as a draft of the window, and not a kind alone', async () => {
+    await drawn();
+    const sheet = await openNew();
+    const held = () => heldDrafts().map((draft) => draft.title);
+    typeOf(sheet, 'core.basic/v1');
+    expect(held()).toEqual([]);
+    fireEvent.change(boxOf(sheet, /^Password/), { target: { value: SECRET } });
+    expect(held()).toEqual(['New credential']);
+    fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'staging login' } });
+    expect(held()).toEqual(['staging login']);
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }));
+    expect(held()).toEqual([]);
   });
 
   it('starts at the gallery: no kind is chosen for the person, no plugin is asked, and Next says what to do', async () => {

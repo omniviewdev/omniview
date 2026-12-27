@@ -5,6 +5,7 @@ import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { assertHostActionRequestBudget } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { installDialog } from '../../../shell/palette/testing';
 import { ConnectionNames } from '../connectionName';
+import { heldDrafts } from '../../../shell/core/drafts';
 import { ActionParameters, FACTS_AGAIN_MS } from './ActionParameters';
 import { declaredFacts } from './formState';
 import { emptyParameters, needsParameters } from './parameters';
@@ -886,3 +887,46 @@ it('is busy while its answer is awaited: nothing is sent by a second press or by
   // With the buttons, outside what scrolls: a form that fills the window would otherwise hold the line below what is in view.
   expect([notice.closest('[data-ov-part="footer"]') === null, notice.closest('[data-ov-part="body"]')]).toEqual([false, null]);
 });
+
+// What is typed in the dialog and not sent is asked about before its window goes; a form as it opened is not.
+it('holds what a person typed as a draft of the window, and nothing for a form that holds only its defaults', () => {
+  const held = () => heldDrafts().map((draft) => draft.title);
+  const view = mount({ type: 'object', properties: { note: { type: 'string' } }, additionalProperties: false });
+  expect(held()).toEqual([]);
+  text('Note', 'by hand');
+  expect(held()).toHaveLength(1);
+  text('Note', '');
+  expect(held()).toEqual([]);
+  text('Note', 'again');
+  view.unmount();
+  expect(held()).toEqual([]);
+});
+
+it('does not hold what the action’s own read filled in', async () => {
+  const action = item({ type: 'object', required: ['note'], properties: { note: { type: 'string' } }, additionalProperties: false });
+  const read = async () => ({ kind: 'map', value: { fields: { kind: 'map', value: { note: { kind: 'map', value: { current: { kind: 'string', value: 'as it is' } } } } } } }) satisfies Value;
+  render(<ActionParameters item={action} state={{ read, version: '1' }} onSubmit={() => undefined} onCancel={() => undefined} />);
+  await waitFor(() => {
+    expect(typed(/^Note/)).toHaveValue('as it is');
+  });
+  expect(heldDrafts()).toEqual([]);
+  text(/^Note/, 'by hand');
+  expect(heldDrafts()).toHaveLength(1);
+});
+
+it.each(['true', 'false'])('does not hold a required switch that starts at %s and was pressed and pressed back', (stated) => {
+  mount({ type: 'object', required: ['force'], properties: { force: { type: 'boolean', default: stated } }, additionalProperties: false });
+  fireEvent.click(screen.getByRole('switch', { name: /^Force/ }));
+  expect(heldDrafts()).toHaveLength(1);
+  fireEvent.click(screen.getByRole('switch', { name: /^Force/ }));
+  expect(heldDrafts()).toEqual([]);
+});
+
+it('does not hold a value that was typed as the default states it', () => {
+  mount({ type: 'object', properties: { note: { type: 'string', default: '"as usual"' } }, additionalProperties: false });
+  text(/^Note/, 'as usual');
+  expect(heldDrafts()).toEqual([]);
+  text(/^Note/, 'as usual, and more');
+  expect(heldDrafts()).toHaveLength(1);
+});
+

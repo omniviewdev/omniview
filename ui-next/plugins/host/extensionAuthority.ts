@@ -5,6 +5,7 @@ import { HOST_GENERATION, HOST_OWNER, isExtensionOwnerId, isPlacementOf, PLACEME
 import {
   prepareExtensionSource, type DeclaredExtensionPoint, type ExtensionOffer,
   type ExtensionSource, type PreparedEdge, type PreparedPoint, type PreparedSource,
+  type SourceMark,
 } from './extensionContract';
 import { holdsLink, wantsOf, type LinkedAnswer, type LinkedUse, type LinkedWant } from './extensionLinked';
 import { matchesExtension, projectExtension, sameInput, type ExtensionInput, type ProjectionRule } from './extensionProjection';
@@ -734,6 +735,11 @@ export class ExtensionAuthority {
     return source && { name: nameOf(source), ...(source.row.version ? { version: said(source.row.version) } : {}), generation: source.row.generation, dev: source.row.dev === true };
   }
 
+  /** What the manifest of a source says it is drawn by. */
+  sourceMark(id: string): SourceMark | undefined {
+    return this.#sources.get(id)?.row.mark;
+  }
+
   /** The host started with every extension turned off by `OMNIVIEW_DISABLE_UI_EXTENSIONS`, which wins over the switches: it publishes no source at all. */
   startupOverride(): boolean {
     return this.#startupOff;
@@ -957,6 +963,11 @@ export class ExtensionAuthority {
     const lease = this.#leases.get(token);
     const row = lease && this.#snapshot(token.point).rows.get(offer);
     return row && !this.#hidden(lease, offer) ? this.#unshown(lease, row) : undefined;
+  }
+
+  /** Whether anything offered at a point could hold at an outlet: an offer that a `type` test already rules out there is not one. What a connection serves and what a resource is labelled are not asked. */
+  mayHold(point: string, outlet: Pick<ExtensionOutlet, 'owner' | 'connection' | 'context'>): boolean {
+    return this.#snapshot(point).list.some(({ peer, rule }) => peer.edge.rules?.unshown(rule.when, outlet, this.#served) !== 'away');
   }
 
   /** How often a person asked to have read again what could not be read, and how often the followers were to be loaded again for it. */

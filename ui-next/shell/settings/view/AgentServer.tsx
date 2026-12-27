@@ -2,6 +2,7 @@ import { Button, GroupHeader, Notice, NumberInput, Select, SettingsRow, Stack, S
 import { useContext, useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import { hostAgentServer } from '../agentServerService';
 import { SettingsWindowShown } from '../context';
+import { useHeldDraft } from '../../useHeldDraft';
 import { failureText } from '../model/failureText';
 import { claudeCommand, MAX_PORT, MIN_PORT, type AgentClientSetup, type AgentServerClient, type AgentServerState, type ContextSharing } from '../model/agentServer';
 import { changingText } from '../model/agentAccess';
@@ -51,7 +52,10 @@ const COMMANDS: ReadonlyArray<{ readonly kind: AgentClientSetup; readonly label:
 export default function AgentServer({ level, client = hostAgentServer, children }: AgentServerProps) {
   // A hidden window draws nothing and listens to nothing.
   const shown = useContext(SettingsWindowShown);
-  return shown ? <Server level={level} client={client}>{children}</Server> : null;
+  // What is typed for the port and not applied yet: it stays while the window is hidden.
+  const [port, setPort] = useState<string>();
+  useHeldDraft(port === undefined || port === '' ? undefined : 'Agent server port');
+  return shown ? <Server level={level} client={client} port={port} setPort={setPort}>{children}</Server> : null;
 }
 
 /** What keeps a server that is on from listening; that it listens is said by the switch alone. */
@@ -59,13 +63,14 @@ function stateOf(state: AgentServerState): Message | undefined {
   return !state.enabled || state.running ? undefined : state.error === '' ? { kind: 'info', text: 'Starting' } : { kind: 'error', text: `Couldn’t start: ${state.error}` };
 }
 
-function Server({ level, client, children }: AgentServerProps & { readonly client: AgentServerClient }) {
+type PortDraft = { readonly port: string | undefined; readonly setPort: (port: string | undefined) => void };
+
+function Server({ level, client, port, setPort, children }: AgentServerProps & PortDraft & { readonly client: AgentServerClient }) {
   const [state, setState] = useState<AgentServerState>();
   const [stale, setStale] = useState(false);
   const [serial, reread] = useReducer((n: number) => n + 1, 0);
   const [waiting, setWaiting] = useState<ReadonlySet<Control>>(new Set<Control>());
   const [said, setSaid] = useState<ReadonlyMap<Control, Message>>(new Map());
-  const [port, setPort] = useState<string>();
   const readPort = useRef<number>(undefined);
   const toolsStatus = useRef<HTMLSpanElement>(null);
   const toolsDone = said.get('tools')?.kind === 'info';
@@ -214,7 +219,8 @@ function Server({ level, client, children }: AgentServerProps & { readonly clien
             max={MAX_PORT}
             dirty={port !== undefined}
             onValueChange={(text) => {
-              setPort(text);
+              // The port it has, typed again, is no draft.
+              setPort(text === String(state.port) ? undefined : text);
               say('port', undefined);
             }}
             onCommit={commitPort}

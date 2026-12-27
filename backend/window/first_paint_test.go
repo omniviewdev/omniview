@@ -490,6 +490,7 @@ func (s *closeSink) windowBoundsChanged(string, Bounds) {}
 func (s *closeSink) windowClosed(string)                {}
 func (s *closeSink) keeps(string) bool                  { return false }
 func (s *closeSink) holdClose(string) bool              { return false }
+func (s *closeSink) closeQuits(string) bool             { return false }
 func (s *closeSink) windowPutAway(string, bool)         {}
 func (s *closeSink) applicationPutAway(bool)            {}
 func (s *closeSink) shutdownStarted() bool              { return s.shutdown.Load() }

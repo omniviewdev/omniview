@@ -57,6 +57,30 @@ afterEach(() => {
 });
 
 describe.each([['current', CurrentConfirm], ['next', NextConfirm]] as const)('the question before an end in the %s window', (_, Confirm) => {
+  it('goes back to the safe answer when the window loses the focus, and to nothing where there is none', async () => {
+    ask(Confirm, question);
+    const stop = await screen.findByRole('button', { name: 'Stop and quit' });
+    const keep = screen.getByRole('button', { name: 'Keep running' });
+    await guarded();
+    stop.focus();
+    expect(stop).toHaveFocus();
+    act(() => {
+      window.dispatchEvent(new Event('blur'));
+    });
+    expect(keep).toHaveFocus();
+
+    cleanup();
+    ask(Confirm, { ...question, stopping: true });
+    const last = await screen.findByRole('button', { name: 'Stop and quit' });
+    await guarded();
+    last.focus();
+    expect(last).toHaveFocus();
+    act(() => {
+      window.dispatchEvent(new Event('blur'));
+    });
+    expect(last).not.toHaveFocus();
+  });
+
   it('asks about unsaved changes alone, and keeps editing by default', async () => {
     const { operations: _, ...rest } = question;
     ask(Confirm, { ...rest, title: 'Discard the changes in web?', label: 'Discard', unsaved: true });
@@ -67,8 +91,8 @@ describe.each([['current', CurrentConfirm], ['next', NextConfirm]] as const)('th
   });
 
   it('lists the tabs whose changes would be lost, each on a line of its own', async () => {
-    ask(Confirm, { ...question, title: 'Quit, stop 2 running operations and discard the changes in 2 tabs?', unsaved: true, discards: ['web', 'ap\u202ei'] });
-    expect(await screen.findByRole('heading', { name: 'Quit, stop 2 running operations and discard the changes in 2 tabs?' })).toBeVisible();
+    ask(Confirm, { ...question, title: 'Quit, stop 2 running operations and discard the changes in 2 places?', unsaved: true, discards: ['web', 'ap\u202ei'] });
+    expect(await screen.findByRole('heading', { name: 'Quit, stop 2 running operations and discard the changes in 2 places?' })).toBeVisible();
     expect(screen.getByText('web')).toBeVisible();
     expect(screen.getByText('ap⟦U+202E⟧i')).toBeVisible();
   });

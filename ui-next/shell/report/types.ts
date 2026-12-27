@@ -1,5 +1,7 @@
 // What the Report a problem window reads and does, as plain types (the host's answers, `internal/telemetry/hub/report` and `backend/window/report.go`). The generated classes fit these structurally, and a test hands the window a client of its own.
 
+import type { UnsavedDraft } from '../core/drafts';
+
 export type Category = 'bug' | 'slow' | 'crash' | 'plugin';
 
 export type Launch = {
@@ -111,6 +113,8 @@ export type ReportClient = {
 export type LaunchClient = {
   readonly current: () => Promise<Launch>;
   readonly onLaunch: (listener: (launch: Launch) => void) => () => void;
+  /** Tells the host what the window holds unsaved (`SetUnsaved`): it asks before a close or a quit loses it. Absent: a browser, where nothing asks. */
+  readonly unsaved?: ((drafts: readonly UnsavedDraft[]) => Promise<unknown>) | undefined;
 };
 
 /** What the host's slowness capture holds (`internal/telemetry/capture` Status). */

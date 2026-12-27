@@ -539,7 +539,7 @@ func (f *FrontendService) ShowQuestion(ctx context.Context, id string) (Question
 	if _, err := f.caller(ctx); err != nil || f.Front == nil {
 		return none, err
 	}
-	shown, another := f.Front(f.Service.questionOf(id))
+	shown, another := f.Front(f.Service.QuestionOf(id))
 	if shown || !another {
 		return QuestionShown{Shown: shown, Another: false, Other: ""}, nil
 	}

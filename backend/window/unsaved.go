@@ -6,8 +6,9 @@ import (
 	"strings"
 )
 
-// A window says which of its tabs hold unsaved changes. A close of a window that holds some is held until the person has said yes to losing
-// them, and the end of the host asks about those of every window.
+// A window says what it holds unsaved: its tabs with unsaved changes, and beside them what is typed in a dialog or a form on no tab, each under an
+// id of its own. A close of a window that holds some is held until the person has said yes to losing them, and the end of the host asks about
+// those of every window.
 
 // UnsavedTab is a tab of a window that holds unsaved changes: the id the window knows it by, and its title.
 type UnsavedTab struct {
@@ -120,12 +121,12 @@ func (s *Service) unsaved() []UnsavedTab {
 	return tabs
 }
 
-// keeps says whether a close of the window would be held. It asks nothing.
+// keeps says whether a close of the window would be held, for a question of its own or as a quit that can be taken back. It asks nothing.
 func (s *Service) keeps(name string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	entry, ok := s.registry.get(name)
-	return ok && s.keptLocked(entry)
+	return ok && (s.keptLocked(entry) || s.quitsLocked(name))
 }
 
 func (s *Service) keptLocked(entry *windowEntry) bool {
@@ -140,6 +141,7 @@ func (s *Service) holdClose(name string) bool {
 	if !ok || !s.keptLocked(entry) {
 		return false
 	}
+	entry.shut = false // It stays.
 	ask, native := s.askDiscard, entry.native
 	read := func() []UnsavedTab {
 		s.mu.Lock()

@@ -13,6 +13,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -297,7 +298,7 @@ func (r *Relay) beginWrite(ctx context.Context, attempt *agentAttempt, tool Tool
 	if tool.ReadOnly || exact == nil && tool.Group != "" {
 		return nil
 	}
-	if !r.authority.starts(ctx) {
+	if !r.authority.begins(ctx) {
 		return r.withdrawn(ctx)
 	}
 	if err := r.requests.begin(attempt.call); err != nil {
@@ -382,9 +383,15 @@ func titleWord(said string) string {
 	return word
 }
 
-// runTitle says what a call does: "Restart Deployment api". The words are the plugin's declared ones, and the name is of the object that the
-// host read. Without that, the title has no word of the agent's: "Restart a Deployment". A group says its own title until it knows more.
+// runTitle is [runWords] without a credential that two of its words hold together: each is looked at alone, and a
+// title joins them.
 func runTitle(tool ToolInfo, exact *resourceInvocation) string {
+	return agentout.Redact(runWords(tool, exact))
+}
+
+// runWords says what a call does: "Restart Deployment api". The words are the plugin's declared ones, and the name is of the object that the
+// host read. Without that, the title has no word of the agent's: "Restart a Deployment". A group says its own title until it knows more.
+func runWords(tool ToolInfo, exact *resourceInvocation) string {
 	if tool.Resource == nil || exact == nil {
 		return titleWord(tool.Title)
 	}

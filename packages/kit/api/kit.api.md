@@ -5615,6 +5615,7 @@ export type TabsItem = {
     readonly id: string;
     readonly label: string;
     readonly icon?: IconName | undefined;
+    readonly mark?: Exclude<FacetVisual, StatusIndicator> | undefined;
     readonly count?: number | undefined;
     readonly note?: string | undefined;
 };

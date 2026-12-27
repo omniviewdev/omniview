@@ -95,6 +95,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/keymap"
 	"github.com/omniviewdev/omniview/internal/mcprelay"
 	"github.com/omniviewdev/omniview/internal/netconfig"
+	"github.com/omniviewdev/omniview/internal/osnotice"
 	hostperf "github.com/omniviewdev/omniview/internal/perf"
 	"github.com/omniviewdev/omniview/internal/perfemulate"
 	"github.com/omniviewdev/omniview/internal/processinfo"
@@ -437,6 +438,11 @@ func main() {
 	if profile.Descriptor.Kind == "production" {
 		releaseProfile, err = instance.LockSwitchProfile(context.Background(), profile.Descriptor.StateRoot)
 		if err != nil {
+			var held *devcontract.Error
+			if errors.As(err, &held) && held.Code == "profile_busy" {
+				fmt.Fprintln(os.Stderr, "Omniview is already starting.")
+				os.Exit(1)
+			}
 			fmt.Fprintf(os.Stderr, "fatal: cannot acquire profile guard: %v\n", err)
 			os.Exit(1)
 		}
@@ -533,10 +539,15 @@ func main() {
 	if policy := hostruntime.DevelopmentServerMiddleware(profile); policy != nil {
 		options.Assets.Middleware = application.ChainMiddleware(policy, options.Assets.Middleware)
 	}
+	second := &secondStart{leaving: func() bool { return desktopQuit != nil && desktopQuit.leaving() }, environment: os.Environ(), replaced: nil, show: atomic.Pointer[func()]{}, again: atomic.Bool{}}
+	sayNotStarted := func(failed error) {
+		fmt.Fprintln(os.Stderr, "could not start again:", telemetryutil.ErrorClass(failed))
+	}
 	if profile.Descriptor.Kind != "development" {
 		options.SingleInstance = &application.SingleInstanceOptions{
-			UniqueID: "com.omniview." + profile.Descriptor.Channel,
-			ExitCode: 0,
+			UniqueID:               "com.omniview." + profile.Descriptor.Channel,
+			ExitCode:               0,
+			OnSecondInstanceLaunch: second.heard,
 		}
 		// Only the native-next task treats an already-running channel as
 		// failure. Normal desktop activation must still exit successfully.
@@ -597,19 +608,16 @@ func main() {
 		}
 	}
 	stateDir, err := appstate.New(appstate.WithRoot(profile.Descriptor.StateRoot))
-	if releaseProfile != nil {
-		// The root flock is now held (or New failed without a live service).
-		// Purge may acquire the parent guard only after this handoff and must
-		// then contend on the still-held root flock before deleting anything.
-		if releaseErr := releaseProfile(); releaseErr != nil && err == nil {
-			_ = stateDir.Close()
-			err = fmt.Errorf("release profile startup guard: %w", releaseErr)
-		}
+	// The app that holds the state is asked to show itself. Wails does that in application.New, which needs no state.
+	if errors.Is(err, appstate.ErrHeld) && options.SingleInstance != nil {
+		handOver(func() { application.New(options) }, func(said string) { fmt.Fprintln(os.Stderr, said) }, os.Exit)
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fatal: failed to initialize state directory: %v\n", err)
 		os.Exit(1)
 	}
+	// Deferred before the state's own end, so that it runs after it: the app that starts finds nothing held.
+	defer second.launchAgain(func() { launchSelf(second.environment, sayNotStarted) })
 	defer stateDir.Close()
 
 	// Crash capture starts as soon as the state directory is known (plans/05 section 2.2, file mode: the runtime writes the crash text to a file): a crash from here on leaves a report in
@@ -646,6 +654,14 @@ func main() {
 	perf.Mark("host.wails.new.entry")
 	app := application.New(options)
 	perf.Mark("host.wails.new.return")
+	// The root flock and the app's single-instance name are held now, and only now is the guard let go: a second start before this could
+	// take the name, and both would end. Purge may acquire the parent guard from here on and contends on the held root flock.
+	if releaseProfile != nil {
+		if releaseErr := releaseProfile(); releaseErr != nil {
+			fmt.Fprintf(os.Stderr, "fatal: release profile startup guard: %v\n", releaseErr)
+			os.Exit(1)
+		}
+	}
 	if err := hostruntime.PrepareProfileRuntime(profile); err != nil {
 		fmt.Fprintf(os.Stderr, "fatal: cannot prepare runtime directories: %v\n", err)
 		os.Exit(1)
@@ -936,6 +952,7 @@ func main() {
 	presenter := consent.NewPresenter(app, func() consent.Theme {
 		return consent.ThemeOf(coreSettings.CategoryValues("appearance"), pluginManager.BuiltinTheme)
 	})
+	presenter, openQuestions := countQuestions(presenter)
 	// A page's question names its plugin as the plugin manager knows it; without a name it says the id.
 	broker := actions.NewBroker(presenter, actions.WithPluginNames(func(id string) string {
 		meta, _ := pluginManager.GetPluginMeta(id)
@@ -1515,14 +1532,17 @@ func main() {
 		mode, _ := coreSettings.CategoryValues("general")["update_mode"].(string)
 		return mode
 	}, activeWorkLister(execController, logsController, networkerController, activityService, endings))
-	endings.AlsoEnds = endsWithConnection(execController, networkerController)
+	// macOS keeps what a quit asks about as it was: the operations and the unsaved changes.
+	endings.AlsoEnds = endsWith(execController, networkerController, openQuestions, runtime.GOOS != goosDarwin)
 	execController.SetMovedConnections(resourceController.MovedWords)
 	endings.PluginName = func(id string) string {
 		name, _ := pluginName(id) // Without a name the question says the id.
 		return name
 	}
-	updateService.prepareEnd = func(ctx context.Context) (func(), error) {
-		return endings.Prepare(ctx, actions.Ending{Scope: actions.EndScope{PluginID: "", ConnectionID: ""}, Verb: "Restart", Do: "restart", Certain: false}, nil)
+	// Nothing is started again where the update's helper starts the app, or where the system asked for the quit.
+	second.replaced = func() bool { return updateService.replaces() || desktopQuit != nil && desktopQuit.bySystem() }
+	updateService.prepareEnd = func(ctx context.Context, said actions.AlsoEnds) (func(), error) {
+		return endings.PrepareNamed(ctx, actions.Ending{Scope: actions.EndScope{PluginID: "", ConnectionID: ""}, Verb: "Restart", Do: "restart", Certain: false}, said)
 	}
 	updateService.checkInterval = func() time.Duration { return checkIntervalOf(coreSettings.CategoryValues("general")) }
 	updateService.focusMain = raiseMainWindow
@@ -1812,6 +1832,34 @@ func main() {
 		_, runErr := actionService.Run(ctx, ident.HostPlugin, "host", `{"action":"`+hostactions.BackgroundOffID+`","input":{}}`)
 		return runErr
 	})
+	systemNotices := newOSNotices(osnotice.NewCenter, osNoticesHost{
+		runs: activityService,
+		isOn: func() bool {
+			on, _ := coreSettings.CategoryValues(coresettings.Notifications.ID)[coresettings.SettingSystemNotifications].(bool)
+			return on
+		},
+		turnOff: func() error {
+			_, commitErr := coreSettings.Commit(settingsservice.Scope{Kind: "host", PluginID: ""}, map[string]any{systemNoticesSetting: false})
+			return commitErr
+		},
+		place: func(plugin, connection string) string {
+			name, _ := connectionProblems.Name(plugin, connection)
+			return name
+		},
+		question: consent.FrontOf(presenter),
+		windowOf: func(run string) string {
+			starter, windowErr := resourceUIRealm.WindowOf(activityService.StarterOf(run).Owner())
+			if windowErr != nil {
+				return window.MainWindowName
+			}
+			return workspaceOf(starter.Name(), windowService.List(context.Background()))
+		},
+		focus: func(name string) error { return windowService.Focus(name) },
+		tell:  func(event string) { app.Event.Emit(event) },
+	})
+	app.OnShutdown(systemNotices.close)
+	app.Event.On(bootstrap.SettingsChangedEvent, func(*application.CustomEvent) { systemNotices.changed() })
+	appearanceService.Before = systemNotices.before(appearanceService.Before)
 	services := []application.Service{
 		// 1. Controllers — need ctx before plugin loading
 		application.NewService(actionService),
@@ -2047,11 +2095,18 @@ func main() {
 
 	// The window service keeps main hide-on-close, restores the saved
 	// secondary windows and coordinates cross-window tab drags.
+	// macOS brings a hidden window back from the Dock, and its main window hides on close. Linux and Windows have no such way: there the
+	// close of the last window on screen is a quit, which asks as any quit of a person does.
+	var quitOnLastClose func()
+	if desktopQuit != nil && runtime.GOOS != "darwin" {
+		quitOnLastClose = app.Quit
+	}
 	windowService = window.NewService(app, mainWindow, window.ServiceOptions{
 		WindowTemplate: windowTemplate,
 		SessionPath:    stateDir.RootDir().ResolvePath(window.SessionFileName),
 		Log:            log.Named("window"),
 		ReportClosed:   reportService.Discard,
+		Quit:           quitOnLastClose,
 		PageStarted:    resourceUIRealm.StartPage,
 		// The window_shown startup phase: the main window's first show to the user. The new UI keeps the window hidden
 		// until its page has drawn, so the window service reports the reveal, not Wails' show (plans/06 section 2.3).
@@ -2067,6 +2122,7 @@ func main() {
 			go visibility.run(app.Context())
 		},
 	})
+	systemNotices.windowsReady()
 	// A window with unsaved changes asks before it closes, and so does the end of the host, in the one question it has.
 	draftsOf := func(tabs []window.UnsavedTab) []actions.Draft {
 		drafts := make([]actions.Draft, len(tabs))
@@ -2114,6 +2170,11 @@ func main() {
 
 	// Run the application
 	perf.Mark("host.wails.run.entry")
+	second.shows(func() {
+		if failed := window.ComeBack(windowService); failed != nil {
+			log.Warnw(context.Background(), "no window came back for a second start", "errorClass", telemetryutil.ErrorClass(failed))
+		}
+	})
 	if desktopQuit != nil {
 		desktopQuit.save = func() {
 			if failed := window.FlushSession(windowService); failed != nil {

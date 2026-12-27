@@ -9,6 +9,7 @@ export {
 export {
     Actor,
     NoticeTurns,
+    OpenedRun,
     QuestionShown,
     Record,
     RunDetail,

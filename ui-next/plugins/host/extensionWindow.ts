@@ -1,5 +1,7 @@
+import { brandMarkOfIconName } from '@omniviewdev/kit';
 import type { ExtensionAuthority, ExtensionSource, NotRunning } from './extensionAuthority';
 import { declaredCapabilities, type InstalledPlugin } from './inventory';
+import { categoryGlyphOf } from './rail';
 import type { PluginStore } from './pluginStore';
 import { STATE_CHANGE_EVENT, UNLOADED_EVENT, type EventSource } from './lifecycle';
 
@@ -23,6 +25,14 @@ function absentOf(row: InstalledPlugin, startupOff: boolean): { readonly running
         : row.phase === 'Running' ? undefined : 'Not running, so nothing of its extensions is read.';
   const sentence = notRunning ?? (startupOff ? 'Started with every extension off for this run, so nothing of its extensions is read.' : undefined);
   return sentence === undefined ? undefined : { running: notRunning === undefined, plugin: { id: row.id, name: row.metadata.name === '' ? row.id : row.metadata.name, ...(row.metadata.version ? { version: row.metadata.version } : {}), sentence } };
+}
+
+/** What the manifest says the plugin is drawn by, by the rules the window's list of plugins reads it by (`describePlugins`). */
+function markOf({ iconUrl, metadata }: InstalledPlugin): Pick<ExtensionSource, 'mark'> {
+  const brand = brandMarkOfIconName(metadata.icon);
+  const glyph = categoryGlyphOf(metadata.category);
+  const mark = { ...(iconUrl ? { image: iconUrl } : {}), ...(brand === undefined ? {} : { brand }), ...(glyph === undefined ? {} : { glyph }) };
+  return Object.keys(mark).length === 0 ? {} : { mark };
 }
 
 /** One instance per mounted window. Never accept query-cache data as proof of a live generation. */
@@ -77,7 +87,7 @@ export class ExtensionWindow {
       const { name, version } = row.metadata;
       sources.push({ id: row.id, generation: extension.generation, manifest: extension.manifest ?? '', ordinaryReady: owner && ready.get(row.id) === extension.generation,
         name: name === '' ? row.id : name, ...(version ? { version } : {}), requires: row.metadata.requires, ...(extension.error === undefined ? {} : { error: extension.error }),
-        ...(Array.isArray(row.capabilities) ? { backend: row.capabilities.length > 0 } : {}), ...(row.devMode === true ? { dev: true } : {}) });
+        ...(Array.isArray(row.capabilities) ? { backend: row.capabilities.length > 0 } : {}), ...(row.devMode === true ? { dev: true } : {}), ...markOf(row) });
     }
 
     const startupOff = rows.some(row => row.extensionsOff === true);

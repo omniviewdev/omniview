@@ -51,6 +51,8 @@ type authorityCall struct {
 	createdAt         *time.Time
 	bound, dispatched bool
 	confirm, approved bool
+	// begun says that the write of the call began: it was allowed then, and a rule saved later that asks no longer ends it.
+	begun bool
 	// accessPreflighted is set when the call's one provider access preflight began; accessOpen only while the relay asks it.
 	accessPreflighted, accessOpen bool
 	accessAuthorizations          int
@@ -88,9 +90,12 @@ type authorityCall struct {
 // session identifiers. Session IDs are ownership labels, not second credentials.
 // Retirement invalidates every credential and session scope.
 //
-// Policy updates and dispatch admission linearize under mu. An update that wins
-// admission prevents dispatch. An update after admission cancels accepted work
-// and fences its result; native side effects already started cannot be undone.
+// Policy updates and dispatch admission linearize under mu. An update that no
+// longer allows a call ends it: one that wins admission prevents dispatch, and
+// one after admission cancels accepted work and fences its result; native side
+// effects already started cannot be undone. A change that the update still allows
+// goes on; one that began, or that a person said yes to, also where it now asks
+// (carryLocked).
 // No authority lock is held across a provider call or native resource lock.
 //
 // The authority is the port that says which connections the session of an agent may read ([access.AgentPolicy], see [Authority.Reads]). The access policy asks it for each connection of a
@@ -172,11 +177,6 @@ func (a *Authority) UpdatePolicy(cfg Config) {
 		return
 	}
 	a.policy++
-	for _, c := range a.calls {
-		if c.bound {
-			c.cancel()
-		}
-	}
 	var changed []string
 	if a.cfg.Token != cfg.Token || a.cfg.Port != cfg.Port || a.cfg.Enabled != cfg.Enabled {
 		changed = a.retireLocked()
@@ -184,7 +184,38 @@ func (a *Authority) UpdatePolicy(cfg Config) {
 		changed = []string{""}
 	}
 	a.cfg = cfg.clone()
+	for _, c := range a.calls {
+		if c.bound {
+			a.carryLocked(c)
+		}
+	}
 	a.unlockAndNotify(changed)
+}
+
+// carryLocked holds a change that the policy now in force still allows to that policy, and ends every other bound call. A
+// change that has not begun, has no yes and is now to be asked about is not allowed: it would run unasked.
+// A read is always ended: its reply is of the policy that admitted it, and it changes nothing when it is asked again.
+func (a *Authority) carryLocked(c *authorityCall) {
+	operation := c.tool
+	if c.resolved != nil {
+		operation = *c.resolved
+	}
+	if c.read == nil && !operation.ReadOnly && (c.begun || c.approved || !a.asksAnewLocked(c, operation)) {
+		admitted := c.policy
+		c.policy = a.policy
+		if a.allowedLocked(c) {
+			return
+		}
+		c.policy = admitted
+	}
+	c.cancel()
+}
+
+// asksAnewLocked says whether the policy now in force asks about a change that was not going to be asked about. A group
+// that has not resolved its change is none yet: it takes the policy of now when it does.
+func (a *Authority) asksAnewLocked(c *authorityCall, operation ToolInfo) bool {
+	return !c.confirm && (c.tool.Group == "" || c.resolved != nil) &&
+		a.cfg.confirmOperation(c.tool.PluginID, c.connection, c.tool, operation)
 }
 
 func (a *Authority) UpdateCatalog(tools []ToolInfo) {
@@ -245,6 +276,18 @@ func (a *Authority) allowedLocked(c *authorityCall) bool {
 // starts nothing. What began goes on without its agent.
 func (a *Authority) startsLocked(ctx context.Context, c *authorityCall) bool {
 	return ctx.Err() == nil && !retiredLifetime(c.caller) && !retiredLifetime(c.sessionLifetime) && a.allowedLocked(c)
+}
+
+// begins is [Authority.starts] for the call whose write is about to begin, and marks it (carryLocked).
+func (a *Authority) begins(ctx context.Context) bool {
+	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
+	if !ok {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	c.begun = c.begun || a.startsLocked(ctx, c)
+	return c.begun
 }
 
 // starts is startsLocked for the call that ctx was bound for.

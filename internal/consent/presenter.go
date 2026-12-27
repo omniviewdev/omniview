@@ -50,6 +50,9 @@ const (
 	systemLimit = 10 * time.Second
 )
 
+// raiseEvery is how often a question is brought to the front at most: each time takes the keyboard and holds the answers back, and a page of the app can ask for it.
+const raiseEvery = 2 * time.Second
+
 // presenter asks in a private native child process, one process for each
 // prompt, so a prompt never shares a renderer, profile or pipe with another.
 // The next child is started ahead of time: it has its window loaded and hidden
@@ -69,10 +72,11 @@ type presenter struct {
 	reaped sync.WaitGroup // one for each child until it is gone and its profile removed
 
 	mu       sync.Mutex
-	warm     *child // started, no prompt yet
-	asking   *child // shows a question that is not followed
-	question string // the id of that question
-	failures int    // warm children in a row that died unused
+	warm     *child    // started, no prompt yet
+	asking   *child    // shows a question that is not followed
+	question string    // the id of that question
+	raised   time.Time // when it was last brought to the front
+	failures int       // warm children in a row that died unused
 }
 
 // NewPresenter confirms in a private native process and keeps the next one
@@ -93,7 +97,7 @@ func newPresenter(argument string, frame func() (application.Rect, bool)) *prese
 	life, end := context.WithCancel(context.Background())
 	return &presenter{
 		argument: argument, system: "", drawnLimit: drawnLimit, silenceLimit: silenceLimit, frame: frame, theme: nil, life: life, end: end, reaped: sync.WaitGroup{},
-		mu: sync.Mutex{}, warm: nil, asking: nil, question: "", failures: 0,
+		mu: sync.Mutex{}, warm: nil, asking: nil, question: "", raised: time.Time{}, failures: 0,
 	}
 }
 
@@ -199,14 +203,19 @@ func (p *presenter) approve(ctx context.Context, req access.Confirmation, now *f
 func (p *presenter) Front(question string) (bool, bool) {
 	// The broker asks one question at a time, and nothing but this writes to the child of one that is not followed.
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.asking == nil {
+	asking, isAsked := p.asking, p.question == question
+	due := isAsked && time.Since(p.raised) >= raiseEvery
+	if due {
+		p.raised = time.Now()
+	}
+	p.mu.Unlock()
+	if asking == nil {
 		return false, false
 	}
-	if p.question != question {
-		return false, true
+	if !due {
+		return isAsked, !isAsked
 	}
-	_, err := p.asking.send.Write(raiseOf(question))
+	_, err := asking.send.Write(raiseOf(question))
 	return err == nil, false
 }
 
@@ -373,7 +382,7 @@ func (p *presenter) exchange(ctx context.Context, c *child, warm bool, body []by
 	}
 	if now == nil && writeErr == nil {
 		p.mu.Lock()
-		p.asking, p.question = c, question
+		p.asking, p.question, p.raised = c, question, time.Time{}
 		p.mu.Unlock()
 		defer func() {
 			p.mu.Lock()

@@ -159,6 +159,8 @@ type Service struct {
 	// the system tells of those, see [Service.HoldNotices].
 	runsChanged func()
 	awaySince   time.Time
+	// toOpen is what a window is to open: see [Service.AskToOpen].
+	toOpen *askedToOpen
 
 	// runs are the details of activities by record ID, held apart from the records: see takeRunLocked. runsWrite orders the writes of
 	// their file and is taken before mu.
@@ -1097,8 +1099,8 @@ func (s *Service) RetitleAgentTask(owner, id, title string) (sdk.Record, error) 
 	return s.persistAndPublishLocked(v)
 }
 
-// questionOf is the question that a task waits for the answer to, or none.
-func (s *Service) questionOf(id string) string {
+// QuestionOf is the question that a task waits for the answer to, or none.
+func (s *Service) QuestionOf(id string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.asking[id]

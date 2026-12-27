@@ -1017,7 +1017,8 @@ describe('the Graph page while the host has not started to record', () => {
   });
 
   it('offers to connect a connection that is not connected, shows the start while it runs, and says why it failed', async () => {
-    const away = mount({ connections: [connection(CONNECTION, 'disconnected')] });
+    // Held: a person disconnected it, so the page waits for their press.
+    const away = mount({ connections: [{ ...connection(CONNECTION, 'disconnected'), held: true }] });
     await act(async () => {
       away.history.calls.info[0]?.resolve(info({ recording: recording({ connected: false }) }));
       await settle();
