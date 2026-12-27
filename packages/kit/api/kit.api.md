@@ -2332,6 +2332,7 @@ export type GraphSceneNode = {
     readonly rollup?: {
         readonly role?: StatusRole;
         readonly affected: number;
+        readonly moving?: number;
         readonly observed: number;
         readonly total: number;
     };

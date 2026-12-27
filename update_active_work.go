@@ -9,6 +9,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/exec"
 	pluginlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/networker"
+	networkersdk "github.com/omniviewdev/plugin-sdk/pkg/v1/networker"
 )
 
 // Kinds of ActiveWork.
@@ -70,8 +71,10 @@ func activeLogStreams(controller pluginlogs.Controller) []ActiveWork {
 	return work
 }
 
-func activePortForwards(controller networker.Controller) []ActiveWork {
-	sessions, err := controller.ListAllPortForwardSessions()
+func activePortForwards(controller interface {
+	RunningPortForwardSessions() ([]*networkersdk.PortForwardSession, error)
+}) []ActiveWork {
+	sessions, err := controller.RunningPortForwardSessions()
 	if err != nil {
 		return unconfirmedWork("port forwards", err)
 	}

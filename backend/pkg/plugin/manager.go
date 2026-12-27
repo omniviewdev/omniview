@@ -574,6 +574,7 @@ func (pm *pluginManager) handlePluginCrash(pluginID string, expected *probedCras
 	pm.retireActivities(pluginID)
 	pm.retireHostGraph(pluginID)
 	pm.retireSignalsProvider(pluginID)
+	pm.retirePortForwards(pluginID)
 	// Capture the last few log entries before the crash for diagnostics.
 	// These are pulled from the in-memory ring buffer that captures all
 	// plugin stderr output (including panic stack traces).
@@ -721,6 +722,14 @@ func (pm *pluginManager) retireSignalsProvider(pluginID string) {
 	if err := ctrl.OnPluginStop(pluginID, config.PluginMeta{}); err != nil {
 		pm.logger.Warnw(context.Background(), "the signals provider of a retired plugin did not close",
 			"pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
+	}
+}
+
+// retirePortForwards ends the port forwards of a plugin whose process is no longer served, as retireSignalsProvider takes
+// its signals: a person is told of them now, and not when the plugin is stopped to start again, if it ever is.
+func (pm *pluginManager) retirePortForwards(pluginID string) {
+	if ctrl, ok := pm.controllerFor(capability.Networker).(interface{ OnPluginLost(string) }); ok {
+		ctrl.OnPluginLost(pluginID)
 	}
 }
 
