@@ -87,9 +87,17 @@ func Admit(plugin string, files []File) Set {
 		read = append(read, view.File{Name: file.Name, Data: file.Data})
 	}
 	results, issues := view.Check(plugin, read)
+	// The files that are drawn without a section. An issue is LeftOut by its section alone, also in a file that another
+	// fault refuses.
+	partly := map[string]bool{}
+	for i, result := range results {
+		if result.Drawn && !result.OK && !foreign(plugin, result.View) {
+			partly[read[i].Name] = true
+		}
+	}
 	for _, issue := range issues {
 		message := shown(issue.Message)
-		if issue.LeftOut {
+		if partly[issue.File] {
 			message += " The section is left out."
 		}
 		set.Refused = append(set.Refused, Refusal{
@@ -104,7 +112,7 @@ func Admit(plugin string, files []File) Set {
 		}
 		admitted := result.View
 		// A view of another plugin's type is a later step: it needs the rules of what may be lent.
-		if admitted.Provider != "" && admitted.Provider != plugin {
+		if foreign(plugin, admitted) {
 			set.Refused = append(set.Refused, Refusal{
 				Plugin: plugin, File: named(read[i].Name), Line: 0, Path: "/provider",
 				Message: "This Omniview draws a view only for a type of the plugin's own.",
@@ -118,6 +126,11 @@ func Admit(plugin string, files []File) Set {
 		})
 	}
 	return set
+}
+
+// foreign says whether a view is of a type that another plugin provides.
+func foreign(plugin string, of view.View) bool {
+	return of.Provider != "" && of.Provider != plugin
 }
 
 // named is the name of a file as it may be shown, cut where it is very long.

@@ -56,10 +56,18 @@ func TestAWordOfALaterVersionCostsItsSectionAndIsSaid(t *testing.T) {
 	require.Equal(t, "views/pump.yaml", set.Refused[0].File)
 	require.Equal(t, "This version does not know this kind of section. The section is left out.", set.Refused[0].Message)
 
-	refused := views.Admit("acme", []views.File{{Name: "views/pump.yaml", Data: later("  - {id: c, kind: conditions, only: [Ready]}\n")}})
-	require.Empty(t, refused.Views)
-	require.Len(t, refused.Refused, 1)
-	require.NotContains(t, refused.Refused[0].Message, "left out")
+	for name, file := range map[string][]byte{
+		"an unknown word in the conditions": later("  - {id: c, kind: conditions, only: [Ready]}\n"),
+		"a fault beside an unknown word":    later("  - {id: load, kind: sparkline}\n  - {id: t, kind: tags, title: Labels}\n"),
+		"another plugin's type":             append(viewOf("other:things", "provider: other\n"), "  - {id: load, kind: sparkline}\n"...),
+	} {
+		refused := views.Admit("acme", []views.File{{Name: "views/pump.yaml", Data: file}})
+		require.Empty(t, refused.Views, name)
+		require.NotEmpty(t, refused.Refused, name)
+		for _, one := range refused.Refused {
+			require.NotContains(t, one.Message, "left out", name)
+		}
+	}
 }
 
 // No catalog is asked: a type that nothing serves today waits, and is no fault of the file.
