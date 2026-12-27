@@ -1,6 +1,7 @@
 package resource
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"reflect"
@@ -65,8 +66,11 @@ type checkConnection struct {
 	// lenders are the other plugins whose manifests ask something of the connection's, ordered, and refused holds why
 	// each type that a check of one targets is not lent to it. lentBy is the catalog the loans were made from.
 	// lendingSeq counts the changes of what is lent, and lentSeq is the one the loans were made at.
-	lenders             []string
-	refused             map[checkLoanKey]access.LendingReason
+	lenders []string
+	refused map[checkLoanKey]access.LendingReason
+
+	// unfollowed are the lent checks that nothing reads for.
+	unfollowed          []CheckNotRun
 	lentBy              *resourcev2.Catalog
 	lendingSeq, lentSeq uint64
 }
@@ -413,7 +417,7 @@ func (c *checkConnection) withdraw() {
 	h.mu.Lock()
 	observed := c.observed
 	c.observed, c.pending, c.state.applied = nil, nil, false
-	c.lenders, c.refused, c.lentBy = nil, nil, nil
+	c.lenders, c.refused, c.lentBy, c.unfollowed = nil, nil, nil, nil
 	for _, entry := range c.table {
 		entry.end(entry.reason)
 	}
@@ -456,7 +460,7 @@ func (c *checkConnection) apply(asked context.Context, catalog *resourcev2.Catal
 	c.lend(asked, connection, catalog)
 	patterns := h.feed.patterns(connection)
 	want := checkTable(*catalog, patterns, h.feed.bodyPatterns(connection))
-	c.restrict(connection, want)
+	unfollowed := c.restrict(connection, want)
 
 	h.mu.Lock()
 	if !c.stands(asked) {
@@ -465,7 +469,16 @@ func (c *checkConnection) apply(asked context.Context, catalog *resourcev2.Catal
 		return
 	}
 	change := c.retableLocked(connection, catalog, want, checkDecisionOf(catalog, patterns, c.settings))
+	// The order of a map is none: what is compared is sorted.
+	slices.SortFunc(unfollowed, func(a, b CheckNotRun) int {
+		return cmp.Or(strings.Compare(a.Type, b.Type), strings.Compare(a.Check, b.Check))
+	})
+	announce := !slices.Equal(c.unfollowed, unfollowed)
+	c.unfollowed = unfollowed
 	h.mu.Unlock()
+	if announce {
+		h.announceCoverage(c.key)
+	}
 	c.carryOut(connection, change)
 }
 

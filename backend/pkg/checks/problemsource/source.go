@@ -608,7 +608,7 @@ func (s *Source) finding(of connection, f *checks.Finding, loaded checks.LoadedC
 		},
 		Severity: f.Severity, Category: string(loaded.Data.Category), Class: loaded.Data.Class,
 		Label: clean(cmp.Or(loaded.Data.Title, f.Check)), Title: clean(f.Message),
-		SourceName: of.plugin, TargetName: clean(f.Reference.Address.ID), ConnectionName: of.id,
+		SourceName: sourceOf(of.plugin, f.Plugin), TargetName: clean(f.Reference.Address.ID), ConnectionName: of.id,
 		TypeNames: s.config.Host.TypeNames(of.plugin, of.id, f.Type), Labels: labels, EvidenceDigest: digest,
 		FirstSeen: f.FirstSeen, LastSeen: f.LastSeen, Count: int(f.Count), State: state, Stale: f.Stale != nil,
 		Fixable: slices.ContainsFunc(loaded.Data.Fixes, func(one check.Fix) bool { return one.Action != nil }),
@@ -623,4 +623,13 @@ func clean(text string) string {
 		}
 		return r
 	}, text)
+}
+
+// sourceOf is the plugin that a finding's row is from: the plugin of its check where that is a plugin lent the type, and
+// otherwise the connection's.
+func sourceOf(owner, plugin string) string {
+	if plugin == "" || plugin == "user" {
+		return owner
+	}
+	return plugin
 }

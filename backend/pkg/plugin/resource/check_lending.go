@@ -23,14 +23,16 @@ import (
 // was found is kept once the type is not lent.
 
 const (
+	// checkNotFollowed says that a lent check does not run because no check of the connection's own plugin, and none of
+	// the person's, reads what it needs.
+	checkNotFollowed access.LendingReason = "not-followed"
+	// maxNotRun is the most checks and types that are listed as not run.
+	maxNotRun = 1024
 	// userChecks is the owner of the checks that a person wrote, which is no plugin.
 	userChecks = "user"
 	// lentMetadata is the member of a body that holds the labels, and lentLabelSteps the steps to one label beneath it.
 	lentMetadata   = "metadata"
 	lentLabelSteps = 3
-	// maxLentFollowers is the most types of a connection that are read for the checks of other plugins alone, so that they
-	// take no room from what the owner's checks read. The rest is said to be over the limit.
-	maxLentFollowers = 64
 )
 
 // CheckNotRun is a check of another plugin than the connection's that judges no object of a type, since the type is not
@@ -68,7 +70,10 @@ func (f *checkFeed) Loan(connection checks.Connection, plugin, typ string) (*che
 	f.lending.mu.RLock()
 	defer f.lending.mu.RUnlock()
 	lent := f.lending.of[connection]
-	if lent == nil || plugin == lent.owner || plugin == userChecks {
+	if lent == nil {
+		return nil, false
+	}
+	if plugin == lent.owner || plugin == userChecks {
 		return nil, true
 	}
 	loan := lent.loans[checkLoanKey{plugin: plugin, typ: typ}]
@@ -171,6 +176,12 @@ func (c *checkConnection) lend(asked context.Context, connection checks.Connecti
 	}
 }
 
+// unsaid says that nothing is listed of a refused type: a target that names many types says nothing of those that its
+// plugin did not ask for.
+func unsaid(judged access.Lending, targets []checks.Target, typ string) bool {
+	return judged.Reason == access.LendingNotAsked && !slices.ContainsFunc(targets, func(target checks.Target) bool { return target.Type == typ })
+}
+
 // judgeLoans is what the manifests give now: the other plugins that ask something of the connection's, and for each type
 // that a check of one targets the loan it is read by, or why it is not lent.
 func (c *checkConnection) judgeLoans(catalog *resourcev2.Catalog) ([]string, map[checkLoanKey]*checks.Loan, map[checkLoanKey]access.LendingReason) {
@@ -202,6 +213,9 @@ func (c *checkConnection) judgeLoans(catalog *resourcev2.Catalog) ([]string, map
 			judged := access.Judge(plugin, owner, terms)
 			if judged.State == access.Lent {
 				loans[key] = h.loanOf(c, descriptor)
+				continue
+			}
+			if unsaid(judged, targets, descriptor.Type) {
 				continue
 			}
 			if refused == nil {
@@ -311,9 +325,10 @@ func checkTargetsMatch(targets []checks.Target, typ string) (bool, bool) {
 	return matched, body
 }
 
-// restrict takes out of what the checks want of a connection what only checks that may not read it want, and what is over
-// the bound of what is read for the checks of other plugins alone.
-func (c *checkConnection) restrict(connection checks.Connection, want map[string]checkWant) {
+// restrict holds what the checks of other plugins read to what the checks of the connection's own plugin, and the
+// person's, read already: another plugin's check opens no source, and asks for no schema and no body. It returns the
+// checks that therefore do not run, type by type.
+func (c *checkConnection) restrict(connection checks.Connection, want map[string]checkWant) []CheckNotRun {
 	on, _ := c.host.targets(c.key, &connection)
 	var own, others []checks.Target
 	for _, target := range on {
@@ -324,9 +339,9 @@ func (c *checkConnection) restrict(connection checks.Connection, want map[string
 		}
 	}
 	if len(others) == 0 {
-		return
+		return nil
 	}
-	var lentOnly []string
+	var missed []CheckNotRun
 	for typ, w := range want {
 		borrowed, unlent := c.borrowedBy(connection, others, typ)
 		// What nothing of another plugin wants stands as it did.
@@ -334,33 +349,27 @@ func (c *checkConnection) restrict(connection checks.Connection, want map[string
 			continue
 		}
 		owned, body := checkTargetsMatch(own, typ)
+		for i := range borrowed {
+			if !owned || borrowed[i].Body && !body {
+				id := borrowed[i].Check.ID
+				missed = append(missed, CheckNotRun{Check: id, Plugin: checkOwner(id), Type: typ, Reason: checkNotFollowed})
+			}
+		}
 		switch {
 		case owned && w.spec.sensitive() && !slices.ContainsFunc(own, func(target checks.Target) bool { return target.Type == typ }):
 			// A sensitive type is read for a check that names it, and another plugin's names it for nothing.
 			w.reason = CheckCoverageUnsupported
 		case owned:
-		case borrowed != nil:
-			lentOnly = append(lentOnly, typ)
 		case w.spec.target.Type == "":
 			// A type that another plugin names and the connection does not have is absent, which is said apart.
 			continue
 		default:
 			w.reason = CheckCoverageNotLent
 		}
-		_, borrowedBody := checkTargetsMatch(borrowed, typ)
-		w.body = body || borrowedBody
+		w.body = body
 		want[typ] = w
 	}
-	if len(lentOnly) <= maxLentFollowers {
-		return
-	}
-	slices.Sort(lentOnly)
-	for _, typ := range lentOnly[maxLentFollowers:] {
-		if w := want[typ]; w.reason == "" {
-			w.reason = CheckCoverageOverLimit
-			want[typ] = w
-		}
-	}
+	return missed
 }
 
 // borrowedBy lists the checks of other plugins that read a type, which is lent to theirs, and says whether one targets it
@@ -409,6 +418,11 @@ func (h *CheckHost) LendingChanged() {
 // h.mu is held.
 func (c *checkConnection) notRunLocked(on []checks.Target) []CheckNotRun {
 	var out []CheckNotRun
+	for _, one := range c.unfollowed {
+		if slices.ContainsFunc(on, func(target checks.Target) bool { return target.Check.ID == one.Check }) {
+			out = append(out, one)
+		}
+	}
 	for key, reason := range c.refused {
 		for i := range on {
 			if checkOwner(on[i].Check.ID) == key.plugin && checkPatternMatches(on[i].Type, key.typ) {
@@ -419,7 +433,7 @@ func (c *checkConnection) notRunLocked(on []checks.Target) []CheckNotRun {
 	slices.SortFunc(out, func(a, b CheckNotRun) int {
 		return cmp.Or(strings.Compare(a.Type, b.Type), strings.Compare(a.Check, b.Check))
 	})
-	return out
+	return out[:min(len(out), maxNotRun)]
 }
 
 // relend works out again, by the catalog that the loans were last made from, what is lent of a connection whose catalog

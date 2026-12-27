@@ -86,11 +86,25 @@ func (r *checkRig) lentCoverage() *CheckConnectionCoverage {
 	return &coverage
 }
 
+// ownsPods loads a check of the connection's own plugin over pods that fires on nothing: it is what has pods read.
+func ownsPods(t *testing.T, rig *checkRig, evidence map[string]string) {
+	t.Helper()
+	when := `has(self.facts.labels.never)`
+	if evidence != nil {
+		when = `self.body.spec.mode == "never"`
+	}
+	own := acmeCheck("quiet", "pods", when, evidence)
+	own.ID = "p1/quiet"
+	require.Empty(t, rig.host.Engine().LoadPacks("p1", []check.Pack{{Schema: check.PackSchema, Checks: []check.Check{own}}}))
+	rig.host.PacksChanged("p1")
+}
+
 // lentPods starts a connection whose pods acme may read, with one check of acme that finds the one pod.
 func lentPods(t *testing.T) (*checkRig, *lends) {
 	t.Helper()
 	rig, lending := newLendingRig(t, "pods")
 	loadAcme(t, rig, acmeCheck("web", "pods", webLabel, nil))
+	ownsPods(t, rig, nil)
 	rig.start(t, "p1", checkRigConnection)
 	rig.list(t, "pods", resourcev2.EnumerationExhausted)
 	require.Len(t, rig.live(), 1)
@@ -206,7 +220,7 @@ func TestATypeThatBecomesSensitiveTakesWhatWasFoundWithIt(t *testing.T) {
 		rig.changed("r2")
 
 		require.Zero(t, rig.findings().Len(), "nothing is kept, resolved or not")
-		require.Equal(t, CheckCoverageNotLent, rig.lentCoverage().Uncovered("pods"))
+		require.Equal(t, []CheckNotRun{{Check: "acme/web", Plugin: "acme", Type: "pods", Reason: "not-lent"}}, rig.lentCoverage().NotRun)
 	})
 }
 
@@ -220,9 +234,8 @@ func TestTakingTheGrantAwayEndsTheFindingsAndCallsNothingHealthy(t *testing.T) {
 
 		require.Zero(t, rig.findings().Len(), "what was found is not kept")
 		coverage := rig.lentCoverage()
-		require.Equal(t, CheckCoverageNotLent, coverage.Uncovered("pods"))
+		require.Equal(t, 1, coverage.Unjudged("pods", func(check string) bool { return check == "p1/quiet" }), "what did not run is no pass")
 		require.Len(t, coverage.NotRun, 1)
-		require.False(t, rig.read(), "nothing reads the type for it any more")
 	})
 }
 
@@ -235,7 +248,6 @@ func TestAPluginThatAsksNothingAnyMoreLosesItsFindings(t *testing.T) {
 		rig.judge()
 
 		require.Empty(t, rig.live())
-		require.False(t, rig.read())
 	})
 }
 
@@ -266,7 +278,6 @@ func TestUnloadingThePluginEndsItsFindings(t *testing.T) {
 		rig.judge()
 
 		require.Empty(t, rig.live())
-		require.False(t, rig.read())
 	})
 }
 
@@ -296,13 +307,14 @@ func TestALentCheckReadsNoFactOfTheOwnersPlugin(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig, _ := newLendingRig(t, "pods")
 		loadAcme(t, rig, acmeCheck("facts", "pods", `self.facts.phase == "Running"`, nil))
+		ownsPods(t, rig, nil)
 		rig.start(t, "p1", checkRigConnection)
 
 		rig.list(t, "pods", resourcev2.EnumerationExhausted)
 
 		require.Zero(t, rig.findings().Len())
 		rows := rig.lentCoverage().Engine.Rows
-		require.Len(t, rows, 1)
+		require.Len(t, rows, 2)
 		require.NotEmpty(t, rows[0].Refused, "it is said to judge nothing")
 		require.Contains(t, rows[0].Refused[0], "not lent")
 	})
@@ -316,6 +328,7 @@ func TestALentCheckReadsABodyAsItIsLent(t *testing.T) {
 			"token":{"type":"string","writeOnly":true},"copy":{"type":"string"},"password":{"type":"string"},"mode":{"type":"string"}}}}}`)
 		evidence := map[string]string{"token": "self.body.spec.token", "copy": "self.body.spec.copy", "password": "self.body.spec.password"}
 		loadAcme(t, rig, acmeCheck("body", "pods", `self.body.spec.mode == "broken"`, evidence))
+		ownsPods(t, rig, map[string]string{"mode": "self.body.spec.mode"})
 		rig.start(t, "p1", checkRigConnection)
 
 		rig.listBody(t, map[string]resourcev2.Value{"spec": {Kind: "map", Map: map[string]resourcev2.Value{
@@ -345,7 +358,6 @@ func TestAGrantTakenAwayAndGivenBackFindsAgain(t *testing.T) {
 		lending.set("pods")
 		rig.host.LendingChanged()
 		rig.judge()
-		rig.list(t, "pods", resourcev2.EnumerationExhausted)
 
 		require.Len(t, rig.live(), 1)
 		require.Empty(t, rig.lentCoverage().NotRun)
@@ -411,6 +423,7 @@ func TestALentCheckBindsNoFixOfTheOwner(t *testing.T) {
 			Rollback: &check.Rollback{None: true, Reason: "it cannot be undone"},
 		}}
 		loadAcme(t, rig, withFix)
+		ownsPods(t, rig, nil)
 		rig.start(t, "p1", checkRigConnection)
 		rig.list(t, "pods", resourcev2.EnumerationExhausted)
 		require.Len(t, rig.live(), 1)
@@ -422,31 +435,63 @@ func TestALentCheckBindsNoFixOfTheOwner(t *testing.T) {
 	})
 }
 
-// The checks of other plugins take no room from the owner's: past a bound the types read for them alone are left out.
-func TestTheTypesReadForOtherPluginsAloneAreBounded(t *testing.T) {
+// Another plugin's check judges only what the connection's own plugin's checks read already: it opens nothing.
+func TestALentCheckAloneOpensNoSource(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		rig, _ := lentPods(t)
-		loadAcme(t, rig, acmeCheck("web", "*", webLabel, nil))
+		rig, _ := newLendingRig(t, "pods")
+		loadAcme(t, rig, acmeCheck("web", "pods", webLabel, nil), acmeCheck("any", "*", webLabel, nil))
+
+		rig.start(t, "p1", checkRigConnection)
+		rig.judge()
+
+		require.Empty(t, rig.provider.opens)
+		require.Zero(t, rig.findings().Len())
+		coverage := rig.lentCoverage()
+		require.Contains(t, coverage.NotRun, CheckNotRun{Check: "acme/web", Plugin: "acme", Type: "pods", Reason: "not-followed"})
+		require.Equal(t, CheckCoverageNotLent, coverage.Uncovered("pods"), "what did not run is no pass")
+		require.False(t, coverage.Pending("pods", func(string) bool { return false }), "it is not on its way either")
+	})
+}
+
+// Beside a check of the owner's it causes no second source and no read of a schema or a body.
+func TestALentCheckThatReadsABodyMakesNoneBeRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig, _ := newLendingRig(t, "pods")
+		ownsPods(t, rig, nil)
+		loadAcme(t, rig, acmeCheck("body", "pods", `self.body.spec.mode == "broken"`, map[string]string{"mode": "self.body.spec.mode"}))
+
+		rig.start(t, "p1", checkRigConnection)
+		rig.list(t, "pods", resourcev2.EnumerationExhausted)
+
+		require.Empty(t, rig.provider.opens, "no second source beside the owner's")
+		require.Zero(t, rig.findings().Len())
+		coverage := rig.lentCoverage()
+		require.Equal(t, []CheckNotRun{{Check: "acme/body", Plugin: "acme", Type: "pods", Reason: "not-followed"}}, coverage.NotRun)
+		require.Empty(t, coverage.Uncovered("pods"), "the owner's objects do not read as not checked")
 		c := rig.host.connections[checkRigKey()]
-		connection := *c.observed
-		want := map[string]checkWant{}
-		loans := map[checkLoanKey]*checks.Loan{}
-		for i := range maxLentFollowers + 2 {
-			typ := fmt.Sprintf("t%03d", i)
-			want[typ] = checkWant{spec: checkSpec{target: resourcev2.ReadTarget{Type: typ}}}
-			loans[checkLoanKey{plugin: "acme", typ: typ}] = &checks.Loan{}
-		}
-		rig.host.feed.setLoans(connection, loans)
-
-		c.restrict(connection, want)
-
-		over := []string{}
-		for typ, w := range want {
-			if w.reason == CheckCoverageOverLimit {
-				over = append(over, typ)
+		for _, entry := range c.table {
+			if entry.follower != nil {
+				require.False(t, entry.follower.body)
 			}
 		}
-		require.ElementsMatch(t, []string{"t064", "t065"}, over)
+	})
+}
+
+// The owner's check going takes the source with it, though another plugin's check still targets the type.
+func TestWhatTheOwnerStopsReadingIsNotReadOnForALentCheck(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig, _ := lentPods(t)
+		require.Empty(t, rig.host.Engine().LoadPacks("p1", nil))
+		rig.host.PacksChanged("p1")
+		rig.judge()
+
+		for _, f := range rig.live() {
+			assert.NotNil(t, f.Stale, "what was found is held as old")
+		}
+		for _, entry := range rig.host.connections[checkRigKey()].table {
+			require.Nil(t, entry.follower, "nothing is followed for the lent check")
+		}
+		require.Equal(t, []CheckNotRun{{Check: "acme/web", Plugin: "acme", Type: "pods", Reason: "not-followed"}}, rig.lentCoverage().NotRun)
 	})
 }
 

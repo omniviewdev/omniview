@@ -33,7 +33,9 @@ const STATES: Readonly<Record<string, Condition['state']>> = { resolving: 'resol
 
 /** What a person reads as where a row is from. */
 export function sourceNameOf(host: HostProblems, row: Row): string {
-  const plugin = row.subject.plugin ?? '';
+  const owner = row.subject.plugin ?? '';
+  // A finding of a check that another plugin is lent the type for is from that plugin.
+  const plugin = findingOf(row) && row.sourceName ? row.sourceName : owner;
   if (plugin === '') {
     return row.sourceName ?? host.nameOfPlugin('');
   }

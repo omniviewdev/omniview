@@ -43,7 +43,7 @@ Such a check reads less than on your own connections:
 - **No `bind`:** a check with a metric, events or other binding is refused for the type.
 - **No action fixes:** manual steps are shown. A fix that calls an action is offered as not supported.
 
-The host reads at most 64 types of a connection for the checks of other plugins alone; the rest are `over-limit`.
+**Only what is already read.** A lent check judges only the types that a check of the connection's own plugin, or one of the person's, reads already, and reads a body only where such a check reads it. It opens no source and asks for no schema of its own; where nothing reads what it needs, coverage lists it under `notRun` as `not-followed`.
 
 ## Metric bindings
 
