@@ -50,7 +50,10 @@ test('a module is the project’s own however its folder was typed', t => {
     }
 
     const own = ownModules(typed);
+    // The page's modules are Vite's, named as the disk does; the extension files are named as the folder was typed.
     assert.ok(own(path.join(root, 'src/page.tsx')));
+    assert.ok(own(path.join(typed, 'src/extension.ts')));
+    assert.ok(!own(path.join(typed, 'node_modules/x/index.js')));
     assert.ok(!own(path.join(root, 'node_modules/x/index.js')));
     assert.ok(!own(path.join(base, 'other.ts')));
     assert.ok(!own('\0virtual:module'));
