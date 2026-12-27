@@ -145,6 +145,13 @@ describe('CellView', () => {
     expect(dash.textContent).toBe('\u2014');
   });
 
+  it.each([['unknown', 'Not known'], ['refused', 'Not shared'], ['forbidden', 'No access']] as const)('says of a value that is %s why it is not told, by a glyph, its name and its tip, and never by the dash', (state, word) => {
+    const [mark, reasoned] = [{ kind: 'none', state } as const, { kind: 'none', state, reason: 'Needs ListQueues' } as const].map((cell) => draw(cell).firstElementChild as HTMLElement);
+    expect([mark?.getAttribute('aria-label'), mark?.getAttribute('data-ov-tip'), mark?.textContent]).toEqual([word, word, '']);
+    expect([reasoned?.getAttribute('aria-label'), reasoned?.getAttribute('data-ov-tip')]).toEqual([`${word}: Needs ListQueues`, `${word}: Needs ListQueues`]);
+    expect(mark?.querySelector('svg')).not.toBeNull();
+  });
+
   it('draws a number in the code face with the unit\'s reading and the precision it was given, and an amount in the unit\'s scale', () => {
     const count = draw({ kind: 'number', value: 1204 }).firstElementChild as HTMLElement;
     expect(count.textContent).toBe('1,204');

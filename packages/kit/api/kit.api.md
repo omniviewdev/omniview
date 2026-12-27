@@ -3803,6 +3803,7 @@ export type NavListProps = {
 // @public
 export type NoneCell = {
     readonly kind: 'none';
+    readonly state?: Exclude<MissingValueState, 'none'>;
     readonly reason?: string;
 };
 

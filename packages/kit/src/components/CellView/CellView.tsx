@@ -12,10 +12,11 @@ import { Link } from '../Link';
 import { Meter } from '../Meter';
 import { MiddleEllipsis } from '../MiddleEllipsis';
 import { MissingValue } from '../MissingValue';
+import { NAMES } from '../MissingValue/MissingValue';
 import { Sparkline } from '../Sparkline';
 import { StackBar } from '../StackBar';
 import { Status } from '../Status';
-import type { Cell, CellTag, FindingCell, MarkCell, RatioCell, RatioThreshold, RefCell, SparklineCell, StackBarCell, StatusCell, TagsCell } from './cell';
+import type { Cell, CellTag, FindingCell, MarkCell, NoneCell, RatioCell, RatioThreshold, RefCell, SparklineCell, StackBarCell, StatusCell, TagsCell } from './cell';
 import styles from './CellView.module.css';
 
 export type CellViewProps = {
@@ -160,6 +161,16 @@ function findingOf(cell: FindingCell): ReactElement {
 }
 
 /** A mark is an image named by its tip, or by its word. `none` is a column the row does not have: blank. */
+function noneOf({ state, reason }: NoneCell): ReactElement {
+  if (state === undefined) {
+    return <MissingValue reason={reason} />;
+  }
+
+  // The glyph has no word beside it: its tip says it.
+  const word = NAMES[state];
+  return <MissingValue state={state} reason={reason} data-ov-tip={reason === undefined ? word : `${word}: ${reason}`} />;
+}
+
 function markOf(cell: MarkCell): ReactElement | null {
   if (cell.state === 'none') {
     return null;
@@ -220,7 +231,7 @@ export function CellView({ cell }: CellViewProps): ReactNode {
     case 'ref':
       return refOf(cell);
     case 'none':
-      return <MissingValue reason={cell.reason} />;
+      return noneOf(cell);
     case 'number':
       return figure(formatUnit(cell.value, cell.unit ?? 'none', cell.precision === undefined ? undefined : { precision: cell.precision }), true);
     case 'quantity':
