@@ -76,7 +76,7 @@ import {
 } from '../../shell';
 import type { ExtensionViewRoute, Face, History, NavigationOrigin, TabRoute } from '../../shell/core/tabs';
 import { activePageIn, activePlaceIn, createTabContextStore, type TabContextStore } from '../../shell/core/context';
-import { draftLost, outlivesPlugin, tabsWithForms, wasAgreed, watchDrafts, watchLostDrafts } from '../../shell/core/drafts';
+import { draftLost, outlivesPlugin, tabsWithForms, takeAgreed, watchDrafts, watchLostDrafts } from '../../shell/core/drafts';
 import type { PaletteState } from '../../shell/core/palette';
 import { createActivityFeed, type ActivityFeed, type SourceResolver } from '../../shell/panel/activity';
 import type { ToolBadges } from '../../shell/panel/badge';
@@ -1686,7 +1686,7 @@ function watchDraftOwners(plugins: PluginSource, tabs: TabsStore): () => void {
       if (owner?.phase === 'ready' && !sameLoad(next.find(entry => entry.id === owner.id), owner)) {
         tabs.setUnsaved(id, false);
         // The schema editor's draft is the host's, and stays.
-        if (owner.dev === true && !outlivesPlugin(id) && !wasAgreed(id)) {
+        if (!takeAgreed(id) && owner.dev === true && !outlivesPlugin(id)) {
           draftLost(owner.id);
         }
       }
@@ -2828,8 +2828,8 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   useEffect(() => provideResourceOpener(resourceLinks.open), [resourceLinks]);
   useLayoutEffect(() => watchDraftOwners(plugins, tabs), [plugins, tabs]);
   useLayoutEffect(() => watchForms(tabs), [tabs]);
-  useLayoutEffect(() => watchLostDrafts((id) => {
-    host.notices.store.notify({ severity: 'warning', title: 'Typed text was lost', detail: plugins.getSnapshot().find((entry) => entry.id === id)?.name ?? authority?.sourceName(id) ?? id, initiator: 'user' });
+  useLayoutEffect(() => watchLostDrafts((id, name) => {
+    host.notices.store.notify({ severity: 'warning', title: 'Typed text was lost', detail: name ?? plugins.getSnapshot().find((entry) => entry.id === id)?.name ?? authority?.sourceName(id) ?? id, initiator: 'user' });
   }), [host, plugins, authority]);
   useLayoutEffect(() => followRunNames(host.operations, tabs), [host, tabs]);
   useLayoutEffect(() => host.actions.attach(), [host]);

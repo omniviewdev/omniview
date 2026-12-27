@@ -113,27 +113,28 @@ export function agreeDrafts(ids: readonly string[]): void {
   }, AGREED_MS);
 }
 
-export const wasAgreed = (id: string): boolean => agreed.has(id);
+/** Whether a person agreed to lose this draft. A yes is for one loss: what is typed under the same id afterwards was not asked about. */
+export const takeAgreed = (id: string): boolean => agreed.delete(id);
 
-const lostListeners = new Set<(plugin: string) => void>();
+const lostListeners = new Set<(plugin: string, name: string | undefined) => void>();
 const losing = new Set<string>();
 
 /** Calls `listener` when typed text of a plugin in development was dropped without a question (`draftLost`). Returns the function that stops it. */
-export function watchLostDrafts(listener: (plugin: string) => void): () => void {
+export function watchLostDrafts(listener: (plugin: string, name: string | undefined) => void): () => void {
   lostListeners.add(listener);
   return () => {
     lostListeners.delete(listener);
   };
 }
 
-/** A plugin in development loaded again over typed text. All that one step of the window drops is told once. */
-export function draftLost(plugin: string): void {
+/** A plugin in development loaded again over typed text. All that one step of the window drops is told once. `name`: what the load that held it was called, where its caller knows. */
+export function draftLost(plugin: string, name?: string): void {
   if (!losing.has(plugin)) {
     losing.add(plugin);
     queueMicrotask(() => {
       losing.delete(plugin);
       for (const listener of [...lostListeners]) {
-        listener(plugin);
+        listener(plugin, name);
       }
     });
   }

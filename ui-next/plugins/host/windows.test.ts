@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, onTestFinished, vi, type Mock } from 'vitest';
-import { draftHold, holdDraft, lastingTabDraft, wasAgreed } from '../../shell/core/drafts';
+import { draftHold, holdDraft, lastingTabDraft, takeAgreed } from '../../shell/core/drafts';
 import { createPanelStore } from '../../shell/core/panel';
 import { boot, cloudPage, hostPage, type Harness } from '../../shell/core/tabs/testing';
 import { checkInvariants, STATE_VERSION as TABS_VERSION, type TabReceiver, type TabsStore } from '../../shell/core/tabs';
@@ -262,7 +262,7 @@ describe('how: window in a native window', () => {
     const { events } = world('window-2');
     await events.emit('windows/drafts/agreed', { ids: ['window-2/own-41', 'window-3/own-42'] });
     await settled();
-    expect([wasAgreed('own-41'), wasAgreed('own-42')]).toEqual([true, false]);
+    expect([takeAgreed('own-41'), takeAgreed('own-42')]).toEqual([true, false]);
   });
 
   it('names no plugin for a tab whose draft outlives its plugin, so that a restart of the plugin does not ask about it', async () => {

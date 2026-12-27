@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TabsStore } from '../../shell';
+import { agreeDrafts } from '../../shell/core/drafts';
 import { installDialog } from '../../shell/palette/testing';
 import type { ContextV1, DetailPageV1, DetailSource, DetailView, ListPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';
@@ -405,6 +406,39 @@ describe('a detail page local draft', () => {
     } else {
       expect(screen.queryByText('Typed text was lost')).toBeNull();
     }
+  });
+
+  it('takes a yes to losing a tab\'s text for one load: the next one that drops typed text is told', async () => {
+    let store: TabsStore | undefined;
+    const loaded: PluginEntry[] = [{ ...ready(draftPage), dev: true }];
+    const source = pluginSource(loaded);
+    const session = startedOn(catalog)!;
+    const { user } = mount({ link: deep('alpha'), plugins: source, session: { ...session, attach: parts => {
+      store = parts.tabs as TabsStore;
+      return session.attach(parts);
+    } } });
+    const typeAndReload = async () => {
+      await user.click(screen.getByRole('tab', { name: /Notes/ }));
+      await user.type(screen.getByRole('textbox', { name: 'Local draft' }), 'edited');
+      // As the store goes through a reload: the plugin is gone for a moment, so its page is drawn anew.
+      await act(async () => {
+        source.set([{ id: 'acme', name: 'Acme plugin', dev: true, phase: 'loading' }]);
+      });
+      await act(async () => {
+        source.set(loaded);
+      });
+    };
+
+
+    await user.click(screen.getByRole('tab', { name: /Notes/ }));
+    act(() => {
+      agreeDrafts([store!.getSnapshot().active!]);
+    });
+
+    await typeAndReload();
+    expect(screen.queryByText('Typed text was lost')).toBeNull();
+    await typeAndReload();
+    expect(await screen.findByText('Typed text was lost')).toBeInTheDocument();
   });
 
   it('keeps a hidden draft when its owner is only put elsewhere on the rail, and closes it without a question when the owner loads again', async () => {

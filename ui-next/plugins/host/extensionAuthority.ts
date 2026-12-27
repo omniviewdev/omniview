@@ -634,7 +634,7 @@ export class ExtensionAuthority {
    */
   contributorOf(binding: ExtensionBinding): RuntimeScope | undefined {
     const source = this.#sources.get(binding.offer.slice(0, binding.offer.indexOf('/')));
-    return source?.prepared && source.row.generation === binding.contributorGeneration ? { signal: source.life.signal, backend: source.row.backend, dev: source.row.dev, calls: source.calls } : undefined;
+    return source?.prepared && source.row.generation === binding.contributorGeneration ? { signal: source.life.signal, backend: source.row.backend, dev: source.row.dev, name: this.sourceName(source.row.id), calls: source.calls } : undefined;
   }
 
   /** Read with subscribeCatalogue. The host can retain catalogs before a contributor's menu is opened. */

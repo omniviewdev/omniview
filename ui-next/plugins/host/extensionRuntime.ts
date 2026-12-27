@@ -25,6 +25,8 @@ export type RuntimeScope = {
   readonly backend: boolean | undefined;
   /** The contributor is linked to its source tree, and each edit of it is another load. */
   readonly dev?: boolean | undefined;
+  /** What the inventory calls the contributor, where it gives a name. */
+  readonly name?: string | undefined;
   readonly calls: RuntimeCalls;
 };
 
@@ -118,7 +120,7 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
   const own = boundCalls(contributor, runtime);
   const bound = {
     // It reads nothing of anyone, so it is neither counted nor refused: a form that is drawn once more as its load ends must not throw.
-    useUnsaved: unsavedHook(contributor, scope.signal, scope.dev === true),
+    useUnsaved: unsavedHook(contributor, scope.signal, scope.dev === true, scope.name),
     useConnectionReadiness: options => {
       ready('useConnectionReadiness');
       return fence(own.useConnectionReadiness(options), 'useConnectionReadiness');

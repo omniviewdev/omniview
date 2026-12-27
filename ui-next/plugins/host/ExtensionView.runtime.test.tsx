@@ -519,6 +519,21 @@ describe('a contributed view that holds typed text', () => {
     });
     await Promise.resolve();
     stop();
-    expect(lost.mock.calls).toEqual(dev ? [[PEER]] : []);
+    expect(lost.mock.calls).toEqual(dev ? [[PEER, undefined]] : []);
+  });
+
+  // A contributor with no pages is in no list of the window while it loads again: its name is taken from the load that held the text.
+  it('says whose text was lost by the name of the load that held it, also where the plugin is gone', async () => {
+    const lost = vi.fn<(plugin: string, name?: string) => void>();
+    const stop = watchLostDrafts(lost);
+    const h = await open({ dev: true, name: 'Peer tools' });
+    type('north');
+
+    await act(async () => h.authority.replaceSources([ownerSource]));
+
+    await waitFor(() => {
+      expect(lost.mock.calls).toEqual([[PEER, 'Peer tools']]);
+    });
+    stop();
   });
 });

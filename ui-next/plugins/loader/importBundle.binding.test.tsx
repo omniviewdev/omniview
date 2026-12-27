@@ -328,7 +328,7 @@ describe('typed text that a page of a loaded bundle holds', () => {
     shown.unmount();
     stop();
 
-    expect(lost.mock.calls).toEqual(linked ? [['acme']] : []);
+    expect(lost.mock.calls).toEqual(linked ? [['acme', undefined]] : []);
   });
 
   it('says nothing for a linked plugin whose form held nothing when its load ended', async () => {
