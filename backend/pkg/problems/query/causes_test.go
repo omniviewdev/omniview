@@ -898,3 +898,34 @@ func TestAThingLosesItsHeadWhereOneRowStaysOpen(t *testing.T) {
 		assert.Equal(t, []string{"w-a x2"}, drawn(asked(t, r, all(), "", nil)))
 	})
 }
+
+// A row that stood alone for itself gets no head when it resolves: its partner has left, or is put away.
+func TestARowAloneGetsNoHeadAsItResolves(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a, b := worker("w-a", "web"), worker("w-c", "api")
+		r := listed(t, a, b)
+		r.Link(connection(), thing(under(a, a, b)), nil)
+		r.Publish(connection(), []problems.Record{b}, nil)
+		r.Link(connection(), thing(under(a, b)), nil)
+		time.Sleep(5 * time.Minute)
+		synctest.Wait()
+		require.Equal(t, []string{"w-c"}, drawn(asked(t, r, all(), "", nil)))
+
+		r.Publish(connection(), nil, nil)
+		r.Link(connection(), nil, nil)
+		assert.Equal(t, []string{"w-c"}, drawn(asked(t, r, all(), "", nil)))
+	})
+}
+
+func TestARowBesideASnoozedOneGetsNoHeadAsItResolves(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a, b := worker("w-a", "web"), worker("w-c", "api")
+		r := listed(t, a, b)
+		r.Link(connection(), thing(under(a, a, b)), nil)
+		require.NoError(t, r.Snooze(connection(), a.Key, time.Now().Add(time.Hour)))
+
+		r.Publish(connection(), []problems.Record{a}, nil)
+		r.Link(connection(), thing(under(a, a)), nil)
+		assert.NotContains(t, drawn(asked(t, r, all(), "", nil)), "db-password +1")
+	})
+}

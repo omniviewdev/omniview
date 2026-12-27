@@ -362,7 +362,8 @@ func (r *Registry) share(was, merged []heldLink) {
 		return
 	}
 	for i := range was {
-		if link := &was[i]; link.shared {
+		// Only what was held for a record that cooled down carries the mark over: what is still said is counted anew.
+		if link := &was[i]; link.shared && link.kept {
 			if of := things[link.from.thing.Key]; of != nil {
 				of.shared = true
 			}
@@ -392,7 +393,8 @@ func (r *Registry) namings(links []heldLink) map[string]*naming {
 			of = &naming{} //nolint:exhaustruct // Nothing names it yet.
 			things[link.from.thing.Key] = of
 		}
-		if it := r.sources[link.to.source][link.to.key]; it != nil {
+		// What somebody put away is no row under the thing.
+		if it := r.sources[link.to.source][link.to.key]; it != nil && (it.shown == nil || !putAway(it.shown)) {
 			of.take(link.to, it)
 		}
 	}
