@@ -383,6 +383,10 @@ func (pm *pluginManager) restoreArchiveRuntime(
 	record := plugintypes.NewPluginRecord(recovery.ID, previous.Metadata, previous.Phase)
 	restoreArchiveRecordFields(record, previous, revision)
 	record.InstalledAt = installedAt
+	// Why it does not run is not in the journal: the record of before the update has it.
+	if original != nil {
+		record.Incompatible, record.Unfit = original.Incompatible, original.Unfit
+	}
 	pm.recordsMu.Lock()
 	pm.records[recovery.ID] = record
 	pm.recordsMu.Unlock()

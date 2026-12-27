@@ -142,3 +142,55 @@ func factsFor(t *testing.T, id, manifest string) string {
 	require.NoError(t, meta.Load(strings.NewReader(manifest)))
 	return kitFacts(t, meta.Version, manifest, 1, func(f *contract.Facts) { f.Plugin.ID = id }).body
 }
+
+// resourceUpdate is a package of version 2.0.0 of the resource plugin owner.
+func resourceUpdate(t *testing.T) string {
+	t.Helper()
+	return writeTestTarball(t, []tarEntry{
+		{name: "plugin.yaml", mode: 0o644, body: "id: owner\nname: owner\nversion: 2.0.0\ncapabilities: [resource]\n"},
+		{name: "bin/", mode: 0o755, dir: true},
+		{name: "bin/" + plugintypes.BinaryName(), mode: 0o755, binary: pluginFixtureExecutable(t)},
+	})
+}
+
+// A refused plugin whose update fails to start is listed as refused again, with its reason.
+func TestAFailedUpdateKeepsWhyTheInstalledVersionDoesNotRun(t *testing.T) {
+	refused := map[string]bool{}
+	pm := refusingManager(t, refused, "owner")
+	installManifest(t, pm, "owner", exportingOwner)
+	require.NoError(t, pm.pluginsRoot.WriteFile("owner/contract.json", []byte(factsFor(t, "owner", exportingOwner)), 0o644))
+	_, err := pm.LoadPlugin("owner", nil)
+	require.Error(t, err)
+	refused["owner"] = true
+
+	_, err = pm.InstallPluginFromPath(resourceUpdate(t))
+
+	require.Error(t, err)
+	info := listedPlugin(t, pm, "owner")
+	assert.Equal(t, "1.0.0", info.Metadata.Version)
+	require.NotNil(t, info.Unfit)
+	require.NotNil(t, info.Incompatible)
+}
+
+// Putting back what ran is not judged again: a file changed under a running plugin counts at the next start.
+func TestARollbackPutsBackWhatRanWithoutJudgingIt(t *testing.T) {
+	refused := map[string]bool{}
+	pm := refusingManager(t, refused, "owner")
+	installManifest(t, pm, "owner", exportingOwner)
+	_, err := pm.LoadPlugin("owner", nil)
+	require.NoError(t, err)
+	require.NoError(t, pm.pluginsRoot.WriteFile("owner/contract.json", []byte(factsFor(t, "owner", exportingOwner)), 0o644))
+	refused["owner"] = true
+	factory := pm.backendFactory
+	pm.backendFactory = func(meta config.PluginMeta, path string) (plugintypes.PluginBackend, error) {
+		refused["owner"] = meta.Version == "2.0.0"
+		return factory(meta, path)
+	}
+
+	_, err = pm.InstallPluginFromPath(resourceUpdate(t))
+
+	require.Error(t, err)
+	info := listedPlugin(t, pm, "owner")
+	assert.Equal(t, "1.0.0", info.Metadata.Version)
+	assert.Equal(t, string(lifecycle.PhaseRunning), info.Phase)
+}
