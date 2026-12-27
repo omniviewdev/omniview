@@ -18,7 +18,7 @@ const answer = (rows: Row[], over: Partial<SearchAnswer> = {}): SearchAnswer => 
 function host() {
   /** The reads of the badge, one row each, apart from the reads of the list. */
   const badges: Array<(found: SearchAnswer) => Promise<void>> = [];
-  const asked: Array<{ readonly query: string; readonly fold?: boolean; readonly group?: string; readonly causes?: boolean; readonly asOf?: number; readonly reply: (found: SearchAnswer) => Promise<void>; readonly fail: (error: unknown) => Promise<void> }> = [];
+  const asked: Array<{ readonly query: string; readonly fold?: boolean; readonly group?: string; readonly causes?: boolean; readonly asOf?: number; done?: boolean; readonly reply: (found: SearchAnswer) => Promise<void>; readonly fail: (error: unknown) => Promise<void> }> = [];
   const published: string[] = [];
   const refusing = { publications: 0 };
   /** Publications that are out until the test ends them. */
@@ -47,21 +47,25 @@ function host() {
         return promise;
       }
 
-      asked.push({
+      const read = {
+        done: false,
         query,
         fold,
         group,
         causes,
         asOf,
         reply: async (found) => {
+          read.done = true;
           resolve(found);
           await after();
         },
         fail: async (error) => {
+          read.done = true;
           reject(error);
           await after();
         },
-      });
+      };
+      asked.push(read);
       return promise;
     },
     publish: async (encoded) => {
@@ -739,5 +743,34 @@ describe('a cause that is no problem', () => {
 
     const [thing, one] = store.getSnapshot().rows;
     expect([thing.label, one.cause?.label]).toEqual(['Missing Secret', 'Incomplete Secret']);
+  });
+});
+
+describe('a member at another depth', () => {
+  it('stands at the depth it has now, not at the one it had in another list', async () => {
+    const of = host();
+    const store = problems(of);
+    const head = row('node', { under: 1, group: 'under:node' });
+    const fold = row('fold', { group: 'under:node|split', members: 3, typeName: 'Pod' });
+    const depth = () => store.getSnapshot().rows.find((one) => one.key === 'p')?.deep ?? false;
+    store.attach();
+    store.toggle('under:node|split');
+    store.toggle('under:node');
+    /** Answers the reads until the list has what it asked for: the list, the members of the head, those of the folded row. */
+    const listed = async (under: Row[]) => {
+      for (let turn = 0; turn < 6 && of.asked.some((read) => !read.done); turn += 1) {
+        const read = of.asked.find((one) => !one.done)!;
+        await read.reply(answer(read.group === undefined ? [head] : read.group === 'under:node' ? under : [row('p')], { revision: 1 }));
+      }
+    };
+
+    await listed([fold]);
+    expect(depth()).toBe(true);
+    of.change();
+    await listed([row('p')]);
+    expect(depth()).toBe(false);
+    of.change();
+    await listed([fold]);
+    expect(depth()).toBe(true);
   });
 });
