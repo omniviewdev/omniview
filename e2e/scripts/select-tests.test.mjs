@@ -140,7 +140,6 @@ const markdownOutsideDocs = [
   'unknown.md',
   'packages/kit/api/kit.api.md', // the API report: `api-extractor` compares it to src/index.ts, CI fails when they differ
   'packages/kit/api/kit-examples.api.md',
-  '.changeset/native-exec.md', // read by the changesets release tooling
   '.agents/skills/omniview-repo-map/SKILL.md', // read by .agents/skills/install.mjs and its tests
   '.agents/skills/omniview-repo-map/references/source-map.md',
   'backend/pkg/resourcecatalog/testdata/kubernetes/README.md', // a testdata directory

@@ -13,7 +13,7 @@ export const groups = {
 };
 // Prose never reaches the application: nothing in the repository reads Markdown under docs/ or the `.txt` copies of the proof tools at build or test
 // time. Anything not named here stays `full`: another extension (`.mdx`), another directory (a `.md` outside docs/ can be a build or test input:
-// the API reports, changesets, skills, testdata, the vocabulary guard's scan), another type under docs/ (`.yaml` fixtures, `.sh`, `.json`, `.zip`).
+// the API reports, skills, testdata, the vocabulary guard's scan), another type under docs/ (`.yaml` fixtures, `.sh`, `.json`, `.zip`).
 const docsMarkdown = /^docs\/(?:[^/]+\/)*[^/]+\.md$/;
 const proofToolCopies = /^docs\/ui-next\/status\/(?:[^/]+\/)*[^/]+\.txt$/;
 const isProse = path => path === 'README.md' || docsMarkdown.test(path) || proofToolCopies.test(path);

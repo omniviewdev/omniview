@@ -29,7 +29,7 @@ export const CLASSES = ['docs', 'new-ui', 'go', 'all'];
 
 // Documentation is the e2e selector's prose (e2e/scripts/select-tests.mjs: `isProse`, README.md and Markdown under docs/) and everything under docs/ui-next/status/. Nothing reads a path there: the mentions outside docs/ are
 // comments, Markdown, messages and the selector's own classification, and changes.test.mjs searches again on every pull request and fails when one starts to. Anything else under docs/ (`.mdx`, `.yaml`, `.json`, `.png`,
-// `.sh`, `.zip`) stays out: a fixture, a recipe or a bench input can be read. Markdown outside docs/ stays out too: the API reports, the vocabulary guard's scan, changesets and skills read it.
+// `.sh`, `.zip`) stays out: a fixture, a recipe or a bench input can be read. Markdown outside docs/ stays out too: the API reports, the vocabulary guard's scan and skills read it.
 const DOCS_MARKDOWN = /^docs\/(?:[^/]+\/)*[^/]+\.md$/;
 const STATUS_EVIDENCE = /^docs\/ui-next\/status\//;
 
