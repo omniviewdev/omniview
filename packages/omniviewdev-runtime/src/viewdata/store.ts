@@ -612,7 +612,8 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
    */
   function stateNow(status: HostSourceStatus | undefined): DataState {
     const held = hostState ?? loadingState;
-    return revoked ?? (membershipFailure ? failedState(membershipFailure.statusError.code, held)
+    // A failure of the membership let the rows go, so nothing is said of how many there were.
+    return revoked ?? (membershipFailure ? failedState(membershipFailure.statusError.code, { ...held, coverage: 'unknown', heldCoverage: 'unknown' })
       : status?.state === 'closed' ? ownState('idle', held)
         // What was said to be old stays old until something newer is told: a view that is opened again has said nothing yet.
         : awaitingGeneration && !old(held) ? ownState('loading', held) : held);
