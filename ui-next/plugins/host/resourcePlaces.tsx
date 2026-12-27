@@ -2,7 +2,7 @@ import type { MenuItem, MenuSource, PageHeaderProps } from '@omniviewdev/kit';
 import { HOST_GENERATION, HOST_OWNER } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ListPageDefinition } from '@omniviewdev/runtime/ui/pages/v1';
 import { typeVisualKey, type HostRecord } from '@omniviewdev/runtime/ui/v2';
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ShownReading } from '../../../packages/omniviewdev-runtime/src/resource/v2/shown';
 import type { DetailLayoutBinding } from '../../page/columnLayout';
 import { ROWS_REST_MS, type DrawnRows } from '../../page/drawnRows';
@@ -212,6 +212,8 @@ export function DetailPlaces({ host, entries, at, recorded, answers, layout, rel
   useEffect(() => (need === undefined ? undefined : authority.want(need)), [authority, need]);
   const subscribe = useMemo(() => (notify: () => void) => authority.subscribeSlots(notify), [authority]);
   const reading = useSyncExternalStore(subscribe, () => readingOf(authority, need));
+  // Published with the point, which the page takes a draw after it is placed.
+  const revision = useSyncExternalStore(useCallback((notify: () => void) => authority.subscribeCatalogue(notify), [authority]), () => authority.revision());
   // Read as the reading is: what it says changes while what it is asked with stays the same.
   const tested = useSyncExternalStore(subscribe, () => need !== undefined && answered(authority, need));
   const matches = reading?.reference.incarnation === named?.incarnation;
@@ -272,9 +274,9 @@ export function DetailPlaces({ host, entries, at, recorded, answers, layout, rel
   useLayoutEffect(() => {
     // A point just placed is shown by the next render: the page is not told it is settled between the two.
     if (snapshot() === displayed) {
-      publish({ scope, point, subject: subjectText, pending, at, menu, cards });
+      publish({ scope, point, subject: subjectText, pending, at, revision, menu, cards });
     }
-  }, [publish, scope, point, subjectText, pending, at, menu, cards, snapshot, displayed]);
+  }, [publish, scope, point, subjectText, pending, at, revision, menu, cards, snapshot, displayed]);
   if (!made) {
     return null;
   }

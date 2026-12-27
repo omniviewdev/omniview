@@ -1352,6 +1352,11 @@ export class ExtensionAuthority {
     }
   }
 
+  /** Counts what changed of the sources and what they offer. What was placed at an earlier count may not list what is offered now. */
+  revision(): number {
+    return this.#revision;
+  }
+
   /**
    * Whether what an offer says at a page's resource is still awaited, so that its chosen tab keeps its place: it is at the point, and the page's answer is not all there (`pending`), or the host was not asked for a fact of it, or has not
    * answered a label or what the connection serves.

@@ -76,6 +76,8 @@ export type Hosted = {
   readonly pending: boolean;
   /** Which object of the page's record the answer is for (`recordShown`). */
   readonly at?: string | undefined;
+  /** What the point was placed at (`ExtensionAuthority.revision`). */
+  readonly revision?: number;
   readonly menu: ((owner: PageHeaderProps['extendMenu']) => PageHeaderProps['extendMenu']) | undefined;
   /** The host's points that `cards` draws, where they are not those of an object's page. */
   readonly cardPoints?: readonly string[];
@@ -261,14 +263,13 @@ export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[
   const extendMenu = useHeaderMenu(owner.scope, ownData(host.source.view, 'headerMenuOutlet'), entries, about, undefined, linked?.menu);
   const { entry, route, tabs, tabId, source, layout, connections } = host;
   const offered = useResourceOffers(...PAGE_POINTS);
-  // A page that had a panel keeps the host's points until it is left, so that the heading of a plugin that is turned off stands where it was.
-  const paneled = useResourceOffers('host/resource-panel');
-  const [hadPanels, setHadPanels] = useState<typeof route>();
-  if (paneled && hadPanels !== route) {
-    setHadPanels(route);
+  // A page that had an offer keeps the host's points until it is left: a plugin that is updated or reloaded is away for a moment, and a chosen tab is of the scope those points were made in. So too the heading of a panel of a plugin that is turned off stands where it was.
+  const [hadOffers, setHadOffers] = useState<typeof route>();
+  if (offered && hadOffers !== route) {
+    setHadOffers(route);
   }
 
-  const wanted = (offered || hadPanels === route) && places !== undefined;
+  const wanted = (offered || hadOffers === route) && places !== undefined;
   // The page of a connection has the host's point for panels, and keeps it as a page of an object keeps its own.
   const spread = useResourceOffers('host/connection-panel');
   const [hadSpread, setHadSpread] = useState<typeof route>();
@@ -332,9 +333,9 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
     };
   }, [authority]);
   const standing = useSyncExternalStore(subscribeStanding, () => choice && authority?.standing(pluginOf(choice.offer)));
-  // A tab of a resource whose answer is not all there is not judged by what is missing of it: a plugin that is back after an update asks what nothing asked while it was away.
-  const awaiting = useSyncExternalStore(subscribeStanding, () => choice !== undefined && choice.scope === hosted?.scope && choice.scope.current() &&
-    authority?.awaits(choice.point, choice.offer, choice.scope, hosted.pending) === true);
+  // A tab of a resource is not judged by what is not there yet: the host's points are taken a draw after they are placed, so that they may be of before a new build was read, and a plugin that is back after an update asks what nothing asked while it was away.
+  const awaiting = useSyncExternalStore(subscribeStanding, () => choice !== undefined && authority !== undefined && choice.scope === hosted?.scope && choice.scope.current() &&
+    (hosted.revision !== authority.revision() || authority.awaits(choice.point, choice.offer, choice.scope, hosted.pending)));
   // Awaited of a read that failed: nothing is on its way, so the tab says so and does not load.
   const unread = useSyncExternalStore(subscribeStanding, () => awaiting && choice !== undefined && authority?.readFailed(choice.scope) === true);
   // The chosen tab as it stands in the strip, and where: what holds its place while its plugin is on its way.

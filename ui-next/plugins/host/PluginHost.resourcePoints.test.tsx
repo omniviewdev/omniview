@@ -2344,6 +2344,36 @@ describe('facts of a type at the host\'s points', () => {
   }
 
   it.each([
+    ['the only plugin that offers anything at the page', [bolts]],
+    ['one of two plugins that do', [bolts, tags]],
+  ])('keeps the chosen tab of %s chosen through its update, while the host has yet to answer', async (_name, contributors) => {
+    const beside = contributors.filter(source => source !== bolts);
+    const { authority } = await mount('detail', contributors);
+    await userEvent.click(await screen.findByRole('tab', { name: 'Bolt face' }));
+    await screen.findByText(/^Face /);
+    await act(async () => {
+      authority.setUpdating('bolts', true);
+      await authority.replaceSources([...beside, owner]);
+    });
+    expect(screen.getByRole('tab', { name: 'Bolt face', selected: true })).toBeTruthy();
+    let answer!: () => void;
+    host.gate = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await act(async () => {
+      await authority.replaceSources([{ ...bolts, generation: 'bolts-next' }, ...beside, owner]);
+      authority.setUpdating('bolts', false);
+    });
+    expect(screen.getByRole('tab', { name: 'Bolt face', selected: true })).toBeTruthy();
+    host.gate = undefined;
+    await act(async () => {
+      answer();
+    });
+    expect(await screen.findByText(/^Face /)).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Bolt face', selected: true })).toBeTruthy();
+  });
+
+  it.each([
     ['a fact', gauges, 'Gauge face'],
     ['a label', cogs, 'Cog face'],
   ])('keeps the chosen tab of an updated plugin chosen until the host has answered of %s that it asks', async (_name, back, tab) => {
