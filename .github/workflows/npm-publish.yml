@@ -132,8 +132,20 @@ jobs:
       - name: Build kit
         run: pnpm --filter @omniviewdev/kit run build
 
+      # The runtime's build asks Go which app it is and takes the index of the SDK that the app is built with.
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+
       - name: Build runtime
-        run: pnpm --filter @omniviewdev/runtime run build
+        env:
+          # Only a published package is of a release; a build from a checkout says `dev`.
+          OMNIVIEW_RUNTIME_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          pnpm --filter @omniviewdev/runtime run build
+          # The build goes on where Go cannot answer. A package that does not say which app it is is not published.
+          jq -e --arg v "$OMNIVIEW_RUNTIME_VERSION" '.version == $v' packages/omniviewdev-runtime/dist/contract/app.json
 
       - name: Build vite-plugin
         run: pnpm --filter @omniviewdev/vite-plugin run build
