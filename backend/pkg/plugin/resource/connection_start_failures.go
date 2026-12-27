@@ -104,6 +104,7 @@ func (c *controller) announceStartFailure(
 	}
 	listedName := c.keepStartFailure(pluginID, connectionID, failure)
 	c.pluginsMu.RUnlock()
+	c.starting.Delete(connectionCallKey{plugin: pluginID, connection: connectionID}) // It is over for who reads the list on the event.
 	if name == "" {
 		name = listedName
 	}

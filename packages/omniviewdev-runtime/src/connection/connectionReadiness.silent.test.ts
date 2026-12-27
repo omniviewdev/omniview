@@ -216,3 +216,53 @@ describe('a connection whose server stops answering', () => {
     expect(result.current.message).toBe('The server\'s certificate is not trusted.');
   });
 });
+
+describe('a start that the host tells', () => {
+  const told = (status: string) => ({ pluginID: 'kubernetes', connectionID: 'cluster', status });
+  const list = () => act(async () => { for (const listener of transport.listeners.get('kubernetes/connection/sync') ?? []) listener({ data: [] }); });
+
+  it('is shown by a page of a connection that was disconnected, until the host says how it ended', async () => {
+    const { result } = await connectedPage();
+    emit(told('DISCONNECTED'));
+    expect(result.current.phase).toBe('disconnected');
+
+    emit(told('PENDING'));
+    expect(result.current.phase).toBe('connecting');
+
+    // It was taken back, which no status tells.
+    transport.check.mockResolvedValue(answer('DISCONNECTED'));
+    await list();
+    await waitFor(() => expect(result.current.phase).toBe('disconnected'));
+  });
+
+  it('leaves the start of this window to its own answer', async () => {
+    const { result } = await connectedPage();
+    emit(told('DISCONNECTED'));
+    let fail!: (reason: unknown) => void;
+    transport.start.mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+    let started!: Promise<unknown>;
+    act(() => { started = result.current.connect().catch(() => undefined); });
+    await waitFor(() => expect(transport.start).toHaveBeenCalled());
+
+    emit(told('PENDING'));
+    await act(async () => { fail(certificate); await started; });
+    expect(result.current.phase).toBe('error');
+    expect(result.current.message).toBe(certificate.detail);
+  });
+
+  it('ends what a silent connection still showed, and leaves the start of this window its answer', async () => {
+    const { result } = await connectedPage();
+    emit(lost(new Date()));
+    expect(result.current.phase).toBe('connected');
+    let answered!: (value: unknown) => void;
+    transport.start.mockReturnValue(new Promise((resolve) => { answered = resolve; }));
+    let started!: Promise<unknown>;
+    act(() => { started = result.current.connect(); });
+    await waitFor(() => expect(transport.start).toHaveBeenCalled());
+
+    emit(told('PENDING'));
+    expect(result.current.phase).toBe('connecting');
+    await act(async () => { answered(answer('CONNECTED')); await started; });
+    expect(result.current.phase).toBe('connected');
+  });
+});

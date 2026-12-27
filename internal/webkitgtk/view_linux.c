@@ -67,3 +67,7 @@ int omniviewOnScreen(void *view) {
 void omniviewReloadWebView(void *view) {
     webkit_web_view_reload(WEBKIT_WEB_VIEW(view));
 }
+
+void omniviewReloadWebViewBypassingCache(void *view) {
+    webkit_web_view_reload_bypass_cache(WEBKIT_WEB_VIEW(view));
+}

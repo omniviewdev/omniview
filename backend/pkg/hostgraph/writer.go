@@ -70,6 +70,20 @@ type Marked interface {
 	Marks() Marks
 }
 
+// Keyed is what a writer that lists nodes that hold keys also implements: it returns them, for the joins of those keys with the resources that no history holds.
+type Keyed interface {
+	Keyed() []Node
+}
+
+// Node is a node of the host environment that carries keys, as its writer listed it last. Whether the history holds it, and who may read it, is not said.
+type Node struct {
+	Type  string
+	Scope string
+	Name  string
+	// Keys are not the caller's to change.
+	Keys []graphhistory.Key
+}
+
 // Writer is the one writer of one type of the host environment. See the package documentation for how the host runs it and how a later writer copies it.
 type Writer interface {
 	// Name is the name of the writer and the type of its populations: "omniview/" and a word, as "omniview/connection". No two writers have one name, so that a type

@@ -105,7 +105,8 @@ func (c *controller) lookupExtensionRoot(ctx context.Context, proof ExtensionRoo
 	sc.mu.Lock()
 	v := sc.views[proof.ViewID]
 	sc.mu.Unlock()
-	if v == nil || v.session.pluginID != proof.Owner {
+	// A lent view is a plugin's copy for reading: no root is made of its rows, by which an action would be run on them.
+	if v == nil || v.session.pluginID != proof.Owner || v.lent != nil {
 		return zero, unavailableExtensionRoot()
 	}
 	s := v.session

@@ -322,6 +322,22 @@ func (w *ConnectionWriter) Marks() Marks {
 	return marks
 }
 
+// Keyed returns the connections that the writer listed and has not ended, of the plugins that run, each that carries a key.
+func (w *ConnectionWriter) Keyed() []Node {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var nodes []Node
+	for _, plugin := range w.plugins {
+		for i := range plugin.entries {
+			each := &plugin.entries[i]
+			if _, listed := w.listed[each.scope]; listed && len(each.member.Keys) > 0 {
+				nodes = append(nodes, Node{Type: ConnectionType, Scope: each.scope, Name: each.member.Name, Keys: each.member.Keys})
+			}
+		}
+	}
+	return nodes
+}
+
 // memberOf is the node of a connection, which the history holds when the connection has an identifier.
 func memberOf(plugin string, connection Connection) (graphhistory.Upsert, bool) {
 	var none graphhistory.Upsert

@@ -2,6 +2,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import type { Plugin } from 'vite';
 import { inside } from '../extensions/data';
+import { inNodeModules } from '../paths';
 import { SHARED_SPECIFIERS_V1 } from '../sharedSpecifiers.gen';
 
 /** Compiled into the bundle, not shared: what a plugin declares its extensions with. */
@@ -54,7 +55,7 @@ export function sealedImports(bundle: readonly string[]): Plugin {
   const contract = new Set<string>();
   let root = '';
   const real = (file: string): string => (existsSync(file) ? realpathSync(file) : file);
-  const ownFile = (file: string): boolean => inside(root, file) && !file.split(path.sep).includes('node_modules');
+  const ownFile = (file: string): boolean => inside(root, file) && !inNodeModules(file);
   const shown = (file: string): string => path.relative(root, file);
 
   return {
@@ -110,7 +111,7 @@ export function sealedImports(bundle: readonly string[]): Plugin {
         if (resolved && !resolved.external && !resolved.id.startsWith('\0')) {
           const target = real(fileOf(resolved.id));
           // An installed package may lie outside the project: what is held in is the author's own files.
-          if (!inside(root, target) && !target.split(path.sep).includes('node_modules')) {
+          if (!inside(root, target) && !inNodeModules(target)) {
             this.error(`"${source}" in ${shown(from)} leaves the project. Move the file under the project, or install it as a package and name it in \`bundle\`.`);
           }
         }

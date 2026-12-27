@@ -285,6 +285,10 @@ func (r *Relay) prepareAgentAttempt(ctx context.Context, attempt *agentAttempt, 
 	if err != nil {
 		return ctx, r.explained(ctx, attempt, err)
 	}
+	// A write on an object is run from here; a plain action looks its connection up again where it is dispatched.
+	if exact != nil && attempt.connection != nil && !r.stillListed(ctx, tool, attempt.connection.ID) {
+		return ctx, r.explained(ctx, attempt, r.endConsent(ctx, errConsentUnread))
+	}
 	if exact != nil && exact.again != nil {
 		if ctx, err = r.settle(ctx, exact); err != nil {
 			return ctx, r.explained(ctx, attempt, err)

@@ -34,6 +34,8 @@ export interface OpenRequest {
    */
   expectedProvider?: string;
   expectedAuthority?: string;
+  /** The plugin that the view is lent to, where a contributed view reads the plugin whose page it is on (`lent.ts`). */
+  contributor?: string;
 }
 
 /**

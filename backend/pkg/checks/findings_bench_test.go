@@ -196,6 +196,31 @@ func BenchmarkStoreApply(b *testing.B) {
 			return fireOn(s, benchCheck(0), "container has no memory limit")
 		}, 0))
 	})
+	// A list that changes all the time: objects that come without the fact a check reads and have it next, ones that stay without it and change, and, last but one, ones that are deleted.
+	b.Run("unknown-then-clear", func(b *testing.B) {
+		unknowns := build(func(s *checks.Subject) checks.Verdict {
+			return unknownOn(s, benchCheck(1), check.ReasonMissing, "fact-a")
+		}, holds)
+		clears := build(func(s *checks.Subject) checks.Verdict { return clearOn(s, benchCheck(1)) }, holds)
+		batch := make([]checks.Verdict, 0, 2*turn)
+		batch = append(append(batch, unknowns...), clears...)
+		run(b, batch)
+	})
+	b.Run("unknown-again", func(b *testing.B) {
+		run(b, build(func(s *checks.Subject) checks.Verdict {
+			return unknownOn(s, benchCheck(1), check.ReasonMissing, "fact-a")
+		}, holds))
+	})
+	b.Run("gone-with-no-finding-among-200-rows", func(b *testing.B) {
+		store := prepare()
+		for n := range 200 {
+			store.Apply([]checks.Verdict{clearOn(subjects[holds], benchCheck(n))})
+		}
+		b.ReportAllocs()
+		for n := 0; b.Loop(); n++ {
+			store.Gone(storeConnection, subjects[holds+n%turn].Key)
+		}
+	})
 	b.Run("fire-then-clear-of-a-resolved-finding", func(b *testing.B) {
 		fires := build(func(s *checks.Subject) checks.Verdict {
 			return fireOn(s, benchCheck(2), "container has no memory limit")

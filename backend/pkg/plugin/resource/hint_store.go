@@ -126,6 +126,8 @@ func (c *controller) observeHintCatalog(ctx context.Context, pluginID string, ro
 	if moved {
 		c.heldChanged()
 		c.tellAwaited(pluginID, route.Connection)
+		// A type of the catalog that is now held may be one that is never lent.
+		c.recheckLent(pluginID, route.Connection)
 	}
 	// The ingest plans again from a catalog of another revision, also where no session reads it. Its own read is what it
 	// plans from: it would otherwise wake itself without end where a plugin answers another revision each time.

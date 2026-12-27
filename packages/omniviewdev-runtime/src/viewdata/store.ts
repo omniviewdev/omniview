@@ -13,7 +13,7 @@ import { noteAdmittedAuthority } from '../resource/v2/admittedAuthority';
 import { membershipFailureFromStatus, openSourceDenial, retiredSourceSnapshots, sourceSyncFailure, unknownSourceCount, type SourceMembershipFailure } from './failure';
 import { freshAnswers } from './freshness';
 import { hiddenPausePassed } from './limits';
-import { failedState, loadingState, ownState, withdraws, type DataState } from './state';
+import { failedState, loadingState, ownState, withdraws, refusedState, type DataState } from './state';
 import { backoff, mayPass, retryWait } from './retry';
 import { openingTraces, rejection, sourceSpan, tracedState, type SyncMode, type SyncReason, type SyncSpan } from './trace';
 
@@ -566,6 +566,8 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
     waiting.clear();
   };
   let membershipFailure: SourceMembershipFailure | undefined;
+  /** Why the host ended what this view was lent: it stands over what the failure of the membership alone would say. */
+  let revoked: DataState | undefined;
   let unsubscribe: (() => void) | undefined;
   let reconnectVersion = 0;
   let recovery: Promise<void> | undefined;
@@ -610,9 +612,9 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
    */
   function stateNow(status: HostSourceStatus | undefined): DataState {
     const held = hostState ?? loadingState;
-    return membershipFailure ? failedState(membershipFailure.statusError.code, held)
+    return revoked ?? (membershipFailure ? failedState(membershipFailure.statusError.code, held)
       : status?.state === 'closed' ? ownState('idle', held)
-        : awaitingGeneration ? ownState('loading', held) : held;
+        : awaitingGeneration ? ownState('loading', held) : held);
   }
 
   function update(patch: Partial<SourceViewSnapshot>, kind?: 'snapshotEnd' | 'changes' | 'reset', viewSyncFailed = false, answered = false) {
@@ -623,7 +625,7 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
     const following = status?.mode === 'snapshotAndUpdates' && status.state === 'following' && !status.error;
     const finished = status?.mode === 'snapshot' && status.state === 'finished' && !status.error;
     const healthyBoundary = kind === 'snapshotEnd' && !viewSyncFailed && (following || finished);
-    if (healthyBoundary) membershipFailure = undefined;
+    if (healthyBoundary) membershipFailure = revoked = undefined;
     if (status && hostState?.phase === 'not-found') patch.read = undefined;
     if (membershipFailure) {
       // Only an accepted healthy boundary can reestablish membership after access or sync loss.
@@ -828,6 +830,13 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
     if (closed || failed || !unsubscribe || event.viewId !== opened.viewId || snapshot.status?.state === 'closed') return;
     // Reset is a control event: overflow can discard events preceding it.
     if (event.kind === 'reset') {
+      if (event.reset?.reason === 'revoked') {
+        // The host closed the view, and nothing it told is kept. A refresh opens the binding again, which asks the host again whether it is lent.
+        void stopView();
+        revoked = event.state;
+        fail(event.reset.message ?? 'Not shared', undefined, 'GRANT_DENIED');
+        return;
+      }
       if (event.reset?.reason === 'reopen') {
         void reopen().catch(() => {});
         return;
@@ -988,6 +997,7 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
     generation = rejectedGeneration = witnessedGeneration = undefined;
     awaitingGeneration = true;
     failed = false;
+    revoked = undefined;
     attempts = [];
     beginSync('reset', 'reconnect', attempt);
     update({ ...withdrawLoading(), viewGeneration: undefined, status: { state: 'snapshotting', mode: opened.mode, count: unknownSourceCount } }, 'reset');
@@ -1025,7 +1035,9 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
           if (delay === undefined) {
             void stopView();
             if (delay === undefined && pending) pending.reason = 'exhausted';
-            fail('Could not reopen this source view.', error, openSourceDenial(error)?.cause.code);
+            const denial = openSourceDenial(error);
+            if (denial?.notLent) revoked = refusedState(parseAppError(error), denial);
+            fail('Could not reopen this source view.', error, denial?.cause.code);
             throw error;
           }
           if (replacement) resetForReopen(attempt + 2);

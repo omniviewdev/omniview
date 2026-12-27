@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -47,6 +48,7 @@ import (
 	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
@@ -144,6 +146,8 @@ type Manager interface {
 	// PluginIcon is the image a plugin declares for itself, for the host's asset handler; never a Wails method.
 	PluginIcon(id string) (IconImage, error)
 	GetPluginMeta(id string) (config.PluginMeta, error)
+	// Installed says whether a plugin of the id is installed, also one that this launch did not load; never a Wails method.
+	Installed(id string) bool
 	// HasUnbackedUI reports whether an enabled plugin runs window code with no backend of its own.
 	HasUnbackedUI() bool
 	// RefusedPluginIDs are the ids of the installed plugins that the ID rule refuses, for the MCP relay's quarantine of saved grants; never a Wails method.
@@ -1275,6 +1279,24 @@ func (pm *pluginManager) GetPlugin(id string) (plugintypes.PluginInfo, error) {
 	pm.addIcon(&info)
 	info.RefusedRequirements = pm.refusedRequirements(info.Metadata)
 	return info, nil
+}
+
+// Installed says whether a plugin of the id is installed: the manager holds a record of it, or its directory is there, as
+// for one that a safe start did not load.
+func (pm *pluginManager) Installed(id string) bool {
+	pm.recordsMu.RLock()
+	_, loaded := pm.records[id]
+	pm.recordsMu.RUnlock()
+	if loaded {
+		return true
+	}
+	if ident.CheckPluginID(id) != nil {
+		// No directory is read by a name that is not one; the host holds refused plugins apart.
+		refused, err := pm.RefusedPluginIDs()
+		return err != nil || slices.Contains(refused, id)
+	}
+	info, err := pm.pluginsRoot.Stat(id)
+	return err == nil && info.IsDir()
 }
 
 // ListPlugins returns all loaded plugins. It reads each plugin's phase from its state machine, so it must not be called

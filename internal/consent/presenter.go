@@ -105,7 +105,7 @@ func newPresenter(argument string, frame func() (application.Rect, bool)) *prese
 // main one, while it is on screen.
 func hostFrame(app *application.App) func() (application.Rect, bool) {
 	return func() (application.Rect, bool) {
-		windows := []application.Window{app.Window.Current()}
+		windows := []application.Window{window.InFront(app)}
 		if primary, ok := app.Window.GetByName(window.MainWindowName); ok {
 			windows = append(windows, primary)
 		}

@@ -44,6 +44,8 @@ type oneObject struct {
 	listed, reached atomic.Value
 	// unread has its plugin answer no catalog.
 	unread atomic.Bool
+	// listFails has it answer no list of its connections.
+	listFails atomic.Bool
 	// unsaid has it give no revision any more.
 	unsaid bool
 	writes []resourcev2.MutationRequest
@@ -97,6 +99,9 @@ func (o *oneObject) Catalog(ctx context.Context, request resourcev2.CatalogReque
 }
 
 func (o *oneObject) LoadConnections(context.Context) ([]sdktypes.Connection, error) {
+	if o.listFails.Load() {
+		return nil, resourcev2.NewError("UNAVAILABLE", "not now")
+	}
 	listed, _ := o.listed.Load().(sdktypes.Connection)
 	listed.ID, listed.Name = "route-a", "Disconnected cluster"
 	return []sdktypes.Connection{listed}, nil
@@ -581,6 +586,44 @@ func TestAYesHoldsWhileTheDefinitionItWasGivenForIsTheSame(t *testing.T) {
 	}
 }
 
+// A list that could not be loaded says nothing about the connections: what runs on one of them goes on, also through the
+// list that succeeds afterwards with the same connections.
+func TestAListThatFailsDoesNotEndARunningWrite(t *testing.T) {
+	for name, again := range map[string]bool{"while it fails": false, "and then succeeds": true} {
+		t.Run(name, func(t *testing.T) {
+			h, object, write := newPinnedHarnessOf(t, "sha256:same")
+			object.set("one", "7", nil)
+			arrived, release := make(chan struct{}), make(chan struct{})
+			object.before = func() {
+				close(arrived)
+				<-release
+			}
+			done := write("delete", map[string]any{})
+			exactQuestion(t, h, done).decide <- true
+			receiveRelay(t, arrived)
+
+			object.listFails.Store(true)
+			controller, ok := h.relay.connections.(resource.Controller)
+			require.True(t, ok)
+			_, err := controller.LoadConnections(invocation.HostContext(t.Context()), "alpha")
+			require.Error(t, err)
+			h.relay.resync()
+			if again {
+				object.listFails.Store(false)
+				_, err = controller.LoadConnections(invocation.HostContext(t.Context()), "alpha")
+				require.NoError(t, err)
+				h.relay.resync()
+			}
+			close(release)
+
+			reply := receiveRelay(t, done)
+			said, failed := toolText(t, reply.result, reply.err)
+			require.False(t, failed, said)
+			require.Len(t, object.written(), 1)
+		})
+	}
+}
+
 func TestAYesToAnActionOnATypeHoldsForItsOwnDefinition(t *testing.T) {
 	for name, tc := range map[string]struct {
 		change func(*generatedNativeSource)
@@ -831,4 +874,24 @@ func TestAnAgentHearsThatAStoredWriteMayHaveBeenDone(t *testing.T) {
 			require.Equal(t, string(state), h.endedRecords(t, 1)[0].Task.State)
 		})
 	}
+}
+
+// A yes does not write on a connection that the host does not list: the list failed while the question waited, and what
+// stands behind the id is not known.
+func TestAYesGivenWhileTheListFailsWritesNothing(t *testing.T) {
+	h, object, write := newPinnedHarnessOf(t, "sha256:same")
+	object.set("one", "7", nil)
+	done := write("delete", map[string]any{})
+	question := exactQuestion(t, h, done)
+
+	object.listFails.Store(true)
+	controller, ok := h.relay.connections.(resource.Controller)
+	require.True(t, ok)
+	_, err := controller.LoadConnections(invocation.HostContext(t.Context()), "alpha")
+	require.Error(t, err)
+	question.decide <- true
+
+	reply := receiveRelay(t, done)
+	refused(t, object, reply)
+	require.Empty(t, object.written())
 }

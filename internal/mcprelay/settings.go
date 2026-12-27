@@ -297,7 +297,6 @@ func (s *ServiceWrapper) updateSettingsLocked(ctx context.Context, change settin
 		if saveErr := r.save(r.cfg); saveErr != nil {
 			return false, fmt.Errorf("%w: %w", errNotSaved, saveErr)
 		}
-		r.unsaved = false
 	}
 	if err != nil {
 		return false, err
@@ -330,7 +329,6 @@ func (s *ServiceWrapper) updateSettingsLocked(ctx context.Context, change settin
 		if err = r.save(next); err != nil {
 			return false, err
 		}
-		r.unsaved = false
 	}
 	r.adoptPolicyLocked(next)
 	r.projectPolicyLocked(r.configRevision, false)

@@ -1016,3 +1016,37 @@ func TestStartPluginFailsOnAReportedCapabilityTheHostDoesNotKnowAndNamesNoCapabi
 	defer resourceCtrl.mu.Unlock()
 	assert.Empty(t, resourceCtrl.startCalls, "no controller starts for a plugin that is refused")
 }
+
+// The rules of agents are shown as those of a plugin that is gone only when it is: one that this launch did not load is
+// installed still.
+func TestAPluginIsInstalledByItsRecordOrItsDirectory(t *testing.T) {
+	pm := newTestManager(t)
+	require.False(t, pm.Installed("widgets"))
+	require.NoError(t, pm.pluginsRoot.MkdirAll("widgets", 0o755))
+	require.True(t, pm.Installed("widgets"), "not loaded, as by a safe start")
+	pm.records["gadgets"] = &plugintypes.PluginRecord{}
+	require.True(t, pm.Installed("gadgets"))
+}
+
+type firstInstalls []string
+
+func (f *firstInstalls) OnPluginUninstalled(context.Context, string) error { return nil }
+
+func (f *firstInstalls) OnPluginFirstInstall(_ context.Context, id string) error {
+	*f = append(*f, id)
+	return nil
+}
+
+// What was saved for an ID whose plugin went with nobody told is forgotten before a plugin is installed under it, and not
+// when the plugin there is replaced.
+func TestOnlyAFirstInstallationForgetsWhatWasSavedForItsID(t *testing.T) {
+	pm := newTestManager(t)
+	var told firstInstalls
+	pm.AddUninstallObserver(&told)
+	require.NoError(t, pm.pluginsRoot.MkdirAll("widgets", 0o755))
+
+	require.NoError(t, pm.forgetBeforeFirstInstall(t.Context(), "widgets"))
+	require.NoError(t, pm.forgetBeforeFirstInstall(t.Context(), "gadgets"))
+
+	require.Equal(t, firstInstalls{"gadgets"}, told)
+}
