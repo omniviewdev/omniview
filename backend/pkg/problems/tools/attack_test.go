@@ -269,3 +269,33 @@ func TestAFindingOfALentChecksPluginThatIsOffForAgentsIsLeftOut(t *testing.T) {
 	assert.Equal(t, 1, w.total(t, gate{}, ""))
 	assert.Zero(t, w.total(t, gate{off: map[string]bool{"lender": true}}, ""))
 }
+
+// A "Not checked" row names the titles of the checks that did not look, which may be another plugin's.
+func TestARowThatQuotesAPluginThatIsOffForAgentsSaysNoneOfItsWords(t *testing.T) {
+	w := newWorld(t)
+	row := problems.Record{
+		Key: "types:not-lent", Severity: "warning", Label: "Not checked", Quotes: "lender",
+		Title:   "Not checked: 1 type (not shared with the plugin of the check): Pod. Checks: Widget is old.",
+		Subject: problems.Subject{Kind: problems.SubjectConnection, Plugin: plugin, Connection: open},
+	}
+	w.registry.Publish(source(open), []problems.Record{row}, nil)
+
+	_, body := w.call(t, gate{}, searchTool, `{}`)
+	require.Contains(t, body, "Widget is old")
+	for _, rules := range []gate{{off: map[string]bool{"lender": true}}, {silent: map[string]bool{"lender": true}}} {
+		found, said := w.call(t, rules, searchTool, `{}`)
+		assert.Len(t, rows(t, found), 1, "that something was not checked is still said")
+		assert.NotContains(t, said, "Widget is old")
+		assert.Zero(t, w.total(t, rules, "widget"))
+	}
+}
+
+func TestALenderThatIsOffAndUnloadedStillGivesNothing(t *testing.T) {
+	w := newWorld(t)
+	cooling := finding(open, "a", "Pod", "api-0")
+	cooling.Labels = map[string]string{"check": "unloaded/old"}
+	w.registry.Publish(source(open), []problems.Record{cooling}, nil)
+
+	_, body := w.call(t, gate{off: map[string]bool{"unloaded": true}}, searchTool, `{}`)
+	assert.NotContains(t, body, "api-0")
+}

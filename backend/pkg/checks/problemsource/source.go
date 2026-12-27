@@ -489,9 +489,10 @@ func (s *Source) gaps(
 	}
 	for reason, ids := range types {
 		key := "types:" + string(reason)
-		title, held, notes := s.notChecked(of, &coverage, reason, ids, check)
+		title, held, notes, quotes := s.notChecked(of, &coverage, reason, ids, check)
 		unsure(key, title, string(reason))
 		one := next[key]
+		one.record.Quotes = quotes
 		// What only note checks would have said is a note itself, and stands with the notes.
 		one.record.Unknown = !notes
 		// A snooze holds while the same is not checked, however its types and checks come to be called.
@@ -556,7 +557,7 @@ const (
 func (s *Source) notChecked(
 	of connection, coverage *resource.CheckConnectionCoverage, reason resource.CheckCoverageReason, types []string,
 	loaded func(id string) checks.LoadedCheck,
-) (string, string, bool) {
+) (string, string, bool, string) {
 	read := map[string]severity.Severity{}
 	notes := true
 	for _, typ := range types {
@@ -612,7 +613,18 @@ func (s *Source) notChecked(
 		room := titleBytes - len(title) - suffixBytes
 		title += " Checks: " + listed(len(titles), secure, min(maxListBytes, room), room, func(i int) string { return titles[i] }) + "."
 	}
-	return title, strings.Join(types, "\x00") + "\x01" + strings.Join(ids, "\x00"), notes
+	return title, strings.Join(types, "\x00") + "\x01" + strings.Join(ids, "\x00"), notes, quoted(of.plugin, ids)
+}
+
+// quoted are the plugins, besides the connection's, whose checks a record of it names: see [problems.Record.Quotes].
+func quoted(plugin string, checkIDs []string) string {
+	var out []string
+	for _, id := range checkIDs {
+		if owner, _, ok := strings.Cut(id, "/"); ok && owner != plugin && owner != userChecks && !slices.Contains(out, owner) {
+			out = append(out, owner)
+		}
+	}
+	return strings.Join(out, " ")
 }
 
 // listed is the first of count names, as many as the bounds hold, and how many more there are. The first secure of them
