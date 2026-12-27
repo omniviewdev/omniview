@@ -6,7 +6,7 @@ describe('how often a view names its tab', () => {
     vi.useRealTimers();
   });
 
-  it('passes the first on at once, then the last of what was said in a quarter of a second, and drops what waits once stopped', () => {
+  it('passes the first on at once, then the last of what was said in a quarter of a second, and passes on what waits when stopped', () => {
     vi.useFakeTimers({ now: 10_000 });
     const apply = vi.fn();
     const speaker = spaced(apply);
@@ -19,7 +19,9 @@ describe('how often a view names its tab', () => {
     expect(apply.mock.calls).toEqual([['one'], ['three']]);
     speaker.say('four');
     speaker.stop();
+    expect(apply).toHaveBeenLastCalledWith('four');
     vi.advanceTimersByTime(1000);
-    expect(apply).toHaveBeenCalledTimes(2);
+    speaker.stop();
+    expect(apply).toHaveBeenCalledTimes(3);
   });
 });

@@ -1,5 +1,5 @@
 import type * as Runtime from '@omniviewdev/runtime/ui/v2';
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useLayoutEffect, useState } from 'react';
 
 /** Who says a title in a view, each by a name of its own (`host/ViewTitles.tsx`). */
 export type TitleCallers = { readonly set: (caller: symbol, title: unknown) => void; readonly leave: (caller: symbol) => void };
@@ -34,10 +34,10 @@ export const useViewTitle: typeof Runtime.useViewTitle = (title) => {
   const say = useContext(ViewTitleContext);
   const words = wordsOf(title);
   const [caller] = useState(() => Symbol('view title'));
-  useEffect(() => {
+  useLayoutEffect(() => {
     say?.set(caller, words === undefined ? undefined : JSON.parse(words));
   }, [say, words, caller]);
-  useEffect(() => () => {
+  useLayoutEffect(() => () => {
     say?.leave(caller);
   }, [say, caller]);
 };

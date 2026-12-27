@@ -40,7 +40,7 @@ export function viewWords(title: unknown, view: ExtensionViewRoute, plugins: Plu
 /** The least between two titles of one view: each goes through the tab store. */
 const APART_MS = 250;
 
-/** Passes on what a view says at once and then no more often than every `APART_MS`, the last of what it said meanwhile. `stop` drops what waits. */
+/** Passes on what a view says at once and then no more often than every `APART_MS`, the last of what it said meanwhile. `stop` passes on at once what waits: a person who moves on at once leaves the tab with the last of it. */
 export function spaced(apply: (title: unknown) => void): { readonly say: (title: unknown) => void; readonly stop: () => void } {
   let last = -APART_MS;
   let next: unknown;
@@ -67,8 +67,10 @@ export function spaced(apply: (title: unknown) => void): { readonly say: (title:
       }
     },
     stop: () => {
-      clearTimeout(waiting);
-      waiting = undefined;
+      if (waiting !== undefined) {
+        clearTimeout(waiting);
+        pass();
+      }
     },
   };
 }

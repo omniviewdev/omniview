@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useState, type ReactNode } from 'react';
 import { ViewTitleContext, type TitleCallers } from '../viewTitleHook';
 
 /**
@@ -57,7 +57,7 @@ export function ViewTitles({ say, children }: { readonly say: (title: unknown) =
   useLayoutEffect(() => {
     board.tells(say);
   }, [board, say]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     board.stands(true);
     return () => {
       board.stands(false);
