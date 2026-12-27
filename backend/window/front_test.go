@@ -1,4 +1,4 @@
-package menus
+package window
 
 import (
 	"testing"
@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestTheWindowInFrontIsTheOneWhoseMenuOrKeyWasUsed(t *testing.T) {
+func TestTheWindowInFrontIsTheOneThePersonIsIn(t *testing.T) {
 	var windows [3]byte
 	main, second, other := unsafe.Pointer(&windows[0]), unsafe.Pointer(&windows[1]), unsafe.Pointer(&windows[2])
 	shown := func(window unsafe.Pointer) surface {
