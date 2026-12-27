@@ -102,7 +102,7 @@ export default function ProblemsTool({ problems, open, connections }: { readonly
       open={open}
       resolved={resolved}
       coverage={coverage}
-      details={(condition, finding, close, showUnder) => <FindingDetail key={condition.key} host={problems} row={condition} finding={finding} open={open} close={close} showUnder={showUnder} />}
+      details={(condition, finding, close, showUnder) => <FindingDetail key={condition.key} host={problems} row={condition.linked === true ? undefined : condition} finding={finding} open={open} close={close} showUnder={showUnder} />}
     />
   );
 }

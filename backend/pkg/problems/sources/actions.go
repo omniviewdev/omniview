@@ -1,0 +1,156 @@
+package sources
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/omniviewdev/omniview/backend/pkg/activity"
+	"github.com/omniviewdev/omniview/backend/pkg/problems"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/severity"
+)
+
+// ActionsSource is the name of the source in the list.
+const ActionsSource = "actions"
+
+// runPrefix begins the key of a row of a run, before its id in the activity service.
+const runPrefix = "run:"
+
+// ActionsConfig is what the source of runs needs.
+type ActionsConfig struct {
+	Registry Registry
+	// Runs is [activity.Service.TroubledRuns].
+	Runs           func(held []string) (troubled []activity.Record, mended []string)
+	PluginName     func(plugin string) string
+	ConnectionName func(plugin, connection string) (string, bool)
+	TypeNames      func(plugin, connection, typ string) [3]string
+	// CheckTitle is the title of a loaded check, or "".
+	CheckTitle func(check string) string
+}
+
+// Actions is the source of the runs of actions that failed, whose outcome is not known or that are stalled. It holds
+// nothing of them: each read says what the activity service holds then.
+type Actions struct {
+	config ActionsConfig
+	run    *runner
+}
+
+// NewActions reads the runs now and after each Changed.
+func NewActions(config ActionsConfig) *Actions {
+	a := &Actions{config: config, run: newRunner()}
+	a.run.serve(a.read)
+	return a
+}
+
+// Changed says that a run, or a name a row says, may be another. It does not block.
+func (a *Actions) Changed() { a.run.changed() }
+
+// Close ends the source.
+func (a *Actions) Close() { a.run.close() }
+
+func (a *Actions) read(context.Context) {
+	source := sourceOf(ActionsSource)
+	keys := a.config.Registry.Keys(source)
+	held := make([]string, len(keys))
+	for i, key := range keys {
+		held[i] = strings.TrimPrefix(key, runPrefix)
+	}
+	troubled, mended := a.config.Runs(held)
+	records := make([]problems.Record, len(troubled))
+	for i := range troubled {
+		records[i] = a.row(&troubled[i])
+	}
+	well := make(map[string]bool, len(mended))
+	for _, id := range mended {
+		well[runPrefix+id] = true
+	}
+	// One that got well cools down; any other that is said no more was cleared, replaced or forgotten.
+	a.run.publish(a.config.Registry, source, records, func(key string) (bool, bool) { return well[key], true })
+}
+
+// row says a run in the words that its record shows.
+func (a *Actions) row(run *activity.Record) problems.Record {
+	out := problems.Record{ //nolint:exhaustruct // The registry sets the rest.
+		Key: runPrefix + run.ID, SourceName: hostName, Category: "",
+	}
+	switch run.Task.State {
+	case "failed":
+		out.Severity, out.Class, out.Label = severity.Error, "action.failed", "Failed"
+	case "unknown":
+		out.Severity, out.Class, out.Label = severity.Warning, "action.unknown", "Outcome unknown"
+	default:
+		out.Severity, out.Class, out.Label = severity.Warning, "action.stuck", "Stalled"
+		// What a stalled run says of its progress moves: a snooze is held to that it is stalled.
+		out.Tie = &problems.Tie{Timed: out.Class, Open: out.Class, Shown: out.Class}
+	}
+	if finished, err := time.Parse(time.RFC3339Nano, run.FinishedAt); err == nil {
+		out.FirstSeen, out.LastSeen = finished, finished
+	}
+
+	title := clean(run.Presentation.Title)
+	for _, said := range [...]string{run.Presentation.Message, run.Presentation.Details} {
+		if said != "" && !activity.SaidYes(said) {
+			title += ". " + clean(said)
+			break
+		}
+	}
+	out.Title = title
+
+	labels := map[string]string{}
+	if origin := run.Origin; origin != nil {
+		word := "Fix "
+		if origin.Kind == "rollback" {
+			word = "Rollback "
+		}
+		out.Label = word + strings.ToLower(out.Label[:1]) + out.Label[1:]
+		labels["check"], labels["finding"] = origin.CheckID, origin.FindingID
+		check := clean(a.config.CheckTitle(origin.CheckID))
+		if check == "" {
+			check = origin.CheckID
+		}
+		out.Title = check + ": " + out.Title
+	}
+	a.about(&out, run, labels)
+	out.Labels = labels
+	return out
+}
+
+// about says what the row is of: the object of the run where its connection is listed, else the connection or the
+// plugin.
+func (a *Actions) about(out *problems.Record, run *activity.Record, labels map[string]string) {
+	plugin, connection := run.Source.PluginID, run.Source.ConnectionID
+	if plugin == "" {
+		return
+	}
+	out.SourceName = a.config.PluginName(plugin)
+	out.Subject = problems.Subject{Kind: problems.SubjectPlugin, Plugin: plugin} //nolint:exhaustruct // Of a plugin.
+	resource := run.Source.Resource
+	if resource != nil {
+		out.TargetName = clean(resource.Reference.Address.ID)
+	}
+	name, known := a.config.ConnectionName(plugin, connection)
+	if !known || connection == "" {
+		return
+	}
+	out.ConnectionName = name
+	out.Subject = problems.Subject{Kind: problems.SubjectConnection, Plugin: plugin, Connection: connection} //nolint:exhaustruct // Of a connection.
+	if resource == nil {
+		out.TargetName = name
+		return
+	}
+	typ := resource.Reference.Address.Type
+	out.TypeNames = a.config.TypeNames(plugin, connection, typ)
+	labels["type"] = typ
+	for _, entry := range resource.Reference.Address.Scope {
+		labels["scope."+entry.Dimension] = entry.Value
+	}
+	// An address that names none has no key, and no page is of it.
+	address, err := resourcev2.AddressKey(resource.Reference.Address)
+	if err != nil {
+		return
+	}
+	out.Subject = problems.Subject{ //nolint:exhaustruct // Of a resource.
+		Kind: problems.SubjectResource, Plugin: plugin, Connection: connection, Reference: &resource.Reference, AddressKey: address,
+	}
+}

@@ -29,8 +29,10 @@ export type Condition = {
   readonly state?: 'resolving' | 'suppressed' | 'snoozed' | 'not confirmed' | undefined;
   /** Catalog commands offered for this problem. They never replace Open. */
   readonly fixes?: Fixes | undefined;
-  /** The finding the row is of, where it is one: it has a sheet. */
+  /** The finding the row is of, or names: it has a sheet. */
   readonly finding?: FindingRef | undefined;
+  /** The row is not the finding's own, it is of a run that names it: the sheet opens by the finding's ids alone. */
+  readonly linked?: boolean | undefined;
   /** The finding's check declares a fix that runs: its sheet says what it offers. */
   readonly fixable?: boolean | undefined;
   /** A row that stands for what one check says of the things of one owner: how many of what, and whether they are listed under it. */

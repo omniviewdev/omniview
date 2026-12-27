@@ -162,6 +162,8 @@ type Service struct {
 	// the system tells of those, see [Service.HoldNotices].
 	runsChanged func()
 	awaySince   time.Time
+	// troubleChanged is told of each change that [Service.TroubledRuns] may show, see [Service.OnTroubleChange].
+	troubleChanged func()
 	// toOpen is what a window is to open: see [Service.AskToOpen].
 	toOpen *askedToOpen
 
@@ -475,6 +477,11 @@ func (s *Service) publishLocked(removed []string, records ...*storedRecord) {
 	}
 	if len(removed) > 0 || slices.ContainsFunc(records, func(v *storedRecord) bool { return v.Record.Task != nil && !active(v.Record) }) {
 		s.tellRunsChangedLocked()
+	}
+	if s.troubleChanged != nil && (len(removed) > 0 || slices.ContainsFunc(records, func(v *storedRecord) bool {
+		return v.Record.Task != nil && (!active(v.Record) || s.runs[v.Record.ID].summary.Stalled)
+	})) {
+		s.troubleChanged()
 	}
 	if s.emit == nil {
 		return

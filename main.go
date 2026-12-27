@@ -1253,6 +1253,7 @@ func main() {
 		return id
 	}
 	var alertProblems atomic.Pointer[problemsources.Alerts]
+	var runProblems atomic.Pointer[problemsources.Actions]
 	connectionProblems := problemsources.NewConnections(problemsources.ConnectionsConfig{
 		Registry: problemList, PluginName: problemPlugin,
 		TurnedOff: func(id string) (bool, bool) {
@@ -1267,6 +1268,9 @@ func main() {
 		Read: func() {
 			if alerts := alertProblems.Load(); alerts != nil {
 				alerts.Changed()
+			}
+			if runs := runProblems.Load(); runs != nil {
+				runs.Changed()
 			}
 		},
 	})
@@ -1288,6 +1292,23 @@ func main() {
 	activityService.OnAlertsChange(alerts.Changed)
 	alertProblems.Store(alerts)
 	alerts.Changed()
+	// The runs of actions that failed or are stalled. A row of a fix names its finding.
+	runs := problemsources.NewActions(problemsources.ActionsConfig{
+		Registry: problemList, PluginName: problemPlugin, ConnectionName: connectionProblems.Name,
+		Runs: activityService.TroubledRuns, TypeNames: checkHost.TypeNames,
+		CheckTitle: func(id string) string {
+			for _, loaded := range checkHost.Engine().Checks() {
+				if loaded.Data.ID == id {
+					return loaded.Data.Title
+				}
+			}
+			return ""
+		},
+	})
+	defer runs.Close()
+	activityService.OnTroubleChange(runs.Changed)
+	runProblems.Store(runs)
+	runs.Changed()
 	// A row names its plugin as the manager knows it, and a plugin that is not loaded is named by its id: what was read meanwhile is worded again once it runs, and once
 	// its load has failed, which sends no state change.
 	for _, event := range []string{plugin.EventStateChange, plugin.EventUnloaded} {

@@ -94,10 +94,16 @@ func failedConnection(r *problems.Record) bool {
 	return r.Source.Name == "connections" && r.Subject.Kind == problems.SubjectConnection
 }
 
+// stalledRun says a row is of a run that is stalled: what it says of its progress moves, and a snooze of it is held to
+// that it is stalled.
+func stalledRun(r *problems.Record) bool { return r.Source.Name == "actions" && r.Class == "action.stuck" }
+
 // ends says in the question what ends the snooze: what the list compares it with, its time, or both.
 func ends(r *problems.Record, until time.Time, tied bool) string {
 	change := "what it says changes"
 	switch {
+	case stalledRun(r):
+		change = "its run ends"
 	case failedConnection(r):
 		change = "it fails in another way"
 	case r.Source.Name == "alerts" && !until.IsZero():
@@ -191,7 +197,7 @@ func (s snooze) Prepare(_ context.Context, encoded []byte) (actions.HubCall, err
 		what += " on connection " + connection
 	}
 	title := "Snooze this " + string(r.Severity) + " problem?"
-	tied := author != "" || failedConnection(r)
+	tied := author != "" || failedConnection(r) || stalledRun(r)
 	message := what + ": this one problem is hidden " + ends(r, time.Time{}, tied) + "."
 	switch {
 	case in.Clear:

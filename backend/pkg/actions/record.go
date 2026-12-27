@@ -520,7 +520,7 @@ func failedPresentation(p resourcev2.ActivityPresentation, last *resourcev2.Acti
 	if last != nil && last.Message != "" {
 		before = ""
 	}
-	note := isSaidYes(before)
+	note := hostactivity.SaidYes(before)
 	if note {
 		p.Message = ""
 	}

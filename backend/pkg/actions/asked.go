@@ -13,6 +13,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
+
 	"github.com/google/uuid"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
@@ -193,35 +195,18 @@ func approvedFor(ctx context.Context, descriptor *sdkaction.Descriptor) bool {
 	return err == nil && digest == bound
 }
 
-// What the record of a change says of its yes where nobody was asked in a window apart: the window's dialog, a form's button, or a page.
-const (
-	confirmedInDialog = "Confirmed in the window"
-	startedFromForm   = "Started from a form"
-	confirmedOnSheet  = "Confirmed on the page's sheet"
-	startedFromPage   = "Started from the page"
-)
-
-// isSaidYes reports whether a record's message is what the host wrote of the yes, and no words of anyone about the run.
-func isSaidYes(message string) bool {
-	switch message {
-	case confirmedInDialog, startedFromForm, confirmedOnSheet, startedFromPage:
-		return true
-	}
-	return false
-}
-
 func saidYes(ctx context.Context) string {
 	bound, _ := ctx.Value(approvedDigestKey{}).(string)
 	page := pageLaneOf(ctx) != ""
 	switch {
 	case approved(ctx) && bound != "":
-		return confirmedInDialog
+		return hostactivity.ConfirmedInDialog
 	case approved(ctx) && page:
-		return confirmedOnSheet
+		return hostactivity.ConfirmedOnSheet
 	case approved(ctx):
-		return startedFromForm
+		return hostactivity.StartedFromForm
 	case page:
-		return startedFromPage
+		return hostactivity.StartedFromPage
 	}
 	return ""
 }

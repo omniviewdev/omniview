@@ -3,6 +3,8 @@ package actions
 import (
 	"testing"
 
+	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
+
 	"github.com/stretchr/testify/require"
 
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -29,32 +31,32 @@ func TestTheRecordOfAFailedRunSaysItsCauseAndNotWhoSaidYes(t *testing.T) {
 	}
 	detail := failedActionSnapshot(refusal, "request").Event.Error.Detail
 
-	failed := begin(startedFromForm)
+	failed := begin(hostactivity.StartedFromForm)
 	recordActionSnapshot(failed, failedActionSnapshot(refusal, "request"))
-	require.Equal(t, [2]string{detail, startedFromForm}, words(failed))
+	require.Equal(t, [2]string{detail, hostactivity.StartedFromForm}, words(failed))
 
 	// What a plugin said while it ran is not why it failed.
-	reported := begin(confirmedInDialog)
+	reported := begin(hostactivity.ConfirmedInDialog)
 	progress := resourcev2.ActivityPresentation{Title: "Restart", Message: "Waiting for the rollout."}
 	reported.Observe(ActionSnapshot{Sequence: 1, Event: ActionEventDTO{Type: sdkaction.EventProgress, Activity: &progress}})
 	reported.Observe(failedActionSnapshot(refusal, "request"))
 	require.Equal(t, [2]string{detail, "Last message: Waiting for the rollout."}, words(reported))
 
 	// The plugin's own last words are its cause.
-	told := begin(startedFromForm)
+	told := begin(hostactivity.StartedFromForm)
 	final := failedActionSnapshot(refusal, "request")
 	final.Event.Activity = &resourcev2.ActivityPresentation{Title: "Restart", Message: "Two Pods did not start."}
 	told.Observe(final)
 	require.Equal(t, [2]string{"Two Pods did not start.", detail}, words(told))
 
-	lost := begin(startedFromPage)
+	lost := begin(hostactivity.StartedFromPage)
 	lost.Observe(ActionSnapshot{Sequence: 1, Event: actionObservationLostEvent("request"), Terminal: true})
-	require.Equal(t, startedFromPage, words(lost)[1])
-	require.NotEqual(t, startedFromPage, words(lost)[0])
+	require.Equal(t, hostactivity.StartedFromPage, words(lost)[1])
+	require.NotEqual(t, hostactivity.StartedFromPage, words(lost)[0])
 	require.NotEmpty(t, words(lost)[0])
 
 	forbidden := resourcev2.NewError(actionForbiddenCode, "You may not restart this.")
-	denied := begin(confirmedOnSheet)
+	denied := begin(hostactivity.ConfirmedOnSheet)
 	recordPredispatchFailure(ctx, denied, forbidden)
-	require.Equal(t, [2]string{failedActionSnapshot(forbidden, "request").Event.Error.Detail, confirmedOnSheet}, words(denied))
+	require.Equal(t, [2]string{failedActionSnapshot(forbidden, "request").Event.Error.Detail, hostactivity.ConfirmedOnSheet}, words(denied))
 }
