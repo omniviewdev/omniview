@@ -6,9 +6,59 @@
     overflow-wrap: anywhere;
   }
 
-  /* The facts of a card that has parts under it: on the inset that the body of a card without them has. */
+  /* A card's answer in a frame of its plugin: on the inset that the body of a card has. */
   .facts {
     padding: var(--ov-spacing-12);
+  }
+
+  /* While a panel stands below it the answer is one line of one height, whatever it says and also while it is waited for or failed, so that the panel does not move. */
+  .answerLine {
+    display: flex;
+    box-sizing: content-box;
+    align-items: center;
+    min-inline-size: 0;
+    block-size: 28px;
+    overflow: hidden;
+    padding: var(--ov-spacing-8) var(--ov-spacing-12);
+    white-space: nowrap;
+  }
+
+  .answerLine > * {
+    flex: 1;
+    min-inline-size: 0;
+  }
+
+  .answerLine .result {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+
+  .answerLine [role='group']:not(:empty) {
+    flex: 1;
+    min-inline-size: 0;
+  }
+
+  .answer {
+    display: flex;
+    gap: var(--ov-spacing-16);
+    min-inline-size: 0;
+  }
+
+  .answerLabel {
+    flex: 0 1 130px;
+    min-inline-size: 0;
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    text-overflow: ellipsis;
+  }
+
+  .answerValue {
+    flex: 1;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   /* A panel's view fills the rows its section keeps, and is held in them: what it places by position, a fixed one too, is placed in this box, which clips nothing of its own. */

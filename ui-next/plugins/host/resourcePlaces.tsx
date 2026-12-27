@@ -12,7 +12,7 @@ import { useActionHost } from './actions/context';
 import type { ConnectionNames } from './connectionName';
 import { DetailFocus } from './DetailFocus';
 import { UnlinkedPage, useHeaderMenu, useResourceOffers, type Hosted } from './DetailOutlets';
-import { DetailFact, type CardFrame } from './DetailScalar';
+import { cardMark, DetailFact } from './DetailScalar';
 import { joinRowMenu } from './actions/project/rowMenu';
 import { READING_ID } from './offerButtons';
 import { bindingLabel, detailTabPoint, useDetailPoints } from './detailPlacements';
@@ -23,7 +23,7 @@ import { pluginOf } from './extensionDeclarations';
 import { contributedMenu, rowActs, sidebarActs, supersedeOthers, type Contributed, type LinkedObject } from './extensionMenu';
 import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
 import LinkedFollower from './LinkedFollower';
-import { contributorName, contributorSignature } from './notices';
+import { besides, contributorName, contributorSignature } from './notices';
 import { targetOf } from './pageMenus';
 import type { PluginEntry } from './pluginStore';
 import type { RelationshipsSource } from './relationships/port';
@@ -179,8 +179,12 @@ function ResourceBlocks(props: ResourcePanelsProps) {
     const by = contributorSignature(entries, scope.authority, plugin);
     return {
       plugin,
+      offer: row.offer,
       key: `card:${key}`,
-      draw: (frame: CardFrame | undefined) => <DetailFact scope={scope} placement={point.placement} binding={row} label={label} by={by} refreshes={strip.refreshes} frame={frame} />,
+      title: label,
+      meta: besides(label, by),
+      mark: cardMark(scope, row),
+      draw: (within?: 'line' | 'padded') => <DetailFact key={key} scope={scope} placement={point.placement} binding={row} label={label} by={by} refreshes={strip.refreshes} within={within} />,
     };
   }) ?? [];
   return <DetailFocus id={strip.id} selected={strip.selected}>

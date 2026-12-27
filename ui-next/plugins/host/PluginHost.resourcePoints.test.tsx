@@ -1855,6 +1855,40 @@ describe('the host\'s panels on the page of a resource', () => {
     expect(within(frame).queryByRole('button', { name: 'More for gears' })).toBeNull();
   });
 
+  it('leaves what stands as it stands: a card that goes leaves its heading, and one that comes later has its own frame below', async () => {
+    const [card, panel] = [carded('gears'), paneled('gears', ['typed'])];
+    const parsed = [card, panel].map((source) => JSON.parse(source.manifest) as { offers: unknown[]; bindings: unknown[] });
+    const both = { ...card, manifest: JSON.stringify({ ...parsed[0], offers: [...parsed[0].offers, ...parsed[1].offers], bindings: [...parsed[0].bindings, ...parsed[1].bindings] }) };
+    const { authority } = await mount('detail', [both], { overview: true, layouts: stored() });
+    await shownCards('gears card', 'gears typed');
+    await open('gears typed', 'gears');
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Note' }), 'kept words');
+    const note = screen.getByRole('textbox', { name: 'Note' });
+    act(() => {
+      authority.setSwitches({ enabled: true, disabled: new Set(['gears/card']) });
+    });
+    await waitFor(() => {
+      expect(cardOf('gears card')).toHaveTextContent('Not available');
+    });
+    expect(screen.getByRole('textbox', { name: 'Note' })).toBe(note);
+    expect(note).toHaveValue('kept words');
+    act(() => {
+      authority.setSwitches({ enabled: true, disabled: new Set() });
+    });
+    await waitFor(() => {
+      expect(cardOf('gears card')).not.toHaveTextContent('Not available');
+    });
+    expect(screen.getByRole('textbox', { name: 'Note' })).toBe(note);
+
+    // A card that was not there as the panel was drawn does not take the panel into its frame.
+    cleanup();
+    const late = await mount('detail', [both], { overview: true });
+    act(() => {
+      late.authority.setSwitches({ enabled: true, disabled: new Set(['gears/card']) });
+    });
+    await shownCards('gears typed');
+  });
+
   it('keeps the heading of a plugin that is turned off while its panel is open, and nothing of it runs', async () => {
     const { authority } = await mount('detail', [paneled('pools')], { overview: true });
     await shownCards('pools shows');

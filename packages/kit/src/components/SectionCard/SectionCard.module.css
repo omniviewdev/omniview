@@ -119,8 +119,10 @@
     border-bottom: 1px solid var(--ov-border-subtle);
   }
 
+  /* A part's title is lighter than the card's: it belongs to it. */
   .partLane > .heading {
     flex: 1 1 0;
+    font-weight: 500;
   }
 
   .actions {

@@ -17,11 +17,12 @@ import { ViewStays } from './ViewStays';
 import { retried, starting, stuck } from './panelStarts';
 import { Staying, type StayingPart } from '../../page/Staying';
 import styles from './DetailOutlets.module.css';
-import type { CardFrame } from './DetailScalar';
+import type { cardMark } from './DetailScalar';
 
 // The panels of other plugins on the page of a resource. A panel is a heading that the person opens: closed, no code of its plugin runs and nothing is read for it; open, it stands open on every object of its type. Its body keeps the
 // height its offer says from the first frame, so that nothing above or below it moves when its data comes, is late or fails. What the person opened and hid is kept with the page's other choices for the type (`columnLayout`).
-// A plugin that has a card and a panel on the page has one frame for them: the card as it is, its panels as parts under its facts, one menu. The panels of a plugin with no card have their own frames, after all cards.
+// A plugin that has a card and a panel as the page draws them has one frame for them: the card's title, its facts, its panels as parts under them, one menu. Other plugins' panels have their own frames. What stands on the page stays as it stands until the
+// object is left: a card that comes later has its own frame below, and a card that goes leaves its heading.
 
 /** The rows of the body of each size. */
 const ROWS = { small: 5, medium: 10, large: 15 } as const;
@@ -83,7 +84,13 @@ export type ResourcePanelsProps = {
 };
 
 /** A card of the page, and the plugin whose it is. */
-export type Card = { readonly plugin: string; readonly key: string; readonly draw: (frame: CardFrame | undefined) => ReactNode };
+export type Card = {
+  readonly plugin: string; readonly offer: string; readonly key: string; readonly title: string; readonly meta: string | undefined; readonly mark: ReturnType<typeof cardMark>;
+  /** The card, in its own frame, or (`within`) its answer alone. */
+  readonly draw: (within?: 'line' | 'padded') => ReactNode;
+};
+/** What a plugin's frame was made of when it was first drawn: the cards it holds, none where the plugin had no card with a panel then; and the order its frames came in. */
+type Stand = { readonly plugin: string; readonly framed: readonly Card[]; readonly came: readonly string[] };
 type PanelBlock = StayingPart & { readonly plugin: string; readonly offer: string; readonly label: string; readonly binding: ExtensionBinding | undefined };
 
 const NO_REQUESTS: readonly never[] = Object.freeze([]);
@@ -132,7 +139,13 @@ export function ResourcePanels({ visit, scope, context, subject, layout, entries
     }
   };
 
-  const framed = new Set(cards.map(card => card.plugin));
+  // What stands, decided as each plugin and each of its frames first comes: the plugins in the cards' order, then those that have panels alone, and after them whatever comes later.
+  const [stands, setStands] = useState<readonly Stand[]>([]);
+  const stood = standing(stands, cards, headings.map(heading => heading.offer));
+  if (stood !== stands) {
+    setStands(stood);
+  }
+
   const panels: readonly PanelBlock[] = headings.map(heading => {
     const binding = bindings.find(candidate => candidate.offer === heading.offer);
     const plugin = pluginOf(heading.offer);
@@ -142,7 +155,7 @@ export function ResourcePanels({ visit, scope, context, subject, layout, entries
       label: heading.label,
       key: `panel:${heading.offer}`,
       binding,
-      node: <Panel scope={scope} heading={heading} entries={entries} subject={subject} refreshes={strip.refreshes} graphOf={graphOf} part={framed.has(plugin)}
+      node: <Panel scope={scope} heading={heading} entries={entries} subject={subject} refreshes={strip.refreshes} graphOf={graphOf} part={stood.some(stand => stand.plugin === plugin && stand.framed.length > 0)}
         placement={placement} binding={binding} open={items.some(item => item.id === heading.offer && item.open === true)}
         onOpenChange={open => {
           change(heading.offer, { open });
@@ -152,39 +165,73 @@ export function ResourcePanels({ visit, scope, context, subject, layout, entries
         })} />,
     };
   });
-  // The plugins of the cards in the cards' order, then those that have panels alone. A plugin whose last panel goes keeps its place, empty: what leaves is caught by its own boundary there.
-  const here = [...new Set([...cards.map(card => card.plugin), ...panels.map(panel => panel.plugin)])];
-  const [known, setKnown] = useState(here);
-  if (here.some(plugin => !known.includes(plugin))) {
-    setKnown([...known, ...here.filter(plugin => !known.includes(plugin))]);
-  }
-
-  const plugins = [...here, ...known.filter(plugin => !here.includes(plugin))];
-  return <Staying items={plugins.map(plugin => ({
-    key: plugin,
-    node: <PluginBlock authority={scope.authority} by={contributorSignature(entries, scope.authority, plugin)} cards={cards.filter(card => card.plugin === plugin)} panels={panels.filter(panel => panel.plugin === plugin)}
+  return <Staying items={stood.map(stand => ({
+    key: stand.plugin,
+    node: <PluginBlock authority={scope.authority} by={contributorSignature(entries, scope.authority, stand.plugin)} stand={stand} cards={cards.filter(card => card.plugin === stand.plugin)} panels={panels.filter(panel => panel.plugin === stand.plugin)}
       onHide={onArrangementChange && (offer => {
         change(offer, { hidden: true });
       })} />,
   }))} around={content => <ViewStays authority={scope.authority}>{content}</ViewStays>} />;
 }
 
-/** What one plugin has on the page: its cards, the first of which holds the panels as its parts, or else its panels, each in its own frame. */
-function PluginBlock({ authority, by, cards, panels, onHide }: {
-  readonly authority: DetailScope['authority']; readonly by: string; readonly cards: readonly Card[]; readonly panels: readonly PanelBlock[]; readonly onHide: ((offer: string) => void) | undefined;
+/** `stands` with what has come since: the same array where nothing has. `offers` are the panels' headings. */
+function standing(stands: readonly Stand[], cards: readonly Card[], offers: readonly string[]): readonly Stand[] {
+  const plugins = [...new Set([...stands.map(stand => stand.plugin), ...cards.map(card => card.plugin), ...offers.map(pluginOf)])];
+  const next = plugins.map((plugin): Stand => {
+    const before = stands.find(stand => stand.plugin === plugin);
+    const theirs = cards.filter(card => card.plugin === plugin);
+    const panels = offers.filter(offer => pluginOf(offer) === plugin);
+    const framed = before?.framed ?? (panels.length > 0 ? theirs : []);
+    // In the order they came: what went and comes again is new, and takes its place at the end.
+    const now = [...theirs.filter(card => !framed.some(one => one.offer === card.offer)).map(card => `card:${card.offer}`), ...panels.map(offer => `panel:${offer}`)];
+    const came = [...(before?.came ?? []).filter(one => now.includes(one)), ...now.filter(one => !before?.came.includes(one))];
+    return before !== undefined && came.length === before.came.length && came.every((one, at) => one === before.came[at]) ? before : { plugin, framed, came };
+  });
+  return next.length === stands.length && next.every((stand, at) => stand === stands[at]) ? stands : next;
+}
+
+/** What one plugin has on the page: the one frame of its cards and panels, where it had both as it was first drawn, and whatever else it has, each in its own frame. */
+function PluginBlock({ authority, by, stand, cards, panels, onHide }: {
+  readonly authority: DetailScope['authority']; readonly by: string; readonly stand: Stand; readonly cards: readonly Card[]; readonly panels: readonly PanelBlock[]; readonly onHide: ((offer: string) => void) | undefined;
 }) {
-  const hide = panels.length > 0 ? onHide : undefined;
+  const framed = stand.framed.length > 0;
+  const hide = framed && panels.length > 0 ? onHide : undefined;
   const menu = useMenu(() => (hide ? panels.map(panel => ({ kind: 'action' as const, id: panel.offer, label: `Hide ${panel.label}`, onSelect: () => {
     hide(panel.offer);
   } })) : null), hide);
-  // Each panel leaves through a boundary of its own: its siblings are not drawn anew for what its view throws.
-  const parts = <Staying items={panels} around={(content, panel) => <ViewStays authority={authority} binding={panel?.binding}>{content}</ViewStays>} />;
-  if (cards.length === 0) {
-    return parts;
+  // Each panel and card leaves through a boundary of its own: its siblings are not drawn anew for what its view throws.
+  const around = (content: ReactNode, block: { readonly binding?: ExtensionBinding | undefined } | undefined) => <ViewStays authority={authority} binding={block?.binding}>{content}</ViewStays>;
+  const alone = cards.filter(card => !stand.framed.some(one => one.offer === card.offer));
+  const own = stand.came.flatMap((one): Array<StayingPart & { readonly binding?: ExtensionBinding | undefined }> => {
+    const card = alone.find(candidate => `card:${candidate.offer}` === one);
+    if (card) {
+      return [{ key: card.key, node: card.draw() }];
+    }
+
+    // In the plugin's frame a panel is a part of it, and no frame of its own.
+    return framed ? [] : panels.filter(panel => panel.key === one);
+  });
+  if (!framed) {
+    return <Staying items={own} around={around} />;
   }
 
-  const frame: CardFrame = { framed: panels.length > 0, parts, actions: hide ? <IconButton icon="ellipsis" label={`More for ${by}`} variant="ghost" size="row" {...menuTrigger(menu)} /> : undefined };
-  return <Staying items={cards.map((card, at) => ({ key: card.key, node: card.draw(at === 0 ? frame : undefined) }))} around={content => <ViewStays authority={authority}>{content}</ViewStays>} />;
+  const [head, ...more] = stand.framed;
+  const facts = (first: Card, line: boolean) => {
+    const card = cards.find(candidate => candidate.offer === first.offer);
+    return card === undefined
+      ? <div className={line ? styles.answerLine : styles.facts}><MissingValue state="unknown" reason="It is not available." />Not available</div>
+      : <ViewStays key={card.key} authority={authority}>{card.draw(line ? 'line' : 'padded')}</ViewStays>;
+  };
+
+  const standingCard = cards.find(candidate => candidate.offer === head.offer) ?? head;
+  return <>
+    <SectionCard title={standingCard.title} meta={standingCard.meta} mark={standingCard.mark} actions={hide ? <IconButton icon="ellipsis" label={`More for ${by}`} variant="ghost" size="row" {...menuTrigger(menu)} /> : undefined}>
+      {facts(head, panels.length > 0)}
+      {more.map(card => <SectionPart key={card.offer} title={card.title}>{facts(card, panels.length > 0)}</SectionPart>)}
+      <Staying items={panels} around={around} />
+    </SectionCard>
+    <Staying items={own} around={around} />
+  </>;
 }
 
 type PanelProps = {
