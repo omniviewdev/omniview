@@ -20,6 +20,7 @@ type checkFeed struct {
 	declared    map[checks.Connection]map[string]*eval.Facts
 	bodies      map[checks.Connection]map[string]*eval.Body
 	onDemand    func(checks.Connection)
+	lending     checkLending
 }
 
 var _ checks.Inputs = (*checkFeed)(nil)
@@ -29,6 +30,7 @@ func newCheckFeed() *checkFeed {
 	f.connections = make(map[checks.Connection]*checkTargets)
 	f.declared = make(map[checks.Connection]map[string]*eval.Facts)
 	f.bodies = make(map[checks.Connection]map[string]*eval.Body)
+	f.lending.of = make(map[checks.Connection]*checkLent)
 	return f
 }
 

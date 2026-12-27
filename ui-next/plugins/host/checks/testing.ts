@@ -109,7 +109,7 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
     },
     coverage: async (encoded) => {
       coverageReads.push(encoded);
-      const answer = { off: false, types: [], skipped: [], turnedOff: [], absent: [], dimensions: [], passes: 1, stale: false, rows: [], quarantines: [], sources: [], ...coverage };
+      const answer = { off: false, types: [], skipped: [], turnedOff: [], absent: [], dimensions: [], passes: 1, stale: false, rows: [], quarantines: [], sources: [], notRun: [], ...coverage };
       const held = holdCoverage;
       holdCoverage = undefined;
       await held?.promise;

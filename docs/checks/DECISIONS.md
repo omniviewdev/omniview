@@ -272,7 +272,7 @@ The rows C3-1 to C3-16 are the phase's decisions. The ones after them were decid
 | C3-1 | The engine has its own followers. The input the graph history lent it is gone **(overrule)** | Checks must run without history, on types with no relationship. Two inputs would be two sets of findings |
 | C3-2 | Background checks run as the host on connected connections | Plan question 19 |
 | C3-3 | Checking is on by default for every connected connection; one core setting turns it off **(overrule)** | Plan question 3. One switch must exist before the per-connection switches of C4 |
-| C3-4 | A check runs only on its own plugin's connections | Plugins may share a provider name |
+| C3-4 | A check runs on its own plugin's connections, and on another plugin's only for the types that plugin lends to it, and only over what that plugin's and the person's checks already read: it opens no source of its own (XT5) | Plugins may share a provider name, so a name alone reads nothing |
 | C3-5 | A type with no source of updates is not checked | A one-time list cannot be confirmed or resolved later |
 | C3-6 | A wildcard never reads a sensitive type **(overrule)** | A background read of secrets should be asked for by name |
 | C3-7 | Checks have no session limit of their own: a `*` check opens one session for each type it matches **(overrule)** | Background reads have an allowance of their own, so they take nothing from windows. PR 4 dropped the limit of 32 and the order of types |

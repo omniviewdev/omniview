@@ -801,3 +801,14 @@ describe('the causes of a finding', () => {
     expect(within(sheet).getByText('Part of')).toBeInTheDocument();
   });
 });
+
+describe('a check of another plugin than the connection’s', () => {
+  it('names that plugin', async () => {
+    const { user } = mount([row()], fakeFindingService(explanationOf({ finding: { by: 'alpha' } })));
+
+    const sheet = await openSheet(user);
+
+    expect(within(sheet).getByText('Check from')).toBeDefined();
+    expect(within(sheet).getByText('Alpha Cloud')).toBeDefined();
+  });
+});
