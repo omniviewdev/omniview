@@ -11,6 +11,8 @@ afterEach(cleanup);
 /** What `Still` asks of the authority, and the one thing the window tells it: that a plugin's build goes. */
 function window() {
   const leaving = new Set<(plugin: string) => void>();
+  const listeners = new Set<() => void>();
+  let restarting = false;
   const authority = {
     subscribeLeaving: (listener: (plugin: string) => void) => {
       leaving.add(listener);
@@ -18,15 +20,41 @@ function window() {
         leaving.delete(listener);
       };
     },
-    subscribeCatalogue: () => () => undefined,
+    subscribeCatalogue: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
     standing: () => 'starting',
-    restarting: () => false,
+    restarting: () => restarting,
   } as unknown as ExtensionAuthority;
+  const said = (crashed: boolean) => {
+    restarting = crashed;
+    for (const listener of listeners) {
+      listener();
+    }
+  };
+
+  const take = (plugin: string) => {
+    for (const listener of leaving) {
+      listener(plugin);
+    }
+  };
+
   return { authority, goes: (plugin: string) => {
     act(() => {
-      for (const listener of leaving) {
-        listener(plugin);
-      }
+      take(plugin);
+    });
+  }, crashes: (plugin: string) => {
+    // The window hears that the build went and that the host starts it again before anything is drawn.
+    act(() => {
+      take(plugin);
+      said(true);
+    });
+  }, runs: () => {
+    act(() => {
+      said(false);
     });
   } };
 }
@@ -75,4 +103,14 @@ it('has the picture in the page before the view under it is heard of as gone', (
   render(<Still authority={authority} plugin="peer"><View /></Still>);
   goes('peer');
   expect(seen).toEqual(['a tall view']);
+});
+
+it('takes a picture at an update that follows a crash', () => {
+  const { authority, goes, crashes, runs } = window();
+  render(<Still authority={authority} plugin="peer"><p>view</p></Still>);
+  crashes('peer');
+  expect(document.querySelector('[data-still]')).toBeNull();
+  runs();
+  goes('peer');
+  expect(document.querySelector('[data-still]')?.textContent).toBe('view');
 });

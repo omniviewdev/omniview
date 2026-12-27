@@ -80,9 +80,10 @@ export function Still({ authority, plugin, shows = plugin, children }: { readonl
   const [picture, setPicture] = useState<Picture>();
   const resting = picture !== undefined && picture.of === shows;
   const taken = useRef(false);
+  // After every draw: a picture that was taken and dropped before it was drawn leaves the place free to be taken again.
   useLayoutEffect(() => {
     taken.current = resting;
-  }, [resting]);
+  });
   // Filled as its element is made, which is before anything under it is heard of: a view that moves the focus then finds the page as high as it was, and no scroll is cut.
   const fill = useCallback((element: HTMLDivElement | null) => {
     if (element && picture) {
@@ -92,8 +93,9 @@ export function Still({ authority, plugin, shows = plugin, children }: { readonl
   // Told before anything of the build is taken away, while it is all still drawn.
   useLayoutEffect(() => (plugin === undefined ? undefined : authority?.subscribeLeaving((id) => {
     if (id === plugin && !taken.current && live.current && drawn(live.current) && live.current.querySelector('[data-unavailable]') === null) {
+      const next = pictured(shows ?? id, id, live.current);
       taken.current = true;
-      setPicture(pictured(shows ?? id, id, live.current));
+      setPicture(next);
     }
   })), [authority, plugin, shows]);
   const subscribe = useCallback((notify: () => void) => authority?.subscribeCatalogue(notify) ?? (() => undefined), [authority]);
