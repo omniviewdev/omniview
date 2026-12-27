@@ -1,4 +1,4 @@
-import { CapacityMap, KeyValue, Legend, Meter, SectionCard, Stack, type CapacityMapGroup, type CapacityMapUnit } from '@omniviewdev/kit';
+import { CapacityMap, KeyValue, Legend, LinkProvider, Meter, SectionCard, Stack, type CapacityMapGroup, type CapacityMapUnit, type PageLinkTarget } from '@omniviewdev/kit';
 import { useState } from 'react';
 import styles from './CapacityMap.examples.module.css';
 
@@ -79,6 +79,20 @@ export function Hosts() {
   return (
     <div className={styles.wide}>
       <CapacityMap label="Hosts by zone" form="strip" step={2} groups={HOSTS} selectedId={selected} onSelect={select} />
+    </div>
+  );
+}
+
+// A link that goes nowhere: the example is about where it stands.
+const handler = { hrefOf: (target: PageLinkTarget) => `#/${target.page}`, onOpen: () => undefined };
+
+/** Each group is a thing with a page of its own: its name opens it. */
+export function Named() {
+  return (
+    <div className={styles.wide}>
+      <LinkProvider handler={handler}>
+        <CapacityMap label="Hosts by zone" form="strip" step={2} groups={HOSTS.map((group) => ({ ...group, to: { page: 'zone', params: { name: group.id } }, units: group.units.slice(0, 40) }))} />
+      </LinkProvider>
     </div>
   );
 }

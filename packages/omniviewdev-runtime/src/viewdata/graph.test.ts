@@ -387,6 +387,15 @@ describe('the panel\'s visibility', () => {
     });
   });
 
+  it('says of a denied reopen that it is not shared, where the host says so', async () => {
+    const view = await open('changes');
+    await view.visible(false);
+    host.visible.mockRejectedValueOnce({ code: 'NOT_FOUND', title: 'Not found', message: 'Source view not found.' });
+    host.open.mockRejectedValueOnce({ type: 'resource', title: 'Not shared', status: 403, detail: 'Not shared.', code: 'GRANT_DENIED' });
+    await view.visible(true);
+    expect(view.getSnapshot().state).toMatchObject({ phase: 'denied', error: { code: 'GRANT_DENIED', reason: 'not_lent' } });
+  });
+
   it('clears both the first page and deltas when the host denies a reopen after a hidden close', async () => {
     vi.useFakeTimers();
     const view = await open('changes');

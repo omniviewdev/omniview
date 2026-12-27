@@ -128,7 +128,10 @@ describe('PanelBody', () => {
 
   it.each([
     ['not known', nothing('not-found'), 'Not known'],
-    ['not shared', nothing('denied'), 'Not shared'],
+    ['not shared', nothing('denied', { error: { message: 'x', reason: 'not_lent' } }), 'Not shared'],
+    ['a share that was taken back', nothing('denied', { error: { message: 'x', code: 'GRANT_DENIED' } }), 'Not shared'],
+    ['no access', nothing('denied', { error: { message: 'x', code: 'FORBIDDEN' } }), 'No access'],
+    ['refused with no reason', nothing('denied'), 'No access'],
   ])('says %s in words beside the glyph', (_, one, words) => {
     render(drawn(one));
     expect(body().textContent).toBe(words);
@@ -157,7 +160,7 @@ describe('PanelBody', () => {
   });
 
   it.each([
-    ['denied', { error: { message: 'You may not read NodePools.' } }, 'Not shared: You may not read NodePools.'],
+    ['denied', { error: { message: 'You may not read NodePools.' } }, 'No access: You may not read NodePools.'],
     ['not-found', {}, 'Not known: It is not there.'],
     ['replaced', {}, 'Not known: It is not there.'],
   ])('takes a filled body away when the read is %s', (phase, more, name) => {
@@ -206,7 +209,7 @@ describe('PanelBody', () => {
     const { rerender } = render(drawn([read([{ name: 'a' }]), nothing('loading')], select));
     expect(screen.getByRole('status', { name: 'Loading Limits' })).toBeTruthy();
     rerender(drawn([nothing('loading'), nothing('denied')], select));
-    expect(screen.getByRole('img', { name: /^Not shared/ })).toBeTruthy();
+    expect(screen.getByRole('img', { name: /^No access/ })).toBeTruthy();
     expect(both).not.toHaveBeenCalled();
     rerender(drawn([read([{ name: 'a' }]), read([{ name: 'b' }])], select));
     expect(screen.getByText('a, b')).toBeTruthy();

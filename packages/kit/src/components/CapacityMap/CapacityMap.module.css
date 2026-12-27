@@ -48,10 +48,21 @@
     background-color: var(--_fill);
   }
 
+  /* The name clips and may be a link: it keeps the focus gutter inside its clip and takes it back, so nothing moves. */
   .label {
+    min-inline-size: 0;
+    margin: calc(-1 * var(--ov-spacing-4));
+    padding: var(--ov-spacing-4);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* A name that is a link is cut itself, so that its focus ring goes round what is seen of it. */
+  .label > [data-ov-part='link'] {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .note {
