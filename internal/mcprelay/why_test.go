@@ -456,12 +456,16 @@ func TestAPluginThatIsOffShowsNeverAndKeepsTheChoice(t *testing.T) {
 func TestTurningAPluginOnSaysWhatItsOwnConnectionsOpenTo(t *testing.T) {
 	r, _, person := newReach(t)
 	r.reach(t, reachAlpha(), ReachChange)
+	// With its agent content off, the question has a line behind the help glyph: what opens must not land there.
+	require.NoError(t, r.service.SetAgentContent(r.settingsCtx, "widgets", false))
 	require.NoError(t, r.service.SetPluginEnabled(r.settingsCtx, "widgets", false))
 	asked := len(person.questions())
 
 	require.NoError(t, r.service.SetPluginEnabled(r.settingsCtx, "widgets", true))
 
 	message := person.questions()[asked].Message
-	require.Contains(t, message, "\nAgents may change 1 of its connections.")
-	require.Contains(t, message, "\nAgents may read 1 of its connections.")
+	require.Contains(t, message, "Its agent content stays off.")
+	open, _, _ := strings.Cut(message, explains)
+	require.Contains(t, open, "\nAgents may change 1 of its connections.")
+	require.Contains(t, open, "\nAgents may read 1 of its connections.")
 }

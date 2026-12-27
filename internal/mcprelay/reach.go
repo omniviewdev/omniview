@@ -105,7 +105,10 @@ func (r *Relay) ownScopes(ctx context.Context, pluginID string) []Scope {
 // withOwnReach adds to message how many of own agents may change and read under c, and what its tools that run on no
 // connection are to them.
 func (c *Config) withOwnReach(message, pluginID string, own []Scope, catalog []ToolInfo) string {
-	change, read := 0, 0
+	change, read, lines := 0, 0, ""
+	if len(own) == 0 && len(c.Connections[pluginID]) > 0 {
+		lines = "\nIts connections are not listed now: your saved choices apply to them."
+	}
 	for _, scope := range own {
 		switch reach, changing := c.reachOf(scope, catalog); {
 		case reach == ReachChange || changing > 0:
@@ -115,17 +118,17 @@ func (c *Config) withOwnReach(message, pluginID string, own []Scope, catalog []T
 		}
 	}
 	if change > 0 {
-		message += fmt.Sprintf("\nAgents may change %d of its connections.", change)
+		lines += fmt.Sprintf("\nAgents may change %d of its connections.", change)
 	}
 	if read > 0 {
-		message += fmt.Sprintf("\nAgents may read %d of its connections.", read)
+		lines += fmt.Sprintf("\nAgents may read %d of its connections.", read)
 	}
 	if slices.Contains(pluginWideScopes(catalog), Scope{PluginID: pluginID, OwnerID: "", ConnectionID: ""}) {
 		if reach, changing := c.reachOf(Scope{PluginID: pluginID, OwnerID: "", ConnectionID: ""}, catalog); reach != ReachNever {
-			message += "\nIts tools without a connection: " + reachText(reach, changing) + "."
+			lines += "\nIts tools without a connection: " + reachText(reach, changing) + "."
 		}
 	}
-	return message
+	return withOpenLines(message, lines)
 }
 
 // opensLent is how many of lent, the loans that the host makes now, agents can use under next and could not under c.
@@ -151,11 +154,16 @@ func withOpenedLoans(message string, count int) string {
 	if count > 1 {
 		line = fmt.Sprintf("\n%d lent connections open again.", count)
 	}
+	return withOpenLines(message, line)
+}
+
+// withOpenLines adds lines, each begun with a newline, to what the question keeps in the open: ahead of what explains.
+func withOpenLines(message, lines string) string {
 	open, why, explained := strings.Cut(message, explains)
 	if !explained {
-		return open + line
+		return open + lines
 	}
-	return open + line + explains + why
+	return open + lines + explains + why
 }
 
 // lentScopes are the connections that the host lends now.
