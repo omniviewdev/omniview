@@ -72,8 +72,8 @@
     width: var(--_width, auto);
   }
 
-  /* A cell is one line (design 14 E1). Only the cells of the flexible columns clip, and with an ellipsis (base.css 1275, the mock's `.fx`):
-     a fixed column has the width of its content, and a header is never cut, because the fit never takes a column below its header text.
+  /* A cell is one line (design 14 E1). Only the cells of the flexible columns, and of a column that has a mark (another's: its width is its owner's), clip, and with an ellipsis (base.css 1275, the mock's `.fx`):
+     a fixed column of the page's own has the width of its content, and a header is never cut, because the fit never takes a column below its header text.
      A clip on every cell cut a fixed value whose face was wider than its declared width ("10/..." where the mock draws "10/10") and
      cut the focus ring of the sort button down to two bars. */
   .head,
@@ -82,9 +82,25 @@
     white-space: nowrap;
   }
 
-  .cell[data-ov-flexible] {
+  .cell[data-ov-flexible],
+  .cell[data-ov-clip] {
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  /* A state is a box that never shrinks, which no ellipsis cuts: in a cell that clips another's value its glyph and word stand in the cell's line itself. */
+  /* It stays a box of its own, an inline one: a tip of its own is placed by it, which an element with no box cannot do. */
+  .cell[data-ov-clip] > [data-ov-role] {
+    display: inline;
+    line-height: var(--ov-lh-16);
+  }
+
+  /* The glyph is 16 px, in the middle of a line that is taller (a larger text size), and the row keeps its height. */
+  .cell[data-ov-clip] > [data-ov-role] > svg {
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- half of what the line is taller than the glyph, a distance of the line and no step of the spacing scale */
+    margin-block: max(0px, calc((var(--ov-lh-16) - 16px) / 2));
+    margin-inline-end: var(--ov-spacing-4);
+    vertical-align: top;
   }
 
   /* A word that names a column for assistive technology and draws nothing: the mock's `.visually-hidden` (base.css 1592). */
@@ -212,6 +228,17 @@
   /* The sort control: a native button that is the header's text, with the arrow of the active direction after it. Its box is the row
      target and it has the radius of a control, so that its focus ring follows it (base.css 1229, 1243); the arrow keeps the icon colour
      at rest, on hover and in focus: only the word changes on hover. */
+  /* A header that draws its owner's mark before its word and cannot be sorted: the two in one line, as the sort button holds them. */
+  .marked {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+  }
+
+  .head[data-ov-align='end'] .marked {
+    justify-content: flex-end;
+  }
+
   .sort {
     display: inline-flex;
     box-sizing: border-box;
@@ -458,7 +485,7 @@
 
   /* The placeholder rows of a table that is loading: static bars in real rows, so the table keeps its height and its columns when the rows arrive. They
      appear 250 ms after they mount, with a 150 ms fade, so a fast read never flashes them; under reduced motion the 250 ms stays and the fade goes (the first-load skeleton's rule). */
-  .cell[data-ov-align='end'] > [data-ov-bar] {
+  .cell[data-ov-align='end'] [data-ov-bar] {
     margin-inline-start: auto;
   }
 

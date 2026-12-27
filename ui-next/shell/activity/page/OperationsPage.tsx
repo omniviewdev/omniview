@@ -50,5 +50,5 @@ export default function OperationsPage({ tabs, tabId, runs }: HostPageProps) {
     return null;
   }
 
-  return id === undefined ? <OperationsBody operations={runs.model} open={runs.open} finding={runs.finding} /> : <RunPage key={id} id={id} operations={runs.model} open={runs.open} finding={runs.finding} />;
+  return id === undefined ? <OperationsBody operations={runs.model} open={runs.open} finding={runs.finding} leftOpen={runs.leftOpen} /> : <RunPage key={id} id={id} operations={runs.model} open={runs.open} finding={runs.finding} />;
 }

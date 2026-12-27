@@ -4,6 +4,7 @@ import { Button } from '../Button';
 import { Checkbox } from '../Checkbox';
 import type { DataTableLayout } from '../DataTable';
 import { Icon } from '../Icon';
+import { PluginIcon } from '../PluginIcon';
 import { RovingGroup } from '../RovingGroup';
 import { SearchField } from '../SearchField';
 import { sortableItem, useSortable } from '../Sortable';
@@ -205,6 +206,7 @@ type SectionProps = {
 
 /** The rows of one group (or of none), one list the person drags in: a row does not leave its group. */
 function Section({ heading, rows, onToggle, onMove, locked, still, full, hint }: SectionProps) {
+  const mark = rows.find((row) => row.mark !== undefined)?.mark;
   const last = rows.filter((row) => row.kind === 'movable').at(-1)?.id;
   const sortable = useSortable({
     axis: 'block',
@@ -224,7 +226,10 @@ function Section({ heading, rows, onToggle, onMove, locked, still, full, hint }:
     list
   ) : (
     <fieldset className={styles.group}>
-      <legend className={styles.legend}>{heading}</legend>
+      <legend className={styles.legend}>
+        {mark === undefined ? null : <PluginIcon src={mark.image} fallback={mark.icon} brand={mark.brand} tone={mark.tone} size={16} />}
+        {heading}
+      </legend>
       {list}
     </fieldset>
   );
