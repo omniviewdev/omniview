@@ -104,6 +104,7 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
         aria-controls={panelId}
         aria-keyshortcuts="Delete"
         aria-label={tabName(item)}
+        aria-description={item.note}
         tabIndex={stop ? 0 : -1}
         data-tab-id={id}
         data-shell-focus={stop ? '' : undefined}

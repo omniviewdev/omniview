@@ -173,7 +173,7 @@ function sameInstalled(a: Installed, b: Installed): boolean {
 }
 
 const sameState = (a: State, b: State): boolean =>
-  a.kind === b.kind && a.word === b.word && a.tone === b.tone && a.busy === b.busy && a.cause === b.cause && a.title === b.title && a.sentence === b.sentence && a.needsOmniview === b.needsOmniview && a.ownerLacks === b.ownerLacks && a.faulted === b.faulted;
+  a.kind === b.kind && a.word === b.word && a.tone === b.tone && a.busy === b.busy && a.cause === b.cause && a.title === b.title && a.sentence === b.sentence && a.needsOmniview === b.needsOmniview && a.ownerLacks === b.ownerLacks && a.fit === b.fit && a.faulted === b.faulted;
 
 const reasonOf = (availability: Availability): string => (availability.available ? '' : availability.reason);
 

@@ -33,7 +33,7 @@ type lender struct {
 func (l *lender) Terms(_ context.Context, _ string, _ access.Key, _ string, types []string) ([]access.Terms, error) {
 	terms := make([]access.Terms, len(types))
 	for i, typ := range types {
-		terms[i] = access.Terms{Running: true, Asked: !l.gone, Exported: true, Listed: !l.unread[typ], NeverLent: l.never[typ]}
+		terms[i] = access.Terms{Running: true, Asked: !l.gone, Exported: true, Granted: true, Listed: !l.unread[typ], NeverLent: l.never[typ]}
 	}
 	return terms, nil
 }

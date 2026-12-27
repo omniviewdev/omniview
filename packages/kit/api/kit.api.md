@@ -6277,6 +6277,7 @@ export type TimelineProps = {
     readonly caption?: string | undefined;
     readonly domain: readonly [number, number];
     readonly format: (value: number) => string;
+    readonly tickEvery?: number | undefined;
     readonly unit?: string | undefined;
     readonly rows: readonly TimelineRow[];
     readonly now?: TimelineMark | undefined;
@@ -6316,6 +6317,7 @@ export type TimelineSpan = {
     readonly label: string;
     readonly tone?: ChipTone | DataColor | undefined;
     readonly shape?: 'bar' | 'hatch' | 'bracket' | undefined;
+    readonly text?: string | undefined;
     readonly open?: boolean | undefined;
 };
 

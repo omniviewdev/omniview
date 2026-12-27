@@ -1,5 +1,6 @@
 import { classOf, type FailureClass } from '../errors/failureClass';
 import type { AppError } from '../errors/types';
+import { NOT_OFFERED } from './failure';
 
 /**
  * The one state that every binding reports, and the two words of the page contract that it maps onto.
@@ -83,12 +84,13 @@ export function failedState(code = 'INTERNAL', held?: DataState, refusal?: strin
 }
 
 /** The state of a binding whose open the host refused: the denial that the refusal is, if it is one, or the problem. */
-export const refusedState = (problem: AppError, denial?: { readonly cause: AppError; readonly notLent?: boolean }): DataState => {
+export const refusedState = (problem: AppError, denial?: { readonly cause: AppError; readonly notLent?: boolean; readonly notOffered?: boolean }): DataState => {
   // What the plugin has not been lent keeps the host's code, which is also the code of a lending that the host ends.
   const state = failedState(denial?.notLent ? 'GRANT_DENIED' : denial?.cause.code ?? problem.code, loadingState, problem.detail, denial ? 'denied' : problem.class);
   // The host's sentence for the limit on lent reads is known by its whole text, so that no other text of an error is told.
   const reason = denial?.notLent ? 'not_lent' : problem.code === 'OWNER_UNAVAILABLE' ? 'not_running' : problem.detail === REASONS.get('read_limit') && 'read_limit';
-  return reason ? { ...state, error: { ...state.error!, reason, message: REASONS.get(reason)! } } : state;
+  // What the owner does not offer is said apart from what this plugin was not given: both are not shared.
+  return reason ? { ...state, error: { ...state.error!, reason, message: denial?.notOffered ? NOT_OFFERED : REASONS.get(reason)! } } : state;
 };
 
 // Never interpolate a backend code, reason or message into a page.

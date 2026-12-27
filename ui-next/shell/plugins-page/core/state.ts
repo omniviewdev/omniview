@@ -52,8 +52,8 @@ const GONE_TITLES: Readonly<Record<GoneCause, (name: string) => string>> = {
 const FIT_TITLES: Readonly<Record<Fit, string>> = { 'too-new': FIT_WORDS['too-new'], 'too-old': 'needs an update', missing: FIT_WORDS.missing };
 const FIT_SENTENCES: Readonly<Record<Fit, string>> = {
   'too-new': 'Update Omniview, or install an earlier version of this plugin.',
-  'too-old': 'Update the plugin, or choose another version.',
-  missing: 'Choose another version, or update Omniview.',
+  'too-old': 'Install another version of this plugin.',
+  missing: 'Update Omniview, or install another version of this plugin.',
 };
 
 const done = (facts: Facts, name: string): State => ({
@@ -84,6 +84,7 @@ function goneState(failure: LoadFailure, name: string): State {
     sentence: fit !== undefined ? FIT_SENTENCES[fit] : failure.message,
     waitsFor: failure.incompatibility?.waitsFor,
     needsOmniview: needsNewerOmniview(facts) ? true : undefined,
+    fit,
     ownerLacks: facts?.waitsFor !== undefined && facts.unfit?.fit === 'missing' ? true : undefined,
     faulted: words.faulted,
   };

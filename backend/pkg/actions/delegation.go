@@ -241,7 +241,8 @@ func (h *Hub) ObserveAgentActions(ctx context.Context, pluginID string, route re
 	}
 	eligible := list[:0:0]
 	for i := range list {
-		if MCPConnectionActionEligible(&list[i]) {
+		// One that borrows and could reach nothing by the two manifests is not offered. An owner that does not run hides nothing: its actions stay listed.
+		if MCPConnectionActionEligible(&list[i]) && (!borrows(&list[i]) || h.borrowing == nil || resourcev2.ErrorCode(h.borrowing.MayBorrow(pluginID, list[i])) != "GRANT_DENIED") {
 			eligible = append(eligible, list[i])
 		}
 	}

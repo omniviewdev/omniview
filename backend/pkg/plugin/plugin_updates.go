@@ -64,6 +64,8 @@ type PluginUpdateFailure struct {
 	PluginID string `json:"pluginID"`
 	Name     string `json:"name"`
 	Message  string `json:"message"`
+	// refused is the version that did not fit this build, where that is the failure.
+	refused string
 }
 
 // PluginUpdateBlocked is why a newer release, or the installed one, is in the way.
@@ -371,6 +373,14 @@ func (pm *pluginManager) listPluginUpdates(ctx context.Context, allowPrivate boo
 		}
 	}
 	pm.syncResults.mu.Unlock()
+	// A failure that was the refusal of a release now listed as in the way is not said twice.
+	for id, failure := range failed {
+		if failure.refused != "" && slices.ContainsFunc(result.Blocked, func(b PluginUpdateBlocked) bool {
+			return b.PluginID == id && b.Version == failure.refused
+		}) {
+			delete(failed, id)
+		}
+	}
 	for _, failure := range failed {
 		result.Failed = append(result.Failed, failure)
 	}
@@ -499,7 +509,19 @@ func (l *pluginLookup) group(ctx context.Context, group *pluginUpdateGroup) {
 		l.mu.Lock()
 		defer l.mu.Unlock()
 		for _, plugin := range group.plugins {
+			before := len(l.result.Available)
 			l.result.add(group, plugin, answers[plugin.id])
+			if len(l.result.Available) == before {
+				continue
+			}
+			offered := l.result.Available[before]
+			if l.pm.unfitReason(plugin.id, offered.Version, offered.Release.ArtifactChecksum) == "" {
+				continue
+			}
+			// The one the batch names was refused: the list of releases says what is in the way, and an older one that fits.
+			l.result.Available = l.result.Available[:before]
+			l.wait.Add(1)
+			go l.plugin(ctx, plugin)
 		}
 	}
 }
@@ -508,7 +530,12 @@ func (l *pluginLookup) plugin(ctx context.Context, plugin pluginUpdateCandidate)
 	defer l.wait.Done()
 	l.slots <- struct{}{}
 	defer func() { <-l.slots }()
-	update, found, err := l.pm.findPluginUpdate(ctx, plugin, l.allowPrivate)
+	update, found, blocked, err := l.pm.findPluginUpdate(ctx, plugin, l.allowPrivate)
+	if blocked != nil {
+		l.mu.Lock()
+		l.result.Blocked = append(l.result.Blocked, *blocked)
+		l.mu.Unlock()
+	}
 	if err != nil {
 		telemetryutil.LogError(ctx, l.pm.logger, logging.LevelWarn, "failed to check plugin for updates",
 			registryReadError(err), "pluginID", plugin.id)
@@ -547,64 +574,77 @@ func (result *PluginUpdates) add(group *pluginUpdateGroup, plugin pluginUpdateCa
 	}
 }
 
-// findPluginUpdate asks a registry without the batch check about one plugin. It picks the release the Plugins page recommends
-// (recommendedRelease in ui-next/shell/plugins-page/core/catalog.ts) and keeps
-// it only when it is newer than the installed one. A pinned plugin never leaves
-// its channel.
-func (pm *pluginManager) findPluginUpdate(ctx context.Context, plugin pluginUpdateCandidate, allowPrivate bool) (PluginUpdate, bool, error) {
-	var none PluginUpdate
-	installed := "v" + strings.TrimPrefix(plugin.version, "v")
-	if !semver.IsValid(installed) {
-		return none, false, nil
-	}
-	client, origin, err := pm.registryClientForPlugin(ctx, plugin.id)
-	if errors.Is(err, registry.ErrRegistryChanged) {
-		return none, false, nil // The registry it came from is no longer configured: no update source.
-	}
-	if err != nil {
-		return none, false, err
-	}
-	// A caller who may not install from a private registry is not told about it.
-	if !allowPrivate && !origin.Builtin {
-		return none, false, nil
-	}
-	channel := pm.effectiveReleaseChannel(plugin.id)
-	versions, more, err := client.GetPluginVersionsPage(ctx, plugin.id, channel, 0)
-	if regclient.IsNotFound(err) {
-		return none, false, nil // The registry publishes nothing for this plugin.
-	}
-	if err != nil {
-		return none, false, errors.Join(err, ctx.Err())
-	}
-
+// offerRules are which releases a lookup may take: a stable one, one of the channel that is followed, and either of
+// these as the choice makes it (fallback: a stable release may stand in for a channel that has none).
+func offerRules(channel string, fallback bool) (func(registry.VersionInfo) bool, func(registry.VersionInfo) bool,
+	func(registry.VersionInfo) bool,
+) {
 	available := func(v registry.VersionInfo) bool {
 		return v.Compatible && v.PlatformAvailable != nil && *v.PlatformAvailable && v.ArtifactChecksum != ""
 	}
 	stable := func(v registry.VersionInfo) bool {
 		return cmp.Or(v.Channel, releasechannel.Stable) == releasechannel.Stable && stableVersion(v.Version) && available(v)
 	}
-	index := slices.IndexFunc(versions, func(v registry.VersionInfo) bool {
+	onChannel := func(v registry.VersionInfo) bool {
 		if channel == releasechannel.Stable {
 			return stable(v)
 		}
 		return v.Channel == channel && available(v)
-	})
+	}
+	offerable := func(v registry.VersionInfo) bool { return onChannel(v) || fallback && stable(v) }
+	return stable, onChannel, offerable
+}
+
+// findPluginUpdate asks a registry without the batch check about one plugin. It picks the release the Plugins page recommends
+// (recommendedRelease in ui-next/shell/plugins-page/core/catalog.ts) and keeps
+// it only when it is newer than the installed one. A pinned plugin never leaves
+// its channel.
+func (pm *pluginManager) findPluginUpdate(ctx context.Context, plugin pluginUpdateCandidate, allowPrivate bool) (PluginUpdate, bool, *PluginUpdateBlocked, error) {
+	var none PluginUpdate
+	installed := "v" + strings.TrimPrefix(plugin.version, "v")
+	if !semver.IsValid(installed) {
+		return none, false, nil, nil
+	}
+	client, origin, err := pm.registryClientForPlugin(ctx, plugin.id)
+	if errors.Is(err, registry.ErrRegistryChanged) {
+		return none, false, nil, nil // The registry it came from is no longer configured: no update source.
+	}
+	if err != nil {
+		return none, false, nil, err
+	}
+	// A caller who may not install from a private registry is not told about it.
+	if !allowPrivate && !origin.Builtin {
+		return none, false, nil, nil
+	}
+	channel := pm.effectiveReleaseChannel(plugin.id)
+	versions, more, err := client.GetPluginVersionsPage(ctx, plugin.id, channel, 0)
+	if regclient.IsNotFound(err) {
+		return none, false, nil, nil // The registry publishes nothing for this plugin.
+	}
+	if err != nil {
+		return none, false, nil, errors.Join(err, ctx.Err())
+	}
+
+	versions = pm.markUnfit(plugin.id, versions)
+	stable, onChannel, offerable := offerRules(channel, plugin.pinned == "" && !more)
+	blocked := pm.unfitAhead(plugin, channel, versions, offerable)
+	index := slices.IndexFunc(versions, onChannel)
 	if index < 0 && plugin.pinned == "" && !more {
 		index = slices.IndexFunc(versions, stable)
 	}
 	if index < 0 {
-		return none, false, nil
+		return none, false, blocked, nil
 	}
 
 	version := versions[index]
 	releaseChannel := cmp.Or(version.Channel, releasechannel.Stable)
 	next := "v" + version.Version
 	if !validChannelVersion(releaseChannel, version.Version) || !semver.IsValid(next) || semver.Compare(next, installed) <= 0 {
-		return none, false, nil
+		return none, false, blocked, nil
 	}
 	return PluginUpdate{
 		PluginID: plugin.id, Name: plugin.name, InstalledVersion: plugin.version, Version: version.Version, Channel: releaseChannel,
 		Registry: origin.Name,
 		Release:  plugin.release(version.Version, releaseChannel, version.RegistrySource, version.ArtifactChecksum),
-	}, true, nil
+	}, true, blocked, nil
 }
