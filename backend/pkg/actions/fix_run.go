@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -49,6 +50,18 @@ type FixRun struct {
 
 type fixHooksKey struct{}
 
+type ofFixKey struct{}
+
+// ForFix marks the dry runs of a context as those of a fix, of which the host judges every value on the object
+// ([Host.PreviewWithholds]). [Hub.RunFix] marks its own.
+func ForFix(ctx context.Context) context.Context { return context.WithValue(ctx, ofFixKey{}, true) }
+
+// OfFix says that a dry run is of a fix.
+func OfFix(ctx context.Context) bool {
+	marked, _ := ctx.Value(ofFixKey{}).(bool)
+	return marked
+}
+
 // fixHooks is what an admission calls of a FixRun: the rest of it travels as the origin and the run context do.
 type fixHooks struct {
 	fence     func(context.Context) error
@@ -70,7 +83,7 @@ func (h *Hub) RunFix(ctx context.Context, plugin string, request resourcev2.Acti
 		return "", resourcev2.NewError("INVALID_REQUEST", "Only a finite change of one resource, with a dry run and a fence, runs as a fix.")
 	}
 	ctx = WithRunContext(WithOrigin(ctx, run.Origin), run.Context)
-	ctx = context.WithValue(ctx, fixHooksKey{}, fixHooks{fence: run.Fence, notes: run.Notes, shortened: run.Shortened})
+	ctx = context.WithValue(ForFix(ctx), fixHooksKey{}, fixHooks{fence: run.Fence, notes: run.Notes, shortened: run.Shortened})
 	// No yes that a call carries is one to this run: it is asked whatever the context says.
 	ctx = context.WithValue(ctx, approvedKey{}, false)
 	ctx, ask, err := h.askingFix(ctx, plugin, request)
@@ -186,9 +199,9 @@ func consentPath(path string, limit int) string {
 	names := strings.Split(path, "/")
 	for i, name := range names {
 		if strings.ContainsFunc(name, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
-			names[i] = consentText(name, limit)
+			names[i] = consentValue(name, limit)
 		} else {
-			names[i] = apperror.CleanDisplayText(name)
+			names[i] = apperror.CleanDisplayText(spelled(name))
 		}
 	}
 	joined := strings.Join(names, "/")
@@ -198,20 +211,42 @@ func consentPath(path string, limit int) string {
 	return joined
 }
 
-// noteText cleans a note of a question, of which each word that is a JSON Pointer is cleaned as one ([consentPath]). The
-// rules that read a text whole see the names of a pointer apart.
-func noteText(text string, limit int) string {
-	words := strings.Split(text, " ")
-	for i, word := range words {
-		if strings.HasPrefix(word, "/") {
-			words[i] = consentPath(word, limit)
-		}
-	}
-	joined := apperror.CleanDisplayText(strings.Join(words, " "))
-	if _, safe := apperror.PublicText(strings.ReplaceAll(joined, "/", "."), limit); !safe {
+// consentValue is [consentText] of a name or a value of a change, in which the white space that cleaning would fold or
+// drop is spelled out ([spelled]), so that the question shows no other name or value than the change has.
+func consentValue(value string, limit int) string {
+	if consentText(value, limit) == "[REDACTED]" {
 		return "[REDACTED]"
 	}
-	return joined
+	return consentText(spelled(value), limit)
+}
+
+// spelled writes as its code a space that stands at an end or beside another, and white space that is no space.
+func spelled(value string) string {
+	var out strings.Builder
+	for i, r := range value {
+		if r == ' ' && (i == 0 || i == len(value)-1 || value[i-1] == ' ') || r != ' ' && unicode.IsSpace(r) {
+			fmt.Fprintf(&out, `\u%04x`, r)
+			continue
+		}
+		out.WriteRune(r)
+	}
+	return out.String()
+}
+
+// noteText cleans a note of a question, of which each word that is a JSON Pointer is cleaned as one ([consentPath]). The
+// rules that read a text whole read it with a word in the place of each pointer.
+func noteText(text string, limit int) string {
+	words := strings.Split(text, " ")
+	read := slices.Clone(words)
+	for i, word := range words {
+		if strings.HasPrefix(word, "/") {
+			words[i], read[i] = consentPath(word, limit), "path"
+		}
+	}
+	if _, safe := apperror.PublicText(strings.Join(read, " "), limit); !safe {
+		return "[REDACTED]"
+	}
+	return apperror.CleanDisplayText(strings.Join(words, " "))
 }
 
 // Keep the redacted preview separate from the approver's copy. In particular,
@@ -319,7 +354,7 @@ func (h *Hub) showFixPreview(ctx context.Context, plugin string, action *prepare
 		for i, change := range changes[:n] {
 			fix.reason.Changes[i] = access.Change{
 				Path: consentPath(change.Path, sdkaction.MaxPreviewPathBytes), Op: string(change.Op),
-				Before: consentText(change.Before, sdkaction.MaxPreviewValueBytes), After: consentText(change.After, sdkaction.MaxPreviewValueBytes),
+				Before: consentValue(change.Before, sdkaction.MaxPreviewValueBytes), After: consentValue(change.After, sdkaction.MaxPreviewValueBytes),
 			}
 		}
 	}

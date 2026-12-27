@@ -11,18 +11,24 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
+	"github.com/omniviewdev/omniview/internal/devdiag"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// PreviewWithholds says which changes of a dry run are never told (see [actions.Host]). The object of the dry run is read
+// PreviewWithholds says which changes of a dry run are never told (see [actions.Host]). Of an action that a page asks
+// about, those are of the payload at the object's root alone ([withholdsRootPayload]). Of a fix, the object is read
 // whole and as the host, only to judge the dry run, and while the plugin makes it, so that the read adds no time of its
 // own. No value is told, and the answer is nil, where the object cannot be read, or is not shown to be the version that
 // the dry run was made of: a read of another says nothing of what stands beside a value.
 func (h actionHost) PreviewWithholds(ctx context.Context, pluginID string, request resourcev2.ActionRequest, descriptor resourcev2.ResourceType) (func(sdkaction.Preview) []bool, error) {
+	if !actions.OfFix(ctx) {
+		return withholdsRootPayload, nil
+	}
 	places, err := h.ctrl.previewPlaces(ctx, pluginID, request, descriptor)
 	if err != nil {
 		return nil, err
@@ -41,8 +47,13 @@ func (h actionHost) PreviewWithholds(ctx context.Context, pluginID string, reque
 	// Room for the answer of a dry run that fails, which nobody waits for.
 	beside := make(chan object, 1)
 	go func() {
-		record, revision := read()
-		beside <- object{record: record, revision: revision}
+		var of object
+		// A panic here would end the application: the dry run is then judged as one whose object was not read.
+		defer func() {
+			_ = recover()
+			beside <- of
+		}()
+		of.record, of.revision = read()
 	}()
 	return func(preview sdkaction.Preview) []bool {
 		of := <-beside
@@ -55,6 +66,37 @@ func (h actionHost) PreviewWithholds(ctx context.Context, pluginID string, reque
 		}
 		return withheldChanges(of.record.Body, places, preview.Changes)
 	}, nil
+}
+
+// withholdsRootPayload is what is not told of the dry run that a page asks of an action: a change of the payload at the
+// object's root, data, stringData or binaryData ([privateMember]), or of a whole object that holds one. Nothing else of
+// it is judged, and nothing is read: a plugin's paths need be no places of the object.
+func withholdsRootPayload(preview sdkaction.Preview) []bool {
+	withheld := make([]bool, len(preview.Changes))
+	for i, change := range preview.Changes {
+		steps, pointed := pointerSteps(change.Path)
+		switch {
+		case !pointed:
+		case len(steps) != 0:
+			withheld[i] = privateMember(steps[0], 0)
+		default:
+			withheld[i] = holdsRootPayload(change.Before) || holdsRootPayload(change.After)
+		}
+	}
+	return withheld
+}
+
+func holdsRootPayload(text string) bool {
+	value, read := readDocument(text)
+	if !read {
+		return false
+	}
+	for name := range value.Map {
+		if privateMember(name, 0) {
+			return true
+		}
+	}
+	return false
 }
 
 var errNoObject = errors.New("the dry run has no object that can be read whole")
@@ -121,14 +163,7 @@ func withheldChanges(object resourcev2.Value, places resourcecatalog.WriteOnly, 
 			change.Before != "" && !saidToHold(object, at[i][0], change.Before)
 	}
 	// What the object would be without what is removed, which what is left beside it is judged in too.
-	left := sides[2]
-	for i, change := range changes {
-		if change.Op != sdkaction.ChangeRemove {
-			continue
-		}
-		left = withoutAt(left, at[i][2])
-		withholdMoved(withheld, object, at, i)
-	}
+	left := judgeAsLeft(withheld, object, sides[sideAfter], at, changes)
 	for side, value := range [4]resourcev2.Value{sides[0], sides[1], sides[2], left} {
 		covered, err := coveredOf(value, places)
 		if err != nil {
@@ -140,6 +175,28 @@ func withheldChanges(object resourcev2.Value, places resourcecatalog.WriteOnly, 
 		}
 	}
 	return withheld
+}
+
+// judgeAsLeft withholds what the removals and additions of a dry run leave unjudged, and returns the object as it would
+// be without what is removed.
+func judgeAsLeft(withheld []bool, object, after resourcev2.Value, at [][3][]string, changes []sdkaction.Change) resourcev2.Value {
+	left := after
+	for i, change := range changes {
+		_, there := valueAt(object, at[i][0])
+		switch {
+		case change.Op == sdkaction.ChangeRemove:
+			left = withoutAt(left, at[i][sideAfter])
+			withholdMoved(withheld, object, at, i)
+		// An item that is added where one stands moves those after it.
+		case change.Op == sdkaction.ChangeAdd && there:
+			withholdMoved(withheld, object, at, i)
+		}
+		// What a value would be is not said: nothing that stands beside it can be judged by it.
+		if change.Op != sdkaction.ChangeRemove && !saysValue(change.After) {
+			withholdGroup(withheld, at, i)
+		}
+	}
+	return left
 }
 
 // placeChange places the values of a change in the sides of the object that they are of, before and after, and says
@@ -256,6 +313,24 @@ func withholdMoved(withheld []bool, object resourcev2.Value, at [][3][]string, r
 	for i := range at {
 		if beside(i) {
 			withheld[i], withheld[removal] = true, true
+		}
+	}
+}
+
+// saysValue says that a side of a change states a value: not one that was left out, or marked as taken out.
+func saysValue(text string) bool {
+	return text != "" && !strings.Contains(text, devdiag.Placeholder) && !strings.Contains(text, resourcecatalog.Withheld)
+}
+
+// withholdGroup withholds every change of what holds the value of the change at of.
+func withholdGroup(withheld []bool, at [][3][]string, of int) {
+	group := at[of][0]
+	if len(group) != 0 {
+		group = group[:len(group)-1]
+	}
+	for i := range at {
+		if len(at[i][0]) >= len(group) && slices.Equal(at[i][0][:len(group)], group) {
+			withheld[i] = true
 		}
 	}
 }

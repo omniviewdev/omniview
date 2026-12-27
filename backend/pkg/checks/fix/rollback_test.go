@@ -734,7 +734,7 @@ func TestAnOfferPromisesNoRollbackWhoseParamsTheActionDoesNotTake(t *testing.T) 
 }
 
 // The note of a write with no answer stays while the object has the revision that the write was held to, whatever became
-// of the finding, and ends once it has another or a write held to it was refused by it.
+// of the finding and of newer writes, and ends once the object has another.
 func TestTheNoteOfAnUnansweredWriteStaysWhileTheRevisionDoes(t *testing.T) {
 	for name, tc := range map[string]struct {
 		ended        sdkaction.EventType
@@ -780,4 +780,26 @@ func TestTheNoteOfAnUnansweredWriteStaysWhileTheRevisionDoes(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A preview of the fix that was shortened does not say all that the fix wrote, so no rollback is known to have put all of
+// it back.
+func TestARollbackOfAFixWhosePreviewWasShortenedIsNotProven(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := running(t)
+		v.runs[0].Shortened()
+		v.runs[0].Notes(t.Context(), "r1", []sdkaction.Change{{Path: "/spec/a", Op: sdkaction.ChangeReplace, Before: "1", After: "2"}})
+		v.end(sdkaction.EventComplete)
+		deadline()
+		v.set(func(r *rig) { r.record = "record-2" })
+		_, err := v.rollback(t)
+		require.NoError(t, err)
+
+		v.runs1().Notes(t.Context(), "r2", []sdkaction.Change{{Path: "/spec/a", Op: sdkaction.ChangeReplace, Before: "2", After: "1"}})
+		require.NoError(t, v.runs1().Fence(t.Context()))
+		v.end(sdkaction.EventComplete)
+
+		assert.Equal(t, fix.StateUnproven, v.history(t)[1].State)
+		assert.Empty(t, v.history(t)[1].Stayed)
+	})
 }
