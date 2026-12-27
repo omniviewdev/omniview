@@ -7,6 +7,7 @@ import { usePageSearchKeys } from '../chords/useKeymap';
 import type { Location, TabId, TabsStore } from '../core/tabs';
 import { useTabs } from './context';
 import { DrawnPageContext } from './drawn';
+import { DraftTab } from '../useHeldDraft';
 import { keyOfPage, type Held, type PageHold, type PageKey, type PageLayout } from './hold';
 import { useActiveId, useLocation, useMountedIds, useTabsSelector } from './hooks';
 import { PageSurfaceContext, useSuspendedModals } from './modals';
@@ -278,27 +279,29 @@ function PageSlot({ id, visible, layout, held, release, renderPage, pageKey }: S
   // The bindings that the page reads are told whether its tab is on screen (`PanelVisibility`): the host closes the view of a tab that stays in the background for 5 s, and its upstream with its last view.
   return (
     <PanelVisibility visible={visible}>
-      <Activity mode={visible ? 'visible' : 'hidden'}>
-        <div
-          ref={root}
-          className={styles.content}
-          data-layout={shown}
-          data-page-slot=""
-          data-tab-id={id}
-          data-holding={held === null ? undefined : ''}
-          onScrollCapture={(event) => {
-            if (ordinary && event.target instanceof Element && event.target !== event.currentTarget) {
-              const layer = event.target.closest(AT);
-              if (layer !== null) {
-                remember(layer, event.target, memory, place);
+      <DraftTab value={id}>
+        <Activity mode={visible ? 'visible' : 'hidden'}>
+          <div
+            ref={root}
+            className={styles.content}
+            data-layout={shown}
+            data-page-slot=""
+            data-tab-id={id}
+            data-holding={held === null ? undefined : ''}
+            onScrollCapture={(event) => {
+              if (ordinary && event.target instanceof Element && event.target !== event.currentTarget) {
+                const layer = event.target.closest(AT);
+                if (layer !== null) {
+                  remember(layer, event.target, memory, place);
+                }
               }
-            }
-          }}
-        >
-          {held === null ? null : <Layer key={held.key} layer="held" drawnKey={held.key} id={id} location={held.location} keyNow={keyNow} renderPage={renderPage} release={release} />}
-          <Layer key={key} layer={held === null ? 'shown' : 'staged'} drawnKey={key} id={id} location={location} layout={held === null ? undefined : layout} keyNow={keyNow} renderPage={renderPage} release={release} />
-        </div>
-      </Activity>
+            }}
+          >
+            {held === null ? null : <Layer key={held.key} layer="held" drawnKey={held.key} id={id} location={held.location} keyNow={keyNow} renderPage={renderPage} release={release} />}
+            <Layer key={key} layer={held === null ? 'shown' : 'staged'} drawnKey={key} id={id} location={location} layout={held === null ? undefined : layout} keyNow={keyNow} renderPage={renderPage} release={release} />
+          </div>
+        </Activity>
+      </DraftTab>
     </PanelVisibility>
   );
 }

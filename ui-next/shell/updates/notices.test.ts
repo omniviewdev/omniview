@@ -110,7 +110,7 @@ describe('update notices', () => {
     expect(titles().filter((title) => title === said)).toHaveLength(1);
     const record = notices.store.getSnapshot().recent.find((one) => one.name === said);
     expect(record?.actions.map((action) => action.label)).toEqual(['Update']);
-    expect(record?.text).toBe('For unsaved changes in 1 tab.');
+    expect(record?.text).toBe('For unsaved changes in 1 place.');
     await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
     expect(titles().filter((title) => title === said)).toHaveLength(1);
 

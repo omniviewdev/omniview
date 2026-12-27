@@ -289,11 +289,11 @@ describe('the Software update dialog', () => {
     await vi.waitFor(() => expect(screen.getByRole('region', { name: 'Plugins' })).toHaveTextContent('Waiting for 1 activity'));
     host.held.plugins = { available: [{ ...gadgetUpdate, waitsForTabs: 1 }] };
     await updates.check();
-    await vi.waitFor(() => expect(screen.getByRole('region', { name: 'Plugins' })).toHaveTextContent('Waiting for unsaved changes in 1 tab'));
+    await vi.waitFor(() => expect(screen.getByRole('region', { name: 'Plugins' })).toHaveTextContent('Waiting for unsaved changes in 1 place'));
     expect(screen.getByRole('region', { name: 'Plugins' })).not.toHaveTextContent('operation');
     host.held.plugins = { available: [{ ...gadgetUpdate, waitsFor: 2, waitsForTabs: 3 }] };
     await updates.check();
-    await vi.waitFor(() => expect(screen.getByRole('region', { name: 'Plugins' })).toHaveTextContent('Waiting for 2 activities and unsaved changes in 3 tabs'));
+    await vi.waitFor(() => expect(screen.getByRole('region', { name: 'Plugins' })).toHaveTextContent('Waiting for 2 activities and unsaved changes in 3 places'));
   });
 
   it.each([

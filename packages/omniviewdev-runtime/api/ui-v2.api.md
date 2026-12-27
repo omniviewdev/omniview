@@ -4241,6 +4241,9 @@ export interface UseTableSignalDemandOptions {
 }
 
 // @public
+export function useUnsaved(title: string, unsaved: boolean): void;
+
+// @public
 export function useVisual(key?: VisualKey, typeKey?: VisualKey): VisualStyle | undefined;
 
 // @public

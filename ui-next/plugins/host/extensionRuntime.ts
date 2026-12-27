@@ -1,6 +1,7 @@
 import type * as Runtime from '@omniviewdev/runtime/ui/v2';
 import { endingWith } from '../../../packages/omniviewdev-runtime/src/hooks/boundPlugin';
 import { boundCalls } from '../boundCalls';
+import { unsavedHook } from '../unsavedHook';
 
 // What a contributor's code is given when it imports `@omniviewdev/runtime/ui/v2` (A29): a copy of the curated entry in which every plugin ID is the contributor's, so that a view of a contributor reads the data of the contributor's own backend and of no other plugin's, but for
 // what the plugin of the page it is on lends it (`useBinding` with `of`). The
@@ -22,6 +23,8 @@ export type RuntimeScope = {
   readonly signal: AbortSignal;
   /** False for a plugin with no process: it has nothing to read from. `undefined` when the inventory did not say, and the host answers the call. */
   readonly backend: boolean | undefined;
+  /** The contributor is linked to its source tree, and each edit of it is another load. */
+  readonly dev?: boolean | undefined;
   readonly calls: RuntimeCalls;
 };
 
@@ -114,6 +117,8 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
   // Every plugin ID of a call is the contributor's, as a page's is its plugin's (`boundCalls.ts`).
   const own = boundCalls(contributor, runtime);
   const bound = {
+    // It reads nothing of anyone, so it is neither counted nor refused: a form that is drawn once more as its load ends must not throw.
+    useUnsaved: unsavedHook(contributor, scope.signal, scope.dev === true),
     useConnectionReadiness: options => {
       ready('useConnectionReadiness');
       return fence(own.useConnectionReadiness(options), 'useConnectionReadiness');

@@ -389,6 +389,24 @@ describe('a detail page local draft', () => {
     expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).not.toBeInTheDocument();
   });
 
+  it.each([['a linked plugin', true], ['an installed plugin', false]] as const)('says that typed text was lost when %s loads again under a page that holds some: %s', async (_which, dev) => {
+    const source = pluginSource([{ ...ready(draftPage), dev }]);
+    const { user } = mount({ link: deep('alpha'), plugins: source });
+    await user.click(screen.getByRole('tab', { name: /Notes/ }));
+    await user.type(screen.getByRole('textbox', { name: 'Local draft' }), 'edited');
+
+    await act(async () => {
+      source.set([{ ...ready(draftPage), dev }]);
+    });
+
+    if (dev) {
+      expect(await screen.findByText('Typed text was lost')).toBeInTheDocument();
+      expect(screen.getByText('Acme plugin')).toBeInTheDocument();
+    } else {
+      expect(screen.queryByText('Typed text was lost')).toBeNull();
+    }
+  });
+
   it('keeps a hidden draft when its owner is only put elsewhere on the rail, and closes it without a question when the owner loads again', async () => {
     const source = pluginSource([...catalog, readyEntry('neighbor', 'Neighbor')]);
     const { user } = mount({ link: deep('alpha'), plugins: source });

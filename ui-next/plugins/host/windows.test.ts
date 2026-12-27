@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { draftHold, lastingTabDraft } from '../../shell/core/drafts';
+import { afterEach, describe, expect, it, onTestFinished, vi, type Mock } from 'vitest';
+import { draftHold, holdDraft, lastingTabDraft } from '../../shell/core/drafts';
 import { createPanelStore } from '../../shell/core/panel';
 import { boot, cloudPage, hostPage, type Harness } from '../../shell/core/tabs/testing';
 import { checkInvariants, STATE_VERSION as TABS_VERSION, type TabReceiver, type TabsStore } from '../../shell/core/tabs';
@@ -225,6 +225,24 @@ describe('how: window in a native window', () => {
     h.store.setUnsaved(settings, false);
     await settled();
     expect(service.unsaved).toHaveBeenLastCalledWith('window-2', []);
+  });
+
+  it('tells once of a page that says it is unsaved and holds a form of its own plugin, and of another plugin\'s form in it beside that', async () => {
+    const { h, service } = world('window-2');
+    const tab = h.open(cloudPage('buckets'), { how: 'new' });
+    h.store.setUnsaved(tab, true);
+    const own = holdDraft('own', 'New bucket', 'cloud', tab);
+    const peer = holdDraft('peer', 'New label', 'peer', tab);
+    onTestFinished(() => {
+      own();
+      peer();
+    });
+    await settled();
+    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [expect.objectContaining({ id: tab }), { id: 'held:peer', title: 'New label', plugin: 'peer' }]);
+
+    h.store.setUnsaved(tab, false);
+    await settled();
+    expect(service.unsaved).toHaveBeenLastCalledWith('window-2', [{ id: 'held:own', title: 'New bucket', plugin: 'cloud' }, { id: 'held:peer', title: 'New label', plugin: 'peer' }]);
   });
 
   it('names no plugin for a tab whose draft outlives its plugin, so that a restart of the plugin does not ask about it', async () => {

@@ -23,6 +23,19 @@ import { collectionRootOf, type ExtensionRootV1 } from '../resource/v2/extension
 import type { HostRecord } from '../resource/v2/host';
 import { noTelemetry, type PluginTelemetry } from './pluginTelemetry';
 
+/**
+ * Says that the calling component holds text a person typed and has not sent: in a view, a tab, a panel, a sheet, a dialog or a page of the plugin. While `unsaved` is true, an automatic update of the plugin waits, and a person's Update, Reload, Disable or
+ * Uninstall of it asks first and names the form by `title`, as does a close of its window. It holds nothing once `unsaved` is false (the form was sent or emptied) or the component is gone, also after it threw; a form that closes and stays mounted passes false.
+ * Pass true only for input worth that question: not for an empty form, nor for one as it opened. A page that reports `unsaved` itself needs no call for the same text. The host's loader replaces the function in the entry it serves, so the plugin is the host's
+ * to say; anywhere else it does nothing. A plugin linked for development is not waited for: when a save of its source loads it again, the window says that typed text was lost.
+ * A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the name, so a plugin tests for it.
+ */
+export function useUnsaved(title: string, unsaved: boolean): void {
+  // Only a host that draws the plugin has anyone to tell.
+  void title;
+  void unsaved;
+}
+
 // The connection a page reads through: its readiness, and the list of the plugin's connections. `listConnections` is the list asked once, for code that is not a component (an extension command; the host links a contribution to a copy that lists its own plugin's).
 export { useConnectionReadiness } from '../hooks/connection/useConnectionReadiness';
 export type { ConnectionReadiness, ConnectionReadinessPhase, UseConnectionReadinessOptions } from '../hooks/connection/useConnectionReadiness';
