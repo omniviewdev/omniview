@@ -71,6 +71,13 @@ describe('the states the runtime makes itself', () => {
     }
 
     expect(ownState('loading', part).heldCoverage).toBe('partial');
+    // An owner that read all it may and was cut by a bound holds only a part, which nothing but this would say once the bound is no longer told.
+    for (const truncated of Object.keys(TRUNCATION) as DataTruncation[]) {
+      const cut = ownState('loading', { ...held, truncated });
+      expect(cut.heldCoverage, truncated).toBe('partial');
+      expect(ownState('idle', cut).heldCoverage, truncated).toBe('partial');
+    }
+
     expect(ownState('loading', { ...held, coverage: 'unknown' }).heldCoverage).toBeUndefined();
     expect(failedState('FORBIDDEN', held).heldCoverage).toBeUndefined();
     // The rows of a first read are part of a list, and no time dates them.

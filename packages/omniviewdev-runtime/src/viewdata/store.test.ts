@@ -1863,7 +1863,7 @@ describe('the state of the binding a source view reads', () => {
     event('one', '1', 'snapshot', { records: [record('a')] });
     event('one', '2', 'snapshotEnd', { status, state: { ...live, truncated: 'limit' } });
     event('one', '9', 'changes', { upserts: [record('lost')] });
-    expect(view.getSnapshot().state).toEqual({ phase: 'loading', freshness: 'stale', coverage: 'unknown', asOf: live.asOf, heldCoverage: 'complete', source: live.source });
+    expect(view.getSnapshot().state).toEqual({ phase: 'loading', freshness: 'stale', coverage: 'unknown', asOf: live.asOf, heldCoverage: 'partial', source: live.source });
     event('one', '1', 'reset', { reset: { reason: 'resync', message: 'The host asks for a new snapshot.' } });
     expect(view.getSnapshot().state.phase).toBe('loading');
     event('two', '1', 'snapshot', { records: [record('b')] });

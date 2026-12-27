@@ -29,7 +29,7 @@ export interface DataState {
   readonly asOf?: string;
   /**
    * How much of the answer that `asOf` dates there was when the owner confirmed it, told where `coverage` no longer says it: by a state that holds the answer over while it is read again, cannot be
-   * reached or is hidden. `complete` or `partial`; left out where that was not known. It says nothing of what the answer would hold if it were read now.
+   * reached or is hidden. `complete` or `partial` (also of an answer that a bound cut short, which `truncated` no longer says); left out where that was not known. It says nothing of what the answer would hold if it were read now.
    */
   readonly heldCoverage?: DataCoverage;
   /** The owner that answers the binding and the key of its upstream, for a provenance line: the key names the audience and a digest, and nothing of the binding. */
@@ -56,7 +56,8 @@ const NONE = Object.freeze({ owner: 'sessions', key: '' });
  */
 export function ownState(phase: DataPhase, held?: DataState, error?: DataState['error']): DataState {
   const dated = phase === 'denied' || held?.asOf === undefined ? undefined : held;
-  const heldCoverage = dated?.coverage === 'unknown' ? dated.heldCoverage : dated?.coverage;
+  // A bound that cut an answer short is not said again, so what was held of such an answer was a part, whatever its owner had read.
+  const heldCoverage = dated?.coverage === 'unknown' ? dated.heldCoverage : dated?.truncated ? 'partial' : dated?.coverage;
   return {
     phase, freshness: 'stale', coverage: 'unknown',
     ...(dated ? { asOf: dated.asOf! } : {}),

@@ -658,7 +658,7 @@ Added, optional, so a page tests for both: the kit's `ExternalLink` (and `Custom
 
 ## A state that holds an answer over says how much of it there was
 
-Added, optional: `DataState.heldCoverage`, beside `asOf`. A list or an object that is read again, cannot be reached, failed or is hidden says `coverage: "unknown"`, and keeps the rows it has as of `asOf`. `heldCoverage` says whether those rows were all of what the binding names when they were last confirmed: `complete` or `partial`. It is left out where that was not known, of rows that were never confirmed (the first rows of a list that is still read), and by a denial. A followed answer says it in `coverage` as before.
+Added, optional: `DataState.heldCoverage`, beside `asOf`. A list or an object that is read again, cannot be reached, failed or is hidden says `coverage: "unknown"`, and keeps the rows it has as of `asOf`. `heldCoverage` says whether those rows were all of what the binding names when they were last confirmed: `complete` or `partial`. It is left out where that was not known, of rows that were never confirmed (the first rows of a list that is still read), and by a denial. A followed answer says it in `coverage` as before. An answer that a bound cut short (`truncated`) is held as `partial`. A followed list whose source no longer knows its coverage says `ready` and `unknown` with no `heldCoverage`: a page that is hidden then has nothing to carry over.
 
 A page that drew "there may be more" over every held answer can now keep what it drew while the answer was confirmed. It still says nothing of what a new read would find. A host that predates the member leaves it out.
 
