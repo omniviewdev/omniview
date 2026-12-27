@@ -71,6 +71,7 @@ import (
 	problemsdesktop "github.com/omniviewdev/omniview/backend/pkg/problems/desktop"
 	problemshistory "github.com/omniviewdev/omniview/backend/pkg/problems/history"
 	problemsources "github.com/omniviewdev/omniview/backend/pkg/problems/sources"
+	problemstools "github.com/omniviewdev/omniview/backend/pkg/problems/tools"
 	problemviews "github.com/omniviewdev/omniview/backend/pkg/problems/views"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/signals/contextsource"
@@ -1736,7 +1737,11 @@ func main() {
 	graphTools := graphtools.New(graphtools.Config{Hub: graphHub, Reads: graphReads, Boundary: resourceBoundary})
 	// One list holds the host's own entries: the delete the hub runs and every tool of the families below. The relay serves the same families to agents; a window reads the list through
 	// the action service.
-	hostFamilies := []toolcatalog.HostTools{devTools.MCPTools(), graphTools, contexttools.New(pageView)}
+	// An agent reads the list of problems as a window does, of what it may see.
+	problemTools := problemstools.New(problemstools.Config{
+		Registry: problemList, Host: checkHost, Connections: pageHost, Types: pageHost, Reads: problemReads, Checks: checkHost.Engine().Checks,
+	})
+	hostFamilies := []toolcatalog.HostTools{devTools.MCPTools(), graphTools, contexttools.New(pageView), problemTools}
 	hostCatalog := actions.NewHostCatalog(hostFamilies...)
 	defer hostCatalog.Close()
 	// A window reads the list again when it changes: the event carries nothing.

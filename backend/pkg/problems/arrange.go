@@ -887,6 +887,19 @@ func (c *Causes) cause(e *edge) Cause {
 	return out
 }
 
+// All are the causes of a record that the caller sees: the sure ones first.
+func (c *Causes) All(r *Record) []Cause {
+	var out []Cause
+	edges := c.edgesOf(r)
+	for i := range edges {
+		if c.sees(&edges[i]) {
+			out = append(out, c.cause(&edges[i]))
+		}
+	}
+	slices.SortStableFunc(out, func(a, b Cause) int { return compareBool(a.Weak, b.Weak) })
+	return out
+}
+
 // Of is the cause that is named for a record: a sure one before a probable one, then as the list draws it.
 func (c *Causes) Of(r *Record) (Cause, bool) { return c.named(r, true) }
 
