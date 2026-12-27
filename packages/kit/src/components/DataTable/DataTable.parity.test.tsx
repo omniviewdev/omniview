@@ -147,7 +147,7 @@ describe('the sort button (base.css 1229, 1243: a 4 px control radius, the icon 
   });
 
   it('paints its arrow in the icon colour at rest, on hover and in focus; only the word changes on hover', () => {
-    expect(rule('.sort svg').color).toBe('var(--ov-icon)');
+    expect(rule('.sort > svg').color).toBe('var(--ov-icon)');
     expect(rule('.sort:hover').color).toBe('var(--ov-fg)');
   });
 

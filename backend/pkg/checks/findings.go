@@ -6,6 +6,7 @@ import (
 	"hash/maphash"
 	"iter"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -98,6 +99,9 @@ type Finding struct {
 	// Reread says that the finding was cleared by a version of the subject that it had not fired on: the object was read
 	// since, and the clear is not of the clock or of what was held. A provider without versions never sets it.
 	Reread bool
+	// Count is how many times the finding has opened: one for the first, and one more for each reopening,
+	// which stops at the most that the field holds.
+	Count uint16
 	// revision is a mark of the provider's version of the subject that the finding last fired on, zero for none. readAt
 	// is when the latest such version that was new to the finding was read, and clearRead when the version that Reread
 	// speaks of was; both in seconds since 1970.
@@ -110,6 +114,8 @@ type Finding struct {
 	Declared severity.Severity
 	// Message is the sentence of the finding at the last firing: at most check.MaxMessageBytes.
 	Message string
+	// reasons are those of [Finding.Reasons], nil for a check with no explains: a finding of such a check pays a word.
+	reasons *[]string
 	// Evidence is the evidence of the last firing, ordered by name. It is the storage of the evaluation that gave it,
 	// which nothing changes again.
 	Evidence []check.EvidenceItem
@@ -125,10 +131,26 @@ type Finding struct {
 	LastSeen time.Time
 	// Resolved is when the finding was resolved. It is the zero time unless State is StateResolved.
 	Resolved time.Time
-	// Count is how many times the finding has opened: one for the first, and one more for each reopening.
-	Count int
 	// Transitions are the latest MaxTransitions transitions, oldest first.
 	Transitions []Step
+}
+
+// Reasons are the reasons of the explains of the check, filled, at the last firing: in the order of the explains, and
+// nil for a check with none.
+func (f *Finding) Reasons() []string {
+	if f.reasons == nil {
+		return nil
+	}
+	return *f.reasons
+}
+
+func reasonsOf(ev *eval.Evaluation) *[]string {
+	if len(ev.Result.Reasons) == 0 {
+		return nil
+	}
+	// The evaluation is the caller's to reuse: the slice is kept by a header of its own.
+	reasons := ev.Result.Reasons
+	return &reasons
 }
 
 // IsStale reports whether the finding carries a stale mark.
@@ -579,6 +601,7 @@ func (s *Store) open(p *partition, recs []*Finding, at int, v *Verdict, ev *eval
 		Severity:     v.Check.Severity,
 		Declared:     v.Check.Declared,
 		Message:      ev.Result.Message,
+		reasons:      reasonsOf(ev),
 		Evidence:     ev.Result.Evidence,
 		State:        StateOpen,
 		Stale:        nil,
@@ -605,7 +628,9 @@ func (s *Store) reopen(p *partition, prev *Finding, v *Verdict, ev *eval.Evaluat
 	observeFiring(&next, v, ev, now)
 	next.State = StateOpen
 	next.Resolved, next.Reread = time.Time{}, false
-	next.Count++
+	if next.Count < math.MaxUint16 {
+		next.Count++
+	}
 	next.Transitions = pushStep(prev.Transitions, Step{Kind: TransitionReopened, At: now})
 	p.swap(prev, &next)
 	s.announce(p, TransitionReopened, &next, now)
@@ -644,6 +669,7 @@ func observeFiring(next *Finding, v *Verdict, ev *eval.Evaluation, now time.Time
 	next.Severity = v.Check.Severity
 	next.Declared = v.Check.Declared
 	next.Message = ev.Result.Message
+	next.reasons = reasonsOf(ev)
 	next.Evidence = ev.Result.Evidence
 	next.LastSeen = now
 	if referenceChanged(next.Reference, v.Subject.Reference) {

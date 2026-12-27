@@ -36,6 +36,7 @@ import (
 	agentcontextdesktop "github.com/omniviewdev/omniview/backend/pkg/agentcontext/desktop"
 	contexttools "github.com/omniviewdev/omniview/backend/pkg/agentcontext/tools"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
+	"github.com/omniviewdev/omniview/backend/pkg/checks/causes"
 	checksdesktop "github.com/omniviewdev/omniview/backend/pkg/checks/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/factsource"
 	checkfix "github.com/omniviewdev/omniview/backend/pkg/checks/fix"
@@ -1200,12 +1201,21 @@ func main() {
 	checkFixes := checkfix.New(checkHost, checkHost.Actions(), checkfix.Options{Clock: checks.SystemClock(), Published: checkEvents.Changed})
 	checkHost.SetFixes(checkFixes)
 	app.OnShutdown(checkFixes.Close)
-	checkProblems := problemsource.New(problemsource.Config{
+	// Links findings to their causes, which the source of the checks waits for a moment.
+	var checkProblems *problemsource.Source
+	checkCauses := causes.New(context.Background(), causes.Config{
+		Host: checkHost, Checks: checkHost.Engine(), Graph: resource.NewGraphCauses(resourceBoundary, graphHub, graphReads), Links: problemList,
+		Read: func(pluginID, connection string) { checkProblems.Changed(pluginID, connection) },
+	})
+	checkProblems = problemsource.New(problemsource.Config{
 		Host: checkHost, Registry: problemList, Checks: checkHost.Engine().Checks, Damaged: checkStore.Damaged,
+		Holding:    checkCauses.Holding,
 		Background: checksInBackground,
 	})
 	defer checkProblems.Close()
+	defer checkCauses.Close()
 	checkHost.OnChange(checkProblems.Changed)
+	checkHost.OnChange(checkCauses.Changed)
 	// Visual rules read the worst finding of an object and how many it has.
 	checkFacts := factsource.New(checkHost, visualEngine)
 	defer checkFacts.Close()

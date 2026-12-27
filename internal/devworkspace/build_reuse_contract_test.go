@@ -26,9 +26,14 @@ func TestBuildReuseReadsTheContractIndexForTheRuntime(t *testing.T) {
 		return [sha256.Size]byte(hash.Sum(nil))
 	}
 
-	before := inputs()
-	writeGraphFixture(t, index, `{"revision":1}`+"\n")
-	if inputs() == before {
-		t.Error("the runtime's inputs do not tell one contract index from another")
+	// And the app.json beside it says what internal/version does, by way of scripts/appinfo.
+	for _, file := range []string{
+		index, filepath.Join(host, "internal/version/version.go"), filepath.Join(host, "scripts/appinfo/main.go"),
+	} {
+		before := inputs()
+		writeGraphFixture(t, file, `{"revision":1}`+"\n")
+		if inputs() == before {
+			t.Error("the runtime's inputs do not tell a change of", file)
+		}
 	}
 }

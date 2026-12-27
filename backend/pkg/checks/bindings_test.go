@@ -63,7 +63,7 @@ func (r *rig) put(connection checks.Connection, keys ...string) {
 func TestACheckWithABindingLoadsOnlyWithAPortOfItsKind(t *testing.T) {
 	load := func(r *rig, c check.Check) []string {
 		var said []string
-		for _, issue := range r.engine.LoadPacks(demo, []check.Pack{{Schema: check.PackSchema, Checks: []check.Check{c}}}) {
+		for _, issue := range r.engine.LoadPacks(demo, []check.Pack{{Schema: check.PackSchema, Checks: []check.Check{c, explained()}}}) {
 			said = append(said, issue.Message)
 		}
 		return said
@@ -71,11 +71,17 @@ func TestACheckWithABindingLoadsOnlyWithAPortOfItsKind(t *testing.T) {
 	mixed := busyCheck()
 	mixed.Bind["hosts"] = check.Binding{Related: &check.Related{Follow: []check.Hop{{Rel: "runs_on", Dir: "in", Type: gadgetType}}}}
 	mixed.When = "load.value > 1.0 && hosts.size() > 0"
+	decides := explaining()
+	decides.When = "load.value > 1.0 && hosts.size() > 0"
 	for name, test := range map[string]struct {
 		port  checks.Bindings
 		check check.Check
 		want  []string
 	}{
+		"related that only explains": {port: memports.NewBindings(check.KindMetric), check: explaining(), want: nil},
+		"related that explains and decides": {
+			port: memports.NewBindings(check.KindMetric), check: decides, want: []string{"unsupported binding kind related"},
+		},
 		"metric with the port":     {port: memports.NewBindings(check.KindMetric), check: busyCheck(), want: nil},
 		"metric without a port":    {port: nil, check: busyCheck(), want: []string{"unsupported binding kind metric"}},
 		"metric and related":       {port: memports.NewBindings(check.KindMetric), check: mixed, want: []string{"unsupported binding kind related"}},
@@ -88,6 +94,47 @@ func TestACheckWithABindingLoadsOnlyWithAPortOfItsKind(t *testing.T) {
 			}
 		})
 	}
+}
+
+// explained is a check of the class that explaining names.
+func explained() check.Check {
+	c := gadgetCheck()
+	c.Class = "gadget.failed"
+	return c
+}
+
+// explaining is a check that reaches, by a related binding, the objects whose findings its own cause.
+func explaining() check.Check {
+	c := busyCheck()
+	c.Class = "widget.busy"
+	c.Bind["hosts"] = check.Binding{Related: &check.Related{
+		Follow: []check.Hop{{Rel: "runs_on", Dir: check.DirectionIn, Type: gadgetType}}, Max: 0,
+	}}
+	c.Explains = []check.Explain{{Class: "gadget.*", Via: "hosts", Reason: "it runs on the widget"}}
+	return c
+}
+
+// What only links findings is no part of a verdict: the engine asks no port for it, and keeps the reason of the link.
+func TestARelatedBindingThatOnlyExplainsIsNotAsked(t *testing.T) {
+	inBoundBubble(t, func(t *testing.T, r *rig, port *memports.Bindings) {
+		port.Set(connA().ID, "a", "load", reading(2))
+		r.load(t, explaining(), explained())
+		r.observe(t, connA())
+		r.put(connA(), "a")
+		wantLive(t, r, connA().ID, "demo/widget.busy|a")
+		for _, read := range r.engine.Reads(connA().ID) {
+			if read.Name != "load" {
+				t.Errorf("the engine asks for %s", read.Name)
+			}
+		}
+		findings := r.engine.Findings(checks.Query{Connection: connA().ID})
+		if got := findings.At(0).Reasons(); !slices.Equal(got, []string{"it runs on the widget"}) {
+			t.Errorf("reasons = %q", got)
+		}
+		if _, ok := r.engine.Check("demo/widget.busy"); !ok {
+			t.Error("the check is not found by its id")
+		}
+	})
 }
 
 func TestABindingIsAnsweredByThePort(t *testing.T) {
