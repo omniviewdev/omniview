@@ -29,11 +29,17 @@ const legalComment = /^\/[*/]!|@license|@preserve/;
  */
 function withoutComments(code: string): string {
   const sf = ts.createSourceFile('module.js', code, ts.ScriptTarget.ES2022, true, ts.ScriptKind.JS);
-  const comments = new Map<number, number>();
+  /** By where a comment starts: where it ends, and what stands in its place. */
+  const comments = new Map<number, readonly [end: number, instead: string]>();
   function visit(node: ts.Node): void {
     for (const { pos, end } of [...ts.getLeadingCommentRanges(code, node.pos) ?? [], ...ts.getTrailingCommentRanges(code, node.end) ?? []]) {
-      if (!legalComment.test(code.slice(pos, end))) {
-        comments.set(pos, end);
+      const text = code.slice(pos, end);
+      if (!legalComment.test(text)) {
+        // A comment that holds a line break ends a statement as the break would.
+        comments.set(pos, [end, text.includes('\n') ? '\n' : ' ']);
+      } else if (text.startsWith('//')) {
+        // The publishing workflow takes a line that starts with `//` for source: the licence stays, as a block.
+        comments.set(pos, [end, `/*${text.slice(2).replaceAll('*/', '* /')} */`]);
       }
     }
 
@@ -43,9 +49,8 @@ function withoutComments(code: string): string {
   visit(sf);
   let out = '';
   let at = 0;
-  for (const [pos, end] of [...comments].sort(([a], [b]) => a - b)) {
-    // A comment that holds a line break ends a statement as the break would.
-    out += code.slice(at, pos) + (code.slice(pos, end).includes('\n') ? '\n' : ' ');
+  for (const [pos, [end, instead]] of [...comments].sort(([a], [b]) => a - b)) {
+    out += code.slice(at, pos) + instead;
     at = end;
   }
 

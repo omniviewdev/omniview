@@ -96,6 +96,8 @@ test('the role modules carry none of the author\'s comments, keep what a licence
     '  // SECRET-NOTE alone in a block',
     '}',
     "Reflect.set(globalThis, '__four', hidden);",
+    '//! Peer in a line */ and after',
+    "Reflect.set(globalThis, '__five', 5); // @license Peer at a line end",
     '// SECRET-NOTE at the end',
   ].join('\n');
   for (const name of ['features.ts', 'views.tsx']) {
@@ -107,6 +109,10 @@ test('the role modules carry none of the author\'s comments, keep what a licence
     const code = read(path.join(assets(root), asset));
     assert.doesNotMatch(code, /SECRET-NOTE/, asset);
     assert.doesNotMatch(code, /^\s*\/\/(?! kept)/m, asset);
+    // A licence that was a line comment is kept as a block: the publishing workflow takes a line that starts with `//` for source. What would end the block early is opened.
+    for (const block of ['/*! Peer in a line * / and after */', '/* @license Peer at a line end */']) {
+      assert.ok(code.includes(block), `${asset}: ${block}\n${code}`);
+    }
     for (const kept of ['/*! Peer, under the MIT licence */', '/** @license Peer too */', 'https://example.com/*kept*/', '`// kept ${1', '/\\/\\*kept\\*\\//']) {
       assert.ok(code.includes(kept), `${asset}: ${kept}\n${code}`);
     }
@@ -560,6 +566,24 @@ test('the guide\'s own sample of a panel builds, with the count of the person\'s
   views(`import type {PanelProps} from '${SDK}';
     export function limits({refreshes}: PanelProps<Offers['limits']>) { return <p>{refreshes}</p>; }`);
   await assert.rejects(compile(root), /not assignable|does not satisfy/);
+  // A panel of a connection is given the count too.
+  write(path.join(src, 'extension.ts'), `import {definePlugin, defineViewOffer, hostPoints} from '${SDK}';
+    export default definePlugin({id:'${PEER}', offers:{ limits: defineViewOffer(hostPoints.connectionPanel,{label:'Limits',size:'small',when:[{serves:{provider:'${PEER}',type:'widgets:/cogs'}}]}) }});`);
+  await compile(root);
+});
+
+// The check of the extension files is compiled against the plugin's own runtime, which may be older than the packager.
+test('a plugin whose runtime has no PanelProps yet still builds its views', async () => {
+  const types = path.join(modules, '@omniviewdev/runtime/dist/ui-v2/ui/extensions/v2.d.ts');
+  const current = read(types);
+  const older = current.replace(/export type PanelProps[\s\S]*?\n\};\n/, '');
+  assert.notEqual(older, current, 'the installed runtime declares PanelProps');
+  write(types, older);
+  try {
+    await compile(peerProject(base));
+  } finally {
+    write(types, current);
+  }
 });
 
 test('an item that carries a command exports it under its id and the word Command beside its watch, and the packager holds each export to its own type', async () => {
