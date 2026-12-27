@@ -1,5 +1,6 @@
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
-import { MissingValue } from '../MissingValue';
+import { MissingValue, type MissingValueState } from '../MissingValue';
+import { NAMES } from '../MissingValue/MissingValue';
 import { Sparkline, type SparklineScale, type SparklineTone } from '../Sparkline';
 import styles from './Stat.module.css';
 
@@ -23,6 +24,12 @@ export type StatItem = {
   readonly label: string;
   /** The value: a number (grouped by thousands) or its text ("9.2k", "37%"). Absent, null or an empty text: the missing value's dash (`MissingValue`, named "No <label lower case>"), never a zero. */
   readonly value?: string | number | null | undefined;
+  /**
+   * Why there is no value, where the dash ("there is none") would be untrue: nobody knows it (`unknown`), it is not told to this view (`refused`), or the person may not read it (`forbidden`). A quiet glyph in the value's place. Read only where there is no value. A host older than this draws the dash.
+   */
+  readonly state?: Exclude<MissingValueState, 'none'> | undefined;
+  /** Why, in a few words: in the glyph's tip and name. Read with `state`. */
+  readonly reason?: string | undefined;
   /** The unit after the value, muted ("/s", "GiB"). */
   readonly unit?: string | undefined;
   /** One muted line under the value: what it is made of or what it is against ("32 segments · 9 zones", "+18% vs yesterday"). */
@@ -59,7 +66,7 @@ const TREND_WIDTH = 96;
  * @category Charts & metrics
  * @icon target
  */
-export function Stat({ label, value, unit, note, tone, trend, ...rest }: StatProps) {
+export function Stat({ label, value, unit, note, tone, trend, state, reason, ...rest }: StatProps) {
   const missing = value === undefined || value === null || value === '';
   return (
     <div {...dataAttributes(rest)} className={styles.stat} data-ov-part="stat">
@@ -68,7 +75,9 @@ export function Stat({ label, value, unit, note, tone, trend, ...rest }: StatPro
       </span>
       <span className={styles.value} data-ov-part="value" data-ov-tone={missing ? undefined : tone}>
         {missing ? (
-          <MissingValue name={`No ${label.toLowerCase()}`} />
+          state === undefined
+            ? <MissingValue name={`No ${label.toLowerCase()}`} />
+            : <MissingValue state={state} reason={reason} data-ov-tip={reason === undefined || reason === '' ? NAMES[state] : `${NAMES[state]}: ${reason}`} />
         ) : (
           <>
             {typeof value === 'number' ? NUMBER.format(value) : value}
@@ -106,7 +115,7 @@ export function StatStrip({ label, items, columns, ...rest }: StatStripProps) {
     <div {...dataAttributes(rest)} className={styles.strip} role="group" aria-label={label} data-ov-part="stat-strip" data-ov-columns={columns}>
       <div className={styles.grid}>
         {items.map((item, index) => (
-          <Stat key={index} label={item.label} value={item.value} unit={item.unit} note={item.note} tone={item.tone} trend={trends ? item.trend : undefined} />
+          <Stat key={index} label={item.label} value={item.value} unit={item.unit} note={item.note} tone={item.tone} trend={trends ? item.trend : undefined} state={item.state} reason={item.reason} />
         ))}
       </div>
     </div>
