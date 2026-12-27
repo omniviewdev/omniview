@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
-import { CancelledError, useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query';
+import { CancelledError, useQueryClient, type Query, type QueryClient, type QueryKey } from '@tanstack/react-query';
+import { askWait, mayAnswerLater } from '../../viewdata/retry';
 import {
   connectionReadinessStore,
   getConnectionReadinessGeneration,
@@ -17,6 +18,27 @@ function readFailedAgain(client: QueryClient): void {
     const named = JSON.stringify(connectionID);
     void client.invalidateQueries({ predicate: (query) => query.state.status === 'error' && query.queryKey[0] === pluginID && JSON.stringify(query.queryKey).includes(named) });
   });
+}
+
+/** The wait that runs before a query is asked again, and how many came before it. */
+const asked = new WeakMap<Query, { asks: number; timer?: ReturnType<typeof setTimeout> }>();
+
+/**
+ * A read that was refused for a reason that can pass is asked again while somebody reads it, on the waits of a view that was refused: a server that comes back after a blip says nothing of it. Where it does say that it
+ * answers again, the read is made at once (`readFailedAgain`).
+ */
+function readLater(client: QueryClient, queryKey: QueryKey, pluginID: string, connectionID: string, generation: number) {
+  const query = client.getQueryCache().find({ queryKey, exact: true });
+  if (!query) return;
+  const wait = asked.get(query) ?? { asks: 0 };
+  asked.set(query, wait);
+  clearTimeout(wait.timer);
+  wait.timer = setTimeout(() => {
+    if (query.state.status !== 'error' || !query.getObserversCount() || !isConnectionReadinessCurrent(pluginID, connectionID, generation)
+      || connectionReadinessStore(pluginID, connectionID).getSnapshot().silent) return;
+    wait.asks++;
+    void client.invalidateQueries({ queryKey, exact: true });
+  }, askWait(wait.asks));
 }
 
 /** Cancel connection-scoped reads immediately and reject late results after invalidation. */
@@ -58,7 +80,13 @@ export function useConnectionQueryGuard(pluginID: string, connectionID: string) 
       request = operation();
       const result = await request;
       if (signal.aborted || invalidated || !current()) throw new CancelledError({ revert: true });
+      // The next failure waits from the start again.
+      const query = queryClient.getQueryCache().find({ queryKey, exact: true });
+      if (query) asked.delete(query);
       return result;
+    } catch (error) {
+      if (!(error instanceof CancelledError) && current() && mayAnswerLater(error)) readLater(queryClient, queryKey, pluginID, routeConnectionID, generation!);
+      throw error;
     } finally {
       signal.removeEventListener('abort', cancelNative);
       releaseOnce();

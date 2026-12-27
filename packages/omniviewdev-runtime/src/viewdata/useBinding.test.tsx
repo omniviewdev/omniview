@@ -30,6 +30,7 @@ import type { GraphMatches } from '../resource/v2/graph-history';
 import type { GraphFeed, HandleBinding, LentBinding, ObjectBinding, PluginGraphBinding, ResourcesBinding } from './binding';
 import { VIEW_LINGER_MS } from './limits';
 import { registryFor } from './registry';
+import { busyWait } from './retry';
 import type { DataState } from './state';
 import { LiveSignalsScope } from '../signals/live';
 import './lent';
@@ -464,6 +465,8 @@ describe('a collection', () => {
   });
 
   it('waits for a host that is busy, and tells the reader once it has been busy for too long', async () => {
+    // No random part, so that each wait ends when its number says.
+    vi.spyOn(Math, 'random').mockReturnValue(0);
     const busy = { code: 'RESOURCE_LIMIT', class: 'busy', title: 'Limit', message: 'Too many source views are open.' };
     mocks.open.mockRejectedValueOnce(busy);
     const shown = renderHook(() => useBinding(binding), { wrapper });
@@ -1258,6 +1261,63 @@ describe('an open that failed for want of its server', () => {
     expect(mocks.open).toHaveBeenCalledTimes(7);
     await snapshot('two', [row('b')]);
     expect(keys(view.result.current)).toEqual(['b']);
+  });
+
+  it('is asked again when a view of counts that had opened could not be opened again', async () => {
+    renderHook(() => useBinding({ source: 'counts', plugin: 'plugin', connection: 'c', types: ['items'] }), { wrapper });
+    await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(1); });
+    mocks.open.mockReset().mockRejectedValue(unanswered);
+    mocks.sync.mockRejectedValueOnce({ code: 'NOT_FOUND', title: '', message: '' });
+    // An event that is not its answer asks for a synchronization, which finds the view gone.
+    await tell({ viewGeneration: 'one', sequence: '1', kind: 'status', status: following, state: live });
+    await advance(3200);
+    expect(mocks.open).toHaveBeenCalledTimes(6);
+    mocks.open.mockResolvedValue(served);
+
+    await advance(5200);
+    expect(mocks.open).toHaveBeenCalledTimes(7);
+  });
+
+  const resolving = () => renderHook(() => ({ readiness: useConnectionReadiness({ pluginID: 'plugin', connectionID: 'c' }), target: useResolvedResourceTarget({ pluginID: 'plugin', route, type: 'items' }) }), { wrapper });
+
+  it('asks a read of React Query again with no word of a return, and waits longer each time it fails', async () => {
+    const resolved = await mocks.resolveTarget();
+    mocks.resolveTarget.mockReset().mockRejectedValue(unanswered);
+    const view = resolving();
+    await waitFor(() => { expect(view.result.current.target.isError).toBe(true); });
+    await advance(5100);
+    expect(mocks.resolveTarget).toHaveBeenCalledTimes(2);
+    await advance(9800);
+    expect(mocks.resolveTarget).toHaveBeenCalledTimes(2);
+    mocks.resolveTarget.mockResolvedValue(resolved);
+    await advance(400);
+    expect(mocks.resolveTarget).toHaveBeenCalledTimes(3);
+    await waitFor(() => { expect(view.result.current.target.data?.targetId).toBe('target'); });
+  });
+
+  it('never asks a read of React Query again that the person may not make, or that nothing reads any more', async () => {
+    mocks.resolveTarget.mockReset().mockRejectedValue({ type: 'resource', title: 'Refused', status: 403, detail: 'Refused.', code: 'FORBIDDEN' });
+    const refused = resolving();
+    await waitFor(() => { expect(refused.result.current.target.isError).toBe(true); });
+    await advance(120_000);
+    expect(mocks.resolveTarget).toHaveBeenCalledTimes(1);
+    refused.unmount();
+    client.clear();
+
+    mocks.resolveTarget.mockReset().mockRejectedValue(unanswered);
+    const left = resolving();
+    await waitFor(() => { expect(left.result.current.target.isError).toBe(true); });
+    left.unmount();
+    await advance(120_000);
+    expect(mocks.resolveTarget).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits a random part less before a busy host is asked again', () => {
+    const waits = [0, 0.5, 0.999].map((random) => { vi.mocked(Math.random).mockReturnValue(random); return busyWait(6)!; });
+    expect(waits[0]).toBe(5000);
+    expect(waits[1]).toBe(4375);
+    expect(waits[2]).toBeGreaterThanOrEqual(3750);
+    expect(busyWait(8)).toBeUndefined();
   });
 
   it('leaves a source that failed to the host, which opens it again by itself', async () => {
