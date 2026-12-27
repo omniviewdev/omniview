@@ -204,8 +204,8 @@ describe('the table of forwards', () => {
     act(() => {
       fake.emit(UNLOADED_EVENT, { pluginID: 'acme', cause: 'crashed' });
     });
-    expect(cells('a')).toEqual(['res-aIts plugin stopped.', 'port 8081 → :8080/TCP', '—', 'Ended']);
-    expect(rowOf('a').querySelector('[data-ports-part="reason"]')?.textContent).toBe('Its plugin stopped.');
+    expect(cells('a')).toEqual(['res-aThe plugin stopped.', 'port 8081 → :8080/TCP', '—', 'Ended']);
+    expect(rowOf('a').querySelector('[data-ports-part="reason"]')?.textContent).toBe('The plugin stopped.');
     expect(rowOf('a').dataset.portsState).toBe('stopped');
   });
 
@@ -383,13 +383,13 @@ describe('the actions of a row', () => {
     expect(live().textContent).toBe('Stopped port 8081 → :8080/TCP');
   });
 
-  it('cannot remove a forward whose plugin stopped, and says it as the description', async () => {
+  it('can remove a forward whose plugin stopped, and says why it cannot be started again', async () => {
     const { fake } = await mount([session('a')]);
     act(() => {
       fake.emit(UNLOADED_EVENT, { pluginID: 'acme', cause: 'crashed' });
     });
-    expect(buttonOf('a', 'Remove')).toHaveAttribute('aria-disabled', 'true');
-    expect(buttonOf('a', 'Remove')).toHaveAccessibleDescription('Its plugin stopped.');
+    expect(buttonOf('a', 'Remove')).not.toHaveAttribute('aria-disabled', 'true');
+    expect(buttonOf('a', 'Start again')).toHaveAccessibleDescription('The plugin stopped.');
   });
 
   it('Open in browser opens the address in the system\'s browser, for a forward whose producer states where it listens', async () => {

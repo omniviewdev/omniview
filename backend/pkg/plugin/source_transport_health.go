@@ -56,6 +56,7 @@ func (pm *pluginManager) retireFailedBackend(id string) {
 	pm.retireActivities(id)
 	pm.retireHostGraph(id)
 	pm.retireSignalsProvider(id)
+	pm.retirePortForwards(id)
 	pm.retireCredential(id)
 }
 

@@ -45,6 +45,15 @@ describe('ended', () => {
     expect(heard).toEqual(['stopped']);
   });
 
+  it('says that the plugin stopped where the host tells of the end first', async () => {
+    const world = setup();
+    const heard = hear(await world.forward());
+    world.ended('forward-1', 'FAILED', 'PLUGIN_STOPPED');
+    world.stopped('acme');
+    await flush();
+    expect(heard).toEqual(['plugin']);
+  });
+
   it('says it of a stop of its own', async () => {
     const world = setup();
     const session = await world.forward();

@@ -436,7 +436,7 @@ describe('the examples of the graph canvas', () => {
       expect(named(/order-queue.*Reconciling/).getAttribute('aria-label')).not.toContain('Reconciling (');
       expect(camera.querySelector('[data-ov-docked][data-ov-id="flags"] [data-ov-part="status"][data-ov-role="info"]')).not.toBeNull();
       expect(camera.querySelector('[data-ov-docked][data-ov-id="token"] [data-ov-part="status"]')).toBeNull();
-      expect(camera.querySelector('[data-ov-form="stack"] [data-ov-part="status-rollup"]')).not.toBeNull();
+      expect(camera.querySelector('[data-ov-form="stack"] [data-ov-part="status-word"]')?.textContent).toMatch(/^In progress, \d+ of \d+$/);
       expect(camera.querySelector('[data-ov-form="summary"] [data-ov-part="status-rollup"]')).toBeNull();
       expect(roster().getByText('Healthy 12')).toBeDefined();
       expect(roster().getByText('Information 1')).toBeDefined();
