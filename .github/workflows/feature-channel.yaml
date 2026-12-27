@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       build_overrides:
-        description: 'One build only: JSON mapping ui and/or sdk to {branch, sha} feature heads'
+        description: 'One build only: JSON mapping sdk to a {branch, sha} feature head'
         required: false
         type: string
         default: ''
@@ -29,7 +29,6 @@ jobs:
       enabled: ${{ steps.channel.outputs.enabled }}
       channel: ${{ steps.channel.outputs.channel }}
       version: ${{ steps.channel.outputs.version }}
-      ui_sha: ${{ steps.sources.outputs.ui }}
       sdk_sha: ${{ steps.sources.outputs.sdk }}
     steps:
       - uses: actions/checkout@v4
@@ -43,7 +42,6 @@ jobs:
           kind: host
           channels-url: https://updates.omniview.dev/channels/index.json
 
-      # Run the selected UI's build only on this read-only runner, never on a signing runner.
       - uses: actions/setup-node@v4
         if: inputs.build_overrides != ''
         with:
@@ -55,56 +53,6 @@ jobs:
           BUILD_OVERRIDES: ${{ inputs.build_overrides }}
           CHANNEL: ${{ steps.channel.outputs.channel }}
         run: node build/desktop-inputs.mjs resolve
-      - name: Checkout pinned UI
-        if: steps.sources.outputs.ui != ''
-        uses: actions/checkout@v4
-        with:
-          repository: omniviewdev/ui
-          ref: ${{ steps.sources.outputs.ui }}
-          path: build-inputs/ui
-          persist-credentials: false
-      - uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
-        if: steps.sources.outputs.ui != ''
-        with:
-          version: 12.14.0
-          node-version-file: "false"
-          install: false
-      # Resolve the host graph once. Freeze it before running any code from the UI checkout.
-      - name: Prepare the shared desktop workspace lock
-        if: steps.sources.outputs.ui != ''
-        env:
-          UI_SHA: ${{ steps.sources.outputs.ui }}
-        run: |
-          test "$(git -C build-inputs/ui rev-parse HEAD)" = "$UI_SHA"
-          node build/desktop-inputs.mjs stage-ui
-          pnpm install --lockfile-only --ignore-scripts --strict-peer-dependencies --no-frozen-lockfile
-          pnpm -r peers check --json --lockfile-only
-      - uses: actions/upload-artifact@v4
-        if: steps.sources.outputs.ui != ''
-        with:
-          name: feature-base-ui-graph-${{ steps.sources.outputs.ui }}
-          path: |
-            package.json
-            pnpm-lock.yaml
-            packages/base-ui/package.json
-            packages/omniviewdev-runtime/package.json
-          if-no-files-found: error
-          retention-days: 1
-      - name: Build pinned base-ui
-        if: steps.sources.outputs.ui != ''
-        working-directory: build-inputs/ui
-        env:
-          NODE_OPTIONS: "--max-old-space-size=4096"
-        run: |
-          pnpm install --frozen-lockfile --ignore-scripts
-          pnpm --filter @omniviewdev/base-ui --fail-if-no-match run build
-      - uses: actions/upload-artifact@v4
-        if: steps.sources.outputs.ui != ''
-        with:
-          name: feature-base-ui-${{ steps.sources.outputs.ui }}
-          path: build-inputs/ui/packages/base-ui/dist
-          if-no-files-found: error
-          retention-days: 1
 
   build:
     needs: resolve
@@ -118,8 +66,6 @@ jobs:
     with:
       version: ${{ needs.resolve.outputs.version }}
       channel: ${{ needs.resolve.outputs.channel }}
-      ui: ${{ needs.resolve.outputs.ui_sha != '' && needs.resolve.outputs.channel != 'feature-ui-next' && 'current' || 'next' }}
-      ui_sha: ${{ needs.resolve.outputs.ui_sha }}
       sdk_sha: ${{ needs.resolve.outputs.sdk_sha }}
       development: ${{ 'true' }}
       inject-registry-key: true
@@ -203,7 +149,7 @@ jobs:
 
   publish-npm:
     needs: resolve
-    if: needs.resolve.outputs.enabled == 'true' && needs.resolve.outputs.ui_sha == '' && needs.resolve.outputs.sdk_sha == ''
+    if: needs.resolve.outputs.enabled == 'true' && needs.resolve.outputs.sdk_sha == ''
     permissions:
       contents: read
       id-token: write

@@ -2,7 +2,7 @@
 // (the reference of the frame is measured there; the tab strip's own probe, strip-probe.mjs, runs at 1440 x 900 and 1280 x 800).
 // The shell is plugin-agnostic and so is its probe: the mock's reference screen is named once, in packages/kit/probes/mock-screen.mjs.
 //
-//   node ui-next/shell/probes/shell-probe.mjs           builds the fixture (OMNIVIEW_UI=next) into a temp dir, serves it, probes it
+//   node ui-next/shell/probes/shell-probe.mjs           builds the fixture into a temp dir, serves it, probes it
 //
 //   FIXTURE_DIST=<dir>         probe an existing fixture build instead of building       FONT_DELAY_MS=40   hold every font file back, as a runner does (packages/kit/probes/serve.mjs)
 //   ENGINES=webkit,chromium   VIEWPORTS=1440x900,1030x720   (defaults: both of each)

@@ -58,7 +58,6 @@ const scratch = await mkdtemp(path.join(tmpdir(), 'omniview-archive-smoke-'));
 let server;
 let browser;
 try {
-  process.env.OMNIVIEW_UI = ui;
   process.env.OV_K8S_PLUGIN_DIST = assets;
   process.env.OV_K8S_PLUGIN_METADATA = path.join(directory, 'plugin.yaml');
   const configFile = path.join(import.meta.dirname, 'vite.config.ts');

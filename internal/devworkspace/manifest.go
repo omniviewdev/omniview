@@ -89,8 +89,6 @@ type CreateOptions struct {
 }
 
 type EditOptions struct {
-	// UI freezes dependency selection across a reconfigure and its refresh.
-	UI                 string
 	DisplayName        *string
 	AddRepositories    []string
 	RemoveRepositories []string

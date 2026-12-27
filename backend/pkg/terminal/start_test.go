@@ -62,12 +62,12 @@ func TestTheHostsOwnVariablesAndTheLaunchingTerminalsAreStrippedFromTheShell(t *
 	m.base = recordedEnvironment(func() []string {
 		return []string{
 			"HOME=" + home, "PATH=/usr/bin:/bin",
-			"OMNIVIEW_UI=next", "GOWORK=off", "PLUGIN_ID=x",
+			"OMNIVIEW_CHANNEL=next", "GOWORK=off", "PLUGIN_ID=x",
 			"TMUX=/tmp/tmux-1/default,1,0", "STY=1.x", "VTE_VERSION=1", "TERM_SESSION_ID=abc",
 			"KEEP_ME=yes",
 		}
 	})
-	script := "echo omniview=${OMNIVIEW_UI-unset}; echo gowork=${GOWORK-unset}; echo plugin=${PLUGIN_ID-unset}; " +
+	script := "echo omniview=${OMNIVIEW_CHANNEL-unset}; echo gowork=${GOWORK-unset}; echo plugin=${PLUGIN_ID-unset}; " +
 		"echo tmux=${TMUX-unset}; echo sty=${STY-unset}; echo vte=${VTE_VERSION-unset}; echo session=${TERM_SESSION_ID-unset}; echo keep=${KEEP_ME-unset}"
 	info, err := m.Start(Options{Command: []string{shell, "-c", script}}, nil)
 	require.NoError(t, err)

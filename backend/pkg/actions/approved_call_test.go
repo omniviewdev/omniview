@@ -202,7 +202,6 @@ func TestAnApprovedSaveThatIsNeverAnsweredEndsUnknown(t *testing.T) {
 		hub := New(diagnosticHost{boundary: invocation.NewBoundary(nil)}, nil)
 		t.Cleanup(hub.Runs().StopAll)
 		activities := usePipelineGuardRecorder(t, hub)
-		hub.SetChangeListConsent(true)
 		hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) { return true, nil })))
 		release := make(chan struct{})
 		controller := &wailsLaneController{Hub: hub, apply: func(ctx context.Context, plugin string, input ApplyRequest) (sdkactivity.Record, error) {

@@ -32,45 +32,6 @@ const jobOf = (file, id) => workflow[file].jobs[id];
 const stepsOf = (file, id) => jobOf(file, id).steps ?? [];
 const needsOf = (job) => (Array.isArray(job.needs) ? job.needs : job.needs === undefined ? [] : [job.needs]);
 
-// The frontend a release or a channel build ships comes from the `ui` input of desktop-build.yml, and the host's Go tags follow it.
-test('the desktop build ships the new UI with its Go tag unless a caller asks for the old one', () => {
-  const read = (file) => parse(readFileSync(path.join(repo, '.github/workflows', file), 'utf8'));
-  const desktop = read('desktop-build.yml');
-  const shippedBy = (ui) => {
-    // GitHub's `==`, `&&`, `||` and single-quoted strings read the same in JavaScript.
-    const expression = desktop.env.HOST_BUILD_TAGS.match(/^\$\{\{(.+)\}\}$/)[1];
-    return new Function('inputs', `return ${expression}`)({ ui });
-  };
-  const fallback = desktop.on.workflow_call.inputs.ui.default;
-  assert.equal(fallback, 'next');
-  assert.equal(shippedBy(fallback), 'production,ui_next');
-  assert.equal(shippedBy('current'), 'production');
-  assert.equal(read('release.yaml').jobs.build.with.ui ?? fallback, 'next', 'the release build');
-  assert.equal(read('nightly.yaml').jobs.build.with.ui ?? fallback, 'next', 'the nightly build');
-
-  const channel = read('feature-channel.yaml').jobs.build.with.ui;
-  const of = (name, uiSha) => new Function('needs', `return ${channel.match(/^\$\{\{(.+)\}\}$/)[1]}`)({ resolve: { outputs: { channel: name, ui_sha: uiSha } } });
-  assert.equal(of('feature-ui-next', ''), 'next');
-  assert.equal(of('feature-other', ''), 'next');
-  assert.equal(of('feature-other', 'a'.repeat(40)), 'current', 'a pinned Base UI is a library of the old UI');
-  assert.equal(of('feature-ui-next', 'a'.repeat(40)), 'next', 'never the old UI on the new UI\'s channel: the install step refuses the pair');
-
-  for (const file of ['main-windows.yml', 'pr.yml']) {
-    const hostBuilds = readFileSync(path.join(repo, '.github/workflows', file), 'utf8').split('\n').filter((line) => /-o bin\/Omniview |build-universal\.sh bin\/Omniview /.test(line));
-    assert.ok(hostBuilds.length > 0, file);
-    for (const line of hostBuilds) assert.match(line, /-tags "?production,ui_next"? /, `${file} builds the new frontend, so its host needs ui_next`);
-  }
-});
-
-// The Go a build ships carries ui_next, so vet and lint read those files. The build stays untagged: it is what still compiles the old UI's files.
-test('vet and lint read the shipping Go code, and the build still compiles the old UI\'s', () => {
-  assert.deepEqual(parse(readFileSync(path.join(repo, '.golangci.yml'), 'utf8')).run?.['build-tags'], ['ui_next']);
-  const { tasks } = parse(readFileSync(path.join(repo, 'Taskfile.yml'), 'utf8'));
-  const command = (name, verb) => tasks[name].cmds.join('\n').split('\n').find((line) => line.includes(`go ${verb} `));
-  assert.match(command('check:go-vet', 'vet'), / -tags ui_next /);
-  assert.doesNotMatch(command('check:go-build', 'build'), /-tags/);
-});
-
 test('PR host checks can restore but not replace the default branch native snapshot', () => {
   const action = './.github/actions/host-go';
   const setup = parse(readFileSync(path.join(repo, action, 'action.yml'), 'utf8')).runs.steps;

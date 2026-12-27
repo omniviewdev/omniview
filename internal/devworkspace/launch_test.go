@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsession"
 )
@@ -27,30 +29,6 @@ func TestLaunchOptionsRejectInvalidModes(t *testing.T) {
 		if err := o.validate(); err != nil {
 			t.Fatal(err)
 		}
-	}
-}
-
-func TestHostUITagsFollowBuiltFrontend(t *testing.T) {
-	for _, tc := range []struct{ flavor, tags string }{
-		{"", "server,devcontrol,ui_next"},
-		{"current", "server,devcontrol"},
-		{"next", "server,devcontrol,ui_next"},
-	} {
-		t.Setenv("OMNIVIEW_UI", tc.flavor)
-		if got := hostUITags("server,devcontrol"); got != tc.tags {
-			t.Fatalf("UI %q: got %q, want %q", tc.flavor, got, tc.tags)
-		}
-	}
-}
-
-func TestLaunchUIWithNoChoiceIsTheNewUI(t *testing.T) {
-	t.Setenv("OMNIVIEW_UI", "")
-	var o LaunchOptions
-	if err := ResolveLaunchUI(&o, false); err != nil {
-		t.Fatal(err)
-	}
-	if o.UI != "next" {
-		t.Fatalf("got %q, want next", o.UI)
 	}
 }
 
@@ -197,4 +175,20 @@ func TestFailedBindDetectionRequiresExactPortOnFailureLine(t *testing.T) {
 	if output.failedBind(123) {
 		t.Fatal("partial decimal port substring was adopted")
 	}
+}
+
+// A launch record of an older controller names a window. It stays readable, and
+// what is written back holds no name.
+func TestLaunchRecordWithARemovedMemberStaysReadable(t *testing.T) {
+	t.Parallel()
+	directory, err := devsession.EnsurePrivateDirectory(filepath.Join(t.TempDir(), "records"))
+	require.NoError(t, err)
+	path := filepath.Join(directory, "launch.json")
+	require.NoError(t, devsession.WritePrivateFile(path, []byte(`{"mode":"browser","ui":"current","mcp":false,"watch":true,"liveFrontend":false,"linkEvidence":{},"timeout":0}`)))
+	var o LaunchOptions
+	require.NoError(t, readLaunchJSON(path, &o))
+	require.Equal(t, LaunchOptions{Mode: "browser", Watch: true}, o)
+	written, err := json.Marshal(o)
+	require.NoError(t, err)
+	require.NotContains(t, string(written), `"ui"`)
 }

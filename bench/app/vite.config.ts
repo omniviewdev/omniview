@@ -16,7 +16,7 @@ const root = path.resolve(here, '../..');
 const bindingsRoot = path.join(root, 'packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview');
 
 export default defineConfig(async () => {
-  // Imported here: evaluating the app's config reads OMNIVIEW_UI, which the smoke sets first.
+  // Imported here: evaluating the app's config reads the environment of the run.
   const app = (await import('../../vite.config')).default as UserConfig;
   const pluginMetadata = pluginMetadataFile(root);
   return {

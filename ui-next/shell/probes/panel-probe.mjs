@@ -3,7 +3,7 @@
 // a plugin registers after the window is up, on the host fixture (host-fixture.tsx `?panel=1`: the product's own `PluginHost`). The mock's reference is mock-panel.json, made by
 // mock-panel-measure.mjs from the mock's own panel (the host's five tools, no plugin screen open).
 //
-//   node ui-next/shell/probes/panel-probe.mjs        builds the fixtures (OMNIVIEW_UI=next) into temp dirs, serves them, probes them
+//   node ui-next/shell/probes/panel-probe.mjs        builds the fixtures into temp dirs, serves them, probes them
 //
 //   FIXTURE_DIST=<dir> FIXTURE_DIST_DEV=<dir>   probe existing builds (production, and development for the commit counts)     FONT_DELAY_MS=40   as a runner serves fonts
 //   ENGINES=webkit,chromium   VIEWPORTS=1440x900,1280x800   (defaults: both of each)      AXE=<axe.min.js>      REPORT=<file>   the full report as JSON      SHOTS=<dir>   a few screenshots

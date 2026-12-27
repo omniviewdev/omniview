@@ -1,5 +1,3 @@
-//go:build ui_next
-
 package categories
 
 import "github.com/omniviewdev/plugin-sdk/settings"
@@ -15,10 +13,9 @@ const (
 	fullOpacity        = 100
 )
 
-// The current shell enumerates every setting the host supplies. Only the next
-// shell supports system theme slots, window materials, and the tab label format.
-func withNextAppearance(fields map[string]settings.Setting) map[string]settings.Setting {
-	// The next shell's terminals and code editors take the text size too.
+// withWindowAppearance adds the system theme slots, the window materials and the tab label format.
+func withWindowAppearance(fields map[string]settings.Setting) map[string]settings.Setting {
+	// The terminals and code editors take the text size too.
 	textSize := fields["textSize"]
 	textSize.Description = "Scale interface, terminal and code editor text independently of density."
 	fields["textSize"] = textSize

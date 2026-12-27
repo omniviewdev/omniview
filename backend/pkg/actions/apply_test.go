@@ -573,7 +573,6 @@ func TestOnlyAWindowMayApply(t *testing.T) {
 	hub := New(diagnosticHost{boundary: allow, source: Source{}}, nil)
 	t.Cleanup(func() { stopBulkTestHub(hub) })
 	hub.SetRecorder(NewRecorder(nil, nil, nil))
-	hub.SetChangeListConsent(true)
 	window := invocation.ForWindow(func(string) application.Window { return nil }, "", nil)
 	object := applyTestMap(map[string]resourcev2.Value{"name": applyTestString("widget-1")})
 	input := applyTestRequest(applyTestInput(object, "r1"))

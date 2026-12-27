@@ -3,7 +3,7 @@
 // The real components run: the product's control, lazy chunk, session, form model and kit parts over the host's six categories and, in the inventory scenarios, an installed plugin with a scoped setting
 // (settings-fixture.tsx), in a production build of the repository's own Vite configuration.
 //
-//   node ui-next/shell/probes/settings-probe.mjs        builds the fixture (OMNIVIEW_UI=next) into a temp dir, serves it, probes it
+//   node ui-next/shell/probes/settings-probe.mjs        builds the fixture into a temp dir, serves it, probes it
 //
 //   FIXTURE_DIST=<dir>   probe an existing build   BUILD_CACHE=<dir>   build once into <dir> and let the next run read it (the shard table's controls do)   FONT_DELAY_MS=40   as a runner serves fonts
 //   ENGINES=webkit,chromium   VIEWPORTS=1440x900,1280x800   (defaults: both of each; the native window uses its preferred and minimum sizes)      AXE=<axe.min.js>

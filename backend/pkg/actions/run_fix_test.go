@@ -36,7 +36,6 @@ func newRunFixRig(t *testing.T, declare ...func(*fixRig)) *runFixRig {
 		r.asked = append(r.asked, question)
 		return true, nil
 	})))
-	r.hub.SetChangeListConsent(true)
 	r.discover(r.window, t)
 	return r
 }
@@ -161,8 +160,7 @@ func TestRunFixAsksWithItsNotesAndTellsTheObserverHowItEnded(t *testing.T) {
 // What the hub cannot show or could not hold to is refused before the plugin is looked up.
 func TestRunFixRefusesWhatItCannotHoldToBeforeAnyPluginCall(t *testing.T) {
 	for name, change := range map[string]func(*runFixRig, *resourcev2.ActionRequest, *FixRun){
-		"a window that draws no changes": func(r *runFixRig, _ *resourcev2.ActionRequest, _ *FixRun) { r.hub.SetChangeListConsent(false) },
-		"no fence":                       func(_ *runFixRig, _ *resourcev2.ActionRequest, run *FixRun) { run.Fence = nil },
+		"no fence": func(_ *runFixRig, _ *resourcev2.ActionRequest, run *FixRun) { run.Fence = nil },
 		"no dry run": func(_ *runFixRig, request *resourcev2.ActionRequest, _ *FixRun) {
 			request.ExpectedDescriptor.Preview = ""
 		},

@@ -1,7 +1,7 @@
 // Probes the Terminal tool in WebKit and Chromium (docs/ui-next/status/T1.md, and T2a for what the host's own shell states): the real host's window with NO plugin and a SYNTHETIC shell behind the real exec feed (terminal-fixture.tsx, which
 // invents only the far end: the host's exec bindings, with its credit flow control, its typed end, its busy fact and its typed refusals), in a production build of the fixture (the measurements) and a development build (React's Profiler counts commits there). The emulator is the product's own, in its lazy chunk.
 //
-//   node ui-next/shell/probes/terminal-probe.mjs      builds the fixture twice (OMNIVIEW_UI=next, once for the processes of a shard that share BUILD_CACHE), serves it, probes it in WebKit and Chromium at 1440 x 900 and 1280 x 800
+//   node ui-next/shell/probes/terminal-probe.mjs      builds the fixture twice, once for the processes of a shard that share BUILD_CACHE, serves it, probes it in WebKit and Chromium at 1440 x 900 and 1280 x 800
 //
 //   FIXTURE_DIST=<dir> FIXTURE_DIST_DEV=<dir>   probe existing builds      ENGINES=webkit,chromium      VIEWPORTS=1440x900,1280x800      SECTIONS=geometry,keys      REPORT=<file>   the report as JSON
 //   PART=view|data|reattach-a|reattach-b|reattach-c|reattach-d|reattach-e|reattach-f|reattach-g   run the sections of one part (the unit of CI that runs this script is PART=view, and terminal-data-probe.mjs and the six terminal-reattach*-probe.mjs, the others, are PART=data and the six of the reattach sections): every section is in one part and only one, and the probe refuses to start when it is not
@@ -402,7 +402,7 @@ function build(mode) {
   if (existing !== undefined && existing !== '') return existing;
   // React's development build is chosen by NODE_ENV, which `vite build` sets to production unless it is set. BUILD_CACHE (the shard runner sets it) shares the build with every process of a shard, the controls' included: the build is
   // given an environment without the control the process runs, so that no control can reach it, and every control plants its fault in the loaded page or in what the fixture reads of its address.
-  return sharedBuild({ kind: 'terminal-fixture', mode, build: (out, env) => execFileSync('node', [path.join(here, 'terminal-build.mjs'), out, mode], { cwd: repo, env: { ...env, OMNIVIEW_UI: 'next', NODE_ENV: mode }, stdio: 'pipe' }) });
+  return sharedBuild({ kind: 'terminal-fixture', mode, build: (out, env) => execFileSync('node', [path.join(here, 'terminal-build.mjs'), out, mode], { cwd: repo, env: { ...env, NODE_ENV: mode }, stdio: 'pipe' }) });
 }
 
 async function open(browser, origin, viewport, { query = '', control } = {}) {

@@ -1,6 +1,6 @@
 name: UI next seam check
 
-# The seam check (ui-next/plugins/e2e/seam.check.mjs, docs/ui-next/slices/n19-plugin-seam.md): the REAL Go host in server mode, built from `OMNIVIEW_UI=next`, loading the fixture plugins that
+# The seam check (ui-next/plugins/e2e/seam.check.mjs, docs/ui-next/slices/n19-plugin-seam.md): the REAL Go host in server mode, loading the fixture plugins that
 # ui-next/plugins/fixture/build.mjs builds, driven by a browser, in WebKit and Chromium. It is the only check that drives the real host with a browser.
 #
 # THE PLAN (`Seam plan`) checks the units of scripts/ci/seam-units.mjs against the check (every phase and every negative control in exactly one unit) and packs them into shards of at most 420 s of work
@@ -111,10 +111,9 @@ jobs:
           node scripts/ci/seam-shards.mjs check
           node --test scripts/ci/seam-*.test.mjs scripts/ci/main-red.test.mjs
 
-      # The host as agents build it for the seam: the frontend (`vite build` with OMNIVIEW_UI=next into dist/, embedded), the Wails bindings, then bin/Omniview-server.
-      - name: Build the host (OMNIVIEW_UI=next task build:server)
+      # The host as agents build it for the seam: the frontend (`vite build` into dist/, embedded), the Wails bindings, then bin/Omniview-server.
+      - name: Build the host (task build:server)
         env:
-          OMNIVIEW_UI: next
           GOWORK: "off"
           GOFLAGS: ""
           GOTOOLCHAIN: local

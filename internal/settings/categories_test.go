@@ -1,5 +1,3 @@
-//go:build ui_next
-
 package categories
 
 import (
@@ -10,7 +8,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/settings"
 )
 
-func TestNextFlavourDeclaresTheExtensionsCategory(t *testing.T) {
+func TestDefinitionsDeclareTheWindowsCategories(t *testing.T) {
 	for _, isDev := range []bool{false, true} {
 		var ids []string
 		for _, category := range Definitions(isDev) {

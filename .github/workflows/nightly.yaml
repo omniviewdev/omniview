@@ -278,7 +278,7 @@ jobs:
       - name: Test with the race detector
         run: |
           modfile="$(task --silent host:prepare)"
-          go test -tags ui_next -race -count=1 -timeout 30m -modfile="$modfile" ./backend/pkg/plugin/... ./internal/mcprelay ./internal/consent ./backend/pkg/actions
+          go test -race -count=1 -timeout 30m -modfile="$modfile" ./backend/pkg/plugin/... ./internal/mcprelay ./internal/consent ./backend/pkg/actions
 
       # The estate captures hold what the Kubernetes plugin declares. They are compared with the head of its branch: no commit of it is pinned.
       # The AWS plugin's repository is private, so its half is checked from there.

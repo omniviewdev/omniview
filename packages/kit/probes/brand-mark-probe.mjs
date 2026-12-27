@@ -1,6 +1,6 @@
 // The kit's BrandMark part on the REAL ui-next parts page, in WebKit and Chromium at 1440 x 900 and 1280 x 800, in every theme the frame's own "Next theme" button flips through.
 //
-//   node packages/kit/probes/brand-mark-probe.mjs      builds ui-next (OMNIVIEW_UI=next) into a temp dir, serves it, runs every step
+//   node packages/kit/probes/brand-mark-probe.mjs      builds ui-next into a temp dir, serves it, runs every step
 //
 // Environment: DIST=<dir> reuses a build of ui-next; ENGINES=webkit,chromium; VIEWPORTS=1440x900,1280x800; SHOTS=<dir> writes a screenshot of the BrandMark examples in every theme in WebKit
 // (brand-mark-<theme>-<viewport>.png, device pixel ratio 2; the part alone: brand-mark-<theme>-closeup.png); REPORT=<file> writes the JSON; NEGATIVE_CONTROL=<name> runs the probe twice per engine at 1440 x 900,

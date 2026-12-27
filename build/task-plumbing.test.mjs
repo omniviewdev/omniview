@@ -11,7 +11,7 @@ function dryRun(environment, ...args) {
     encoding: 'utf8',
     env: {
       ...process.env, GOWORK: 'off', GOFLAGS: '', GO_MODFILE: '', SDK_SOURCE: '',
-      DEV: '', SERVER: '', RELEASE: '', WAILS_MCP: '', EXTRA_TAGS: '', BUILD_FLAGS: '', OMNIVIEW_UI: '',
+      DEV: '', SERVER: '', RELEASE: '', WAILS_MCP: '', EXTRA_TAGS: '', BUILD_FLAGS: '',
       ...environment,
     },
   });
@@ -40,46 +40,46 @@ test('release package excludes ambient and caller-supplied control/MCP build tag
   const output = dryRun({
     DEV: 'true', WAILS_MCP: '1', EXTRA_TAGS: 'mcp,devcontrol', BUILD_FLAGS: '-tags mcp,devcontrol',
   }, 'package', 'BUILD_FLAGS=-tags mcp,devcontrol');
-  assert.deepEqual(tags(backendCommand(output)), ['production', 'ui_next']);
-  assert.deepEqual(tags(bindingFlags(output)), ['production', 'ui_next']);
+  assert.deepEqual(tags(backendCommand(output)), ['production']);
+  assert.deepEqual(tags(bindingFlags(output)), ['production']);
 });
 
 test('explicit release bindings exclude ambient and caller-supplied control/MCP build tags', () => {
   const output = dryRun({
     WAILS_MCP: '1', EXTRA_TAGS: 'mcp,devcontrol', BUILD_FLAGS: '-tags mcp,devcontrol',
   }, 'bindings', 'RELEASE=true', 'DEV=true', 'BUILD_FLAGS=-tags mcp,devcontrol');
-  assert.deepEqual(tags(bindingFlags(output)), ['production', 'ui_next']);
+  assert.deepEqual(tags(bindingFlags(output)), ['production']);
 });
 
 for (const [task, dev, extra, expected] of [
-  ['build', 'true', [], ['ui_next']],
-  ['build', 'false', ['BUILD_FLAGS=-tags production -trimpath'], ['production', 'ui_next']],
-  ['build', 'false', ['BUILD_FLAGS=-tags="devcontrol production" -trimpath'], ['devcontrol', 'production', 'ui_next']],
-  ['build:server', 'false', [], ['production', 'server', 'ui_next']],
-  ['package', 'false', ['BUILD_FLAGS=-tags devcontrol,mcp'], ['production', 'ui_next']],
+  ['build', 'true', [], []],
+  ['build', 'false', ['BUILD_FLAGS=-tags production -trimpath'], ['production']],
+  ['build', 'false', ['BUILD_FLAGS=-tags="devcontrol production" -trimpath'], ['devcontrol', 'production']],
+  ['build:server', 'false', [], ['production', 'server']],
+  ['package', 'false', ['BUILD_FLAGS=-tags devcontrol,mcp'], ['production']],
 ]) {
-  test(`default ${task} builds the new UI's host: its selected tags and ui_next (${dev}, ${extra})`, () => {
+  test(`${task} builds the host with its selected tags (${dev}, ${extra})`, () => {
     const output = dryRun({ DEV: dev }, task, ...extra);
     assert.deepEqual(tags(backendCommand(output)), expected);
     assert.deepEqual(tags(bindingFlags(output)), expected);
   });
-  test(`OMNIVIEW_UI=current ${task} builds the old UI's host: no ui_next (${dev}, ${extra})`, () => {
-    const output = dryRun({ OMNIVIEW_UI: 'current', DEV: dev }, task, ...extra);
-    const old = expected.filter((tag) => tag !== 'ui_next');
-    assert.deepEqual(tags(backendCommand(output)), old);
-    assert.deepEqual(tags(bindingFlags(output)), old);
-  });
 }
 
 // The profiling build is a task of macOS (`platforms: [darwin]`: elsewhere Task skips it and prints nothing). It starts a task process of its own, so the host's tags are composed from what that process starts with.
-test('build:wkperf builds the new UI and the host with the wkperf tag, as a development build', { skip: process.platform !== 'darwin' && 'a macOS task' }, () => {
+test('build:wkperf builds the window and the host with the wkperf tag, as a development build', { skip: process.platform !== 'darwin' && 'a macOS task' }, () => {
   const outer = dryRun({}, 'build:wkperf');
-  const started = outer.match(/\] OMNIVIEW_WKPERF=1 OMNIVIEW_UI=(\S+) task (darwin:build( \S+)+)$/m);
+  const started = outer.match(/\] OMNIVIEW_WKPERF=1 task (darwin:build( \S+)+)$/m);
   assert.ok(started, outer);
-  assert.equal(started[1], 'next');
 
-  const output = dryRun({ OMNIVIEW_WKPERF: '1', OMNIVIEW_UI: started[1] }, ...started[2].split(' '));
-  assert.deepEqual(tags(backendCommand(output)), ['ui_next', 'wkperf']);
-  assert.deepEqual(tags(bindingFlags(output)), ['ui_next', 'wkperf']);
+  const output = dryRun({ OMNIVIEW_WKPERF: '1' }, ...started[1].split(' '));
+  assert.deepEqual(tags(backendCommand(output)), ['wkperf']);
+  assert.deepEqual(tags(bindingFlags(output)), ['wkperf']);
   assert.match(output, /pnpm run build:dev/);
+});
+
+test('a task that is asked for the removed window says so', { skip: process.platform !== 'darwin' && 'macOS tasks' }, () => {
+  for (const task of ['build:wkperf', 'dev:native-next']) {
+    assert.match(dryRun({}, task, 'UI=current'), /UI=current: the old window is removed/);
+    assert.doesNotMatch(dryRun({}, task, 'UI=next'), /removed/);
+  }
 });

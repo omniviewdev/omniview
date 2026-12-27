@@ -17,44 +17,33 @@ import (
 )
 
 func TestCreatePreferencesSurviveWithoutAuthorizingLaunch(t *testing.T) {
-	t.Setenv("OMNIVIEW_UI", "")
 	f := newCLIEdgeFixture(t)
 	var w devworkspace.Workspace
 	require.NoError(t, json.Unmarshal(f.success("workspace", "create", "chosen", "--root", f.root,
-		"--mode=native", "--watch=false", "--live-frontend=false", "--ui=next", "--isolated-plugin-home", "--timeout=2m", "--json"), &w))
+		"--mode=native", "--watch=false", "--live-frontend=false", "--isolated-plugin-home", "--timeout=2m", "--json"), &w))
 	_, err := devworkspace.LoadLaunchOptions(w)
 	require.True(t, os.IsNotExist(err), "preferences must not become a launch receipt: %v", err)
 	require.NoFileExists(t, devworkspace.LinkProtocolReportPath(f.root))
 	cmd, err := parseWorkspaceCommand([]string{"workspace", "up", "chosen", "--root", f.root}, io.Discard)
 	require.NoError(t, err)
-	options, selection, err := workspaceLaunchPlan(cmd, w)
+	options, _, err := workspaceLaunchPlan(cmd, w)
 	require.NoError(t, err)
 	require.Equal(t, "native", options.Mode)
 	require.False(t, options.Watch)
 	require.False(t, options.LiveFrontend)
 	require.True(t, options.IsolatedPluginHome)
 	require.Equal(t, 2*time.Minute, options.Timeout)
-	require.Equal(t, "next", options.UI)
-	require.Equal(t, "saved", selection.UISource)
-	t.Setenv("OMNIVIEW_UI", "current")
-	options, selection, err = workspaceLaunchPlan(cmd, w)
-	require.NoError(t, err)
-	require.Equal(t, "current", options.UI)
-	require.Equal(t, "environment", selection.UISource)
-	t.Setenv("OMNIVIEW_UI", "next")
-	cmd, err = parseWorkspaceCommand([]string{"workspace", "refresh", "chosen", "--ui=current", "--isolated-plugin-home=false"}, io.Discard)
+	cmd, err = parseWorkspaceCommand([]string{"workspace", "refresh", "chosen", "--isolated-plugin-home=false"}, io.Discard)
 	require.NoError(t, err)
 	refresh, err := workspaceRefreshOptions(cmd, w, io.Discard)
 	require.NoError(t, err)
 	require.NotNil(t, refresh.Launch)
-	require.Equal(t, "current", refresh.Launch.UI)
 	require.False(t, refresh.Launch.IsolatedPluginHome)
 	require.False(t, refresh.Launch.Watch)
 }
 
 func TestOfflineLaunchBlockersPrecedeProbeAndMutation(t *testing.T) {
 	t.Setenv("GOENV", "off")
-	t.Setenv("OMNIVIEW_UI", "")
 	f := newCLIEdgeFixture(t)
 	unreachableRegistry(t)
 	before := f.manifest()
@@ -85,7 +74,6 @@ func TestOfflineLaunchBlockersPrecedeProbeAndMutation(t *testing.T) {
 }
 
 func TestWorkspaceExplicitPartialProofCannotBorrowSavedFields(t *testing.T) {
-	t.Setenv("OMNIVIEW_UI", "")
 	path := filepath.Join(t.TempDir(), "partial.json")
 	require.NoError(t, os.WriteFile(path, []byte(`{"protocol":"workspace"}`), 0600))
 	saved := devworkspace.LaunchOptions{LinkEvidence: devworkspace.LinkProtocolEvidence{
@@ -138,20 +126,19 @@ func TestWorkspaceSelectorFlagPrefersRootWithoutPathFallback(t *testing.T) {
 	require.NotZero(t, run([]string{"workspace", "paths", "--root", f.root, "--workspace", "./feature", "--json"}, &out, &diagnostics))
 }
 
-func TestRecoverWithoutFlagsDoesNotReplaceRetainedUI(t *testing.T) {
-	t.Setenv("OMNIVIEW_UI", "current")
+func TestRecoverWithoutFlagsKeepsTheRetainedLaunch(t *testing.T) {
 	cmd, err := parseWorkspaceCommand([]string{"workspace", "recover", "feature"}, io.Discard)
 	require.NoError(t, err)
 	w := devworkspace.Workspace{ResolvedWorkspace: devcontract.ResolvedWorkspace{Root: t.TempDir()}}
 	options, err := workspaceRefreshOptions(cmd, w, io.Discard)
 	require.NoError(t, err)
-	require.Nil(t, options.Launch, "a retained refresh may have captured next; plain recovery must not replace that selection")
-	cmd, err = parseWorkspaceCommand([]string{"workspace", "recover", "feature", "--ui=next"}, io.Discard)
+	require.Nil(t, options.Launch, "a retained refresh may have captured its own selection; plain recovery must not replace it")
+	cmd, err = parseWorkspaceCommand([]string{"workspace", "recover", "feature", "--mode=native"}, io.Discard)
 	require.NoError(t, err)
 	options, err = workspaceRefreshOptions(cmd, w, io.Discard)
 	require.NoError(t, err)
 	require.NotNil(t, options.Launch)
-	require.Equal(t, "next", options.Launch.UI)
+	require.Equal(t, "native", options.Launch.Mode)
 }
 
 func TestWorkspaceExpiredApplyDeadlineLeavesSelectionAlone(t *testing.T) {

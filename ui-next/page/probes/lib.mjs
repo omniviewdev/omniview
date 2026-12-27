@@ -34,7 +34,7 @@ export function reference(section, id, viewport, engine) {
 /** The fixture built with the repository's own Vite configuration (FIXTURE_DIST: use a build that exists; BUILD_CACHE: build once into `<dir>/page-fixture/production` and read it afterwards: the page and the detail probe build the same fixture). */
 export function buildFixture() {
   if (process.env.FIXTURE_DIST) return process.env.FIXTURE_DIST;
-  return sharedBuild({ kind: 'page-fixture', mode: 'production', build: (out, env) => execFileSync('node', [path.join(here, 'build-fixture.mjs'), out], { cwd: repo, env: { ...env, OMNIVIEW_UI: 'next' }, stdio: 'pipe' }) });
+  return sharedBuild({ kind: 'page-fixture', mode: 'production', build: (out, env) => execFileSync('node', [path.join(here, 'build-fixture.mjs'), out], { cwd: repo, env, stdio: 'pipe' }) });
 }
 
 export function serve(dist) {

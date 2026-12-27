@@ -12,6 +12,7 @@ import (
 func Definitions(isDev bool, unavailable ...string) []settings.Category {
 	telemetry := Telemetry
 	telemetry.Settings = buildTelemetrySettings(isDev)
-	categories := withNextCategories([]settings.Category{General, Checks, Appearance, Terminal, Editor, Developer, telemetry})
+	categories := []settings.Category{General, Checks, Appearance, Terminal, Editor, Developer, telemetry,
+		Extensions, ResourceVisuals, Graph, GraphHistory, Layout, Keymap, Notifications, Network, AgentAccess}
 	return slices.DeleteFunc(categories, func(category settings.Category) bool { return slices.Contains(unavailable, category.ID) })
 }

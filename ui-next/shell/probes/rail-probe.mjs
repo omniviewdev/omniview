@@ -9,7 +9,7 @@
 //   selection  the open entry keeps its normal colours and a persistent accent bar; other entries use the neutral hover fill.
 //   focus      the ring is drawn inside the cell (2 px, offset -2 px).
 //
-//   node ui-next/shell/probes/rail-probe.mjs        builds the fixture (OMNIVIEW_UI=next) into a temp dir, serves it, probes it
+//   node ui-next/shell/probes/rail-probe.mjs        builds the fixture into a temp dir, serves it, probes it
 //
 //   FIXTURE_DIST=<dir>   probe an existing build      FONT_DELAY_MS=40   as a runner serves fonts      ENGINES=webkit,chromium   VIEWPORTS=1440x900,1280x800   (defaults: both of each)
 //   REPORT=<file>   the full report as JSON      SHOTS=<dir>   a screenshot per engine and viewport

@@ -14,7 +14,7 @@
 //   --stall=20       case d: seconds the reader stalls, after --stall-at seconds of reading
 //   --stall-at=2     case d: seconds of reading before the stall begins
 //   --limit-mib=100  the acceptance of #693: the most the resident set may pass its start by. The report says PASS or FAIL against it in the `memory` column, and the exit code does not depend on it; the `integrity` column (the flood ran, every byte and offset exact, exactly one gap in case d) does set the exit code
-//   --server=<path>  the host's binary (default bin/Omniview-server, which `OMNIVIEW_UI=next GOWORK=off GOFLAGS= GOTOOLCHAIN=local task build:server` builds)
+//   --server=<path>  the host's binary (default bin/Omniview-server, which `GOWORK=off GOFLAGS= GOTOOLCHAIN=local task build:server` builds)
 //   --json=<file>    every sample of every case, and the figures, as JSON
 //
 // The cases:
@@ -167,7 +167,7 @@ async function startHost(work) {
       resolve({ code: null, signal: null });
     });
   });
-  if (child.pid === undefined) throw new Error(`the host could not be started (OMNIVIEW_UI=next GOWORK=off GOFLAGS= GOTOOLCHAIN=local task build:server builds ${flags.server})`);
+  if (child.pid === undefined) throw new Error(`the host could not be started (GOWORK=off GOFLAGS= GOTOOLCHAIN=local task build:server builds ${flags.server})`);
   live.add(child.pid);
   const host = { child, pid: child.pid, port, exited };
   const deadline = Date.now() + 60_000;

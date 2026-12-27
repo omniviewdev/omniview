@@ -75,8 +75,6 @@ const (
 	applyDoubleKind = "double"
 	// surrogateBoundary is the last rune JSON writes as one \u escape; a rune past it takes two.
 	surrogateBoundary = 0xFFFF
-	// applyNotShown is what a host whose consent window cannot draw a change list answers an apply with.
-	applyNotShown = "This confirmation window cannot show what an apply changes."
 	// applyReplaces and applyPatches are what the question says of the write it asks about.
 	applyReplaces = "Replaces the whole resource."
 	applyPatches  = "Changes only the listed fields."
@@ -358,9 +356,6 @@ func (h *Hub) runNativeApply(ctx context.Context, pluginID string, input ApplyRe
 	}
 	// A caller of the plain run is asked as before: only a window that calls the asking way ([Service.RunAsking], [Service.RunApproved]) saves with no window.
 	asks = asks || h.unbacked() || !hasDialog(ctx)
-	if asks && !h.changeListConsent {
-		return record, resourcev2.NewError("UNSUPPORTED", applyNotShown)
-	}
 	if h.recorder == nil {
 		return record, missingRecorder()
 	}
@@ -644,8 +639,8 @@ func (h *Hub) previewApplyPlan(plan ApplyPlan, request resourcev2.MutationReques
 			blockers = append(blockers, refusal)
 		}
 	}
-	// A build that refuses the apply, and an edit a run would refuse, send the plugin nothing.
-	if write.previews && h.changeListConsent && len(blockers) == 0 {
+	// An edit a run would refuse sends the plugin nothing.
+	if write.previews && len(blockers) == 0 {
 		would, err := dryRunApply(plan.Context, plan, write.sent, request.Input)
 		if err != nil {
 			return none, err
@@ -715,10 +710,6 @@ func applyPreview(diff applyDiff, sensitive bool, blockers []string, lead ...str
 		omitted++
 	}
 }
-
-// SetChangeListConsent says whether the consent window this host serves draws the change list of an apply and its mark. A host whose window cannot is
-// refused every apply before the object is read or anyone is asked: a person never approves a change that is not shown.
-func (h *Hub) SetChangeListConsent(shows bool) { h.changeListConsent = shows }
 
 // ApplyScope is what the host may show of the value at one pointer of an applied object. The resource controller builds it from the host's rules for
 // the names of secrets and from the type's schema; the diff asks it only about the pointers it lists.

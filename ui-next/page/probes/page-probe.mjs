@@ -1,7 +1,7 @@
 // Probes the list page's chrome on the fixture (fixture.tsx: the real Shell, ListPage and PageHeader around invented data), in WebKit and Chromium at 1440 x 900
 // and 1030 x 720, against the design mock's measured rectangles (packages/kit/probes/mock-page.json, made by mock-page-measure.mjs).
 //
-//   OMNIVIEW_UI=next node ui-next/page/probes/page-probe.mjs        builds the fixture (build-fixture.mjs) into a temp dir, serves it, probes it
+//   node ui-next/page/probes/page-probe.mjs        builds the fixture (build-fixture.mjs) into a temp dir, serves it, probes it
 //
 //   FIXTURE_DIST=<dir>                 probe an existing build instead of building
 //   ENGINES=webkit,chromium            VIEWPORTS=1440x900,1030x720      (defaults: both of each)

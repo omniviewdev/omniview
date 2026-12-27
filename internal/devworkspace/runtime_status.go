@@ -245,7 +245,7 @@ func (s *workspaceSupervisor) observeStatus(ctx context.Context, status Status) 
 		}
 	}
 	if report, err := s.manager.InspectLinks(ctx, status.Manifest.WorkspaceID); err == nil && report.Phase == linkPhaseLinked {
-		status.Health.Dependencies = currentUIFlavor
+		status.Health.Dependencies = "current"
 		for _, resolution := range report.Resolutions {
 			if resolution.Problem != "" {
 				status.Health.Dependencies = "stale"

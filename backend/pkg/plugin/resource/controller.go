@@ -153,8 +153,6 @@ type Controller interface {
 	Stops() *actions.Stops
 	// Endings asks, in the window, about the runs that the end of the host, a plugin or a connection would cut off.
 	Endings(actions.EndWindow) *actions.Endings
-	// SetChangeListConsent says whether the consent window of this build draws an apply's change list; without it every apply is refused.
-	SetChangeListConsent(bool)
 	// RunPlanned runs an action that accepts chosen objects: the plugin plans it, the person is asked, and the host writes it (apply.go).
 	RunPlanned(context.Context, string, resource.ActionRequest) (actions.PlannedOutcome, error)
 	// SetTraceStageFilter configures action stage tracing during native composition.

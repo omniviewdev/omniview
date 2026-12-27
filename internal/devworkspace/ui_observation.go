@@ -39,6 +39,9 @@ type PluginUIState struct {
 	FailureKind string `json:"failureKind,omitempty"`
 }
 
+// documentShell is what a document of the window names itself.
+const documentShell = "next"
+
 // InspectUI is explicitly requested by a human or tool. Startup, status polling
 // and the Vite health endpoint must never wait for a document to respond.
 func (m *Manager) InspectUI(ctx context.Context, name string) (Status, error) {
@@ -188,7 +191,7 @@ func observedDocument(entry extensiondiagnostics.RuntimeInfo, data []byte, statu
 		snapshot.Generation == "" || snapshot.Generation != status.Generation || snapshot.Generation != status.Instance.Generation {
 		return invalid, false
 	}
-	if snapshot.TimeOrigin <= 0 || (snapshot.Shell != currentUIFlavor && snapshot.Shell != nextUIFlavor) {
+	if snapshot.TimeOrigin <= 0 || snapshot.Shell != documentShell {
 		return invalid, false
 	}
 	switch snapshot.Role {

@@ -1,5 +1,3 @@
-//go:build ui_next
-
 package categories
 
 import (

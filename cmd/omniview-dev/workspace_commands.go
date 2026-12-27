@@ -107,7 +107,6 @@ func newWorkspaceCommand(verb string, execute func(*cobra.Command, workspaceComm
 	flags.BoolVar(&c.json, "json", false, "machine-readable output; diagnostics remain stderr")
 	launchFlags := func() {
 		flags.StringVar(&c.launch.Mode, "mode", browserMode, "browser or native")
-		flags.StringVar(&c.launch.UI, "ui", "", "current or next; overrides OMNIVIEW_UI, saved selection, then next")
 		flags.BoolVar(&c.launch.MCP, "mcp", false, "enable authenticated native MCP; private confirmation unavailable, use native without --mcp for confirmed actions")
 		flags.BoolVar(&c.launch.IsolatedPluginHome, "isolated-plugin-home", false, "run plugins with an isolated home instead of the user's home")
 		flags.BoolVar(&c.launch.Watch, "watch", true, "own source build/watch for the session lifetime")
@@ -220,7 +219,7 @@ func newWorkspaceCommand(verb string, execute func(*cobra.Command, workspaceComm
 	case workspaceCollections:
 		cmd.Short = "List validated collections associated with this Git repository without selecting a profile"
 	case workspaceInspect:
-		flags.BoolVar(&c.observeUI, "observe-ui", false, "inspect mounted current or next shell documents and plugin state; not artifact or rendering proof")
+		flags.BoolVar(&c.observeUI, "observe-ui", false, "inspect mounted window documents and plugin state; not artifact or rendering proof")
 	case workspaceResume:
 		flags.StringVar(&c.restoreWorktree, "restore-worktree", "", "explicitly recreate a missing stopped checkout by repository ID only when its Git registration is absent and its owned tip is unchanged; uncommitted files cannot be recovered")
 	case workspacePaths, listVerb, workspaceUnlink, workspaceRollback, workspaceSupervise:
@@ -356,15 +355,10 @@ func workspaceLaunchOptions(c workspaceCommand, w devworkspace.Workspace) (devwo
 }
 
 func workspaceLaunchPlan(c workspaceCommand, w devworkspace.Workspace) (devworkspace.LaunchOptions, workspaceLaunchSelection, error) {
-	savedUI := false
 	options := c.launch
 	if previous, err := devworkspace.LaunchDefaults(w); err == nil {
-		savedUI = previous.UI != ""
 		if options.LinkEvidence.Protocol == "" {
 			options.LinkEvidence = previous.LinkEvidence
-		}
-		if !c.supplied["ui"] {
-			options.UI = previous.UI
 		}
 		if c.verb == "up" || c.verb == workspaceRefresh || c.verb == workspaceUpdate ||
 			c.verb == workspaceFollow || c.verb == workspaceRecover || c.verb == workspacePreflight {
@@ -374,15 +368,12 @@ func workspaceLaunchPlan(c workspaceCommand, w devworkspace.Workspace) (devworks
 		return options, workspaceLaunchSelection{}, err
 	}
 	options, err := workspaceLaunchInputs(c, options)
-	return options, launchSelection(c, options, savedUI), err
+	return options, launchSelection(options), err
 }
 
 // workspaceLaunchInputs also validates create inputs without reading workspace state.
 func workspaceLaunchInputs(c workspaceCommand, options devworkspace.LaunchOptions) (devworkspace.LaunchOptions, error) {
 	evidence := c.linkEvidence
-	if err := devworkspace.ResolveLaunchUI(&options, c.supplied["ui"]); err != nil {
-		return options, err
-	}
 	if evidence == "" && c.supplied["link-evidence"] {
 		return options, devcontract.Fail(exitUsage, "invalid_link_evidence", "--link-evidence requires a report file path")
 	}
@@ -600,7 +591,7 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 		} else if err = options.Validate(); err != nil {
 			return fail(err)
 		}
-		selection = launchSelection(c, options, false)
+		selection = launchSelection(options)
 		if workspaceLaunchOverride(c) {
 			create.LaunchPreferences = options.Preferences()
 		}
@@ -827,7 +818,7 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 			selection = selected
 			if ports != nil {
 				var edit devworkspace.EditOptions
-				edit.Ports, edit.UI = ports, options.UI
+				edit.Ports = ports
 				edited, editErr := manager.Reconfigure(ctx, w.Manifest.WorkspaceID, edit)
 				if editErr != nil {
 					return fail(editErr)
@@ -855,7 +846,7 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 			if optionErr != nil {
 				return fail(optionErr)
 			}
-			value, err = manager.Link(ctx, w.Manifest.WorkspaceID, devworkspace.LinkOptions{Evidence: options.LinkEvidence, UI: options.UI})
+			value, err = manager.Link(ctx, w.Manifest.WorkspaceID, devworkspace.LinkOptions{Evidence: options.LinkEvidence})
 		case workspaceProfile:
 			if c.stateRoot == "" {
 				return fail(devcontract.Fail(exitUsage, "usage", "profile requires --state-root"))
@@ -930,7 +921,7 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 				if optionErr != nil {
 					return fail(optionErr)
 				}
-				value, err = manager.Link(ctx, w.Manifest.WorkspaceID, devworkspace.LinkOptions{Evidence: options.LinkEvidence, UI: options.UI})
+				value, err = manager.Link(ctx, w.Manifest.WorkspaceID, devworkspace.LinkOptions{Evidence: options.LinkEvidence})
 			}
 		case workspaceEdit:
 			refs, parseErr := workspaceAssignments(c.refs)
@@ -989,10 +980,6 @@ func executeWorkspaceCommand(ctx context.Context, c workspaceCommand, out, diagn
 					}
 					return fail(devcontract.Fail(exitUnavailable, "apply_bootstrap_required", "edit --apply requires saved launch options; edit without --apply, then run workspace up"))
 				}
-				if launchErr = devworkspace.ResolveLaunchUI(&savedLaunch, false); launchErr != nil {
-					return fail(launchErr)
-				}
-				options.UI = savedLaunch.UI
 				refresh.Launch = &savedLaunch
 				if launchErr = savedLaunch.Validate(); launchErr != nil {
 					return fail(launchErr)
@@ -1172,11 +1159,7 @@ func printWorkspaceValue(out io.Writer, value any) {
 			fmt.Fprintln(out, "Authenticated host state: unobserved")
 		}
 		if launch := status.Launch; launch != nil {
-			ui := launch.UI
-			if ui == "" {
-				ui = "current (legacy default)"
-			}
-			fmt.Fprintf(out, "Launch: ui=%s mode=%s watch=%t live-frontend=%t mcp=%t\n", ui, launch.Mode, launch.Watch, launch.LiveFrontend, launch.MCP)
+			fmt.Fprintf(out, "Launch: mode=%s watch=%t live-frontend=%t mcp=%t\n", launch.Mode, launch.Watch, launch.LiveFrontend, launch.MCP)
 			if launch.MCP || launch.Mode == browserMode {
 				fmt.Fprintln(out, "Private confirmation unavailable. Use native mode without --mcp for actions requiring human confirmation.")
 			}
@@ -1372,13 +1355,8 @@ func bindWorkspaceProfile(ctx context.Context, manager *devworkspace.Manager, w 
 }
 
 func workspaceLaunchOverride(c workspaceCommand) bool {
-	// Recovery without flags must replay the recorded intent, even from a
-	// shell configured for a different UI.
-	if c.verb != workspaceRecover && os.Getenv("OMNIVIEW_UI") != "" {
-		return true
-	}
 	for _, name := range []string{
-		"mode", "ui", "mcp", "isolated-plugin-home", "watch", "live-frontend", "plugin-runtime", "link-evidence", "seed-from", "seed-version", "timeout",
+		"mode", "mcp", "isolated-plugin-home", "watch", "live-frontend", "plugin-runtime", "link-evidence", "seed-from", "seed-version", "timeout",
 	} {
 		if c.supplied[name] {
 			return true

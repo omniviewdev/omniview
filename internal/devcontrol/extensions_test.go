@@ -23,55 +23,39 @@ func (f extensionQueryFunc) Windows(context.Context) ([]extensiondiagnostics.Run
 	return []extensiondiagnostics.RuntimeInfo{{WindowName: "browser-3"}}, nil
 }
 
-func TestExtensionsAuthenticatedDispatchFiltersAndLookup(t *testing.T) {
+func TestExtensionQueriesAreRefusedBehindTheSameFences(t *testing.T) {
 	s, _, _ := fixtureServer(t)
 	calls := 0
-	s.adapters.Extensions = extensionQueryFunc(func(ctx context.Context, window, operation string, options extensiondiagnostics.Options) (json.RawMessage, error) {
+	s.adapters.Extensions = extensionQueryFunc(func(context.Context, string, string, extensiondiagnostics.Options) (json.RawMessage, error) {
 		calls++
-		if _, ok := ctx.Deadline(); !ok {
-			t.Error("query has no deadline")
-		}
-		if calls == 1 && (window != "main" || operation != "snapshot" || options.PluginID != "plugin" || options.PointID != "point" || !options.IssuesOnly || options.IncludeSensitive) {
-			t.Errorf("snapshot options: %s %s %+v", window, operation, options)
-		}
-		if calls == 2 && (window != "w-second" || operation != "lookup" || options.ResourceKey != "resource" || !options.IncludeSensitive) {
-			t.Errorf("lookup options: %s %s %+v", window, operation, options)
-		}
-		return json.RawMessage(`{"schemaVersion":1,"windowName":"` + window + `"}`), nil
+		return json.RawMessage(`{}`), nil
 	})
-	response := send(t, s, "extensions.inspect", map[string]any{"pluginId": "plugin", "pointId": "point", "issuesOnly": true}, nil)
-	if nextShell {
-		if response.Error == nil || response.Error.Code != "extensions_unsupported" || calls != 0 {
-			t.Fatalf("next document registration cannot answer extension queries: %+v", response)
+	for _, response := range []devcontract.Response{
+		send(t, s, "extensions.inspect", map[string]any{"pointId": "point", "pluginId": "plugin"}, nil),
+		send(t, s, "extensions.lookup", map[string]any{"pointId": "point", "pluginId": "plugin", "resourceKey": "resource"}, nil),
+	} {
+		if response.Error == nil || response.Error.Code != "extensions_unsupported" || !strings.Contains(response.Error.Message, "Problems") {
+			t.Fatalf("an extension query was not refused with guidance: %+v", response)
 		}
-		return
-	}
-	if response.Status != "succeeded" || response.OperationID != "" || calls != 1 {
-		t.Fatalf("inspect dispatch: %+v calls=%d", response, calls)
-	}
-	response = send(t, s, "extensions.lookup", map[string]any{"windowName": "w-second", "pointId": "point", "pluginId": "plugin", "resourceKey": "resource", "includeSensitive": true, "timeoutMS": 1000}, nil)
-	if response.Status != "succeeded" || calls != 2 {
-		t.Fatalf("lookup dispatch: %+v calls=%d", response, calls)
 	}
 	for _, change := range []func(*http.Request, *devcontract.Request){
 		func(r *http.Request, _ *devcontract.Request) { r.Header.Set("Authorization", "Bearer wrong") },
 		func(_ *http.Request, r *devcontract.Request) { r.Generation = "stale" },
 	} {
-		response = send(t, s, "extensions.inspect", EmptyParams{}, change)
-		if response.Status != "failed" || calls != 2 {
-			t.Fatalf("identity fence bypassed: %+v calls=%d", response, calls)
+		response := send(t, s, "extensions.inspect", EmptyParams{}, change)
+		if response.Status != "failed" || response.Error.Code == "extensions_unsupported" {
+			t.Fatalf("identity fence bypassed: %+v", response)
 		}
+	}
+	if calls != 0 {
+		t.Fatalf("a refused query reached the window: %d", calls)
 	}
 }
 
 func TestExtensionsStrictSchemaUnavailableAndCancellation(t *testing.T) {
 	s, _, _ := fixtureServer(t)
 	response := send(t, s, "extensions.inspect", EmptyParams{}, nil)
-	want := "extensions_unavailable"
-	if nextShell {
-		want = "extensions_unsupported"
-	}
-	if response.Error == nil || response.Error.Code != want {
+	if response.Error == nil || response.Error.Code != "extensions_unsupported" {
 		t.Fatalf("missing runtime: %+v", response)
 	}
 	for _, test := range []struct {
@@ -102,17 +86,6 @@ func TestExtensionsStrictSchemaUnavailableAndCancellation(t *testing.T) {
 	response = send(t, s, "documents.inspect", map[string]any{"windowName": "browser-3"}, nil)
 	if response.Status != "failed" {
 		t.Fatalf("host shutdown did not cancel query: %+v", response)
-	}
-}
-
-func TestExtensionsUnsupportedLookupHasSafeDistinctCode(t *testing.T) {
-	s, _, _ := fixtureServer(t)
-	s.adapters.Extensions = extensionQueryFunc(func(context.Context, string, string, extensiondiagnostics.Options) (json.RawMessage, error) {
-		return nil, extensiondiagnostics.ErrUnsupported
-	})
-	response := send(t, s, "extensions.lookup", map[string]any{"pointId": "unsupported", "pluginId": "plugin", "resourceKey": "resource"}, nil)
-	if response.Error == nil || response.Error.Code != "extensions_unsupported" || errorExit(response.Error.Code) != 2 {
-		t.Fatalf("unsupported lookup: %+v", response)
 	}
 }
 
@@ -155,12 +128,8 @@ func TestExtensionsWindowsAuthenticatedDiscovery(t *testing.T) {
 	s, _, _ := fixtureServer(t)
 	s.adapters.Extensions = extensionQueryFunc(nil)
 	extensions := send(t, s, "extensions.windows", EmptyParams{}, nil)
-	if nextShell {
-		if extensions.Error == nil || extensions.Error.Code != "extensions_unsupported" {
-			t.Fatalf("next document treated as current-shell extension runtime: %+v", extensions)
-		}
-	} else if extensions.Status != "succeeded" || !strings.Contains(string(extensions.Result), "browser-3") {
-		t.Fatalf("missing current-shell extension runtime: %+v", extensions)
+	if extensions.Error == nil || extensions.Error.Code != "extensions_unsupported" {
+		t.Fatalf("a document window treated as an extension runtime: %+v", extensions)
 	}
 	response := send(t, s, "documents.windows", EmptyParams{}, nil)
 	var windows []extensiondiagnostics.RuntimeInfo

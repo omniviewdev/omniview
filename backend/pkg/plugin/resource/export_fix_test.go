@@ -113,7 +113,6 @@ func NewRepairRig(t *testing.T, changes ...sdkaction.Change) *RepairRig {
 	r.object = checkBody("broken")
 	rig.provider.GetFunc = r.get
 	registerMockPlugin(rig.ctrl, "p1", r.provider)
-	rig.ctrl.SetChangeListConsent(true)
 	state := appstate.NewTestService(t)
 	r.StateDir = state.Root()
 	r.History = installTestActionRecorder(t, rig.ctrl, state.RootDir(), nil)
