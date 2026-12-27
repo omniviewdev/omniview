@@ -2224,7 +2224,7 @@ func main() {
 	draftsOf := func(tabs []window.UnsavedTab) []actions.Draft {
 		drafts := make([]actions.Draft, len(tabs))
 		for i, tab := range tabs {
-			drafts[i] = actions.Draft{Key: tab.ID, Title: tab.Title, Plugin: tab.Plugin, Owner: tab.Owner, Kept: tab.Kept}
+			drafts[i] = actions.Draft{Key: tab.ID, Title: tab.Title, Plugin: tab.Plugin, Owner: tab.Owner, Kept: tab.Kept, Stays: tab.Stays}
 		}
 		return drafts
 	}
