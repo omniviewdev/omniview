@@ -17,7 +17,7 @@ vi.mock('../viewFiles', () => ({
 }));
 
 const file = { plugin: 'acme', provider: 'acme', type: 'pumps', sections: [{ id: 'f', kind: 'facts', title: 'F', rows: [] }] };
-const listing = (...views: readonly unknown[]) => ({ revision: 1, views, refused: [] }) as unknown as Listing;
+const listing = (...views: readonly unknown[]) => ({ revision: 1, views, refused: [], pending: [] }) as unknown as Listing;
 const tell = (next: Listing | undefined) => {
   act(() => {
     held.listing = next;
@@ -77,6 +77,25 @@ describe('the view of one visit', () => {
     });
     expect(visit.result.current).toBe(DERIVED_VIEW);
     tell(listing(file));
+    expect(visit.result.current).toBe(DERIVED_VIEW);
+  });
+
+  it.each([
+    ['says the plugin\u2019s files are not read yet', () => ({ ...listing(), pending: ['acme'] })],
+    ['is being read again', () => ({ ...listing(), stale: true })],
+  ])('takes a listing with no file for no answer while it %s', (_, unread) => {
+    held.listing = unread();
+    const visit = renderHook(() => useOwnView(viewed));
+    expect(visit.result.current).toBeUndefined();
+    tell(listing(file));
+    expect(visit.result.current).toMatchObject({ file: true });
+  });
+
+  it('lets a file go that no longer fits the representation the page reads, and decides again', () => {
+    held.listing = listing({ ...file, representations: ['raw'] });
+    const visit = renderHook((representation: string) => useOwnView({ ...viewed, representation }), { initialProps: 'raw' });
+    expect(visit.result.current).toMatchObject({ file: true });
+    visit.rerender('v2');
     expect(visit.result.current).toBe(DERIVED_VIEW);
   });
 

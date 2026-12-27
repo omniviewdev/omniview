@@ -34,7 +34,8 @@ it('reads at once, again after a change, and keeps the newer of two answers', as
     expect(files.getSnapshot()?.revision).toBe(3);
   });
   expect(files.getSnapshot()?.revision).toBe(3);
-  expect(heard).toHaveBeenCalledTimes(2);
+  // The first answer, the change, and the newer answer: the older one, late, told nothing.
+  expect(heard).toHaveBeenCalledTimes(3);
 });
 
 it('holds no view where the host could not be read, so that no page waits, and takes the next answer', async () => {
@@ -47,5 +48,35 @@ it('holds no view where the host could not be read, so that no page waits, and t
   files.subscribe(() => undefined);
   await vi.waitFor(() => {
     expect(files.getSnapshot()?.revision).toBe(0);
+  });
+});
+
+it('marks what it holds as out of date from a change until the answer is in', async () => {
+  let answer = (_: ReturnType<typeof listing>) => undefined as void;
+  let changed = () => undefined as void;
+  const files = createViewFiles({
+    list: async () => new Promise((done) => {
+      answer = done;
+    }),
+    subscribe: (heard) => {
+      changed = heard;
+    },
+  });
+  await new Promise((done) => {
+    setTimeout(done);
+  });
+  answer(listing(1));
+  await vi.waitFor(() => {
+    expect(files.getSnapshot()?.revision).toBe(1);
+  });
+
+  changed();
+  expect(files.getSnapshot()?.stale).toBe(true);
+  await new Promise((done) => {
+    setTimeout(done);
+  });
+  answer(listing(1));
+  await vi.waitFor(() => {
+    expect(files.getSnapshot()?.stale).toBeUndefined();
   });
 });

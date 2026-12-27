@@ -238,6 +238,10 @@ describe('the conditions of an object with a view of its own', () => {
     expect(ids(facts({}))).toEqual(['facts', 'conditions']);
     expect(ids({ sections: [{ id: 'fields', kind: 'fields' }] })).toEqual(['conditions']);
   });
+
+  it('are drawn once, and so is what identifies the object, wherever a file places them again', () => {
+    expect(ids({ sections: [{ id: 'a', kind: 'identity' }, { id: 'b', kind: 'conditions' }, { id: 'c', kind: 'conditions' }, { id: 'd', kind: 'identity' }] })).toEqual(['identity', 'conditions']);
+  });
 });
 
 describe('a view of a file, which stands from the first frame', () => {

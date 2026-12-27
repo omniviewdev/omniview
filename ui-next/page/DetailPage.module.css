@@ -98,4 +98,22 @@
     overflow: clip;
     visibility: hidden;
   }
+
+  /* Rows that stand are one line each. In a narrow card the label goes above its value, so that the value has the card's width: a value
+     with less room than the end it keeps shows a piece of that end, which reads as another value. */
+  .standing {
+    container-type: inline-size;
+  }
+
+  @container (width < 280px) {
+    .standing [data-ov-part='row'] {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .standing [data-ov-part='label'] {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+  }
 }

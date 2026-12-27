@@ -28,7 +28,9 @@ export function identity(address: ResourceAddress, displayName: string | undefin
   ];
   const read = body === undefined ? undefined : (path: FieldPath) => valueAt(body, path);
   if (presentation?.createdField !== undefined && (read !== undefined || stands !== undefined)) {
-    rows.push({ id: 'age', label: 'Age', cell: read === undefined ? stands ?? DASH : cellAt(read(presentation.createdField), 'age') ?? DASH });
+    // A row that stands shows the dots for a covered value: a dash says that there is none.
+    const made = read === undefined ? stands ?? DASH : stands !== undefined && scalarText(read(presentation.createdField)) === COVERED.value ? HIDDEN_CELL : cellAt(read(presentation.createdField), 'age') ?? DASH;
+    rows.push({ id: 'age', label: 'Age', cell: made });
   }
 
   const status = read === undefined ? undefined : statusCell(read, presentation);
@@ -36,7 +38,8 @@ export function identity(address: ResourceAddress, displayName: string | undefin
   const leaves = stands !== undefined && presentation?.leavingField !== undefined;
   if ((read !== undefined && (hasStatus(presentation) || status !== undefined)) || (stands !== undefined && (hasStatus(presentation) || leaves))) {
     const said = status?.kind === 'status' && since !== undefined ? { ...status, tip: leavingWords(since) } : status ?? DASH;
-    rows.push({ id: 'status', label: 'Status', cell: read === undefined ? stands ?? DASH : said });
+    const covered = stands !== undefined && said.kind === 'status' && said.label === COVERED.value;
+    rows.push({ id: 'status', label: 'Status', cell: read === undefined ? stands ?? DASH : covered ? HIDDEN_CELL : said });
   }
 
   // What the type's list shows of an object is what a person asks of it first. A column the rows above already say is not said twice.

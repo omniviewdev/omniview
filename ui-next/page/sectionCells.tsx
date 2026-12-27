@@ -337,7 +337,7 @@ export function keyValueRows(rows: readonly unknown[]): readonly KeyValueRow[] {
       // One line whatever the value is: a text is cut in the middle, and any other cell at its end.
       const value = shown.kind === 'text'
         ? <div className={shown.mono === true ? styles.code : styles.tail}><MiddleEllipsis data-ov-tip={shown.tip ?? shown.text}>{shown.text}</MiddleEllipsis></div>
-        : <div className={styles.line}><CellView cell={shown} /></div>;
+        : <div className={styles.line} data-ov-tip={shown.kind === 'status' && shown.tip === undefined ? shown.label : undefined}><CellView cell={shown} /></div>;
       return { id, label, value, wide };
     }
 

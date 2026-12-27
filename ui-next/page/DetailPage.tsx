@@ -50,7 +50,7 @@ import type { RouteParams } from './detailIdentity';
 import { useDetailLayout, type ArrangedItem, type DetailLayoutBinding } from './columnLayout';
 import { deriveDetailModel, LOADING_STATE, overviewColumns, type DetailBody } from './detailView';
 import { CELL_LIMITS } from '../../packages/omniviewdev-runtime/src/ui/contract/cell';
-import { clipText, TAGS_STATE, UNSHOWN_TAGS } from './sectionClip';
+import { clipText, ONE_LINE_ROWS, TAGS_STATE, UNSHOWN_TAGS } from './sectionClip';
 import { limitSections, own, SECTION_LIMITS, type Cut } from './sectionLimits';
 import { keepDetailTab, keptDetailTab } from './kept';
 import type { PageMemory } from './memory';
@@ -238,13 +238,18 @@ function SectionView({ section, cut, initialFit }: SectionProps) {
     );
   const { count } = section;
   switch (section.kind) {
-    case 'kv':
+    case 'kv': {
+      const list = <KeyValue rows={keyValueRows(section.rows)} columns={section.columns} labelWidth={section.labelWidth} />;
+      const standing = typeof section.rows[0] === 'object' && section.rows[0] !== null && ONE_LINE_ROWS.has(section.rows[0]);
+
       return (
         <SectionCard title={section.title} count={count} actions={actions} pad data-detail-section={section.id}>
-          <KeyValue rows={keyValueRows(section.rows)} columns={section.columns} labelWidth={section.labelWidth} />
+          {standing ? <div className={styles.standing}>{list}</div> : list}
           <More cut={cut} />
         </SectionCard>
       );
+    }
+
     case 'table':
       return (
         <SectionCard title={section.title} count={count} actions={actions} data-detail-section={section.id}>

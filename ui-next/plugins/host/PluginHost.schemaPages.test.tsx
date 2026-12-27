@@ -120,7 +120,7 @@ function everyName(body: unknown, at: readonly string[] = []): string[][] {
 const answer = (method: string, args: readonly unknown[]): unknown => {
   switch (method) {
     // A copy, as the transport gives: the binding's models are written into what they read.
-    case 'ListViews': return JSON.parse(JSON.stringify({ ...wire.files, refused: [] })) as unknown;
+    case 'ListViews': return JSON.parse(JSON.stringify({ ...wire.files, refused: [], pending: [] })) as unknown;
     case 'CheckConnection': return { status: wire.checked, connection: { id: args[1], name: String(args[1]) }, error: '', details: '' };
     case 'StartConnection': return { ...wire.start(), connection: { id: args[1], name: String(args[1]) }, details: '' };
     case 'Catalog': return afterwards({
@@ -780,6 +780,23 @@ describe('the schema page of one object with a view file of its plugin', () => {
 
     await viewsAre([]);
     expect(sections()).toEqual([...drawn, 'field:config', 'field:fields']);
+  });
+
+  it('draws the trees a file does not place where the host names no conditions of the type, and keeps them when it names them later', async () => {
+    const hint = { createdField: ['made'], statusField: ['phase'] };
+    wire.types = [addressed('pumps', 'Pump', { presentation: hint }), ...TYPES.slice(1)];
+    await viewsAre([FILE]);
+    show(objectAt('pumps'));
+    await tellObject(whole('pumps', 'alpha', PUMP));
+    await waitFor(() => {
+      expect(sections()).toContain('field:checks');
+    }, LONG);
+    const first = sections();
+
+    wire.types = [addressed('pumps', 'Pump', { presentation: { ...hint, conditionsField: { path: ['checks'], type: 'name', status: 'ok' } } }), ...TYPES.slice(1)];
+    await changed('pumps');
+    await new Promise((done) => setTimeout(done, 200));
+    expect(sections()).toEqual(first);
   });
 
   it.each([

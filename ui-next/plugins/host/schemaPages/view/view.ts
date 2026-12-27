@@ -38,6 +38,8 @@ export type View = {
   readonly sections: readonly Section[];
   /** A plugin's file, and not the host's own view. All of it stands from the first frame that shows the object: no section and no row of facts appears or goes with what the object holds. */
   readonly file?: true;
+  /** The representations the file names; none names any. */
+  readonly representations?: readonly string[];
 };
 
 /** The host's own view of a type, which a person sees where no plugin lays the Overview out. What the type's presentation says decides what its identity and conditions hold. */

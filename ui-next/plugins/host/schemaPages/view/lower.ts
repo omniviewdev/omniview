@@ -344,7 +344,17 @@ export function createLowering(): (view: View, object: ViewObject) => readonly D
       return rows;
     };
 
+    // The host's own sections are drawn once, wherever a file places them again.
+    const placed = new Set<Section['kind']>();
     for (const section of view.sections) {
+      if (section.kind === 'identity' || section.kind === 'conditions') {
+        if (placed.has(section.kind)) {
+          continue;
+        }
+
+        placed.add(section.kind);
+      }
+
       switch (section.kind) {
         case 'identity': {
           const said = identity(address, displayName, body, presentation, view.file === true ? SAID[missing] : undefined);

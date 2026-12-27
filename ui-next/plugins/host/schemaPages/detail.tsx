@@ -121,10 +121,17 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
   const unjudged = whole !== undefined && places === undefined;
   // Who lays out the Overview is decided once for this visit: the plugin's file for the type, or the host's own view. An object whose values are not read has no view but the host's.
   const made = useOwnView(withheld === undefined ? { plugin, type: type.type, representation: target.representation } : undefined);
-  // The trees of the fields are drawn where the view places them.
-  const treed = made?.sections.some(({ kind }) => kind === 'fields') === true;
+  // A file's view keeps the facts of the type that its first frame was made from: a hint that the host tells later would bring a section or a row.
+  const [firstFrame, setFirstFrame] = useState<{ readonly of: unknown; readonly presentation: ResourceType['presentation'] }>();
+  if (made?.file === true && record !== undefined && firstFrame?.of !== made) {
+    setFirstFrame({ of: made, presentation: type.presentation });
+  }
+
+  const presentation = made?.file === true && firstFrame?.of === made ? firstFrame.presentation : type.presentation;
+  // The trees of the fields are drawn where the view places them, and also where the host names no conditions of the type: there they are all that says what is wrong with the object, and a file cannot leave that out.
+  const treed = made?.sections.some(({ kind }) => kind === 'fields') === true || (made?.file === true && presentation?.conditionsField === undefined);
   // Without the identity, the trees say what it would have said of the object.
-  const treeHints = useMemo(() => (made?.sections.some(({ kind }) => kind === 'identity') === false && type.presentation !== undefined ? { ...type.presentation, columns: [] } : type.presentation), [made, type.presentation]);
+  const treeHints = useMemo(() => (made?.sections.some(({ kind }) => kind === 'identity') === false && presentation !== undefined ? { ...presentation, columns: [] } : presentation), [made, presentation]);
   // Whether the sections of the object's values are drawn: their code comes after the page's own on the first object of a window.
   const [sectioned, setSectioned] = useState(false);
   const drewSections = useCallback(() => {
@@ -194,10 +201,10 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
   // Of a body that is still to be judged the page draws still bars; of one that it cannot draw, that it is not known.
   const missing = notice !== undefined || unscreened !== undefined || unsaid === UNKNOWN ? 'unknown' : 'pending';
   const sections = useMemo(
-    () => (made === undefined ? [] : lower(made, { address: { provider: target.provider, authority: target.authority, type: type.type, ...object }, displayName, body: overview, missing, presentation: type.presentation })),
+    () => (made === undefined ? [] : lower(made, { address: { provider: target.provider, authority: target.authority, type: type.type, ...object }, displayName, body: overview, missing, presentation })),
     // `long` is not read here: the Status row is built from the clock, and is built again when the object has taken long.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [lower, made, target, type, object, displayName, overview, missing, long],
+    [lower, made, target, type, object, displayName, overview, missing, presentation, long],
   );
   // The words the identity says, which the object's bookkeeping does not say again.
   const identified = useMemo(() => [['name', object.id] as const, ...object.scope.map(({ dimension, value }) => [dimension, value] as const)], [object]);

@@ -7,20 +7,23 @@ export type ViewFilesApi = {
   readonly subscribe: (changed: () => void) => void;
 };
 
+/** A listing as the window holds it. `stale`: the host said the views changed, and what they are now is being read. */
+export type HeldViews = Listing & { readonly stale?: true };
+
 /** What the window holds of them, for the life of the window: undefined until the host has answered once. */
 export type ViewFiles = {
-  readonly getSnapshot: () => Listing | undefined;
+  readonly getSnapshot: () => HeldViews | undefined;
   readonly subscribe: (listener: () => void) => () => void;
 };
 
 /** What is held where the views could not be read: any answer of the host is newer. */
-const NONE: Listing = Object.freeze({ revision: -1, views: [], refused: [] });
+const NONE: Listing = Object.freeze({ revision: -1, views: [], refused: [], pending: [] });
 
 /** Reads the views at once and again after each change, so that a page never waits for one. */
 export function createViewFiles(api: ViewFilesApi): ViewFiles {
-  let held: Listing | undefined;
+  let held: HeldViews | undefined;
   const listeners = new Set<() => void>();
-  const hold = (listing: Listing) => {
+  const hold = (listing: HeldViews) => {
     held = listing;
     for (const listener of listeners) {
       listener();
@@ -30,18 +33,27 @@ export function createViewFiles(api: ViewFilesApi): ViewFiles {
   const read = () => {
     api.list().then((listing) => {
       // Answers may arrive out of order: the revision says which is newer.
-      if (held === undefined || listing.revision > held.revision) {
+      if (held === undefined || listing.revision > held.revision || (held.stale === true && listing.revision === held.revision)) {
         hold(listing);
       }
     }, () => {
       // A read that fails leaves what is held: the next change, or the next reader, asks again. With nothing held it is an answer all the same, of no view, so that no page waits for what will not come.
       if (held === undefined) {
         hold(NONE);
+      } else if (held.stale === true) {
+        hold({ ...held, stale: undefined });
       }
     });
   };
 
-  api.subscribe(read);
+  api.subscribe(() => {
+    // Until the answer is in, what is held is not all there is: a visit that finds no file of its plugin waits for it.
+    if (held !== undefined && held.stale !== true) {
+      hold({ ...held, stale: true });
+    }
+
+    read();
+  });
   read();
   return {
     getSnapshot: () => held,
