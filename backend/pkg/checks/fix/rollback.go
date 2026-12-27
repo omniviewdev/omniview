@@ -42,6 +42,7 @@ const (
 	noSuchRun     = "No rollback is offered for this run."
 	objectChanged = "The object is not the one that the fix wrote."
 	objectUnread  = "The object cannot be read now."
+	notLentNow    = "The type is not lent for changes any more."
 	noRunNote     = "This fix cannot be undone here: the action that would undo it "
 )
 
@@ -80,8 +81,9 @@ func (c *Coordinator) Rollback(ctx context.Context, plugin, connection, runID st
 		},
 		//nolint:exhaustruct // Nothing was found: the hub states the changes, warnings and notes.
 		Context: access.RunContext{
-			CheckID:    was.check,
-			CheckTitle: cut(agentout.Redact(judged.CheckTitle), actions.MaxCheckTitleBytes),
+			CheckID:     was.check,
+			SuggestedBy: c.suggester(was.lentTo),
+			CheckTitle:  cut(agentout.Redact(judged.CheckTitle), actions.MaxCheckTitleBytes),
 		},
 		Fence: func(ctx context.Context) error {
 			again, unread := c.same(ctx, f, was)
@@ -151,6 +153,9 @@ func (c *Coordinator) same(ctx context.Context, f Finding, was bound) (checks.Ju
 		return checks.Judgement{}, resourcev2.NewError("CONFLICT", objectChanged)
 	case !read || now.incarnation == "":
 		return checks.Judgement{}, resourcev2.NewError("CONFLICT", objectUnread)
+	// What another plugin's check suggested is undone only while the type is lent to it for changes.
+	case was.lentTo != "" && !judged.LentWrites:
+		return checks.Judgement{}, resourcev2.NewError("CONFLICT", notLentNow)
 	}
 	return judged, nil
 }
@@ -164,7 +169,7 @@ func (c *Coordinator) undoRequest(ctx context.Context, f Finding, judged checks.
 	}
 	cannot := resourcev2.NewError("CONFLICT", "The action that undoes the fix cannot run now.")
 	descriptor := listedAction(listing{actions: listed, failed: false}, of.action)
-	if descriptor == nil || !changesOneObject(descriptor) || descriptor.Preview != sdkaction.PreviewDryRun {
+	if descriptor == nil || !changesOneObject(descriptor) || judged.LentTo != "" && destroys(descriptor) || descriptor.Preview != sdkaction.PreviewDryRun {
 		return none, cannot
 	}
 	params, value, reason := readParams(of.params)

@@ -190,7 +190,7 @@ func build(f Finding, judged checks.Judgement, declared *check.Fix, listed listi
 		return refuse(ReasonParams)
 	}
 	var undoParams json.RawMessage
-	undoer, cannot := rollbackAction(f, declared, listed)
+	undoer, cannot := rollbackAction(f, declared, listed, judged.LentTo != "")
 	if undoer != nil && made.Rollback != nil {
 		var undoValue map[string]any
 		if undoParams, undoValue, reason = readParams(made.Rollback); reason != "" {
@@ -241,6 +241,8 @@ func runnable(f Finding, judged checks.Judgement, declared *check.Fix, listed li
 		return nil, ReasonUnproven
 	case !onSelf(f, declared.Action, declared.Target):
 		return nil, ReasonUnsupported
+	case judged.LentTo != "" && !judged.LentWrites:
+		return nil, ReasonNotLent
 	case listed.failed:
 		return nil, ReasonUnavailable
 	}
@@ -250,7 +252,7 @@ func runnable(f Finding, judged checks.Judgement, declared *check.Fix, listed li
 	}
 	incarnation := judged.Reference.Incarnation
 	switch {
-	case !changesOneObject(descriptor):
+	case !changesOneObject(descriptor) || judged.LentTo != "" && destroys(descriptor):
 		return descriptor, ReasonUnsupported
 	case descriptor.Preview != sdkaction.PreviewDryRun || incarnation == nil || *incarnation == "":
 		return descriptor, ReasonNoPreview
@@ -262,8 +264,8 @@ func runnable(f Finding, judged checks.Judgement, declared *check.Fix, listed li
 }
 
 // rollbackAction is the listed action that undoes a fix. It is nil when the check names none, and then cannot is empty,
-// or when the one it names could not run, and then cannot says why.
-func rollbackAction(f Finding, declared *check.Fix, listed listing) (*sdkaction.Descriptor, string) {
+// or when the one it names could not run, and then cannot says why. suggested says the check is another plugin's.
+func rollbackAction(f Finding, declared *check.Fix, listed listing, suggested bool) (*sdkaction.Descriptor, string) {
 	rollback := declared.Rollback
 	switch {
 	case rollback == nil || rollback.Action == nil:
@@ -277,6 +279,8 @@ func rollbackAction(f Finding, declared *check.Fix, listed listing) (*sdkaction.
 		return nil, "is not listed"
 	case !changesOneObject(descriptor):
 		return nil, "cannot run on this object"
+	case suggested && destroys(descriptor):
+		return nil, "is destructive"
 	case descriptor.Preview != sdkaction.PreviewDryRun:
 		return nil, "has no dry run"
 	}
@@ -311,8 +315,11 @@ func listedAction(listed listing, id string) *sdkaction.Descriptor {
 
 func changesOneObject(d *sdkaction.Descriptor) bool {
 	return (d.Effect == sdkaction.EffectWrite || d.Effect == sdkaction.EffectDestructive) &&
-		!d.Streaming && d.Scope == sdkaction.ScopeInstance && d.ConnectionOwner == ""
+		!d.Streaming && d.Scope == sdkaction.ScopeInstance && d.ConnectionOwner == "" && d.Accepts == nil
 }
+
+// destroys says an action is one that another plugin's check may not suggest: it deletes, or its plugin marks it so.
+func destroys(d *sdkaction.Descriptor) bool { return d.Effect == sdkaction.EffectDestructive }
 
 // boundCall is what the judgement bound for a fix, or why it bound nothing.
 func boundCall(judged checks.Judgement, fixID string) (eval.FixCall, Reason) {

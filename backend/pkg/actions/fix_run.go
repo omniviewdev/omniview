@@ -29,6 +29,7 @@ const (
 	MaxEvidenceLabelBytes = 128
 	MaxEvidenceValueBytes = 512
 	maxRunNotes           = 5
+	maxSuggesterBytes     = 128
 	MaxRunNoteBytes       = 256
 )
 
@@ -154,6 +155,13 @@ func checkExplanation(reason access.RunContext) *access.RunContext {
 	if len(reason.Evidence) > MaxEvidenceRows || !explanationText(&reason.CheckTitle, MaxCheckTitleBytes) ||
 		!explanationText(&reason.Message, MaxFindingBytes) || !explanationText(&reason.Verification, maxVerificationBytes) {
 		return nil
+	}
+	if reason.SuggestedBy != nil {
+		suggester := *reason.SuggestedBy
+		if !explanationText(&suggester.ID, maxSuggesterBytes) || !explanationText(&suggester.Name, maxSuggesterBytes) {
+			return nil
+		}
+		reason.SuggestedBy = &suggester
 	}
 	reason.Evidence = slices.Clone(reason.Evidence)
 	for i := range reason.Evidence {

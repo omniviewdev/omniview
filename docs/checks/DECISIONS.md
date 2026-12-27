@@ -373,3 +373,14 @@ C1 moved the pack format, the validator, the CEL profile and the evaluator into 
 | The port answers no `related`, `history`, `findings` or `detector` binding. A `related` binding that only `explains` names loads all the same: no evaluation reads it, `checks/causes` does, to link findings; `sdk_parity_test.go` lists the fixtures that wait for one | C7 |
 | `CoverageRow.Refused` has no surface yet | C4 |
 | Cross-check links (`eval.DeclaredLinks`) are not called by the host | C7 |
+
+## XT5: a fix of another plugin's check
+
+This changes C5-4, by which a fix calls only an action of the check's own plugin.
+
+A check that runs on a type lent to its plugin may offer a fix that runs an action of the connection's plugin on the object. The plugin of the check suggests; the connection's plugin runs its own action, with its dry run, its revision and the person's yes.
+
+- It is offered only where the loan holds the read and `update` of the type, as the manifests are now. A loan to read leads to no write. The fence of an apply and a rollback ask again.
+- Not an action that is destructive, is planned over chosen objects, runs on a borrowed connection, or has no dry run or revision.
+- The question names the plugin that suggests the run, and shows whole every value it runs with.
+- The connection's plugin sees a dry run and a write of its own action. It is not told of the check or the finding, and the other plugin is told nothing.

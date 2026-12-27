@@ -561,3 +561,19 @@ func TestAQuestionKeepsTheFieldOfALongPath(t *testing.T) {
 	requirePipelineCode(t, classifyRunError(err, false), "UNSUPPORTED")
 	require.Empty(t, r.asked)
 }
+
+// Who suggests a run is told to the person, cleaned as every other word of the question.
+func TestRunFixTellsWhoSuggestsIt(t *testing.T) {
+	r := newRunFixRig(t)
+	run := r.fix()
+	run.Context.SuggestedBy = &access.Suggester{ID: "acme", Name: "Acme token=ghp_0123456789012345678901234567890123456"}
+
+	_, err := r.hub.RunFix(r.window, pipelineGuardPlugin, r.request, run, nil)
+
+	require.NoError(t, err)
+	require.Len(t, r.asked, 1)
+	require.NotNil(t, r.asked[0].Context.SuggestedBy)
+	require.Equal(t, "acme", r.asked[0].Context.SuggestedBy.ID)
+	require.NotContains(t, r.asked[0].Context.SuggestedBy.Name, "ghp_0123")
+	require.NoError(t, r.hub.ShutdownActions(context.Background()))
+}
