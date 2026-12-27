@@ -63,6 +63,12 @@ export type RelationshipGraphData = {
 /** What the state of a resource means. The word that comes with it is recorded only when this changes, so it may be an earlier one. */
 const STATE_FACTS = ['statusRole'];
 
+/**
+ * The read that counts what is related to the resource, for an answer that a bound cut and for no other: to count, the host lists the kind of the resource itself, which the relationships alone do not need. It holds the resource
+ * and no neighbour.
+ */
+export type Counting = { readonly binding: NeighbourhoodBinding; readonly names: KindNames };
+
 export type RelationshipsState =
   /** The first read has not answered: nothing is drawn. */
   | { readonly kind: 'loading' }
@@ -74,7 +80,7 @@ export type RelationshipsState =
   | { readonly kind: 'outside' }
   /** The read failed. `busy`: the person asked again and the new read has not answered. */
   | { readonly kind: 'failed'; readonly problem: Problem; readonly busy: boolean }
-  | { readonly kind: 'ready'; readonly relationships: Relationships; readonly graph: RelationshipGraphData | undefined };
+  | { readonly kind: 'ready'; readonly relationships: Relationships; readonly graph: RelationshipGraphData | undefined; readonly counting: Counting | undefined };
 
 /** What stands in for the names of the kinds when the catalog cannot be read: the types name themselves. */
 const NO_NAMES: KindNames = new Map();
@@ -149,7 +155,7 @@ export type Relationship = {
 /** What the section's own ask after a reset came to: none was made since the last answer, one is waited for, or the wait is over. `drawn` is the answer that was there, read with the probable links or without (`weak`). */
 type Reset = {
   readonly ask: 'none' | 'asked' | 'over';
-  readonly drawn: { readonly relationships: Relationships; readonly graph: RelationshipGraphData | undefined } | undefined;
+  readonly drawn: { readonly relationships: Relationships; readonly graph: RelationshipGraphData | undefined; readonly counting: Counting | undefined } | undefined;
   readonly weak: boolean;
 };
 
@@ -369,6 +375,7 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
 
   const isRecorded = connection?.recording?.connected === true && connection.recording.types.some(({ type, state: following }) => type === held.reference.address.type && following === 'recording');
   const states = useMemo<NeighbourhoodBinding | undefined>(() => isRecorded && binding !== undefined && !withheld ? { ...binding, request: { ...binding.request, attributes: STATE_FACTS } } : undefined, [isRecorded, binding, withheld]);
+  const counted = useMemo<NeighbourhoodBinding | undefined>(() => binding !== undefined && !withheld ? { ...binding, request: { ...binding.request, counts: true, maxNodes: 1 } } : undefined, [binding, withheld]);
   const ready = useMemo(() => {
     if (data === undefined || names === undefined) {
       return undefined;
@@ -379,8 +386,9 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
     const graph = centre === undefined || centre.stub !== undefined || relationships.groups.length === 0
       ? undefined
       : { request: held, answer: data, centre, groups: relationships.groups, names, states: relationships.live ? undefined : states };
-    return { relationships, graph };
-  }, [data, names, held, others, states]);
+    const counting = relationships.cut.length === 0 || counted === undefined ? undefined : { binding: counted, names };
+    return { relationships, graph, counting };
+  }, [data, names, held, others, states, counted]);
 
   // A reset is asked again once until the next answer. A read under another authority is another view, which begins with nothing: what was drawn stands until it has said something.
   const isReset = state.phase === 'failed' && state.error?.class === 'retrying';
@@ -442,7 +450,7 @@ export function useRelationships(port: RelationshipsPort, request: Relationships
     const problem = problemOf(state);
     said = problem.reason === 'outside_graph' ? { kind: 'outside' } : { kind: 'failed', problem, busy };
   } else if (shown !== undefined) {
-    said = { kind: 'ready', relationships: shown.relationships, graph: (superseded || state.phase === 'ready') && state.freshness !== 'paused' ? shown.graph : undefined };
+    said = { kind: 'ready', relationships: shown.relationships, counting: shown.counting, graph: (superseded || state.phase === 'ready') && state.freshness !== 'paused' ? shown.graph : undefined };
   }
 
   // The ask takes the watch again where there is none, so a section that nothing would tell still gets its answer. None is made for a window that is hidden.

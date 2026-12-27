@@ -99,6 +99,13 @@ export const NOT_READ = {
   } satisfies Readonly<Record<NotReadReason, MarkWords>>,
 };
 
+/** The block of the kinds that a bound cut from what is listed: how many there are of each. */
+export const LEFT_OUT = {
+  title: 'Not all shown',
+  of: ({ total, atLeast, shown }: { readonly total: number; readonly atLeast: boolean; readonly shown: number }): string => `${String(total)}${atLeast ? '+' : ''} in all, ${shown === 0 ? 'none' : String(shown)} shown`,
+  unknown: 'How many there are is not known.',
+} as const;
+
 /** The state of a resource that a relationship names, as a mark on its row. */
 export type RowState = 'only-referenced' | 'not-found' | 'removed' | 'replaced' | 'last-known';
 
