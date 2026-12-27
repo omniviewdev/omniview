@@ -1,8 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import commandStyles from '../../shared/command.module.css';
-import { PanelFrameContext, type PanelNote } from '../../shared/panelFrame';
-import { Button } from '../Button';
+import { PanelFrameContext } from '../../shared/panelFrame';
 import { Count } from '../Count';
 import type { FacetVisual } from '../FacetLabel';
 import { useExpanded, type ExpandState } from '../Disclosure/useExpanded';
@@ -32,7 +31,8 @@ export type SectionCardProps = {
   /** Whose the section is, where it is another's than the page's: that owner's mark before the title, in a box of 16 px from the start, so that an image that arrives or fails moves nothing. Decoration: `meta` says the name, and the toggle's name ends with it. */
   readonly mark?: Exclude<FacetVisual, StatusIndicator> | undefined;
   /**
-   * The body is this many rows of the density (`--ov-row-height`) high whatever is in it, also before anything is, so that what comes late moves nothing. A body that holds more scrolls inside, and is then a region and a Tab stop named by the title.
+   * The body is this many rows of the density (`--ov-row-height`), three at the least, high whatever is in it, also before anything is, so that what comes late moves nothing. A body that holds more scrolls inside, and is then a region and a Tab stop named
+   * by the title. The heading of such a section keeps to one line: the title gives way to the commands, and the owner's name to the title.
    */
   readonly rows?: number | undefined;
   readonly children?: ReactNode;
@@ -41,6 +41,9 @@ export type SectionCardProps = {
 const ALWAYS_OPEN = { open: true } as const;
 
 const HEADINGS = { 2: 'h2', 3: 'h3', 4: 'h4' } as const;
+
+/** The fewest rows a body of a fixed height has: a state and its command do not fit in less. */
+const LEAST_ROWS = 3;
 
 /** A node that draws something: not absent, null, false or an empty string. */
 const drawn = (node: ReactNode) => node !== undefined && node !== null && node !== false && node !== '';
@@ -95,12 +98,9 @@ export function SectionCard({ title, level = 2, count, meta, actions, pad, colla
   const hasBody = (rows !== undefined || drawn(children)) && open;
   const by = mark !== undefined && meta !== undefined && meta !== '' ? meta : undefined;
   const whose = by === undefined ? '' : `, from ${by}`;
-  // What a body of a fixed height says of its data in the lane (`PanelBody`).
-  const [note, setNote] = useState<PanelNote>();
-  const said = hasBody ? note : undefined;
-  const frame = useMemo(() => ({ title, by, note: setNote }), [title, by]);
+  const frame = useMemo(() => ({ title, by }), [title, by]);
   return (
-    <div {...dataAttributes(rest)} className={styles.root} data-ov-part="section-card">
+    <div {...dataAttributes(rest)} className={styles.root} data-ov-part="section-card" data-ov-framed={rows === undefined ? undefined : ''}>
       <div className={styles.lane} data-ov-part="lane">
         <Line as="div" gap={8} data-ov-part="group">
           {mark === undefined ? null : (
@@ -117,17 +117,10 @@ export function SectionCard({ title, level = 2, count, meta, actions, pad, colla
               {meta}
             </span>
           ) : null}
-          {said === undefined ? null : (
-            <span className={styles.meta} data-ov-part="note">
-              {said.text}
-            </span>
-          )}
+
         </Line>
-        {drawn(actions) || collapse !== undefined || said?.retry !== undefined ? (
+        {drawn(actions) || collapse !== undefined ? (
           <div className={styles.actions} data-ov-part="actions">
-            {said?.retry === undefined ? null : (
-              <Button size="row" variant="ghost" onClick={said.retry}>Retry</Button>
-            )}
             {actions}
             {collapse === undefined ? null : (
               <button
@@ -156,7 +149,7 @@ export function SectionCard({ title, level = 2, count, meta, actions, pad, colla
             {children}
           </div>
         ) : (
-          <RowsBody id={collapse === undefined ? undefined : bodyId} title={title} rows={rows} pad={pad}>
+          <RowsBody id={collapse === undefined ? undefined : bodyId} title={title} rows={Math.max(LEAST_ROWS, rows)} pad={pad}>
             <PanelFrameContext value={frame}>{children}</PanelFrameContext>
           </RowsBody>
         )

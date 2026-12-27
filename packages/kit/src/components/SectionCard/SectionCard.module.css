@@ -81,14 +81,20 @@
     white-space: nowrap;
   }
 
-  /* Beside an owner's mark the title takes its width first and the owner's name what is left, so that the name is cut first; when the data was read is never cut. The group is the grid of a `Line`. */
+  /* Beside an owner's mark the title takes its width first and the owner's name what is left, so that the name is cut first, down to a few letters. The group is the grid of a `Line`. */
   .lane > [data-ov-part='group']:has(> .mark) {
-    grid-template-columns: max-content minmax(0, max-content) minmax(0, 1fr) max-content;
+    grid-template-columns: max-content minmax(0, max-content) minmax(min(7ch, 100%), 1fr);
   }
 
-  .meta[data-ov-part='note'] {
-    grid-column: 4;
+  /* A panel of a fixed height keeps its heading on one line, so that a command that comes does not make the card higher. */
+  .root[data-ov-framed] > .lane {
+    flex-wrap: nowrap;
   }
+
+  .root[data-ov-framed] > .lane > [data-ov-part='group'] {
+    flex-basis: 0;
+  }
+
 
   .actions {
     display: flex;

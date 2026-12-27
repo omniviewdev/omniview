@@ -29,7 +29,7 @@ describe('PanelBody', () => {
   it('draws what the read says once it is there', () => {
     render(drawn(read([{ name: 'general' }])));
     expect(screen.getByText('general')).toBeTruthy();
-    expect(lane().textContent).not.toMatch(/Read |Partial/);
+    expect(body().textContent).not.toMatch(/Read |Partial/);
   });
 
   it('is bars named for the panel while nothing has been read, asks the plugin of nothing, and after 5 s says not known', () => {
@@ -69,12 +69,62 @@ describe('PanelBody', () => {
     expect(unknown()).toBeTruthy();
   });
 
+  it.each([
+    ['covered', read([{ name: 'a', covered: ['/spec/limits'] }])],
+    ['a record read in part', read({ name: 'a', record: { coverage: { kind: 'partial' } } })],
+    ['partial', read({ name: 'a' }, { coverage: 'partial' })],
+    ['of unknown coverage', read({ name: 'a' }, { coverage: 'unknown' })],
+    ['cut', read([{ name: 'a' }], { truncated: 'limit' })],
+  ])('believes no absence in a read that is %s', (_, one) => {
+    render(drawn(one, () => absent));
+    expect(unknown()).toBeTruthy();
+    expect(body().textContent).not.toContain('No limits');
+  });
+
+  it('keeps a proven none for the data that proved it and for no other', () => {
+    const empty: readonly Pool[] = [];
+    const { rerender } = render(drawn(read(empty), () => []));
+    rerender(drawn(read(empty, { freshness: 'paused' }), () => []));
+    expect(body().textContent).toContain('—No limits');
+    rerender(drawn(read<readonly Pool[]>([], { freshness: 'stale' }), () => []));
+    expect(unknown()).toBeTruthy();
+  });
+
+  it('draws not known for children that draw an empty list', () => {
+    render(
+      <SectionCard title="Limits" rows={5}>
+        <PanelBody read={read(['a'])} empty="No limits">{() => []}</PanelBody>
+      </SectionCard>,
+    );
+    expect(unknown()).toBeTruthy();
+  });
+
+  it('asks every failed read again from the heading, and says partial beside when it was read', () => {
+    const first = vi.fn<() => Promise<void>>(async () => undefined);
+    const second = vi.fn<() => Promise<void>>(async () => undefined);
+    const data = [{ name: 'a' }];
+    const failed = (refresh: () => Promise<void>) => ({ ...read(data, { phase: 'failed', coverage: 'partial', error: { message: 'x' } }), refresh });
+    const select = ((a: readonly Pool[], b: readonly Pool[]) => names([...a, ...b])) as unknown as (...pools: ReadonlyArray<readonly Pool[]>) => readonly string[];
+    render(drawn([failed(first), failed(second)], select));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect([first.mock.calls.length, second.mock.calls.length]).toEqual([1, 1]);
+    expect(body().textContent).toContain(`${readAt} · Partial`);
+  });
+
+  it.each([
+    ['not known', nothing('not-found'), 'Not known'],
+    ['not shared', nothing('denied'), 'Not shared'],
+  ])('says %s in words beside the glyph', (_, one, words) => {
+    render(drawn(one));
+    expect(body().textContent).toBe(words);
+  });
+
   it('keeps a none that was proven when the read turns stale or paused, and says when it was read', () => {
-    const { rerender } = render(drawn(read([]), () => []));
+    const empty: readonly Pool[] = [];
+    const { rerender } = render(drawn(read(empty), () => []));
     for (const freshness of ['paused', 'stale', 'live']) {
-      rerender(drawn(read([], { freshness }), () => []));
-      expect([freshness, body().textContent]).toEqual([freshness, '—No limits']);
-      expect(lane().textContent.includes(readAt)).toBe(freshness !== 'live');
+      rerender(drawn(read(empty, { freshness }), () => []));
+      expect([freshness, body().textContent]).toEqual([freshness, freshness === 'live' ? '—No limits' : `—No limits${readAt}`]);
     }
   });
 
@@ -115,11 +165,13 @@ describe('PanelBody', () => {
     const { rerender } = render(drawn(read([{ name: 'general' }])));
     rerender(drawn({ ...read([{ name: 'general' }], { phase: 'failed', freshness: 'stale', error: { message: 'It broke.' } }), refresh }));
     expect(screen.getByText('general')).toBeTruthy();
-    expect(lane().textContent).toContain(readAt);
+    expect(body().textContent).toContain(readAt);
+    // The heading is as it was: what is said of the data stands under it, so that the card stays as high as it is.
+    expect(lane().textContent).toBe('LimitsAcme Cost');
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(refresh).toHaveBeenCalledTimes(1);
     rerender(drawn(read([{ name: 'general' }])));
-    expect(lane().textContent).not.toContain('Read ');
+    expect(body().textContent).not.toContain('Read ');
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 
@@ -130,7 +182,7 @@ describe('PanelBody', () => {
   ])('keeps a mark on a filled body whose read is %s', (_, state, said) => {
     render(drawn(read([{ name: 'general' }], state)));
     expect(screen.getByText('general')).toBeTruthy();
-    expect(lane().textContent).toContain(said);
+    expect(body().textContent).toContain(said);
   });
 
   it('waits for every read, asks nothing before all have data, and the worst of them speaks', () => {

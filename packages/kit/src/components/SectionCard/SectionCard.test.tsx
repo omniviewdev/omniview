@@ -421,6 +421,13 @@ describe('the frame of a panel', () => {
     expect(declarationsOf(css, '.body[data-ov-rows]')).toMatchObject({ height: 'calc(var(--_rows, 0) * var(--ov-row-height))', overflow: 'auto' });
   });
 
+  it('has room for a state and its command however few rows it is asked for, and keeps its heading on one line', async () => {
+    render(<SectionCard title="Limits" rows={1} />);
+    expect(body()!.style.getPropertyValue('--_rows')).toBe('3');
+    const css = await readFile(path.join(import.meta.dirname, 'SectionCard.module.css'), 'utf8');
+    expect(declarationsOf(css, '.root[data-ov-framed] > .lane')).toMatchObject({ 'flex-wrap': 'nowrap' });
+  });
+
   it('is a region and a tab stop named by the title only while its body scrolls', () => {
     const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(400);
     const shown = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(120);

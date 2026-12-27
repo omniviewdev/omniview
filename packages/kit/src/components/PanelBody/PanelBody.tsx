@@ -65,7 +65,7 @@ export type PanelBodiesProps<Reads extends readonly PanelRead[], Answer> = Share
 const PATIENCE_MS = 5_000;
 
 type Resolved =
-  | { readonly kind: 'held'; readonly data: unknown; readonly live: boolean; readonly whole: boolean; readonly partial: boolean; readonly readAt?: string | undefined; readonly retry?: (() => Promise<void>) | undefined }
+  | { readonly kind: 'held'; readonly data: unknown; readonly live: boolean; readonly sound: boolean; readonly partial: boolean; readonly readAt?: string | undefined; readonly retry?: (() => Promise<void>) | undefined }
   | { readonly kind: 'loading' }
   | { readonly kind: 'denied' | 'gone'; readonly reason?: string | undefined }
   | { readonly kind: 'failed'; readonly retry?: (() => Promise<void>) | undefined };
@@ -91,8 +91,9 @@ function resolve({ data, state: { phase, freshness, coverage, truncated, asOf, e
   if (data !== undefined && (phase === 'ready' || asOf !== undefined)) {
     const partial = (coverage !== undefined && coverage !== 'complete') || truncated !== undefined;
     const live = !failed && (freshness ?? 'live') === 'live';
-    const whole = coverage === 'complete' && truncated === undefined && Array.isArray(data) && !data.some(partly);
-    return { kind: 'held', data, live, whole, partial, readAt: live ? undefined : asOf, retry: failed ? refresh : undefined };
+    // Only a read that is all there, with no record that leaves something out, can prove that something is not there.
+    const sound = coverage === 'complete' && truncated === undefined && !(Array.isArray(data) ? data : [data]).some(partly);
+    return { kind: 'held', data, live, sound, partial, readAt: live ? undefined : asOf, retry: failed ? refresh : undefined };
   }
 
   return failed ? { kind: 'failed', retry: refresh } : { kind: 'loading' };
@@ -101,8 +102,10 @@ function resolve({ data, state: { phase, freshness, coverage, truncated, asOf, e
 /** The states that stand for the whole body, the worst first. */
 const WORST = ['denied', 'gone', 'failed', 'loading'] as const;
 
-/** A node that draws something. */
-const drawn = (node: ReactNode) => node !== undefined && node !== null && node !== false && node !== '';
+/** A node that draws something, as far as it can be told without drawing it: a part of the plugin's that renders nothing is not seen. */
+const drawn = (node: ReactNode): boolean => (Array.isArray(node) ? node.some(drawn) : node !== undefined && node !== null && typeof node !== 'boolean' && node !== '');
+
+const same = (one: readonly unknown[] | undefined, other: readonly unknown[]) => one !== undefined && one.length === other.length && one.every((item, at) => item === other[at]);
 
 /** A read says itself how it went, so nothing is made of what its refresh answers. */
 const retryAll = (retries: ReadonlyArray<() => Promise<void>>) => () => {
@@ -135,10 +138,10 @@ function useOutlasted(waiting: boolean): boolean {
 /**
  * The body of a panel over data that is read late: it takes what a read answered and draws the content once there is data, or one picture in its place. While nothing has been read, static bars after 250 ms, and after 5 s not known. Not shared, not known
  * and none are three pictures a person tells apart (`MissingValue`, and a dash before what there is none of); none is drawn only where it is proven: `absent`, or an empty list of a list read whole and live. A read that is refused, or whose object is gone,
- * takes away what was shown. One that failed keeps it, with when it was read and Retry; what is partial, cut or old says so in the heading of the section around. It is never an empty body. Put it in a `SectionCard` with `rows`, which keeps its height through
+ * takes away what was shown. One that failed keeps it; when it was read, that it is partial or cut, and Retry stand under the content. It is never an empty body. Put it in a `SectionCard` with `rows`, which keeps its height through
  * every state. Props are closed: no `className`, no `style`.
  * @category Status & feedback
- * @icon panel-top
+ * @icon layout-template
  */
 export function PanelBody<Read extends PanelRead, Answer = DataOf<Read>>(props: PanelBodyProps<Read, Answer>): ReactNode;
 export function PanelBody<const Reads extends readonly PanelRead[], Answer>(props: PanelBodiesProps<Reads, Answer>): ReactNode;
@@ -162,12 +165,14 @@ export function PanelBody({ read, select, children, empty, label, flush }: Share
   }
 
   const listed = Array.isArray(value) && value.length === 0;
-  const none = worst === undefined && ((value === absent && live) || (listed && live && held.every((answer) => answer.whole)));
-  // A none that was proven stays while the read is old, such as in a hidden window: it is never first drawn from one.
-  const [proven, setProven] = useState(false);
-  const kept = !live && proven && worst === undefined && (value === absent || listed);
-  if (none !== proven && !kept) {
-    setProven(none);
+  const data = held.map((answer) => answer.data);
+  const sound = worst === undefined && held.every((answer) => answer.sound);
+  const none = sound && live && (value === absent || (listed && data.every((one) => Array.isArray(one))));
+  // A none that was proven stays while the read of the same data is old, such as in a hidden window: it is never first drawn from an old read, and never for other data.
+  const [proof, setProof] = useState<readonly unknown[]>();
+  const kept = !live && sound && (value === absent || listed) && same(proof, data);
+  if (none ? !same(proof, data) : proof !== undefined && !kept) {
+    setProof(none ? data : undefined);
   }
 
   const shownNone = none || kept;
@@ -178,26 +183,20 @@ export function PanelBody({ read, select, children, empty, label, flush }: Share
   // The mark of a filled body: when what is old was read, or that not all of it was; with Retry where the last read failed.
   const readAt = filled ? held.find((answer) => answer.readAt !== undefined)?.readAt : undefined;
   const partial = filled && !shownNone && held.some((answer) => answer.partial);
-  const retries = filled ? held.flatMap((answer) => (answer.retry === undefined ? [] : [answer.retry])) : [];
-  const mark = readAt !== undefined ? `Read ${new Date(readAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}` : partial ? 'Partial' : undefined;
-  const note = frame?.note;
-  // The functions of one read are the same from render to render; a new one is told again.
-  const [retry] = retries;
-  useEffect(() => {
-    if (note === undefined || mark === undefined) {
-      return undefined;
-    }
-
-    note({ text: mark, retry: retry === undefined ? undefined : retryAll([retry]) });
-    return () => {
-      note(undefined);
-    };
-  }, [note, mark, retry]);
-
+  // Every read that failed is asked again, whether something of it is held or not.
+  const retries = answers.flatMap((answer) => ('retry' in answer && answer.retry !== undefined ? [answer.retry] : []));
+  const mark = [readAt === undefined ? '' : `Read ${new Date(readAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`, partial ? 'Partial' : ''].filter((part) => part !== '').join(' · ') || undefined;
   const line = (body: ReactNode) => <div className={styles.line}>{body}</div>;
-  const unknown = (reason?: string) => line(<MissingValue state="unknown" reason={reason} />);
+  // The glyph says it to a screen reader; the words beside it say it to the eye, where there is room for them.
+  const picture = (state: 'unknown' | 'refused', reason?: string) => line(
+    <>
+      <MissingValue state={state} reason={reason} />
+      <span className={styles.words} aria-hidden="true">{state === 'refused' ? 'Not shared' : 'Not known'}</span>
+    </>,
+  );
+  const unknown = (reason?: string) => picture('unknown', reason);
   if (worst?.kind === 'denied') {
-    return line(<MissingValue state="refused" reason={worst.reason} />);
+    return picture('refused', worst.reason);
   }
 
   if (worst?.kind === 'gone') {
@@ -205,14 +204,13 @@ export function PanelBody({ read, select, children, empty, label, flush }: Share
   }
 
   if (worst?.kind === 'failed') {
-    const again = answers.flatMap((answer) => (answer.kind === 'failed' && answer.retry !== undefined ? [answer.retry] : []));
     return line(
       <>
         {frame?.by === undefined ? 'Did not load.' : `${frame.by} did not load.`}
-        {again.length === 0 ? null : (
+        {retries.length === 0 ? null : (
           <>
             {' '}
-            <Button size="compact" onClick={retryAll(again)}>Retry</Button>
+            <Button size="compact" onClick={retryAll(retries)}>Retry</Button>
           </>
         )}
       </>,
@@ -231,23 +229,27 @@ export function PanelBody({ read, select, children, empty, label, flush }: Share
     return unknown();
   }
 
-  // Outside a section that shows the mark, it stands over the content.
-  const own = frame === undefined && mark !== undefined ? line(
-    <>
-      {mark}
-      {retries.length === 0 ? null : (
-        <>
-          {' '}
-          <Button size="compact" onClick={retryAll(retries)}>Retry</Button>
-        </>
-      )}
-    </>,
-  ) : null;
   const shown = shownNone ? line(
     <>
       <span className={styles.dash} aria-hidden="true">—</span>
       {empty}
     </>,
   ) : flush === true ? content : <div className={styles.pad}>{content}</div>;
-  return own === null ? shown : <>{own}{shown}</>;
+  // What is said of the data stands under it, held to the bottom of a body that scrolls, so that nothing above it moves when it comes.
+  return (
+    <>
+      {shown}
+      {mark === undefined && retries.length === 0 ? null : (
+        <div className={styles.foot}>
+          {mark}
+          {retries.length === 0 ? null : (
+            <>
+              {' '}
+              <Button size="compact" onClick={retryAll(retries)}>Retry</Button>
+            </>
+          )}
+        </div>
+      )}
+    </>
+  );
 }
