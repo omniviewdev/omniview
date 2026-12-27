@@ -167,17 +167,6 @@ func (c liveCauses) truncation() graphquery.Truncation {
 	return graphquery.Truncation{Truncated: len(causes) > 0, Causes: causes}
 }
 
-// liveKind is what the room of a walk is shared between (see [graphhistory.ShareRoom]): the types, and in the answer the two directions as well.
-type liveKind struct {
-	environment graphhistory.Environment
-	typ         string
-	up          bool
-}
-
-func kindOfRef(ref graphhistory.Ref) liveKind {
-	return liveKind{environment: ref.Environment, typ: ref.Type, up: false}
-}
-
 // liveHood is what the sweeps of a walk found, merged: the resources with their distance from the root, and the edges between them.
 type liveHood struct {
 	nodes  map[graphhistory.Ref]int
@@ -229,11 +218,11 @@ func (g *liveGraph) sweep(s *liveSweep, found *liveHood, relationships []string,
 		chosen := make([]liveStep, 0, len(s.front))
 		for _, here := range s.front {
 			steps := slices.DeleteFunc(g.steps(here, s.sign, relationships), func(step liveStep) bool { return !visible(step.far) })
-			if len(steps) > capNodes {
-				steps = graphhistory.ShareRoom(steps, capNodes, func(step liveStep) liveKind { return kindOfRef(step.far) })
+			shared := graphhistory.ShareFarEnds(steps, capNodes, func(step liveStep) graphhistory.Ref { return step.far })
+			if len(shared) < len(steps) {
 				found.causes |= liveCutFanOut
 			}
-			chosen = append(chosen, steps...)
+			chosen = append(chosen, shared...)
 		}
 		fresh := freshLiveRefs(chosen, s.level)
 		room := max(0, capNodes-len(s.level))
@@ -243,7 +232,7 @@ func (g *liveGraph) sweep(s *liveSweep, found *liveHood, relationships []string,
 			found.beyond = append(found.beyond, fresh...)
 			fresh = nil
 		case len(fresh) > room:
-			fresh, found.causes, cut = graphhistory.ShareRoom(fresh, room, kindOfRef), found.causes|liveCutNodes, true
+			fresh, found.causes, cut = graphhistory.ShareFarEnds(fresh, room, func(ref graphhistory.Ref) graphhistory.Ref { return ref }), found.causes|liveCutNodes, true
 		}
 		for _, ref := range fresh {
 			s.level[ref] = round + 1
@@ -322,17 +311,8 @@ func (h *liveHood) finish(root graphhistory.Ref, capNodes int) liveWalked {
 		return cmp.Or(boolLiveCompare(a == root, b == root), cmp.Compare(absLive(h.nodes[a]), absLive(h.nodes[b])), cmp.Compare(h.nodes[b], h.nodes[a]), compareLiveRefs(a, b))
 	})
 	if len(refs) > capNodes {
-		// The nearest level that does not fit shares what room is left between the kinds of its two directions.
-		level := func(ref graphhistory.Ref, depth int) int { return cmp.Compare(absLive(h.nodes[ref]), depth) }
-		last := absLive(h.nodes[refs[capNodes]])
-		from, _ := slices.BinarySearchFunc(refs, last, level)
-		to, _ := slices.BinarySearchFunc(refs, last+1, level)
-		shared := graphhistory.ShareRoom(refs[from:to], capNodes-from, func(ref graphhistory.Ref) liveKind {
-			kind := kindOfRef(ref)
-			kind.up = h.nodes[ref] < 0
-			return kind
-		})
-		refs, causes = append(refs[:from:from], shared...), causes|liveCutNodes
+		refs = graphhistory.ShareNodes(refs, capNodes, func(ref graphhistory.Ref) (graphhistory.Ref, int) { return ref, h.nodes[ref] })
+		causes |= liveCutNodes
 	}
 	kept := make(map[graphhistory.Ref]int, len(refs))
 	for _, ref := range refs {

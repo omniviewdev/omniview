@@ -157,6 +157,7 @@ func Sentences() []Sentence {
 		{"find: a cursor continues where the order was left, and every match comes once", sentenceFindPages},
 		{"find: a resource that was removed is found only when asked, as the last state it had", sentenceFindRemoved},
 		{"changes: a window is after its start and up to its end, and says what began, changed and ended", sentenceChangesWindow},
+		{"changes: a window holds what the shared cut of the neighbourhood holds", sentenceChangesOfASharedCut},
 		{"changes: the pages of a window hold every change of it once, in order of time", sentenceChangesPages},
 		{"statement: the answer is the envelope of the seam and holds only what the list holds", sentenceStatementEnvelope},
 		{"statement: text that writes, that is not a statement or that is too long is invalid", sentenceStatementRefusals},

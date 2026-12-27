@@ -119,6 +119,7 @@ const (
 	mutStatementBoundsBeforeCount
 	mutNeighbourhoodDepthPerSweep
 	mutNeighbourhoodCutInOrder
+	mutChangesCutInOrder
 	mutCoverageEndWraps
 	mutCoverageStartWraps
 	mutFramesIgnoreScope

@@ -1399,4 +1399,4 @@ Nothing is renamed or removed. The host now binds the SDK's `hostgraph` service 
 
 ## A cut neighbourhood shares its room between the kinds
 
-- **Changed, for a history provider: `Neighbourhood` cuts as `graphhistory.ShareRoom` says.** It kept the first nodes in order, so that a kind with one resource vanished behind one with hundreds. The new sentence of the contract, "neighbourhood: a cut shares its room between the kinds", fails for a provider until it follows. A reach that has no cut answers as before.
+- **Changed, for a history provider: `Neighbourhood` cuts as `graphhistory.ShareFarEnds` and `ShareNodes` say, and so do the members of `Changes` and of `Diff`.** They kept the first nodes in order, so that a kind with one resource vanished behind one with hundreds. `fanOut` is now said for more resources than are followed from one, and no longer for more edges. Two new sentences of the contract, "neighbourhood: a cut shares its room between the kinds" and "changes: a window holds what the shared cut of the neighbourhood holds", fail for a provider until it follows. `Diff` has no sentence of its own. A reach that has no cut answers as before.

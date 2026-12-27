@@ -225,6 +225,23 @@ func sentenceNeighbourhoodBounds(t T, harness Harness) {
 	}
 }
 
+// cutMembers are the resources of a kind of a case, each tied to the root.
+func cutMembers(root graphhistory.Ref, kind CutKind) []graphhistory.Upsert {
+	sense := graphhistory.SenseForward
+	if kind.Down {
+		sense = graphhistory.SenseInverse
+	}
+	members := make([]graphhistory.Upsert, kind.Have)
+	for i := range members {
+		edges := []graphhistory.Edge{edgeTo(root, relUses, sense)}
+		for extra := 1; extra < kind.Edges; extra++ {
+			edges = append(edges, edgeTo(root, numbered("also", extra), sense))
+		}
+		members[i] = linked("", numbered("m", i), "1", edges...)
+	}
+	return members
+}
+
 func sentenceNeighbourhoodSharesItsCut(t T, harness Harness) {
 	for _, c := range CutCases() {
 		k := start(t, harness)
@@ -235,15 +252,7 @@ func sentenceNeighbourhoodSharesItsCut(t T, harness Harness) {
 		for _, kind := range c.Kinds {
 			population := k.pop(kind.Type)
 			allow = append(allow, population)
-			sense := graphhistory.SenseForward
-			if kind.Down {
-				sense = graphhistory.SenseInverse
-			}
-			members := make([]graphhistory.Upsert, kind.Have)
-			for i := range members {
-				members[i] = linked("", numbered("m", i), "1", edgeTo(root, relUses, sense))
-			}
-			k.list(population, members...)
+			k.list(population, cutMembers(root, kind)...)
 			want[kind.Type], total = kind.Kept, total+kind.Have
 		}
 		k.flush()

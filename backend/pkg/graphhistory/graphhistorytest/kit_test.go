@@ -145,6 +145,7 @@ func mutationCases() []mutationCase {
 		{"a walk that does not say which bound cut it", mutNeighbourhoodNoCauses, "neighbourhood: a bound"},
 		{"a walk that says the depth cut it where the other direction reached the resource", mutNeighbourhoodDepthPerSweep, "neighbourhood: a bound"},
 		{"a cut that keeps the first resources and no other kind", mutNeighbourhoodCutInOrder, "neighbourhood: a cut shares"},
+		{"a window that cuts its resources in order", mutChangesCutInOrder, "changes: a window holds what"},
 		{"nodes that always stand live and resolved", mutNeighbourhoodAlwaysLive, "neighbourhood: a node says"},
 		{"a prefix that folds case", mutFindFoldsCase, "find: a prefix matches"},
 		{"a find that ignores the type", mutFindIgnoresType, "find: a prefix matches"},
