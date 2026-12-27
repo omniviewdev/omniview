@@ -345,7 +345,7 @@ describe('a preview and its apply', () => {
 describe('a preview that is blocked and lists no change', () => {
   it('says the blocker, and never that there is no change', async () => {
     const findings = fakeFindingService(fixed());
-    findings.previews({ fix: offerOf(), changes: [], warnings: [], blockers: ['You may not patch widgets.'] });
+    findings.previews({ fix: offerOf(), changes: [], warnings: [], blockers: ['You may not patch widgets.'], opens: [] });
     await previewed(findings);
     const result = screen.getByRole('region', { name: 'Preview' });
 
@@ -801,7 +801,7 @@ describe('a preview whose values are withheld', () => {
   ])('says so where each value would be, and says the host\'s notice in no one else\'s name: %s', async (notice) => {
     const findings = fakeFindingService(fixed());
     findings.previews({
-      fix: offerOf(), blockers: [], warnings: ['Restarts.', notice],
+      fix: offerOf(), blockers: [], opens: [], warnings: ['Restarts.', notice],
       changes: [{ op: ChangeOp.ChangeReplace, path: '/a' }, { op: ChangeOp.ChangeAdd, path: '/b' }, { op: ChangeOp.ChangeRemove, path: '/c' }],
     });
     await previewed(findings);
@@ -816,7 +816,7 @@ describe('a preview whose values are withheld', () => {
 
   it('quotes a warning that reads like the notice where no value is withheld', async () => {
     const findings = fakeFindingService(fixed());
-    findings.previews({ fix: offerOf(), blockers: [], warnings: ['Values that may be secrets are withheld.'], changes: [{ op: ChangeOp.ChangeReplace, path: '/a', before: '1', after: '2' }] });
+    findings.previews({ fix: offerOf(), blockers: [], opens: [], warnings: ['Values that may be secrets are withheld.'], changes: [{ op: ChangeOp.ChangeReplace, path: '/a', before: '1', after: '2' }] });
     await previewed(findings);
 
     expect(screen.getByRole('region', { name: 'Preview' }).querySelector('q')).toHaveTextContent('Values that may be secrets are withheld.');

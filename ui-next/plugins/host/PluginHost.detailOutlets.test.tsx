@@ -846,7 +846,7 @@ it('puts nothing of its own around the owner\'s tab, whose depth the frame\'s ru
 it('draws a card for each outlet that one offer is bound to, each with what its outlet says', async () => {
   const twice = { ...peer, manifest: JSON.stringify({ ...JSON.parse(peer.manifest) as Record<string, unknown>, bindings: [...edges, { target: 'owner/a-facts', offer: 'usage' }] }) };
   const both = view('first', scope, true);
-  const overview = both.tabs.main as { outlets: unknown[] };
+  const overview = both.tabs.main as unknown as { outlets: unknown[] };
   overview.outlets.push({ point: 'a-facts', context: { used: 9, capacity: 10 } });
   await mount(both, 'detail', twice);
   expect(await screen.findByText('0/3')).toBeVisible();

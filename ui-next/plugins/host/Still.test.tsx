@@ -62,11 +62,12 @@ function window() {
 it('covers a secret that was revealed in the picture it keeps of a view', async () => {
   const { authority, goes } = window();
   render(<Still authority={authority} plugin="peer">
-    <SensitiveValue label="Token" reveal={async () => 'tok-9f2c'} />
-    <SecretInput label="Key" configured={false} value="typed-secret" onValueChange={() => undefined} />
+    <SensitiveValue label="Token" resetKey="token" reveal={async () => 'tok-9f2c'} />
+    <SecretInput label="Key" presence="unset" changed={false} onValueChange={() => undefined} />
   </Still>);
   await userEvent.click(screen.getByRole('button', { name: 'Reveal Token' }));
   expect(await screen.findByText('tok-9f2c')).toBeVisible();
+  await userEvent.type(screen.getByLabelText('Key'), 'typed-secret');
   goes('peer');
   const picture = document.querySelector('[data-still]')!;
   expect(picture.textContent).not.toContain('tok-9f2c');
