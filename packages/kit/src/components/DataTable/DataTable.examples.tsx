@@ -1,4 +1,4 @@
-import { Button, DataTable, Icon, IconButton, Stack, Status, useMenu, type DataTableColumn, type DataTableLayout, type DataTableRowButtons, type DataTableSort } from '@omniviewdev/kit';
+import { Button, DataTable, Icon, IconButton, Link, LinkProvider, Stack, Status, useMenu, type DataTableColumn, type DataTableLayout, type DataTableRowButtons, type DataTableSort } from '@omniviewdev/kit';
 import { useEffect, useMemo, useState } from 'react';
 import styles from './DataTable.examples.module.css';
 
@@ -464,7 +464,7 @@ const BOARD: readonly Repository[] = [
 const repositoryKey = (row: Repository) => row.name;
 
 /**
- * A board of repositories by environments, with a panel that shows one cell's deployment: `chosen` marks that cell. It selects no row, and the button in
+ * A board of repositories by environments, with a panel that shows one cell's deployment: `chosen` marks that cell. It selects no row, and the link in
  * each cell is what chooses. The columns are a new list only when what is chosen changes.
  */
 export const Chosen = () => {
@@ -476,21 +476,26 @@ export const Chosen = () => {
         id: environment,
         header: environment,
         fit: 'flex',
-        cell: (row) => (
-          <Button variant="ghost" onClick={() => {
-            setChosen(`${row.name} ${environment}`);
-          }}>{row[environment]}</Button>
-        ),
+        cell: (row) => <Link to={{ page: `${row.name} ${environment}` }}>{row[environment]}</Link>,
         text: (row) => row[environment],
         chosen: (row) => `${row.name} ${environment}` === chosen,
       })),
     ],
     [chosen],
   );
+  // The application's handler opens a page; here the link's page is the deployment the panel shows.
+  const handler = useMemo(() => ({
+    hrefOf: () => '#',
+    onOpen: (target: { readonly page: string }) => {
+      setChosen(target.page);
+    },
+  }), []);
   return (
-    <Stack gap={8}>
-      <DataTable label="Environments" rows={BOARD} getRowKey={repositoryKey} columns={columns} maxHeight={240} />
-      <span>Shown: {chosen}</span>
-    </Stack>
+    <LinkProvider handler={handler}>
+      <Stack gap={8}>
+        <DataTable label="Environments" rows={BOARD} getRowKey={repositoryKey} columns={columns} maxHeight={240} />
+        <span>Shown: {chosen}</span>
+      </Stack>
+    </LinkProvider>
   );
 };
