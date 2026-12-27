@@ -769,8 +769,10 @@ export function createMenuController(rootId: string): MenuController {
           // A row that did nothing yet and went ("Reading…") leaves the keyboard at its place: on what stands there now, else on the last before it.
           const at = focused.getAttribute('aria-disabled') === 'true' ? open.rowBeforeUpdate : undefined;
           const rows = deepest.model.rows;
-          const after = at === undefined ? -1 : rows.findIndex((row, index) => index >= at && !row.disabled);
-          const index = after >= 0 || at === undefined ? after : rows.findLastIndex((row) => !row.disabled);
+          // Never on what destroys: a key pressed as the answer comes would choose it.
+          const takes = (row: MenuRow) => !row.disabled && row.entry.destructive !== true;
+          const after = at === undefined ? -1 : rows.findIndex((row, index) => index >= at && takes(row));
+          const index = after >= 0 || at === undefined ? after : rows.findLastIndex(takes);
           if (index >= 0) {
             focusRow(open, deepest, index, true);
           } else {
