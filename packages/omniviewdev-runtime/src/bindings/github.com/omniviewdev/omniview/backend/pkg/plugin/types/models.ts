@@ -229,6 +229,12 @@ export class Incompatibility {
      */
     "contract"?: boolean;
 
+    /**
+     * Fit is which way, one of the check's three words (too-new, too-old, missing), so that the window says the right
+     * thing before it has read the inventory again.
+     */
+    "fit"?: string;
+
     /** Creates a new Incompatibility instance. */
     constructor($$source: Partial<Incompatibility> = {}) {
         if (!("pluginProtocol" in $$source)) {
@@ -401,6 +407,12 @@ export class PluginInfo {
     "unfit"?: Unfit | null;
 
     /**
+     * Fits says that the plugin's contract.json was judged when it was loaded and everything it uses is here. False is
+     * not a refusal: it was not judged.
+     */
+    "fits"?: boolean;
+
+    /**
      * UndeclaredCapabilities lists the capabilities the running process reports and its manifest does not declare. The host does not activate them. The names come from the host's own capability list, never from plugin text, and the window words the notice itself.
      */
     "undeclaredCapabilities"?: capability$0.Capability[];
@@ -489,11 +501,11 @@ export class PluginInfo {
         const $$createField17_0 = $$createType10;
         const $$createField18_0 = $$createType12;
         const $$createField19_0 = $$createType14;
-        const $$createField20_0 = $$createType7;
-        const $$createField21_0 = $$createType16;
-        const $$createField22_0 = $$createType18;
-        const $$createField23_0 = $$createType20;
-        const $$createField25_0 = $$createType22;
+        const $$createField21_0 = $$createType7;
+        const $$createField22_0 = $$createType16;
+        const $$createField23_0 = $$createType18;
+        const $$createField24_0 = $$createType20;
+        const $$createField26_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("metadata" in $$parsedSource) {
             $$parsedSource["metadata"] = $$createField1_0($$parsedSource["metadata"]);
@@ -514,19 +526,19 @@ export class PluginInfo {
             $$parsedSource["unfit"] = $$createField19_0($$parsedSource["unfit"]);
         }
         if ("undeclaredCapabilities" in $$parsedSource) {
-            $$parsedSource["undeclaredCapabilities"] = $$createField20_0($$parsedSource["undeclaredCapabilities"]);
+            $$parsedSource["undeclaredCapabilities"] = $$createField21_0($$parsedSource["undeclaredCapabilities"]);
         }
         if ("refusedRequirements" in $$parsedSource) {
-            $$parsedSource["refusedRequirements"] = $$createField21_0($$parsedSource["refusedRequirements"]);
+            $$parsedSource["refusedRequirements"] = $$createField22_0($$parsedSource["refusedRequirements"]);
         }
         if ("connectionAccess" in $$parsedSource) {
-            $$parsedSource["connectionAccess"] = $$createField22_0($$parsedSource["connectionAccess"]);
+            $$parsedSource["connectionAccess"] = $$createField23_0($$parsedSource["connectionAccess"]);
         }
         if ("idRefused" in $$parsedSource) {
-            $$parsedSource["idRefused"] = $$createField23_0($$parsedSource["idRefused"]);
+            $$parsedSource["idRefused"] = $$createField24_0($$parsedSource["idRefused"]);
         }
         if ("interruptedProcess" in $$parsedSource) {
-            $$parsedSource["interruptedProcess"] = $$createField25_0($$parsedSource["interruptedProcess"]);
+            $$parsedSource["interruptedProcess"] = $$createField26_0($$parsedSource["interruptedProcess"]);
         }
         return new PluginInfo($$parsedSource as Partial<PluginInfo>);
     }

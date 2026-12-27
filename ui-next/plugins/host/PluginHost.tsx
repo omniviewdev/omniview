@@ -106,7 +106,7 @@ import { liveProblems, openable, readNodes, unconnected } from '../../../package
 import { currentIn, leafOf, readTarget, type LeafTarget } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
 import { openLogSession } from '@omniviewdev/runtime/ui/v2';
 import type { ColumnLayoutsHostV1, ConnectionSettingsV1, ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, DetailPageDefinition, DetailSource, FilterListPageV1, FrameV1, ListFilterSource, ListPageV1, ListSource, PageV1, PanelHostV1, ScopeDimensionV1, ScopeSelectionV1, ShellScopeFace, SidebarContextV1, SidebarNodeV1, SidebarV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { canRetry } from '../loader/failure';
+import { canRetry, needsNewerOmniview } from '../loader/failure';
 import { provideNoConnectionGate } from '../loader/noConnectionGate';
 import { providePageApplyGate, providePageFront, providePageRuns } from '../loader/pageApplyGate';
 import { forgetReadsOfPagesLeft } from './pageLeft';
@@ -1027,7 +1027,7 @@ function sidebarOf(contribution: ContributionV1, nodes: readonly SidebarNodeV1[]
   return { label: (bare ? pluginScope?.label : undefined) ?? label, title: (bare ? pluginScope?.title : undefined) ?? title,
     nodes: group ? [...nodes, group.node] : nodes,
     ...trees,
-    auxiliary: group && { group: group.node.id, leaves: group.leaves.map(leaf => leaf.node.id) }, current, accent: contribution.plugin.accent };
+    auxiliary: group && { group: group.node.id, leaves: group.leaves.map(leaf => leaf.node.id), theirs: group.theirs }, current, accent: contribution.plugin.accent };
 }
 
 /** The parameters of a route that name its object. */
@@ -2446,7 +2446,7 @@ function UnavailableOwner({ entry, plugin, pluginName, inventory, onRetry, onRet
       />
     );
     // A plugin built for another Omniview has a way on: its page leads to the update. No update of one that needs a newer Omniview helps, and its sentence says what does.
-    return (entry.failure.kind !== 'incompatible' && entry.failure.cause !== 'incompatible') || entry.failure.incompatibility?.minOmniview !== undefined ? page : (
+    return (entry.failure.kind !== 'incompatible' && entry.failure.cause !== 'incompatible') || needsNewerOmniview(entry.failure.incompatibility) ? page : (
       <Suspense fallback={page}>
         <FirstStart fallback={page} outdated={entry} />
       </Suspense>

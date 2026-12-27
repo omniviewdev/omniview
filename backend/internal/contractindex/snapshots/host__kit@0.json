@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 61,
+  "revision": 62,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:33aabb0f2de4500c40806445d8ba602cd11fc030920cacc9e9b811a71a8cf590",
+  "digest": "sha256:e1cb6af385233bedae842cbcb95de5be9f1bc10542b02810325eaf4ef4a4a512",
   "items": [
     {
       "key": "export:AccessChip",
@@ -11042,6 +11042,10 @@
       "since": 0
     },
     {
+      "key": "member:MenuAction.mark",
+      "since": 62
+    },
+    {
       "key": "member:MenuAction.metadata",
       "since": 0
     },
@@ -11106,6 +11110,10 @@
       "since": 0
     },
     {
+      "key": "member:MenuCheckbox.mark",
+      "since": 62
+    },
+    {
       "key": "member:MenuCheckbox.metadata",
       "since": 0
     },
@@ -11160,6 +11168,10 @@
     {
       "key": "member:MenuEntry.label",
       "since": 0
+    },
+    {
+      "key": "member:MenuEntry.mark",
+      "since": 62
     },
     {
       "key": "member:MenuEntry.metadata",
@@ -11286,6 +11298,10 @@
       "since": 0
     },
     {
+      "key": "member:MenuItem.mark",
+      "since": 62
+    },
+    {
       "key": "member:MenuItem.metadata",
       "since": 0
     },
@@ -11402,6 +11418,10 @@
       "since": 0
     },
     {
+      "key": "member:MenuRadioOption.mark",
+      "since": 62
+    },
+    {
       "key": "member:MenuRadioOption.metadata",
       "since": 0
     },
@@ -11476,6 +11496,10 @@
     {
       "key": "member:MenuSubmenu.label",
       "since": 0
+    },
+    {
+      "key": "member:MenuSubmenu.mark",
+      "since": 62
     },
     {
       "key": "member:MenuSubmenu.metadata",
@@ -17122,8 +17146,16 @@
       "since": 0
     },
     {
+      "key": "member:TreeNode.mark",
+      "since": 62
+    },
+    {
       "key": "member:TreeNode.modified",
       "since": 0
+    },
+    {
+      "key": "member:TreeNode.note",
+      "since": 62
     },
     {
       "key": "member:TreeNode.spoken",
