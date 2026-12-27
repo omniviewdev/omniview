@@ -111,21 +111,59 @@ func TestGraphLiveLinkedReadsTheKeysOfItsRootsOnlyWhenAskedFor(t *testing.T) {
 	first := sourceTestRecord(target.Target, "pod-1", "uid-1").Reference
 	second := sourceTestRecord(target.Target, "pod-2", "uid-2").Reference
 
-	read := func(keys bool) graphquery.LiveLinked {
+	read := func(keys bool, types ...string) graphquery.LiveLinked {
 		out, err := live.Linked(testInvocationContext(), graphquery.LiveRequest{
 			Operation: graphquery.OperationLinked, Target: graphquery.Target{PluginID: "p1", Route: target.Target.Route, Reference: &first},
 			Up: 1, Down: 1, Relationships: nil, MaxNodes: graphquery.MaxLinkedPerRoot, Admit: nil, Keys: keys,
-		}, []resourcev2.ResourceReference{gone, first, second}, []string{"nodes"})
+		}, []resourcev2.ResourceReference{gone, first, second}, types)
 		require.NoError(t, err)
 		return out
 	}
 
-	got := read(true)
+	got := read(true, "nodes")
 	assert.Equal(t, []graphquery.LiveKeys{
 		{Node: 1, Keys: []graphhistory.Key{{Kind: link.KindAWSVPCID, Value: groupA, Relationship: "uses"}}},
 		{Node: 2, Keys: []graphhistory.Key{{Kind: link.KindAWSVPCID, Value: groupB, Relationship: "uses"}}},
 	}, got.Keys, "by the place of the root among the ones given, and none for a root that is not listed")
-	assert.Empty(t, read(false).Keys)
+	assert.Empty(t, read(false, "nodes").Keys)
+
+	// What holds the keys may be of another connection alone, whose types this one does not know.
+	far := read(true, "groups")
+	assert.Equal(t, got.Keys, far.Keys)
+	for i := range far.Roots {
+		assert.Empty(t, far.Roots[i].Edges, "the relationships that the body declares are not what was asked for")
+		assert.Zero(t, far.Roots[i].Count)
+	}
+}
+
+// One row whose document is not complete does not take the answer from the others: whether a key links it is not known, which its count says.
+func TestGraphLiveLinkedAnswersTheOtherRootsOfOneWhoseDocumentIsNotComplete(t *testing.T) {
+	rig := newIngestRig(t, resourcev2.QueryScope{})
+	live := NewGraphLive(rig.ctrl, nil)
+	rig.provider.declareKeys("r1", map[string][]link.KeyField{"pods": {{Kind: link.KindAWSVPCID, Path: "spec.groups", Split: ",", Relationship: "uses"}}}, nil, nil)
+	rig.ingest.connectionReady("p1", "conn-1")
+	nodes, pods := rig.open(t, "nodes"), rig.open(t, "pods")
+	ingestSnapshot(nodes, resourcev2.EnumerationExhausted, ingestObservation(nodes, "node-1", "", map[string]resourcev2.Value{}, nil))
+	part := ingestObservation(pods, "pod-1", "uid-1", keyedBody(map[string]string{"groups": groupA}), nil)
+	part.Record.Coverage = resourcev2.Coverage{Kind: "partial", Paths: []string{"/spec"}, Reason: "cut"}
+	ingestSnapshot(pods, resourcev2.EnumerationExhausted, part, ingestObservation(pods, "pod-2", "uid-2", keyedBody(map[string]string{"groups": groupB}), nil))
+	rig.waitFrames(t, "both types listed", func(sink *ingestSink) bool {
+		return len(sink.of("end", "nodes")) == 1 && len(sink.of("end", "pods")) == 1
+	})
+	target := admittedReadTarget(t, rig.ctrl, "p1", "conn-1", "pods")
+	first := sourceTestRecord(target.Target, "pod-1", "uid-1").Reference
+	second := sourceTestRecord(target.Target, "pod-2", "uid-2").Reference
+
+	out, err := live.Linked(testInvocationContext(), graphquery.LiveRequest{
+		Operation: graphquery.OperationLinked, Target: graphquery.Target{PluginID: "p1", Route: target.Target.Route, Reference: &first},
+		Up: 1, Down: 1, Relationships: nil, MaxNodes: graphquery.MaxLinkedPerRoot, Admit: nil, Keys: true,
+	}, []resourcev2.ResourceReference{first, second}, []string{"groups"})
+
+	require.NoError(t, err)
+	assert.Equal(t, []graphquery.LiveKeys{{Node: 1, Keys: []graphhistory.Key{{Kind: link.KindAWSVPCID, Value: groupB, Relationship: "uses"}}}}, out.Keys)
+	assert.Equal(t, graphquery.Count{N: 0, AtLeast: true}, out.Roots[0].Count)
+	assert.Equal(t, graphquery.Count{N: 0, AtLeast: false}, out.Roots[1].Count)
+	assert.Contains(t, out.Truncation.Causes, graphquery.CauseScan)
 }
 
 func TestIngestKeysALiveWalkDropsTheKeysOfAMemberThatIsGone(t *testing.T) {

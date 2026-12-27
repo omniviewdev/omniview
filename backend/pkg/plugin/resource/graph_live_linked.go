@@ -276,6 +276,10 @@ func (l *GraphLive) Linked(ctx context.Context, request graphquery.LiveRequest, 
 				return none, nodeErr
 			}
 			front = append(front, node)
+			if w.keyReaders[node.address.Type] != nil {
+				// The hub joins the keys with the types of other connections, whichever types of this one are asked for.
+				w.keyed[node.key] = true
+			}
 		}
 	}
 	if len(front) > 0 {
@@ -358,6 +362,7 @@ func (w *liveWalk) linkedAnswer(ctx context.Context, roots []resourcev2.Resource
 		if len(uncounted) > 0 {
 			rest = append(rest, graphquery.LiveRest{Node: i, AddressKeys: uncounted})
 		}
+		count.AtLeast = count.AtLeast || w.keyless[root]
 		slot.Count = count
 		cuts |= listCuts(count, len(slot.Nodes))
 	}
