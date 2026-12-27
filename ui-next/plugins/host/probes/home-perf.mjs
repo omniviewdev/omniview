@@ -45,9 +45,6 @@ const EPSILON = 0.5;
 /** The rows whose state word has to be clear of the name for the geometry part: the premise is that at least this many of the 200 long names really are cut. */
 const MIN_CUT = 190;
 
-/** What a part needs before it can measure, and did not get. */
-class Precondition extends Error {}
-
 const uptime = () => execFileSync('uptime', { encoding: 'utf8' }).trim();
 const load1 = (text) => Number(/load averages?:\s*([\d.]+)/.exec(text)?.[1] ?? 0);
 const uptimeAtStart = uptime();
@@ -276,8 +273,8 @@ async function perf({ browser, engine, origin, report }) {
       if (fonts) await normalizeFont(opened.page, { rootVar: '--ov-font-ui' });
       await body(opened.page, opened.context);
     } catch (error) {
-      // A premise that did not hold is not the part's assertion: a negative control must not count it as a detection.
-      fail(error instanceof Precondition ? 'home.precondition' : assertion, where, `${name}: ${firstLine(error)}`);
+      // What stops a part before it can say its assertion is not that assertion: a negative control must not count it as a detection.
+      fail('home.precondition', where, `${name}: ${firstLine(error)}`);
     } finally {
       if (opened !== undefined) {
         for (const message of opened.errors) fail(assertion, where, `${name}: page error: ${message}`);
@@ -292,7 +289,7 @@ async function perf({ browser, engine, origin, report }) {
   const listed = async (page) => {
     await rowsIn(page, COUNT);
     const shown = await until(page, () => [...document.querySelectorAll('[data-home-part="connection"][aria-busy="true"]')].every((row) => row.parentElement.querySelectorAll('button').length > 1), undefined, WAIT);
-    if (!shown) throw new Precondition('a row whose start is under way never offered Cancel');
+    if (!shown) throw new Error('a row whose start is under way never offered Cancel');
   };
 
   // 1. mount: 200 connections, one commit, one batch.

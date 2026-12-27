@@ -1200,17 +1200,26 @@ test('nothing in the workflow can turn a failure into a pass: no continue-on-err
   assert.deepEqual(conditional, ['shard: Build ui-next once, for the units of this shard that read it: matrix.dist == true', 'shard: Keep the reports: always()']);
 });
 
-// The image (N24 B1): the shards run in the CI image by DIGEST, as `.github/ci/image.lock` pins it, with the credentials of a private package, and ask the guard whether it is the image of this checkout before they do anything
+// The image (N24 B1): the shards run in the CI image by DIGEST, the one of `.github/ci/image.lock` that the plan job reads, with the credentials of a private package, and ask the guard whether it is the image of this checkout before they do anything
 // else; the browser install (and its retry loop), the browser cache and the tool setup the image provides are gone. `imageProblems` says what a workflow lacks, one sentence each.
-const lock = JSON.parse(readFileSync(path.join(repo, '.github/ci/image.lock'), 'utf8'));
+const LOCKED_IMAGE = 'ghcr.io/omniviewdev/omniview-ci@${{ needs.plan.outputs.digest }}';
+const READS_THE_LOCK = /echo "digest=\$\(jq -r \.digest \.github\/ci\/image\.lock\)" >> "\$GITHUB_OUTPUT"/;
 const GUARD = /node scripts\/ci\/check-image\.mjs check --manifest \/opt\/ci\/manifest\.json/;
 const IMAGE_PROVIDES = [/^actions\/setup-node@/, /^pnpm\/setup@/, /^arduino\/setup-task@/, /^actions\/setup-go@/];
 
-function imageProblems(wf, pinned) {
+/** A job that runs in a container pulls the lock's digest from this registry: the job before it reads the digest, and no file names the host the credentials go to but the workflow. */
+function lockProblems(wf, job) {
+  const problems = [];
+  if (job.container?.image !== LOCKED_IMAGE) problems.push(`the job pulls ${job.container?.image ?? 'no container'}, not ${LOCKED_IMAGE}`);
+  if (wf.jobs.plan.outputs?.digest !== '${{ steps.image.outputs.digest }}') problems.push('the plan job does not hand the digest on');
+  if (!READS_THE_LOCK.test(wf.jobs.plan.steps.find((step) => step.id === 'image')?.run ?? '')) problems.push('the plan job does not read the digest of .github/ci/image.lock');
+  return problems;
+}
+
+function imageProblems(wf) {
   const problems = [];
   const job = wf.jobs.shard;
-  const want = `${pinned.image}@${pinned.digest}`;
-  if (job.container?.image !== want) problems.push(`the shard job pulls ${job.container?.image ?? 'no container'}, not ${want} (the digest of .github/ci/image.lock)`);
+  problems.push(...lockProblems(wf, job));
   if (job.container?.credentials?.username !== '${{ github.actor }}' || job.container?.credentials?.password !== '${{ secrets.GITHUB_TOKEN }}') problems.push('the container has no credentials block: the package is private');
   if (!String(job.container?.options ?? '').split(/\s+/).includes('--init')) problems.push('the container does not run with --init');
   if (job.permissions?.packages !== 'read' || job.permissions?.contents !== 'read') problems.push('the shard job does not hold packages: read (and contents: read): the token cannot pull a private package');
@@ -1229,6 +1238,12 @@ function imageProblems(wf, pinned) {
   }
   return problems;
 }
+
+test('the shards of the kit probes and of the seam run in the image of the lock, by the digest their plan job reads', () => {
+  assert.deepEqual(imageProblems(workflow), []);
+  const seam = parse(readFileSync(path.join(repo, '.github/workflows/ui-next-seam.yml'), 'utf8'));
+  assert.deepEqual(lockProblems(seam, seam.jobs.seam), []);
+});
 
 test('the verdict step reads the number of shards the PLAN made, downloads every artifact of the shards\' reports by the name they were uploaded under, and runs verify on them', () => {
   const step = stepNamed('probes', 'Require every unit of the table to have run and passed');

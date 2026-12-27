@@ -37,7 +37,7 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       shards: ${{ steps.plan.outputs.shards }}
-      image: ${{ steps.image.outputs.image }}
+      digest: ${{ steps.image.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,9 +54,9 @@ jobs:
           node scripts/ci/probe-shards.mjs plan
 
       # The image the shards run in, by the digest the lock records. No workflow names a digest: the pull request that moves the lock then changes no workflow file, which the token of ci-image.yml may not push.
-      - name: The image of the lock
+      - name: The digest of the image lock
         id: image
-        run: echo "image=$(jq -r '.image + "@" + .digest' .github/ci/image.lock)" >> "$GITHUB_OUTPUT"
+        run: echo "digest=$(jq -r .digest .github/ci/image.lock)" >> "$GITHUB_OUTPUT"
 
   shard:
     name: Kit probes shard ${{ matrix.shard }}
@@ -74,7 +74,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ${{ needs.plan.outputs.image }}
+      image: ghcr.io/omniviewdev/omniview-ci@${{ needs.plan.outputs.digest }}
       options: --init
       credentials:
         username: ${{ github.actor }}

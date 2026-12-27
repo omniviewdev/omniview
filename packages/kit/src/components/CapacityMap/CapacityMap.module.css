@@ -3,6 +3,8 @@
     --_height: 44px;
     --_pad: 3px;
 
+    /* What is lifted inside (the focused tile) stays under what covers the map from outside. */
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     gap: var(--ov-spacing-12);
