@@ -88,14 +88,8 @@ export function isListFilterCatalog(value: unknown): boolean {
     return false;
   }
 
-  const catalogMembers = ['fields'];
-  for (const member of ['primary', 'pinned', 'legacy']) {
-    if (Object.hasOwn(value, member)) {
-      catalogMembers.push(member);
-    }
-  }
-
-  if (!hasDataMembers(value, catalogMembers) || !isDataArray(value.fields)) {
+  // A member the catalog does not know is left alone, as the rest of a definition is: only what the host reads must be plain data.
+  if (!hasDataMember(value, 'fields') || ['primary', 'pinned'].some(member => Object.hasOwn(value, member) && !hasDataMember(value, member)) || !isDataArray(value.fields)) {
     return false;
   }
 
@@ -171,30 +165,6 @@ export function isListFilterCatalog(value: unknown): boolean {
       }
 
       pins.add(id);
-    }
-  }
-
-  if (value.legacy !== undefined) {
-    if (!isPlainObject(value.legacy)) {
-      return false;
-    }
-
-    const mappingMembers = ['field', 'value'];
-    for (const id of Reflect.ownKeys(value.legacy)) {
-      if (!isText(id) || !hasDataMember(value.legacy, id)) {
-        return false;
-      }
-
-      const mapping = value.legacy[id];
-      if (!isPlainObject(mapping) || !hasDataMembers(mapping, mappingMembers) ||
-          typeof mapping.field !== 'string' || typeof mapping.value !== 'string') {
-        return false;
-      }
-
-      const domain = domains.get(mapping.field);
-      if (domain === undefined || domain === 'keyed' || (domain !== 'string' && !domain.has(mapping.value))) {
-        return false;
-      }
     }
   }
 

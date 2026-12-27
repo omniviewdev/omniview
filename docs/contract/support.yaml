@@ -12,7 +12,7 @@ hosts:
     channel: stable
     ref: v0.37.0
     # The tag goes on the commit that holds this file, so it has no commit to name yet.
-    plugin_sdk: v0.83.0
+    plugin_sdk: v0.86.0
     blocks: [plugin-release]
   - id: previous-stable
     channel: stable
@@ -23,14 +23,14 @@ hosts:
   - id: feature-channel
     channel: feature-ui-next
     ref: feature/ui-next
-    commit: 63e06c2e7
-    plugin_sdk: v0.83.0
+    commit: 70f7cc9c0
+    plugin_sdk: v0.86.0
     blocks: [host-release, plugin-release]
   - id: main
     channel: nightly
     ref: main
-    commit: 63e06c2e7
-    plugin_sdk: v0.83.0
+    commit: 70f7cc9c0
+    plugin_sdk: v0.86.0
     blocks: [host-release]
 
 # Each plugin has a row for its latest published version and one for its branch head.

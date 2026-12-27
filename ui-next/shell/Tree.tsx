@@ -28,6 +28,8 @@ type TreeProps = {
    */
   readonly memory?: TreeMemory | undefined;
   readonly memoryKey?: string | undefined;
+  /** The rows stand one step in: the header over them has a mark. */
+  readonly inset?: boolean | undefined;
   /**
    * An entry (not a group) was chosen, by click, Enter or Space: its id, and the click when it was one (its modifiers pick where the page opens, ch16 S64; a key opens the plain way).
    * What it opens is the host's to decide.
@@ -127,7 +129,7 @@ export function useToldIntent(onIntent: TreeIntent | undefined): TreeIntent | un
  * Choosing an entry (a click, Enter or Space) tells the host which one; the tree does not move the current entry itself: the host registers the page
  * it opened, and that entry becomes current. It is the kit's Tree over the sidebar's nodes, so its indentation is every tree's.
  */
-export function Tree({ label, nodes, auxiliary, open, current, accent, memory, memoryKey = label, onChoose, onOpenChange, onIntent, handle: given, follow = false, place }: TreeProps) {
+export function Tree({ label, nodes, auxiliary, open, current, accent, memory, memoryKey = label, onChoose, onOpenChange, onIntent, handle: given, follow = false, place, inset }: TreeProps) {
   const [state, setState] = useState<TreeState>(() => {
     const recalled = memory?.recall(memoryKey);
     return { open: recalled?.open ?? revealed(nodes, open ?? [], current), seeded: recalled?.seeded ?? NO_GROUPS };
@@ -187,12 +189,7 @@ export function Tree({ label, nodes, auxiliary, open, current, accent, memory, m
   }, [followed, handle, place]);
 
   const leaves = auxiliary?.leaves;
-  const hosted = auxiliary?.group, theirs = auxiliary?.theirs;
-  const kitNodes = useMemo(() => nodes.map((node) => {
-    const kit = kitNode(node);
-    // The group's entries alone: whose they are is the host's to say, never a plugin's node's.
-    return node.id !== hosted || !theirs?.size ? kit : { ...kit, children: kit.children?.map((leaf) => (theirs.has(leaf.id) ? { ...leaf, ...theirs.get(leaf.id) } : leaf)) };
-  }), [nodes, hosted, theirs]);
+  const kitNodes = useMemo(() => nodes.map((node) => kitNode(node)), [nodes]);
   const onOpen = (next: ReadonlySet<string>) => {
     setState((before) => ({ ...before, open: next }));
   };
@@ -218,6 +215,7 @@ export function Tree({ label, nodes, auxiliary, open, current, accent, memory, m
         selected={current}
         selectAgain
         typeahead={false}
+        inset={inset}
         expandOnClick
         accent={accent}
         onSelect={(id, node, click) => {

@@ -3,7 +3,8 @@ import type { Json } from './types';
 // Plain data: what a route, a reveal request and a page's saved state are made of. The model stores JSON-shaped data only, copies what it is given,
 // and freezes what it keeps, so a caller that holds on to a value can neither change a tab nor be surprised by one.
 
-const FORBIDDEN = new Set(['__proto__', 'constructor', 'prototype']);
+/** Names that reach a prototype: no member of plain data has one. */
+export const FORBIDDEN: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
 const MAX_DEPTH = 24;
 
 export const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object';

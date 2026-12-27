@@ -495,7 +495,7 @@ func TestACheckOfAnotherPluginIsSaidToBeThatPlugins(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t, nil)
 		other := widgetCheck()
-		other.ID, other.Fixes = "acme/widget.failed", nil
+		other.ID = "acme/widget.failed"
 		require.Empty(t, r.engine.LoadPacks("acme", []check.Pack{{Schema: check.PackSchema, Checks: []check.Check{other}}}))
 		r.connect(t, "c1", 1)
 		r.host.lenders = []string{"acme"}
@@ -504,6 +504,8 @@ func TestACheckOfAnotherPluginIsSaidToBeThatPlugins(t *testing.T) {
 		by := map[string]string{}
 		for _, one := range r.list(t, map[string]any{}).Findings {
 			by[one.Check] = one.By
+			// A finding of a lent check names the fixes of its check as one of the connection's own does.
+			require.Equal(t, []string{"restart"}, one.Fixes, one.Check)
 		}
 		require.Equal(t, map[string]string{plugin + "/widget.failed": "", "acme/widget.failed": "acme"}, by)
 		listed, err := r.service.ListChecks(t.Context(), request(t, map[string]any{"plugin": plugin, "connection": "c1"}))

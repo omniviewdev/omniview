@@ -1,6 +1,6 @@
 import { Button, CardGrid, Link, Notice, PageHeader, ResourceCard, Stack, Text, useMenu, type DataTableColumn, type MenuItem } from '@omniviewdev/kit';
-import { pluginData, typeVisualKey, type PluginData } from '@omniviewdev/runtime/ui/v2';
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { pluginData, typeVisualKey, useBinding, useResolvedResourceTarget, type PluginData } from '@omniviewdev/runtime/ui/v2';
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import type { ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, DetailPageV1, DetailPageViewV1, DetailSource, DetailView, ListPageV1, ListPageViewV1, ListSource, OverviewPageV1, RowDetail, SidebarContextV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { laneOf } from './lane';
 
@@ -117,6 +117,33 @@ const thingPage = {
     ],
   },
   usePage: useThing,
+} satisfies DetailPageV1;
+
+/** A page that names a REAL object, one its own process serves (`connections-process`): the host reads it, and what others add at the host's own points of a resource appears on this page only. */
+function useItem({ route }: ContextV1): DetailPageViewV1 {
+  const name = route.params.name ?? '';
+  const connection = route.connection ?? '';
+  const source = useMemo<DetailSource>(() => ({
+    state: { kind: 'ready' },
+    refreshing: false,
+    refresh: refreshNothing,
+    view: { extensionScopeKey: `item:${name}`, tabs: { overview: { kind: 'overview', sections: [{ id: 'facts', kind: 'kv', title: 'Facts', rows: [{ label: 'Name', cell: { kind: 'text', text: name } }] }] } } },
+  }), [name]);
+  // The object as the host names it, read through the host: by its record the host's own points of a resource stand on this page.
+  const target = useResolvedResourceTarget({ pluginID: 'fixture-x-owner', route: { connection }, type: 'fixture::v1::Item' }).data;
+  const object = useMemo(() => target && { source: 'object' as const, plugin: 'fixture-x-owner', subject: { route: target.target.route,
+    reference: { address: { provider: target.target.provider, authority: target.target.authority, type: target.target.type, scope: [], id: name } } } }, [target, name]);
+  const read = useBinding(object).data;
+  const record = useCallback(() => read, [read]);
+  const resourceReference = read?.record.reference;
+  return { scope: laneOf(route.connection), source, resourceReference, record };
+}
+
+const itemPage = {
+  kind: 'detail',
+  resourceType: typeVisualKey('fixture-x-owner', 'fixture::v1::Item'),
+  definition: { kind: 'Item', tile: { icon: 'box' }, identity: { name: 'name' }, list: { page: 'things', label: 'Things' }, tabs: [{ id: 'overview', label: 'Overview' }] },
+  usePage: useItem,
 } satisfies DetailPageV1;
 
 /** The page of a connection: an overview whose header menu has no item of the owner's own, so that what the contributor adds is all of it. Its facts are those of the things it leads with. */
@@ -382,6 +409,6 @@ export const contributionV1 = {
     nodes: [{ id: 'browse', label: 'Browse', icon: 'layers', expanded: true, children: [{ id: 'things', label: 'Things', icon: 'box' }] }],
     useOutletContext: useCapabilities,
   },
-  pages: { things: thingsPage, thing: thingPage, overview: overviewPage, board: boardPage, lobby: lobbyPage, note: notePage, tasks: tasksPage },
+  pages: { things: thingsPage, thing: thingPage, item: itemPage, overview: overviewPage, board: boardPage, lobby: lobbyPage, note: notePage, tasks: tasksPage },
   home: 'things',
 } satisfies ContributionV1;

@@ -737,6 +737,13 @@ func (h *Hub) admitExecution(lifetime context.Context, plugin string, action *pr
 			return recording, err
 		}
 	}
+	if err == nil && fix != nil && fix.final != nil {
+		if err = h.runHook(ctx, action.Request.Action, fix.final); err != nil && ctx.Err() == nil {
+			denyRecording(recording, nil)
+			action.consent.end()
+			return recording, err
+		}
+	}
 	if err != nil {
 		recordPredispatchFailure(ctx, recording, err)
 		action.consent.end()
@@ -763,10 +770,6 @@ func (h *Hub) actionQuestion(ctx context.Context, plugin string, action *prepare
 			}
 		}
 		confirmation.Parameters = nil
-		if chosen := chosenOf(ctx); chosen != nil {
-			confirmation.Borrowed.Object = chosen.object(lent.kind)
-			markFilled(confirmation.Borrowed.Given, chosen.Fill)
-		}
 	}
 	if fix != nil {
 		confirmation.Origin = new(*originOf(ctx))

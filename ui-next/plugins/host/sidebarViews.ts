@@ -5,8 +5,8 @@ import { MAIN_PANE, type ShellSidebar } from '../../shell';
 // Which trees of a sidebar are drawn, and in which order: the plugin's order with what the person chose over it (the `sidebars` of the layout document, the same in every window). An id the plugin has not now keeps its place and stays hidden or shown:
 // it comes back as it was. An id the person has not seen stands after the one the plugin has before it, as a column of a table does.
 
-/** The ids in the person's order, those that nothing has now among them. */
-function sealed(ids: readonly string[], items: readonly ArrangedItem[]): readonly string[] {
+/** The ids in the person's order, those that nothing has now among them. One of `last` that the person has not placed stands at the very end. */
+function sealed(ids: readonly string[], items: readonly ArrangedItem[], last: ReadonlySet<string> | undefined): readonly string[] {
   if (items.length === 0) {
     return ids;
   }
@@ -15,7 +15,7 @@ function sealed(ids: readonly string[], items: readonly ArrangedItem[]): readonl
   ids.forEach((id, at) => {
     if (!list.includes(id)) {
       const before = ids[at - 1];
-      list.splice(before === undefined ? 0 : list.indexOf(before) + 1, 0, id);
+      list.splice(last?.has(id) ? list.length : before === undefined ? 0 : list.indexOf(before) + 1, 0, id);
     }
   });
   return list;
@@ -33,9 +33,9 @@ function woven(all: readonly string[], order: readonly string[], hidden: Readonl
 type View = { readonly id: string; readonly title: string };
 
 /** The trees that are shown, by id and in order, the main one always among them; and the list of them as the shell draws it. */
-export function arrangeViews(views: readonly View[], items: readonly ArrangedItem[], most: number, write: ((items: readonly ArrangedItem[]) => void) | undefined): { readonly shown: readonly string[]; readonly list: Omit<NonNullable<ShellSidebar['views']>, 'open' | 'onOpen' | 'onClose'> } {
+export function arrangeViews(views: readonly View[], items: readonly ArrangedItem[], most: number, write: ((items: readonly ArrangedItem[]) => void) | undefined, last?: ReadonlySet<string>): { readonly shown: readonly string[]; readonly list: Omit<NonNullable<ShellSidebar['views']>, 'open' | 'onOpen' | 'onClose'> } {
   const ids = views.map(({ id }) => id);
-  const all = sealed(ids, items);
+  const all = sealed(ids, items, last);
   const hidden = new Set(items.flatMap(({ id, hidden: off }) => (off === true && id !== MAIN_PANE ? [id] : [])));
   const known = all.filter((id) => ids.includes(id));
   const wanted = known.filter((id) => !hidden.has(id));

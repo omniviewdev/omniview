@@ -70,7 +70,8 @@ export type MenuController = {
   readonly panelBlur: (level: MenuLevel) => void;
   readonly keyDown: (level: MenuLevel, event: KeyboardEvent) => boolean;
   readonly pointerMove: (level: MenuLevel, row: MenuRow | undefined, x: number, y: number) => void;
-  readonly pointerLeave: (level: MenuLevel) => void;
+  /** `into` is what the pointer left for. */
+  readonly pointerLeave: (level: MenuLevel, into?: EventTarget | null) => void;
   readonly select: (level: MenuLevel, row: MenuRow, byKey: boolean) => void;
 };
 
@@ -85,6 +86,7 @@ type Session = {
   pendingSource: MenuSource | undefined;
   anchored: Edges | undefined;
   focusBeforeUpdate?: HTMLElement;
+  rowBeforeUpdate?: number | undefined;
   dismiss?: (selected?: MenuRow) => void;
   /** A flyout the pointer opened and nothing else has claimed: it closes when the pointer leaves its trigger and its menu. A click on the trigger or a key keeps it. */
   hovered?: boolean;
@@ -588,6 +590,7 @@ export function createMenuController(rootId: string): MenuController {
     const active = open.view.mount.ownerDocument.activeElement;
     if (active instanceof HTMLElement && open.view.mount.contains(active)) {
       open.focusBeforeUpdate = active;
+      open.rowBeforeUpdate = previous.map((level) => rowAt(level, active)?.index).find((index) => index !== undefined);
     }
 
     if (hoverTimer === undefined) {
@@ -763,7 +766,18 @@ export function createMenuController(rootId: string): MenuController {
       if ((doc.activeElement === doc.body || doc.activeElement === null) && !(open.view.mount.contains(focused) && tryFocus(focused))) {
         const deepest = open.view.levels.at(-1);
         if (deepest !== undefined) {
-          panels.get(deepest)?.element.focus({ preventScroll: true });
+          // A row that did nothing yet and went ("Reading…") leaves the keyboard at its place: on what stands there now, else on the last before it.
+          const at = focused.getAttribute('aria-disabled') === 'true' ? open.rowBeforeUpdate : undefined;
+          const rows = deepest.model.rows;
+          // Never on what destroys: a key pressed as the answer comes would choose it.
+          const takes = (row: MenuRow) => !row.disabled && row.entry.destructive !== true;
+          const after = at === undefined ? -1 : rows.findIndex((row, index) => index >= at && takes(row));
+          const index = after >= 0 || at === undefined ? after : rows.findLastIndex(takes);
+          if (index >= 0) {
+            focusRow(open, deepest, index, true);
+          } else {
+            panels.get(deepest)?.element.focus({ preventScroll: true });
+          }
         }
       }
     }
@@ -1301,8 +1315,16 @@ export function createMenuController(rootId: string): MenuController {
     },
     keyDown,
     pointerMove,
-    pointerLeave(level: MenuLevel) {
+    pointerLeave(level: MenuLevel, into?: EventTarget | null) {
       lastAt = undefined;
+      // The highlight goes with the pointer. It stays for another of the menus, and on the row whose submenu is open: that is the way there.
+      const open = session;
+      const held = pointed;
+      if (held?.ownerDocument.activeElement === held && held !== undefined && open?.view.levels.length === level.depth + 1 && !(into instanceof Node && inMenu(open, into))) {
+        pointed = undefined;
+        panels.get(level)?.element.focus({ preventScroll: true });
+      }
+
       if (hover?.level.epoch === level.epoch) {
         clearHover();
       }

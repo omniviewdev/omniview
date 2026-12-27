@@ -19,10 +19,13 @@
 // The TYPES are the closure of their signatures: every type a hook's parameters or results mention is exported here, so the API report holds the
 // whole shape a plugin compiles against and a change to any of them shows in its diff (the build fails on a type that is mentioned and not exported).
 
+import type { OpenPageOptionsV1, OpenPageTargetV1, SetParamsOptionsV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { collectionRootOf, type ExtensionRootV1 } from '../resource/v2/extensionRoot';
 import type { HostRecord } from '../resource/v2/host';
 import { noTelemetry, type PluginTelemetry } from './pluginTelemetry';
-import { useCallback, useState } from 'react';
+import type { LinkedResource } from '@omniviewdev/kit';
+import { useCallback, useContext, useState } from 'react';
+import { OwnViewDoubleContext } from '../viewdata/readsDouble';
 
 /**
  * Says that the calling component holds text a person typed and has not sent: in a view, a tab, a panel, a sheet, a dialog or a page of the plugin. While `unsaved` is true, an automatic update of the plugin waits, and a person's Update, Reload, Disable or
@@ -39,6 +42,71 @@ export function useUnsaved(title: string, unsaved: boolean): void {
   void title;
   void unsaved;
 }
+
+/**
+ * What a view of a sidebar says its tab shows: an object, by reference, which the window names with its kind in its own words ("web-1 · Pod"), or the words of a place that is no object, which the window puts before the name of the view's plugin ("Spot · Karpenter").
+ */
+export type ViewTitle = { readonly resource: LinkedResource } | { readonly words: string };
+
+/**
+ * Says what the tab of the view that calls it shows, as a person moves within the view. A title names a place, never a state or a count: it changes when the person moves, not when what is there changes. One line, which the window cleans and cuts. The tab keeps it, and
+ * says it again when the window opens again, before the view is drawn. `null`: the view shows its own page, whose label the tab has without the call. `undefined`: nothing to say yet (the object is not read), and the tab keeps what it says. Call it where the place is drawn: a part of the view that goes takes its words with it, `null` elsewhere never takes their place, and a view in which nothing calls is called by its entry's label once it is drawn. It does nothing anywhere but
+ * in a view of a sidebar that is a tab of its own, and an object that the window shows no page of, or one of another connection, leaves the title as it was.
+ * A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the name, so a plugin tests for it.
+ */
+export function useViewTitle(title: ViewTitle | null | undefined): void {
+  // Only a host that draws the view has a tab to name.
+  void title;
+}
+
+const nothing = (): void => undefined;
+
+/**
+ * The parameters of a view that your plugin adds to a sidebar: what the view shows of itself, kept in its tab's address, so that Back and Forward, a restart, Duplicate tab and a copied link (the tab's menu in a browser, Copy link) bring it back.
+ * They are what `context.route.params` and `context.setParams` are to a custom page: short texts by name, and the connection is never one of them.
+ *
+ * `params` is what `parse` makes of them. The address holds whatever a plugin once wrote there, or a person typed into a link, so `parse` is handed `unknown`, as `useDraft`'s is: check what you read and answer `undefined` for what you
+ * cannot use. The view then gets `undefined`, as it does where there are none, and a plugin in development is told. `parse` reads its argument alone: it is called again only when the parameters change.
+ * **Parameters only choose what is shown.** Never run, confirm or prefill an action from them: anyone can send a link. **Put no password, token or other secret in them**: they are saved to disk with the window's tabs and are in every copied link.
+ *
+ * `setParams(next, options)` takes the whole set, with the rules of a page's: an empty value names nothing, and `history` is `replace` (the default) or `push`, a new entry that Back leaves. `push` is for a person's press (without one it replaces).
+ * The view stays drawn, with what it keeps in state, and nothing is asked about typed text. A call that holds anything but at most 16 texts of at most 1,024 characters each, without control characters, whose address is at most 8 KiB, is ignored
+ * whole, with a line in the console: nothing is cut. A call from a view that is no longer the one on screen does nothing: `setParams` is one function while the view is on screen, and another after its tab or its window was hidden.
+ *
+ * A view anywhere but in a sidebar (a tab of a page, a panel) has no parameters. A host that predates it has an entry without the name, so a plugin tests for it. A MINOR addition, on the terms of rule 4.
+ *
+ * To open another of your views with parameters, link to it, `page` being the id of its offer, or call `useOpenPage`:
+ *
+ * ```tsx
+ * // In any view of yours, on a page of the connection:
+ * <Link to={{ page: 'map', params: { item: name } }}>Show on the map</Link>
+ *
+ * // In the offer `map`, a view of the sidebar:
+ * const readItem = (kept: unknown) => (typeof kept === 'object' && kept !== null && 'item' in kept && typeof kept.item === 'string' ? kept.item : undefined);
+ * const [item, setParams] = useViewParams(readItem);
+ * return <Map chosen={item} onChoose={(next) => setParams({ item: next })} />;
+ * ```
+ */
+export function useViewParams<T>(parse: (kept: unknown) => T | undefined): readonly [params: T | undefined, setParams: (next: Readonly<Record<string, string>>, options?: SetParamsOptionsV1) => void] {
+  // Only a host that draws the view keeps anything of it, and in a test its double (`createViewDouble`). A double is there for a whole test tree or not at all, so the hooks of one draw keep their order.
+  const useKept = useContext(OwnViewDoubleContext)?.useViewParams ?? useNoParams;
+  return useKept(parse);
+}
+
+function useNoParams<T>(_parse: (kept: unknown) => T | undefined): readonly [params: T | undefined, setParams: (next: Readonly<Record<string, string>>) => void] {
+  return [undefined, nothing];
+}
+
+/**
+ * Opens a view that your own plugin adds to the sidebar of the connection the calling view is in, for a person's press where a `Link` cannot stand (a button, a menu item): what `context.openPage` is to a custom page. `target.page` is the id of the
+ * view's offer, alone: no other plugin's view can be named, and `target.params` are its parameters (`useViewParams`). It moves the tab as the link does, and `options.newTab` opens a new one. It takes a person's press, one for each call that opens;
+ * without one it does nothing. Where that view is not offered in this connection now, the window says so. A call from a view that is no longer on screen does nothing. A host that predates it has an entry without the name, so a plugin tests for it.
+ */
+export function useOpenPage(): (target: OpenPageTargetV1, options?: OpenPageOptionsV1) => void {
+  return useContext(OwnViewDoubleContext)?.openPage ?? nothing;
+}
+
+export type { OpenPageOptionsV1, OpenPageTargetV1, SetParamsOptionsV1 };
 
 /** What `useDraft` answers: the value, what changes it (as the setter of `useState` does), and what goes back to the opening value and lets go of what was kept: call it when the form is sent or cancelled. */
 export type Draft<T> = readonly [value: T, set: (next: T | ((previous: T) => T)) => void, clear: () => void];
@@ -69,7 +137,7 @@ export type DraftOptions<T> = {
  *
  * The value stays for as long as this load of the plugin does, whatever its size and shape. Those decide only whether a new load (an update, a reload, a dev save, a restart) gets it: without `parse` it does while it has the shape of `initial` (the same
  * types and keys). One of another shape, one of more than 1,048,576 characters of JSON, and one that would take the window's kept values over 8,388,608 goes when the load ends: an automatic update waits for it and a person's Update or Reload asks, as
- * with `useUnsaved`. A new load that cannot read what it gets drops it, and the window says that typed text was lost.
+ * with `useUnsaved`. A new load that cannot read what it gets drops it, and the window says that typed text was lost. What one load alone holds has no limit of its own: it is the plugin's memory, as state is.
  *
  * The host replaces the function in the entry it serves; anywhere else it is `useState`. A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the name, so a plugin tests for it.
  */
@@ -111,13 +179,16 @@ export { useResourceTypes } from '../hooks/resource/useResourceTypes';
 export { useResolvedResourceTarget } from '../hooks/resource/useResolvedResourceTarget';
 
 // What a panel reads, as a plain value (`omniview.binding/v1`), and the one state it is in. `useBinding(binding, projection?)` answers `{ data, state, refresh }`: the records of a `resources` binding, or the one record (or none) of an `object` binding, and a `DataState` that
-// says where the binding is (`phase`), how it stands to its owner (`freshness`), whether it is all of what it names (`coverage`, never healthy while `unknown`), which bound cut it short (`truncated`), when the owner last confirmed it (`asOf`), who answers it and a failure in
+// says where the binding is (`phase`), how it stands to its owner (`freshness`), whether it is all of what it names (`coverage`, never healthy while `unknown`), which bound cut it short (`truncated`), when the owner last confirmed it (`asOf`) and how much of it there then was (`heldCoverage`, where `coverage` no longer says), who answers it and a failure in
 // the host's own words (`error`). `listSourceStateOf` and `detailStateOf` map that state onto the words of the page contract (`ListSourceState`, `DetailState`), so that no plugin writes its own. The host refuses a field that the binding's source does not define, and a source
 // that no arm reads yet, and `state` says which field. A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the names, so a plugin tests for them.
 export { useBinding } from '../viewdata/useBinding';
 export type { BindingData, BindingResult } from '../viewdata/useBinding';
+// What a contributed view reads of the plugin whose page it is on: the page's object, the object of a linked or listed row, and the objects of a type that `requires` asks for (`requires.gen.ts`).
+export { useObject, useObjects, usePageObject } from '../viewdata/lentHooks';
+export type { ObjectRow, ObjectsOptions, Requires, TypeValue } from '../viewdata/lentHooks';
 export type { GraphAnswers, GraphRequests } from '../viewdata/binding';
-export type { Binding, BindingProjection, CountsAnswer, CountsBinding, HandleBinding, LentBinding, ObjectBinding, PluginGraphBinding, PluginGraphRead, ProblemRow, ProblemsAnswer, ProblemsBinding, ProblemSubject, ReadActionTarget, ReadBinding, ResourcesBinding, SchemaBinding, TypeCount } from '../viewdata/binding';
+export type { Binding, BindingProjection, CountsAnswer, CountsBinding, HandleBinding, ObjectBinding, PluginGraphBinding, PluginGraphRead, ProblemRow, ProblemsAnswer, ProblemsBinding, ProblemSubject, ReadActionTarget, ReadBinding, ResourcesBinding, SchemaBinding, TypeCount } from '../viewdata/binding';
 export { detailStateOf, listSourceStateOf } from '../viewdata/state';
 export { linkedRead, readField } from '../viewdata/panelReads';
 export type { LinkedRowV2, LinkedV2 } from './extensions/v2';
@@ -194,25 +265,6 @@ export type {
   SchemaProperty,
   SchemaType,
 } from '../action/types';
-
-// The measurements of the records a page shows (B-33). The plugin's backend serves them through the SDK's finite metric capability; the host admits, batches, caches and polls, and pauses while the window is hidden. A page asks
-// for its records' latest values or their trend over a moving window and never schedules a read of its own: `useTableMetricObservation` asks for the rows a table has on screen (its cells register them), `useMetricObservation`
-// for the targets it names (an object's page), and `useMetricCatalog` says what a source serves for a type before anything is asked. They are the main entry's own hooks, in the runtime's own types. A MINOR addition, on the terms
-// of rule 4: a host that predates it has an entry without the names, so a plugin tests for them.
-export { useMetricCatalog, useMetricObservation } from '../hooks/metric/useMetricObservation';
-export type { MetricObservation, PreparedMetricResult, UseMetricCatalogOptions, UseMetricObservationOptions } from '../hooks/metric/useMetricObservation';
-export { useTableMetricObservation } from '../hooks/metric/useTableMetricObservation';
-export type { TableMetricObservation, UseTableMetricObservationOptions } from '../hooks/metric/useTableMetricObservation';
-export type {
-  MetricCatalog,
-  MetricDescriptor,
-  MetricSource,
-  MetricTarget,
-  MetricTargetReference,
-  PreparedMetricPoint,
-  PreparedMetricReference,
-  PreparedMetricUnit,
-} from '../hooks/metric/types';
 
 // The schema of a type, or of one field of it, is read through `useBinding` with a `schema` binding (above): there is no other path to a schema in this entry. `SchemaAnswer` is what such a binding answers.
 export type { AuxiliarySchemaTarget, SchemaTarget } from '../resource/v2/domain';
@@ -332,12 +384,6 @@ export { useSignalEvents } from '../signals/useSignalEvents';
 export type { SignalEventRow, SignalEvents, SignalEventsOptions } from '../signals/useSignalEvents';
 export type { SignalSubjectRequest } from '../signals/request';
 export type { SignalLabel } from '../signals/frame';
-
-// The demand of a canvas for signals: `useGraphSignalDemand(subjects, measures, enabled)` batches the subjects of the nodes in view, at most 256 of them, 120 ms after the view goes quiet, no later than 250 ms after its first change and no more than once per 250 ms, and publishes nothing while the tab is hidden or `enabled` is off.
-// The canvas names the subjects in view (the kit's `onVisibleNodes`) and either the metric ids to collect or `'catalog'`; the hook only schedules and bounds that demand. It reads no graph, no catalog and no metric: the caller asks `useMetricCatalog` and `useMetricObservation` for what it publishes.
-// A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the name, so a plugin tests for it.
-export { useGraphSignalDemand } from '../hooks/metric/useGraphSignalDemand';
-export type { GraphSignalDemand, GraphSignalSubject } from '../hooks/metric/useGraphSignalDemand';
 
 // The visuals the host resolved (packs, user rules and inheritance are the host's; nothing here evaluates one), by key: a resource or one of its
 // parts, something that is no resource yet, a resource type, a connection, a folder. A key is built by these functions alone. `useVisual` reads one (the object's, else its type's);

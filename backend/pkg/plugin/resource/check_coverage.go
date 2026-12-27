@@ -657,6 +657,9 @@ func (c *CheckConnectionCoverage) Counts(check, typ string) bool {
 	return c.runs == nil || c.runs(check, typ)
 }
 
+// CountingWhere sets which checks count for a type, as [CheckHost.Coverage] does, for a test of what reads a coverage.
+func (c *CheckConnectionCoverage) CountingWhere(runs func(check, typ string) bool) { c.runs = runs }
+
 // Checks counts the checks that are on for a type.
 func (c *CheckConnectionCoverage) Checks(typ string) int {
 	count := 0

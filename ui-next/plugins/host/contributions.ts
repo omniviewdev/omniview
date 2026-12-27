@@ -1,5 +1,6 @@
 import { facetsOf, nameOf, titleOf } from '../../page';
 import type { IconName } from '@omniviewdev/kit';
+import { MAX_PARAM, MAX_PARAMS } from '@omniviewdev/runtime/internal/extensions-v2';
 import { readTarget } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
 import { LIMITS, type Contributions, type Description, type Route, type RouteInput } from '../../shell';
 import type { TabRoute } from '../../shell/core/tabs';
@@ -11,7 +12,6 @@ import { skeletonOf } from '../../../packages/omniviewdev-runtime/src/ui/contrac
 import { failureWords } from '../loader/failure';
 import { ConnectionNames, laneNameOf, pathSaid, restoredContext, restoredFace } from './connectionName';
 import { HOME_ROUTE, hostPageOf } from './hostPages';
-import { MAX_PARAM, MAX_PARAMS } from './openLimits';
 import type { PluginEntry } from './pluginStore';
 import type { Published } from './published';
 import { isSchemaPage } from './schemaPages/routes';
@@ -112,7 +112,7 @@ export function askedParams(route: Route, next: unknown): ParamsAsked {
 
 /**
  * The route a custom page asks for with `context.openPage` (LH1): a page of its own plugin, with the parameters it names, in the connection the calling page is read in (none for a page read in none), or what is wrong with the call. Plugin data, read as such and never trusted to its type. The plugin is not
- * in the target: `pages` is the calling plugin's own, so no other plugin's page can be named, and a page that is not a key of it is a problem. So are parameters that `askedParams` refuses (not text, or called `connection`) and parameters beyond the bounds a contributed command's `openPage` is held to (`openLimits.ts`): the call is ignored, and the problem names what was wrong.
+ * in the target: `pages` is the calling plugin's own, so no other plugin's page can be named, and a page that is not a key of it is a problem. So are parameters that `askedParams` refuses (not text, or called `connection`) and parameters beyond the bounds a contributed command's `openPage` is held to (`MAX_PARAMS`, `MAX_PARAM`): the call is ignored, and the problem names what was wrong.
  */
 export function askedPage(pages: Readonly<Record<string, PageV1>>, plugin: string, connection: string | undefined, target: unknown): ParamsAsked {
   if (typeof target !== 'object' || target === null) {
@@ -148,6 +148,8 @@ export type PluginSource = {
   readonly subscribe: (listener: () => void) => () => void;
   /** What an installed plugin is called, whether or not it is on. */
   readonly nameOf?: ((id: string) => string | undefined) | undefined;
+  /** Says when a plugin is uninstalled (`PluginStore.onUninstalled`). */
+  readonly onUninstalled?: ((listener: (id: string) => void) => () => void) | undefined;
 };
 
 /** What the window knows of a plugin's connections (`ContributionsDeps.choice`). */

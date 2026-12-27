@@ -105,6 +105,7 @@ vi.mock('./servedNeeds', () => ({
   setReading: () => undefined,
   setFailed: () => undefined,
   failuresOf: () => 0,
+  setReadingAgain: () => undefined,
   isServed: (_: unknown, key: string) => setServed.mock.calls.findLast(([need]) => need === key)?.[1] !== undefined,
   readingHeld: () => undefined,
 }));

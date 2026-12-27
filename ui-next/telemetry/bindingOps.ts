@@ -37,6 +37,7 @@ export const SERVICE_DOMAINS: Readonly<Record<string, OpDomain>> = Object.freeze
   UiInspection: 'ui',
   _plugin_themeservice: 'ui',
   _activity_frontendservice: 'ui',
+  _views_service: 'plugin',
 });
 
 export function buildAllowList(names: Readonly<Record<number, string>>): BindingAllowList {

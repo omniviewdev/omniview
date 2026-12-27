@@ -385,6 +385,17 @@ func (hc *HealthChecker) IsInCrashCycle(pluginID string) bool {
 	return cb.count > 0
 }
 
+// crashBackoff is the wait before the first reload after the nth crash within crashBudgetWindow. A crash is noticed at
+// once, so the wait grows across crashes, not only across failed reloads: the budget lasts minutes, and a short outage
+// that makes a plugin crash does not spend it.
+func crashBackoff(n int) time.Duration {
+	wait := initialCrashBackoff
+	for ; n > 1 && wait < maxCrashBackoff; n-- {
+		wait *= 4
+	}
+	return min(wait, maxCrashBackoff)
+}
+
 // beginRecoveryAttempt records a new recovery attempt in state and returns the
 // backoff to wait and the attempt number. When the maximum number of attempts
 // has been reached it marks the plugin as failed and returns the notice to
@@ -508,7 +519,7 @@ func (hc *HealthChecker) handleCrashWithBackoff(pluginID string, expected *probe
 		state = &CrashRecoveryState{
 			Attempts:    0,
 			LastAttempt: time.Time{},
-			NextBackoff: initialCrashBackoff,
+			NextBackoff: crashBackoff(hc.crashBudgets[pluginID].count),
 		}
 		hc.recoveryStates[pluginID] = state
 	}

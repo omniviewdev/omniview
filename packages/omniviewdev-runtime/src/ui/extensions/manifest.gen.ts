@@ -16,7 +16,7 @@ export const MEMBERS = {
   valueSource: ['label', 'linked'],
   valueLink: ['of', 'kind'],
   schema: ['label', 'value'],
-  action: ['kind', 'point', 'offer', 'id', 'confirm', 'fill'],
+  action: ['kind', 'point', 'offer', 'id', 'confirm'],
   confirm: ['title', 'body', 'verb', 'destructive'],
   manifest: ['schemaVersion', 'id', 'points', 'offers', 'bindings', 'facts'],
 } as const;
@@ -34,7 +34,7 @@ export const BOUNDS = {
   valueSource: { label: 317 },
   valueLink: { of: 128, kind: 256 },
   schema: { label: 32, value: 32 },
-  action: { kind: 32, point: 257, offer: 128, fill: 8, fillItem: 134, fillName: 128 },
+  action: { kind: 32, point: 257, offer: 128 },
   confirm: { title: 120, body: 1024, verb: 32 },
   manifest: { id: 128, points: 1024, offers: 1024, bindings: 1024, facts: 64 },
 } as const;
@@ -135,7 +135,6 @@ export type RawAction = {
   readonly offer?: string;
   readonly id?: string;
   readonly confirm?: RawConfirm;
-  readonly fill?: Readonly<Record<string, string>>;
 };
 
 export type RawConfirm = {

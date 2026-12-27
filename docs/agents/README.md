@@ -52,6 +52,19 @@ Omniview keeps the record in memory, one per window. It is not written to disk, 
 
 What came of reading the signals of a resource for an agent is also kept in memory, so that an agent that asks again does not make the cluster answer again: the names of up to 6 signals with their values, and at most 5 events, credentials removed, each reason and message cut to 512 bytes. What could not be read is kept as the word for why, never the source's own text. It is dropped at the end of the 15 seconds in which it was read, also when you switch sharing off in between. It is shown only after the same permissions are asked again, so a permission that you take away holds at once.
 
+## What is wrong now
+
+`omniview_problems_search` gives an agent the rows of the Problems list, causes first, and takes the list's own search (`docs/problems/SEARCH.md`). `omniview_problems_get` gives one problem: its causes with why, and the problems under it. Neither changes anything.
+
+- A problem of a blocked connection, of a connection that is no longer listed, of a switched-off plugin, of a resource that the agent may not read or of a type whose values are hidden is not in the answer: no row, name or count. A cause that is left out this way leaves its problems standing by themselves.
+- A run or a resource whose type cannot be told is left out. Of a connection that the agent may see and not read, only the row of the connection itself is given.
+- With a plugin's content switched off, a row says how severe and about what, and none of the plugin's words.
+- What a check of a plugin that is switched off for agents found on another's connection is left out, and a row that names its checks says none of its words.
+- A search reads what the answer shows: it finds no word that is hidden or redacted.
+- What a page of a window reported is not given, its alerts among it. The name of a sign-in that several connections share is not given.
+- Every answer says which connections were looked at, and what was not: an empty list says nothing of anything else.
+- A page is 50 rows, 200 at most, cut to the size you set for a reply and counted.
+
 ## What this cannot promise
 
 - A name is shown as you see it. If you put a secret in a resource name, a connection name or a namespace, an agent that may read it sees it.

@@ -2,7 +2,7 @@ import { PAGE_ASKED_FILTER } from '../shell/core/tabs/resolve';
 import { fitsUtf8, isPlainObject, jsonBytes } from '../shell/core/tabs/json';
 import { LIMITS } from '../shell/core/tabs/types';
 import type { ListFilterCatalog, ListFilterDefinition, ListFilterField, ListFilterSource } from '@omniviewdev/runtime/ui/pages/v1';
-import { keptSearch, SEARCH_KEPT_MAX } from './kept';
+import { SEARCH_KEPT_MAX } from './kept';
 import { normalizeSearch } from './view';
 
 const FILTER_MEMBER = 'listFilters';
@@ -79,8 +79,7 @@ type ScopedFilterRecord = Record<string, unknown> & { readonly contextKey: strin
 type StoredListFilter = AppliedListFilter & { readonly contextKey: string };
 type MemoryProblem = 'invalid' | 'limit';
 type Restored =
-  // A migrated, nonempty query is not bound in storage yet. The host binds it to its first readable context in memory.
-  | { readonly kind: 'ready'; readonly query: AppliedListFilter; readonly legacy?: true }
+  | { readonly kind: 'ready'; readonly query: AppliedListFilter }
   | { readonly kind: 'unavailable'; readonly reason: 'incompatible' | 'context' };
 export type ListFilterMemoryChange = { readonly kind: 'ready'; readonly value: unknown } | { readonly kind: 'rejected'; readonly reason: MemoryProblem };
 const INCOMPATIBLE = { kind: 'unavailable', reason: 'incompatible' } as const;
@@ -246,61 +245,25 @@ function keyPoliciesAllow<TRow>(query: AppliedListFilter, catalog: ListFilterCat
   return true;
 }
 
-function legacyQuery<TRow>(kept: Record<string, unknown>, catalog: ListFilterCatalog<TRow>, contextKey = ''): AppliedListFilter | undefined {
-  const text = Object.hasOwn(kept, 'search') ? keptSearch(kept) : '';
-  const preset = Object.hasOwn(kept, 'filter') ? kept.filter : undefined;
-  let clauses: AppliedListFilter['clauses'] = EMPTY;
-  if (preset !== undefined && preset !== null) {
-    const migration = catalog.legacy;
-    if (typeof preset !== 'string' || migration === undefined || !Object.hasOwn(migration, preset)) {
-      return undefined;
-    }
-
-    const mapped = migration[preset];
-    clauses = [{ field: mapped.field, values: [mapped.value] }];
-  }
-
-  if (text === '' && clauses.length === 0) {
-    return EMPTY_LIST_FILTER;
-  }
-
-  const query: AppliedListFilter = { version: 1, text, clauses };
-  return queryShapeProblem(query, catalog, contextKey) === undefined && fitsUtf8(JSON.stringify(scopedQuery(query, contextKey)), MEMBER_MAX_BYTES) ? query : undefined;
-}
-
 /** Gate both list kinds before their data hook runs, without asking owner code about saved keys. */
 export function checkListFilterMemory<TRow>(kept: unknown, catalog?: ListFilterCatalog<TRow>): boolean {
   if (!isPlainObject(kept)) {
     return true;
   }
 
-  const versioned = Object.hasOwn(kept, FILTER_MEMBER);
-  // Legacy lists cannot verify the authority bound to a versioned member, even for text alone.
-  if (catalog === undefined) {
-    return !versioned;
+  if (!Object.hasOwn(kept, FILTER_MEMBER)) {
+    return true;
   }
 
-  if (!versioned) {
-    return legacyQuery(kept, catalog) !== undefined;
-  }
-
+  // A list without a catalog cannot verify the authority bound to a saved filter, even for text alone.
   const stored = kept[FILTER_MEMBER];
-  return isScopedFilterRecord(stored) && storedFilter(stored, catalog) !== undefined;
+  return catalog !== undefined && isScopedFilterRecord(stored) && storedFilter(stored, catalog) !== undefined;
 }
 
 /** Return accepted state without writing. Never return a previous context's values. */
 export function restoreListFilterMemory<TRow>(kept: unknown, catalog: ListFilterCatalog<TRow>, contextKey: string): Restored {
-  if (!isPlainObject(kept)) {
+  if (!isPlainObject(kept) || !Object.hasOwn(kept, FILTER_MEMBER)) {
     return { kind: 'ready', query: EMPTY_LIST_FILTER };
-  }
-
-  if (!Object.hasOwn(kept, FILTER_MEMBER)) {
-    const query = legacyQuery(kept, catalog, contextKey);
-    if (query === undefined) {
-      return INCOMPATIBLE;
-    }
-
-    return query === EMPTY_LIST_FILTER ? { kind: 'ready', query } : { kind: 'ready', query, legacy: true };
   }
 
   const saved = kept[FILTER_MEMBER];
@@ -324,7 +287,6 @@ function withFilterMemory(kept: unknown, stored?: StoredListFilter): Record<stri
   const next = isPlainObject(kept) ? { ...kept } : {};
   delete next.listFilters;
   delete next.search;
-  delete next.filter;
   if (stored !== undefined) {
     next[FILTER_MEMBER] = stored;
   }
@@ -370,7 +332,7 @@ export function prepareListFilterMemory<TRow>(kept: unknown, catalog: ListFilter
   return boundedChange(withFilterMemory(kept, stored));
 }
 
-/** Clear all representations together, so an old preset cannot reappear. */
+/** Clear the saved filter and the plain search together, so neither reappears. */
 export function clearListFilterMemory(kept: unknown): ListFilterMemoryChange {
   return boundedChange(withFilterMemory(kept));
 }

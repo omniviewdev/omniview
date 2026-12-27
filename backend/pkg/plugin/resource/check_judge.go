@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
@@ -23,7 +24,7 @@ func (h *CheckHost) Judge(ctx context.Context, pluginID, connection, findingID s
 	var judged checks.Judgement
 	reason, err := h.ofFinding(ctx, pluginID, connection, findingID, func(population *checkPopulation, finding *checks.Finding) error {
 		var err error
-		judged, err = h.judgeSubject(ctx, population, finding)
+		judged, err = h.judgeSubject(ctx, access.Key{Plugin: pluginID, Connection: connection}, population, finding)
 		return err
 	})
 	switch {
@@ -124,7 +125,7 @@ func (h *CheckHost) ofFinding(
 }
 
 // judgeSubject judges the subject of a finding as a proven population has it. population.pass is held.
-func (h *CheckHost) judgeSubject(ctx context.Context, population *checkPopulation, finding *checks.Finding) (checks.Judgement, error) {
+func (h *CheckHost) judgeSubject(ctx context.Context, owner access.Key, population *checkPopulation, finding *checks.Finding) (checks.Judgement, error) {
 	at, listed := population.byKey[finding.Key]
 	if !listed {
 		//nolint:exhaustruct // There is no subject.
@@ -147,6 +148,10 @@ func (h *CheckHost) judgeSubject(ctx context.Context, population *checkPopulatio
 		BodyRevision: subject.BodyRevision, Result: offer.Evaluation.Result, Fixes: nil,
 		Check: finding.Check, CheckTitle: offer.Title, Declared: offer.Declared, Part: finding.Part, Clocked: offer.Clocked,
 		Sensitive: subject.Sensitive, CheckVersion: offer.Version, Params: offer.Params, DataFrom: offer.DataFrom,
+		LentTo: offer.LentTo,
+	}
+	if offer.LentTo != "" {
+		judged.LentActions, judged.LentWrites = h.lentWrite(offer.LentTo, owner, finding.Type)
 	}
 	outcome := offer.Evaluation.Result.Outcome
 	replaced := finding.Reference.Incarnation != nil && subject.Reference.Incarnation != nil &&
@@ -163,7 +168,7 @@ func (h *CheckHost) judgeSubject(ctx context.Context, population *checkPopulatio
 	case check.OutcomeFire:
 		judged.State, judged.Reason = checks.JudgeFires, ""
 		// The params of a fix come from the values as they are, which those of a sensitive type are not to leave.
-		if !subject.Sensitive {
+		if !subject.Sensitive && (judged.LentTo == "" || judged.LentWrites) {
 			// The body that is looked at is the one that bound the params: the population is held.
 			judged.Fixes = clearedCalls(ctx, subject, offer)
 		}
@@ -172,6 +177,34 @@ func (h *CheckHost) judgeSubject(ctx context.Context, population *checkPopulatio
 	case check.OutcomeUnknown:
 	}
 	return judged, nil
+}
+
+// lentWrite says that the manifests give a plugin both the read and the write of a type of a connection, as they are
+// now, and which of the owner's actions they open to its fixes: the loan that the engine holds follows a change of them,
+// and a write does not wait for that.
+func (h *CheckHost) lentWrite(plugin string, owner access.Key, typ string) ([]string, bool) {
+	lending := h.lendingOf(plugin, owner.Plugin)
+	declared, listed, _ := h.ctrl.heldDeclaration(owner.Plugin, owner.Connection, typ, false)
+	// What a type is kept back for is read from the catalog: one that does not list it now says nothing, and nothing is
+	// lent for changes on that.
+	if !listed {
+		return nil, false
+	}
+	for _, operation := range [...]string{lentOperationEnumerate, lentOperationUpdate} {
+		terms := lending.terms(operation, typ)
+		terms.Listed, terms.NeverLent = true, NeverLent(declared)
+		if access.Judge(plugin, owner, terms).State != access.Lent {
+			return nil, false
+		}
+	}
+	return lending.Actions, true
+}
+
+// Suggestible are the actions of a connection's plugin that a fix of a check of borrower may run on a type of it, none
+// where the write of the type is not lent.
+func (h *CheckHost) Suggestible(owner, connection, borrower, typ string) []string {
+	actions, _ := h.lentWrite(borrower, access.Key{Plugin: owner, Connection: connection}, typ)
+	return actions
 }
 
 // observedConnection is the connection that the engine watches for a key, or why there is none.

@@ -9,7 +9,6 @@ import type { NoticesStore } from '../../shell';
 import type { ActionHost } from './actions/host';
 import { projectExtensionAction, type LentConnection } from './actions/project/extension';
 import type { ActionItemV1 } from './actions/types';
-import type { Filling } from './actions/filled';
 import { subscribeDetailTarget } from './detailMenuTarget';
 import { bindingLabel } from './detailPlacements';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand } from './extensionAuthority';
@@ -43,8 +42,8 @@ export type MenuOpening = {
 };
 
 export type ExtensionActionHost = Pick<ActionHost, 'store' | 'runner'>;
-/** A backend action as an item of a menu has it: what runs, and the object the host fills parameters from, where the item says so. */
-type BackendItem = { readonly item: ActionItemV1; readonly filling?: Filling; readonly planned?: ResourceReference };
+/** A backend action as an item of a menu has it: what runs, and the object it is planned on, where the action accepts chosen objects. */
+type BackendItem = { readonly item: ActionItemV1; readonly planned?: ResourceReference };
 type BackendActions = {
   /** `lent` is the connection of the page's plugin, where the menu is on one: an action that runs on it by a grant joins too. `object` is what the menu is on. */
   readonly resolve: (binding: ExtensionBinding, lent?: LentConnection, object?: LinkedObject) => BackendItem | undefined;
@@ -502,7 +501,9 @@ export function asksUpdate(requires: ExtensionSource['requires'], owner: string 
 }
 
 /** Only retained catalogs are read. A page's or shell's connection is not passed to the contributor, but for its action that borrows that connection, by a grant. */
-export function backendActionActs(authority: ExtensionAuthority, { store, runner }: ExtensionActionHost, current: () => boolean, origin?: ActionOrigin): BackendActions {
+export function backendActionActs(
+  authority: ExtensionAuthority, { store, runner }: ExtensionActionHost, { current, watch }: Pick<MenuActs, 'current' | 'watch'>, origin?: ActionOrigin,
+): BackendActions {
   return {
     resolve(binding, lent, object) {
       const action = authority.backendActionOf(binding);
@@ -510,17 +511,16 @@ export function backendActionActs(authority: ExtensionAuthority, { store, runner
         return undefined;
       }
 
-      const { pluginID, id, fill, filler, requires } = action;
-      // The host fills only an action on a lent connection: its question says where each value came from.
-      const item = (fill ? undefined : projectExtensionAction(store.items({ pluginID, route: { connection: '' } }), pluginID, id)) ?? (lent === undefined ? undefined
+      const { pluginID, id, requires } = action;
+      const item = projectExtensionAction(store.items({ pluginID, route: { connection: '' } }), pluginID, id) ?? (lent === undefined ? undefined
         : projectExtensionAction(store.items({ pluginID, route: { connection: lent.connection }, owner: lent.owner }), pluginID, id, lent));
       const accepts = item?.descriptor.accepts;
       if (item === undefined || accepts === undefined) {
-        return item && (fill ? filler?.(item, fill, lent, object) : { item });
+        return item && { item };
       }
 
-      // An action that accepts objects is offered on one of an accepted type of the lent connection, and nowhere else. The host plans it: nothing is filled.
-      const reference = !fill && lent && object?.plugin === lent.owner && object.connection === lent.connection ? object.reference() : undefined;
+      // An action that accepts objects is offered on one of an accepted type of the lent connection, and nowhere else. The host plans it.
+      const reference = lent && object?.plugin === lent.owner && object.connection === lent.connection ? object.reference() : undefined;
       const planned = reference && chosenReference(reference);
       if (!planned || !accepts.types.includes(planned.address.type) || !asksUpdate(requires, lent?.owner, planned.address.type)) {
         return undefined;
@@ -529,15 +529,8 @@ export function backendActionActs(authority: ExtensionAuthority, { store, runner
       return { item, planned };
     },
     retained: store.current,
-    // The authority too: an item that fills can be offered once its chunk has come.
-    subscribe: (listener) => {
-      const stop = store.subscribe(listener), heard = authority.subscribeCatalogue(listener);
-      return () => {
-        stop();
-        heard();
-      };
-    },
-    async run(binding, demand, { item, filling, planned }) {
+    subscribe: store.subscribe,
+    async run(binding, demand, { item, planned }) {
       const release = () => {
         authority.endDemand(demand); 
       };
@@ -554,8 +547,21 @@ export function backendActionActs(authority: ExtensionAuthority, { store, runner
         }
 
         handedOff = true;
+        // A run on a chosen object holds to the page and the offer, not to the row it was chosen on, as from the selection bar: its row can leave the list while the host has it, and the host reads the object itself and says where it is gone.
+        const stands = () => current() && authority.point(binding.point).includes(binding);
         await runner.runAction(item, {
-          current: allowed, signal: demand.signal, release, ...filling, planned: planned && [planned],
+          ...(planned === undefined ? { current: allowed, signal: demand.signal } : {
+            current: stands, signal: authority.contributorOf(binding)?.signal, planned: [planned],
+            watch: (changed: () => void) => {
+              const stops = [watch(changed), authority.subscribePoint(binding.point, changed)];
+              return () => {
+                for (const stop of stops) {
+                  stop();
+                }
+              };
+            },
+          }),
+          release,
           ...(origin === undefined ? {} : { authorize: origin.verify }),
         });
       } finally {
@@ -599,7 +605,7 @@ export function sidebarActs(
       }
     },
     command: commandActs(authority, notices, current, name, () => navigation),
-    ...(actions === undefined ? {} : { action: backendActionActs(authority, actions, current) }),
+    ...(actions === undefined ? {} : { action: backendActionActs(authority, actions, scope) }),
     name,
   };
 }

@@ -1,3 +1,4 @@
+import { lowerLinked, lowerValue, lowerWhen, writtenAs } from './lower';
 import { decodeExtensionManifest, extensionOfferRole, offerExports, publishedProtocol, type OutletTests, type Placement } from '@omniviewdev/runtime/internal/extensions-v2';
 import { hostPoints } from '@omniviewdev/runtime/ui/extensions/v2';
 import { closed, equal, fail, list, object, sdkData, text, type Data, type DataObject, type Role } from './data';
@@ -53,8 +54,8 @@ function comparable(p: DataObject): DataObject {
   return Array.isArray(p.optional) ? { ...p, optional: [...p.optional].sort() } : p;
 }
 
-/** The builder of the offers of each kind of protocol. */
-const BUILDERS: Readonly<Record<string, string | undefined>> = { section: 'defineOffer', view: 'defineViewOffer', menu: 'defineMenuOffer', item: 'defineItemOffer', cell: 'defineCellOffer' };
+/** An offer's own members in the order the manifest writes them; `action` and what its protocol says follow. */
+const MEMBERS = ['label', 'requests', 'linked', 'value', 'width', 'align', 'size', 'opens', 'order'] as const;
 
 /** The reference of a point the host declares, proven by being the SDK's own data and not by what it says it is. Its wire form is its target, `host/<id>`, and it has no contract locator. */
 function hostPointRef(p: DataObject): { ref: string; shape: DataObject; placement: Placement } | undefined {
@@ -95,6 +96,16 @@ function factSet(value: Data, requests?: readonly Data[]): DataObject {
     protocol: set.id, types: Array.isArray(types) ? types : [types],
     fields: requests ? Object.fromEntries(Object.entries(fields).filter(([name]) => requests.includes(name))) : fields,
   };
+}
+
+/** An offer whose set of facts is of other types than its `when.type` names never applies. */
+function neverApplies({ offers, bindings }: ReturnType<typeof decodeExtensionManifest>, outlet: OutletTests): string[] {
+  return offers.flatMap((offer) => {
+    const set = 'facts' in offer ? offer.facts : undefined;
+    const named = bindings.filter(binding => binding.offer === offer.id).flatMap(binding => binding.when ?? []).flatMap(test => test.type ?? []);
+    const meets = named.length === 0 || !set || named.some(one => set.types.some(of => of.provider === one.provider && (outlet.typeMatches(one.type, of.type) || outlet.typeMatches(of.type, one.type))));
+    return meets ? [] : [`offer "${offer.id}": when.type names no type of its set of facts ${set.protocol}, so it never applies.`];
+  });
 }
 
 /** What an author is told of offers that request facts of a set: it builds, and behaves in a way that is easy to miss. */
@@ -140,7 +151,16 @@ function lentTypes(requires: unknown, outlet: OutletTests): (plugin: string, typ
 /** Every type of another plugin that an offer names as linked, in its `linked`, in where a column's value comes from or in a condition, is one that the plugin asks for: without it the offer shows nothing, or "not shared". */
 function asked(manifest: ReturnType<typeof decodeExtensionManifest>, requires: unknown, outlet: OutletTests): void {
   const lent = lentTypes(requires, outlet);
+  const owners = ((requires as { connections?: ReadonlyArray<{ readonly plugin?: unknown }> } | null | undefined)?.connections ?? []).map(connection => String(connection.plugin));
   const hold = (of: string | undefined, types: readonly string[], where: string) => {
+    // A type of another plugin written as text would read as one of this plugin's own, and never match.
+    for (const type of of === undefined ? types : []) {
+      const owner = owners.find(plugin => lent(plugin, type));
+      if (owner !== undefined) {
+        fail(`${where}: "${type}" is a type of ${owner}: name it with types({ owner, provider, type })`);
+      }
+    }
+
     // A type with `*` is never lent: what is lent is asked type by type.
     const unasked = of === undefined ? undefined : types.find(type => type.includes('*') || !lent(of, type));
     if (unasked !== undefined) {
@@ -151,17 +171,17 @@ function asked(manifest: ReturnType<typeof decodeExtensionManifest>, requires: u
   for (const offer of manifest.offers) {
     if (offer.kind === 'cell') {
       if (offer.value.linked) {
-        hold(offer.value.linked.of, [offer.value.linked.kind], `value.linked of offer "${offer.id}"`);
+        hold(offer.value.linked.of, [offer.value.linked.kind], `offer "${offer.id}": value.linked`);
       }
     } else if ((offer.kind === 'view' || offer.kind === 'section') && offer.linked) {
-      hold(offer.linked.of, offer.linked.kinds, `linked of offer "${offer.id}"`);
+      hold(offer.linked.of, offer.linked.kinds, `offer "${offer.id}": linked`);
     }
   }
 
   for (const binding of manifest.bindings) {
-    for (const [i, test] of (binding.when ?? []).entries()) {
+    for (const test of binding.when ?? []) {
       if (test.linked !== undefined) {
-        hold(test.of, [test.linked], `condition ${String(i + 1)} of offer "${binding.offer}"`);
+        hold(test.of, [test.linked], `offer "${binding.offer}": when.linked`);
       }
     }
   }
@@ -236,17 +256,41 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
   for (const [id, value] of Object.entries(declared)) {
     const offer = object(value, 'offer');
     const shape = protocol(offer.protocol);
-    const { targets, protocol: _protocol, action, facts: named, ...options } = offer;
-    const expected = typeof shape.kind === 'string' ? BUILDERS[shape.kind] : undefined;
-    if (expected === undefined || graph.built.get(offer) !== expected) {
-      fail(`offer: expected ${expected ?? 'a builder'} for this protocol`);
+    const { targets, protocol: _protocol, action: ownAction, when: applies, linked: links, value: source, facts: named, ...options } = offer;
+    if (graph.built.get(offer) !== 'defineOffer') {
+      fail(`offer "${id}": expected defineOffer`);
     }
 
-    closed(offer, 'offer', ['protocol', 'targets', 'label', 'requests', 'linked', 'action', 'value', 'facts', 'width', 'align', 'order', 'size', 'opens']);
-    const wire: DataObject = { id, ...options, ...shape, ...(named === undefined ? {} : { facts: factSet(named, list(offer.requests, 'offer.requests')) }) };
+    let action = ownAction;
+    const requests = offer.requests === undefined ? [] : list(offer.requests, `requests of offer "${id}"`);
+    // A menu item, and an item of a bar, that opens a view says only which: the point is the one the view's own offer is bound to.
+    if (options.opens !== undefined && (shape.kind === 'menu' || shape.kind === 'item')) {
+      const opened = text(options.opens, `offer "${id}": opens`);
+      const destination = Object.hasOwn(declared, opened) ? object(declared[opened], 'offer') : undefined;
+      if (action !== undefined) {
+        fail(`offer "${id}": opens: it opens a view or has an action, not both`);
+      }
+
+      if (destination === undefined || object(destination.protocol, `offer "${opened}": protocol`).kind !== 'view') {
+        fail(`offer "${id}": opens: "${opened}" is no view offer of this plugin`);
+      }
+
+      const [point] = list(destination.targets, 'targets');
+      action = { kind: 'openView', point, offer: opened };
+      delete (options as Record<string, Data>).opens;
+    }
+
+    closed(offer, 'offer', ['protocol', 'targets', 'label', 'requests', 'when', 'linked', 'action', 'value', 'facts', 'width', 'align', 'order', 'size', 'opens']);
+    // The members of an offer stand in one order, whatever order its author or a builder wrote them in: two descriptors that say the same pack to the same bytes.
+    const members: DataObject = { ...options, ...(links === undefined ? {} : { linked: lowerLinked(id, links) }), ...(source === undefined ? {} : { value: lowerValue(id, source) }) };
+    const wire: DataObject = { id, ...Object.fromEntries(MEMBERS.filter(member => Object.hasOwn(members, member)).map(member => [member, members[member]])), ...shape, ...(named === undefined ? {} : { facts: factSet(named, requests) }) };
     if (action !== undefined) {
       const a = object(action, 'offer.action');
       if (a.kind === 'openView') {
+        if (a.point === undefined || a.offer === undefined) {
+          fail(`offer "${id}": action: openView names a point and an offer; to open a view of your own, write opens: 'its offer id' and no action`);
+        }
+
         const dest = reference(a.point);
         if (dest.shape.kind !== 'view') {
           fail('action.point: expected a published view point');
@@ -258,27 +302,26 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
       }
     }
 
+    // What the author wrote, as the manifest says it: `when` as a list of tests of the one binding.
+    const when = applies === undefined ? undefined : lowerWhen(id, applies, requests).map(written);
+    // A column of what another plugin lends stands on that plugin's lists: said of the two keys the author wrote, before the decoder says it of the manifest's.
+    const lender = ((members.value as DataObject | undefined)?.linked as DataObject | undefined)?.of;
+    const listed = when?.find(test => (test as DataObject).type !== undefined) as DataObject | undefined;
+    if (shape.kind === 'cell' && typeof lender === 'string' && listed && (listed.type as DataObject[]).some(one => one.provider !== lender)) {
+      fail(`offer "${id}": value.linked: its owner is "${lender}", so every type of when.type is one of ${lender}: a column of what a plugin lends is on that plugin's lists`);
+    }
+
     for (const item of list(targets, 'targets')) {
-      const target = object(item, 'target');
-      const wrapper = Object.hasOwn(target, 'point');
-      if (wrapper) {
-        closed(target, 'target', ['point', 'when']);
-        if (!Object.hasOwn(target, 'when')) {
-          fail('target.when: expected a literal conjunction');
-        }
-      }
-
-      const p = reference(wrapper ? target.point : target);
+      const p = reference(object(item, 'target'));
       if (!equal(comparable(p.shape), comparable(shape))) {
-        fail('target.protocol must match the complete offer protocol');
+        fail(`offer "${id}": target.protocol must match the complete offer protocol`);
       }
 
-      const when = wrapper ? list(target.when, 'target.when').map(written) : undefined;
-      for (const [i, test] of (when ?? []).entries()) {
+      for (const test of when ?? []) {
         // Only here is the placement of a point of another plugin known.
         const without = typeof test === 'object' && !Array.isArray(test) ? outlet.untestable(test, p.ref, p.placement) : undefined;
         if (without !== undefined) {
-          fail(`condition ${String(i + 1)} of offer "${id}": expected ${without}`);
+          fail(`offer "${id}": ${writtenAs(test as DataObject)}: expected ${without}`);
         }
       }
 
@@ -297,7 +340,7 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
     // A heading opens a view that needs no resource, one at a sidebar; one on the page of a resource may also open the tab the plugin adds to that page.
     const tab = typeof offer.opens === 'string' && placed.get(text(offer.id, 'offer.id'))?.has('resource-panel') === true && placed.get(offer.opens)?.has('resource-tab') === true;
     if (typeof offer.opens === 'string' && !tab && !placed.get(offer.opens)?.has('sidebar')) {
-      fail(`opens of offer "${text(offer.id, 'offer.id')}": expected a view offer of this plugin at a sidebar, or its tab of a resource for a panel of one`);
+      fail(`offer "${text(offer.id, 'offer.id')}": opens: expected a view offer of this plugin at a sidebar, or its tab of a resource for a panel of one`);
     }
   }
 
@@ -310,5 +353,5 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
     }
   }
 
-  return { json, roles: [features, views].filter(role => role.exports.length > 0), warnings: factWarnings(manifest) };
+  return { json, roles: [features, views].filter(role => role.exports.length > 0), warnings: [...neverApplies(manifest, outlet), ...factWarnings(manifest)] };
 }

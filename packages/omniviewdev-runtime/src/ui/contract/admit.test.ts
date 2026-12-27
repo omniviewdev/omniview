@@ -980,12 +980,9 @@ describe('admit: the filter list', () => {
     expect(problemsOf(value)).toEqual([expect.stringContaining('pages.filtered.definition.filters')]);
   });
 
-  it('refuses two catalogs on a new list, and refuses a filter list as a plugin-scoped landing', () => {
-    const value = contribution({ landing: 'widgets', pages: { widgets: filtered({ quickFilters: { label: 'Legacy', filters: [] } }) } });
-    expect(problemsOf(value)).toEqual(expect.arrayContaining([
-      expect.stringContaining('pages.widgets.definition.quickFilters'),
-      expect.stringContaining('landing "widgets" is a filter-list page'),
-    ]));
+  it('refuses a filter list as a plugin-scoped landing', () => {
+    const value = contribution({ landing: 'widgets', pages: { widgets: filtered({}) } });
+    expect(problemsOf(value)).toEqual(expect.arrayContaining([expect.stringContaining('landing "widgets" is a filter-list page')]));
   });
 });
 
@@ -1720,7 +1717,7 @@ describe('admit: the list\'s default sort (a minor addition to version 1)', () =
     });
 
     it('a host that predates the default sort admits a bundle that has one: what it reads of a list\'s definition is the same, member for member, and `defaultSort` is the only member it does not', () => {
-      const READ_BEFORE = ['title', 'nouns', 'tile', 'commands', 'quickFilters', 'columns', 'lines', 'getRowKey', 'searchText'];
+      const READ_BEFORE = ['title', 'nouns', 'tile', 'commands', 'columns', 'lines', 'getRowKey', 'searchText'];
       const newer = definition({ defaultSort: { column: 'name', direction: 'ascending' } });
       const { defaultSort: _defaultSort, ...before } = newer;
 

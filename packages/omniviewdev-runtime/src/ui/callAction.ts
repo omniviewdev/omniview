@@ -1,5 +1,5 @@
 import type { CancellablePromise } from '@wailsio/runtime';
-import type { ActionAnswer, Approval, ChosenObject, HostActionRequest } from '../action/hostTypes';
+import type { ActionAnswer, Approval, HostActionRequest } from '../action/hostTypes';
 import { AnsweredAction, type ActionLane } from '../action/native';
 import { runAction } from '../action/service';
 import { watchActionConnectionReadiness, withActionConnectionReady } from '../connection/connectionReadiness';
@@ -26,8 +26,6 @@ export type CallHostActionOptions = Omit<CallActionOptions, 'request'> & {
   current?: () => boolean;
   /** Authorize a live host demand after readiness. A refusal never sends the action. */
   authorize?: () => Promise<boolean>;
-  /** The object the host fills parameters from, for an action on a borrowed connection. */
-  chosen?: ChosenObject;
   /** The person's yes, where the host asks the window for it. Without it the host asks in its own window, or the lane never asks. */
   approval?: Approval;
 };
@@ -179,7 +177,7 @@ function requireCurrent(signal: AbortSignal | undefined, current: (() => boolean
 
 const valueOf = ({ value }: ActionAnswer): Value => value;
 
-async function callOnce({ pluginID, request, signal, current, authorize, chosen, approval }: CallHostActionOptions, lane: ActionLane, resourceOnly: boolean, page?: PageApplyHooks): Promise<ActionAnswer> {
+async function callOnce({ pluginID, request, signal, current, authorize, approval }: CallHostActionOptions, lane: ActionLane, resourceOnly: boolean, page?: PageApplyHooks): Promise<ActionAnswer> {
   if (pluginID === '') {
     throw new Error('callAction needs the plugin whose action it runs.');
   }
@@ -208,7 +206,7 @@ async function callOnce({ pluginID, request, signal, current, authorize, chosen,
     ready = true;
     signal?.throwIfAborted();
     // Untyped callers of the curated entry cannot send an action of a connection.
-    running = AnsweredAction(pluginID, sent, resourceOnly && !isOfPlugin, beforeSend, lane, chosen, approval);
+    running = AnsweredAction(pluginID, sent, resourceOnly && !isOfPlugin, beforeSend, lane, approval);
     sending = true;
     const answer = await running;
     answered = true;

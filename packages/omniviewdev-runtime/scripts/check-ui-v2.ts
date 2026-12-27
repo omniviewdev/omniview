@@ -27,10 +27,10 @@ const dist = path.resolve(root, process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY || '
  * data types, and the kit's functions that they call are an argument (`GraphKit`). The scripts import nothing of it, since it carries a stylesheet that the stable build's `api` and a plugin's test run must not load (`scripts/ui-flavour.test.mjs`).
  */
 const ALLOWED = {
-  // The declarations name the types of the hooks' results: the query client's and the kit's data types, and nothing of React or Wails.
-  declarations: ['@tanstack/react-query', '@omniviewdev/kit'],
-  // The source reads Wails in the generated bindings, and the kit's types. A bundled build folds its runtime into a chunk, so the scripts do not import it.
-  source: ['react', '@tanstack/react-query', '@wailsio/runtime', '@omniviewdev/kit'],
+  // The declarations name the types of the hooks' results: the query client's and the kit's data types and the pages' contract (a view opens and keeps parameters in a page's words), and nothing of React or Wails.
+  declarations: ['@tanstack/react-query', '@omniviewdev/kit', '@omniviewdev/runtime/ui/pages/v1'],
+  // The source reads Wails in the generated bindings, the kit's types and the pages' contract's. A bundled build folds its runtime into a chunk, so the scripts do not import it.
+  source: ['react', '@tanstack/react-query', '@wailsio/runtime', '@omniviewdev/kit', '@omniviewdev/runtime/ui/pages/v1'],
   script: ['react', 'react/compiler-runtime', 'react/jsx-runtime', '@tanstack/react-query', '@wailsio/runtime'],
 } as const;
 
@@ -82,20 +82,25 @@ if (problems.length === 0) {
 }
 
 // None of these entries is a shared runtime. Contracts packed for a plugin build and outlets bundled for an owner page need no other package. `ui/testing` is what a plugin's tests import: it reads the kit's root (its registry of glyphs
-// and statuses) and nothing else: no router, no query client, no host module. The kit's root imports React, so loading `ui/testing` loads React, though no file of the entry reads it. The kit has an ES module and no CommonJS file, so `ui/testing`
-// is a module only: its `exports` has no `require` and no `.cjs` is written (`vite.config.ts`, `moduleOnly`).
+// and statuses, and the link its view double answers) and React (the view double draws), and nothing else: no router, no query client, no host module. Its source is not crawled, since the double names the types of what the host
+// reads and a crawl follows a type's import as a module's; its declarations and its module are. The kit has an ES module and no CommonJS file, so `ui/testing` is a module only: its `exports` has no `require` and no `.cjs` is written
+// (`vite.config.ts`, `moduleOnly`).
 const CONTRACT = ['@omniviewdev/kit'] as const;
 const CONTRACT_TYPES = [...CONTRACT, '@omniviewdev/runtime/ui/pages/v1'] as const;
 for (const [subpath, source, sourceAllowed, scriptAllowed, commonjs] of [
   ['ui/extensions/v2', 'ui/extensions/v2', [], [], true],
   ['internal/bundle-v1', 'ui/bundle/imports', [], [], true],
   ['internal/extensions-v2', 'ui/extensions/wire', [], [], true],
-  ['ui/testing', 'ui/testing', CONTRACT_TYPES, CONTRACT, false],
+  ['ui/testing', 'ui/testing', [...CONTRACT_TYPES, 'react'], [...CONTRACT, 'react', 'react/compiler-runtime'], false],
 ] as const) {
   const targets = manifest.exports[`./${subpath}`];
   assert.ok(targets, `package.json has no exports["./${subpath}"]`);
   assert.deepEqual(targets, { types: `./dist/ui-v2/${source}.d.ts`, import: `./dist/${subpath}.js`, ...(commonjs ? { require: `./dist/${subpath}.cjs` } : {}) });
-  const forms: Array<readonly [string, string]> = [['source', path.join(root, 'src', `${source}.ts`)], ['types', inDist(targets.types ?? '')], ['module', inDist(targets.import ?? '')]];
+  const forms: Array<readonly [string, string]> = [['types', inDist(targets.types ?? '')], ['module', inDist(targets.import ?? '')]];
+  if (subpath !== 'ui/testing') {
+    forms.unshift(['source', path.join(root, 'src', `${source}.ts`)]);
+  }
+
   if (commonjs) {
     forms.push(['CommonJS', inDist(targets.require ?? '')]);
   } else if (existsSync(inDist(`./dist/${subpath}.cjs`))) {

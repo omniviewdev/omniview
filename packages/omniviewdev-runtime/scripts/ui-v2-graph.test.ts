@@ -125,8 +125,8 @@ describe('the crawler', () => {
 });
 
 describe('the curated entry', () => {
-  // The kit is named by its types alone: the scripts of the entry import nothing of it (`check-ui-v2.ts`).
-  const allowed = ['react', '@tanstack/react-query', '@wailsio/runtime', '@omniviewdev/kit'];
+  // The kit and the pages entry are named by their types alone: the scripts of the entry import nothing of them (`check-ui-v2.ts`).
+  const allowed = ['react', '@tanstack/react-query', '@wailsio/runtime', '@omniviewdev/kit', '@omniviewdev/runtime/ui/pages/v1'];
 
   it('reaches nothing of the previous UI library in source', () => {
     const graph = crawl(path.join(packageRoot, 'src/ui/v2.ts'));

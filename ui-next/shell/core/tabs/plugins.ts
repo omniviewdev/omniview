@@ -1,7 +1,7 @@
 import { isObject } from './json';
 import { faceOf, keyOf } from './face';
 import { normaliseRoute } from './route';
-import type { Availability, Contributions, Description, Face, Route, TabRoute } from './types';
+import type { Availability, Contributions, Description, Face, Route, TabRoute, ViewWords } from './types';
 
 // The model's side of the seam: every call into `Contributions` goes through here. A plugin's code can throw or answer nonsense, and a model that
 // shares a strip with other plugins' tabs must not follow it (ch16 S89): each failure is caught, reported once to `onError`, and answered with the
@@ -28,7 +28,7 @@ export type Plugins = {
   /** The route a window opens with, or the plugin's own first page. */
   readonly home: (plugin?: string) => Route | undefined;
   /** The face and key of a route, as the plugin describes it now. `described` is false when the plugin said nothing, or only a stand-in (`Description.provisional`): a tab that has a face keeps it then. */
-  readonly look: (route: TabRoute) => { readonly face: Face; readonly key: string; readonly described: boolean };
+  readonly look: (route: TabRoute, said?: ViewWords) => { readonly face: Face; readonly key: string; readonly described: boolean };
 };
 
 const UNAVAILABLE = 'unavailable';
@@ -55,9 +55,9 @@ export function guardContributions(contributions: Contributions, onError: ErrorH
     }
   };
 
-  const describe = (route: TabRoute) => {
+  const describe = (route: TabRoute, said?: ViewWords) => {
     const answer = route.kind === 'extension-view'
-      ? guarded<unknown>(() => contributions.describeView?.(route), undefined, `describeView() of ${route.plugin}`)
+      ? guarded<unknown>(() => contributions.describeView?.(route, said), undefined, `describeView() of ${route.plugin}`)
       : guarded<unknown>(() => contributions.describe(route), undefined, `describe() of ${route.plugin}`);
     return isObject(answer) ? (answer as Description) : undefined;
   };
@@ -112,10 +112,10 @@ export function guardContributions(contributions: Contributions, onError: ErrorH
       const { home } = contributions;
       return home ? normaliseRoute(guarded<unknown>(() => home(plugin), undefined, `home() of ${plugin ?? 'the window'}`)) : undefined;
     },
-    look: (route) => {
-      const description = describe(route);
+    look: (route, said) => {
+      const description = describe(route, said);
       const face = faceOf(route, description);
-      return { face, key: keyOf(route, description, face), described: route.kind === 'extension-view' || (description !== undefined && description.provisional !== true) };
+      return { face, key: keyOf(route, description, face), described: description?.provisional !== true && (route.kind === 'extension-view' || description !== undefined) };
     },
   };
 }

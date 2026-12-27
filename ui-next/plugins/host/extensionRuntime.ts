@@ -3,6 +3,8 @@ import { endingWith } from '../../../packages/omniviewdev-runtime/src/hooks/boun
 import { boundCalls } from '../boundCalls';
 import { draftHook } from '../draftHook';
 import { unsavedHook } from '../unsavedHook';
+import { useOpenPage, viewParamsHook } from '../viewParamsHook';
+import { useViewTitle } from '../viewTitleHook';
 
 // What a contributor's code is given when it imports `@omniviewdev/runtime/ui/v2` (A29): a copy of the curated entry in which every plugin ID is the contributor's, so that a view of a contributor reads the data of the contributor's own backend and of no other plugin's, but for
 // what the plugin of the page it is on lends it (`useBinding` with `of`). The
@@ -34,13 +36,13 @@ export type RuntimeScope = {
 /** Pure helpers, and the window's visuals (the host resolves them for the window, not for a plugin): they take no plugin ID, so the contributor gets the entry's own. */
 type Passed = 'addressKey' | 'connectionVisualKey' | 'coverageUnitsOf' | 'describedVisualKey' | 'detailStateOf' | 'exactAt' | 'exactBody' | 'folderVisualKey' | 'isCancelledError' | 'jsonToValue' | 'linkedRead' | 'listSourceStateOf' | 'readField' | 'parseAppError' | 'populationOf' | 'resourceVisualKey' | 'scopeKeyOf' | 'sortedScope'
   | 'typeVisualKey' | 'unobservedSet' | 'useVisual' | 'useWatchedVisual' | 'valueToJSON' | 'visualSource';
-/** Graph helpers and deeply frozen presets grant no graph access. The demand hook schedules caller-supplied inputs only; metric reads stay bound below. */
+/** Graph helpers and deeply frozen presets grant no graph access. */
 const GRAPH = ['axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'graphAttributes', 'graphHintAttributes', 'graphLensChoices', 'graphLenses', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions',
-  'membersOf', 'notedGroups', 'offeredGraphLenses', 'projectGraph', 'recordedOfVersion', 'roleOf', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'useGraphSignalDemand', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost'] as const satisfies ReadonlyArray<keyof typeof Runtime>;
+  'membersOf', 'notedGroups', 'offeredGraphLenses', 'projectGraph', 'recordedOfVersion', 'roleOf', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost'] as const satisfies ReadonlyArray<keyof typeof Runtime>;
 type PassedGraph = (typeof GRAPH)[number];
 /** Given as a frozen copy: the entry's own object is shared by every plugin and by the host. */
 type Copied = 'ErrorTypes';
-/** `useFindings` and `useConnectionFindings` (a contributor is given no handle to read through), native roots, owner data and the running of a backend's action (`callAction`, `runAction`) are capabilities of a plugin's own pages, not its contributions: the copy a contributor is given is made for reads, and an action changes or reveals something on a person's press. Opening a resource moves the window to another page, which a person's press does and a contributor's background code does not: a Body draws a link to a row it was given (`to={{ linked: handle }}`), and the host opens what the row names; its other links open nothing. */
+/** `useFindings` and `useConnectionFindings` (a contributor is given no handle to read through), native roots, owner data and the running of a backend's action (`callAction`, `runAction`) are capabilities of a plugin's own pages, not its contributions: the copy a contributor is given is made for reads, and an action changes or reveals something on a person's press. Opening a resource moves the window to another page, which a person's press does and a contributor's background code does not: a Body draws a link to a row it was given (`to={{ linked: handle }}`), and the host opens what the row names, or one to a view of its own plugin (`to={{ page, params }}`, `useOpenPage`); its other links open nothing. */
 type Withheld = 'callAction' | 'extensionRootOf' | 'openResource' | 'pluginData' | 'runAction' | 'telemetry' | 'useConnectionFindings' | 'useFindings';
 /** Every other export reads or opens something of a plugin, so each is bound. A name added to the entry does not build here until it is classified. */
 type Bound = Exclude<keyof typeof Runtime, Passed | PassedGraph | Copied | Withheld>;
@@ -50,7 +52,7 @@ type Bound = Exclude<keyof typeof Runtime, Passed | PassedGraph | Copied | Withh
  * is closed when the load ends, and a function that a hook handed back is refused from then on too. Every call is counted in `scope.calls`. The copy has no prototype and is frozen, so that nothing of the entry is reached through it and nothing in it can be replaced.
  */
 export function contributorRuntime(contributor: string, runtime: typeof Runtime, scope: RuntimeScope): Readonly<Record<string, unknown>> {
-  // `lent`: the call reads what the page's plugin lends (`useBinding` with `of`), which needs that plugin's backend and none of the contributor's.
+  // `lent`: the call reads what the page's plugin lends (`usePageObject`, `useObject`, `useObjects`), which needs that plugin's backend and none of the contributor's.
   const ready = (call: string, lent = false): void => {
     const { calls } = scope;
     calls.calls++;
@@ -122,6 +124,9 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
   const bound = {
     // It reads nothing of anyone, so it is neither counted nor refused: a form that is drawn once more as its load ends must not throw.
     useUnsaved: unsavedHook(contributor, scope.signal, scope.dev === true, scope.name),
+    useViewTitle,
+    useViewParams: viewParamsHook(contributor, scope.dev === true),
+    useOpenPage,
     useDraft: draftHook(contributor, scope.signal, scope.dev === true, scope.name),
     useConnectionReadiness: options => {
       ready('useConnectionReadiness');
@@ -143,19 +148,17 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
       ready('useResolvedResourceTarget');
       return fence(own.useResolvedResourceTarget(options), 'useResolvedResourceTarget');
     },
-    // The binding is rebuilt from what the caller wrote, once, with the contributor's plugin last, so that what it reads is the contributor's own plugin's. One that names `of` is handed on as written: it reads what the page's plugin lends, which the
-    // runtime takes from the page (`viewdata/lent.ts`) and the Go host decides.
-    useBinding: <B extends Runtime.Binding | Runtime.LentBinding | Runtime.PluginGraphBinding | undefined>(binding: B, projection?: Runtime.BindingProjection) => {
+    // The binding is rebuilt from what the caller wrote, once, with the contributor's plugin last, so that what it reads is the contributor's own plugin's. One that names `of` the runtime refuses, with the words that say what to write.
+    useBinding: <B extends Runtime.Binding | Runtime.PluginGraphBinding | undefined>(binding: B, projection?: Runtime.BindingProjection) => {
       // What the caller wrote is read once, and everything below is decided on what was read: a member that answers another value the next time is not asked twice.
-      // Only a text in `of` makes a lent read. Anything else there (a function, which the runtime drops, among it) is the contributor's own binding, with its plugin written into it.
-      const taken: { of?: unknown; plugin?: string } | undefined = binding && { ...(binding as Record<string, unknown>) };
-      const lending = typeof taken?.of === 'string';
-      ready('useBinding', lending);
-      if (taken && !lending) {
+      const taken: { of?: unknown; plugin?: string } | undefined = binding && { ...(binding as { of?: unknown; plugin?: string }) };
+      // One that names `of` needs no backend of the contributor's to be refused, with the words that say what to write.
+      ready('useBinding', typeof taken?.of === 'string');
+      if (taken) {
         taken.plugin = contributor;
       }
 
-      const copied = taken as unknown as Exclude<B, Runtime.LentBinding | undefined>;
+      const copied = taken as unknown as Exclude<B, undefined>;
       // Like callAction, an action needs a person's press, and a contributor reads no graph: the entry's `useBinding` serves a graph binding to the page of a plugin only (`PluginGraphBinding`), and a contributor is
       // not that page. Check the copy we pass on and refuse serialization hooks that could substitute another source.
       const source: unknown = copied?.source;
@@ -164,10 +167,24 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
         throw new Error(source === 'graph' ? 'Extension views cannot read the graph.' : 'Extension views cannot open read actions.');
       }
 
-      // A lent read is made by the entry's own function: under the contributor's bound one, every hook inside would ask about the contributor's connection, and this reads the page's.
-      const reading = lending ? runtime : own;
-      return fence(reading.useBinding(copied, projection), 'useBinding', 0, lending) as Runtime.BindingResult<Runtime.BindingData<B>>;
+      return fence(own.useBinding(copied, projection), 'useBinding') as Runtime.BindingResult<Runtime.BindingData<B>>;
     },
+    // What the page's plugin lends is read by the entry's own hooks, which take the plugin and the connection from the page and the Go host's decision: under the contributor's bound calls every hook inside would ask about the contributor's connection.
+    usePageObject: projection => {
+      ready('usePageObject', true);
+      return fence(runtime.usePageObject(projection), 'usePageObject', 0, true);
+    },
+    useObject: (row, projection) => {
+      // A linked row may be of the contributor's own plugin, and then it is its backend that is asked.
+      const lent = !(row && 'plugin' in row && row.plugin === contributor);
+      ready('useObject', lent);
+      return fence(runtime.useObject(row, projection), 'useObject', 0, lent);
+    },
+    // The type is checked by the runtime and the host, not by the copy: what a contributor's types say of it are its own project's (`requires.gen.ts`).
+    useObjects: ((type: never, options?: Runtime.ObjectsOptions) => {
+      ready('useObjects', true);
+      return fence(runtime.useObjects(type, options), 'useObjects', 0, true);
+    }) as typeof Runtime.useObjects,
     // A session that a signal hook opens ends with the load, though the view that asked may still stand.
     useSignalCatalog: subject => {
       ready('useSignalCatalog');
@@ -184,18 +201,6 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
     useSignalEvents: options => {
       ready('useSignalEvents');
       return fence(endingWith(scope.signal, () => own.useSignalEvents(options)), 'useSignalEvents');
-    },
-    useMetricCatalog: options => {
-      ready('useMetricCatalog');
-      return fence(own.useMetricCatalog(options), 'useMetricCatalog');
-    },
-    useMetricObservation: options => {
-      ready('useMetricObservation');
-      return fence(own.useMetricObservation(options), 'useMetricObservation');
-    },
-    useTableMetricObservation: options => {
-      ready('useTableMetricObservation');
-      return fence(own.useTableMetricObservation(options), 'useTableMetricObservation');
     },
     // The imperative twin of `useConnections`, for a command: asked once, as the contributor's plugin, and refused once its load is withdrawn. The copy is fenced per LOAD and not per run of a command, because it cannot tell which run a call comes from: after a command's deadline, its offer turned off
     // or the connection to the host lost its `signal` aborts and `openPage` and `copyText` refuse, but a call that its code goes on to make here is refused only when the contributor's load is withdrawn (`extension-api-v1.md`, "Commands", "Your backend").

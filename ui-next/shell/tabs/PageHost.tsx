@@ -169,16 +169,24 @@ function useScrollRestore(root: RefObject<HTMLDivElement | null>, memory: Map<st
 /** Only the visible slot owns the shared document offset. Its location subscription also covers Back and Forward within the tab. */
 function useDocumentScroll(store: TabsStore, id: TabId, location: Location | undefined, visible: boolean, layout: Slot['layout']) {
   const root = useRef<HTMLDivElement>(null);
+  // The view and the step of the history whose offset the region has: a view that replaces its own parameters is at another location of the same place, and stays where it is scrolled.
+  const viewAt = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
     const region = root.current?.parentElement;
     if (!visible || !location || !region) {
+      viewAt.current = undefined;
       return;
     }
 
     const keep = layout === 'document' && location.route.kind !== 'extension-view';
     const saved = keep ? keptScroll(store.getSnapshot().tabs[id]?.pageState) : undefined;
-    region.scrollTop = saved?.top ?? 0;
-    region.scrollLeft = saved?.left ?? 0;
+    const view = location.route.kind === 'extension-view' ? `${String(store.getSnapshot().tabs[id]?.history.index)} ${String(location.generation)} ${location.key}` : undefined;
+    if (view === undefined || view !== viewAt.current) {
+      region.scrollTop = saved?.top ?? 0;
+      region.scrollLeft = saved?.left ?? 0;
+    }
+
+    viewAt.current = view;
     if (!keep) {
       return;
     }
@@ -269,8 +277,7 @@ function PageSlot({ id, visible, layout, held, release, renderPage, pageKey }: S
   const step = useTabsSelector(store, (state) => state.tabs[id]?.history.index);
   const place = `${String(step)}|${key ?? ''}`;
   useScrollRestore(root, memory, place, visible && ordinary);
-  // Activity keeps hidden DOM and state. A mounted peer must actually unmount when its tab is no longer in front.
-  if (location === undefined || key === undefined || (location.route.kind === 'extension-view' && !visible)) {
+  if (location === undefined || key === undefined) {
     return null;
   }
 

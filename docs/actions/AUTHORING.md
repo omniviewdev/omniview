@@ -106,25 +106,20 @@ To act on a connection that another plugin owns, set `ConnectionOwner` on the co
 
 A person can run it too. Offer it as a menu item (`action: { kind: 'action', id }`): on a page of the owner it is in the menu when the grant allows it, and runs on the page's connection. Omniview asks the person every time, names your plugin, the owner, the connection and the parameters, and keeps no yes. A descriptor cannot turn the question off. An action that does more than read needs `update` in your requirement. The host does not know which objects your action changes.
 
-To act on the object a menu is on, say in the item which fact of it fills a parameter: `action: { kind: 'action', id, fill: { node: 'id' } }`. The facts are `id`, `key`, `incarnation` and `scope.<dimension>` (a namespace is `scope.namespace`), and each parameter named must be a string of your `ParamsSchema`. The form does not ask for a filled parameter. Omniview's question names the object by its type, id and scope, and lists what was taken from it apart from what was given. The item is offered only on an object of the lent type that has every fact. A filled value is held to your `ParamsSchema` as any input is, before the person is asked.
-
-The host takes the values from its own reading of the object. It refuses an object it does not hold on that connection, and it checks again as it makes the grant, after the person answered. That check refuses a replaced or deleted object only once the host's own source has seen the change, and nothing is checked while your action runs. **An action that writes must fill `incarnation` as well, and always compare it with the object it is about to write.**
-
-`fill` belongs to a menu item. Where the action is also open to agents, an agent gives such a parameter itself, as any other. An Omniview that does not know `fill` leaves the item out and says that it needs a newer Omniview. One that is older than that reader of later manifests refuses the whole manifest, so raise your plugin's minimum version to one that has it.
-
 **A borrowed action takes no secret:** the question shows every parameter as it was given, and a parameter cannot be marked as one to hide. Your plugin learns the id of a page's connection before anyone presses: while a page of the owner is on screen, Omniview asks a plugin that has the grant for its actions on that connection, so that the menu has them when it opens.
 
 ### Act on what a person chose, on the lent connection
 
-An action on a borrowed connection that changes objects declares `Accepts` (the types it takes, and `one` or `many`) and implements `ActionPlanner` instead of being run. Its offer is `action: { kind: 'action', id }`, with no `fill`.
+An action on a borrowed connection that changes objects declares `Accepts` (the types it takes, and `one` or `many`) and implements `ActionPlanner` instead of being run. Its offer is `action: { kind: 'action', id }`.
 
 | | Rule |
 |---|---|
 | Where it is offered | Only on an object of an accepted type on the lent connection, with an incarnation, where `requires` asks `update` for that type. One object per press from an object's menu. |
 | Several chosen rows | With `many`, the action also stands in the selection bar of the owner's list, for at most 64 rows. It can be pressed only when every chosen row is of an accepted type and meets the offer's `when`; otherwise it is dimmed with the reason. Where your offer is at `host/resource-item`, the chosen rows are read for it. Your plan has a line for each object. |
 | Who does what | The plugin plans: the changes to make, what it skips and why, warnings and blockers. The host reads each object itself, asks the person in its own window and writes. The plugin writes nothing. |
+| What the form starts with | A parameter may name where its value stands in a chosen object: `SchemaProperty.Path`, a JSON Pointer such as `/spec/limits/cpu`. The host reads it itself and runs no code of yours to open the form. A field that the person leaves alone or empties is not sent, so your planner reads a missing parameter as "leave it as it is". Where the value is hidden or cannot be read, the field is empty and says "Not known"; where several chosen objects differ, "Differs". |
 | A plan that cannot run | A blocker is shown to the person as the plugin's words. A refusal of your planner with `Fields` marks those fields in the action's form, which keeps what was typed. |
-| A plan that changes while asked | Nothing is written on that yes. The person is asked about the plan that holds now, which the question says is new; one press asks three questions at most, after which the action's form comes back with what was typed. An object that is gone or replaced ends the run, and a form comes back the same way. |
+| A plan that changes while asked | Nothing is written on that yes. The person is asked about the plan that holds now, which the question says is new; one press asks three questions at most, after which the action's form comes back with what was typed. A chosen object that is gone or replaced ends the run with a sentence that names it, and no form. |
 | Cancel | Stops the run: nothing more is written. Where nothing was sent, the question just closes. Else the person sees each change that was written, and each object for which that is not known. |
 | Agents | Are not offered these actions. |
 

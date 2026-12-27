@@ -1,0 +1,434 @@
+{
+ "good": {
+  "every cell, unit and role": {
+   "type": "example:apps.example.com/pools",
+   "sections": [
+    {
+     "id": "a",
+     "kind": "facts",
+     "title": "Spec",
+     "rows": [
+      {
+       "id": "u0",
+       "label": "A",
+       "value": "/a",
+       "cell": "quantity",
+       "unit": "none"
+      },
+      {
+       "id": "u1",
+       "label": "A",
+       "value": "/a",
+       "cell": "quantity",
+       "unit": "cores"
+      },
+      {
+       "id": "u2",
+       "label": "A",
+       "value": "/a",
+       "cell": "quantity",
+       "unit": "bytes"
+      },
+      {
+       "id": "u3",
+       "label": "A",
+       "value": "/a",
+       "cell": "quantity",
+       "unit": "seconds"
+      },
+      {
+       "id": "u4",
+       "label": "A",
+       "value": "/a",
+       "cell": "quantity",
+       "unit": "count"
+      },
+      {
+       "id": "u5",
+       "label": "A",
+       "value": "/a",
+       "cell": "quantity",
+       "unit": "ratio"
+      },
+      {
+       "id": "u6",
+       "label": "A",
+       "value": "/a",
+       "cell": "quantity",
+       "unit": "percent"
+      },
+      {
+       "id": "u7",
+       "label": "A",
+       "value": "/a",
+       "cell": "quantity",
+       "unit": "bytes_per_second"
+      },
+      {
+       "id": "u8",
+       "label": "A",
+       "value": "/a",
+       "cell": "quantity",
+       "unit": "count_per_second"
+      },
+      {
+       "id": "ctext",
+       "label": "A",
+       "value": "/a",
+       "cell": "text"
+      },
+      {
+       "id": "cnumber",
+       "label": "A",
+       "value": "/a",
+       "cell": "number"
+      },
+      {
+       "id": "cbool",
+       "label": "A",
+       "value": "/a",
+       "cell": "bool"
+      },
+      {
+       "id": "cage",
+       "label": "A",
+       "value": "/a",
+       "cell": "age"
+      },
+      {
+       "id": "ctime",
+       "label": "A",
+       "value": "/a",
+       "cell": "time"
+      },
+      {
+       "id": "cduration",
+       "label": "A",
+       "value": "/a",
+       "cell": "duration"
+      },
+      {
+       "id": "ctags",
+       "label": "A",
+       "value": "/a",
+       "cell": "tags"
+      },
+      {
+       "id": "plain",
+       "label": "A",
+       "value": "/a"
+      },
+      {
+       "id": "secs",
+       "label": "A",
+       "value": "/a",
+       "cell": "duration",
+       "unit": "seconds"
+      },
+      {
+       "id": "st",
+       "label": "A",
+       "value": "/a",
+       "cell": "status",
+       "roles": {
+        "w0": "healthy",
+        "w1": "running",
+        "w2": "progress",
+        "w3": "attention",
+        "w4": "error",
+        "w5": "stopped",
+        "w6": "info"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "every kind": {
+   "type": "example:apps.example.com/pools",
+   "representations": [
+    "v1"
+   ],
+   "sections": [
+    {
+     "id": "m",
+     "kind": "meters",
+     "title": "Use",
+     "meters": [
+      {
+       "id": "cpu",
+       "label": "CPU",
+       "value": "/a",
+       "of": "/b",
+       "unit": "cores"
+      }
+     ]
+    },
+    {
+     "id": "t",
+     "kind": "table",
+     "title": "Items",
+     "items": "/items",
+     "columns": [
+      {
+       "id": "n",
+       "title": "Name",
+       "value": "/name",
+       "cell": "status",
+       "roles": {
+        "True": "healthy"
+       }
+      }
+     ]
+    },
+    {
+     "id": "g",
+     "kind": "tags",
+     "title": "Labels",
+     "items": "/metadata/labels"
+    },
+    {
+     "id": "i",
+     "kind": "identity"
+    },
+    {
+     "id": "c",
+     "kind": "conditions"
+    },
+    {
+     "id": "f",
+     "kind": "fields"
+    }
+   ]
+  }
+ },
+ "bad": {
+  "a status cell with no roles": {
+   "type": "example:apps.example.com/pools",
+   "sections": [
+    {
+     "id": "a",
+     "kind": "facts",
+     "title": "Spec",
+     "rows": [
+      {
+       "id": "r",
+       "label": "A",
+       "value": "/a",
+       "cell": "status"
+      }
+     ]
+    }
+   ]
+  },
+  "a unit on a text": {
+   "type": "example:apps.example.com/pools",
+   "sections": [
+    {
+     "id": "a",
+     "kind": "facts",
+     "title": "Spec",
+     "rows": [
+      {
+       "id": "r",
+       "label": "A",
+       "value": "/a",
+       "cell": "text",
+       "unit": "cores"
+      }
+     ]
+    }
+   ]
+  },
+  "a unit where no cell is stated": {
+   "type": "example:apps.example.com/pools",
+   "sections": [
+    {
+     "id": "a",
+     "kind": "facts",
+     "title": "Spec",
+     "rows": [
+      {
+       "id": "r",
+       "label": "A",
+       "value": "/a",
+       "unit": "cores"
+      }
+     ]
+    }
+   ]
+  },
+  "a quantity with no unit": {
+   "type": "example:apps.example.com/pools",
+   "sections": [
+    {
+     "id": "a",
+     "kind": "facts",
+     "title": "Spec",
+     "rows": [
+      {
+       "id": "r",
+       "label": "A",
+       "value": "/a",
+       "cell": "quantity"
+      }
+     ]
+    }
+   ]
+  },
+  "a duration in bytes": {
+   "type": "example:apps.example.com/pools",
+   "sections": [
+    {
+     "id": "a",
+     "kind": "facts",
+     "title": "Spec",
+     "rows": [
+      {
+       "id": "r",
+       "label": "A",
+       "value": "/a",
+       "cell": "duration",
+       "unit": "bytes"
+      }
+     ]
+    }
+   ]
+  },
+  "roles on a number": {
+   "type": "example:apps.example.com/pools",
+   "sections": [
+    {
+     "id": "a",
+     "kind": "facts",
+     "title": "Spec",
+     "rows": [
+      {
+       "id": "r",
+       "label": "A",
+       "value": "/a",
+       "cell": "number",
+       "roles": {
+        "a": "info"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "an unknown cell": {
+   "type": "example:apps.example.com/pools",
+   "sections": [
+    {
+     "id": "a",
+     "kind": "facts",
+     "title": "Spec",
+     "rows": [
+      {
+       "id": "r",
+       "label": "A",
+       "value": "/a",
+       "cell": "graph"
+      }
+     ]
+    }
+   ]
+  },
+  "an unknown unit": {
+   "type": "example:apps.example.com/pools",
+   "sections": [
+    {
+     "id": "a",
+     "kind": "facts",
+     "title": "Spec",
+     "rows": [
+      {
+       "id": "r",
+       "label": "A",
+       "value": "/a",
+       "cell": "number",
+       "unit": "watts"
+      }
+     ]
+    }
+   ]
+  },
+  "an unknown role": {
+   "type": "example:apps.example.com/pools",
+   "sections": [
+    {
+     "id": "a",
+     "kind": "facts",
+     "title": "Spec",
+     "rows": [
+      {
+       "id": "r",
+       "label": "A",
+       "value": "/a",
+       "cell": "status",
+       "roles": {
+        "a": "fine"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "an unknown kind": {
+   "type": "example:apps.example.com/pools",
+   "sections": [
+    {
+     "id": "a",
+     "kind": "sparkline"
+    }
+   ]
+  },
+  "an unknown member": {
+   "type": "example:apps.example.com/pools",
+   "sections": [
+    {
+     "id": "a",
+     "kind": "tags",
+     "title": "A",
+     "items": "/a",
+     "sort": "up"
+    }
+   ]
+  },
+  "conditions with a title": {
+   "type": "example:apps.example.com/pools",
+   "sections": [
+    {
+     "id": "a",
+     "kind": "conditions",
+     "title": "A"
+    }
+   ]
+  },
+  "a section with no title": {
+   "type": "example:apps.example.com/pools",
+   "sections": [
+    {
+     "id": "a",
+     "kind": "tags",
+     "items": "/a"
+    }
+   ]
+  },
+  "a path with no slash": {
+   "type": "example:apps.example.com/pools",
+   "sections": [
+    {
+     "id": "a",
+     "kind": "tags",
+     "title": "A",
+     "items": "a"
+    }
+   ]
+  },
+  "no section": {
+   "type": "example:apps.example.com/pools",
+   "sections": []
+  }
+ }
+}

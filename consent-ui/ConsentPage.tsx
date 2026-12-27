@@ -20,7 +20,7 @@ const requestFields = [
 // The members of access.Subject, access.Origin, access.RunContext, access.EvidenceRow and access.Change, as Go encodes them.
 const subjectFields = ['name', 'kind', 'meta'] as const;
 const originFields = ['kind', 'checkID', 'checkVersion', 'findingID', 'fixID', 'evidenceHash', 'ofRun'] as const;
-const contextFields = ['checkID', 'checkTitle', 'message', 'evidence', 'verification', 'changes', 'omittedChanges', 'previewedAt', 'unchecked', 'serverChanges', 'omittedServerChanges', 'notes', 'warnings'] as const;
+const contextFields = ['checkID', 'checkTitle', 'message', 'evidence', 'verification', 'changes', 'omittedChanges', 'previewedAt', 'unchecked', 'serverChanges', 'omittedServerChanges', 'notes', 'warnings', 'suggestedBy'] as const;
 const noteFields = ['text', 'source'] as const;
 // The host's bounds of a fix run's notes, and the SDK's of a preview's warnings.
 const MAX_NOTES = 5;
@@ -39,7 +39,7 @@ type Target = Readonly<Record<typeof targetFields[number], string>> & {
 type JsonObject = Readonly<Record<string, unknown>>;
 
 /** One parameter as the question says it. `default` marks a value nothing was sent for, which the action's schema states. */
-export type Given = { readonly name: string; readonly value: string; readonly filled?: true; readonly default?: true; readonly label?: string; /** Nothing was sent and no default is stated: there is no value. */ readonly unset?: true };
+export type Given = { readonly name: string; readonly value: string; readonly default?: true; readonly label?: string; /** Nothing was sent and no default is stated: there is no value. */ readonly unset?: true };
 
 /** One row of a question of the host's: the label is the host's own word, and each value may be anyone's text. */
 export type Fact = { readonly label: string; readonly values: ReadonlyArray<{ readonly text: string; readonly was?: string; readonly note?: string; readonly help?: string; readonly warn?: string; readonly address?: true }> };
@@ -104,6 +104,8 @@ export type RunContext = {
   readonly unchecked?: true;
   /** What else the person is told of the run. */
   readonly notes?: readonly Note[];
+  /** The plugin whose check suggests a run of another plugin's action. */
+  readonly suggestedBy?: { readonly id: string; readonly name: string };
   /** What the preview of a fix said beside its changes: the plugin's text and the host's notices of what it left out. */
   readonly warnings?: readonly string[];
 };
@@ -143,9 +145,7 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
   readonly detail?: string;
   /** The action runs on a connection of another plugin than its own: the host names the two, each by its manifest's name, which may be empty, and apart from it by its id. Only a window's question has one. */
   readonly borrowed?: Readonly<Record<typeof borrowedFields[number], string>> & {
-    /** The object the host filled parameters from, as it holds it on the lent connection. */
-    readonly object?: { readonly kind: string; readonly id: string; readonly scope?: readonly string[] };
-    /** Everything the action was given, one entry for each parameter. `filled` marks one the host took from `object`. */
+    /** Everything the action was given, one entry for each parameter. */
     readonly given?: readonly Given[];
     /** The types the grant lets the action change on that connection, or read where it only reads, each by the owner's name or its key. Absent: not known. */
     readonly reach?: readonly string[];
@@ -282,18 +282,12 @@ function decodeEvidence(value: unknown): readonly EvidenceRow[] | undefined {
 }
 
 function isGiven(value: unknown): boolean {
-  return isJsonObject(value) && hasOnly(value, ['name', 'value', 'filled', 'default', 'label', 'unset']) && isText(value.name) && isText(value.value) && isOptionalText(value.label)
-    && [value.filled, value.default, value.unset].every(mark => mark === undefined || mark === true);
-}
-
-function isBorrowedObject(value: unknown): boolean {
-  return isJsonObject(value) && hasOnly(value, ['kind', 'id', 'scope']) && isText(value.kind) && isText(value.id) && value.id !== ''
-    && (value.scope === undefined || Array.isArray(value.scope) && value.scope.every(isText));
+  return isJsonObject(value) && hasOnly(value, ['name', 'value', 'default', 'label', 'unset']) && isText(value.name) && isText(value.value) && isOptionalText(value.label)
+    && [value.default, value.unset].every(mark => mark === undefined || mark === true);
 }
 
 function isBorrowed(value: unknown): boolean {
-  return isJsonObject(value) && hasOnly(value, [...borrowedFields, 'object', 'given', 'reach']) && borrowedFields.every(field => isText(value[field])) && value.asksID !== '' && value.ownerID !== ''
-    && (value.object === undefined || isBorrowedObject(value.object))
+  return isJsonObject(value) && hasOnly(value, [...borrowedFields, 'given', 'reach']) && borrowedFields.every(field => isText(value[field])) && value.asksID !== '' && value.ownerID !== ''
     && (value.reach === undefined || Array.isArray(value.reach) && value.reach.every(name => isText(name) && name !== ''))
     && (value.given === undefined || Array.isArray(value.given) && value.given.every(isGiven));
 }
@@ -359,6 +353,10 @@ function isNotes(value: unknown): value is readonly Note[] {
     isJsonObject(note) && hasOnly(note, noteFields) && isShortText(note.text) && (note.source === 'host' || note.source === 'check'));
 }
 
+function isSuggester(value: unknown): value is NonNullable<RunContext['suggestedBy']> {
+  return isJsonObject(value) && hasOnly(value, ['id', 'name']) && isShortText(value.id) && isShortText(value.name);
+}
+
 function isWarnings(value: unknown): value is readonly string[] {
   return Array.isArray(value) && value.length <= MAX_WARNINGS && value.every(isShortText);
 }
@@ -372,7 +370,7 @@ function decodeContext(value: unknown): RunContext | undefined {
     return undefined;
   }
 
-  const { checkID, checkTitle, message, verification, evidence, changes, omittedChanges, unchecked, serverChanges, omittedServerChanges, notes, warnings } = value;
+  const { checkID, checkTitle, message, verification, evidence, changes, omittedChanges, unchecked, serverChanges, omittedServerChanges, notes, warnings, suggestedBy } = value;
   const rows = evidence === undefined ? undefined : decodeEvidence(evidence);
   const listed = changes === undefined ? undefined : decodeChanges(changes);
   const stored = serverChanges === undefined ? undefined : decodeChanges(serverChanges);
@@ -383,6 +381,7 @@ function decodeContext(value: unknown): RunContext | undefined {
     || (value.previewedAt !== undefined && previewedAt === undefined)
     || (notes !== undefined && !isNotes(notes))
     || (warnings !== undefined && !isWarnings(warnings))
+    || (suggestedBy !== undefined && !isSuggester(suggestedBy))
     // The host sends the mark only when it is true, and only with the time it computed the changes.
     || (unchecked !== undefined && (unchecked !== true || previewedAt === undefined))
     // What the server would store is known only from its dry run.
@@ -396,7 +395,7 @@ function decodeContext(value: unknown): RunContext | undefined {
     return undefined;
   }
 
-  return { checkID, checkTitle, message, verification, evidence: rows, changes: listed, omittedChanges, previewedAt, unchecked: unchecked === true ? true : undefined, serverChanges: stored, omittedServerChanges, notes, warnings };
+  return { checkID, checkTitle, message, verification, evidence: rows, changes: listed, omittedChanges, previewedAt, unchecked: unchecked === true ? true : undefined, serverChanges: stored, omittedServerChanges, notes, warnings, suggestedBy };
 }
 
 function decodePrompt(value: unknown): Prompt | undefined {

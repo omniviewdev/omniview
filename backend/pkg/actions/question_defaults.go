@@ -47,17 +47,6 @@ func parameterPath(path, key string) string {
 	return path + "." + key
 }
 
-// markFilled marks each parameter that the host took from the chosen object: fill is by a parameter's name, a given one by its path.
-func markFilled(given []access.Given, fill map[string]string) {
-	taken := make(map[string]bool, len(fill))
-	for name := range fill {
-		taken[parameterPath("", name)] = true
-	}
-	for i := range given {
-		given[i].Filled = taken[given[i].Name]
-	}
-}
-
 // addedDefaults appends what sent does not have, under the objects and lists that sent does have; property is their schema.
 func addedDefaults(path string, property sdkaction.SchemaProperty, sent, filled resourcev2.Value, added *[]access.Given) error {
 	switch {
@@ -88,14 +77,14 @@ func addedMembers(path string, properties map[string]sdkaction.SchemaProperty, s
 			continue
 		}
 		if !runs {
-			*added = append(*added, access.Given{Name: at, Value: "", Filled: false, Default: false, Label: member.Title, Unset: true})
+			*added = append(*added, access.Given{Name: at, Value: "", Default: false, Label: member.Title, Unset: true})
 			continue
 		}
 		text, err := parameterText(after)
 		if err != nil {
 			return err
 		}
-		*added = append(*added, access.Given{Name: at, Value: text, Filled: false, Default: true, Label: member.Title, Unset: false})
+		*added = append(*added, access.Given{Name: at, Value: text, Default: true, Label: member.Title, Unset: false})
 	}
 	return nil
 }

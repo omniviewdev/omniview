@@ -43,6 +43,12 @@ export * as DiagnosticsClient from './bindings/github.com/omniviewdev/omniview/b
 export * as TelemetryClient from './bindings/github.com/omniviewdev/omniview/internal/telemetry/telemetrybinding';
 export * as LogsClient from './logs';
 export * as MetricClient from './metric';
+// The finite metric hooks of the host's own graph. Not part of `ui/v2`: a plugin reads signals.
+export { useMetricCatalog, useMetricObservation } from './hooks/metric/useMetricObservation';
+export type { MetricObservation, PreparedMetricResult, UseMetricCatalogOptions } from './hooks/metric/useMetricObservation';
+export { useGraphSignalDemand } from './hooks/metric/useGraphSignalDemand';
+export type { GraphSignalSubject } from './hooks/metric/useGraphSignalDemand';
+export type { MetricCatalog, MetricSource, MetricTarget, PreparedMetricUnit } from './hooks/metric/types';
 export * as DataClient from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/data/servicewrapper';
 export * as WindowClient from './bindings/github.com/omniviewdev/omniview/backend/window/service';
 export * as ExtensionDiagnosticsClient from './bindings/github.com/omniviewdev/omniview/backend/extensiondiagnostics/host/service';

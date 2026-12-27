@@ -919,32 +919,6 @@ describe('next consent window', () => {
     expect(prompt.getByLabelText('Target')).toBeVisible();
   });
 
-  it('names the object a run was filled from, and keeps what Omniview took from it apart from what was given', async () => {
-    const borrowed = { asks: 'Acme', asksID: 'acme', owner: 'Widgets', ownerID: 'widgets',
-      object: { kind: `Node\u202E${'k'.repeat(60)}`, id: 'ip-10-0-1-7', scope: ['zone=west', 'rack=r1'] },
-      given: [{ name: 'node', value: 'uid-1', filled: true as const }, { name: 'note', value: 'x, taken by Omniview from the object' }] };
-    const { prompt } = await show({ borrowed, subject: { name: 'Production', kind: 'Connection', meta: 'cluster-1' }, argumentsJSON: '{"input":{"kind":"map","value":{}}}' });
-    // Said whichever fact was filled: a UID alone names nothing to a person. It is in the header, which no parameter pushes out of view.
-    expect(factOf(prompt, 'Object')).toHaveTextContent(`ip-10-0-1-7Node⟦U+202E⟧${'k'.repeat(60)}`);
-    expect(factOf(prompt, 'Object').closest('header')).not.toBeNull();
-    // Each part of its scope is a line of its own, so that no value of one passes for another.
-    expect(factOf(prompt, 'Zone')).toHaveTextContent(/^west$/);
-    expect(factOf(prompt, 'Rack')).toHaveTextContent(/^r1$/);
-    // Which object it was filled from is not which ones the action may change: that stands beside it. Here the host has no types.
-    expect(factOf(prompt, 'May change')).toHaveTextContent(/^UnknownOn this connection$/);
-    const lines = (name: string) => parameterLines(prompt.getByRole('region', { name }));
-    expect(lines('Parameters taken from the object')).toEqual([['Node', 'uid-1']]);
-    // A value that says the host's words stands under the other heading.
-    expect(lines('Parameters given')).toEqual([['Note', 'x, taken by Omniview from the object']]);
-    expect(within(prompt.getByRole('region', { name: 'Parameters' })).getAllByRole('heading', { level: 3 }).map(heading => heading.textContent)).toEqual(['Taken by Omniview from the object', 'Given to the action']);
-
-    await userEvent.setup().click(prompt.getByRole('button', { name: 'Details' }));
-    const row = (term: string) => prompt.getAllByText(term, { selector: 'dt' }).at(-1)?.nextElementSibling;
-    expect(row('Object')).toHaveTextContent(/ip-10-0-1-7, zone=west, rack=r1$/);
-    expect(row('Taken by Omniview from the object')).toHaveTextContent(/^node$/);
-    expect(row('Objects changed')).toHaveTextContent('Unknown: Omniview checks neither which nor how many');
-  });
-
   it('lists what an action uses beside what it was sent, as the form calls each, and marks each default apart from its text', async () => {
     const parameters = [
       { name: 'note', value: 'x default' }, { name: 'force', value: 'true', label: 'Force deletion' }, { name: 'gracePeriodSeconds', value: '30', default: true as const },
@@ -1012,30 +986,6 @@ describe('next consent window', () => {
     expect(factOf(prompt, 'Parameters')).toHaveTextContent(/^None$/);
   });
 
-  it('keeps a scope of the chosen object apart from the host\'s own labels, and clips a long id rather than cutting it', async () => {
-    const id = `ip-${'1'.repeat(200)}`;
-    const borrowed = { asks: 'Acme', asksID: 'acme', owner: 'Widgets', ownerID: 'widgets', object: { kind: 'Node', id, scope: ['changes=none', 'path=a=b'] }, given: [{ name: 'node', value: id, filled: true as const }] };
-    const { prompt } = await show({ borrowed, subject: { name: 'Production', kind: 'Connection', meta: 'Production' }, argumentsJSON: '{"input":{"kind":"map","value":{}}}' });
-    expect(factOf(prompt, 'Object')).toHaveTextContent(id);
-    expect(prompt.getAllByText('May change', { selector: 'dt' })).toHaveLength(1);
-    expect(factOf(prompt, 'Scope: changes')).toHaveTextContent(/^none$/);
-    expect(factOf(prompt, 'Path')).toHaveTextContent(/^a=b$/);
-    // Nothing was given beside what was taken: no heading says that something was.
-    expect(prompt.queryByRole('region', { name: 'Parameters given' })).toBeNull();
-  });
-
-  it('says in the current window, which draws Details alone, what object a run was filled from and which parameters it took', async () => {
-    const borrowed = { asks: 'Acme', asksID: 'acme', owner: 'Widgets', ownerID: 'widgets', object: { kind: 'Node\u202E', id: 'ip-10-0-1-7', scope: ['zone=west', 'rack=r1'] },
-      given: [{ name: 'node', value: 'uid-1', filled: true as const }, { name: 'note', value: 'drain' }, { name: 'zone', value: 'west', filled: true as const }] };
-    privateChannel(Response.json({ request: { ...userRequest, subject: { name: 'Production', kind: 'Connection', meta: 'cluster-1' }, borrowed }, challenge }));
-    render(<ConsentPage Confirm={CurrentActionConfirm} />);
-    const dialog = within(await findLegacyDialog());
-    const row = (term: string) => dialog.getByText(term, { selector: 'dt' }).nextElementSibling;
-    expect(row('Object')).toHaveTextContent('Node⟦U+202E⟧ ip-10-0-1-7, zone=west, rack=r1');
-    expect(row('Taken by Omniview from the object')).toHaveTextContent('node, zone');
-    expect(row('Taken by Omniview from the object')).not.toHaveTextContent('note');
-  });
-
   it('names both plugins and the lent connection of a question, and lists what the action was given', async () => {
     const borrowed = { asks: 'Acme\u202E', asksID: 'acme', owner: 'Widgets (acme)', ownerID: 'widgets',
       given: [{ name: 'node', value: 'ip-10-0-1-7\nforce: true' }, { name: 'labels', value: `["${'a'.repeat(400)}"]` }] };
@@ -1053,7 +1003,7 @@ describe('next consent window', () => {
     expect(factOf(prompt, 'May change')).toHaveTextContent(/^UnknownOn this connection$/);
     expect(parameterLines(prompt.getByRole('region', { name: 'Parameters given' })))
       .toEqual([['Node', 'ip-10-0-1-7⟦U+000A⟧force: true'], ['Labels', `["${'a'.repeat(298)}…104 more characters`]]);
-    // Named as given also where the host filled nothing.
+    // What a borrowed action was given stands under a heading that says so.
     expect(within(prompt.getByRole('region', { name: 'Parameters' })).getByRole('heading', { level: 3 })).toHaveTextContent('Given to the action');
     await leave();
 
@@ -1074,7 +1024,7 @@ describe('next consent window', () => {
     { effect: 'write', row: 'May change' }, { effect: 'destructive', row: 'May change' }, { effect: 'read', row: 'May read' },
   ] as const)('names what the grant lets a borrowed $effect action reach, four at most, and all of it in Details', async ({ effect, row }) => {
     const reach = ['Nodes', 'NodeClaims', 'NodePools', 'Node\u202E, Secrets', 'Releases', 'k8s:flux/*', 'x'.repeat(200)];
-    const borrowed = { asks: 'Acme', asksID: 'acme', owner: 'Widgets', ownerID: 'widgets', reach: reach.slice(0, 3), object: { kind: 'Node', id: 'ip-10-0-1-7' }, given: [] };
+    const borrowed = { asks: 'Acme', asksID: 'acme', owner: 'Widgets', ownerID: 'widgets', reach: reach.slice(0, 3), given: [] };
     const shown = { effect, borrowed, subject: { name: 'Production', kind: 'Connection', meta: 'Production' }, argumentsJSON: '{"input":{"kind":"map","value":{}}}' };
     const few = await show(shown);
     // What the grant bounds is the lent connection, not all that the action may do: that is said under the types.
@@ -1990,6 +1940,27 @@ async function showWire(wire: Record<string, unknown>) {
 
 const follows = (first: Element, second: Element) => (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 
+// A fix that another plugin's check suggests runs the owner's action with what that check made: the question says who, and shows every value whole.
+describe('the next window for a fix that another plugin suggests', () => {
+  const value = `${'v'.repeat(600)}-end`;
+  const wire = { ...fixRun, parameters: [{ name: 'note', value }] };
+
+  it('names who suggests it and cuts no value of its parameters', async () => {
+    const { prompt } = await showWire({ ...wire, context: { ...fixRun.context, suggestedBy: { id: 'acme', name: 'Acme Tools' } } });
+
+    expect(factOf(prompt, 'Suggested by')).toHaveTextContent(/^Acme Tools acme$/);
+    expect(within(prompt.getByRole('region', { name: 'Parameters given' })).getByText(value)).toBeInTheDocument();
+    expect(prompt.queryByText(/more characters/)).toBeNull();
+  });
+
+  it('names nobody for a plugin\'s own fix, whose long values are cut as everywhere', async () => {
+    const { prompt } = await showWire(wire);
+
+    expect(prompt.queryByText('Suggested by')).toBeNull();
+    expect(within(prompt.getByRole('region', { name: 'Parameters given' })).queryByText(value)).toBeNull();
+  });
+});
+
 describe('the next window for a question that names its subject', () => {
   it('names the plugin and no connection where the action is of the plugin itself, with its id, as it may call itself anything', async () => {
     const target = { Provider: 'acme', Connection: '', ResourceType: '', Object: '', Action: 'sources.remove', Scope: null };
@@ -2769,8 +2740,7 @@ it.each([
   { problem: 'a borrowed connection on an agent\'s question', overrides: { kind: 'agent', borrowed: { asks: 'a', asksID: 'a', owner: 'b', ownerID: 'b' } } },
   { problem: 'a borrowed connection with no owner id', overrides: { borrowed: { asks: 'a', asksID: 'a', owner: 'b', ownerID: '' } } },
   { problem: 'a borrowed connection with a parameter that is not a name and a value', overrides: { borrowed: { asks: 'a', asksID: 'a', owner: 'b', ownerID: 'b', given: [{ name: 'node' }] } } },
-  { problem: 'a borrowed connection with a parameter whose mark is not true', overrides: { borrowed: { asks: 'a', asksID: 'a', owner: 'b', ownerID: 'b', given: [{ name: 'node', value: 'a', filled: 'yes' }] } } },
-  { problem: 'a borrowed connection with an object that has no id', overrides: { borrowed: { asks: 'a', asksID: 'a', owner: 'b', ownerID: 'b', object: { kind: 'Node', id: '' } } } },
+  { problem: 'a borrowed connection with a parameter whose mark is not true', overrides: { borrowed: { asks: 'a', asksID: 'a', owner: 'b', ownerID: 'b', given: [{ name: 'node', value: 'a', default: 'yes' }] } } },
   { problem: 'a borrowed connection that is not named', overrides: { subject: undefined, borrowed: { asks: 'a', asksID: 'a', owner: 'b', ownerID: 'b' } } },
   { problem: 'a borrowed connection with a member of its own', overrides: { borrowed: { asks: 'a', asksID: 'a', owner: 'b', ownerID: 'b', note: 'c' } } },
   { problem: 'an unchecked list that no preview made', overrides: { context: { ...fixRun.context, previewedAt: undefined, changes: undefined, omittedChanges: undefined, unchecked: true } } },

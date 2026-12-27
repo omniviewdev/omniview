@@ -228,7 +228,7 @@ async function mount({ ticked = [], source = gears(), others = [], list = page, 
   layouts.activate();
   backend.answer();
   const here = { plugin: 'acme', contribution: 'widgets', params: { connection: 'north' } };
-  const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: 1, active: 't1', tabs: [{ id: 't1', route: here, key: 'acme:widgets:', pinned: false, preview: false }] }, rail: null, panel: { version: 1 } });
+  const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: 2, active: 't1', tabs: [{ id: 't1', route: here, key: 'acme:widgets:', pinned: false, preview: false }] }, rail: null, panel: { version: 1 } });
   const session = openSession({ read: async () => text, write: async () => undefined, keep: async () => undefined }, text);
   const listing: PluginEntry = { id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme({ pages: { widgets: list } }) };
   let entries: readonly PluginEntry[] = [listing];

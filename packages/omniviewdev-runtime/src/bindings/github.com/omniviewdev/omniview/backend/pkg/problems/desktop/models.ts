@@ -262,6 +262,11 @@ export class Row {
      */
     "underWorst"?: string;
 
+    /**
+     * SnoozedUntil is when a snoozed row shows again, absent for one that does when what it says changes.
+     */
+    "snoozedUntil"?: string;
+
     /** Creates a new Row instance. */
     constructor($$source: Partial<Row> = {}) {
         if (!("id" in $$source)) {
