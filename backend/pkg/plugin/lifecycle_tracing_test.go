@@ -195,3 +195,21 @@ func TestHandlePluginCrashSpanClassifiesExit(t *testing.T) {
 	require.False(t, cycle.AsBool())
 	require.Equal(t, lifecycle.PhaseRecovering, record.Phase)
 }
+
+// A probe can fail on a process that lives: nothing says how it ends.
+func TestHandlePluginCrashDoesNotNameTheExitOfALivingProcess(t *testing.T) {
+	recorder := recordLifecycleSpans(t)
+	pm := newTestManager(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // the fallback retry returns immediately
+	pm.ctx = ctx
+	record := plugintypes.NewPluginRecord("crashy", config.PluginMeta{ID: "crashy"}, lifecycle.PhaseRunning)
+	record.Backend = &capDetectingBackend{}
+	pm.records["crashy"] = record
+
+	pm.reportCrash("crashy")
+
+	exit, ok := lifecycleSpanAttr(lifecycleSpanByName(t, recorder, "plugin.Crash"), "exit_class")
+	require.True(t, ok)
+	require.Equal(t, "unknown", exit.AsString())
+}
