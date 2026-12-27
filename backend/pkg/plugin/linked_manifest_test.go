@@ -39,6 +39,11 @@ func TestAReloadOfALinkedPluginReadsItsManifestAnew(t *testing.T) {
 	editSource(t, source, "id: other\nversion: 0.9.0\ncapabilities: [ui]\n")
 	_, err = pm.ReloadPlugin("flux")
 	require.ErrorIs(t, err, errLinkedManifest)
+	// Nothing was built for a backend that the link had none of: it would stop the plugin and load none.
+	editSource(t, source, "id: flux\nversion: 0.9.1\ncapabilities: [ui, exec]\n")
+	_, err = pm.ReloadPlugin("flux")
+	require.ErrorIs(t, err, errLinkedManifest)
+	assert.Equal(t, lifecycle.PhaseRunning, pm.records["flux"].Phase)
 
 	// A source that is gone leaves the installed manifest.
 	require.NoError(t, os.Remove(filepath.Join(source, pluginMetaFile)))

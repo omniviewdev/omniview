@@ -70,6 +70,10 @@ func (pm *pluginManager) readLinkedManifestAnew(id string) error {
 	if held.IsDataOnly() && !declared.IsDataOnly() {
 		return refusedManifest(id, "Its plugin.yaml now declares code. Link the folder again to allow it.")
 	}
+	// Nothing was built for a backend that the link had none of: the reload would stop the plugin and load none.
+	if !held.HasBackendCapabilities() && declared.HasBackendCapabilities() {
+		return refusedManifest(id, "Its plugin.yaml now declares a backend. Link the folder again.")
+	}
 	// The provenance is of the binary that was built, which a reload leaves as it is.
 	declared.StateIsolation = held.StateIsolation
 	if reflect.DeepEqual(held, declared) {
