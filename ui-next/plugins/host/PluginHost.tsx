@@ -101,7 +101,7 @@ import { FIND_MORE_THEMES_EVENT } from '../../shell/settings/useFindMoreThemes';
 import { operationsPage } from '../../shell/activity/page';
 import { credentialsPage } from '../../shell/credentials-page';
 import { dataSourcesPage } from '../../shell/data-sources-page';
-import { liveProblems, openable, readNodes } from '../../../packages/omniviewdev-runtime/src/ui/contract/admit';
+import { liveProblems, openable, readNodes, unconnected } from '../../../packages/omniviewdev-runtime/src/ui/contract/admit';
 import { currentIn, leafOf, readTarget, type LeafTarget } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
 import { openLogSession } from '@omniviewdev/runtime/ui/v2';
 import type { ColumnLayoutsHostV1, ConnectionSettingsV1, ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, DetailPageDefinition, DetailSource, FilterListPageV1, FrameV1, ListFilterSource, ListPageV1, ListSource, PageV1, PanelHostV1, ScopeDimensionV1, ScopeSelectionV1, ShellScopeFace, SidebarContextV1, SidebarNodeV1, SidebarV1 } from '@omniviewdev/runtime/ui/pages/v1';
@@ -1034,9 +1034,9 @@ type FrameInputs = {
   /** The plugins the person took off the rail (`RailControls.hidden`): the shell lists them in the rail's overflow menu and does not draw them on the rail. */
   readonly hidden: ReadonlySet<string>;
   readonly railPlugin: string | undefined;
-  /** The main tree of the sidebar on the rail: what its hook answered that opens something, else the contribution's skeleton (but for a page read in no connection: `bare`). */
+  /** The main tree of the sidebar on the rail: what its hook answered that opens something, else the contribution's skeleton (on a page read in no connection, `bare`: none under a hook, and without one the entries that need no connection). */
   readonly opened: readonly SidebarNodeV1[];
-  /** The sidebar is that of a page read in no connection (KL5): what the hook answered for it is the whole sidebar, with no skeleton under it, and none is drawn while it answers none. */
+  /** The sidebar is that of a page read in no connection (KL5): it is called what `pluginScope` says, and none is drawn while it has no entry. */
   readonly bare: boolean;
   /** The other trees of that sidebar, and what a command of a pane's header does. */
   readonly panes: readonly DrawnPane[];
@@ -1109,7 +1109,7 @@ function registrationOf({ entries, coming, waiting, held, route, lane, inspector
     // The entry that stays selected while an object is open is the list it belongs to.
     const ordinary = route?.kind !== 'extension-view' && route?.plugin === shown.id ? route : undefined;
     const onScreen = ordinary && contribution.pages[pageOf(contribution, ordinary)];
-    // The window draws a page that is read in no connection with the rail and no tree (an empty `role=tree` is an axe fault) while no hook answers one.
+    // The window draws a page that is read in no connection with the rail and no tree (an empty `role=tree` is an axe fault) while there is no entry for one.
     if (bare && opened.length === 0 && !group && panes.length === 0) {
       return undefined;
     }
@@ -2967,9 +2967,17 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   const verifiedTree = sidebarLocation?.kind !== 'extension-view' || (shown?.phase === 'ready' && sidebarScope(shown, sidebarLocation, knownConnections) !== undefined);
   // Whether the trees are read in a connection, so that an object an entry names is one of it: not on a page that is read in none, nor where a route names none and the plugin has several. A plugin with none has nowhere else to look.
   const bound = !bare && (railConnection !== undefined || !knownConnections?.connections.some((row) => row.plugin === railPlugin));
-  // A page that is read in no connection (the landing) has no skeleton under its sidebar (KL5): the skeleton's entries are pages of a connection and there is none to open them in, so what the plugin's hook answers for the page is the sidebar.
+  // On a page that is read in no connection (the landing) the sidebar of a plugin with a hook is what the hook answers for the page, with no skeleton under it (KL5). A plugin with no hook has its declared entries that need no connection, as a further tree has.
   const contributed = shown?.phase === 'ready' ? shown.contribution : undefined;
-  const mainNodes = useMemo(() => (contributed === undefined ? [] : openable((verifiedTree ? published : undefined) ?? (bare ? [] : contributed.sidebar.nodes), contributed.pages, bound)), [contributed, verifiedTree, published, bare, bound]);
+  const mainNodes = useMemo(() => {
+    if (contributed === undefined) {
+      return [];
+    }
+
+    const { nodes: declared, useNodes } = contributed.sidebar;
+    const skeleton = !bare ? declared : useNodes === undefined ? unconnected(declared, contributed.pages) : [];
+    return openable((verifiedTree ? published : undefined) ?? skeleton, contributed.pages, bound);
+  }, [contributed, verifiedTree, published, bare, bound]);
   const mountedScope: FrameV1['scope'] = route?.kind === 'extension-view' && route.connection !== undefined
     ? [{ label: 'Connection', role: 'connection', icon: 'server', text: knownConnections?.connections.find(row => row.plugin === route.plugin && row.key === route.connection)?.name ?? 'Choose connection' }]
     : undefined;

@@ -698,6 +698,37 @@ describe('a plugin whose sidebar answers on its landing', () => {
   });
 });
 
+// A plugin with no hook has its declared entries, and on a page that is read in no connection those of them that need none.
+describe('a plugin with no sidebar hook on a page that is read in no connection', () => {
+  const sidebar: ContributionV1['sidebar'] = {
+    ...acme().sidebar,
+    nodes: [...acme().sidebar.nodes, { id: 'all', label: 'Everything', icon: 'server' }],
+  };
+  const tree = async () => within(await screen.findByRole('navigation', { name: 'Acme navigation' }));
+
+  it('draws the declared entries that need no connection, and no other', async () => {
+    const { user } = mount(entry(true, sidebar), { link: link(undefined) });
+    await heading();
+
+    const entries = await tree();
+    expect(entries.getAllByRole('treeitem').map((item) => item.textContent)).toEqual(['Everything']);
+    await user.click(entries.getByRole('treeitem', { name: 'Everything' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Acme all' })).toBeInTheDocument();
+    expect(entries.getByRole('treeitem', { name: 'Everything' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('shows them when its rail entry is pressed on another plugin\'s page', async () => {
+    const other: PluginEntry = { id: 'other', name: 'Other plugin', phase: 'ready', contribution: acme({ plugin: { name: 'Other' } }) };
+    const entries: readonly PluginEntry[] = [other, entry(true, sidebar)];
+    const { user } = mount(entry(true, sidebar), { plugins: { getSnapshot: () => entries, subscribe: () => () => undefined }, session: saved(['o', 'other', 'widgets', 'Widgets']) });
+
+    await user.click(await within(await screen.findByRole('group', { name: 'Plugins' })).findByRole('button', { name: 'Acme' }));
+
+    expect(await (await tree()).findByRole('treeitem', { name: 'Everything' })).toBeInTheDocument();
+    expect(faces()).toEqual(['Widgets']);
+  });
+});
+
 // A custom page changes its own parameters in place (KL7): `context.setParams`, a link, an entry of the sidebar, and Back and Forward all move the tab to the same page with other parameters, and the Body, with what it keeps in state, is the same one before and after.
 describe('a custom page that changes its own parameters', () => {
   const navigated = () => entry(true, { ...acme().sidebar, useNodes: useNavigator });
