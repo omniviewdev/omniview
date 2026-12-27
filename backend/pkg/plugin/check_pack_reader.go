@@ -87,12 +87,10 @@ type checkDocs struct {
 	used   int
 }
 
-// add keeps the documents that the checks of the pack name in the report: what explains each, and the steps of its
-// manual fixes.
+// add keeps the document that explains each check of the pack in the report.
 func (d *checkDocs) add(pack check.Pack, report *CheckPackReport) {
 	for i := range pack.Checks {
 		c := &pack.Checks[i]
-		d.addSteps(c, report)
 		if c.Docs == "" || report.Docs[c.ID] != "" {
 			continue
 		}
@@ -107,23 +105,28 @@ func (d *checkDocs) add(pack check.Pack, report *CheckPackReport) {
 	}
 }
 
-func (d *checkDocs) addSteps(c *check.Check, report *CheckPackReport) {
-	for i := range c.Fixes {
-		fix := &c.Fixes[i]
-		if fix.Steps == "" || report.Steps[c.ID][fix.ID] != "" {
-			continue
+// addSteps keeps the steps of the manual fixes of the pack's checks in the report. They take what the documents of all
+// checks leave of the bound, so it is called once those are read.
+func (d *checkDocs) addSteps(pack check.Pack, report *CheckPackReport) {
+	for i := range pack.Checks {
+		c := &pack.Checks[i]
+		for j := range c.Fixes {
+			fix := &c.Fixes[j]
+			if fix.Steps == "" || report.Steps[c.ID][fix.ID] != "" {
+				continue
+			}
+			text := d.of(fix.Steps)
+			if text == "" {
+				continue
+			}
+			if report.Steps == nil {
+				report.Steps = make(map[string]map[string]string)
+			}
+			if report.Steps[c.ID] == nil {
+				report.Steps[c.ID] = make(map[string]string)
+			}
+			report.Steps[c.ID][fix.ID] = text
 		}
-		text := d.of(fix.Steps)
-		if text == "" {
-			continue
-		}
-		if report.Steps == nil {
-			report.Steps = make(map[string]map[string]string)
-		}
-		if report.Steps[c.ID] == nil {
-			report.Steps[c.ID] = make(map[string]string)
-		}
-		report.Steps[c.ID][fix.ID] = text
 	}
 }
 
