@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 66,
+  "revision": 67,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:a40e928f9a91e3af12a10e94d0922b1877b538dd058f9a8d1113304f4cd4462f",
+  "digest": "sha256:4c795599a94ca5698df0e1fe65f5d29c86664ebcc25e433148f4a123362a2035",
   "items": [
     {
       "key": "export:AccessChip",
@@ -15768,6 +15768,10 @@
     {
       "key": "member:TRUNCATION_CAUSES.length",
       "since": 0
+    },
+    {
+      "key": "member:TabPanelProps.alone",
+      "since": 67
     },
     {
       "key": "member:TabPanelProps.children",

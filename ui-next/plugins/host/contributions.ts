@@ -256,11 +256,14 @@ export const overviewAsDetail = (definition: OverviewPageDefinition): DetailPage
  * is the page of a scope, so its face is the definition's, the plugin's and the connection's NAME alone, as an object's is (`describeDetail`): the same before the page's hook has run (a tab restored in the background, never drawn) and after it, and the key a route
  * carries is drawn nowhere.
  */
-export function describeOverview(pluginName: string, route: Route, definition: OverviewPageDefinition, connectionName?: string): Description {
+/** The glyph of the tab of an overview: the one of the sidebar entry that opens it, else the page's own. */
+export const iconOfOverview = (contribution: ContributionV1, page: string, definition: OverviewPageDefinition): IconName => openerOf(skeletonOf(contribution.sidebar), page)?.icon ?? definition.tile.icon;
+
+export function describeOverview(pluginName: string, route: Route, definition: OverviewPageDefinition, connectionName?: string, icon: IconName = definition.tile.icon): Description {
   const connection = connectionOf(route);
   return {
     title: definition.title,
-    icon: definition.tile.icon,
+    icon,
     pluginName,
     path: [pluginName, ...(connectionName === undefined ? [] : [connectionName])],
     scope: connection === undefined ? undefined : { id: connection, label: connectionName ?? '' },
@@ -366,7 +369,7 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
 
       if (found?.kind === 'overview') {
         // A scope's face is the same, from the definition, the plugin and the connection's name alone: what the page publishes says the same words, so a tab that was never shown names its place as the tab on screen does.
-        return { ...describeOverview(contribution.plugin.name, route, found.definition, name), context: tabContextOf({ entry, connection, connectionName: name }) };
+        return { ...describeOverview(contribution.plugin.name, route, found.definition, name, iconOfOverview(contribution, pageOf(contribution, route), found.definition)), context: tabContextOf({ entry, connection, connectionName: name }) };
       }
 
       if (found?.kind === 'custom') {
