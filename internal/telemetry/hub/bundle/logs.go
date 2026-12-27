@@ -14,6 +14,9 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/pluginlog"
+	"github.com/omniviewdev/omniview/internal/devdiag"
 )
 
 // Limits of the logs item: how much of the end of each file is read, and how many records one
@@ -30,7 +33,9 @@ const nanosPerSecond = 1e9
 type logSource struct {
 	stem string // file name without extension: omniview, ui, plugin.<id>
 	out  string // name of the file in the bundle, without directory and extension
-	text bool   // hclog text lines (plugins) instead of JSON lines
+	// plugin names the plugin of a plugin's log, whose lines are hclog's: JSON, or text from a plugin of an older SDK. It is
+	// empty for a log of the host.
+	plugin string
 }
 
 // logs collects the host logs and the log of the selected plugin, newest records within the
@@ -39,9 +44,9 @@ type logSource struct {
 //nolint:exhaustruct // OTLP and SDK structs are built field by field; unset fields keep their zero value
 func (c *collector) logs(ctx context.Context) (*Item, error) {
 	since := c.since(WindowRecent)
-	sources := []logSource{{stem: "omniview", out: "host"}, {stem: "ui", out: "ui"}}
+	sources := []logSource{{stem: "omniview", out: "host", plugin: ""}, {stem: "ui", out: "ui", plugin: ""}}
 	if p := c.opts.Report.Plugin; p != "" {
-		sources = append(sources, logSource{stem: "plugin." + p, out: "plugin." + safeName(p), text: true})
+		sources = append(sources, logSource{stem: "plugin." + p, out: "plugin." + safeName(p), plugin: p})
 	}
 	it := &Item{Title: "Logs, host and selected plugin, Info and above", Since: since}
 	var errs []error
@@ -113,17 +118,22 @@ func (c *collector) readLog(src logSource, since time.Time) (File, error) {
 		}
 		for sc.Scan() {
 			raw := sc.Bytes()
-			if src.text {
-				if rec, ok := parseHclog(raw); ok {
-					flush()
-					pending = &rec
-				} else if pending != nil && len(bytes.TrimSpace(raw)) > 0 {
-					pending.msg += "\n" + string(raw)
+			if src.plugin == "" {
+				if line, ok := c.zapLine(raw, since); ok {
+					lines = append(lines, line)
 				}
 				continue
 			}
-			if line, ok := c.zapLine(raw, since); ok {
-				lines = append(lines, line)
+			rec, ok := parseHclogJSON(src.plugin, raw)
+			if !ok {
+				rec, ok = parseHclog(raw)
+			}
+			switch {
+			case ok:
+				flush()
+				pending = &rec
+			case pending != nil && len(bytes.TrimSpace(raw)) > 0:
+				pending.msg += "\n" + string(raw)
 			}
 		}
 		flush()
@@ -209,13 +219,34 @@ func parseZapTime(raw json.RawMessage) (time.Time, bool) {
 	return t.UTC(), err == nil
 }
 
-// hclogRecord is one plugin log record: the plugin host's text format, "<time> [LEVEL] message".
+// hclogRecord is one plugin log record.
 type hclogRecord struct {
 	ts    time.Time
 	level string
 	msg   string
 }
 
+// parseHclogJSON reads a line as hclog writes JSON. The line is redacted as it is written, where the redactor reads what
+// its escapes stand for, and then read: a file written before the log was redacted so is redacted here.
+func parseHclogJSON(plugin string, raw []byte) (hclogRecord, bool) {
+	var none hclogRecord
+	written, ok := pluginlog.ParseJSONLine(plugin, string(raw))
+	if !ok {
+		return none, false
+	}
+	at, err := time.Parse(time.RFC3339Nano, written.Timestamp)
+	if err != nil {
+		return none, false
+	}
+	clean := devdiag.Redact(string(raw))
+	said := clean // a redaction that left no document is kept as it is
+	if entry, read := pluginlog.ParseJSONLine(plugin, clean); read {
+		said = entry.Message
+	}
+	return hclogRecord{ts: at.UTC(), level: written.Level, msg: said}, true
+}
+
+// hclogRE is the text format, "<time> [LEVEL] message".
 var hclogRE = regexp.MustCompile(`^(\d{4}-\d\d-\d\dT[0-9:.]+(?:Z|[+-]\d\d:\d\d)) \[([A-Za-z]+)\]\s?(.*)$`)
 
 //nolint:exhaustruct // OTLP and SDK structs are built field by field; unset fields keep their zero value
@@ -236,7 +267,9 @@ func (c *collector) hclogLine(r *hclogRecord, since time.Time) ([]byte, bool) {
 		return nil, false
 	}
 	line, err := marshal(map[string]any{
-		"ts": r.ts.Format(time.RFC3339Nano), "level": r.level, "msg": c.redact.String(r.msg),
+		// The redactor of the host's logs reads what is not seen and follows the lines of a message; the scrubber knows the
+		// person and the machine.
+		"ts": r.ts.Format(time.RFC3339Nano), "level": r.level, "msg": c.redact.String(devdiag.RedactLines(r.msg)),
 	}, false)
 	return bytes.TrimRight(line, "\n"), err == nil
 }
