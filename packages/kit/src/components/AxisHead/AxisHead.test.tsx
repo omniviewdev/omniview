@@ -321,3 +321,27 @@ describe('the times of the axis', () => {
     expect(container.querySelector('[data-ov-part="readout"]')?.textContent).toBe('Nov 30, 01:00');
   });
 });
+
+describe('a mark on the axis keys', () => {
+  it('is taken with Enter at its time, over the span under it', () => {
+    const picked = vi.fn();
+    function Lanes() {
+      const cursor = useAxisCursor([0, 100], 'UTC');
+      const columns: Array<DataTableColumn<string>> = [
+        { id: 'time', header: 'Time', fit: 'flex', width: 220, head: <AxisHead cursor={cursor} label="Time" />, cell: (row) => <LaneCell label={row} domain={cursor.domain} spans={[{ from: 0, to: 100, label: 'Live' }]} marks={[{ at: 0, label: 'Failed', id: 'f' }]} onSelect={picked} /> },
+      ];
+      return <DataTable label="Items" rows={['a']} getRowKey={(row) => row} columns={columns} />;
+    }
+
+    render(<Lanes />);
+    const slider = screen.getByRole('slider', { name: 'Time' });
+    act(() => {
+      slider.focus();
+    });
+    fireEvent.keyDown(slider, { key: 'ArrowDown' });
+    fireEvent.keyDown(slider, { key: 'Home' });
+    expect(slider.getAttribute('aria-valuetext')).toMatch(/Failed/);
+    fireEvent.keyDown(slider, { key: 'Enter' });
+    expect(picked).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'f' }), expect.objectContaining({ label: 'Failed' }));
+  });
+});

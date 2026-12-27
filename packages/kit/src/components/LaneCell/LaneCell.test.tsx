@@ -92,6 +92,48 @@ describe('LaneCell', () => {
   });
 });
 
+describe('a lane with a mark on a bar', () => {
+  const spans = [{ from: 0, to: 100, label: 'Live', text: 'abc123', tone: 'success' as const }];
+  const at = (clientX: number, marks = [{ at: 40, label: 'Release failed', id: 'r1', tone: 'error' as const }]) => {
+    const picked = vi.fn();
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 200 } as DOMRect);
+    const { container } = render(<LaneCell label="parse" domain={[0, 100]} width={200} spans={spans} marks={marks} onSelect={picked} />);
+    fireEvent.click(container.querySelector('[data-ov-part="lane-cell"]')!, { clientX });
+    vi.restoreAllMocks();
+    return picked;
+  };
+
+  it('takes a mark with an id over the span under it, anywhere on the mark', () => {
+    for (const clientX of [80, 85, 75]) {
+      expect(at(clientX)).toHaveBeenCalledWith({ from: 40, to: 40, label: 'Release failed', id: 'r1', tone: 'error' }, expect.objectContaining({ id: 'r1' }));
+    }
+  });
+
+  it('takes the span beside the mark, and under a mark with no id', () => {
+    expect(at(100)).toHaveBeenCalledWith(spans[0]);
+    expect(at(80, [{ at: 40, label: 'Release failed' } as never])).toHaveBeenCalledWith(spans[0]);
+  });
+
+  const room = (container: HTMLElement) => {
+    const text = container.querySelector<HTMLElement>('[data-ov-part="span-text"]')!;
+    return [text.style.getPropertyValue('--_skip'), text.style.getPropertyValue('--_room')];
+  };
+
+  it('gives the words the longest stretch that is free of marks', () => {
+    const { container } = render(<LaneCell label="parse" domain={[0, 100]} width={200} spans={spans} marks={[{ at: 10, label: 'a' }, { at: 30, label: 'b' }]} />);
+    expect(room(container)).toEqual(['30', '70']);
+    const free = render(<LaneCell label="parse" domain={[0, 100]} width={200} spans={spans} />);
+    expect(room(free.container)).toEqual(['', '']);
+  });
+
+  it('draws every bar of a lane as high as the one with words, and none of a lane without words', () => {
+    const { container } = render(<LaneCell label="parse" domain={[0, 30]} width={200} spans={[{ from: 0, to: 10, label: 'a', text: 'a' }, { from: 10, to: 20, label: 'b' }, { from: 20, to: 25, label: 'c', open: true }]} />);
+    expect([...container.querySelectorAll('[data-ov-part="span"], [data-ov-part="tail"]')].map((bar) => bar.hasAttribute('data-ov-text'))).toEqual([true, true, true, true]);
+    const plain = render(<LaneCell label="parse" domain={[0, 30]} width={200} spans={[{ from: 0, to: 10, label: 'a' }]} />);
+    expect(plain.container.querySelector('[data-ov-text]')).toBeNull();
+  });
+});
+
 describe('SpanCell', () => {
   it('draws no span that is not in its domain', () => {
     const { container } = render(<><SpanCell label="a" domain={[0, 10]} span={{ from: Number.NaN, to: 5, label: 'x' }} width={96} /><SpanCell label="b" domain={[0, 10]} span={{ from: 20, to: 30, label: 'y' }} width={96} /></>);
