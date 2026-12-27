@@ -4,7 +4,7 @@
 import { BOUNDS, MEMBERS } from './manifest.gen.js';
 import { CELLS, IN_CONNECTION, NAMING_POINTS, PANELS } from './outlets.gen.js';
 import { HOST_OWNER, PLACEMENTS_BY_KIND, PUBLISHED_PROTOCOLS, publishedProtocol, type Placement, type PlacementKind } from './placements.js';
-import { matches, overlaps, valid, type Selector } from './typeselect.js';
+import { covers, matches, overlaps, valid, type Selector } from './typeselect.js';
 import { isExtensionOwnerId } from './wire.js';
 
 export { matches as typeMatches } from './typeselect.js';
@@ -288,8 +288,18 @@ export function factSetRefusal(set: unknown, owner?: string): string | undefined
   const why = selectors(types);
   if (why) return `types: ${why}`;
   const named = typeof fields === 'object' && fields !== null && !Array.isArray(fields) ? Object.entries(fields) : [];
-  return named.length > 0 && named.length <= BOUNDS.factSet.fields && named.every(([name, tag]) => FACT_NAME.test(name) && !HOST_FACTS.has(name) && (tag === 'string' || tag === 'number' || tag === 'list'))
+  // What is published may hold a kind that a later version knows: no offer of this one asks it (`factSetFits`), and a set that gains a field loses its readers nothing.
+  return named.length > 0 && named.length <= BOUNDS.factSet.fields && named.every(([name, tag]) => FACT_NAME.test(name) && !HOST_FACTS.has(name) && (tag === 'string' || tag === 'number' || tag === 'list' || (owner !== undefined && typeof tag === 'string')))
     ? undefined : 'fields named as catalog facts, none a fact of the point, each a string, a number or a list';
+}
+
+/** A set of facts as the manifest writes it. */
+type FactsOf = { readonly types: readonly Selector[]; readonly fields: Readonly<Record<string, string>> };
+
+/** Whether the set that an owner publishes gives what an offer's set asks of it under one id: every field with its kind, and every type. A set may gain both within a major, and its readers stand. */
+export function factSetFits(asked: FactsOf, published: FactsOf): boolean {
+  return Object.entries(asked.fields).every(([name, kind]) => Object.hasOwn(published.fields, name) && published.fields[name] === kind) &&
+    asked.types.every(one => published.types.some(held => held.provider === one.provider && covers(held.type, one.type)));
 }
 
 /** Why the set of facts that an offer names is refused. Only a point of the host whose facts say which resource it is at takes one. */

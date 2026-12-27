@@ -1,14 +1,16 @@
 import type { FilledBy } from './actions/filled';
+import type { DetailScope } from './detailScope';
 import type { ChosenObject } from '../../../packages/omniviewdev-runtime/src/action/hostTypes';
 import type { ShownReading } from '../../../packages/omniviewdev-runtime/src/resource/v2/shown';
 import { HOST_GENERATION, HOST_OWNER, isExtensionOwnerId, isPlacementOf, PLACEMENTS, placementTakes, type Connected, type Selector, type Placement } from '@omniviewdev/runtime/internal/extensions-v2';
 import {
-  conditionsOf, factsKey, factsOf, prepareExtensionSource, type DeclaredExtensionPoint, type ExtensionFactSet, type ExtensionOffer,
+  conditionsOf, factsOf, prepareExtensionSource, type DeclaredExtensionPoint, type ExtensionFactSet, type ExtensionOffer,
   type ExtensionSource, type PreparedEdge, type PreparedPoint, type PreparedSource,
   type SourceMark,
 } from './extensionContract';
 import { holdsLink, wantsOf, type LinkedAnswer, type LinkedUse, type LinkedWant } from './extensionLinked';
-import { matchesExtension, projectExtension, sameInput, type ExtensionInput, type ProjectionRule } from './extensionProjection';
+import { asksOf, matchesExtension, projectExtension, sameInput, type ExtensionInput, type ProjectionRule } from './extensionProjection';
+import { addressOfKey } from '../../../packages/omniviewdev-runtime/src/resource/v2/addressKey';
 import { crowdOf, namesOf, type Offered as LimitOffered } from './extensionLimit';
 import { arranged, arrangedView, hintOf, hostOrder, sameHidden, sameOrder, type Arranged, type Arrangement } from './extensionOrder';
 import { hostSource } from './placements/catalogue';
@@ -213,6 +215,8 @@ export type Standing = 'starting' | 'off' | 'failed' | 'ready';
 /** What a plugin lets others add to (`points`) and what it adds to others (`offers`), from its static manifest alone: it is there without a line of the plugin running. */
 export type PluginExtensions = {
   readonly version?: string;
+  /** The sets of facts of types that it shares with all plugins, and those of others that its offers read, each in words: the set and its fields. Absent where there is neither. Nothing is asked of a person for them. */
+  readonly facts?: { readonly shared: readonly string[]; readonly read: readonly string[] };
   readonly points: readonly DeclaredPoint[];
   readonly offers: ReadonlyArray<ContributedOffer & {
     /** What the plugin that owns the target is called, and the label of the point: the owner's own words through the host's gate, or the IDs while no running plugin declares it. */
@@ -255,6 +259,7 @@ const OFFER_OFF = 'Turned off on the Extensions page.';
 const ALL_OFF = 'All extensions are turned off.';
 /** What a person reads of a plugin's own text (its name, a label) in a sentence of the host's: through the host's text gate, so that no override, zero-width character or terminal escape of a plugin is in it. */
 const said = (text: string): string => line(text, 256);
+const NO_SETS: readonly never[] = Object.freeze([]);
 const refusalOf = (source: Source): string | undefined => source.refusal;
 // The reader of a later manifest made these words, of plain names and positions; what was wrong at each place is for the author of a plugin in development.
 const leftOutOf = ({ prepared, row }: Source): string | undefined => prepared?.newer?.left(row.dev);
@@ -264,7 +269,7 @@ const nameOf = (source: Source): string => said(source.row.name ?? source.row.id
 function ruleOf(protocol: PreparedPoint['protocol'], effective: readonly string[], offer: ExtensionOffer, when: PreparedEdge['edge']['when']): ProjectionRule {
   const set = factsOf(offer);
   return set
-    ? { fields: { ...protocol.fields, ...set.fields }, optional: [...protocol.optional, ...Object.keys(set.fields)], effective, when: conditionsOf(offer, when), facts: { owner: pluginOf(set.protocol), fields: set.fields } }
+    ? { fields: { ...protocol.fields, ...set.fields }, optional: [...protocol.optional, ...Object.keys(set.fields)], effective, when: conditionsOf(offer, when), facts: { owner: pluginOf(set.protocol), fields: set.fields, types: set.types } }
     : { fields: protocol.fields, optional: protocol.optional, effective, when };
 }
 
@@ -312,6 +317,7 @@ export type Asking = readonly [
   reanswer: (changed: (lease: Lease) => boolean) => void,
   wants: ReadonlyMap<string, number>,
   readings: Map<string, ShownReading | null>,
+  askedFacts: Map<string, ReadonlySet<string>>,
 ];
 
 /** One authority per window. This class neither evaluates a module nor subscribes to a resource, terminal or renderer. */
@@ -346,6 +352,8 @@ export class ExtensionAuthority {
   /** The resources that pages and rows stand at, `[plugin, connection, key]` as text, with how many want each; and what the host read of each, `null` while it holds none. */
   readonly #wants = new Map<string, number>();
   readonly #readings = new Map<string, ShownReading | null>();
+  /** By wanted resource, the facts that the host was asked for when it last answered. */
+  readonly #askedFacts = new Map<string, ReadonlySet<string>>();
   #selectedView?: Demand;
   /** What the host read of the subject of each visit, by contributor. */
   readonly #linked = new WeakMap<Record<string, unknown>, Map<string, LinkedAnswer>>();
@@ -1341,6 +1349,27 @@ export class ExtensionAuthority {
     }
   }
 
+  /**
+   * Whether what an offer says at a page's resource is still awaited, so that its chosen tab keeps its place: it is at the point, and the page's answer is not all there (`pending`), or the host was not asked for a fact of it, or has not
+   * answered a label or what the connection serves.
+   */
+  awaits(point: string, offer: string, { connection, resource }: Pick<DetailScope, 'connection' | 'resource'>, pending: boolean): boolean {
+    const row = resource && this.#snapshot(point).rows.get(offer);
+    if (!row) {
+      return false;
+    }
+
+    const { plugin, key } = resource;
+    const at = { owner: HOST_OWNER, connection, context: { plugin, connection, resourceKey: key } };
+    return pending || this.#untold(row, plugin, key, JSON.stringify([plugin, connection, key])) || !!row.peer.edge.rules?.neededBy(row.rule.when, at).some(need => !this.#served.has(need));
+  }
+
+  /** The sets of facts that a plugin in development publishes, for what its author is told of them: none of an installed one. */
+  developedSets(plugin: string): readonly ExtensionFactSet[] {
+    const source = this.#sources.get(plugin);
+    return source?.row.dev === true && source.prepared ? [...source.prepared.facts.values()] : NO_SETS;
+  }
+
   /** A page or a row stands at a resource, for the points of the host: the host is asked about it until what this answers is called. */
   want(need: string): () => void {
     this.#wants.set(need, (this.#wants.get(need) ?? 0) + 1);
@@ -1377,7 +1406,7 @@ export class ExtensionAuthority {
   asking(): Asking {
     return [this.#leases, this.#points, [this.#page, ...this.#shells], this.#served, point => this.#snapshot(point), changed => {
       this.#reanswer(changed);
-    }, this.#wants, this.#readings];
+    }, this.#wants, this.#readings, this.#askedFacts];
   }
 
   /** Asks the placements that an answer changed for, and tells their readers. */
@@ -1488,6 +1517,11 @@ export class ExtensionAuthority {
     const why = row.peer.edge.rules?.unshown(row.rule.when, lease.outlet, this.#served);
     if (why === 'unserved' || why === 'away') {
       return why;
+    }
+
+    const { plugin, connection, resourceKey } = (lease.outlet.owner === HOST_OWNER ? lease.outlet.context : {}) as { readonly plugin?: string; readonly connection?: string; readonly resourceKey?: string };
+    if (plugin && connection && resourceKey && this.#untold(row, plugin, resourceKey, JSON.stringify([plugin, connection, resourceKey]))) {
+      return 'unknown';
     }
 
     const holds = this.#holds(lease, row);
@@ -1640,9 +1674,26 @@ export class ExtensionAuthority {
     }
   }
 
-  /** Whether the plugin of a set of facts publishes it, as the offer that names it has it. */
-  #publishes(set: ExtensionFactSet): boolean {
-    return this.#sources.get(pluginOf(set.protocol))?.prepared?.facts.get(set.protocol) === factsKey(set);
+  /** Whether the plugin of a set of facts publishes under its id all that the offer's set asks: fields with their kinds, and types. True of an offer that names none. */
+  #publishes({ offer, rules }: PreparedEdge): boolean {
+    const set = factsOf(offer);
+    if (!set) {
+      return true;
+    }
+
+    const published = this.#sources.get(pluginOf(set.protocol))?.prepared?.facts.get(set.protocol);
+    // A condition on the set's types came with the offer, and with it the rules.
+    return published !== undefined && rules!.factSetFits(set, published);
+  }
+
+  /** Whether a fact that a row asks of a resource was not asked of the host when it last answered of it: what the reading lacks is then not known, and not absent. `need` is `[plugin, connection, key]` as text. */
+  #untold(row: Row, plugin: string, key: string, need: string): boolean {
+    if (!row.rule.facts) {
+      return false;
+    }
+
+    const asked = this.#askedFacts.get(need);
+    return asksOf(row.rule, plugin, addressOfKey(key), row.peer.edge.rules!.typeMatches).some(name => !asked?.has(name));
   }
 
   #resolve(point: string, before: PointSnapshot): PointSnapshot {
@@ -1669,10 +1720,11 @@ export class ExtensionAuthority {
           continue;
         }
 
-        const set = factsOf(offer);
-        if (set && !this.#publishes(set)) {
+        if (!this.#publishes(peer.edge)) {
           continue; // What its owner does not give is not known, and nothing is drawn on what is not known.
         }
+
+        const set = factsOf(offer);
 
         // The decoder and the exact protocol match already keep requests within the owner's fields; the filter is defence in depth.
         const effective = offer.requests.filter(key => Object.hasOwn(protocol.fields, key) || (set && Object.hasOwn(set.fields, key)));
@@ -2002,7 +2054,25 @@ export class ExtensionAuthority {
       return { ...offer, ownerName: where.owner, pointLabel: where.point };
     });
     const { version } = source.row;
-    return { ...(version ? { version: said(version) } : {}), points: declaredPoints(prepared), offers };
+    const words = (protocol: string, of: string, fields: Iterable<string>) => said(`${protocol.slice(protocol.indexOf('/') + 1)}${of} (${[...fields].sort().join(', ')})`);
+    const shared = [...prepared.facts.values()].map(set => words(set.protocol, '', Object.keys(set.fields)));
+    const requested = new Map<string, Set<string>>();
+    for (const { offer } of prepared.edges) {
+      const set = factsOf(offer);
+      if (set) {
+        const fields = requested.get(set.protocol) ?? new Set();
+        requested.set(set.protocol, fields);
+        for (const name of offer.requests.filter(name => Object.hasOwn(set.fields, name))) {
+          fields.add(name);
+        }
+      }
+    }
+
+    const read = [...requested].map(([protocol, fields]) => {
+      const owner = this.#sources.get(pluginOf(protocol));
+      return words(protocol, ` of ${owner ? nameOf(owner) : pluginOf(protocol)}`, fields);
+    });
+    return { ...(version ? { version: said(version) } : {}), ...(shared.length + read.length > 0 ? { facts: { shared, read } } : {}), points: declaredPoints(prepared), offers };
   }
 
   /** What the window tells of the plugins it lists apart (`setNotRunning`, `setNotRead`): the names through the host's text gate, and the sentence. */
@@ -2016,8 +2086,9 @@ export class ExtensionAuthority {
     const action = actionOf(declared);
     // What decides whether it applies: its own condition and, where its contributor's limit can leave it out, that fewer than the limit of the offers before it hold.
     const when = [peer.edge.when, limited ?? ''].filter(part => part !== '').join(' and ');
-    const selectors = (peer.edge.edge.when ?? []).flatMap(test => [test.type ?? test.serves ?? []]).filter(named => named.length > 0);
-    const objectTypes = (peer.edge.edge.when ?? []).flatMap(test => test.type ?? []);
+    const tests = conditionsOf(declared, peer.edge.edge.when) ?? [];
+    const selectors = tests.flatMap(test => [test.type ?? test.serves ?? []]).filter(named => named.length > 0);
+    const objectTypes = tests.flatMap(test => test.type ?? []);
     const labels = (peer.edge.edge.when ?? []).flatMap(test => test.label ?? []);
     const byName = (peer.edge.edge.when ?? []).flatMap(test => (test.field === 'plugin' && 'equals' in test && typeof test.equals === 'string' ? [test.equals] : []));
     const ofPlugins = byName.length > 0 ? byName : [...new Set((peer.edge.edge.when ?? []).flatMap(test => test.serves?.map(selector => selector.provider) ?? []))];
@@ -2064,7 +2135,7 @@ export class ExtensionAuthority {
   /** Why the set of facts that an offer names is not one its owner gives; nothing where the offer names none or the owner publishes it. */
   #unpublished(peer: Offered): { readonly state: 'refused' | 'waiting'; readonly sentence: string; readonly brief: Brief } | undefined {
     const set = factsOf(peer.edge.offer);
-    if (!set || this.#publishes(set)) {
+    if (!set || this.#publishes(peer.edge)) {
       return undefined;
     }
 
@@ -2074,23 +2145,23 @@ export class ExtensionAuthority {
     const contributor = nameOf(peer.source);
     const who = `${contributor} › ${said(peer.edge.offer.label)}`;
     const named = set.protocol.slice(0, set.protocol.indexOf('@') + 1);
-    const published = [...source?.prepared?.facts.keys() ?? []].find(protocol => protocol.startsWith(named));
-    if (published === undefined) {
+    // Every major of the set that the owner publishes, the oldest first.
+    const published = [...source?.prepared?.facts.keys() ?? []].filter(protocol => protocol.startsWith(named)).sort((a, b) => Number(a.slice(named.length)) - Number(b.slice(named.length)));
+    if (published.length === 0) {
       const local = set.protocol.slice(id.length + 1);
       return { state: 'waiting', sentence: `${who} is waiting for ${owner} to publish ${local}.`, brief: { problem: `It is waiting for the owner to publish ${local}.` } };
     }
 
-    return published === set.protocol
-      ? {
+    if (published.includes(set.protocol)) {
+      return {
         state: 'refused',
-        sentence: `${who} was built for a different definition of ${set.protocol} than ${owner} publishes. Rebuild ${contributor} against ${owner}'s current contract.`,
-        brief: { problem: `It was built for a different definition of ${set.protocol} than the owner publishes.`, remedy: 'Rebuild it against the owner\'s current contract.' },
-      }
-      : {
-        state: 'refused',
-        sentence: `${who} was built for ${set.protocol}; ${owner} now publishes ${published}.`,
-        brief: { problem: `It was built for ${set.protocol}; the owner now publishes ${published}.` },
+        sentence: `${who} asks for facts or types that ${set.protocol} of ${owner} does not have. Update ${owner}, or rebuild ${contributor} against its current contract.`,
+        brief: { problem: `It asks for facts or types that ${set.protocol} does not have.`, remedy: 'Update the owner, or rebuild it against the owner\'s current contract.' },
       };
+    }
+
+    const now = published.join(' and ');
+    return { state: 'refused', sentence: `${who} was built for ${set.protocol}; ${owner} now publishes ${now}.`, brief: { problem: `It was built for ${set.protocol}; the owner now publishes ${now}.` } };
   }
 
   /** What is said of each plugin that `of` says something of, in the order of the ids. */

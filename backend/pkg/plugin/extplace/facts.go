@@ -53,7 +53,8 @@ func factSetRefusal(set *extmanifest.FactSet, owner string) string {
 	}
 	bad := len(set.Fields) == 0
 	for field, tag := range set.Fields {
-		bad = bad || !factName.MatchString(field) || hostFact(field) || !factTag(tag)
+		// What is published may hold a kind that a later version knows: no offer of this one asks it.
+		bad = bad || !factName.MatchString(field) || hostFact(field) || owner == "" && !factTag(tag)
 	}
 	if bad {
 		return "fields named as catalog facts, none a fact of the point, each a string, a number or a list"

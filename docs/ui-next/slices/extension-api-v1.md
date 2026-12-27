@@ -168,8 +168,8 @@ definePlugin({ id: 'kubernetes', facts: [podFacts] });
 
 // A contributor
 const logs = defineViewOffer(hostPoints.resourceTab, {
-  label: 'Crashes', facts: podFacts,
-  requests: ['name', 'restarts'],
+  label: 'Logs', facts: podFacts,
+  requests: ['name', 'phase'],
   when: [{ field: 'phase', equals: 'Running' }],
 });
 ```
@@ -177,8 +177,12 @@ const logs = defineViewOffer(hostPoints.resourceTab, {
 - **A field is a fact that the owner's catalog declares** for the type (`ResourceType.Facts`): a string, a list of strings or a number. Flags and maps are not told. A name of a fact of the host's points (`id`, `name`, `type` and the others) or `labels` is refused when it is built.
 - **The set says where the offer is:** on the resources of its types, of the plugin that publishes it. The offer writes no `type` test. It counts as one of no four: a condition keeps its four tests.
 - **A fact is requested like any other** (`requests`), and a condition tests a requested field, as at an owner's point. Every one is optional: an object may have none.
-- **Not read yet is not "no".** A page has no points until the host has said what it holds of the object, so an offer that tests a fact comes with the others and nothing moves to make room for it later. While the host has nothing current to say, what is drawn stays as it was last read. A row's menu says "Reading…" until the host has answered of the row. An object that the host has read and that has no such fact, or one of another kind, does not match.
-- **Only what the owner publishes is told.** An offer whose set the owner does not publish is listed as waiting. One whose definition differs (another major, or other types or fields under the same id) is refused with a sentence that names both sides. Within a major no key changes.
+- **Not read yet is not "no".** A page has no points until the host has said what it holds of the object, so an offer that tests a fact comes with the others and nothing moves to make room for it later. A chosen tab keeps its place while the host has yet to answer of a fact or a label that it asks, as after an update of its plugin. While the host has nothing current to say, what is drawn stays as it was last read. A row's menu says "Reading…" until the host has answered of the row. An object that the host has read and that has no such fact, or one of another kind, does not match.
+- **Only what the owner publishes is told.** An offer fits where its fields are in the owner's set with the same kinds, and its types are among the set's. So an owner adds fields and types under the same id, and every offer built before stands. An offer whose set the owner does not publish is listed as waiting. One that asks what the set does not have, or names another major, is refused with a sentence. To remove a field, a type or to change a kind, publish a new major.
+- **A change of a requested value draws the offer again.** A view is mounted anew, so what a person scrolled or typed in it is lost, and a card's feature runs again. Test and request facts that hold still (`phase`), and request a count that moves (`restarts`) only where the offer shows it.
+- **A command can be refused because a fact moved.** The host holds every value a command is sent against its own reading, and a menu keeps the values it was opened with. A command requests facts that hold still, or none. The build warns of both.
+- **A set must say what the catalog says.** A field whose name or kind the type does not declare, or a type that the catalog does not have, never matches. In a plugin in development the window's console says so, and the Extensions page counts the connections that serve a set's types.
+- **A fact is not masked.** The values of fields that are marked write-only are withheld from records, not from facts: an owner that copies such a value into a fact publishes it. Any plugin reads any published set, and nothing asks the person; the Plugins page names the sets a plugin shares and reads.
 - **No fact of a sensitive type or of one hidden from agents is told**, whatever the owner publishes.
 - An older Omniview leaves out the offers that name a set, and the rest of the plugin loads.
 

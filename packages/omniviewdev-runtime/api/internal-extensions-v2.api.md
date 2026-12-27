@@ -529,6 +529,7 @@ export type OutletTests = {
     readonly panelBindingRefusal: (offer: Readonly<Record<string, unknown>>, target: string, when: readonly Comparison[] | undefined) => readonly [at: string, expected: string] | undefined;
     readonly typeMatches: (selector: string, type: string) => boolean;
     readonly factSetRefusal: (set: unknown, owner?: string) => string | undefined;
+    readonly factSetFits: (asked: ExtensionFactSet, published: ExtensionFactSet) => boolean;
     readonly offerFactsRefusal: (offer: Readonly<Record<string, unknown>>) => readonly [at: string, expected: string] | undefined;
     readonly refusalOf: (test: Readonly<Record<string, unknown>>, seen: Set<string>, target: string, bound: Placement | undefined, kind: PlacementKind) => string | undefined;
     readonly untestable: (test: object, target: string, placement: Placement) => string | undefined;

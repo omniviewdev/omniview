@@ -821,3 +821,20 @@ test('a set of facts that the owner publishes from its contract package is writt
   assert.deepEqual(manifest.bindings, [{ offer: 'tab', target: 'host/resource-tab', when: [{ field: 'restarts', equals: 0 }] }]);
   assert.equal(Object.hasOwn(manifest, 'facts'), false, 'a plugin that publishes none says nothing of facts');
 });
+
+test('an author is told where a requested fact of a set can restart a view or refuse a command', async () => {
+  const peer = peerProject(base), warnings: string[] = [];
+  write(path.join(peer, 'src/extension.ts'), `import {definePlugin, defineMenuOffer, defineViewOffer, hostPoints} from '${SDK}'; import { things } from '${POINTS}';
+    export default definePlugin({id:'${PEER}', offers:{
+      tab: defineViewOffer(hostPoints.resourceTab,{label:'Tab',facts:things,requests:['phase','restarts']}),
+      steady: defineViewOffer(hostPoints.resourceTab,{label:'Steady',facts:things,requests:['phase']}),
+      purge: defineMenuOffer(hostPoints.resourceItem,{label:'Purge',facts:things,requests:['phase'],action:{kind:'command'}}),
+    }});`);
+  write(path.join(peer, 'src/features.ts'), 'export const purge = async () => ({ok: true as const});');
+  write(path.join(peer, 'src/views.tsx'), 'export const tab = () => null; export const steady = () => null;');
+  const at = realpathSync(peer);
+  await prepareExtensions(at, path.join(at, 'src/extension.ts'), false, () => {}, undefined, message => warnings.push(message));
+  assert.equal(warnings.length, 2);
+  assert.match(warnings[0], /offer "tab": a change of restarts, a number/);
+  assert.match(warnings[1], /offer "purge": a command that requests phase/);
+});

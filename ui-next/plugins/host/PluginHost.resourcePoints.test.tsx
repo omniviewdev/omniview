@@ -88,9 +88,12 @@ vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/shown', () => ({
       throw new Error('discovery failed');
     }
 
-    const [, , key, , tests] = args as [string, string, string, number, ReadonlyArray<{ readonly label: string }>];
+    const [, , key, , tests, names] = args as [string, string, string, number, ReadonlyArray<{ readonly label: string }>, readonly string[]];
+    // As the host does: of the facts that the object has, the ones the ask names.
+    const held = host.held.get(key) as { readonly facts?: Readonly<Record<string, unknown>> } | undefined;
+    const resource = held?.facts ? { ...held, facts: Object.fromEntries(Object.entries(held.facts).filter(([name]) => names.includes(name))) } : held;
     // A label that starts with `no-` is one the resource does not have.
-    return { labels: tests.map(({ label }) => (label.startsWith('no-') ? 'no' : host.label)), resource: host.held.get(key) ?? null };
+    return { labels: tests.map(({ label }) => (label.startsWith('no-') ? 'no' : host.label)), resource: resource ?? null };
   },
   releaseShown: async (...args: unknown[]) => {
     host.released.push(args);
@@ -98,7 +101,7 @@ vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/shown', () => ({
 }));
 vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/client', async (original) => ({
   ...await original<Record<string, unknown>>(),
-  Catalog: async () => ({ provider: 'acme', revision: '1', coverage: { kind: 'complete' }, types: [{ type: 'items' }] }),
+  Catalog: async () => ({ provider: 'acme', revision: '1', coverage: { kind: 'complete' }, types: [{ type: 'items', facts: [{ name: 'phase', kind: 'string' }] }] }),
 }));
 vi.mock('../../../packages/omniviewdev-runtime/src/hooks/connection/useConnectionReadiness', async () => {
   const { useSyncExternalStore } = await import('react');
@@ -2300,9 +2303,102 @@ describe('facts of a type at the host\'s points', () => {
   });
 
   it.each([
+    ['a field and a type more than the set asks', publisher({ protocol: WHEEL_FACTS.protocol, types: [...ITEMS, { provider: 'acme', type: 'hubs' }], fields: { ...WHEEL_FACTS.fields, spokes: 'number' } })],
+    ['every type of the provider', publisher({ ...WHEEL_FACTS, types: [{ provider: 'acme', type: '*' }] })],
+  ])('keeps an offer where the owner publishes %s', async (_name, published) => {
+    holdFacts('first', { phase: 'Running', turns: 3 });
+    await mountWithFacts('detail', published);
+    expect(await screen.findByRole('tab', { name: 'Gauge face' })).toBeTruthy();
+  });
+
+  /** The plugin is updated: it is away while the host reads the object again, for what the others ask, and comes back with the host's answer on its way. */
+  async function updated(back: ExtensionSource, tab: string, beforeAnswer: () => void | Promise<void> = () => undefined) {
+    holdFacts('first', { phase: 'Running', turns: 3 });
+    const { authority } = await mount('detail', [back, bolts], { owned: publisher(WHEEL_FACTS) });
+    await userEvent.click(await screen.findByRole('tab', { name: tab }));
+    await screen.findByText(/^Face /);
+    await act(async () => {
+      authority.setUpdating(back.id, true);
+      await authority.replaceSources([bolts, publisher(WHEEL_FACTS)]);
+    });
+    const asked = host.asks.length;
+    changed();
+    await waitFor(() => {
+      expect(host.asks.length).toBeGreaterThan(asked);
+    });
+    await act(async () => undefined);
+    let answer!: () => void;
+    host.gate = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await act(async () => {
+      await authority.replaceSources([{ ...back, generation: `${back.id}-next` }, bolts, publisher(WHEEL_FACTS)]);
+      authority.setUpdating(back.id, false);
+    });
+    await beforeAnswer();
+    host.gate = undefined;
+    await act(async () => {
+      answer();
+    });
+    return authority;
+  }
+
+  it.each([
+    ['a fact', gauges, 'Gauge face'],
+    ['a label', cogs, 'Cog face'],
+  ])('keeps the chosen tab of an updated plugin chosen until the host has answered of %s that it asks', async (_name, back, tab) => {
+    await updated(back, tab, () => {
+      expect(screen.getByRole('tab', { name: tab, selected: true })).toBeTruthy();
+    });
+    expect(await screen.findByText(/^Face /)).toBeTruthy();
+    expect(screen.getByRole('tab', { name: tab, selected: true })).toBeTruthy();
+  });
+
+  it('says that a row is read where its menu opens before the host has answered of a fact', async () => {
+    for (const row of ROWS) {
+      holdFacts(row.name, { phase: 'Running', turns: 2 });
+    }
+
+    const { authority } = await mount('list', [bolts], { owned: publisher(WHEEL_FACTS) });
+    await waitFor(() => {
+      expect(host.asks.length).toBeGreaterThan(0);
+    });
+    await act(async () => undefined);
+    let answer!: () => void;
+    host.gate = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await act(async () => {
+      await authority.replaceSources([gauges, bolts, publisher(WHEEL_FACTS)]);
+    });
+    openRow('row-1');
+    await waitFor(() => {
+      expect(menuNames()).toContain('Reading\u2026');
+    });
+    host.gate = undefined;
+    await act(async () => {
+      answer();
+    });
+    await waitFor(() => {
+      expect(menuNames()).toContain('Describe turns');
+    });
+  });
+
+  it('tells the author of a plugin in development where its set says what the catalog does not', async () => {
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    holdFacts('first', { phase: 'Running' });
+    await mountWithFacts('detail', { ...publisher(WHEEL_FACTS), dev: true });
+    await waitFor(() => {
+      expect(warned).toHaveBeenCalledWith('[extensions] owner: owner/wheel-facts@1: no type of the set declares the fact turns as a number.');
+    });
+    warned.mockRestore();
+  });
+
+  it.each([
     ['publishes nothing', publisher(), 'waiting', 'gauges › Gauge face is waiting for Owner to publish wheel-facts@1.'],
-    ['publishes another major', publisher({ ...WHEEL_FACTS, protocol: 'owner/wheel-facts@2' }), 'refused', 'gauges › Gauge face was built for owner/wheel-facts@1; Owner now publishes owner/wheel-facts@2.'],
-    ['publishes another definition', publisher({ ...WHEEL_FACTS, fields: { phase: 'string' } }), 'refused', 'gauges › Gauge face was built for a different definition of owner/wheel-facts@1 than Owner publishes. Rebuild gauges against Owner\'s current contract.'],
+    ['publishes later majors', publisher({ ...WHEEL_FACTS, protocol: 'owner/wheel-facts@10' }, { ...WHEEL_FACTS, protocol: 'owner/wheel-facts@2' }), 'refused', 'gauges › Gauge face was built for owner/wheel-facts@1; Owner now publishes owner/wheel-facts@2 and owner/wheel-facts@10.'],
+    ['publishes a set without a field that is asked', publisher({ ...WHEEL_FACTS, fields: { phase: 'string' } }), 'refused', 'gauges › Gauge face asks for facts or types that owner/wheel-facts@1 of Owner does not have. Update Owner, or rebuild gauges against its current contract.'],
+    ['publishes a field as another kind', publisher({ ...WHEEL_FACTS, fields: { phase: 'string', turns: 'string' } }), 'refused', 'gauges › Gauge face asks for facts or types that owner/wheel-facts@1 of Owner does not have. Update Owner, or rebuild gauges against its current contract.'],
   ])('leaves out every offer of a set where the owner %s, and says why', async (_name, published, state, sentence) => {
     holdFacts('first', { phase: 'Running', turns: 3 });
     const { authority } = await mountWithFacts('detail', published);

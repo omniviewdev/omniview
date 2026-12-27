@@ -1,7 +1,9 @@
 import { HOST_OWNER, isPlacementOf, type Answered } from '@omniviewdev/runtime/internal/extensions-v2';
+import { addressOfKey } from '../../../packages/omniviewdev-runtime/src/resource/v2/addressKey';
 import type { ShownReading } from '../../../packages/omniviewdev-runtime/src/resource/v2/shown';
 import type { Asking, ExtensionAuthority } from './extensionAuthority';
 import type { PreparedEdge } from './extensionContract';
+import { asksOf } from './extensionProjection';
 
 // What placements and pages ask of catalogs, and what is answered. It is loaded with the followers (`ServesFollowers.tsx`) and not with the window: the authority holds only the data.
 
@@ -48,30 +50,44 @@ function wantedBy(asking: Asking, resource: string): Array<readonly [contributor
 
 /** The points of the host at a resource, whose offers may name a set of facts of its type. */
 const WITH_FACTS = ['host/resource-tab', 'host/resource-item', 'host/resource-section', 'host/resource-panel'];
-/** The most facts one ask of a resource names: the host takes no more. */
-const ASKED_FACTS = 64;
 
-/** The facts that offers request of the sets of one plugin, sorted, a line each: what the reading of its resources is asked to tell. */
-export function factsAsked(authority: ExtensionAuthority, plugin: string): string {
+/** The facts that offers ask of a wanted resource, `[plugin, connection, key]` as text: those of the sets of its plugin that are of its type, sorted, a line each. */
+export function factsAsked(authority: ExtensionAuthority, resource: string): string {
   const [, , , , snapshot] = authority.asking();
+  const [plugin, , key] = JSON.parse(resource) as [string, string, string];
+  const address = addressOfKey(key);
   const names = new Set<string>();
   for (const point of WITH_FACTS) {
-    for (const { rule } of snapshot(point).list) {
-      if (rule.facts?.owner === plugin) {
-        for (const name of rule.effective.filter(name => Object.hasOwn(rule.facts!.fields, name))) {
+    for (const { rule, peer } of snapshot(point).list) {
+      if (rule.facts) {
+        for (const name of asksOf(rule, plugin, address, peer.edge.rules!.typeMatches)) {
           names.add(name);
         }
       }
     }
   }
 
-  return [...names].sort().slice(0, ASKED_FACTS).join('\n');
+  return [...names].sort().join('\n');
 }
 
-/** Whether everything the offers at a wanted resource ask has an answer. */
+/** Whether everything the offers at a wanted resource ask has an answer: a fact that the host was not asked for when it last answered has none. */
 export function answered(authority: ExtensionAuthority, resource: string): boolean {
   const asking = authority.asking();
-  return wantedBy(asking, resource).every(([, need]) => asking[3].has(need));
+  const told = asking[8].get(resource);
+  const facts = factsAsked(authority, resource);
+  return wantedBy(asking, resource).every(([, need]) => asking[3].has(need)) && (facts === '' || facts.split('\n').every(name => told?.has(name)));
+}
+
+/** The facts that the host was asked for when it answered of a wanted resource: what its reading has none of is absent. */
+export function setTold(authority: ExtensionAuthority, resource: string, names: readonly string[]): void {
+  const [, , , , , reanswer, , , told] = authority.asking();
+  const before = told.get(resource);
+  if (before?.size === names.length && names.every(name => before.has(name))) {
+    return;
+  }
+
+  told.set(resource, new Set(names));
+  reanswer(() => false);
 }
 
 /**
@@ -146,10 +162,11 @@ export function setFailed(authority: ExtensionAuthority, resource: string): void
 
 /** What the host read of a wanted resource (`null`: it holds none of it); nothing when it is asked about no longer. */
 export function setReading(authority: ExtensionAuthority, resource: string, reading: ShownReading | null | undefined): void {
-  const [, , , , , reanswer, , readings] = authority.asking();
+  const [, , , , , reanswer, , readings, told] = authority.asking();
   failed.get(authority)?.delete(resource);
   if (reading === undefined) {
     readings.delete(resource);
+    told.delete(resource);
   } else {
     readings.set(resource, reading);
   }

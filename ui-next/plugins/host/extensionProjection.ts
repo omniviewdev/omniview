@@ -13,8 +13,16 @@ export type ProjectionRule = {
   readonly effective: readonly string[];
   readonly when: ExtensionEdge['when'];
   /** The set of facts that the offer names: it is at resources of that plugin alone, and one of its fields whose value is of another kind is absent. */
-  readonly facts?: { readonly owner: string; readonly fields: ExtensionFields } | undefined;
+  readonly facts?: { readonly owner: string; readonly fields: ExtensionFields; readonly types: ReadonlyArray<{ readonly provider: string; readonly type: string }> } | undefined;
 };
+
+const NO_NAMES: readonly string[] = Object.freeze([]);
+
+/** The facts of its set that a rule asks of one resource of `plugin`: none of another plugin's, nor of a type that the set is not of. `address` is nothing where the resource's key says no type. */
+export function asksOf({ effective, facts }: ProjectionRule, plugin: string, address: { readonly provider: string; readonly type: string } | undefined, matches: (selector: string, type: string) => boolean): readonly string[] {
+  return facts?.owner === plugin && (!address || facts.types.some(one => one.provider === address.provider && matches(one.type, address.type)))
+    ? effective.filter(name => Object.hasOwn(facts.fields, name)) : NO_NAMES;
+}
 
 const MISSING = Symbol('missing');
 const INVALID = Symbol('invalid');

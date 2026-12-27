@@ -50,8 +50,8 @@ export type PreparedSource = {
   /** The offers whose code is in the features module and in the views module. One frozen array of each per prepared source: it is the key of the code loaded for it, so a reload never shares it. */
   readonly features: readonly string[];
   readonly views: readonly string[];
-  /** The sets of facts of its types that it publishes: by the protocol of each, its whole definition as `factsKey` writes it. */
-  readonly facts: ReadonlyMap<string, string>;
+  /** The sets of facts of its types that it publishes, by the protocol of each. */
+  readonly facts: ReadonlyMap<string, ExtensionFactSet>;
   /** What was left out of a manifest made for a later Omniview: the places, and the points among them. */
   readonly newer?: Pick<ReadExtensionManifest, 'left' | 'points'>;
 };
@@ -81,11 +81,6 @@ const PUBLISHED: Readonly<Record<string, PublishedProtocol>> = PUBLISHED_PROTOCO
 export function publishedProtocolOf(published: PublishedProtocol): Protocol {
   const optional = [...published.optional].sort();
   return { key: JSON.stringify([published.id, published.kind, pairs(published.fields), optional, null, null]), fields: published.fields, optional };
-}
-
-/** A set of facts as one text: its types and its fields, in no order. An offer and the plugin that publishes the set have one definition of each version of it. */
-export function factsKey({ types, fields }: ExtensionFactSet): string {
-  return JSON.stringify([types.map(({ provider, type }) => `${provider} ${type}`).sort(), pairs(fields)]);
 }
 
 /** The offer's set of facts, where it names one. */
@@ -166,6 +161,6 @@ export async function prepareExtensionSource(source: Pick<ExtensionSource, 'id' 
     inPart.add(features).add(views);
   }
 
-  const facts = new Map(manifest.facts?.map(set => [set.protocol, factsKey(set)]));
+  const facts = new Map(manifest.facts?.map(set => [set.protocol, set]));
   return { points, edges, features, views, facts, newer: part };
 }

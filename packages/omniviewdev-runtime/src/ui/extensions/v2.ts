@@ -34,7 +34,7 @@ type Definition = OwnerDefinition | { readonly kind: 'item' | 'cell'; readonly f
 type FactsDefinition = { readonly kind: 'facts'; readonly types: Selectors; readonly fields: Fields };
 /**
  * A set of facts of types, made by `defineProtocol` and published by its plugin (`definePlugin({ facts })`). An offer at a point of the host that is at a resource names one (`facts: rowFacts`): it applies to the set's types of that
- * plugin, and may request and test the set's fields. The host reads them from what it holds of the object, so they are the same on a page and in a row. Within a major of its id no key changes.
+ * plugin, and may request and test the set's fields. The host reads them from what it holds of the object, so they are the same on a page and in a row. Within a major of its id a set may gain fields and types; none is removed and none changes its kind.
  */
 export type TypeFactsV1 = FactsDefinition & { readonly id: string; readonly published: false };
 

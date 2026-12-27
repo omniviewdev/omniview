@@ -323,15 +323,25 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
   const around = (content: ReactNode): ReactNode => contributing(authority, undefined, content);
   // The chosen tab is the offer's at that point, whichever build of its plugin serves it: an update, a restart or a reload keeps it chosen, and the new build is drawn by itself.
   const selected = choice && faces.find(face => face.scope === choice.scope && face.binding.point === choice.point && face.binding.offer === choice.offer);
-  const subscribeStanding = useCallback((notify: () => void) => authority?.subscribeCatalogue(notify) ?? (() => undefined), [authority]);
+  const subscribeStanding = useCallback((notify: () => void) => {
+    const stops = [authority?.subscribeCatalogue(notify), authority?.subscribeSlots(notify)];
+    return () => {
+      for (const stop of stops) {
+        stop?.();
+      }
+    };
+  }, [authority]);
   const standing = useSyncExternalStore(subscribeStanding, () => choice && authority?.standing(pluginOf(choice.offer)));
+  // A tab of a resource whose answer is not all there is not judged by what is missing of it: a plugin that is back after an update asks what nothing asked while it was away.
+  const awaiting = useSyncExternalStore(subscribeStanding, () => choice !== undefined && choice.scope === hosted?.scope && choice.scope.current() &&
+    authority?.awaits(choice.point, choice.offer, choice.scope, hosted.pending) === true);
   // The chosen tab as it stands in the strip, and where: what holds its place while its plugin is on its way.
   const [kept, keep] = useState<{ readonly tab: TabsItem; readonly at: number }>();
   if (selected && (kept?.tab.id !== selected.id || kept.at !== faces.indexOf(selected))) {
     keep({ tab: heldTab(selected), at: faces.indexOf(selected) });
   }
 
-  const coming = choice !== undefined && kept !== undefined && !selected && standing === 'starting' ? kept : undefined;
+  const coming = choice !== undefined && kept !== undefined && !selected && (standing === 'starting' || awaiting) ? kept : undefined;
   // A → B → A must not reselect an obsolete choice.
   if (choice && !selected && !coming) {
     choose(undefined);
@@ -394,7 +404,7 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
   }, [choice, strip.id, peerId, here]);
 
   const selectedId = selected?.id ?? (coming?.tab.id ?? strip.selected);
-  // While its plugin is on its way, the chosen tab keeps its place in the strip.
+  // While its plugin or the host's answer is on its way, the chosen tab keeps its place in the strip.
   const listed: readonly TabsItem[] = faces;
   const others = coming ? listed.toSpliced(coming.at, 0, coming.tab) : listed;
   const contributor = selected && pluginOf(selected.binding.offer);

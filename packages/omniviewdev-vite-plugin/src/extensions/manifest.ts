@@ -90,6 +90,29 @@ function factSet(value: Data): DataObject {
   return { protocol: set.id, types: Array.isArray(types) ? types : [types], fields: set.fields };
 }
 
+/** What an author is told of offers that request facts of a set: it builds, and behaves in a way that is easy to miss. */
+function factWarnings({ offers }: ReturnType<typeof decodeExtensionManifest>): string[] {
+  return offers.flatMap((offer) => {
+    const set = 'facts' in offer ? offer.facts : undefined;
+    if (!set) {
+      return [];
+    }
+
+    const asked = offer.requests.filter(name => Object.hasOwn(set.fields, name));
+    if (offer.kind === 'menu') {
+      return offer.action.kind === 'command' && asked.length > 0
+        ? [`offer "${offer.id}": a command that requests ${asked.join(', ')} of a set of facts is refused where a value changed after its menu was opened. Request facts that hold still.`]
+        : [];
+    }
+
+    // A number of a type's facts is most often a count that moves.
+    const numbers = asked.filter(name => set.fields[name] === 'number');
+    return numbers.length > 0
+      ? [`offer "${offer.id}": a change of ${numbers.join(', ')}, a number of a set of facts, draws a view again (what a person scrolled or typed is lost) and runs a card again. Request it only where the offer shows it.`]
+      : [];
+  });
+}
+
 /** Whether `requires` of `plugin.yaml` asks `get` for a type of another plugin: the one place that reads what `requires` says. */
 function lentTypes(requires: unknown, outlet: OutletTests): (plugin: string, type: string) => boolean {
   type Grant = { readonly operations?: unknown; readonly resource_types?: unknown };
@@ -139,7 +162,7 @@ function asked(manifest: ReturnType<typeof decodeExtensionManifest>, requires: u
 
 /** Lower only proven point references. The canonical decoder validates external point definitions too:
  * their placement and authority never come from a contributor's guess about a qualified ID. */
-export function compileManifest(installedId: string, descriptor: DataObject, graph: StaticGraph, outlet: OutletTests, requires?: unknown): { json: string; roles: Role[] } {
+export function compileManifest(installedId: string, descriptor: DataObject, graph: StaticGraph, outlet: OutletTests, requires?: unknown): { json: string; roles: Role[]; warnings: string[] } {
   closed(descriptor, 'plugin', ['id', 'points', 'offers', 'facts']);
   if (descriptor.id !== installedId) {
     fail('plugin.id must match plugin.yaml');
@@ -280,5 +303,5 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
     }
   }
 
-  return { json, roles: [features, views].filter(role => role.exports.length > 0) };
+  return { json, roles: [features, views].filter(role => role.exports.length > 0), warnings: factWarnings(manifest) };
 }
