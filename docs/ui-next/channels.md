@@ -12,7 +12,7 @@ How the `feature-ui-next` channel is built from `main`, how it is installed, how
 - **Two channels can run at once**: the single-instance id is `com.omniview.<channel>` [main.go:319–322]. **UNVERIFIED** natively: no channel app has been launched beside stable.
 - **Version.** `X.Y.Z-feature-<slug>.<N>.<M>` [internal/releasechannel/channel.go:34–39; US api/internal/channels.go:16–18]. The update client treats a higher semver as newer [internal/updater/provider.go:243].
 - **Feature builds** pass `development: 'true'` and inject the registry key [.github/workflows/feature-channel.yaml:46–47]. `development: true` makes `CompatibilityVersion()` the source baseline `0.37.0`, not the build's version [internal/version/version.go:10,31–40]; this matters for plugins (§4).
-- **Frontend.** Every channel builds the new UI (`OMNIVIEW_UI=next`, the default). A feature channel other than `feature-ui-next` with a pinned Base UI builds `current`, because only the old UI uses that library [.github/workflows/feature-channel.yaml; .github/workflows/desktop-build.yml].
+- **Frontend.** Every channel builds the UI in `ui-next/`. A feature build takes no Base UI override [.github/workflows/feature-channel.yaml; .github/workflows/desktop-build.yml].
 
 ## 2. From a branch to a channel build
 
@@ -70,7 +70,7 @@ For Kubernetes, check both [active streams](https://mkt.omniview.dev/v1/plugins/
 
 - **Switching from a running app:** the window has no control for it. Install the channel by one of the two ways above and start that app.
 - **A second copy beside stable.** Download the `.dmg` from `https://updates.omniview.dev/releases/<channel>/<version>/Omniview_<version>_darwin_universal.dmg`; `<version>` is `desktopVersion` in the index [build/updater/README.md; ran: the URL pattern returned 200 for the smoke channel]. Every channel's bundle is `Omniview.app` with the bundle id `dev.omniview.app` [build/darwin/Info.plist:26–29; .github/workflows/desktop-build.yml:191–213], so do not drag it over stable in `/Applications`: keep it in another folder and start it by its path. **UNVERIFIED**: two copies with one bundle id under LaunchServices (`open -n` or `…/Contents/MacOS/Omniview`).
-- **Developer loop, no channel needed:** `OMNIVIEW_UI=next task build:server` and `OMNIVIEW_CHANNEL=feature-ui-next` (commands in `AGENTS.md`) [ran].
+- **Developer loop, no channel needed:** `task build:server` and `OMNIVIEW_CHANNEL=feature-ui-next` (commands in `AGENTS.md`) [ran].
 - **Going back.** The `ui-next` build updates itself within its channel but has no control to change channel. Start the other install, or reinstall stable.
 - **Updates.** A host with the updater configured checks `/channels/<channel>.json` at start and every 6 hours, and offers a strictly newer version. It downloads when the person asks, or by itself in the Automatic mode, keeps the download in the state root, and applies it on restart [update_service.go; internal/updater/provider.go]. The new UI says so with a notice and a status bar item, and shows what is new, the restart and plugin updates in the Software update dialog. "Check for Updates…" in the app menu, "Check for updates" in the palette and Settings → General → Updates open it. An app that cannot replace itself still checks, and says how to update.
 

@@ -273,22 +273,19 @@ tools or claiming a successful launch. For example:
 
 ```sh
 "$DEV" workspace create feature --root "$COLLECTION" --repo plugin-sdk \
-  --mode native --ui next --watch=false --live-frontend=false
+  --mode native --watch=false --live-frontend=false
 "$DEV" workspace preflight feature --root "$COLLECTION" --json
 "$DEV" workspace up feature --root "$COLLECTION"
 ```
 
 The first `up` uses those preferences, including explicit false values. Later
-commands inherit saved launch settings unless overridden. For UI selection,
-`--ui current|next` wins over `OMNIVIEW_UI`, then the saved choice, then
-`next` (also for older settings with no choice). `launchSelection` in
-create, preflight and up JSON reports the UI source, mode, watch and live
-frontend choices. `--isolated-plugin-home` requests an isolated plugin home.
+commands inherit saved launch settings unless overridden. `launchSelection` in
+create, preflight and up JSON reports the mode, watch and live frontend
+choices. `--isolated-plugin-home` requests an isolated plugin home.
 Native MCP cannot obtain private confirmation. Use `--mode native --mcp=false`
 for actions requiring confirmation.
-Plain `recover` replays an interrupted operation's recorded choices, ignoring
-ambient `OMNIVIEW_UI`. Do not pass launch overrides unless they match the
-recorded operation.
+Plain `recover` replays an interrupted operation's recorded choices. Do not pass
+launch overrides unless they match the recorded operation.
 
 `--state-root` names an absolute canonical **leaf**, not its container. For
 example, `/private/tmp/example/profile/state` uses the absent or empty dedicated

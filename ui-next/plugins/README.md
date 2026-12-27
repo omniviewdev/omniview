@@ -46,7 +46,7 @@ Every bundle of the fixture is built by `omniviewBundleV1()` of `@omniviewdev/vi
 ## Run the check
 
 ```sh
-OMNIVIEW_UI=next task build:server           # bin/Omniview-server: the real host
+task build:server                            # bin/Omniview-server: the real host
 node ui-next/plugins/e2e/seam.check.mjs      # needs Playwright's browsers; exit 0 is a pass
 ```
 
