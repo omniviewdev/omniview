@@ -295,6 +295,8 @@ func pick(choices []hub.Choice, out *agentcontext.SignalFacts) picked {
 
 // batch is the signals that one source is asked for, and the place of each among the values.
 type batch struct {
+	// by parts the recipes of another plugin, so that a slow one costs the source own values nothing.
+	by       string
 	provider access.Key
 	ids      []string
 	places   []int
@@ -318,9 +320,9 @@ func (r *reading) values(ctx context.Context, reads *sync.WaitGroup, claims []si
 			held[i].NotRead = string(claim.Status)
 			continue
 		}
-		at := slices.IndexFunc(batches, func(b batch) bool { return b.provider == claim.Provider })
+		at := slices.IndexFunc(batches, func(b batch) bool { return b.provider == claim.Provider && b.by == claim.By })
 		if at < 0 {
-			at, batches = len(batches), append(batches, batch{provider: claim.Provider, ids: nil, places: nil})
+			at, batches = len(batches), append(batches, batch{provider: claim.Provider, by: claim.By, ids: nil, places: nil})
 		}
 		batches[at].ids, batches[at].places = append(batches[at].ids, claim.Descriptor.ID), append(batches[at].places, i)
 	}

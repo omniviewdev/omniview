@@ -84,6 +84,10 @@ func (h *Hub) fullLocked(p *demand) bool {
 	for j := range h.jobs {
 		if j.catalog == nil && j.pairs[0].metric() && j.pairs[0].sourceKey() == p.sourceKey() {
 			held++
+			// What other plugins define holds at most one place of a source.
+			if p.key.by != "" && j.pairs[0].key.by != "" {
+				return true
+			}
 		}
 	}
 	return held >= MaxSourceJobs
@@ -229,6 +233,10 @@ func (h *Hub) timeoutLocked(j *job) {
 // connection that it is read for.
 func (h *Hub) recordSamplesLocked(j *job, heard verdict) {
 	read := &j.pairs[0].key
+	// An expression of another plugin that fails says nothing of the source's health.
+	if read.by != "" && !heard.good {
+		return
+	}
 	id := SourceID{Provider: j.key, ProviderID: "", Datasource: read.source.DatasourceUID}
 	// A datasource is one source whoever reads it; the sources of a connection with none are told apart by their provider.
 	if id.Datasource == "" {

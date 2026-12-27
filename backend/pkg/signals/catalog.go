@@ -90,6 +90,7 @@ func (h *Hub) Catalog(ctx context.Context, caller invocation.Principal, request 
 		return Catalog{}, err
 	}
 	defer h.release(r)
+	r.whole = true
 	if err = h.discover(r); err != nil {
 		return Catalog{}, err
 	}
@@ -419,6 +420,9 @@ type reader struct {
 	lending Lending
 	// lent are the keys of the catalogs of the plugins that lend definitions, which no source is asked through.
 	lent map[access.Key]bool
+	// whole says that the read lists the signals of its subjects, and ids are those that a read of signals asks for.
+	whole bool
+	ids   []string
 	// every says that the read is of a whole connection, and so of every type of it.
 	every bool
 	// preferences are those of this read, taken once.
@@ -597,6 +601,11 @@ func (h *Hub) admitShareLocked(r *reader) bool {
 func (h *Hub) discover(r *reader) error {
 	if err := h.startDiscovery(r); err != nil {
 		return err
+	}
+	if r.whole || r.every {
+		if err := h.boundLenders(r); err != nil {
+			return err
+		}
 	}
 	return r.waitCatalogs()
 }
@@ -854,6 +863,10 @@ func (h *Hub) describedLocked(d *description, catalog signals.Catalog, failure C
 		}
 		d.failure = failure
 		d.expires = time.Now()
+		// A lender that failed is not asked again before its description would have been.
+		if d.key.Connection == LentConnection {
+			d.expires = d.expires.Add(CatalogTTL)
+		}
 	}
 	d.index()
 	d.job, d.provider = nil, nil
@@ -929,6 +942,10 @@ func (h *Hub) leaveCatalogsLocked(r *reader) {
 		}
 		d.refs--
 		if d.refs != 0 || h.catalogs[key] != d || !d.expires.IsZero() {
+			continue
+		}
+		// What a lender has not said yet is heard out, though nobody waits, so that the next read has it.
+		if d.key.Connection == LentConnection {
 			continue
 		}
 		if d.job != nil {

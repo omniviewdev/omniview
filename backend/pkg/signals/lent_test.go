@@ -359,3 +359,81 @@ func TestTheOneRuleOfWhatIsLentDecidesWhatIsDescribed(t *testing.T) {
 		})
 	}
 }
+
+// hanging is a lender that answers nothing until the caller gives up.
+func hangingLender() *hubtest.Fake {
+	fake := hubtest.NewFake()
+	fake.OnDescribe(func(ctx context.Context, _ signals.DescribeRequest) (signals.Catalog, error) {
+		<-ctx.Done()
+		return signals.Catalog{}, ctx.Err()
+	})
+	return fake
+}
+
+func ownCPU() signals.Catalog {
+	own := owned(recipeDescriptor("cpu", "of-alpha"))
+	own.Descriptors[0].Recipe.Params = own.Descriptors[0].Recipe.Params[:1]
+	return own
+}
+
+func TestALenderThatHangsCostsTheSubjectsSignalsNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		from := hangingLender()
+		h, _ := contributed(t, ownCPU(), granted(lender), map[string]*hubtest.Fake{lender: from})
+
+		start := time.Now()
+		require.Equal(t, signals.StatusOK, mustQuery(t, h, current("a", "cpu")).Frames[0].Meta.Status)
+		require.Less(t, time.Since(start), time.Second)
+		require.Empty(t, from.Describes(), "a lender is asked only for a read of its own signals, or a list")
+
+		start = time.Now()
+		require.Equal(t, []string{"cpu "}, listed(warm(t, h)))
+		require.Less(t, time.Since(start), time.Second)
+
+		// Its failure is kept as long as an answer of it would be.
+		advance(hub.DescribeDeadline + time.Second)
+		warm(t, h)
+		require.Len(t, from.Describes(), 1)
+	})
+}
+
+func TestAWatchOfTheSubjectsSignalOutlivesALendersStop(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, _ := contributed(t, ownCPU(), granted(lender), map[string]*hubtest.Fake{lender: lends(lentDescriptor(lender, "gamma.cpu"))})
+		answers := make(chan hub.Answer, 16)
+		interest, err := h.Observe(host(), hub.ObserveRequest{QueryRequest: current("a", "cpu"), Interval: time.Minute},
+			func(_ context.Context, answer hub.Answer) { answers <- answer })
+		require.NoError(t, err)
+		defer interest.Close()
+		advance(time.Second)
+		<-answers
+
+		h.Retire(lender, "")
+		advance(time.Minute)
+
+		require.NoError(t, interest.Err())
+		require.Equal(t, signals.StatusOK, (<-answers).Frames[0].Meta.Status)
+	})
+}
+
+func TestALentRecipeIsReadApartFromTheSubjectsOwn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, other := contributed(t, ownCPU(), granted(lender), map[string]*hubtest.Fake{lender: lends(lentDescriptor(lender, "gamma.cpu"))})
+		warm(t, h)
+
+		mustQuery(t, h, current("a", "cpu", "gamma.cpu"))
+
+		require.Len(t, other.Queries(), 2)
+		for _, q := range other.Queries() {
+			require.Len(t, q.Signals, 1)
+		}
+	})
+}
+
+// "gamma" and "gamma.a" are both ids of plugins: the last dot of a signal's id says whose it is.
+func TestALentSignalIsOneWordAfterItsPluginsID(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, _ := contributed(t, owned(), granted(lender), map[string]*hubtest.Fake{lender: lends(lentDescriptor(lender, "gamma.a.cpu"))})
+		require.Empty(t, warm(t, h).Descriptors)
+	})
+}

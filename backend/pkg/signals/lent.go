@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -21,6 +22,9 @@ const (
 	LentConnection = "*"
 	// maxLenders is the most plugins whose recipes one read joins.
 	maxLenders = 8
+	// lenderWait is how long a catalog that a person or an agent asks for waits for the plugins that lend definitions,
+	// once the connection's own sources have answered: well under what an agent's whole read has.
+	lenderWait = 500 * time.Millisecond
 	// lentOperation is what a recipe reads of a lent type: one object.
 	lentOperation = "get"
 )
@@ -48,7 +52,10 @@ func lentPrefix(plugin string) string { return strings.ReplaceAll(plugin, "-", "
 // lendable says whether a recipe of plugin may be read for the subjects of another's connection: it is named as the
 // plugin's, names no connection and no datasource, and takes no value that a person supplies.
 func lendable(plugin string, desc *signals.Descriptor) bool {
-	if desc.RecipeDropped || !desc.RecipeUsable() || !strings.HasPrefix(desc.ID, lentPrefix(plugin)) ||
+	// One word after the plugin's: the last dot of an id always parts the plugin from its signal, so that "acme" defines
+	// none of "acme.widgets".
+	name, named := strings.CutPrefix(desc.ID, lentPrefix(plugin))
+	if desc.RecipeDropped || !desc.RecipeUsable() || !named || strings.Contains(name, ".") ||
 		desc.Source.DatasourceUID != "" || desc.Source.ConnectionID != "" && desc.Source.ConnectionID != LentConnection {
 		return false
 	}
@@ -67,6 +74,10 @@ func (h *Hub) joinLenders(r *reader, owner access.Key, route routes) error {
 	for _, plugin := range h.lending.Borrowers(owner.Plugin) {
 		if len(route.lenders) == maxLenders {
 			break
+		}
+		// A read of signals waits for a lender only where it asks for one of the lender's.
+		if !r.whole && !r.every && !slices.ContainsFunc(r.ids, func(id string) bool { return strings.HasPrefix(id, lentPrefix(plugin)) }) {
+			continue
 		}
 		if plugin == owner.Plugin || !r.every && !slices.ContainsFunc(route.types, func(typ string) bool { return r.mayRead(&route, plugin, owner, typ) }) {
 			continue
@@ -239,4 +250,47 @@ func (r *reader) dropLent() bool {
 		r.routes[owner] = route
 	}
 	return true
+}
+
+// boundLenders takes out of a catalog read the lenders that have not answered soon after the connection's own sources
+// did. Their description goes on, and is held for the next read.
+func (h *Hub) boundLenders(r *reader) error {
+	if len(r.lent) == 0 {
+		return nil
+	}
+	for key, d := range r.catalogs {
+		if r.lent[key] {
+			continue
+		}
+		select {
+		case <-r.ctx.Done():
+			return r.ctx.Err()
+		case <-r.aborted:
+			return r.err
+		case <-d.done:
+		}
+	}
+	wait, cancel := context.WithTimeout(r.ctx, lenderWait)
+	defer cancel()
+	for key := range r.lent {
+		d := r.catalogs[key]
+		select {
+		case <-d.done:
+			continue
+		case <-r.aborted:
+			return r.err
+		case <-wait.Done():
+		}
+		select {
+		case <-d.done:
+			continue
+		default:
+		}
+		h.mu.Lock()
+		d.refs--
+		delete(r.catalogs, key)
+		delete(r.lent, key)
+		h.mu.Unlock()
+	}
+	return r.ctx.Err()
 }

@@ -331,22 +331,28 @@ func LendingOf(manager Manager, consumer, owner string) resource.PluginLending {
 	return lending
 }
 
-// BorrowersOf are the running plugins whose manifests ask for something of owner's connections, in the order of their ids.
+// BorrowersOf are the running plugins that are granted an operation on a type of owner's connections that their manifests
+// ask for, in the order of their ids.
 func BorrowersOf(manager Manager, owner string) []string {
 	pm, ok := manager.(*pluginManager)
 	if !ok {
 		return nil
 	}
 	pm.recordsMu.RLock()
-	defer pm.recordsMu.RUnlock()
-	var out []string
+	var asking []string
 	for id, record := range pm.records {
 		if _, asks := requirementOf(record.Metadata, owner); asks && record.Phase == lifecycle.PhaseRunning {
-			out = append(out, id)
+			asking = append(asking, id)
 		}
 	}
-	slices.Sort(out)
-	return out
+	pm.recordsMu.RUnlock()
+	slices.Sort(asking)
+	return slices.DeleteFunc(asking, func(id string) bool {
+		lending := LendingOf(manager, id, owner)
+		return !slices.ContainsFunc(lending.Requirement.ResourceTypes, func(typ string) bool {
+			return slices.ContainsFunc(lending.Requirement.Operations, func(operation string) bool { return lending.Grant.Allows(operation, typ) })
+		})
+	})
 }
 
 // validateDependencies detects cycles before starting any owner. It never starts a connection. An optional requirement

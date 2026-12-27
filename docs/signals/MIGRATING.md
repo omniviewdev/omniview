@@ -19,6 +19,6 @@ The Grafana builtin now serves signals only. It no longer answers the finite met
 
 A plugin that is lent a type of another plugin's connection can define signals for it: recipes in its own signals catalog. The host evaluates them by what evaluates the owner's recipes. The plugin is asked for the catalog with the connection `*` and gets no data.
 
-- The id of each signal begins with the plugin's id and a dot, with `-` written `_` (`acme_widgets.load`).
+- The id of each signal is the plugin's id with `-` written `_`, a dot, and **one word without a dot** (`acme_widgets.cpu_usage`). A plugin whose id has a part that begins with a digit cannot lend: no signal id can begin so.
 - Every param of the recipe has a value. A recipe with an input, a datasource, a connection or an address is not read.
 - Only recipes are read, not native descriptors, evaluators, logs or events.

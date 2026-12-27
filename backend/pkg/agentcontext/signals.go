@@ -133,10 +133,12 @@ type answerSignals struct {
 type answerValue struct {
 	Signal string `json:"signal"`
 	// Source is the name of the connection that serves the signal, and empty for one that may not be shown.
-	Source string   `json:"source,omitempty"`
-	Name   string   `json:"name,omitempty"`
-	Unit   string   `json:"unit,omitempty"`
-	Value  *float64 `json:"value,omitempty"`
+	Source string `json:"source,omitempty"`
+	Name   string `json:"name,omitempty"`
+	// By is the plugin whose definition the signal is, where it is not the plugin of the object.
+	By    string   `json:"by,omitempty"`
+	Unit  string   `json:"unit,omitempty"`
+	Value *float64 `json:"value,omitempty"`
 	// State is said where there is no value, and Why with a signal that was not read.
 	State string `json:"state,omitempty"`
 	Why   string `json:"why,omitempty"`
@@ -240,6 +242,10 @@ func (v *View) saidOf(gate Gate, plugin string, facts *SignalFacts) *answerSigna
 	out := new(answerSignals)
 	out.NotRead, out.MoreSignals, out.SourcesNotRead = facts.NotRead, facts.More, facts.SourcesNotRead
 	for _, held := range facts.Values {
+		// A plugin that is off for agents says nothing to them, through another's source either.
+		if held.By != "" && !gate.PluginOn(held.By) {
+			continue
+		}
 		// A signal whose id cannot be shown as it is is only counted.
 		if !asIs(held.ID) {
 			out.MoreSignals++
@@ -247,6 +253,7 @@ func (v *View) saidOf(gate Gate, plugin string, facts *SignalFacts) *answerSigna
 		}
 		var value answerValue
 		value.Signal, value.Unit, value.Value = held.ID, shownID(held.Unit), held.Value
+		value.By = shownID(held.By)
 		if content(held.Plugin) && (held.By == "" || gate.PluginContent(held.By)) {
 			value.Name = shownText(held.Name)
 		}
