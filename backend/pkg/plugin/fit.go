@@ -80,37 +80,52 @@ func (pm *pluginManager) fitRefusal(metadata *config.PluginMeta, unfit plugintyp
 		kept = "The installed version was kept."
 	}
 	title := shownName(metadata.Name, metadata.ID) + " " + shownVersion(metadata.Version) + " " + words
-	refused := &plugintypes.IncompatibleError{Incompatibility: plugintypes.Incompatibility{
-		PluginProtocol: plugintypes.CurrentProtocolVersion, Accepted: plugintypes.AcceptedProtocols(),
-		Wire: false, WaitsFor: "", MinOmniview: nil,
-	}, Unfit: &unfit}
+	refused := unfitRefusal(&unfit, "")
 	return apperror.WrapWithDetail(refused, kind,
 		http.StatusUnprocessableEntity, title, kept)
 }
 
 // admitFit refuses the package unpacked in folder, relative to the plugins' root, if it does not fit this build.
 func (pm *pluginManager) admitFit(ctx context.Context, folder string, metadata *config.PluginMeta) error {
+	if unfit := pm.judgeFolder(ctx, folder, metadata); unfit != nil {
+		return pm.fitRefusal(metadata, *unfit)
+	}
+	return nil
+}
+
+// judgeFolder is why the package in folder does not fit this build, or nil: it fits, or it was not judged. A file of it
+// that cannot be read is not judged.
+func (pm *pluginManager) judgeFolder(ctx context.Context, folder string, metadata *config.PluginMeta) *plugintypes.Unfit {
 	facts, err := pm.readPackaged(folder, archiveFactsFile, contract.MaxIndexBytes)
-	if err != nil {
+	var manifest []byte
+	if err == nil && facts != nil {
+		manifest, err = pm.readPackaged(folder, pluginMetaFile, maxPluginMetadataSize)
+	}
+	switch {
+	case err != nil:
 		pm.installLogger().Warnw(ctx, "plugin contract.json cannot be opened, so the plugin was not checked",
 			"pluginID", metadata.ID, "errorClass", telemetryutil.ErrorClass(err))
 		return nil
-	}
-	if facts == nil {
+	case facts == nil:
 		return nil
 	}
-	manifest, err := pm.readPackaged(folder, pluginMetaFile, maxPluginMetadataSize)
-	if err != nil {
-		return err
+	unfit := unfitPackage(metadata, facts, manifest)
+	if unfit == nil {
+		if _, unread := contract.ParseFacts(facts); unread != nil {
+			pm.installLogger().Warnw(ctx, "plugin contract.json cannot be used, so the plugin was not checked",
+				"pluginID", metadata.ID)
+		}
 	}
-	if unfit := unfitPackage(metadata, facts, manifest); unfit != nil {
-		return pm.fitRefusal(metadata, *unfit)
-	}
-	if _, unread := contract.ParseFacts(facts); unread != nil {
-		pm.installLogger().Warnw(ctx, "plugin contract.json cannot be used, so the plugin was not checked",
-			"pluginID", metadata.ID)
-	}
-	return nil
+	return unfit
+}
+
+// unfitRefusal is the refusal of a start of a plugin that does not fit, or of one that waits for such a plugin.
+func unfitRefusal(unfit *plugintypes.Unfit, waitsFor string) *plugintypes.IncompatibleError {
+	// Wire: a window that does not know the mark says the plain sentence, and no protocol numbers.
+	return &plugintypes.IncompatibleError{Incompatibility: plugintypes.Incompatibility{
+		PluginProtocol: plugintypes.CurrentProtocolVersion, Accepted: plugintypes.AcceptedProtocols(),
+		Wire: true, WaitsFor: waitsFor, MinOmniview: nil, Contract: true,
+	}, Unfit: unfit}
 }
 
 // readPackaged reads a file of an unpacked package, and one byte more than limit at most. A file that is not there, or

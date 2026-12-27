@@ -50,6 +50,8 @@ type PluginInfo struct {
 	Extension *ExtensionSource `json:"extension,omitempty"`
 	// Incompatible is set on a plugin the host refused because its process speaks a plugin protocol the host does not run: the two numbers the window words itself, and no text.
 	Incompatible *Incompatibility `json:"incompatible,omitempty"`
+	// Unfit says how the plugin, or the one it waits for, does not fit this build, where its contract.json is why.
+	Unfit *Unfit `json:"unfit,omitempty"`
 	// UndeclaredCapabilities lists the capabilities the running process reports and its manifest does not declare. The host does not activate them. The names come from the host's own capability list, never from plugin text, and the window words the notice itself.
 	UndeclaredCapabilities []capability.Capability `json:"undeclaredCapabilities,omitempty"`
 	// RefusedRequirements are the connection requirements that give less than they ask now: an optional one that gives
@@ -165,6 +167,8 @@ type PluginRecord struct {
 	ProtocolVersion        int                     `json:"-"`
 	// Incompatible is why the host refused the plugin's protocol, when it did: set when the failed record is stored, never persisted (the next load decides again).
 	Incompatible *Incompatibility `json:"-"`
+	// Unfit goes with Incompatible where the refusal is by a contract.json. It is not changed after it is set.
+	Unfit *Unfit `json:"-"`
 	// IDRefused is why the host refused the plugin's ID, when it did: set when the failed record is stored, never persisted (the next load decides again).
 	IDRefused *IDRefusal `json:"-"`
 	// Interrupted is what a person can do about an installation of this plugin that was cut off. Never persisted: the recovery marker decides it again at the next start.
@@ -188,7 +192,11 @@ func (r *PluginRecord) ToInfo() PluginInfo {
 	info := PluginInfo{
 		Origin: origin, FrontendModule: r.FrontendModule, ReleaseChannel: r.ReleaseChannel,
 		Revision: r.Revision, InstalledAt: r.InstalledAt, ArchiveProvenance: r.ArchiveProvenance, DeclarationsKnown: r.Metadata.Capabilities != nil,
+<<<<<<< HEAD
 		HasPage: nil, Extension: nil, ExtensionsOff: false, Incompatible: nil, IDRefused: nil, Interrupted: r.Interrupted, InterruptedProcess: r.InterruptedProcess, UndeclaredCapabilities: slices.Clone(r.UndeclaredCapabilities), RefusedRequirements: nil, ConnectionAccess: nil, PluginInfo: sdktypes.PluginInfo{
+=======
+		HasPage: nil, Extension: nil, ExtensionsOff: false, Incompatible: nil, Unfit: r.Unfit, IDRefused: nil, Interrupted: r.Interrupted, InterruptedProcess: r.InterruptedProcess, UndeclaredCapabilities: slices.Clone(r.UndeclaredCapabilities), RefusedRequirements: nil, PluginInfo: sdktypes.PluginInfo{
+>>>>>>> origin/main
 			ID:           r.ID,
 			Metadata:     r.Metadata,
 			Phase:        phase,
@@ -242,6 +250,7 @@ func NewPluginRecord(id string, meta config.PluginMeta, initialPhase lifecycle.P
 		Capabilities:    nil,
 		ProtocolVersion: 0,
 		Incompatible:    nil,
+		Unfit:           nil,
 		IDRefused:       nil,
 		Durable:         nil,
 	}

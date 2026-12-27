@@ -9,8 +9,13 @@ export {
     Incompatibility,
     InterruptedProcess,
     KeptPluginFiles,
+<<<<<<< HEAD
     MissingPair,
+=======
+    Lack,
+>>>>>>> origin/main
     PluginInfo,
     ProtocolRange,
-    RefusedRequirement
+    RefusedRequirement,
+    Unfit
 } from "./models.js";

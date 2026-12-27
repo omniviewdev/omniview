@@ -490,10 +490,16 @@ func (pm *pluginManager) startRequiredOwners(meta config.PluginMeta) error {
 func (pm *pluginManager) startRequiredOwner(meta config.PluginMeta, id string, opts *LoadPluginOptions) error {
 	// An owner that runs a committed installation is not loaded again: an update of it whose cleanup is still pending refuses a load.
 	if err := pm.ensureOwnerRuns(id, opts); err != nil {
-		if facts, refused := plugintypes.IncompatibilityOf(err); refused {
+		var refused *plugintypes.IncompatibleError
+		if errors.As(err, &refused) {
 			// An owner that waits itself passes on what it waits for: that update is the one that starts them all.
+			waitsFor := cmp.Or(refused.WaitsFor, id)
+			if refused.Unfit != nil {
+				// What the owner lacks is the owner's to list.
+				return unfitRefusal(&plugintypes.Unfit{Fit: refused.Unfit.Fit, Lacks: nil, More: 0}, waitsFor)
+			}
 			return &plugintypes.IncompatibleError{Incompatibility: plugintypes.Incompatibility{
-				PluginProtocol: plugintypes.CurrentProtocolVersion, Accepted: plugintypes.AcceptedProtocols(), Wire: false, WaitsFor: cmp.Or(facts.WaitsFor, id), MinOmniview: facts.MinOmniview,
+				PluginProtocol: plugintypes.CurrentProtocolVersion, Accepted: plugintypes.AcceptedProtocols(), Wire: false, WaitsFor: waitsFor, MinOmniview: refused.MinOmniview,
 			}}
 		}
 		return ownerUnavailable()
