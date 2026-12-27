@@ -20,6 +20,8 @@ type leftOpenRig struct {
 	session *sourceSession
 	record  resourcev2.Record
 	store   *leftopen.Store
+	// setBack is how far the clock of the store was set back.
+	setBack time.Duration
 }
 
 // newLeftOpenRig is a store over a real session: what it is told is what the session commits.
@@ -32,7 +34,9 @@ func newLeftOpenRig(t *testing.T) *leftOpenRig {
 	connections, watch, err := LeftOpen(ctrl)
 	require.NoError(t, err)
 	value := sdkaction.Scalar{Kind: "bool", Bool: true}
+	rig := &leftOpenRig{t: t, ctrl: ctrl, session: session, record: record}
 	store := leftopen.Open(leftopen.Config{
+		Now:         func() time.Time { return time.Now().Add(-rig.setBack) },
 		Connections: connections,
 		Descriptors: func(_ string, _ resourcev2.AccessRoute, _, id string) (sdkaction.Descriptor, bool) {
 			if id == "suspend" {
@@ -50,7 +54,8 @@ func newLeftOpenRig(t *testing.T) *leftOpenRig {
 	})
 	t.Cleanup(store.Close)
 	watch(store)
-	return &leftOpenRig{t: t, ctrl: ctrl, session: session, record: record, store: store}
+	rig.store = store
+	return rig
 }
 
 func (r *leftOpenRig) suspend() {
@@ -217,6 +222,22 @@ func TestAFollowerThatCannotVouchForItsRowsClosesNothing(t *testing.T) {
 			rig.session.confirmed.Store(rig.session.opened.UnixNano())
 			silence(rig.session, rig.session.opened)
 			rig.ctrl.sources.now = func() time.Time { return time.Now().Add(8 * time.Hour) }
+			require.Equal(t, []string{"not_read"}, rig.states())
+		})
+	}
+}
+
+// The sessions tell what is newer than a run by when it ended: a clock set back must not make a list of before it newer.
+func TestAClockSetBackMakesNoOldListNewer(t *testing.T) {
+	for _, continuity := range []string{resourcev2.ContinuityBestEffort, resourcev2.ContinuityGapFree} {
+		t.Run(continuity, func(t *testing.T) {
+			rig := newLeftOpenRig(t)
+			rig.upsert(false, "uid-pod")
+			rig.session.status.Continuity = continuity
+			rig.session.confirmed.Store(rig.session.opened.UnixNano())
+			rig.suspend()
+			rig.setBack = 3 * time.Hour
+			require.Equal(t, []string{"not_read"}, rig.states())
 			require.Equal(t, []string{"not_read"}, rig.states())
 		})
 	}

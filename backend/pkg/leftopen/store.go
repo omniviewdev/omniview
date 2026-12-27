@@ -777,13 +777,12 @@ func (s *Store) heldLocked(e *entry) (map[string]*entry, string, bool) {
 func (s *Store) judgeLocked(e *entry, seen *Sighting, now time.Time, open map[string]resourcev2.ResourceReference) (bool, bool) {
 	// A record held before the run says nothing of what the run did.
 	old := seen.Revision != "" && slices.Contains(e.Before, seen.Revision)
-	// A clock that was set back leaves times to come: they count as now. A machine that slept counts its sleep as time that
-	// passed, so a cache that slept with it is trusted earlier.
-	wall, setBack := now.Round(0), false
-	for _, at := range []*time.Time{&e.Since, &e.Shown} {
-		if at.After(wall) {
-			*at, setBack = wall, true
-		}
+	// A clock that was set back leaves a time to come in Shown: it counts as now. Since stays, as the sessions tell by it
+	// what is newer than the run, so that the row can stay as long as the clock is behind. A machine that slept counts its
+	// sleep as time that passed, so a cache that slept with it is trusted earlier.
+	setBack := e.Shown.After(now.Round(0))
+	if setBack {
+		e.Shown = now.Round(0)
 	}
 	shown, closed := judge(e, seen)
 	if shown {

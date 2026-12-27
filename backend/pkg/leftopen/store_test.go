@@ -772,16 +772,19 @@ func TestAnOldListJudgedAgainKeepsNoRowThatAFreshReadProvesOver(t *testing.T) {
 	}
 }
 
-func TestAClockSetBackHoldsNoRowForLong(t *testing.T) {
+// Since, by which the sessions tell what is newer than the run, is not moved: the row stays until the clock is past the run
+// and the doubt, or the host starts again.
+func TestAfterAClockSetBackTheRowStaysUntilTheClockIsPastTheRun(t *testing.T) {
 	h := newHost(t)
 	h.run("suspend", "nightly", sdkaction.OutcomeSucceeded)
-	h.time = h.time.Add(-3 * time.Hour)
+	ran := h.time
 	read := h.flagged(off(), true, "new", "")
-	read.AsOf = h.time
-	h.sightings = []leftopen.Sighting{read}
-	require.Len(t, h.states(), 1)
-	h.time = h.time.Add(11 * time.Minute)
-	read.AsOf = h.time
+	for _, at := range []time.Time{ran.Add(-3 * time.Hour), ran.Add(-3*time.Hour + 11*time.Minute), ran.Add(9 * time.Minute)} {
+		h.time, read.AsOf = at, at
+		h.sightings = []leftopen.Sighting{read}
+		assert.Len(t, h.states(), 1, at)
+	}
+	h.time, read.AsOf = ran.Add(11*time.Minute), ran.Add(11*time.Minute)
 	h.sightings = []leftopen.Sighting{read}
 	h.states()
 	assert.Empty(t, h.states())
