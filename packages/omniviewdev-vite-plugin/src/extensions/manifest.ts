@@ -1,4 +1,4 @@
-import { lowerLinked, lowerValue, lowerWhen } from './lower';
+import { lowerLinked, lowerValue, lowerWhen, writtenAs } from './lower';
 import { decodeExtensionManifest, extensionOfferRole, offerExports, publishedProtocol, type OutletTests, type Placement } from '@omniviewdev/runtime/internal/extensions-v2';
 import { hostPoints } from '@omniviewdev/runtime/ui/extensions/v2';
 import { closed, equal, fail, list, object, sdkData, text, type Data, type DataObject, type Role } from './data';
@@ -119,17 +119,17 @@ function asked(manifest: ReturnType<typeof decodeExtensionManifest>, requires: u
   for (const offer of manifest.offers) {
     if (offer.kind === 'cell') {
       if (offer.value.linked) {
-        hold(offer.value.linked.of, [offer.value.linked.kind], `value.linked of offer "${offer.id}"`);
+        hold(offer.value.linked.of, [offer.value.linked.kind], `offer "${offer.id}": value.linked`);
       }
     } else if ((offer.kind === 'view' || offer.kind === 'section') && offer.linked) {
-      hold(offer.linked.of, offer.linked.kinds, `linked of offer "${offer.id}"`);
+      hold(offer.linked.of, offer.linked.kinds, `offer "${offer.id}": linked`);
     }
   }
 
   for (const binding of manifest.bindings) {
-    for (const [i, test] of (binding.when ?? []).entries()) {
+    for (const test of binding.when ?? []) {
       if (test.linked !== undefined) {
-        hold(test.of, [test.linked], `condition ${String(i + 1)} of offer "${binding.offer}"`);
+        hold(test.of, [test.linked], `offer "${binding.offer}": when.linked`);
       }
     }
   }
@@ -207,16 +207,17 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
     }
 
     let action = ownAction;
+    const requests = offer.requests === undefined ? [] : list(offer.requests, `requests of offer "${id}"`);
     // A menu item, and an item of a bar, that opens a view says only which: the point is the one the view's own offer is bound to.
     if (options.opens !== undefined && (shape.kind === 'menu' || shape.kind === 'item')) {
-      const opened = text(options.opens, `opens of offer "${id}"`);
+      const opened = text(options.opens, `offer "${id}": opens`);
       const destination = Object.hasOwn(declared, opened) ? object(declared[opened], 'offer') : undefined;
       if (action !== undefined) {
-        fail(`offer "${id}": it opens a view or has an action, not both`);
+        fail(`offer "${id}": opens: it opens a view or has an action, not both`);
       }
 
-      if (destination === undefined) {
-        fail(`opens of offer "${id}": "${opened}" is no view offer of this plugin`);
+      if (destination === undefined || object(destination.protocol, `offer "${opened}": protocol`).kind !== 'view') {
+        fail(`offer "${id}": opens: "${opened}" is no view offer of this plugin`);
       }
 
       const [point] = list(destination.targets, 'targets');
@@ -226,7 +227,7 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
 
     closed(offer, 'offer', ['protocol', 'targets', 'label', 'requests', 'when', 'linked', 'action', 'value', 'width', 'align', 'order', 'size', 'opens']);
     // The members of an offer stand in one order, whatever order its author or a builder wrote them in: two descriptors that say the same pack to the same bytes.
-    const members: DataObject = { ...options, ...(links === undefined ? {} : { linked: lowerLinked(links) }), ...(source === undefined ? {} : { value: lowerValue(source) }) };
+    const members: DataObject = { ...options, ...(links === undefined ? {} : { linked: lowerLinked(id, links) }), ...(source === undefined ? {} : { value: lowerValue(id, source) }) };
     const wire: DataObject = { id, ...Object.fromEntries(MEMBERS.filter(member => Object.hasOwn(members, member)).map(member => [member, members[member]])), ...shape };
     if (action !== undefined) {
       const a = object(action, 'offer.action');
@@ -243,18 +244,25 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
     }
 
     // What the author wrote, as the manifest says it: `when` as a list of tests of the one binding.
-    const when = applies === undefined ? undefined : lowerWhen(object(applies, `when of offer "${id}"`)).map(written);
+    const when = applies === undefined ? undefined : lowerWhen(id, applies, requests).map(written);
+    // A column of what another plugin lends stands on that plugin's lists: said of the two keys the author wrote, before the decoder says it of the manifest's.
+    const lender = ((members.value as DataObject | undefined)?.linked as DataObject | undefined)?.of;
+    const listed = when?.find(test => (test as DataObject).type !== undefined) as DataObject | undefined;
+    if (shape.kind === 'cell' && typeof lender === 'string' && listed && (listed.type as DataObject[]).some(one => one.provider !== lender)) {
+      fail(`offer "${id}": value.linked: its owner is "${lender}", so every type of when.type is one of ${lender}: a column of what a plugin lends is on that plugin's lists`);
+    }
+
     for (const item of list(targets, 'targets')) {
       const p = reference(object(item, 'target'));
       if (!equal(comparable(p.shape), comparable(shape))) {
-        fail('target.protocol must match the complete offer protocol');
+        fail(`offer "${id}": target.protocol must match the complete offer protocol`);
       }
 
-      for (const [i, test] of (when ?? []).entries()) {
+      for (const test of when ?? []) {
         // Only here is the placement of a point of another plugin known.
         const without = typeof test === 'object' && !Array.isArray(test) ? outlet.untestable(test, p.ref, p.placement) : undefined;
         if (without !== undefined) {
-          fail(`condition ${String(i + 1)} of offer "${id}": expected ${without}`);
+          fail(`offer "${id}": ${writtenAs(test as DataObject)}: expected ${without}`);
         }
       }
 
@@ -272,7 +280,7 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
     // A heading opens a view that needs no resource, one at a sidebar; one on the page of a resource may also open the tab the plugin adds to that page.
     const tab = typeof offer.opens === 'string' && placed.get(text(offer.id, 'offer.id'))?.has('resource-panel') === true && placed.get(offer.opens)?.has('resource-tab') === true;
     if (typeof offer.opens === 'string' && !tab && !placed.get(offer.opens)?.has('sidebar')) {
-      fail(`opens of offer "${text(offer.id, 'offer.id')}": expected a view offer of this plugin at a sidebar, or its tab of a resource for a panel of one`);
+      fail(`offer "${text(offer.id, 'offer.id')}": opens: expected a view offer of this plugin at a sidebar, or its tab of a resource for a panel of one`);
     }
   }
 

@@ -211,11 +211,25 @@ type NeedsWhen<P extends Protocol> = P extends ProtocolOf<'cell'> ? { readonly w
 type Does<P extends Protocol, A> = P['kind'] extends 'menu'
   ? A extends { readonly action: unknown } ? { readonly opens?: never } : { readonly opens: string }
   : P['kind'] extends 'item' ? A extends { readonly action: unknown } ? { readonly opens?: never } : unknown : unknown;
+// Every object an author writes inside an offer is closed, as the offer is: a member that the manifest has no place for would be left out, and the offer would apply more widely than it was written.
+type CheckType<T> = T extends readonly unknown[] ? { readonly [I in keyof T]: CheckType<T[I]> } : T extends object ? Declaration<T, 'owner' | 'provider' | 'type'> : unknown;
+type CheckEach<M, K extends string> = { readonly [N in keyof M]: M[N] extends object ? Declaration<M[N], K> : unknown };
 type CheckWhen<A, W> = Declaration<W, 'type' | 'serves' | 'linked' | 'labels' | 'facts'>
+  & { readonly [K in Extract<keyof W, 'type' | 'serves' | 'linked'>]: CheckType<W[K]> }
+  & (W extends { readonly labels: infer L } ? { readonly labels: CheckEach<L, 'exists'> } : unknown)
   // A fact is tested only where the offer is given it.
-  & (W extends { readonly facts: infer F } ? { readonly facts: Declaration<F, Extract<Requested<A>[number], keyof F>> } : unknown);
+  & (W extends { readonly facts: infer F } ? { readonly facts: Declaration<F, Extract<Requested<A>[number], keyof F>> & CheckEach<F, 'includes'> } : unknown);
+type CheckLinked<L> = L extends readonly unknown[] ? CheckType<L>
+  : Declaration<L, 'types' | 'relationships' | 'includeWeak'> & (L extends { readonly types: infer T } ? { readonly types: CheckType<T> } : unknown);
+type CheckValue<V> = Declaration<V, 'label' | 'linked'> & (V extends { readonly linked: infer L } ? { readonly linked: CheckType<L> } : unknown);
+// Links are a resource's: where the point is on none, a sidebar or a panel of a connection, an offer reads none.
+type Reads<T extends PointRef, A> = A extends { readonly linked: unknown }
+  ? (typeof PLACEMENTS)[T['placement']]['linked'] extends true ? unknown : { readonly linked: never }
+  : unknown;
 type CheckOffer<P extends Protocol, A> = Distinct<Requested<A>> & NeedsWhen<P> & Does<P, A>
   & (A extends { readonly when: infer W } ? { readonly when: CheckWhen<A, W> } : unknown)
+  & (A extends { readonly linked: infer L } ? { readonly linked: CheckLinked<L> } : unknown)
+  & (A extends { readonly value: infer V } ? { readonly value: CheckValue<V> } : unknown)
   & (A extends { readonly action: infer Action } ? { readonly action: CheckedAction<Action> } : unknown);
 type Members<P extends Protocol> = 'label' | 'requests' | 'when' | (P extends PublishedProtocol ? 'order' : never) | keyof KindOptions<P>;
 type IsUnion<T, All = T> = T extends unknown ? [All] extends [T] ? false : true : never;
@@ -229,7 +243,7 @@ type Offered<T extends PointRef, A> = Omit<A, 'requests'> & { readonly requests:
 export function defineOffer<const T extends PointRef, const A extends OfferOptions<NoInfer<T>['protocol']>>(
   point: T & CheckedPoint<NoInfer<T>>,
   // One of two points is none: what a union would let through fits neither.
-  options: A & Declaration<NoInfer<A>, Members<NoInfer<T>['protocol']>> & CheckOffer<NoInfer<T>['protocol'], NoInfer<A>> & (false extends IsUnion<T> ? unknown : never),
+  options: A & Declaration<NoInfer<A>, Members<NoInfer<T>['protocol']>> & CheckOffer<NoInfer<T>['protocol'], NoInfer<A>> & Reads<NoInfer<T>, NoInfer<A>> & (false extends IsUnion<T> ? unknown : never),
 ): Offered<T, A> {
   // Nothing asked for is an empty list, which an author's own takes the place of.
   const offered: Readonly<Record<string, unknown>> = options;
@@ -263,8 +277,9 @@ type OwnViewKeys<R extends Offers, Opener> = {
 // openView is local to this descriptor. The build checks the destination point and owner against the actual bindings.
 // What an offer opens is another offer of the same descriptor, a view: of a panel, one that needs no resource or its tab of the page's resource. The build checks the destination against the actual bindings.
 type PluginOffers<R extends Offers> = ClosedMap<R> & {
-  readonly [K in keyof R]: R[K] extends { readonly opens: string }
-    ? { readonly opens: R[K]['protocol'] extends { readonly id: PanelProtocol } ? OwnViewKeys<R, R[K]['protocol']> : ViewKeys<R> }
+  // The editor can mark only the offer here, so the member that it says is missing is the sentence.
+  readonly [K in keyof R]: R[K] extends { readonly opens: infer O }
+    ? O extends (R[K]['protocol'] extends { readonly id: PanelProtocol } ? OwnViewKeys<R, R[K]['protocol']> : ViewKeys<R>) ? unknown : { readonly 'opens: no view offer of this plugin': O }
     : unknown
 };
 type PluginPoints<Id extends string, T extends readonly PointRef[]> = { readonly [I in keyof T]: CheckedPoint<T[I]> & { readonly owner: Id } };

@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test';
 import { prepareExtensions } from '../src/extensions/build';
 import { omniviewBundleV1 } from '../src/index';
 import { OWNER, PEER, POINTS, RUNTIME, SDK, compile as compileWith, features, json, modulesOf, owner, ownerProject, packOwnerContract, peerDescriptor, peerProject, read, views, tenThings, write } from './fixtures/extension-pair';
-import { lowerLinked, lowerWhen } from '../src/extensions/lower';
+import { lowerLinked, lowerValue, lowerWhen } from '../src/extensions/lower';
 
 const version = '1.4.0-rc.1+packed';
 const base = mkdtempSync(path.join(tmpdir(), 'omniview packed extensions '));
@@ -361,8 +361,9 @@ test('an action-only peer ships only a manifest and cannot inject action fields'
 test('bindings use the complete external point and the canonical same-contributor destination check', async () => {
   const root = peerProject(base), file = path.join(root, 'src/extension.ts');
   for (const [change, reason] of [
-    [peerDescriptor.replace("defineOffer(sidebar, {label:'Tools'})", "defineOffer(sidebar, {label:'Tools'})").replace("defineOffer(sidebar, {label:'Tools'", "defineOffer(sidebar, {label:'Tools', when:{facts:{x:0}}"), /condition 1 of offer "tools-view": expected a distinct field that the offer requests/],
-    [peerDescriptor.replace("label:'Open', opens:'tools-view'", "label:'Open', opens:'nothing'"), /opens of offer "show": "nothing" is no view offer of this plugin/],
+    [peerDescriptor.replace("defineOffer(sidebar, {label:'Tools'})", "defineOffer(sidebar, {label:'Tools'})").replace("defineOffer(sidebar, {label:'Tools'", "defineOffer(sidebar, {label:'Tools', when:{facts:{x:0}}"), /offer "tools-view": when\.facts\.x: requests does not list "x"/],
+    [peerDescriptor.replace("label:'Open', opens:'tools-view'", "label:'Open', opens:'nothing'"), /offer "show": opens: "nothing" is no view offer of this plugin/],
+    [peerDescriptor.replace("label:'Open', opens:'tools-view'", "label:'Open', opens:'note'"), /offer "show": opens: "note" is no view offer of this plugin/],
     [peerDescriptor.replace("label:'Open', opens:'tools-view'", "label:'Open', opens:'tools-view', action:{kind:'info'}"), /it opens a view or has an action, not both/],
   ] as const) { write(file, change); await assert.rejects(compile(root), reason); }
 });
@@ -386,7 +387,7 @@ test('an item offer is bound to the SDK\'s own point of the host with its own bu
     // What looks like a point of the host and is not the SDK's own data is nobody's point.
     [items(pulse.replace('hostPoints.statusBar', "{...hostPoints.statusBar, label:'Bar'}")), /expected the actual named export of a pinned public contract package/],
     [items(pulse.replace("{kind:'info'}", "{kind:'action',id:'cache/restart'}")), /action of offer "pulse": expected a kind that status-bar takes \(info, openView, command\)/],
-    [items(pulse.replace("requests:['plugin']", "requests:['uid']")), /requests of offer "pulse": expected distinct keys declared in fields/],
+    [items(pulse.replace("requests:['plugin']", "requests:['plugin','uid']")), /requests of offer "pulse": expected distinct keys declared in fields/],
     [items(pulse.replace('order:5', "order:'5'")), /order of offer "pulse": expected a whole number from 0 to 100/],
     [items(pulse.replace('order:5', 'order:101')), /order of offer "pulse": expected a whole number from 0 to 100/],
     [items(pulse.replace('order:5', 'targets:[hostPoints.topBar]')), /defineOffer: unexpected member/],
@@ -405,17 +406,39 @@ test('an item offer is bound to the SDK\'s own point of the host with its own bu
 
 test('a form the manifest cannot say is refused with a sentence, and nothing is dropped or split', () => {
   const lent = (owner: string) => ({ owner, provider: owner, type: 'widgets:/cogs' });
-  for (const [lower, reason] of [
-    [() => lowerWhen({ type: [] }), /when\.type: an empty list holds nowhere/],
-    [() => lowerWhen({}), /when: it names no test/],
-    [() => lowerWhen({ labels: {} }), /when\.labels: it names nothing/],
-    [() => lowerWhen({ labels: { ready: true } }), /when\.labels\.ready: write 'true' for the value, or \{ exists: true \}/],
-    [() => lowerWhen({ labels: { a: '1', b: '2', c: '3' }, facts: { d: 1, e: 2 } }), /at most 4 tests, and this one makes 5/],
-    [() => lowerWhen({ linked: { provider: 'acme', type: 'widgets:/cogs' } }), /is a type of another plugin: name it with types\(\{ owner/],
-    [() => lowerLinked(['cogs', lent('acme')]), /all your own, or all lent by one plugin/],
-    [() => lowerLinked([lent('acme'), lent('other')]), /all your own, or all lent by one plugin/],
-    [() => lowerLinked([]), /linked: it names no type/],
-  ] as const) { assert.throws(lower, reason); }
+  const when = (written: unknown) => () => lowerWhen('card', written, ['kind', 'tags', 'd', 'e']);
+  const linked = (written: unknown) => () => lowerLinked('card', written);
+  const value = (written: unknown) => () => lowerValue('card', written);
+  for (const [lower, sentence] of [
+    // A member the manifest has no place for would widen where the offer applies, so none is left behind.
+    [when({ labels: { tier: { exists: true, equals: 'web' } } }), 'when.labels.tier.equals: unknown key'],
+    [when({ facts: { tags: { includes: 'on', not: 'off' } } }), 'when.facts.tags.not: unknown key'],
+    [when({ linked: { ...lent('acme'), relationships: ['owns'] } }), 'when.linked.relationships: unknown key'],
+    [linked({ types: ['a'], kinds: ['b'] }), 'linked.kinds: unknown key'],
+    [when({ lable: {} }), 'when.lable: unknown key'],
+    [when({ type: { ...lent('acme'), group: 'x' } }), 'when.type.group: unknown key'],
+    [linked(['a', { ...lent('acme'), of: 'acme' }]), 'linked[1].of: unknown key'],
+    [value({ linked: { ...lent('acme'), kind: 'x' } }), 'value.linked.kind: unknown key'],
+    // The shape first, so that a slip is told and not crashed on.
+    [linked('groups'), 'linked: a list of types, or { types, relationships, includeWeak }: your own as 'pools', another plugin\'s as types({ owner, provider, type })'],
+    [linked(lent('acme')), 'linked: a list of types, or { types, relationships, includeWeak }: your own as 'pools', another plugin\'s as types({ owner, provider, type })'],
+    [linked({ of: 'acme', kinds: ['a'] }), 'linked: a list of types, or { types, relationships, includeWeak }: your own as 'pools', another plugin\'s as types({ owner, provider, type })'],
+    [value({ linked: { of: 'acme', kind: 'a' } }), 'value.linked: one type: its text for your own, or types({ owner, provider, type })'],
+    [when({ linked: ['a'] }), 'when.linked: one type: its text for your own, or types({ owner, provider, type })'],
+    [when({ type: 'widgets:/cogs' }), 'when.type: types({ provider, type }), or a list of them'],
+    [when('pods'), 'when: one object, { type, serves, linked, labels, facts }'],
+    [when({ type: [] }), 'when.type: an empty list holds nowhere; leave the key out'],
+    [when({}), 'when: it names no test; leave it out'],
+    [when({ labels: {} }), 'when.labels: it names nothing; leave the key out'],
+    [when({ labels: { ready: true } }), "when.labels.ready: write 'true' for the value, or { exists: true } for any value"],
+    [when({ facts: { tags: ['on'] } }), "when.facts.tags: a list fact is written { includes: '…' }"],
+    [when({ facts: { other: 'x' } }), 'when.facts.other: requests does not list "other"'],
+    [when({ labels: { a: '1', b: '2', c: '3' }, facts: { d: 1, e: 2 } }), 'when: at most 4 tests, and this one makes 5'],
+    [when({ linked: { provider: 'acme', type: 'widgets:/cogs' } }), 'when.linked: "widgets:/cogs" is a type of another plugin: name it with types({ owner, provider, type })'],
+    [linked(['cogs', lent('acme')]), 'linked: the types of one list are all your own, or all lent by one plugin'],
+    [linked([lent('acme'), lent('other')]), 'linked: the types of one list are all your own, or all lent by one plugin'],
+    [linked([]), 'linked: it names no type; leave it out'],
+  ] as const) { assert.throws(lower, { message: `Omniview extensions v2: offer "card": ${sentence}` }, sentence); }
 });
 
 test('the short form packs, byte for byte, what the builders before it packed', async () => {
@@ -429,6 +452,28 @@ test('the short form packs, byte for byte, what the builders before it packed', 
   write(path.join(root, 'src/views.tsx'), 'export const capacity = () => null, limits = () => null, about = () => null, atTab = () => null, failed = () => null;');
   await compile(root);
   assert.equal(read(path.join(assets(root), 'extensions.v2.json')), golden('ten-things'));
+});
+
+test('a build says which offer is left out of definePlugin, and that a value declared apart needs as const', async () => {
+  const root = peerProject(base), src = path.join(root, 'src'), descriptor = path.join(src, 'extension.ts');
+  const views = (written: string) => write(path.join(src, 'views.tsx'), written);
+  rmSync(path.join(src, 'features.ts'));
+  write(descriptor, `import {definePlugin, defineOffer} from '${SDK}';import {sidebar} from '${POINTS}';
+    export default definePlugin({id:'${PEER}', offers:{ tools: defineOffer(sidebar,{label:'Tools'}) }});`);
+  views('export const tools = () => null, about = () => null;');
+  await assert.rejects(compile(root), /src\/views\.tsx exports about, which no offer of definePlugin asks of it/);
+  write(descriptor, `import {definePlugin, defineOffer} from '${SDK}';import {sidebar} from '${POINTS}';
+    const gadgets = {serves:{provider:'acme', type:'widgets:/cogs'}};
+    export default definePlugin({id:'${PEER}', offers:{ tools: defineOffer(sidebar,{label:'Tools',when:gadgets}) }});`);
+  views('export const tools = () => null;');
+  await assert.rejects(compile(root), /a value declared apart from the offer that takes it needs `as const`/);
+});
+
+test('an author who has not moved is told what to write', async () => {
+  const root = peerProject(base), descriptor = path.join(root, 'src/extension.ts');
+  write(descriptor, `import {definePlugin, defineViewOffer} from '${SDK}';import {sidebar} from '${POINTS}';
+    export default definePlugin({id:'${PEER}', offers:{ tools: defineViewOffer(sidebar.protocol,{label:'Tools',requests:[],targets:[sidebar]}) }});`);
+  await assert.rejects(compile(root), /defineViewOffer is gone: use defineOffer\(point, …\)/);
 });
 
 test('a column is data alone: it is lowered with no role module, and a type of another plugin that it names is one that requires asks get for', async () => {
@@ -450,9 +495,11 @@ test('a column is data alone: it is lowered with no role module, and a type of a
   assert.deepEqual(written.offers[0], { id:'pool', label:'Pool', value:{label:'acme.io/pool'}, width:'wide', align:'end', order:5, requests:[], protocol:'host/column@1', kind:'cell' });
   assert.deepEqual(written.bindings[0], { offer:'pool', target:'host/list-column', when:[{type:[{provider:OWNER,type:'widgets:/cogs'}]}] });
   for (const [requires, change, reason] of [
-    [asks('enumerate', 'widgets:acme.io/*'), items(...offers), /value\.linked of offer "claim": "widgets:acme\.io\/claims" is not among the types that requires of plugin\.yaml asks get for/],
-    [asks('get', 'widgets:/cogs'), items(...offers), /value\.linked of offer "claim"/],
-    [`id: ${PEER}\nname: Fixture\n`, items(...offers), /value\.linked of offer "claim"/],
+    // A wrong owner is said of the keys the author wrote.
+    [asks('get', 'widgets:acme.io/*'), items(`pool: ${column(`{linked:{owner:'other',provider:'other',type:'widgets:acme.io/claims'}}`)}`), /offer "pool": value\.linked: its owner is "other", so every type of when\.type is one of other/],
+    [asks('enumerate', 'widgets:acme.io/*'), items(...offers), /offer "claim": value\.linked: "widgets:acme\.io\/claims" is not among the types that requires of plugin\.yaml asks get for/],
+    [asks('get', 'widgets:/cogs'), items(...offers), /offer "claim": value\.linked/],
+    [`id: ${PEER}\nname: Fixture\n`, items(...offers), /offer "claim": value\.linked/],
     [asks('get', 'widgets:acme.io/*'), items(`pool: ${column("{label:'tier',linked:'pools'}")}`), /value of offer "pool": expected one source/],
     [asks('get', 'widgets:acme.io/*'), items(`pool: ${column("{read:'claims',member:'age'}")}`), /value\.read|value of offer "pool"/],
     [asks('get', 'widgets:acme.io/*'), items(`pool: ${column("{label:'tier'}").replace(type, "{labels:{tier:{exists:true}}}")}`), /conditions of offer "pool": expected a test of the type/],
@@ -477,10 +524,10 @@ test('a type of another plugin that any offer links to, by its link or by a cond
   write(descriptor, tab(linked));
   await compile(root);
   for (const [requires, change, reason] of [
-    [asks('get', 'widgets:/cogs'), tab(linked), /linked of offer "tab": "widgets:acme\.io\/claims" is not among the types that requires of plugin\.yaml asks get for, of /],
-    [asks('enumerate', 'widgets:acme.io/*'), tab(linked), /linked of offer "tab"/],
-    [asks('get', 'widgets:acme.io/*'), tab(linked.replace(`owner:'${OWNER}'`, "owner:'kubernets'")), /linked of offer "tab": "widgets:acme\.io\/claims" is not among the types that requires of plugin\.yaml asks get for, of kubernets/],
-    [asks('get', 'widgets:/cogs'), tab('', `{type:{provider:'${OWNER}',type:'widgets:/cogs'},linked:{owner:'${OWNER}',provider:'${OWNER}',type:'widgets:acme.io/claims'}}`), /condition 2 of offer "tab": "widgets:acme\.io\/claims" is not among the types that requires of plugin\.yaml asks get for/],
+    [asks('get', 'widgets:/cogs'), tab(linked), /offer "tab": linked: "widgets:acme\.io\/claims" is not among the types that requires of plugin\.yaml asks get for, of /],
+    [asks('enumerate', 'widgets:acme.io/*'), tab(linked), /offer "tab": linked/],
+    [asks('get', 'widgets:acme.io/*'), tab(linked.replace(`owner:'${OWNER}'`, "owner:'kubernets'")), /offer "tab": linked: "widgets:acme\.io\/claims" is not among the types that requires of plugin\.yaml asks get for, of kubernets/],
+    [asks('get', 'widgets:/cogs'), tab('', `{type:{provider:'${OWNER}',type:'widgets:/cogs'},linked:{owner:'${OWNER}',provider:'${OWNER}',type:'widgets:acme.io/claims'}}`), /offer "tab": when\.linked: "widgets:acme\.io\/claims" is not among the types that requires of plugin\.yaml asks get for/],
   ] as const) {
     write(yaml, requires);
     write(descriptor, change);
@@ -493,9 +540,9 @@ test('a type of another plugin that any offer links to, by its link or by a cond
   write(yaml, grants(`{operations: [enumerate], resource_types: ['widgets:/cogs']}`, `{operations: [get], resource_types: ['widgets:acme.io/*']}`));
   await compile(root);
   for (const [requires, change, reason] of [
-    [grants(`{operations: [get], resource_types: ['widgets:/cogs']}`, `{operations: [enumerate], resource_types: ['widgets:acme.io/*']}`), tab(linked), /linked of offer "tab": "widgets:acme\.io\/claims" is not among/],
+    [grants(`{operations: [get], resource_types: ['widgets:/cogs']}`, `{operations: [enumerate], resource_types: ['widgets:acme.io/*']}`), tab(linked), /offer "tab": linked: "widgets:acme\.io\/claims" is not among/],
     [`${grants(`{operations: [get], resource_types: ['widgets:acme.io/*']}`)}      operations: [get]\n`, tab(linked), /operations and resource_types, or grants/],
-    [asks('get', 'widgets:acme.io/*'), tab(linked.replace("'widgets:acme.io/claims'", "'widgets:acme.io/*'")), /linked of offer "tab": "widgets:acme\.io\/\*" is not among/],
+    [asks('get', 'widgets:acme.io/*'), tab(linked.replace("'widgets:acme.io/claims'", "'widgets:acme.io/*'")), /offer "tab": linked: "widgets:acme\.io\/\*" is not among/],
   ] as const) {
     write(yaml, requires);
     write(descriptor, change);
@@ -518,7 +565,7 @@ test('a type of another plugin that any offer links to, by its link or by a cond
   write(descriptor, opening('sidebar'));
   await compile(root);
   write(descriptor, opening('details'));
-  await assert.rejects(compile(root), /opens of offer "limits": expected a view offer of this plugin at a sidebar/);
+  await assert.rejects(compile(root), /offer "limits": opens: expected a view offer of this plugin at a sidebar/);
 
   // A panel of a resource may also open the tab the plugin adds to that page.
   write(path.join(src, 'views.tsx'), 'export function tab() { return null; }\nexport function limits() { return null; }');
@@ -592,7 +639,7 @@ test('an item that opens a view names a view offer of its own contributor at the
   assert.ok(!read(path.join(assets(root), 'extensions.js')).includes('showCommand'));
   // The view is a view offer of this plugin, and bound to the point the action names: the decoder says which member is not.
   write(descriptor, items(show.replace("opens:'tools-view'", "opens:'show'"), tools));
-  await assert.rejects(compile(root), /action\.point: expected a published view point/);
+  await assert.rejects(compile(root), /offer "show": opens: "show" is no view offer of this plugin/);
 });
 
 test('a condition on a list or a scalar compiles on every kind of binding; a malformed one is refused at build time with a sentence', async () => {
@@ -691,7 +738,7 @@ test('a test that the point of another plugin can never hold is refused where th
   const root = peerProject(base), file = path.join(root, 'src/extension.ts');
   for (const change of ["{type:{provider:'acme',type:'widgets:/cogs'}}", "{labels:{tier:{exists:true}}}"]) {
     write(file, peerDescriptor.replace("defineOffer(sidebar, {label:'Tools'", `defineOffer(sidebar, {label:'Tools', when:${change}`));
-    await assert.rejects(compile(root), /condition 1 of offer "tools-view": expected a point of the host that names a resource/);
+    await assert.rejects(compile(root), /offer "tools-view": when\.(type|labels\.tier): expected a point of the host that names a resource/);
   }
 });
 

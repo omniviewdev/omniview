@@ -61,7 +61,7 @@ export function authorConfig(root: string, descriptor: string, watch: Watch): ts
 
 /** A declared type is not proof of a value. Check that it describes precisely the independently collected literal. */
 function literalType(checker: ts.TypeChecker, type: ts.Type, value: Data, anchor: ts.Node, field: string): void {
-  const mismatch = () => fail(`${field}: expected an exact literal declaration matching the JavaScript value`);
+  const mismatch = () => fail(`${field}: expected an exact literal declaration matching the JavaScript value: a value declared apart from the offer that takes it needs \`as const\``);
   if (typeof value === 'string' || typeof value === 'number') {
     if (!(type.isStringLiteral() || type.isNumberLiteral()) || type.value !== value) {
       mismatch();

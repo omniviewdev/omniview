@@ -106,7 +106,7 @@ describe('the five slips of an author', () => {
     ["defineOffer(hostPoints.listColumn, { label: 'Pool', value: { label: 'pool' }, when: { serves: at } });", 'when:', "Property 'type' is missing"],
     ["defineOffer(hostPoints.resourceTab, { label: 'Tab', requets: ['name'] });", 'requets:', "not assignable to type 'never'"],
     ["defineOffer(hostPoints.resourceSection, { label: 'Card', requests: ['name'], when: { facts: { id: 'x' } } });", 'id:', "not assignable to type 'never'"],
-    ["definePlugin({ id: 'a', offers: { tab, open: defineOffer(hostPoints.resourceItem, { label: 'Open', opens: 'tabb' }) } });", 'open:', "property 'opens' has conflicting types"],
+    ["definePlugin({ id: 'a', offers: { tab, open: defineOffer(hostPoints.resourceItem, { label: 'Open', opens: 'tabb' }) } });", 'open:', "Property ''opens: no view offer of this plugin'' is missing"],
   ] as const;
 
   it('are each marked on the member that is wrong', () => {

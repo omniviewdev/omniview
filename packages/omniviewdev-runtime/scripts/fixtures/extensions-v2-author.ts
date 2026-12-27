@@ -332,3 +332,26 @@ export const narrowBody: (props: ViewProps<typeof inspected>) => string = (props
 const extendedProtocol = { ...tabs.protocol, query: 'all' };
 // @ts-expect-error Extending a preassigned protocol cannot bypass its closed shape.
 definePoint('owner', 'extended', extendedProtocol, { placement: 'detail-tab', label: 'Extended' });
+
+// Every object of an offer is closed: a member that the manifest has no place for would be left out without a word, and the offer would apply more widely than written.
+const borrowed = types({ owner: 'acme', provider: 'acme', type: 'widgets:/cogs' });
+const extraBorrowed = { owner: 'acme', provider: 'acme', type: 'widgets:/cogs', relationships: ['owns'] } as const;
+// @ts-expect-error A label is its value or that it is there, never both.
+defineOffer(hostPoints.resourceItem, { label: 'Open', action: { kind: 'info' }, when: { labels: { tier: { exists: true, equals: 'web' } } } });
+// @ts-expect-error What a list includes is one member.
+defineOffer(labelled, { label: 'Tab', requests: ['tags'], when: { facts: { tags: { includes: 'on', not: 'off' } } } });
+// @ts-expect-error A condition names a type and nothing of how it is read.
+defineOffer(hostPoints.resourceItem, { label: 'Open', action: { kind: 'info' }, when: { linked: extraBorrowed } });
+// @ts-expect-error The types of `linked` are under `types`.
+defineOffer(hostPoints.resourceSection, { label: 'Card', linked: { types: ['cogs'], kinds: ['pegs'] } });
+// @ts-expect-error A type of the list is closed too.
+defineOffer(hostPoints.resourceSection, { label: 'Card', linked: [extraBorrowed] });
+// @ts-expect-error A column's value has one source and its name alone.
+defineOffer(hostPoints.listColumn, { label: 'Pool', when: { type: borrowed }, value: { linked: extraBorrowed } });
+// @ts-expect-error A selector is a provider and a type.
+defineOffer(hostPoints.resourceTab, { label: 'Tab', when: { type: { provider: 'acme', type: 'widgets:/cogs', group: 'x' } } });
+// @ts-expect-error A view at a sidebar is on no resource, so it reads no links.
+defineOffer(sidebar, { label: 'Tools', linked: ['cogs'] });
+// @ts-expect-error A panel of a connection is on no resource either.
+defineOffer(hostPoints.connectionPanel, { label: 'K', size: 'small', when: { serves: borrowed }, linked: ['cogs'] });
+

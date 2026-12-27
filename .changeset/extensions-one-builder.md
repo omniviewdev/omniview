@@ -3,7 +3,7 @@
 '@omniviewdev/vite-plugin': minor
 ---
 
-Extensions v2: one builder and one `when`. **Breaking** for the source of `ui/src/extension.ts`; a packed `extensions.v2.json` is the same, and installed plugins work as they did.
+Extensions v2: one builder and one `when`. **Breaking** for the source of `ui/src/extension.ts`; a packed `extensions.v2.json` means the same (the members of an offer may stand in another order), and installed plugins work as they did.
 
 - `defineOffer(point, options)` is the only builder. `defineViewOffer`, `defineMenuOffer`, `defineItemOffer` and `defineCellOffer` are gone, and so is `targets`: the first argument is the point (not `point.protocol`), and an offer is for one point.
 - `when` is one object, `{ type?, serves?, linked?, labels?, facts? }`, in place of a list of tests: `when: [{ field: 'kind', equals: 'Thing' }]` is `when: { facts: { kind: 'Thing' } }`, `{ label: key }` is `labels: { key: { exists: true } }`, and no `when` means everywhere.
