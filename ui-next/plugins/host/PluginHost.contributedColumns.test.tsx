@@ -670,7 +670,7 @@ describe('with the module of the columns', () => {
     const fresh: ListPageV1<Row> = { ...page, usePage: (context) => {
       const view = page.usePage(context);
       const known = new Set(view.source.rows);
-      return { ...view, record: (row: Row) => (known.has(row) ? recordOf(row) : undefined as unknown as HostRecord) };
+      return { ...view, record: (row: Row) => (known.has(row) ? recordOf(row) : undefined) };
     } };
     const { user } = await mount({ ticked: [POOL], list: fresh });
     await waitFor(() => {
