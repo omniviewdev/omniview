@@ -23,18 +23,19 @@
     min-height: var(--ov-control-height);
   }
 
+  /* The title gives way first, down to nothing: the controls after it never leave the lane. */
   .heading {
-    flex: 0 0 auto;
-    min-width: max-content;
+    flex: 0 9999 auto;
+    min-width: 0;
     margin: 0;
     font: inherit;
   }
 
   .label,
   .title {
-    min-width: max-content;
+    display: block;
+    min-width: 0;
     font-weight: 600;
-    white-space: nowrap;
   }
 
   .trigger {
@@ -42,6 +43,8 @@
     box-sizing: border-box;
     align-items: center;
     gap: var(--ov-indent-gap);
+    min-width: 0;
+    max-width: 100%;
     min-height: var(--ov-control-height);
     margin: 0;
     padding: 0;
@@ -82,7 +85,8 @@
 
   .aside {
     display: flex;
-    flex: 0 0 auto;
+    flex: 0 1 auto;
+    min-width: min-content;
     align-items: center;
     gap: var(--ov-spacing-4);
   }
