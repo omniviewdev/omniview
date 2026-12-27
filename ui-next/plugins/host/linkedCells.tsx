@@ -231,6 +231,7 @@ function LinkedRead({ rows, refreshes, pluginID, weak, batch }: ReadProps) {
         later();
       }, wait);
     };
+
     later();
     return () => {
       clearTimeout(timer);

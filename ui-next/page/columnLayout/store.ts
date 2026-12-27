@@ -581,7 +581,9 @@ export function createColumnLayouts(options: ColumnLayoutsOptions): ColumnLayout
       let view = lists.get(owner);
       if (view === undefined) {
         view = isOwner(owner)
-          ? { ...reads, snapshot: (scope) => store.snapshot(filed(owner, scope)), writer: (scope) => store.writer(filed(owner, scope)), name: (scope, names) => store.name(filed(owner, scope), names), activate: store.activate, flush: store.flush, dispose: store.dispose }
+          ? { ...reads, snapshot: (scope) => store.snapshot(filed(owner, scope)), writer: (scope) => store.writer(filed(owner, scope)), name: (scope, names) => {
+            store.name(filed(owner, scope), names);
+          }, activate: store.activate, flush: store.flush, dispose: store.dispose }
           : INERT;
         lists.set(owner, view);
       }

@@ -64,15 +64,15 @@ vi.mock('@omniviewdev/runtime/api', async (original) => ({
     return binding?.read !== 'linked'
       ? { data: undefined, state: { phase: 'loading' }, refresh: async () => undefined }
       : {
-      state: { phase: 'ready' }, refresh: async () => undefined,
-      data: {
+        state: { phase: 'ready' }, refresh: async () => undefined,
+        data: {
         // alpha is linked to three gadgets, and every other row to none.
-        roots: (binding.request.roots ?? []).map(({ address }) => (address.id === 'alpha'
-          ? { found: true, edges: [], count: { n: 3, atLeast: false }, nodes: [{ resource: { reference: { address: { id: wire.linked } } } }] }
-          : { found: true, edges: [], count: { n: 0, atLeast: false }, nodes: [] })),
-        coverage: { partial: false, unobserved: [] }, truncation: {},
-      },
-    };
+          roots: (binding.request.roots ?? []).map(({ address }) => (address.id === 'alpha'
+            ? { found: true, edges: [], count: { n: 3, atLeast: false }, nodes: [{ resource: { reference: { address: { id: wire.linked } } } }] }
+            : { found: true, edges: [], count: { n: 0, atLeast: false }, nodes: [] })),
+          coverage: { partial: false, unobserved: [] }, truncation: {},
+        },
+      };
   },
 }));
 

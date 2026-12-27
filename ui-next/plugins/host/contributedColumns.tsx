@@ -285,7 +285,7 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
       return shownAs('unknown', 'This row was not read in this connection.');
     }
 
-    if (others.has(row as object)) {
+    if (others.has(row as WeakKey)) {
       return shownAs('unknown', 'The object was replaced.');
     }
 
@@ -483,7 +483,7 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
       if (first !== undefined) {
         // Another object under one record is not the one that is read.
         if (first !== name.incarnation) {
-          others.add(row as object);
+          others.add(row as WeakKey);
         }
 
         continue;
@@ -491,7 +491,7 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
 
       // The first row of a record stands for it: another row of it, with another revision, would have it asked for ever.
       taken.set(name.key, name.incarnation);
-      others.delete(row as object);
+      others.delete(row as WeakKey);
       const held = answers.get(name.key);
       const current = held !== undefined && held.incarnation === name.incarnation && (name.revision === undefined ? held.row === row : held.revision === name.revision);
       if (!current || labels.some(label => !held.asked.has(label))) {
