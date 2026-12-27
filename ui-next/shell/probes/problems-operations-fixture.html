@@ -2,6 +2,8 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <!-- The kit's layer order, before any stylesheet: a chunk that comes first would otherwise set its own. -->
+    <style>@layer ov.tokens, ov.reset, ov.base, ov.plugin, ov.components, ov.shell;</style>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Problems and Operations fixture</title>
     <!-- The same three preloaded faces as ui-next/index.html (see fixture.html): the probe measures the tables, and a face swapping in after the first layout is not what it is about. -->

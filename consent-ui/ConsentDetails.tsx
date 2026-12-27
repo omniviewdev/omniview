@@ -21,7 +21,7 @@ const stageCopy: Readonly<Record<ActionConfirmProps['request']['stage'], { reado
 };
 const REQUEST_DETAILS = 'Request details (may include provider text)';
 // A run of no-break spaces shows too: it sets text apart as the page's own layout would. One alone is how a number holds to its unit.
-const HIDDEN_OR_MARKER = /[⟦\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]|[\u00a0\u2007\u202f]{2,}/gu;
+const HIDDEN_OR_MARKER = /[⟦\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]|[\u00a0\u2007\u202f]{2,}/gu;
 
 export function visibleText(value: string, preserveLineFeeds = false): string {
   // Escape the marker itself, so literal text cannot look like an escaped

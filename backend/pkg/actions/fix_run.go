@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -197,7 +199,7 @@ func consentText(value string, limit int) string {
 func consentPath(path string, limit int) string {
 	names := strings.Split(path, "/")
 	for i, name := range names {
-		names[i] = consentValue(name, limit)
+		names[i] = consentName(name, limit)
 	}
 	joined := strings.Join(names, "/")
 	if len(joined) > limit {
@@ -206,17 +208,37 @@ func consentPath(path string, limit int) string {
 	return joined
 }
 
-// consentValue is [consentText] of a name or a value of a change, [apperror.Spelled], so that the question shows no
-// other name or value than the change has. Nothing of one with no letter or digit, as {} or "", can be a credential.
+// consentValue is [consentText] of a value of a change, [apperror.Spelled], so that the question shows no other value
+// than the change has.
 func consentValue(value string, limit int) string {
-	if !strings.ContainsFunc(value, isLetterOrDigit) {
-		return apperror.CleanDisplayText(apperror.Spelled(value))
-	}
-	if consentText(value, limit) == "[REDACTED]" {
+	return consentSpelled(value, apperror.Spelled, limit)
+}
+
+// consentName is [consentValue] of a name, [apperror.SpelledName].
+func consentName(value string, limit int) string {
+	return consentSpelled(value, apperror.SpelledName, limit)
+}
+
+// consentSpelled shows value spelled unless it may be a credential; nothing of one with no letter or digit, as {} or "",
+// can be one. Where that is longer than limit characters, what fits of value is shown with the count of those left out.
+func consentSpelled(value string, spell func(string) string, limit int) string {
+	if strings.ContainsFunc(value, isLetterOrDigit) && consentText(value, limit) == "[REDACTED]" {
 		return "[REDACTED]"
 	}
-	return consentText(apperror.Spelled(value), limit)
+	shown := spell(value)
+	if utf8.RuneCountInString(shown) <= limit {
+		return shown
+	}
+	runes := []rune(value)
+	cut := func(kept int) string {
+		return spell(string(runes[:kept])) + "… " + strconv.Itoa(len(runes)-kept) + " more characters"
+	}
+	return cut(sort.Search(len(runes), func(kept int) bool { return utf8.RuneCountInString(cut(kept+1)) > limit }))
 }
+
+// differsUnshown is said of the new value of a change where it reads as the old one does and is not it, for what was cut
+// off or hidden.
+const differsUnshown = " (differs in a part that is not shown)"
 
 func isLetterOrDigit(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
 
@@ -339,10 +361,12 @@ func (h *Hub) showFixPreview(ctx context.Context, plugin string, action *prepare
 	if n != 0 {
 		fix.reason.Changes = make([]access.Change, n)
 		for i, change := range changes[:n] {
-			fix.reason.Changes[i] = access.Change{
-				Path: consentPath(change.Path, sdkaction.MaxPreviewPathBytes), Op: string(change.Op),
-				Before: consentValue(change.Before, sdkaction.MaxPreviewValueBytes), After: consentValue(change.After, sdkaction.MaxPreviewValueBytes),
+			before, after := consentValue(change.Before, sdkaction.MaxPreviewValueBytes), consentValue(change.After, sdkaction.MaxPreviewValueBytes)
+			// Two values that differ never read as one.
+			if change.Before != change.After && before == after {
+				after = consentValue(change.After, sdkaction.MaxPreviewValueBytes-len(differsUnshown)) + differsUnshown
 			}
+			fix.reason.Changes[i] = access.Change{Path: consentPath(change.Path, sdkaction.MaxPreviewPathBytes), Op: string(change.Op), Before: before, After: after}
 		}
 	}
 	return nil
