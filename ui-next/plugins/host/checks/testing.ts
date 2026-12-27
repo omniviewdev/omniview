@@ -120,7 +120,7 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
       const page = Number(cursor === '' ? '0' : cursor);
       const rows = page < before.length ? before[page] : problem === undefined ? [] : [problem];
       const answer: SearchAnswer = {
-        rows: rows as Row[], cursor: page < before.length ? String(page + 1) : '', facets: { severity: [], category: [], connection: [], class: [], scope: [] }, total: rows.length, unsure: 0, putAway: 0, open: rows.length, worst: '', leftOut: 0,
+        rows: rows as Row[], cursor: page < before.length ? String(page + 1) : '', facets: { severity: [], category: [], connection: [], class: [], scope: [] }, total: rows.length, unsure: 0, putAway: 0, open: rows.length, notes: 0, worst: '', leftOut: 0,
         revision: 1, reads: [], checking: false,
       };
       return answer;

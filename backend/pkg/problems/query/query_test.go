@@ -105,7 +105,7 @@ func TestRefusedQueries(t *testing.T) {
 		"caused-by:": "caused-by takes a value", "group:secret": "there is no search key group; text with a colon needs quotes",
 		"has:secret": "there is no search key has; text with a colon needs quotes", "causes:secret": "there is no search key causes; text with a colon needs quotes",
 		"ns:secret": "there is no search key ns; text with a colon needs quotes", "scope.:secret": "there is no search key scope.; text with a colon needs quotes",
-		"is:secret":       "is takes open, suppressed, resolving, snoozed, stale, unknown, flapping, root or symptom",
+		"is:secret":       "is takes open, suppressed, resolving, snoozed, stale, unknown, flapping, root, symptom or note",
 		"severity:secret": "severity takes trace, debug, info, warning, error or fatal, after >=, >, <=, < or nothing",
 		"severity:>":      "severity takes trace, debug, info, warning, error or fatal, after >=, >, <=, < or nothing",
 		"count:secret":    "count takes a number, after >=, >, <=, < or nothing",
@@ -223,13 +223,15 @@ func TestTheOpenOnesAreThoseThatTheUnsearchedListHas(t *testing.T) {
 		{Key: "w", Severity: severity.Warning, Title: "A warning."}, {Key: "i", Severity: severity.Info, Title: "A note."},
 		{Key: "c", Severity: severity.Warning, Title: "It clears.", State: problems.StateResolving},
 	}, nil)
-	for _, text := range []string{"-is:snoozed -is:suppressed", "severity:info", "is:suppressed", "nothing-has-this"} {
+	const unsearched = "-is:snoozed -is:suppressed -is:note"
+	for _, text := range []string{unsearched, "severity:info", "is:suppressed", "nothing-has-this"} {
 		q, err := Parse(text, now, time.UTC)
 		require.NoError(t, err)
 		answer, err := Search(r.Snapshot(), all(), q, "", 0)
 		require.NoError(t, err)
-		assert.Equal(t, 4, answer.Open, text)
-		if text == "-is:snoozed -is:suppressed" {
+		assert.Equal(t, 3, answer.Open, text)
+		assert.Equal(t, 1, answer.Notes, text)
+		if text == unsearched {
 			assert.Equal(t, answer.Total-answer.Unsure, answer.Open)
 		}
 		assert.Equal(t, text == "is:suppressed", answer.PutAway == 1, text)
