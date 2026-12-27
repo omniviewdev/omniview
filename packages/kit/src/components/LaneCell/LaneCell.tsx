@@ -15,7 +15,10 @@ import { laneRuns } from './aggregate';
 import styles from './LaneCell.module.css';
 
 export type LaneSpan = TimelineSpan & {
-  /** Words inside the span, shown when they fit whole. `label` is still the span's name and tip. */
+  /**
+   * Words inside the span, in the longest stretch of it that has no mark; left out when they do not fit there whole. A lane with words has all
+   * its bars as high as a line. `label` is still the span's name and tip.
+   */
   readonly text?: string | undefined;
 };
 
@@ -32,12 +35,17 @@ export type LaneCellProps = {
    * the lane fills its place.
    */
   readonly width?: number | undefined;
-  /** Takes a span, by a click or by Enter on the column's axis at its time. */
-  readonly onSelect?: ((span: LaneSpan) => void) | undefined;
+  /**
+   * Takes a span, by a click or by Enter on the column's axis at its time. A mark with an `id` is taken too, over the span under it: `mark` is
+   * then that mark, and `span` is its moment (`from` and `to` are its `at`) with its `id`, `label` and `tone`.
+   */
+  readonly onSelect?: ((span: LaneSpan, mark?: TimelineMark) => void) | undefined;
 } & DataAttributes;
 
 /** A lane with this many spans or marks, or fewer, names each; with more it says how many. */
 const NAMED = 6;
+/** Half a mark, in px: a click or the axis this near it is on it. */
+const MARK_REACH = 6;
 /** Marks nearer than this are drawn as one. */
 const MARK_ROOM = 8;
 /** What a cell's padding takes of its column, in px. */
@@ -100,13 +108,28 @@ function standing(spans: readonly LaneSpan[], marks: readonly TimelineMark[], ti
   };
 }
 
-/** The span a click or a key takes: the worst of those at the time itself, else of those near it. */
-const taken = (spans: readonly LaneSpan[], marks: readonly TimelineMark[], time: number, near: number): LaneSpan | undefined =>
-  standing(spans, marks, time, 0).spans[0] ?? standing(spans, marks, time, near).spans[0];
+/**
+ * What a click or a key takes: a mark with an `id` within `reach` of the time; else the worst span at the time itself, else of those near it.
+ */
+function take(spans: readonly LaneSpan[], marks: readonly TimelineMark[], time: number, near: number, reach: number, onSelect: NonNullable<LaneCellProps['onSelect']>): boolean {
+  const mark = standing(spans, marks, time, reach).marks.find(({ id }) => id !== undefined);
+  if (mark !== undefined) {
+    onSelect({ from: mark.at, to: mark.at, label: mark.label, id: mark.id, tone: mark.tone }, mark);
+    return true;
+  }
+
+  const span = standing(spans, marks, time, 0).spans[0] ?? standing(spans, marks, time, near).spans[0];
+  if (span !== undefined) {
+    onSelect(span);
+  }
+
+  return span !== undefined;
+}
 
 /** What the axis of a column asks of the lanes under it: half a step of its keys reaches the shortest span, and so do 2 px. */
-function readerOf(label: string, row: string | undefined, element: Element, spans: readonly LaneSpan[], marks: readonly TimelineMark[], [start, end]: readonly [number, number], onSelect: ((span: LaneSpan) => void) | undefined): LaneReader {
-  const near = () => Math.max(0.005, 2 / (element.getBoundingClientRect().width || UNMEASURED)) * (end - start);
+function readerOf(label: string, row: string | undefined, element: Element, spans: readonly LaneSpan[], marks: readonly TimelineMark[], [start, end]: readonly [number, number], onSelect: LaneCellProps['onSelect']): LaneReader {
+  const within = (px: number) => Math.max(0.005, px / (element.getBoundingClientRect().width || UNMEASURED)) * (end - start);
+  const near = () => within(2);
   return {
     label,
     row,
@@ -116,9 +139,8 @@ function readerOf(label: string, row: string | undefined, element: Element, span
       return said.length === 0 ? 'nothing here' : said.length > 3 ? `${said.slice(0, 3).join('; ')} and ${String(said.length - 3)} more` : said.join('; ');
     },
     select(time) {
-      const span = taken(spans, marks, time, near());
-      if (span !== undefined) {
-        onSelect?.(span);
+      if (onSelect !== undefined) {
+        take(spans, marks, time, near(), within(MARK_REACH), onSelect);
       }
     },
   };
@@ -149,14 +171,39 @@ const inside = (domain: readonly [number, number], from: number, to: number, ope
 
 const round = (value: number) => Math.round(value * 1000) / 1000;
 
+/** The longest stretch of a span that has no mark: how far into the span it starts and how long it is, in percent of the span. Nothing for a span without a mark. */
+function freeStretch(start: number, end: number, marksAt: readonly number[]): { readonly skip: number; readonly room: number } | undefined {
+  const inSpan = marksAt.filter((at) => at >= start && at <= end).sort((a, b) => a - b);
+  if (inSpan.length === 0 || !(end > start)) {
+    return undefined;
+  }
+
+  const edges = [start, ...inSpan, end];
+  let skip = 0;
+  let room = 0;
+  edges.slice(1).forEach((edge, index) => {
+    if (edge - edges[index]! > room) {
+      skip = edges[index]! - start;
+      room = edge - edges[index]!;
+    }
+  });
+  return { skip: round((skip / (end - start)) * 100), room: round((room / (end - start)) * 100) };
+}
+
 /** The spans, their tails and the marks of one lane, placed by their share of it: what a `Timeline` row draws, less what only a timeline has. */
-function Drawing({ spans, marks, scale }: { readonly spans: readonly LaneSpan[]; readonly marks: readonly TimelineMark[]; readonly scale: (value: number) => number }) {
+function Drawing({ spans, marks, scale, high }: { readonly spans: readonly LaneSpan[]; readonly marks: readonly TimelineMark[]; readonly scale: (value: number) => number; readonly high: boolean }) {
   const ends = endsOf({ spans, marks }, scale);
+  const marksAt = marks.map((mark) => scale(mark.at));
   return (
     <>
       {spans.map((span, index) => {
         const start = scale(Math.min(span.from, span.to));
         const end = scale(Math.max(span.from, span.to));
+        const bar = (span.shape ?? 'bar') !== 'bracket';
+        const tall = high && bar ? 'true' : undefined;
+        // The words are a `Timeline`'s (a number that is cut is another number: they are whole or left out), here in the longest stretch between marks.
+        const worded = bar && span.text !== undefined;
+        const free = worded ? freeStretch(start, end, marksAt) : undefined;
         return (
           <Fragment key={index}>
             <span
@@ -167,22 +214,21 @@ function Drawing({ spans, marks, scale }: { readonly spans: readonly LaneSpan[];
               data-ov-tone={span.tone}
               data-ov-open={span.open === true ? 'true' : undefined}
               data-ov-capped={ends?.caps[index]}
-              data-ov-text={span.text === undefined ? undefined : ''}
+              data-ov-text={tall}
               style={{ '--_from': round(start), '--_size': round(end - start) }}
             >
-              {span.text === undefined ? null : (
-                // The words wrap under the box when they are wider than it: a span holds all of them or none.
-                <span className={styles.words} data-ov-part="span-text">
-                  <span>{span.text}</span>
+              {!worded ? null : (
+                <span className={lane.words} style={{ '--_skip': free?.skip, '--_room': free?.room }} data-ov-part="span-text" data-ov-after={free !== undefined && free.skip > 0 ? '' : undefined}>
+                  <span className={lane.plate}>{span.text}</span>
                 </span>
               )}
             </span>
-            {span.open === true && end < 100 ? <span className={lane.tail} data-ov-part="tail" data-ov-tone={span.tone} style={{ '--_from': round(end), '--_size': round(100 - end) }} /> : null}
+            {span.open === true && end < 100 ? <span className={lane.tail} data-ov-part="tail" data-ov-tone={span.tone} data-ov-text={tall} style={{ '--_from': round(end), '--_size': round(100 - end) }} /> : null}
           </Fragment>
         );
       })}
       {marks.map((mark, index) => (
-        <span key={index} {...dataAttributes(tip(mark.label))} className={lane.mark} data-ov-part="mark" data-ov-tone={mark.tone} data-ov-edge={ends?.edges[index] ? 'end' : undefined} style={{ '--_at': round(scale(mark.at)) }}>
+        <span key={index} {...dataAttributes(tip(mark.label))} className={lane.mark} data-ov-part="mark" data-ov-tone={mark.tone} data-ov-plate={high && mark.icon !== undefined ? 'true' : undefined} data-ov-edge={ends?.edges[index] ? 'end' : undefined} style={{ '--_at': round(scale(mark.at)) }}>
           {mark.icon === undefined ? null : <Icon name={mark.icon} size={12} />}
         </span>
       ))}
@@ -192,7 +238,7 @@ function Drawing({ spans, marks, scale }: { readonly spans: readonly LaneSpan[];
 
 /**
  * One lane of work, waits and marks on a shared axis, in a table cell: what one row of a `Timeline` draws, at the width of its column. A
- * span that no other span crosses shows its `text` inside itself when the whole of it fits. Where spans or marks cover one another, the worst is on top. A lane with more spans than pixels is drawn by pixel, the worst tone of
+ * span that no other span crosses shows its `text` in the longest stretch of it without a mark, when the whole of it fits there. Where spans or marks cover one another, the worst is on top. A lane with more spans than pixels is drawn by pixel, the worst tone of
  * each, with one element for each tone; its tip counts the spans under the pointer. It is one image named by `label` and what it holds.
  * Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Charts & metrics
@@ -223,11 +269,10 @@ export function LaneCell({ label, domain, spans = [], marks = [], width, onSelec
     : (event: MouseEvent<HTMLSpanElement>) => {
       const box = event.currentTarget.getBoundingClientRect();
       const time = domain[0] + ((event.clientX - box.left) / box.width) * (domain[1] - domain[0]);
-      const span = taken(spans, marks, time, (2 / box.width) * (domain[1] - domain[0]));
-      if (span !== undefined) {
+      const px = (domain[1] - domain[0]) / box.width;
+      if (take(spans, marks, time, 2 * px, MARK_REACH * px, onSelect)) {
         // Not also the row's click.
         event.preventDefault();
-        onSelect(span);
       }
     };
 
@@ -258,7 +303,7 @@ export function LaneCell({ label, domain, spans = [], marks = [], width, onSelec
           {runs.waits === '' ? null : <path className={styles.waits} data-ov-part="waits" d={runs.waits} />}
         </svg>
       )}
-      <Drawing spans={shown ?? []} marks={shownMarks} scale={scale} />
+      <Drawing spans={shown ?? []} marks={shownMarks} scale={scale} high={spans.some((span) => span.text !== undefined)} />
     </span>
   );
 }
@@ -313,7 +358,7 @@ export function SpanCell({ label, domain, span, value, width, onSelect, ...rest 
           onSelect(shown);
         }}
       >
-        <Drawing spans={shown === undefined ? [] : [shown]} marks={[]} scale={scale} />
+        <Drawing spans={shown === undefined ? [] : [shown]} marks={[]} scale={scale} high={shown?.text !== undefined} />
       </span>
       {value === undefined ? null : <span className={styles.value}>{value}</span>}
     </span>

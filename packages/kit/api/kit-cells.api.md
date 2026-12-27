@@ -82,7 +82,7 @@ export type LaneCellProps = {
     readonly spans?: readonly LaneSpan[] | undefined;
     readonly marks?: readonly TimelineMark[] | undefined;
     readonly width?: number | undefined;
-    readonly onSelect?: ((span: LaneSpan) => void) | undefined;
+    readonly onSelect?: ((span: LaneSpan, mark?: TimelineMark) => void) | undefined;
 } & DataAttributes;
 
 // Warning: (ae-forgotten-export) The symbol "TimelineSpan" needs to be exported by the entry point index.d.ts
@@ -142,7 +142,7 @@ export function worst<TRow, TState extends string>(read: (row: TRow) => TState |
 
 // Warnings were encountered during analysis:
 //
-// dist/types/src/components/LaneCell/LaneCell.d.ts:14:5 - (ae-forgotten-export) The symbol "TimelineMark" needs to be exported by the entry point index.d.ts
+// dist/types/src/components/LaneCell/LaneCell.d.ts:17:5 - (ae-forgotten-export) The symbol "TimelineMark" needs to be exported by the entry point index.d.ts
 // dist/types/src/components/OutcomeStrip/paths.d.ts:4:5 - (ae-forgotten-export) The symbol "ChipTone" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)

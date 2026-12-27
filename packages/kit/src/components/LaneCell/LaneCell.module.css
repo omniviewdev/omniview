@@ -49,50 +49,25 @@
     white-space: nowrap;
   }
 
-  /* A span with words in it is taller and tinted, so that the words stand on a ground the theme's text is made for. A wait keeps its stripes. */
-  .root [data-ov-part='span'][data-ov-text] {
-    inset-block-start: calc(50% - 8px);
-    block-size: var(--ov-lh-16);
-    overflow: hidden;
-  }
-
+  /* A bar of a lane with words is as high as a line, pale, with words as a `Timeline`'s. The edge at its start parts one stretch from the next. */
   .root [data-ov-part='span'][data-ov-text]:not([data-ov-shape='hatch']) {
     border-inline-start: 2px solid var(--_fill);
-    background-color: transparent;
   }
 
-  .root [data-ov-part='span'][data-ov-text]:not([data-ov-shape='hatch'])::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background-color: var(--_fill);
-    opacity: 0.24;
+  .root [data-ov-part='tail'][data-ov-text] {
+    inset-block-start: calc(50% - 8px);
+    block-size: var(--ov-lh-16);
+    opacity: 0.35;
   }
 
-  .words {
-    position: relative;
-    display: flex;
-    flex-wrap: wrap;
-    block-size: 100%;
-    overflow: hidden;
-    color: var(--ov-fg);
-    font-size: var(--ov-fs-12);
-    line-height: var(--ov-lh-16);
-    white-space: nowrap;
+  /* Words after a mark start past the half of it that reaches into their stretch. */
+  .root [data-ov-part='span-text'] {
+    inset-inline-start: calc(var(--_skip, 0) * 1%);
   }
 
-  /* The first item of the wrapping line, of no width: words that do not fit beside it go to a second line, which the box cuts. */
-  .words::before {
-    content: '';
-    block-size: 100%;
-  }
-
-  .words > span {
-    padding-inline: var(--ov-spacing-4);
-  }
-
-  [data-ov-shape='hatch'] > .words > span {
-    background-color: var(--ov-bg-inline);
+  .root [data-ov-part='span-text'][data-ov-after] {
+    inset-inline-start: calc(var(--_skip, 0) * 1% + var(--ov-spacing-6));
+    max-inline-size: calc(var(--_room, 100) * 1% - 14px);
   }
 
   .runs {
