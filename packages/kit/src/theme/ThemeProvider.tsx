@@ -57,8 +57,6 @@ const subscribeScheme = (listener: () => void) => {
   };
 };
 
-const readScheme = () => documentScheme;
-
 function publishScheme(scheme: ThemeScheme | undefined): void {
   documentScheme = scheme;
   for (const listener of schemeListeners) {
@@ -123,8 +121,10 @@ export function ThemeProvider({
 
 /** The scheme of the theme that paints: the provider's above, else the document's (a part in a layer of its own); none without a provider. */
 export function useThemeScheme(): ThemeScheme | undefined {
-  const published = useSyncExternalStore(subscribeScheme, readScheme, readScheme);
-  return useContext(ThemeContext)?.activeTheme.scheme ?? published;
+  const provided = useContext(ThemeContext)?.activeTheme.scheme;
+  // The provider publishes to the document after its first commit: a part under it must not be drawn again for that.
+  const read = () => provided ?? documentScheme;
+  return useSyncExternalStore(subscribeScheme, read, read);
 }
 
 export function useTheme(): ThemeState {

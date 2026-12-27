@@ -284,6 +284,12 @@ async function perf({ browser, engine, origin, report }) {
 
   const rowsIn = (page, want) => page.waitForFunction((n) => document.querySelectorAll('[data-home-part="connection"]').length >= n, want, { timeout: WAIT });
 
+  // A row whose start is under way offers Cancel beside it 2 s later, by one timer of its own (longStart.ts): the page is at rest only once every such row has it.
+  const listed = async (page) => {
+    await rowsIn(page, COUNT);
+    await until(page, () => [...document.querySelectorAll('[data-home-part="connection"][aria-busy="true"]')].every((row) => row.parentElement.querySelectorAll('button').length > 1), undefined, WAIT);
+  };
+
   // 1. mount: 200 connections, one commit, one batch.
   if (wants('mount')) {
     await section('mount', A.mount, `count=${String(COUNT)}`, { init: script(watchMount) }, async (page) => {
@@ -316,7 +322,7 @@ async function perf({ browser, engine, origin, report }) {
   if (wants('keystroke')) {
     const init = perturb !== undefined && CONTROL === 'key-commits' ? script(extraCommits) : undefined;
     await section('keystroke', A.keystroke, `count=${String(COUNT)}`, { init }, async (page) => {
-      await rowsIn(page, COUNT);
+      await listed(page);
       await quiet(page, COMMITS, 700);
       await page.focus('input[data-home-part="search"]');
       await quiet(page, COMMITS, 300);
@@ -328,6 +334,8 @@ async function perf({ browser, engine, origin, report }) {
         // The field is the search field's own box: the input, the glyph and the clear button it shows once it holds text.
         const field = document.querySelector('input[data-home-part="search"]').parentElement;
         const describe = (node) => (node instanceof Element ? `${node.tagName.toLowerCase()}${node.getAttribute('data-home-part') === null ? '' : `[${node.getAttribute('data-home-part')}]`}` : `#${node.nodeName}`);
+        // The list holds each row in a box of its own, with what stands beside the row (Sign in, Cancel).
+        const rowOf = (node) => (!(node instanceof Element) ? null : node.matches(ROW) ? node : node.querySelector(`:scope > ${ROW}`));
         new MutationObserver((records) => {
           for (const record of records) {
             const target = record.target instanceof Element ? record.target : record.target.parentElement;
@@ -335,7 +343,10 @@ async function perf({ browser, engine, origin, report }) {
             if (record.type === 'childList' && inRow === null && !field.contains(target)) {
               // Rows added to or taken out of their list; anything else added or removed outside a row is another part changing.
               for (const [list, nodes] of [['added', record.addedNodes], ['removed', record.removedNodes]]) {
-                for (const node of nodes) changed.push(node instanceof Element && node.matches(ROW) ? { kind: list, id: node.getAttribute('data-ov-menu-key') } : { kind: 'other', what: `${list} ${describe(node)} in ${describe(target)}` });
+                for (const node of nodes) {
+                  const row = rowOf(node);
+                  changed.push(row === null ? { kind: 'other', what: `${list} ${describe(node)} in ${describe(target)}` } : { kind: list, id: row.getAttribute('data-ov-menu-key') });
+                }
               }
             } else if (target !== null && field.contains(target)) {
               changed.push({ kind: 'field' });
@@ -391,7 +402,7 @@ async function perf({ browser, engine, origin, report }) {
   // 3. event: one event for one connection, one commit, no node outside its row.
   if (wants('event')) {
     await section('event', A.event, `count=${String(COUNT)}`, {}, async (page) => {
-      await rowsIn(page, COUNT);
+      await listed(page);
       await quiet(page, COMMITS, 700);
       const target = rowSelector(TARGET_INDEX);
       const wordOf = (index) => page.evaluate((selector) => document.querySelector(`${selector} [data-ov-role]`)?.textContent ?? null, rowSelector(index));
@@ -446,7 +457,7 @@ async function perf({ browser, engine, origin, report }) {
   // 4. menu: the row's menu opened with the keyboard is no commit of the page.
   if (wants('menu')) {
     await section('menu', A.menu, `count=${String(COUNT)}`, {}, async (page) => {
-      await rowsIn(page, COUNT);
+      await listed(page);
       await quiet(page, COMMITS, 700);
       await page.focus(rowSelector(TARGET_INDEX));
       await quiet(page, COMMITS, 500);
@@ -471,7 +482,7 @@ async function perf({ browser, engine, origin, report }) {
     await section('idle', A.idle, `count=${String(COUNT)}`, { init }, async (page, context) => {
       const cdp = engine === 'chromium' ? await context.newCDPSession(page) : null;
       if (cdp !== null) await cdp.send('Performance.enable');
-      await rowsIn(page, COUNT);
+      await listed(page);
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       let settled = true;
       try {

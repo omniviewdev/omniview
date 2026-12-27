@@ -4,6 +4,7 @@ import { fireEvent, render } from '@testing-library/react';
 import { Profiler, type ComponentType, type ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { ThemeProvider } from '../../theme/ThemeProvider';
 import { isKindTileTone, KindTile, type KindTileProps, type KindTileTone } from './KindTile';
 import * as examples from './KindTile.examples';
 
@@ -19,6 +20,12 @@ describe('isKindTileTone', () => {
 });
 
 describe('KindTile', () => {
+  it('is drawn once when it mounts with its theme provider', () => {
+    const commits = vi.fn();
+    render(<ThemeProvider><Profiler id="tile" onRender={commits}><KindTile icon="box" /></Profiler></ThemeProvider>);
+    expect(commits).toHaveBeenCalledTimes(1);
+  });
+
   it('is a decorative tile: a span hidden from assistive technology that holds one glyph', () => {
     const { container } = render(<KindTile icon="box" />);
     const tile = container.firstElementChild as HTMLElement;
