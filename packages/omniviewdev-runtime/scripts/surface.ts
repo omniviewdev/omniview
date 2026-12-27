@@ -586,6 +586,16 @@ export const approvedRemovals: readonly OwnerApprovedRemoval[] = [
     reason: 'The owner approved removing the header\'s layout slot: the Data sources page, its only user, has the switch in its tabs\' row.',
     revision: 39,
   },
+  {
+    surface: 'host/ui-runtime@2',
+    exports: [
+      'useMetricObservation', 'useTableMetricObservation', 'useMetricCatalog', 'useGraphSignalDemand', 'GraphSignalDemand', 'GraphSignalSubject', 'MetricCatalog', 'MetricDescriptor', 'MetricObservation', 'MetricSource', 'MetricTarget',
+      'MetricTargetReference', 'PreparedMetricPoint', 'PreparedMetricReference', 'PreparedMetricResult', 'PreparedMetricUnit', 'TableMetricObservation', 'UseMetricCatalogOptions', 'UseMetricObservationOptions', 'UseTableMetricObservationOptions',
+    ],
+    pr: 2501,
+    reason: 'The owner approved on 27 December 2026 that the finite metric hooks and their types leave the plugin entry before 0.37, with no new major. No plugin calls them.',
+    revision: 66,
+  },
 ];
 
 /** An item's path: `export:Row` and `member:Row.label` are `Row` and `Row.label`. */
