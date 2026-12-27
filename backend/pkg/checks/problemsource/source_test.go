@@ -428,6 +428,42 @@ func keys(rows map[string]*problems.Record) []string {
 	return out
 }
 
+// Only a connection that is live and whose types were all listed has answered in full.
+func TestOnlyALiveConnectionReadInFullHasAnsweredInFull(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.put(failed("a", "failed"))
+		said := func(change func()) bool {
+			r.host.set(change)
+			r.changed()
+			r.registry.mu.Lock()
+			defer r.registry.mu.Unlock()
+			require.NotEmpty(t, r.registry.full)
+			return r.registry.full[len(r.registry.full)-1]
+		}
+		row := []checks.CoverageRow{{Type: "widget", Check: checkID}}
+		read := resource.CheckConnectionCoverage{Engine: checks.Coverage{Rows: row}}
+		assert.True(t, said(func() { r.host.coverage = read }))
+		for _, reason := range []resource.CheckCoverageReason{
+			resource.CheckCoverageWaiting, resource.CheckCoverageDenied, resource.CheckCoverageUnavailable,
+			resource.CheckCoverageOverLimit, resource.CheckCoverageIncomplete,
+		} {
+			assert.False(t, said(func() {
+				r.host.coverage = read
+				r.host.coverage.Types = []resource.CheckTypeCoverage{{Type: "widget", Reason: reason}}
+			}), reason)
+		}
+		assert.True(t, said(func() {
+			r.host.coverage = read
+			r.host.coverage.Types = []resource.CheckTypeCoverage{{Type: "gadget", Reason: resource.CheckCoverageUnsupported}}
+		}), "a type that the connection does not have is known not to be there")
+		assert.False(t, said(func() { r.host.coverage = resource.CheckConnectionCoverage{Unread: resource.CheckCoverageWaiting} }))
+		assert.False(t, said(func() { r.host.coverage, r.host.coverage.Engine.Stale = read, true }), "relisted and not yet judged again")
+		assert.True(t, said(func() { r.host.coverage = resource.CheckConnectionCoverage{Off: true} }), "checks that are turned off find nothing")
+		assert.False(t, said(func() { r.host.coverage, r.host.gone = read, true }), "a connection that stopped")
+	})
+}
+
 func TestManyChangesAreOneRebuildInAWhileAndAnIdleSourceDoesNothing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t)
