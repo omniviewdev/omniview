@@ -503,3 +503,20 @@ func TestASingleToolIsNotTurnedOnUnderAChoiceThatKeepsItOff(t *testing.T) {
 	r.reach(t, wide, ReachDefault)
 	require.NoError(t, r.service.SetToolOverride(r.settingsCtx, Scope{}, "widgets_tidy", ToolOverride{Enabled: new(true)}))
 }
+
+// "No connection" says Never where agents get nothing: the default gives no reads and no tool is turned on.
+func TestNoConnectionSaysNeverWhereAgentsGetNothing(t *testing.T) {
+	r, _, _ := newReach(t)
+	wide := Scope{PluginID: "widgets"}
+	row := func() Reach {
+		r.relay.mu.Lock()
+		defer r.relay.mu.Unlock()
+		reach, _ := r.relay.cfg.reachOf(wide, r.relay.catalog)
+		return reach
+	}
+	require.Equal(t, ReachRead, row())
+
+	require.NoError(t, r.service.ApplyPreset(r.settingsCtx, Scope{}, actions.PresetNone))
+
+	require.Equal(t, ReachNever, row())
+}
