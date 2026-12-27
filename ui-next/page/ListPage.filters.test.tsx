@@ -1815,6 +1815,18 @@ describe('a stale reply: the last rows stay on screen', () => {
       expect(edit).not.toHaveBeenCalled();
     });
 
+    it('closes an open menu that has nothing left once the rows are current again', () => {
+      const rowMenu = (row: Item): readonly MenuItem[] => row.node === 'Worker-09' ? [] : [{ kind: 'action', id: 'edit', label: `Edit ${row.name}`, onSelect: vi.fn() }];
+      const listed = (publication: ListFilterSource<Item>) => <MenuHost><ListPage kind="filter-list" definition={{ ...DEFINITION, rowMenu }} source={publication} /></MenuHost>;
+      const { rerender } = render(listed(source()));
+      rerender(listed(stale()));
+      fireEvent.contextMenu(screen.getByRole('cell', { name: 'alpha/core' }).closest('tr')!, { button: 2, clientX: 40, clientY: 60 });
+      expect(screen.getByRole('menu')).toBeVisible();
+
+      rerender(listed(source({}, ITEMS.map((row) => ({ ...row, node: 'Worker-09' })))));
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+
     it('leaves the contextual menu alone on a page that has no row items of its own', () => {
       render(page(stale()));
       expect(document.querySelector('[data-ov-menu]')).toBeNull();

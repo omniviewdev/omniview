@@ -481,9 +481,10 @@ async function mount(kind: 'list' | 'board' | 'landing' | 'item', { rows: initia
   } satisfies ListPageV1<Row>;
   // Whether the filtering source may be acted on: a list that may be out of date names no type to act on, as a plugin's does.
   let access: 'readable' | 'stale' = 'readable';
-  const reach = (next: typeof access) => {
+  // A list that comes back may have the same row objects, or what was read anew.
+  const reach = (next: typeof access, read: readonly Row[] = [...rows]) => {
     access = next;
-    set([...rows]);
+    set(read);
   };
 
   const filtered: FilterListPageV1<Row> = {
@@ -907,6 +908,50 @@ it('dims a contributor\'s command on a list that may be out of date', async () =
   reach('stale');
   openRow('alpha');
   expect(dimmed('Run it')).toBe(true);
+});
+
+/** What the list reads of a row once it is current again: a new object for the row, of the same resource unless it was made again. */
+const readAgain = (row: Row, incarnation = `observed-${row.key}`) => observedRow(row, incarnation, 'west', '2');
+const titled = (store: NoticesStore) => store.selectors.recent().map((record) => record.title);
+
+it('keeps the actions of an open row menu when the list comes back with its rows read anew', async () => {
+  const { reach } = await mountStaleable();
+  openRow('alpha');
+  const live = drawn();
+
+  reach('stale');
+  reach('readable', ROWS.map(row => readAgain(row)));
+  await act(async () => undefined);
+  expect(drawn()).toEqual(live);
+  await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Check item' }));
+  expect(await screen.findByRole('dialog', { name: /Check/ })).toBeVisible();
+});
+
+it.each(['before', 'while'] as const)('closes a row menu opened %s the list was out of date when its object was made again meanwhile, and says so', async (when) => {
+  const { reach, notices } = await mountStaleable();
+  if (when === 'before') {
+    openRow('alpha');
+    reach('stale');
+  } else {
+    reach('stale');
+    openRow('alpha');
+  }
+
+  reach('readable', [readAgain(ROWS[0], 'observed-again'), ...ROWS.slice(1).map(row => readAgain(row))]);
+  await act(async () => undefined);
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(titled(notices())).toEqual([expect.stringMatching(/no longer in the list/)]);
+});
+
+it('closes a row menu whose row is gone when the list is current again, and says so', async () => {
+  const { reach, notices } = await mountStaleable();
+  reach('stale');
+  openRow('alpha');
+
+  reach('readable', ROWS.slice(1).map(row => readAgain(row)));
+  await act(async () => undefined);
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(titled(notices())).toEqual([expect.stringMatching(/no longer in the list/)]);
 });
 
 const armedActions = [

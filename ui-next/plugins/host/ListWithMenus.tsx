@@ -86,7 +86,7 @@ type Props<TRow> = {
   readonly view: ListPageViewV1<TRow>;
   /** Which rows are on screen. */
   readonly drawn: DrawnRows<TRow>;
-  readonly children: (menus: Pick<ListPageProps<TRow>, 'extendMenu' | 'extendRowMenu' | 'offeredRowButtons' | 'onCopyValue' | 'onRowMenuNotice' | 'tableData'> & { readonly commands: ListPageDefinition<TRow>['commands'] }) => ReactElement;
+  readonly children: (menus: Pick<ListPageProps<TRow>, 'extendMenu' | 'extendRowMenu' | 'offeredRowButtons' | 'onCopyValue' | 'onRowMenuNotice' | 'rowIncarnation' | 'tableData'> & { readonly commands: ListPageDefinition<TRow>['commands'] }) => ReactElement;
 };
 
 function rowEvidence<TRow>(
@@ -203,6 +203,15 @@ export function ListWithMenus<TRow>({ definition, rows: current, held, visibleRo
   const notices = useMaybeNotices();
   const announcer = notices?.announcer.polite;
   // A copy that worked is only said. One that did not, and a menu that closed under the person, are notices: they see why nothing happened.
+  const rowIncarnation = useCallback((row: TRow) => {
+    try {
+      const incarnation = recordOf?.(row)?.record.reference.incarnation;
+      return incarnation === '' ? undefined : incarnation;
+    } catch {
+      // A faulty page adapter says nothing of its rows' objects.
+      return undefined;
+    }
+  }, [recordOf]);
   const copyValue = useCallback((text: string) => {
     void copyToClipboard(text).then((copied) => {
       if (copied) {
@@ -532,7 +541,7 @@ export function ListWithMenus<TRow>({ definition, rows: current, held, visibleRo
   // A row's extension point is resolved at opening. Only extension-enabled tables carry the owner marker.
   const tableData = owned === undefined && hosted === undefined ? undefined : { 'data-extension-slot': [owned && entry.id, hosted && 'host/resource-item'].filter(Boolean).join(' ') };
   return <>
-    {children({ commands, extendRowMenu, offeredRowButtons, extendMenu, tableData, onCopyValue: copyValue, onRowMenuNotice: rowMenuNotice })}
+    {children({ commands, extendRowMenu, offeredRowButtons, extendMenu, tableData, onCopyValue: copyValue, onRowMenuNotice: rowMenuNotice, rowIncarnation })}
     {wanted ? <Suspense fallback={null}><RowPlaces host={host} entries={entries} definition={definition} rows={current} recordOf={recordOf} menuScope={menuScope} publish={setPlaced} drawn={drawn} /></Suspense> : null}
   </>;
 }

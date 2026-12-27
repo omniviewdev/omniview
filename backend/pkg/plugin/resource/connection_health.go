@@ -526,15 +526,6 @@ func (c *controller) healthSilent(key healthKey, token uint64) {
 	c.sources.connectionHeard(key.plugin, key.connection, false, false, false)
 }
 
-// unanswered says that the sources of the connection were told that nothing answers, and not yet that it does.
-func (c *controller) unanswered(pluginID, connectionID string) bool {
-	m := &c.health
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	entry := m.entries[healthKey{pluginID, connectionID}]
-	return entry != nil && entry.told
-}
-
 // healthAnswered is when something of the connection's server last answered a check, and the zero time where it has no check.
 func (c *controller) healthAnswered(pluginID, connectionID string) time.Time {
 	m := &c.health

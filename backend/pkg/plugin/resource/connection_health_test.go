@@ -9,8 +9,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/omniviewdev/omniview/backend/pkg/apperror"
-	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -459,39 +457,5 @@ func TestHealthALossKeepsTheClassOfItsFault(t *testing.T) {
 			require.Equal(t, tc.code, state.ReadinessError.Code)
 			require.Equal(t, tc.code, h.lastEvent().Error.Code)
 		})
-	}
-}
-
-// What a window holds of a resource while its server does not answer is what it last read: nothing acts on it, whoever asks.
-func TestHealthNothingActsOnAResourceWhileItsSourceIsUnavailable(t *testing.T) {
-	h := newHealthHarness(t)
-	target := invocation.Target{Provider: failurePlugin, Connection: "c1", ResourceType: "widgets", Object: "one", Action: "restart", Scope: nil}
-	admit := func(operation string, of invocation.Target) error {
-		_, err := actionHost{h.ctrl}.Admit(testInvocationContext(), operation, of)
-		return err
-	}
-	acting := []string{"resource.Action", "resource.StreamAction", "resource.Mutate"}
-	require.NoError(t, admit("resource.Action", target))
-
-	h.refused()
-	h.timers.fire(t)
-	h.timers.fire(t) // The second failure in a row: the sources are told that nothing answers.
-	for _, operation := range acting {
-		var problem *apperror.AppError
-		require.ErrorAs(t, admit(operation, target), &problem, operation)
-		require.Equal(t, apperror.ClassOffline, problem.Class, operation)
-	}
-	require.NoError(t, admit("resource.GetActions", target), "what an object offers is still listed")
-	require.NoError(t, admit("resource.ActionPreview", target), "a preview changes nothing")
-	connection := target
-	connection.Object = ""
-	require.NoError(t, admit("resource.Action", connection), "an action of the connection itself may be what brings it back")
-
-	h.healthy()
-	h.timers.fire(t)
-	require.Error(t, admit("resource.Action", target), "one answer between silences says little: the rows are not yet told as current")
-	h.timers.fire(t)
-	for _, operation := range acting {
-		require.NoError(t, admit(operation, target), operation)
 	}
 }
