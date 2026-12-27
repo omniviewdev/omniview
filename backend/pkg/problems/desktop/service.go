@@ -488,6 +488,30 @@ type searchRequest struct {
 	AsOf uint64 `json:"asOf"`
 	// Causes counts the problems under a cause with it: a window that draws what is under one asks for this.
 	Causes bool `json:"causes"`
+	// Scope and ChecksOf narrow to up to 64 values of one dimension and to what a plugin's own checks found on a connection: what a query's text cannot carry.
+	Scope    *scopeRequest    `json:"scope"`
+	ChecksOf *checksOfRequest `json:"checksOf"`
+}
+
+type checksOfRequest struct {
+	Plugin     string `json:"plugin"`
+	Connection string `json:"connection"`
+}
+
+type scopeRequest struct {
+	Dimension string   `json:"dimension"`
+	Values    []string `json:"values"`
+}
+
+// narrow applies what the request says beside its query.
+func (r *searchRequest) narrow(q *query.Query) error {
+	if r.ChecksOf != nil {
+		q.ChecksOf(r.ChecksOf.Plugin, r.ChecksOf.Connection)
+	}
+	if r.Scope == nil {
+		return nil
+	}
+	return q.Within(r.Scope.Dimension, r.Scope.Values)
 }
 
 func (r *searchRequest) check() error {
@@ -573,6 +597,9 @@ func (s *Service) Search(ctx context.Context, encoded string) (*SearchAnswer, er
 	asked.Fold, asked.Group, asked.AsOf = in.Fold && (in.Group == "" || problems.IsGroup(in.Group)), in.Group, in.AsOf
 	// What is under a cause is asked for only by who draws causes.
 	asked.Causes = in.Causes || problems.IsGroup(in.Group)
+	if err := in.narrow(&asked); err != nil {
+		return nil, errInvalid()
+	}
 	// Before the list is read: a list read first could lack rows that the checks have published by the time they say so.
 	reads, checking := s.checks()
 	snapshot, access := s.config.Registry.Snapshot(), AccessOf(s.config.Host)

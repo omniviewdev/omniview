@@ -38,6 +38,8 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
   /** Pages of other rows that a search answers before the finding's own. */
   let before: ReadonlyArray<ReadonlyArray<Partial<Row>>> = [];
   const searched: string[] = [];
+  /** The requests of those searches. */
+  const searches: unknown[] = [];
   /** Runs of actions that are out until a test ends them. */
   const waiting: Array<() => void> = [];
   let waits = 0;
@@ -114,6 +116,7 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
     search: async (encoded) => {
       const { query, cursor } = JSON.parse(encoded) as { query: string; cursor: string };
       searched.push(query);
+      searches.push(JSON.parse(encoded));
       const page = Number(cursor === '' ? '0' : cursor);
       const rows = page < before.length ? before[page] : problem === undefined ? [] : [problem];
       const answer: SearchAnswer = {
@@ -175,6 +178,7 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
       before = pages;
     },
     searched,
+    searches,
     subjects,
     coverageReads,
     checkReads,

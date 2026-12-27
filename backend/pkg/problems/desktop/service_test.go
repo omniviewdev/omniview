@@ -3,6 +3,7 @@ package desktop_test
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -227,6 +228,59 @@ func TestAFoldedSearchSaysWhatARowStandsForAndListsItsMembers(t *testing.T) {
 	plain, err := r.service.Search(t.Context(), `{}`)
 	require.NoError(t, err)
 	require.Len(t, plain.Rows, 2)
+}
+
+// A plugin's page asks for what its own checks found in some of a connection's scopes: not what a person's check found there.
+func TestASearchNarrowedByItsRequest(t *testing.T) {
+	r := newRig(t)
+	record := func(name, namespace, check string) problems.Record {
+		return problems.Record{
+			Key: "other:" + name, Severity: severity.Error, Label: "Cannot start", Title: name + " cannot start.", TargetName: name,
+			Subject: problems.Subject{Kind: problems.SubjectResource, Plugin: "p", Connection: "c", AddressKey: name},
+			Labels:  map[string]string{"scope.namespace": namespace, "check": check},
+		}
+	}
+	r.registry.Publish(problems.Source{Name: "checks", Plugin: "p", Connection: "c"}, []problems.Record{record("web", "shop", "p/start"), record("db", "data", "p/start"), record("mine", "shop", "user/mine")}, nil)
+
+	answer, err := r.service.Search(t.Context(), `{"checksOf":{"plugin":"p","connection":"c"},"scope":{"dimension":"namespace","values":["shop","nowhere"]}}`)
+
+	require.NoError(t, err)
+	require.Len(t, answer.Rows, 1)
+	require.Equal(t, "web", answer.Rows[0].TargetName)
+	require.Equal(t, 1, answer.Total)
+	_, err = r.service.Search(t.Context(), `{"scope":{"dimension":"namespace","values":[]}}`)
+	require.Error(t, err)
+}
+
+// The request of `ctx.findings.connection` (ui-next/plugins/host/checks/connectionFindings.ts): no note, nothing put away and nothing that is only not known, at most 200 rows and the count of all.
+func TestASearchForAPluginsPage(t *testing.T) {
+	r := newRig(t)
+	source := problems.Source{Name: "checks", Plugin: "p", Connection: "c"}
+	records := make([]problems.Record, 0, 205)
+	record := func(name string, level severity.Severity) problems.Record {
+		return problems.Record{
+			Key: "other:" + name, Severity: level, Label: "Cannot start", Title: name + " cannot start.", TargetName: name,
+			Subject: problems.Subject{Kind: problems.SubjectResource, Plugin: "p", Connection: "c", AddressKey: name},
+			Labels:  map[string]string{"check": "p/start"},
+		}
+	}
+	note, suppressed, unsure := record("note", severity.Info), record("suppressed", severity.Error), record("unsure", severity.Error)
+	suppressed.State, unsure.Unknown = problems.StateSuppressed, true
+	records = append(records, note, suppressed, unsure, record("snoozed", severity.Error))
+	for i := range 201 {
+		records = append(records, record("web-"+strconv.Itoa(i), severity.Warning))
+	}
+	r.registry.Publish(source, records, nil)
+	require.NoError(t, r.registry.Snooze(source, "other:snoozed", time.Now().Add(time.Hour)))
+
+	answer, err := r.service.Search(t.Context(), `{"query":"is:open severity:>=warning -is:unknown","limit":200,"fold":true,"checksOf":{"plugin":"p","connection":"c"}}`)
+
+	require.NoError(t, err)
+	require.Len(t, answer.Rows, 200)
+	require.Equal(t, 201, answer.Total)
+	for _, row := range answer.Rows {
+		require.Contains(t, row.TargetName, "web-")
+	}
 }
 
 func TestAWindowPublishesItsOwnRowsUntilItCloses(t *testing.T) {

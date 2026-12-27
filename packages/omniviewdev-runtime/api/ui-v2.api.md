@@ -510,6 +510,47 @@ export enum ConnectionAutoConnectTrigger {
 }
 
 // @public
+export type ConnectionFindingsOfV1 = {
+    readonly connection: string;
+    readonly scope?: {
+        readonly dimension: string;
+        readonly values: readonly string[];
+    } | undefined;
+};
+
+// @public
+export type ConnectionFindingsV1 = {
+    readonly state: 'loading';
+} | {
+    readonly state: 'unavailable';
+} | {
+    readonly state: 'ready';
+    readonly checked: true;
+    readonly total: number;
+    readonly findings: readonly ConnectionFindingV1[];
+} | {
+    readonly state: 'ready';
+    readonly checked: false;
+    readonly why?: string | undefined;
+    readonly notChecked: readonly NotCheckedV1[];
+    readonly total: number;
+    readonly findings: readonly ConnectionFindingV1[];
+};
+
+// @public
+export type ConnectionFindingV1 = {
+    readonly id: string;
+    readonly check: string;
+    readonly title: string;
+    readonly severity: 'warning' | 'error' | 'fatal';
+    readonly sentence: string;
+    readonly name: string;
+    readonly target?: GraphResourceTarget | undefined;
+    readonly members: number;
+    readonly stale: boolean;
+};
+
+// @public
 class ConnectionKey {
     constructor($$source?: Partial<ConnectionKey>);
     static createFrom($$source?: any): ConnectionKey;
@@ -854,6 +895,10 @@ export type FieldPath = readonly string[];
 export type FindingsHostV1 = {
     readonly subscribe: (target: GraphResourceTarget, listener: () => void) => () => void;
     readonly getSnapshot: (target: GraphResourceTarget) => FindingsV1 | undefined;
+    readonly connection?: {
+        readonly subscribe: (of: ConnectionFindingsOfV1, listener: () => void) => () => void;
+        readonly getSnapshot: (of: ConnectionFindingsOfV1) => ConnectionFindingsV1 | undefined;
+    };
 };
 
 // @public
@@ -2604,6 +2649,12 @@ export interface NativeQueryDescriptor {
 }
 
 // @public
+export type NotCheckedV1 = {
+    readonly type: string;
+    readonly why: string;
+};
+
+// @public
 export const notedGroups: (groups: readonly DiffGroup[], note: string) => readonly DiffGroup[];
 
 // @public
@@ -3817,6 +3868,9 @@ export function unobservedSet(populations: readonly GraphPopulation[]): Unobserv
 
 // @public
 export function useBinding<B extends Binding | PluginGraphBinding | undefined>(binding: B, projection?: BindingProjection): BindingResult<BindingData<B>>;
+
+// @public
+export function useConnectionFindings(host: FindingsHostV1 | undefined, of: ConnectionFindingsOfV1 | undefined): ConnectionFindingsV1;
 
 // @public
 export function useConnectionMetadata(input: UseConnectionMetadataOptions): ConnectionMetadataState & {
