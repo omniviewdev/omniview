@@ -44,12 +44,13 @@ func (l *lends) of(contributor, owner string) PluginLending {
 		requirement.Grants = []config.RequirementGrant{{Operations: []string{"catalog", "enumerate"}, ResourceTypes: *types}, write}
 		consumer.Requires.Connections[0] = requirement
 		lender.Exports.Connections.Grants = []config.RequirementGrant{write}
+		lender.Exports.Connections.Actions = []string{"restart"}
 	}
 	grant, err := config.GrantConnections(consumer, lender, config.LendEveryType())
 	if err != nil {
 		panic(err)
 	}
-	return PluginLending{Running: true, Requirement: requirement, Offered: grant, Grant: grant}
+	return PluginLending{Running: true, Requirement: requirement, Offered: grant, Grant: grant, Actions: lender.Exports.Connections.Actions}
 }
 
 func newLendingRig(t *testing.T, asked ...string) (*checkRig, *lends) {

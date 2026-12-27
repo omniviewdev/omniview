@@ -59,6 +59,8 @@ const (
 	ReasonUnsupported Reason = "unsupported"
 	// ReasonNotLent says the fix is of a check of another plugin, and the type is not lent to it for changes.
 	ReasonNotLent Reason = "not-lent"
+	// ReasonNotOpened says the connection's plugin does not name the action for other plugins' fixes.
+	ReasonNotOpened Reason = "not-opened"
 	// ReasonNoPreview says what the fix would do cannot be previewed for the object.
 	ReasonNoPreview Reason = "no-preview"
 	// ReasonParams says the params of the fix cannot be made, or do not fit the action.

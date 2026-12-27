@@ -45,6 +45,9 @@ type FixRun struct {
 	Context access.RunContext
 	// Fence runs after the approval and before the second preview, with no lock held. An error refuses the run.
 	Fence func(context.Context) error
+	// Final, where it is set, runs after the second preview, just before the write, with no lock held: that preview
+	// takes as long as the plugin does. An error refuses the run.
+	Final func(context.Context) error
 	// Notes says what the question tells beside the first preview, which it is given a copy of: its revision, its changes
 	// and its warnings.
 	Notes func(ctx context.Context, preview sdkaction.Preview) []access.Note
@@ -69,6 +72,7 @@ func OfFix(ctx context.Context) bool {
 // fixHooks is what an admission calls of a FixRun: the rest of it travels as the origin and the run context do.
 type fixHooks struct {
 	fence     func(context.Context) error
+	final     func(context.Context) error
 	notes     func(context.Context, sdkaction.Preview) []access.Note
 	shortened func()
 }
@@ -87,7 +91,7 @@ func (h *Hub) RunFix(ctx context.Context, plugin string, request resourcev2.Acti
 		return "", resourcev2.NewError("INVALID_REQUEST", "Only a finite change of one resource, with a dry run and a fence, runs as a fix.")
 	}
 	ctx = WithRunContext(WithOrigin(ctx, run.Origin), run.Context)
-	ctx = context.WithValue(ForFix(ctx), fixHooksKey{}, fixHooks{fence: run.Fence, notes: run.Notes, shortened: run.Shortened})
+	ctx = context.WithValue(ForFix(ctx), fixHooksKey{}, fixHooks{fence: run.Fence, final: run.Final, notes: run.Notes, shortened: run.Shortened})
 	// No yes that a call carries is one to this run: it is asked whatever the context says.
 	ctx = context.WithValue(ctx, approvedKey{}, false)
 	ctx, ask, err := h.askingFix(ctx, plugin, request)
@@ -297,6 +301,7 @@ type fixRun struct {
 	revision string
 	warnings []string
 	fence    func(context.Context) error
+	final    func(context.Context) error
 }
 
 const unpinnedFix = "This action cannot hold a fix to the previewed object."
@@ -312,7 +317,7 @@ func (h *Hub) prepareFix(ctx context.Context, plugin string, action *preparedAct
 	}
 	fix.reason.CheckID = origin.CheckID
 	hooks, _ := ctx.Value(fixHooksKey{}).(fixHooks)
-	fix.fence = hooks.fence
+	fix.fence, fix.final = hooks.fence, hooks.final
 	// Without a dry run there is no revision to hold the write to.
 	if action.Request.ExpectedDescriptor.Preview != sdkaction.PreviewDryRun {
 		return nil, resourcev2.NewError("UNSUPPORTED", unpinnedFix)

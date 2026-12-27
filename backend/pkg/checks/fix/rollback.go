@@ -42,9 +42,12 @@ const (
 	noSuchRun     = "No rollback is offered for this run."
 	objectChanged = "The object is not the one that the fix wrote."
 	objectUnread  = "The object cannot be read now."
-	notLentNow    = "The type is not lent for changes any more."
+	notLentNow    = "The other plugin may not suggest this change any more."
 	noRunNote     = "This fix cannot be undone here: the action that would undo it "
 )
+
+// ErrNotLent refuses a change that another plugin's check suggested and may suggest no more.
+var ErrNotLent = resourcev2.NewError("CONFLICT", notLentNow)
 
 // Rollback runs the action that undoes a fix, with the params that were made when the fix was applied. It is offered for
 // a fix that has ended and wrote, or may have written, and needs no firing finding: only the object that the fix wrote, read in
@@ -66,7 +69,7 @@ func (c *Coordinator) Rollback(ctx context.Context, plugin, connection, runID st
 		}
 	}()
 	f := run.finding
-	judged, err := c.same(ctx, f, was)
+	judged, err := c.same(ctx, f, was, of.action)
 	if err != nil {
 		return Applied{}, err
 	}
@@ -86,12 +89,13 @@ func (c *Coordinator) Rollback(ctx context.Context, plugin, connection, runID st
 			CheckTitle:  cut(agentout.Redact(judged.CheckTitle), actions.MaxCheckTitleBytes),
 		},
 		Fence: func(ctx context.Context) error {
-			again, unread := c.same(ctx, f, was)
+			again, unread := c.same(ctx, f, was, of.action)
 			if unread == nil && !c.approve(run, again) {
 				return resourcev2.NewError("CONFLICT", "It changed while you were asked.")
 			}
 			return unread
 		},
+		Final: c.stillOpen(f, was.lentTo, of.action),
 		Notes: func(_ context.Context, preview sdkaction.Preview) []access.Note {
 			revision, changes := preview.Revision, preview.Changes
 			left := stayed(&of, changes)
@@ -140,7 +144,7 @@ func (c *Coordinator) reserveRollback(plugin, connection, runID string) (*entry,
 // same judges the finding and refuses unless it is of the object that the fix wrote, read in full now. What the check
 // says of the object does not matter, and neither does that it can no longer decide on it: that judgement too is of an
 // object that was read. A judgement of no object has no incarnation.
-func (c *Coordinator) same(ctx context.Context, f Finding, was bound) (checks.Judgement, error) {
+func (c *Coordinator) same(ctx context.Context, f Finding, was bound, action string) (checks.Judgement, error) {
 	judged, err := c.judge.Judge(ctx, f.Plugin, f.Connection, f.ID)
 	if err != nil {
 		return checks.Judgement{}, err
@@ -153,9 +157,10 @@ func (c *Coordinator) same(ctx context.Context, f Finding, was bound) (checks.Ju
 		return checks.Judgement{}, resourcev2.NewError("CONFLICT", objectChanged)
 	case !read || now.incarnation == "":
 		return checks.Judgement{}, resourcev2.NewError("CONFLICT", objectUnread)
-	// What another plugin's check suggested is undone only while the type is lent to it for changes.
-	case was.lentTo != "" && !judged.LentWrites:
-		return checks.Judgement{}, resourcev2.NewError("CONFLICT", notLentNow)
+	// What another plugin's check suggested is undone only while the type is lent to it for changes and the action that
+	// undoes it is named for it.
+	case was.lentTo != "" && (!judged.LentWrites || !slices.Contains(judged.LentActions, action)):
+		return checks.Judgement{}, ErrNotLent
 	}
 	return judged, nil
 }

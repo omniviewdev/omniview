@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"strings"
@@ -255,7 +256,8 @@ func (s *Service) nameFixes(ctx context.Context, loaded []checks.LoadedCheck, fi
 		}
 	}
 	for _, f := range findings {
-		if f.Fixes = ids[named{f.Plugin, f.Check}]; f.Fixes == nil {
+		// A check is its own plugin's, which on a lent type is not the connection's.
+		if f.Fixes = ids[named{cmp.Or(f.By, f.Plugin), f.Check}]; f.Fixes == nil {
 			continue
 		}
 		// One that may not be told of the runs is told of none.
@@ -323,6 +325,9 @@ func blockedSentence(blockers []string) string {
 func fixError(err error) *apperror.AppError {
 	if actions.QuestionExpired(err) {
 		return refusal(apperror.CodeDeclined, activity.QuestionExpired)
+	}
+	if errors.Is(err, fix.ErrNotLent) {
+		return refusal("CONFLICT", "No write was sent. The other plugin may not suggest this change any more.")
 	}
 	if actions.FixUncompared(err) {
 		return refusal("CONFLICT", "No write was sent. The preview could not be compared with the one you approved. Preview it again.")

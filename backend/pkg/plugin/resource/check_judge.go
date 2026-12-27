@@ -148,7 +148,10 @@ func (h *CheckHost) judgeSubject(ctx context.Context, owner access.Key, populati
 		BodyRevision: subject.BodyRevision, Result: offer.Evaluation.Result, Fixes: nil,
 		Check: finding.Check, CheckTitle: offer.Title, Declared: offer.Declared, Part: finding.Part, Clocked: offer.Clocked,
 		Sensitive: subject.Sensitive, CheckVersion: offer.Version, Params: offer.Params, DataFrom: offer.DataFrom,
-		LentTo: offer.LentTo, LentWrites: offer.LentTo != "" && h.lendsWrites(offer.LentTo, owner, finding.Type),
+		LentTo: offer.LentTo,
+	}
+	if offer.LentTo != "" {
+		judged.LentActions, judged.LentWrites = h.lentWrite(offer.LentTo, owner, finding.Type)
 	}
 	outcome := offer.Evaluation.Result.Outcome
 	replaced := finding.Reference.Incarnation != nil && subject.Reference.Incarnation != nil &&
@@ -176,19 +179,27 @@ func (h *CheckHost) judgeSubject(ctx context.Context, owner access.Key, populati
 	return judged, nil
 }
 
-// lendsWrites says that the manifests give a plugin both the read and the write of a type of a connection, as they are
-// now: the loan that the engine holds follows a change of them, and a write does not wait for that.
-func (h *CheckHost) lendsWrites(plugin string, owner access.Key, typ string) bool {
+// lentWrite says that the manifests give a plugin both the read and the write of a type of a connection, as they are
+// now, and which of the owner's actions they open to its fixes: the loan that the engine holds follows a change of them,
+// and a write does not wait for that.
+func (h *CheckHost) lentWrite(plugin string, owner access.Key, typ string) ([]string, bool) {
 	lending := h.lendingOf(plugin, owner.Plugin)
+	declared, listed, _ := h.ctrl.heldDeclaration(owner.Plugin, owner.Connection, typ, false)
 	for _, operation := range [...]string{lentOperationEnumerate, lentOperationUpdate} {
 		terms := lending.terms(operation, typ)
-		// A sensitive type, which is never lent, has no fix bound at all.
-		terms.Listed = true
+		terms.Listed, terms.NeverLent = true, listed && NeverLent(declared)
 		if access.Judge(plugin, owner, terms).State != access.Lent {
-			return false
+			return nil, false
 		}
 	}
-	return true
+	return lending.Actions, true
+}
+
+// Suggestible are the actions of a connection's plugin that a fix of a check of borrower may run on a type of it, none
+// where the write of the type is not lent.
+func (h *CheckHost) Suggestible(owner, connection, borrower, typ string) []string {
+	actions, _ := h.lentWrite(borrower, access.Key{Plugin: owner, Connection: connection}, typ)
+	return actions
 }
 
 // observedConnection is the connection that the engine watches for a key, or why there is none.

@@ -78,6 +78,9 @@ type Judgement struct {
 	// without which no fix of such a check is bound.
 	LentTo     string
 	LentWrites bool
+	// LentActions are the connection's plugin's actions that its manifest names for others' fixes, where the write is
+	// lent.
+	LentActions []string
 	// CheckVersion and Params are the version of the check and the values of its params that judged.
 	CheckVersion string
 	Params       map[string]json.RawMessage

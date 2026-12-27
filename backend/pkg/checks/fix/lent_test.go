@@ -13,9 +13,13 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 )
 
-// suggested makes the judged check one of acme, which the type is lent to, with the write or without.
+// suggested makes the judged check one of acme, which the type is lent to, with the write or without. With it, the
+// action of the rig's fix is named for others.
 func suggested(r *rig, writes bool) {
-	r.judged.LentTo, r.judged.LentWrites = "acme", writes
+	r.judged.LentTo, r.judged.LentWrites, r.judged.LentActions = "acme", writes, nil
+	if writes {
+		r.judged.LentActions = []string{"widget.patch"}
+	}
 }
 
 func TestAFixThatAnotherPluginSuggestsNeedsTheWriteOfTheType(t *testing.T) {
@@ -112,8 +116,9 @@ func TestARollbackOfASuggestedFixNeedsTheWriteStill(t *testing.T) {
 
 		_, err := v.rollback(t)
 
-		require.ErrorContains(t, err, "not lent")
+		require.ErrorIs(t, err, fix.ErrNotLent)
 		require.Len(t, v.requests, 1)
+		assert.False(t, v.history(t)[0].CanRollBack, "nothing offers what would be refused")
 		v.set(func(r *rig) { suggested(r, true) })
 
 		_, err = v.rollback(t)
@@ -121,4 +126,63 @@ func TestARollbackOfASuggestedFixNeedsTheWriteStill(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, &access.Suggester{ID: "acme", Name: "Acme tools"}, v.runs1().Context.SuggestedBy)
 	})
+}
+
+// The loan of a type is not enough: the connection's plugin names each action that others may suggest.
+func TestAnActionThatIsNotNamedForOthersIsNotSuggested(t *testing.T) {
+	r := newRig(t)
+	suggested(r, true)
+	r.judged.LentActions = []string{"widget.scale"}
+
+	read := offer(t, r.coordinator())
+
+	assert.Equal(t, fix.ReasonNotOpened, read.Reason)
+	assert.Empty(t, read.Hash)
+}
+
+func TestAnUndoThatIsNotNamedForOthersIsNotPromised(t *testing.T) {
+	r := newRig(t)
+	undo := r.listed[0]
+	undo.ID = "widget.restore"
+	r.listed = append(r.listed, undo)
+	r.judged.Declared[0].Rollback.Action.ID = undo.ID
+	require.Equal(t, fix.RollbackBound, offer(t, r.coordinator()).Rollback, "the plugin's own check promises it")
+
+	suggested(r, true)
+
+	read := offer(t, r.coordinator())
+	assert.Equal(t, fix.RollbackUnavailable, read.Rollback)
+	assert.Contains(t, read.RollbackReason, "not open to other plugins")
+}
+
+// The second dry run takes as long as the plugin does: what is taken back meanwhile stops the write.
+func TestALoanTakenBackDuringTheSecondPreviewStopsTheWrite(t *testing.T) {
+	for name, take := range map[string]func(r *rig){
+		"the write":  func(r *rig) { suggested(r, false) },
+		"the action": func(r *rig) { r.judged.LentActions = nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			suggested(r, true)
+			c := r.coordinator()
+			_, err := apply(t, c, offer(t, c).Hash)
+			require.NoError(t, err)
+			require.NoError(t, r.runs[0].Fence(t.Context()))
+			require.NoError(t, r.runs[0].Final(t.Context()))
+
+			take(r)
+
+			require.ErrorIs(t, r.runs[0].Final(t.Context()), fix.ErrNotLent)
+		})
+	}
+}
+
+func TestAPluginsOwnFixAsksNoLoanBeforeTheWrite(t *testing.T) {
+	r := newRig(t)
+	c := r.coordinator()
+
+	_, err := apply(t, c, offer(t, c).Hash)
+
+	require.NoError(t, err)
+	assert.Nil(t, r.runs[0].Final)
 }

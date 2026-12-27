@@ -88,6 +88,7 @@ const OFFER_REASONS = {
   unavailable: 'The actions of the object could not be read now.',
   unpinned: 'Its plugin cannot hold the write to what was previewed.',
   'not-lent': 'Not offered. The type is not lent for changes.',
+  'not-opened': 'Not offered. Its plugin does not open this action to other plugins.',
 };
 
 /** Why a fix cannot be run; `detail` is the host's own sentence about it. */

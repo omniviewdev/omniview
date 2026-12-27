@@ -43,6 +43,8 @@ func TestALentFixIsBoundOnlyWhereTheWriteIsLent(t *testing.T) {
 		require.Equal(t, checks.JudgeFires, judged.State, "reason %q", judged.Reason)
 		assert.Equal(t, "acme", judged.LentTo)
 		assert.True(t, judged.LentWrites)
+		assert.Equal(t, []string{"restart"}, judged.LentActions)
+		assert.Equal(t, []string{"restart"}, rig.host.Suggestible("p1", checkRigConnection, "acme", "pods"))
 		require.Len(t, judged.Fixes, 1)
 		assert.JSONEq(t, `{"who":"one"}`, string(judged.Fixes[0].Params))
 	})
@@ -57,6 +59,8 @@ func TestALentFixIsBoundOnlyWhereTheWriteIsLent(t *testing.T) {
 				assert.Equal(t, "acme", judged.LentTo)
 				assert.False(t, judged.LentWrites)
 				assert.Empty(t, judged.Fixes)
+				assert.Empty(t, judged.LentActions)
+				assert.Empty(t, rig.host.Suggestible("p1", checkRigConnection, "acme", "pods"))
 			})
 		})
 	}

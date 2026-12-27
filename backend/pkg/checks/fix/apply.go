@@ -66,6 +66,7 @@ func (c *Coordinator) ApplyFix(ctx context.Context, f Finding, fixID, offerHash 
 		},
 		Context: c.explained(judged),
 		Fence:   c.fence(run, offerHash, judged, made),
+		Final:   c.stillOpen(f, judged.LentTo, made.request.Action),
 		Shortened: func() {
 			c.mu.Lock()
 			if run.undo != nil {
@@ -150,6 +151,24 @@ func (c *Coordinator) fence(run *entry, offerHash string, shown checks.Judgement
 			}
 		}
 		return resourcev2.NewError("CONFLICT", "It changed while you were asked.")
+	}
+}
+
+// stillOpen asks once more, after the second dry run, that another plugin's check may still suggest the action. It is
+// nil for a run of the connection's own checks.
+func (c *Coordinator) stillOpen(f Finding, lentTo, action string) func(context.Context) error {
+	if lentTo == "" {
+		return nil
+	}
+	return func(ctx context.Context) error {
+		judged, err := c.judge.Judge(ctx, f.Plugin, f.Connection, f.ID)
+		switch {
+		case err != nil:
+			return err
+		case !judged.LentWrites || !slices.Contains(judged.LentActions, action):
+			return ErrNotLent
+		}
+		return nil
 	}
 }
 

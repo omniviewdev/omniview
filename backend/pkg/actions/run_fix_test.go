@@ -577,3 +577,21 @@ func TestRunFixTellsWhoSuggestsIt(t *testing.T) {
 	require.NotContains(t, r.asked[0].Context.SuggestedBy.Name, "ghp_0123")
 	require.NoError(t, r.hub.ShutdownActions(context.Background()))
 }
+
+// Final is the last look before the write, after the second preview.
+func TestRunFixRefusesWhatFinalRefuses(t *testing.T) {
+	r := newRunFixRig(t)
+	run := r.fix()
+	asked := 0
+	run.Final = func(context.Context) error {
+		asked++
+		return resourcev2.NewError("CONFLICT", "Taken back.")
+	}
+
+	_, err := r.hub.RunFix(r.window, pipelineGuardPlugin, r.request, run, nil)
+
+	require.ErrorContains(t, err, "Taken back")
+	require.Equal(t, 1, asked)
+	require.Zero(t, r.plugin.writes)
+	require.NoError(t, r.hub.ShutdownActions(context.Background()))
+}

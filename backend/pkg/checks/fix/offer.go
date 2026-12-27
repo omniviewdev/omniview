@@ -190,7 +190,7 @@ func build(f Finding, judged checks.Judgement, declared *check.Fix, listed listi
 		return refuse(ReasonParams)
 	}
 	var undoParams json.RawMessage
-	undoer, cannot := rollbackAction(f, declared, listed, judged.LentTo != "")
+	undoer, cannot := rollbackAction(f, declared, listed, judged)
 	if undoer != nil && made.Rollback != nil {
 		var undoValue map[string]any
 		if undoParams, undoValue, reason = readParams(made.Rollback); reason != "" {
@@ -243,6 +243,8 @@ func runnable(f Finding, judged checks.Judgement, declared *check.Fix, listed li
 		return nil, ReasonUnsupported
 	case judged.LentTo != "" && !judged.LentWrites:
 		return nil, ReasonNotLent
+	case !opened(judged, declared.Action.ID):
+		return nil, ReasonNotOpened
 	case listed.failed:
 		return nil, ReasonUnavailable
 	}
@@ -263,15 +265,23 @@ func runnable(f Finding, judged checks.Judgement, declared *check.Fix, listed li
 	return descriptor, ""
 }
 
+// opened says that a check may suggest the action: always its own plugin's, and another's only where that one's
+// manifest names it.
+func opened(judged checks.Judgement, action string) bool {
+	return judged.LentTo == "" || slices.Contains(judged.LentActions, action)
+}
+
 // rollbackAction is the listed action that undoes a fix. It is nil when the check names none, and then cannot is empty,
-// or when the one it names could not run, and then cannot says why. suggested says the check is another plugin's.
-func rollbackAction(f Finding, declared *check.Fix, listed listing, suggested bool) (*sdkaction.Descriptor, string) {
+// or when the one it names could not run, and then cannot says why.
+func rollbackAction(f Finding, declared *check.Fix, listed listing, judged checks.Judgement) (*sdkaction.Descriptor, string) {
 	rollback := declared.Rollback
 	switch {
 	case rollback == nil || rollback.Action == nil:
 		return nil, ""
 	case !onSelf(f, rollback.Action, rollback.Target):
 		return nil, "cannot run on this object"
+	case !opened(judged, rollback.Action.ID):
+		return nil, "is not open to other plugins"
 	}
 	descriptor := listedAction(listed, rollback.Action.ID)
 	switch {
@@ -279,7 +289,7 @@ func rollbackAction(f Finding, declared *check.Fix, listed listing, suggested bo
 		return nil, "is not listed"
 	case !changesOneObject(descriptor):
 		return nil, "cannot run on this object"
-	case suggested && destroys(descriptor):
+	case judged.LentTo != "" && destroys(descriptor):
 		return nil, "is destructive"
 	case descriptor.Preview != sdkaction.PreviewDryRun:
 		return nil, "has no dry run"
