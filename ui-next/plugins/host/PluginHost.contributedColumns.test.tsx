@@ -19,6 +19,7 @@ import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
+import { servedNeeds, setServed } from './servedNeeds';
 import { NO_ROUTE } from './route';
 
 // The columns other plugins add to a plugin's list, through the host: off until ticked; the host reads the labels of every row and asks again only for a row that changed; a value that may not be told is a lock, never an empty cell; and a column
@@ -32,6 +33,10 @@ const wire = vi.hoisted(() => ({
   held: new Map<string, Record<string, string | { readonly refused: true }>>(),
   /** While it is set, every read fails. */
   failing: false,
+  /** A read that asks for this label fails. */
+  failingLabel: '',
+  /** The id of what alpha is linked to. */
+  linked: 'gadget-1',
 }));
 
 vi.mock('./contributedColumns', async (original) => {
@@ -49,7 +54,7 @@ vi.mock('@omniviewdev/runtime/api', async (original) => ({
       data: {
         // alpha is linked to three gadgets, and every other row to none.
         roots: (binding.request.roots ?? []).map(({ address }) => (address.id === 'alpha'
-          ? { found: true, edges: [], count: { n: 3, atLeast: false }, nodes: [{ resource: { reference: { address: { id: 'gadget-1' } } } }] }
+          ? { found: true, edges: [], count: { n: 3, atLeast: false }, nodes: [{ resource: { reference: { address: { id: wire.linked } } } }] }
           : { found: true, edges: [], count: { n: 0, atLeast: false }, nodes: [] })),
         coverage: { partial: false, unobserved: [] }, truncation: {},
       },
@@ -60,7 +65,12 @@ vi.mock('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewd
   ...await original<Record<string, unknown>>(),
   ColumnLabels: async (_plugin: string, _connection: string, _type: string, labels: readonly string[], keys: readonly string[]) => {
     wire.calls.push({ labels: [...labels], keys: [...keys] });
-    if (wire.failing) {
+    if (wire.calls.length > 40) {
+      // A list that asks for ever: the test sees the calls, and the window is left to run.
+      return new Promise<never>(() => undefined);
+    }
+
+    if (wire.failing || labels.includes(wire.failingLabel)) {
       throw new Error('the server did not answer');
     }
 
@@ -70,6 +80,10 @@ vi.mock('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewd
         incarnation: `uid-${key}`,
         labels: labels.map((label) => {
           const value = held[label];
+          if (value === '?') {
+            return { state: 'unknown' };
+          }
+
           if (value === undefined) {
             return { state: 'none' };
           }
@@ -168,11 +182,22 @@ const graph = {
   offered: () => true,
 } as unknown as GraphSource;
 
-type Mounted = { readonly ticked?: readonly string[]; readonly source?: ExtensionSource };
+type Mounted = { readonly ticked?: readonly string[]; readonly source?: ExtensionSource; readonly others?: readonly ExtensionSource[]; readonly list?: ListPageV1<Row>; readonly serves?: readonly string[] };
 
-async function mount({ ticked = [], source = gears() }: Mounted = {}) {
+async function mount({ ticked = [], source = gears(), others = [], list = page, serves }: Mounted = {}) {
   const authority = new ExtensionAuthority();
-  await authority.replaceSources([source]);
+  await authority.replaceSources([source, ...others]);
+  if (serves) {
+    // As the followers of catalogs answer, as soon as something asks.
+    // One object: the authority takes another for another answer.
+    const catalog = { provider: 'acme', types: serves, unread: [] };
+    authority.subscribeSlots(() => {
+      if (servedNeeds(authority) !== '') {
+        setServed(authority, JSON.stringify(['acme', 'north']), catalog);
+      }
+    });
+  }
+
   const backend = fakeBackend({ version: 1, lists: ticked.length === 0 ? {} : { 'acme/type:acme/res:/widgets': { columns: [{ id: 'name' }, ...ticked.map((id) => ({ id }))] } } });
   const layouts = createColumnLayouts({ backend, lifecycle: { onHide: () => () => undefined }, report: vi.fn() });
   layouts.activate();
@@ -180,7 +205,7 @@ async function mount({ ticked = [], source = gears() }: Mounted = {}) {
   const here = { plugin: 'acme', contribution: 'widgets', params: { connection: 'north' } };
   const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: 1, active: 't1', tabs: [{ id: 't1', route: here, key: 'acme:widgets:', pinned: false, preview: false }] }, rail: null, panel: { version: 1 } });
   const session = openSession({ read: async () => text, write: async () => undefined, keep: async () => undefined }, text);
-  let entries: readonly PluginEntry[] = [ready];
+  let entries: readonly PluginEntry[] = [list === page ? ready : { ...ready, contribution: acme({ pages: { widgets: list } }) } as PluginEntry];
   const entryListeners = new Set<() => void>();
   const plugins = {
     getSnapshot: () => entries,
@@ -236,6 +261,8 @@ const settle = async () => act(async () => {
 beforeEach(() => {
   wire.calls.length = 0;
   wire.failing = false;
+  wire.failingLabel = '';
+  wire.linked = 'gadget-1';
   wire.held.clear();
   wire.held.set('alpha', { pool: 'general' });
   wire.held.set('beta', {});
@@ -341,6 +368,8 @@ describe('with the module of the columns', () => {
   });
 
   it('asks for one row when one row changed, and keeps what it knows of it while it is read', async () => {
+    // Every row is held: one that is not is asked again with the next change.
+    wire.held.set('delta', {});
     await mount({ ticked: [POOL] });
     await waitFor(() => {
       expect(cellOf('alpha')).toHaveTextContent('general');
@@ -465,7 +494,7 @@ describe('with the module of the columns', () => {
     let made: ContributedColumns<Row> | undefined;
     const list: { current: ContributedList<Row> } = {
       current: {
-        window: undefined, entries: [], pluginID: 'acme', readIn: 'north', resourceType: 'type:acme/res:/widgets', recordOf, rows, columnLayout: undefined, memory: undefined, choosing: false, linked: undefined,
+        window: undefined, entries: [], pluginID: 'acme', readIn: 'north', resourceType: 'type:acme/res:/widgets', recordOf, rows, columnLayout: undefined, memory: undefined, linked: undefined,
       },
     };
     const follower = followContributed<Row>(authority, list, (next) => {
@@ -503,4 +532,133 @@ describe('with the module of the columns', () => {
     expect(within(cellOf('beta')).getByRole('img')).toHaveAccessibleName('No Pool');
     expect(wire.calls[0]?.labels).toEqual(['managed', 'pool']);
   });
+
+  it('asks a record that two rows share once, and not for ever', async () => {
+    const shared = (row: Row) => recordOf({ ...row, name: 'alpha' });
+    const twice: ListPageV1<Row> = { ...page, usePage: (context) => ({ ...page.usePage(context), record: shared }) };
+    rows = [{ name: 'alpha', revision: '1' }, { name: 'beta', revision: '2' }];
+    await mount({ ticked: [POOL], list: twice });
+    await found();
+    await settle();
+
+    expect(wire.calls.map((call) => call.keys)).toEqual([['alpha']]);
+  });
+
+  it('says not known, and never that there is none, where the host does not know the labels of a row', async () => {
+    wire.held.set('alpha', { pool: '?' });
+    await mount({ ticked: [POOL] });
+    await found();
+
+    await waitFor(() => {
+      expect(within(cellOf('alpha')).getByRole('img')).toHaveAccessibleName('Pool: Not known');
+    });
+    expect(within(cellOf('alpha')).getByRole('img')).toHaveAttribute('data-ov-tip', 'Not known');
+  });
+
+  it('asks again, when the rows next change, for what could not be read or was not held yet', async () => {
+    wire.failing = true;
+    await mount({ ticked: [POOL] });
+    await waitFor(() => {
+      expect(within(cellOf('alpha')).getByRole('img')).toHaveAccessibleName('Pool: Could not be read.');
+    });
+    wire.failing = false;
+
+    show([...rows, { name: 'epsilon', revision: '1' }]);
+    await waitFor(() => {
+      expect(cellOf('alpha')).toHaveTextContent('general');
+    });
+    wire.held.set('delta', { pool: 'late' });
+    show([...rows, { name: 'zeta', revision: '1' }]);
+    await waitFor(() => {
+      expect(cellOf('delta')).toHaveTextContent('late');
+    });
+  });
+
+  it('draws the name of what a row is linked to without its control characters', async () => {
+    wire.linked = 'gad\u202eget\u0007';
+    await mount({ ticked: ['offer:gears/claim@linked'], source: gears([column('claim', 'Claim', { linked: { kind: 'gadgets' } })]) });
+    await screen.findByRole('columnheader', { name: 'Claim, from Gears' }, { timeout: 8000 });
+
+    await waitFor(() => {
+      expect(cellOf('alpha').textContent).toContain('get');
+    });
+    expect(cellOf('alpha').textContent).not.toMatch(/[\u0007\u202e]/u);
+  });
+
+  it('keeps each label with its own age: a read that failed for one greys no other', async () => {
+    const labels = Array.from({ length: 9 }, (_, i) => `l${String(i + 1)}`);
+    wire.held.set('alpha', Object.fromEntries(labels.map((label) => [label, `v-${label}`])));
+    const many = (id: string, of: readonly string[]): ExtensionSource => ({ ...gears(of.map((label) => column(label, label, { label }))), id, name: id, manifest: gears(of.map((label) => column(label, label, { label }))).manifest.replace('"id":"gears"', `"id":"${id}"`) });
+    const ids = labels.map((label, i) => `offer:${i < 5 ? 'gears' : 'cogs'}/${label}@label`);
+    await mount({ ticked: ids, source: many('gears', labels.slice(0, 5)), others: [many('cogs', labels.slice(5))] });
+    await waitFor(() => {
+      expect(cellsOf('alpha')[9]).toHaveTextContent('v-l9');
+    });
+    wire.failingLabel = 'l9';
+
+    show([{ name: 'alpha', revision: '2' }, ...rows.slice(1)]);
+    await waitFor(() => {
+      expect(within(cellsOf('alpha')[9]).getByText('v-l9').getAttribute('data-ov-tip')).toMatch(/^Read \d/);
+    });
+    expect(within(cellsOf('alpha')[1]).getByText('v-l1')).not.toHaveAttribute('data-ov-tip');
+  });
+
+  it('gives a ticked column its place before the offers that nobody ticked, past the limit of one plugin', async () => {
+    const labels = Array.from({ length: 9 }, (_, i) => `l${String(i + 1)}`);
+    wire.held.set('alpha', { l9: 'ninth' });
+    await mount({ ticked: ['offer:gears/l9@label'], source: gears(labels.map((label) => column(label, label, { label }))) });
+
+    expect(await screen.findByRole('columnheader', { name: 'l9, from Gears' }, { timeout: 8000 })).toBeInTheDocument();
+  });
+
+  it('draws a column only where the connection serves what its condition names', async () => {
+    const when = [...WIDGETS, { serves: [{ provider: 'acme', type: 'res:/sprockets' }] }];
+    const source = gears(undefined, 'gears-1', when);
+    const yes = await mount({ ticked: [POOL], source, serves: ['res:/sprockets'] });
+    await waitFor(() => {
+      expect(cellOf('alpha')).toHaveTextContent('general');
+    });
+    expect(servedNeeds(yes.authority)).not.toEqual('');
+    cleanup();
+    listeners.clear();
+    wire.calls.length = 0;
+
+    // The connection says no while the list still waits: the column is never drawn.
+    await mount({ ticked: [POOL], source, serves: ['res:/widgets'] });
+    await screen.findByRole('cell', { name: 'alpha' });
+    await settle();
+
+    expect(header()).toBeNull();
+    expect(wire.calls).toEqual([]);
+  });
+
+  it('keeps the values of 20,000 rows at most, reads a row past them while it is on screen, and gives no order then', async () => {
+    const { followContributed } = await import('./contributedColumns');
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([gears()]);
+    const many = rowsOf(...Array.from({ length: 25_000 }, (_, i) => `n${String(i)}`));
+    wire.held.set('n24999', { pool: 'far' });
+    let made: ContributedColumns<Row> | undefined;
+    const list: { current: ContributedList<Row> } = {
+      current: { window: undefined, entries: [], pluginID: 'acme', readIn: 'north', resourceType: 'type:acme/res:/widgets', recordOf, rows: many, columnLayout: undefined, memory: undefined, linked: undefined },
+    };
+    const follower = followContributed<Row>(authority, list, (next) => {
+      made = next;
+    });
+    const layout = { order: ['name', POOL] };
+    made!.columns(layout);
+    await settle();
+
+    expect(wire.calls.flatMap((call) => call.keys)).toHaveLength(19_000);
+    const column = made!.columns(layout)[0];
+    expect(column.sortKey).toBeUndefined();
+    wire.calls.length = 0;
+    const drawn = render(<>{column.cell(many[24_999])}</>);
+    await waitFor(() => {
+      expect(drawn.container).toHaveTextContent('far');
+    });
+    expect(wire.calls.map((call) => call.keys)).toEqual([['n24999']]);
+    follower.stop();
+  }, 20_000);
 });
+

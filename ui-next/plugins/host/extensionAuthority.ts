@@ -942,10 +942,15 @@ export class ExtensionAuthority {
     }
   }
 
-  eligible(token: ExtensionPlacement, menuScreen?: MenuScreen): readonly ExtensionBinding[] {
+  /** `first`: offers that take their places before the others, as those on screen do (`lease.kept`). */
+  eligible(token: ExtensionPlacement, menuScreen?: MenuScreen, first?: readonly string[]): readonly ExtensionBinding[] {
     const lease = this.#leases.get(token);
     if (!lease || (menuScreen && !isPlacementOf('menu', lease.outlet.placement))) {
       return NO_BINDINGS;
+    }
+
+    if (first) {
+      lease.kept = first;
     }
 
     const snapshot = this.#snapshot(token.point);

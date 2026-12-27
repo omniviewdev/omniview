@@ -134,3 +134,16 @@ func TestAColumnAsksNoPluginAndIsBounded(t *testing.T) {
 		require.Error(t, err, "only a window is answered")
 	})
 }
+
+func TestAKeyTooLongLeavesItsRowAloneUnanswered(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newColumnRig(t, nil, map[string]string{"pool": "general"})
+
+		rows := rig.columns(t, "nodes", []string{"pool"}, strings.Repeat("k", maxShownKeyBytes+1), rig.key, "")
+		require.Len(t, rows, 3)
+		assert.Nil(t, rows[0])
+		require.NotNil(t, rows[1])
+		assert.Equal(t, "general", rows[1].Labels[0].Value)
+		assert.Nil(t, rows[2])
+	})
+}

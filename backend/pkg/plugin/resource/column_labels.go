@@ -56,8 +56,7 @@ func errColumnLimit() error {
 // columnBounds says whether so much may be asked, before anything of it is read.
 func columnBounds(typ string, labels, keys []string) bool {
 	return typ != "" && len(typ) <= maxShownKeyBytes && len(labels) <= maxColumnLabels && len(keys) <= maxColumnRows &&
-		!slices.ContainsFunc(labels, func(label string) bool { return len(label) > maxLabelNameBytes }) &&
-		!slices.ContainsFunc(keys, func(key string) bool { return key == "" || len(key) > maxShownKeyBytes })
+		!slices.ContainsFunc(labels, func(label string) bool { return len(label) > maxLabelNameBytes })
 }
 
 // columnLabels answers one row for each key and in their order: nil for a row the host does not hold as a resource of the
@@ -95,6 +94,10 @@ func (c *controller) columnLabels(
 	history := catalog.Types[at].History
 	authorities := c.shownAuthorities(pluginID)
 	for i, key := range keys {
+		// A key no row can have leaves that one row unanswered.
+		if key == "" || len(key) > maxShownKeyBytes {
+			continue
+		}
 		row, holding := c.visuals.Held(key)
 		if !holding || row.Type != typ || row.Provider != catalog.Provider {
 			continue

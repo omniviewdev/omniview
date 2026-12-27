@@ -1405,12 +1405,10 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   // The columns that count what each row is linked to, where the window reads the graph and the page vouches for its rows.
   const linked = useLinkedColumns(graphs.window, entry.id, readIn, view.record, source.rows);
   // The columns that other plugins add to lists of this type, after the linked ones.
-  const contributed = useContributedColumns({ window: graphs.window, entries, pluginID: entry.id, readIn, resourceType: page.resourceType, recordOf: view.record, rows: source.rows, columnLayout, memory, choosing, linked });
-  // A list sorted by a plugin's column is drawn once, in its order: until then it is one that loads.
-  const listed = useMemo(() => (contributed.held ? { ...source, state: { kind: 'loading' as const }, rows: [] } : source), [contributed.held, source]);
+  const contributed = useContributedColumns({ window: graphs.window, entries, pluginID: entry.id, readIn, resourceType: page.resourceType, recordOf: view.record, rows: source.rows, columnLayout, memory, linked });
   const waiting = choosing || contributed.waiting;
   // The tab shows this page in place of the one before it when it draws more than its skeleton (`useReportSettled`), and not before.
-  useReportSettled(!waiting && listSettled(listed, page.kind === 'filter-list'));
+  useReportSettled(!waiting && listSettled(source, page.kind === 'filter-list'));
   // Keyed by the plugin's generation, so a plugin that reloads never reads what the old one offered.
   const listKey = useMemo(() => readIn === undefined ? undefined : JSON.stringify([entry.id, entry.generation ?? '', readIn, pageId, page.resourceType ?? '', chosen ?? null]), [entry.id, entry.generation, readIn, pageId, page.resourceType, chosen]);
   const { refresh, refreshing, state } = source;
@@ -1555,16 +1553,16 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   }
 
   if (page.kind === 'filter-list') {
-    if (!isFilterListSource(listed)) {
+    if (!isFilterListSource(source)) {
       return <><SelectionCleared /><ListStatusPage definition={page.definition} state={{ kind: 'error', message: 'This plugin did not supply a valid filtering source.' }} /></>;
     }
 
-    return <ListPage kind="filter-list" definition={page.definition} source={listed} memory={memory} ownerKey={ownerKey} selectionHint={selectionHint} legacyFilterScope={memory.legacyFilterScope}
+    return <ListPage kind="filter-list" definition={page.definition} source={source} memory={memory} ownerKey={ownerKey} selectionHint={selectionHint} legacyFilterScope={memory.legacyFilterScope}
       asked={'params' in route && typeof route.params.filter === 'string' ? route.params.filter : undefined}
       selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} onSelected={onSelected} linked={contributed.columns} columnLayout={columnLayout} summary={view.summary} />;
   }
 
-  return <ListPage definition={page.definition} source={listed} memory={memory} selectionHint={selectionHint} selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} onSelected={onSelected} linked={contributed.columns} columnLayout={columnLayout} summary={view.summary} />;
+  return <ListPage definition={page.definition} source={source} memory={memory} selectionHint={selectionHint} selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} onSelected={onSelected} linked={contributed.columns} columnLayout={columnLayout} summary={view.summary} />;
 }
 
 /** A readable scope gets its own evidence identity, even if it returns after being withdrawn. */
