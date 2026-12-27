@@ -1,4 +1,4 @@
-import { keepSaid, saidOf } from './face';
+import { keepSaid } from './face';
 import { equalJson, lenientJson } from './json';
 import { normaliseKeepAlive } from './keepAlive';
 import { ensureHome, findByKey } from './open';
@@ -252,7 +252,7 @@ export function refresh(state: TabsState, ctx: Context, plugin?: string): TabsSt
 
     const route = ctx.plugins.complete(tab.location.route, undefined, 'refresh') ?? tab.location.route;
     const rerouted = !sameRoute(route, tab.location.route);
-    const looked = ctx.plugins.look(route, saidOf(tab));
+    const looked = ctx.plugins.look(route, rerouted ? undefined : tab.said);
     if (!looked.described && !rerouted) {
       // The plugin has said nothing yet, so the tab keeps its face; the host may still correct it (the name of its connection, once the host's list has it).
       const kept = route.kind === undefined ? ctx.plugins.restoreFace(tab.face, route) : tab.face;
@@ -299,9 +299,8 @@ export function setViewTitle(state: TabsState, ctx: Context, id: TabId, view: Ex
     return { state, result: false };
   }
 
-  const said = words && Object.freeze({ key: tab.location.key, name: words.name, ...(words.kind === undefined ? {} : { kind: words.kind }) });
-  const before = saidOf(tab);
-  if (before?.name === said?.name && before?.kind === said?.kind) {
+  const said = words && Object.freeze({ name: words.name, ...(words.kind === undefined ? {} : { kind: words.kind }) });
+  if (tab.said?.name === said?.name && tab.said?.kind === said?.kind) {
     return { state, result: true };
   }
 

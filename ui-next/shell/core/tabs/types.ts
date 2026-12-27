@@ -161,9 +161,6 @@ export type Availability =
 /** The words of a view about what it shows: an object's name with the kind the host knows it as, or, with no kind, the words of a place that is no object. */
 export type ViewWords = { readonly name: string; readonly kind?: string | undefined };
 
-/** What a view said its tab shows, for the view it was said of: `key` is the tab's key while that view is on screen. */
-export type ViewSaid = ViewWords & { readonly key: string };
-
 export type Contributions = {
   /** What a plugin says about a route. `undefined`: it says nothing, and the title comes from the route. */
   readonly describe: (route: Route) => Description | undefined;
@@ -273,8 +270,8 @@ export type Tab = {
   readonly id: TabId;
   readonly location: Location;
   readonly face: Face;
-  /** What the view on screen, or one that was, said its tab shows (`setViewTitle`). It is that view's alone: it names the tab only while its `key` is the tab's. */
-  readonly said?: ViewSaid | undefined;
+  /** What the view on screen said its tab shows (`setViewTitle`). A tab that moves says it no more (`changeTab`). */
+  readonly said?: ViewWords | undefined;
   readonly history: History;
   readonly flags: Flags;
   /**

@@ -1512,7 +1512,7 @@ describe('what a view says its tab shows (`useViewTitle`)', () => {
       var held=React.useState(undefined);
       runtime.useViewTitle(held[0]);
       var press=function(label,title){return jsx('button',{onClick:function(){held[1](title);},children:label},label);};
-      return jsxs('div',{children:[press('words',{words:'  Spot\\n nodes '}),press('object',{resource:west}),press('elsewhere',{resource:Object.assign({},west,{connection:'east'})}),press('long',{words:'x'.repeat(500)}),press('none',null),press('nonsense',{words:7})]});
+      return jsxs('div',{children:[press('words',{words:'  Spot\\n nodes '}),press('object',{resource:west}),press('elsewhere',{resource:Object.assign({},west,{connection:'east'})}),press('theirs',{resource:Object.assign({},west,{plugin:'peer-tools'})}),press('sentence',{resource:Object.assign({},west,{reference:{address:Object.assign({},west.reference.address,{id:'Sign in again'})}})}),press('long',{words:'x'.repeat(500)}),press('none',null),press('nonsense',{words:7})]});
     });
     ex('audit',function Audit(){return jsx('p',{children:'Audit Body'});});
   }};});`;
@@ -1524,7 +1524,8 @@ describe('what a view says its tab shows (`useViewTitle`)', () => {
     const { tabs } = await workspace({ owner: mapped, documents: [saved('T', [list, view()])] });
     const press = async (name: string) => {
       fireEvent.click(await screen.findByRole('button', { name }));
-      await act(async () => Promise.resolve());
+      // The window passes a view's words on no more often than every quarter of a second.
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
     };
 
     await press('words');
@@ -1535,6 +1536,11 @@ describe('what a view says its tab shows (`useViewTitle`)', () => {
     expect(title(tabs)).toBe('gateway · Deployment');
     await press('elsewhere');
     expect(title(tabs)).toBe('gateway · Deployment');
+    await press('theirs');
+    expect(title(tabs)).toBe('gateway · Deployment');
+    await press('sentence');
+    expect(title(tabs)).toBe(`Sign in again · Deployment · ${peer}`);
+    await press('object');
     await press('nonsense');
     expect(title(tabs)).toBe('gateway · Deployment');
     await press('long');
@@ -1544,7 +1550,7 @@ describe('what a view says its tab shows (`useViewTitle`)', () => {
   });
 
   it('says it again before the view is drawn when the window opens again, and nothing of it on the next page', async () => {
-    const kept: PersistedTab = { ...saved('T', [list, view()]), said: { name: 'Spot' } };
+    const kept: PersistedTab = { ...saved('T', [list, view()]), said: { name: '\u202eSpot\n' } };
     const { tabs } = await workspace({ documents: [kept] });
     await screen.findByText(managerBody);
     expect(title(tabs)).toBe(`Spot · ${peer}`);

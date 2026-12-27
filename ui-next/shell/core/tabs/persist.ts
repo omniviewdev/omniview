@@ -1,5 +1,5 @@
 import { isPlainObject } from './json';
-import { clip, savedFace, keepSaid, keyOf, saidOf } from './face';
+import { clip, savedFace, keepSaid, keyOf } from './face';
 import { normaliseKeepAlive } from './keepAlive';
 import { guardContributions, logError, type ErrorHook, type Plugins } from './plugins';
 import { repairHistory, windowHistory } from './resolve';
@@ -77,8 +77,7 @@ export function serialise(state: TabsState): PersistedTabs {
     const tab = state.tabs[id];
     if (tab) {
       const route = tab.location.route;
-      const said = saidOf(tab);
-      const presentation = route.kind === 'extension-view' ? (said === undefined ? {} : { said: { name: said.name, ...(said.kind === undefined ? {} : { kind: said.kind }) } }) : { key: tab.location.key, face: tab.face };
+      const presentation = route.kind === 'extension-view' ? (tab.said === undefined ? {} : { said: tab.said }) : { key: tab.location.key, face: tab.face };
       tabs.push({ id, route, ...presentation, pinned: tab.flags.pinned, preview: tab.flags.preview, history: windowHistory(tab.history) });
     }
   }
@@ -226,10 +225,10 @@ export function readTab(entry: unknown, plugins: Plugins, note: (why: string) =>
     note('had a history that was repaired');
   }
 
-  return makeTab({ id, route, key, face, history, ...(words === undefined ? {} : { said: { key, ...words } }), flags: { pinned: entry.pinned === true, preview: entry.preview === true } });
+  return makeTab({ id, route, key, face, history, said: words, flags: { pinned: entry.pinned === true, preview: entry.preview === true } });
 }
 
-/** What a view had said when its tab was saved: a text of a title's length, and nothing else. */
+/** What a view had said when its tab was saved: a text of a title's length, and nothing else of what was saved. What is drawn of it is made one clean line where it is drawn, as what a view says now is (`viewFace`). */
 function savedWords(value: unknown): ViewWords | undefined {
   if (!isPlainObject(value) || typeof value.name !== 'string' || value.name === '') {
     return undefined;

@@ -21,7 +21,7 @@ import {
   type Tab,
   type TabId,
   type TabsState,
-  type ViewSaid,
+  type ViewWords,
 } from './types';
 
 // The state's shape and the helpers every operation uses. An operation is a function from a state to a new state and a result: it returns the same state object when it
@@ -85,7 +85,7 @@ export type TabInput = {
   readonly route: TabRoute;
   readonly key: string;
   readonly face: Face;
-  readonly said?: ViewSaid | undefined;
+  readonly said?: ViewWords | undefined;
   readonly generation?: number;
   readonly history?: History;
   readonly flags?: Partial<Flags>;
@@ -110,7 +110,9 @@ export function makeTab(input: TabInput): Tab {
 /** The tab with some of its parts replaced; everything it does not name is the same object. */
 export function changeTab(tab: Tab, changes: Partial<Omit<Tab, 'id'>>): Tab {
   const { reveal, ...rest } = { ...tab, ...changes };
-  return Object.freeze(reveal ? { ...rest, reveal } : rest);
+  // What a view said of itself is of the place it was said at: a tab that moves says none of it, whichever way it moved.
+  const next = changes.location === undefined || sameRoute(changes.location.route, tab.location.route) ? rest : { ...rest, said: undefined };
+  return Object.freeze(reveal ? { ...next, reveal } : next);
 }
 
 export function withTab(state: TabsState, tab: Tab): TabsState {

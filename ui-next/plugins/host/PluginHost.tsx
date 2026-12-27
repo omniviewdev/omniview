@@ -155,7 +155,7 @@ import { readPanelStarts } from './panelStarts';
 import { couldNotRead, doesNotServe, PLUGIN_FAILED, PLUGIN_OFF } from './extensionWords';
 import { pluginOf } from './extensionDeclarations';
 import { ViewTitleContext } from '../viewTitleHook';
-import { viewWords } from './viewTitle';
+import { spaced, viewWords } from './viewTitle';
 import { ExtensionMenuNavigationContext, menuDestination, useDetailMenuNavigation, type ExtensionMenuNavigation } from './extensionMenuNavigation';
 import { createTabNavigation, useViewNavigation, type AskDiscard, type OpenView, type TabNavigation } from './useViewNavigation';
 import { homePage, type HomeProblems } from './homePage';
@@ -2302,9 +2302,10 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
   // Of a plugin in development a new build is a person's save: it runs.
   const held = authority?.sourceInfo(pluginOf(route.offer))?.dev === true ? undefined : failed;
 
-  const say = useCallback((title: unknown) => {
+  const speaker = useMemo(() => spaced((title) => {
     host.sayViewTitle(tabId, route, title);
-  }, [host, tabId, route]);
+  }), [host, tabId, route]);
+  useEffect(() => speaker.stop, [speaker]);
 
   const viewDrawn = (): void => {
     setFailed(undefined);
@@ -2383,7 +2384,7 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
       <ViewFrame label="View content">
         <div hidden={entry?.phase !== 'ready'}>
           {/* An update of the view's plugin shows what the view drew until the new build has drawn. */}
-          <ViewTitleContext.Provider value={say}>
+          <ViewTitleContext.Provider value={speaker.say}>
             <Still authority={authority ?? undefined} plugin={pluginOf(route.offer)}>
               {loading ? (restarting ? <Restarting /> : <Coming label={label ?? 'view'} />) : (
                 <ExtensionView surface="sidebar" placement={placement} binding={binding} why={why} unserved={!binding && unshown === 'unserved'} onReread={unread ? () => {

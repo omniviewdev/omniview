@@ -1,4 +1,4 @@
-import { keepSaid, saidOf } from './face';
+import { keepSaid } from './face';
 import { findByKey } from './open';
 import { readTab } from './persist';
 import { repairHistory, type Context } from './resolve';
@@ -228,7 +228,7 @@ export function duplicate(state: TabsState, ctx: Context, id: TabId | null): Ste
     return refuse(state, 'singleton', `Only one ${tab.face.title} tab can exist`);
   }
 
-  const looked = ctx.plugins.look(tab.location.route, saidOf(tab));
+  const looked = ctx.plugins.look(tab.location.route, tab.said);
   const route = tab.location.route;
   const copy = makeTab({
     id: freshId(state, ctx.newId),

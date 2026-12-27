@@ -24,7 +24,8 @@ export function viewWords(title: unknown, view: ExtensionViewRoute, plugins: Plu
     return name === '' ? undefined : { name };
   }
 
-  if (said.resource.connection !== view.connection) {
+  // A connection's key is its plugin's: another plugin's of the same key is another connection.
+  if (said.resource.plugin !== view.plugin || said.resource.connection !== view.connection) {
     return undefined;
   }
 
@@ -34,4 +35,39 @@ export function viewWords(title: unknown, view: ExtensionViewRoute, plugins: Plu
   const name = clean(resource?.name ?? described?.title);
   const kind = clean(resource?.kind);
   return name === '' ? undefined : { name, ...(kind === '' ? {} : { kind }) };
+}
+
+/** The least between two titles of one view: each goes through the tab store. */
+const APART_MS = 250;
+
+/** Passes on what a view says at once and then no more often than every `APART_MS`, the last of what it said meanwhile. `stop` drops what waits. */
+export function spaced(apply: (title: unknown) => void): { readonly say: (title: unknown) => void; readonly stop: () => void } {
+  let last = 0;
+  let next: unknown;
+  let waiting: ReturnType<typeof setTimeout> | undefined;
+  const pass = (): void => {
+    waiting = undefined;
+    last = Date.now();
+    apply(next);
+  };
+
+  return {
+    say: (title) => {
+      next = title;
+      if (waiting !== undefined) {
+        return;
+      }
+
+      const wait = last + APART_MS - Date.now();
+      if (wait <= 0) {
+        pass();
+      } else {
+        waiting = setTimeout(pass, wait);
+      }
+    },
+    stop: () => {
+      clearTimeout(waiting);
+      waiting = undefined;
+    },
+  };
 }

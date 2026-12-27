@@ -3,6 +3,8 @@ import { useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore }
 import type { Description, TabsStore } from '../../shell';
 import type { ExtensionViewRoute, TabRoute, ViewWords } from '../../shell/core/tabs';
 import type { ContributionV1, ShellTreeNode, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import { LIMITS } from '../../shell/core/tabs/types';
+import { line } from '../../shell/core/notices/text';
 import type { ConnectionsState } from './connections/store';
 import { connectionOf, readsNoConnection } from './contributions';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionPlacement } from './extensionAuthority';
@@ -300,9 +302,17 @@ export function viewFace(authority: ExtensionAuthority | null, entry: PluginEntr
   // The path says the place, whatever the view says of what it shows there.
   const place = whose === undefined || label === whose ? [label] : [whose, label];
   let title = place.length === 1 ? label : `${label} · ${whose}`;
-  if (leaf && said !== undefined) {
+  // Made one clean line here, where words said now and words read back from a saved session both become a title.
+  const name = line(said?.name, LIMITS.viewTitle);
+  if (leaf && name !== '') {
     const by = whose ?? ownerName;
-    title = said.kind === undefined ? (said.name === by ? by : `${said.name} · ${by}`) : `${said.name} · ${said.kind}`;
+    const kind = line(said?.kind, LIMITS.viewTitle);
+    if (kind === '') {
+      title = name === by ? by : `${name} · ${by}`;
+    } else {
+      // Nothing says that an object of this name is there: a name that reads as a sentence says whose view says it.
+      title = /\s/.test(name) ? `${name} · ${kind} · ${by}` : `${name} · ${kind}`;
+    }
   }
 
   const mark = theirs?.sourceMark(contributor!);

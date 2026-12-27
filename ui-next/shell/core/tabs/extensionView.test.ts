@@ -324,4 +324,25 @@ describe('what a view said its tab shows', () => {
     const bent = { ...session, tabs: session.tabs.map((saved) => (saved.id === id ? { ...saved, said: { name: 'n'.repeat(500), kind: 7 } } : saved)) };
     expect(tab({ getSnapshot: () => restored(bent, contributions).state } as TabsStore, id).face.title).toBe(`${'n'.repeat(LIMITS.viewTitle - 1)}…`);
   });
+
+  it('is of the place it was said at: Back and Forward bring none of it back, and the view says it again', () => {
+    const { tabs, id } = said();
+    tabs.setViewTitle(id, view, { name: 'Spot' });
+    tabs.navigate(id, { route: list });
+    tabs.back(id);
+    expect(tab(tabs, id).face.title).toBe('Manager');
+    expect(tabs.setViewTitle(id, view, { name: 'Spot' })).toBe(true);
+    expect(tab(tabs, id).face.title).toBe('Spot');
+    tabs.back(id);
+    tabs.forward(id);
+    tabs.back(id);
+    tabs.forward(id);
+    tabs.refresh();
+    expect(tab(tabs, id).location.route).toEqual(list);
+    tabs.back(id);
+    tabs.refresh();
+    expect(tab(tabs, id).face.title).toBe('Manager');
+    expect(checkInvariants(tabs.getSnapshot())).toEqual([]);
+  });
 });
+
