@@ -55,10 +55,14 @@ func (r *Relay) OnPluginUninstalled(ctx context.Context, pluginID string) error 
 	next := r.cfg.clone()
 	// The view keeps the connections of a plugin that lists none; this one has none left.
 	next.ids = maps.Clone(next.ids)
+	_, held := next.ids[pluginID]
 	delete(next.ids, pluginID)
 	changed := next.forgetPlugin(pluginID, r.readTools())
-	r.adoptPolicyLocked(next)
-	r.projectPolicyLocked(r.configRevision, false)
+	// Nothing of it was saved or seen: no new revision, which would end a settings question that waits.
+	if changed || held {
+		r.adoptPolicyLocked(next)
+		r.projectPolicyLocked(r.configRevision, false)
+	}
 	ready := r.inventoryReady
 	// A change of this uninstall that is owed to the disk fails it until it is saved; one that is owed for something else
 	// is tried with it and fails nothing here.
@@ -69,7 +73,6 @@ func (r *Relay) OnPluginUninstalled(ctx context.Context, pluginID string) error 
 		r.unsaved = err != nil
 		switch {
 		case err == nil:
-			clear(r.owedUninstalls)
 		case owed:
 			if r.owedUninstalls == nil {
 				r.owedUninstalls = map[string]bool{}

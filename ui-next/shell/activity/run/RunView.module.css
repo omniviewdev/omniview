@@ -91,6 +91,11 @@
     white-space: pre-wrap;
   }
 
+  /* The way to the finding of a fix run. */
+  .origin {
+    margin: 0;
+  }
+
   .reached {
     margin: 0;
     color: var(--ov-fg-muted);

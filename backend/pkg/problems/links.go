@@ -96,6 +96,9 @@ type heldLink struct {
 	part, weak bool
 	// kept is of a link that its source says no longer and that is held while one of its ends cools down.
 	kept bool
+	// shared is of a link to a thing that two rows or more named, as when they were last all said: the thing keeps its
+	// head while what is left of them cools down.
+	shared bool
 }
 
 func compareLinks(a, b heldLink) int {
@@ -104,7 +107,7 @@ func compareLinks(a, b heldLink) int {
 
 func sameLinks(a, b heldLink) bool {
 	return a.to == b.to && sameCauses(a.from, b.from) && a.reason == b.reason && a.since == b.since && a.part == b.part &&
-		a.weak == b.weak && a.kept == b.kept
+		a.weak == b.weak && a.kept == b.kept && a.shared == b.shared
 }
 
 // sameCauses says that two ends are one, worded alike.
@@ -163,7 +166,7 @@ func boundedLinks(links []Link, unread map[string]int) ([]heldLink, map[string]i
 		}
 		out = append(out, heldLink{
 			to: words.identity(link.To.Source, link.To.Key), from: shared, reason: words.of(clip(oneLine(link.Reason), maxTitleBytes)),
-			since: 0, part: link.Kind == LinkPartOf, weak: link.Weak, kept: false,
+			since: 0, part: link.Kind == LinkPartOf, weak: link.Weak, kept: false, shared: false,
 		})
 	}
 	// Of the links of one pair the surest stands: strong before weak, a cause before an owner, then the first given.
@@ -335,11 +338,78 @@ func (r *Registry) relink(source Source, given []heldLink, unread map[string]int
 			i, j = i+1, j+1
 		}
 	}
+	r.share(was, merged)
 	if slices.EqualFunc(was, merged, sameLinks) && maps.Equal(counted, unread) {
 		return
 	}
 	r.hold(source, merged, unread)
 	r.relinked()
+}
+
+// naming is what names one thing: whether two rows of the list do, whether one of them cools down, and whether two did
+// when they were last all said.
+type naming struct {
+	first                         identity
+	group                         string
+	named, several, cools, shared bool
+}
+
+// share marks the links to each thing that two rows or more of the list name. While one of what names a thing cools
+// down, what was so of it stays so. mu is held.
+func (r *Registry) share(was, merged []heldLink) {
+	things := r.namings(merged)
+	if len(things) == 0 {
+		return
+	}
+	for i := range was {
+		// Only what was held for a record that cooled down carries the mark over: what is still said is counted anew.
+		if link := &was[i]; link.shared && link.kept {
+			if of := things[link.from.thing.Key]; of != nil {
+				of.shared = true
+			}
+		}
+	}
+	for i := range merged {
+		if link := &merged[i]; link.from.isThing() {
+			of := things[link.from.thing.Key]
+			link.shared = of.several || of.cools && of.shared
+		}
+	}
+}
+
+// namings are what names each thing of the links, by its key. mu is held.
+func (r *Registry) namings(links []heldLink) map[string]*naming {
+	var things map[string]*naming
+	for i := range links {
+		link := &links[i]
+		if !link.from.isThing() {
+			continue
+		}
+		if things == nil {
+			things = map[string]*naming{}
+		}
+		of := things[link.from.thing.Key]
+		if of == nil {
+			of = &naming{} //nolint:exhaustruct // Nothing names it yet.
+			things[link.from.thing.Key] = of
+		}
+		// What somebody put away is no row under the thing.
+		if it := r.sources[link.to.source][link.to.key]; it != nil && (it.shown == nil || !putAway(it.shown)) {
+			of.take(link.to, it)
+		}
+	}
+	return things
+}
+
+// take notes one record of the list that names a thing. The records of one owner are one row.
+func (n *naming) take(id identity, it *item) {
+	n.cools = n.cools || !it.coolUntil.IsZero()
+	switch group := it.said.Group; {
+	case !n.named:
+		n.first, n.group, n.named = id, group, true
+	case id != n.first && (group == "" || group != n.group):
+		n.several = true
+	}
 }
 
 // hold takes the links of a source for what it linked. mu is held.

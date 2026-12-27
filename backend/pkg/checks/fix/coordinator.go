@@ -77,6 +77,9 @@ const (
 	RollbackBound Rollback = "bound"
 	// RollbackNone says the check says the fix cannot be undone.
 	RollbackNone Rollback = "none"
+	// RollbackUnavailable says the check names an action that would undo the fix, and it cannot run. The reason is the
+	// host's own words.
+	RollbackUnavailable Rollback = "unavailable"
 )
 
 // Offer is one fix of a finding, as it is now. Hash is set for an action fix that can be applied, and Reason for one

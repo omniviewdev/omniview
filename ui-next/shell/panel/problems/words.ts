@@ -63,10 +63,17 @@ export const problemCount = (rows: readonly Condition[]): number => rows.reduce(
 export const DETAILS_ICON = 'info';
 
 /** The name of the button that opens a finding's sheet: what is wrong, and with what. */
-export const detailsLabel = (condition: Condition): string => {
+const whichOf = (condition: Condition): string => {
   const { object, connection } = aboutOf(condition);
-  return `Details of ${condition.label} (${connection === undefined ? object : `${object}, ${connection}`})`;
+  return `${condition.label} (${connection === undefined ? object : `${object}, ${connection}`})`;
 };
+
+export const detailsLabel = (condition: Condition): string => `Details of ${whichOf(condition)}`;
+
+export const FIX_ICON = 'wrench';
+
+/** The name of the button that opens the sheet of a finding with a fix: the fix is chosen there. */
+export const fixLabel = (condition: Condition): string => `Fix ${whichOf(condition)}`;
 
 /** The name of a row's open button: the action and its object (`Open north`), the object being what the row is about, else the plugin it is from. */
 export const openLabel = (condition: Condition): string => {

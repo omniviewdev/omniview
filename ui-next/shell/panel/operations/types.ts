@@ -2,6 +2,8 @@ import type { RunAnswer } from '../../activity/run/types';
 import type { MutedPlugins, Unseen } from '../../activity/unseen';
 import type { ActivityFeed, ActivityRecordLike, ActivitySeverity, SourceResolver, TaskState } from '../activity';
 import type { ToolBadge } from '../badge';
+import type { ReactNode } from 'react';
+import type { FindingRef } from '../problems/types';
 import type { Subject } from '../subject';
 
 // What the Operations tool says of the host's tasks (ch16 S122: "an `H.dataView` over the record store"). The model turns the feed's records (`../activity`) into rows that already hold every word and every
@@ -26,6 +28,9 @@ export type BatchParent = {
   /** How many of its members are only watched no longer, where any is: `cancelled` counts them too, and their work goes on. */
   readonly unfollowed?: number;
 };
+
+/** Draws the sheet of a finding: mounting it is opening it, and `close` takes it away. */
+export type DrawFinding = (finding: FindingRef, close: () => void) => ReactNode;
 
 export type Operation = {
   /** Stable row key: the first attempt ID for a linked run, even when history no longer holds it. */
@@ -97,6 +102,8 @@ export type Operation = {
   readonly unread: 'error' | 'warning' | undefined;
   /** Where the row goes (the object when a page shows it, else the connection when the window knows it, else the plugin); `undefined` for the host's own work, which has no page. */
   readonly subject: Subject | undefined;
+  /** Of a run that a fix of a finding made, or one that undoes it: the finding, which its sheet opens by. */
+  readonly origin?: { readonly kind: 'fix' | 'rollback'; readonly finding: FindingRef };
   /** What the producer says of the state (a failure's cause), else why the host says it ended so. */
   readonly message: string | undefined;
   /** The text it came in, where `message` says it in other words. */

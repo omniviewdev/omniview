@@ -670,7 +670,7 @@ export class FixOffer {
     "effect"?: string;
 
     /**
-     * Rollback is "bound" or "none".
+     * Rollback is "bound", "none" where the check says why in RollbackReason, or "unavailable" where the host does.
      */
     "rollback"?: string;
     "rollbackReason"?: string;
@@ -716,6 +716,11 @@ export class FixOffer {
  */
 export class FixRun {
     "fix": string;
+
+    /**
+     * Title is what the check calls the fix, empty until the run has read it and for a fix that has none.
+     */
+    "title"?: string;
     "record": string;
     "state": string;
 
@@ -763,10 +768,10 @@ export class FixRun {
      * Creates a new FixRun instance from a string or object.
      */
     static createFrom($$source: any = {}): FixRun {
-        const $$createField6_0 = $$createType2;
+        const $$createField7_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("stayed" in $$parsedSource) {
-            $$parsedSource["stayed"] = $$createField6_0($$parsedSource["stayed"]);
+            $$parsedSource["stayed"] = $$createField7_0($$parsedSource["stayed"]);
         }
         return new FixRun($$parsedSource as Partial<FixRun>);
     }

@@ -16,6 +16,7 @@ const OFF: AgentServerState = {
 const agents: AgentAccessClient = {
   list: async () => [],
   setReach: async () => undefined,
+  setPluginEnabled: async () => undefined,
   remove: async () => undefined,
   onChanged: () => () => undefined,
 };

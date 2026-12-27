@@ -49,6 +49,8 @@ export type AgentAccessRow = {
   /** This start took over a change the person made in the earlier version, which turned the server off or restricted something. */
   readonly takenFromEarlier: boolean;
   readonly pluginOff: boolean;
+  /** The plugin that lends the connection is off for agents, which closes the loan. */
+  readonly ownerOff: boolean;
   /** A saved rule of a connection that is no longer listed: it can only be removed. */
   readonly gone: boolean;
 };
@@ -57,6 +59,8 @@ export type AgentAccessClient = {
   readonly list: () => Promise<readonly AgentAccessRow[]>;
   /** Sets what agents may do on the connection, or puts it back to the default, as one change. The host asks once where that opens more. */
   readonly setReach: (row: AgentAccessRow, reach: AgentReach | 'default') => Promise<void>;
+  /** Switches a plugin off for agents, which ends what it lends too, or on again, after the host has asked. */
+  readonly setPluginEnabled: (pluginID: string, enabled: boolean) => Promise<void>;
   /** Removes the saved rule of a gone connection, after the host has asked. */
   readonly remove: (row: AgentAccessRow) => Promise<void>;
   /** Calls `listener` whenever the host says its policy or its connections changed. Answers the function that stops it. */
@@ -97,7 +101,7 @@ export function titleOf(row: AgentAccessRow): string {
 export const hasOwnChoice = (row: AgentAccessRow): boolean => (row.access !== '' && row.blockedFrom === '') || (row.preset !== '' && row.noneFrom === '');
 
 /** Agents are kept out, and not by the person's own word on the connection: a later default, or a rule that goes, would let them in. */
-export const canKeepOut = (row: AgentAccessRow): boolean => row.reach === 'never' && (row.access !== 'blocked' || row.blockedFrom !== '');
+export const canKeepOut = (row: AgentAccessRow): boolean => !row.pluginOff && row.reach === 'never' && (row.access !== 'blocked' || row.blockedFrom !== '');
 
 /** The saved rules of other ids that hold the connection back, and what each makes of it. */
 export function rulesOf(row: AgentAccessRow): ReadonlyArray<{ readonly id: string; readonly word: 'Never' | 'Limited' }> {
