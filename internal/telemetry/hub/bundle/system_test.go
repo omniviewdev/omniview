@@ -5,14 +5,15 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 )
 
-// The bundle reads an installed plugin's manifest as the host does: what the host would not load says nothing, and what
-// it loads of an earlier release says its name and version.
+// The bundle reads an installed plugin's manifest as the host does: of one the host would not load, its folder is listed
+// as refused and nothing the manifest says, and of an earlier release that it loads, the name and version.
 func TestInstalledPluginsAreReadAsTheHostReadsThem(t *testing.T) {
 	dir := t.TempDir()
 	manifest := func(id, more string) {
@@ -27,6 +28,9 @@ func TestInstalledPluginsAreReadAsTheHostReadsThem(t *testing.T) {
 	manifest("recorded", "surprise: true\n")
 	writeFile(t, filepath.Join(dir, "plugin_state.json"), `[{"id":"recorded","phase":"Failed","errorCount":2,"metadata":{"name":"As loaded","version":"1.0.0"}}]`)
 
+	// A folder with no manifest is no plugin.
+	writeFile(t, filepath.Join(dir, "plugins", "empty", "notes.txt"), "x")
+
 	b, err := Build(context.Background(), Options{StateDir: dir, Category: CategoryBug, Include: []ItemID{ItemPlugins}, Identity: fakeIdentity(), Now: time.Now})
 	require.NoError(t, err)
 	var out bytes.Buffer
@@ -38,7 +42,11 @@ func TestInstalledPluginsAreReadAsTheHostReadsThem(t *testing.T) {
 
 	listed := map[string]string{}
 	for _, one := range plugins.Plugins {
-		listed[one.ID] = one.Name + " " + one.Version
+		require.True(t, one.Installed, one.ID)
+		listed[one.ID] = strings.Join([]string{one.Name, one.Version, one.Manifest}, "|")
 	}
-	require.Equal(t, map[string]string{"widgets": "widgets name 1.2.3", "earlier": "earlier name 1.2.3", "recorded": "As loaded 1.0.0"}, listed)
+	require.Equal(t, map[string]string{
+		"widgets": "widgets name|1.2.3|", "earlier": "earlier name|1.2.3|", "recorded": "As loaded|1.0.0|refused",
+		"unknown-key": "||refused", "too-large": "||refused", "other-id": "||refused",
+	}, listed)
 }

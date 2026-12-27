@@ -125,6 +125,8 @@ type pluginDoc struct {
 	DevMode    *bool  `json:"dev_mode,omitempty"`
 	ErrorCount *int   `json:"error_count,omitempty"`
 	Installed  bool   `json:"installed"`
+	// Manifest is "refused" for a plugin.yaml that the host does not load, of which nothing is read into the report.
+	Manifest string `json:"manifest,omitempty"`
 }
 
 // pluginStateRecord is the part of an entry of plugin_state.json this item reads.
@@ -177,13 +179,18 @@ func (c *collector) plugins() (*Item, error) {
 		if !e.IsDir() {
 			continue
 		}
-		// As the host reads it: what the host would not load is not listed for its manifest.
-		m, loadErr := themepack.LoadInstalledMetadata(filepath.Join(c.root, "plugins", e.Name()))
-		if loadErr != nil {
-			continue
+		// As the host reads it. A folder whose manifest the host refuses is still said to be there.
+		dir := filepath.Join(c.root, "plugins", e.Name())
+		m, loadErr := themepack.LoadInstalledMetadata(dir)
+		switch {
+		case errors.Is(loadErr, fs.ErrNotExist):
+		case loadErr != nil:
+			p := get(e.Name())
+			p.Manifest, p.Installed = "refused", true
+		default:
+			p := get(e.Name())
+			p.Name, p.Version, p.Installed = m.Name, m.Version, true
 		}
-		p := get(e.Name())
-		p.Name, p.Version, p.Installed = m.Name, m.Version, true
 	}
 	recs, stateErr := readPluginState(filepath.Join(c.root, "plugin_state.json"))
 	if stateErr != nil {
