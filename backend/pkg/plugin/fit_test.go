@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -284,4 +285,28 @@ func TestAFileSwappedDuringTheQuestionInstallsNothing(t *testing.T) {
 	require.ErrorAs(t, err, &problem)
 	assert.Equal(t, apperror.TypePluginSelectionChanged, problem.Type)
 	assert.Empty(t, pm.ListPlugins())
+}
+
+// A contract.json that the host cannot open says nothing: the package installs as before.
+func TestAnUnreadableContractFileDoesNotStopAnInstall(t *testing.T) {
+	if runtime.GOOS == goosWindows || os.Geteuid() == 0 {
+		t.Skip("a file without read permission cannot be made here")
+	}
+	facts := kitFacts(t, "1.0.0", fitUIManifest, 1, nil)
+	facts.mode = 0
+	_, err := newTestManager(t).InstallPluginFromPath(fitUIArchive(t, facts))
+	require.NoError(t, err)
+}
+
+// Only a plain file is unpacked, so a link of that name replaces nothing: the facts before it are still the ones on
+// disk, and the refusal comes before the question.
+func TestALinkNamedContractFileReplacesNothing(t *testing.T) {
+	someone := &person{allow: true}
+	path := fitUIArchive(t, kitFacts(t, "1.0.0", fitUIManifest, 1, nil),
+		tarEntry{name: "contract.json", mode: 0o644, link: "plugin.yaml"})
+
+	_, err := newTestManager(t).installPickedFile(t.Context(), path, someone.ask)
+
+	require.Error(t, err)
+	assert.Empty(t, someone.asked)
 }

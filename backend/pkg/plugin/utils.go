@@ -87,7 +87,7 @@ func inspectTarball(compressed io.Reader, binaryName string, requireExecutable b
 			return nil, err
 		}
 		name := filepath.ToSlash(filepath.Clean(header.Name))
-		if err = keepProgramHead(programs, name, tarReader); err != nil {
+		if err = keepProgramHead(programs, name, header.Typeflag, tarReader); err != nil {
 			return nil, err
 		}
 		// check for required files and executable
@@ -114,12 +114,14 @@ func inspectTarball(compressed io.Reader, binaryName string, requireExecutable b
 const aliasedMember = "\x00aliased"
 
 // keepProgramHead reads into programs the first bytes of an entry that is a program of the package, and contract.json.
-func keepProgramHead(programs map[string][]byte, name string, entry io.Reader) error {
+func keepProgramHead(programs map[string][]byte, name string, kind byte, entry io.Reader) error {
 	if programs == nil {
 		return nil
 	}
 	limit := int64(binaryHeaderSize)
 	switch rooted := strings.TrimPrefix(name, "/"); {
+	case rooted == archiveFactsFile && kind != tar.TypeReg:
+		return nil // Only a plain file is unpacked.
 	case rooted == archiveFactsFile:
 		// One byte over the limit is kept, so that a file that is too large is seen to be.
 		name, limit = archiveFactsFile, contract.MaxIndexBytes+1

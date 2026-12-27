@@ -14,6 +14,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/internal/contractindex"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 )
@@ -90,7 +91,9 @@ func (pm *pluginManager) fitRefusal(metadata *config.PluginMeta, unfit plugintyp
 func (pm *pluginManager) admitFit(ctx context.Context, folder string, metadata *config.PluginMeta) error {
 	facts, err := pm.readPackaged(folder, archiveFactsFile, contract.MaxIndexBytes)
 	if err != nil {
-		return err
+		pm.installLogger().Warnw(ctx, "plugin contract.json cannot be opened, so the plugin was not checked",
+			"pluginID", metadata.ID, "errorClass", telemetryutil.ErrorClass(err))
+		return nil
 	}
 	if facts == nil {
 		return nil
