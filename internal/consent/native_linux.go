@@ -7,7 +7,7 @@ package consent
 #cgo gtk3 pkg-config: gtk+-3.0 webkit2gtk-4.1
 #include <stdbool.h>
 #include <stdlib.h>
-bool omniviewLockConsentGTK(void *window, char *document);
+bool omniviewLockConsentGTK(void *view, char *document);
 */
 import "C"
 
@@ -18,6 +18,8 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
+
+	"github.com/omniviewdev/omniview/internal/webkitgtk"
 )
 
 const (
@@ -46,12 +48,15 @@ func prepareNativeWindow(view *application.WebviewWindow, d *dialog) {
 				return
 			}
 			attached = true
+			web := webkitgtk.View(view.NativeWindow())
 			document := C.CString(consentOrigin + documentPath)
-			if !C.omniviewLockConsentGTK(view.NativeWindow(), document) {
+			if web == nil || !C.omniviewLockConsentGTK(web, document) {
 				C.free(unsafe.Pointer(document))
 				d.invalidate()
 				return
 			}
+			// As on macOS: a question whose page ended is answered by nobody.
+			webkitgtk.OnWebProcessTerminated(web, func(webkitgtk.Reason) { d.invalidate() })
 			view.SetURL(documentPath)
 		})
 	})
