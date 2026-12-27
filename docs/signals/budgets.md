@@ -62,8 +62,8 @@ them is the one the host's `go.mod` pins. The rows are ready to paste in "Rows f
 What S0 did add to the gate is inert until then: `scripts/ci/action-budgets.mjs` holds logs rows (the `logsv2` package,
 the plugin-sdk `pkg/v2/logs` package and the telemetry tool's logs operation) to **no regression at all**: a logs row
 fails when its candidate median is slower and the five samples are slower than the baseline's at p < 0.05 (exact
-two-sided Mann-Whitney test, the test benchstat applies), whatever the size of the change, besides the +10% every row is
-held to. Because the five-and-five test gives a false alarm on about one run in forty for each row when the code
+two-sided Mann-Whitney test, the test benchstat applies), whatever the size of the change. Every other row fails when
+its median is more than 10% up and its samples are apart at that same level. Because the five-and-five test gives a false alarm on about one run in forty for each row when the code
 under test differs, and about sixty logs rows are listed, expect a spurious failure on most nights in which a logs
 package changed. Whether to keep p < 0.05 for every row, to require the failure on two nights, or to take the gate's
 rows from the quiet ones, is for Joshua [open question].

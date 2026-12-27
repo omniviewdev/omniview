@@ -26,7 +26,8 @@ import { createRefreshes } from '../relationships/refreshes';
 import { FindingsSlot, type FindingsSlotProps } from '../checks/FindingsSlot';
 import { RelationshipsSlot } from '../relationships/RelationshipsSlot';
 import { useRouteGeneration } from '../useRouteGeneration';
-import { cellAt, hasStatus, readWhole, statusCell, valueAt } from './cells';
+import { cellAt, leavingSince, readWhole, statusCell, valueAt } from './cells';
+import { forHowLong, useLeavingLong } from './leaving';
 import { claimsDetail, listOf } from './claims';
 import { cover, COVERED, useCovered } from './conceal';
 import { editRefusal } from './editDraft';
@@ -121,7 +122,11 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
 
   // The header and its line are made from the record without its write-only values: none of them, and no stand-in for one, is said there.
   const said = useMemo(() => (screen?.paths === undefined || places === undefined ? undefined : cover(withholdWriteOnly(screen.body, places, NOTHING).body, screen.paths, NOTHING)), [screen, places]);
-  const status = said === undefined || !hasStatus(type.presentation) ? undefined : statusCell((path) => valueAt(said, path), type.presentation);
+  const status = said === undefined ? undefined : statusCell((path) => valueAt(said, path), type.presentation);
+  const since = said === undefined ? undefined : leavingSince((path) => valueAt(said, path), type.presentation);
+  const goingFor = useAge(since, forHowLong);
+  // Read again when an object that is leaving has taken long: the Status row is among the sections.
+  const long = useLeavingLong(since);
   const created = said === undefined || type.presentation?.createdField === undefined ? undefined : cellAt(valueAt(said, type.presentation.createdField), 'age');
   const age = useAge(created?.kind === 'age' ? created.at : undefined, compactAge);
 
@@ -166,7 +171,9 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
   // A table keeps its columns and rows while nothing they are made from changes. The address is the route's and the target's, so its parts name it.
   const sections = useMemo(
     () => overviewSections({ provider: target.provider, authority: target.authority, type: type.type, ...object }, displayName, overview, type.presentation),
-    [target, type, object, displayName, overview],
+    // `long` is not read here: the Status row is built from the clock, and is built again when the object has taken long.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [target, type, object, displayName, overview, long],
   );
   // The words the identity says, which the object's bookkeeping does not say again.
   const identified = useMemo(() => [['name', object.id] as const, ...object.scope.map(({ dimension, value }) => [dimension, value] as const)], [object]);
@@ -176,7 +183,8 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
     ...object.scope.filter(({ value }) => value !== '').slice(0, 2).map(({ value }) => ({ text: clipText(value, CELL_LIMITS.word) })),
     ...(age === '' ? [] : [{ text: age }]),
   ];
-  const chip: DetailView['state'] = status?.kind === 'status' ? { label: status.label, role: status.role } : undefined;
+  // The header draws no tip, so for how long an object has been leaving is in the words.
+  const chip: DetailView['state'] = status?.kind === 'status' ? { label: `${status.label}${goingFor}`, role: status.role } : undefined;
   const chosen = useScope(selection, plugin, connection, contribution.scopes);
   const host = { entry, route, tabs, tabId, connections: connections?.store };
   const deleteEntry = useHostDeleteEntry(actions);

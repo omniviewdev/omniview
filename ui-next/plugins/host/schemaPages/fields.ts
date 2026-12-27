@@ -1,5 +1,5 @@
 import type { TypePresentation, Value } from '@omniviewdev/runtime/ui/v2';
-import { cellAt, conditionWord, valueAt } from './cells';
+import { cellAt, conditionWord, leavingSince, valueAt } from './cells';
 
 // Which fields of a record the Overview of the host's page of one object draws as trees, in what order and without what.
 
@@ -50,8 +50,8 @@ export function treeFields(body: Value | undefined, presentation: TypePresentati
     return [];
   }
 
-  // A status field that a condition's word stands in for is drawn by no section of cells.
-  const status = conditionWord((path) => valueAt(body, path), presentation) === undefined ? presentation?.statusField : undefined;
+  // A status field that a condition's word, or the word for an object that is leaving, stands in for is drawn by no section of cells.
+  const status = leavingSince((path) => valueAt(body, path), presentation) === undefined && conditionWord((path) => valueAt(body, path), presentation) === undefined ? presentation?.statusField : undefined;
   const drawn = [presentation?.createdField, status, presentation?.conditionsField?.path];
   // What the identity and the header say already is not said again below in the same words.
   // Only what a cell draws of a value is said: a value its cell cannot draw stays in its tree.
