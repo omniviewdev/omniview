@@ -56,7 +56,8 @@ const unsearched = "-is:snoozed -is:suppressed -is:note"
 
 // scopeNote says of every answer what it cannot say.
 const scopeNote = "Only what is listed under read was looked at: of anything else nothing is known, which is not that it is well. " +
-	"What windows report and what checks found on withheld types is not included."
+	"What windows report, what checks found on withheld types and what checks of plugins that are off for agents found " +
+	"is not included."
 
 // The names of the sources that are told apart.
 const (
@@ -284,8 +285,9 @@ func (v *view) theirs(r *problems.Record) bool {
 	if !v.tells(plugin, connection) {
 		return false
 	}
-	// A check of a plugin that the connection lends to is that plugin's, which may be switched off for agents.
-	if owner, known := v.owner(r.Labels["check"]); known && owner != plugin && !v.gate.PluginOn(owner) {
+	// A check of a plugin that the connection lends to is that plugin's, which may be switched off for agents. An id
+	// begins with its plugin's, which says so also once the plugin is unloaded and its finding still cools down.
+	if owner, _, ok := strings.Cut(r.Labels["check"], "/"); ok && owner != plugin && !v.gate.PluginOn(owner) {
 		return false
 	}
 	reference := r.Subject.Reference
@@ -310,12 +312,17 @@ func (v *view) reads(plugin, connection, typ string) bool {
 	return held && !v.gate.Withholds(declared)
 }
 
-// words says whether the agent may be shown what was worded of a record: the plugin's content is on, and for what is of
-// a check also that of the plugin whose check it is.
+// words says whether the agent may be shown what was worded of a record: the plugin's content is on, for what is of a
+// check also that of the plugin whose check it is, and every plugin that the record quotes is on with its content.
 func (v *view) words(r *problems.Record) bool {
 	plugin, _ := ownerOf(r)
 	if plugin != "" && !v.gate.PluginContent(plugin) {
 		return false
+	}
+	for _, quoted := range strings.Fields(r.Quotes) {
+		if quoted == problems.QuotesUnnamed || !v.gate.PluginOn(quoted) || !v.gate.PluginContent(quoted) {
+			return false
+		}
 	}
 	id := r.Labels["check"]
 	if id == "" {
@@ -328,9 +335,6 @@ func (v *view) words(r *problems.Record) bool {
 
 // owner is the plugin of a loaded check.
 func (v *view) owner(id string) (string, bool) {
-	if id == "" {
-		return "", false
-	}
 	if v.owners == nil {
 		v.owners = map[string]string{}
 		for _, one := range v.f.config.Checks() {

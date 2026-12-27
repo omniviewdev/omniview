@@ -471,7 +471,8 @@ func TestWhatIsNotListedIsKnownGoneOnlyWhereItWasRead(t *testing.T) {
 		}
 		for _, reason := range []resource.CheckCoverageReason{
 			resource.CheckCoverageWaiting, resource.CheckCoverageDenied, resource.CheckCoverageUnavailable,
-			resource.CheckCoverageOverLimit, resource.CheckCoverageIncomplete,
+			resource.CheckCoverageOverLimit, resource.CheckCoverageIncomplete, resource.CheckCoverageNotLent,
+			resource.CheckCoverageNotFollowed,
 		} {
 			assert.False(t, gone(checkID, refused("widget", reason)), reason)
 			assert.True(t, gone(checkID, refused("gadget", reason)), "another type: %s", reason)
@@ -532,6 +533,14 @@ func TestALentChecksCauseIsKnownGoneOnlyWhileItsCheckCounts(t *testing.T) {
 		taken = true
 		assert.False(t, gone(), "the grant was taken")
 		taken = false
+		assert.True(t, gone(), "given back and judged")
+		full.Engine.Rows[0].First = true
+		assert.False(t, gone(), "given back and not judged yet")
+		full.Engine.Rows[0].First = false
+		full.Types = []resource.CheckTypeCoverage{{Type: "widget", Reason: resource.CheckCoverageNotLent}}
+		gone()
+		assert.Equal(t, "lent", r.rows()["types:not-lent"].Quotes, "the row names the lender's check")
+		full.Types = nil
 		require.Empty(t, r.engine.LoadPacks("lent", nil))
 		assert.False(t, gone(), "the plugin that lends the check stopped")
 	})
