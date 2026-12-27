@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { niceTicks } from './ticks';
+import { evenTicks, niceTicks } from './ticks';
 
 describe('niceTicks', () => {
   it.each([
@@ -45,5 +45,21 @@ describe('niceTicks', () => {
     expect(niceTicks(9, 3)).toEqual([]);
     expect(niceTicks(Number.NaN, 3)).toEqual([]);
     expect(niceTicks(0, Number.POSITIVE_INFINITY)).toEqual([]);
+  });
+});
+
+describe('evenTicks', () => {
+  it('stands at the distance given, both ends included', () => {
+    expect(evenTicks(0, 24, 6)).toEqual([0, 6, 12, 18, 24]);
+    expect(evenTicks(10, 24, 6)).toEqual([10, 16, 22]);
+  });
+
+  it.each([undefined, 0, -6, Number.NaN, 0.1, 3])('leaves the ticks to the axis for a distance of %s', (every) => {
+    expect(evenTicks(0, 24, every)).toBeUndefined();
+  });
+
+  it('has none for a domain that is not a range', () => {
+    expect(evenTicks(9, 3, 1)).toBeUndefined();
+    expect(evenTicks(0, Number.POSITIVE_INFINITY, 1)).toBeUndefined();
   });
 });
