@@ -30,6 +30,7 @@ func isDocument(text string) bool {
 
 // redactDocument is [Redact] for a document. It reads the result again until it holds nothing more, as [redactMisread] does.
 func redactDocument(text string) string {
+	text = hideNamed(text)
 	for range rounds {
 		spans, _, complete := Spans(text, readLimit(text))
 		if !complete {
@@ -42,6 +43,64 @@ func redactDocument(text string) string {
 		text = next
 	}
 	return redactedValue
+}
+
+// hideNamed is the document with each list and object under the name of a credential replaced: no pattern knows what is in
+// them. An empty one holds nothing and stays.
+func hideNamed(text string) string {
+	var out strings.Builder
+	done := 0
+	for i := 0; i < len(text); {
+		key := partAt(text, i)
+		i = key.end
+		if !key.isString {
+			continue
+		}
+		colon := skipSpace(text, i)
+		if colon == len(text) || text[colon] != ':' {
+			continue
+		}
+		value := skipSpace(text, colon+1)
+		if value == len(text) || text[value] != '{' && text[value] != '[' || !SensitiveKey(text[key.from:key.to]) {
+			continue
+		}
+		if i = closing(text, value); skipSpace(text, value+1) == i-1 {
+			continue
+		}
+		out.WriteString(text[done:value])
+		out.WriteString(redactedValue)
+		done = i
+	}
+	if done == 0 {
+		return text
+	}
+	out.WriteString(text[done:])
+	return out.String()
+}
+
+// closing is where the list or the object of the document that opens at i ends.
+func closing(text string, i int) int {
+	depth := 0
+	for i < len(text) {
+		switch text[i] {
+		case '{', '[':
+			depth++
+		case '}', ']':
+			if depth--; depth == 0 {
+				return i + 1
+			}
+		}
+		i = partAt(text, i).end
+	}
+	return len(text)
+}
+
+// skipSpace is the first byte of text at or after i that is not white space of JSON.
+func skipSpace(text string, i int) int {
+	for i < len(text) && strings.IndexByte(" \t\r\n", text[i]) >= 0 {
+		i++
+	}
+	return i
 }
 
 // hideInDocument is the document text with what the spans cover replaced, as far as it is within a string or a value.

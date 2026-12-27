@@ -28,7 +28,24 @@ const (
 	maxRedactBytes   = 256 << 10
 	redactedTooDeep  = "[REDACTED: nested too deeply]"
 	redactedTooLarge = "[REDACTED: value too large]"
+	// maxRedactText is the most of one string or error that is read and written: the patterns take about a second for a
+	// megabyte, in the goroutine that logs, and an error can hold a whole reply.
+	maxRedactText = 64 << 10
+	cutMark       = " [cut]"
 )
+
+// redactText is devdiag.Redact of a text of a log entry, of which at most maxRedactText bytes are kept. The cut is made at a
+// space or the end of a line, so that no credential is parted from what it is told by; a text with neither is not written.
+func redactText(text string) string {
+	if len(text) <= maxRedactText {
+		return devdiag.Redact(text)
+	}
+	at := strings.LastIndexAny(text[:maxRedactText], " \t\n")
+	if at < 0 {
+		return redactedTooLarge
+	}
+	return devdiag.Redact(text[:at]) + cutMark
+}
 
 // NewRedactingCore wraps core so that what it is given has been through devdiag first.
 // It is the one place the host's log sinks get that protection: provider errors,
@@ -142,8 +159,8 @@ func (c *redactingCore) Write(ent zapcore.Entry, fields []zapcore.Field) error {
 
 // redact returns ent and fields with the text in them redacted.
 func (c *redactingCore) redact(ent zapcore.Entry, fields []zapcore.Field) (zapcore.Entry, []zapcore.Field) {
-	ent.Message = devdiag.Redact(ent.Message)
-	ent.Stack = devdiag.Redact(ent.Stack)
+	ent.Message = redactText(ent.Message)
+	ent.Stack = redactText(ent.Stack)
 	redacted, _ := redactFields(fields, c.scoped)
 	return ent, redacted
 }
@@ -281,7 +298,7 @@ func blankField(f zapcore.Field) (zapcore.Field, bool) {
 func redactFieldByShape(f zapcore.Field) (zapcore.Field, bool) {
 	switch f.Type {
 	case zapcore.StringType:
-		if text := devdiag.Redact(f.String); text != f.String {
+		if text := redactText(f.String); text != f.String {
 			f.String = text
 			return f, true
 		}
@@ -309,7 +326,7 @@ func redactFieldByShape(f zapcore.Field) (zapcore.Field, bool) {
 	case zapcore.ReflectType:
 		v, changed, err := redactReflected(f.Interface, false)
 		if err != nil {
-			return zap.String(f.Key+"Error", devdiag.Redact(err.Error())), true
+			return zap.String(f.Key+"Error", redactText(err.Error())), true
 		}
 		if changed {
 			f.Interface = v
@@ -345,7 +362,7 @@ func redactErrorField(f zapcore.Field) (zapcore.Field, bool) {
 	if !ok {
 		return redactPanickedField(f, err, panicked)
 	}
-	redacted := devdiag.Redact(text)
+	redacted := redactText(text)
 	if redacted == text && !derivedTextHoldsCredential(err) {
 		return f, false
 	}
@@ -380,13 +397,13 @@ func derivedHoldsCredential(err error, walk *redactWalk) bool {
 				continue
 			}
 			text, _, returned := callText(cause.Error)
-			if !returned || devdiag.Redact(text) != text || derivedHoldsCredential(cause, walk) {
+			if !returned || redactText(text) != text || derivedHoldsCredential(cause, walk) {
 				return true
 			}
 		}
 	case fmt.Formatter:
 		verbose, _, ok := callText(func() string { return fmt.Sprintf("%+v", e) })
-		return !ok || devdiag.Redact(verbose) != verbose
+		return !ok || redactText(verbose) != verbose
 	}
 	return false
 }
@@ -417,7 +434,7 @@ func redactStringerField(f zapcore.Field) (zapcore.Field, bool) {
 	if !ok {
 		return redactPanickedField(f, stringer, panicked)
 	}
-	redacted := devdiag.Redact(text)
+	redacted := redactText(text)
 	if redacted == text {
 		return f, false
 	}
@@ -448,7 +465,7 @@ func redactPanickedField(f zapcore.Field, receiver, panicked any) (zapcore.Field
 	if v := reflect.ValueOf(receiver); v.Kind() == reflect.Pointer && v.IsNil() {
 		return f, false
 	}
-	return zap.String(f.Key+"Error", devdiag.Redact(fmt.Sprintf("PANIC=%v", panicked))), true
+	return zap.String(f.Key+"Error", redactText(fmt.Sprintf("PANIC=%v", panicked))), true
 }
 
 // redactedError is an error whose text has been redacted. It reports the type of the
@@ -465,7 +482,7 @@ func (e *redactedError) ErrorType() string { return e.typeName }
 // redactBytes redacts the text in b. It returns b itself when nothing changes.
 func redactBytes(b []byte) ([]byte, bool) {
 	text := string(b)
-	if redacted := devdiag.Redact(text); redacted != text {
+	if redacted := redactText(text); redacted != text {
 		return []byte(redacted), true
 	}
 	return b, false
@@ -801,7 +818,7 @@ func redactedMarshalError(err error) error {
 	if !ok {
 		return err
 	}
-	if redacted := devdiag.Redact(text); redacted != text {
+	if redacted := redactText(text); redacted != text {
 		return &redactedError{message: redacted, typeName: fmt.Sprintf("%T", err)}
 	}
 	return err
