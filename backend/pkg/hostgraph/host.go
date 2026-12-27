@@ -64,8 +64,9 @@ type Gate interface {
 	// Observing says that the populations the host observes changed: one was written, ended or stopped, or the host lost its place. It is said once for what a pass or a reset
 	// changed, and it never waits and reads nothing, so that whatever follows what a reader may read can follow it.
 	Observing()
-	// Relisted is called when a population that the host observes already was listed with other members: what the caller of [Host.Keyed] joined with them may be another.
-	Relisted()
+	// KeysChanged is called when what [Host.Keyed] answers is another than it was: whoever joined its nodes by their keys may find others. It is said once for what a pass changed, and it
+	// never waits.
+	KeysChanged()
 }
 
 // Observed is a type of the host environment that the host observes now, and the scopes of it that it listed.
@@ -149,8 +150,8 @@ type Host struct {
 	doubted, readBack uint64
 	// observedChanged says that what the host observes changed since the gate was told.
 	observedChanged bool
-	// relisted says that a population that was observed was listed with other members since the gate was told.
-	relisted bool
+	// keyed is the digest of what [Host.Keyed] answered when the gate was told last.
+	keyed [sha256.Size]byte
 }
 
 // New returns the host of the writers, recording into sink. It refuses writers that cannot be written together: a name that is not "omniview/" and a word, no
@@ -164,7 +165,7 @@ func New(sink graphhistory.Sink, gate Gate, log logging.Logger, writers ...Write
 		poke: make(chan struct{}, 1), stops: make(chan stopRequest), finished: make(chan struct{}),
 		mu: sync.Mutex{}, env: "", state: make([]state, len(writers)), pendingAll: true, pending: make(map[string]struct{}), closing: make([]map[string]struct{}, len(writers)),
 		sent: make([]map[string]graphhistory.Instant, len(writers)), epoch: 0, asked: make(map[graphhistory.Population]time.Time), answered: make(map[graphhistory.Population]time.Time),
-		accounts: make([]map[string]account, len(writers)), deferred: make([]map[string]Listing, len(writers)), doubted: 1, readBack: 0, observedChanged: false, relisted: false,
+		accounts: make([]map[string]account, len(writers)), deferred: make([]map[string]Listing, len(writers)), doubted: 1, readBack: 0, observedChanged: false, keyed: digestOfKeys(nil),
 	}, nil
 }
 
@@ -859,6 +860,22 @@ func digestOf(members []graphhistory.Upsert) [sha256.Size]byte {
 	return sum
 }
 
+// digestOfKeys says what nodes hold which keys, whatever order they come in.
+func digestOfKeys(nodes []Node) [sha256.Size]byte {
+	slices.SortFunc(nodes, func(a, b Node) int {
+		return cmp.Or(cmp.Compare(a.Type, b.Type), cmp.Compare(a.Scope, b.Scope), cmp.Compare(a.Name, b.Name))
+	})
+	hash := sha256.New()
+	encoder := json.NewEncoder(hash)
+	for i := range nodes {
+		// A node is plain data, which encodes.
+		_ = encoder.Encode(&nodes[i])
+	}
+	var sum [sha256.Size]byte
+	hash.Sum(sum[:0])
+	return sum
+}
+
 // write queues one listing of a scope and notes what the history was given of it: it is observed from now. A listing whose population the history asks for meanwhile is not
 // noted: the pass that takes the request up writes it.
 func (h *Host) write(epoch uint64, index int, population graphhistory.Population, members []graphhistory.Upsert, digest [sha256.Size]byte) error {
@@ -876,9 +893,7 @@ func (h *Host) write(epoch uint64, index int, population graphhistory.Population
 	if h.state[index].listed == nil {
 		h.state[index].listed = make(map[string][sha256.Size]byte)
 	}
-	if _, was := h.state[index].listed[population.Scope]; was {
-		h.relisted = true
-	} else {
+	if _, was := h.state[index].listed[population.Scope]; !was {
 		h.observedChanged = true
 	}
 	h.state[index].listed[population.Scope] = digest
@@ -985,17 +1000,18 @@ func (h *Host) noteInvalid(ctx context.Context, index int, name, scope string, l
 	}
 }
 
-// announce tells the gate that what the host observes changed, and that it listed other members, once each for what a pass or a reset changed.
+// announce tells the gate that what the host observes changed, and that the keys of its nodes did, once each for what a pass or a reset changed.
 func (h *Host) announce() {
+	keyed := digestOfKeys(h.Keyed())
 	h.mu.Lock()
-	changed, relisted := h.observedChanged, h.relisted
-	h.observedChanged, h.relisted = false, false
+	changed, keysChanged := h.observedChanged, h.keyed != keyed
+	h.observedChanged, h.keyed = false, keyed
 	h.mu.Unlock()
 	if changed {
 		h.gate.Observing()
 	}
-	if relisted {
-		h.gate.Relisted()
+	if keysChanged {
+		h.gate.KeysChanged()
 	}
 }
 

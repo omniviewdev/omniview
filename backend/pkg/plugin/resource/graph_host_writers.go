@@ -53,8 +53,8 @@ func (g graphHostGate) Holds(ctx context.Context, population graphhistory.Popula
 
 func (g graphHostGate) Observing() { g.ingest.watchHostReach() }
 
-// Relisted tells the watches that follow links, as a change of the live key index does: a resource that no history holds is joined with the host's nodes when it is read, and no commit says so.
-func (g graphHostGate) Relisted() {
+// KeysChanged tells the watches that follow links, as a change of the live key index does: a resource that no history holds is joined with the host's nodes when it is read, and no commit says so.
+func (g graphHostGate) KeysChanged() {
 	g.ingest.watchLinksChanged(access.HostPlugin, access.HostConnection, nil, true)
 }
 
