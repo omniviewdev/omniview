@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"sync/atomic"
-	"syscall"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -17,7 +16,7 @@ type secondStart struct {
 	leaving func() bool
 	// environment is what this app was started with, and what it is started with again.
 	environment []string
-	// replaced says that another program starts the app once this one has ended.
+	// replaced says that this one launches nothing once it has ended: another program starts the app, or the system asked for the quit.
 	replaced func() bool
 	show     atomic.Pointer[func()]
 	again    atomic.Bool
@@ -55,16 +54,6 @@ func launchSelf(environment []string, say func(error)) {
 	if err != nil {
 		say(err)
 	}
-}
-
-// becomeSelf runs this program anew in this process's place, for a quit that is cut off: what the process holds is let go as it does, so
-// the app that starts finds nothing held. It returns only where that cannot be done, as on Windows.
-func becomeSelf(environment []string, say func(error)) {
-	program, err := self()
-	if err == nil {
-		err = syscall.Exec(program, os.Args, environment) //nolint:gosec // This program, with its own arguments.
-	}
-	say(err)
 }
 
 // self is the file of this program. An AppImage is started by its file: what runs is in a mount that ends with it.

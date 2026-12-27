@@ -55,6 +55,8 @@ type quitGate struct {
 	// unready says that the gate does not stand yet: what a quit runs is not there, and a signal ends the process with exit.
 	unready atomic.Bool
 	exit    func()
+	// system says that a quit the system asked for was heard.
+	system atomic.Bool
 	// closing is what must be closed before that exit. It is set while signals are already heard.
 	closing atomic.Pointer[func()]
 	// hurry ends the question or the wait that is open: the system will not wait for a person.
@@ -122,6 +124,9 @@ func (q *quitGate) leaving() bool {
 	return q.state == quitDraining || q.state == quitReady
 }
 
+// bySystem says that the system asked for a quit, by a signal or a session's end: nothing may start the app again after it.
+func (q *quitGate) bySystem() bool { return q.system.Load() }
+
 // at says what the quit is doing now.
 func (q *quitGate) at(doing string) {
 	q.mu.Lock()
@@ -152,6 +157,7 @@ func (q *quitGate) shouldQuit(systemRequest bool) bool {
 		if q.approve != nil && !q.approve() {
 			return false
 		}
+		q.system.Store(true)
 		// It ends here, so the quit that a person asked for has nothing left to do.
 		q.mu.Lock()
 		q.state = quitReady
@@ -294,6 +300,7 @@ func (q *quitGate) hear() {
 			q.exit()
 			continue
 		}
+		q.system.Store(true)
 		// From the first signal on: a signal asks for an end, whatever holds the ordered way to it.
 		bound.Do(func() {
 			if q.save != nil {

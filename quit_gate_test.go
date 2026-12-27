@@ -301,6 +301,28 @@ func TestTheGateSaysWhenTheAppIsLeaving(t *testing.T) {
 	})
 }
 
+// A quit that the system asked for, by a signal or a session's end, starts nothing again: a shutdown must not be followed by a start.
+func TestTheGateSaysWhenTheSystemAskedForTheQuit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		person, answers, _, _, resumed := endingGate()
+		require.False(t, person.shouldQuit(false))
+		answers <- true
+		require.True(t, <-resumed)
+		require.False(t, person.bySystem())
+
+		signalled, _, _, _, gone := endingGate()
+		go signalled.hear()
+		signalled.signals <- syscall.SIGTERM
+		require.True(t, <-gone)
+		require.True(t, signalled.bySystem())
+		close(signalled.signals)
+
+		logout, _, _, _, _ := endingGate()
+		require.True(t, logout.shouldQuit(true))
+		require.True(t, logout.bySystem())
+	})
+}
+
 func TestAQuitWithNothingToStopNeedsNoSecondRequest(t *testing.T) {
 	q := &quitGate{idle: func() bool { return true }}
 	require.True(t, q.shouldQuit(false))

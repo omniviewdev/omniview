@@ -1500,7 +1500,8 @@ func main() {
 		name, _ := pluginName(id) // Without a name the question says the id.
 		return name
 	}
-	second.replaced = updateService.replaces
+	// Nothing is started again where the update's helper starts the app, or where the system asked for the quit.
+	second.replaced = func() bool { return updateService.replaces() || desktopQuit != nil && desktopQuit.bySystem() }
 	updateService.prepareEnd = func(ctx context.Context, said actions.AlsoEnds) (func(), error) {
 		return endings.PrepareNamed(ctx, actions.Ending{Scope: actions.EndScope{PluginID: "", ConnectionID: ""}, Verb: "Restart", Do: "restart", Certain: false}, said)
 	}
@@ -1773,11 +1774,7 @@ func main() {
 				if failed := hostCrash.Close(); failed != nil {
 					log.Warnw(context.Background(), "crash capture did not close cleanly", "errorClass", telemetryutil.ErrorClass(failed))
 				}
-			}, pluginManager.KillProcesses, func() {
-				// A start that came during this quit is not lost with it.
-				second.launchAgain(func() { becomeSelf(second.environment, sayNotStarted) })
-				os.Exit(1)
-			})
+			}, pluginManager.KillProcesses, func() { os.Exit(1) })
 		}
 		desktopQuit.resume = app.Quit
 		app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) { desktopQuit.running() })

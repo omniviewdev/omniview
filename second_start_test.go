@@ -1,6 +1,7 @@
 package main
 
 import (
+	"syscall"
 	"testing"
 	"testing/synctest"
 
@@ -52,5 +53,25 @@ func TestAStartWhileTheAppQuitsIsStartedAgain(t *testing.T) {
 		start.replaced = func() bool { return true }
 		start.launchAgain(func() { again++ })
 		require.Equal(t, 1, again)
+	})
+}
+
+// A system that goes down sends SIGTERM: a start that comes during that quit launches nothing after it.
+func TestAStartDuringAQuitBySignalLaunchesNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		gate, _, _, _, resumed := endingGate()
+		start := new(secondStart)
+		start.leaving, start.replaced = gate.leaving, gate.bySystem
+		start.shows(func() {})
+		go gate.hear()
+		gate.signals <- syscall.SIGTERM
+		require.True(t, <-resumed)
+		launched := 0
+
+		start.heard(application.SecondInstanceData{})
+		start.launchAgain(func() { launched++ })
+
+		require.Zero(t, launched)
+		close(gate.signals)
 	})
 }
