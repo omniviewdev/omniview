@@ -1,13 +1,13 @@
 {
   "id": "host/ui-extensions@2",
   "native": "@omniviewdev/runtime/ui/extensions/v2",
-  "revision": 17,
+  "revision": 16,
   "kind": [
     "ts",
     "protocol"
   ],
   "direction": "provided",
-  "digest": "sha256:7ff0271ad861fef547a701dc0ce520b5ca7e164796e5d784a688dfa6818d2534",
+  "digest": "sha256:4bcf4149a287a7e4a0e8c594cb4563855e58fa919e399588e0ab55a06de92bc7",
   "items": [
     {
       "key": "export:ColumnSourceV2",
@@ -187,11 +187,11 @@
     },
     {
       "key": "export:ViewColumnV1",
-      "since": 17
+      "since": 16
     },
     {
       "key": "export:ViewFileV1",
-      "since": 17
+      "since": 16
     },
     {
       "key": "export:ViewGraphV2",
@@ -199,7 +199,7 @@
     },
     {
       "key": "export:ViewMeterV1",
-      "since": 17
+      "since": 16
     },
     {
       "key": "export:ViewProps",
@@ -207,19 +207,19 @@
     },
     {
       "key": "export:ViewRoleV1",
-      "since": 17
+      "since": 16
     },
     {
       "key": "export:ViewRowV1",
-      "since": 17
+      "since": 16
     },
     {
       "key": "export:ViewSectionV1",
-      "since": 17
+      "since": 16
     },
     {
       "key": "export:ViewUnitV1",
-      "since": 17
+      "since": 16
     },
     {
       "key": "export:WhenV2",
@@ -243,7 +243,7 @@
     },
     {
       "key": "export:defineView",
-      "since": 17
+      "since": 16
     },
     {
       "key": "export:hostPoints",
@@ -294,6 +294,14 @@
       "since": 1
     },
     {
+      "key": "member:AtLeastOne.0",
+      "since": 16
+    },
+    {
+      "key": "member:AtLeastOne.length",
+      "since": 16
+    },
+    {
       "key": "member:CELLS.host/column@1",
       "since": 11
     },
@@ -311,15 +319,15 @@
     },
     {
       "key": "member:Cell.cell",
-      "since": 17
+      "since": 16
     },
     {
       "key": "member:Cell.roles",
-      "since": 17
+      "since": 16
     },
     {
       "key": "member:Cell.unit",
-      "since": 17
+      "since": 16
     },
     {
       "key": "member:CheckLinked.types",
@@ -3910,14 +3918,6 @@
       "since": 0
     },
     {
-      "key": "member:NonEmpty_2.0",
-      "since": 17
-    },
-    {
-      "key": "member:NonEmpty_2.length",
-      "since": 17
-    },
-    {
       "key": "member:Offer.label",
       "since": 0
     },
@@ -6955,43 +6955,43 @@
     },
     {
       "key": "member:ViewColumnV1.cell",
-      "since": 17
+      "since": 16
     },
     {
       "key": "member:ViewColumnV1.id",
-      "since": 17
+      "since": 16
     },
     {
       "key": "member:ViewColumnV1.roles",
-      "since": 17
+      "since": 16
     },
     {
       "key": "member:ViewColumnV1.title",
-      "since": 17
+      "since": 16
     },
     {
       "key": "member:ViewColumnV1.unit",
-      "since": 17
+      "since": 16
     },
     {
       "key": "member:ViewColumnV1.value",
-      "since": 17
+      "since": 16
     },
     {
       "key": "member:ViewFileV1.provider",
-      "since": 17
+      "since": 16
     },
     {
       "key": "member:ViewFileV1.representations",
-      "since": 17
+      "since": 16
     },
     {
       "key": "member:ViewFileV1.sections",
-      "since": 17
+      "since": 16
     },
     {
       "key": "member:ViewFileV1.type",
-      "since": 17
+      "since": 16
     },
     {
       "key": "member:ViewGraphV2.anchor",
@@ -7003,23 +7003,23 @@
     },
     {
       "key": "member:ViewMeterV1.id",
-      "since": 17
+      "since": 16
     },
     {
       "key": "member:ViewMeterV1.label",
-      "since": 17
+      "since": 16
     },
     {
       "key": "member:ViewMeterV1.of",
-      "since": 17
+      "since": 16
     },
     {
       "key": "member:ViewMeterV1.unit",
-      "since": 17
+      "since": 16
     },
     {
       "key": "member:ViewMeterV1.value",
-      "since": 17
+      "since": 16
     },
     {
       "key": "member:ViewProps.anchor",
@@ -7035,55 +7035,55 @@
     },
     {
       "key": "member:ViewRowV1.cell",
-      "since": 17
+      "since": 16
     },
     {
       "key": "member:ViewRowV1.id",
-      "since": 17
+      "since": 16
     },
     {
       "key": "member:ViewRowV1.label",
-      "since": 17
+      "since": 16
     },
     {
       "key": "member:ViewRowV1.roles",
-      "since": 17
+      "since": 16
     },
     {
       "key": "member:ViewRowV1.unit",
-      "since": 17
+      "since": 16
     },
     {
       "key": "member:ViewRowV1.value",
-      "since": 17
+      "since": 16
     },
     {
       "key": "member:ViewSectionV1.columns",
-      "since": 17
+      "since": 16
     },
     {
       "key": "member:ViewSectionV1.id",
-      "since": 17
+      "since": 16
     },
     {
       "key": "member:ViewSectionV1.items",
-      "since": 17
+      "since": 16
     },
     {
       "key": "member:ViewSectionV1.kind",
-      "since": 17
+      "since": 16
     },
     {
       "key": "member:ViewSectionV1.meters",
-      "since": 17
+      "since": 16
     },
     {
       "key": "member:ViewSectionV1.rows",
-      "since": 17
+      "since": 16
     },
     {
       "key": "member:ViewSectionV1.title",
-      "since": 17
+      "since": 16
     },
     {
       "key": "member:When.facts",

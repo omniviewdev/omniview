@@ -33,6 +33,9 @@ interface ActionOrigin {
     readonly ofRun?: string;
 }
 
+// @public (undocumented)
+type AtLeastOne<T> = readonly [T, ...T[]];
+
 // @public
 type Cell = {
     readonly cell?: 'text' | 'bool' | 'age' | 'time' | 'tags';
@@ -1772,9 +1775,6 @@ type NeedsWhen<P extends Protocol> = P extends ProtocolOf<'cell'> ? {
 // @public (undocumented)
 type NonEmpty<T> = readonly [T, ...T[]];
 
-// @public (undocumented)
-type NonEmpty_2<T> = readonly [T, ...T[]];
-
 // Warning: (ae-forgotten-export) The symbol "RequestTargets" needs to be exported by the entry point v2.d.ts
 //
 // @public (undocumented)
@@ -2791,8 +2791,8 @@ export type ViewColumnV1 = {
 export type ViewFileV1 = {
     readonly provider?: string;
     readonly type: string;
-    readonly representations?: NonEmpty_2<string>;
-    readonly sections: NonEmpty_2<ViewSectionV1>;
+    readonly representations?: AtLeastOne<string>;
+    readonly sections: AtLeastOne<ViewSectionV1>;
 };
 
 // @public
@@ -2841,18 +2841,18 @@ export type ViewSectionV1 = {
     readonly id: string;
     readonly kind: 'facts';
     readonly title: string;
-    readonly rows: NonEmpty_2<ViewRowV1>;
+    readonly rows: AtLeastOne<ViewRowV1>;
 } | {
     readonly id: string;
     readonly kind: 'meters';
     readonly title: string;
-    readonly meters: NonEmpty_2<ViewMeterV1>;
+    readonly meters: AtLeastOne<ViewMeterV1>;
 } | {
     readonly id: string;
     readonly kind: 'table';
     readonly title: string;
     readonly items: Path;
-    readonly columns: NonEmpty_2<ViewColumnV1>;
+    readonly columns: AtLeastOne<ViewColumnV1>;
 } | {
     readonly id: string;
     readonly kind: 'tags';
@@ -2988,7 +2988,7 @@ export type WhenV2<P extends Protocol = Protocol, K extends Key<P['fields']> = K
 // dist/ui-v2/ui/extensions/v2.d.ts:715:5 - (ae-forgotten-export) The symbol "Signal" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/extensions/v2.d.ts:765:5 - (ae-forgotten-export) The symbol "GraphHostV1" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/extensions/viewFile.d.ts:40:5 - (ae-forgotten-export) The symbol "Path" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/viewFile.d.ts:81:5 - (ae-forgotten-export) The symbol "NonEmpty_2" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/viewFile.d.ts:81:5 - (ae-forgotten-export) The symbol "AtLeastOne" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/graphHost.d.ts:19:5 - (ae-forgotten-export) The symbol "GraphResourceTarget" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/graphHost.d.ts:30:5 - (ae-forgotten-export) The symbol "GraphPageActionRun" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/graphHost.d.ts:79:5 - (ae-forgotten-export) The symbol "GraphByHandleV1" needs to be exported by the entry point v2.d.ts
