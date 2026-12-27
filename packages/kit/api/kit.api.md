@@ -16,6 +16,9 @@ import { RefCallback } from 'react';
 import { RefObject } from 'react';
 
 // @public
+export const absent: unique symbol;
+
+// @public
 export function AccessChip(input: AccessChipProps): JSX.Element;
 
 // @public (undocumented)
@@ -3777,6 +3780,9 @@ export type NoticeProps = {
 export type NoticeTone = 'info' | 'success' | 'warning' | 'error';
 
 // @public
+export const notKnown: unique symbol;
+
+// @public
 export type NumberCell = {
     readonly kind: 'number';
     readonly value: number;
@@ -4151,6 +4157,49 @@ export function PageTileProvider(input: {
     readonly onQualifier?: OnPageSaid | undefined;
     readonly children?: ReactNode;
 }): JSX.Element;
+
+// Warning: (ae-forgotten-export) The symbol "Shared" needs to be exported by the entry point index.d.ts
+//
+// @public (undocumented)
+export type PanelBodiesProps<Reads extends readonly PanelRead[], Answer> = Shared & {
+    readonly read: readonly [...Reads];
+    readonly select: (...data: DataOfEach<Reads>) => Answer;
+    readonly children: (value: Said<Answer>) => ReactNode;
+};
+
+// Warning: (ae-forgotten-export) The symbol "DataOf" needs to be exported by the entry point index.d.ts
+//
+// @public
+export function PanelBody<Read extends PanelRead, Answer = DataOf<Read>>(props: PanelBodyProps<Read, Answer>): ReactNode;
+
+// @public (undocumented)
+export function PanelBody<const Reads extends readonly PanelRead[], Answer>(props: PanelBodiesProps<Reads, Answer>): ReactNode;
+
+// @public (undocumented)
+export type PanelBodyProps<Read extends PanelRead, Answer> = Shared & {
+    readonly read: Read;
+    readonly select?: ((data: DataOf<Read>) => Answer) | undefined;
+    readonly children: (value: Said<Answer>) => ReactNode;
+};
+
+// @public
+export type PanelRead<Data = unknown> = {
+    readonly data: Data;
+    readonly state: PanelReadState;
+    readonly refresh?: (() => Promise<void>) | undefined;
+};
+
+// @public
+export type PanelReadState = {
+    readonly phase: string;
+    readonly freshness?: string | undefined;
+    readonly coverage?: string | undefined;
+    readonly truncated?: string | undefined;
+    readonly asOf?: string | undefined;
+    readonly error?: {
+        readonly message: string;
+    } | undefined;
+};
 
 // @public
 export function PaneStack(input: PaneStackProps): JSX.Element;
@@ -5026,6 +5075,8 @@ export type SectionCardProps = {
     readonly actions?: ReactNode;
     readonly pad?: boolean | undefined;
     readonly collapse?: ExpandState | undefined;
+    readonly mark?: Exclude<FacetVisual, StatusIndicator> | undefined;
+    readonly rows?: number | undefined;
     readonly children?: ReactNode;
 } & DataAttributes;
 
@@ -5063,6 +5114,9 @@ export type SegmentedOption<Value extends string = string> = TextOption<Value> |
 
 // @public
 export function Select(input: SelectProps): JSX.Element;
+
+// @public
+export type Selected<Value> = Value | typeof absent | typeof notKnown | undefined;
 
 // @public
 export function selectionMatchesRow(selection: PagedPickerSelection, row: PagedPickerRow): boolean;
@@ -6660,6 +6714,8 @@ export type ZoneToggleProps = {
 //
 // dist/types/src/components/DataTable/types.d.ts:69:5 - (ae-forgotten-export) The symbol "StatusIndicator" needs to be exported by the entry point index.d.ts
 // dist/types/src/components/PageHeader/PageHeader.d.ts:168:5 - (ae-forgotten-export) The symbol "OnPageSaid" needs to be exported by the entry point index.d.ts
+// dist/types/src/components/PanelBody/PanelBody.d.ts:52:5 - (ae-forgotten-export) The symbol "DataOfEach" needs to be exported by the entry point index.d.ts
+// dist/types/src/components/PanelBody/PanelBody.d.ts:53:5 - (ae-forgotten-export) The symbol "Said" needs to be exported by the entry point index.d.ts
 // dist/types/src/components/SearchField/SearchField.d.ts:38:5 - (ae-forgotten-export) The symbol "SearchFieldMode" needs to be exported by the entry point index.d.ts
 // dist/types/src/components/TableFit/sample.d.ts:14:5 - (ae-forgotten-export) The symbol "FitFont" needs to be exported by the entry point index.d.ts
 // dist/types/src/theme/ThemeCatalog.d.ts:25:5 - (ae-forgotten-export) The symbol "ThemeCompileError" needs to be exported by the entry point index.d.ts

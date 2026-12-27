@@ -19,6 +19,7 @@ const inactiveStore = {
   subscribe: () => () => {},
   connect: async () => {},
   retry: async () => {},
+  retryByPress: async () => {},
 };
 
 /** Readiness is independent of resource-watch synchronization and never auto-connects. */
@@ -32,5 +33,5 @@ export function useConnectionReadiness({
     ? connectionReadinessStore(pluginID, connectionID)
     : inactiveStore, [pluginID, connectionID, enabled]);
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
-  return useMemo(() => ({ ...snapshot, connect: store.connect, retry: store.retry }), [snapshot, store]);
+  return useMemo(() => ({ ...snapshot, connect: store.connect, retry: store.retry, retryByPress: store.retryByPress }), [snapshot, store]);
 }

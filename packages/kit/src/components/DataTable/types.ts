@@ -267,6 +267,7 @@ export type DataTableProps<TRow> = {
   /**
    * Told the keys (`getRowKey`) of the rows that are mounted, in the order they are drawn: after the first commit that draws rows, and after each commit that draws other rows or the same ones in another order. A commit that leaves
    * them as they are (a patch of a row, a selection, a width, a scroll inside the window already mounted) says nothing. The rows mounted are those in view and a few on each side. What reads a value for the rows on screen asks by these.
+   * A table that goes says an empty list.
    * Keep one function: it is told of changes, not of itself.
    */
   readonly onDrawnRows?: ((keys: readonly string[]) => void) | undefined;

@@ -83,6 +83,7 @@ import * as outcomeStripModule from '../components/OutcomeStrip/OutcomeStrip.exa
 import * as pageHeaderModule from '../components/PageHeader/PageHeader.examples';
 import * as pagedPickerModule from '../components/PagedPicker/PagedPicker.examples';
 import * as paneStackModule from '../components/PaneStack/PaneStack.examples';
+import * as panelBodyModule from '../components/PanelBody/PanelBody.examples';
 import * as pathTreeModule from '../components/PathTree/PathTree.examples';
 import * as pendingModule from '../components/Pending/Pending.examples';
 import * as pipelineModule from '../components/Pipeline/Pipeline.examples';
@@ -228,6 +229,7 @@ export const partExamples = {
   PageHeader: pageHeaderModule,
   PagedPicker: pagedPickerModule,
   PaneStack: paneStackModule,
+  PanelBody: panelBodyModule,
   PathTree: pathTreeModule,
   Pending: pendingModule,
   Pipeline: pipelineModule,
