@@ -1,5 +1,5 @@
 import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
-import { useCallback, useContext, useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useMemo, useState, useSyncExternalStore } from 'react';
 import type { ContributionV1, DetailIdentity, DetailSource } from '@omniviewdev/runtime/ui/pages/v1';
 import type { DetailLayoutBinding } from '../../page/columnLayout';
 import type { Route, TabId, TabsStore } from '../../shell';
@@ -165,15 +165,19 @@ function verifiedOf(entry: PlaceHost['entry'], route: Route, connections: Connec
   return sidebarScope(entry, route, known);
 }
 
+/** Whether the window still has the connection, connected or not. */
+const listed = (connections: ConnectionsStore | undefined, plugin: string, connection: string): boolean =>
+  connections?.getSnapshot().connections.some((row) => row.plugin === plugin && row.key === connection) === true;
+
 /**
  * What a placement made in the page holds to: the visit it was made in (the tab on screen at this route) and, for a page read in a connection, that connection still the one the window has verified. `visit` carries the location it was made at. `watch` calls `notify` when any of them may have changed and answers the stop.
  * `connected` is that connection; a page read in none has no connection to hold to and none to watch.
  */
-export function placeOf({ entry, route, tabs, tabId, connections }: PlaceHost, visit: number, connected: string | undefined): PlaceTerms {
+export function placeOf({ entry, route, tabs, tabId, connections }: PlaceHost, visit: number, connected: string | undefined, stays = false): PlaceTerms {
   const location = tabs.getSnapshot().tabs[tabId]?.location;
   return {
     visit: { tabId, location, visit },
-    current: () => visitOf(tabs, tabId, route) === visit && (connected === undefined || verifiedOf(entry, route, connections) === connected),
+    current: () => visitOf(tabs, tabId, route) === visit && (connected === undefined || verifiedOf(entry, route, connections) === connected || (stays && listed(connections, entry.id, connected))),
     watch: (notify) => {
       const stopTab = tabs.subscribe(notify);
       document.addEventListener('visibilitychange', notify);
@@ -217,7 +221,7 @@ export function heldOf({ entry, route, connections }: Pick<PlaceHost, 'entry' | 
 type Wanted = { readonly scopeKey: string; readonly params: Readonly<Record<string, string>>; readonly identity: DetailIdentity | undefined; readonly layout: DetailLayoutBinding | undefined };
 
 /** A route is only a locator. Require the ordinary entry of a generation of the plugin, the current connected scope and the owner's ready incarnation, for a page that wants one. */
-export function useScopeAt({ entry, route, tabs, tabId, connections }: PlaceHost, wanted: Wanted | undefined): OwnerScope {
+export function useScopeAt({ entry, route, tabs, tabId, connections }: PlaceHost, wanted: Wanted | undefined, stays = false): OwnerScope {
   const authority = useContext(ExtensionAuthorityContext);
   const { generation } = entry;
   const scopeKey = authority && generation ? wanted?.scopeKey : undefined;
@@ -238,7 +242,14 @@ export function useScopeAt({ entry, route, tabs, tabId, connections }: PlaceHost
   const activeVisit = useCallback(() => (scopeKey === undefined ? undefined : visitOf(tabs, tabId, route)), [scopeKey, tabs, tabId, route]);
   const visit = useSyncExternalStore(watchTab, activeVisit);
   const readScope = useCallback(() => (visit === undefined ? undefined : verifiedOf(entry, route, connections)), [visit, entry, route, connections]);
-  const connected = useSyncExternalStore(visit !== undefined && connections ? connections.subscribe : idle, readScope);
+  const verified = useSyncExternalStore(visit !== undefined && connections ? connections.subscribe : idle, readScope);
+  // What stands at a page of an object stays while its connection is silent: the page was read in it, and the window still has it.
+  const [held, setHeld] = useState<{ readonly route: Route; readonly connection: string }>();
+  if (stays && typeof verified === 'string' && (held?.route !== route || held.connection !== verified)) {
+    setHeld({ route, connection: verified });
+  }
+
+  const connected = typeof verified !== 'string' && verified !== PENDING_CONNECTION && visit !== undefined && held?.route === route && listed(connections, entry.id, held.connection) ? held.connection : verified;
   const scope = useMemo<DetailScope | undefined>(() => {
     if (!authority || !generation || !scopeKey || !params || visit === undefined || typeof connected !== 'string') {
       return undefined;
@@ -246,9 +257,9 @@ export function useScopeAt({ entry, route, tabs, tabId, connections }: PlaceHost
 
     return {
       authority, generation, owner: entry.id, extensionScopeKey: scopeKey, connection: connected, subject: identity ? entry.id : connected,
-      identity, layout, route: { page: route.contribution, params }, ...placeOf({ entry, route, tabs, tabId, connections }, visit, connected),
+      identity, layout, route: { page: route.contribution, params }, ...placeOf({ entry, route, tabs, tabId, connections }, visit, connected, stays),
     };
-  }, [authority, generation, scopeKey, params, identity, layout, visit, connected, entry, route, tabs, tabId, connections]);
+  }, [authority, generation, scopeKey, params, identity, layout, visit, connected, stays, entry, route, tabs, tabId, connections]);
   return { scope, pending: connected === PENDING_CONNECTION };
 }
 
