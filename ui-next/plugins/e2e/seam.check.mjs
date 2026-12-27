@@ -542,6 +542,7 @@ const EXTENSIONS_CONTROLS = {
   'update-swaps': /the update swapped the contributions in place/,
   'reload-fence': /after the reload the tab that was mounted stays chosen and is drawn anew/,
   'reload-still': /in every frame of a reload of the contributor the page has the same tabs, cards and sidebar groups/,
+  'hosted-tab-held': /a tab at a point of the host on a real object's page stays the chosen one/,
   'uninstall-withdraws': /after the uninstall the page draws none of the contributions/,
   'no-grant-files': /the host wrote no grant, policy or receipt file/,
   'owner-off': /with the owner turned off the window draws none of the contributions/,
@@ -15949,6 +15950,50 @@ async function checkExtensions(browser, engine, binary, work) {
     await strip.getByRole('tab', { name: 'Overview' }).click();
     await reaches(shown('two'), 'the window to draw the contributions again under the new generation');
     await drawnAs('two', "the contributor reloaded is drawn at the owner's points");
+
+    // 3b. A TAB AT A POINT OF THE HOST'S, on a page that names a real object: the host has to read the object again for a new build's offer, which no point of an owner's needs, so the chosen tab can be dropped there only.
+    await page.evaluate((hash) => {
+      window.location.hash = hash;
+    }, `#/${OWNER}/item?connection=${encodeURIComponent(NORTH_KEY)}&name=orders-api`);
+    const itemStrip = page.getByRole('tablist', { name: 'Item sections' });
+    const itemTab = itemStrip.getByRole('tab', { name: 'Peer item' });
+    await itemTab.click({ timeout: 30_000 });
+    const itemDrawn = (build) => page.getByText(`Item orders-api (${build})`);
+    await itemDrawn('two').waitFor({ timeout: 30_000 });
+    // Every moment from here at which that tab is not the chosen one.
+    await page.evaluate(() => {
+      const lost = [];
+      Reflect.set(window, '__tabLost', lost);
+      const watch = new MutationObserver(() => {
+        const tab = [...document.querySelectorAll('[role="tablist"][aria-label="Item sections"] [role="tab"]')].find((each) => each.textContent.includes('Peer item'));
+        if (tab?.getAttribute('aria-selected') !== 'true') lost.push(tab === undefined ? 'not listed' : 'not chosen');
+      });
+      watch.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+      Reflect.set(window, '__tabWatch', watch);
+    });
+    await install(pair.archives.first, 'the first archive, an update under a tab at a point of the host');
+    // The new build drawn at the tab, or the tab lost: then the assertion below says so. A reload draws the same build again, so what was drawn before it is marked, and is not what is waited for.
+    const itemSettled = async () => waitUntil('the new build at the chosen tab, or the tab lost', async () => ((await page.locator('[data-before-reload]').count()) === 0 && (await itemDrawn('one').count()) > 0) || (await page.evaluate(() => Reflect.get(window, '__tabLost').length)) > 0, 30_000);
+    await itemSettled();
+    await issue(PEER, 'the update under the host tab');
+    await itemDrawn('one').evaluateAll((drawnOnes) => drawnOnes.forEach((element) => element.setAttribute('data-before-reload', '')));
+    await callBound(host.base, PLUGIN_SERVICE, 'ReloadPlugin', PEER);
+    await issue(PEER, 'the reload under the host tab');
+    await itemSettled();
+    await asserting(
+      'hosted-tab-held',
+      async () => page.evaluate(() => Reflect.get(window, '__tabLost').push('decoy')),
+      async () => page.evaluate(() => Reflect.get(window, '__tabLost').pop()),
+      async () => assert.deepEqual([await page.evaluate(() => [...new Set(Reflect.get(window, '__tabLost'))]), await itemTab.getAttribute('aria-selected')], [[], 'true'], `${engine}: a tab at a point of the host on a real object's page stays the chosen one over an update and a reload of its plugin`),
+    );
+    await page.evaluate(() => Reflect.get(window, '__tabWatch').disconnect());
+    await install(pair.archives.second, 'the second archive again, after the host tab');
+    await itemDrawn('two').waitFor({ timeout: 30_000 });
+    // Back to the list, and to the thing the check was on.
+    await page.goBack();
+    await northAlpha().click();
+    await reaches(shown('two'), 'the page the check was on before the host tab is drawn again');
+    await drawnAs('two', 'the page the check was on before the host tab, with the second build again');
 
     // 4. THE UNINSTALL takes every contribution away, and the host reads no module of the last generation. The same archive installed again is drawn again, under a generation of its own.
     await callBound(host.base, PLUGIN_SERVICE, 'UninstallPlugin', PEER);
