@@ -1017,6 +1017,12 @@ func (c *controller) startConnection(
 		if refused := c.mayStartForAgent(ctx, pluginID, connectionID); refused != nil {
 			return types.ConnectionStatus{}, refused
 		}
+	case restart == nil && !startsByPress(ctx):
+		// It says nothing of who asks, such as a call of a plugin, whose Retry goes past the pause and past no login.
+		if refused := c.refusedOnce(pluginID, connectionID); refused != nil {
+			return types.ConnectionStatus{}, refused
+		}
+		c.endStartPause(pluginID, connectionID)
 	default:
 		c.endStartPause(pluginID, connectionID)
 	}

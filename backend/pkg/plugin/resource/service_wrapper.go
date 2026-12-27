@@ -148,8 +148,9 @@ func (s *ServiceWrapper) AcceptConnectionTarget(ctx context.Context, pluginID, c
 	return s.Ctrl.AcceptConnectionTarget(s.realmContext(ctx), pluginID, connectionID, moveID)
 }
 
-// StartConnection is what a page asks for, mostly by itself: when it opens, or finds the connection stopped. CheckConnection tells a page that a
-// connection is stopped only while it may be started so. A page that asks all the same was pressed: a plugin has one word for both.
+// StartConnection is what a page asks for, mostly by itself: when it opens, or finds the connection stopped. It signs nobody in: a login that is
+// refused or not finished is answered as that, and ConnectConnection is the press that begins another. One that comes in the pause after a failure
+// is the page's own Retry.
 func (s *ServiceWrapper) StartConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
 	if s.Ctrl.MayStartByItself(pluginID, connectionID) == nil {
 		ctx = byItself(ctx)

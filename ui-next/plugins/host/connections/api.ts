@@ -123,7 +123,7 @@ const onSignIn = (listener: (notice: SignInNotice) => void): (() => void) => {
 export const productionApi: ConnectionsApi = {
   states: async () => ResourceClient.GetAllConnectionStates(),
   start: async (plugin, key) => ResourceClient.ConnectConnection(plugin, key),
-  // The host takes a start that no check allowed for a press.
+  // The host takes a start that no check allowed for a Retry.
   startUnasked: async (plugin, key) => {
     const found = await ResourceClient.CheckConnection(plugin, key);
     return found.status === 'DISCONNECTED' ? ResourceClient.StartConnection(plugin, key) : found;

@@ -138,7 +138,7 @@ func TestTheHoldIsSaidBeforeAnythingOfTheConnectionStops(t *testing.T) {
 func TestAStartAfterARefusedLoginBeginsAnew(t *testing.T) {
 	for _, start := range []func(*ServiceWrapper) error{
 		func(w *ServiceWrapper) error {
-			_, err := w.StartConnection(context.Background(), "p1", "p1-native")
+			_, err := w.StartOverConnection(context.Background(), "p1", "p1-native")
 			return err
 		},
 		func(w *ServiceWrapper) error {
@@ -233,7 +233,7 @@ func TestTwoSignInsAreOne(t *testing.T) {
 	said := make(chan types.ConnectionStatus, 2)
 	for range 2 {
 		go func() {
-			status, _ := wrapper.StartConnection(context.Background(), "p1", "p1-native")
+			status, _ := wrapper.ConnectConnection(context.Background(), "p1", "p1-native")
 			said <- status
 		}()
 	}
@@ -256,7 +256,7 @@ func TestASecondPressRaisesTheOpenQuestion(t *testing.T) {
 	said := make(chan types.ConnectionStatus, 2)
 	for range 2 {
 		go func() {
-			status, _ := wrapper.StartConnection(context.Background(), "p1", "p1-native")
+			status, _ := wrapper.ConnectConnection(context.Background(), "p1", "p1-native")
 			said <- status
 		}()
 	}
@@ -305,7 +305,7 @@ func TestAYesCountsForTheWindowThatStillWaits(t *testing.T) {
 		ctx, closes[i] = context.WithCancel(context.WithValue(context.Background(), application.WindowKey, application.Window(window)))
 		defer closes[i]()
 		go func() {
-			status, err := wrapper.StartConnection(ctx, "p1", "p1-native")
+			status, err := wrapper.ConnectConnection(ctx, "p1", "p1-native")
 			said <- answer{i, status, err}
 		}()
 	}
@@ -337,7 +337,7 @@ func TestAClosingWindowEndsTheQuestionAndNotTheStart(t *testing.T) {
 	ctx, closes := context.WithCancel(context.Background())
 	ended := make(chan error, 1)
 	press := func(ctx context.Context) {
-		_, err := wrapper.StartConnection(ctx, "p1", "p1-native")
+		_, err := wrapper.ConnectConnection(ctx, "p1", "p1-native")
 		ended <- err
 	}
 	go press(ctx)
@@ -399,7 +399,7 @@ func TestAStartThatNobodyPressedMakesNoNewLogin(t *testing.T) {
 	require.Equal(t, 1, starts, "an agent made a login after one that was refused")
 
 	refused = false
-	status, err := wrapper.StartConnection(ctx, "p1", "p1-native")
+	status, err := wrapper.ConnectConnection(ctx, "p1", "p1-native")
 	require.NoError(t, err)
 	require.Equal(t, types.ConnectionStatusConnected, status.Status)
 	_, err = ctrl.StartConnection(agent, "p1", "p1-native")
@@ -480,12 +480,18 @@ func TestStartsThatWaitedForARefusedLoginMakeNone(t *testing.T) {
 		}
 		wrapper := &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewScope(invocation.KindWindow)}
 		said := make(chan error, 5)
-		start := func() {
-			_, err := wrapper.StartConnection(context.Background(), "p1", "p1-native")
+		press := func() {
+			_, err := wrapper.ConnectConnection(context.Background(), "p1", "p1-native")
 			said <- err
 		}
-		for range 5 {
-			go start()
+		for range 3 {
+			go press()
+		}
+		for range 2 {
+			go func() {
+				_, err := wrapper.StartConnection(context.Background(), "p1", "p1-native")
+				said <- err
+			}()
 		}
 		synctest.Wait()
 		close(goOn)
@@ -495,7 +501,7 @@ func TestStartsThatWaitedForARefusedLoginMakeNone(t *testing.T) {
 		require.EqualValues(t, 1, starts.Load())
 
 		// A press afterwards is a new one.
-		start()
+		press()
 		require.EqualValues(t, 2, starts.Load())
 	})
 }
@@ -1222,4 +1228,82 @@ func TestTwoPagesThatOpenTogetherAreOneTry(t *testing.T) {
 		require.Error(t, <-ended)
 		require.Equal(t, 1, starts)
 	})
+}
+
+// A login that is refused or was not finished is begun again by a press on a button of the host, and by nothing else that asks for a start,
+// whenever it comes.
+func TestOnlyAPressOfTheHostBeginsALoginAgain(t *testing.T) {
+	type rig struct {
+		ctrl    *controller
+		wrapper *ServiceWrapper
+	}
+	background := context.Background()
+	unmarked := func(r rig) error {
+		_, err := r.wrapper.StartConnection(background, "p1", "p1-native")
+		return err
+	}
+	callers := map[string]struct {
+		start  func(rig) error
+		begins bool
+	}{
+		"Connect, Sign in and Retry": {start: func(r rig) error {
+			_, err := r.wrapper.ConnectConnection(background, "p1", "p1-native")
+			return err
+		}, begins: true},
+		"Start over": {start: func(r rig) error {
+			_, err := r.wrapper.StartOverConnection(background, "p1", "p1-native")
+			return err
+		}, begins: true},
+		"a page that checked before, a plugin, an older window": {start: unmarked},
+		"a page that opens, or a window that comes to the front": {start: func(r rig) error {
+			status, err := r.wrapper.CheckConnection(background, "p1", "p1-native")
+			if err != nil || status.Status != types.ConnectionStatusDisconnected {
+				return err
+			}
+			return unmarked(r)
+		}},
+		"the host by itself": {start: func(r rig) error {
+			_, err := r.ctrl.startByItself(background, "p1", "p1-native")
+			return err
+		}},
+		"an agent": {start: func(r rig) error {
+			_, err := r.ctrl.StartConnection(invocation.ForAgent("session").Context(background), "p1", "p1-native")
+			return err
+		}},
+		"a call that says nothing of who asks": {start: func(r rig) error {
+			_, err := r.ctrl.StartConnection(testInvocationContext(), "p1", "p1-native")
+			return err
+		}},
+	}
+	for _, code := range []string{"UNAUTHORIZED", applyConflictCode} {
+		for name, caller := range callers {
+			t.Run(code+", "+name, func(t *testing.T) {
+				ctrl, _, provider := lifecycleCallFixture(t)
+				ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil }))
+				now := time.Now()
+				ctrl.health.now = func() time.Time { return now }
+				r := rig{ctrl, &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewScope(invocation.KindWindow)}}
+				provider.CheckConnectionFunc = func(context.Context, string) (types.ConnectionStatus, error) {
+					return types.ConnectionStatus{Status: types.ConnectionStatusDisconnected}, nil
+				}
+				logins := 0
+				provider.StartConnectionFunc = func(context.Context, string) (types.ConnectionStatus, error) {
+					logins++
+					return types.ConnectionStatus{}, sdkresource.NewError(code, "")
+				}
+				require.Error(t, unmarked(r))
+				require.Equal(t, 1, logins, "the first start is a page's")
+				for _, wait := range []time.Duration{0, 20 * time.Millisecond, 3 * time.Second, startPauseLongest} {
+					now = now.Add(wait)
+					logins = 0
+					_ = caller.start(r)
+					if caller.begins {
+						require.Equal(t, 1, logins, wait)
+					} else {
+						require.Zero(t, logins, wait)
+					}
+				}
+			})
+		}
+	}
 }

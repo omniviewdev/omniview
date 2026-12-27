@@ -491,7 +491,7 @@ function retain(entry: Entry) {
  * A `background` check keeps a connected entry's snapshot until its answer. A `resume` check keeps any entry's snapshot: an entry that
  * is observed again within its linger shows what it showed, which the events kept current, and the check catches what nobody announced.
  */
-function run(entry: Entry, kind: Operation['kind'], background: boolean | 'resume' = false, transition: ReadinessTransition = kind, start = StartConnection): Promise<ConnectionStatus> {
+function run(entry: Entry, kind: Operation['kind'], background: boolean | 'resume' = false, transition: ReadinessTransition = kind, start?: typeof StartConnection): Promise<ConnectionStatus> {
   if (entry.stop) return Promise.reject(new Error('Connection is disconnecting. Wait for it to stop before connecting.'));
   const unavailable = unavailablePlugins.get(entry.pluginID);
   if (unavailable) {
@@ -510,7 +510,7 @@ function run(entry: Entry, kind: Operation['kind'], background: boolean | 'resum
   const promise = Promise.resolve().then(() => {
     if (entry.version !== version) throw new Error('Connection readiness changed before the operation began.');
     return kind === 'start'
-      ? start(entry.pluginID, entry.connectionID)
+      ? (start ?? StartConnection)(entry.pluginID, entry.connectionID)
       : CheckConnection(entry.pluginID, entry.connectionID);
   })
     .then((status) => {
@@ -550,7 +550,7 @@ function run(entry: Entry, kind: Operation['kind'], background: boolean | 'resum
  * After the linger a mount checks afresh, never trusting an earlier mount's readiness.
  */
 export function connectionReadinessStore(pluginID: string, connectionID: string) {
-  const connect = async (start = StartConnection) => {
+  const connect = async (start?: typeof StartConnection) => {
     const entry = getEntry(pluginID, connectionID);
     const release = retain(entry);
     entry.asked = true;

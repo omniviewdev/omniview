@@ -186,7 +186,17 @@ func (c *controller) endStartPause(pluginID, connectionID string) {
 
 type byItselfKey struct{}
 
-// byItself marks a start that nobody pressed: mayStartByItself decides it. Every other start is a press, except an agent's.
+type byPressKey struct{}
+
+// ByPress marks a start that a person pressed on a button of the host. Only such a one starts a connection whose login is refused or not
+// finished, whenever it comes.
+func ByPress(ctx context.Context) context.Context {
+	return context.WithValue(ctx, byPressKey{}, true)
+}
+
+func startsByPress(ctx context.Context) bool { return ctx.Value(byPressKey{}) != nil }
+
+// byItself marks a start that nobody pressed: mayStartByItself decides it.
 func byItself(ctx context.Context) context.Context {
 	return context.WithValue(ctx, byItselfKey{}, true)
 }

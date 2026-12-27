@@ -193,14 +193,14 @@ func (s *ServiceWrapper) CancelConnection(ctx context.Context, pluginID string, 
 func (s *ServiceWrapper) ConnectConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
 	defer s.Ctrl.ExpectStart(pluginID, connectionID)()
 	s.Ctrl.ReleaseConnection(pluginID, connectionID)
-	return s.startFresh(ctx, pluginID, connectionID, false)
+	return s.startFresh(ByPress(ctx), pluginID, connectionID, false)
 }
 
 // StartOverConnection is ConnectConnection for a connection whose login is not done yet: that login ends, and another begins.
 func (s *ServiceWrapper) StartOverConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
 	defer s.Ctrl.ExpectStart(pluginID, connectionID)()
 	s.Ctrl.ReleaseConnection(pluginID, connectionID)
-	return s.startFresh(ctx, pluginID, connectionID, true)
+	return s.startFresh(ByPress(ctx), pluginID, connectionID, true)
 }
 
 // ConnectionHeldPayload is EventConnectionHeld's: whether the host holds the connection.

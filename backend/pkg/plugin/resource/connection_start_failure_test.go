@@ -203,9 +203,9 @@ func (h *failureHarness) register() {
 	registerMockPlugin(h.ctrl, failurePlugin, h.provider)
 }
 
-// startErr starts the connection the way a window does and returns what the host answered.
+// startErr starts the connection the way a person's press does and returns what the host answered.
 func (h *failureHarness) startErr(id string) error {
-	_, err := h.ctrl.StartConnection(testInvocationContext(), failurePlugin, id)
+	_, err := h.ctrl.StartConnection(ByPress(testInvocationContext()), failurePlugin, id)
 	return err
 }
 
@@ -705,7 +705,7 @@ func TestAStartOrStopOfAnotherConnectionKeepsAFailure(t *testing.T) {
 }
 
 func (h *failureHarness) startErrOn(pluginID, id string) error {
-	_, err := h.ctrl.StartConnection(testInvocationContext(), pluginID, id)
+	_, err := h.ctrl.StartConnection(ByPress(testInvocationContext()), pluginID, id)
 	return err
 }
 
@@ -1212,7 +1212,7 @@ func TestEachStartEmitsOneEventWhateverItAnswers(t *testing.T) {
 			h.answers(status)
 		}
 
-		_, err := h.ctrl.StartConnection(testInvocationContext(), failurePlugin, "c1")
+		_, err := h.ctrl.StartConnection(ByPress(testInvocationContext()), failurePlugin, "c1")
 
 		require.NoError(t, err)
 		events := h.statusEvents()
