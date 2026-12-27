@@ -733,13 +733,22 @@ func startFailure(capability string, err error) error {
 }
 
 // processStart records a plugin's process as soon as it runs. go-plugin starts it and then waits for its handshake inside one call, and says to its logger in between that it has started, with the process id.
+// It says to the same logger that the process exited, which is passed on through ended.
 type processStart struct {
 	record func(pid int)
 	pid    int
+	ended  chan struct{}
 }
 
 // Accept is the logger's sink, which the logger calls one at a time. The host's own words come before anything the plugin writes is logged, and only a number of the host's own type is taken for an id.
 func (s *processStart) Accept(_ string, _ hclog.Level, message string, args ...interface{}) {
+	if message == "plugin process exited" {
+		select {
+		case s.ended <- struct{}{}:
+		default:
+		}
+		return
+	}
 	if s.pid != 0 || message != "plugin started" {
 		return
 	}
@@ -893,13 +902,12 @@ func (pm *pluginManager) createBackend(
 		// level and fields reach pluginlog as structure.
 		JSONFormat: true,
 	})
-	process := new(processStart)
-	process.record = func(pid int) {
+	process := &processStart{pid: 0, ended: make(chan struct{}, 1), record: func(pid int) {
 		if recordErr := pm.recordBackendProcess(id, location, pid); recordErr != nil {
 			// A process is not always readable while it starts; it is recorded again once it has answered, and the load fails if it cannot be then.
 			telemetryutil.LogError(pm.lifecycleCtx(id), pm.logger, logging.LevelWarn, "the plugin's process could not be recorded as it started", recordErr, "pluginID", id)
 		}
-	}
+	}}
 	processLogger.RegisterSink(process)
 	pluginClient := goplugin.NewClient(&goplugin.ClientConfig{
 		HandshakeConfig: sdk.HandshakeConfig(metadata.ID),
@@ -989,6 +997,7 @@ func (pm *pluginManager) createBackend(
 		}
 	})
 	snapshotCleanup = nil // lifecycle now owns cleanup until the process exits
+	go pm.watchProcessExit(id, backend, process.ended)
 	return backend, nil
 }
 
@@ -997,6 +1006,11 @@ func (pm *pluginManager) createBackend(
 func (pm *pluginManager) ReloadPlugin(id string) (plugintypes.PluginInfo, error) {
 	started := time.Now()
 	end := pm.lifecycleOp("plugin.Reload", id)
+	if refused := pm.readLinkedManifestAnew(id); refused != nil {
+		end(refused)
+		var none plugintypes.PluginInfo
+		return none, refused
+	}
 	waited := pm.endWaitingRecovery(id)
 	info, err := pm.tracedReload(id, started, end) // end releases the plugin's lock
 	if err == nil {

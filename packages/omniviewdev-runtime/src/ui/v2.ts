@@ -111,7 +111,7 @@ export { useResourceTypes } from '../hooks/resource/useResourceTypes';
 export { useResolvedResourceTarget } from '../hooks/resource/useResolvedResourceTarget';
 
 // What a panel reads, as a plain value (`omniview.binding/v1`), and the one state it is in. `useBinding(binding, projection?)` answers `{ data, state, refresh }`: the records of a `resources` binding, or the one record (or none) of an `object` binding, and a `DataState` that
-// says where the binding is (`phase`), how it stands to its owner (`freshness`), whether it is all of what it names (`coverage`, never healthy while `unknown`), which bound cut it short (`truncated`), when the owner last confirmed it (`asOf`), who answers it and a failure in
+// says where the binding is (`phase`), how it stands to its owner (`freshness`), whether it is all of what it names (`coverage`, never healthy while `unknown`), which bound cut it short (`truncated`), when the owner last confirmed it (`asOf`) and how much of it there then was (`heldCoverage`, where `coverage` no longer says), who answers it and a failure in
 // the host's own words (`error`). `listSourceStateOf` and `detailStateOf` map that state onto the words of the page contract (`ListSourceState`, `DetailState`), so that no plugin writes its own. The host refuses a field that the binding's source does not define, and a source
 // that no arm reads yet, and `state` says which field. A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the names, so a plugin tests for them.
 export { useBinding } from '../viewdata/useBinding';

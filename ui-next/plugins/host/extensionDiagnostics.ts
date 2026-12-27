@@ -25,7 +25,11 @@ export type ExtensionRecord = {
 export type ExtensionDiagnosticsSnapshot = { readonly records: ReadonlyMap<string, ExtensionRecord>; readonly failures: number };
 
 /** What a person calls the parts of a contribution: the plugin that offers it and the offer, the plugin that owns the point and the point. Already through the host's text gate: they are the plugins' own words. */
-export type ExtensionNames = { readonly contributor: string; readonly offer: string; readonly owner: string; readonly point: string };
+export type ExtensionNames = { readonly contributor: string; readonly offer: string; readonly owner: string; readonly point: string; readonly sidebar?: boolean };
+
+// A page of a sidebar stands in a tree of its plugin and not under the point's name, and a plugin with one page is called by it: the sentence says what a person sees there.
+const whatOf = ({ contributor, offer, sidebar }: ExtensionNames): string => (sidebar && offer === contributor ? contributor : `${contributor} › ${offer}`);
+const whereOf = ({ owner, point, sidebar }: ExtensionNames): string => (sidebar ? owner : `${owner} › ${point}`);
 
 /** A load slower than this is slow (`extension-runtime-v1.md`, "Bounds", "Scheduling": slow at 1 s). */
 export const SLOW_LOAD_MS = 1000;
@@ -98,7 +102,7 @@ export class ExtensionDiagnostics {
     this.#write(binding, before => {
       const failure = before.failure?.stage === stage ? undefined : before.failure;
       const slow = slowStage !== undefined && rounded > (slowStage === 'load' ? SLOW_LOAD_MS : SLOW_RENDER_MS)
-        ? { stage: slowStage, ms: rounded, sentence: `${names.contributor} › ${names.offer} took ${thousands.format(rounded)} ms to ${slowStage} in ${names.owner} › ${names.point}.` }
+        ? { stage: slowStage, ms: rounded, sentence: `${whatOf(names)} took ${thousands.format(rounded)} ms to ${slowStage} in ${whereOf(names)}.` }
         : before.slow?.stage === stage ? undefined : before.slow;
       if (before.timings[stage] === rounded && failure === before.failure && slow?.ms === before.slow?.ms && slow?.stage === before.slow?.stage) {
         return before;
@@ -121,7 +125,7 @@ export class ExtensionDiagnostics {
 
     const said = message ?? messageOf(thrown);
     console.error(`[extensions] ${binding.offer} at ${binding.point}`, thrown ?? said);
-    const sentence = `${names.contributor} › ${names.offer} failed in ${names.owner} › ${names.point}: ${said}`;
+    const sentence = `${whatOf(names)} failed in ${whereOf(names)}: ${said}`;
     this.#write(binding, before => before.failure?.stage === stage && before.failure.sentence === sentence ? before : { ...before, failure: { stage, sentence, message: said, at: Date.now() } });
   }
 

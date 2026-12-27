@@ -498,7 +498,7 @@ describe('selected owner sidebar Body', () => {
       await vi.advanceTimersByTimeAsync(1000);
     });
     expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
-    expect(recordOf(h.authority, 'panel')?.failure?.sentence).toBe('peer › Panel failed in workspace › Tools: It did not finish rendering within 5 s.');
+    expect(recordOf(h.authority, 'panel')?.failure?.sentence).toBe('peer › Panel failed in workspace: It did not finish rendering within 5 s.');
     await act(async () => {
       suspended.resolve();
     });
@@ -519,7 +519,7 @@ describe('selected owner sidebar Body', () => {
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(Body).toHaveBeenCalled();
-    expect(recordOf(h.authority, 'panel')).toMatchObject({ timings: { render: 80 }, slow: { stage: 'render', ms: 80, sentence: 'peer › Panel took 80 ms to render in workspace › Tools.' } });
+    expect(recordOf(h.authority, 'panel')).toMatchObject({ timings: { render: 80 }, slow: { stage: 'render', ms: 80, sentence: 'peer › Panel took 80 ms to render in workspace.' } });
   });
 
   it('does not count the wait of a Body for its data as render time: the render ends at the first commit, which is the commit of the wait', async () => {
@@ -611,7 +611,7 @@ describe('selected owner sidebar Body', () => {
     const caught = vi.fn();
     const counted = vi.fn();
     render(<PlacementReportContext.Provider value={counted}>{h.frame()}</PlacementReportContext.Provider>, { onCaughtError: caught });
-    const sentence = 'peer › Panel failed in workspace › Tools: private diagnostics';
+    const sentence = 'peer › Panel failed in workspace: private diagnostics';
     expect(await screen.findByText(sentence)).toBeVisible();
     expect(screen.getByText('View unavailable', { selector: 'strong' })).toBeVisible();
     expect(caught).toHaveBeenCalledOnce();
@@ -707,7 +707,7 @@ describe('verified view role linker', () => {
     await started.promise;
     await vi.advanceTimersByTimeAsync(EXTENSION_DEADLINE_MS);
     await expired;
-    expect(recordOf(h.authority, 'panel')?.failure).toMatchObject({ stage: 'load', sentence: 'peer › Panel failed in workspace › Tools: Its views module did not load within 5 s.' });
+    expect(recordOf(h.authority, 'panel')?.failure).toMatchObject({ stage: 'load', sentence: 'peer › Panel failed in workspace: Its views module did not load within 5 s.' });
     await expect(select()).rejects.toThrow('Extension unavailable');
     expect(native.read).toHaveBeenCalledOnce();
     expect(request.cancel).toHaveBeenCalledOnce();
@@ -729,7 +729,7 @@ describe('verified view role linker', () => {
     const h = await host();
     const demand = h.authority.beginDemand(h.placement, h.binding('panel')!)!;
     await expect(loadExtensionBody(h.authority, demand, 'sidebar')).rejects.toThrow('Extension unavailable');
-    expect(recordOf(h.authority, 'panel')?.failure).toMatchObject({ stage: 'load', sentence: `peer › Panel failed in workspace › Tools: ${said}` });
+    expect(recordOf(h.authority, 'panel')?.failure).toMatchObject({ stage: 'load', sentence: `peer › Panel failed in workspace: ${said}` });
   });
 
   it('says nothing of a load that was withdrawn while it waited, however its read ends', async () => {
@@ -764,7 +764,7 @@ describe('verified view role linker', () => {
     const loaded = loadExtensionBody(h.authority, h.authority.beginDemand(h.placement, h.binding('panel')!)!, 'sidebar');
     await vi.advanceTimersByTimeAsync(1500);
     await loaded;
-    expect(recordOf(h.authority, 'panel')).toMatchObject({ timings: { load: 1500 }, slow: { stage: 'load', ms: 1500, sentence: 'peer › Panel took 1,500 ms to load in workspace › Tools.' } });
+    expect(recordOf(h.authority, 'panel')).toMatchObject({ timings: { load: 1500 }, slow: { stage: 'load', ms: 1500, sentence: 'peer › Panel took 1,500 ms to load in workspace.' } });
   });
 
   it('ends the load failure of a binding when its role later loads for a sibling and the binding is served from the code that read left', async () => {

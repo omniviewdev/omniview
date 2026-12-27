@@ -56,6 +56,9 @@ func (s *ServiceWrapper) ListPortForwardSessions(
 func (s *ServiceWrapper) ListAllPortForwardSessions() ([]*networkersdk.PortForwardSession, error) {
 	return s.Ctrl.ListAllPortForwardSessions()
 }
+func (s *ServiceWrapper) RunningPortForwardSessions() ([]*networkersdk.PortForwardSession, error) {
+	return s.Ctrl.RunningPortForwardSessions()
+}
 func (s *ServiceWrapper) FindPortForwardSessions(
 	pluginID, connectionID string,
 	request networkersdk.FindPortForwardSessionRequest,

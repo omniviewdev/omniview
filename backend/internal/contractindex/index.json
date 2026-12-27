@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 64,
+      "revision": 65,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:a78c284492cb1947f31f0ce539367ed23b3c3a577de81ff03f3062b5cc4f8ea8",
+      "digest": "sha256:73f10b441735a31b6f6ed2c9a65abd7e9b199811c5bde2ac96173d6ae60439bd",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -2630,13 +2630,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 67,
+      "revision": 70,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:aba4751d398901260c09b2fefce2f3e21a510663cf831bfb7480deb9cd539897",
+      "digest": "sha256:192d01de5eb3f45025acc4f3039b5ddd030769d736b4d692f6bbca2eaa6ead61",
       "items": [
         {
           "key": "export:AccessChip",

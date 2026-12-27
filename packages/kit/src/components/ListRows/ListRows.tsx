@@ -201,7 +201,7 @@ function Item({ row }: { readonly row: ListRow }) {
   }
 
   return (
-    <li {...dataAttributes(tip(row.panel === undefined ? row.tip : undefined))} className={styles.row} data-ov-part="list-row" data-ov-removed={row.removed === true ? 'true' : undefined}>
+    <li {...dataAttributes(tip(row.panel === undefined ? row.tip : undefined))} data-ov-tip-covers={row.to !== undefined && !shut ? '' : undefined} className={styles.row} data-ov-part="list-row" data-ov-removed={row.removed === true ? 'true' : undefined}>
       {body}
       {drawn(row.aside) ? (
         <div className={styles.aside} data-ov-part="aside">

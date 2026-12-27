@@ -497,9 +497,10 @@ const PORTS_CONTROLS = {
   'calls-again': /the tool reads the host's list once when a forward brings it back on screen/,
   'pid-own': /the process the host names is the ports plugin's own/,
   'killed-row': /a forward whose plugin stopped says Ended and why/,
-  'killed-stop': /the Stop of a forward whose plugin stopped is disabled with its reason/,
+  'killed-stop': /a forward whose plugin stopped can be removed/,
   'killed-others': /a forward whose plugin stopped offers no Open in browser, and neither Start again nor Copy address can be pressed/,
   'killed-port': /the local port of a forward whose plugin stopped refuses a connection/,
+  'back-again': /a forward of an object starts again in the next process of its plugin/,
   'route-quiet': /no route of the check failed/,
   'page-clean': /the whole scenario wrote no page error/,
   'listener-left': /no forward of the scenario listens after the host has gone/,
@@ -542,6 +543,7 @@ const EXTENSIONS_CONTROLS = {
   'update-swaps': /the update swapped the contributions in place/,
   'reload-fence': /after the reload the tab that was mounted stays chosen and is drawn anew/,
   'reload-still': /in every frame of a reload of the contributor the page has the same tabs, cards and sidebar groups/,
+  'hosted-tab-held': /a tab at a point of the host on a real object's page stays the chosen one/,
   'uninstall-withdraws': /after the uninstall the page draws none of the contributions/,
   'no-grant-files': /the host wrote no grant, policy or receipt file/,
   'owner-off': /with the owner turned off the window draws none of the contributions/,
@@ -13598,10 +13600,15 @@ async function unplantListeners(page) {
  * A call of the host's networker made by the page itself, as its runtime makes one (the id the bindings carry, the client id the runtime holds): the fault a control plants in a page that must not make it. Its call id starts with `seam-plant`, which is how the check forgets it.
  */
 async function plantCall(page, method, ...args) {
+  return (await askAsWindow(page, method, ...args)).status;
+}
+
+/** A call of the networker's service from the window of the page: its status and what the host answered. */
+async function askAsWindow(page, method, ...args) {
   return page.evaluate(
     async ({ id, list, tag }) => {
       const response = await fetch('/wails/runtime', { method: 'POST', headers: { 'content-type': 'application/json', 'x-wails-client-id': window._wails.clientId }, body: JSON.stringify({ object: 0, method: 0, args: { 'call-id': tag, methodID: id, args: list } }) });
-      return response.status;
+      return { status: response.status, text: await response.text() };
     },
     { id: methodIdOf(NETWORKER_SERVICE, method), list: args, tag: `seam-plant-${method}` },
   );
@@ -15003,7 +15010,7 @@ async function checkPorts(browser, engine, binary, work) {
     await waitUntil(`the host to see process ${String(pid)} end`, () => saidKilled(host, pid), 15_000);
     // The host's health check finds it (up to 30 s) and says so: the window is told that the plugin stopped, and the tool says it of the forward.
     await waitUntil('the window to be told that the plugin stopped (plugin/unloaded, crashed)', () => frames.slice(killedAt).some((frame) => frame.name === 'plugin/unloaded' && frame.data?.pluginID === PORTS_ID && frame.data?.cause === 'crashed'), 75_000);
-    await waitUntil('the row of the forward to say that its plugin stopped', async () => (await rowsNow()).every((row) => row.state === 'stopped'), 30_000);
+    await waitUntil('the row of the forward to say that its plugin stopped', async () => (await rowsNow()).every((row) => row.state === 'failed'), 30_000);
     await settle(10);
     await asserting(
       'killed-row',
@@ -15012,22 +15019,17 @@ async function checkPorts(browser, engine, binary, work) {
       async () => {
         const rows = await rowsNow();
         const said = [rows.length, rows[0]?.id, rows[0]?.state, rows[0]?.statuses, rows[0]?.reasons, rows[0]?.mappings, rows[0]?.connections, rows[0]?.resources];
-        assert.deepEqual(said, [1, id3, 'stopped', ['Ended'], ['Its plugin stopped.'], [mapping3], [PORTS_CONNECTION_NAME], [TARGET_ID]], `${engine}: a forward whose plugin stopped says Ended and why: its plugin stopped, and it is still listed (${JSON.stringify(said)})`);
+        assert.deepEqual(said, [1, id3, 'failed', ['Ended'], ['The plugin stopped.'], [mapping3], [PORTS_CONNECTION_NAME], [TARGET_ID]], `${engine}: a forward whose plugin stopped says Ended and why: the plugin stopped, and it is still listed (${JSON.stringify(said)})`);
       },
     );
-    const stopEnabled = attributeFault(rowButton(id3, 'stop'), 'aria-disabled', null);
+    const removeOff = attributeFault(rowButton(id3, 'stop'), 'aria-disabled', 'true');
     await asserting(
       'killed-stop',
-      stopEnabled.perturb,
-      stopEnabled.undo,
+      removeOff.perturb,
+      removeOff.undo,
       async () => {
         const [row] = await rowsNow();
-        const pressedAfter = calls.length;
-        await rowButton(id3, 'stop').click({ force: true });
-        await settle(10);
-        const asked = calls.slice(pressedAfter).filter((call) => call.method === 'ClosePortForwardSession').length;
-        const said = [row?.stop, asked];
-        assert.deepEqual(said, [{ disabled: true, reason: 'Its plugin stopped.' }, 0], `${engine}: the Stop of a forward whose plugin stopped is disabled with its reason, and a press asks the host nothing (${JSON.stringify(said)})`);
+        assert.deepEqual(row?.stop, { disabled: false, reason: '' }, `${engine}: a forward whose plugin stopped can be removed (${JSON.stringify(row?.stop)})`);
       },
     );
     const againEnabled = attributeFault(rowButton(id3, 'again'), 'aria-disabled', null);
@@ -15056,6 +15058,55 @@ async function checkPorts(browser, engine, binary, work) {
         assert.equal(outcome, 'ECONNREFUSED', `${engine}: the local port of a forward whose plugin stopped refuses a connection (connecting to ${String(local3)} came to ${outcome})`);
       },
     );
+
+    // 8. THE PLUGIN IS BACK, in a new process. The authority of a reference ends with the process that it was given for, so a forward that names its object by one, as the page of an object does, is started again with a new one.
+    await chmod(path.join(stateRoot(dir), 'plugins', PORTS_ID, 'bin', 'plugin'), 0o755);
+    const typeAsked = { route: { connection: PORTS_CONNECTION_KEY }, type: 'fixture::v1::Target', scope: [] };
+    const nextProcess = async () => {
+      // The first try after a crash only finds that the old process is gone, as that of the host's own recovery does.
+      await waitUntil('the host to start the ports plugin in a new process', async () => (await tryBound(host.base, PLUGIN_SERVICE, 'ReloadPlugin', PORTS_ID)).status === 200, 60_000);
+      await callBound(host.base, RESOURCE_SERVICE, 'StartConnection', PORTS_ID, PORTS_CONNECTION_KEY);
+      return (await callBound(host.base, RESOURCE_SERVICE, 'ResolveTarget', PORTS_ID, typeAsked)).target;
+    };
+    /** Presses Start again of the row and answers the row that takes its place, or what the row says of the refusal. */
+    const startAgain = async (id) => {
+      await waitUntil('Start again to be offered', async () => (await rowButton(id, 'again').getAttribute('aria-disabled')) !== 'true', 30_000);
+      await rowButton(id, 'again').click();
+      await waitUntil('the start again to be over', async () => (await rowsNow()).every((row) => row.id !== id || row.reasons.some((reason) => reason.startsWith('Couldn'))), 30_000);
+      return (await rowsNow())[0];
+    };
+    const issued = await nextProcess();
+    const byId = await startAgain(id3);
+    assert.deepEqual([byId?.state, byId?.mappings], ['running', [mapping3]], `${engine}: a forward that names its object by its id starts again, on the port it had (${JSON.stringify(byId)})`);
+    await rowButton(byId.id, 'stop').click();
+    await waitUntil('the host to list no forward', async () => (await listed()).length === 0, 30_000);
+
+    const reference = { address: { provider: issued.provider, authority: issued.authority, type: issued.type, scope: [], id: TARGET_ID } };
+    const request = {
+      connection_type: 'RESOURCE', protocol: 'TCP', local_port: 0, remote_port: TARGET_PORT,
+      connection: { plugin_id: PORTS_ID, connection_id: PORTS_CONNECTION_KEY, resource_id: TARGET_ID, resource_key: typeAsked.type, reference, route: typeAsked.route },
+    };
+    const asked = await askAsWindow(page, 'StartResourcePortForwardingSession', PORTS_ID, PORTS_CONNECTION_KEY, JSON.stringify(request));
+    assert.equal(asked.status, 200, `${engine}: the window starts a forward of an object (${asked.text.slice(0, 300)})`);
+    await waitUntil('the row of the forward of the object', async () => (await rowsNow()).length === 1, 30_000);
+    const [ofObject] = await listed();
+    seenPorts.add(ofObject.local_port);
+    const reissued = await nextProcess();
+    assert.notEqual(reissued.authority, issued.authority, `${engine}: the next process has an authority of its own, or this shows nothing`);
+    const again4 = await startAgain(ofObject.id);
+    const ended4 = attributeFault(rowEl(again4.id), 'data-ports-state', 'failed');
+    await asserting(
+      'back-again',
+      ended4.perturb,
+      ended4.undo,
+      async () => {
+        const [row] = await rowsNow();
+        const talk = row?.state === 'running' ? await talkToPort(ofObject.local_port, 'again') : undefined;
+        const said = [row?.id === ofObject.id, row?.state, row?.reasons, talk?.greeting];
+        assert.deepEqual(said, [false, 'running', [], TARGET_GREETING], `${engine}: a forward of an object starts again in the next process of its plugin, on the port it had (${JSON.stringify(said)})`);
+      },
+    );
+    forgetPlanted();
     const hostLast = await listed();
     // A route of the check that fails is the scenario's failure. The control makes one fail for real, on a call of its own: the call is held after the host has answered it, the control answers it itself and lets the hold go, and the answer that the route then gives fails with the engine's own error (the
     // route is already handled), as it does when the page is gone.
@@ -15949,6 +16000,50 @@ async function checkExtensions(browser, engine, binary, work) {
     await strip.getByRole('tab', { name: 'Overview' }).click();
     await reaches(shown('two'), 'the window to draw the contributions again under the new generation');
     await drawnAs('two', "the contributor reloaded is drawn at the owner's points");
+
+    // 3b. A TAB AT A POINT OF THE HOST'S, on a page that names a real object: the host has to read the object again for a new build's offer, which no point of an owner's needs, so the chosen tab can be dropped there only.
+    await page.evaluate((hash) => {
+      window.location.hash = hash;
+    }, `#/${OWNER}/item?connection=${encodeURIComponent(NORTH_KEY)}&name=orders-api`);
+    const itemStrip = page.getByRole('tablist', { name: 'Item sections' });
+    const itemTab = itemStrip.getByRole('tab', { name: 'Peer item' });
+    await itemTab.click({ timeout: 30_000 });
+    const itemDrawn = (build) => page.getByText(`Item orders-api (${build})`);
+    await itemDrawn('two').waitFor({ timeout: 30_000 });
+    // Every moment from here at which that tab is not the chosen one.
+    await page.evaluate(() => {
+      const lost = [];
+      Reflect.set(window, '__tabLost', lost);
+      const watch = new MutationObserver(() => {
+        const tab = [...document.querySelectorAll('[role="tablist"][aria-label="Item sections"] [role="tab"]')].find((each) => each.textContent.includes('Peer item'));
+        if (tab?.getAttribute('aria-selected') !== 'true') lost.push(tab === undefined ? 'not listed' : 'not chosen');
+      });
+      watch.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+      Reflect.set(window, '__tabWatch', watch);
+    });
+    await install(pair.archives.first, 'the first archive, an update under a tab at a point of the host');
+    // The new build drawn at the tab, or the tab lost: then the assertion below says so. A reload draws the same build again, so what was drawn before it is marked, and is not what is waited for.
+    const itemSettled = async () => waitUntil('the new build at the chosen tab, or the tab lost', async () => ((await page.locator('[data-before-reload]').count()) === 0 && (await itemDrawn('one').count()) > 0) || (await page.evaluate(() => Reflect.get(window, '__tabLost').length)) > 0, 30_000);
+    await itemSettled();
+    await issue(PEER, 'the update under the host tab');
+    await itemDrawn('one').evaluateAll((drawnOnes) => drawnOnes.forEach((element) => element.setAttribute('data-before-reload', '')));
+    await callBound(host.base, PLUGIN_SERVICE, 'ReloadPlugin', PEER);
+    await issue(PEER, 'the reload under the host tab');
+    await itemSettled();
+    await asserting(
+      'hosted-tab-held',
+      async () => page.evaluate(() => Reflect.get(window, '__tabLost').push('decoy')),
+      async () => page.evaluate(() => Reflect.get(window, '__tabLost').pop()),
+      async () => assert.deepEqual([await page.evaluate(() => [...new Set(Reflect.get(window, '__tabLost'))]), await itemTab.getAttribute('aria-selected')], [[], 'true'], `${engine}: a tab at a point of the host on a real object's page stays the chosen one over an update and a reload of its plugin`),
+    );
+    await page.evaluate(() => Reflect.get(window, '__tabWatch').disconnect());
+    await install(pair.archives.second, 'the second archive again, after the host tab');
+    await itemDrawn('two').waitFor({ timeout: 30_000 });
+    // Back to the list, and to the thing the check was on.
+    await page.goBack();
+    await northAlpha().click();
+    await reaches(shown('two'), 'the page the check was on before the host tab is drawn again');
+    await drawnAs('two', 'the page the check was on before the host tab, with the second build again');
 
     // 4. THE UNINSTALL takes every contribution away, and the host reads no module of the last generation. The same archive installed again is drawn again, under a generation of its own.
     await callBound(host.base, PLUGIN_SERVICE, 'UninstallPlugin', PEER);
