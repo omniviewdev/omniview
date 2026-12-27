@@ -1,5 +1,6 @@
 import { useMemo, useSyncExternalStore } from 'react';
-import { fitsUtf8, normaliseExtensionView, VIEW_ADDRESS_BYTES, viewAddress, type ExtensionViewRoute } from '../../shell/core/tabs';
+import { VIEW_ADDRESS_BYTES } from '@omniviewdev/runtime/internal/extensions-v2';
+import { fitsUtf8, normaliseExtensionView, viewAddress, type ExtensionViewRoute } from '../../shell/core/tabs';
 import { namesOneObject, SCHEMA_OBJECT_PAGE } from './schemaPages/routes';
 
 // What the page's address asks for, as the host names it: which plugin, which of its pages, the connection the user chose and the page's other parameters (the identity of the object a detail

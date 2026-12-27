@@ -13,10 +13,10 @@ const sources = readdirSync(directory)
 const imports = (text: string) => [...text.matchAll(/(?:^|\n)\s*(?:import|export)\b[^;]*?\bfrom\s+'([^']+)'/g)].map((match) => match[1] ?? '');
 
 describe('the model\'s sources', () => {
-  it('depend only on their siblings, the shared saver and the two pure extension ID predicates', () => {
+  it('depend only on their siblings, the shared saver and the pure extension ID predicates and view parameter rule', () => {
     expect(sources.length).toBeGreaterThan(8);
     for (const { name, text } of sources) {
-      const local = name === 'route.ts' ? text.replace('import { isExtensionIdSegment, isExtensionOwnerId } from \'@omniviewdev/runtime/internal/extensions-v2\';', '') : text;
+      const local = name === 'route.ts' ? text.replace('import { isExtensionIdSegment, isExtensionOwnerId, readViewParams, VIEW_ADDRESS_BYTES, type ViewParams } from \'@omniviewdev/runtime/internal/extensions-v2\';', '') : text;
       const foreign = imports(local).filter((specifier) => !specifier.startsWith('./') && specifier !== '../saver');
       expect({ name, foreign }).toEqual({ name, foreign: [] });
     }

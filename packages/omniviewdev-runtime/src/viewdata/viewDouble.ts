@@ -4,6 +4,7 @@ import type { OpenPageTargetV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { classOf } from '../errors/failureClass';
 import type { HostRecord } from '../resource/v2/host';
 import { createGraphDouble, type GraphDouble } from '../ui/graphDouble';
+import { readViewParams, VIEW_ADDRESS_BYTES, type ViewParams } from '../ui/extensions/viewParams';
 import type { LinkedRowV2, LinkedV2 } from '../ui/extensions/v2';
 import type { BindingProjection } from './binding';
 import { LentReaderContext } from './lentReader';
@@ -64,7 +65,7 @@ export type ViewDouble = {
   readonly reads: readonly string[];
   /** What the view's address holds now: of `params`, or of the view's `setParams`. */
   readonly params: Readonly<Record<string, string>> | undefined;
-  /** The views of its own plugin that the view asked to open, by a `Link` or by `useOpenPage`, in order. Nothing is opened, no person's press is asked for, and a view the plugin does not have is listed as well. */
+  /** The views of its own plugin that the view asked to open, by a `Link` or by `useOpenPage`, in order. Nothing is opened, no person's press is asked for, and a view the plugin does not have is listed as well. One whose parameters the app refuses is not: a console line says why. */
   readonly opened: ReadonlyArray<OpenPageTargetV1 & { readonly newTab?: true }>;
   /** The view's `graph`, to answer what it reads of its own plugin's. */
   readonly graph: GraphDouble;
@@ -252,15 +253,40 @@ function linkedOf(written: ViewAnswers['linked']): LinkedV2 {
     : written as LinkedV2;
 }
 
-/** Parameters as the address holds them: an empty value names nothing, and with none there are none. The host's limits are not checked. */
-function keptOf(params: Readonly<Record<string, string>> | undefined): Readonly<Record<string, string>> | undefined {
-  const named = Object.entries(params ?? {}).filter(([, value]) => value !== '');
-  return named.length === 0 ? undefined : Object.fromEntries(named);
+/** What the address takes of parameters, by the host's rule, or why the app takes none of them. The bound of the whole address is held to the query alone: the double has no path. */
+function takenOf(input: unknown): { readonly params: ViewParams | undefined } | { readonly problem: string } {
+  const read = readViewParams(input ?? {});
+  if ('problem' in read) {
+    return read;
+  }
+
+  const entries = Object.entries(read.params);
+  if (entries.map(([name, value]) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}`).join('&').length > VIEW_ADDRESS_BYTES) {
+    return { problem: `the address of the view would be over ${String(VIEW_ADDRESS_BYTES)} bytes` };
+  }
+
+  return { params: entries.length === 0 ? undefined : read.params };
+}
+
+/** `takenOf`, with the console line of the app where it takes nothing. */
+function taken(input: unknown, what: string): ReturnType<typeof takenOf> {
+  const read = takenOf(input);
+  if ('problem' in read) {
+    console.warn(`createViewDouble: ${what}: ${read.problem}`);
+  }
+
+  return read;
+}
+
+/** The parameters that a view opens with: none where the app would drop them. */
+function openedWith(input: unknown): ViewParams | undefined {
+  const read = taken(input, 'the view opens without its parameters');
+  return 'problem' in read ? undefined : read.params;
 }
 
 export function createViewDouble(initial: ViewAnswers = {}): ViewDouble {
   let answers = initial, linked = linkedOf(initial.linked), version = 1, revision = 1;
-  let params = keptOf(initial.params);
+  let params = openedWith(initial.params);
   const askedFor: Array<ViewDouble['opened'][number]> = [];
   const listeners = new Set<() => void>();
   const reads: string[] = [];
@@ -336,8 +362,17 @@ export function createViewDouble(initial: ViewAnswers = {}): ViewDouble {
   };
 
   const setParams = (next: Readonly<Record<string, string>>) => {
-    params = keptOf(next);
-    redraw();
+    const read = taken(next, 'setParams was ignored');
+    if (!('problem' in read)) {
+      params = read.params;
+      redraw();
+    }
+  };
+
+  const open = (target: ViewDouble['opened'][number]) => {
+    if (!('problem' in taken(target.params, 'the view was not opened'))) {
+      askedFor.push(target);
+    }
   };
 
   // A hook, which answers as the host's does: `parse` answers once for what the address holds, and one that throws reads nothing.
@@ -364,7 +399,7 @@ export function createViewDouble(initial: ViewAnswers = {}): ViewDouble {
   const own: OwnViewDouble = {
     useViewParams,
     openPage: (target, options) => {
-      askedFor.push(options?.newTab ? { ...target, newTab: true } : target);
+      open(options?.newTab ? { ...target, newTab: true } : target);
     },
   };
 
@@ -389,7 +424,7 @@ export function createViewDouble(initial: ViewAnswers = {}): ViewDouble {
     return React.createElement(view, { graph: graph.host, linked, refreshes: answers.refreshes ?? 0, ...props });
   }
 
-  const links = { hrefOf: () => '', onOpen: (target: ViewDouble['opened'][number]) => { askedFor.push(target); }, linked: (handle: string) => ({ href: `#${handle}`, open: () => {} }) };
+  const links = { hrefOf: () => '', onOpen: open, linked: (handle: string) => ({ href: `#${handle}`, open: () => {} }) };
   const reader = { contributor: 'view-double', page: JSON.stringify({ plugin: 'page-double', connection: 'double' }) };
 
   return {
@@ -412,7 +447,7 @@ export function createViewDouble(initial: ViewAnswers = {}): ViewDouble {
       }
 
       if (more.params !== undefined) {
-        params = keptOf(more.params);
+        params = openedWith(more.params);
       }
 
       version += 1;
