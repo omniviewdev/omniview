@@ -311,7 +311,7 @@ export function OperationsBody({ operations, open, leftOpen }: OperationsBodyPro
   const leaving = useMemo<Leaving>(() => ({ dismiss: (entry) => {
     const at = leftRows.findIndex((row) => row.entry.id === entry.id);
     leftFocus.current = { gone: entry.id, next: (leftRows[at + 1] ?? leftRows[at - 1])?.entry.id };
-    leftOpen?.dismiss(entry);
+    void leftOpen?.dismiss(entry);
   }, look: leftOpen?.look ?? never, open }), [leftOpen, leftRows, open]);
   // A dismissed row takes its button with it: the focus goes to the next one's, and after the last to the filter.
   useLayoutEffect(() => {
