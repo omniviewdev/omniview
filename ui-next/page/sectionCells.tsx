@@ -1,7 +1,7 @@
-import { cellTip, CellView, Link, MiddleEllipsis, MissingValue, formatUnit, type Cell, type CellTag, type DataTableAlign, type DataTableColumn, type KeyValueRow, type LinkTarget, type ListRow, type TextRun, KindTile, isKindTileTone, isIconName } from '@omniviewdev/kit';
+import { cellTip, CellView, HiddenValue, Link, MiddleEllipsis, MissingValue, PendingValue, formatUnit, type Cell, type CellTag, type DataTableAlign, type DataTableColumn, type KeyValueRow, type LinkTarget, type ListRow, type TextRun, KindTile, isKindTileTone, isIconName } from '@omniviewdev/kit';
 import { lazy, Suspense, type ReactNode } from 'react';
 import { admitCell, admitLinkTarget, CELL_LIMITS, type CellRefusal } from '../../packages/omniviewdev-runtime/src/ui/contract/cell';
-import { clipCell, clipText, isRecord } from './sectionClip';
+import { clipCell, clipText, HIDDEN_CELL, isRecord, PENDING_CELL } from './sectionClip';
 import styles from './sectionCells.module.css';
 import { own, SECTION_LIMITS } from './sectionLimits';
 
@@ -313,7 +313,16 @@ export function keyValueRows(rows: readonly unknown[]): readonly KeyValueRow[] {
     const label = requiredText(own(row, 'label'), CELL_LIMITS.word, 'key-value', DASH);
     const id = optionalText(own(row, 'id'), WHOLE_ID, 'key-value');
     const wide = own(row, 'wide') === true ? true : undefined;
-    const shown = admitted(own(row, 'cell'), 'key-value');
+    const given = own(row, 'cell');
+    if (given === PENDING_CELL) {
+      return { id, label, value: <PendingValue />, wide };
+    }
+
+    if (given === HIDDEN_CELL) {
+      return { id, label, value: <HiddenValue label="Hidden" />, wide };
+    }
+
+    const shown = admitted(given, 'key-value');
     if (shown === undefined) {
       return { id, label, value: undefined, wide };
     }
@@ -476,6 +485,11 @@ function reader(cellOf: ((row: unknown) => unknown) | undefined, tailOf: ((row: 
   const ask = (row: unknown): Read => {
     try {
       const raw = cellOf === undefined ? undefined : cellOf(row);
+      // The host's own two are told by what they are, before the copy that admitting makes.
+      if (raw === HIDDEN_CELL || raw === PENDING_CELL) {
+        return { cell: raw as Cell, keep: 0 };
+      }
+
       // The tail a text keeps is asked of a cell that says it is text, before the cell is clipped, for the clip keeps it.
       const asked = tailOf !== undefined && own(raw, 'kind') === 'text' ? tailOf(row) : 0;
       const kept = typeof asked === 'number' && Number.isInteger(asked) && asked > 0 ? asked : 0;
@@ -536,6 +550,14 @@ export function tableColumns(columns: readonly unknown[]): ReadonlyArray<DataTab
       const { cell, keep } = read(row);
       if (cell === undefined) {
         return <MissingValue name={missing} />;
+      }
+
+      if (cell === HIDDEN_CELL) {
+        return <HiddenValue label="Hidden" />;
+      }
+
+      if (cell === PENDING_CELL) {
+        return <PendingValue />;
       }
 
       if (cell.kind !== 'text' || keep === 0) {

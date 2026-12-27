@@ -32,11 +32,12 @@ import { claimsDetail, listOf } from './claims';
 import { cover, COVERED, useCovered } from './conceal';
 import { editRefusal } from './editDraft';
 import { preloadEditor, useObjectEditor } from './editor';
-import { overviewSections } from './overview';
 import { SCHEMA_OBJECT_PAGE, schemaObjectOf } from './routes';
 import { useVouchedSchema } from './schema';
 import { CatalogRead, MissingType, SchemaState, useSchemaType } from './type';
-import { WITHHELD, withheldOf, withholdWriteOnly } from './withheld';
+import { createLowering } from './view/lower';
+import { DERIVED_VIEW } from './view/view';
+import { HIDDEN, withheldOf, withholdWriteOnly } from './withheld';
 
 // The host's page of one object of a type that no detail page of its plugin claims. It is the detail page of every object, given what the plugin's catalog says of the type and the one record of the object, read by its ID. The values of a sensitive
 // type are not the host's to show, nor are those of a type whose plugin cannot read one object by its ID: the page of either names the object from its route, says why it shows no more, and reads no part of its body: the record's identity alone, where
@@ -62,7 +63,6 @@ const NOT_EDITABLE = 'It cannot be edited here.';
 const UNJUDGED = 'Reading the schema of this type before its values are shown.';
 const UNKNOWN = 'The host cannot say which values of this type are write-only, so they are not shown.';
 const UNSCREENED = 'The host cannot say which values of this object may be secret, so they are not shown.';
-const HIDDEN = { kind: 'string', value: WITHHELD } as const;
 const NOTHING = { kind: 'null' } as const;
 /** What the page takes of a record whose values it shows none of. */
 const IDENTITY_ONLY = { noBody: true } as const;
@@ -180,11 +180,14 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
     }
   }, [offersEdit]);
   // A table keeps its columns and rows while nothing they are made from changes. The address is the route's and the target's, so its parts name it.
+  const [lower] = useState(createLowering);
+  // Of a body that is still to be judged the page draws still bars; of one that it cannot draw, that it is not known.
+  const missing = notice !== undefined || unscreened !== undefined || unsaid === UNKNOWN ? 'unknown' : 'pending';
   const sections = useMemo(
-    () => overviewSections({ provider: target.provider, authority: target.authority, type: type.type, ...object }, displayName, overview, type.presentation),
+    () => lower(DERIVED_VIEW, { address: { provider: target.provider, authority: target.authority, type: type.type, ...object }, displayName, body: overview, missing, presentation: type.presentation }),
     // `long` is not read here: the Status row is built from the clock, and is built again when the object has taken long.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [target, type, object, displayName, overview, long],
+    [lower, target, type, object, displayName, overview, missing, long],
   );
   // The words the identity says, which the object's bookkeeping does not say again.
   const identified = useMemo(() => [['name', object.id] as const, ...object.scope.map(({ dimension, value }) => [dimension, value] as const)], [object]);
