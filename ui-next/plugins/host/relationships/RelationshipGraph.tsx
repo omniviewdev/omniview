@@ -150,7 +150,7 @@ export function RelationshipGraph({ data, refreshes, direction, onDirectionChang
 
   return (
     <>
-      <div className={styles.graph}>
+      <div className={styles.graph} data-graph-seat="">
         <GraphCanvas
           {...drawing}
           state="ready"
