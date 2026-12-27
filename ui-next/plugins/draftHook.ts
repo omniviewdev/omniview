@@ -1,7 +1,7 @@
 import type * as Runtime from '@omniviewdev/runtime/ui/v2';
-import { useCallback, useContext, useEffect, useId, useInsertionEffect, useState, useSyncExternalStore } from 'react';
-import { draftLost } from '../shell/core/drafts';
-import { dropDraft, formDrawn, formsOf, keepDraft, keptBeside, keptDraft, KEPT_IN_ALL, mountForm, readKept, watchKept, type Kept } from '../shell/core/keptDrafts';
+import { useCallback, useContext, useEffect, useInsertionEffect, useState, useSyncExternalStore } from 'react';
+import { draftId, draftLost } from '../shell/core/drafts';
+import { dropDraft, dropWithLoad, formDrawn, keepDraft, keptBeside, keptDraft, KEPT_IN_ALL, mountForm, readKept, watchKept, type Kept } from '../shell/core/keptDrafts';
 import { DraftPlace } from './draftPlace';
 
 /** The most JSON that the window keeps of one value, in characters. */
@@ -51,7 +51,7 @@ function jsonOf(value: unknown): string | undefined {
   }
 }
 
-/** Why a value is not kept, or nothing for one that is. A value that a later load without `parse` could not read is not: an update that does not wait for it would lose it. */
+/** Why no later load gets a value, or nothing for one that it does. One that a later load without `parse` could not read is such: an update that did not wait for it would lose it. */
 function whyNot(key: string, value: unknown, json: string | undefined, opening: unknown, parsed: boolean): string | undefined {
   if (json === undefined) {
     return 'its value is no JSON';
@@ -65,14 +65,21 @@ function whyNot(key: string, value: unknown, json: string | undefined, opening: 
     return `the window keeps at most ${String(KEPT_IN_ALL)} characters of JSON`;
   }
 
-  return parsed || shaped(value, opening) ? undefined : 'its value has not the shape of `initial`, so it needs `parse`';
+  // What a later load gets is the JSON, which is not always the value (`NaN` is `null` there). A string and a boolean are.
+  return parsed || shaped(typeof value === 'string' || typeof value === 'boolean' ? value : JSON.parse(json), opening) ? undefined : 'its JSON has not the shape of `initial`, so it needs `parse`';
 }
 
 /**
- * `useDraft` of the curated entry for one load of a plugin, beside `useUnsaved` (`unsavedHook.ts`): what it keeps is that plugin's, whatever calls it, and another plugin has no way to it. A value that is not kept is the form's, as state is, and held as
- * `useUnsaved` holds, so that a dev save which drops it says so. A change is taken only from a form that is drawn, of a load that stands.
+ * `useDraft` of the curated entry for one load of a plugin, beside `useUnsaved` (`unsavedHook.ts`): what it keeps is that plugin's, whatever calls it, and another plugin has no way to it. Every value stays for this load, whatever draws its form; its size
+ * and shape decide only whether a later load gets it, and one that gets none is waited for and asked about as `useUnsaved` is. A change is taken only from a form that is drawn, of a load that stands.
  */
 export function draftHook(plugin: string, load: AbortSignal, development: boolean, name?: string): typeof Runtime.useDraft {
+  // What no later load gets ends with this one. Where a save of a linked plugin ends it, no one was asked.
+  load.addEventListener('abort', () => {
+    if (dropWithLoad(load) && development) {
+      draftLost(plugin, name);
+    }
+  }, { once: true });
   // What this load has warned of, so that each is said once.
   const warned = new Set<string>();
   const warn = (said: string) => {
@@ -94,7 +101,8 @@ export function draftHook(plugin: string, load: AbortSignal, development: boolea
       setStart({ key, initial });
     }
 
-    const writer = useId();
+    // Unique in the window, also across its React roots.
+    const [writer] = useState(draftId);
     const opening = start.key === key ? start.initial : initial;
     const accept = useCallback((json: unknown): unknown => (parse ? parse(json) : shaped(json, opening) ? json : undefined), [parse, opening]);
     const read = useCallback(() => readKept(key, load, accept), [key, accept]);
@@ -113,30 +121,14 @@ export function draftHook(plugin: string, load: AbortSignal, development: boolea
       }
     }, [key, read, stored, opening]);
 
-    // An insertion effect: a section or a tab that is hidden keeps its form, as it keeps state. What is not kept goes with the last form that shows it.
+    // The forms that are drawn: a change is taken from these alone. An insertion effect: a section or a tab that is hidden keeps its form, as it keeps state.
     useInsertionEffect(() => {
       const form = mountForm(key, writer);
       if (form.count > 1 && development) {
         warn(`two forms of one place are "${label}"; say which thing each is for with \`of\`, or they share one value.`);
       }
 
-      return () => {
-        if (form.leave() > 0 || keptDraft(key)?.text !== undefined) {
-          return;
-        }
-
-        const lost = development && load.aborted;
-        // Nothing may be drawn again from here.
-        queueMicrotask(() => {
-          const draft = keptDraft(key);
-          if (formsOf(key) === 0 && draft !== undefined && draft.text === undefined) {
-            dropDraft(key);
-            if (lost) {
-              draftLost(plugin, name);
-            }
-          }
-        });
-      };
+      return form.leave;
     }, [key, writer, label]);
 
     const set = useCallback((next: T | ((previous: T) => T)) => {
@@ -160,7 +152,7 @@ export function draftHook(plugin: string, load: AbortSignal, development: boolea
       const json = jsonOf(value);
       const why = whyNot(key, value, json, opening, parse !== undefined);
       if (why !== undefined) {
-        warn(`"${label}" is not kept: ${why}. It is held while its form is drawn.`);
+        warn(`"${label}" is kept until the plugin loads again: ${why}. An update waits for it.`);
       }
 
       const where = place?.where();

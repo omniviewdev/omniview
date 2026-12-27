@@ -199,9 +199,9 @@ describe('a draft that the window keeps', () => {
     expect(screen.queryByText('Typed text was lost')).toBeNull();
   });
 
-  it('keeps no value that is too large, which is held as a form that keeps nothing is', async () => {
+  it('holds a value too large for a later load: it stays through a move in the tab, and goes with a new load', async () => {
     const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const { user } = await mount();
+    const { store, user } = await mount();
     await press(user, 'Paste a book');
     expect(field().value).toHaveLength(1048576);
     expect(heldDrafts()).toMatchObject([{ plugin: 'acme', title: 'New widget · Form' }]);
@@ -209,8 +209,18 @@ describe('a draft that the window keeps', () => {
     expect(warned.mock.calls.filter(([said]) => String(said).startsWith('[drafts]'))).toHaveLength(1);
 
     await press(user, 'Leave');
-    await user.click(within(await screen.findByRole('dialog', { name: 'Discard unsaved changes?' })).getByRole('button', { name: 'Discard' }));
-    await screen.findByRole('button', { name: 'Return' });
+    expect(question()).toBeNull();
+    await press(user, 'Return');
+    expect((await screen.findByRole<HTMLInputElement>('textbox', { name: 'Name' })).value).toHaveLength(1048576);
+
+    await act(async () => {
+      store.unload('acme', 'reloaded');
+    });
+    await act(async () => {
+      await store.revive('acme');
+    });
+    expect(await screen.findByRole('textbox', { name: 'Name' })).toHaveValue('');
     expect(heldDrafts()).toEqual([]);
+    expect(marked()).toBeNull();
   });
 });

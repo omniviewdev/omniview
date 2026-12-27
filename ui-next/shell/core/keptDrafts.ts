@@ -1,7 +1,7 @@
 // The typed text that the window keeps for a plugin (`useDraft`), so that what draws it may go and come back: another section or tab of a page, a tab that is hidden, a view that is drawn again, a new load of its plugin. It is in memory only: a window that
 // closes loses it, and says so first (`drafts.ts`). Nothing of it is written anywhere or told to anyone; the host is told only its title, to ask before an end loses it.
 
-import { draftId, holdDraft } from './drafts';
+import { draftId, holdDraft, keyOf, takeAgreed } from './drafts';
 import type { TabRoute } from './tabs';
 
 /** The most JSON that the window keeps of all values together, in characters: beyond it a value is held and not kept. */
@@ -18,7 +18,7 @@ export type KeptAt = {
 };
 
 export type Kept = KeptAt & {
-  /** The value as JSON: what a new load of the plugin reads. None for a value that is not kept: it goes with the forms that show it, and is held as `useUnsaved` holds. */
+  /** The value as JSON: what a new load of the plugin reads. None for a value that no later load gets (its size or its shape): it goes when `by` ends, and an update waits for it. */
   readonly text: string | undefined;
   /** The value as `by` reads it, so that it is the same object while nothing changes it. */
   readonly value: unknown;
@@ -50,8 +50,8 @@ const changed = (): void => {
   }
 };
 
-/** A form of `key` is drawn. Answers how many are, and what says that this one is gone and answers how many are left. */
-export function mountForm(key: string, writer: string): { readonly count: number; readonly leave: () => number } {
+/** A form of `key` is drawn. Answers how many are, and what says that this one is gone. */
+export function mountForm(key: string, writer: string): { readonly count: number; readonly leave: () => void } {
   const own = forms.get(key) ?? new Set();
   forms.set(key, own.add(writer));
   return {
@@ -61,17 +61,30 @@ export function mountForm(key: string, writer: string): { readonly count: number
       if (own.size === 0 && forms.get(key) === own) {
         forms.delete(key);
       }
-
-      return own.size;
     },
   };
 }
 
 export const formDrawn = (key: string, writer: string): boolean => forms.get(key)?.has(writer) === true;
 
-export const formsOf = (key: string): number => forms.get(key)?.size ?? 0;
-
 export const keptDraft = (key: string): Kept | undefined => kept.get(key);
+
+/** The load `by` ended: what no later load gets goes with it. Answers whether a person had not agreed to lose some of that. */
+export function dropWithLoad(by: AbortSignal): boolean {
+  const gone = [...kept].filter(([, draft]) => draft.by === by && draft.text === undefined);
+  // Every yes that there is for these is taken, not only the first that is missing looked for.
+  const unasked = gone.filter(([, draft]) => !takeAgreed(keyOf(draft.id))).length > 0;
+  if (gone.length > 0) {
+    for (const [key, draft] of gone) {
+      kept.delete(key);
+      draft.release();
+    }
+
+    changed();
+  }
+
+  return unasked;
+}
 
 /** The characters of JSON that are kept beside those of `key`. */
 export const keptBeside = (key: string): number => [...kept].reduce((sum, [each, { text }]) => (each === key ? sum : sum + (text?.length ?? 0)), 0);
@@ -83,7 +96,7 @@ export function readKept(key: string, by: AbortSignal, parse: (json: unknown) =>
     return draft;
   }
 
-  // A cache of what this load makes of the text, so nothing is told of it. What is not kept is its own load's alone.
+  // A cache of what this load makes of the text, so nothing is told of it. Without a text there is nothing for another load.
   let value: unknown;
   try {
     value = draft.text === undefined ? undefined : parse(JSON.parse(draft.text));
@@ -105,7 +118,7 @@ export function keepDraft(key: string, next: Kept): void {
   let release = was?.release;
   if (was === undefined || (was.text !== undefined) !== keeps) {
     was?.release();
-    release = holdDraft(id, name, next.plugin, next.tab, keeps ? next.owner : undefined);
+    release = holdDraft(id, name, next.plugin, next.tab, { owner: next.owner, outlasts: keeps });
   }
 
   kept.set(key, { ...next, name, id, release: release! });
@@ -162,4 +175,4 @@ export const dropConnectionDrafts = (plugin: string, connection: string): void =
 };
 
 /** What a question about closing a tab calls the texts that are kept for it. */
-export const keptNames = (tab: string): readonly string[] => [...kept.values()].flatMap((draft) => (draft.tab === tab && draft.text !== undefined ? [draft.name] : []));
+export const keptNames = (tab: string): readonly string[] => [...kept.values()].flatMap((draft) => (draft.tab === tab ? [draft.name] : []));

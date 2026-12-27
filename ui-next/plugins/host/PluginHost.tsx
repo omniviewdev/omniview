@@ -77,7 +77,8 @@ import {
 import type { ExtensionViewRoute, Face, History, NavigationOrigin, TabRoute } from '../../shell/core/tabs';
 import { activePageIn, activePlaceIn, createTabContextStore, type TabContextStore } from '../../shell/core/context';
 import { draftLost, outlivesPlugin, tabsKeeping, tabsWithForms, takeAgreed, watchDrafts, watchLostDrafts } from '../../shell/core/drafts';
-import { dropConnectionDrafts, forgetTabs, placeIn, samePlace } from '../../shell/core/keptDrafts';
+import { dropConnectionDrafts, forgetTabs, samePlace } from '../../shell/core/keptDrafts';
+import { draftPageOf } from './draftPageOf';
 import { DraftPlace, type DraftPlaceValue } from '../draftPlace';
 import { DiscardTyped } from '../DraftOffer';
 import type { PaletteState } from '../../shell/core/palette';
@@ -237,7 +238,6 @@ import { graphPage } from '../../graph';
 import { SlotOverlayGate } from './SlotOverlayGate';
 import { createSlotSwitch, type SlotSwitch } from './slotSwitch';
 import { useSlotsChord } from './useSlotsChord';
-import { detailResourceParams } from './detailScope';
 
 const FirstStart = lazy(async () => import('./FirstStart').catch(() => ({ default: ({ fallback }: { readonly fallback: ReactNode }): ReactNode => fallback })));
 
@@ -1738,24 +1738,6 @@ function watchForms(tabs: TabsStore): () => void {
     stopTabs();
     stopDrafts();
   };
-}
-
-/** What a kept draft of a tab's page is about: the object of a detail page and the connection of an overview, whatever section they show, and for any other page its key, which its own changes of parameters keep (`setParams`). Read from the route alone, which does not change as the window reads its connections. */
-function draftPageOf(entries: readonly PluginEntry[], tab: PageTab): string {
-  const { route, key } = tab.location;
-  if (route.kind !== 'extension-view') {
-    const entry = entries.find((each) => each.id === route.plugin);
-    const page = entry?.phase === 'ready' ? entry.contribution.pages[pageOf(entry.contribution, route)] : undefined;
-    if (page?.kind === 'detail' && page.definition.identity) {
-      return JSON.stringify([route.contribution, connectionOf(route), detailResourceParams(page.definition.identity, route.params) ?? route.params]);
-    }
-
-    if (page?.kind === 'overview') {
-      return JSON.stringify([route.contribution, connectionOf(route)]);
-    }
-  }
-
-  return placeIn(route, key);
 }
 
 /** A connection that another window removed is gone from the list here, read, while others of its plugin are in it. A removal in this window drops what was typed for it where it is made (`verbs.ts`), as a move does (`moves.tsx`). */

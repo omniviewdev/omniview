@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { heldDrafts, watchLostDrafts } from '../shell/core/drafts';
+import { agreeDrafts, heldDrafts, watchLostDrafts } from '../shell/core/drafts';
 import { dropDrafts } from '../shell/core/keptDrafts';
 import { draftHook } from './draftHook';
 import { DiscardTyped } from './DraftOffer';
@@ -82,6 +82,35 @@ describe('a value that a new load could not read', () => {
     expect(heldDrafts()[0]).not.toHaveProperty('kept');
   });
 
+  it('is judged by its JSON, which makes a `NaN` `null`: it is not kept', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const useDraft = load();
+    const view = renderHook(() => useDraft('Port', 80));
+    act(() => {
+      view.result.current[1](Number.NaN);
+    });
+    expect(view.result.current[0]).toBeNaN();
+    expect(heldDrafts()[0]).not.toHaveProperty('kept');
+  });
+
+  it('is not said lost by a new load of a plugin in development where a person agreed to lose it', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const lost = vi.fn();
+    const stop = watchLostDrafts(lost);
+    const { useDraft, end } = loaded('acme', true);
+    const form = renderHook(() => useDraft<string | null>('Pick', null));
+    act(() => {
+      form.result.current[1]('a');
+    });
+    agreeDrafts(heldDrafts().map(({ id }) => id));
+    end();
+    form.unmount();
+    await act(async () => undefined);
+    expect(lost).not.toHaveBeenCalled();
+    expect(heldDrafts()).toEqual([]);
+    stop();
+  });
+
   it('is shown as it is, also `undefined`, as state is', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const useDraft = load();
@@ -104,6 +133,60 @@ describe('a value that a new load could not read', () => {
 
     expect(heldDrafts().map((draft) => draft.kept === true)).toEqual([...Array<boolean>(8).fill(true), false]);
     expect(warned).toHaveBeenCalledOnce();
+  });
+});
+
+describe('a value that no later load gets', () => {
+  const drawnAgain = <T,>(useDraft: ReturnType<typeof load>, title: string, initial: T) => renderHook(() => useDraft(title, initial));
+
+  it('is there when its form is drawn again, though it took the window over its sum', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const useDraft = load();
+    const form = drawnAgain(useDraft, 'Text', '');
+    act(() => {
+      form.result.current[1]('original');
+    });
+    // Eight values of about a megabyte and one that fills the window to its sum exactly.
+    for (let other = 0; other < 9; other++) {
+      const fill = renderHook(() => useDraft('Fill', '', { of: String(other) }));
+      act(() => {
+        fill.result.current[1]('x'.repeat(other < 8 ? 1_048_000 : 8_388_608 - 8 * 1_048_002 - '"original"'.length - 2));
+      });
+    }
+
+    act(() => {
+      form.result.current[1]('original, and more');
+    });
+    form.unmount();
+    await act(async () => undefined);
+    expect(drawnAgain(useDraft, 'Text', '').result.current[0]).toBe('original, and more');
+    expect(heldDrafts().filter((draft) => draft.kept !== true)).toHaveLength(1);
+  });
+
+  it('is there when its form is drawn again, though it has another shape than the opening value', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const useDraft = load();
+    const form = drawnAgain<string | null>(useDraft, 'Pick', null);
+    act(() => {
+      form.result.current[1]('a');
+    });
+    form.unmount();
+    await act(async () => undefined);
+    expect(drawnAgain<string | null>(useDraft, 'Pick', null).result.current[0]).toBe('a');
+  });
+
+  it('goes when its load ends', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { useDraft, end } = loaded();
+    const form = renderHook(() => useDraft<string | null>('Pick', null));
+    act(() => {
+      form.result.current[1]('a');
+    });
+    form.unmount();
+    act(() => {
+      end();
+    });
+    expect(heldDrafts()).toEqual([]);
   });
 });
 

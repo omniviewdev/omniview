@@ -62,11 +62,14 @@ export type DraftOptions<T> = {
  * `initial` is what the form opens with, read once, as by `useState`. While the value differs from it the host keeps it and the tab is marked unsaved, whether the form is drawn or not; set back to it, or `clear`, ends that. It asks before the tab or its
  * window is closed, naming the form and the object, and before the plugin is disabled or uninstalled. It does not ask for a move within the tab, an update or a reload, and an automatic update does not wait. A removed connection takes what was typed for it.
  *
- * Call `clear` when the form is sent or cancelled. A change from a form that is gone, or from a load of the plugin that has ended, does nothing, save the `clear` of a form that wrote the value last.
+ * Call `clear` when the form is sent or cancelled. A change from a form that is gone, or from a load of the plugin that has ended, does nothing, save the `clear` of a form that wrote the value last. A send that restarts its own plugin has ended the load by
+ * the time it answers: call `clear` before it, or the text is there again.
  *
- * The value is plain JSON, in memory only: never on disk or in a log, and no other plugin can read it. Do not keep a password or a token with it: it stays after its form closes. Without `parse` it is kept only while it has the shape of `initial` (the same
- * types and keys). A value that is not kept is the form's alone, as with `useState`, and held as `useUnsaved` holds: one of another shape without `parse`, one of more than 1,048,576 characters of JSON, and one that would take the window's kept values
- * over 8,388,608.
+ * The value is plain JSON, in memory only: never on disk or in a log, and no other plugin can read it. Do not keep a password or a token with it: it stays after its form closes.
+ *
+ * The value stays for as long as this load of the plugin does, whatever its size and shape. Those decide only whether a new load (an update, a reload, a dev save, a restart) gets it: without `parse` it does while it has the shape of `initial` (the same
+ * types and keys). One of another shape, one of more than 1,048,576 characters of JSON, and one that would take the window's kept values over 8,388,608 goes when the load ends: an automatic update waits for it and a person's Update or Reload asks, as
+ * with `useUnsaved`. A new load that cannot read what it gets drops it, and the window says that typed text was lost.
  *
  * The host replaces the function in the entry it serves; anywhere else it is `useState`. A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the name, so a plugin tests for it.
  */
