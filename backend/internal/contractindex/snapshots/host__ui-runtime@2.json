@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 61,
+  "revision": 62,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:bd77c76130080653c873c3d74a5ffb0d76b5bc8bfd6763ad71a83a2654843a52",
+  "digest": "sha256:39a3118ccb8092e1685cecce6b198b9d612836c193712d1274b4d9f854677016",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -992,6 +992,22 @@
     {
       "key": "export:PreparedMetricUnit",
       "since": 0
+    },
+    {
+      "key": "export:ProblemRow",
+      "since": 62
+    },
+    {
+      "key": "export:ProblemSubject",
+      "since": 62
+    },
+    {
+      "key": "export:ProblemsAnswer",
+      "since": 62
+    },
+    {
+      "key": "export:ProblemsBinding",
+      "since": 62
     },
     {
       "key": "export:QueryScope",
@@ -2114,8 +2130,16 @@
       "since": 0
     },
     {
+      "key": "member:Binding.filter",
+      "since": 62
+    },
+    {
       "key": "member:Binding.handle",
       "since": 30
+    },
+    {
+      "key": "member:Binding.limit",
+      "since": 62
     },
     {
       "key": "member:Binding.params",
@@ -7488,6 +7512,150 @@
     {
       "key": "member:PreparedMetricUnit.numerator",
       "since": 0
+    },
+    {
+      "key": "member:ProblemRow.category",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemRow.class",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemRow.connectionName",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemRow.count",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemRow.firstSeen",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemRow.id",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemRow.label",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemRow.lastSeen",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemRow.severity",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemRow.source",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemRow.sourceName",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemRow.stale",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemRow.state",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemRow.subject",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemRow.targetName",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemRow.title",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemRow.unknown",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemSubject.addressKey",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemSubject.connection",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemSubject.kind",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemSubject.page",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemSubject.part",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemSubject.part.kind",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemSubject.part.name",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemSubject.plugin",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemSubject.reference",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemsAnswer.checking",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemsAnswer.leftOut",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemsAnswer.rows",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemsAnswer.total",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemsAnswer.unread",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemsAnswer.unsure",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemsBinding.filter",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemsBinding.limit",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemsBinding.plugin",
+      "since": 62
+    },
+    {
+      "key": "member:ProblemsBinding.source",
+      "since": 62
     },
     {
       "key": "member:ReadActionTarget.reference",

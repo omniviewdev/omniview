@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 61,
+      "revision": 62,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:bd77c76130080653c873c3d74a5ffb0d76b5bc8bfd6763ad71a83a2654843a52",
+      "digest": "sha256:39a3118ccb8092e1685cecce6b198b9d612836c193712d1274b4d9f854677016",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -999,6 +999,22 @@
         {
           "key": "export:PreparedMetricUnit",
           "since": 0
+        },
+        {
+          "key": "export:ProblemRow",
+          "since": 62
+        },
+        {
+          "key": "export:ProblemSubject",
+          "since": 62
+        },
+        {
+          "key": "export:ProblemsAnswer",
+          "since": 62
+        },
+        {
+          "key": "export:ProblemsBinding",
+          "since": 62
         },
         {
           "key": "export:QueryScope",
