@@ -11,6 +11,7 @@ import { TableBody } from './TableBody';
 import { TableHeader } from './TableHeader';
 import type { DataTableColumn, DataTableDirection, DataTableLayout, DataTableProps, DataTableSort } from './types';
 import { heightOf, useMeasure, widthOf } from './useMeasure';
+import { useDrawnRows } from './useDrawnRows';
 import { useNestRows } from './useNestRows';
 import { useNestView } from './useNestView';
 import { useResize } from './useResize';
@@ -93,6 +94,7 @@ function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSele
       width: menu === 'shared' && trailing && column.width !== undefined ? column.width + MENU_ROOM + buttonsRoom(buttons) : column.width,
       user: widthGiven(widths, column, trailing),
       draws: !!column.head,
+      mark: column.mark !== undefined,
       lead: index === identity ? (column.lead ?? 0) + NEST_ROOM : column.lead,
       trail: column.trail,
       trailing,
@@ -145,6 +147,7 @@ export function DataTable<TRow>({
   rowGlyph,
   groupStart,
   nest,
+  onDrawnRows,
   ...rest
 }: DataTableProps<TRow>) {
   const regionRef = useRef<HTMLDivElement>(null);
@@ -176,6 +179,7 @@ export function DataTable<TRow>({
   useRowArrows(regionRef, keysRef);
   // A nested table keeps the place of its focus itself (`useNestView`).
   useRowFocusKept(regionRef, nested === undefined ? sorted : NO_ROWS);
+  useDrawnRows(onDrawnRows, sorted, items, nested);
   // The column that draws the chevron and the indent: the identity, or the first where the table names none.
   const identity = nested === undefined ? -1 : Math.max(0, visible.findIndex((column) => column.fit === 'id'));
 

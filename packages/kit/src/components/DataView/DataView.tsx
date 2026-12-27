@@ -106,6 +106,7 @@ function TableOf<TRow>({ label, table, rows, pending = table.pending }: TableOfP
       pending={pending}
       rowGlyph={table.rowGlyph}
       groupStart={table.groupStart}
+      onDrawnRows={table.onDrawnRows}
     />
   );
 }

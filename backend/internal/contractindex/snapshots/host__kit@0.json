@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 57,
+  "revision": 58,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:929e7d3787041a531d1d023a5f3e3248dec2571aaa7c4736a1b90cbc12c2461f",
+  "digest": "sha256:01f1a4e95d3fe651f321c0a011e8f8e2546c2f78ae6b4f7af872d1ae8cfbd837",
   "items": [
     {
       "key": "export:AccessChip",
@@ -1942,6 +1942,10 @@
       "since": 0
     },
     {
+      "key": "export:MissingValueState",
+      "since": 58
+    },
+    {
       "key": "export:NavList",
       "since": 0
     },
@@ -2212,6 +2216,14 @@
     {
       "key": "export:PendingSource",
       "since": 0
+    },
+    {
+      "key": "export:PendingValue",
+      "since": 58
+    },
+    {
+      "key": "export:PendingValueProps",
+      "since": 58
     },
     {
       "key": "export:PendingVisibleOptions",
@@ -5354,6 +5366,10 @@
       "since": 0
     },
     {
+      "key": "member:ColumnChooserColumn.mark",
+      "since": 58
+    },
+    {
       "key": "member:ColumnChooserColumn.required",
       "since": 0
     },
@@ -5598,6 +5614,14 @@
       "since": 0
     },
     {
+      "key": "member:DataTableColumn.mark",
+      "since": 58
+    },
+    {
+      "key": "member:DataTableColumn.note",
+      "since": 58
+    },
+    {
       "key": "member:DataTableColumn.required",
       "since": 0
     },
@@ -5700,6 +5724,10 @@
     {
       "key": "member:DataTableProps.nest",
       "since": 42
+    },
+    {
+      "key": "member:DataTableProps.onDrawnRows",
+      "since": 58
     },
     {
       "key": "member:DataTableProps.onLayoutChange",
@@ -5936,6 +5964,10 @@
     {
       "key": "member:DataViewProps.table.nest",
       "since": 42
+    },
+    {
+      "key": "member:DataViewProps.table.onDrawnRows",
+      "since": 58
     },
     {
       "key": "member:DataViewProps.table.onLayoutChange",
@@ -11446,6 +11478,10 @@
       "since": 0
     },
     {
+      "key": "member:MissingValueProps.state",
+      "since": 58
+    },
+    {
       "key": "member:NavListGroup.id",
       "since": 0
     },
@@ -12544,6 +12580,10 @@
     {
       "key": "member:PendingSource.subscribe",
       "since": 0
+    },
+    {
+      "key": "member:PendingValueProps.name",
+      "since": 58
     },
     {
       "key": "member:PendingVisibleOptions.delayMs",
