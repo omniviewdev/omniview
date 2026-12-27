@@ -91,25 +91,27 @@ function ownDataLength(entries: readonly unknown[]): number {
 }
 
 /**
- * The person's order and hiding of a page's tabs, kept in the authority under the page's place while a slot of its tab strip stands: pushed once now and again when the scope's tabs change, by the one subscription of the slot (an arrangement
- * the authority already holds is nothing to it). Only the strip is arranged; no other surface names a place.
+ * The person's order and hiding of a page's tabs, and their hiding of its panels, kept in the authority under the page's place while a slot of its tab strip or its panels stands: pushed once now and again when what is kept changes, by the one
+ * subscription of the slot (an arrangement the authority already holds is nothing to it). No other surface names a place. A panel keeps its place among the panels until it can be moved.
  */
 function arrangementOf(scope: DetailScope, surface: Placement): { readonly place: string; readonly stop: () => void } | undefined {
-  if ((surface !== 'detail-tab' && surface !== 'resource-tab') || !scope.layout) {
+  const panels = surface === 'resource-panel';
+  if ((surface !== 'detail-tab' && surface !== 'resource-tab' && !panels) || !scope.layout) {
     return undefined;
   }
 
   const { store, scope: kept } = scope.layout;
-  const place = `details/${scope.subject}/${kept}/tabs`;
+  const place = `details/${scope.subject}/${kept}/${panels ? 'panels' : 'tabs'}`;
   let pushed: readonly ArrangedItem[] | undefined;
   const push = () => {
-    const { tabs } = store.snapshot(kept);
-    if (tabs === pushed) {
+    const snapshot = store.snapshot(kept);
+    const items = panels ? snapshot.panels : snapshot.tabs;
+    if (items === pushed) {
       return;
     }
 
-    pushed = tabs;
-    scope.authority.setArrangement(place, { order: tabs.map(t => t.id), hidden: new Set(tabs.filter(t => t.hidden).map(t => t.id)) });
+    pushed = items;
+    scope.authority.setArrangement(place, { order: panels ? [] : items.map(t => t.id), hidden: new Set(items.filter(t => t.hidden).map(t => t.id)) });
   };
 
   push();

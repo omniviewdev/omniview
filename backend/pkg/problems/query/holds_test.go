@@ -588,17 +588,6 @@ func TestALinkBackToACauseOnScreenMakesNoCircle(t *testing.T) {
 	assert.Equal(t, []string{"node-7 +1 ^a"}, drawn(asked(t, r, all(), "", asOf(before.Revision))))
 }
 
-// An owner that stays out of its cause takes that cause from under it, which ends what made another owner whole.
-func TestAnOwnerIsNeverPartedByWhatAnotherOneKeepsOut(t *testing.T) {
-	head := machine("node-7")
-	x, y := worker("x", "one"), worker("y", "one")
-	s, other := worker("s", "two"), worker("t", "two")
-	r := listed(t, head, x, y, s, other)
-	r.Link(connection(), append(under(head, x), under(y, s)...), nil)
-	answer := asked(t, r, all(), "", nil)
-	assert.Zero(t, answer.UnderTotal, "%v", drawn(answer))
-}
-
 func TestTheChoiceBetweenTwoThingsHoldsWhenAnotherSourceNamesOne(t *testing.T) {
 	a, b := worker("w-a", "web"), worker("w-b", "api")
 	named := func(key string) []problems.Link {

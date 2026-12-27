@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 63,
+  "revision": 64,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:f347d80c4e15ce203d176f62f17abd9e589196eeab9fc2dc59171a2a1c05eef0",
+  "digest": "sha256:74ccb305fffad89f3785b506cb60c5ba547a32247e12e3ab9c30881c7b5c22f6",
   "items": [
     {
       "key": "export:AccessChip",
@@ -2708,6 +2708,14 @@
     {
       "key": "export:SectionGridSection",
       "since": 0
+    },
+    {
+      "key": "export:SectionPart",
+      "since": 64
+    },
+    {
+      "key": "export:SectionPartProps",
+      "since": 64
     },
     {
       "key": "export:SegmentedControl",
@@ -14752,6 +14760,30 @@
     {
       "key": "member:SectionGridSection.span",
       "since": 0
+    },
+    {
+      "key": "member:SectionPartProps.actions",
+      "since": 64
+    },
+    {
+      "key": "member:SectionPartProps.by",
+      "since": 64
+    },
+    {
+      "key": "member:SectionPartProps.children",
+      "since": 64
+    },
+    {
+      "key": "member:SectionPartProps.collapse",
+      "since": 64
+    },
+    {
+      "key": "member:SectionPartProps.rows",
+      "since": 64
+    },
+    {
+      "key": "member:SectionPartProps.title",
+      "since": 64
     },
     {
       "key": "member:SegmentedControlProps.label",

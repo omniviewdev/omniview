@@ -1,3 +1,4 @@
+import { PlacementBoundary } from '../../page';
 import { readFileSync } from 'node:fs';
 import { SearchField, WorkspaceToolbar } from '@omniviewdev/kit';
 import path from 'node:path';
@@ -86,6 +87,55 @@ function mount(pages: readonly string[], options: { readonly keepAlive?: KeepAli
 const slots = () => [...document.querySelectorAll<HTMLElement>('[data-page-slot]')];
 const slotOf = (id: string) => slots().find((slot) => slot.dataset.tabId === id);
 const shown = (slot: HTMLElement | undefined) => slot !== undefined && slot.style.display !== 'none';
+
+describe('a tab that leaves with a page that throws as it goes', () => {
+  // Armed just before the tab is closed: a page that is hidden releases its effects too.
+  let armed = false;
+  function Draft({ name }: { readonly name: string }) {
+    useReportSettled(true);
+    useEffect(() => () => {
+      if (armed && name === 'beta') {
+        throw new Error('On the way out');
+      }
+    }, [name]);
+    return <input aria-label={name} />;
+  }
+
+  it('leaves what is typed in another tab, which is not drawn anew', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const h = boot({ home: false });
+    const ids = h.openAll(['alpha', 'beta']);
+    render(
+      <Shell
+        registration={{ plugin: { name: 'Cloud' } }}
+        tabs={h.store}
+        around={(pages) => <PlacementBoundary placement="test" fallback={(retry) => <button type="button" onClick={retry}>lost</button>}>{pages}</PlacementBoundary>}
+        renderPage={({ location }) => <Draft name={pageName(location.route)} />}
+        empty={<p>Nothing open</p>}
+      />,
+    );
+    const user = userEvent.setup();
+    act(() => {
+      h.store.activate(ids[0]);
+    });
+    await user.type(screen.getByRole('textbox', { name: 'alpha' }), 'a draft');
+    const typed = screen.getByRole('textbox', { name: 'alpha' });
+    // On screen as it is closed: a hidden page's effects have been released already.
+    act(() => {
+      h.store.activate(ids[1]);
+    });
+    armed = true;
+    act(() => {
+      h.store.close(ids[1]);
+    });
+    // The boundary of the tab that left goes with it a turn later; the one around all tabs would stay, and show `lost`.
+    await vi.waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'lost' })).toBeNull();
+    });
+    expect(screen.getByRole('textbox', { name: 'alpha' })).toBe(typed);
+    expect(typed).toHaveValue('a draft');
+  });
+});
 
 describe('keyboard entry', () => {
   function open() {

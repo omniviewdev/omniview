@@ -140,7 +140,7 @@ describe('selected owner sidebar Body', () => {
     native.read.mockReturnValueOnce(cancellable(Promise.resolve(
       'System.register([],function(ex){return {execute:function(){ex({panel:__scopeProbe,sibling:__scopeProbe});}};});',
     )));
-    const menu = { canOpenSidebar: () => false, openSidebar: () => false, canOpenDetail: () => false,
+    const menu = { canOpenSidebar: () => false, openSidebar: () => false, canOpenOwnView: () => false, openOwnView: () => false, canOpenDetail: () => false,
       openDetail: () => false, onDetailReady: () => undefined, openPage: () => false };
     render(<QueryClientProvider client={new QueryClient()}>
       <PanelProvider panel={staticPanel()}>

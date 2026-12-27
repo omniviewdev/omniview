@@ -1,6 +1,6 @@
 import { HOST_OWNER } from '@omniviewdev/runtime/internal/extensions-v2';
 import { TabPanel, Tabs, ViewFrame, focusEntry, type MenuItem, type PageHeaderProps, type TabsItem } from '@omniviewdev/kit';
-import { Fragment, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Fragment, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
 import { useMaybeNotices } from '../../shell/notices/context';
@@ -8,6 +8,8 @@ import { useActionHost } from './actions/context';
 import { DetailFocus } from './DetailFocus';
 import { reloadable } from './reloadable';
 import { ExtensionView } from './ExtensionView';
+import { ViewStays } from './ViewStays';
+import { Staying } from '../../page/Staying';
 import { pluginOf } from './extensionDeclarations';
 import { attachDetailTarget, detailMenuTarget, subscribeDetailTarget } from './detailMenuTarget';
 import { bindingLabel, detailTabPoint, headerMenuPoint, overviewPoints, useDetailPoints, type DetailPoint } from './detailPlacements';
@@ -43,7 +45,7 @@ export function UnlinkedPage({ authority, visit }: { readonly authority: Extensi
 }
 
 /** [viewReads], the same object for as long as the contributor and the page's resource are: a view follows its graph, and would read again for each new one. */
-function useViewReads(graphOf: Graphs['page'], contributor: string | undefined, subject: string | undefined, shown: (() => boolean) | undefined) {
+export function useViewReads(graphOf: Graphs['page'], contributor: string | undefined, subject: string | undefined, shown: (() => boolean) | undefined) {
   return useMemo(() => (contributor === undefined ? undefined : viewReads(graphOf, contributor, subject, shown)), [graphOf, contributor, subject, shown]);
 }
 
@@ -69,8 +71,8 @@ export type Hosted = {
   /** Which object of the page's record the answer is for (`recordShown`). */
   readonly at?: string | undefined;
   readonly menu: ((owner: PageHeaderProps['extendMenu']) => PageHeaderProps['extendMenu']) | undefined;
-  /** The cards of the host's point in the page's Overview, after everything of the page's own. */
-  readonly cards?: ((strip: Pick<OwnerDetailStrip, 'id' | 'selected' | 'refreshes'>) => ReactNode) | undefined;
+  /** The cards of the host's points in the page's Overview, and the panels under them, after everything of the page's own. */
+  readonly cards?: ((strip: Pick<OwnerDetailStrip, 'id' | 'selected' | 'refreshes'>, graphOf: Graphs['page']) => ReactElement) | undefined;
 };
 /** What a page of an object gives the host's own points: its record of the object, the connection it is read in, and what a view of a contributor reads links through. */
 export type PagePlaces = Pick<DetailPlacesProps, 'relationships' | 'names'> & {
@@ -84,7 +86,7 @@ const OwnerCards = reloadable(async () => (await import('./OverviewOutlets')).de
 const DetailPlaces = lazy(async () => import('./resourcePlaces').then(module => ({ default: module.DetailPlaces })));
 
 /** The host's points that a page of an object places. */
-export const PAGE_POINTS = ['host/resource-tab', 'host/resource-item', 'host/resource-section'] as const;
+export const PAGE_POINTS = ['host/resource-tab', 'host/resource-item', 'host/resource-section', 'host/resource-panel'] as const;
 
 /** Whether anything is offered at a point of the host that is at a resource: a page where nothing is loads no code for it and asks nothing. */
 export function useResourceOffers(...points: readonly string[]): boolean {
@@ -243,7 +245,15 @@ export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[
   const owner = useOwnerScope(host);
   const extendMenu = useHeaderMenu(owner.scope, ownData(host.source.view, 'headerMenuOutlet'), entries, about, undefined, linked?.menu);
   const { entry, route, tabs, tabId, source, layout, connections } = host;
-  const wanted = useResourceOffers(...PAGE_POINTS) && places !== undefined;
+  const offered = useResourceOffers(...PAGE_POINTS);
+  // A page that had a panel keeps the host's points until it is left, so that the heading of a plugin that is turned off stands where it was.
+  const paneled = useResourceOffers('host/resource-panel');
+  const [hadPanels, setHadPanels] = useState<typeof route>();
+  if (paneled && hadPanels !== route) {
+    setHadPanels(route);
+  }
+
+  const wanted = (offered || hadPanels === route) && places !== undefined;
   const [made, publish] = useState<Hosted>();
   const hosted = wanted ? made ?? AWAITED : undefined;
   // The one read of the page's record in this draw: the host's points are made from its answer.
@@ -261,6 +271,13 @@ export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[
 /** The host's points while the code that makes them is on its way: nothing of them yet, and not settled. */
 const AWAITED: Hosted = { scope: undefined, point: undefined, subject: undefined, pending: true, menu: undefined };
 
+/** The block of the host's cards and panels as `Staying` takes it: it is of one object, and says so by its key. */
+const partsOf = (block: ReactElement | undefined) => (block === undefined ? [] : [{ key: String(block.key), node: block }]);
+
+/** The tab's content behind the rule of a view that leaves (`ViewStays`), where the page has an authority. */
+const contributing = (authority: ExtensionAuthority | undefined, binding: ExtensionBinding | undefined, content: ReactNode): ReactNode =>
+  authority === undefined ? content : <ViewStays authority={authority} binding={binding}>{content}</ViewStays>;
+
 /** Only the strip and its one tabpanel change. No document navigation, peer page hook or persisted peer selection. */
 function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked, graphOf, ...host }: Pick<DetailHost, 'route' | 'tabs' | 'tabId' | 'source'> & { readonly strip: OwnerDetailStrip; readonly entries: readonly PluginEntry[]; readonly owner: OwnerScope; readonly hosted: Hosted | undefined; readonly awaited: boolean; readonly filling: boolean | undefined; readonly linked: LinkedPage | undefined; readonly graphOf: Graphs['page'] }) {
   const { scope, pending } = owner;
@@ -274,9 +291,13 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
 
   const { displayed, snapshot } = useDetailPoints(scope, requests);
   const navigation = useContext(ExtensionMenuNavigationContext);
+  // The window's, and not a scope's, which is away while the next object is looked up: the boundary of a view that leaves must stay.
+  const authority = useContext(ExtensionAuthorityContext) ?? undefined;
   const lanes = useMemo<readonly Lane[]>(() => [[scope, displayed[0], undefined], [hosted?.scope, hosted?.point, hosted?.subject]], [scope, displayed, hosted?.scope, hosted?.point, hosted?.subject]);
   const faces = tabFaces(strip.tabs, lanes, host.route.plugin, entries);
   const [choice, choose] = useState<Selection>();
+  // The cards and panels of the last object leave through a boundary of their own (`Staying`).
+  const around = (content: ReactNode): ReactNode => contributing(authority, undefined, content);
   const selected = choice && faces.find(face => face.point.placement === choice.placement && face.binding.offer === choice.offer && face.binding.generation === choice.generation);
   // Re-admission, replacement and A → B → A must not reselect an obsolete choice.
   if (choice && !selected) {
@@ -335,7 +356,7 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
   const reads = useViewReads(graphOf, contributor, subject, selected?.scope.current);
   const slot = [requests[0]?.point, hosted?.scope && 'host/resource-tab'].filter(Boolean).join(' ') || undefined;
   const cards = filling ? undefined : hosted?.cards;
-  const places = [...overview?.requests.map(request => request.point) ?? [], ...strip.overview && cards ? ['host/resource-section'] : []].join(' ') || undefined;
+  const places = [...overview?.requests.map(request => request.point) ?? [], ...strip.overview && cards ? ['host/resource-section', 'host/resource-panel'] : []].join(' ') || undefined;
   return <DetailFocus id={strip.id} selected={selectedId}>
     {scope && (linked ? <Suspense fallback={null}><LinkedFollower authority={scope.authority} visit={scope.visit} page={linked} /></Suspense> : <UnlinkedPage authority={scope.authority} visit={scope.visit} />)}
     <ViewFrame label={strip.region} header={strip.header} fill={!selected && strip.fill} resetKey={selectedId} tabs={<Tabs id={strip.id} label={strip.label} tabs={faces.length ? [...strip.tabs, ...faces] : strip.tabs} selected={selectedId} data-extension-slot={slot} onSelect={id => {
@@ -351,10 +372,10 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
       }
     }} />}>
       <TabPanel id={strip.id} selected={selectedId} data-extension-slot={selected ? undefined : places}>
-        {selected ? <ExtensionView key={`${selected.point.placement.generation}/${selected.binding.generation}`} placement={selected.point.placement} binding={selected.binding} surface={selected.scope.owner === HOST_OWNER ? 'resource-tab' : undefined} reads={reads} page={subject} />
+        {contributing(authority, selected?.binding, selected ? <ExtensionView key={`${selected.point.placement.generation}/${selected.binding.generation}`} placement={selected.point.placement} binding={selected.binding} surface={selected.scope.owner === HOST_OWNER ? 'resource-tab' : undefined} reads={reads} page={subject} />
           : strip.panel(strip.overview && (outleted
-            ? <OwnerCards key={strip.selected} scope={scope} overview={overview} strip={strip}>{cards?.(strip)}</OwnerCards>
-            : <Fragment key={strip.selected}>{cards?.(strip)}</Fragment>))}
+            ? <OwnerCards key={strip.selected} scope={scope} overview={overview} strip={strip}><Staying around={around} items={partsOf(cards?.(strip, graphOf))} /></OwnerCards>
+            : <Fragment key={strip.selected}><Staying around={around} items={partsOf(cards?.(strip, graphOf))} /></Fragment>)))}
       </TabPanel>
     </ViewFrame>
   </DetailFocus>;
