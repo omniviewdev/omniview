@@ -528,3 +528,27 @@ func TestADelegatedCallRunsOnTheBorrowedConnectionAndLeavesNoTokenAnywhere(t *te
 	}
 	require.NotEmpty(t, rig.logs.Records(), "the logs were captured, at every level")
 }
+
+// A rule of something else that is saved while an agent's action runs leaves the run: it ends as it would have, and its record says so.
+func TestARuleSavedWhileAnActionRunsLeavesIt(t *testing.T) {
+	rig := newITRig(t)
+	session := rig.h.connect(t, nil)
+	relay := rig.h.relay
+	relay.mu.Lock()
+	saved := relay.cfg.clone()
+	relay.mu.Unlock()
+	saved.PluginEnabled["unrelated"] = false
+	relay.authority.SetAudit(func(event AuditEvent) {
+		if event.Tool == "gadgets_borrow" && event.Outcome == "dispatched" {
+			relay.authority.UpdatePolicy(saved)
+		}
+	})
+	done := asyncRelayTool(t.Context(), session, borrowCall("c1"))
+	rig.h.presenter.next(t).decide <- true
+
+	reply := receiveRelay(t, done)
+	text, failed := toolText(t, reply.result, reply.err)
+	require.False(t, failed, text)
+	require.Len(t, rig.handled, 1)
+	requireAgentActivity(t, rig.h, sdkaction.OutcomeSucceeded)
+}
