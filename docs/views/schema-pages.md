@@ -118,6 +118,16 @@ The host draws it on its page of one object, in place of the Overview it makes i
 - A table shows its first 20 rows; the rest are shown on request.
 - While your plugin is linked to its source folder, its page on the Plugins page also names a type that no open connection has, and a path that the type's schema does not have, after you open the page of an object of the type.
 
+A plugin with a `ui/` may write a view in TypeScript instead, as `ui/src/views/<name>.view.ts`:
+
+```ts
+import { defineView } from '@omniviewdev/runtime/ui/extensions/v2';
+
+export default defineView({ type: 'example:apps.example.com/pools', sections: [{ id: 'conditions', kind: 'conditions' }] });
+```
+
+The build (`omniviewBundleV1()`, also while `vite dev` runs) writes `views/<name>.yaml` from it, which is the file that `ov`, the packager and Omniview read: commit it and name it under `views.files`. The module is read as data and none of it runs. With `CI` or `OMNIVIEW_VIEWS=check` set, the build writes nothing and fails where the YAML is behind its source.
+
 ## Editing
 
 The host's page offers Edit, as a form or as YAML. Review shows the change list. Continue asks the person in the consent window, and the write is `omniview/resource.apply.v1`.

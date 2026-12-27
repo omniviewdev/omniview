@@ -2437,13 +2437,13 @@
     {
       "id": "host/ui-extensions@2",
       "native": "@omniviewdev/runtime/ui/extensions/v2",
-      "revision": 16,
+      "revision": 17,
       "kind": [
         "ts",
         "protocol"
       ],
       "direction": "provided",
-      "digest": "sha256:8084f0052d712b2c62166700f6a2b66d5a7fa8141f45b5bbf854d7207b694149",
+      "digest": "sha256:7ff0271ad861fef547a701dc0ce520b5ca7e164796e5d784a688dfa6818d2534",
       "items": [
         {
           "key": "export:ColumnSourceV2",
@@ -2622,12 +2622,40 @@
           "since": 16
         },
         {
+          "key": "export:ViewColumnV1",
+          "since": 17
+        },
+        {
+          "key": "export:ViewFileV1",
+          "since": 17
+        },
+        {
           "key": "export:ViewGraphV2",
           "since": 1
         },
         {
+          "key": "export:ViewMeterV1",
+          "since": 17
+        },
+        {
           "key": "export:ViewProps",
           "since": 0
+        },
+        {
+          "key": "export:ViewRoleV1",
+          "since": 17
+        },
+        {
+          "key": "export:ViewRowV1",
+          "since": 17
+        },
+        {
+          "key": "export:ViewSectionV1",
+          "since": 17
+        },
+        {
+          "key": "export:ViewUnitV1",
+          "since": 17
         },
         {
           "key": "export:WhenV2",
@@ -2648,6 +2676,10 @@
         {
           "key": "export:defineProtocol",
           "since": 0
+        },
+        {
+          "key": "export:defineView",
+          "since": 17
         },
         {
           "key": "export:hostPoints",

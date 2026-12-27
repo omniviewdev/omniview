@@ -1558,7 +1558,7 @@ export function wordyLabels(contribution: unknown, options?: Pick<ProseOptions, 
 // dist/ui-v2/resource/v2/graph-history.d.ts:1393:5 - (ae-forgotten-export) The symbol "GraphKeyKind" needs to be exported by the entry point testing.d.ts
 // dist/ui-v2/resource/v2/graph-history.d.ts:1394:5 - (ae-forgotten-export) The symbol "GraphCoverage" needs to be exported by the entry point testing.d.ts
 // dist/ui-v2/resource/v2/graph-history.d.ts:1402:5 - (ae-forgotten-export) The symbol "GraphLinkedTypes" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:750:5 - (ae-forgotten-export) The symbol "LinkedRowV2" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:752:5 - (ae-forgotten-export) The symbol "LinkedRowV2" needs to be exported by the entry point testing.d.ts
 // dist/ui-v2/ui/graphDouble.d.ts:76:5 - (ae-forgotten-export) The symbol "GraphHostV1" needs to be exported by the entry point testing.d.ts
 // dist/ui-v2/ui/graphHost.d.ts:19:5 - (ae-forgotten-export) The symbol "GraphResourceTarget" needs to be exported by the entry point testing.d.ts
 // dist/ui-v2/ui/graphHost.d.ts:30:5 - (ae-forgotten-export) The symbol "GraphPageActionRun" needs to be exported by the entry point testing.d.ts

@@ -7,12 +7,13 @@ import { closed, fail, list, object, sdkData, SDK, type Data, type DataObject, t
 import { contractPackage, localFile, packageName, publishedTypes, type ContractPackage } from './resolve';
 
 const builders = { defineProtocol: sdk.defineProtocol, definePoint: sdk.definePoint,
-  defineOffer: sdk.defineOffer, definePlugin: sdk.definePlugin, types: sdk.types };
-const arity = { defineProtocol: 2, definePoint: 4, defineOffer: 2, definePlugin: 1, types: 1 };
+  defineOffer: sdk.defineOffer, definePlugin: sdk.definePlugin, types: sdk.types, defineView: sdk.defineView };
+const arity = { defineProtocol: 2, definePoint: 4, defineOffer: 2, definePlugin: 1, types: 1, defineView: 1 };
 const optionKeys = {
   defineProtocol: ['kind', 'fields', 'optional', 'schema', 'types'],
   definePoint: ['label', 'placement'], definePlugin: ['id', 'points', 'offers', 'facts'], types: ['owner', 'provider', 'type'],
   defineOffer: ['label', 'requests', 'when', 'order', 'facts', 'linked', 'action', 'value', 'width', 'align', 'size', 'opens'],
+  defineView: ['provider', 'type', 'representations', 'sections'],
 };
 type Builder = keyof typeof builders;
 type Get = () => Data;
@@ -137,6 +138,7 @@ class DataModule {
         continue;
       }
 
+      graph.failedAt ??= { file, line: sf.getLineAndCharacterOfPosition(statement.getStart(sf)).line + 1 };
       fail(`${path.basename(file)}: metadata modules may contain only literal declarations and static imports/exports`);
     }
   }
@@ -260,6 +262,17 @@ class DataModule {
   }
 
   private expression(node: ts.Expression): Data {
+    try {
+      return this.data(node);
+    } catch (error) {
+      // The innermost expression that could not be read is the place of the mistake.
+      const source = node.getSourceFile();
+      this.graph.failedAt ??= { file: this.file, line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1 };
+      throw error;
+    }
+  }
+
+  private data(node: ts.Expression): Data {
     if (ts.isParenthesizedExpression(node) || ts.isSatisfiesExpression(node)) {
       return this.expression(node.expression);
     }
@@ -385,6 +398,8 @@ export class StaticGraph {
   readonly locators = new WeakMap<DataObject, Locator>();
   readonly built = new WeakMap<DataObject, Builder>();
   readonly proofs: LiteralExport[] = [];
+  /** Where the first module that could not be read stopped. */
+  failedAt: { readonly file: string; readonly line: number } | undefined;
   private readonly modules = new Map<string, DataModule>();
   private readonly packages = new Map<string, ContractPackage>();
   private readonly points = new Map<string, DataObject>();
@@ -436,6 +451,16 @@ export class StaticGraph {
     }
 
     this.proofs.push({ file, name: 'default', value });
+    return value;
+  }
+
+  /** What a view file module default-exports (see ./viewfiles). */
+  view(file: string): DataObject {
+    const value = object(this.module(realpathSync(file)).named('default'), 'default');
+    if (this.built.get(value) !== 'defineView') {
+      fail('a view file default-exports defineView data');
+    }
+
     return value;
   }
 }

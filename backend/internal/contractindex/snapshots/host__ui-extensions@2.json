@@ -1,13 +1,13 @@
 {
   "id": "host/ui-extensions@2",
   "native": "@omniviewdev/runtime/ui/extensions/v2",
-  "revision": 16,
+  "revision": 17,
   "kind": [
     "ts",
     "protocol"
   ],
   "direction": "provided",
-  "digest": "sha256:8084f0052d712b2c62166700f6a2b66d5a7fa8141f45b5bbf854d7207b694149",
+  "digest": "sha256:7ff0271ad861fef547a701dc0ce520b5ca7e164796e5d784a688dfa6818d2534",
   "items": [
     {
       "key": "export:ColumnSourceV2",
@@ -186,12 +186,40 @@
       "since": 16
     },
     {
+      "key": "export:ViewColumnV1",
+      "since": 17
+    },
+    {
+      "key": "export:ViewFileV1",
+      "since": 17
+    },
+    {
       "key": "export:ViewGraphV2",
       "since": 1
     },
     {
+      "key": "export:ViewMeterV1",
+      "since": 17
+    },
+    {
       "key": "export:ViewProps",
       "since": 0
+    },
+    {
+      "key": "export:ViewRoleV1",
+      "since": 17
+    },
+    {
+      "key": "export:ViewRowV1",
+      "since": 17
+    },
+    {
+      "key": "export:ViewSectionV1",
+      "since": 17
+    },
+    {
+      "key": "export:ViewUnitV1",
+      "since": 17
     },
     {
       "key": "export:WhenV2",
@@ -212,6 +240,10 @@
     {
       "key": "export:defineProtocol",
       "since": 0
+    },
+    {
+      "key": "export:defineView",
+      "since": 17
     },
     {
       "key": "export:hostPoints",
@@ -276,6 +308,18 @@
     {
       "key": "member:CELLS.host/column@1.widths",
       "since": 11
+    },
+    {
+      "key": "member:Cell.cell",
+      "since": 17
+    },
+    {
+      "key": "member:Cell.roles",
+      "since": 17
+    },
+    {
+      "key": "member:Cell.unit",
+      "since": 17
     },
     {
       "key": "member:CheckLinked.types",
@@ -3866,6 +3910,14 @@
       "since": 0
     },
     {
+      "key": "member:NonEmpty_2.0",
+      "since": 17
+    },
+    {
+      "key": "member:NonEmpty_2.length",
+      "since": 17
+    },
+    {
       "key": "member:Offer.label",
       "since": 0
     },
@@ -6902,12 +6954,72 @@
       "since": 16
     },
     {
+      "key": "member:ViewColumnV1.cell",
+      "since": 17
+    },
+    {
+      "key": "member:ViewColumnV1.id",
+      "since": 17
+    },
+    {
+      "key": "member:ViewColumnV1.roles",
+      "since": 17
+    },
+    {
+      "key": "member:ViewColumnV1.title",
+      "since": 17
+    },
+    {
+      "key": "member:ViewColumnV1.unit",
+      "since": 17
+    },
+    {
+      "key": "member:ViewColumnV1.value",
+      "since": 17
+    },
+    {
+      "key": "member:ViewFileV1.provider",
+      "since": 17
+    },
+    {
+      "key": "member:ViewFileV1.representations",
+      "since": 17
+    },
+    {
+      "key": "member:ViewFileV1.sections",
+      "since": 17
+    },
+    {
+      "key": "member:ViewFileV1.type",
+      "since": 17
+    },
+    {
       "key": "member:ViewGraphV2.anchor",
       "since": 1
     },
     {
       "key": "member:ViewGraphV2.graph",
       "since": 1
+    },
+    {
+      "key": "member:ViewMeterV1.id",
+      "since": 17
+    },
+    {
+      "key": "member:ViewMeterV1.label",
+      "since": 17
+    },
+    {
+      "key": "member:ViewMeterV1.of",
+      "since": 17
+    },
+    {
+      "key": "member:ViewMeterV1.unit",
+      "since": 17
+    },
+    {
+      "key": "member:ViewMeterV1.value",
+      "since": 17
     },
     {
       "key": "member:ViewProps.anchor",
@@ -6920,6 +7032,58 @@
     {
       "key": "member:ViewProps.input",
       "since": 0
+    },
+    {
+      "key": "member:ViewRowV1.cell",
+      "since": 17
+    },
+    {
+      "key": "member:ViewRowV1.id",
+      "since": 17
+    },
+    {
+      "key": "member:ViewRowV1.label",
+      "since": 17
+    },
+    {
+      "key": "member:ViewRowV1.roles",
+      "since": 17
+    },
+    {
+      "key": "member:ViewRowV1.unit",
+      "since": 17
+    },
+    {
+      "key": "member:ViewRowV1.value",
+      "since": 17
+    },
+    {
+      "key": "member:ViewSectionV1.columns",
+      "since": 17
+    },
+    {
+      "key": "member:ViewSectionV1.id",
+      "since": 17
+    },
+    {
+      "key": "member:ViewSectionV1.items",
+      "since": 17
+    },
+    {
+      "key": "member:ViewSectionV1.kind",
+      "since": 17
+    },
+    {
+      "key": "member:ViewSectionV1.meters",
+      "since": 17
+    },
+    {
+      "key": "member:ViewSectionV1.rows",
+      "since": 17
+    },
+    {
+      "key": "member:ViewSectionV1.title",
+      "since": 17
     },
     {
       "key": "member:When.facts",
