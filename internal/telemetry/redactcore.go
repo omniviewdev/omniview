@@ -35,13 +35,14 @@ const (
 )
 
 // redactText is devdiag.Redact of a text of a log entry, of which at most maxRedactText bytes are kept. The cut is made at a
-// space or the end of a line, so that no credential is parted from what it is told by; a text with neither is not written.
+// space or the end of a line, so that no credential is parted from what it is told by; a text with neither is not written,
+// and nor is one that opens a document: cut, it is none, and what a name of a credential holds in it would not be seen.
 func redactText(text string) string {
 	if len(text) <= maxRedactText {
 		return devdiag.Redact(text)
 	}
 	at := strings.LastIndexAny(text[:maxRedactText], " \t\n")
-	if at < 0 {
+	if opening := strings.TrimLeft(text, " \t\r\n"); at < 0 || strings.HasPrefix(opening, "{") || strings.HasPrefix(opening, "[") {
 		return redactedTooLarge
 	}
 	return devdiag.Redact(text[:at]) + cutMark

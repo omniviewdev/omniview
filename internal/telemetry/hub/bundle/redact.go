@@ -73,11 +73,29 @@ type redactor struct {
 	local []string
 }
 
-func newRedactor(id LocalIdentity, extra []string) *redactor {
+func newRedactor(id LocalIdentity, extra, known []string) *redactor {
+	names := knownRE(known)
 	mk := func(maxLen int) *privacy.Scrubber {
-		return privacy.NewScrubber(identityOptions(id, extra, maxLen)...)
+		opts := identityOptions(id, extra, maxLen)
+		if names != nil {
+			opts = append(opts, privacy.WithRule("connection-name", names, "${1}"+privacy.PlaceholderRedacted+"${2}"))
+		}
+		return privacy.NewScrubber(opts...)
 	}
-	return &redactor{text: mk(textMaxLen), crash: mk(crashMaxLen), local: localTexts(id, extra)}
+	return &redactor{text: mk(textMaxLen), crash: mk(crashMaxLen), local: localTexts(id, slices.Concat(extra, known))}
+}
+
+// knownRE matches any of the names as a whole word, the longest first, in any letter case; nil with no name.
+func knownRE(known []string) *regexp.Regexp {
+	if len(known) == 0 {
+		return nil
+	}
+	quoted := make([]string, len(known))
+	for i, name := range known {
+		quoted[i] = regexp.QuoteMeta(name)
+	}
+	slices.SortStableFunc(quoted, func(a, b string) int { return len(b) - len(a) })
+	return regexp.MustCompile(`(?i)(^|[^A-Za-z0-9_])(?:` + strings.Join(quoted, "|") + `)($|[^A-Za-z0-9_])`)
 }
 
 // minLocalLen is the shortest text leaks looks for: a user name of two letters would match
@@ -121,8 +139,13 @@ func (r *redactor) leaks(data []byte) bool {
 // fileName scrubs s and makes it fit in a zip entry name.
 func (r *redactor) fileName(s string) string { return safeName(r.String(s)) }
 
+// accountRE is a bare account number of a cloud: twelve digits that are no part of a longer word or number. A time in
+// milliseconds has thirteen, and the digits after a decimal point are a fraction.
+var accountRE = regexp.MustCompile(`(^|[^0-9A-Za-z_.])\d{12}($|[^0-9A-Za-z_.]|\.$|\.[^0-9])`)
+
 func identityOptions(id LocalIdentity, extra []string, maxLen int) []privacy.Option {
-	opts := []privacy.Option{privacy.WithMaxLen(maxLen)}
+	// The number is part of an ARN, which the scrubber replaces, and stands alone as often.
+	opts := []privacy.Option{privacy.WithMaxLen(maxLen), privacy.WithRule("account-id", accountRE, "${1}"+privacy.PlaceholderARN+"${2}")}
 	if name := stripDomain(id.UserName); name != "" {
 		opts = append(opts, privacy.WithLiteral(name, privacy.PlaceholderUser))
 	}

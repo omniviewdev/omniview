@@ -32,6 +32,7 @@ import (
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/log"
 
+	"github.com/omniviewdev/omniview/internal/knownnames"
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/identity"
 	hostregistry "github.com/omniviewdev/omniview/telemetry"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
@@ -260,6 +261,9 @@ type Bundle struct {
 	TraceIDs []string
 	// Capture is the slowness capture the bundle was built with, or nil.
 	Capture *Capture
+	// NamesMayBeLeft says that what the host's connections are known by could not all be had, so that names of them may
+	// stand in the bundle.
+	NamesMayBeLeft bool
 
 	reportFile File
 	// extra is support.json and the screenshots (SetExtra).
@@ -374,7 +378,9 @@ func Build(ctx context.Context, opts Options) (*Bundle, error) {
 	if opts.Identity != nil {
 		ident = *opts.Identity
 	}
-	c := &collector{opts: opts, now: opts.Now().UTC(), redact: newRedactor(ident, hiddenLiterals(ctx, opts)), policy: policy, root: opts.StateDir}
+	// What the host keeps of its connections is hidden also where no plugin runs to say it.
+	known, allKnown := knownnames.Read(opts.StateDir)
+	c := &collector{opts: opts, now: opts.Now().UTC(), redact: newRedactor(ident, hiddenLiterals(ctx, opts), known), policy: policy, root: opts.StateDir}
 
 	want := opts.Include
 	if want == nil {
@@ -391,6 +397,8 @@ func Build(ctx context.Context, opts Options) (*Bundle, error) {
 		CreatedAt: c.now,
 		redact:    c.redact,
 		Capture:   opts.Capture,
+
+		NamesMayBeLeft: !allKnown,
 	}
 	b.Report, b.reportFile = c.reportForm(cat, b.ReportID)
 	for _, id := range AllItems() {

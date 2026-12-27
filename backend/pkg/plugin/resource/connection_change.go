@@ -404,6 +404,7 @@ func (c *controller) publishListedConnections(ctx context.Context, pluginID stri
 		return err
 	}
 	c.endMovedConnections(pluginID)
+	c.keepKnownNames(ctx, pluginID, listed)
 	generation.listed.Store(true)
 	c.connsMu.Lock()
 	delete(c.lostConnections, pluginID)

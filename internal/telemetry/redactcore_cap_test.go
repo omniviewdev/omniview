@@ -33,3 +33,15 @@ func TestALongTextOfALogEntryIsCutBeforeItsEnd(t *testing.T) {
 	}
 	require.Equal(t, redactedTooLarge, context["unbroken"])
 }
+
+// A document that is cut is no document: what a name of a credential held would be read as text, and stay.
+func TestALongTextThatOpensADocumentIsNotWritten(t *testing.T) {
+	core, logs := observer.New(zapcore.DebugLevel)
+	long := `{"token":["abc123opaque",` + strings.Repeat(`"word", `, maxRedactText/8+1) + `"end"]}`
+
+	zap.New(NewRedactingCore(core)).Info("sent", zap.String("body", long), zap.String("list", " \n["+long))
+
+	context := logs.All()[0].ContextMap()
+	require.Equal(t, redactedTooLarge, context["body"])
+	require.Equal(t, redactedTooLarge, context["list"])
+}

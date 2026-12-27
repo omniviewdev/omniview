@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"context"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/hashicorp/go-hclog"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/internal/knownnames"
 )
 
 // The token of each spelling is its own, so that a leak names its source. It is in two halves for the spellings that part it.
@@ -101,4 +104,88 @@ func TestAPluginsRecordKeepsItsTimeLevelAndFields(t *testing.T) {
 	log := string(zipEntries(t, archive.Bytes())["logs/plugin.kubernetes.jsonl"])
 
 	require.JSONEq(t, `{"ts":"`+at+`","level":"error","msg":"kubernetes: list failed count=3 resource=widgets"}`, strings.TrimSpace(log))
+}
+
+// Another plugin whose id begins with the selected one's has a log of its own beside it, live and rotated.
+func TestAPluginsLogHoldsNoLineOfItsNeighbour(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	dir, _ := fixture(t, now)
+	line := func(marker string) string {
+		return `{"@level":"info","@message":"` + marker + `","@timestamp":"` + now.Add(-time.Minute).Format(time.RFC3339Nano) + `"}` + "\n"
+	}
+	logs := filepath.Join(dir, "logs")
+	writeFile(t, filepath.Join(logs, "plugin.kubernetes.log"), line("own-live"))
+	writeFile(t, filepath.Join(logs, "plugin.kubernetes-"+now.Add(-2*time.Minute).Format("2006-01-02T15-04-05.000")+".log"), line("own-rotated"))
+	writeFile(t, filepath.Join(logs, "plugin.kubernetes-tools.log"), line("neighbour-live"))
+	writeFile(t, filepath.Join(logs, "plugin.kubernetes-tools-"+now.Format("2006-01-02T15-04-05.000")+".log"), line("neighbour-rotated"))
+
+	log := bundledLog(t, dir, now, "logs/plugin.kubernetes.jsonl")
+
+	require.Contains(t, log, "own-live")
+	require.Contains(t, log, "own-rotated")
+	require.NotContains(t, log, "neighbour")
+}
+
+// A line that an earlier release wrote into the host's log was redacted by the rules of then.
+func TestAnOldLineOfTheHostsLogIsRedactedAsOneOfNow(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	dir, _ := fixture(t, now)
+	writeFile(t, filepath.Join(dir, "logs", "omniview.log"),
+		`{"level":"warn","ts":`+strconv.FormatInt(now.Add(-time.Minute).Unix(), 10)+`,"msg":"old-marker Bea\u200brer `+tokenHead+tokenTail+`"}`+"\n")
+
+	log := bundledLog(t, dir, now, "logs/host.jsonl")
+
+	require.Contains(t, log, "old-marker")
+	require.NotContains(t, log, tokenHead)
+}
+
+// A bare account number is replaced as one within an ARN is; an id, a time and a fraction are not one.
+func TestABareAccountNumberIsReplaced(t *testing.T) {
+	r := newRedactor(LocalIdentity{UserName: "", HomeDir: "", HostName: ""}, nil, nil)
+	require.Equal(t, "account <arn> denied, <arn> <arn>, <arn>.dkr.ecr.us-east-1", r.String(
+		"account 123456789012 denied, 123456789012 210987654321, 123456789012.dkr.ecr.us-east-1"))
+	require.Equal(t, "role <arn>.", r.String("role 123456789012."))
+	for _, kept := range []string{
+		"at 1766790000123 ms", "ratio 3.141592653589 of", "0.000123456789 s", "id abc123456789012", "12345678901 and 1234567890123",
+	} {
+		require.Equal(t, kept, r.String(kept))
+	}
+}
+
+// bundledLog is one file of the logs of a bundle of the state directory dir.
+func bundledLog(t *testing.T, dir string, now time.Time, name string) string {
+	t.Helper()
+	built, err := Build(context.Background(), baseOptions(dir, now))
+	require.NoError(t, err)
+	var archive bytes.Buffer
+	require.NoError(t, built.WriteZip(&archive))
+	return string(zipEntries(t, archive.Bytes())[name])
+}
+
+// The names the host keeps of its connections are hidden where no plugin runs to say them: after a crash, and from the
+// command line.
+func TestTheHostsNamesOfItsConnectionsAreHiddenWithoutAPlugin(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	dir, _ := fixture(t, now)
+	store := filepath.Join(dir, "plugins", "demo", "store")
+	writeFile(t, filepath.Join(store, knownnames.FileName),
+		`{"version":1,"connections":{"c-1":{"names":["acme-live","api.acme.example","team-ledger"]}}}`)
+	writeFile(t, filepath.Join(dir, "logs", "omniview.log"),
+		`{"level":"warn","ts":`+strconv.FormatInt(now.Add(-time.Minute).Unix(), 10)+
+			`,"msg":"old-marker dial api.acme.example for ACME-live in team-ledger failed; acme-liveliness stays"}`+"\n")
+
+	built, err := Build(context.Background(), baseOptions(dir, now))
+	require.NoError(t, err)
+
+	require.False(t, built.NamesMayBeLeft)
+	require.False(t, built.Manifest().NamesMayBeLeft)
+	log := bundledLog(t, dir, now, "logs/host.jsonl")
+	require.Contains(t, log, "old-marker dial <redacted> for <redacted> in <redacted> failed; acme-liveliness stays")
+
+	// Connections were listed by a version that kept no names.
+	writeFile(t, filepath.Join(dir, "plugins", "older", "store", "resource-authorities-v1"), `[]`)
+	built, err = Build(context.Background(), baseOptions(dir, now))
+	require.NoError(t, err)
+	require.True(t, built.NamesMayBeLeft)
+	require.True(t, built.Manifest().NamesMayBeLeft)
 }
