@@ -81,7 +81,7 @@ func TestARunIsBoundToTheValuesOfTheChecksParams(t *testing.T) {
 		"another name":   {"a": json.RawMessage(`1`), "c": json.RawMessage(`2`)},
 		"one more":       {"a": json.RawMessage(`1`), "b": json.RawMessage(`2`), "c": json.RawMessage(`3`)},
 		"one less":       {"a": json.RawMessage(`1`)},
-		"a border moved": {"ab": json.RawMessage(`1`), "b": json.RawMessage(`2`)},
+		"a border moved": {"a1b": json.RawMessage(`2`)},
 		"none":           nil,
 	} {
 		require.NotEqual(t, one.params, of(other).params, name)
