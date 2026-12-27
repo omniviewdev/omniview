@@ -194,6 +194,8 @@ func TestAStartAfterARefusedLoginBeginsAnew(t *testing.T) {
 		answer = nil
 		require.NoError(t, start(wrapper))
 		require.Equal(t, []string{"stop", "release", "start"}, did)
+		// Problems counts a connection as left off by the hold alone: the stop of a sign-in makes none, so no loss is wiped.
+		require.False(t, listedState(t, ctrl, "p1-native").Held)
 	}
 }
 

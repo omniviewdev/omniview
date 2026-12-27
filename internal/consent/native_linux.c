@@ -10,30 +10,6 @@
 #include <webkit2/webkit2.h>
 #endif
 
-static WebKitWebView *findWebView(GtkWidget *widget) {
-    if (WEBKIT_IS_WEB_VIEW(widget)) {
-        return WEBKIT_WEB_VIEW(widget);
-    }
-#if GTK_MAJOR_VERSION >= 4
-    for (GtkWidget *child = gtk_widget_get_first_child(widget); child != NULL;
-         child = gtk_widget_get_next_sibling(child)) {
-        WebKitWebView *view = findWebView(child);
-        if (view != NULL) return view;
-    }
-#else
-    if (GTK_IS_CONTAINER(widget)) {
-        GList *children = gtk_container_get_children(GTK_CONTAINER(widget));
-        WebKitWebView *view = NULL;
-        for (GList *child = children; child != NULL && view == NULL; child = child->next) {
-            view = findWebView(GTK_WIDGET(child->data));
-        }
-        g_list_free(children);
-        return view;
-    }
-#endif
-    return NULL;
-}
-
 static gboolean onlyConsentDocument(WebKitWebView *view, WebKitPolicyDecision *decision,
                                     WebKitPolicyDecisionType type, gpointer document) {
     if (type == WEBKIT_POLICY_DECISION_TYPE_RESPONSE) {
@@ -77,10 +53,8 @@ static void freeConsentDocument(gpointer document, GClosure *closure) {
     free(document);
 }
 
-bool omniviewLockConsentGTK(void *window, char *document) {
-    if (!GTK_IS_WINDOW(window)) return false;
-    WebKitWebView *view = findWebView(GTK_WIDGET(window));
-    if (view == NULL) return false;
+bool omniviewLockConsentGTK(void *web, char *document) {
+    WebKitWebView *view = WEBKIT_WEB_VIEW(web);
     WebKitSettings *settings = webkit_web_view_get_settings(view);
     webkit_settings_set_enable_developer_extras(settings, FALSE);
     webkit_settings_set_javascript_can_open_windows_automatically(settings, FALSE);

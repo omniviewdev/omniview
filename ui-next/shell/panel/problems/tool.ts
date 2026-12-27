@@ -23,6 +23,9 @@ export const PROBLEMS_TOOL: ToolInput = { id: PROBLEMS_TOOL_ID, label: 'Problems
 
 /** What the tool says when the list holds nothing. It claims no health: what no check reports, or not yet, is not known. */
 export const PROBLEMS_EMPTY = 'No problems found';
+/** Said instead where nothing is looked at: not known is never none. */
+export const NOTHING_READ = 'Nothing is read';
+export const connectionsRead = (read: number, total: number): string => `${String(read)} of ${String(total)} connections read`;
 
 /** What it says in its place while it is not known of a connection: not known is not none. One connection is named; `waited` holds the names of those waited for, an unnamed one as `undefined`. */
 export const checkingLabel = (waited: ReadonlyArray<string | undefined>): string => {

@@ -271,6 +271,10 @@ func (s *ServiceWrapper) configView() ConfigView {
 	copied := r.cfg.clone()
 	reset := copied.resetToReadOnly(r.readTools())
 	reach, changing := r.cfg.reachOf(globalPolicyScope(), r.catalog)
+	if !r.inventoryReady {
+		// No plugin's tools are listed yet, so every saved choice would count as one for a tool that none lists.
+		changing = 0
+	}
 	return ConfigView{
 		Enabled:                   r.cfg.Enabled,
 		GraphReads:                r.cfg.GraphReads,
@@ -1328,6 +1332,7 @@ func (s *ServiceWrapper) ListConnectionPolicies(ctx context.Context) ([]Connecti
 	r.mu.Lock()
 	cfg := r.cfg.clone()
 	catalog := slices.Clone(r.catalog)
+	ready := r.inventoryReady
 	r.mu.Unlock()
 	person := s.personWindow(ctx)
 	name := r.shownPluginName
@@ -1382,6 +1387,11 @@ func (s *ServiceWrapper) ListConnectionPolicies(ctx context.Context) ([]Connecti
 			shown = all[loan.owner][i].Name
 		}
 		add(Scope{PluginID: loan.consumer, OwnerID: loan.owner, ConnectionID: loan.connection.ID}, shown, false)
+	}
+	if !ready {
+		for i := range out {
+			out[i].ChangingTools = 0 // as for the default (configView)
+		}
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].PluginID != out[j].PluginID {

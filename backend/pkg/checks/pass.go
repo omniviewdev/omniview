@@ -76,8 +76,10 @@ type pass struct {
 	now time.Time
 	// gen is the number of the list that a Snapshot pass is, and restale holds the objects whose findings it confirms
 	// although they did not change, because the source lost its place since.
-	gen      uint32
-	restale  map[digest]struct{}
+	gen     uint32
+	restale map[digest]struct{}
+	// woke says that this list ended the hold that a sleep had put on the type.
+	woke     bool
 	accounts map[*checkRun]*account
 	// out collects what modeEvery and modeJudge found.
 	out []eval.Evaluation

@@ -304,9 +304,12 @@ func (s *Service) Preview(id string) (Preview, error) {
 	}
 	s.mu.Lock()
 	d := s.draft
-	var it *bundle.Item
+	var (
+		it        *bundle.Item
+		namesLeft bool
+	)
 	if d != nil {
-		it = d.b.Item(item)
+		it, namesLeft = d.b.Item(item), d.b.NamesMayBeLeft
 	}
 	s.mu.Unlock()
 	switch {
@@ -315,7 +318,9 @@ func (s *Service) Preview(id string) (Preview, error) {
 	case it == nil:
 		return Preview{}, fmt.Errorf("the draft has no item %q", id)
 	}
-	return previewOf(it), nil
+	preview := previewOf(it)
+	preview.NamesMayBeLeft = namesLeft
+	return preview, nil
 }
 
 // SaveBundle asks where to save, then writes the zip of the items that are on, with the form and the extra answers.

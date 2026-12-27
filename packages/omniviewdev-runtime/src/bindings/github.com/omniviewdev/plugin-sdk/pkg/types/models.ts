@@ -354,6 +354,13 @@ export class ConnectionStatus {
      */
     "waitsFor"?: ConnectionWait;
 
+    /**
+     * ClientID names the client that the status of a start, a check or a status read speaks of: equal is the same
+     * client, different is another one, and empty is not said. It is 1 to 64 of [A-Za-z0-9._-], holds no secret and is
+     * derived from none.
+     */
+    "clientId"?: string;
+
     /** Creates a new ConnectionStatus instance. */
     constructor($$source: Partial<ConnectionStatus> = {}) {
         if (!("connection" in $$source)) {

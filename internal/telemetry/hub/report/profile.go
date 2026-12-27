@@ -8,9 +8,6 @@ import (
 	"github.com/google/pprof/profile"
 )
 
-// topFunctions is how many functions a profile preview lists (plan 05 section 2.8).
-const topFunctions = 20
-
 type cost struct{ flat, cum int64 }
 
 // sampleIndex is the profile's default sample type, else its last, which is pprof's convention.
@@ -70,7 +67,7 @@ func costs(p *profile.Profile, idx int) map[string]*cost {
 func profileTable(pf *PreviewFile, data []byte) {
 	p, err := profile.ParseData(data)
 	if err != nil || len(p.SampleType) == 0 {
-		pf.Kind, pf.Total = KindText, 1
+		pf.Kind = KindText
 		pf.Text = "This profile cannot be read here."
 		return
 	}
@@ -92,16 +89,14 @@ func profileTable(pf *PreviewFile, data []byte) {
 	})
 	st := p.SampleType[idx]
 	pf.Kind, pf.Columns = KindTable, []string{"Function", "Own (" + st.Type + ", " + st.Unit + ")", "With callees"}
-	pf.Total = len(names)
-	pf.Truncated = len(names) > topFunctions
-	for _, n := range names[:min(len(names), topFunctions)] {
+	for _, n := range names {
 		c := byName[n]
-		pf.Rows = append(pf.Rows, []string{cell(n), strconv.FormatInt(c.flat, 10), strconv.FormatInt(c.cum, 10)})
+		pf.Rows = append(pf.Rows, []string{n, strconv.FormatInt(c.flat, 10), strconv.FormatInt(c.cum, 10)})
 	}
 }
 
 // traceNote draws a runtime trace, which only a trace viewer reads, as its size.
 func traceNote(pf *PreviewFile, size int) {
-	pf.Kind, pf.Total = KindText, 1
+	pf.Kind = KindText
 	pf.Text = fmt.Sprintf("Go runtime trace, %d bytes. Open it with `go tool trace`.", size)
 }

@@ -57,6 +57,10 @@ type item struct {
 	raw   uint64
 	// published is the last publication of its source that said it.
 	published uint64
+	// born is the revision that the record came into the list with, and deleted says that it was said to be gone and
+	// stays for the problems under it.
+	born    uint64
+	deleted bool
 	// shown is what the list last said of it: nil for one that it has said nothing of yet.
 	shown *Record
 	// stood is the record that was shown longest of those that another wording followed since it opened, stoodFor how

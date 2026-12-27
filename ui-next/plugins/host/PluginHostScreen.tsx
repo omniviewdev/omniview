@@ -54,6 +54,9 @@ import { loadScopesWithin, scopesStorage, type WindowScopes } from './windowScop
 import { ServesGate } from './ServesGate';
 import { followSources } from './followSources';
 import type { SourceChanges } from './sourceChangedNotice';
+import type { LeftOpenApi } from '../../shell/activity/leftopen/model';
+import { listedOf } from '../../shell/activity/leftopen/host';
+import * as LeftOpenService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/leftopen/desktop/service';
 
 /**
  * Hands what the runtime's activity provider holds to the feed the Problems and Operations tools read (`shell/panel/activity.ts`): its records, and its `unavailable`, the sentence for why it cannot observe the host's activity service
@@ -166,6 +169,13 @@ const webviewNoticeSource: WebviewNoticeSource = (handler) => Events.On('webview
 
 // Taking them is once for the installation: the host answers the main window alone, which keeps the history of notices.
 const takeUnreadSetups = async () => (await PluginManager.TakeUnreadSetups()) ?? {};
+
+/** What the person left open, as the host keeps it (`leftopen/desktop`), and its event, which carries a revision and nothing of an entry. */
+const leftOpenHost: LeftOpenApi = {
+  list: async () => listedOf(await LeftOpenService.List()),
+  dismiss: async (id) => LeftOpenService.Dismiss(id),
+  subscribe: (changed) => Events.On('leftopen:changed', changed),
+};
 
 const sourceChanges: SourceChanges = (heard) => Events.On('signals/changed', ({ data }) => {
   heard(data);
@@ -468,6 +478,7 @@ export function PluginHostScreen() {
                   pressedRuns={pressedRuns}
                   crashNotices={crashNoticeHost}
                   sourceChanges={sourceChanges}
+                  leftOpen={leftOpenHost}
                   unreadSetups={takeUnreadSetups}
                   earlierTabs={loaded.earlierTabs}
                   agentAccess={hostAgentAccess}

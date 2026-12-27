@@ -53,6 +53,13 @@ type Options struct {
 	MinClockStep time.Duration
 }
 
+// sleepGap is how late a timer of the engine fires for it to have slept, and not only been kept waiting; sleepSettle is how long after that the age of what is held is
+// not judged, unless a list comes first.
+const (
+	sleepGap    = time.Minute
+	sleepSettle = 2 * time.Minute
+)
+
 // cadence is the time of the clock of the checks that share one step.
 type cadence struct {
 	// last is the start of the step that the latest tick judged the checks at.
@@ -89,14 +96,16 @@ type Engine struct {
 	watchStop   func()
 
 	// mu guards what follows. It is held only to read or change it, never across a call of a port or of the store.
-	mu          sync.Mutex
-	closed      bool
-	conns       map[string]*connState
-	envUses     map[string]int
-	breaches    breachLog
-	cadences    map[time.Duration]*cadence
-	armed       []time.Time
-	expiry      time.Time
+	mu       sync.Mutex
+	closed   bool
+	conns    map[string]*connState
+	envUses  map[string]int
+	breaches breachLog
+	cadences map[time.Duration]*cadence
+	armed    []time.Time
+	expiry   time.Time
+	// release is when the hold that a sleep put on the types ends, or zero.
+	release     time.Time
 	dirty       map[string]struct{}
 	reconciling bool
 
@@ -560,6 +569,7 @@ func (f *feed) Snapshot(typ string, subjects []Subject) {
 		return
 	}
 	p.complete()
+	f.e.listReleased(p)
 }
 
 // Reset implements InputSink.
@@ -595,6 +605,7 @@ func (f *feed) Partial(typ string, subjects []Subject) {
 		return
 	}
 	p.completePart()
+	f.e.listReleased(p)
 }
 
 // Schema implements InputSink.
@@ -635,6 +646,9 @@ func (p *pass) number() bool {
 	p.gen = ts.gen
 	first := !ts.listed
 	ts.listed = true
+	// A list is fresh.
+	p.woke = !ts.heldUntil.IsZero()
+	ts.heldUntil, ts.listedAt = time.Time{}, p.e.ports.Clock.Now().Round(0)
 	if ts.relisting {
 		p.restale = p.relistStale()
 	}
@@ -1359,6 +1373,13 @@ func (e *Engine) takePending(c *connState, ts *typeState) ([]*checkRun, map[*che
 // scan is one pass over the objects of a type with some checks: the objects are asked of the adapter, and the checks start
 // their counts over.
 func (e *Engine) scan(c *connState, ts *typeState, runs []*checkRun, join map[*checkRun]bool) {
+	// Whatever asked for the scan, no age is judged of a type that is held: its clock checks are asked again when the hold ends.
+	if ts.held() {
+		runs = slices.DeleteFunc(runs, func(run *checkRun) bool { return e.cadenceOf(run.c) > 0 })
+		if len(runs) == 0 {
+			return
+		}
+	}
 	p := e.newPass(c, ts, classBackground, modeScan)
 	p.scan, p.join, p.covered = runs, join, runs
 	ts.mu.Lock()
@@ -1426,10 +1447,13 @@ func (e *Engine) rebuildCadences(now time.Time) {
 	}
 }
 
-// nextDue returns the earliest time something is due: a suppression ends or a clock steps. It is the zero time when nothing
+// nextDue returns the earliest time something is due: a suppression ends, a clock steps or a hold ends. It is the zero time when nothing
 // is. e.mu is held.
 func (e *Engine) nextDue() time.Time {
 	next := e.expiry
+	if !e.release.IsZero() && (next.IsZero() || e.release.Before(next)) {
+		next = e.release
+	}
 	for step, cd := range e.cadences {
 		if due := cd.last.Add(step); next.IsZero() || due.Before(next) {
 			next = due
@@ -1469,6 +1493,11 @@ func (e *Engine) wait(fire <-chan time.Time, deadline time.Time) {
 // due does what the time that a timer was armed for asks: it lifts the suppressions that ended, judges the checks whose
 // clock stepped again, and arms the timer for what is next.
 func (e *Engine) due(deadline time.Time) {
+	// By the wall clock, and by the time now: a timer whose time has long passed slept through it. What the channel sends does not say so everywhere: it is the time
+	// now less how late the timer is by its own clock, which on Windows counts the sleep.
+	if now := e.ports.Clock.Now(); now.Round(0).Sub(deadline.Round(0)) > sleepGap {
+		e.sleptThrough(now, deadline)
+	}
 	e.mu.Lock()
 	if at := slices.IndexFunc(e.armed, deadline.Equal); at >= 0 {
 		e.armed = slices.Delete(e.armed, at, at+1)
@@ -1491,24 +1520,93 @@ func (e *Engine) due(deadline time.Time) {
 			steps = append(steps, step)
 		}
 	}
+	released := !e.release.IsZero() && !now.Before(e.release)
+	if released {
+		e.release = time.Time{}
+	}
 	e.armLocked()
 	e.mu.Unlock()
+	if released {
+		e.releaseHeld(now)
+	}
 	for _, step := range steps {
 		e.tick(step)
 	}
+}
+
+// sleptThrough holds the clock checks back from what was held before the machine slept: its age would be judged as if it had stood so all the while. The sources
+// notice within sleepSettle that their streams are gone and say so. A type that was listed after the timer's time was listed after waking.
+func (e *Engine) sleptThrough(now, deadline time.Time) {
+	for _, c := range e.connections() {
+		for _, ts := range c.typeStates() {
+			ts.mu.Lock()
+			if !ts.listedAt.After(deadline) {
+				ts.heldUntil = now.Add(sleepSettle)
+			}
+			ts.mu.Unlock()
+		}
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.release = now.Add(sleepSettle)
+}
+
+// releaseHeld ends the hold of the types whose source did not say that it lost its place, and judges their ages: a step of a clock that passed while they were held is
+// not waited for again.
+func (e *Engine) releaseHeld(now time.Time) {
+	for _, c := range e.connections() {
+		for _, ts := range c.typeStates() {
+			if ts.release(now) {
+				e.requestScan(c, ts.typ, e.clockChecks(c, ts.typ, 0)...)
+			}
+		}
+	}
+}
+
+// listReleased judges the ages of a type whose hold a list has just ended: the list itself judges only what it changed.
+func (e *Engine) listReleased(p *pass) {
+	if p.woke {
+		e.requestScan(p.c, p.ts.typ, e.clockChecks(p.c, p.ts.typ, 0)...)
+	}
+}
+
+// clockChecks are the ids of the checks of a type that read the clock, with the given step, or with any where it is 0.
+func (e *Engine) clockChecks(c *connState, typ string, step time.Duration) []string {
+	var ids []string
+	for _, run := range c.runsFor(typ) {
+		if cadence := e.cadenceOf(run.c); cadence > 0 && (step == 0 || cadence == step) && !run.quarantined.Load() {
+			ids = append(ids, run.fc.ID)
+		}
+	}
+	return ids
+}
+
+// held says whether the age of what the table of the type holds is not to be judged yet.
+func (ts *typeState) held() bool {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	return !ts.heldUntil.IsZero()
+}
+
+// release ends a hold that has had its time, unless the source lost its place and has not listed again, and says whether it did.
+func (ts *typeState) release(now time.Time) bool {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	if ts.heldUntil.IsZero() || ts.relisting || now.Before(ts.heldUntil) {
+		return false
+	}
+	ts.heldUntil = time.Time{}
+	return true
 }
 
 // tick judges the objects again with the checks whose clock has a step, on every type they target.
 func (e *Engine) tick(step time.Duration) {
 	for _, c := range e.connections() {
 		for _, ts := range c.typeStates() {
-			var ids []string
-			for _, run := range c.runsFor(ts.typ) {
-				if e.cadenceOf(run.c) == step && !run.quarantined.Load() {
-					ids = append(ids, run.fc.ID)
-				}
+			if ts.held() {
+				continue
 			}
-			e.requestScan(c, ts.typ, ids...)
+			e.requestScan(c, ts.typ, e.clockChecks(c, ts.typ, step)...)
 		}
 	}
 }

@@ -1,6 +1,7 @@
 package resource
 
 import (
+	"context"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -9,6 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/log/logtest"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/severity"
@@ -167,6 +170,146 @@ func TestARefusedRecordedTypeIsAskedAgainWhileTheConnectionIsUsed(t *testing.T) 
 	}, 10*time.Second, 10*time.Millisecond)
 	require.Equal(t, GraphHistoryTypeStopped, said())
 	close(answer)
+}
+
+// A connection that starts asks each type once: what it is refused is not asked again by the start itself.
+func TestATypeRefusedAtTheStartOfARecordingIsAskedOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newIngestRig(t, resourcev2.QueryScope{})
+		started(rig.provider)
+		opens, _ := refusingPods(rig.provider)
+		// A second decision of what to record, if the start makes one, is held until the refusal is in.
+		refused := make(chan struct{})
+		var plans atomic.Int32
+		relationships := rig.provider.GetRelationshipsFunc
+		rig.provider.GetRelationshipsFunc = func(ctx context.Context, route resourcev2.AccessRoute, typ string) ([]resourcev2.RelationshipDescriptor, error) {
+			if typ == "pods" && plans.Add(1) == 2 {
+				<-refused
+			}
+			return relationships(ctx, route, typ)
+		}
+		_, err := rig.ctrl.StartConnection(testInvocationContext(), "p1", "conn-1")
+		require.NoError(t, err)
+		time.Sleep(time.Second)
+		synctest.Wait()
+
+		close(refused)
+		time.Sleep(time.Second)
+		synctest.Wait()
+
+		require.EqualValues(t, 1, opens.Load())
+	})
+}
+
+// A use that comes while a refusal is still being taken in, the recording's source not yet ended, asks again all the same: the next one would be five minutes later.
+func TestAUseThatComesWhileARefusalIsTakenInAsksAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newIngestRig(t, resourcev2.QueryScope{})
+		rig.ctrl.health.now = rig.clock.Now
+		started(rig.provider)
+		opens, _ := refusingPods(rig.provider)
+		// The source is held where it has said that it was refused and has not ended yet.
+		held := &heldLog{message: "graph history stopped following a type", release: make(chan struct{})}
+		rig.ingest.log = logging.New(logging.Config{Backend: logging.NewSinkBackend(held)})
+		start := func() {
+			t.Helper()
+			_, err := rig.ctrl.StartConnection(testInvocationContext(), "p1", "conn-1")
+			require.NoError(t, err)
+		}
+		start()
+		time.Sleep(time.Second)
+		synctest.Wait()
+		require.EqualValues(t, 1, opens.Load())
+
+		rig.clock.move(5 * time.Minute)
+		start()
+		synctest.Wait()
+		close(held.release)
+		time.Sleep(time.Second)
+		synctest.Wait()
+
+		require.EqualValues(t, 2, opens.Load())
+	})
+}
+
+// The answer of the plugin is on its way while a person refreshes, or while another client comes in the place of the one that asked: it is asked again once that
+// answer is a refusal.
+func TestAnAskingWhileTheAnswerIsOnItsWayIsNotLost(t *testing.T) {
+	for name, ask := range map[string]func(t *testing.T, rig *ingestRig){
+		"a refresh": func(_ *testing.T, rig *ingestRig) { rig.ctrl.askRefused("p1", "conn-1", true) },
+		"a new client": func(t *testing.T, rig *ingestRig) {
+			rig.ctrl.forgetRunningClient("p1", "conn-1")
+			_, err := rig.ctrl.StartConnection(testInvocationContext(), "p1", "conn-1")
+			require.NoError(t, err)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rig := newIngestRig(t, resourcev2.QueryScope{})
+				started(rig.provider)
+				var opens atomic.Int32
+				answer := make(chan struct{})
+				rig.provider.refusing(func(request resourcev2.SourceOpenRequest) error {
+					if request.Target.Type != "pods" {
+						return nil
+					}
+					if opens.Add(1) == 1 {
+						<-answer
+					}
+					return resourcev2.NewError("FORBIDDEN", "no")
+				})
+				_, err := rig.ctrl.StartConnection(testInvocationContext(), "p1", "conn-1")
+				require.NoError(t, err)
+				time.Sleep(time.Second)
+				synctest.Wait()
+
+				ask(t, rig)
+				synctest.Wait()
+				close(answer)
+				time.Sleep(time.Second)
+				synctest.Wait()
+
+				require.EqualValues(t, 2, opens.Load())
+			})
+		})
+	}
+}
+
+// A client that takes the place of another, with no stop between, is asked for what the one before it was refused.
+func TestAReplacedClientIsAskedForWhatTheOneBeforeItRefused(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newIngestRig(t, resourcev2.QueryScope{})
+		started(rig.provider)
+		opens, _ := refusingPods(rig.provider)
+		start := func() {
+			t.Helper()
+			_, err := rig.ctrl.StartConnection(testInvocationContext(), "p1", "conn-1")
+			require.NoError(t, err)
+			time.Sleep(time.Second)
+			synctest.Wait()
+		}
+		start()
+		require.EqualValues(t, 1, opens.Load())
+
+		rig.ctrl.forgetRunningClient("p1", "conn-1")
+		start()
+
+		require.EqualValues(t, 2, opens.Load())
+	})
+}
+
+// heldLog holds whoever writes the message until it is released.
+type heldLog struct {
+	logtest.RecordingSink
+	message string
+	release chan struct{}
+}
+
+func (s *heldLog) Write(ctx context.Context, record logging.Record) error {
+	if record.Message == s.message {
+		<-s.release
+	}
+	return s.RecordingSink.Write(ctx, record)
 }
 
 // The Refresh of a Graph page asks too: it says "No access" of a type that was refused.

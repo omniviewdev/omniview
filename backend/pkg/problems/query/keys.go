@@ -19,6 +19,7 @@ const (
 	keyCount    = "count"
 	keySince    = "since"
 	keyUntil    = "until"
+	keyCausedBy = "caused-by"
 	scopePrefix = "scope."
 	labelPrefix = "label."
 )
