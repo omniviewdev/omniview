@@ -2091,7 +2091,7 @@ describe('moving the host\'s panels', () => {
     const titles = () => [...cardOf('gears card').querySelectorAll('[data-ov-part="section-part"] [data-ov-part="heading"]')].map(node => node.textContent);
     expect(titles()).toEqual(['gears more', 'gears shows']);
     await userEvent.click(screen.getByRole('button', { name: 'More for gears' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'gears shows' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Move gears shows' }));
     await waitFor(() => {
       expect(screen.getAllByRole('menuitem', { name: 'Move up' })).toHaveLength(2);
     });

@@ -286,8 +286,8 @@ type Moves = { readonly up: (() => void) | undefined; readonly down: (() => void
 const NONE_OF: readonly string[] = [];
 
 const moveItems = (moves: Moves): MenuItem[] => [
-  { kind: 'action', id: 'up', label: 'Move up', disabled: moves.up ? false : 'It is first.', onSelect: () => moves.up?.() },
-  { kind: 'action', id: 'down', label: 'Move down', disabled: moves.down ? false : 'It is last.', onSelect: () => moves.down?.() },
+  { kind: 'action', id: 'up', label: 'Move up', disabled: moves.up ? false : 'No panel above it.', onSelect: () => moves.up?.() },
+  { kind: 'action', id: 'down', label: 'Move down', disabled: moves.down ? false : 'No panel below it.', onSelect: () => moves.down?.() },
 ];
 
 /** What stands on the page as one: a plugin's frame of its card and panels, or a card or a panel in its own frame. `panels` are those drawn in it. */
@@ -347,7 +347,7 @@ function PluginBlock({ authority, by, stand, cards, panels: theirs, onHide, butt
   const hide = theirs.length > 0 ? onHide : undefined;
   const menu = useMenu(() => (hide ? [
     ...(moves ? [...moveItems(moves), { kind: 'separator' as const, id: 'moved' }] : []),
-    ...(theirs.length > 1 ? theirs.map((panel): MenuItem => ({ kind: 'submenu', id: `move:${panel.offer}`, label: panel.label, items: moveItems(within(panel.offer)) })) : []),
+    ...(theirs.length > 1 ? theirs.map((panel): MenuItem => ({ kind: 'submenu', id: `move:${panel.offer}`, label: `Move ${panel.label}`, items: moveItems(within(panel.offer)) })) : []),
     ...theirs.map((panel): MenuItem => ({ kind: 'action', id: panel.offer, label: `Hide ${panel.label}`, onSelect: () => {
       hide(panel.offer);
     } })),
