@@ -54,12 +54,12 @@ function host() {
         group,
         causes,
         asOf,
-        reply: async (found) => {
+        reply: async (found: SearchAnswer) => {
           read.done = true;
           resolve(found);
           await after();
         },
-        fail: async (error) => {
+        fail: async (error: unknown) => {
           read.done = true;
           reject(error);
           await after();
