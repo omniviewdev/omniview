@@ -933,6 +933,8 @@ it.each(['open', 'opened'] as const)('gives back the server\'s actions of a row 
   await act(async () => undefined);
   expect(drawn()).toEqual(live);
   expect(dimmed('Inspect item')).toBe(true);
+  // The list is current: what holds the items is the connection, and they say so.
+  expect(screen.getByRole('menuitem', { name: 'Inspect item' })).toHaveAttribute('aria-description', 'Waiting for the connection.');
   await lose(false);
   await act(async () => undefined);
   expect(drawn()).toEqual(live);

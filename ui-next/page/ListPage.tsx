@@ -776,6 +776,8 @@ function ListCollection<TRow>({
   // Rows that stay on screen because they may be out of date have no authority: nothing may be done to them, and nothing drawn for them leaves, so that the page does not move when authority goes and comes back. What the person could do stays
   // where it was, unavailable for the mark's label, which says what to do; what the host and the extensions would add is made from rows that may be acted on, and these may not.
   const heldReason = actionRows === undefined ? stale?.label : undefined;
+  // Why a row's menu takes nothing: the rows may be out of date, or they are current and their connection is not yet the window's again.
+  const menuReason = heldReason ?? (rowMenusWait === true ? 'Waiting for the connection.' : undefined);
   const owner = revoked === true ? null : options?.owner;
   const hostScope = options?.scope;
   const getRowIdentity = options?.getRowIdentity;
@@ -786,7 +788,7 @@ function ListCollection<TRow>({
   // The row menu is asked for again, and an open one is dismissed, when its scope or what the host draws into it changes.
   const madeRevision = useMemo(() => rowItemsRevision === undefined ? menuScope : { menuScope, rowItemsRevision }, [menuScope, rowItemsRevision]);
   // Rows that come back from being out of date may be read under a new name: an open menu is not dismissed for that. It is made anew of them, and closes where its row or its object is gone.
-  const outage = heldReason !== undefined || rowMenusWait === true;
+  const outage = menuReason !== undefined;
   const [followed, follow] = useState({ made: madeRevision, revision: madeRevision, outage });
   if (followed.made !== madeRevision || followed.outage !== outage) {
     follow({ made: madeRevision, revision: outage || followed.outage ? followed.revision : madeRevision, outage });
@@ -1021,12 +1023,12 @@ function ListCollection<TRow>({
   useLayoutEffect(() => {
     latest.current = { rows: actionRows, itemsOf, menuFor };
     // What dims an open menu is told at once. That the rows are current again is told after every layout effect of the commit (below): what a menu is made of is held above this list too, and is published there.
-    if (heldReason !== undefined) {
-      holds.publish(heldReason);
+    if (menuReason !== undefined) {
+      holds.publish(menuReason);
     }
   });
   useEffect(() => {
-    if (heldReason === undefined && rowMenusWait !== true) {
+    if (menuReason === undefined) {
       holds.publish(undefined);
     }
   });
@@ -1169,7 +1171,7 @@ function ListCollection<TRow>({
     />
     {chosen === undefined ? null : (
       <Suspense fallback={null}>
-        <RowButtonsSeat offered={offered} chosen={chosen} menuOf={menuOf} menuRevision={rowMenuRevision} getRowKey={getRowKey} heldReason={heldReason} publish={setRowButtons}
+        <RowButtonsSeat offered={offered} chosen={chosen} menuOf={menuOf} menuRevision={rowMenuRevision} getRowKey={getRowKey} heldReason={menuReason} publish={setRowButtons}
           rowName={(row: TRow) => rowName(definition.rowLabel, row) ?? identityName(nameColumn, row) ?? definition.nouns.one} />
       </Suspense>
     )}
