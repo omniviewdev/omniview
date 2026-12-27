@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 60,
+      "revision": 61,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:0d616b053def7468cc11e3c4832566ee2a45ea1213a20990b0af3bcc6789e5ad",
+      "digest": "sha256:bd77c76130080653c873c3d74a5ffb0d76b5bc8bfd6763ad71a83a2654843a52",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -706,11 +706,11 @@
         },
         {
           "key": "export:LinkedRowV2",
-          "since": 60
+          "since": 61
         },
         {
           "key": "export:LinkedV2",
-          "since": 60
+          "since": 61
         },
         {
           "key": "export:ListConnectionsOptions",
@@ -1510,7 +1510,7 @@
         },
         {
           "key": "export:linkedRead",
-          "since": 60
+          "since": 61
         },
         {
           "key": "export:listConnections",
@@ -1562,7 +1562,7 @@
         },
         {
           "key": "export:readField",
-          "since": 60
+          "since": 61
         },
         {
           "key": "export:recordedOfVersion",

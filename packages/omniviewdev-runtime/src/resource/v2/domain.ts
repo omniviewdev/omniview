@@ -121,7 +121,7 @@ export interface StatusCondition {
   false?: string;
 }
 /**
- * The presentation of a type, as far as the host may draw it. `columns`, `createdField`, `statusField` and
+ * The presentation of a type, as far as the host may draw it. `columns`, `createdField`, `statusField`, `leavingField` and
  * `conditionsField` name values of a record, so the host serves them only once it has found from the type's schema that
  * the values are not secret; `statusConditions` travels only with `conditionsField`. A type with no schema has none. A
  * catalog read before anything read the schema has none, and a later read may have them: opening a list reads the schema
@@ -131,6 +131,8 @@ export interface TypePresentation {
   columns?: readonly ColumnHint[];
   createdField?: FieldPath;
   statusField?: FieldPath;
+  /** Where the time is at which the object was asked to go. While a record has an RFC 3339 time there, the host says Deleting for its status. */
+  leavingField?: FieldPath;
   /** A status word's role. A word that is not named has none. */
   statusRoles?: { readonly [word: string]: 'healthy' | 'running' | 'progress' | 'attention' | 'error' | 'stopped' | 'info' };
   conditionsField?: ConditionsHint;

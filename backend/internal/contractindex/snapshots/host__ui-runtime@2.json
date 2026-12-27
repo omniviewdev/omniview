@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 60,
+  "revision": 61,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:0d616b053def7468cc11e3c4832566ee2a45ea1213a20990b0af3bcc6789e5ad",
+  "digest": "sha256:bd77c76130080653c873c3d74a5ffb0d76b5bc8bfd6763ad71a83a2654843a52",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -699,11 +699,11 @@
     },
     {
       "key": "export:LinkedRowV2",
-      "since": 60
+      "since": 61
     },
     {
       "key": "export:LinkedV2",
-      "since": 60
+      "since": 61
     },
     {
       "key": "export:ListConnectionsOptions",
@@ -1503,7 +1503,7 @@
     },
     {
       "key": "export:linkedRead",
-      "since": 60
+      "since": 61
     },
     {
       "key": "export:listConnections",
@@ -1555,7 +1555,7 @@
     },
     {
       "key": "export:readField",
-      "since": 60
+      "since": 61
     },
     {
       "key": "export:recordedOfVersion",
@@ -6083,11 +6083,11 @@
     },
     {
       "key": "member:HostRecord.target",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:HostRecord.target.linked",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:HostRecord.targetId",
@@ -6219,75 +6219,75 @@
     },
     {
       "key": "member:LinkedRowV2.connectionLabel",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:LinkedRowV2.displayName",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:LinkedRowV2.handle",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:LinkedRowV2.name",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:LinkedRowV2.plugin",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:LinkedRowV2.relationship",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:LinkedRowV2.sense",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:LinkedRowV2.type",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:LinkedRowV2.via",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:LinkedRowV2.via.kind",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:LinkedRowV2.via.rule",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:LinkedRowV2.via.strength",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:LinkedRowV2.via.value",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:LinkedV2.coverage",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:LinkedV2.notLent",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:LinkedV2.rows",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:LinkedV2.state",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:LinkedV2.truncated",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:ListConnectionsOptions.plugin",
@@ -9442,6 +9442,10 @@
       "since": 15
     },
     {
+      "key": "member:TypePresentation.leavingField",
+      "since": 60
+    },
+    {
       "key": "member:TypePresentation.list",
       "since": 15
     },
@@ -10019,7 +10023,7 @@
     },
     {
       "key": "member:linkedRead.(1).type",
-      "since": 60
+      "since": 61
     },
     {
       "key": "member:roleOf.().reverse",

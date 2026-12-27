@@ -130,8 +130,36 @@ export function conditionRole(presentation: TypePresentation, type: string, stat
   return typeof role === 'string' && isStatusRole(role) ? role : 'info';
 }
 
-/** The status of a record: the word of a condition, or of the status field. */
-export function statusCell(read: ReadAt, presentation: TypePresentation | undefined): Cell | undefined {
+/** How long an object may take to go before the word for it is a warning: the host's, for every type alike. */
+export const STUCK_LEAVING_MS = 5 * 60_000;
+
+/** An RFC 3339 time: with its zone, which a time of leaving has to say. */
+const ZONED = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i;
+/** Go's empty time, which a server writes for a time that is not set. */
+const NO_TIME = Date.parse('0001-01-01T00:00:00Z');
+
+/** When the record says its object was asked to go: the time at the type's leaving field. */
+export function leavingSince(read: ReadAt, presentation: TypePresentation | undefined): number | undefined {
+  const path = presentation?.leavingField;
+  const said = path === undefined ? undefined : scalarText(read(path));
+  const at = said === undefined || !ZONED.test(said) ? Number.NaN : Date.parse(said);
+  return Number.isFinite(at) && at !== NO_TIME ? at : undefined;
+}
+
+export const leavingWords = (since: number): string => `Deleting since ${new Date(since).toLocaleString()}`;
+
+/** The status of an object that is leaving. It has no tip: what draws it adds one, so that a search or a sort makes none. */
+export const leavingCell = (long: boolean): Extract<Cell, { kind: 'status' }> => ({ kind: 'status', label: 'Deleting', role: long ? 'attention' : 'info' });
+
+/**
+ * The status of a record: Deleting while its object is leaving, and else the word of a condition, or of the status field. An object that is leaving still reports how it stood, which says nothing of one that is going.
+ */
+export function statusCell(read: ReadAt, presentation: TypePresentation | undefined, now: number = Date.now()): Cell | undefined {
+  const since = leavingSince(read, presentation);
+  if (since !== undefined) {
+    return leavingCell(now - since >= STUCK_LEAVING_MS);
+  }
+
   const roles = presentation?.statusRoles;
   const word = conditionWord(read, presentation);
   if (word !== undefined) {

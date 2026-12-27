@@ -3913,6 +3913,7 @@ export interface TypePresentation {
     // (undocumented)
     createdField?: FieldPath;
     group?: string;
+    leavingField?: FieldPath;
     list?: 'none';
     readOnlyPaths?: readonly FieldPath[];
     statusConditions?: readonly StatusCondition[];
