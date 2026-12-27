@@ -11,10 +11,12 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 )
 
-// A snooze of a cause hides with it what was under it when the person said yes: one entry, which holds of each of those
-// problems the words and the severity that it was hidden at, and the causes that any of them had. One that says another
-// thing, gets worse or gets a cause that none of them had is hidden no more. One that came under the cause later was
-// never hidden. It all ends when the snooze of the cause does.
+// A snooze of a cause hides with it what was under it when the person was asked and is as it was then: one entry, which
+// holds of each of those problems the words and the severity that it was hidden at, and the causes that any of them had.
+// One that says another thing, gets worse or gets a cause that it did not have is hidden no more. One that came under the
+// cause later was never hidden. It all ends when the snooze of the cause does, and also when the cause is seen to be well:
+// what is still open then is so for a reason of its own. A connection that stops or is not read proves nothing and frees
+// nothing. After a restart nothing is hidden with a cause until that is listed again.
 
 // MaxMuted is the most problems that one snooze of a cause hides with it: past that it hides the cause alone.
 const MaxMuted = 1000
@@ -67,8 +69,15 @@ func causeMark(c *cause) short {
 // worse says that a severity is past the one that a snooze was taken at, which ends it.
 func worse(now severity.Severity, rank int) bool { return rank > 0 && now.Rank() > rank }
 
-// mutedBy is the cause whose snooze hides a record with it. mu is held.
+// mutedBy is the cause whose snooze hides a record with it now: not one that has not been listed since it was read from
+// the settings. mu is held.
 func (r *Registry) mutedBy(id identity) (identity, bool) {
+	cause, ok := r.coveredBy(id)
+	return cause, ok && !r.snoozes[cause].unseen
+}
+
+// coveredBy is the cause whose snooze holds a record. mu is held.
+func (r *Registry) coveredBy(id identity) (identity, bool) {
 	if len(r.covered) == 0 {
 		return identity{}, false //nolint:exhaustruct // Of no record.
 	}
@@ -76,53 +85,79 @@ func (r *Registry) mutedBy(id identity) (identity, bool) {
 	return cause, ok
 }
 
-// stillAsked says why a problem under a cause is not what was asked about, or nil. mu is held.
-func (r *Registry) stillAsked(under []*Record) error {
-	for _, asked := range under {
-		it := r.sources[asked.Source][asked.Key]
-		if it == nil || it.shown == nil || it.shown.Title != asked.Title || it.shown.Severity != asked.Severity {
-			return ErrChanged
+// causesOf are the sure causes of each of the records, as the links say them.
+func causesOf(sets []*linkSet, records map[identity]coverKey) map[identity][]short {
+	out := map[identity][]short{}
+	for _, set := range sets {
+		for i := range set.links {
+			link := &set.links[i]
+			if _, ok := records[link.to]; ok && !link.weak && !link.part {
+				out[link.to] = append(out[link.to], causeMark(link.from))
+			}
 		}
 	}
-	return nil
+	return out
 }
 
-// cover has a snooze hide with its cause the problems under it, none where they are too many. mu is held.
-func (r *Registry) cover(cause identity, held *snooze, under []*Record) {
+// cover has a snooze hide with its cause the problems under it, as the person was asked about them when the links were
+// asked: none where they are too many, and not one that says another thing, is of another severity or has another cause
+// by now. mu is held.
+func (r *Registry) cover(cause identity, held *snooze, under []*Record, asked []*linkSet) {
 	if len(under) == 0 || len(under) > MaxMuted {
 		return
 	}
 	keys := make(map[identity]coverKey, len(under))
-	held.under = make(map[coverKey]muted, len(under))
 	for _, one := range under {
 		id := identity{one.Source, one.Key}
-		it := r.sources[id.source][id.key]
-		if it == nil || it.shown == nil {
+		if it := r.sources[id.source][id.key]; it != nil && it.shown != nil && it.shown.Title == one.Title && it.shown.Severity == one.Severity {
+			keys[id] = coverOf(id)
+		}
+	}
+	then, now := causesOf(asked, keys), causesOf(r.linked, keys)
+	held.under = make(map[coverKey]muted, len(keys))
+	for id, key := range keys {
+		if slices.ContainsFunc(now[id], func(mark short) bool { return !slices.Contains(then[id], mark) }) {
 			continue
 		}
-		key := coverOf(id)
-		keys[id] = key
-		held.under[key] = muted{words: it.marks.words, rank: it.shown.Severity.Rank(), causes: nil, of: id}
-		r.covered[key] = cause
-		r.moved[id] = true
-	}
-	for _, set := range r.linked {
-		for i := range set.links {
-			link := &set.links[i]
-			key, ok := keys[link.to]
-			if !ok || link.weak || link.part {
-				continue
-			}
-			mark := causeMark(link.from)
+		one := muted{words: r.sources[id.source][id.key].marks.words, rank: r.sources[id.source][id.key].shown.Severity.Rank(), causes: nil, of: id}
+		for _, mark := range then[id] {
 			at := slices.Index(held.causes, mark)
 			if at < 0 {
 				at, held.causes = len(held.causes), append(held.causes, mark)
 			}
-			one := held.under[key]
 			one.causes = append(one.causes, at)
-			held.under[key] = one
+		}
+		held.under[key] = one
+		r.covered[key] = cause
+		r.moved[id] = true
+	}
+}
+
+// stir has what a snooze holds presented anew. It was on no screen as rows that a cause could have to leave in place.
+// mu is held.
+func (r *Registry) stir(cause identity) {
+	for _, one := range r.snoozes[cause].under {
+		if one.of.key != "" {
+			r.moved[one.of], r.unmuted[one.of] = true, true
 		}
 	}
+}
+
+// freeUnder ends what the snooze of a cause hides with it, and keeps the snooze of the cause itself. mu is held.
+func (r *Registry) freeUnder(cause identity) {
+	held := r.snoozes[cause]
+	if len(held.under) == 0 {
+		return
+	}
+	r.stir(cause)
+	for key := range held.under {
+		if r.covered[key] == cause {
+			delete(r.covered, key)
+		}
+	}
+	held.under, held.causes, held.unseen = nil, nil, false
+	r.snoozes[cause] = held
+	r.unsaved = true
 }
 
 // drop ends the snooze of one record, and of what was hidden with it. mu is held.
@@ -159,7 +194,7 @@ func (r *Registry) free(id identity, cause identity, key coverKey) {
 // heard is what a record that is published ends of what hides it with a cause, and says whether it ended that. mu is
 // held.
 func (r *Registry) heard(id identity, now severity.Severity, words short) bool {
-	cause, ok := r.mutedBy(id)
+	cause, ok := r.coveredBy(id)
 	if !ok {
 		return false
 	}
@@ -186,7 +221,7 @@ func (r *Registry) causedAnew(links []heldLink, at uint64) bool {
 		if link.since != at || link.weak || link.part {
 			continue
 		}
-		cause, ok := r.mutedBy(link.to)
+		cause, ok := r.coveredBy(link.to)
 		if !ok {
 			continue
 		}

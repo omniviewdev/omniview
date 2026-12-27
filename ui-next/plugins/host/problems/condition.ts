@@ -88,9 +88,11 @@ export function conditionOfRow(row: Row, sourceName: string, fixes: Fixes | unde
   const head = row.under === undefined || row.group === undefined ? undefined : {
     id: row.group, count: row.under, owner: '', things: '', open, under: true, ...(row.underWorst === undefined || row.underWorst === '' ? {} : { worst: row.underWorst as Severity }),
   };
+  // A count with nothing to open: of a muted cause, or of one that resolved, what was under it is not listed there.
+  const counted = head === undefined && row.under !== undefined ? { under: row.under } : {};
   // A cause that is no problem has nothing of its own to open.
   if (row.thing !== undefined && row.thing !== null) {
-    return { ...shared, key: row.id, title: row.title === '' ? shared.label : row.title, target: row.targetName, ...(connection === undefined ? {} : { connection }), subject: undefined, group: head };
+    return { ...shared, ...counted, key: row.id, title: row.title === '' ? shared.label : row.title, target: row.targetName, ...(connection === undefined ? {} : { connection }), subject: undefined, group: head };
   }
   // A row of several has no page, sheet or fix of its own: each of its members has.
 
@@ -111,6 +113,7 @@ export function conditionOfRow(row: Row, sourceName: string, fixes: Fixes | unde
   const of = findingOf(row);
   return {
     ...shared,
+    ...counted,
     key: row.id,
     title: row.title,
     target: row.targetName === undefined || row.targetName === '' ? undefined : row.targetName,

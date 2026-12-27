@@ -15,6 +15,9 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 )
 
+// asked is a time as a question says it to a person.
+func asked(at time.Time) string { return at.Local().Format("2 Jan 2006, 15:04 MST") }
+
 // lostNode publishes a node with pods on it, and answers its row.
 func (r *rig) lostNode(t *testing.T, pods int) desktop.Row {
 	t.Helper()
@@ -43,9 +46,10 @@ func TestTheQuestionOfAGroupSaysHowManyAreHiddenWithItAndUntilWhen(t *testing.T)
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t)
 		head := r.lostNode(t, 100)
-		until := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+		ends := time.Now().Add(time.Hour).Truncate(time.Second)
+		until := ends.UTC().Format(time.RFC3339)
 		call := r.snooze(t, head.ID, `,"until":"`+until+`"`)
-		assert.Contains(t, call.Message, "this problem and the 100 problems under it are hidden until "+until+", or until it gets worse")
+		assert.Contains(t, call.Message, "this problem and the 100 problems under it are hidden until "+asked(ends)+", or until it gets worse")
 		assert.Contains(t, string(call.Arguments), `"under":100`)
 		require.NoError(t, call.Commit(t.Context()))
 
@@ -73,18 +77,33 @@ func TestTheQuestionOfAGroupSaysHowManyAreHiddenWithItAndUntilWhen(t *testing.T)
 	})
 }
 
-func TestAYesToAGroupOfAnotherNumberWritesNothing(t *testing.T) {
+// A group that moved while the question stood open is not refused: what was asked about and says what it said is
+// hidden, and what came since or says another thing is a row.
+func TestAYesHidesOfAGroupWhatWasAskedAboutAndIsUnchanged(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t)
 		head := r.lostNode(t, 3)
 		call := r.snooze(t, head.ID, "")
-		r.lostNode(t, 4)
+		records := []problems.Record{failed("head", "node-7"), failed("0", "web-0"), failed("1", "web-1"), failed("2", "web-2"), failed("3", "web-3")}
+		records[1].Title = "web-0 burns."
+		records[2].Severity = severity.Fatal
+		r.registry.Publish(demo(), records, nil)
+		r.registry.Link(demo(), []problems.Link{
+			{To: problems.Ref{Source: demo(), Key: "f:3"}, From: problems.Ref{Source: demo(), Key: "f:head"}, Kind: problems.LinkCauses},
+			{To: problems.Ref{Source: demo(), Key: "f:0"}, From: problems.Ref{Source: demo(), Key: "f:head"}, Kind: problems.LinkCauses},
+			{To: problems.Ref{Source: demo(), Key: "f:1"}, From: problems.Ref{Source: demo(), Key: "f:head"}, Kind: problems.LinkCauses},
+			{To: problems.Ref{Source: demo(), Key: "f:2"}, From: problems.Ref{Source: demo(), Key: "f:head"}, Kind: problems.LinkCauses},
+		}, nil)
 
-		require.ErrorIs(t, call.Commit(t.Context()), actions.ErrNothingWritten)
+		require.NoError(t, call.Commit(t.Context()))
+		states := map[string]problems.State{}
 		for _, record := range r.registry.Snapshot().Records {
-			require.NotEqual(t, problems.StateSnoozed, record.State)
+			states[record.Key] = record.State
 		}
-		assert.Contains(t, r.snooze(t, head.ID, "").Message, "the 4 problems under it", "it is asked again")
+		assert.Equal(t, map[string]problems.State{
+			"f:head": problems.StateSnoozed, "f:2": problems.StateSnoozed,
+			"f:0": problems.StateOpen, "f:1": problems.StateOpen, "f:3": problems.StateOpen,
+		}, states)
 	})
 }
 

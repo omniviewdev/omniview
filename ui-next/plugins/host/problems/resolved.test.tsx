@@ -96,7 +96,7 @@ describe('what resolved, in the Problems tool', () => {
   it('draws a cause and what resolved with it as one line that says how many, in the tool and on Home', async () => {
     const user = userEvent.setup();
     const { service, host, open } = world();
-    service.resolves({ rows: [resolved('a', { row: row('a', { under: 100 }) })] });
+    service.resolves({ rows: [resolved('a', { row: row('a', { under: 100 }) }), resolved('t', { row: row('t', { under: 5, thing: { typeName: 'Setting', state: 'missing' } }) })] });
     const tool = render(
       <MenuHost>
         <ProblemsTool problems={host} open={open} />
@@ -104,6 +104,7 @@ describe('what resolved, in the Problems tool', () => {
     );
     await user.click(await screen.findByRole('button', { name: /^Resolved/ }));
     expect(screen.getByText('100 under it')).toBeDefined();
+    expect(screen.getByText('5 under it')).toBeDefined();
     // It opens nothing under it: what was under it resolved with it.
     expect(screen.queryByRole('button', { name: /under Label a/ })).toBeNull();
     tool.unmount();
@@ -114,6 +115,19 @@ describe('what resolved, in the Problems tool', () => {
       </MenuHost>,
     );
     expect(await screen.findByText(/item a \u00b7 100 under it/)).toBeDefined();
+  });
+
+  it('says on a muted cause how many are hidden with it, though nothing opens under it', async () => {
+    const { service, host, open } = world();
+    service.holds([row('a', { state: 'snoozed', under: 100 }), row('b', { state: 'snoozed' })]);
+    render(
+      <MenuHost>
+        <ProblemsTool problems={host} open={open} />
+      </MenuHost>,
+    );
+
+    expect(await screen.findByText('100 under it')).toBeDefined();
+    expect(screen.queryByRole('button', { name: /under Label a/ })).toBeNull();
   });
 
   it('keeps the open list as it is without what resolved: no column of connections for those alone', async () => {

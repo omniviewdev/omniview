@@ -267,10 +267,136 @@ func TestWhatIsMutedStaysMutedWhileItClears(t *testing.T) {
 	})
 }
 
+// A cause that was seen to be well takes its mute of what was under it along: what is still open is a row.
+func TestACauseThatClearsFreesWhatItCovered(t *testing.T) {
+	for name, until := range map[string]time.Duration{"until it changes": 0, "for a day": 24 * time.Hour} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				db := &database{}
+				r := New(db)
+				t.Cleanup(r.Close)
+				records, links := lost(5)
+				r.Publish(checks, records, nil)
+				r.Link(checks, links, nil)
+				end := time.Time{}
+				if until != 0 {
+					end = time.Now().Add(until)
+				}
+				mute(t, r, "node", end)
+
+				r.Publish(checks, records[1:], nil)
+				assert.Empty(t, shownKeys(r), "while it cools down it may still be back")
+				time.Sleep(cooldown)
+				synctest.Wait()
+				assert.Len(t, shownKeys(r), 5)
+
+				// The node fails again: it is muted still, and what was under it is not.
+				r.Publish(checks, records, nil)
+				assert.Len(t, shownKeys(r), 5)
+				assert.Equal(t, StateSnoozed, stateOfKey(r, "node"))
+				written, err := json.Marshal(db.stored)
+				require.NoError(t, err)
+				assert.NotContains(t, string(written), `"under"`, "it is written")
+			})
+		})
+	}
+}
+
+// A connection that stops, or that nobody reads, is not a cause that is well.
+func TestAConnectionThatIsNotReadFreesNothing(t *testing.T) {
+	for name, stop := range map[string]func(r *Registry, records []Record){
+		"stopped": func(r *Registry, records []Record) {
+			r.Publish(checks, nil, keysOf(records))
+		},
+		"not read": func(r *Registry, records []Record) {
+			r.Watching("fixture-plugin", "c1", NotReadable, time.Now())
+			r.Publish(checks, records[1:], nil)
+		},
+		"nobody saw it well": func(r *Registry, records []Record) {
+			r.Publish(checks, records[1:], nil)
+			r.Unproven(checks, []string{"node"})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := New(nil)
+				t.Cleanup(r.Close)
+				r.Watching("fixture-plugin", "c1", Watched, time.Now())
+				records, links := lost(5)
+				r.Publish(checks, records, nil)
+				r.Link(checks, links, nil)
+				mute(t, r, "node", time.Time{})
+
+				stop(r, records)
+				time.Sleep(time.Hour)
+				synctest.Wait()
+				assert.Empty(t, shownKeys(r))
+
+				r.Watching("fixture-plugin", "c1", Watched, time.Now())
+				r.Publish(checks, records, nil)
+				assert.Empty(t, shownKeys(r))
+			})
+		})
+	}
+}
+
+func keysOf(records []Record) []string {
+	out := []string{}
+	for _, one := range records {
+		out = append(out, one.Key)
+	}
+	return out
+}
+
+// After a restart nobody has seen whether the cause is still there: what it covers is hidden from when it is listed.
+func TestAfterARestartNothingIsHiddenUnderACauseThatIsNotListed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db := &database{}
+		r := New(db)
+		records, links := lost(5)
+		r.Publish(checks, records, nil)
+		r.Link(checks, links, nil)
+		mute(t, r, "node", time.Time{})
+		r.Close()
+
+		r = New(db)
+		t.Cleanup(r.Close)
+		r.Publish(checks, records[1:], nil)
+		assert.Len(t, shownKeys(r), 5, "the node is not there")
+		r.Publish(checks, records, nil)
+		assert.Empty(t, shownKeys(r), "and is muted with them where it is")
+	})
+}
+
+// What gets another cause while the question stands open was not asked about with it.
+func TestWhatChangedWhileTheQuestionStoodIsNotHidden(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := New(nil)
+		t.Cleanup(r.Close)
+		records, links := lost(4)
+		records = append(records, record("secret"))
+		r.Publish(checks, records, nil)
+		r.Link(checks, links, nil)
+		snapshot := r.Snapshot()
+		seen, ok := r.Seen(checks, "node")
+		require.True(t, ok)
+		under := Below(snapshot, everyRecord, seen.Record)
+		require.Len(t, under, 4)
+
+		r.Link(checks, append(links, onIt("secret", "p0")), nil)
+		records[2].Title = "It fails in another way."
+		records[3].Severity = severity.Fatal
+		r.Publish(checks, records, nil)
+		require.NoError(t, r.SnoozeSeen(seen, time.Time{}, false, under...))
+
+		assert.ElementsMatch(t, []string{"p0", "p1", "p2", "secret"}, shownKeys(r))
+	})
+}
+
 // resolvedLines are what Problems and Home draw of what resolved.
 func resolvedLines(r *Registry) []ResolvedGroup {
 	entries, _ := r.Resolved(time.Time{})
-	return Grouped(entries)
+	return Grouped(entries, everyRecord)
 }
 
 func TestAResolvedGroupIsOneLine(t *testing.T) {
@@ -344,5 +470,9 @@ func TestWhatOneMissingThingHeldUpResolvesAsOneLine(t *testing.T) {
 		assert.Equal(t, 3, lines[0].Under)
 		assert.Equal(t, "pw", lines[0].Record.TargetName)
 		assert.Equal(t, missing, lines[0].Thing)
+
+		entries, _ := r.Resolved(time.Time{})
+		unseen := Grouped(entries, func(of *Record) bool { return of.TargetName != "pw" })
+		assert.Len(t, unseen, 3, "a thing that is not seen is not named, and what was under it is")
 	})
 }

@@ -111,10 +111,21 @@ func (s snooze) under(of *problems.Record) []*problems.Record {
 	return slices.DeleteFunc(below, func(r *problems.Record) bool { return r.Source.Name == runsSource })
 }
 
-// sameProblems says that two lists are of one set of records.
-func sameProblems(a, b []*problems.Record) bool {
-	return slices.EqualFunc(a, b, func(x, y *problems.Record) bool { return x.Source == y.Source && x.Key == y.Key })
+// stillUnder are those of asked that are under the cause still, as they were asked about.
+func stillUnder(asked, now []*problems.Record) []*problems.Record {
+	type of struct {
+		source problems.Source
+		key    string
+	}
+	there := make(map[of]bool, len(now))
+	for _, r := range now {
+		there[of{r.Source, r.Key}] = true
+	}
+	return slices.DeleteFunc(slices.Clone(asked), func(r *problems.Record) bool { return !there[of{r.Source, r.Key}] })
 }
+
+// personTime is a time as a question says it to the person whose computer this is.
+func personTime(at time.Time) string { return at.Local().Format("2 Jan 2006, 15:04 MST") }
 
 // problemCount is a number of problems, in words.
 func problemCount(n int) string {
@@ -156,9 +167,9 @@ func ends(r *problems.Record, until time.Time, tied bool) string {
 	case until.IsZero():
 		return "until " + change
 	case !tied:
-		return "until " + until.Format(time.RFC3339) + ", or until it gets worse"
+		return "until " + personTime(until) + ", or until it gets worse"
 	}
-	return "until " + until.Format(time.RFC3339) + ", or until " + change
+	return "until " + personTime(until) + ", or until " + change
 }
 
 // parseID is the source and the key that the id of a row names.
@@ -261,7 +272,7 @@ func (s snooze) Prepare(_ context.Context, encoded []byte) (actions.HubCall, err
 	}
 	tied := author != "" || failedConnection(r) || stalledRun(r)
 	if !until.IsZero() {
-		arguments.Until = until.Format(time.RFC3339)
+		arguments.Until = personTime(until)
 	}
 	var message string
 	switch {
@@ -291,16 +302,13 @@ func (s snooze) Prepare(_ context.Context, encoded []byte) (actions.HubCall, err
 			if in.Clear {
 				written = s.service.config.Registry.UnsnoozeSeen(seen)
 			} else {
-				// The yes is to what is under it as it was said: with another number of them it is asked again.
-				now := s.under(r)
-				switch {
-				case len(under) > problems.MaxMuted && len(now) > problems.MaxMuted:
-					now = nil
-				case !sameProblems(under, now):
-					return actions.ErrNothingWritten
+				// The yes is to what was asked about: what has come under it since is a row, and what left it is not hidden.
+				var still []*problems.Record
+				if len(under) <= problems.MaxMuted {
+					still = stillUnder(under, s.under(r))
 				}
 				// What another words it words as it likes: its row is hidden only while it says what was asked about.
-				written = s.service.config.Registry.SnoozeSeen(seen, until, tied, now...)
+				written = s.service.config.Registry.SnoozeSeen(seen, until, tied, still...)
 			}
 			if errors.Is(written, problems.ErrNoRecord) || errors.Is(written, problems.ErrChanged) {
 				return actions.ErrNothingWritten

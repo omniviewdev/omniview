@@ -107,8 +107,8 @@ type ResolvedGroup struct {
 }
 
 // Grouped puts together what resolved with its cause, of the entries that a caller sees: the lines are in the order of
-// the entries, and where the cause is none of them each is its own.
-func Grouped(entries []*Resolved) []ResolvedGroup {
+// the entries, and where the cause is none of them, or is a thing that sees does not say, each is its own.
+func Grouped(entries []*Resolved, sees func(*Record) bool) []ResolvedGroup {
 	tops := topsOf(entries)
 	under := map[*Resolved]int{}
 	things := map[Thing][]*Resolved{}
@@ -121,7 +121,7 @@ func Grouped(entries []*Resolved) []ResolvedGroup {
 			things[*top.under.thing] = append(things[*top.under.thing], entry)
 		}
 	}
-	lines, taken := thingLines(things)
+	lines, taken := thingLines(things, sees)
 	out := make([]ResolvedGroup, 0, len(entries))
 	for i, entry := range entries {
 		if line, ok := lines[entry]; ok {
@@ -171,7 +171,7 @@ func topsOf(entries []*Resolved) []*Resolved {
 
 // thingLines are the lines of the things, by the entry that each stands in the place of, and the entries that are
 // under one of them. under are, by its thing, the entries that resolved under it, in their order.
-func thingLines(under map[Thing][]*Resolved) (map[*Resolved]ResolvedGroup, map[*Resolved]bool) {
+func thingLines(under map[Thing][]*Resolved, sees func(*Record) bool) (map[*Resolved]ResolvedGroup, map[*Resolved]bool) {
 	lines, taken := map[*Resolved]ResolvedGroup{}, map[*Resolved]bool{}
 	for thing, of := range under {
 		byTime := slices.SortedFunc(slices.Values(of), func(a, b *Resolved) int { return a.At.Compare(b.At) })
@@ -183,6 +183,10 @@ func thingLines(under map[Thing][]*Resolved) (map[*Resolved]ResolvedGroup, map[*
 			// A thing that one alone stood under is said by that one.
 			if together := byTime[start:end]; len(together) > 1 {
 				line := thingLine(thing, together)
+				if !sees(line.Record) {
+					start = end
+					continue
+				}
 				for _, one := range together {
 					taken[one] = true
 				}
@@ -275,8 +279,10 @@ func (r *Registry) resolve(id identity, now time.Time) {
 	}
 }
 
-// keepResolved lists one that resolved, unless its connection or plugin was removed since. mu is held.
+// keepResolved takes one that was seen to be well: it lists it as resolved, unless its connection or plugin was removed since. mu is held.
 func (r *Registry) keepResolved(id identity, it *item, now time.Time) {
+	// It was seen to be well: what was hidden with it is open for a reason of its own.
+	r.freeUnder(id)
 	if it.removals != r.removed(it.shown) {
 		return
 	}

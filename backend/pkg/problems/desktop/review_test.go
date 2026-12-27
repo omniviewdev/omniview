@@ -72,7 +72,9 @@ func TestTheQuestionOfASnoozeSaysWhatIsHiddenAndHowFar(t *testing.T) {
 		}
 		until := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 		call, _ := r.ask(t, "severity:error widget", `,"until":"`+until+`"`)
-		require.Contains(t, call.Message, "until "+until)
+		ends, err := time.Parse(time.RFC3339, until)
+		require.NoError(t, err)
+		require.Contains(t, call.Message, "until "+asked(ends))
 		require.NoError(t, call.Commit(t.Context()))
 		answer, err := r.service.Search(t.Context(), `{"query":"is:snoozed"}`)
 		require.NoError(t, err)
@@ -178,12 +180,13 @@ func TestASnoozeOfWhatAPluginWordedEndsWhenItSaysAnotherThing(t *testing.T) {
 
 func TestTheQuestionSaysWhatEndsTheSnooze(t *testing.T) {
 	until := "2000-01-01T01:00:00Z"
+	said := asked(time.Date(2000, 1, 1, 1, 0, 0, 0, time.UTC))
 	for name, one := range map[string]struct{ open, timed string }{
-		"checks":      {"until what it says changes.", "until " + until + ", or until it gets worse."},
-		"alerts":      {"until what it says changes.", "until " + until + ", or until its title or severity changes."},
-		"devtools":    {"until what it says changes.", "until " + until + ", or until what it says changes."},
-		"connections": {"until it fails in another way.", "until " + until + ", or until it fails in another way."},
-		"actions":     {"until its run ends.", "until " + until + ", or until its run ends."},
+		"checks":      {"until what it says changes.", "until " + said + ", or until it gets worse."},
+		"alerts":      {"until what it says changes.", "until " + said + ", or until its title or severity changes."},
+		"devtools":    {"until what it says changes.", "until " + said + ", or until what it says changes."},
+		"connections": {"until it fails in another way.", "until " + said + ", or until it fails in another way."},
+		"actions":     {"until its run ends.", "until " + said + ", or until its run ends."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {

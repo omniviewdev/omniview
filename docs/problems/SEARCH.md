@@ -38,10 +38,13 @@ For a window that asks for causes, a problem that has one is counted under it: t
 number of problems under it, and asks for those when it is opened. A search narrows what is under a cause as it narrows the list. Where the cause does
 not match, is snoozed, suppressed or not yours to see, the problems under it are rows of their own.
 
-Snoozing a cause also snoozes the problems under it at that moment, 1,000 at most (past that the cause alone), and the
-question says how many. Failed and stalled runs are left as rows. A problem that comes under the cause later is a row.
-One that was snoozed with its cause shows again when it says another thing, gets worse or gets a cause that none of
-them had, and all of them do when the snooze of the cause ends. Any snooze ends when its problem gets worse.
+Snoozing a cause also snoozes the problems under it, 1,000 at most (past that the cause alone), and the question says
+how many. Those that are under it when the question is answered as they were when it was asked are snoozed with it;
+failed and stalled runs are left as rows, and so is a problem that comes under the cause later. One that was snoozed
+with its cause shows again when it says another thing, gets worse or gets a cause that it did not have. All of them do
+when the snooze of the cause ends, and when the cause is seen to be well. A connection that stops or is not read frees
+none of them. After Omniview restarts they are hidden again from when the cause is listed. Any snooze ends when its
+problem gets worse.
 
 What resolved together with its cause is one line, with the number that was under it.
 

@@ -87,6 +87,8 @@ type Registry struct {
 	// group of which came back, under the change under way.
 	covered map[coverKey]identity
 	unmuted map[identity]bool
+	// unsaved says that a change of the facts ended something that is written in the settings.
+	unsaved bool
 	// gone counts the removals of connections and of plugins, for [Registry.Seen].
 	gone map[removal]uint64
 	// links are what each source linked. linked holds them in the order of their sources, and heading, by each
@@ -171,6 +173,7 @@ func (r *Registry) apply(change func(now time.Time) bool) bool {
 	r.notice(now)
 	save := r.settle(now)
 	save = change(now) || save
+	save, r.unsaved = save || r.unsaved, false
 	r.show(now, !maps.Equal(lost, r.lost))
 	return save
 }
@@ -535,6 +538,12 @@ func (r *Registry) upsert(held map[string]*item, record Record, said *Record, no
 	if s, ok := r.snoozes[id]; ok && (s.changes() && s.fingerprint != s.against(it.marks) || worse(record.Severity, s.rank)) {
 		r.drop(id)
 		ended = true
+	}
+	// A cause that is listed for the first time since a restart hides what was hidden with it.
+	if s, ok := r.snoozes[id]; ok && s.unseen {
+		s.unseen = false
+		r.snoozes[id] = s
+		r.stir(id)
 	}
 	return r.heard(id, record.Severity, it.marks.words) || ended
 }

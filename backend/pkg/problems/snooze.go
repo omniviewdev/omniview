@@ -44,6 +44,9 @@ type snooze struct {
 	// under are the problems that it hides with its record, a cause, and causes what any of them was because of.
 	under  map[coverKey]muted
 	causes []short
+	// unseen is of one that was read from the settings and whose record has not been listed since: it hides nothing
+	// with it yet.
+	unseen bool
 }
 
 func (s snooze) holds(of marks, now time.Time) bool {
@@ -67,19 +70,22 @@ func (s snooze) changes() bool { return s.tied || s.until.IsZero() }
 // Snooze hides one record until a time, or, with a zero time, until its sentence, severity or evidence changes. It is in
 // force also where it cannot be saved.
 func (r *Registry) Snooze(source Source, key string, until time.Time) error {
-	return r.snoozeIf(identity{source, key}, until, false, func() error { return nil }, nil)
+	return r.snoozeIf(identity{source, key}, until, false, func() error { return nil }, func(identity, *snooze) {})
 }
 
 // SnoozeSeen is [Registry.Snooze] of a problem that still is what it was when it was seen. A tied one also ends before
 // its time when the record says something else: for what anyone but the host words. under are the problems that are
-// under it, as the person was asked about them: they are hidden with it, none where they are more than [MaxMuted].
+// under it, as the person was asked about them: they are hidden with it where they are still as they were then, none
+// where they are more than [MaxMuted].
 func (r *Registry) SnoozeSeen(seen Seen, until time.Time, tied bool, under ...*Record) error {
 	id := identity{seen.Record.Source, seen.Record.Key}
-	return r.snoozeIf(id, until, tied, func() error { return cmp.Or(r.holds(seen), r.stillAsked(under)) }, under)
+	return r.snoozeIf(id, until, tied, func() error { return r.holds(seen) }, func(cause identity, held *snooze) {
+		r.cover(cause, held, under, seen.links)
+	})
 }
 
 // snoozeIf takes a snooze where asked, under mu, says nothing against it.
-func (r *Registry) snoozeIf(id identity, until time.Time, tied bool, asked func() error, under []*Record) error {
+func (r *Registry) snoozeIf(id identity, until time.Time, tied bool, asked func() error, cover func(identity, *snooze)) error {
 	// A closed registry runs no change, and holds nothing to snooze.
 	refused := ErrNoRecord
 	err := r.mutate(func(now time.Time) bool {
@@ -92,11 +98,11 @@ func (r *Registry) snoozeIf(id identity, until time.Time, tied bool, asked func(
 		}
 		r.taken = max(r.taken+1, now.UnixNano())
 		plugin, connection := ownerOf(&it.said, id.source)
-		held := snooze{until: until.Round(0), fingerprint: "", tied: tied, plugin: plugin, connection: connection, taken: r.taken, rank: it.said.Severity.Rank(), under: nil, causes: nil}
+		held := snooze{until: until.Round(0), fingerprint: "", tied: tied, plugin: plugin, connection: connection, taken: r.taken, rank: it.said.Severity.Rank(), under: nil, causes: nil, unseen: false}
 		held.fingerprint = held.against(it.marks)
 		// Taken anew, it hides what it is asked to hide now.
 		r.drop(id)
-		r.cover(id, &held, under)
+		cover(id, &held)
 		r.snoozes[id] = held
 		r.moved[id] = true
 		// One whose end has passed already is no snooze, and takes no place under the bound.
@@ -170,7 +176,7 @@ func (r *Registry) unsnooze(id identity, asked func() error) error {
 	}
 	held, ok := r.snoozes[id]
 	// One that is hidden with its cause is taken out of what the snooze of that hides.
-	cause, hidden := r.mutedBy(id)
+	cause, hidden := r.coveredBy(id)
 	var key coverKey
 	values := r.encode()
 	if hidden {
@@ -193,7 +199,7 @@ func (r *Registry) unsnooze(id identity, asked func() error) error {
 		if now, still := r.snoozes[id]; still && now.taken == held.taken {
 			r.drop(id)
 		}
-		if now, still := r.mutedBy(id); still && hidden && now == cause {
+		if now, still := r.coveredBy(id); still && hidden && now == cause {
 			r.free(id, cause, key)
 		}
 		return false
@@ -274,9 +280,10 @@ func (r *Registry) load() {
 		id := identity{Source{Name: parts[0], Plugin: parts[1], Connection: parts[2], Window: parts[3]}, parts[4]}
 		held := snooze{
 			until: until, fingerprint: text("fingerprint"), tied: value["tied"] == true, plugin: text("plugin"), connection: text("connection"), taken: taken,
-			rank: rank, under: nil, causes: nil,
+			rank: rank, under: nil, causes: nil, unseen: false,
 		}
 		decodeMuted(&held, value)
+		held.unseen = len(held.under) != 0
 		for key := range held.under {
 			r.covered[key] = id
 		}

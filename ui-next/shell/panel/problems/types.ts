@@ -44,7 +44,7 @@ export type Condition = {
   readonly cause?: { readonly id?: string | undefined; readonly name: string; readonly label?: string | undefined; readonly probable: boolean; readonly part: boolean; readonly reason?: string | undefined } | undefined;
   /** Of a cause that draws nothing under it, how many problems of it are rows of the list. */
   readonly inList?: number | undefined;
-  /** Of one that resolved with what was under it: how many. */
+  /** Of a muted cause, or one that resolved with what was under it: how many, where nothing is listed under it. */
   readonly under?: number | undefined;
   /** A row listed two steps in: under a folded row that is itself under a head. */
   readonly deep?: boolean | undefined;

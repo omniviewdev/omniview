@@ -152,7 +152,7 @@ func (s *Service) Resolved(ctx context.Context, encoded string) (*ResolvedAnswer
 	// What the open list would not serve now is not served here: the rows come back when it does.
 	access := desktop.AccessOf(s.host)
 	served := slices.DeleteFunc(entries, func(entry *problems.Resolved) bool { return !access.Record(entry.Record) })
-	lines := problems.Grouped(served)
+	lines := problems.Grouped(served, access.Record)
 	ordered := make([]placed, len(lines))
 	for i, line := range lines {
 		id := desktop.RowOf(line.Record).ID
