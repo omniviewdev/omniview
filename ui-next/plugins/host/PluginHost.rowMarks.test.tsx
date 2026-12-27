@@ -21,6 +21,7 @@ const wire = vi.hoisted(() => ({
   calls: [] as Array<{ readonly connection: string; readonly type: string; readonly rows: ReadonlyArray<{ readonly key: string }> }>,
   /** Why the type is not checked. */
   why: '',
+  failing: false,
   marks: new Map<string, unknown>(),
   heard: new Set<() => void>(),
 }));
@@ -30,6 +31,10 @@ vi.mock('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewd
   Marks: async (request: string) => {
     const asked = JSON.parse(request) as (typeof wire.calls)[number];
     wire.calls.push(asked);
+    if (wire.failing) {
+      throw new Error('refused');
+    }
+
     return { why: wire.why, rows: asked.rows.map(({ key }) => wire.marks.get(key) ?? { worst: '', open: 0, titles: [], why: '', unjudged: 0, unconfirmed: 0 }) };
   },
 }));
@@ -104,6 +109,7 @@ const mark = (patch: Partial<Mark>): Mark => ({ worst: '', open: 0, titles: [], 
 beforeEach(() => {
   wire.calls.length = 0;
   wire.why = '';
+  wire.failing = false;
   wire.marks.clear();
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
 });
@@ -181,7 +187,8 @@ it('draws the worst finding with every name, keeps not known apart from none, an
   await found();
 
   await waitFor(() => {
-    expect(within(laneOf('alpha')).getByRole('img')).toHaveAccessibleName('3 problems: Down, Slow, Old');
+    expect(within(laneOf('alpha')).getByRole('img')).toHaveAccessibleName('Error, 3 problems: Down, Slow, Old');
+    expect(within(laneOf('alpha')).getByRole('img')).toHaveAttribute('data-ov-tip', 'Error, 3 problems\nDown\nSlow\nOld');
   });
   expect(laneOf('alpha').querySelector('[data-ov-role]')).toHaveAttribute('data-ov-role', 'error');
   expect(laneOf('beta')).toBeEmptyDOMElement();
@@ -202,4 +209,25 @@ it('draws the worst finding with every name, keeps not known apart from none, an
     expect(laneOf('alpha')).toBeEmptyDOMElement();
   });
   expect(wire.calls.map((call) => call.rows.length)).toEqual([4]);
+});
+
+it('says how many more there are, and that a mark is old once a later read fails', async () => {
+  wire.marks.set('alpha', mark({ worst: 'warning', open: 14, titles: ['Down', 'Slow'] }));
+  mount(true);
+  await found();
+  await waitFor(() => {
+    expect(within(laneOf('alpha')).getByRole('img')).toHaveAccessibleName('Warning, 14 problems: Down, Slow, and 12 more');
+  });
+
+  wire.failing = true;
+  act(() => {
+    for (const heard of wire.heard) {
+      heard();
+    }
+  });
+
+  await waitFor(() => {
+    expect(within(laneOf('alpha')).getByRole('img')).toHaveAccessibleName(/^Warning, 14 problems: Down, Slow, and 12 more, Not read since /);
+  });
+  expect(within(laneOf('beta')).getByRole('img')).toHaveAccessibleName('Problems: Could not be read again.');
 });

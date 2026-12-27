@@ -1,9 +1,10 @@
-import { MissingValue, PendingValue, StatusMark, type DataTableColumn, type StatusRole } from '@omniviewdev/kit';
+import { Icon, MissingValue, PendingValue, StatusMark, type DataTableColumn, type StatusRole } from '@omniviewdev/kit';
 import { Events } from '@wailsio/runtime';
 import { useSyncExternalStore, type RefObject } from 'react';
 import * as checks from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/service';
 import type { DrawnRows } from '../../page/drawnRows';
 import { signal } from './rowReads';
+import styles from './rowMarks.module.css';
 import { LANE, type MarkedList } from './useRowMarks';
 
 // The lane of marks of a list: the host's own "Problems", the worst open finding the checks have on each row in the list's connection. The host answers for the rows that are drawn, and is asked again when it says that findings changed
@@ -16,9 +17,14 @@ const CALL = 100;
 const HELD = 2000;
 
 type Mark = { readonly worst: string; readonly open: number; readonly titles: readonly string[]; readonly why: string; readonly unjudged: number; readonly unconfirmed: number };
-type Shown = Mark | 'failed';
+/** What the lane holds of a row: the last mark read of it, if any, and whether a later read failed, which makes that mark old. */
+type Shown = { readonly mark?: Mark | undefined; readonly at: number; readonly old: boolean };
 
-const ROLES: Readonly<Record<string, StatusRole>> = { fatal: 'error', error: 'error', warning: 'attention' };
+/** The role and the word of each severity: the worst one is said, so that the words tell what the glyph tells. */
+const ROLES: Readonly<Record<string, readonly [StatusRole, string]>> = { fatal: ['error', 'Fatal'], error: ['error', 'Error'], warning: ['attention', 'Warning'] };
+const INFO = ['info', 'Info'] as const;
+/** A row its page does not vouch for is never read. */
+const UNNAMED: Shown = { at: 0, old: true };
 
 /** Why a row is not checked, for the words of the host that are not "not yet". */
 const WHY: Readonly<Record<string, string>> = {
@@ -29,21 +35,58 @@ const WHY: Readonly<Record<string, string>> = {
 type Named = { readonly key: string; readonly incarnation: string };
 const identity = ({ key, incarnation }: Named): string => `${incarnation}\n${key}`;
 
-function Cell({ mark }: { readonly mark: Shown | undefined }) {
+/** A row with open findings: the glyph of the worst, and in its tip each finding on a line of its own. */
+function Found({ mark, old, at }: { readonly mark: Mark; readonly old: boolean; readonly at: number }) {
+  const [role, word] = ROLES[mark.worst] ?? INFO;
+  const count = `${word}, ${String(mark.open)} ${mark.open === 1 ? 'problem' : 'problems'}`;
+  // The host names no more than a few, and none of a check that is not loaded.
+  const rest = mark.open - mark.titles.length;
+  const lines = mark.titles.length === 0 ? [] : [...mark.titles, ...(rest > 0 ? [`and ${String(rest)} more`] : [])];
+  if (old) {
+    lines.push(`Not read since ${new Date(at).toLocaleTimeString()}`);
+  }
+
+  return (
+    <span
+      role="img"
+      aria-label={lines.length === 0 ? count : `${count}: ${lines.join(', ')}`}
+      data-ov-tip={[count, ...lines].join('\n')}
+      data-ov-role={role}
+      className={old ? `${styles.mark} ${styles.old}` : styles.mark}
+    >
+      {role === 'info' ? <span className={`${styles.mark} ${styles.info}`}><Icon name="info" /></span> : <StatusMark role={role} />}
+    </span>
+  );
+}
+
+function Cell({ shown }: { readonly shown: Shown | undefined }) {
+  if (shown === undefined) {
+    return <PendingValue />;
+  }
+
+  const { mark, old, at } = shown;
+  if (mark !== undefined && mark.open > 0) {
+    return <Found mark={mark} old={old} at={at} />;
+  }
+
+  if (mark !== undefined && (mark.why === 'not-yet' || mark.why === 'waiting')) {
+    return <PendingValue />;
+  }
+
+  let why: string | undefined;
   if (mark === undefined) {
-    return <PendingValue />;
+    why = 'Could not be read.';
+  } else if (mark.why !== '') {
+    why = WHY[mark.why] ?? 'Not checked.';
+  } else if (mark.unjudged > 0) {
+    why = 'Not every check could judge it.';
+  } else if (mark.unconfirmed > 0) {
+    why = 'Not confirmed.';
+  } else if (old) {
+    // Nothing was found when it was last read, which says nothing of now.
+    why = 'Could not be read again.';
   }
 
-  if (mark !== 'failed' && mark.open > 0) {
-    const said = `${String(mark.open)} ${mark.open === 1 ? 'problem' : 'problems'}${mark.titles.length === 0 ? '' : `: ${mark.titles.join(', ')}`}`;
-    return <span role="img" aria-label={said} data-ov-tip={said}><StatusMark role={ROLES[mark.worst] ?? 'info'} /></span>;
-  }
-
-  if (mark !== 'failed' && (mark.why === 'not-yet' || mark.why === 'waiting')) {
-    return <PendingValue />;
-  }
-
-  const why = mark === 'failed' ? 'Could not be read.' : mark.why !== '' ? WHY[mark.why] ?? 'Not checked.' : mark.unjudged > 0 ? 'Not every check could judge it.' : mark.unconfirmed > 0 ? 'Not confirmed.' : undefined;
   return why === undefined ? null : <MissingValue state="unknown" name="Problems" reason={why} data-ov-tip={why} />;
 }
 
@@ -91,7 +134,7 @@ export function followMarks<TRow>(latest: RefObject<MarkedList<TRow>>, changed: 
       rows.forEach((subject, at) => {
         const id = identity(subject);
         marks.delete(id);
-        marks.set(id, answer.rows[at]);
+        marks.set(id, { mark: answer.rows[at], at: Date.now(), old: false });
       });
       while (marks.size > HELD) {
         marks.delete(marks.keys().next().value!);
@@ -105,9 +148,8 @@ export function followMarks<TRow>(latest: RefObject<MarkedList<TRow>>, changed: 
       // What was read of a row stands; a row with nothing is not known.
       rows.forEach((subject) => {
         const id = identity(subject);
-        if (!marks.has(id)) {
-          marks.set(id, 'failed');
-        }
+        const before = marks.get(id);
+        marks.set(id, before === undefined ? { at: Date.now(), old: true } : { ...before, old: true });
       });
     }
 
@@ -126,7 +168,7 @@ export function followMarks<TRow>(latest: RefObject<MarkedList<TRow>>, changed: 
       again = false;
       const all = stale;
       stale = false;
-      const rows = ticked ? drawn.rows().flatMap((row) => named(row) ?? []).filter((one) => all || !marks.has(identity(one))) : [];
+      const rows = ticked ? drawn.rows().flatMap((row) => named(row) ?? []).filter((one) => all || (marks.get(identity(one))?.old ?? true)) : [];
       for (let from = 0; from < rows.length && live; from += CALL) {
         await ask(rows.slice(from, from + CALL));
       }
@@ -155,8 +197,8 @@ export function followMarks<TRow>(latest: RefObject<MarkedList<TRow>>, changed: 
 
   function MarkOf({ row }: { readonly row: TRow }) {
     const one = named(row);
-    const mark = useSyncExternalStore(told.subscribe, () => (one === undefined ? 'failed' : marks.get(identity(one))));
-    return <Cell mark={mark} />;
+    const shown = useSyncExternalStore(told.subscribe, () => (one === undefined ? UNNAMED : marks.get(identity(one))));
+    return <Cell shown={shown} />;
   }
 
   return {
