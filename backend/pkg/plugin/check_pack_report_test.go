@@ -128,6 +128,11 @@ func TestCheckPackDocsOfAPluginAreBoundedTogether(t *testing.T) {
 		name := fmt.Sprintf("check-%d", i)
 		writeBundleFile(t, dir, "docs/"+name+".md", strings.Repeat("a", maxCheckDocBytes))
 		pack.WriteString(checkDocumented(name, "docs/"+name+".md"))
+		if i == 0 {
+			// Steps take only what the documents of the checks leave.
+			writeBundleFile(t, dir, "docs/steps.md", strings.Repeat("b", maxCheckDocBytes))
+			pack.WriteString("    fixes:\n      - id: hand\n        title: Add one\n        steps: docs/steps.md\n")
+		}
 		expected = append(expected, "rules/"+name+"|first")
 	}
 	writeBundleFile(t, dir, "checks/rules.yaml", pack.String())

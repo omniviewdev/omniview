@@ -188,14 +188,26 @@ func TestAPluginsOwnFixAsksNoLoanBeforeTheWrite(t *testing.T) {
 	assert.Nil(t, r.runs[0].Final)
 }
 
-// A finding that was forgotten with its loan says why it is not undone, not only that it cannot be read.
-func TestARollbackAfterTheFindingWasForgottenSaysThatItMayNotBeSuggested(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		v := fixed(t, func(r *rig) { suggested(r, true) })
-		v.set(func(r *rig) { r.judged = checks.Judgement{State: checks.JudgeUnproven, Reason: checks.JudgeStopped} })
+// A finding that was forgotten with its loan says why it is not undone, not only that it cannot be read. A judgement
+// that says nothing of the object says nothing of a loan either.
+func TestARollbackSaysThatItMayNotBeSuggestedOnlyWhereTheLoanIsKnownToBeGone(t *testing.T) {
+	for name, one := range map[string]struct {
+		reason checks.JudgeReason
+		gone   bool
+	}{"forgotten with its loan": {checks.JudgeNoFinding, true}, "a stopped connection": {checks.JudgeStopped, false}} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				v := fixed(t, func(r *rig) { suggested(r, true) })
+				v.set(func(r *rig) { r.judged = checks.Judgement{State: checks.JudgeUnproven, Reason: one.reason} })
 
-		_, err := v.rollback(t)
+				_, err := v.rollback(t)
 
-		require.ErrorIs(t, err, fix.ErrNotLent)
-	})
+				if one.gone {
+					require.ErrorIs(t, err, fix.ErrNotLent)
+				} else {
+					require.ErrorContains(t, err, "The object cannot be read now.")
+				}
+			})
+		})
+	}
 }
