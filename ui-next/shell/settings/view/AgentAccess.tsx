@@ -158,9 +158,13 @@ function GoneRules({ level, rules, waiting, failures, onRemove }: {
     <GroupHeader title="Removed connections" level={level}>
       <ul className={styles.list}>
         {rules.map((rule) => {
-          const name = `${rule.pluginName} · ${rule.connectionName}`;
-          const shownName = <>{rule.pluginName} · <code className={styles.id}>{rule.connectionName}</code></>;
-          const saved = rule.access === 'blocked' || rule.preset === 'none' ? 'Never' : rule.preset === 'read-only' ? 'Read' : rule.preset === 'all' ? 'Change' : rule.access === 'allowed' ? 'Allowed' : 'Default';
+          // A plugin that is gone has a rule for its tools that run on no connection too.
+          const name = `${rule.pluginName} · ${titleOf(rule)}`;
+          const lender = rule.ownerID === '' ? '' : ` (lent by ${rule.ownerName})`;
+          const shownName = rule.connectionID === '' ? name : <>{rule.pluginName} · <code className={styles.id}>{rule.connectionName}</code>{lender}</>;
+          // The rule for the tools that run on no connection is one of the three words, which the host says as its reach.
+          const saved = rule.connectionID === '' ? REACHES.find(({ value }) => value === rule.reach)?.label
+            : rule.access === 'blocked' || rule.preset === 'none' ? 'Never' : rule.preset === 'read-only' ? 'Read' : rule.preset === 'all' ? 'Change' : rule.access === 'allowed' ? 'Allowed' : 'Default';
           const changing = changingText(rule.changingTools);
           const failure = failures.get(keyOf(rule));
           return (
