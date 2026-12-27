@@ -431,22 +431,10 @@ func (l *Linker) ask(of connection, st *state, p plan) bool {
 	read := false
 	causes := opening(p.causes)
 	// Each read lists what it walks, so that what can wait is read together, at most once in retry.
-	gather, gathered := time.Since(st.again) >= retry, false
+	wait := waiting{gather: time.Since(st.again) >= retry, gathered: false}
 	for _, key := range slices.Sorted(maps.Keys(p.walks)) {
 		t := p.walks[key]
-		var unknown []*checks.Finding
-		for _, f := range t.findings {
-			q := question{key, f.ID}
-			known, ok := st.answers[q]
-			now, later := due(known, f)
-			now = !ok || now || remade(known, causes)
-			gathered = gathered || !now && later && gather
-			if now || later && gather {
-				unknown = append(unknown, f)
-				continue
-			}
-			kept[q] = known
-		}
+		unknown := st.unknown(key, t, causes, kept, &wait)
 		if len(unknown) == 0 {
 			continue
 		}
@@ -469,7 +457,7 @@ func (l *Linker) ask(of connection, st *state, p plan) bool {
 			kept[q] = answer{of: unknown[i], at: at, good: good, reached: got}
 		}
 	}
-	if gathered {
+	if wait.gathered {
 		st.again = time.Now()
 	}
 	read = read || len(kept) != len(st.answers)
@@ -477,20 +465,61 @@ func (l *Linker) ask(of connection, st *state, p plan) bool {
 	return read
 }
 
-// due says that an answer is to be read again, for a finding as it is now: now, or later, when what else can wait is
-// read too. An object that changes all the time is such a thing, but one made anew under its name is not.
-func due(known answer, f *checks.Finding) (now, later bool) {
+// waiting says whether a round reads what can wait, and whether it did.
+type waiting struct{ gather, gathered bool }
+
+// unknown are the findings of a walk that are to be read now. What is held of the others is kept.
+func (st *state) unknown(key string, t *taken, causes []cause, kept map[question]answer, wait *waiting) []*checks.Finding {
+	var out []*checks.Finding
+	for _, f := range t.findings {
+		q := question{key, f.ID}
+		known, ok := st.answers[q]
+		when := dueNow
+		if ok {
+			when = due(known, f)
+		}
+		if when != dueNow && remade(known, causes) {
+			when = dueNow
+		}
+		if when == dueNow || when == dueLater && wait.gather {
+			wait.gathered = wait.gathered || when == dueLater
+			out = append(out, f)
+			continue
+		}
+		kept[q] = known
+	}
+	return out
+}
+
+// dueness says when an answer is to be read again.
+type dueness int
+
+const (
+	notDue dueness = iota
+	// dueLater is read when what else can wait is read too.
+	dueLater
+	dueNow
+)
+
+// due says when an answer is to be read again, for a finding as it is now. An object that changes all the time can
+// wait, but one made anew under its name cannot.
+func due(known answer, f *checks.Finding) dueness {
 	age := time.Since(known.at)
-	switch {
-	case age > fresh:
-		return true, false
-	case age < retry:
+	if age > fresh {
+		return dueNow
+	}
+	if age < retry {
 		was, _ := endOf(known.of.Reference)
 		is, _ := endOf(f.Reference)
-		return was != is || known.unread == unreadChanged && age >= moved, false
-	default:
-		return false, known.unread != "" || changed(known.of, f)
+		if was != is || known.unread == unreadChanged && age >= moved {
+			return dueNow
+		}
+		return notDue
 	}
+	if known.unread != "" || changed(known.of, f) {
+		return dueLater
+	}
+	return notDue
 }
 
 // cause is the object of an open cause, and when its finding last opened.
