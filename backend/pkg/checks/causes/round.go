@@ -429,7 +429,7 @@ func changed(old, now *checks.Finding) bool {
 func (l *Linker) ask(of connection, st *state, p plan) bool {
 	kept := make(map[question]answer, len(st.answers))
 	read := false
-	causes := opening(p.causes)
+	causes, splits := opening(p.causes), maxSplits
 	// Each read lists what it walks, so that what can wait is read together, at most once in retry.
 	wait := waiting{gather: time.Since(st.again) >= retry, gathered: false}
 	for _, key := range slices.Sorted(maps.Keys(p.walks)) {
@@ -440,7 +440,7 @@ func (l *Linker) ask(of connection, st *state, p plan) bool {
 		}
 		read = true
 		at := time.Now()
-		for i, got := range l.read(l.ctx, of, t.walk, unknown) {
+		for i, got := range l.read(l.ctx, of, t.walk, unknown, &splits) {
 			q := question{key, unknown[i].ID}
 			// What the graph still answers of a cause that was just made again is not yet known to be none.
 			if got.unread == "" && behind(got.ends, causes) {
@@ -451,7 +451,7 @@ func (l *Linker) ask(of connection, st *state, p plan) bool {
 			// still to be read, and after the next miss it stands no longer.
 			// What is stale cannot be read for as long as that lasts, and stays as it was.
 			before, ok := st.answers[q]
-			if ok && got.unread != "" && len(got.ends) == 0 && (unknown[i].Stale != nil || time.Since(before.good) <= fresh+retry) {
+			if ok && got.unread != "" && len(got.ends) == 0 && (unknown[i].Stale != nil || time.Since(before.good) <= fresh+2*retry) {
 				got.ends, good = before.ends, before.good
 			}
 			kept[q] = answer{of: unknown[i], at: at, good: good, reached: got}
@@ -505,8 +505,9 @@ const (
 // wait, but one made anew under its name cannot.
 func due(known answer, f *checks.Finding) dueness {
 	age := time.Since(known.at)
+	// Answers that grow old one by one would else be read one by one.
 	if age > fresh {
-		return dueNow
+		return dueLater
 	}
 	if age < retry {
 		was, _ := endOf(known.of.Reference)
@@ -626,20 +627,20 @@ func relateEnd(
 }
 
 // before says that the fault of symptom began clearly before that of cause, so that the one is not why of the other.
-// A check says when a fault began as its evidence since; a finding that says none has the time it opened, and where
-// neither says one nothing is known of their order: a cause is often found long after its fault began.
+// A check says when a fault began as its evidence since. A cause that says none is not compared, for it is often found
+// long after its fault began; a problem that says none began no later than it opened.
 func before(symptom, cause *checks.Finding) bool {
-	of, ofSaid := since(symptom)
-	why, whySaid := since(cause)
-	if !ofSaid && !whySaid {
+	why, said := since(cause)
+	if !said {
 		return false
 	}
-	// What a symptom says is when it last failed, where it fails again and again.
-	if first := opened(symptom); !ofSaid || first.Before(of) {
-		of = first
+	// Both times are no earlier than the fault: a thing that fails again and again says when it last did.
+	if first := opened(cause); first.Before(why) {
+		why = first
 	}
-	if !whySaid {
-		why = opened(cause)
+	of, said := since(symptom)
+	if first := opened(symptom); !said || first.Before(of) {
+		of = first
 	}
 	return of.Before(why.Add(-grace))
 }
@@ -648,7 +649,7 @@ func before(symptom, cause *checks.Finding) bool {
 func since(f *checks.Finding) (time.Time, bool) {
 	at := slices.IndexFunc(f.Evidence, func(item check.EvidenceItem) bool { return item.Name == "since" })
 	var out time.Time
-	if at < 0 || out.UnmarshalJSON(f.Evidence[at].Value) != nil {
+	if at < 0 || out.UnmarshalJSON(f.Evidence[at].Value) != nil || out.IsZero() {
 		return time.Time{}, false
 	}
 	return out, true

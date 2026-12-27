@@ -79,4 +79,4 @@ What was refused is tried again. A metric signal is asked for in every round. A 
 
 ## When a fault began
 
-A check that explains others, or that can be explained, gives the time its fault began as the evidence `since`. A problem whose fault began more than a minute before its cause's is not put under it. A finding with no `since` counts from when it opened, and where neither side has one the time is not looked at.
+A check that explains others, or that can be explained, gives the time its fault began as the evidence `since`. A problem whose fault began more than a minute before its cause's is not put under it. A problem with no `since` counts from when it opened. Under a cause with no `since`, the time is not looked at.

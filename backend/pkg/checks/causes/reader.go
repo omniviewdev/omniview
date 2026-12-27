@@ -106,13 +106,13 @@ type trail struct {
 
 // read takes a walk from each finding on a connection, with as few calls as its hops and [batches] allow. The
 // answers are in the order of the findings.
-func (l *Linker) read(ctx context.Context, of connection, taken walk, findings []*checks.Finding) []reached {
+func (l *Linker) read(ctx context.Context, of connection, taken walk, findings []*checks.Finding, splits *int) []reached {
 	trails := make([]trail, len(findings))
 	for i, f := range findings {
 		trails[i] = trail{at: []resourcev2.ResourceReference{f.Reference}, unread: ""}
 	}
 	for _, step := range taken.hops {
-		l.step(ctx, of, step, trails)
+		l.step(ctx, of, step, trails, splits)
 	}
 	out := make([]reached, len(findings))
 	for i, t := range trails {
@@ -133,7 +133,7 @@ type next struct {
 }
 
 // step takes one hop of every trail, each object of which is read once however many trails stand on it.
-func (l *Linker) step(ctx context.Context, of connection, step hop, trails []trail) {
+func (l *Linker) step(ctx context.Context, of connection, step hop, trails []trail, splits *int) {
 	var roots []resourcev2.ResourceReference
 	asked := map[end]int{}
 	for _, t := range trails {
@@ -145,14 +145,14 @@ func (l *Linker) step(ctx context.Context, of connection, step hop, trails []tra
 			}
 		}
 	}
-	answers := l.hops(ctx, of, step, roots)
+	answers := l.hops(ctx, of, step, roots, splits)
 	for i := range trails {
 		trails[i].follow(asked, answers)
 	}
 }
 
 // hops reads one hop from every root, in as many calls as it takes.
-func (l *Linker) hops(ctx context.Context, of connection, step hop, roots []resourcev2.ResourceReference) []next {
+func (l *Linker) hops(ctx context.Context, of connection, step hop, roots []resourcev2.ResourceReference, splits *int) []next {
 	answers := make([]next, 0, len(roots))
 	late := false
 	for batch := range batches(roots) {
@@ -161,7 +161,7 @@ func (l *Linker) hops(ctx context.Context, of connection, step hop, roots []reso
 			answers = append(answers, slices.Repeat([]next{{to: nil, unread: unreadLate}}, len(batch))...)
 			continue
 		}
-		got := l.halving(ctx, of, step, batch)
+		got := l.halving(ctx, of, step, batch, splits)
 		late = got[len(got)-1].unread == unreadLate
 		answers = append(answers, got...)
 	}
@@ -211,16 +211,28 @@ func (t *trail) follow(asked map[end]int, answers []next) {
 	t.at = at
 }
 
+// maxSplits is how many reads of one round are halved. Some limits count all that a walk lists, which no smaller read
+// passes, and each try lists it anew.
+const maxSplits = 8
+
 // halving reads one hop from roots that one call takes, in halves where their answer passes a limit of a read, which
-// the same call would pass again at every try.
-func (l *Linker) halving(ctx context.Context, of connection, step hop, roots []resourcev2.ResourceReference) []next {
+// the same call would pass again at every try. splits is what is left of [maxSplits].
+func (l *Linker) halving(
+	ctx context.Context, of connection, step hop, roots []resourcev2.ResourceReference, splits *int,
+) []next {
 	got, tooMuch := l.hop(ctx, of, step, roots)
-	if !tooMuch || len(roots) == 1 {
+	if !tooMuch || len(roots) == 1 || *splits == 0 {
 		return got
 	}
+	*splits--
 	const halves = 2
 	half := len(roots) / halves
-	return append(l.halving(ctx, of, step, roots[:half]), l.halving(ctx, of, step, roots[half:])...)
+	first := l.halving(ctx, of, step, roots[:half], splits)
+	// A graph that answered late is not asked for the rest.
+	if first[len(first)-1].unread == unreadLate {
+		return append(first, slices.Repeat([]next{{to: nil, unread: unreadLate}}, len(roots)-half)...)
+	}
+	return append(first, l.halving(ctx, of, step, roots[half:], splits)...)
 }
 
 // hop reads one hop from no more roots than one call takes, and answers for each. It says too whether the read was

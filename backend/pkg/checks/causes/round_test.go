@@ -709,6 +709,10 @@ func (r *rig) since(connection, id, typ, name string, began time.Time) {
 		require.NoError(r.t, err)
 		evidence = []check.EvidenceItem{{Name: "since", Value: value}}
 	}
+	r.verdictWith(connection, id, typ, name, evidence)
+}
+
+func (r *rig) verdictWith(connection, id, typ, name string, evidence []check.EvidenceItem) {
 	r.host.store.Apply([]checks.Verdict{{
 		Subject: &checks.Subject{
 			Connection: connection, Provider: plugin, Type: typ, Key: typ + "/" + name, Durable: true,
@@ -762,5 +766,70 @@ func TestWithNoTimeSaidAProblemThatOpenedFirstIsStillLinked(t *testing.T) {
 		r.since("c1", causeCheck, machineType, "m1", time.Time{})
 		wait(3 * time.Second)
 		assert.Equal(t, []string{"m1 +1"}, r.rows())
+	})
+}
+
+// Some limits count all that a walk lists, and no smaller read passes them.
+func TestAReadThatNoHalvingHelpsIsNotHalvedForEver(t *testing.T) {
+	bubble(t, func(t *testing.T, r *rig) {
+		r.graph.err = resourcev2.NewError("RESOURCE_LIMIT", "Graph population limit reached.")
+		r.down("c1", "m1")
+		for i := range 2000 {
+			r.stuck("c1", "j"+strconv.Itoa(i), "m1")
+		}
+		wait(time.Second)
+		assert.LessOrEqual(t, r.graph.asked(), 17)
+		assert.Equal(t, map[string]int{"not read": 2000}, r.unread())
+	})
+}
+
+// A cause that says no time is often found long after its fault began.
+func TestWithNoTimeSaidOfTheCauseAProblemThatSaysAnEarlierOneIsStillLinked(t *testing.T) {
+	bubble(t, func(t *testing.T, r *rig) {
+		r.runs("j1")
+		r.since("c1", causeCheck, machineType, "m1", time.Time{})
+		r.since("c1", jobCheck, jobType, "j1", time.Now().Add(-time.Hour))
+		wait(3 * time.Second)
+		assert.Equal(t, []string{"m1 +1"}, r.rows())
+	})
+}
+
+func TestATimeThatIsNoneIsNotSaid(t *testing.T) {
+	bubble(t, func(t *testing.T, r *rig) {
+		r.runs("j1")
+		r.since("c1", causeCheck, machineType, "m1", time.Now())
+		r.verdictWith("c1", jobCheck, jobType, "j1", []check.EvidenceItem{{Name: "since", Value: json.RawMessage("null")}})
+		wait(3 * time.Second)
+		assert.Equal(t, []string{"m1 +1"}, r.rows())
+	})
+}
+
+// A thing that is lost twice over says when it last changed: it was the cause from when it was found.
+func TestACauseWhoseTimeMovesLaterKeepsWhatIsUnderIt(t *testing.T) {
+	bubble(t, func(t *testing.T, r *rig) {
+		r.runs("j1")
+		r.since("c1", causeCheck, machineType, "m1", time.Now())
+		r.since("c1", jobCheck, jobType, "j1", time.Now())
+		wait(3 * time.Second)
+		require.Equal(t, []string{"m1 +1"}, r.rows())
+		wait(5 * time.Minute)
+		r.since("c1", causeCheck, machineType, "m1", time.Now())
+		wait(3 * time.Second)
+		assert.Equal(t, []string{"m1 +1"}, r.rows())
+	})
+}
+
+// Answers that only grow old are read together too.
+func TestOldAnswersAreReadAgainTogether(t *testing.T) {
+	bubble(t, func(t *testing.T, r *rig) {
+		r.down("c1", "m1")
+		for i := range 30 {
+			r.stuck("c1", "j"+strconv.Itoa(i), "m1")
+			wait(time.Second)
+		}
+		before := r.graph.asked()
+		wait(11 * time.Minute)
+		assert.LessOrEqual(t, r.graph.asked()-before, 6)
+		assert.Equal(t, []string{"m1 +30"}, r.rows())
 	})
 }
