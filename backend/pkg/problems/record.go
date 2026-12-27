@@ -99,6 +99,9 @@ type Record struct {
 	// Group is shared by the records that a folded search shows as one row, and is empty for a record that is about
 	// nothing with an owner.
 	Group string
+	// born is the revision that the record came into the list with. The links between records are the registry's: see
+	// [Registry.Link].
+	born uint64
 }
 
 // The bounds of a record. A longer text is cut. An id is never cut: a record whose key or whose ids are longer than they

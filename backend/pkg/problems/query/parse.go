@@ -44,7 +44,7 @@ func (e *ValueError) Error() string {
 	const comparisons = ", after >=, >, <=, < or nothing"
 	switch e.Key {
 	case "is":
-		return "is takes open, suppressed, resolving, snoozed, stale, unknown or flapping"
+		return "is takes open, suppressed, resolving, snoozed, stale, unknown, flapping, root or symptom"
 	case keySeverity:
 		return "severity takes trace, debug, info, warning, error or fatal" + comparisons
 	case keyCount:
@@ -59,15 +59,67 @@ func (e *ValueError) Error() string {
 // pred says one thing of a record.
 type pred func(*problems.Record) bool
 
+// causal says one thing of what a record is linked to.
+type causal func(*problems.Record, *problems.Causes) bool
+
 // Query is a search as read: every one of all holds, one of each group, and none of the excluded.
 type Query struct {
 	// Fold makes one row of the problems of one check that are about things of one owner. Group asks for the members of
-	// one such row, by the [problems.Record.Group] of its members. No text of a query says either.
+	// one such row, by the [problems.Record.Group] of its members, or for the problems under a cause, by the
+	// [problems.Group.ID]. AsOf is the revision that the list was first asked for: a link that was made after it moves
+	// no problem that was listed by then, and zero is the list now. No text of a query says any of them.
 	Fold  bool
 	Group string
+	AsOf  uint64
 
 	all, none []pred
 	groups    map[string][]pred
+	// The terms of causes: every one of linked holds, none of unlinked, and one of by where there is any.
+	linked, unlinked, by []causal
+}
+
+// everything says that the query has no term.
+func (q *Query) everything() bool {
+	return len(q.all)+len(q.none)+len(q.groups) == 0 && !q.causal()
+}
+
+// causal says that a term asks what is linked.
+func (q *Query) causal() bool { return len(q.linked)+len(q.unlinked)+len(q.by) > 0 }
+
+// matchCauses says whether the terms of causes hold of a record.
+func (q *Query) matchCauses(record *problems.Record, causes *problems.Causes) bool {
+	for _, term := range q.linked {
+		if !term(record, causes) {
+			return false
+		}
+	}
+	for _, term := range q.unlinked {
+		if term(record, causes) {
+			return false
+		}
+	}
+	return len(q.by) == 0 || slices.ContainsFunc(q.by, func(term causal) bool { return term(record, causes) })
+}
+
+// causalTerm is the term of a key that asks what is linked, or false for another key.
+func causalTerm(key, value string) (causal, bool, error) {
+	switch strings.ToLower(key) {
+	case "is":
+		switch strings.ToLower(value) {
+		case "root":
+			return func(r *problems.Record, c *problems.Causes) bool { return c.Root(r) }, true, nil
+		case "symptom":
+			return func(r *problems.Record, c *problems.Causes) bool { return c.Symptom(r) }, true, nil
+		}
+	case keyCausedBy:
+		word := textfold.Fold(value)
+		if word == "" {
+			return nil, true, &ValueError{Key: keyCausedBy}
+		}
+		of := func(cause *problems.Record) bool { return strings.Contains(cause.Target, word) }
+		return func(r *problems.Record, c *problems.Causes) bool { return c.By(r, of) }, true, nil
+	}
+	return nil, false, nil
 }
 
 // The longest label that is read as a key, and the longest name of a label or a dimension after its prefix: a longer
@@ -135,6 +187,19 @@ func (q *Query) add(atom querylex.Atom, now time.Time, zone *time.Location) erro
 		word := textfold.Fold(atom.Value)
 		if word != "" {
 			q.take("", atom.Negated, func(r *problems.Record) bool { return strings.Contains(r.Words, word) })
+		}
+		return nil
+	}
+	if term, ok, err := causalTerm(atom.Key, atom.Value); ok {
+		switch {
+		case err != nil:
+			return err
+		case atom.Negated:
+			q.unlinked = append(q.unlinked, term)
+		case strings.EqualFold(atom.Key, keyCausedBy):
+			q.by = append(q.by, term)
+		default:
+			q.linked = append(q.linked, term)
 		}
 		return nil
 	}

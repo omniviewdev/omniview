@@ -1,0 +1,102 @@
+package desktop_test
+
+import (
+	"strconv"
+	"testing"
+	"testing/synctest"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/problems"
+	"github.com/omniviewdev/omniview/backend/pkg/problems/desktop"
+	"github.com/omniviewdev/plugin-sdk/pkg/severity"
+)
+
+func demo() problems.Source { return problems.Source{Name: "checks", Plugin: "demo", Connection: "c1"} }
+
+func failed(key, target string) problems.Record {
+	return problems.Record{
+		Key: "f:" + key, Severity: severity.Error, Label: "It failed", Title: target + " failed.", TargetName: target,
+		Subject: problems.Subject{Kind: problems.SubjectResource, Plugin: "demo", Connection: "c1", AddressKey: target},
+	}
+}
+
+func TestAWindowSeesACauseAndWhatIsUnderIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		records := []problems.Record{failed("head", "node-7"), failed("a", "web-a"), failed("b", "web-b")}
+		r.registry.Publish(demo(), records, nil)
+		first, err := r.service.Search(t.Context(), `{"fold":true}`)
+		require.NoError(t, err)
+		require.Len(t, first.Rows, 3)
+
+		to := func(key string) problems.Ref { return problems.Ref{Source: demo(), Key: key} }
+		missing := &problems.Thing{Key: "shop/pw", TypeName: "Setting", Name: "pw", State: "missing", Plugin: "demo", Connection: "c1"}
+		r.registry.Link(demo(), []problems.Link{
+			{To: to("f:a"), From: to("f:head"), Kind: problems.LinkCauses, Reason: "it runs on it"},
+			{To: to("f:b"), From: to("f:head"), Kind: problems.LinkCauses, Reason: "it runs on it"},
+		}, map[string]int{"the type is denied": 40})
+
+		// The list on screen is as of its first answer: nothing moves.
+		asOf := `,"asOf":` + strconv.FormatUint(first.Revision, 10) + `}`
+		late, err := r.service.Search(t.Context(), `{"fold":true`+asOf)
+		require.NoError(t, err)
+		require.Len(t, late.Rows, 3)
+		assert.Equal(t, 1, late.Open)
+		assert.Equal(t, []desktop.NotRead{{Reason: "the type is denied", Problems: 40}}, late.CausesNotRead)
+
+		now, err := r.service.Search(t.Context(), `{"fold":true}`)
+		require.NoError(t, err)
+		require.Len(t, now.Rows, 1)
+		head := now.Rows[0]
+		assert.Equal(t, 2, head.Under)
+		assert.Equal(t, 2, now.UnderTotal)
+		assert.Equal(t, 1, now.Total)
+		assert.Zero(t, head.Members)
+
+		inside, err := r.service.Search(t.Context(), `{"fold":true,"group":"`+head.Group+`"}`)
+		require.NoError(t, err)
+		require.Len(t, inside.Rows, 2)
+		assert.Equal(t, &desktop.RowCause{ID: head.ID, Name: "node-7", Label: "It failed", Reason: "it runs on it"}, inside.Rows[0].Cause)
+
+		got, err := r.service.Get(t.Context(), `{"id":"`+inside.Rows[0].ID+`"}`)
+		require.NoError(t, err)
+		assert.Equal(t, head.ID, got.Cause.ID)
+		of, err := r.service.ForSubject(t.Context(), `{"plugin":"demo","connection":"c1","addressKey":"node-7"}`)
+		require.NoError(t, err)
+		require.Len(t, of.Rows, 1)
+		assert.Equal(t, 2, of.Rows[0].Under)
+		assert.Equal(t, head.Group, of.Rows[0].Group)
+
+		// A cause that is no problem has no problem to get.
+		r.registry.Link(demo(), []problems.Link{
+			{To: to("f:a"), Thing: missing, Kind: problems.LinkCauses}, {To: to("f:b"), Thing: missing, Kind: problems.LinkCauses},
+		}, nil)
+		things, err := r.service.Search(t.Context(), `{"fold":true}`)
+		require.NoError(t, err)
+		require.Len(t, things.Rows, 2)
+		var thing desktop.Row
+		for _, row := range things.Rows {
+			if row.Thing != nil {
+				thing = row
+			}
+		}
+		assert.Equal(t, &desktop.RowThing{TypeName: "Setting", State: "missing"}, thing.Thing)
+		assert.Equal(t, "pw", thing.TargetName)
+		assert.Equal(t, 2, thing.Under)
+		assert.Empty(t, things.CausesNotRead)
+		_, err = r.service.Get(t.Context(), `{"id":"`+thing.ID+`"}`)
+		require.Error(t, err)
+
+		// What a connection that is not connected linked and could not read is in no answer.
+		r.host.mu.Lock()
+		r.host.connected = false
+		r.host.mu.Unlock()
+		r.registry.Link(demo(), nil, map[string]int{"secret reason": 1})
+		gone, err := r.service.Search(t.Context(), `{"fold":true}`)
+		require.NoError(t, err)
+		assert.Empty(t, gone.Rows)
+		assert.Empty(t, gone.CausesNotRead)
+	})
+}

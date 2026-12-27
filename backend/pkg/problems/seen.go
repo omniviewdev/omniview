@@ -91,6 +91,7 @@ func (r *Registry) forget(of removal, matches func(snooze) bool) error {
 	return r.mutate(func(time.Time) bool {
 		r.gone[of]++
 		r.forgetResolved(of)
+		r.unlink(of)
 		for id, held := range r.snoozes {
 			if matches(held) {
 				delete(r.snoozes, id)
