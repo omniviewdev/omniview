@@ -111,25 +111,26 @@ func TestTheCredentialsOfATypeWhoseDeclarerWasUninstalledAreKeptListedAndDeletab
 	require.Empty(t, listed)
 }
 
-// A store that a version which kept each credential for one plugin wrote is refused as it is: nothing is converted or read, and a reset of the
-// store clears the refusal.
-func TestAStoreThatHoldsCredentialsOfAnEarlierFormIsRefusedAndNothingIsConverted(t *testing.T) {
+// A record of kind credential that a plugin owns is no credential of the host: the host's view neither lists, reads nor removes it, and it
+// does not stand in the way of the credentials beside it.
+func TestACredentialRecordThatAPluginOwnsIsNotReachedByTheHost(t *testing.T) {
 	f := newStoredFixture(t, storedPluginA)
 	record := credentialstore.Record{
 		ID: "EARLIERFORMCREDENTIAL0001", Owner: storedPluginA, Kind: credentialstore.KindCredential, Meta: map[string]string{"format": "1"},
 	}.WithSecret([]byte("earlier-secret"))
 	require.NoError(t, f.store.Put(t.Context(), record))
 
-	_, err := f.stored.List(t.Context())
-
-	var unusable *CredentialsUnavailableError
-	require.ErrorAs(t, err, &unusable)
-	require.Equal(t, StoredReasonLegacyRecords, unusable.Reason)
-	_, err = f.stored.Create(t.Context(), NewCredential{Type: tokenOf(storedPluginA), Label: "new", Material: tokenMaterial("x")})
-	require.ErrorAs(t, err, &unusable, "nothing is written beside what is refused")
-	require.Equal(t, StoredReasonLegacyRecords, unusable.Reason)
+	listed, err := f.stored.List(t.Context())
+	require.NoError(t, err)
+	require.Empty(t, listed)
+	require.Error(t, f.stored.Delete(t.Context(), "EARLIERFORMCREDENTIAL0001"))
+	id := f.create(storedPluginA, tokenOf(storedPluginA), "new", tokenMaterial("x"))
+	listed, err = f.stored.List(t.Context())
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	require.Equal(t, id, listed[0].ID)
 	kept, err := f.store.Get(t.Context(), "EARLIERFORMCREDENTIAL0001")
-	require.NoError(t, err, "the record is left as it is: it is not converted, and a reset is what ends it")
+	require.NoError(t, err)
 	kept.Wipe()
 }
 

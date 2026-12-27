@@ -163,8 +163,6 @@ func (c *CredentialRecords) resetReading(ctx context.Context, read func([]creden
 		c.unfinished = store
 	}
 	if result.Begun {
-		// What the store held is gone, or going: it is looked at again at its next use (legacyLocked).
-		c.legacyClean = false
 		forget()
 		c.forgetBindingOwners(err == nil)
 	}

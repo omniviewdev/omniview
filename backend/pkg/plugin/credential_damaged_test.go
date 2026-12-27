@@ -316,7 +316,6 @@ func TestEachReasonOfAStoreThatCannotBeUsedSaysWhetherItClearsByItself(t *testin
 		StoredReasonKindMismatch:       {user, user},
 		StoredReasonDamaged:            {user, user},
 		StoredReasonUnsupportedVersion: {user, user},
-		StoredReasonLegacyRecords:      {user, user},
 		StoredReasonErasureOwed:        {user, user},
 		StoredReasonOwedListUnreadable: {user, user},
 		StoredReasonRecordUnreadable:   {user, user},

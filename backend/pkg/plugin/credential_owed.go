@@ -785,9 +785,6 @@ func (c *CredentialRecords) settledOwing(ctx context.Context, owner string, bind
 	if err != nil {
 		return nil, nil, err
 	}
-	if err = c.legacyLocked(ctx, store); err != nil {
-		return nil, nil, err
-	}
 	if slices.Contains(owners, owner) {
 		if err = c.settleLocked(ctx, store, owner); err != nil {
 			return nil, nil, errors.Join(ErrErasureOwed, err)
@@ -800,33 +797,6 @@ func (c *CredentialRecords) settledOwing(ctx context.Context, owner string, bind
 		}
 	}
 	return store, owners, nil
-}
-
-// ErrLegacyCredentialRecords refuses every use of a credential store that holds a credential owned by a plugin. Before the host owned
-// the credentials, each was kept as a record of the plugin that it was entered for, and a host that owns them reads no such record: nothing
-// of it is converted or read, and a person is told, in the same words every time, to reset the credential store, which erases it with
-// the rest and leaves the host as a first run finds it (CredentialService.ResetCredentialStore).
-var ErrLegacyCredentialRecords = errors.New("plugin: the credential store holds credentials of an earlier form that this version does not read")
-
-// legacyLocked refuses a store that holds a record of kind credential whose owner is not the host's (ErrLegacyCredentialRecords), and
-// answers nil for one that holds none. A store that cannot be listed now (Empty, which holds nothing, or one that is locked, which
-// every other call of the records refuses in its own words) is not looked at, and is looked at again at its next use. A store that held
-// no such record is not looked at again: nothing that this host writes is one, and the one that has none stays so until it is reset. One
-// that holds one is looked at again at every use, so that the uninstall of the plugin that owned it, which erases it, ends the refusal.
-// The caller holds mu.
-func (c *CredentialRecords) legacyLocked(ctx context.Context, store recordStore) error {
-	if c.legacyClean || store.State() != credentialstore.Ready {
-		return nil
-	}
-	summaries, err := store.ListWithDamaged(ctx, "", credentialstore.KindCredential)
-	if err != nil {
-		return err
-	}
-	if slices.ContainsFunc(summaries, func(summary credentialstore.Summary) bool { return summary.Owner != credentialstore.HostOwner }) {
-		return ErrLegacyCredentialRecords
-	}
-	c.legacyClean = true
-	return nil
 }
 
 // settleIssuer has the erasure that an uninstall of the plugin left owed made in the store of a read or a write of a recipe that names

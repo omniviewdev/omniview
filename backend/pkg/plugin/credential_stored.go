@@ -166,9 +166,6 @@ const (
 	StoredReasonErasureOwed StoredReason = "erasure-owed"
 	// StoredReasonOwedListUnreadable: the list of erasures owed cannot be relied on, so that no plugin's records can be.
 	StoredReasonOwedListUnreadable StoredReason = "owed-list-unreadable"
-	// StoredReasonLegacyRecords: the store holds a credential of the earlier form, which a plugin owned. This version reads none, and only
-	// the reset of the store, which erases it with the rest, ends it.
-	StoredReasonLegacyRecords StoredReason = "legacy-records"
 	// StoredReasonRecordUnreadable: the record is damaged or in a layout that this host does not read.
 	StoredReasonRecordUnreadable StoredReason = "record-unreadable"
 	// StoredReasonIO: the file system failed, and it is not known whether the change was made.
@@ -753,8 +750,6 @@ func unavailableReason(err error) StoredReason {
 		return StoredReasonErasureOwed
 	case errors.Is(err, ErrOwedListUnreadable):
 		return StoredReasonOwedListUnreadable
-	case errors.Is(err, ErrLegacyCredentialRecords):
-		return StoredReasonLegacyRecords
 	case errors.Is(err, credentialstore.ErrCustodyLocked):
 		return StoredReasonCustodyLocked
 	case errors.Is(err, credentialstore.ErrNoCustody):

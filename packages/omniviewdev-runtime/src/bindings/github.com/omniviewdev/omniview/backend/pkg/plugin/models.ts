@@ -3430,12 +3430,6 @@ export enum StoredReason {
     StoredReasonOwedListUnreadable = "owed-list-unreadable",
 
     /**
-     * StoredReasonLegacyRecords: the store holds a credential of the earlier form, which a plugin owned. This version reads none, and only
-     * the reset of the store, which erases it with the rest, ends it.
-     */
-    StoredReasonLegacyRecords = "legacy-records",
-
-    /**
      * StoredReasonRecordUnreadable: the record is damaged or in a layout that this host does not read.
      */
     StoredReasonRecordUnreadable = "record-unreadable",

@@ -134,9 +134,6 @@ type CredentialRecords struct {
 	// ids of the keys that the files it erased named, and the repeat deletes them only through that handle. A repeat on another handle finds
 	// the directory empty and deletes none of them. It is nil when no reset is unfinished.
 	unfinished recordStore
-	// legacyClean says that the store was listed once and holds no record of kind credential that a plugin owns (legacyLocked). It is
-	// guarded by mu, and the reset of the store, which erases everything, takes it back.
-	legacyClean bool
 	// unbind is the list of the records of bindings that are owed a removal, and loose the removals that could not be put on it, which
 	// are kept for this run (credential_unbind.go). unbindMu guards both and is a leaf: it is held for the file operations of the list
 	// and for nothing else, never while the store, the key custody or another lock is waited for, so that a removal is written down
@@ -235,7 +232,6 @@ func NewCredentialRecords(
 		mu:              writeGate{once: sync.Once{}, slot: nil},
 		resets:          atomic.Uint64{},
 		unfinished:      nil,
-		legacyClean:     false,
 		observed:        0,
 		owed:            owedList{root: root, fault: nil, unsynced: false, bindings: false},
 		unbindMu:        sync.Mutex{},

@@ -126,7 +126,6 @@ func TestEveryReasonIsToldWithItsOwnCodeAndASentence(t *testing.T) {
 	mayNameTheReset := map[string]bool{
 		"CREDENTIAL_KEY_MISSING": true, "CREDENTIAL_KEYCHAIN_MISMATCH": true, "CREDENTIAL_STORE_DAMAGED": true,
 		"CREDENTIAL_STORE_UNSUPPORTED_VERSION": true, "CREDENTIAL_ERASURE_OWED": true, "CREDENTIAL_ERASURE_LIST_UNREADABLE": true,
-		"CREDENTIAL_STORE_LEGACY_RECORDS": true,
 	}
 	codes := map[string]string{}
 	remember := func(code, reason string) {
