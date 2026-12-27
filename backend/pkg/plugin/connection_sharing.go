@@ -203,13 +203,13 @@ type lentPair struct {
 func (pm *pluginManager) lentBetween(of lentOf, borrower, lender config.PluginMeta) *lentPair {
 	key := [2]string{borrower.ID, lender.ID}
 	if held, ok := pm.lent.Load(key); ok {
-		if pair := held.(*lentPair); pair.of == of { //nolint:forcetypeassert // Only lentBetween stores.
+		if pair, stored := held.(*lentPair); stored && pair.of == of {
 			return pair
 		}
 	}
-	pair := &lentPair{of: of}
-	pair.grant, pair.err = grantConnections(borrower, lender)
-	pair.offered, pair.missing = offeredOf(borrower, lender)
+	grant, err := grantConnections(borrower, lender)
+	offered, missing := offeredOf(borrower, lender)
+	pair := &lentPair{of: of, grant: grant, offered: offered, missing: missing, err: err}
 	pm.lent.Store(key, pair)
 	return pair
 }
@@ -217,7 +217,7 @@ func (pm *pluginManager) lentBetween(of lentOf, borrower, lender config.PluginMe
 // forgetLent drops the grants that the plugin id has a part in.
 func (pm *pluginManager) forgetLent(id string) {
 	pm.lent.Range(func(key, _ any) bool {
-		if pair := key.([2]string); pair[0] == id || pair[1] == id { //nolint:forcetypeassert // Only lentBetween stores.
+		if pair, stored := key.([2]string); stored && (pair[0] == id || pair[1] == id) {
 			pm.lent.Delete(key)
 		}
 		return true
