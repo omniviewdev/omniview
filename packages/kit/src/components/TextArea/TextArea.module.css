@@ -38,6 +38,11 @@
     resize: vertical;
   }
 
+  /* A field of one line has nothing to pull: the grip would make it read as a text of several. */
+  .area[rows='1'] {
+    resize: none;
+  }
+
   .size {
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);

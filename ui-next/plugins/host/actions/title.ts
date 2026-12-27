@@ -7,18 +7,33 @@ const NOTHING = /[\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
 /** What an action is called: its label as it can be drawn, or its id where the label draws nothing. */
 const actionName = ({ descriptor: { label, id } }: ActionItemV1): string => drawnText(label.replaceAll(NOTHING, '') === '' ? id : label.trim());
 
+/** "5 zones"; a word that is not one plain word is said as it is named. */
+export function counted(word: string, count: number): string {
+  if (!/^[a-z]+$/i.test(word)) {
+    return `${drawnText(word)}: ${String(count)}`;
+  }
+
+  const plural = /(?:s|x|ch|sh)$/.test(word) ? `${word}es` : /[^aeiou]y$/.test(word) ? `${word.slice(0, -1)}ies` : `${word}s`;
+  return `${String(count)} ${plural}`;
+}
+
 /**
  * What an action's dialog is called: the action and what it runs on. A batch is named by how many, never by one of them. `subject` is the name the caller knows the target by; without it the
- * target's own id is said. An action on no one object (a type, a connection, a plugin) is its own name.
+ * target's own id is said. An action on no one object (a type, a connection, a plugin) is its own name. One that takes chosen objects is often a verb and what it sets ("Set limits"), so a colon
+ * keeps it apart from the name, and several of one kind are named by it (`kind`).
  */
-export function actionTitle(item: ActionItemV1, targets: number, subject?: string): string {
+export function actionTitle(item: ActionItemV1, targets: number, subject?: string, kind?: string): string {
   const action = actionName(item);
   if (targets > 1) {
-    return `${action}: ${String(targets)} resources`;
+    return `${action}: ${counted(kind ?? 'resource', targets)}`;
   }
 
   const name = subject ?? item.ref.target.reference?.address.id;
-  return name === undefined || name === '' ? action : `${action} ${drawnText(name)}`;
+  if (name === undefined || name === '') {
+    return action;
+  }
+
+  return `${action}${item.descriptor.accepts === undefined ? '' : ':'} ${drawnText(name)}`;
 }
 
 /** The buttons an action's dialog has of its own. The button that runs the action is never one of their names. */

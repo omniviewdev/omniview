@@ -118,6 +118,8 @@ export type ActionDialog = DialogBase & (
   | {
     readonly kind: 'planning';
     readonly stopping?: boolean | undefined;
+    /** The host's question is open: the run waits for the person's yes. */
+    readonly asked?: boolean | undefined;
     /** The write that is under way, counted from 1, where the host has said the person's yes was followed by one. */
     readonly writing?: { readonly at: number; readonly of: number } | undefined;
     readonly dismiss: () => void;
@@ -1378,6 +1380,13 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
       return true;
     };
 
+    const planned = options?.planned;
+    // What every dialog of the run is about. A run on chosen objects is about them, each on the connection the action runs on, and not about the action alone.
+    const about: About = {
+      items: planned === undefined ? [item]
+        : planned.map(reference => ({ ...item, ref: { ...item.ref, target: { ...item.ref.target, reference } } })) as [ActionItemV1, ...ActionItemV1[]],
+      subject: planned === undefined || planned.length === 1 ? options?.subject : undefined,
+    };
     return invoke(available, options, async intent => {
       const { ref: { action, target: { pluginID } } } = item;
       const { id, signal, check, current, sent } = intent;
@@ -1484,10 +1493,6 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
         active?.changed();
       };
 
-      const planned = options?.planned;
-      // What a dialog of the run is about. Several chosen objects are named by how many, and each is on the connection the action runs on.
-      const about: About = planned === undefined || planned.length === 1 ? { items: [item], subject: options?.subject }
-        : { items: planned.map(reference => ({ ...item, ref: { ...item.ref, target: { ...item.ref.target, reference } } })) as [ActionItemV1, ...ActionItemV1[]], subject: undefined };
       let failure: string | undefined;
       // What was typed for a run that comes back to its form after the status of it took the form's place.
       let kept: Refused['draft'] | undefined;
@@ -1524,6 +1529,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
           // of each write as it begins, and at the end the call's own answer says what was written.
           let stopping = false;
           let writing: { readonly at: number; readonly of: number } | undefined;
+          let asked = false;
           let overdue: ReturnType<typeof setTimeout> | undefined;
           const { promise: unanswered, reject: giveUp } = Promise.withResolvers<never>();
           const cancelPlan = () => {
@@ -1545,7 +1551,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
           };
 
           const planningNow = () => {
-            show({ id, about, kind: 'planning', stopping, writing, dismiss: cancelPlan });
+            show({ id, about, kind: 'planning', stopping, asked, writing, dismiss: cancelPlan });
           };
 
           // A form stays with what was typed until the host asks: a field the plugin refuses is marked in it.
@@ -1565,7 +1571,8 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
 
           signal.addEventListener('abort', drop, { once: true });
           const deaf = onPlanProgress(token, (at, of) => {
-            writing = of === 0 ? undefined : { at, of };
+            asked = of === 0;
+            writing = asked ? undefined : { at, of };
             // A dialog of something else that took this one's place stays.
             if (runShown(id)) {
               planningNow();
@@ -1709,7 +1716,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
       }
     }, {
       catalogItem: item,
-      about: { items: [item], subject: options?.subject },
+      about,
       revise: follow === undefined ? undefined : revise,
       interrupted: keptForm,
       currentBeforeSend: options?.retryOf === undefined ? undefined : options.retryCurrent,

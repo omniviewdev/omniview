@@ -329,7 +329,7 @@ describe('an action of another plugin that accepts several objects, in the selec
       expect(why(PROTECT)).toBeUndefined();
     });
     fireEvent.click(action(PROTECT));
-    expect(await screen.findByRole('heading', { name: 'Protect the row-0' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Protect: the row-0' })).toBeTruthy();
   });
 
   it('is dimmed, not taken away, where one chosen row does not meet the condition of the offer', async () => {
