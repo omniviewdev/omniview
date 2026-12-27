@@ -182,16 +182,12 @@ func (s *Service) Resolved(ctx context.Context, encoded string) (*ResolvedAnswer
 // application started has no gap to say: the whole answer is from that start.
 func (s *Service) gaps(since time.Time) []ConnectionGaps {
 	out := []ConnectionGaps{}
-	for of, gaps := range s.registry.Gaps(since) {
+	for of, gaps := range s.registry.Lines(since) {
 		one := ConnectionGaps{Plugin: of.Plugin, Connection: of.ID, Gaps: nil}
 		for _, g := range gaps {
-			if g.Why != problems.NotStarted {
-				one.Gaps = append(one.Gaps, Gap{From: g.From, To: g.To, Why: string(g.Why)})
-			}
+			one.Gaps = append(one.Gaps, Gap{From: g.From, To: g.To, Why: string(g.Why)})
 		}
-		if len(one.Gaps) != 0 {
-			out = append(out, one)
-		}
+		out = append(out, one)
 	}
 	slices.SortFunc(out, func(a, b ConnectionGaps) int {
 		return cmp.Or(cmp.Compare(a.Plugin, b.Plugin), cmp.Compare(a.Connection, b.Connection))

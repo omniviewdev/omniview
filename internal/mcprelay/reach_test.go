@@ -11,6 +11,8 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	logging "github.com/omniviewdev/plugin-sdk/log"
+	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 func reachAlpha() Scope { return Scope{PluginID: "widgets", ConnectionID: "alpha"} }
@@ -502,4 +504,43 @@ func TestASingleToolIsNotTurnedOnUnderAChoiceThatKeepsItOff(t *testing.T) {
 	require.NoError(t, r.service.SetToolOverride(r.settingsCtx, Scope{}, "widgets_remove", ToolOverride{Enabled: new(true)}), "it runs on connections")
 	r.reach(t, wide, ReachDefault)
 	require.NoError(t, r.service.SetToolOverride(r.settingsCtx, Scope{}, "widgets_tidy", ToolOverride{Enabled: new(true)}))
+}
+
+// "No connection" says Never where agents get nothing: the default gives no reads and no tool is turned on.
+func TestNoConnectionSaysNeverWhereAgentsGetNothing(t *testing.T) {
+	r, _, _ := newReach(t)
+	wide := Scope{PluginID: "widgets"}
+	row := func() Reach {
+		r.relay.mu.Lock()
+		defer r.relay.mu.Unlock()
+		reach, _ := r.relay.cfg.reachOf(wide, r.relay.catalog)
+		return reach
+	}
+	require.Equal(t, ReachRead, row())
+
+	require.NoError(t, r.service.ApplyPreset(r.settingsCtx, Scope{}, actions.PresetNone))
+
+	require.Equal(t, ReachNever, row())
+}
+
+// Before the plugins' tools are listed, every saved choice names a tool that no plugin lists: no number is told of them.
+func TestNoCountIsToldBeforeTheToolsAreListed(t *testing.T) {
+	store := &memoryStore{}
+	saved := DefaultConfig("token")
+	saved.Global.ToolOverrides = map[string]ToolOverride{"widgets_remove": {Enabled: new(true), Owner: "widgets"}}
+	require.NoError(t, store.SaveMCPRelayConfig(saved, saved))
+	relay := New(Options{Log: logging.NewNop(), Store: store, Connections: &fakeConnections{
+		connections: map[string][]sdktypes.Connection{"widgets": {{ID: "alpha", Name: "Widgets alpha"}}},
+	}})
+	require.NoError(t, relay.loadConfig())
+	service, settingsCtx := testSettingsService(t, relay)
+
+	config, err := service.GetConfig(settingsCtx)
+	require.NoError(t, err)
+	require.Zero(t, config.DefaultChangingTools)
+	views, err := service.ListConnectionPolicies(settingsCtx)
+	require.NoError(t, err)
+	for _, view := range views {
+		require.Zero(t, view.ChangingTools, "%+v", view)
+	}
 }

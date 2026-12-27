@@ -3353,7 +3353,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
           return (
             <PlacementBoundary placement="problems tool" fallback={(retry) => <ErrorBody title="Couldn't show Problems" onRetry={retry} />}>
               <Suspense fallback={null}>
-                <ProblemsTool problems={host.problems} open={host.openers.problems} />
+                <ProblemsTool problems={host.problems} open={host.openers.problems} connections={host.connections} />
               </Suspense>
             </PlacementBoundary>
           );
