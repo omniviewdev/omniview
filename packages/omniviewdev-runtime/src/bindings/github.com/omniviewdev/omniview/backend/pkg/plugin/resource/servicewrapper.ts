@@ -323,20 +323,21 @@ export function ScopeValues(pluginID: string, route: resourcev2$0.AccessRoute, d
 }
 
 /**
- * ShownRelease ends the ask of that number of a page about a resource; a later ask of it stands.
+ * ShownRelease ends the asks of those numbers of a page about resources of a connection; a later ask of one stands.
  */
-export function ShownRelease(pluginID: string, connectionID: string, key: string, page: string, $number: number): $CancellablePromise<void> {
-    return $Call.ByID(2621556111, pluginID, connectionID, key, page, $number);
+export function ShownRelease(pluginID: string, connectionID: string, page: string, asks: $models.ShownAsk[]): $CancellablePromise<void> {
+    return $Call.ByID(2621556111, pluginID, connectionID, page, asks);
 }
 
 /**
- * ShownResource answers about a resource a window shows: its own reading of it, and of each test whether the resource has
- * the label: yes, no, or not known. The window is told when an answer changes (EventShownChanged), until it releases the
- * resource or goes.
+ * ShownResource answers about resources a window shows, one answer for each ask and in their order: its own reading of
+ * the resource, and of each test whether the resource has the label: yes, no, or not known. An answer is nil where the
+ * window already asks about as many resources as it may. The window is told when an answer changes
+ * (EventShownChanged), until it releases the resource or goes.
  */
-export function ShownResource(pluginID: string, connectionID: string, key: string, page: string, $number: number, tests: $models.LabelTest[]): $CancellablePromise<$models.ShownAnswers> {
-    return $Call.ByID(2129455006, pluginID, connectionID, key, page, $number, tests).then(($result: any) => {
-        return $$createType36($result);
+export function ShownResource(pluginID: string, connectionID: string, page: string, asks: $models.ShownAsk[]): $CancellablePromise<($models.ShownAnswers | null)[]> {
+    return $Call.ByID(2129455006, pluginID, connectionID, page, asks).then(($result: any) => {
+        return $$createType38($result);
     });
 }
 
@@ -411,3 +412,5 @@ const $$createType33 = $models.ResolvedReference.createFrom;
 const $$createType34 = $models.ResolvedTarget.createFrom;
 const $$createType35 = $models.TargetEditorSchemaResult.createFrom;
 const $$createType36 = $models.ShownAnswers.createFrom;
+const $$createType37 = $Create.Nullable($$createType36);
+const $$createType38 = $Create.Array($$createType37);

@@ -959,6 +959,11 @@ export class ExtensionAuthority {
     return row && !this.#hidden(lease, offer) ? this.#unshown(lease, row) : undefined;
   }
 
+  /** Whether anything offered at a point could hold at an outlet: an offer that a `type` test already rules out there is not one. What a connection serves and what a resource is labelled are not asked. */
+  mayHold(point: string, outlet: Pick<ExtensionOutlet, 'owner' | 'connection' | 'context'>): boolean {
+    return this.#snapshot(point).list.some(({ peer, rule }) => peer.edge.rules?.unshown(rule.when, outlet, this.#served) !== 'away');
+  }
+
   /** How often a person asked to have read again what could not be read, and how often the followers were to be loaded again for it. */
   retries(): number {
     return this.#retries;

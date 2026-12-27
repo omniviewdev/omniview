@@ -93,9 +93,29 @@ export function setServed(authority: ExtensionAuthority, key: string, catalog: A
   reanswer(lease => neededBy(asking, lease.token.point, lease.outlet).some(([, need]) => need === key));
 }
 
+/** The wanted resources whose last read failed, and how often in a row: what the host holds of one is not known, which is not that it holds none of it. */
+const failed = new WeakMap<ExtensionAuthority, Map<string, number>>();
+
+export function failuresOf(authority: ExtensionAuthority, resource: string): number {
+  return failed.get(authority)?.get(resource) ?? 0;
+}
+
+/** A read of a wanted resource that failed. The pages that wait for it go on as with nothing held; a row's menu says that it was not read, and asks again. */
+export function setFailed(authority: ExtensionAuthority, resource: string): void {
+  const before = failuresOf(authority, resource);
+  setReading(authority, resource, null);
+  let resources = failed.get(authority);
+  if (!resources) {
+    failed.set(authority, resources = new Map());
+  }
+
+  resources.set(resource, before + 1);
+}
+
 /** What the host read of a wanted resource (`null`: it holds none of it); nothing when it is asked about no longer. */
 export function setReading(authority: ExtensionAuthority, resource: string, reading: ShownReading | null | undefined): void {
   const [, , , , , reanswer, , readings] = authority.asking();
+  failed.get(authority)?.delete(resource);
   if (reading === undefined) {
     readings.delete(resource);
   } else {
