@@ -69,6 +69,8 @@ type Claim struct {
 	Message    string
 	// Inputs are the names of the values that a person supplies for the recipe that serves the claim.
 	Inputs []string
+	// By is the plugin whose definition the claim is, where it is not the subject's: one that is lent the subject's type.
+	By string
 }
 
 // CatalogFailure names only a source that the caller may read. Its words come from [Table].
@@ -241,10 +243,12 @@ func (r *reader) publishedFor(subject signals.QuerySubject) published {
 			if direct {
 				out.claims[desc.ID] = append(out.claims[desc.ID], route.direct(d, desc, subject))
 			} else if _, seen := out.unserved[desc.ID]; !seen {
-				out.unserved[desc.ID] = candidate{provider: d, desc: desc, failed: d.failure, foreign: false, inputs: nil, why: ""}
+				out.unserved[desc.ID] = candidate{provider: d, desc: desc, failed: d.failure, foreign: false, inputs: nil, why: "", by: ""}
 			}
 		}
 	}
+	// The connection's own signals keep their order and their room: another plugin's take what is left.
+	r.publishLent(&out, owner, subject)
 	return out
 }
 
@@ -300,6 +304,8 @@ type candidate struct {
 	inputs []string
 	// why is the host's words for a claim that the grant of its provider does not let be read, and empty for any other.
 	why string
+	// by is the plugin that lends the definition of the claim, and empty for one of the subject's plugin or its sources.
+	by string
 }
 
 func (c candidate) readable() bool { return c.why == "" }
@@ -336,7 +342,7 @@ const sentenceOneDatasource = "this source reads the signal from more than one d
 // claims the signal of a datasource that was not shared, besides one that was, cannot be told which is meant, and is not
 // asked.
 func (r routes) direct(d *description, desc *signals.Descriptor, subject signals.QuerySubject) candidate {
-	c := candidate{provider: d, desc: desc, failed: d.failure, foreign: false, inputs: nil, why: ""}
+	c := candidate{provider: d, desc: desc, failed: d.failure, foreign: false, inputs: nil, why: "", by: ""}
 	if c.failed == "" && slices.ContainsFunc(d.bySignal[desc.ID], func(other *signals.Descriptor) bool {
 		return !r.serves(d.key, other.Source.DatasourceUID) && other.Applies.Covers(subject.Subject)
 	}) {
@@ -350,7 +356,7 @@ func (c candidate) claim() Claim {
 	desc.Recipe = nil
 	desc.Applies.Targets = slices.Clone(desc.Applies.Targets)
 	desc.Dimensions, desc.Options = slices.Clone(desc.Dimensions), slices.Clone(desc.Options)
-	claim := Claim{Descriptor: desc, Provider: c.provider.key, Status: signals.StatusOK, Message: "", Inputs: slices.Clone(c.inputs)}
+	claim := Claim{Descriptor: desc, Provider: c.provider.key, Status: signals.StatusOK, Message: "", Inputs: slices.Clone(c.inputs), By: c.by}
 	if failure := c.failed; failure != "" {
 		claim.Status, claim.Message = failure.Status(), failure.row().Sentence
 	}
@@ -390,6 +396,11 @@ type routes struct {
 	bound []Binding
 	// refused are the additional sources that the call's own rules refused.
 	refused []access.Key
+	// types are the types of the subjects of the owner's connection that the read is about.
+	types []string
+	// lenders are the other plugins whose recipes the read joined, and lent says which types each was found to be lent.
+	lenders []string
+	lent    map[lentType]bool
 }
 
 // A reader stays registered through projection and the last permission check, including on a cache hit.
@@ -404,6 +415,12 @@ type reader struct {
 	// rules are the request's (QueryRequest.Rules).
 	rules  func(access.Key) bool
 	routes map[access.Key]routes
+	// lending says who is lent what, and nil where nothing is.
+	lending Lending
+	// lent are the keys of the catalogs of the plugins that lend definitions, which no source is asked through.
+	lent map[access.Key]bool
+	// every says that the read is of a whole connection, and so of every type of it.
+	every bool
 	// preferences are those of this read, taken once.
 	preferences Preferences
 	serving     map[access.Key]signals.Provider
@@ -453,13 +470,22 @@ func (h *Hub) subjects(r *reader, subjects []signals.QuerySubject) error {
 			if err != nil && ClassOf(err) != ClassDenied && ClassOf(err) != ClassUnavailable {
 				return err
 			}
-			r.routes[key] = routes{sources: []access.Key{key}, err: err, chosen: nil, bound: nil, refused: nil}
+			r.routes[key] = routes{sources: []access.Key{key}, err: err, chosen: nil, bound: nil, refused: nil, types: nil, lenders: nil, lent: nil}
 			if err == nil {
 				r.serving[key] = provider
 			}
 		}
-		if r.routes[key].err == nil && resourcev2.ValidateSubject(subject.Subject) != nil {
+		if r.routes[key].err != nil {
+			continue
+		}
+		if resourcev2.ValidateSubject(subject.Subject) != nil {
 			return NewError(ClassInvalid)
+		}
+		if reference := subject.Subject.Reference; reference != nil && h.lending != nil {
+			if route := r.routes[key]; !slices.Contains(route.types, reference.Address.Type) {
+				route.types = append(route.types, reference.Address.Type)
+				r.routes[key] = route
+			}
 		}
 	}
 	if len(r.serving) == 0 {
@@ -576,13 +602,19 @@ func (h *Hub) discover(r *reader) error {
 }
 
 func (h *Hub) startDiscovery(r *reader) error {
-	if h.sources != nil {
-		for owner, route := range r.routes {
-			if route.err == nil {
-				if err := h.resolve(r, owner, route); err != nil {
-					return err
-				}
+	r.lending = h.lending
+	for owner, route := range r.routes {
+		if route.err != nil {
+			continue
+		}
+		if h.sources != nil {
+			if err := h.resolve(r, owner, route); err != nil {
+				return err
 			}
+			route = r.routes[owner]
+		}
+		if err := h.joinLenders(r, owner, route); err != nil {
+			return err
 		}
 	}
 	return h.joinCatalogs(r)
@@ -639,7 +671,10 @@ func checkKey(key access.Key) error {
 func (h *Hub) permissions(r *reader) map[access.Key]bool {
 	allowed := make(map[access.Key]bool, len(r.catalogs))
 	for key := range r.catalogs {
-		allowed[key] = h.permits(r, key)
+		// Nothing is read through a plugin that lends definitions, so no permission on it is asked.
+		if !r.lent[key] {
+			allowed[key] = h.permits(r, key)
+		}
 	}
 	return allowed
 }
@@ -676,14 +711,20 @@ func (h *Hub) joinCatalogs(r *reader) error {
 		return r.err
 	}
 	now := time.Now()
-	needed := 0
-	for key := range r.catalogs {
-		if h.catalogs[key] == nil {
-			needed++
+	for {
+		needed := 0
+		for key := range r.catalogs {
+			if h.catalogs[key] == nil {
+				needed++
+			}
 		}
-	}
-	if excess := len(h.catalogs) + needed - CatalogEntries; excess > 0 && !h.pruneCatalogsLocked(r, excess) {
-		return NewError(ClassTooLarge)
+		if excess := len(h.catalogs) + needed - CatalogEntries; excess <= 0 || h.pruneCatalogsLocked(r, excess) {
+			break
+		}
+		// The connection's own sources come first: a read that does not fit goes on without what other plugins lend.
+		if !r.dropLent() {
+			return NewError(ClassTooLarge)
+		}
 	}
 	for key := range r.catalogs {
 		d := h.catalogs[key]
@@ -728,14 +769,15 @@ func (h *Hub) pruneCatalogsLocked(r *reader, excess int) bool {
 }
 
 func (r *reader) waitCatalogs() error {
-	for _, d := range r.catalogs {
+	for key, d := range r.catalogs {
 		select {
 		case <-r.ctx.Done():
 			return r.ctx.Err()
 		case <-r.aborted:
 			return r.err
 		case <-d.done:
-			if d.failure == ClassTooLarge {
+			// What a lender says of itself too largely is its own loss.
+			if d.failure == ClassTooLarge && !r.lent[key] {
 				return NewError(ClassTooLarge)
 			}
 		}

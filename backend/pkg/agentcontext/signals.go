@@ -87,6 +87,9 @@ type SignalValue struct {
 	// Plugin is the plugin that serves the signal, and Connection the connection of it that does.
 	Plugin     string
 	Connection string
+	// By is the plugin whose definition the signal is, where it is one that is lent the object's type: its name is that
+	// plugin's content.
+	By         string
 	ID         string
 	Name, Unit string
 	// Value is nil where there is none: NotRead then says why the signal could not be read, and empty, that its source
@@ -244,7 +247,7 @@ func (v *View) saidOf(gate Gate, plugin string, facts *SignalFacts) *answerSigna
 		}
 		var value answerValue
 		value.Signal, value.Unit, value.Value = held.ID, shownID(held.Unit), held.Value
-		if content(held.Plugin) {
+		if content(held.Plugin) && (held.By == "" || gate.PluginContent(held.By)) {
 			value.Name = shownText(held.Name)
 		}
 		if !held.Refused {

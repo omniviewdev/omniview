@@ -308,7 +308,7 @@ func (r *reading) values(ctx context.Context, reads *sync.WaitGroup, claims []si
 	for i := range claims {
 		claim := &claims[i]
 		held[i] = agentcontext.SignalValue{
-			Plugin: claim.Provider.Plugin, Connection: claim.Provider.Connection, ID: claim.Descriptor.ID, Name: claim.Descriptor.Display,
+			Plugin: claim.Provider.Plugin, Connection: claim.Provider.Connection, By: claim.By, ID: claim.Descriptor.ID, Name: claim.Descriptor.Display,
 			Unit: string(claim.Descriptor.Unit), Value: nil, NotRead: "", Refused: claim.refused, ObservedAt: time.Time{},
 		}
 		if claim.refused {

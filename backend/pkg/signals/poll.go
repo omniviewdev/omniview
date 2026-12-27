@@ -294,6 +294,7 @@ func (h *Hub) beginPoll(r *reader, p *poll) error {
 	h.mu.Unlock()
 	clear(r.serving)
 	clear(r.routes)
+	clear(r.lent)
 	if err := h.subjects(r, p.request.Subjects); err != nil {
 		return err
 	}

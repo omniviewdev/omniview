@@ -113,6 +113,8 @@ func TestALendingIsOfTwoPluginsThatRun(t *testing.T) {
 	require.Equal(t, []string{"widgets"}, lending.Requirement.ResourceTypes)
 	require.True(t, lending.Grant.Allows("catalog", "widgets"))
 	require.False(t, lending.Grant.Allows("get", "widgets"))
+	require.Equal(t, []string{"guest"}, BorrowersOf(pm, "owner"))
+	require.Empty(t, BorrowersOf(pm, "guest"), "a plugin that nobody asks of lends to nobody")
 
 	owner.Metadata.Exports = nil
 	require.False(t, LendingOf(pm, "guest", "owner").Grant.Allows("catalog", "widgets"), "a missing grant")
@@ -121,6 +123,7 @@ func TestALendingIsOfTwoPluginsThatRun(t *testing.T) {
 	require.False(t, LendingOf(pm, "guest", "owner").Running)
 	owner.Phase, guest.Phase = lifecycle.PhaseRunning, lifecycle.PhaseStopped
 	require.False(t, LendingOf(pm, "guest", "owner").Running)
+	require.Empty(t, BorrowersOf(pm, "owner"), "a plugin that does not run borrows nothing")
 	require.False(t, LendingOf(pm, "absent", "owner").Running)
 }
 

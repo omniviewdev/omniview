@@ -354,8 +354,7 @@ func identify(subject signals.QuerySubject) (subjectKey, error) {
 func (h *Hub) claimFor(r *reader, subject signals.QuerySubject, signal string, takes func(*signals.Descriptor) bool) (candidate, bool, Class) {
 	owner := ownerOf(subject)
 	// Only what recipes can serve costs enough to keep: every evaluator of the route may be a claim of it.
-	own := r.catalogs[owner]
-	recipes := own != nil && len(own.recipes[signal]) != 0
+	recipes := len(r.definitionsOf(owner, subject, signal).recipes) != 0
 	var asked derivation
 	if recipes {
 		asked = derivationOf(subject, signal)
@@ -385,7 +384,7 @@ func (h *Hub) claimFor(r *reader, subject signals.QuerySubject, signal string, t
 		options = slices.DeleteFunc(options, func(option candidate) bool { return !option.readable() })
 	}
 	made := selection{
-		chosen: candidate{provider: nil, desc: nil, failed: "", foreign: false, inputs: nil, why: ""},
+		chosen: candidate{provider: nil, desc: nil, failed: "", foreign: false, inputs: nil, why: "", by: ""},
 		found:  len(options) != 0, failure: failure,
 	}
 	if made.found {

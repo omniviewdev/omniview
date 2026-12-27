@@ -14,3 +14,11 @@ The Grafana builtin now serves signals only. It no longer answers the finite met
 - Save each server again as a datasource of the `grafana/default` connection, and bind its token to the datasource. The `connections.json` of earlier builds is not read and holds tokens in plain text; delete it from the profile's `builtin/grafana` directory.
 - The metric controller's saved bindings in `metrics/configuration.json` still name the old provider. A saved Grafana default makes the finite path answer "unavailable", also in the `ui-next` graph, with no fallback. Remove that file, or the default in it.
 - Share a datasource with a resource connection (signals bindings) to have its recipes answered from it.
+
+## Signals for another plugin's types
+
+A plugin that is lent a type of another plugin's connection can define signals for it: recipes in its own signals catalog. The host evaluates them by what evaluates the owner's recipes. The plugin is asked for the catalog with the connection `*` and gets no data.
+
+- The id of each signal begins with the plugin's id and a dot, with `-` written `_` (`acme_widgets.load`).
+- Every param of the recipe has a value. A recipe with an input, a datasource, a connection or an address is not read.
+- Only recipes are read, not native descriptors, evaluators, logs or events.

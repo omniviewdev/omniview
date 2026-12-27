@@ -118,6 +118,8 @@ func numeric(plugin, id string, subjects []signals.QuerySubject, value any) (sig
 type agentGate struct {
 	principal        invocation.Principal
 	untold, pluginNo map[access.Key]bool
+	// silent is the plugin whose content the agent is not given.
+	silent string
 }
 
 func newGate() agentGate {
@@ -127,7 +129,7 @@ func newGate() agentGate {
 func (g agentGate) Principal() invocation.Principal { return g.principal }
 func (agentGate) Sharing() agentcontext.Sharing     { return agentcontext.SharingPage }
 func (g agentGate) PluginOn(plugin string) bool     { return !g.pluginNo[access.Key{Plugin: plugin}] }
-func (agentGate) PluginContent(string) bool         { return true }
+func (g agentGate) PluginContent(plugin string) bool { return plugin != g.silent }
 func (agentGate) Sees(string, string) bool          { return true }
 func (agentGate) ReadsResources(string, string) bool {
 	return true
@@ -166,11 +168,23 @@ func (host) Findings(string, string, string, string, string, func(string) bool) 
 
 type fixture struct {
 	alpha, beta *hubtest.Fake
+	// gamma defines signals for the types that lenders says are lent to it.
+	gamma   *hubtest.Fake
+	lenders *lentTo
 	hub         *hub.Hub
 	view        *agentcontext.View
 	page        *desktop.Service
 	windows     *accesstest.Windows
 	source      *contextsource.Source
+}
+
+// lentTo lends every type of alpha to its plugins.
+type lentTo struct{ plugins []string }
+
+func (l *lentTo) Borrowers(string) []string { return l.plugins }
+
+func (l *lentTo) MayRead(context.Context, invocation.Principal, access.Key, string, string) access.Lending {
+	return access.Lending{State: access.Lent}
 }
 
 // after runs a function once after a time of the clock of the test.
@@ -188,9 +202,10 @@ func newFixtureOf(t *testing.T, preferences hub.Preferences, serves bool, reads 
 	t.Helper()
 	// The hub takes a source's time ahead of its own clock for its own: the fake clock is brought to the time of the read.
 	time.Sleep(time.Until(readAt()))
-	f := &fixture{alpha: hubtest.NewFake(), beta: hubtest.NewFake(), windows: accesstest.NewWindows()}
+	f := &fixture{alpha: hubtest.NewFake(), beta: hubtest.NewFake(), gamma: hubtest.NewFake(), lenders: new(lentTo), windows: accesstest.NewWindows()}
 	h, err := hub.New(hub.Config{
-		Providers: hubtest.Providers{hubtest.Alpha: f.alpha, hubtest.Beta: f.beta}, Policy: hubtest.Policy(nil, reads...), Preferences: preferences,
+		Providers: hubtest.Providers{hubtest.Alpha: f.alpha, hubtest.Beta: f.beta, "gamma": f.gamma}, Policy: hubtest.Policy(nil, reads...), Preferences: preferences,
+		Lending: f.lenders,
 		Sources: func(key access.Key) []access.Key {
 			if key == own() {
 				return []access.Key{bound()}
@@ -424,6 +439,32 @@ func TestAnAgentGetsWhatThePageShowsLessWhatItMayNotRead(t *testing.T) {
 		for _, trace := range []string{"remote", "beta", "c2", "moreSignals", "sourcesNotRead"} {
 			assert.NotContains(t, body, trace)
 		}
+	})
+}
+
+// A signal that another plugin defines is named in that plugin's words, which the agent gets with that plugin's content.
+func TestTheNameOfALentSignalIsTheContentOfThePluginThatDefinesIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, true, own(), bound())
+		f.lenders.plugins = []string{"gamma"}
+		lent := descriptor("gamma", "gamma.load", signals.KindNumeric)
+		lent.Source = signals.Source{PluginID: "gamma", ProviderID: "recipes"}
+		lent.Recipe = &signals.Recipe{ID: "gamma.load", Unit: unit.None, Evaluator: "eval", Expression: "of-gamma"}
+		f.gamma.SetCatalog(signals.Catalog{Epoch: "1", Descriptors: []signals.Descriptor{lent}})
+		f.beta.SetCatalog(signals.Catalog{Epoch: "1", Evaluators: []signals.Evaluator{{Name: "eval", Source: signals.Source{
+			PluginID: hubtest.Beta, DatasourceUID: "ds-1", DatasourceKind: "store",
+		}}}})
+
+		with, _ := f.agent(t, newGate())
+		synctest.Wait()
+		time.Sleep(hub.CacheTTL)
+		gate := newGate()
+		gate.silent = "gamma"
+		without, _ := f.agent(t, gate)
+
+		assert.Contains(t, with, "Signal gamma.load")
+		assert.NotContains(t, without, "Signal gamma.load")
+		assert.Contains(t, without, `"signal":"gamma.load"`)
 	})
 }
 
