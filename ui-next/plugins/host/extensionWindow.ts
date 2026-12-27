@@ -198,10 +198,15 @@ export class ExtensionWindow {
         }));
       }
 
-      // Before the listeners that withdraw the plugin's source on the same event.
+      // A crashed plugin is on its way from here until the host says how the recovery ended. A reload that takes the recovery's place says neither word: that it runs ends it too.
       stops.push(events.On(STATE_CHANGE_EVENT, ({ data }) => {
-        if (data && typeof data === 'object' && 'to' in data && data.to === 'Recovering') {
+        const to = data && typeof data === 'object' && 'to' in data ? data.to : undefined;
+        const id = idOf(data);
+        if (to === 'Recovering') {
           begin(data, 'restarting');
+        } else if (to === 'Running' && id !== undefined && this.authority.restarting(id)) {
+          this.installed.add(id);
+          schedule();
         }
       }));
       // `inventory_changed` also ends an install that was rolled back, and a plugin removed or turned off while it was starting again.

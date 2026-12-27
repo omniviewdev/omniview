@@ -113,6 +113,18 @@ describe('window admission', () => {
       });
       expect(authority.restarting('peer')).toBe(false);
 
+      // A reload that took the recovery's place says neither of its two words: that it runs ends it, so a later failure says it failed.
+      emit('plugin/state_change', { pluginID: 'peer', to: 'Recovering' });
+      emit('plugin/state_change', { pluginID: 'peer', to: 'Running' });
+      await bridge.inventory(async () => [owner, peer]);
+      await vi.waitFor(() => {
+        expect(authority.restarting('peer')).toBe(false);
+      });
+      await bridge.inventory(async () => [owner, failed]);
+      await vi.waitFor(() => {
+        expect(authority.standing('peer')).toBe('failed');
+      });
+
       emit('plugin/dev_install_start', { id: 'peer' });
       await bridge.inventory(async () => [owner]);
       expect([authority.standing('peer'), authority.restarting('peer')]).toEqual(['starting', false]);
