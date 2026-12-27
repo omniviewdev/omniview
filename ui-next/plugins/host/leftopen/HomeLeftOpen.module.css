@@ -9,7 +9,7 @@
   /* Every row one height, with a button or without; the name has the room first. The widths are of the characters, so that the columns of the rows stand under one another. */
   @container (inline-size >= 640px) {
     .rows li > div {
-      grid-template-columns: auto 10ch minmax(0, 3fr) minmax(0, 2fr) 18ch 10ch auto;
+      grid-template-columns: auto 10ch minmax(0, 3fr) minmax(0, 2fr) 25ch 10ch auto;
       grid-auto-rows: var(--ov-control-height);
     }
   }
