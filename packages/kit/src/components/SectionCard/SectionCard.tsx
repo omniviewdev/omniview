@@ -57,19 +57,19 @@ function RowsBody({ id, title, rows, pad, children }: { readonly id: string | un
   useLayoutEffect(() => {
     const element = body.current!;
     const measure = () => {
-      setScrolls(element.scrollHeight > element.clientHeight);
+      setScrolls(element.scrollHeight > element.clientHeight || element.scrollWidth > element.clientWidth);
     };
 
     measure();
-    if (typeof ResizeObserver === 'undefined') {
-      return undefined;
-    }
-
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    observer.observe(content.current!);
+    // What comes wider than the card may leave the size of the content's own box as it was: what it holds is watched as it changes.
+    const changes = new MutationObserver(measure);
+    changes.observe(content.current!, { childList: true, subtree: true });
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
+    observer?.observe(element);
+    observer?.observe(content.current!);
     return () => {
-      observer.disconnect();
+      observer?.disconnect();
+      changes.disconnect();
     };
   }, [children, rows]);
   return (

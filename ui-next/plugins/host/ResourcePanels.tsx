@@ -1,8 +1,7 @@
 import { IconButton, menuTrigger, MissingValue, SectionCard, tip, useMenu } from '@omniviewdev/kit';
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useDetailLayout, type ArrangedItem, type DetailLayoutBinding } from '../../page/columnLayout';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
-import { DetailFocus } from './DetailFocus';
 import { useViewReads } from './DetailOutlets';
 import { detailMenuTarget, subscribeDetailTarget } from './detailMenuTarget';
 import { bindingLabel, useDetailPoints } from './detailPlacements';
@@ -12,13 +11,14 @@ import { pluginOf } from './extensionDeclarations';
 import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
 import { ExtensionView } from './ExtensionView';
 import type { Graphs } from './graphHost';
-import { contributorMark, contributorSignature } from './notices';
+import { besides, contributorMark, contributorSignature } from './notices';
 import type { PluginEntry } from './pluginStore';
 import { ViewStays } from './ViewStays';
 import styles from './DetailOutlets.module.css';
 
 // The panels of other plugins on the page of a resource. A panel is a heading that the person opens: closed, no code of its plugin runs and nothing is read for it; open, it stands open on every object of its type. Its body keeps the
 // height its offer says from the first frame, so that nothing above or below it moves when its data comes, is late or fails. What the person opened and hid is kept with the page's other choices for the type (`columnLayout`).
+// A plugin's panels stand directly after its card; the panels of a plugin with no card come after all cards.
 
 /** The rows of the body of each size. */
 const ROWS = { small: 5, medium: 10, large: 15 } as const;
@@ -53,10 +53,16 @@ function headingsAfter(kept: readonly Heading[], bindings: readonly ExtensionBin
   return next.length === kept.length && next.every((heading, at) => same(heading, kept[at])) ? kept : next;
 }
 
-/** What the panels of one object's visit hold while the Overview is not drawn (another tab is chosen): the headings it showed, and what was opened where nothing can be kept. */
+/**
+ * What the panels of one object's visit hold while the Overview is not drawn (another tab is chosen): the headings it showed, and what was opened where nothing can be kept. And the offers that apply and have no room, which the page's menu lists:
+ * `crowd` says them, one offer per line.
+ */
 export type PanelVisit = {
   readonly held: () => PanelsHeld;
   readonly hold: (next: PanelsHeld) => void;
+  readonly crowd: (offers: string) => void;
+  readonly crowded: () => string;
+  readonly subscribe: (notify: () => void) => () => void;
 };
 export type PanelsHeld = { readonly kept: readonly Heading[]; readonly open: readonly ArrangedItem[] };
 
@@ -73,8 +79,14 @@ export type ResourcePanelsProps = {
   readonly graphOf: Graphs['page'];
 };
 
-export default function ResourcePanels({ visit, scope, context, subject, layout, entries, strip, graphOf }: ResourcePanelsProps) {
-  const requests = useMemo(() => [{ surface: 'resource-panel' as const, point: 'host/resource-panel', context }], [context]);
+/** A card of the page, and the plugin whose it is. */
+export type Card = { readonly plugin: string; readonly node: ReactNode };
+
+const NO_REQUESTS: readonly never[] = Object.freeze([]);
+
+/** The cards of others and their panels, in the order the page draws them. Nothing is asked of panels before one is `offered`. */
+export function ResourcePanels({ visit, scope, context, subject, layout, entries, strip, graphOf, offered, cards }: ResourcePanelsProps & { readonly offered: boolean; readonly cards: readonly Card[] }) {
+  const requests = useMemo(() => offered ? [{ surface: 'resource-panel' as const, point: 'host/resource-panel', context }] : NO_REQUESTS, [offered, context]);
   const { displayed } = useDetailPoints(scope, requests);
   const point = displayed[0];
   const bindings = point?.bindings ?? NONE;
@@ -92,6 +104,21 @@ export default function ResourcePanels({ visit, scope, context, subject, layout,
     visit.hold({ kept: headings, open: local });
   }, [visit, headings, local]);
 
+  const placement = point?.placement;
+  const slots = useMemo(() => (notify: () => void) => scope.authority.subscribeSlots(notify), [scope.authority]);
+  // What applies and is not on the page: the limit left it out.
+  const crowded = useSyncExternalStore(slots, () => {
+    if (placement === undefined) {
+      return '';
+    }
+
+    const taken = new Set([...headings.map(heading => heading.offer), ...items.filter(item => item.hidden).map(item => item.id)]);
+    return scope.authority.point('host/resource-panel').filter(binding => !taken.has(binding.offer) && scope.authority.unshown(placement, binding.offer) === undefined).map(binding => binding.offer).join('\n');
+  });
+  useEffect(() => {
+    visit.crowd(crowded);
+  }, [visit, crowded]);
+
   const change = (id: string, patch: Pick<ArrangedItem, 'open' | 'hidden'>) => {
     const next = items.some(item => item.id === id) ? items.map(item => (item.id === id ? { ...item, ...patch } : item)) : [...items, { id, ...patch }];
     if (onArrangementChange) {
@@ -101,16 +128,25 @@ export default function ResourcePanels({ visit, scope, context, subject, layout,
     }
   };
 
-  return <DetailFocus id={strip.id} selected={strip.selected}>
-    {headings.map(heading => <ViewStays key={heading.offer} authority={scope.authority} binding={bindings.find(binding => binding.offer === heading.offer)}><Panel scope={scope} heading={heading} entries={entries} subject={subject} refreshes={strip.refreshes} graphOf={graphOf}
-      placement={point?.placement} binding={bindings.find(binding => binding.offer === heading.offer)} open={items.some(item => item.id === heading.offer && item.open === true)}
-      onOpenChange={open => {
-        change(heading.offer, { open });
-      }}
-      onHide={onArrangementChange && (() => {
-        change(heading.offer, { hidden: true });
-      })} /></ViewStays>)}
-  </DetailFocus>;
+  const panels = headings.map(heading => {
+    const binding = bindings.find(candidate => candidate.offer === heading.offer);
+    return {
+      plugin: pluginOf(heading.offer),
+      node: <ViewStays key={heading.offer} authority={scope.authority} binding={binding}><Panel scope={scope} heading={heading} entries={entries} subject={subject} refreshes={strip.refreshes} graphOf={graphOf}
+        placement={placement} binding={binding} open={items.some(item => item.id === heading.offer && item.open === true)}
+        onOpenChange={open => {
+          change(heading.offer, { open });
+        }}
+        onHide={onArrangementChange && (() => {
+          change(heading.offer, { hidden: true });
+        })} /></ViewStays>,
+    };
+  });
+  // After the last card of its plugin.
+  const after = (card: Card, at: number) => cards.some((other, later) => later > at && other.plugin === card.plugin) ? [] : panels.filter(panel => panel.plugin === card.plugin).map(panel => panel.node);
+  return <>
+    {[...cards.flatMap((card, at) => [card.node, ...after(card, at)]), ...panels.filter(panel => !cards.some(card => card.plugin === panel.plugin)).map(panel => panel.node)]}
+  </>;
 }
 
 type PanelProps = {
@@ -137,7 +173,7 @@ function Panel({ scope, heading, entries, subject, refreshes, graphOf, placement
   const [held, setHeld] = useState(() => stuck(heading.offer));
   const shown = open && !held;
   const framed = binding !== undefined || open;
-  return <SectionCard title={heading.label} meta={by} mark={contributorMark(entries, scope.authority, plugin)} rows={framed ? heading.rows : undefined}
+  return <SectionCard title={heading.label} meta={besides(heading.label, by)} mark={contributorMark(entries, scope.authority, plugin)} rows={framed ? heading.rows : undefined}
     collapse={framed ? { open: shown, onOpenChange: next => {
       starting(heading.offer, false);
       setHeld(false);
@@ -245,6 +281,7 @@ function PanelView({ scope, placement, binding, subject, refreshes, by, graphOf 
   const reads = useViewReads(graphOf, pluginOf(binding.offer), subject, scope.current);
   // Marked before the view starts, and unmarked once it is drawn, after a while, or when it is taken away: a window that is held does none of these.
   const { offer } = binding;
+  const settling = useRef<ReturnType<typeof setTimeout>>(undefined);
   useLayoutEffect(() => {
     if (!near) {
       return undefined;
@@ -254,12 +291,13 @@ function PanelView({ scope, placement, binding, subject, refreshes, by, graphOf 
     const finished = setTimeout(starting, STARTED_MS, offer, false);
     return () => {
       clearTimeout(finished);
+      clearTimeout(settling.current);
       starting(offer, false);
     };
   }, [near, offer]);
   const drawn = useCallback(() => {
     // A view that holds the window does so as it is drawn or right after: the mark stays for a moment past it.
-    setTimeout(starting, 1_000, offer, false);
+    settling.current = setTimeout(starting, 1_000, offer, false);
   }, [offer]);
   // A panel that the page opens with takes no focus of its own: only a person who pressed in it or came by the keyboard has it there.
   const asked = useRef(false);

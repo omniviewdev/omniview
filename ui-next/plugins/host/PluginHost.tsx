@@ -140,6 +140,7 @@ import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority'
 import { ContributorLinksContext, ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { connectionComing, leafRoute, sidebarScope, useSidebarMount, VIEW_NODE_PREFIX, viewFace, viewLeaf, watchViewFaces, type SidebarGroup, type SidebarMount } from './sidebarMount';
 import { ExtensionView } from './ExtensionView';
+import { ViewStays } from './ViewStays';
 import { couldNotRead, doesNotServe, isNotConnected } from './extensionWords';
 import { pluginOf } from './extensionDeclarations';
 import { ExtensionMenuNavigationContext, menuDestination, useDetailMenuNavigation, type ExtensionMenuNavigation } from './extensionMenuNavigation';
@@ -2727,6 +2728,8 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   const tabLabels = useTabLabelsSetting();
   const themePreview = useThemePreview();
   const authority = useContext(ExtensionAuthorityContext);
+  // A view that throws as it is taken away, with its page or its tab, takes nothing of the window.
+  const around = useMemo(() => authority ? (pages: ReactNode) => <ViewStays authority={authority}>{pages}</ViewStays> : undefined, [authority]);
   // The window's keymap is its person's bindings from the moment the window starts until it is gone: the Keyboard page and the hooks only read them.
   const keymapBindings = useInstalledKeymap();
   // Linux and Windows have no application menu to quit from: the palette and Control Q do.
@@ -3480,6 +3483,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         <Shell
           registration={registration}
           tabs={userTabs}
+          around={around}
           pageKey={(tab: PageTab) => pageKeyOf(entries, tab)}
           renderPage={(tab: PageTab) => (
             <RouteTile store={host.connections?.store} frames={frames} route={tab.location.route} entries={entries} plugin={tab.location.route.plugin} face={tabs.selectors.location(tabs.getSnapshot(), tab.id) === tab.location ? tabs.selectors.face(tabs.getSnapshot(), tab.id) : undefined}>

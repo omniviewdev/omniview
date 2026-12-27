@@ -1,6 +1,7 @@
+import { useState } from 'react';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import type { ComponentType, ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
@@ -441,6 +442,27 @@ describe('the frame of a panel', () => {
     expect(screen.queryByRole('region')).toBeNull();
     expect(body()!.hasAttribute('tabindex')).toBe(false);
     height.mockRestore();
+    shown.mockRestore();
+  });
+
+  it('is a tab stop where its body scrolls sideways only, also when what is wide comes later', async () => {
+    const width = vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(120);
+    const shown = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(120);
+    function Late() {
+      const [wide, setWide] = useState(false);
+      return <button onClick={() => {
+        width.mockReturnValue(400);
+        setWide(true);
+      }}>{wide ? <span>wide</span> : 'come'}</button>;
+    }
+
+    render(<SectionCard title="Limits" rows={5}><Late /></SectionCard>);
+    expect(screen.queryByRole('region')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'come' }));
+    await waitFor(() => {
+      expect(screen.getByRole('region', { name: 'Limits' }).tabIndex).toBe(0);
+    });
+    width.mockRestore();
     shown.mockRestore();
   });
 

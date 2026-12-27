@@ -989,6 +989,35 @@ describe('an item of the host\'s menu that opens its own plugin\'s view in the s
   });
 });
 
+describe('a view in the sidebar of the page\'s plugin that throws as it is left', () => {
+  it.each(['left', 'turned off'] as const)('takes nothing of the window when it is %s, and is its own plugin\'s failure', async (how) => {
+    panelCode.set('spanners', `System.register(['react/jsx-runtime','react'],function(ex){var jsx,R;return {setters:[function(m){jsx=m.jsx;},function(m){R=m;}],execute:function(){ex('tool',${PANELS.leaves});}};});`);
+    const { authority, tabs } = await mount('detail', [spanners]);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await act(async () => undefined);
+    await openHeader();
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Open spanners' }));
+    expect(await screen.findByText('Leaving')).toBeVisible();
+    act(() => {
+      if (how === 'left') {
+        tabs.back('T');
+      } else {
+        authority.setSwitches({ enabled: true, disabled: new Set(['spanners/tool']) });
+      }
+    });
+    // What was turned off has no record left to be failed: the window standing is all there is.
+    if (how === 'turned off') {
+      expect((await screen.findAllByText('View unavailable'))[0]).toBeVisible();
+      return;
+    }
+
+    expect(await screen.findByText('Owner overview')).toBeVisible();
+    await waitFor(() => {
+      expect([...authority.diagnostics.getSnapshot().records].filter(([, record]) => record.failure !== undefined).map(([key]) => key.includes('spanners'))).toEqual([true]);
+    });
+  });
+});
+
 describe('a row menu of the host\'s points', () => {
   it('puts the plugins\' items after the actions of the owner and before its destructive ones', async () => {
     host.actions = [{ id: 'restart', label: 'Restart', description: '', icon: '', streaming: false, scope: 'instance', effect: 'write' },
@@ -1552,6 +1581,7 @@ const PANELS = {
   stalls: 'function(){throw new Promise(function(){});}',
   blank: 'function(){return null;}',
   fourth: 'function(){return null;}',
+  focuses: 'function(){return jsx(\'input\',{autoFocus:true,\'aria-label\':\'Search pools\'});}',
   leaves: 'function(){R.useEffect(function(){return function(){throw new Error(\'On the way out\');};},[]);return jsx(\'p\',{children:\'Leaving\'});}',
 } as const;
 const panelCode = new Map<string, string>();
@@ -1596,7 +1626,7 @@ describe('the host\'s panels on the page of a resource', () => {
     await open('pools more', 'pools');
     await open('pools shows', 'pools');
     await waitFor(() => {
-      expect([bodyOf('costs shows'), bodyOf('pools more'), bodyOf('pools shows')].map((body) => body?.textContent)).toEqual(['Panel of Wheel', 'More of Wheel', 'Panel of Wheel']);
+      expect([bodyOf('costs shows'), bodyOf('pools more'), bodyOf('pools shows')].map((body) => body?.querySelector('p')?.textContent)).toEqual(['Panel of Wheel', 'More of Wheel', 'Panel of Wheel']);
     });
     // An item of the header's menu that opens a view replaces the tab on screen, and the panels are there when the person comes back.
     await openHeader();
@@ -1604,7 +1634,7 @@ describe('the host\'s panels on the page of a resource', () => {
     await screen.findByText(/^Face /);
     await userEvent.click(screen.getByRole('tab', { name: 'Overview' }));
     await waitFor(() => {
-      expect([bodyOf('costs shows'), bodyOf('pools more'), bodyOf('pools shows')].map((body) => body?.textContent)).toEqual(['Panel of Wheel', 'More of Wheel', 'Panel of Wheel']);
+      expect([bodyOf('costs shows'), bodyOf('pools more'), bodyOf('pools shows')].map((body) => body?.querySelector('p')?.textContent)).toEqual(['Panel of Wheel', 'More of Wheel', 'Panel of Wheel']);
     });
   });
 
@@ -1667,6 +1697,76 @@ describe('the host\'s panels on the page of a resource', () => {
   it('draws three panels of one plugin and no more', async () => {
     await mount('detail', [paneled('pools', ['blank', 'broken', 'fourth', 'more'])], { overview: true });
     await shownCards('pools blank', 'pools broken', 'pools fourth');
+  });
+
+  it('lists in the page\'s menu a panel that the limit leaves out, and draws it as soon as one is hidden', async () => {
+    const three = ['shows', 'more', 'blank'] as const;
+    await mount('detail', [paneled('a', three), paneled('b', three), paneled('c', three)], { overview: true, layouts: stored() });
+    const drawnPanels = () => screen.queryAllByRole('button', { name: /^Expand / }).length;
+    await waitFor(() => {
+      expect(drawnPanels()).toBe(8);
+    });
+    expect(screen.queryByRole('heading', { name: 'c shows' })).toBeNull();
+    await openHeader();
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Panels' }));
+    expect(await screen.findByRole('menuitem', { name: 'c shows' })).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.keyboard('{Escape}{Escape}');
+    await userEvent.click(screen.getByRole('button', { name: 'More for a blank' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Hide' }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'c shows' })).toBeVisible();
+    });
+    expect(drawnPanels()).toBe(8);
+  });
+
+  it('draws a plugin\'s panel directly after its card, and the panels of a plugin with no card after all cards', async () => {
+    const [card, panel] = [carded('gears'), paneled('gears')].map((source) => JSON.parse(source.manifest) as { offers: unknown[]; bindings: unknown[] });
+    const both = { ...carded('gears'), manifest: JSON.stringify({ ...card, offers: [...card!.offers, ...panel!.offers], bindings: [...card!.bindings, ...panel!.bindings] }) };
+    await mount('detail', [paneled('cogs2'), both, carded('wheels')], { overview: true });
+    await shownCards('gears card', 'gears shows', 'wheels card', 'cogs2 shows');
+  });
+
+  it('says a title that is the plugin\'s name once', async () => {
+    const pools = paneled('pools');
+    await mount('detail', [{ ...pools, manifest: pools.manifest.replace('"label":"pools shows"', '"label":"Pools"') }], { overview: true });
+    await shownCards('Pools');
+    expect(screen.getByRole('button', { name: 'Expand Pools' })).toBeVisible();
+    expect(cardOf('Pools')).toHaveTextContent(/^Pools$/);
+  });
+
+  it('draws closed a panel whose last start never finished, until the person opens it', async () => {
+    const layouts = stored();
+    await mount('detail', [paneled('pools')], { overview: true, layouts });
+    await shownCards('pools shows');
+    await open('pools shows', 'pools');
+    await waitFor(() => {
+      expect(bodyOf('pools shows')).toHaveTextContent('Panel of Wheel');
+    });
+    cleanup();
+    window.localStorage.setItem('ov.panel.starting:pools/shows', '1');
+    readAsset.mockClear();
+    await mount('detail', [paneled('pools')], { overview: true, layouts });
+    await shownCards('pools shows');
+    expect(screen.getByRole('button', { name: 'Expand pools shows, from pools' })).toBeVisible();
+    expect(viewsRead()).toBe(0);
+    await open('pools shows', 'pools');
+    await waitFor(() => {
+      expect(bodyOf('pools shows')).toHaveTextContent('Panel of Wheel');
+    });
+  });
+
+  it('lets no panel that the page opens with take the focus', async () => {
+    const layouts = stored();
+    await mount('detail', [paneled('pools', ['focuses'])], { overview: true, layouts });
+    await shownCards('pools focuses');
+    await open('pools focuses', 'pools');
+    await screen.findByRole('textbox', { name: 'Search pools' });
+    cleanup();
+    await mount('detail', [paneled('pools', ['focuses'])], { overview: true, layouts });
+    const input = await screen.findByRole('textbox', { name: 'Search pools' });
+    expect(input).not.toHaveFocus();
+    await userEvent.click(input);
+    expect(input).toHaveFocus();
   });
 
   it('keeps the heading of a plugin that is turned off while its panel is open, and nothing of it runs', async () => {

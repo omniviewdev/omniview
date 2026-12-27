@@ -1,6 +1,6 @@
 import { SearchShortcutProvider } from '@omniviewdev/kit';
 import { PanelVisibility } from '@omniviewdev/runtime/api';
-import { Activity, useCallback, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Activity, Fragment, useCallback, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { keepScroll, keptScroll } from '../../page/kept';
 import { usePageSearchKeys } from '../chords/useKeymap';
 import type { Location, TabId, TabsStore } from '../core/tabs';
@@ -20,6 +20,10 @@ export type PageTab = { readonly id: TabId; readonly location: Location };
 type PageHostProps = {
   /** Draws the page of one tab. Called for every mounted tab, so a hidden page keeps its own state and its own subscriptions' place. */
   readonly renderPage: (tab: PageTab) => ReactNode;
+  /**
+   * What stands around the page of each tab, and around all of them, and so stays when a page or a tab goes: the host's boundary for what a plugin's code throws as it is taken away. A boundary that leaves with its page catches nothing of that.
+   */
+  readonly around?: ((pages: ReactNode) => ReactNode) | undefined;
   /** What the region shows while no tab is on screen (the plugins are loading, or none is installed). */
   readonly empty: ReactNode;
   /**
@@ -306,7 +310,9 @@ function PageSlot({ id, visible, layout, held, release, renderPage, pageKey }: S
  * Scroll. A hidden page's own scrollers keep their offsets (measured in WebKit and Chromium: `display: none` does not reset them). The region itself scrolls the pages that do not own
  * their scrolling (`document`), and it is one element for every tab, so its offset is kept per tab here and put back before the tab is painted.
  */
-export function PageHost({ renderPage, empty, layout, prefix, panelId, pageKey, hold }: PageHostProps) {
+const bare = (pages: ReactNode): ReactNode => pages;
+
+export function PageHost({ renderPage, around = bare, empty, layout, prefix, panelId, pageKey, hold }: PageHostProps) {
   const store = useTabs();
   const mounted = useMountedIds(store);
   const active = useActiveId(store);
@@ -336,7 +342,7 @@ export function PageHost({ renderPage, empty, layout, prefix, panelId, pageKey, 
       onKeyDownCapture={keep}
     >
       {hosted ? (
-        mounted.map((id) => <PageSlot key={id} id={id} visible={id === active} layout={box} held={id === active ? hold.held : null} release={hold.release} renderPage={renderPage} pageKey={pageKey} />)
+        around(mounted.map((id) => <Fragment key={id}>{around(<PageSlot id={id} visible={id === active} layout={box} held={id === active ? hold.held : null} release={hold.release} renderPage={renderPage} pageKey={pageKey} />)}</Fragment>))
       ) : (
         <div ref={emptyEntry} className={styles.content} data-layout={box} data-page-empty="">
           <SearchShortcutProvider keys={searchKeys} root={emptyEntry}>{empty}</SearchShortcutProvider>

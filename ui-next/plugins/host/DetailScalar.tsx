@@ -4,6 +4,7 @@ import type { DetailScope } from './detailScope';
 import { EXTENSION_INPUT_CHANGED, type ExtensionBinding, type ExtensionDemand, type ExtensionPlacement } from './extensionAuthority';
 import { linkedOfferOf } from './extensionDeclarations';
 import { evaluateExtensionFeature, type ExtensionFeatureResult } from './extensionFeature';
+import { besides } from './notices';
 import styles from './DetailOutlets.module.css';
 
 type Result = ExtensionFeatureResult | 'failed';
@@ -136,7 +137,7 @@ export function DetailFact({ scope, placement, binding, label, by, refreshes }: 
   const invocation = useSyncExternalStore(observation.subscribe, observation.snapshot);
   // What a screen reader calls the card says whose it is, as the card does.
   const named = by === undefined ? label : `${label}, ${by}`;
-  return <SectionCard title={label} meta={by} pad><div ref={body} tabIndex={-1}>{invocation
+  return <SectionCard title={label} meta={besides(label, by)} pad><div ref={body} tabIndex={-1}>{invocation
     ? <ScalarAnswer key={invocation.demand.generation} scope={scope} invocation={invocation} label={named} onRetry={again} />
     : invocation === null ? <span role="status" aria-label={named} aria-atomic="true">Information unavailable. <Button size="compact" onClick={again}>Retry</Button></span>
       : <div className={styles.result} role="group" aria-label={named} aria-busy="true" />}

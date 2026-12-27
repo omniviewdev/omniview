@@ -19,4 +19,14 @@ describe('a lent row', () => {
     expect(lentTargets(given[0], lending, reader)).toBe(first[0]);
     expect(lentTargets(given, lending, { contributor: 'karpenter' })).toBe(given);
   });
+
+  it('opens nothing once an answer of its list takes it back, and leaves the rows of another list', () => {
+    const rows = new Map<string, LentRow>();
+    const reader = { contributor: 'karpenter', rows };
+    const pools = { ...lending, binding: { ...lending.binding, type: 'pools' } } as unknown as LentSelection;
+    lentTargets([record('one'), record('two')], lending, reader);
+    lentTargets([record('pool')], pools, reader);
+    lentTargets([record('two')], lending, reader);
+    expect([...rows.keys()].sort()).toEqual(['lent:key-pool', 'lent:key-two']);
+  });
 });

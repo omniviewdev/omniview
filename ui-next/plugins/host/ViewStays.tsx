@@ -7,10 +7,13 @@ import { pluginOf } from './extensionDeclarations';
 // was, and is the contributor's failure. A boundary that leaves with the view catches nothing of its cleanup: the next one up is the owner's page, which would be taken down under the owner's name.
 
 /** The view that was last told to leave, by authority: a boundary that is around the place of a view and names none attributes to it. */
-const left = new WeakMap<ExtensionAuthority, ExtensionBinding>();
+const left = new WeakMap<ExtensionAuthority, { readonly binding: ExtensionBinding; readonly at: number }>();
+
+/** How long after a view was told to leave a failure with no other name is taken to be of its leaving. */
+const LEAVING_MS = 1_000;
 
 export function leaving(authority: ExtensionAuthority, binding: ExtensionBinding): void {
-  left.set(authority, binding);
+  left.set(authority, { binding, at: performance.now() });
 }
 
 /** The most failures of one place in a moment that are drawn again: a person cannot close and open a panel that often, and what fails as it is drawn would loop. */
@@ -49,7 +52,8 @@ export function ViewStays({ authority, binding, children }: { readonly authority
   const [again] = useState(counted);
   return (
     <PlacementBoundary placement="contributed view" plugin={held && pluginOf(held.offer)} onError={error => {
-      const whose = held ?? left.get(authority);
+      const gone = left.get(authority);
+      const whose = held ?? (gone && performance.now() - gone.at < LEAVING_MS ? gone.binding : undefined);
       if (whose !== undefined) {
         authority.diagnostics.failed(whose, 'render', error);
       }

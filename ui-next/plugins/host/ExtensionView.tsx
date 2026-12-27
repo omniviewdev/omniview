@@ -294,7 +294,7 @@ export class ExtensionView extends Component<Props, State> {
         retryReason={onReread === undefined && (!binding || !placement) ? 'This view is not currently available.' : undefined} />
     );
     return (
-      <section aria-label={live ? live.demand.binding.declaration.label : 'Extension view'} ref={this.region} tabIndex={-1}>
+      <section aria-label={(live ? live.demand.binding : panel ? binding : undefined)?.declaration.label ?? 'Extension view'} ref={this.region} tabIndex={-1}>
         {live && Body ? (
           <LentReaderContext.Provider value={{ contributor: pluginOf(live.demand.binding.offer), page, rows: this.lentRows }}>
             <PlacementBoundary placement={surface ?? 'detail-tab'} plugin={pluginOf(live.demand.binding.offer)} onError={this.failed} fallback={() => {
@@ -308,7 +308,7 @@ export class ExtensionView extends Component<Props, State> {
                   : <LentLinks rows={this.lentRows} around={isolatedLinks}><Body input={live.demand.input} {...given} /></LentLinks>} />
               </Suspense>
               {/* After the view: what is drawn before it hides this (`.unsaid`). */}
-              {panel && <div className={`${styles.panelLine} ${styles.unsaid}`}><MissingValue state="unknown" reason="The panel drew nothing." /></div>}
+              {panel && <div className={`${styles.panelLine} ${styles.unsaid}`}><MissingValue state="unknown" reason="The panel drew nothing." />Nothing to show</div>}
             </PlacementBoundary>
           </LentReaderContext.Provider>
         ) : live ? <Loading key={live.demand.generation} visit={live} panel={panel} /> : unavailable}

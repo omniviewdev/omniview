@@ -6,8 +6,10 @@
     overflow-wrap: anywhere;
   }
 
-  /* A panel's view fills the rows its section keeps. */
+  /* A panel's view fills the rows its section keeps, and is held in them: what it places by position, a fixed one too, is placed in this box, which clips nothing of its own. */
   .panel {
+    position: relative;
+    transform: translate(0);
     min-block-size: 100%;
   }
 
