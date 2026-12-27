@@ -287,7 +287,8 @@ async function perf({ browser, engine, origin, report }) {
   // A row whose start is under way offers Cancel beside it 2 s later, by one timer of its own (longStart.ts): the page is at rest only once every such row has it.
   const listed = async (page) => {
     await rowsIn(page, COUNT);
-    await until(page, () => [...document.querySelectorAll('[data-home-part="connection"][aria-busy="true"]')].every((row) => row.parentElement.querySelectorAll('button').length > 1), undefined, WAIT);
+    const shown = await until(page, () => [...document.querySelectorAll('[data-home-part="connection"][aria-busy="true"]')].every((row) => row.parentElement.querySelectorAll('button').length > 1), undefined, WAIT);
+    if (!shown) throw new Error('a row whose start is under way never offered Cancel');
   };
 
   // 1. mount: 200 connections, one commit, one batch.
