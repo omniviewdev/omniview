@@ -120,12 +120,17 @@ const stayedWords = (paths: readonly string[]): string => {
 /**
  * Where a run stands. A write that got no answer is told as such until the finding cleared or the object went: what the check says does not say the run left it so.
  */
-export const runWords = ({ state, unanswered, stayed }: { readonly state: string; readonly unanswered?: boolean; readonly stayed?: readonly string[] | null }): string => {
+export const runWords = ({ state, unanswered, stayed, ofRun }: { readonly state: string; readonly unanswered?: boolean; readonly stayed?: readonly string[] | null; readonly ofRun?: string }): string => {
   if (unanswered === true && state !== 'cleared' && state !== 'gone') {
     return UNANSWERED;
   }
 
-  return stayed === undefined || stayed === null || stayed.length === 0 ? said(RUN_STATES, state) : stayedWords(stayed);
+  if (stayed !== undefined && stayed !== null && stayed.length > 0) {
+    return stayedWords(stayed);
+  }
+
+  // What is not proven of a rollback is what it put back, not whether the finding cleared.
+  return state === 'unproven' && ofRun !== undefined && ofRun !== '' ? 'It can\'t be told whether all of the fix was rolled back.' : said(RUN_STATES, state);
 };
 
 export const FIXES_FORBIDDEN = 'Fixes can\'t be applied from this window.';

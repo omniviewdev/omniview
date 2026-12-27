@@ -38,7 +38,7 @@ function Change({ change }: { readonly change: ActionPreviewChange }) {
 }
 
 /** What the host says as the last warning of a preview that it took values out of (`backend/pkg/actions`, preview.go). */
-const WITHHELD_NOTICES = ['Values that may be secrets are withheld.', 'Values are withheld for this sensitive resource type.'];
+const WITHHELD_NOTICES = ['Values that may be secrets are withheld.', 'Values are withheld for this sensitive resource type.', 'Values are withheld: the object could not be read as it was previewed.'];
 
 /** What the host adds to that notice when it left something out to make room for it. */
 const CUT_NOTES = ['', ' Some warnings were omitted.', ' Some changes were omitted.', ' Some warnings and changes were omitted.'];

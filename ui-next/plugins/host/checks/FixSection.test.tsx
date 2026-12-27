@@ -343,6 +343,16 @@ describe('a run whose write got no answer', () => {
     expect(runs).not.toHaveTextContent('can\'t be told');
   });
 
+  it('says of a rollback that is not proven that it may not have rolled back all of the fix', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.ran([run({ state: 'unproven', ofRun: 'run-1', canRollBack: false })]);
+    mount(findings);
+    const runs = await screen.findByRole('list', { name: 'Runs' });
+
+    expect(runs).toHaveTextContent('It can\'t be told whether all of the fix was rolled back.');
+    expect(runs).not.toHaveTextContent('finding cleared');
+  });
+
   it('says where a rollback left what the fix wrote', async () => {
     const findings = fakeFindingService(fixed());
     findings.ran([run({ state: 'unproven', stayed: ['/spec/a', '/spec/b', '/spec/c', '/spec/d'], canRollBack: false })]);
@@ -761,6 +771,7 @@ describe('a preview whose values are withheld', () => {
     'Values are withheld for this sensitive resource type. Some warnings were omitted.',
     'Values that may be secrets are withheld. Some changes were omitted.',
     'Values are withheld for this sensitive resource type. Some warnings and changes were omitted.',
+    'Values are withheld: the object could not be read as it was previewed.',
   ])('says so where each value would be, and says the host\'s notice in no one else\'s name: %s', async (notice) => {
     const findings = fakeFindingService(fixed());
     findings.previews({
