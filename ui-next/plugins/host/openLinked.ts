@@ -55,7 +55,7 @@ function revealRelationships(tabId: string): void {
 
   addEventListener('pointerdown', stop, true);
   addEventListener('keydown', stop, true);
-  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-holding', 'style'] });
+  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-holding', 'data-waiting', 'style'] });
   show();
 }
 

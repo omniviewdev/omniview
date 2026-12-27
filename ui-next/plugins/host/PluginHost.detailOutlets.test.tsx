@@ -713,6 +713,8 @@ it('caps visible cards across points in owner order without displacing surviving
   await waitFor(() => {
     expect(screen.getByRole('status', { name: 'Extra (w/fact)' })).toHaveTextContent('Information unavailable.');
   });
+  // The reason and what tries again stand apart.
+  expect(screen.getByRole('status', { name: 'Extra (w/fact)' }).parentElement).toHaveTextContent('Information unavailable. Retry');
   const headings = screen.getAllByRole('heading', { level: 2 }).map(h => h.textContent);
   expect(headings.slice(headings.indexOf('Owner facts'))).toEqual(['Owner facts', 'Usage', 'Extra (w/fact)', 'Extra (x/fact)', 'Extra (y/fact)']);
   expect(readAsset.mock.calls.some(([id]) => id === 'z')).toBe(false);
