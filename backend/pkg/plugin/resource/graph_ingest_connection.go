@@ -39,10 +39,14 @@ type ingestConnection struct {
 	mu       sync.Mutex
 	revision string
 	// outdated says that a session read a catalog of another revision than the one the connection planned from, and that no plan
-	// from the new catalog has taken the place of the old since: what the sources of the old plan observe is not known to be what
+	// from the new catalog has taken the place of the old since, or that they read another one while the plan in place was made: what the sources of the old plan observe is not known to be what
 	// the catalog says now.
 	outdated bool
-	sources  map[string]*ingestSource
+	// read is the revision of the catalog that a session read last since the plan under way was begun, empty when none did, and readOthers says that they read
+	// more than one. A plan of another revision is outdated when it is made.
+	read       string
+	readOthers bool
+	sources    map[string]*ingestSource
 	// environments holds the handle the sink answered for each environment spec of the connection, so that the sink is
 	// asked once and not at every decision.
 	environments map[string]graphhistory.Environment
@@ -71,7 +75,7 @@ type ingestConnection struct {
 func (g *GraphIngest) newConnection(key ingestConnectionKey) *ingestConnection {
 	ctx, cancel := context.WithCancel(g.ctx)
 	return &ingestConnection{
-		ingest: g, key: key, ctx: ctx, cancel: cancel, poke: make(chan struct{}, 1), refreshMu: sync.Mutex{}, mu: sync.Mutex{}, revision: "", outdated: false,
+		ingest: g, key: key, ctx: ctx, cancel: cancel, poke: make(chan struct{}, 1), refreshMu: sync.Mutex{}, mu: sync.Mutex{}, revision: "", outdated: false, read: "", readOthers: false,
 		sources: make(map[string]*ingestSource), environments: make(map[string]graphhistory.Environment), retired: make(map[string][]string),
 		index: graphextract.NewIndex(),
 		plan:  ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil, names: nil, connectionKeys: nil, keysWithheld: 0, keyOnly: nil, contribution: nil}, handles: nil, removing: atomic.Bool{}, planned: atomic.Bool{}, noting: sync.Mutex{},
@@ -106,10 +110,12 @@ func (c *ingestConnection) wake() {
 }
 
 // revisionChanged says that a catalog of another revision than the planned one was read, and marks the plan outdated until a plan
-// replaces it.
+// replaces it. It keeps every revision that is told, the planned one too, for the plan that is being made.
 func (c *ingestConnection) revisionChanged(revision string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.readOthers = c.readOthers || c.read != "" && c.read != revision
+	c.read = revision
 	changed := c.revision != "" && c.revision != revision
 	if changed {
 		c.outdated = true
@@ -191,6 +197,9 @@ func (c *ingestConnection) reconcile() <-chan time.Time {
 		// What was recorded ends as it does when nothing is followed: the units it wrote are reset as stopped, and the types that bear keys go on for their keys alone.
 		c.stopRecorded(graphhistory.ResetStopped)
 	}
+	c.mu.Lock()
+	c.read, c.readOthers = "", false
+	c.mu.Unlock()
 	route := resourcev2.AccessRoute{Connection: c.key.connection}
 	plan, err := g.loadPlan(c.ctx, c.key.pluginID, route)
 	if err != nil {
@@ -398,7 +407,11 @@ func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhi
 	revised, wasOutdated := c.revision != plan.revision, c.outdated
 	// The plan is published with its rules in force, in one step: a connection that is read as planned adds no rule later, which a read takes as proof that nothing it did not join is linked.
 	c.ingest.ruleSet.set(c.key, plan.contribution)
-	c.revision, c.outdated = plan.revision, false
+	c.revision, c.outdated = plan.revision, c.readOthers || c.read != "" && c.read != plan.revision
+	if c.outdated {
+		// The session that read the other catalog asked for a plan only if it was not the one that was in place then.
+		c.wake()
+	}
 	c.plan, c.handles = plan, environments
 	defer c.ingest.hostChangedFor(c.key.pluginID)
 	held := make(map[string]*ingestSource, len(c.sources))
