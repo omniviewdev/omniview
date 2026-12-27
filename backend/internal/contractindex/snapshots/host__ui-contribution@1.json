@@ -1,12 +1,12 @@
 {
   "id": "host/ui-contribution@1",
   "native": "@omniviewdev/runtime/ui/pages/v1",
-  "revision": 23,
+  "revision": 24,
   "kind": [
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:9016dbf9f95c191407f04a9cfa2815ee6237f45cd12def53455f65b6e24e2f89",
+  "digest": "sha256:c9d1880f481835825e3109353efb7cbcdee5f63830fe436465a3d178b6847f34",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -599,6 +599,14 @@
     {
       "key": "export:SidebarV1",
       "since": 0
+    },
+    {
+      "key": "export:StopRunResultV1",
+      "since": 24
+    },
+    {
+      "key": "export:StopRunTargetV1",
+      "since": 24
     },
     {
       "key": "export:TerminalMenuOriginV1",
@@ -1203,6 +1211,10 @@
     {
       "key": "member:CustomPageContextV1.settings.pickFolder",
       "since": 21
+    },
+    {
+      "key": "member:CustomPageContextV1.stopRun",
+      "since": 24
     },
     {
       "key": "member:CustomPageV1.Body",
@@ -6119,6 +6131,18 @@
     {
       "key": "member:SidebarV1.usePanes",
       "since": 8
+    },
+    {
+      "key": "member:StopRunTargetV1.activityId",
+      "since": 24
+    },
+    {
+      "key": "member:StopRunTargetV1.reference",
+      "since": 24
+    },
+    {
+      "key": "member:StopRunTargetV1.typeTarget",
+      "since": 24
     },
     {
       "key": "member:TerminalMenuOriginV1.connection",
