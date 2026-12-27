@@ -78,23 +78,33 @@ function written(test: Data): Data {
   return out;
 }
 
-/** `requires` of `plugin.yaml`: a column of the names of what a row is linked to, of a type of another plugin, is of a type that this plugin asks `get` for. */
-function asked(manifest: ReturnType<typeof decodeExtensionManifest>, requires: unknown, outlet: OutletTests): void {
+/** Whether `requires` of `plugin.yaml` asks `get` for a type of another plugin: the one place that reads what `requires` says. */
+function lentTypes(requires: unknown, outlet: OutletTests): (plugin: string, type: string) => boolean {
   const connections = (requires as { connections?: ReadonlyArray<{ plugin?: unknown; operations?: unknown; resource_types?: unknown }> } | null | undefined)?.connections;
+  return (plugin, type) => (Array.isArray(connections) ? connections : []).some(one => one?.plugin === plugin && Array.isArray(one.operations) && one.operations.includes('get') &&
+    Array.isArray(one.resource_types) && one.resource_types.some((selector: unknown) => typeof selector === 'string' && outlet.typeMatches(selector, type)));
+}
+
+/** Every type of another plugin that an offer names as linked, in its `linked`, in where a column's value comes from or in a condition, is one that the plugin asks for: without it the offer shows nothing, or "not shared". */
+function asked(manifest: ReturnType<typeof decodeExtensionManifest>, requires: unknown, outlet: OutletTests): void {
+  const lent = lentTypes(requires, outlet);
+  const hold = (of: string | undefined, types: readonly string[], where: string) => {
+    if (of !== undefined && !types.every(type => lent(of, type))) {
+      fail(`${where}: expected types that requires of plugin.yaml asks get for, of ${of}`);
+    }
+  };
+
   for (const offer of manifest.offers) {
-    if (offer.kind !== 'cell' || !offer.value.linked) {
-      continue;
+    if (offer.kind === 'cell') {
+      if (offer.value.linked) hold(offer.value.linked.of, [offer.value.linked.kind], `value.linked of offer "${offer.id}"`);
+    } else if ((offer.kind === 'view' || offer.kind === 'section') && offer.linked) {
+      hold(offer.linked.of, offer.linked.kinds, `linked of offer "${offer.id}"`);
     }
+  }
 
-    const { of, kind } = offer.value.linked;
-    if (of === undefined) {
-      continue;
-    }
-
-    const lent = (Array.isArray(connections) ? connections : []).some(one => one?.plugin === of && Array.isArray(one.operations) && one.operations.includes('get') &&
-      Array.isArray(one.resource_types) && one.resource_types.some((selector: unknown) => typeof selector === 'string' && outlet.typeMatches(selector, kind)));
-    if (!lent) {
-      fail(`value.linked of offer "${offer.id}": expected a type that requires of plugin.yaml asks get for, of ${of}`);
+  for (const binding of manifest.bindings) {
+    for (const [i, test] of (binding.when ?? []).entries()) {
+      if (test.linked !== undefined) hold(test.of, [test.linked], `condition ${String(i + 1)} of offer "${binding.offer}"`);
     }
   }
 }
@@ -169,7 +179,7 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
       fail(`offer: expected ${expected ?? 'a builder'} for this protocol`);
     }
 
-    closed(offer, 'offer', ['protocol', 'targets', 'label', 'requests', 'linked', 'action', 'value', 'width', 'align', 'order']);
+    closed(offer, 'offer', ['protocol', 'targets', 'label', 'requests', 'linked', 'action', 'value', 'width', 'align', 'order', 'size', 'opens']);
     const wire: DataObject = { id, ...options, ...shape };
     if (action !== undefined) {
       const a = object(action, 'offer.action');

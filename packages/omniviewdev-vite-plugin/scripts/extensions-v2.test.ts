@@ -423,7 +423,7 @@ test('a column is data alone: it is lowered with no role module, and a type of a
   assert.deepEqual(written.offers[0], { id:'pool', label:'Pool', value:{label:'acme.io/pool'}, width:'wide', align:'end', order:5, requests:[], protocol:'host/column@1', kind:'cell' });
   assert.deepEqual(written.bindings[0], { offer:'pool', target:'host/list-column', when:[{type:[{provider:OWNER,type:'widgets:/cogs'}]}] });
   for (const [requires, change, reason] of [
-    [asks('enumerate', 'widgets:acme.io/*'), items(...offers), /value\.linked of offer "claim": expected a type that requires of plugin\.yaml asks get for/],
+    [asks('enumerate', 'widgets:acme.io/*'), items(...offers), /value\.linked of offer "claim": expected types that requires of plugin\.yaml asks get for/],
     [asks('get', 'widgets:/cogs'), items(...offers), /value\.linked of offer "claim"/],
     [`id: ${PEER}\nname: Fixture\n`, items(...offers), /value\.linked of offer "claim"/],
     [asks('get', 'widgets:acme.io/*'), items(`pool: ${column("{label:'tier',linked:{kind:'pools'}}")}`), /value of offer "pool": expected one source/],
@@ -435,6 +435,43 @@ test('a column is data alone: it is lowered with no role module, and a type of a
     write(descriptor, change);
     await assert.rejects(compile(root), reason);
   }
+});
+
+test('a type of another plugin that any offer links to, by its link or by a condition, is one that requires asks get for', async () => {
+  const root = peerProject(base), src = path.join(root, 'src'), descriptor = path.join(src, 'extension.ts'), yaml = path.join(root, '../plugin.yaml');
+  const tab = (more: string, when = `{type:{provider:'${OWNER}',type:'widgets:/cogs'}}`) => `import {definePlugin, defineViewOffer, hostPoints} from '${SDK}';
+    export default definePlugin({id:'${PEER}', offers:{ tab: defineViewOffer(hostPoints.resourceTab,{label:'Tab',requests:[],when:[${when}]${more}}) }});`;
+  const asks = (operations: string, types: string) => `id: ${PEER}\nname: Fixture\nrequires:\n  connections:\n    - {plugin: ${OWNER}, operations: [${operations}], resource_types: ['${types}']}\n`;
+  write(path.join(src, 'features.ts'), 'export {};');
+  write(path.join(src, 'views.tsx'), 'export function tab() { return null; }');
+  const linked = `,linked:{of:'${OWNER}',kinds:['widgets:acme.io/claims']}`;
+  write(yaml, asks('get', 'widgets:acme.io/*'));
+  write(descriptor, tab(linked));
+  await compile(root);
+  for (const [requires, change, reason] of [
+    [asks('get', 'widgets:/cogs'), tab(linked), /linked of offer "tab": expected types that requires of plugin\.yaml asks get for, of /],
+    [asks('enumerate', 'widgets:acme.io/*'), tab(linked), /linked of offer "tab"/],
+    [asks('get', 'widgets:acme.io/*'), tab(linked.replace(`of:'${OWNER}'`, "of:'kubernets'")), /linked of offer "tab": expected types that requires of plugin\.yaml asks get for, of kubernets/],
+    [asks('get', 'widgets:/cogs'), tab('', `{type:{provider:'${OWNER}',type:'widgets:/cogs'}},{linked:'widgets:acme.io/claims',of:'${OWNER}'}`), /condition 2 of offer "tab": expected types that requires of plugin\.yaml asks get for/],
+  ] as const) {
+    write(yaml, requires);
+    write(descriptor, change);
+    await assert.rejects(compile(root), reason);
+  }
+
+  // A panel is lowered with its size and what its heading opens.
+  write(yaml, asks('get', 'widgets:acme.io/*'));
+  write(path.join(src, 'views.tsx'), 'export function tab() { return null; }\nexport function limits() { return null; }');
+  write(descriptor, tab(linked).replace('offers:{ ', `offers:{ limits: defineViewOffer(hostPoints.resourcePanel,{label:'Limits',size:'small',when:[{type:{provider:'${OWNER}',type:'widgets:/cogs'}}]}), `));
+  await compile(root);
+  const panel = JSON.parse(read(path.join(assets(root), 'extensions.v2.json'))).offers.find((offer: { id: string }) => offer.id === 'limits');
+  assert.deepEqual([panel.size, panel.requests, panel.protocol], ['small', [], 'host/resource-panel@1']);
+
+  // Types of one's own need no requires.
+  write(path.join(src, 'views.tsx'), 'export function tab() { return null; }');
+  write(yaml, `id: ${PEER}\nname: Fixture\n`);
+  write(descriptor, tab(",linked:{kinds:['pools']}"));
+  await compile(root);
 });
 
 test('an item that carries a command exports it under its id and the word Command beside its watch, and the packager holds each export to its own type', async () => {
@@ -623,6 +660,7 @@ test('offers at the host\'s points of a resource test its type, and a menu item 
 
 test('the feature of a section that reads links is given what was read as its second argument, of its own types and of those the page\'s plugin lends', async () => {
   const root = peerProject(base), src = path.join(root, 'src'), featureFile = path.join(src, 'features.ts');
+  write(path.join(root, '../plugin.yaml'), `id: ${PEER}\nname: Fixture\nrequires:\n  connections:\n    - {plugin: acme, operations: [get], resource_types: ['widgets:/cogs']}\n`);
   write(path.join(src, 'extension.ts'), `import {definePlugin, defineOffer, hostPoints, types} from '${SDK}';
     export default definePlugin({id:'${PEER}', offers:{
       own: defineOffer(hostPoints.resourceSection,{label:'Own',requests:['name'],linked:{kinds:['widgets']}}),

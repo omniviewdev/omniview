@@ -123,3 +123,26 @@ describe('@omniviewdev/runtime/ui/extensions/v2', () => {
     // The compiler reads the whole library here. The limit is for a hang: how fast the machine is does not decide the result.
   }, 120_000);
 });
+
+describe('the offers of a panel', () => {
+  const pools = sdk.types({ provider: 'kubernetes', type: 'k8s:karpenter.sh/nodepools' });
+  const tools = sdk.definePoint('kubernetes', 'tools', sdk.defineProtocol('kubernetes/tools@1', { kind: 'view', fields: {} }), { label: 'Tools', placement: 'sidebar' });
+  const about = sdk.defineViewOffer(tools.protocol, { label: 'About', requests: [], targets: [tools] });
+
+  it('asks for nothing where it says nothing, and says its size and what its heading opens', () => {
+    const limits = sdk.defineViewOffer(sdk.hostPoints.resourcePanel, { label: 'Limits', size: 'small', when: [{ type: pools }] });
+    const fleet = sdk.defineViewOffer(sdk.hostPoints.connectionPanel, { label: 'Karpenter', size: 'medium', when: [{ serves: pools }], opens: 'about' });
+    expect([limits.requests, limits.size, fleet.opens]).toEqual([[], 'small', 'about']);
+    sdk.definePlugin({ id: 'karpenter', offers: { limits, fleet, about } });
+    // @ts-expect-error -- a panel says its size
+    sdk.defineViewOffer(sdk.hostPoints.resourcePanel, { label: 'Limits', when: [{ type: pools }] });
+    // @ts-expect-error -- a panel of a resource names the types of its pages
+    sdk.defineViewOffer(sdk.hostPoints.resourcePanel, { label: 'Limits', size: 'small' });
+    // @ts-expect-error -- and they are tested first
+    sdk.defineViewOffer(sdk.hostPoints.resourcePanel, { label: 'Limits', size: 'small', when: [{ serves: pools }] });
+    // @ts-expect-error -- a tab has no size
+    sdk.defineViewOffer(sdk.hostPoints.resourceTab, { label: 'Tab', requests: [], size: 'small' });
+    // @ts-expect-error -- a panel opens a view of the plugin's own, and this is none
+    sdk.definePlugin({ id: 'karpenter', offers: { fleet: sdk.defineViewOffer(sdk.hostPoints.connectionPanel, { label: 'K', size: 'small', opens: 'nothing' }) } });
+  });
+});
