@@ -1,7 +1,7 @@
 import { searchWords as wordsOf } from '@omniviewdev/kit';
 import { dispositionOf } from '../tabs/disposition';
 import { isObject } from '../tabs/json';
-import { arrange, canPreselect, composeAsync, composePicker, composeStatic, participates, rankAllRows, TITLES, type ComposeInput, type Entry, type Seam, type StaticResult } from './compose';
+import { arrange, canPreselect, composeAsync, composePicker, composeStatic, participates, rankAllRows, TITLES, type Arranged, type ComposeInput, type Entry, type Seam, type StaticResult } from './compose';
 import { record, recentOf, serialiseRecents } from './recents';
 import { AVAILABLE, chipOf, clip, ownRow, sentenceCase } from './results';
 import { createRunner, type Answer, type AsyncSource, type Runner } from './runner';
@@ -156,6 +156,9 @@ type Frame = Pick<PaletteState, 'frameQuery' | 'sections' | 'rows' | 'active' | 
 type Wanted = { readonly list: readonly AsyncSource[]; readonly overflow: number };
 
 const EMPTY = Object.freeze([]);
+const NO_ROWS: ReadonlyMap<string, Row> = new Map();
+
+const sameKeys = (a: ReadonlyMap<string, unknown>, b: ReadonlyMap<string, unknown>): boolean => a === b || (a.size === b.size && [...a.keys()].every((key) => b.has(key)));
 
 const fresh = (recents: readonly Recent[]): Core => ({ open: false, query: '', applied: '', kind: 'all', view: 'results', chips: EMPTY, memo: EMPTY, chip: -1, composing: false, active: '', guardedFocus: false, guardedDefault: '', current: undefined, running: '', notice: '', recents });
 
@@ -190,7 +193,7 @@ const BLANK_FRAME: Frame = Object.freeze({
 
 const closedState = (recents: readonly Recent[]): PaletteState => Object.freeze({
   ...BLANK_FRAME, version: PALETTE_VERSION, open: false, query: '', kind: 'all', view: 'results',
-  chips: EMPTY, memo: EMPTY, chip: -1, composing: false, frameRevision: 0, frameCurrent: false, searching: false, running: '', recents,
+  chips: EMPTY, memo: EMPTY, chip: -1, composing: false, frameRevision: 0, frameCurrent: false, still: NO_ROWS, searching: false, running: '', recents,
 });
 
 export type SeedInput = {
@@ -276,6 +279,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
   let resultsCurrent = false;
   let resultsDirty = false;
   let detailsDirty = false;
+  let still = NO_ROWS;
   const listeners = new Set<() => void>();
   const entries = new Map<string, Entry>();
   let sequence = 0;
@@ -363,7 +367,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
   };
 
   /** Selection and the running action can change explicitly without computing search candidates again. */
-  const present = (frame: Frame, view: Core['view'], fallback: number, wasRunning: string): Frame => {
+  const present = (frame: Frame, view: Core['view'], wasRunning: string): Frame => {
     let { rows, sections } = frame;
     const running = view === 'results' ? core.running : '';
     if (running !== wasRunning) {
@@ -385,6 +389,16 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     }
 
     let selected: Selection = view === 'results' ? core : detailChoice;
+    if (selected.active !== '' && !selected.guardedFocus && !rows.some((row) => row.id === selected.active)) {
+      // The row the person moved to is gone. The row beside it is not their choice: the first one is active again.
+      selected = selectionOf(undefined);
+      if (view === 'results') {
+        core = { ...core, ...selected };
+      } else {
+        detailChoice = selected;
+      }
+    }
+
     const target = selected.active || (view === 'results' ? core.guardedDefault : '');
     let index = target === '' ? rows.findIndex(canPreselect) : rows.findIndex((row) => row.id === target);
     if (target === '') {
@@ -392,14 +406,6 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       const row = rows[index];
       if (view === 'results' && row !== undefined && guardsCommand(row)) {
         core = { ...core, guardedDefault: row.id };
-      }
-    } else if (index < 0 && selected.active !== '' && !selected.guardedFocus) {
-      index = rows.length === 0 ? -1 : Math.min(Math.max(fallback, 0), rows.length - 1);
-      selected = selectionOf(rows[index]);
-      if (view === 'results') {
-        core = { ...core, ...selected };
-      } else {
-        detailChoice = selected;
       }
     }
 
@@ -414,6 +420,11 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     };
   };
 
+  /** The rows of an arrangement in the order the list has them. */
+  const orderOf = (input: ComposeInput, { sections, total }: Pick<Arranged, 'sections' | 'total'>, previous?: readonly Row[]): readonly Row[] => (total > 0 && input.kind === 'all' && input.words.length > 0
+    ? rankAllRows(input, sections, previous)
+    : sections.flatMap((section) => section.rows));
+
   const composeFrame = (view: Core['view'], previous: Frame): Frame => {
     if (picker !== undefined) {
       const query = core.applied;
@@ -425,7 +436,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
 
       const total = rows.length;
       const note: Note | undefined = total > 0 ? undefined : query.trim() === '' ? { type: 'nothing' } : { type: 'no-results', query: query.trim() };
-      return present({ ...BLANK_FRAME, frameQuery: query, rows, note, total, sentence: sentenceOf(total, 0) }, view, previous.activeIndex, '');
+      return present({ ...BLANK_FRAME, frameQuery: query, rows, note, total, sentence: sentenceOf(total, 0) }, view, '');
     }
 
     const { input, fixed } = fixedOf();
@@ -443,9 +454,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       ({ sections, note, total } = arranged);
     }
 
-    const rows = total > 0 && input.kind === 'all' && input.words.length > 0
-      ? rankAllRows(input, sections, pin ? previous.rows : undefined)
-      : sections.flatMap((section) => section.rows);
+    const rows = orderOf(input, { sections, total }, pin ? previous.rows : undefined);
     const runs = runsOf(entries, answers, fixed.reports, overflow);
     let sentence = view === 'results' ? sentenceOf(total, failedCount(answers, fixed.reports)) : '';
     for (const answer of answers) {
@@ -465,7 +474,28 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       sources: Object.freeze(sourcesOf(entries, answers, fixed.reports)),
       runs: Object.freeze(runs),
       sentence,
-    }, view, previous.activeIndex, '');
+    }, view, '');
+  };
+
+  /**
+   * The rows of a retained frame that answer what is typed now too: their sources in memory give the same row for it, with the same words and the same action. The person sees them, so they can be used before the next frame. None where the row that
+   * Enter is for is not among them, or is the first one only for the earlier query, and what is in memory leads with another for this one: Enter then does nothing. A row that the person moved to since they typed is their choice, first or not.
+   */
+  const stillAnswering = (): ReadonlyMap<string, Row> => {
+    if (core.view !== 'results' || picker !== undefined || opening !== undefined || resultsCurrent || results.rows.length === 0) {
+      return NO_ROWS;
+    }
+
+    const { input, fixed } = fixedOf();
+    const inMemory = orderOf(input, arrange(input, fixed.sections, EMPTY, undefined)).filter(canPreselect);
+    const now = new Map(inMemory.filter((row) => !guardsCommand(row)).map((row) => [row.id, row] as const));
+    const answering = results.rows.flatMap((shown) => {
+      const row = now.get(shown.id);
+      return row !== undefined && row.name === shown.name && JSON.stringify(row.action) === JSON.stringify(shown.action) ? [[row.id, row] as const] : [];
+    });
+    const first = results.rows.find(canPreselect)?.id;
+    const enter = core.active !== '' ? core.active : first === inMemory[0]?.id ? first : undefined;
+    return answering.some(([id]) => id === enter) ? new Map(answering) : NO_ROWS;
   };
 
   const staticChanged = (): void => {
@@ -489,17 +519,22 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
         resultsCurrent = true;
       }
 
+      still = stillAnswering();
+
       if (core.view === 'sources' && detailsDirty) {
         details = composeFrame('sources', details);
         detailsDirty = false;
       }
 
-      if (core.view === 'results' && resultsCurrent && (resultRunning !== core.running || results.notice !== core.notice)) {
-        results = present(results, 'results', results.activeIndex, resultRunning);
+      if (core.view === 'results' && (resultsCurrent || still.size > 0) && (resultRunning !== core.running || results.notice !== core.notice
+        || (still.size > 0 && (results.focused !== (core.active !== '') || (!results.focused && results.rows.find(canPreselect)?.id !== results.active))))) {
+        results = present(results, 'results', resultRunning);
         resultRunning = core.running;
       } else if (core.view === 'sources' && details.notice !== core.notice) {
         details = { ...details, notice: core.notice };
       }
+    } else {
+      still = NO_ROWS;
     }
 
     const frame = !core.open ? BLANK_FRAME : core.view === 'results' ? results : details;
@@ -507,7 +542,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     if (frame === displayed && core.open === state.open && pickerLabels === state.picker && core.query === state.query && core.kind === state.kind
       && core.view === state.view && core.chips === state.chips && core.memo === state.memo && core.chip === state.chip
       && core.composing === state.composing && core.running === state.running && core.recents === state.recents
-      && frameCurrent === state.frameCurrent && searching === state.searching) {
+      && frameCurrent === state.frameCurrent && searching === state.searching && sameKeys(still, state.still)) {
       return state;
     }
 
@@ -517,7 +552,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       ...frame, version: PALETTE_VERSION,
       open: core.open, ...(pickerLabels === undefined ? {} : { picker: pickerLabels }),
       query: core.query, kind: core.kind, view: core.view, chips: core.chips, memo: core.memo, chip: core.chip,
-      composing: core.composing, frameRevision: state.frameRevision + Number(changed), frameCurrent, searching, running: core.running, recents: core.recents,
+      composing: core.composing, frameRevision: state.frameRevision + Number(changed), frameCurrent, still, searching, running: core.running, recents: core.recents,
     });
   };
 
@@ -875,16 +910,26 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
   const canUseRows = (revision: number | undefined): boolean => !disposed && core.open && !core.composing && opening === undefined && core.view === state.view
     && state.frameCurrent && (core.view === 'sources' ? details === displayed : resultsCurrent && results === displayed) && matchesFrame(revision);
 
+  /** The row to use now: of the current frame, or one of a retained frame that still answers. The one Enter is for where none is named. */
+  const usable = (id: string | undefined, revision: number | undefined): Row | undefined => {
+    if (canUseRows(revision)) {
+      return rowOf(id);
+    }
+
+    const wanted = id ?? state.active;
+    return !disposed && core.open && !core.composing && opening === undefined && state.still.has(wanted) && matchesFrame(revision) ? still.get(wanted) : undefined;
+  };
+
   const choose = (row: Row | undefined): void => {
     const selection = selectionOf(row);
     if (core.view === 'results') {
       reset(selection);
-      results = present(results, 'results', results.activeIndex, resultRunning);
+      results = present(results, 'results', resultRunning);
       resultRunning = core.running;
     } else {
       detailChoice = selection;
       reset({});
-      details = present(details, 'sources', details.activeIndex, '');
+      details = present(details, 'sources', '');
     }
   };
 
@@ -966,12 +1011,14 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
 
   const move: PaletteStore['move'] = (delta, moving = {}) =>
     act(() => {
-      const rows = state.rows;
-      if (!canUseRows(moving.frameRevision) || rows.length === 0 || delta === 0) {
+      const current = canUseRows(moving.frameRevision);
+      const rows = current ? state.rows : state.rows.filter(({ id }) => usable(id, moving.frameRevision) !== undefined);
+      if (rows.length === 0 || delta === 0) {
         return false;
       }
 
-      const from = state.activeIndex < 0 ? (delta > 0 ? -1 : 0) : state.activeIndex;
+      const at = current ? state.activeIndex : rows.findIndex(({ id }) => id === state.active);
+      const from = at < 0 ? (delta > 0 ? -1 : 0) : at;
       const raw = from + delta;
       const index = moving.wrap === false ? Math.max(0, Math.min(rows.length - 1, raw)) : ((raw % rows.length) + rows.length) % rows.length;
       const row = rows[index];
@@ -985,11 +1032,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
 
   const focus = (id: string, frameRevision?: number): boolean =>
     act(() => {
-      if (!canUseRows(frameRevision)) {
-        return false;
-      }
-
-      const row = rowOf(id);
+      const row = usable(id, frameRevision);
       if (row === undefined || (state.active === id && state.focused)) {
         return false;
       }
@@ -1123,7 +1166,8 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
         return undefined;
       }
 
-      const target = resultsCurrent ? results.rows.find((candidate) => candidate.id === row.id) : undefined;
+      // Chosen in a retained frame, the row is what the sources in memory give for what is typed: typing on would have ended this.
+      const target = (resultsCurrent ? results.rows : fixedOf().fixed.sections.flatMap((section) => section.rows)).find((candidate) => candidate.id === row.id);
       const current = target?.action.type === 'resolve' && target.action.ref === ref && target.availability.state !== 'unavailable';
       // Native navigation may synchronously refresh or invalidate the results. Publish only after dispatch and dismissal.
       const result = current && dispatch !== undefined ? guarded(dispatch, undefined, 'open() of the tab model') : undefined;
@@ -1181,13 +1225,9 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
 
   const activate: PaletteStore['activate'] = (id, how, frameRevision) =>
     act((): ActivateResult => {
-      if (!canUseRows(frameRevision)) {
-        return { status: 'refused', reason: core.open && !core.composing ? 'inert' : 'none', message: 'There is nothing to open.' };
-      }
-
-      const row = rowOf(id);
+      const row = usable(id, frameRevision);
       if (row === undefined) {
-        return { status: 'refused', reason: 'none', message: 'There is nothing to open.' };
+        return { status: 'refused', reason: core.open && !core.composing && !canUseRows(frameRevision) ? 'inert' : 'none', message: 'There is nothing to open.' };
       }
 
       if (row.inert) {

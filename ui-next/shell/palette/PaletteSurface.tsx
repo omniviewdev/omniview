@@ -51,13 +51,14 @@ type GroupProps = {
   readonly section?: Section;
   readonly active: string;
   readonly selected: string;
-  readonly current: boolean;
+  /** Whether a row can be used now. */
+  readonly usable: (id: string) => boolean;
   readonly prefix: string;
   readonly platform: Platform;
 };
 
 /** Rows in shared columns, with a named group when they belong to one section. */
-function Group({ rows, section, active, selected, current, prefix, platform }: GroupProps) {
+function Group({ rows, section, active, selected, usable, prefix, platform }: GroupProps) {
   const trailing = rows.map((row): Trailing | undefined => trailingOf(row, platform));
   const headingId = section === undefined || section.title === '' ? undefined : domId(prefix, `heading|${section.id}`);
   return (
@@ -76,7 +77,7 @@ function Group({ rows, section, active, selected, current, prefix, platform }: G
         data-meta={trailing.some((one) => one !== undefined) ? '' : undefined}
       >
         {rows.map((row, index) => (
-          <PaletteRow key={row.id} row={row} id={domId(prefix, row.id)} active={row.id === active} selected={row.id === selected} current={current} trailing={trailing[index]} />
+          <PaletteRow key={row.id} row={row} id={domId(prefix, row.id)} active={row.id === active} selected={row.id === selected} current={usable(row.id)} trailing={trailing[index]} />
         ))}
       </div>
     </div>
@@ -87,6 +88,8 @@ export function PaletteSurface() {
   const { store } = usePalette();
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const { picker } = state;
+  // A retained frame is not to be used, save the rows of it that answer what is typed now too.
+  const usable = (id: string): boolean => state.frameCurrent || state.still.has(id);
   const [platform] = useState(() => platformOf(navigator));
   const ids = useId();
   const dialog = useModalFocus('[data-palette-part="input"]');
@@ -130,7 +133,7 @@ export function PaletteSurface() {
     shownPicker.current = picker;
     if (reveal.current || openedPicker) {
       reveal.current = false;
-      if (state.frameCurrent) {
+      if (usable(state.active)) {
         document.getElementById(domId(ids, state.active))?.scrollIntoView({ block: 'nearest' });
       }
     }
@@ -156,7 +159,7 @@ export function PaletteSurface() {
     // Home and End are the caret's while there is somewhere for it to go; where it has none (an empty input, or the caret already at that end) they go on to the first and the last row.
     if (plain && keyed.isComposing !== true && (event.key === 'Home' || event.key === 'End')) {
       const there = event.key === 'Home' ? keyed.caret?.atStart : keyed.caret?.atEnd;
-      if (there === true && state.frameCurrent && state.rows.length > 0) {
+      if (there === true && usable(state.active) && state.rows.length > 0) {
         event.preventDefault();
         reveal.current = store.move(event.key === 'Home' ? -state.rows.length : state.rows.length, { wrap: false, frameRevision: state.frameRevision });
       }
@@ -167,7 +170,7 @@ export function PaletteSurface() {
     const outcome = store.key(keyed);
     if (outcome.handled) {
       event.preventDefault();
-      reveal.current = state.frameCurrent && Object.hasOwn(MOVING, event.key) && store.getSnapshot().active !== state.active;
+      reveal.current = usable(state.active) && Object.hasOwn(MOVING, event.key) && store.getSnapshot().active !== state.active;
     }
 
     if (outcome.focus !== undefined) {
@@ -246,7 +249,7 @@ export function PaletteSurface() {
   const ranked = state.total > 0 && state.kind === 'all' && state.frameQuery.trim() !== '';
   const active = state.rows[state.activeIndex];
   // A pending open keeps its selected option named, but never makes a retained search frame interactive.
-  const selected = active !== undefined && (state.frameCurrent || (active.action.type === 'resolve' && active.id === state.running)) ? active.id : '';
+  const selected = active !== undefined && (usable(active.id) || (active.action.type === 'resolve' && active.id === state.running)) ? active.id : '';
   const note = noteText(state.note);
   return (
     <dialog
@@ -367,7 +370,7 @@ export function PaletteSurface() {
             onAuxClick={onListAuxClick}
             onPointerDown={(event) => {
               const id = rowIdOf(event.target);
-              press.current = id === undefined || !state.frameCurrent ? undefined : { id, revision: state.frameRevision };
+              press.current = id === undefined || !usable(id) ? undefined : { id, revision: state.frameRevision };
             }}
             onPointerCancel={() => {
               press.current = undefined;
@@ -378,8 +381,8 @@ export function PaletteSurface() {
             }}
             onPointerMove={onPointerMove}
           >
-            {picker !== undefined || ranked ? <Group rows={state.rows} active={state.active} selected={selected} current={state.frameCurrent} prefix={ids} platform={platform} /> : state.sections.map((section) => (
-              <Group key={section.id} rows={section.rows} section={section} active={state.active} selected={selected} current={state.frameCurrent} prefix={ids} platform={platform} />
+            {picker !== undefined || ranked ? <Group rows={state.rows} active={state.active} selected={selected} usable={usable} prefix={ids} platform={platform} /> : state.sections.map((section) => (
+              <Group key={section.id} rows={section.rows} section={section} active={state.active} selected={selected} usable={usable} prefix={ids} platform={platform} />
             ))}
           </div>
         </div>

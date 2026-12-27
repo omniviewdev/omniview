@@ -487,6 +487,24 @@ describe('opening a row', () => {
     expect(m.f.ran).toEqual([{ id: 'action', arg: 'beta', target: undefined }]);
   });
 
+  it('keeps the first row selected as a word is typed on, while a source is still asked, and Enter runs it', async () => {
+    const m = mount({ register: false });
+    m.store.registerProvider({ id: 'host:commands', plugin: 'host', section: 'commands', match: () => [command('home', 'Home'), command('homily', 'Homily')] });
+    m.store.registerProvider({ id: 'cloud:lookup', plugin: 'cloud', section: { id: 'lookup', title: 'Lookup' }, supports: (_scope, query) => query === 'home', search: async () => new Promise<never>(() => undefined) });
+    open(m, { query: 'hom' });
+    expect(titleOf(activeOption())).toBe('Home');
+
+    fireEvent.change(field(), { target: { value: 'home' } });
+
+    expect(screen.getByRole('listbox')).toHaveAttribute('aria-busy', 'true');
+    expect(titleOf(activeOption())).toBe('Home');
+    expect(field()).toHaveAttribute('aria-activedescendant', optionOf('Home').id);
+    expect(optionOf('Home')).not.toHaveAttribute('aria-disabled');
+    expect(optionOf('Homily')).toHaveAttribute('aria-disabled', 'true');
+    await m.user.keyboard('{Enter}');
+    expect(m.f.ran.map((run) => run.id)).toEqual(['home']);
+  });
+
   it('opens a row with the middle button in the background', () => {
     const m = mount();
     const on = m.h.active();
