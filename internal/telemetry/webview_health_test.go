@@ -74,11 +74,13 @@ func (h *webviewHarness) events() []webviewEvent {
 	return out
 }
 
-// endPage ends the page process of an engine and answers what was done about it, in order.
-func (h *webviewHarness) endPage(engine string) []string {
+// endPage ends the page process of the main window and answers what was done about it, in order.
+func (h *webviewHarness) endPage(engine string) []string { return h.endPageOf("main", engine) }
+
+func (h *webviewHarness) endPageOf(window, engine string) []string {
 	var did []string
 	note := func(what string) func() { return func() { did = append(did, what) } }
-	h.health.PageProcessEnded(engine, telemetrykeys.WebviewTerminationReasonCrashed, note("ended"), note("reload"), note("ask"))
+	h.health.PageProcessEnded(window, engine, telemetrykeys.WebviewTerminationReasonCrashed, note("ended"), note("reload"), note("ask"))
 	return did
 }
 
@@ -100,7 +102,7 @@ func TestAPageProcessThatEndsIsRecordedAndItsPageLoadedAgain(t *testing.T) {
 	// What the page held is let go of by others, and the page comes back also if one of them panics.
 	reloaded := false
 	assert.Panics(t, func() {
-		h.health.PageProcessEnded(telemetrykeys.WebviewEngineWebkitgtk, telemetrykeys.WebviewTerminationReasonCrashed,
+		h.health.PageProcessEnded("main", telemetrykeys.WebviewEngineWebkitgtk, telemetrykeys.WebviewTerminationReasonCrashed,
 			func() { panic("held") }, func() { reloaded = true }, func() {})
 	})
 	assert.True(t, reloaded)
@@ -148,12 +150,12 @@ func TestProcessFailedKindNamesFollowWebView2(t *testing.T) {
 func TestThreeTerminationsInTenMinutesAreOneCrashLoop(t *testing.T) {
 	h := newWebviewHarness(t)
 	for range 2 {
-		h.endPage(telemetrykeys.WebviewEngineWkwebview)
+		h.health.ProcessFailed(1)
 		h.now = h.now.Add(4 * time.Minute)
 	}
 	assert.Empty(t, h.kinds(), "two terminations are not a loop")
 	h.health.ProcessFailed(1)
-	assert.Equal(t, []string{WebviewNoticeCrashLoop}, h.kinds(), "any engine counts, and WebView2's is told to the page")
+	assert.Equal(t, []string{WebviewNoticeCrashLoop}, h.kinds(), "WebView2's is told to the page")
 
 	// A loop starts the count again: the next two are not a second one.
 	h.health.ProcessFailed(1)
@@ -193,6 +195,51 @@ func TestNilWebviewHealthDoesNothing(t *testing.T) {
 	h.Unresponsive()
 	h.ProcessFailed(1)
 	reloaded := false
-	h.PageProcessEnded("wkwebview", "unknown", func() {}, func() { reloaded = true }, func() {})
+	h.PageProcessEnded("main", "wkwebview", "unknown", func() {}, func() { reloaded = true }, func() {})
 	assert.True(t, reloaded, "the window still reloads")
+}
+
+// A window that is not on screen asks nobody; its page is loaded when it is opened next, once. So is the page of a window
+// whose person said no, which is every answer but "Reload window".
+func TestADeadPageIsAskedAboutOnScreenAndLoadedAtTheNextOpeningOtherwise(t *testing.T) {
+	for _, shown := range []bool{false, true} {
+		var asked, loads int
+		var yes func()
+		page := &deadPage{
+			owed:  false,
+			shown: func() bool { return shown },
+			ask:   func(reload func()) { asked, yes = asked+1, reload },
+			load:  func() { loads++ },
+		}
+		page.opened()
+		assert.Zero(t, loads, "a window that lost no page loads nothing when it is opened")
+
+		page.keepsEnding(page.reload)
+		assert.Zero(t, loads)
+		if !shown {
+			assert.Zero(t, asked, "no dialog of a hidden window")
+		} else {
+			assert.Equal(t, 1, asked)
+		}
+		page.opened()
+		page.opened()
+		assert.Equal(t, 1, loads, "owed once")
+
+		if shown {
+			page.keepsEnding(page.reload)
+			yes()
+			page.opened()
+			assert.Equal(t, 2, loads, "what was loaded for the yes is owed no longer")
+		}
+	}
+}
+
+func TestEachWindowCountsItsOwnTerminations(t *testing.T) {
+	h := newWebviewHarness(t)
+	// Three pages that end at once, as for want of memory, are no loop: each is loaded again.
+	for _, window := range []string{"main", "settings", "report"} {
+		assert.Equal(t, []string{"ended", "reload"}, h.endPageOf(window, telemetrykeys.WebviewEngineWebkitgtk), window)
+	}
+	assert.Equal(t, []string{"ended", "reload"}, h.endPageOf("main", telemetrykeys.WebviewEngineWebkitgtk))
+	assert.Equal(t, []string{"ended", "ask"}, h.endPageOf("main", telemetrykeys.WebviewEngineWebkitgtk))
 }

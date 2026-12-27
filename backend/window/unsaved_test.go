@@ -155,3 +155,23 @@ func TestUnsavedChangesSayTheirPluginAndEveryChangeIsToldOfIt(t *testing.T) {
 	require.Empty(t, unsaved())
 	require.Equal(t, 2, told)
 }
+
+// A page whose process ended took what was typed in it: its window holds nothing unsaved after, and closes without a question.
+func TestAPageThatIsGoneHoldsNothingUnsaved(t *testing.T) {
+	h := newTestHarness(t, "", 0)
+	unsaved := GuardUnsaved(h.service, func(string, func() []UnsavedTab) (bool, error) { return false, nil })
+	told := 0
+	WatchUnsaved(h.service, func() { told++ })
+	name, other := h.open(t, KindWorkspace, nil), h.open(t, KindWorkspace, nil)
+	require.NoError(t, h.service.SetUnsaved(context.Background(), name, []UnsavedTab{{ID: "1", Title: "web"}, {ID: "2", Title: "api"}, {ID: "3"}}))
+	require.NoError(t, h.service.SetUnsaved(context.Background(), other, []UnsavedTab{{ID: "1", Title: "kept"}}))
+
+	lost := DropUnsaved(h.service, name)
+
+	require.Equal(t, "Unsaved: web, api and 1 more", UnsavedNames(lost))
+	require.Equal(t, []UnsavedTab{{ID: other + "/1", Title: "kept"}}, unsaved())
+	require.Equal(t, 3, told)
+	require.False(t, h.service.holdClose(name), "it closes without a question")
+	require.Empty(t, DropUnsaved(h.service, name), "told once")
+	require.Equal(t, 3, told)
+}

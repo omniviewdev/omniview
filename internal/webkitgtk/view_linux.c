@@ -45,11 +45,23 @@ static void processEnded(WebKitWebView *view, WebKitWebProcessTerminationReason 
 }
 
 static void forget(gpointer handle, GClosure *closure) {
-    omniviewWebProcessForgotten((uintptr_t)handle);
+    omniviewForgotten((uintptr_t)handle);
 }
 
 void omniviewWatchWebProcess(void *view, uintptr_t handle) {
     g_signal_connect_data(view, "web-process-terminated", G_CALLBACK(processEnded), (gpointer)handle, forget, 0);
+}
+
+static void viewShown(GtkWidget *view, gpointer handle) {
+    omniviewViewShown((uintptr_t)handle);
+}
+
+void omniviewWatchShown(void *view, uintptr_t handle) {
+    g_signal_connect_data(view, "map", G_CALLBACK(viewShown), (gpointer)handle, forget, G_CONNECT_AFTER);
+}
+
+int omniviewOnScreen(void *view) {
+    return gtk_widget_get_mapped(GTK_WIDGET(view));
 }
 
 void omniviewReloadWebView(void *view) {

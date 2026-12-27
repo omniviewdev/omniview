@@ -3,6 +3,7 @@ package window
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -24,6 +25,56 @@ const (
 	maxUnsavedTitles = 64
 	maxUnsavedTitle  = 256
 )
+
+// Called is what a person is told the window of this name is, at the start of a sentence.
+func Called(name string) string {
+	switch name {
+	case MainWindowName:
+		return "Omniview’s main window"
+	case SettingsWindowName:
+		return "The Settings window"
+	case ReportWindowName:
+		return "The report window"
+	}
+	return "Another Omniview window"
+}
+
+// UnsavedNames names what these tabs held in one line, those with no title counted: "Unsaved: web, api and 2 more".
+func UnsavedNames(tabs []UnsavedTab) string {
+	named := make([]string, 0, len(tabs))
+	for _, tab := range tabs {
+		if tab.Title != "" {
+			named = append(named, tab.Title)
+		}
+	}
+	line := "Unsaved: " + strings.Join(named, ", ")
+	switch more := len(tabs) - len(named); {
+	case more == 0:
+	case len(named) == 0:
+		line += "changes in " + strconv.Itoa(more) + " places"
+	default:
+		line += " and " + strconv.Itoa(more) + " more"
+	}
+	return line
+}
+
+// DropUnsaved lets go of what the named window held unsaved, for the page that held it is gone, and answers what that was.
+// It is the host's to say, so it is no method that a page could call.
+func DropUnsaved(s *Service, name string) []UnsavedTab {
+	s.mu.Lock()
+	entry, ok := s.registry.get(name)
+	if !ok || len(entry.unsaved) == 0 {
+		s.mu.Unlock()
+		return nil
+	}
+	lost, changed := entry.unsaved, s.unsavedChanged
+	entry.unsaved, entry.leaving = nil, false
+	s.mu.Unlock()
+	if changed != nil {
+		changed()
+	}
+	return lost
+}
 
 // GuardUnsaved has a window that holds unsaved changes ask before it closes. It returns what every window holds, which the end of the host would
 // lose. ask is one attempt at a close: it reads what the window holds, as often as it needs, and says whether the window may close. It is called

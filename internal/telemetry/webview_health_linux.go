@@ -3,6 +3,8 @@
 package telemetry
 
 import (
+	"unsafe"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
@@ -11,32 +13,44 @@ import (
 )
 
 // WatchWindow records the end of window's WebKitGTK web process and loads its page again (PageProcessEnded). Call it for
-// every window, as the window is made. ended lets go of what the page held. Wails 3.1 does not pass the signal on, so it is
-// taken from the window's view, which there is one of from the first load on.
-func (w *WebviewHealth) WatchWindow(window application.Window, ended func(application.Window)) {
+// every window, as the window is made; called is what a dialog calls it. ended lets go of what the page held. Wails 3.1
+// does not pass the signal on, so it is taken from the window's view, which there is one of from the first load on.
+func (w *WebviewHealth) WatchWindow(window application.Window, called string, ended func(application.Window)) {
 	if w == nil {
 		return
 	}
-	// Read and written on GTK's main thread alone.
+	// All of page, and watched, is read and written on GTK's main thread alone. The view is looked for each time: a window
+	// that was closed meanwhile has none.
 	watched := false
-	// The view is looked for each time: a window that was closed meanwhile has none.
-	reload := func() {
-		application.InvokeAsync(func() {
-			if view := webkitgtk.View(window.NativeWindow()); view != nil {
-				webkitgtk.Reload(view)
+	view := func() unsafe.Pointer { return webkitgtk.View(window.NativeWindow()) }
+	page := &deadPage{
+		owed:  false,
+		shown: func() bool { v := view(); return v != nil && webkitgtk.OnScreen(v) },
+		ask:   func(reload func()) { askToReload(window, called, reload) },
+		load: func() {
+			if v := view(); v != nil {
+				webkitgtk.Reload(v)
 			}
-		})
+		},
 	}
+	reload := func() { application.InvokeAsync(page.reload) }
 	window.OnWindowEvent(events.Linux.WindowLoadStarted, func(*application.WindowEvent) {
 		application.InvokeAsync(func() {
-			view := webkitgtk.View(window.NativeWindow())
-			if watched || view == nil {
+			v := view()
+			if watched || v == nil {
 				return
 			}
 			watched = true
-			webkitgtk.OnWebProcessTerminated(view, func(reason webkitgtk.Reason) {
-				w.PageProcessEnded(telemetrykeys.WebviewEngineWebkitgtk, terminationReason(reason),
-					func() { ended(window) }, reload, func() { askToReload(window, reload) })
+			webkitgtk.OnShown(v, page.opened)
+			webkitgtk.OnWebProcessTerminated(v, func(reason webkitgtk.Reason) {
+				// A closed window's view may live on: what ends its process is no crash.
+				if window.NativeWindow() == nil {
+					return
+				}
+				w.PageProcessEnded(window.Name(), telemetrykeys.WebviewEngineWebkitgtk, terminationReason(reason),
+					func() { ended(window) }, reload, func() {
+						application.InvokeAsync(func() { page.keepsEnding(reload) })
+					})
 			})
 		})
 	})

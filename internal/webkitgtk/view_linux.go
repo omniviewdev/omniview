@@ -9,6 +9,8 @@ package webkitgtk
 void *omniviewWebView(void *window);
 void omniviewWatchWebProcess(void *view, uintptr_t handle);
 void omniviewReloadWebView(void *view);
+void omniviewWatchShown(void *view, uintptr_t handle);
+int omniviewOnScreen(void *view);
 */
 import "C"
 
@@ -35,6 +37,22 @@ func OnWebProcessTerminated(view unsafe.Pointer, ended func(Reason)) {
 // Reload loads the page of view again, at the address it had, in a new web process if the last one ended.
 func Reload(view unsafe.Pointer) { C.omniviewReloadWebView(view) }
 
+// OnShown calls shown, on GTK's main thread, each time the window of view comes on screen after it was off. Call it once
+// for a view. A minimised window does not leave the screen for this.
+func OnShown(view unsafe.Pointer, shown func()) {
+	C.omniviewWatchShown(view, C.uintptr_t(cgo.NewHandle(shown)))
+}
+
+// OnScreen says whether the window of view is on screen: a hidden one is not.
+func OnScreen(view unsafe.Pointer) bool { return C.omniviewOnScreen(view) != 0 }
+
+//export omniviewViewShown
+func omniviewViewShown(handle C.uintptr_t) {
+	if shown, ok := cgo.Handle(handle).Value().(func()); ok {
+		shown()
+	}
+}
+
 //export omniviewWebProcessEnded
 func omniviewWebProcessEnded(handle C.uintptr_t, reason C.int) {
 	if ended, ok := cgo.Handle(handle).Value().(func(Reason)); ok {
@@ -42,5 +60,5 @@ func omniviewWebProcessEnded(handle C.uintptr_t, reason C.int) {
 	}
 }
 
-//export omniviewWebProcessForgotten
-func omniviewWebProcessForgotten(handle C.uintptr_t) { cgo.Handle(handle).Delete() }
+//export omniviewForgotten
+func omniviewForgotten(handle C.uintptr_t) { cgo.Handle(handle).Delete() }

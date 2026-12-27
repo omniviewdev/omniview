@@ -2027,7 +2027,19 @@ func main() {
 			mainWindow.DispatchWailsEvent(&application.CustomEvent{Name: crashsend.NoticeEvent, Data: n, Sender: ""})
 		})
 		webviewHealth := telemetrySvc.StartWebviewHealth(telemetry.NewWailsWebviewNotifier(mainWindow))
-		watchPage := func(w application.Window) { webviewHealth.WatchWindow(w, resourceUIRealm.EndPage) }
+		// What a page held is gone with it, and what was typed there unsaved is named in Activity.
+		endPage := func(w application.Window) {
+			if lost := window.DropUnsaved(windowService, w.Name()); len(lost) != 0 {
+				if told := activityService.Tell(resourcev2.ActivityPresentation{
+					Title: window.Called(w.Name()) + " stopped", Message: window.UnsavedNames(lost),
+					Details: "", Progress: nil, Metrics: nil, Actions: nil, Run: nil,
+				}); told != nil {
+					log.Warnw(context.Background(), "cannot tell what a page lost", "error", told)
+				}
+			}
+			resourceUIRealm.EndPage(w)
+		}
+		watchPage := func(w application.Window) { webviewHealth.WatchWindow(w, window.Called(w.Name()), endPage) }
 		watchPage(mainWindow)
 		app.Window.OnCreate(watchPage)
 		wailslog.OnProcessFailed(webviewHealth.ProcessFailed)
