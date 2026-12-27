@@ -112,6 +112,8 @@ export type Choice = {
   readonly connected: boolean;
   /** A start of the connection is running, here or in another window. */
   readonly connecting: boolean;
+  /** It is disconnected, and nobody disconnected it: a page opened on it starts it. */
+  readonly stopped: boolean;
   /** The last start failed: the host's one line for it, empty when it gave none. Absent when the connection did not fail. */
   readonly failure: string | undefined;
   readonly recorded: boolean;

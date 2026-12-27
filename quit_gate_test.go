@@ -286,6 +286,43 @@ func TestAnAbandonedQuitExitsWhateverHangs(t *testing.T) {
 	}
 }
 
+// A quit the person may still take back is not one the app is leaving by.
+func TestTheGateSaysWhenTheAppIsLeaving(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		q, answers, _, _, resumed := endingGate()
+		require.False(t, q.shouldQuit(false))
+		synctest.Wait()
+		require.False(t, q.leaving(), "the question is open")
+
+		answers <- true
+
+		require.True(t, <-resumed)
+		require.True(t, q.leaving())
+	})
+}
+
+// A quit that the system asked for, by a signal or a session's end, starts nothing again: a shutdown must not be followed by a start.
+func TestTheGateSaysWhenTheSystemAskedForTheQuit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		person, answers, _, _, resumed := endingGate()
+		require.False(t, person.shouldQuit(false))
+		answers <- true
+		require.True(t, <-resumed)
+		require.False(t, person.bySystem())
+
+		signalled, _, _, _, gone := endingGate()
+		go signalled.hear()
+		signalled.signals <- syscall.SIGTERM
+		require.True(t, <-gone)
+		require.True(t, signalled.bySystem())
+		close(signalled.signals)
+
+		logout, _, _, _, _ := endingGate()
+		require.True(t, logout.shouldQuit(true))
+		require.True(t, logout.bySystem())
+	})
+}
+
 func TestAQuitWithNothingToStopNeedsNoSecondRequest(t *testing.T) {
 	q := &quitGate{idle: func() bool { return true }}
 	require.True(t, q.shouldQuit(false))
@@ -296,6 +333,14 @@ type countedSessions int
 func (c countedSessions) CountSessions(string, string) int { return int(c) }
 
 func TestWhatElseADisconnectEnds(t *testing.T) {
-	require.Empty(t, endsWithConnection(countedSessions(0), countedSessions(0))("p", "c").String())
-	require.Equal(t, "2 terminals, 1 port forward", endsWithConnection(countedSessions(2), countedSessions(1))("p", "c").String())
+	none := func() int { return 0 }
+	require.Empty(t, endsWith(countedSessions(0), countedSessions(0), none, true)("p", "c").String())
+	require.Equal(t, "2 terminals, 1 port forward", endsWith(countedSessions(2), countedSessions(1), func() int { return 1 }, true)("p", "c").String())
+}
+
+// A quit counts what a disconnect counts, and the open questions; the system says whether it asks about them.
+func TestWhatElseAQuitEnds(t *testing.T) {
+	asking := func() int { return 1 }
+	require.Equal(t, "2 terminals, 1 port forward, 1 open question", endsWith(countedSessions(2), countedSessions(1), asking, true)("", "").String())
+	require.Empty(t, endsWith(countedSessions(2), countedSessions(1), asking, false)("", "").String(), "a system whose quit asks nothing of them")
 }

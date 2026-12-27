@@ -2,6 +2,7 @@ import { FormActions, ListRows, Status, Text, TooltipHost } from '@omniviewdev/k
 import { useEffect, useId, useRef, useState } from 'react';
 import { KEEP_EDITING, KEEP_RUNNING, sourceOf, visibleText } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps } from '../../consent-ui/ConsentPage';
+import { useSafeFocus } from '../../consent-ui/safeFocus';
 import styles from './ActionConfirm.module.css';
 import { useArmed } from './armed';
 import { useContentHeight } from './contentHeight';
@@ -15,6 +16,7 @@ export function EndOperations({ request: { title, label = '', operations, stoppi
   const header = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   useContentHeight({ root, header, scroller }, onContentHeight);
+  useSafeFocus(() => root.current?.querySelector<HTMLElement>('[data-ov-part="cancel"]'));
   // Only one more than ever begins the wait anew: a list that empties fast must not keep the command off.
   const [most, setMost] = useState(operations.length);
   if (operations.length > most) {

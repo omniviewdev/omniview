@@ -191,7 +191,7 @@ func (s *Service) HideSettings() error {
 	native := entry.native
 	s.settingsRevision++
 	s.settingsNativeBusy = true
-	entry.hidden = true
+	entry.hidden, entry.shut = true, true
 	s.settingsState.Visible = false
 	s.emitter.emit(EventSettingsState, s.settingsState)
 	s.mu.Unlock()
@@ -242,6 +242,9 @@ func (s *Service) finishSettingsNativeOperation(visible bool) {
 	s.settingsNativeBusy = false
 	if entry, ok := s.registry.get(SettingsWindowName); ok {
 		entry.hidden = !visible
+		if visible {
+			entry.shut = false
+		}
 		if visible && s.registry.focusedName() != SettingsWindowName {
 			s.registry.bringToFront(SettingsWindowName)
 			s.emitWindowsChangedLocked()

@@ -16,4 +16,5 @@ func TestSessionsAreCountedByTheirConnection(t *testing.T) {
 		"local":            {connectionID: "c", local: true},
 	}}
 	require.Equal(t, 2, c.CountSessions("p", "c"))
+	require.Equal(t, 5, c.CountSessions("", ""), "all that run, the local shells included")
 }

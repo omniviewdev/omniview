@@ -72,6 +72,8 @@ export type ConnectionsApi = SignInSource & {
   readonly ends?: ((plugin: string, key: string) => Promise<string>) | undefined;
   /** Starts a connection for a person, ending the hold of their disconnect (`ConnectConnection`). Resolves with the status the host gave, rejects with its error. */
   readonly start: (plugin: string, key: string) => Promise<StartStatus>;
+  /** Starts a connection that no person pressed for (`StartConnection`, the plain start of a plugin's pages): refused while a person's disconnect holds it. Absent: the window starts none of its own. */
+  readonly startUnasked?: ((plugin: string, key: string) => Promise<StartStatus>) | undefined;
   /** Starts a connection whose login is not done, and ends that login first (`StartOverConnection`). Absent: it is started as any other. */
   readonly startOver?: ((plugin: string, key: string) => Promise<StartStatus>) | undefined;
   /** Takes back a start under way (`CancelConnection`): the host ends only one that runs, and asks where more ends with it. Rejects where the person says no. Absent: nothing here can. */
@@ -121,6 +123,7 @@ const onSignIn = (listener: (notice: SignInNotice) => void): (() => void) => {
 export const productionApi: ConnectionsApi = {
   states: async () => ResourceClient.GetAllConnectionStates(),
   start: async (plugin, key) => ResourceClient.ConnectConnection(plugin, key),
+  startUnasked: async (plugin, key) => ResourceClient.StartConnection(plugin, key),
   startOver: async (plugin, key) => ResourceClient.StartOverConnection(plugin, key),
   cancel: async (plugin, key) => ResourceClient.CancelConnection(plugin, key),
   check: async (plugin, key) => ResourceClient.CheckConnection(plugin, key),

@@ -2,6 +2,7 @@ import { Badge, Button, Chip, Disclosure, Field, FormActions, Icon, MissingValue
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { CONSENT_ALLOW, CONSENT_TITLE, breakableAfterDots, ConsentDetails, cut, dependentsFact, dependentsRollup, isolatedText, linkedFact, linkedRollup, stoppedText, Titled, useAskedText, visibleText, whichText, type Fact } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps, Change, RunContext } from '../../consent-ui/ConsentPage';
+import { useSafeFocus } from '../../consent-ui/safeFocus';
 import { scopeOfTarget, type DependentCounts, type Scope, type ScopePart } from '../../consent-ui/NativeArguments';
 import styles from './ActionConfirm.module.css';
 import type { Fact as HostFact } from '../../consent-ui/ConsentPage';
@@ -491,11 +492,13 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
   // A long message of a plugin is whole or cut.
   const [isMore, setMore] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+  const typedField = useRef<HTMLDivElement>(null);
   const header = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
   const { isArmed, isHeld } = useArmed(askedText === undefined ? '' : 'asked', refusedNos);
   useContentHeight({ root, header, scroller }, onContentHeight);
+  useSafeFocus(() => typedField.current?.querySelector('input') ?? root.current?.querySelector<HTMLElement>('[data-ov-part="cancel"]'));
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -655,7 +658,7 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
       </div>
       <footer className={styles.footer}>
         {phrase !== undefined && (
-          <div className={styles.typed}>
+          <div ref={typedField} className={styles.typed}>
             <Field label={`Type ${phrase} to confirm`} layout="stacked">
               <TextInput mono autoFocus value={typed} onValueChange={setTyped} />
             </Field>

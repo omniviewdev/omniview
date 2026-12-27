@@ -82,13 +82,23 @@ func activePortForwards(controller networker.Controller) []ActiveWork {
 	return work
 }
 
-// endsWithConnection counts the terminals and port forwards that the end of a connection ends.
-func endsWithConnection(terminals, forwards interface{ CountSessions(string, string) int }) func(string, string) actions.AlsoEnds {
+// endsWith counts what an end cuts off beside its operations and the unsaved changes: the terminals and port forwards of a connection, and
+// for a quit, which names neither plugin nor connection, all of them and the questions that are open. quitAsks says whether this system's
+// quit asks about those.
+func endsWith(terminals, forwards interface{ CountSessions(string, string) int }, questions func() int, quitAsks bool) func(string, string) actions.AlsoEnds {
 	return func(plugin, connection string) actions.AlsoEnds {
-		return actions.AlsoEnds{
+		quit := plugin == "" && connection == ""
+		if quit && !quitAsks {
+			return nil
+		}
+		ends := actions.AlsoEnds{
 			{Noun: "terminal", Count: terminals.CountSessions(plugin, connection)},
 			{Noun: "port forward", Count: forwards.CountSessions(plugin, connection)},
 		}
+		if quit {
+			ends = append(ends, actions.AlsoEnd{Noun: "open question", Count: questions()})
+		}
+		return ends
 	}
 }
 
@@ -113,4 +123,18 @@ func activeTasks(service *activity.Service, endings *actions.Endings) []ActiveWo
 		}
 	}
 	return work
+}
+
+// namedIn is what a list of active work names of what a quit ends beside its operations: the terminals and port forwards.
+func namedIn(work []ActiveWork) actions.AlsoEnds {
+	var terminals, forwards int
+	for _, running := range work {
+		switch running.Kind {
+		case activeWorkTerminal:
+			terminals++
+		case activeWorkPortForward:
+			forwards++
+		}
+	}
+	return actions.AlsoEnds{{Noun: "terminal", Count: terminals}, {Noun: "port forward", Count: forwards}}
 }

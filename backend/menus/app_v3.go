@@ -418,6 +418,7 @@ func buildAppMenu(
 			})
 		}
 		addCommands(fileMenu, fileCommands(), app.Event, runtime.GOOS, follow)
+		addQuit(fileMenu, app.Quit, runtime.GOOS)
 	}
 
 	addViewMenu(menu, app, focusedWindow, options.Reload, follow)
@@ -425,6 +426,17 @@ func buildAppMenu(
 		addHelpMenu(menu, options.ReportProblem)
 	}
 	return menu
+}
+
+// addQuit ends the File menu with Quit, on the systems that have no application menu. It is a quit of the person, and asks as one. On Linux
+// its chord is Ctrl+Shift+Q, which quits from a terminal too: a chord of the menu is taken before the page, and Ctrl+Q is the terminal's
+// (XON), so the page binds that one (useQuitChord).
+func addQuit(fileMenu *application.Menu, quit func(), goos string) {
+	fileMenu.AddSeparator()
+	item := fileMenu.Add("Quit").OnClick(func(*application.Context) { quit() })
+	if goos == "linux" {
+		item.SetAccelerator("CmdOrCtrl+Shift+Q")
+	}
 }
 
 // addHelpMenu adds the Help submenu: the two ways into the Report a problem window.

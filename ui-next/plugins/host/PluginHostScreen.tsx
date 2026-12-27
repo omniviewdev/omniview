@@ -3,7 +3,7 @@ import { activityClient, ActivityProvider, useActivities } from '@omniviewdev/ru
 import type { ReportCategory } from './palette';
 import { createGraphReads, NetworkerClient, PluginManager, ResourceClient, WindowClient } from '@omniviewdev/runtime/api';
 import { window as windowModels } from '@omniviewdev/runtime/models';
-import { Events, onEventsReconnect, Window } from '@omniviewdev/runtime/runtime';
+import { Application, Events, onEventsReconnect, Window } from '@omniviewdev/runtime/runtime';
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { MAIN_WINDOW, type WindowState, type WindowStorageOptions } from '../../shell/session/window';
 import { isNativeWindow, loadNotices, loadSession, noticesStorage, resolveWindowName, SUPPLIED_SLOT, takeSuppliedSession, windowStorage, withoutTabs, type LoadedNotices, type LoadedSession } from '../../shell';
@@ -76,6 +76,13 @@ function ActivityTap({ control }: { readonly control: ActivityFeedControl }) {
 function closeWindow(): void {
   Window.Close().catch((error: unknown) => {
     console.warn('[window] the window could not be closed', error);
+  });
+}
+
+/** A quit of the person: the host asks about what it would cut off. */
+function quitApp(): void {
+  Application.Quit().catch((error: unknown) => {
+    console.warn('[app] the app could not quit', error);
   });
 }
 
@@ -277,6 +284,7 @@ const toastDuration = appToastDuration();
 export function PluginHostScreen() {
   const [store] = useState(() => new PluginStore());
   const [onCloseWindow] = useState(() => (isNativeWindow() ? closeWindow : undefined));
+  const [onQuit] = useState(() => (isNativeWindow() ? quitApp : undefined));
   const [windows] = useState(() => (isNativeWindow() ? windowService : undefined));
   const [openSettingsWindow] = useState(() => (isNativeWindow() ? showSettingsWindow : undefined));
   const [openReportWindow] = useState(() => (isNativeWindow() ? showReportWindow : undefined));
@@ -432,6 +440,7 @@ export function PluginHostScreen() {
                   }}
                   onRetryInventory={inventory.retry}
                   onCloseWindow={onCloseWindow}
+                  onQuit={onQuit}
                   windows={windows}
                   openSettingsWindow={openSettingsWindow}
                   openReportWindow={openReportWindow}

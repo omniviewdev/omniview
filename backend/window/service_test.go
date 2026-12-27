@@ -86,7 +86,7 @@ func (w *fakeNativeWindow) Activate() {
 
 // Close mirrors Wails: the close can be held, and the OS close is reported back through the sink.
 func (w *fakeNativeWindow) Close() {
-	if w.sink.holdClose(w.name) {
+	if w.sink.closeQuits(w.name) || w.sink.holdClose(w.name) {
 		return
 	}
 	w.sink.windowClosed(w.name)
