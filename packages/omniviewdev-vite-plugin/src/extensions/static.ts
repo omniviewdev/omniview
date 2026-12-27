@@ -7,14 +7,12 @@ import { closed, equal, fail, list, object, sdkData, SDK, type Data, type DataOb
 import { contractPackage, localFile, packageName, publishedTypes, type ContractPackage } from './resolve';
 
 const builders = { defineProtocol: sdk.defineProtocol, definePoint: sdk.definePoint,
-  defineOffer: sdk.defineOffer, defineMenuOffer: sdk.defineMenuOffer, defineViewOffer: sdk.defineViewOffer, defineItemOffer: sdk.defineItemOffer, defineCellOffer: sdk.defineCellOffer, definePlugin: sdk.definePlugin, types: sdk.types };
-const arity = { defineProtocol: 2, definePoint: 4, defineOffer: 2, defineMenuOffer: 2, defineViewOffer: 2, defineItemOffer: 2, defineCellOffer: 2, definePlugin: 1, types: 1 };
+  defineOffer: sdk.defineOffer, definePlugin: sdk.definePlugin, types: sdk.types };
+const arity = { defineProtocol: 2, definePoint: 4, defineOffer: 2, definePlugin: 1, types: 1 };
 const optionKeys = {
   defineProtocol: ['kind', 'fields', 'optional', 'schema'],
-  definePoint: ['label', 'placement'], definePlugin: ['id', 'points', 'offers'], types: ['provider', 'type'],
-  defineOffer: ['label', 'requests', 'targets', 'linked'], defineMenuOffer: ['label', 'requests', 'targets', 'action'],
-  defineViewOffer: ['label', 'requests', 'targets', 'linked'], defineItemOffer: ['label', 'requests', 'when', 'order', 'action'],
-  defineCellOffer: ['label', 'value', 'when', 'width', 'align', 'order'],
+  definePoint: ['label', 'placement'], definePlugin: ['id', 'points', 'offers'], types: ['owner', 'provider', 'type'],
+  defineOffer: ['label', 'requests', 'when', 'order', 'linked', 'action', 'value', 'width', 'align', 'size', 'opens'],
 };
 type Builder = keyof typeof builders;
 type Get = () => Data;
@@ -368,11 +366,7 @@ class DataModule {
       }
 
       const args = node.arguments.map(a => this.expression(a));
-      // An offer at a point of the host names the point, which gives it its binding: its options say `when` and not `targets`.
-      const atHostPoint = builder !== 'defineItemOffer' && builder !== 'defineCellOffer' && Object.values(sdk.hostPoints).some(point => equal(args[0], sdkData(point)));
-      closed(object(args[args.length - 1], builder), builder,
-        // A view at a point of the host may be a panel, which says its size and what its heading opens; the decoder refuses both anywhere else.
-        atHostPoint ? ['label', 'requests', 'when', 'order', ...(builder === 'defineMenuOffer' ? ['action'] : ['linked']), ...(builder === 'defineViewOffer' ? ['size', 'opens'] : [])] : optionKeys[builder]);
+      closed(object(args[args.length - 1], builder), builder, optionKeys[builder]);
       // Only the packager's trusted SDK builders execute, on data constructed above.
       const value = (builders[builder] as unknown as (...args: Data[]) => DataObject)(...args);
       this.graph.built.set(value, builder);

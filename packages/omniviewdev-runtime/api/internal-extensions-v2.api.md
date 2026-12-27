@@ -1155,7 +1155,7 @@ type View = {
 // Warnings were encountered during analysis:
 //
 // dist/ui-v2/resource/v2/extensionRoot.d.ts:16:5 - (ae-forgotten-export) The symbol "ResourceAddress" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:212:5 - (ae-forgotten-export) The symbol "FilledFactV1" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:238:5 - (ae-forgotten-export) The symbol "FilledFactV1" needs to be exported by the entry point wire.d.ts
 // dist/ui-v2/ui/extensions/wire.d.ts:24:5 - (ae-forgotten-export) The symbol "Fields" needs to be exported by the entry point wire.d.ts
 // dist/ui-v2/ui/extensions/wire.d.ts:63:5 - (ae-forgotten-export) The symbol "Locator" needs to be exported by the entry point wire.d.ts
 // dist/ui-v2/ui/extensions/wire.d.ts:93:5 - (ae-forgotten-export) The symbol "Linked" needs to be exported by the entry point wire.d.ts

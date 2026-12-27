@@ -78,22 +78,18 @@ tabPoints: ['tabs'],                            extensionScopeKey: uid,
                                                   outlets: [outlet(cpu, { used, capacity: 10 })] } },
 ```
 
-**3. The contributor declares offers** (`fixture-y-peer`, `ui/src/extension.ts`). `requests` is the most it will be given, `targets` where it is willing to appear, `when` which facts must hold.
+**3. The contributor declares offers** (`fixture-y-peer`, `ui/src/extension.ts`). One builder, `defineOffer(point, options)`: what an offer is comes from the point. `requests` is the most it will be given (left out: nothing), `when` which facts must hold (left out: everywhere).
 
 ```ts
-import { defineMenuOffer, defineOffer, definePlugin, defineViewOffer } from '@omniviewdev/runtime/ui/extensions/v2';
+import { definePlugin, defineOffer } from '@omniviewdev/runtime/ui/extensions/v2';
 import { cpu, details, terminal as menu } from '@fixture/owner-points';
 
-const when = [{ field: 'kind', equals: 'Thing' }, { field: 'manager', equals: 'tools' }] as const;
-const note = defineMenuOffer(menu.protocol, { label: 'Describe', requests: ['kind', 'manager'],
-  targets: [{ point: menu, when }], action: { kind: 'info' } });
-const showEdges = defineMenuOffer(menu.protocol, { label: 'Show edges', requests: ['manager'],
-  targets: [{ point: menu, when: [{ field: 'manager', equals: 'other' }] }],
-  action: { kind: 'openView', point: details, offer: 'detail' } });
-const fact = defineOffer(cpu.protocol, { label: 'Used', requests: ['used', 'capacity'], targets: [cpu] });
-const detail = defineViewOffer(details.protocol, { label: 'Edges', requests: ['kind'], targets: [details], linked: { kinds: ['items'] } });
-const purge = defineMenuOffer(menu.protocol, { label: 'Purge cache', requests: ['kind', 'manager'],
-  targets: [{ point: menu, when: [{ field: 'kind', equals: 'Task' }] }],
+const tools = { requests: ['kind', 'manager'], when: { facts: { kind: 'Thing', manager: 'tools' } } } as const;
+const note = defineOffer(menu, { ...tools, label: 'Describe', action: { kind: 'info' } });
+const showEdges = defineOffer(menu, { label: 'Show edges', requests: ['manager'], when: { facts: { manager: 'other' } }, opens: 'detail' });
+const fact = defineOffer(cpu, { label: 'Used', requests: ['used', 'capacity'] });
+const detail = defineOffer(details, { label: 'Edges', requests: ['kind'], linked: ['items'] });
+const purge = defineOffer(menu, { label: 'Purge cache', requests: ['kind', 'manager'], when: { facts: { kind: 'Task' } },
   action: { kind: 'command', confirm: { title: 'Purge the cache', body: 'Everything the peer cached is lost.', verb: 'Purge', destructive: true } } });
 
 export default definePlugin({ id: 'fixture-y-peer', offers: { note, 'show-edges': showEdges, fact, detail, purge } });
@@ -148,10 +144,10 @@ export { Detail as detail };
 | `section` | `overview-section` | A feature returning `{ label, value }` | |
 | `menu` | `context-menu` | An action: `info`, `openView`, `openLinked` or `command` | |
 | `view` | `detail-tab` or `sidebar` | A Body | Only a `detail-tab` view or an `overview-section` offer may declare `linked`. |
-| `item` | `status-bar` or `top-bar`, the points the host declares (`hostPoints.statusBar`, `hostPoints.topBar`) | A feature that watches and emits `ItemV1` (status bar) or `TopItemV1` (top bar), built with `defineItemOffer`; its action is `info`, `command` (a command is a second export, `<id>Command`: see [A command on an item](#a-command-on-an-item)) or `openView` (see [A view from an item](#a-view-from-an-item)) | Only the host declares these points, and the protocol of each is published by the placement catalogue: an offer names it and defines nothing, and a plugin declares no point and no protocol under `host`. |
-| `view`, `menu`, `section` | `resource-tab`, `resource-item`, `resource-section`, the host's points of a resource (`hostPoints.resourceTab`, `.resourceItem`, `.resourceSection`) | A Body, an action, or a feature returning `{ label, value }`, built with `defineViewOffer`, `defineMenuOffer` or `defineOffer` at the point | See [The host's points of a resource](#the-hosts-points-of-a-resource). |
-| `view` | `resource-panel`, `connection-panel`, the host's points for a panel (`hostPoints.resourcePanel`, `.connectionPanel`) | A Body in a frame of the host's, built with `defineViewOffer` at the point | See [Panels](#panels). Not drawn yet. |
-| `cell` | `list-column`, the host's point of a list (`hostPoints.listColumn`) | Data alone, built with `defineCellOffer`: no code of yours | See [Columns on another plugin's lists](#columns-on-another-plugins-lists). Not drawn yet. |
+| `item` | `status-bar` or `top-bar`, the points the host declares (`hostPoints.statusBar`, `hostPoints.topBar`) | A feature that watches and emits `ItemV1` (status bar) or `TopItemV1` (top bar); its action is `info`, `command` (a command is a second export, `<id>Command`: see [A command on an item](#a-command-on-an-item)) or `openView` (see [A view from an item](#a-view-from-an-item)) | Only the host declares these points, and the protocol of each is published by the placement catalogue: an offer names it and defines nothing, and a plugin declares no point and no protocol under `host`. |
+| `view`, `menu`, `section` | `resource-tab`, `resource-item`, `resource-section`, the host's points of a resource (`hostPoints.resourceTab`, `.resourceItem`, `.resourceSection`) | A Body, an action, or a feature returning `{ label, value }` | See [The host's points of a resource](#the-hosts-points-of-a-resource). |
+| `view` | `resource-panel`, `connection-panel`, the host's points for a panel (`hostPoints.resourcePanel`, `.connectionPanel`) | A Body in a frame of the host's | See [Panels](#panels). Not drawn yet. |
+| `cell` | `list-column`, the host's point of a list (`hostPoints.listColumn`) | Data alone: no code of yours | See [Columns on another plugin's lists](#columns-on-another-plugins-lists). Not drawn yet. |
 
 ### Panels
 
@@ -161,14 +157,14 @@ A panel on the page of a resource, or on the Overview of a connection, of a plug
 const pools = types({ provider: 'kubernetes', type: 'k8s:karpenter.sh/nodepools' });
 const karpenter = types({ provider: 'kubernetes', type: 'k8s:karpenter.sh/*' });
 
-const limits = defineViewOffer(hostPoints.resourcePanel, { label: 'Limits', size: 'small', when: [{ type: pools }] });
-const fleet = defineViewOffer(hostPoints.connectionPanel, { label: 'Karpenter', size: 'medium', when: [{ serves: karpenter }], opens: 'about' });
+const limits = defineOffer(hostPoints.resourcePanel, { label: 'Limits', size: 'small', when: { type: pools } });
+const fleet = defineOffer(hostPoints.connectionPanel, { label: 'Karpenter', size: 'medium', when: { serves: karpenter }, opens: 'about' });
 ```
 
 - `label` is the heading, 1 to 24 UTF-16 units. `size` is the height of the body: `small`, `medium` or `large`, 5, 10 or 15 rows. Longer content scrolls inside.
-- A panel of a resource names the types of its pages, first in `when`, as a column does. A panel of a connection names no resource, and its `when` says which connections it is on (`serves`, or the fields `plugin` and `connection`).
+- A panel of a resource names the types of its pages in `when.type`, as a column does. A panel of a connection names no resource, and its `when` says which connections it is on (`serves`, or the facts `plugin` and `connection`).
 - `opens` is the id of a view offer of your own: the heading offers it, in the same connection. It is a view at a sidebar (where it is bound to more than one, the one of the page's plugin), or, for a panel of a resource, the tab you add to that page with `hostPoints.resourceTab`, which the heading switches to.
-- `requests` may be left out. `order` places the panel among the others, as at every host point.
+- `order` places the panel among the others, as at every host point.
 
 Draw the body with the kit's `PanelBody`, which keeps the frame's height through loading, not shared, not known, failed and your content:
 
@@ -193,28 +189,29 @@ export function limits({ input }: PanelProps<Offers['limits']>) {
 A column on the list of a type that need not be yours. **Omniview does not draw them yet:** the manifest is taken, and the Extensions page lists each offer as waiting.
 
 ```ts
-const when = [{ type: types({ provider: 'acme', type: 'widgets:/cogs' }) }] as const;
-const pool = defineCellOffer(hostPoints.listColumn, { label: 'Pool', value: { label: 'acme.io/pool' }, when });
-const claim = defineCellOffer(hostPoints.listColumn, { label: 'Claim', width: 'wide', when, value: { linked: { of: 'acme', kind: 'widgets:acme.io/claims' } } });
+const when = { type: types({ owner: 'acme', provider: 'acme', type: 'widgets:/cogs' }) } as const;
+const claims = types({ owner: 'acme', provider: 'acme', type: 'widgets:acme.io/claims' });
+const pool = defineOffer(hostPoints.listColumn, { label: 'Pool', value: { label: 'acme.io/pool' }, when });
+const claim = defineOffer(hostPoints.listColumn, { label: 'Claim', width: 'wide', when, value: { linked: claims } });
 ```
 
-An offer names where its value comes from. It has no export, takes no `requests`, and no module of yours is loaded for it. A value that only your own backend could work out is not offered.
+An offer names where its value comes from. It has no export, is handed no facts, and no module of yours is loaded for it. A value that only your own backend could work out is not offered.
 
 | Value | What it is | Rules |
 |---|---|---|
 | `{ label }` | A label of the row's own resource | A label key: no space. |
-| `{ linked: { of?, kind } }` | The names of what the row is linked to | `kind` is one type, not a pattern, of your own plugin, or, with `of`, of the plugin whose lists the column is on: then every `type` selector names that plugin, and `requires` in `plugin.yaml` asks `get` for `kind` (the build refuses the offer otherwise). It counts among the 64 types your plugin reads links of. |
+| `{ linked: type }` | The names of what the row is linked to | One type, not a pattern: of your own plugin as its text, or of the plugin whose lists the column is on as `types({ owner, provider, type })`: then every `type` selector names that plugin, and `requires` in `plugin.yaml` asks `get` for it (the build refuses the offer otherwise). It counts among the 64 types your plugin reads links of. |
 
-`label` is the header, 1 to 24 UTF-16 units, with no control or format character. `when` must test the `type`, first; it may then test a `label` of the row and what the connection `serves`, up to four tests, and nothing of what a row is linked to. `width` is `narrow` (88 px), `normal` (144) or `wide` (200), `normal` where there is none; `align: 'end'` and `order` (0 to 100) are the rest. A person ticks a column before it shows. One plugin has at most 8 columns on a type, and a list shows at most 24. **The offer's id is what a person's saved columns keep:** an offer under another id is another column.
+`label` is the header, 1 to 24 UTF-16 units, with no control or format character. `when` must test the `type`; it may also test `labels` of the row and what the connection `serves`, up to four tests in all, and nothing of what a row is linked to. `width` is `narrow` (88 px), `normal` (144) or `wide` (200), `normal` where there is none; `align: 'end'` and `order` (0 to 100) are the rest. A person ticks a column before it shows. One plugin has at most 8 columns on a type, and a list shows at most 24. **The offer's id is what a person's saved columns keep:** an offer under another id is another column.
 
 ### The host's points of a resource
 
 A tab on the page of a resource, an item in its ⋯ menu and in a row's menu, and a card in its Overview, on every page of a type, also where the type's owner declares no point. An offer names the point and nothing of a plugin:
 
 ```ts
-const tab = defineViewOffer(hostPoints.resourceTab, {
+const tab = defineOffer(hostPoints.resourceTab, {
   label: 'Versions', requests: ['type', 'id'],
-  when: [{ type: types({ provider: 'acme', type: 'widgets:/cogs' }) }],
+  when: { type: types({ provider: 'acme', type: 'widgets:/cogs' }) },
 });
 ```
 
@@ -226,7 +223,7 @@ A card is in the Overview of the same pages, after everything of the page's own:
 
 A page or a row has these points when it gives a `record` (`DetailPageViewV1.record`, `ListPageViewV1.record`) of the connection it is read in, with an incarnation; it needs no `extensionScopeKey` and no outlet. The record names the object and nothing else is taken from it: every fact is the host's own reading of the object at that address, so a record the host holds nothing of has no points until it does. The record is read from a source the window holds: what no source holds any more, also after a read was refused, has no points. A page keeps its points, and the chosen tab, while it has nothing current to give: `record()` answers nothing while the page takes in a change of its object, and a page may leave `record` out while it reads again. They go at once when the page says there is nothing to read (denied, not found, failed), shows another object, or the host no longer holds it. A list's row is asked about when a person shows intent (the pointer resting on the row, or the focus in it), so a menu opened before the answer has the host's items the next time. An item that stops applying while its menu is open stays in its place, disabled; a menu that also holds actions of the owner closes when those change. A row's menu has the host's points after the owner's actions. A menu item that opens the tab selects it on the page, or opens the row's own page (`rowDetail`) with it selected. A command's question names the resource by the host's name for it, and the host tests `type` and `label` again before it asks. An item of the status bar or the top bar cannot open a tab of a resource: the build refuses it.
 
-The facts are `plugin`, `connection`, `resourceType` and `resourceKey` (as in the bars), `provider` and `type` (the resource's own, plain: what a selector names), `id`, `name`, `scope` (a list of `<dimension>=<value>`) and `version`. All but `plugin` and `connection` are optional, and no fact is added to them. An offer may give an `order` (0 to 100, 50 where there is none); a tab and a card may declare `linked`. A menu item that opens a view names one of its own plugin's: a tab, bound to `hostPoints.resourceTab`, or a sidebar page, bound to a sidebar point (`action: { kind: 'openView', point: sidebar, offer: 'tools' }`). A sidebar page opens as [a view from an item](#a-view-from-an-item) does, so the menu item is there only where the window has that sidebar mounted, in the connection of the resource. Each point counts its own limits: 4 tabs, 12 items and 6 cards on a page, and 3, 3 and 2 of one plugin.
+The facts are `plugin`, `connection`, `resourceType` and `resourceKey` (as in the bars), `provider` and `type` (the resource's own, plain: what a selector names), `id`, `name`, `scope` (a list of `<dimension>=<value>`) and `version`. All but `plugin` and `connection` are optional, and no fact is added to them. An offer may give an `order` (0 to 100, 50 where there is none); a tab and a card may declare `linked`. A menu item that opens a view names one of its own plugin's by its id (`opens: 'tools'`): a tab, bound to `hostPoints.resourceTab`, or a sidebar page, bound to a sidebar point. A sidebar page opens as [a view from an item](#a-view-from-an-item) does, so the menu item is there only where the window has that sidebar mounted, in the connection of the resource. Each point counts its own limits: 4 tabs, 12 items and 6 cards on a page, and 3, 3 and 2 of one plugin.
 
 **Facts.** A protocol declares `fields` with the tags `'string'`, `'number'` and `'list'` (a list of strings). A fact is a string, a finite number or a list of at most 64 strings of at most 256 UTF-16 units: no resources, nested objects, `null`, functions or credentials. A contributor is handed *owner-declared ∩ offer-requested*, copied into a frozen snapshot; a key outside that set is absent, not `undefined`. `0`, `''` and `[]` are real values. The type of what the owner hands is exact (`PointContext<typeof point>`); what the contributor is handed is a subset (`OfferInput<typeof offer>`).
 
@@ -234,21 +231,22 @@ The facts are `plugin`, `connection`, `resourceType` and `resourceKey` (as in th
 
 The same three states apply to a sidebar point's facts, which the owner's hook `useOutletContext` answers: an object is known; `undefined` is *not known yet* (the host keeps what it last knew, lists no entry that has a condition before the first object, and shows a restored view as loading, not unavailable); a hook that throws or suspends, or none, is *no facts* (every condition fails; an entry with none is listed). Unknown is never true.
 
-**Conditions.** A target is a point reference, or `{ point, when }` on every kind of offer. `when` is a conjunction of 1 to 4 tests, each field once, every field both declared by the point and requested by the offer (a test of the resource or the connection, below, names no field). A string or number fact is tested with `equals` (a finite number, or a string of at most 256 units). A list fact is tested with `includes`: one string of at most 256 units that the list holds as a member, exactly. `equals` on a list and `includes` on a scalar are refused at build, with the offer and the field named. No regex, label selector, disjunction or callback (a list of selectors is the one "any of"). A non-match is **no item**, not a disabled one: nothing reveals that a condition would have matched. Only this binding is affected; conditions are checked again on selection.
+**Conditions.** `when` says where an offer applies: one object `{ type?, serves?, linked?, labels?, facts? }`, left out for every page of the point. Every member must hold, at most 4 tests in all (each label and each fact is one). `facts: { kind: 'Thing', tags: { includes: 'on' } }`: each named field declared by the point and requested by the offer (a test of the resource or the connection, below, names no field). A string or number fact is written as its value (a finite number, or a string of at most 256 units). A list fact is written as `{ includes: '…' }`: one string of at most 256 units that the list holds as a member, exactly. The one form on the other kind of field is refused at build, with the offer and the field named. No regex, label selector, disjunction or callback (a list of selectors is the one "any of"). A non-match is **no item**, not a disabled one: nothing reveals that a condition would have matched. Only this binding is affected; conditions are checked again on selection.
 
 **Tests of the resource and the connection.** Beside facts and links, a condition may test what its outlet is at. They need no `requests`, hand the offer nothing, and count among the four tests.
 
-| Test | Holds when | At which points |
+| `when` | Holds when | At which points |
 | --- | --- | --- |
-| `{ type: selector or list }` | the resource of the point is of a type that matches | the host's points that name a resource: the status bar, the top bar and the three points of a resource. Never a point a plugin declares |
-| `{ label: key }`, `{ label: key, equals: value }` | the resource has the label, or has it with the value | the same |
-| `{ serves: selector or list }` | the connection the point is read in has a type that matches | every point read in a connection, those that plugins declare too |
+| `type: selector or list` | the resource of the point is of a type that matches | the host's points that name a resource: the status bar, the top bar and the three points of a resource. Never a point a plugin declares |
+| `labels: { key: value }`, `labels: { key: { exists: true } }` | the resource has the label with the value, or has the label. A boolean is refused | the same |
+| `serves: selector or list` | the connection the point is read in has a type that matches | every point read in a connection, those that plugins declare too |
+| `linked: type` | the resource of the point is linked to one of the type | a point of a resource |
 
-A selector is `{ provider, type }`: one provider, with no wildcard, and a type that is exact, `<prefix>/*` (every type that begins with the prefix and a slash) or `*`, compared byte for byte. A list is 1 to 16 selectors of one provider and holds where one does; `types(selector)` names a selector once for several tests. `type` and `serves` come at most once in a condition, and each label once. The packager and both decoders refuse a test where it can never hold, such as `type` at a point a plugin declares, whoever declares it and whatever its placement: the rule is asked of the point a binding names. An owner whose own page should be tested by type has the host's point on the same page. The manifest writes the selectors as a list.
+A selector is `{ provider, type }`: one provider, with no wildcard, and a type that is exact, `<prefix>/*` (every type that begins with the prefix and a slash) or `*`, compared byte for byte. A list is 1 to 16 selectors of one provider and holds where one does; `types(selector)` names a selector once for several offers, and `owner` in it names the plugin that lends the type. The packager and both decoders refuse a test where it can never hold, such as `type` at a point a plugin declares, whoever declares it and whatever its placement: the rule is asked of the point a binding names. An owner whose own page should be tested by type has the host's point on the same page. The manifest writes the tests as a list and the selectors as lists.
 
 `type` and `serves` have three answers: yes, no and not known. A saved sidebar view opens as loading while its connection, its catalog or the owner's facts are on their way; then as itself, or as "`<connection>` does not serve this." A view on screen whose connection stops serving what it asks says so, and comes back by itself when the connection serves it again, as when a custom resource definition is removed and installed again. One whose connection is closed says "`<connection>` is not connected." and connects nothing. Where the connection's catalog could not be read, or was read and does not say whether the type is there, it says "Couldn't read what `<connection>` serves." and Retry reads it again. The slot overlay says of a place that draws none of its offers "Waiting to hear what `<connection>` serves" while the catalog a `serves` test there needs is on its way, "Couldn't read what `<connection>` serves." where it came without an answer or the read failed, "Not known yet" while a `label` of the resource is not known, and "Does not apply here" otherwise: a test of every offer bound there says no. An offer that another test already rules out does not make the place wait. A sidebar entry that tests only `serves` does not wait for the owner's facts hook. `type` is not known where the page has no resource. `serves` is not known while the connection is not connected or its catalog is not read, and where no listed type matches and a selector of the catalog's `unread` overlaps the test. An offer whose answer is not known is not drawn; one that is already drawn stays until there is an answer. A connection that ends, or starts again, takes its answers with it. The catalog is read once for each connection that a drawn point or the menus of a page on screen ask about, again when the host tells a new catalog revision, and never for a connection that is not open. For a connection that nothing else reads, the host reads the catalog again when the plugin publishes facts of the connection, which it does when its catalog changes.
 
-A `label` test works at the host's points only, as `type` does: a menu, a tab, a section and any other point a plugin declares refuse it (on a list of Nodes, use a fact the owner publishes, such as `labelKeys`). `label` has the same three answers, and is asked only of a resource the window shows while its connection is connected. It is yes where the resource has the label (with that value, for `equals`) and the host may record it: a label whose key or value names a credential, and every label of a sensitive type, is no, also for the key alone. It is not known while the host holds nothing of the resource: the host opens no source for it. The window is given yes or no, never a value or a list of labels, and is told when an answer changes.
+A `labels` test works at the host's points only, as `type` does: a menu, a tab, a section and any other point a plugin declares refuse it (on a list of Nodes, use a fact the owner publishes, such as `labelKeys`). A label has the same three answers, and is asked only of a resource the window shows while its connection is connected. It is yes where the resource has the label (with that value, where one is written) and the host may record it: a label whose key or value names a credential, and every label of a sensitive type, is no, also with `{ exists: true }`. It is not known while the host holds nothing of the resource: the host opens no source for it. The window is given yes or no, never a value or a list of labels, and is told when an answer changes.
 
 **A later version.** A host never refuses an installed plugin for what it does not know. A manifest made for a later Omniview loads as far as this one understands it: a point, offer or binding with an unknown member, word or test is left out, with what depends on it, and the Extensions page lists its place as "Needs a newer Omniview". So a new test is not there on an older host, and the rest of your plugin is. Omniview 0.37 is the first release that reads `extensions.v2.json`. What a later version may add is in [the contract](../../contract/extensions.md).
 
@@ -285,12 +283,12 @@ A list says where each row's own page is with `rowDetail`: build the row's link 
 
 | Builder | Takes | Returns |
 |---|---|---|
-| `defineOffer(protocol, { label, requests, targets })` | A `section` protocol | A scalar offer. |
-| `defineViewOffer(protocol, { label, requests, targets, linked? })` | A `view` protocol; `linked` only at a `detail-tab` point | A view offer. |
-| `defineMenuOffer(protocol, { label, requests, targets, action })` | A `menu` protocol | A menu offer; `action` is one of `info`, `openView`, `openLinked` and `command`. |
+| `defineOffer(point, options)` | A point, the host's (`hostPoints`) or a plugin's | One offer. What it may say depends on the point's kind: `label` and `requests` for all, `when` and `order` for all; `linked` for a view or a section; `action` or `opens` for a menu item or a bar's item; `size` and `opens` for a panel; `value`, `width` and `align` for a column. |
 | `definePlugin({ id, offers })` | Offers keyed by **local offer ID** | The default export of `ui/src/extension.ts`. |
 
-Every builder returns data, preserving literal types. Inference is frozen with `NoInfer`: a typo cannot widen `requests`, and a `when` can test only a requested field. `targets` is a nonempty tuple. At one point the eligible offers come after the owner's own entries, ordered by ascending qualified offer ID (`<plugin>/<offer>`, ASCII byte order), never by label, install order or time, except that at a place the person may arrange (the detail tab) the offers they ordered come first and the offers they hid are not shown, and take no place of a cap. An offer for an owner that is not installed waits (state `Waiting`); it is not a request to install it.
+One offer is for one point, not a union of points. An offer that is on two points is two offers.
+
+`defineOffer` returns data, preserving literal types: what you wrote, with the point. A `when` can test only a requested field. At one point the eligible offers come after the owner's own entries, ordered by ascending qualified offer ID (`<plugin>/<offer>`, ASCII byte order), never by label, install order or time, except that at a place the person may arrange (the detail tab) the offers they ordered come first and the offers they hid are not shown, and take no place of a cap. An offer for an owner that is not installed waits (state `Waiting`); it is not a request to install it.
 
 **Information** (`info`): a function `(input, signal) => { text }` named for the offer key. It runs only when the item is chosen; opening and arrowing a menu run nothing. The host aborts obsolete work and discards a late result **and** a late failure. A feature must be read-only: cancellation does not undo side effects.
 
@@ -298,13 +296,13 @@ Every builder returns data, preserving literal types. Inference is frozen with `
 
 **Views.** A Body is a synchronous function component taking `ViewProps<O>`: `input`, `graph` (`ctx.graph` for your plugin), on the page of a resource `anchor`, and `linked` only if the offer declares it. `graph.linked({ target: anchor, types })` answers what a key links to that resource of your plugin's own resources, read as your offer's `when: { linked }` is: of now, by keys, without recorded facts, ten at most. It is the only read offered from `anchor`, and it stops when the page's visit ends. It is drawn as a component under a local boundary and is **never called** to find a label. It receives no `CustomPageContextV1`, `setParams` or connection handle, and not the owner's `LinkProvider` (an `href` resolved under it could disclose the owner's connection); local controls are fine, navigating as the host is not. Use the host's React and kit: no portals into the owner's chrome, global styles or listeners, Wails, network, raw runtime APIs or externally actionable links. Name components freely and export them under the offer keys (`export { Detail as detail }`; a legal ID that is not a JS identifier is `export { Body as 'deployment-status' }`).
 
-**Linked resources.** A view or a section offer may declare `linked: { of?, kinds, relationships?, includeWeak? }`. Without `of`, `kinds` are types of your own plugin. The host joins the keys of the page's resource with your resources and answers each offer on its own: `linked` (a view's prop, a section's second argument) is `{ state: 'unavailable' | 'loading' | 'failed' | 'not-recorded' }` or `{ state: 'ready', rows, coverage, truncated }`. A row carries the `handle` that opens the resource and no address (a row of your own plugin's is also read with your `useBinding`, `{ source: 'object', plugin, handle }`; a lent row is read with `{ of, source: 'object', handle }` ([Reading what the page's plugin lends you](#reading-what-the-pages-plugin-lends-you))); `relationship` and `sense` say how it is linked. The links are those that keys make. Where the page is of your own plugin, the relationships that your plugin declares between its types are among them too, as for a lent type (below). An empty `ready` with `coverage.partial` is not "none": something that could hold a link is not listed yet. A row that you were shown stays while its type is not listed again, and leaves once it is and the row is not in the answer. A condition of `when` may be `{ linked: kind }`, which holds unless the host says there is no such link; it holds on a detail page only. At most 64 types and 32 selections over a plugin's offers and conditions. The rows of an offer are the first ten over all its `kinds` together, so a kind with many can push another out (`truncated` says that there are more): where you need to see each kind, ask one kind per offer.
+**Linked resources.** A view or a section offer may declare `linked`: a list of types, or `{ types, relationships?, includeWeak? }`. A type written as text is one of your own plugin's. The host joins the keys of the page's resource with your resources and answers each offer on its own: `linked` (a view's prop, a section's second argument) is `{ state: 'unavailable' | 'loading' | 'failed' | 'not-recorded' }` or `{ state: 'ready', rows, coverage, truncated }`. A row carries the `handle` that opens the resource and no address (a row of your own plugin's is also read with your `useBinding`, `{ source: 'object', plugin, handle }`; a lent row is read with `{ of, source: 'object', handle }` ([Reading what the page's plugin lends you](#reading-what-the-pages-plugin-lends-you))); `relationship` and `sense` say how it is linked. The links are those that keys make. Where the page is of your own plugin, the relationships that your plugin declares between its types are among them too, as for a lent type (below). An empty `ready` with `coverage.partial` is not "none": something that could hold a link is not listed yet. A row that you were shown stays while its type is not listed again, and leaves once it is and the row is not in the answer. A condition of `when` may be `{ linked: kind }`, which holds unless the host says there is no such link; it holds on a detail page only. At most 64 types and 32 selections over a plugin's offers and conditions. The rows of an offer are the first ten over all its `kinds` together, so a kind with many can push another out (`truncated` says that there are more): where you need to see each kind, ask one kind per offer.
 
-**Types of the page's plugin.** With `of`, a view or a section offer reads what the page's resource is linked to among the types of the plugin whose page it is on, though your plugin owns none of them, and need own no type and no connection at all. A condition names them the same way: `{ linked: 'acme:/cogs', of: 'acme' }`.
+**Types of the page's plugin.** With `types({ owner, provider, type })`, a view or a section offer reads what the page's resource is linked to among the types of the plugin whose page it is on, though your plugin owns none of them, and need own no type and no connection at all. A condition names them the same way: `when: { linked: cogs }`. All types of one list are your own, or all of one plugin's; another plugin's type written as text is refused.
 
 ```ts
-const claim = defineOffer(facts.protocol, { label: 'Claim', requests: [], targets: [{ point: facts, when: [{ linked: 'acme:/cogs', of: 'acme' }] }],
-  linked: { of: 'acme', kinds: ['acme:/cogs'] } });
+const cogs = types({ owner: 'acme', provider: 'acme', type: 'acme:/cogs' });
+const claim = defineOffer(facts, { label: 'Claim', when: { linked: cogs }, linked: [cogs] });
 // features.ts: (input, linked) => linked.state === 'ready' && linked.rows[0] ? { label: 'Claim', value: linked.rows[0].name } : …
 ```
 
@@ -317,7 +315,7 @@ Your manifest requires those types of that plugin with `get` (`requires.connecti
 A `command` item is the one contribution that does something other than read, so the host frames it. The manifest says whether to ask first; the host asks in its own dialog **before any code of yours is read**, runs your function with the facts of the point, and tells the person what came of it as a notice in your plugin's name, wherever they are by then.
 
 ```ts
-const purge = defineMenuOffer(menu.protocol, { /* label, requests, targets */
+const purge = defineOffer(menu, { /* label, requests, when */
   action: { kind: 'command', confirm: { title: 'Purge the cache', body: 'Everything the peer cached is lost.', verb: 'Purge', destructive: true } } });
 // features.ts: (input: OfferInput<O>, context: CommandContextV1) => Promise<{ ok: true, message?: string } | { ok: false, reason: string }>
 ```
@@ -337,15 +335,15 @@ const purge = defineMenuOffer(menu.protocol, { /* label, requests, targets */
 
 ### Opening what is linked
 
-A menu offer with `action: { kind: 'openLinked' }` has no export: the host draws it. Its binding names the types to open in `when: [{ linked: 'certificates' }]`, which are types of your plugin, and each must be linked. In the menu of a resource's page and of its row in a list, your plugin has one row, **Open linked**, with a submenu: the links are read when it opens, and it lists up to five linked resources of yours as `Open <name>`, then how many more, which leads to the resource's Relationships; or it says that nothing is linked, or that the links could not be read. The offer's `label` is not drawn, and the offer takes one of your places in the menu even when nothing turns out to be linked. The links are read when the submenu opens, for the resource the row is then, and are not read again when an entry is chosen: it opens that resource. Your code is told nothing: not that the menu opened, not the resource, not the choice. It is not offered where the host does not know which resource a menu is of.
+A menu offer with `action: { kind: 'openLinked' }` has no export: the host draws it. It names the type to open in `when: { linked: 'certificates' }`, a type of your plugin that the resource must be linked to. In the menu of a resource's page and of its row in a list, your plugin has one row, **Open linked**, with a submenu: the links are read when it opens, and it lists up to five linked resources of yours as `Open <name>`, then how many more, which leads to the resource's Relationships; or it says that nothing is linked, or that the links could not be read. The offer's `label` is not drawn, and the offer takes one of your places in the menu even when nothing turns out to be linked. The links are read when the submenu opens, for the resource the row is then, and are not read again when an entry is chosen: it opens that resource. Your code is told nothing: not that the menu opened, not the resource, not the choice. It is not offered where the host does not know which resource a menu is of.
 
 ### A command on an item
 
-An item of the status bar or the top bar may carry a command too (`action: { kind: 'command', confirm? }` on `defineItemOffer`), and then everything above holds: the question, the context, the outcome, the notice, the 60 s. An item already exports its `watch` under its id, so the command is a **second export**, under the id and the word `Command`:
+An item of the status bar or the top bar may carry a command too (`action: { kind: 'command', confirm? }`), and then everything above holds: the question, the context, the outcome, the notice, the 60 s. An item already exports its `watch` under its id, so the command is a **second export**, under the id and the word `Command`:
 
 ```ts
 // extension.ts
-const sweep = defineItemOffer(hostPoints.statusBar, { label: 'Sweep', requests: ['connection'],
+const sweep = defineOffer(hostPoints.statusBar, { label: 'Sweep', requests: ['connection'],
   action: { kind: 'command', confirm: { title: 'Sweep the cache', body: 'Everything the plugin cached is lost.', verb: 'Sweep', destructive: true } } });
 // features.ts
 export const sweep: ItemWatchV1<Offers['sweep']> = (input, emit) => { emit({ text: 'Cache', icon: 'trash' }); };
@@ -361,18 +359,18 @@ export const sweepCommand: ItemCommandV1<Offers['sweep']> = async (input, contex
 
 ### A view from an item
 
-An item of the status bar or the top bar may open a view of your plugin when it is pressed (`action: { kind: 'openView', point, offer }` on `defineItemOffer`), named as a menu item names one: `offer` is a view offer of your own plugin, bound to the sidebar `point` the action names. It has no second export: the item's `watch` is its one function, and the view's code is in the `views` module like any view's.
+An item of the status bar or the top bar may open a view of your plugin when it is pressed (`opens: 'tools'`), named as a menu item names one: the id of a view offer of your own plugin, bound to a sidebar point. It has no second export: the item's `watch` is its one function, and the view's code is in the `views` module like any view's.
 
 ```ts
 // extension.ts
-const tools = defineViewOffer(sidebar.protocol, { label: 'Tools', requests: [], targets: [sidebar] });
-const alerts = defineItemOffer(hostPoints.topBar, { label: 'Alerts', requests: ['plugin'], action: { kind: 'openView', point: sidebar, offer: 'tools' } });
+const tools = defineOffer(sidebar, { label: 'Tools' });
+const alerts = defineOffer(hostPoints.topBar, { label: 'Alerts', requests: ['plugin'], opens: 'tools' });
 export default definePlugin({ id: 'my-plugin', offers: { tools, alerts } });
 ```
 
 | | Rule |
 |---|---|
-| Where it opens | In the sidebar the window has mounted now, which is the sidebar of the plugin on screen, for the connection of the tab on screen. The point is another plugin's (the item's target is the host's), so the build and the window check what a menu's check does, minus the owner: the view is an offer of your own plugin, and it is bound to the exact point the action names. |
+| Where it opens | In the sidebar the window has mounted now, which is the sidebar of the plugin on screen, for the connection of the tab on screen. The point is another plugin's (the item's target is the host's), so the build and the window check what a menu's check does, minus the owner: the view is an offer of your own plugin, at the point it is bound to. |
 | Where it does not | A `detail-tab` point, a sidebar that is not the one mounted, or a tab with no connection where the sidebar is read in one: the item is a mark that shows its value and its tip, never a button that does nothing, and a press on it is nothing. The window asks again whenever the page on screen or its connection changes. |
 | When its code is read | The view's code is read by the window when the person arrives at the view, as for any sidebar view, and never for an item that is only drawn. The item's `watch` is read after the first paint like any item's. |
 | What a press checks | Like every choice, the press takes a lease of its own at the item's point with the facts as they are then, and the item must still apply to them. Nothing of yours runs for a press. |

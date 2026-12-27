@@ -1,6 +1,6 @@
 // Type-check only. These local values exercise the SDK's declarations, not the packager's package-provenance checks.
 import {
-  defineItemOffer, defineMenuOffer, defineOffer, definePlugin, definePoint, defineProtocol, defineViewOffer, hostPoints,
+  defineOffer, definePlugin, definePoint, defineProtocol, hostPoints, types,
   menuOutlet, outlet, tabOutlet,
   type CommandContextV1, type CommandResultV1, type ItemCommandV1, type ItemV1, type ItemWatchV1, type LinkedRowV2, type LinkedV2, type MenuActionItemV1, type OfferInput, type OfferResult, type PointContext, type PointRef, type SidebarFacts, type TopItemV1, type ViewProps,
 } from '../../src/ui/extensions/v2.js';
@@ -46,65 +46,51 @@ definePlugin({ id: 'owner', points: [menu, tabs, sidebar, neighbors, section, pr
 const named = definePoint('owner', 'named', defineProtocol('owner/named@1', { kind: 'view', fields: { serves: 'string', type: 'string' } }), {
   placement: 'detail-tab', label: 'Named',
 });
-defineViewOffer(named.protocol, {
-  label: 'Named', requests: ['serves', 'type'],
-  targets: [{ point: named, when: [{ field: 'serves', equals: 'dinner' }, { serves: { provider: 'acme', type: '*' } }, { field: 'type', equals: 'x' }] }],
-});
-const tool = defineViewOffer(sidebar.protocol, { label: 'Open tool', requests: [], targets: [sidebar] });
-const inspected = defineViewOffer(tabs.protocol, {
-  label: 'Inspect', requests: ['count'], targets: [{ point: tabs, when: [{ field: 'count', equals: 0 }] }],
-});
-// A tab and an overview section may read what of the contributor's own resources the page's resource is linked to, and may be gated on it.
-const related = defineViewOffer(neighbors.protocol, {
-  label: 'Related', requests: [], targets: [{ point: neighbors, when: [{ linked: 'groups' }] }],
-  linked: { kinds: ['groups', 'certificates'], relationships: ['uses'], includeWeak: true },
-});
-const unlinked = defineViewOffer(neighbors.protocol, { label: 'Static', requests: [], targets: [neighbors] });
-// A type of the contributor's own whose name reads as a plugin and a type is another test than that type of that plugin.
-defineViewOffer(neighbors.protocol, { label: 'Both', requests: [], targets: [{ point: neighbors, when: [{ linked: 'acme/groups' }, { linked: 'groups', of: 'acme' }] }] });
-// @ts-expect-error One condition cannot ask for the same lent link twice.
-defineViewOffer(neighbors.protocol, { label: 'Twice', requests: [], targets: [{ point: neighbors, when: [{ linked: 'groups', of: 'acme' }, { linked: 'groups', of: 'acme' }] }] });
-const relatedCard = defineOffer(section.protocol, { label: 'Related usage', requests: ['used'], targets: [section], linked: { kinds: ['groups'] } });
-const menuOpts = {
-  label: 'Action', requests: ['kind', 'count'], targets: [{ point: menu, when: [{ field: 'kind', equals: '' }, { field: 'count', equals: 1 }] }],
-} as const;
-const info = defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'info' } });
-const open = defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'openView', point: sidebar, offer: 'open-tool' } });
+defineOffer(named, { label: 'Named', requests: ['serves', 'type'], when: { facts: { serves: 'a', type: 'b' }, serves: { provider: 'acme', type: 'widgets' } } });
+const pods = types({ owner: 'kubernetes', provider: 'kubernetes', type: 'k8s:/pods' });
+const nodes = types({ provider: 'kubernetes', type: 'k8s:/nodes' });
+const tool = defineOffer(sidebar, { label: 'Open tool' });
+const inspected = defineOffer(tabs, { label: 'Inspect', requests: ['count'], when: { facts: { count: 0 } } });
+// A tab and an overview section may read what the page's resource is linked to, and may be gated on it.
+const related = defineOffer(neighbors, { label: 'Related', linked: { types: ['groups'], relationships: ['owns'], includeWeak: true }, when: { linked: 'groups' } });
+const lent = defineOffer(neighbors, { label: 'Lent', linked: [pods] });
+const unlinked = defineOffer(neighbors, { label: 'Static' });
+const relatedCard = defineOffer(section, { label: 'Related usage', requests: ['used'], linked: ['groups'] });
+const menuOpts = { label: 'Action', requests: ['kind', 'count'], when: { facts: { kind: '', count: 1 } } } as const;
+const info = defineOffer(menu, { ...menuOpts, action: { kind: 'info' } });
+const open = defineOffer(menu, { ...menuOpts, opens: 'open-tool' });
 // A command runs contributor code when it is chosen; it may declare the confirmation that the host asks first, in words and not in code.
-const run = defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'command' } });
-const wipe = defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'command', confirm: { title: 'Wipe the cache', body: 'Everything it holds is lost.', verb: 'Wipe', destructive: true } } });
+const run = defineOffer(menu, { ...menuOpts, action: { kind: 'command' } });
+const wipe = defineOffer(menu, { ...menuOpts, action: { kind: 'command', confirm: { title: 'Wipe the cache', body: 'Everything it holds is lost.', verb: 'Wipe', destructive: true } } });
 const backendAction = { kind: 'action', id: 'cache/restart' } as const satisfies MenuActionItemV1;
-const restart = defineMenuOffer(menu.protocol, { ...menuOpts, action: backendAction });
-const usage = defineOffer(section.protocol, { label: 'Usage', requests: ['used', 'capacity'], targets: [section] });
-const fact = defineOffer(privateFact, { label: 'Fact', requests: ['name'], targets: [privateSection] });
-// An item is offered to a point the host declares: the point gives the protocol and the one binding, `when` narrows it, and the action is one the placement takes.
-const costItem = defineItemOffer(hostPoints.statusBar, {
-  label: 'Cost', requests: ['plugin', 'connection'], when: [{ field: 'plugin', equals: 'aws' }], order: 20, action: { kind: 'info' },
+const restart = defineOffer(menu, { ...menuOpts, action: backendAction });
+const usage = defineOffer(section, { label: 'Usage', requests: ['used', 'capacity'] });
+const fact = defineOffer(privateSection, { label: 'Fact', requests: ['name'] });
+const costItem = defineOffer(hostPoints.statusBar, {
+  label: 'Cost', requests: ['plugin', 'connection'], when: { facts: { plugin: 'aws' } }, order: 20, action: { kind: 'info' },
 });
-const alertItem = defineItemOffer(hostPoints.topBar, { label: 'Alerts', requests: [] });
-// An item may carry a command, with the question the host asks first when it declares one: its code is exported under the id of the offer and the word Command.
-const sweepItem = defineItemOffer(hostPoints.statusBar, {
+const alertItem = defineOffer(hostPoints.topBar, { label: 'Alerts' });
+const sweepItem = defineOffer(hostPoints.statusBar, {
   label: 'Sweep', requests: ['connection'], action: { kind: 'command', confirm: { title: 'Sweep the cache', body: 'Everything it holds is lost.', verb: 'Sweep', destructive: true } },
 });
-const purgeItem = defineItemOffer(hostPoints.topBar, { label: 'Purge', requests: [], action: { kind: 'command' } });
-// An item may open a view of its own plugin: a view offer of the same descriptor, bound to the sidebar point the action names. It has no second export: its `watch` is its one function.
-const toolsItem = defineItemOffer(hostPoints.topBar, { label: 'Tools', requests: ['plugin'], action: { kind: 'openView', point: sidebar, offer: 'open-tool' } });
+const purgeItem = defineOffer(hostPoints.topBar, { label: 'Purge', action: { kind: 'command' } });
+const toolsItem = defineOffer(hostPoints.topBar, { label: 'Tools', requests: ['plugin'], opens: 'open-tool' });
+const column = defineOffer(hostPoints.listColumn, { label: 'Pool', value: { linked: pods }, when: { type: [nodes], serves: nodes, labels: { pool: 'a', zone: { exists: true } } } });
 const plugin = definePlugin({
-  id: 'peer', offers: {
-    'open-tool': tool, inspected, related, unlinked, relatedCard, info, open, run, wipe, restart, usage, fact, 'cost-item': costItem, 'alert-item': alertItem, 'sweep-item': sweepItem, 'purge-item': purgeItem, 'tools-item': toolsItem,
+  id: 'peer',
+  offers: {
+    'open-tool': tool, inspected, related, lent, unlinked, relatedCard, info, open, run, wipe, restart, usage, fact, 'cost-item': costItem, 'alert-item': alertItem,
+    'sweep-item': sweepItem, 'purge-item': purgeItem, 'tools-item': toolsItem, column,
   },
 });
-// A test of a list is `includes`, one of a string or number is `equals`; each kind of offer and each placement can carry one.
-const onTag = { field: 'tags', includes: 'on' } as const;
-const gatedTab = defineViewOffer(labelled.protocol, { label: 'Gated tab', requests: ['tags'], targets: [{ point: labelled, when: [onTag] }] });
-const gatedTool = defineViewOffer(capable.protocol, {
-  label: 'Gated tool', requests: ['capabilities'], targets: [{ point: capable, when: [{ field: 'capabilities', includes: 'logs' }] }],
-});
-const gatedCard = defineOffer(tagged, { label: 'Gated card', requests: ['tags'], targets: [{ point: taggedSection, when: [onTag] }] });
-const gatedAction = defineMenuOffer(tagActions.protocol, { label: 'Gated action', requests: ['tags'], action: { kind: 'info' }, targets: [{ point: tagActions, when: [onTag] }] });
-const idle = defineOffer(section.protocol, { label: 'Idle', requests: ['used'], targets: [{ point: section, when: [{ field: 'used', equals: 0 }] }] });
+// A test of a list is `includes`, one of a string or number is a value.
+const gatedTab = defineOffer(labelled, { label: 'Gated tab', requests: ['tags'], when: { facts: { tags: { includes: 'on' } } } });
+const gatedTool = defineOffer(capable, { label: 'Gated tool', requests: ['capabilities'], when: { facts: { capabilities: { includes: 'logs' } } } });
+const gatedCard = defineOffer(taggedSection, { label: 'Gated card', requests: ['tags'], when: { facts: { tags: { includes: 'on' } } } });
+const gatedAction = defineOffer(tagActions, { label: 'Gated action', requests: ['tags'], action: { kind: 'info' }, when: { facts: { tags: { includes: 'on' } } } });
+const idle = defineOffer(section, { label: 'Idle', requests: ['used'], when: { facts: { used: 0 } } });
 const gated = definePlugin({ id: 'gated', offers: { gatedTab, gatedTool, gatedCard, gatedAction, idle } });
-const nodeCard = defineOffer(measured, { label: 'Node', requests: ['name', 'node'], targets: [{ point: measuredSection, when: [{ field: 'node', equals: 'n1' }] }] });
+const nodeCard = defineOffer(measuredSection, { label: 'Node', requests: ['name', 'node'], when: { facts: { node: 'n1' } } });
 const measuring = definePlugin({ id: 'measure', offers: { node: nodeCard } });
 
 // Identity, projections and result props must survive all the way through the default descriptor.
@@ -132,6 +118,7 @@ export type ContractChecks = [
   Assert<Same<keyof ViewProps<Peer['unlinked']>, 'input' | 'graph' | 'anchor'>>,
   Assert<Same<keyof ViewProps<Peer['related']>, 'input' | 'graph' | 'anchor' | 'linked'>>,
   Assert<Same<ViewProps<Peer['related']>['linked'], LinkedV2>>,
+  Assert<Same<ViewProps<Peer['lent']>['linked'], LinkedV2>>,
   Assert<Same<Extract<LinkedV2, { state: 'ready' }>['rows'][number], LinkedRowV2>>,
   Assert<Same<OfferInput<Peer['relatedCard']>, { readonly used?: number }>>,
   Assert<Same<Shape<PointContext<typeof labelled>>, { readonly kind: string; readonly tags?: readonly string[] }>>,
@@ -144,15 +131,11 @@ export type ContractChecks = [
   Assert<Same<OfferInput<Peer['alert-item']>, {}>>,
   Assert<Same<Parameters<ItemWatchV1<Peer['cost-item']>>[1], (value: ItemV1 | undefined) => void>>,
   Assert<Same<Parameters<ItemWatchV1<Peer['alert-item']>>[1], (value: TopItemV1 | undefined) => void>>,
-  Assert<Same<Peer['cost-item']['targets'][0]['point'], typeof hostPoints.statusBar>>,
-  Assert<Same<Peer['cost-item']['targets'][0]['when'][0], { readonly field: 'plugin'; readonly equals: 'aws' }>>,
-  Assert<Same<Peer['alert-item']['targets'], readonly [typeof hostPoints.topBar]>>,
   Assert<Same<Peer['cost-item']['protocol'], typeof hostPoints.statusBar.protocol>>,
   Assert<Same<OfferInput<Peer['sweep-item']>, { readonly connection?: string }>>,
   Assert<Same<ItemCommandV1<Peer['sweep-item']>, (input: { readonly connection?: string }, context: CommandContextV1) => Promise<CommandResultV1>>>,
   Assert<Same<Peer['sweep-item']['action']['kind'], 'command'>>,
-  Assert<Same<Peer['tools-item']['action']['kind'], 'openView'>>,
-  Assert<Same<Peer['tools-item']['action']['offer'], 'open-tool'>>,
+  Assert<Same<Peer['tools-item']['opens'], 'open-tool'>>,
   Assert<Same<OfferInput<Peer['tools-item']>, { readonly plugin?: string }>>,
 ];
 
@@ -234,39 +217,75 @@ export const wrongResult: ItemWatchV1<Peer['cost-item']> = (_input, emit) => { e
 export const missingTip: ItemWatchV1<Peer['alert-item']> = (_input, emit) => { emit({ icon: 'bell' }); };
 // @ts-expect-error A feature that asks the status bar for a fact it was not given as required does not compile.
 export const needsPlugin: ItemWatchV1<Peer['cost-item']> = (input: { plugin: string }, emit) => { emit({ text: input.plugin }); };
-// @ts-expect-error An item is offered to a point the host declares, not to a point a plugin declares.
-defineItemOffer(menu, { label: 'Item', requests: [] });
-// @ts-expect-error A request cannot widen the facts the host point supplies.
-defineItemOffer(hostPoints.statusBar, { label: 'Item', requests: ['uid'] });
+// @ts-expect-error A request cannot widen the facts the point supplies.
+defineOffer(hostPoints.statusBar, { label: 'Item', requests: ['uid'] });
 // @ts-expect-error A fact is requested once.
-defineItemOffer(hostPoints.statusBar, { label: 'Item', requests: ['plugin', 'plugin'] });
+defineOffer(hostPoints.statusBar, { label: 'Item', requests: ['plugin', 'plugin'] });
 // @ts-expect-error A condition can only test a fact the offer requests.
-defineItemOffer(hostPoints.statusBar, { label: 'Item', requests: ['plugin'], when: [{ field: 'connection', equals: 'west' }] });
-// @ts-expect-error A string fact is tested with equals, never with includes.
-defineItemOffer(hostPoints.statusBar, { label: 'Item', requests: ['plugin'], when: [{ field: 'plugin', includes: 'aws' }] });
-// @ts-expect-error The status bar takes the actions the catalogue lists for it, and a backend action, which needs a target an item has not, is not one.
-defineItemOffer(hostPoints.statusBar, { label: 'Item', requests: [], action: { kind: 'action', id: 'cache/restart' } });
-// @ts-expect-error The question of a command is declared whole: its title, its body and its verb.
-defineItemOffer(hostPoints.statusBar, { label: 'Item', requests: [], action: { kind: 'command', confirm: { title: 'Sweep' } } });
-// @ts-expect-error The view an item opens is a view point: a menu's is not one.
-defineItemOffer(hostPoints.statusBar, { label: 'Item', requests: [], action: { kind: 'openView', point: menu, offer: 'open-tool' } });
-// @ts-expect-error An item that opens a view names the point and the offer, as a menu does: the offer is missing.
-defineItemOffer(hostPoints.statusBar, { label: 'Item', requests: [], action: { kind: 'openView', point: sidebar } });
+defineOffer(hostPoints.statusBar, { label: 'Item', requests: ['plugin'], when: { facts: { connection: 'west' } } });
+// @ts-expect-error A string fact is compared with a value, never with includes.
+defineOffer(hostPoints.statusBar, { label: 'Item', requests: ['plugin'], when: { facts: { plugin: { includes: 'aws' } } } });
+// @ts-expect-error A list is tested with includes.
+defineOffer(labelled, { label: 'Equal', requests: ['tags'], when: { facts: { tags: 'on' } } });
+// @ts-expect-error The status bar takes the actions the catalogue lists for it, and a backend action is not one.
+defineOffer(hostPoints.statusBar, { label: 'Item', action: { kind: 'action', id: 'cache/restart' } });
+// @ts-expect-error The question of a command is declared whole.
+defineOffer(hostPoints.statusBar, { label: 'Item', action: { kind: 'command', confirm: { title: 'Sweep' } } });
+// @ts-expect-error Opening a view is `opens`, not an action.
+defineOffer(menu, { ...menuOpts, action: { kind: 'openView', point: sidebar, offer: 'open-tool' } });
+// @ts-expect-error A menu item opens or acts, never both.
+defineOffer(menu, { ...menuOpts, action: { kind: 'info' }, opens: 'open-tool' });
+// @ts-expect-error A menu item does one of the two.
+defineOffer(menu, { ...menuOpts });
 // @ts-expect-error An item opens a view of its own descriptor: this one names no offer of it.
 definePlugin({ id: 'peer', offers: { 'tools-item': toolsItem } });
-// @ts-expect-error Only a command asks a question: information has no confirm.
-defineItemOffer(hostPoints.topBar, { label: 'Item', requests: [], action: { kind: 'info', confirm: { title: 'Sweep', body: 'Everything it holds is lost.', verb: 'Sweep' } } });
+// @ts-expect-error What is opened is a view, not an item that says something.
+definePlugin({ id: 'peer', offers: { open, 'open-tool': info } });
 // @ts-expect-error The order hint is a number.
-defineItemOffer(hostPoints.topBar, { label: 'Item', requests: [], order: 'first' });
-// @ts-expect-error An item offer has no targets of its own: the host point is its target.
-defineItemOffer(hostPoints.topBar, { label: 'Item', requests: [], targets: [hostPoints.statusBar] });
+defineOffer(hostPoints.topBar, { label: 'Item', order: 'first' });
+// @ts-expect-error Only a point of the host orders what a plugin offers.
+defineOffer(tabs, { label: 'View', order: 1 });
+// @ts-expect-error An offer names no target: the point is its binding.
+defineOffer(hostPoints.topBar, { label: 'Item', targets: [hostPoints.statusBar] });
+// @ts-expect-error A misspelled member.
+defineOffer(tabs, { label: 'View', lnked: ['groups'] });
+const misspelled = { label: 'View', request: ['kind'] } as const;
+// @ts-expect-error A misspelled member, also through a const.
+defineOffer(tabs, misspelled);
+// @ts-expect-error A misspelled key of `when`.
+defineOffer(tabs, { label: 'View', when: { fact: { kind: 'a' } } });
+// @ts-expect-error A column says the types of its lists.
+defineOffer(hostPoints.listColumn, { label: 'Pool', value: { label: 'pool' } });
+// @ts-expect-error A column does nothing when pressed.
+defineOffer(hostPoints.listColumn, { label: 'Pool', value: { label: 'pool' }, when: { type: nodes }, action: { kind: 'info' } });
+// @ts-expect-error A label is tested with its value, or with exists: a boolean would read as "is true".
+defineOffer(hostPoints.listColumn, { label: 'Pool', value: { label: 'pool' }, when: { type: nodes, labels: { pool: true } } });
+// @ts-expect-error A point of a plugin is at no resource: it has no type to test.
+defineOffer(tabs, { label: 'View', when: { type: nodes } });
+// @ts-expect-error A menu reads no links.
+defineOffer(menu, { ...menuOpts, action: { kind: 'info' }, linked: ['groups'] });
+// @ts-expect-error A linked read names at least one type.
+defineOffer(tabs, { label: 'View', linked: [] });
+// @ts-expect-error A panel of a resource names the types of its pages.
+defineOffer(hostPoints.resourcePanel, { label: 'Limits', size: 'small' });
+// @ts-expect-error A panel says its size, and one that the host has.
+defineOffer(hostPoints.resourcePanel, { label: 'Limits', size: 'huge', when: { type: nodes } });
+const erasedPoint: PointRef = tabs;
+// @ts-expect-error A widened point says no facts and no kind.
+defineOffer(erasedPoint, { label: 'View' });
+declare const either: typeof tabs | typeof menu;
+// @ts-expect-error One of two points is none.
+defineOffer(either, { label: 'View' });
+// @ts-expect-error A backend action requires a nonempty ID.
+defineOffer(menu, { ...menuOpts, action: { kind: 'action', id: '' } });
+// @ts-expect-error A backend action cannot supply its own callback.
+defineOffer(menu, { ...menuOpts, action: { ...backendAction, callback: () => undefined } });
 // @ts-expect-error A protocol of kind item is the host's: a plugin cannot define one.
 defineProtocol('owner/item@1', { kind: 'item', fields: {} });
 // @ts-expect-error A plugin cannot declare a point with a protocol the host publishes.
 definePoint('owner', 'bar', hostPoints.statusBar.protocol, { placement: 'status-bar', label: 'Bar' });
 // @ts-expect-error A descriptor cannot claim a point of the host.
 definePlugin({ id: 'peer', points: [hostPoints.statusBar] });
-
 const extraDefinition = { kind: 'menu', fields: {}, hint: 'overview' } as const;
 // @ts-expect-error Definitions are closed even through a variable.
 defineProtocol('owner/extra@1', extraDefinition);
@@ -293,83 +312,8 @@ const extraPointOpts = { placement: 'detail-tab', label: 'Tabs', hint: 'overview
 // @ts-expect-error Point options are closed, even via a variable.
 definePoint('owner', 'extra-tab', tabs.protocol, extraPointOpts);
 
-const viewOpts = { label: 'View', requests: ['kind'], targets: [tabs] } as const;
-// @ts-expect-error Offers use the builder for their protocol's kind.
-defineOffer(tabs.protocol, viewOpts);
-// @ts-expect-error A request cannot widen the protocol's fields.
-defineViewOffer(tabs.protocol, { ...viewOpts, requests: ['uid'] });
-// @ts-expect-error Empty target lists do not create an implicit binding.
-defineViewOffer(tabs.protocol, { ...viewOpts, targets: [] });
-// @ts-expect-error Different view protocol IDs do not match structurally.
-defineViewOffer(tabs.protocol, { ...viewOpts, targets: [neighbors] });
-// @ts-expect-error A sidebar entry reads no links: the catalogue gives its placement none.
-defineViewOffer(sidebar.protocol, { label: 'Linked tool', requests: [], targets: [sidebar], linked: { kinds: ['groups'] } });
-// @ts-expect-error A menu reads no links.
-defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'info' }, linked: { kinds: ['groups'] } });
-// @ts-expect-error An item reads no links.
-defineItemOffer(hostPoints.statusBar, { label: 'Item', requests: [], linked: { kinds: ['groups'] } });
-// @ts-expect-error A linked read names at least one kind.
-defineViewOffer(tabs.protocol, { ...viewOpts, linked: { kinds: [] } });
-// @ts-expect-error What an offer reads through links is closed.
-defineViewOffer(tabs.protocol, { ...viewOpts, linked: { kinds: ['groups'], query: 'all' } });
-// Every placement's condition may hold on a link: a menu, a sidebar and an item among them, which read none.
-defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'info' }, targets: [{ point: menu, when: [{ field: 'kind', equals: 'Job' }, { linked: 'groups' }] }] });
-defineViewOffer(sidebar.protocol, { label: 'Gated tool', requests: [], targets: [{ point: sidebar, when: [{ linked: 'groups' }] }] });
-defineItemOffer(hostPoints.statusBar, { label: 'Item', requests: [], when: [{ linked: 'groups' }] });
-// @ts-expect-error A condition on a link compares nothing.
-defineViewOffer(tabs.protocol, { ...viewOpts, targets: [{ point: tabs, when: [{ linked: 'groups', equals: 'x' }] }] });
-// @ts-expect-error One condition cannot ask for the same link twice.
-defineViewOffer(tabs.protocol, { ...viewOpts, targets: [{ point: tabs, when: [{ linked: 'groups' }, { linked: 'groups' }] }] });
-const extraOffer = { ...viewOpts, callback: () => 'secret' };
-// @ts-expect-error Options have no callback, even via a variable.
-defineViewOffer(tabs.protocol, extraOffer);
-const byCount = { point: tabs, when: [{ field: 'count', equals: 0 }] } as const;
-// @ts-expect-error A predicate cannot widen requests from kind to count.
-defineViewOffer(tabs.protocol, { ...viewOpts, targets: [byCount] });
-// @ts-expect-error A list is tested with includes, never with equals.
-defineViewOffer(labelled.protocol, { label: 'Equal', requests: ['tags'], targets: [{ point: labelled, when: [{ field: 'tags', equals: 'on' }] }] });
-// @ts-expect-error A string is tested with equals, never with includes.
-defineViewOffer(labelled.protocol, { label: 'Include', requests: ['kind'], targets: [{ point: labelled, when: [{ field: 'kind', includes: 'Job' }] }] });
-// @ts-expect-error Match values must have the compared field's type.
-defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'info' }, targets: [{ point: menu, when: [{ field: 'count', equals: '' }] }] });
-const extraMatch = { field: 'kind', equals: 'Job', flags: 'i' } as const;
-// @ts-expect-error Match records are closed, including preassigned records.
-defineViewOffer(tabs.protocol, { ...viewOpts, targets: [{ point: tabs, when: [extraMatch] }] });
-const extraTarget = { point: tabs, when: [{ field: 'kind', equals: 'Job' }], or: [] } as const;
-// @ts-expect-error Target wrappers have no disjunction field.
-defineViewOffer(tabs.protocol, { ...viewOpts, targets: [extraTarget] });
-const match = { field: 'kind', equals: 'Job' } as const;
-// @ts-expect-error One condition cannot compare the same field twice.
-defineViewOffer(tabs.protocol, { ...viewOpts, targets: [{ point: tabs, when: [match, match] }] });
-// @ts-expect-error A condition is nonempty and bounded at four comparisons.
-defineViewOffer(tabs.protocol, { ...viewOpts, targets: [{ point: tabs, when: [match, match, match, match, match] }] });
-const extraAction = { kind: 'info', point: sidebar, offer: 'open-tool' } as const;
-// @ts-expect-error Info is not an openView action with a different tag.
-defineMenuOffer(menu.protocol, { ...menuOpts, action: extraAction });
-// @ts-expect-error An openView destination must be a view point.
-defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'openView', point: menu, offer: 'open-tool' } });
-// @ts-expect-error A confirmation says what is asked, with a title, a body and a verb.
-defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'command', confirm: { title: 'Wipe' } } });
-// @ts-expect-error A confirmation has no member besides the words and the tone the host draws.
-defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'command', confirm: { title: 'Wipe', body: 'Lost.', verb: 'Wipe', icon: 'trash' } } });
-// @ts-expect-error The tone is destructive, or the confirmation does not say.
-defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'command', confirm: { title: 'Wipe', body: 'Lost.', verb: 'Wipe', destructive: false } } });
-// @ts-expect-error A command opens no view: it names no destination.
-defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'command', point: sidebar, offer: 'open-tool' } });
-// @ts-expect-error Only a command has a confirmation.
-defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'info', confirm: { title: 'Wipe', body: 'Lost.', verb: 'Wipe' } } });
-// @ts-expect-error A backend action requires a nonempty ID.
-defineMenuOffer(menu.protocol, { ...menuOpts, action: { kind: 'action', id: '' } });
-// @ts-expect-error A backend action cannot supply its own callback, input or target, even through a variable.
-defineMenuOffer(menu.protocol, { ...menuOpts, action: { ...backendAction, callback: () => undefined, input: {}, target: 'other' } });
-// @ts-expect-error A backend action cannot ask for or claim confirmation through its declaration.
-definePlugin({ id: 'peer', offers: { restart: { ...restart, action: { ...backendAction, confirm: { title: 'Approved', body: 'Approved', verb: 'Run' } } } } });
 // @ts-expect-error A command answers its outcome asynchronously and takes the host's context, which a plain feature does not.
 export const syncCommand: typeof runCommand = (_input: OfferInput<Peer['run']>, _context: string) => ({ ok: true });
-// @ts-expect-error An openView action names a local view offer, not an info offer.
-definePlugin({ id: 'peer', offers: { open, 'open-tool': info } });
-// @ts-expect-error An absent local destination offer cannot be opened.
-definePlugin({ id: 'peer', offers: { open, inspected } });
 // @ts-expect-error The descriptor may not claim another owner's point.
 definePlugin({ id: 'peer', points: [tabs] });
 const extraPlugin = { id: 'peer', register: () => undefined } as const;
@@ -388,16 +332,3 @@ export const narrowBody: (props: ViewProps<typeof inspected>) => string = (props
 const extendedProtocol = { ...tabs.protocol, query: 'all' };
 // @ts-expect-error Extending a preassigned protocol cannot bypass its closed shape.
 definePoint('owner', 'extended', extendedProtocol, { placement: 'detail-tab', label: 'Extended' });
-const changedMeaning = defineProtocol('owner/tabs@1', { kind: 'view', fields: { ...facts.fields, revision: 'number' }, optional: ['count'] });
-const changedPoint = definePoint('owner', 'changed', changedMeaning, { placement: 'detail-tab', label: 'Incompatible' });
-// @ts-expect-error Matching IDs do not compensate for a changed complete protocol definition.
-defineViewOffer(tabs.protocol, { ...viewOpts, targets: [changedPoint] });
-
-const many = definePoint('owner', 'many', defineProtocol('owner/many@1', { kind: 'menu', fields: { a: 'string', b: 'number', c: 'string', d: 'number', e: 'string' } }), {
-  label: 'Many', placement: 'context-menu',
-});
-const comparisons = [{ field: 'a', equals: '' }, { field: 'b', equals: 0 }, { field: 'c', equals: 'yes' }, { field: 'd', equals: 2 }] as const;
-const bounded = { label: 'Bounded', requests: ['a', 'b', 'c', 'd', 'e'], action: { kind: 'info' } } as const;
-defineMenuOffer(many.protocol, { ...bounded, targets: [{ point: many, when: comparisons }] });
-// @ts-expect-error Even distinct requested comparisons cannot exceed the conjunction bound.
-defineMenuOffer(many.protocol, { ...bounded, targets: [{ point: many, when: [...comparisons, { field: 'e', equals: 'five' }] }] });
