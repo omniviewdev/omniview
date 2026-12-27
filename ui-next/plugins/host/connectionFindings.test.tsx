@@ -33,8 +33,8 @@ type Prepare = (findings: ReturnType<typeof fakeFindingService>) => void;
 
 const MUTED = 'is:snoozed is:suppressed severity:>=warning -is:unknown';
 
-/** A host whose one check of the plugin targets the type and has judged it, and whose list holds these rows. `list` is what it counts beside them: findings that were put away, records its bounds left out, and checks of the plugin it refused. */
-function host(prepare: Prepare = () => undefined, rows: Row[] = [], list: { readonly muted?: number; readonly leftOut?: number; readonly notLoaded?: number } = {}) {
+/** A host whose one check of the plugin targets the type and has judged it, and whose list holds these rows. `list` is what it says beside them: findings that were put away, records its bounds left out, checks of the plugin it refused, and that it may lack what the checks first find. */
+function host(prepare: Prepare = () => undefined, rows: Row[] = [], list: { readonly muted?: number; readonly leftOut?: number; readonly notLoaded?: number; readonly checking?: boolean } = {}) {
   const findings = fakeFindingService();
   findings.runsChecks([{ id: 'fixture/check' }]);
   findings.covers({ rows: [judged()] });
@@ -43,7 +43,7 @@ function host(prepare: Prepare = () => undefined, rows: Row[] = [], list: { read
   vi.spyOn(findings.api, 'search').mockImplementation(async (encoded) => {
     const answer = await search(encoded);
     const asked: { query: string } = JSON.parse(encoded);
-    return answer && { ...answer, leftOut: list.leftOut ?? 0, ...(asked.query === MUTED ? { rows: [], total: list.muted ?? 0 } : {}) };
+    return answer && { ...answer, leftOut: list.leftOut ?? 0, checking: list.checking ?? false, ...(asked.query === MUTED ? { rows: [], total: list.muted ?? 0 } : {}) };
   });
   vi.spyOn(findings.api, 'checks').mockImplementation(async (encoded) => {
     const answer = await checks(encoded);
@@ -124,8 +124,19 @@ describe('useConnectionFindings', () => {
   });
 
   it.each([
+    ['there is a finding', [row()], {}],
+    ['there is a muted one', [], { muted: 1 }],
+  ])('stays checked while the list may lack what the checks first find, where %s', async (_, rows, list) => {
+    const { handle } = host(undefined, rows, { ...list, checking: true });
+    const { answer } = await reading(handle);
+
+    expect(ready(answer()).checked).toBe(true);
+  });
+
+  it.each([
     ['the list left findings out at its bounds', { leftOut: 1 }, 'left-out'],
     ['a check of the plugin was not loaded', { notLoaded: 1 }, 'not-loaded'],
+    ['an empty list may lack what the checks first find', { checking: true }, 'not-yet'],
   ])('is not checked where %s', async (_, list, why) => {
     const { handle } = host(undefined, [], list);
     const { answer } = await reading(handle);
