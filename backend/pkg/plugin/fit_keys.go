@@ -54,7 +54,10 @@ func unknownKeysOf(raw []byte) (unknownKeys, bool) {
 	}
 	if yaml.Unmarshal(raw, &typed) == nil && minimumForm.MatchString(typed.Minimum) {
 		if found.needed = neededHost(typed.Minimum); found.needed != nil {
-			found.meta.ID, found.meta.Name = typed.ID, typed.Name
+			// Nothing has validated this manifest: only an id that a plugin may have is repeated.
+			if found.meta.Name = typed.Name; checkPluginID(typed.ID) == nil {
+				found.meta.ID = typed.ID
+			}
 			return found, true
 		}
 	}

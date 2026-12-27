@@ -282,3 +282,20 @@ func TestALaterCapabilityNamesTheReleaseAtInstall(t *testing.T) {
 	require.ErrorAs(t, err, &problem)
 	assert.Equal(t, "Arctic needs Omniview 999.0 or newer", problem.Title)
 }
+
+// The manifest of a later app is not validated: only an id that a plugin may have is said of it, and else nothing of it.
+func TestALaterManifestsBadIDIsNotSaid(t *testing.T) {
+	for manifest, title := range map[string]string{
+		"id: ../Run this now\nmin_ide_version: 999.0.0\n": "This plugin needs Omniview 999.0 or newer",
+		"min_ide_version: 999.0.0\n":                      "This plugin needs Omniview 999.0 or newer",
+		"id: arctic\nmin_ide_version: 999.0.0\n":          "arctic needs Omniview 999.0 or newer",
+	} {
+		_, err := decodePluginManifest([]byte(manifest + "capabilities: [hologram]\n"))
+
+		var problem *apperror.AppError
+		require.ErrorAs(t, err, &problem, manifest)
+		assert.Equal(t, title, problem.Title, manifest)
+		assert.NotContains(t, problem.Detail, "Run this", manifest)
+		assert.NotContains(t, problem.Detail, "of This", manifest)
+	}
+}
