@@ -27,18 +27,15 @@ import (
 const maxLacks = 5
 
 // unfitPackage is why a package with these two files does not fit this build, or nil: it fits, or it was not judged.
-func unfitPackage(metadata *config.PluginMeta, facts, manifest []byte) *plugintypes.Incompatibility {
+func unfitPackage(metadata *config.PluginMeta, facts, manifest []byte) *plugintypes.Unfit {
 	report := contractindex.Judge(contract.Plugin{ID: metadata.ID, Version: metadata.Version}, facts, manifest)
 	if !report.Fit.Refuses() {
 		return nil
 	}
 	lacks := lacksOf(report, facts)
-	unfit := &plugintypes.Incompatibility{
-		PluginProtocol: plugintypes.CurrentProtocolVersion, Accepted: plugintypes.AcceptedProtocols(),
-		Wire: false, WaitsFor: "", MinOmniview: nil,
+	return &plugintypes.Unfit{
 		Fit: string(report.Fit), Lacks: lacks[:min(len(lacks), maxLacks)], More: max(len(lacks)-maxLacks, 0),
 	}
-	return unfit
 }
 
 // lacksOf are the errors of a report about the surfaces of the app and of the SDK, with the revisions where the plugin
@@ -72,7 +69,7 @@ func lacksOf(report contract.VerifyReport, document []byte) []plugintypes.Lack {
 }
 
 // fitRefusal is the refusal of a package that does not fit, in the words of the app, with what became of the install.
-func (pm *pluginManager) fitRefusal(metadata *config.PluginMeta, unfit plugintypes.Incompatibility) *apperror.AppError {
+func (pm *pluginManager) fitRefusal(metadata *config.PluginMeta, unfit plugintypes.Unfit) *apperror.AppError {
 	words := contract.Fit(unfit.Fit).Words()
 	kind := apperror.TypePluginIncompatible
 	if contract.Fit(unfit.Fit) == contract.FitTooNew {
@@ -83,7 +80,11 @@ func (pm *pluginManager) fitRefusal(metadata *config.PluginMeta, unfit plugintyp
 		kept = "The installed version was kept."
 	}
 	title := shownName(metadata.Name, metadata.ID) + " " + shownVersion(metadata.Version) + " " + words
-	return apperror.WrapWithDetail(&plugintypes.IncompatibleError{Incompatibility: unfit}, kind,
+	refused := &plugintypes.IncompatibleError{Incompatibility: plugintypes.Incompatibility{
+		PluginProtocol: plugintypes.CurrentProtocolVersion, Accepted: plugintypes.AcceptedProtocols(),
+		Wire: false, WaitsFor: "", MinOmniview: nil,
+	}, Unfit: &unfit}
+	return apperror.WrapWithDetail(refused, kind,
 		http.StatusUnprocessableEntity, title, kept)
 }
 

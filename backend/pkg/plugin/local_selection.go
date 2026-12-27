@@ -119,7 +119,7 @@ func (pm *pluginManager) inspectLocalPlugin(path string, dev bool) (*localPlugin
 		return nil, err
 	}
 	selection := &localPluginSelection{token: uuid.NewString(), path: canonical, meta: nil, folder: nil, digest: "", expires: time.Time{}}
-	var unfit *plugintypes.Incompatibility
+	var unfit *plugintypes.Unfit
 	switch {
 	case dev && stat.IsDir():
 		selection.folder = stat
@@ -152,7 +152,7 @@ type localArchive struct {
 	digest  string
 	rosetta bool
 	// unfit is why the package's contract.json says that it does not fit this build, if it does.
-	unfit *plugintypes.Incompatibility
+	unfit *plugintypes.Unfit
 }
 
 func inspectLocalArchive(path string) (*config.PluginMeta, string, error) {
