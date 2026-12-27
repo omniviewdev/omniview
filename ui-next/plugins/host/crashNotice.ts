@@ -136,7 +136,7 @@ function show(host: CrashNoticeHost, notices: Notices, notice: CrashNoticeData):
   } else if (notice.kind === 'ask') {
     const handle = notices.notify({
       title: notice.count > 1 ? `Omniview quit unexpectedly. Send ${reports(notice.count)}?` : CRASH_NOTICES.ask.title,
-      detail: 'Only a short summary is sent: no text of your work. Review shows exactly what.',
+      detail: 'Only a short technical summary is sent, with the ID of this installation. It has no crash text and no text of your work.',
       severity: 'warning',
       initiator: 'system',
       key: CRASH_NOTICES.ask.key,

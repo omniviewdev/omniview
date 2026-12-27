@@ -896,7 +896,8 @@ func main() {
 	// What earlier launches left behind becomes local events, once the hub runs. Then the next-start flow (plans/05 section 2.5)
 	// tells the person, or sends the summaries, as the level and telemetry.crash_auto_send say. Reports stay on disk until they are
 	// sent, counted or dismissed.
-	crashFlow := newCrashFlow(telemetrySvc, stateDir.RootDir().ResolvePath("telemetry"), hostCrashDir)
+	crashReportGateway := crashGateway(levelInputs.Policy, policyErr)
+	crashFlow := newCrashFlow(telemetrySvc, stateDir.RootDir().ResolvePath("telemetry"), hostCrashDir, crashReportGateway)
 	if hub := telemetrySvc.Hub(); hub != nil {
 		go func() {
 			ledger := crashcapture.LedgerPath(stateDir.RootDir().ResolvePath(""))
@@ -1580,7 +1581,7 @@ func main() {
 
 	// Create the AppService
 	appService := NewAppService(profile.Descriptor)
-	appService.sharing = sharingOf(fieldInstall, levelInputs.Policy, crashGateway())
+	appService.sharing = sharingOf(fieldInstall, levelInputs.Policy, crashReportGateway)
 	// The Report a problem window's binding; the window service drops its draft when the window closes.
 	// Report slowness: the flight snapshot, goroutine and window profiles of the host and of the plugin behind the active
 	// surface, for the diagnostics bundle (plans/05 section 2.8). The window starts it through TelemetryBinding and the
