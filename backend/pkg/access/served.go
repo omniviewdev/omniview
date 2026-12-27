@@ -25,7 +25,7 @@ func (l *LinkWalk) Extend(ctx context.Context, request invocation.Request, base 
 	}
 	*w = newWalk(w.policy, len(base.connections)+len(indexed)+1)
 	w.keep = keep
-	w.resume(base, live)
+	w.resume(base, recording, live)
 	for _, key := range indexed {
 		if key == HostKey() || !permit.permits(key) || !request.PermitsConnection(ctx, key.Plugin, key.Connection) {
 			continue
@@ -46,8 +46,8 @@ func (l *LinkWalk) Extend(ctx context.Context, request invocation.Request, base 
 	return Reach{allow: w.allow, connections: w.connections, readers: w.readers, retryAt: w.retryAt, anchor: base.anchor, bound: base.bound}, ctx.Err()
 }
 
-// resume preserves the populations and budget consumed by the caller's original reach.
-func (w *walk) resume(base Reach, live func(Key) bool) {
+// resume preserves the populations and budget consumed by the caller's original reach. A connection of it that is not recorded contributes its live populations, as one that is added does.
+func (w *walk) resume(base Reach, recording func(string, string) bool, live func(Key) bool) {
 	w.connections = append(w.connections, base.connections...)
 	w.readers, w.allow, w.retryAt = slices.Clone(base.readers), slices.Clone(base.allow), base.retryAt
 	for _, reader := range base.readers {
@@ -56,9 +56,13 @@ func (w *walk) resume(base Reach, live func(Key) bool) {
 			w.connected++
 		}
 	}
-	for _, c := range base.connections {
+	for i := range w.connections {
+		c := &w.connections[i]
 		if c.Reason == Capped {
 			w.capped = true
+		}
+		if c.Key != HostKey() && c.Reason == NotObserved && w.connected < MaxConnections && !recording(c.Plugin, c.Connection) && live(c.Key) {
+			c.Reason = NeverRecorded
 		}
 		if c.Key != HostKey() && c.Reason == NeverRecorded && live(c.Key) {
 			w.connected++
