@@ -580,10 +580,10 @@ describe('a named backend action', () => {
     await Promise.resolve();
     planAction.mockReturnValue(Object.assign(Promise.resolve({ message: 'Nothing would change.' }), { cancel: vi.fn() }));
     const standing = surface();
-    const on = async (type: string, { operations = ['catalog', 'get', 'update'], incarnation = 'uid-1' as string | undefined } = {}) => {
+    const on = async (type: string, { operations = ['catalog', 'get', 'update'], incarnation = 'uid-1' }: { readonly operations?: string[]; readonly incarnation?: string } = {}) => {
       const address = { provider: 'p', authority: 'a', type, scope: [], id: 'ip-10-0-1-7' };
       // A page's reference may hold more than the host reads: only its known members are sent.
-      const reference = { address, ...(incarnation === undefined ? {} : { incarnation }), title: 'the page\'s own' };
+      const reference = { address, ...(incarnation === '' ? {} : { incarnation }), title: 'the page\'s own' };
       const sent = { address, incarnation };
       const shown = await trigger(
         [contributor('alpha', [{ id: 'replace', label: 'Replace this', action: 'replace' }], { connections: [{ plugin: 'owner', operations, resource_types: ['nodes', 'cogs'] }] })],
@@ -594,8 +594,8 @@ describe('a named backend action', () => {
     };
 
     // The host takes no reference without an incarnation, and lends no change where the plugin does not ask for it.
-    for (const refused of [{ incarnation: undefined }, { operations: ['catalog', 'get'] }]) {
-      const none = await on('nodes', 'incarnation' in refused ? { incarnation: '' } : refused);
+    for (const refused of [{ incarnation: '' }, { operations: ['catalog', 'get'] }]) {
+      const none = await on('nodes', refused);
       expect(screen.queryByRole('menu') === null ? [] : drawn()).toEqual(['Copy name', 'Describe']);
       await none.user.keyboard('{Escape}');
       cleanup();

@@ -43,7 +43,7 @@ describe('a question about a plan', () => {
     ask();
     const changes = within(await screen.findByRole('region', { name: 'What changes' }));
 
-    expect(changes.getByText(planned.dangers[0]!)).toBeVisible();
+    expect(changes.getByText(planned.dangers[0])).toBeVisible();
     expect(changes.getByText(/If one is not written, the rest are not tried/)).toBeVisible();
     const [node, secret] = within(changes.getByRole('list', { name: 'Objects' })).getAllByRole('listitem').filter(item => item.parentElement?.getAttribute('aria-label') === 'Objects');
     expect(node).toHaveTextContent('Node ip-10-0-1-4');

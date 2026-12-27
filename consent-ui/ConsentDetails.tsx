@@ -505,7 +505,7 @@ export function ConsentDetails({ request, plan = true }: Pick<ActionConfirmProps
     ? request.details : undefined;
   return (
     <>
-      {plan && request.stage === 'action-plan' && <PlannedChanges planned={request.planned} plugin={request.borrowed?.asks || request.borrowed?.asksID || ''} />}
+      {plan && request.stage === 'action-plan' && <PlannedChanges planned={request.planned} plugin={[request.borrowed?.asks, request.borrowed?.asksID].find(Boolean) ?? ''} />}
       <dl>
         {request.stoppedAt !== undefined && <>
           <dt>Stopped</dt>
