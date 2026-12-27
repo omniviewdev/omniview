@@ -90,6 +90,14 @@ The prose helpers have the names and signatures of the copy a plugin kept in its
 | `isListFilterCatalog` from `ui-next/page/listFilters.ts` and `ui-next/page/index.ts` | removed from the host; `admit` calls it (`packages/omniviewdev-runtime/src/ui/contract/listFilterCatalog.ts`) |
 | `expectNoProse`, `proseOf`, `tipProse`, `watchTips`, `wordsOf`, `MAX_WORDS`, `MAX_NOTICE_WORDS`, `MAX_TIP_WORDS` and their types from `ui-next/testing/prose.ts` | the same names from `@omniviewdev/runtime/ui/testing` |
 
+`wordyLabels(contribution, { names })`, of the same entry, gives the static labels, titles and tips of a contribution that are too long, each with its place. A plugin's test expects none:
+
+```ts
+expect(wordyLabels(contributionV1)).toEqual([]);
+```
+
+Shorten what it finds. When the text is a name (a kind's), list it in `names`. A green result covers **static text only**: what a hook or a component makes is not read, and the pages that show it are tested with `expectNoProse`.
+
 `@omniviewdev/runtime/ui/testing` imports the root of the kit (for the glyph and status checks), and the kit's root imports React: loading `ui/testing` loads React, though no file of the entry reads React, the router, the query client or the host. The kit has an ES module and no CommonJS file, so the entry is a module only: it has no `require` condition and no `.cjs`, and the kit is a required peer of the runtime. The kit builds before the runtime (`task packages` does so), because the runtime's declarations and checks read the kit's built types. `pnpm --filter @omniviewdev/runtime run api:update` writes the entry's report, `api/testing.api.md`.
 
 ## Documentation

@@ -62,13 +62,30 @@ describe('wordyLabels', () => {
     expect(admitted.ok ? wordyLabels(admitted.contribution).map((entry) => entry.at) : admitted.problems).toEqual(['sidebar.nodes[0].label', 'pages.all.title']);
   });
 
+  it('fails when it is given no contribution, rather than finding nothing in it', () => {
+    const behindGetters = Object.defineProperties({}, { plugin: { get: () => contribution.plugin }, pages: { get: () => contribution.pages } });
+    for (const given of [undefined, null, {}, () => contribution, contribution.sidebar, { [CONTRIBUTION_EXPORT_V1]: contribution }, behindGetters]) {
+      expect(() => wordyLabels(given)).toThrow('wordyLabels: expected a contribution, with plugin and pages');
+    }
+  });
+
+  it('counts no name the caller lists, a tip has one line, and one object in two places is read in both', () => {
+    const shared = [{ id: 'one', label: 'Transit gateway route table attachment', tip: 'Stop\nIt ends every run' }];
+    const given = { plugin: { name: 'Notes' }, pages: {}, sidebar: { nodes: shared, panes: [{ nodes: shared }] } };
+
+    expect(wordyLabels(given, { names: ['Transit gateway route table attachment'] })).toEqual([
+      { at: 'sidebar.nodes[0].tip', text: 'It ends every run', words: 4, limit: 0 },
+      { at: 'sidebar.panes[0].nodes[0].tip', text: 'It ends every run', words: 4, limit: 0 },
+    ]);
+  });
+
   it('runs no hook and no getter of the bundle, and ends on a tree that holds itself', () => {
     const run = vi.fn(() => 'a label of far too many words');
     const node: Record<string, unknown> = { label: 'One' };
     node.children = [node];
     Object.defineProperty(node, 'title', { get: run, enumerable: true });
 
-    expect(wordyLabels({ sidebar: { nodes: [node], useNodes: run }, panel: { tools: { one: { label: 'Tool', Body: run, card: run } } } })).toEqual([]);
+    expect(wordyLabels({ plugin: { name: 'Notes' }, pages: {}, sidebar: { nodes: [node], useNodes: run }, panel: { tools: { one: { label: 'Tool', Body: run, card: run } } } })).toEqual([]);
     expect(run).not.toHaveBeenCalled();
   });
 });

@@ -1189,7 +1189,7 @@ export type WordyLabel = {
 };
 
 // @public
-export function wordyLabels(contribution: unknown): readonly WordyLabel[];
+export function wordyLabels(contribution: unknown, options?: Pick<ProseOptions, 'names'>): readonly WordyLabel[];
 
 // Warnings were encountered during analysis:
 //

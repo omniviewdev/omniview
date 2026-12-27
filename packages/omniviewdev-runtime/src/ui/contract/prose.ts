@@ -219,7 +219,7 @@ export type WordyLabel = {
   readonly text: string;
   /** The words counted. */
   readonly words: number;
-  /** The most it may hold. */
+  /** The most it may hold: none for a line of a tip after its first. */
   readonly limit: number;
 };
 
@@ -227,46 +227,58 @@ export type WordyLabel = {
 const LABEL_MEMBERS: ReadonlySet<string> = new Set(['label', 'title', 'header', 'section']);
 
 /**
- * The static labels, titles and tips of a contribution that are longer than the rule allows: a label or a title has at most `MAX_WORDS` words, the first line of a `tip` at most `MAX_TIP_WORDS`, and the plugin's own name is not counted. Empty when each is
- * short. A plugin's test calls it on what it exports.
+ * The static labels, titles and tips of a contribution that are longer than the rule allows: a label or a title has at most `MAX_WORDS` words, a `tip` is one line of at most `MAX_TIP_WORDS`, and neither the plugin's own name nor one of `names` (a kind's)
+ * is counted. Empty when each is short. A plugin's test calls it on what it exports: what is too long is shortened, or, when it is a name, listed in `names`. It throws for what is no contribution, so that a test of the wrong value does not pass.
  *
- * Only what stands in the data is read: no hook, component or getter of the bundle is run, so what one of them answers is not read either. The pages drawn from those are tested with `expectNoProse`.
+ * Only what stands in the data is read: no hook, component or getter of the bundle is run, so an empty answer says nothing about the texts that code makes. The pages drawn from those are tested with `expectNoProse`.
  */
-export function wordyLabels(contribution: unknown): readonly WordyLabel[] {
+export function wordyLabels(contribution: unknown, options: Pick<ProseOptions, 'names'> = {}): readonly WordyLabel[] {
+  const plugin = data(contribution, 'plugin');
+  const pages = data(contribution, 'pages');
+  if (typeof plugin !== 'object' || plugin === null || typeof pages !== 'object' || pages === null) {
+    throw new Error('wordyLabels: expected a contribution, with plugin and pages');
+  }
+
   const found: WordyLabel[] = [];
-  const names: string[] = [];
-  const name = data(data(contribution, 'plugin'), 'name');
+  const names = [...(options.names ?? [])];
+  const name = data(plugin, 'name');
   if (typeof name === 'string' && name.trim() !== '') {
     names.push(name.trim());
   }
 
-  // A tree that holds itself, or one part in two places, is read once.
-  const seen = new Set<object>();
+  const say = (at: string, line: string, limit: number): void => {
+    const text = normal(line);
+    const words = wordsOf(text, names).length;
+    if (words > limit) {
+      found.push({ at, text, words, limit });
+    }
+  };
+
+  // What is being read now, so that a tree that holds itself ends. One part in two places is read at both.
+  const above = new Set<object>();
   const walk = (value: unknown, at: string, scopeWords: boolean): void => {
-    if (typeof value !== 'object' || value === null || seen.has(value) || !isData(value)) {
+    if (typeof value !== 'object' || value === null || above.has(value) || !isData(value)) {
       return;
     }
 
-    seen.add(value);
+    above.add(value);
     for (const key of Object.getOwnPropertyNames(value)) {
       const member = data(value, key);
       const where = Array.isArray(value) ? `${at}[${key}]` : /^[A-Za-z_$][\w$]*$/u.test(key) ? `${at}${at === '' ? '' : '.'}${key}` : `${at}[${JSON.stringify(key)}]`;
       if (typeof member !== 'string') {
         walk(member, where, key === 'words');
-        continue;
-      }
-
-      const limit = key === 'tip' ? MAX_TIP_WORDS : scopeWords || LABEL_MEMBERS.has(key) ? MAX_WORDS : undefined;
-      if (limit === undefined) {
-        continue;
-      }
-
-      const text = normal(key === 'tip' ? (member.split('\n')[0] ?? '') : member);
-      const words = wordsOf(text, names).length;
-      if (words > limit) {
-        found.push({ at: where, text, words, limit });
+      } else if (key === 'tip') {
+        const [first = '', ...rest] = member.split('\n');
+        say(where, first, MAX_TIP_WORDS);
+        for (const line of rest.map(normal).filter((line) => line !== '')) {
+          found.push({ at: where, text: line, words: wordsOf(line, names).length, limit: 0 });
+        }
+      } else if (scopeWords || LABEL_MEMBERS.has(key)) {
+        say(where, member, MAX_WORDS);
       }
     }
+
+    above.delete(value);
   };
 
   walk(contribution, '', false);
