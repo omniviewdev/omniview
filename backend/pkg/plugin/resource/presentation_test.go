@@ -275,11 +275,11 @@ func TestALeavingFieldIsServedOnlyWhereItNamesADeclaredValueThatIsNoSecret(t *te
 		path   []string
 		want   []string
 	}{
-		"a declared time":  {false, []string{"metadata", "madeAt"}, []string{"metadata", "madeAt"}},
-		"a secret's name":  {false, []string{"spec", "apiToken"}, nil},
-		"a marked value":   {true, []string{"spec", "pin"}, nil},
-		"no field":         {false, []string{"metadata", "ghost"}, nil},
-		"a whole object":   {false, []string{"metadata"}, nil},
+		"a declared time": {false, []string{"metadata", "madeAt"}, []string{"metadata", "madeAt"}},
+		"a secret's name": {false, []string{"spec", "apiToken"}, nil},
+		"a marked value":  {true, []string{"spec", "pin"}, nil},
+		"no field":        {false, []string{"metadata", "ghost"}, nil},
+		"a whole object":  {false, []string{"metadata"}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newPresentationFixture(t, map[string]string{"widgets": presentationSchema(tc.marked)}, presentedType("widgets", leaving(tc.path...)))
