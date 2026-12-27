@@ -163,7 +163,7 @@ function publish(entry: Entry, found: Snapshot) {
  * Whether the window asks the connection again by itself: a page shows it, the window is seen, its server stopped answering after it had worked (the host says since when), and nothing holds it (`Entry.held`).
  */
 function probed(entry: Entry): boolean {
-  return entry.users > 0 && entry.snapshot.silent === true && entry.silentSince !== undefined && !entry.held && !unavailablePlugins.has(entry.pluginID)
+  return entry.users > 0 && entry.snapshot.silent === true && entry.silentSince !== undefined && !entry.held
     && !(typeof document !== 'undefined' && document.visibilityState === 'hidden');
 }
 
@@ -177,15 +177,13 @@ function probeLater(entry: Entry, now = false) {
   const wait = now ? 0 : (entry.slow || Date.now() - entry.silentSince! >= PROBE_SOON_FOR_MS ? PROBE_SLOW_MS : PROBE_MS) * (1 + Math.random() / 5);
   const ask = () => {
     entry.probe = undefined;
-    if (entries.get(entry.key) !== entry || !probed(entry)) return;
+    if (!probed(entry)) return;
     // The next wait is from the answer of this one.
     void run(entry, 'check', 'resume').catch(() => {}).finally(() => { probeLater(entry); });
   };
   entry.probe = setTimeout(() => {
-    if (entries.get(entry.key) !== entry || !probed(entry)) {
-      entry.probe = undefined;
-      return;
-    }
+    entry.probe = undefined;
+    if (!probed(entry)) return;
     // A turn is given once the check is due, never while it waits: the waits of others hold nothing back.
     const due = performance.now();
     const turn = Math.max(due, probeTurn);
@@ -326,11 +324,7 @@ function recoverPlugin(pluginID: string) {
 
 /** The network is back: the silent servers are asked at once, each in its turn. */
 function probeNow() {
-  // What was queued goes: its turns are given anew, from now.
-  for (const entry of entries.values()) {
-    clearTimeout(entry.probe);
-    entry.probe = undefined;
-  }
+  // What was queued goes, each as it is asked for now: the turns are given anew, from now.
   probeTurn = 0;
   for (const entry of entries.values()) probeLater(entry, true);
 }
@@ -477,8 +471,6 @@ function run(entry: Entry, kind: Operation['kind'], background: boolean | 'resum
   }
   if (kind === 'start') entry.starts.add(version);
   const asked = performance.now();
-  /** How long a check took is kept before what it found is published, which starts the next wait. */
-  const timed = () => { if (kind === 'check') entry.slow = performance.now() - asked >= PROBE_MS; };
   const promise = Promise.resolve().then(() => {
     if (entry.version !== version) throw new Error('Connection readiness changed before the operation began.');
     return kind === 'start'
@@ -487,7 +479,8 @@ function run(entry: Entry, kind: Operation['kind'], background: boolean | 'resum
   })
     .then((status) => {
       if (entry.version === version) {
-        timed();
+        // How long it took is kept before what it found is published, which starts the next wait.
+        entry.slow = performance.now() - asked >= PROBE_MS;
         entry.heardAt = Date.now();
         entry.actionEventsEpoch = startedEventsEpoch;
         // A check that waits, such as for a login, says nothing against what is connected: the pages keep what they show.
@@ -501,7 +494,7 @@ function run(entry: Entry, kind: Operation['kind'], background: boolean | 'resum
       return status;
     }, (error: unknown) => {
       if (entry.version === version) {
-        timed();
+        entry.slow = performance.now() - asked >= PROBE_MS;
         entry.heardAt = Date.now();
         publish(entry, unanswered(failureSnapshot(error, entry.snapshot.connection, entry.silentSince), parseAppError(error).code));
       }
