@@ -294,10 +294,10 @@ func TestAStartWhoseLoginWaitsForAPersonIsTold(t *testing.T) {
 					_, err := wrapper.StartConnection(context.Background(), "p1", "a")
 					done <- err
 				}()
-				time.Sleep(loginAskedFirst - time.Second)
+				time.Sleep(loginToldAfter - time.Second)
 				require.Empty(t, listedState(t, ctrl, "a").Pending, "a login that is soon done is no word")
 				before := len(emitter.EventsWithKey("p1/connection/sync"))
-				time.Sleep(2 * time.Second)
+				time.Sleep(3 * time.Second)
 				synctest.Wait()
 				state := listedState(t, ctrl, "a")
 				require.Equal(t, c.failedBefore, state.Readiness == types.ConnectionStatusFailed)
@@ -378,7 +378,7 @@ func TestStartOverIsTheNextStartForAllThatWait(t *testing.T) {
 					synctest.Wait()
 					waited, pressed := make(chan error, 1), make(chan error, 1)
 					go func() { waited <- waits(wrapper) }()
-					time.Sleep(loginAskedFirst + time.Second)
+					time.Sleep(loginToldAfter + 2*time.Second)
 					go func() {
 						_, err := wrapper.StartOverConnection(background, "p1", "a")
 						pressed <- err

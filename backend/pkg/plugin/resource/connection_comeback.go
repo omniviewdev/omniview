@@ -68,6 +68,9 @@ func (c *controller) PluginGone(pluginID string, died bool) {
 	c.connsMu.RUnlock()
 	on := make(map[string]bool)
 	for _, id := range listed {
+		if c.loginOpen(pluginID, id) && c.refusedOnce(pluginID, id) == nil {
+			_ = c.keepOpenLogin(pluginID, id)
+		}
 		if c.connectionStarted(pluginID, id) {
 			on[id] = c.sources.followedByWindow(pluginID, id)
 		}
@@ -316,7 +319,7 @@ func (c *controller) bringOneBack(quit context.Context, pluginID string, generat
 		status, err := c.startByItself(quit, pluginID, one.id)
 		isRefused := status.Status == types.ConnectionStatusUnauthorized || (err != nil && apperror.ForResource(err, "").Code == unauthorizedCode)
 		if isRefused && !c.connectionStarted(pluginID, one.id) {
-			c.keepRefusal(pluginID, one.id) // Also where the plugin ended before the answer was taken.
+			c.keepRefusal(pluginID, one.id, loginRefusal()) // Also where the plugin ended before the answer was taken.
 		} else if err != nil && (generation.ctx.Err() != nil || (generation.backend != nil && generation.backend.Exited())) {
 			return // Its plugin died of it, or beside it.
 		}
@@ -412,8 +415,18 @@ func (c *controller) keepRefusedLogins(pluginID string) {
 	}
 }
 
+// keepOpenLogin keeps that a login was open when its plugin ended, as of a start that gave up during one: only a person starts the connection
+// then. It answers that failure.
+func (c *controller) keepOpenLogin(pluginID, connectionID string) error {
+	unfinished := resource.NewError(applyConflictCode, "")
+	failure := apperror.ForResource(unfinished, "")
+	failure.Err = nil
+	c.keepRefusal(pluginID, connectionID, failure)
+	return unfinished
+}
+
 // keepRefusal keeps the refusal of a login whose answer came when the start was no longer admitted.
-func (c *controller) keepRefusal(pluginID, connectionID string) {
+func (c *controller) keepRefusal(pluginID, connectionID string, refusal *apperror.AppError) {
 	c.connsMu.Lock()
 	defer c.connsMu.Unlock()
 	connection := types.Connection{ID: connectionID}
@@ -422,7 +435,7 @@ func (c *controller) keepRefusal(pluginID, connectionID string) {
 			connection = listed
 		}
 	}
-	c.keepRefusedLocked(pluginID, connection, loginRefusal())
+	c.keepRefusedLocked(pluginID, connection, refusal)
 }
 
 func (c *controller) keepRefusedLocked(pluginID string, connection types.Connection, refusal *apperror.AppError) {

@@ -1026,7 +1026,7 @@ func (c *controller) startConnection(
 	if !pressed {
 		standing = c.lastStartFailure(pluginID, connectionID)
 	}
-	run := runningStart{cancel: cancel, failed: standing, login: new(atomic.Bool)}
+	run := runningStart{cancel: cancel, failed: standing, waits: new(atomic.Bool), login: new(atomic.Bool)}
 	// It runs before it is no longer expected: a page that asks between the two would hear that the connection is stopped.
 	c.starting.Store(call.key, run)
 	defer c.starting.Delete(call.key)
@@ -1157,6 +1157,7 @@ func (c *controller) startConnection(
 	}
 	conn, err := provider.StartConnection(ctx, connectionID)
 	watched()
+	loginOpen := run.waits.Load()
 	run.login.Store(false)
 	if ctx.Err() == nil && saysNothingOfTheClient(held, conn, err) {
 		// Nothing is ended for an answer that may be older than the client that runs, or that never arrived: the plugin says
@@ -1189,6 +1190,10 @@ func (c *controller) startConnection(
 	if err != nil {
 		c.dropBelievedCredentialSources(credentials, believed, startGeneration, pluginID, connectionID, code)
 		telemetryutil.RecordError(span, err)
+		// The plugin said nothing of the login itself, and the host is still asked for the start.
+		if loginOpen && ctx.Err() == nil && code != unauthorizedCode && code != applyConflictCode && startGeneration.gone() {
+			err = c.keepOpenLogin(pluginID, connectionID)
+		}
 		c.publishStartFailure(ctx, pluginID, connectionID, startGeneration, startEpoch, err)
 		c.distrustAttachedCredentialSources(attachment, startGeneration, pluginID, connectionID, code)
 		return types.ConnectionStatus{}, err

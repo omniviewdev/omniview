@@ -45,6 +45,8 @@ type mortal struct {
 	// asking is how many starts run now, and most the most that did.
 	asking, most atomic.Int32
 	stops        atomic.Int32
+	// loggingIn says of a start that runs that it waits for its login.
+	loggingIn atomic.Bool
 }
 
 func newMortal(t *testing.T, listed ...string) *mortal {
@@ -119,8 +121,20 @@ func (m *mortal) load() {
 		}
 		return types.ConnectionStatus{Status: types.ConnectionStatusDisconnected}, nil
 	}
-	base.CheckConnectionFunc = says
-	backend, err := plugintypes.ComposeNativeBackend(plugintypes.NativeProviders{Resource: &readinessTestProvider{mockProvider: base, statusFunc: says}})
+	base.CheckConnectionFunc = func(ctx context.Context, id string) (types.ConnectionStatus, error) {
+		status, err := says(ctx, id)
+		if status.Status == types.ConnectionStatusConnected && m.loggingIn.Load() {
+			return types.ConnectionStatus{Status: types.ConnectionStatusPending, WaitsFor: types.ConnectionWaitsForLogin}, nil
+		}
+		return status, err
+	}
+	state := func(ctx context.Context, id string) (types.ConnectionStatus, error) {
+		if m.asking.Load() > 0 && m.loggingIn.Load() {
+			return types.ConnectionStatus{Status: types.ConnectionStatusPending, WaitsFor: types.ConnectionWaitsForLogin}, nil
+		}
+		return says(ctx, id)
+	}
+	backend, err := plugintypes.ComposeNativeBackend(plugintypes.NativeProviders{Resource: &readinessTestProvider{mockProvider: base, statusFunc: state}})
 	require.NoError(m.t, err)
 	m.ctrl.OnPluginInit(comebackPlugin, defaultMeta())
 	require.NoError(m.t, m.ctrl.OnPluginStart(comebackPlugin, defaultMeta(), backend))

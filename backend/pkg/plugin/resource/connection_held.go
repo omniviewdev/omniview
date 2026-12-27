@@ -55,28 +55,32 @@ func (c *controller) CancelStart(pluginID, connectionID string) {
 type runningStart struct {
 	cancel context.CancelFunc
 	failed *apperror.AppError
-	// login says that its login program waits for a person.
-	login *atomic.Bool
+	// waits says that the plugin waited for a login when it was last asked, and login that this goes on so long that it waits for a person.
+	waits, login *atomic.Bool
 }
 
-// A plugin is asked first after loginAskedFirst whether the start that runs waits for a login, and then every loginAskedEvery. A login without a
-// person, as of a cloud's own program, is done before, and is told as no login: so it is at a renewal too.
 const (
-	loginAskedFirst = 9 * time.Second
-	loginAskedEvery = 5 * time.Second
+	// loginAskedEvery is how often a plugin is asked whether the start that runs waits for a login.
+	loginAskedEvery = time.Second
+	// loginToldAfter is how long a login goes on until the windows are told. One without a person, as of a cloud's own program, is done before.
+	loginToldAfter = 9 * time.Second
+	// goneWithin is how long after a failed start its plugin can be found to have died: the answer fails first.
+	goneWithin     = 500 * time.Millisecond
+	goneAskedEvery = 10 * time.Millisecond
 )
 
-// watchLogin asks the plugin that until ctx ends, and has the windows read their list when it begins and ends. Whoever sees the browser of a login
-// has to find who asks for it, also where nobody pressed.
+// watchLogin asks the plugin that until ctx ends, for whoever the start is made: once the plugin has died nobody can say. The windows read
+// their list when a login begins to be told and when it ends. Whoever sees the browser of a login has to find who asks for it, also where
+// nobody pressed.
 func (c *controller) watchLogin(ctx context.Context, provider resource.ConnectionReadinessProvider, pluginID, connectionID string, start runningStart) {
-	next := time.NewTimer(loginAskedFirst)
-	defer next.Stop()
+	ticks := time.NewTicker(loginAskedEvery)
+	defer ticks.Stop()
+	var since time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-next.C:
-			next.Reset(loginAskedEvery)
+		case <-ticks.C:
 		}
 		asking, cancel := context.WithTimeout(ctx, healthProbeTimeout)
 		status, err := provider.GetConnectionStatus(asking, connectionID)
@@ -85,10 +89,31 @@ func (c *controller) watchLogin(ctx context.Context, provider resource.Connectio
 			continue
 		}
 		waits := status.Status == types.ConnectionStatusPending && status.WaitsFor == types.ConnectionWaitsForLogin
-		if start.login.Swap(waits) != waits {
+		if start.waits.Swap(waits) != waits {
+			since = time.Now()
+		}
+		told := waits && time.Since(since) >= loginToldAfter
+		if start.login.Swap(told) != told {
 			c.emitConnectionSync(pluginID)
 		}
 	}
+}
+
+// gone says that the process of the generation has ended, or ends just now.
+func (s *pluginState) gone() bool {
+	for deadline := time.Now().Add(goneWithin); s.ctx.Err() == nil && (s.backend == nil || !s.backend.Exited()); time.Sleep(goneAskedEvery) {
+		if time.Now().After(deadline) {
+			return false
+		}
+	}
+	return true
+}
+
+// loginOpen says that a login of the connection is under way, told or not: of a start that runs, or of a connection that is up.
+func (c *controller) loginOpen(pluginID, connectionID string) bool {
+	running, _ := c.starting.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
+	start, runs := running.(runningStart)
+	return runs && start.waits.Load() || c.LoginPending(pluginID, connectionID)
 }
 
 // startWaitsForLogin says that a start of the connection runs whose login waits for a person.
