@@ -159,14 +159,6 @@ github.com/omniviewdev/plugin-sdk v0.81.0 h1:3myZNCiGAb9QwprECMYrXslq6ujP1GN6eNN
 github.com/omniviewdev/plugin-sdk v0.81.0/go.mod h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=
 github.com/omniviewdev/plugin-sdk v0.81.1 h1:VgjkXk004iKcdLQhR9gMXP1ZGN5mrhGLWB9YZQz53c0=
 github.com/omniviewdev/plugin-sdk v0.81.1/go.mod h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=
-github.com/omniviewdev/plugin-sdk v0.81.2-0.20261227131705-9dff3a6bb82f h1:tNVWQvfT/Cg/sWYDH3MR0au9ppY+/rgt/SMfIH8yoe0=
-github.com/omniviewdev/plugin-sdk v0.81.2-0.20261227131705-9dff3a6bb82f/go.mod h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=
-github.com/omniviewdev/plugin-sdk v0.81.2-0.20261227132216-e0595fac8e2a h1:1BNhLcLT08aCFtj6l40phAw21tnhf5Dsp49SZtKIFRQ=
-github.com/omniviewdev/plugin-sdk v0.81.2-0.20261227132216-e0595fac8e2a/go.mod h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=
-github.com/omniviewdev/plugin-sdk v0.81.2-0.20261227133305-d983cbab1b33 h1:2pBoLldUFSqA+/awYcD4bhJlj56dh10V25CB7dG8veg=
-github.com/omniviewdev/plugin-sdk v0.81.2-0.20261227133305-d983cbab1b33/go.mod h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=
-github.com/omniviewdev/plugin-sdk v0.81.2-0.20261227135742-f053a29f84f5 h1:JmkBQJEV5Aj5tDAZFIczkWX2jB7cOGEFzX47fVdBKdA=
-github.com/omniviewdev/plugin-sdk v0.81.2-0.20261227135742-f053a29f84f5/go.mod h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=
 github.com/omniviewdev/plugin-sdk v0.82.0 h1:Fq4SXnoj8WZMF10iNJUclMb3iVzRNL5RW/xO7a6aJVM=
 github.com/omniviewdev/plugin-sdk v0.82.0/go.mod h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=
 github.com/omniviewdev/registry v0.6.0 h1:Cfylb18whE8J4TqI8KKFmsl0KMBc/3cvZZm9D5i55Qo=
