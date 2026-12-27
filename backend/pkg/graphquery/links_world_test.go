@@ -104,6 +104,8 @@ func (s *worldSource) HistoryHolds([]graphhistory.KeyLinkRule) bool {
 
 func (s *worldSource) HostNodes() []hostgraph.Node { return s.hosted }
 
+func (s *worldSource) Follows() bool { return true }
+
 func (s *worldSource) Bearing() []KeyBearing {
 	out := slices.Clone(s.bearing)
 	for i := range out {
