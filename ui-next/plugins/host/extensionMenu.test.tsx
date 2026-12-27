@@ -586,7 +586,7 @@ describe('a named backend action', () => {
       const reference = { address, ...(incarnation === undefined ? {} : { incarnation }), title: 'the page\'s own' };
       const sent = { address, incarnation };
       const shown = await trigger(
-        [contributor('alpha', [{ id: 'replace', label: 'Replace this', action: 'replace' }], { connections: [{ plugin: 'owner', operations, resource_types: ['nodes', 'pods'] }] })],
+        [contributor('alpha', [{ id: 'replace', label: 'Replace this', action: 'replace' }], { connections: [{ plugin: 'owner', operations, resource_types: ['nodes', 'cogs'] }] })],
         authority => ({ ...sidebarActs(authority, { ...standing.acts, connection: 'west' }, null, makeNotices().store, standing.acts.name, { store, runner }), linked: { plugin: 'owner', connection: 'west', reference: () => reference } }),
       );
       await shown.show();
@@ -601,7 +601,7 @@ describe('a named backend action', () => {
       cleanup();
     }
 
-    const other = await on('pods');
+    const other = await on('cogs');
     expect(screen.queryByRole('menu') === null ? [] : drawn()).toEqual(['Copy name', 'Describe']);
     await other.user.keyboard('{Escape}');
     cleanup();
