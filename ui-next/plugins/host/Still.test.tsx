@@ -2,11 +2,14 @@ import { SecretInput, SensitiveValue } from '@omniviewdev/kit';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect, useLayoutEffect, useState } from 'react';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import type { ExtensionAuthority } from './extensionAuthority';
 import { Still } from './Still';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 /** What `Still` asks of the authority, and the one thing the window tells it: that a plugin's build goes. */
 function window() {
@@ -72,6 +75,16 @@ it('covers a secret that was revealed in the picture it keeps of a view', async 
   const picture = document.querySelector('[data-still]')!;
   expect(picture.textContent).not.toContain('tok-9f2c');
   expect([...picture.querySelectorAll('input, textarea')].map(field => (field as HTMLInputElement).value)).toEqual(['']);
+});
+
+it('brings what comes in within the picture to its end, and leaves what has no end', () => {
+  const finish = vi.fn();
+  const animations = [1200, Infinity].map((endTime) => ({ effect: { getComputedTiming: () => ({ endTime }) }, finish: finish.bind(undefined, endTime) }));
+  vi.spyOn(Element.prototype, 'getAnimations').mockReturnValue(animations as unknown as Animation[]);
+  const { authority, goes } = window();
+  render(<Still authority={authority} plugin="peer"><p>Usage</p></Still>);
+  goes('peer');
+  expect(finish.mock.calls).toEqual([[1200]]);
 });
 
 it('keeps no picture of one thing for the next that passes through its place', () => {

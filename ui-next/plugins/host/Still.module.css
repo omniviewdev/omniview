@@ -31,12 +31,6 @@
     animation: dim 0s linear 1s forwards;
   }
 
-  /* What the copy holds has come in already: it does not come in again. Long over, and not none, which would undo what an animation left. */
-  .picture * {
-    /* stylelint-disable-next-line declaration-no-important -- a plugin's own animation, in no layer or on the element, would else win and play again */
-    animation-delay: -1000000s !important;
-  }
-
   @keyframes dim {
     to {
       opacity: 0.55;
