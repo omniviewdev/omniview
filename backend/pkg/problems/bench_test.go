@@ -125,6 +125,6 @@ func BenchmarkRegistryMemory(b *testing.B) {
 }
 
 // The list's bound of memory, held for records that say little: a record that is shown as it was said is held once.
-func TestTwentyThousandOpenRecordsAreHeldWithinTheBound(t *testing.T) {
+func TestTwentyThousandBareOpenRecordsAreHeldWithinTheBound(t *testing.T) {
 	require.Less(t, heldBy(bare), uint64(32<<20))
 }
