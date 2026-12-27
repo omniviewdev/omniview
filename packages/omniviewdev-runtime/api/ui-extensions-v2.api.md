@@ -10,6 +10,13 @@ interface AccessRoute {
     connection: string;
 }
 
+// Warning: (ae-forgotten-export) The symbol "ProtocolOf" needs to be exported by the entry point v2.d.ts
+// Warning: (ae-forgotten-export) The symbol "ItemAction" needs to be exported by the entry point v2.d.ts
+// Warning: (ae-forgotten-export) The symbol "MenuAction" needs to be exported by the entry point v2.d.ts
+//
+// @public
+type ActionIn<P extends Protocol> = P extends ProtocolOf<'item'> ? ItemAction<P> : MenuAction;
+
 // @public
 interface ActionOrigin {
     // (undocumented)
@@ -27,39 +34,6 @@ interface ActionOrigin {
 }
 
 // @public
-type AnyFieldTest = {
-    readonly field: string;
-} & ({
-    readonly equals: string | number;
-} | {
-    readonly includes: string;
-}) | LinkedConditionV2 | ServesConditionV2;
-
-// Warning: (ae-forgotten-export) The symbol "CheckedPoint" needs to be exported by the entry point v2.d.ts
-//
-// @public (undocumented)
-type BoundPoint<P extends Protocol, T extends PointRef> = P extends T['protocol'] ? CheckedPoint<T> : never;
-
-// Warning: (ae-forgotten-export) The symbol "CellPoint" needs to be exported by the entry point v2.d.ts
-//
-// @public (undocumented)
-type CellOffer<T extends CellPoint, A> = Omit<A, 'when'> & {
-    readonly protocol: T['protocol'];
-    readonly requests: readonly [];
-    readonly targets: readonly [{
-        readonly point: T;
-        readonly when: A extends {
-            readonly when: infer W;
-        } ? W : never;
-    }];
-};
-
-// Warning: (ae-forgotten-export) The symbol "HostPointOf" needs to be exported by the entry point v2.d.ts
-//
-// @public (undocumented)
-type CellPoint = HostPointOf<'cell'>;
-
-// @public
 const CELLS: Readonly<{
     readonly 'host/column@1': Readonly<{
         readonly label: 24;
@@ -68,23 +42,15 @@ const CELLS: Readonly<{
     }>;
 }>;
 
-// @public (undocumented)
-type CellTest = ServesConditionV2 | LabelConditionV2;
-
-// Warning: (ae-forgotten-export) The symbol "CellTest" needs to be exported by the entry point v2.d.ts
-//
-// @public
-export type CellWhenV1 = readonly [TypeConditionV2] | readonly [TypeConditionV2, CellTest] | readonly [TypeConditionV2, CellTest, CellTest] | readonly [TypeConditionV2, CellTest, CellTest, CellTest];
-
 // Warning: (ae-forgotten-export) The symbol "Declaration" needs to be exported by the entry point v2.d.ts
 //
 // @public (undocumented)
+type CheckEach<M, K extends string> = {
+    readonly [N in keyof M]: M[N] extends object ? Declaration<M[N], K> : unknown;
+};
+
+// @public (undocumented)
 type CheckedAction<A> = A extends {
-    readonly kind: 'openView';
-    readonly point: infer Ref extends PointRef;
-} ? Declaration<A, 'kind' | 'offer' | 'point'> & {
-    readonly point: CheckedPoint<Ref>;
-} : A extends {
     readonly kind: 'command';
     readonly confirm: infer C;
 } ? Declaration<A, 'kind' | 'confirm'> & {
@@ -118,99 +84,38 @@ type CheckedDefinition<D extends Definition | PublishedProtocol, Extra extends P
 // @public (undocumented)
 type CheckedPoint<T extends PointRef> = ConcretePoint<T> & Declaration<T, 'id' | 'owner' | 'protocol' | keyof PointOptions<T['protocol']>>;
 
-// Warning: (ae-forgotten-export) The symbol "MatchFields" needs to be exported by the entry point v2.d.ts
-// Warning: (ae-forgotten-export) The symbol "BoundPoint" needs to be exported by the entry point v2.d.ts
+// Warning: (ae-forgotten-export) The symbol "CheckType" needs to be exported by the entry point v2.d.ts
 //
 // @public (undocumented)
-type CheckedTarget<P extends Protocol, T> = T extends {
-    readonly point: infer Ref extends PointRef;
-    readonly when: infer W extends readonly unknown[];
-} ? Declaration<T, 'point' | 'when'> & {
-    readonly point: BoundPoint<P, Ref>;
-    readonly when: Conditions<W>;
-} & Distinct<MatchFields<W>> : T extends PointRef ? BoundPoint<P, T> : never;
+type CheckLinked<L> = L extends readonly unknown[] ? CheckType<L> : Declaration<L, 'types' | 'relationships' | 'includeWeak'> & (L extends {
+    readonly types: infer T;
+} ? {
+    readonly types: CheckType<T>;
+} : unknown);
 
-// Warning: (ae-forgotten-export) The symbol "Target" needs to be exported by the entry point v2.d.ts
-// Warning: (ae-forgotten-export) The symbol "CheckedTarget" needs to be exported by the entry point v2.d.ts
-//
-// @public (undocumented)
-type CheckedTargets<P extends Protocol, K extends Key<P['fields']>, Targets extends readonly unknown[]> = {
-    readonly [I in keyof Targets]: Target<P, K> & CheckedTarget<P, Targets[I]>;
-};
-
-// Warning: (ae-forgotten-export) The symbol "Fields" needs to be exported by the entry point v2.d.ts
-// Warning: (ae-forgotten-export) The symbol "FactFields" needs to be exported by the entry point v2.d.ts
 // Warning: (ae-forgotten-export) The symbol "Requested" needs to be exported by the entry point v2.d.ts
+// Warning: (ae-forgotten-export) The symbol "NeedsWhen" needs to be exported by the entry point v2.d.ts
+// Warning: (ae-forgotten-export) The symbol "Does" needs to be exported by the entry point v2.d.ts
+// Warning: (ae-forgotten-export) The symbol "CheckSet" needs to be exported by the entry point v2.d.ts
 //
 // @public (undocumented)
-type CheckFacts<P extends PublishedProtocol, A extends {
-    readonly requests?: readonly string[];
-}, F extends Fields = P['fields'] & FactFields<A>> = Distinct<Requested<A>> & {
-    readonly requests?: readonly Key<F>[];
-} & (A extends {
-    readonly when: infer W extends readonly unknown[];
+type CheckOffer<P extends Protocol, A> = Distinct<Requested<A>> & NeedsWhen<P> & Does<P, A> & CheckSet<P, A> & (A extends {
+    readonly when: infer W;
 } ? {
-    readonly when: Conditions<W> & OneToFour<Match<F, Extract<Requested<A>[number], Key<F>>> | ResourceTest<P>>;
-} & Distinct<MatchFields<W>> : unknown) & (A extends {
-    readonly action: infer Action;
-} ? {
-    readonly action: CheckedAction<Action>;
+    readonly when: CheckWhen<A, W>;
 } : unknown) & (A extends {
-    readonly facts: infer S;
-} ? {
-    readonly facts: Declaration<S, keyof TypeFactsV1>;
-} : unknown);
-
-// @public (undocumented)
-type CheckHost<P extends PublishedProtocol, A extends {
-    readonly requests?: readonly string[];
-}> = Distinct<Requested<A>> & (A extends {
-    readonly when: infer W extends readonly unknown[];
-} ? {
-    readonly when: Conditions<W> & OneToFour<Match<P['fields'], Extract<Requested<A>[number], Key<P['fields']>>> | ResourceTest<P>>;
-} & Distinct<MatchFields<W>> : unknown) & (A extends {
-    readonly action: infer Action;
-} ? {
-    readonly action: CheckedAction<Action>;
-} : unknown);
-
-// Warning: (ae-forgotten-export) The symbol "ProtocolOf" needs to be exported by the entry point v2.d.ts
-//
-// @public (undocumented)
-type CheckItem<P extends ProtocolOf<'item'>, A extends {
-    readonly requests: readonly string[];
-}> = Distinct<A['requests']> & (A extends {
-    readonly when: infer W extends readonly unknown[];
-} ? {
-    readonly when: Conditions<W> & OneToFour<Match<P['fields'], Extract<A['requests'][number], Key<P['fields']>>> | ResourceTest<P>>;
-} & Distinct<MatchFields<W>> : unknown) & (A extends {
-    readonly action: infer Action;
-} ? {
-    readonly action: CheckedAction<Action>;
-} : unknown);
-
-// Warning: (ae-forgotten-export) The symbol "PlacementsOf" needs to be exported by the entry point v2.d.ts
-// Warning: (ae-forgotten-export) The symbol "LinkFree" needs to be exported by the entry point v2.d.ts
-//
-// @public (undocumented)
-type CheckLinked<A> = A extends {
     readonly linked: infer L;
-    readonly targets: readonly (infer T)[];
-} ? [Extract<PlacementsOf<T>, LinkFree>] extends [never] ? {
-    readonly linked: Declaration<L, keyof OfferLinkedV2>;
-} : never : unknown;
-
-// Warning: (ae-forgotten-export) The symbol "RequestTargets" needs to be exported by the entry point v2.d.ts
-// Warning: (ae-forgotten-export) The symbol "CheckLinked" needs to be exported by the entry point v2.d.ts
-//
-// @public (undocumented)
-type CheckOptions<P extends Protocol, A extends RequestTargets> = Distinct<A['requests']> & {
-    readonly targets: CheckedTargets<P, Extract<A['requests'][number], Key<P['fields']>>, A['targets']>;
-} & (A extends {
+} ? {
+    readonly linked: CheckLinked<L>;
+} : unknown) & (A extends {
+    readonly value: infer V;
+} ? {
+    readonly value: CheckValue<V>;
+} : unknown) & (A extends {
     readonly action: infer Action;
 } ? {
     readonly action: CheckedAction<Action>;
-} : unknown) & CheckLinked<A>;
+} : unknown);
 
 // Warning: (ae-forgotten-export) The symbol "Plugin_2" needs to be exported by the entry point v2.d.ts
 //
@@ -236,16 +141,51 @@ type CheckPlugin<D extends Plugin_2> = {
 } : unknown);
 
 // @public (undocumented)
+type CheckSet<P extends Protocol, A> = A extends {
+    readonly facts: infer S extends TypeFactsV1;
+} ? {
+    readonly facts: Declaration<S, keyof TypeFactsV1>;
+    readonly requests?: readonly Key<P['fields'] & S['fields']>[];
+    readonly when?: {
+        readonly facts?: Facts<P['fields'] & S['fields'], Key<P['fields'] & S['fields']>>;
+    };
+} : unknown;
+
+// @public (undocumented)
+type CheckType<T> = T extends readonly unknown[] ? {
+    readonly [I in keyof T]: CheckType<T[I]>;
+} : T extends object ? Declaration<T, 'owner' | 'provider' | 'type'> : unknown;
+
+// @public (undocumented)
+type CheckValue<V> = Declaration<V, 'label' | 'linked'> & (V extends {
+    readonly linked: infer L;
+} ? {
+    readonly linked: CheckType<L>;
+} : unknown);
+
+// @public (undocumented)
+type CheckWhen<A, W> = Declaration<W, 'type' | 'serves' | 'linked' | 'labels' | 'facts'> & {
+    readonly [K in Extract<keyof W, 'type' | 'serves' | 'linked'>]: CheckType<W[K]>;
+} & (W extends {
+    readonly labels: infer L;
+} ? {
+    readonly labels: CheckEach<L, 'exists'>;
+} : unknown) & (W extends {
+    readonly facts: infer F;
+} ? {
+    readonly facts: Declaration<F, Extract<Requested<A>[number], keyof F>> & CheckEach<F, 'includes'>;
+} : unknown);
+
+// @public (undocumented)
 type ClosedMap<M> = string extends keyof M ? never : Exclude<keyof M, string> extends never ? Required<M> : never;
 
 // @public
-export type ColumnOfferV1 = {
+export type ColumnSourceV2 = {
     readonly label: string;
-    readonly value: ColumnValueV1;
-    readonly when: CellWhenV1;
-    readonly width?: ColumnWidthV1;
-    readonly align?: 'end';
-    readonly order?: number;
+    readonly linked?: never;
+} | {
+    readonly linked: NamedTypeV2;
+    readonly label?: never;
 };
 
 // @public (undocumented)
@@ -296,26 +236,6 @@ type ConcreteProtocol<P extends Protocol> = {
     readonly fields: Declaration<P['fields'], keyof P['fields']>;
 } : unknown);
 
-// @public (undocumented)
-type Condition<C> = C extends {
-    readonly linked: unknown;
-} ? Declaration<C, 'linked' | 'of'> : C extends {
-    readonly type: unknown;
-} ? Declaration<C, 'type'> : C extends {
-    readonly serves: unknown;
-} ? Declaration<C, 'serves'> : C extends {
-    readonly label: unknown;
-} ? Declaration<C, 'label' | 'equals'> : C extends {
-    readonly includes: unknown;
-} ? Declaration<C, 'field' | 'includes'> : Declaration<C, 'field' | 'equals'>;
-
-// Warning: (ae-forgotten-export) The symbol "Condition" needs to be exported by the entry point v2.d.ts
-//
-// @public (undocumented)
-type Conditions<W extends readonly unknown[]> = {
-    readonly [I in keyof W]: Condition<W[I]>;
-};
-
 // Warning: (ae-forgotten-export) The symbol "Values" needs to be exported by the entry point v2.d.ts
 // Warning: (ae-forgotten-export) The symbol "OptionalKeys" needs to be exported by the entry point v2.d.ts
 //
@@ -327,25 +247,18 @@ type Context<P extends Protocol> = Omit<Values<P['fields']>, OptionalKeys<P>> & 
 // @public (undocumented)
 type Declaration<A, K extends PropertyKey> = Only<Required<A>, K>;
 
-// Warning: (ae-forgotten-export) The symbol "CellOffer" needs to be exported by the entry point v2.d.ts
+// Warning: (ae-forgotten-export) The symbol "OfferOptions" needs to be exported by the entry point v2.d.ts
+// Warning: (ae-forgotten-export) The symbol "OwnFacts" needs to be exported by the entry point v2.d.ts
+// Warning: (ae-forgotten-export) The symbol "SetFacts" needs to be exported by the entry point v2.d.ts
+// Warning: (ae-forgotten-export) The symbol "CheckedPoint" needs to be exported by the entry point v2.d.ts
+// Warning: (ae-forgotten-export) The symbol "Members" needs to be exported by the entry point v2.d.ts
+// Warning: (ae-forgotten-export) The symbol "CheckOffer" needs to be exported by the entry point v2.d.ts
+// Warning: (ae-forgotten-export) The symbol "Reads" needs to be exported by the entry point v2.d.ts
+// Warning: (ae-forgotten-export) The symbol "IsUnion" needs to be exported by the entry point v2.d.ts
+// Warning: (ae-forgotten-export) The symbol "Offered" needs to be exported by the entry point v2.d.ts
 //
 // @public
-export function defineCellOffer<const T extends CellPoint, const A extends ColumnOfferV1>(point: T, options: A & Declaration<NoInfer<A>, keyof ColumnOfferV1>): CellOffer<T, A>;
-
-// Warning: (ae-forgotten-export) The symbol "ItemOptions" needs to be exported by the entry point v2.d.ts
-// Warning: (ae-forgotten-export) The symbol "CheckItem" needs to be exported by the entry point v2.d.ts
-// Warning: (ae-forgotten-export) The symbol "ItemOffer" needs to be exported by the entry point v2.d.ts
-//
-// @public
-export function defineItemOffer<const T extends HostPointOf<'item'>, const A extends ItemOptions<NoInfer<T>['protocol']>>(point: T, options: A & Declaration<NoInfer<A>, keyof ItemOptions<NoInfer<T>['protocol']>> & CheckItem<NoInfer<T>['protocol'], NoInfer<A>>): ItemOffer<T, A>;
-
-// Warning: (ae-forgotten-export) The symbol "KindBuilder" needs to be exported by the entry point v2.d.ts
-//
-// @public (undocumented)
-export const defineMenuOffer: KindBuilder<"menu">;
-
-// @public
-export const defineOffer: KindBuilder<"section">;
+export function defineOffer<const T extends PointRef, const A extends OfferOptions<NoInfer<T>['protocol']> & (OwnFacts<NoInfer<T>['protocol']> | SetFacts<NoInfer<T>['protocol']>)>(point: T & CheckedPoint<NoInfer<T>>, options: A & Declaration<NoInfer<A>, Members<NoInfer<T>['protocol']>> & CheckOffer<NoInfer<T>['protocol'], NoInfer<A>> & Reads<NoInfer<T>, NoInfer<A>> & (false extends IsUnion<T> ? unknown : never)): Offered<T, A>;
 
 // Warning: (ae-forgotten-export) The symbol "CheckPlugin" needs to be exported by the entry point v2.d.ts
 //
@@ -382,9 +295,6 @@ export function defineProtocol<const Id extends Versioned, const D extends Facts
 };
 
 // @public (undocumented)
-export const defineViewOffer: KindBuilder<"view">;
-
-// @public (undocumented)
 type Definition = OwnerDefinition | {
     readonly kind: 'item' | 'cell';
     readonly fields: Fields;
@@ -394,42 +304,27 @@ type Definition = OwnerDefinition | {
 // @public (undocumented)
 type Distinct<Tuple extends readonly string[], Seen extends string = never> = number extends Tuple['length'] ? never : Tuple extends readonly [infer First extends string, ...infer Rest extends readonly string[]] ? First extends Seen ? never : Distinct<Rest, Seen | First> : unknown;
 
-// Warning: (ae-forgotten-export) The symbol "Kind" needs to be exported by the entry point v2.d.ts
-// Warning: (ae-forgotten-export) The symbol "ResourcePointOf" needs to be exported by the entry point v2.d.ts
-// Warning: (ae-forgotten-export) The symbol "FactOptions" needs to be exported by the entry point v2.d.ts
-// Warning: (ae-forgotten-export) The symbol "CheckFacts" needs to be exported by the entry point v2.d.ts
-// Warning: (ae-forgotten-export) The symbol "HostOffer" needs to be exported by the entry point v2.d.ts
-//
 // @public (undocumented)
-type FactBuilder<K extends Kind> = <const T extends ResourcePointOf<K>, const A extends FactOptions<NoInfer<T>['protocol']>>(point: T, options: A & Declaration<NoInfer<A>, keyof FactOptions<NoInfer<T>['protocol']>> & CheckFacts<NoInfer<T>['protocol'], NoInfer<A>>) => HostOffer<T, A>;
-
-// @public
-type FactFields<O> = O extends {
-    readonly facts: {
-        readonly fields: infer F extends Fields;
-    };
-} ? F : Record<never, never>;
-
-// Warning: (ae-forgotten-export) The symbol "PanelProtocol" needs to be exported by the entry point v2.d.ts
-// Warning: (ae-forgotten-export) The symbol "PanelOptions" needs to be exported by the entry point v2.d.ts
-//
-// @public (undocumented)
-type FactOptions<P extends PublishedProtocol> = {
-    readonly label: string;
-    readonly facts: TypeFactsV1;
-    readonly when?: OneToFour<AnyFieldTest | ResourceTest<P>>;
-    readonly order?: number;
-} & (P['id'] extends PanelProtocol ? {
-    readonly requests?: readonly string[];
+type Does<P extends Protocol, A> = P['kind'] extends 'menu' ? A extends {
+    readonly action: unknown;
+} ? {
+    readonly opens?: never;
 } : {
-    readonly requests: readonly string[];
-}) & (P['id'] extends 'host/resource-panel@1' ? {
-    readonly when: readonly [TypeConditionV2, ...(AnyFieldTest | ResourceTest<P>)[]];
-} : unknown) & (P['kind'] extends 'menu' ? {
-    readonly action: MenuAction;
-} : P['id'] extends PanelProtocol ? PanelOptions : {
-    readonly linked?: OfferLinkedV2;
-});
+    readonly opens: string;
+} : P['kind'] extends 'item' ? A extends {
+    readonly action: unknown;
+} ? {
+    readonly opens?: never;
+} : unknown : unknown;
+
+// Warning: (ae-forgotten-export) The symbol "Scalar" needs to be exported by the entry point v2.d.ts
+//
+// @public (undocumented)
+type Facts<F extends Fields, K extends Key<F>> = {
+    readonly [N in K]?: F[N] extends 'list' ? {
+        readonly includes: string;
+    } : Scalar<F[N]>;
+};
 
 // @public (undocumented)
 type FactSchema = {
@@ -446,9 +341,6 @@ type FactsDefinition = {
 
 // @public
 type Fields = Readonly<Record<string, 'number' | 'string' | 'list'>>;
-
-// @public
-export type FilledFactV1 = 'id' | 'key' | 'incarnation' | `scope.${string}`;
 
 // @public
 type GraphActionRun = {
@@ -1485,50 +1377,14 @@ const HOST_POINTS: Readonly<{
     }>;
 }>;
 
-// Warning: (ae-forgotten-export) The symbol "HostOptions" needs to be exported by the entry point v2.d.ts
-// Warning: (ae-forgotten-export) The symbol "CheckHost" needs to be exported by the entry point v2.d.ts
-//
-// @public (undocumented)
-type HostBuilder<K extends Kind> = <const T extends HostPointOf<K>, const A extends HostOptions<NoInfer<T>['protocol']>>(point: T, options: A & Declaration<NoInfer<A>, keyof HostOptions<NoInfer<T>['protocol']>> & CheckHost<NoInfer<T>['protocol'], NoInfer<A>>) => HostOffer<T, A>;
-
-// Warning: (ae-forgotten-export) The symbol "HostPoint" needs to be exported by the entry point v2.d.ts
-//
-// @public (undocumented)
-type HostOffer<T extends HostPoint, A> = Omit<A, 'when' | 'requests'> & {
-    readonly requests: Requested<A>;
-    readonly protocol: T['protocol'];
-    readonly targets: readonly [A extends {
-        readonly when: infer W;
-    } ? {
-        readonly point: T;
-        readonly when: W;
-    } : T];
-};
-
-// @public (undocumented)
-type HostOptions<P extends PublishedProtocol> = {
-    readonly label: string;
-    readonly when?: OneToFour<Match<P['fields'], Key<P['fields']>> | ResourceTest<P>>;
-    readonly order?: number;
-} & (P['id'] extends PanelProtocol ? {
-    readonly requests?: readonly Key<P['fields']>[];
-} : {
-    readonly requests: readonly Key<P['fields']>[];
-}) & (P['id'] extends 'host/resource-panel@1' ? {
-    readonly when: readonly [TypeConditionV2, ...(Match<P['fields'], Key<P['fields']>> | ResourceTest<P>)[]];
-} : unknown) & (P['id'] extends 'host/connection-panel@1' ? {
-    readonly when: OneToFour<Match<P['fields'], Key<P['fields']>> | ResourceTest<P>>;
-} : unknown) & (P['kind'] extends 'menu' ? {
-    readonly action: MenuAction;
-} : P['id'] extends PanelProtocol ? PanelOptions : {
-    readonly linked?: OfferLinkedV2;
-});
-
 // Warning: (ae-forgotten-export) The symbol "HOST_POINTS" needs to be exported by the entry point v2.d.ts
 //
 // @public
 type HostPoint = (typeof HOST_POINTS)[keyof typeof HOST_POINTS];
 
+// Warning: (ae-forgotten-export) The symbol "Kind" needs to be exported by the entry point v2.d.ts
+// Warning: (ae-forgotten-export) The symbol "HostPoint" needs to be exported by the entry point v2.d.ts
+//
 // @public
 type HostPointOf<K extends Kind> = Extract<HostPoint, {
     readonly protocol: {
@@ -1702,6 +1558,9 @@ export const hostPoints: Readonly<{
 }>;
 
 // @public (undocumented)
+type IsUnion<T, All = T> = T extends unknown ? [All] extends [T] ? false : true : never;
+
+// @public (undocumented)
 type ItemAction<P extends ProtocolOf<'item'>> = Extract<MenuAction, {
     readonly kind: (typeof PLACEMENTS)[Extract<HostPointOf<'item'>, {
         readonly protocol: P;
@@ -1712,26 +1571,6 @@ type ItemAction<P extends ProtocolOf<'item'>> = Extract<MenuAction, {
 //
 // @public
 export type ItemCommandV1<O extends Offer> = (input: OfferInput<O>, context: CommandContextV1) => Promise<CommandResultV1>;
-
-// @public (undocumented)
-type ItemOffer<T extends HostPoint, A> = Omit<A, 'when'> & {
-    readonly protocol: T['protocol'];
-    readonly targets: readonly [A extends {
-        readonly when: infer W;
-    } ? {
-        readonly point: T;
-        readonly when: W;
-    } : T];
-};
-
-// @public (undocumented)
-type ItemOptions<P extends ProtocolOf<'item'>> = {
-    readonly label: string;
-    readonly requests: readonly Key<P['fields']>[];
-    readonly when?: OneToFour<Match<P['fields'], Key<P['fields']>> | ResourceTest<P>>;
-    readonly order?: number;
-    readonly action?: ItemAction<P>;
-};
 
 // @public
 export type ItemV1 = {
@@ -1753,20 +1592,34 @@ type Key<F extends Fields> = Extract<keyof F, string>;
 // @public (undocumented)
 type Kind = Protocol['kind'];
 
-// Warning: (ae-forgotten-export) The symbol "HostBuilder" needs to be exported by the entry point v2.d.ts
-// Warning: (ae-forgotten-export) The symbol "FactBuilder" needs to be exported by the entry point v2.d.ts
-// Warning: (ae-forgotten-export) The symbol "OfferBuilder" needs to be exported by the entry point v2.d.ts
+// Warning: (ae-forgotten-export) The symbol "PanelProtocol" needs to be exported by the entry point v2.d.ts
 //
 // @public
-type KindBuilder<K extends OwnerDefinition['kind']> = HostBuilder<K> & FactBuilder<K> & OfferBuilder<Extract<OwnerProtocol, {
-    readonly kind: K;
-}>>;
+type KindOptions<P extends Protocol> = P extends ProtocolOf<'cell'> ? {
+    readonly value: ColumnSourceV2;
+    readonly width?: ColumnWidthV1;
+    readonly align?: 'end';
+} : P['id'] extends PanelProtocol ? {
+    readonly linked?: LinkedToV2;
+    readonly size: PanelSizeV1;
+    readonly opens?: string;
+} : P['kind'] extends 'menu' | 'item' ? {
+    readonly action?: ActionIn<P>;
+    readonly opens?: string;
+} : {
+    readonly linked?: LinkedToV2;
+};
 
 // @public
 export type LabelConditionV2 = {
     readonly label: string;
     readonly equals?: string;
 };
+
+// @public
+export type LabelsV2 = Readonly<Record<string, string | {
+    readonly exists: true;
+}>>;
 
 // @public
 export type LabelValueV1 = {
@@ -1782,7 +1635,7 @@ export type LinkedConditionV2 = {
 
 // @public (undocumented)
 type LinkedMember<O> = O extends {
-    readonly linked: OfferLinkedV2;
+    readonly linked: unknown;
 } ? {
     readonly linked: LinkedV2;
 } : unknown;
@@ -1805,6 +1658,15 @@ export type LinkedRowV2 = {
     readonly handle: string;
 };
 
+// Warning: (ae-forgotten-export) The symbol "NonEmpty" needs to be exported by the entry point v2.d.ts
+//
+// @public
+export type LinkedToV2 = NonEmpty<NamedTypeV2> | {
+    readonly types: NonEmpty<NamedTypeV2>;
+    readonly relationships?: NonEmpty<string>;
+    readonly includeWeak?: true;
+};
+
 // @public
 export type LinkedV2 = {
     readonly state: 'unavailable' | 'loading' | 'failed' | 'not-recorded';
@@ -1825,44 +1687,13 @@ export type LinkedValueV1 = {
     readonly label?: never;
 };
 
-// Warning: (ae-forgotten-export) The symbol "Placement" needs to be exported by the entry point v2.d.ts
-//
-// @public (undocumented)
-type LinkFree = {
-    [P in Placement]: (typeof PLACEMENTS)[P]['linked'] extends true ? never : P;
-}[Placement];
-
 // @public (undocumented)
 type Literal<S extends string> = string extends S ? never : S;
 
+// Warning: (ae-forgotten-export) The symbol "KindOptions" needs to be exported by the entry point v2.d.ts
+//
 // @public (undocumented)
-type Match<F extends Fields, Requested extends Key<F>> = {
-    [N in Requested]: F[N] extends 'list' ? {
-        readonly field: N;
-        readonly includes: string;
-    } : {
-        readonly field: N;
-        readonly equals: Scalar<F[N]>;
-    };
-}[Requested] | LinkedConditionV2 | ServesConditionV2;
-
-// @public (undocumented)
-type MatchFields<W extends readonly unknown[]> = {
-    [I in keyof W]: W[I] extends {
-        readonly field: infer K extends string;
-    } ? K : W[I] extends {
-        readonly linked: infer K extends string;
-        readonly of: infer O extends string;
-    } ? `lent:${O}/${K}` : W[I] extends {
-        readonly linked: infer K extends string;
-    } ? `linked:${K}` : W[I] extends {
-        readonly label: infer K extends string;
-    } ? `label:${K}` : W[I] extends {
-        readonly type: unknown;
-    } ? ':type' : W[I] extends {
-        readonly serves: unknown;
-    } ? ':serves' : never;
-};
+type Members<P extends Protocol> = 'label' | 'requests' | 'when' | 'facts' | (P extends PublishedProtocol ? 'order' : never) | keyof KindOptions<P>;
 
 // @public (undocumented)
 type MenuAction = {
@@ -1882,7 +1713,6 @@ type MenuAction = {
 export type MenuActionItemV1 = {
     readonly kind: 'action';
     readonly id: string;
-    readonly fill?: Readonly<Record<string, FilledFactV1>>;
 };
 
 // Warning: (ae-forgotten-export) The symbol "OutletBuilder" needs to be exported by the entry point v2.d.ts
@@ -1893,23 +1723,42 @@ export const menuOutlet: OutletBuilder<PointRef<Extract<OwnerProtocol, {
 }>>>;
 
 // @public
+export type NamedTypeV2 = string | (TypeRefV2 & {
+    readonly owner: string;
+});
+
+// @public
 type NamingPointId = 'status-bar' | 'top-bar' | 'resource-tab' | 'resource-item' | 'resource-section' | 'resource-panel' | 'list-column';
+
+// @public (undocumented)
+type NeedsWhen<P extends Protocol> = P extends ProtocolOf<'cell'> ? {
+    readonly when: {
+        readonly type: TypeSet;
+    };
+} : P['id'] extends 'host/resource-panel@1' ? {
+    readonly when: {
+        readonly type: TypeSet;
+    };
+} : P['id'] extends 'host/connection-panel@1' ? {
+    readonly when: object;
+} : unknown;
 
 // @public (undocumented)
 type NonEmpty<T> = readonly [T, ...T[]];
 
+// Warning: (ae-forgotten-export) The symbol "RequestTargets" needs to be exported by the entry point v2.d.ts
+//
 // @public (undocumented)
 type Offer = RequestTargets & {
     readonly label: string;
     readonly protocol: Protocol;
 };
 
-// Warning: (ae-forgotten-export) The symbol "Options" needs to be exported by the entry point v2.d.ts
-// Warning: (ae-forgotten-export) The symbol "CheckOptions" needs to be exported by the entry point v2.d.ts
-//
 // @public (undocumented)
-type OfferBuilder<Base extends Protocol> = <const P extends Base, const A extends Options<NoInfer<P>>>(protocol: P & ConcreteProtocol<NoInfer<P>>, options: A & Declaration<NoInfer<A>, keyof Options<NoInfer<P>>> & CheckOptions<NoInfer<P>, NoInfer<A>>) => A & {
-    readonly protocol: P;
+type Offered<T extends PointRef, A> = Omit<A, 'requests'> & {
+    readonly requests: Requested<A>;
+    readonly protocol: T['protocol'];
+    readonly targets: readonly [T];
 };
 
 // @public
@@ -1926,6 +1775,13 @@ export type OfferLinkedV2 = {
     readonly relationships?: readonly [string, ...string[]];
     readonly includeWeak?: true;
 };
+
+// @public (undocumented)
+type OfferOptions<P extends Protocol> = {
+    readonly label: string;
+} & (P extends PublishedProtocol ? {
+    readonly order?: number;
+} : unknown) & KindOptions<P>;
 
 // @public
 export type OfferResult<O extends Offer> = O extends {
@@ -1954,35 +1810,12 @@ export type OfferResult<O extends Offer> = O extends {
 type Offers = Readonly<Record<string, Offer>>;
 
 // @public (undocumented)
-type OneToFour<T> = readonly [T] | readonly [T, T] | readonly [T, T, T] | readonly [T, T, T, T];
-
-// @public (undocumented)
 type Only<A, K extends PropertyKey> = A & Record<Exclude<keyof A, K>, never>;
 
 // @public (undocumented)
 type OptionalKeys<P extends Protocol> = P extends {
     readonly optional: readonly (infer K)[];
 } ? Extract<K, keyof P['fields']> : never;
-
-// @public (undocumented)
-type Options<P extends Protocol> = {
-    readonly label: string;
-    readonly requests: readonly Key<P['fields']>[];
-    readonly targets: NonEmpty<Target<P, Key<P['fields']>>>;
-} & (P extends ProtocolOf<'menu'> ? {
-    readonly action: MenuAction;
-} : P extends ProtocolOf<'view'> | ProtocolOf<'section'> ? {
-    readonly linked?: OfferLinkedV2;
-} : P extends ProtocolOf<'item'> ? {
-    readonly order?: number;
-    readonly action?: ItemAction<P>;
-} : P extends ProtocolOf<'cell'> ? {
-    readonly value: ColumnValueV1;
-    readonly width?: ColumnWidthV1;
-    readonly align?: 'end';
-} : unknown) & (P extends PublishedProtocol ? {
-    readonly order?: number;
-} : unknown) & (P['id'] extends PanelProtocol ? PanelOptions : unknown);
 
 // @public (undocumented)
 export const outlet: OutletBuilder<PointRef<Extract<OwnerProtocol, {
@@ -2022,19 +1855,19 @@ type OwnerProtocol = Extract<Protocol, {
     readonly published: false;
 }>;
 
+// @public (undocumented)
+type OwnFacts<P extends Protocol> = {
+    readonly requests?: readonly Key<P['fields']>[];
+    readonly when?: WhenV2<P>;
+    readonly facts?: never;
+};
+
 // Warning: (ae-forgotten-export) The symbol "TabFor" needs to be exported by the entry point v2.d.ts
 //
 // @public (undocumented)
 type OwnViewKeys<R extends Offers, Opener> = {
     [K in keyof R]: TabFor<Opener, R[K]['protocol']> extends true ? K : R[K]['protocol'] extends PublishedProtocol ? never : R[K]['protocol']['kind'] extends 'view' ? K : never;
 }[keyof R];
-
-// @public (undocumented)
-type PanelOptions = {
-    readonly linked?: OfferLinkedV2;
-    readonly size: PanelSizeV1;
-    readonly opens?: string;
-};
 
 // @public
 export type PanelProps<O extends Offer> = ViewProps<O> & {
@@ -2064,6 +1897,8 @@ export type PanelSizeV1 = (typeof PANELS)['host/resource-panel@1']['sizes'][numb
 // @public
 type Placement = keyof typeof PLACEMENTS;
 
+// Warning: (ae-forgotten-export) The symbol "Placement" needs to be exported by the entry point v2.d.ts
+//
 // @public
 type PlacementKind = (typeof PLACEMENTS)[Placement]['kind'];
 
@@ -2471,11 +2306,6 @@ type Placements = {
 };
 
 // @public (undocumented)
-type PlacementsOf<T> = T extends {
-    readonly point: infer R extends PointRef;
-} ? R['placement'] : T extends PointRef ? T['placement'] : never;
-
-// @public (undocumented)
 type Plugin_2 = {
     readonly id: string;
     readonly points?: readonly PointRef[];
@@ -2483,23 +2313,18 @@ type Plugin_2 = {
     readonly facts?: readonly TypeFactsV1[];
 };
 
+// Warning: (ae-forgotten-export) The symbol "OwnViewKeys" needs to be exported by the entry point v2.d.ts
+// Warning: (ae-forgotten-export) The symbol "ViewKeys" needs to be exported by the entry point v2.d.ts
+//
 // @public (undocumented)
 type PluginOffers<R extends Offers> = ClosedMap<R> & {
-    readonly [K in keyof R]: (R[K] extends {
-        readonly facts: TypeFactsV1;
-    } ? unknown : Declaration<R[K], 'protocol' | keyof Options<R[K]['protocol']>> & Options<R[K]['protocol']> & CheckOptions<R[K]['protocol'], R[K]>) & (R[K] extends {
-        readonly action: {
-            readonly kind: 'openView';
-        };
-    } ? {
-        readonly action: {
-            readonly offer: ViewKeys<R>;
-        };
-    } : unknown) & (R[K] extends {
-        readonly opens: string;
-    } ? {
-        readonly opens: OwnViewKeys<R, R[K]['protocol']>;
-    } : unknown);
+    readonly [K in keyof R]: R[K] extends {
+        readonly opens: infer O;
+    } ? O extends (R[K]['protocol'] extends {
+        readonly id: PanelProtocol;
+    } ? OwnViewKeys<R, R[K]['protocol']> : ViewKeys<R>) ? unknown : {
+        readonly opensNamesNoViewOfThisPlugin: O;
+    } : unknown;
 };
 
 // @public (undocumented)
@@ -2662,6 +2487,13 @@ const PUBLISHED_PROTOCOLS: Readonly<{
 type PublishedProtocol = (typeof PUBLISHED_PROTOCOLS)[keyof typeof PUBLISHED_PROTOCOLS];
 
 // @public (undocumented)
+type Reads<T extends PointRef, A> = A extends {
+    readonly linked: unknown;
+} ? (typeof PLACEMENTS)[T['placement']]['linked'] extends true ? unknown : {
+    readonly linked: never;
+} : unknown;
+
+// @public (undocumented)
 type Requested<A> = A extends {
     readonly requests: infer R extends readonly string[];
 } ? R : readonly [];
@@ -2685,15 +2517,6 @@ interface ResourceAddress {
     // (undocumented)
     type: string;
 }
-
-// @public (undocumented)
-type ResourcePointOf<K extends Kind> = Extract<HostPointOf<K>, {
-    readonly protocol: {
-        readonly fields: {
-            readonly id: unknown;
-        };
-    };
-}>;
 
 // @public (undocumented)
 interface ResourceReference {
@@ -2780,6 +2603,19 @@ export type SelectorV2 = Selector;
 export type ServesConditionV2 = {
     readonly serves: Selectors;
 };
+
+// @public (undocumented)
+type SetFacts<P extends Protocol> = P extends PublishedProtocol & {
+    readonly fields: {
+        readonly id: unknown;
+    };
+} ? {
+    readonly facts: TypeFactsV1;
+    readonly requests?: readonly string[];
+    readonly when?: When<P, Readonly<Record<string, string | number | {
+        readonly includes: string;
+    }>>>;
+} : never;
 
 // @public
 export type SettingsEditorMetadataV2 = {
@@ -2872,12 +2708,6 @@ export const tabOutlet: OutletBuilder<PointRef<Extract<OwnerProtocol, {
     readonly placement: 'detail-tab';
 }>;
 
-// @public (undocumented)
-type Target<P extends Protocol, K extends Key<P['fields']>> = PointRef<P> | {
-    readonly point: PointRef<P>;
-    readonly when: OneToFour<Match<P['fields'], K> | ResourceTest<P>>;
-};
-
 // @public
 export type TopItemV1 = {
     readonly icon: string;
@@ -2898,7 +2728,15 @@ export type TypeFactsV1 = FactsDefinition & {
 };
 
 // @public
-export function types<const S extends SelectorV2>(selector: S): S;
+export type TypeRefV2 = SelectorV2 & {
+    readonly owner?: string;
+};
+
+// @public (undocumented)
+export function types<const S extends TypeRefV2>(ref: S): S;
+
+// @public (undocumented)
+type TypeSet = TypeRefV2 | NonEmpty<TypeRefV2>;
 
 // @public (undocumented)
 type Values<F extends Fields> = {
@@ -2929,6 +2767,24 @@ export type ViewProps<O extends Offer> = O extends {
 } ? {
     readonly input: OfferInput<O>;
 } & ViewGraphV2 & LinkedMember<O> : never;
+
+// Warning: (ae-forgotten-export) The symbol "ResourceTest" needs to be exported by the entry point v2.d.ts
+//
+// @public (undocumented)
+type When<P extends Protocol, F> = {
+    readonly serves?: TypeSet;
+    readonly linked?: NamedTypeV2;
+    readonly facts?: F;
+} & ([ResourceTest<P>] extends [never] ? {
+    readonly type?: never;
+    readonly labels?: never;
+} : {
+    readonly type?: TypeSet;
+    readonly labels?: LabelsV2;
+});
+
+// @public
+export type WhenV2<P extends Protocol = Protocol, K extends Key<P['fields']> = Key<P['fields']>> = When<P, Facts<P['fields'], K>>;
 
 // Warnings were encountered during analysis:
 //
@@ -3008,33 +2864,31 @@ export type ViewProps<O extends Offer> = O extends {
 // dist/ui-v2/resource/v2/graph-history.d.ts:1393:5 - (ae-forgotten-export) The symbol "GraphKeyKind" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/resource/v2/graph-history.d.ts:1394:5 - (ae-forgotten-export) The symbol "GraphCoverage" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/resource/v2/graph-history.d.ts:1402:5 - (ae-forgotten-export) The symbol "GraphLinkedTypes" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:47:5 - (ae-forgotten-export) The symbol "Fields" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/extensions/v2.d.ts:53:5 - (ae-forgotten-export) The symbol "Selectors" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/extensions/v2.d.ts:85:5 - (ae-forgotten-export) The symbol "PlacementOf" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/extensions/v2.d.ts:109:5 - (ae-forgotten-export) The symbol "ClosedMap" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/extensions/v2.d.ts:113:5 - (ae-forgotten-export) The symbol "FactSchema" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/extensions/v2.d.ts:117:5 - (ae-forgotten-export) The symbol "Key" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/extensions/v2.d.ts:148:5 - (ae-forgotten-export) The symbol "ConcreteProtocol" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:173:9 - (ae-forgotten-export) The symbol "Scalar" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:203:5 - (ae-forgotten-export) The symbol "NamingPointId" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:248:5 - (ae-forgotten-export) The symbol "PLACEMENTS" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:255:5 - (ae-forgotten-export) The symbol "NonEmpty" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:307:5 - (ae-forgotten-export) The symbol "Conditions" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:342:5 - (ae-forgotten-export) The symbol "CheckedTargets" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:428:5 - (ae-forgotten-export) The symbol "AnyFieldTest" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:437:5 - (ae-forgotten-export) The symbol "MenuAction" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:454:5 - (ae-forgotten-export) The symbol "OneToFour" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:454:5 - (ae-forgotten-export) The symbol "Match" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:454:5 - (ae-forgotten-export) The symbol "ResourceTest" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:458:5 - (ae-forgotten-export) The symbol "CheckedAction" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:647:5 - (ae-forgotten-export) The symbol "ItemAction" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:752:13 - (ae-forgotten-export) The symbol "ViewKeys" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:757:9 - (ae-forgotten-export) The symbol "OwnViewKeys" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:766:5 - (ae-forgotten-export) The symbol "Literal" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:770:5 - (ae-forgotten-export) The symbol "PluginPoints" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:772:5 - (ae-forgotten-export) The symbol "Offers" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:774:5 - (ae-forgotten-export) The symbol "PluginOffers" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:829:5 - (ae-forgotten-export) The symbol "Signal" needs to be exported by the entry point v2.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:879:5 - (ae-forgotten-export) The symbol "GraphHostV1" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:196:5 - (ae-forgotten-export) The symbol "NamingPointId" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:264:5 - (ae-forgotten-export) The symbol "PLACEMENTS" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:264:5 - (ae-forgotten-export) The symbol "HostPointOf" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:297:5 - (ae-forgotten-export) The symbol "ActionIn" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:321:5 - (ae-forgotten-export) The symbol "When" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:331:9 - (ae-forgotten-export) The symbol "Facts" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:339:9 - (ae-forgotten-export) The symbol "TypeSet" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:370:5 - (ae-forgotten-export) The symbol "CheckEach" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:394:5 - (ae-forgotten-export) The symbol "CheckWhen" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:398:5 - (ae-forgotten-export) The symbol "CheckLinked" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:402:5 - (ae-forgotten-export) The symbol "CheckValue" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:406:5 - (ae-forgotten-export) The symbol "CheckedAction" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:650:5 - (ae-forgotten-export) The symbol "Literal" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:654:5 - (ae-forgotten-export) The symbol "PluginPoints" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:656:5 - (ae-forgotten-export) The symbol "Offers" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:658:5 - (ae-forgotten-export) The symbol "PluginOffers" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:713:5 - (ae-forgotten-export) The symbol "Signal" needs to be exported by the entry point v2.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:763:5 - (ae-forgotten-export) The symbol "GraphHostV1" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/graphHost.d.ts:19:5 - (ae-forgotten-export) The symbol "GraphResourceTarget" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/graphHost.d.ts:30:5 - (ae-forgotten-export) The symbol "GraphPageActionRun" needs to be exported by the entry point v2.d.ts
 // dist/ui-v2/ui/graphHost.d.ts:79:5 - (ae-forgotten-export) The symbol "GraphByHandleV1" needs to be exported by the entry point v2.d.ts

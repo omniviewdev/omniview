@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 65,
+  "revision": 66,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:73f10b441735a31b6f6ed2c9a65abd7e9b199811c5bde2ac96173d6ae60439bd",
+  "digest": "sha256:cd4cdb97d7ff96994ab5a6bdf1a3409f865f597ef908a6898a49fe97d14e4b47",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -702,10 +702,6 @@
       "since": 0
     },
     {
-      "key": "export:LentBinding",
-      "since": 56
-    },
-    {
       "key": "export:LinkedRowV2",
       "since": 61
     },
@@ -914,6 +910,14 @@
       "since": 0
     },
     {
+      "key": "export:ObjectRow",
+      "since": 66
+    },
+    {
+      "key": "export:ObjectsOptions",
+      "since": 66
+    },
+    {
       "key": "export:OpenedResource",
       "since": 0
     },
@@ -1108,6 +1112,10 @@
     {
       "key": "export:Representation",
       "since": 0
+    },
+    {
+      "key": "export:Requires",
+      "since": 66
     },
     {
       "key": "export:ResolveTargetRequest",
@@ -1332,6 +1340,10 @@
     {
       "key": "export:TypePresentation",
       "since": 15
+    },
+    {
+      "key": "export:TypeValue",
+      "since": 66
     },
     {
       "key": "export:UnobservedPopulations",
@@ -1668,6 +1680,18 @@
     {
       "key": "export:useMetricObservation",
       "since": 0
+    },
+    {
+      "key": "export:useObject",
+      "since": 66
+    },
+    {
+      "key": "export:useObjects",
+      "since": 66
+    },
+    {
+      "key": "export:usePageObject",
+      "since": 66
     },
     {
       "key": "export:useResolvedResourceTarget",
@@ -6274,30 +6298,6 @@
       "since": 42
     },
     {
-      "key": "member:LentBinding.handle",
-      "since": 56
-    },
-    {
-      "key": "member:LentBinding.of",
-      "since": 56
-    },
-    {
-      "key": "member:LentBinding.scope",
-      "since": 56
-    },
-    {
-      "key": "member:LentBinding.source",
-      "since": 56
-    },
-    {
-      "key": "member:LentBinding.type",
-      "since": 56
-    },
-    {
-      "key": "member:LentBinding.updates",
-      "since": 56
-    },
-    {
       "key": "member:LinkedRowV2.connectionLabel",
       "since": 61
     },
@@ -7184,6 +7184,106 @@
     {
       "key": "member:ObjectBinding.subject.route",
       "since": 19
+    },
+    {
+      "key": "member:ObjectRow.addressKey",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.connectionLabel",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.covered",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.displayName",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.facts",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.handle",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.key",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.name",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.plugin",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.record",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.relationship",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.route",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.sense",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.target",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.targetId",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.type",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.via",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.visuals",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectsOptions.conceal",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectsOptions.displayName",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectsOptions.facts",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectsOptions.fields",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectsOptions.noBody",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectsOptions.scope",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectsOptions.updates",
+      "since": 66
     },
     {
       "key": "member:PathSegment.Kind",
@@ -9696,6 +9796,18 @@
     {
       "key": "member:TypePresentation.statusRoles",
       "since": 15
+    },
+    {
+      "key": "member:TypeValue.owner",
+      "since": 66
+    },
+    {
+      "key": "member:TypeValue.provider",
+      "since": 66
+    },
+    {
+      "key": "member:TypeValue.type",
+      "since": 66
     },
     {
       "key": "member:UnobservedPopulations.holds",
