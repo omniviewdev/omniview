@@ -714,9 +714,9 @@ func (pm *pluginManager) teardownFailure(record *plugintypes.PluginRecord, err e
 			return controllerFailure(err)
 		}
 		if time.Now().After(deadline) {
-			// A process can be gone and not reaped for as long as something it started holds its output open. One
-			// that does not answer the host's own health probe either has nothing left to close: refusing would keep a
-			// crashed plugin from being turned off or loaded again.
+			// A process can be gone and not reaped yet. One that the host's own health probe does not find healthy
+			// either has nothing left to close, and is killed next: refusing would keep a crashed plugin from being
+			// turned off or loaded again.
 			if backend.Healthy() {
 				return controllerFailure(err)
 			}
@@ -1537,7 +1537,7 @@ func (pm *pluginManager) shutdownBackend(ctx context.Context, pluginID string, r
 					"errorClass", telemetryutil.ErrorClass(stopErr))
 			}
 		}
-		backend.Kill()
+		pm.killWithin(ctx, pluginID, backend)
 		pm.discardPluginCrashSessions(pluginID)
 	}
 	if pm.pidTracker != nil {
@@ -1545,6 +1545,26 @@ func (pm *pluginManager) shutdownBackend(ctx context.Context, pluginID string, r
 		stopErr = errors.Join(stopErr, pm.pidTracker.Save())
 	}
 	return stopErr
+}
+
+// killBound is the longest a teardown waits for the end of a kill. go-plugin's Kill gives the process 2 s to leave by
+// itself, ends it, and then waits for its output to be closed, which something the plugin started can hold open for as
+// long as it lives: that must not hold the plugin's lock, and with it the next Reload, turn off or update.
+const killBound = 5 * time.Second
+
+// killWithin kills the plugin's process and waits at most killBound for that to be done. Past it, the kill goes on by
+// itself, and what follows the process's end (the removal of the private copy of its program) happens when it comes.
+func (pm *pluginManager) killWithin(ctx context.Context, pluginID string, backend plugintypes.PluginBackend) {
+	killed := make(chan struct{})
+	go func() {
+		defer close(killed)
+		backend.Kill()
+	}()
+	select {
+	case <-killed:
+	case <-time.After(killBound):
+		pm.logger.Warnw(ctx, "plugin process is killed and its output is still held open; not waiting for it", "pluginID", pluginID)
+	}
 }
 
 // controllerFor returns the controller registered for capability c, or nil.

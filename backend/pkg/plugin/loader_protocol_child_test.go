@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"slices"
@@ -91,6 +92,7 @@ const (
 	modeReportsUnknown = "reports-unknown"
 	// modeOutlivesHost is a plugin that lives on after its host is killed, as one that does not end with its server can.
 	modeOutlivesHost = "outlives-host"
+	modeHoldsOutput  = "holds-output"
 )
 
 // protocolChildHeard writes down one thing the host said to the child.
@@ -204,6 +206,14 @@ func TestProtocolChildProcess(t *testing.T) {
 		require.NoError(t, handle.Close())
 	}
 	mode := os.Getenv(protocolChildModeEnv)
+	if mode == modeHoldsOutput {
+		// Something the plugin started that keeps its output open, as a sign-in helper that waits for a browser does:
+		// started before Serve, which takes the plugin's own output over.
+		helper := exec.Command("sleep", "60")
+		helper.Stdout, helper.Stderr = os.Stdout, os.Stderr
+		require.NoError(t, helper.Start())
+		require.NoError(t, os.WriteFile(os.Getenv(protocolChildHeardEnv)+".helper", []byte(strconv.Itoa(helper.Process.Pid)), 0o600))
+	}
 	if mode == modeOutlivesHost {
 		// A write to the pipes of a host that is gone would end a Go process: a plugin that says nothing lives on, and so does this one.
 		signal.Ignore(syscall.SIGPIPE)
