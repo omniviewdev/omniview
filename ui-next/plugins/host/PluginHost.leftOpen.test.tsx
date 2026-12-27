@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createPanelStore } from '../../shell';
@@ -32,5 +32,10 @@ it.each([
   await user.click(screen.getByRole('tab', { name: /^Activity/ }));
   // The tool is drawn: only now does its silence say anything.
   await screen.findByText('No activity');
-  expect(list.mock.calls.length > 0).toBe(native);
+  if (native) {
+    // The list is asked for by an effect of the drawn tool, which can run after its words are on screen.
+    await waitFor(() => expect(list).toHaveBeenCalled());
+  } else {
+    expect(list).not.toHaveBeenCalled();
+  }
 });
