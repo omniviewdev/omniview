@@ -78,8 +78,8 @@ type entry struct {
 	// lost says the source was lost while the run was running: the finding stays held until the run ends, and what
 	// became of it is not proven.
 	lost bool
-	// sent says that the write of the run was handed to the plugin.
-	sent bool
+	// unanswered says that no answer came to the write, which may still be made.
+	unanswered bool
 	// undo is what undoes the fix, nil for one that cannot be undone, and of is the record of the fix that a rollback
 	// undoes, empty for a fix.
 	undo *undo
@@ -103,6 +103,17 @@ func (l ledger) live(f Finding) *entry {
 		return nil
 	}
 	return l[at]
+}
+
+// arrivesNote is what the question of an apply says where an earlier write of the finding got no answer.
+const arrivesNote = "An earlier write for this finding got no answer and may still arrive."
+
+// mayArrive says that a run of the finding of next got no answer to its write, and nothing since has shown what came
+// of it.
+func (l ledger) mayArrive(next *entry) bool {
+	return slices.ContainsFunc(l, func(e *entry) bool {
+		return e != next && e.finding == next.finding && e.unanswered && e.state != StateCleared && e.state != StateGone
+	})
 }
 
 // reserve holds the finding for one run. No run that is remembered gives way yet: what is asked may be declined.

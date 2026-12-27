@@ -157,13 +157,14 @@ func (h *Hub) previewResolved(ctx context.Context, pluginID string, action *prep
 	if err != nil {
 		return sdkaction.Preview{}, ActionObservation{}, err
 	}
-	said := preview.Warnings
+	said, listed := preview.Warnings, len(preview.Changes)
 	preview, err = redactPreview(preview, sensitive, withholds)
 	if err != nil {
 		return sdkaction.Preview{}, ActionObservation{}, err
 	}
 	// Kept as the plugin said them, within the SDK's bounds: the list that is shown may have given a place to the host's notice.
 	action.warnings = slices.Clone(said)
+	action.shortened = len(preview.Changes) < listed
 	return preview, observation, nil
 }
 

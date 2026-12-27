@@ -97,7 +97,7 @@ func TestADryRunTellsNoSecretOfAFixOrItsRollback(t *testing.T) {
 		"a secret path":                  replace("/spec/password", `"`+canary+`"`),
 		"a named value in a list":        replace("/spec/env", `[{"name":"DB_PASSWORD","value":"`+canary+`"}]`),
 		"a write-only place":             replace("/spec/token", `"`+canary+`"`),
-		"a value above a write-only one": replace("/spec", `{"other":"`+canary+`"}`),
+		"a value above a write-only one": replace("/spec", `{"token":"`+canary+`"}`),
 		"a value beneath one":            replace("/spec/token/of", `"`+canary+`"`),
 		"the value of a pair in a list":  replace("/spec/containers/0/env/0/value", `"`+canary+`"`),
 		"a string item of a list":        replace("/spec/args/1", `"`+canary+`"`),

@@ -297,6 +297,43 @@ describe('a preview and its apply', () => {
   });
 });
 
+// What the plugin refuses to preview, as for a right that is missing, is told by its blockers alone.
+describe('a preview that is blocked and lists no change', () => {
+  it('says the blocker, and never that there is no change', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.previews({ fix: offerOf(), changes: [], warnings: [], blockers: ['You may not patch widgets.'] });
+    await previewed(findings);
+    const result = screen.getByRole('region', { name: 'Preview' });
+
+    expect(result).toHaveTextContent('You may not patch widgets.');
+    expect(result).not.toHaveTextContent('reported no changes');
+    expect(await section()).not.toHaveTextContent('0 changes');
+    expect(inSheet('Apply Set one replica')).toHaveAttribute('aria-disabled', 'true');
+  });
+});
+
+// Nobody knows whether a write with no answer was made, and the run says so in the place of what the check says.
+describe('a run whose write got no answer', () => {
+  it.each(['verifying', 'unproven'])('says that it is not known whether it was done (%s)', async (state) => {
+    const findings = fakeFindingService(fixed());
+    findings.ran([run({ state, unanswered: true, canRollBack: false })]);
+    mount(findings);
+    const runs = await screen.findByRole('list', { name: 'Runs' });
+
+    expect(runs).toHaveTextContent('It is not known whether this was done.');
+    expect(runs).not.toHaveTextContent('The check still fires');
+    expect(runs).not.toHaveTextContent('can\'t be told');
+  });
+
+  it('says only that the finding cleared, where it did', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.ran([run({ state: 'cleared', unanswered: true })]);
+    mount(findings);
+
+    expect(await screen.findByRole('list', { name: 'Runs' })).not.toHaveTextContent('not known');
+  });
+});
+
 // A plugin that answers a dry run as it answers a run may have written: the sheet says the outcome is not known, as the preview of an action does.
 describe('a preview whose outcome was lost', () => {
   it('says so, offers no apply, and does not say that the preview failed', async () => {

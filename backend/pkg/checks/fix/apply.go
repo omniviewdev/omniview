@@ -65,20 +65,26 @@ func (c *Coordinator) ApplyFix(ctx context.Context, f Finding, fixID, offerHash 
 		},
 		Context: explain(judged),
 		Fence:   c.fence(run, offerHash, judged, made),
-		Dispatched: func() {
+		Shortened: func() {
 			c.mu.Lock()
-			run.sent = true
+			if run.undo != nil {
+				run.undo.short = true
+			}
 			c.mu.Unlock()
 		},
 		Notes: func(_ context.Context, changes []sdkaction.Change) []access.Note {
 			c.mu.Lock()
 			// A preview that changes nothing found nothing to mend: the undo, made from what the host holds, would put there what never was.
-			if changesNothing(changes) {
+			// Not where changes were left out of it: what is not known to be nothing is not nothing.
+			if run.undo != nil && !run.undo.short && changesNothing(changes) {
 				run.undo = nil
 			} else if run.undo != nil {
 				run.undo.was, run.undo.wrote = found(changes), written(changes)
 			}
-			c.mu.Unlock()
+			defer c.mu.Unlock()
+			if c.ledger.mayArrive(run) {
+				return append(slices.Clip(made.notes), access.Note{Text: arrivesNote, Source: access.NoteFromHost})
+			}
 			return made.notes
 		},
 	}, func(snapshot actions.ActionSnapshot) { c.ran(run, snapshot) })

@@ -363,31 +363,33 @@ func TestRunFixAsksWhateverYesTheCallCarries(t *testing.T) {
 	})
 }
 
-func TestRunFixSaysWhenItsWriteIsHandedOver(t *testing.T) {
-	for name, tc := range map[string]struct {
-		refused error
-		sent    int
-	}{
-		"a fence that refuses": {resourcev2.NewError("CONFLICT", "It changed while you were asked."), 0},
-		"a write":              {nil, 1},
-	} {
-		t.Run(name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				r := newRunFixRig(t)
-				sent := 0
-				run := r.fix()
-				run.Fence = func(context.Context) error { return tc.refused }
-				run.Dispatched = func() {
-					require.Zero(t, r.plugin.writes, "before the plugin is called")
-					sent++
-				}
+func TestRunFixSaysWhenItsPreviewWasShortened(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRunFixRig(t, func(r *fixRig) { r.catalog.Resource.Types[0].History.Sensitive = true })
+		// The paths alone fill the byte budget, so the notice of the withheld values takes the place of changes.
+		full := sdkaction.Preview{Revision: "r1"}
+		for range 30 {
+			full.Changes = append(full.Changes, sdkaction.Change{Path: "/" + strings.Repeat("<", 175), Op: sdkaction.ChangeReplace})
+		}
+		encoded, err := full.MarshalJSON()
+		require.NoError(t, err)
+		room := sdkaction.MaxPreviewBytes - len(encoded)
+		full.Changes[0].Path += strings.Repeat("<", room/6) + strings.Repeat("x", room%6)
+		r.plugin.preview = func(context.Context, resourcev2.ActionRequest) (sdkaction.Preview, error) { return full, nil }
+		told, listed := 0, 0
+		run := r.fix()
+		run.Shortened = func() { told++ }
+		run.Notes = func(_ context.Context, changes []sdkaction.Change) []access.Note {
+			require.Equal(t, 1, told, "before the notes")
+			listed = len(changes)
+			return nil
+		}
 
-				_, _ = r.hub.RunFix(r.window, pipelineGuardPlugin, r.request, run, nil)
-				synctest.Wait()
+		_, err = r.hub.RunFix(r.window, pipelineGuardPlugin, r.request, run, nil)
+		synctest.Wait()
 
-				require.Equal(t, tc.sent, sent)
-				require.Equal(t, tc.sent, r.plugin.writes)
-			})
-		})
-	}
+		require.NoError(t, err)
+		require.Less(t, listed, len(full.Changes))
+		require.Equal(t, 1, told)
+	})
 }

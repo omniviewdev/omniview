@@ -33,7 +33,7 @@ const runName = (run: FixRun): string => {
 /** The latest run in words, or nothing: what a screen reader is told of as it changes. */
 export function latestRun(fixes: FixesRead | undefined): string {
   const run = fixes?.runs.at(-1);
-  return run === undefined ? '' : `${runName(run)}: ${runWords(run.state)}`;
+  return run === undefined ? '' : `${runName(run)}: ${runWords(run.state, run.unanswered)}`;
 }
 
 /** What a button of a change shows while this one, or another, is out. */
@@ -119,7 +119,7 @@ export function FixSection({ snapshot, view, live, undoable }: { readonly snapsh
         <ul className={styles.list} aria-label="Runs">
           {runs.map((run) => (
             <li key={run.record} className={styles.run}>
-              <span>{`${runName(run)}: ${runWords(run.state)}${run.startedAt === undefined || run.startedAt === null ? '' : `, ${timeWords(run.startedAt) ?? ''}`}`}</span>
+              <span>{`${runName(run)}: ${runWords(run.state, run.unanswered)}${run.startedAt === undefined || run.startedAt === null ? '' : `, ${timeWords(run.startedAt) ?? ''}`}`}</span>
               {!undoable || !run.canRollBack ? null : (
                 <Button size="compact" {...out(running, `rollback:${run.record}`)} onClick={() => {
                   void view.rollback(run.record);

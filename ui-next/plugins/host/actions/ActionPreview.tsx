@@ -75,7 +75,9 @@ function summary(preview: ActionPreview): string {
   const { changes, blockers } = preview;
   const warnings = saidByPlugin(preview);
   const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
-  return [count(changes.length, 'change'), count(warnings.length, 'warning'), ...(blockers.length ? [count(blockers.length, 'blocker')] : [])].join(', ');
+  // A dry run that was refused lists no change because nothing was tried, which is not that there is none.
+  const listed = changes.length === 0 && blockers.length > 0 ? [] : [count(changes.length, 'change'), count(warnings.length, 'warning')];
+  return [...listed, ...(blockers.length ? [count(blockers.length, 'blocker')] : [])].join(', ');
 }
 
 export function ActionPreviewResult({ step, pluginName }: { readonly step: PreviewStep; readonly pluginName: string }) {
@@ -107,7 +109,7 @@ export function ActionPreviewResult({ step, pluginName }: { readonly step: Previ
                 <Badge label="Warning" icon="triangle-alert" tone="warning" focusable={false} /> <Text selectable><q>{text}</q></Text>
               </div>)}
               {step.preview.changes.length === 0
-                ? <Text tone="muted">The plugin reported no changes.</Text>
+                ? (step.preview.blockers.length > 0 ? null : <Text tone="muted">The plugin reported no changes.</Text>)
                 : <ul className={styles.changes}>{step.preview.changes.map((change, index) => <Change key={index} change={change} />)}</ul>}
               {step.preview.server === undefined ? null : <>
                 <Text as="p">The server would also change, or would not keep:</Text>

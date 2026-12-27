@@ -110,7 +110,9 @@ const RUN_STATES = {
   asking: 'Waiting for approval', running: 'Running', verifying: 'Waiting for the check to clear', cleared: 'The finding cleared', 'not-cleared': 'The check still fires', gone: 'The object is gone',
   unproven: 'It can\'t be told whether the finding cleared', 'rolled-back': 'Rolled back', 'run-failed': 'The run failed or was canceled',
 };
-export const runWords = (state: string): string => said(RUN_STATES, state);
+const UNANSWERED = 'It is not known whether this was done.';
+/** A write that got no answer is told as such until the finding cleared or the object went: what the check says does not say the run left it so. */
+export const runWords = (state: string, unanswered = false): string => (unanswered && state !== 'cleared' && state !== 'gone' ? UNANSWERED : said(RUN_STATES, state));
 
 export const FIXES_FORBIDDEN = 'Fixes can\'t be applied from this window.';
 /** The host asked nothing, after a no of a moment ago. */

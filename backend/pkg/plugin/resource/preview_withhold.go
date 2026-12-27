@@ -6,15 +6,13 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// PreviewWithholds says which values of a dry run are never told (see [actions.Host]): one under a member that names a
-// secret, one at, beneath or above a place that the type's schema marks sensitive, and one that may be a secret by the
-// rules of the params of a fix.
+// PreviewWithholds says which values of a dry run are never told (see [actions.Host]): those that a page of the object
+// would cover ([coveredOf]), and those of which only the object beside them could say.
 func (h actionHost) PreviewWithholds(ctx context.Context, pluginID string, request resourcev2.ActionRequest, descriptor resourcev2.ResourceType) (func(path, value string) bool, error) {
 	places, err := h.ctrl.previewPlaces(ctx, pluginID, request, descriptor)
 	if err != nil {
@@ -23,14 +21,40 @@ func (h actionHost) PreviewWithholds(ctx context.Context, pluginID string, reque
 	return withholdsDryRun(places), nil
 }
 
-// withholdsDryRun is [withholdsValue] for the dry run of a plugin, which is told without the object it changes: what
-// names one value inside a list is beside it, in neither its path nor its value. A value called as the value of a pair
-// is, inside an item of a list, is withheld, and so is a string that is an item itself.
+// withholdsDryRun is what is not told of the dry run of a plugin, by the JSON Pointer of a value in the object and its
+// JSON text. The dry run comes without the object it changes: what names one value inside a list is beside it, in neither
+// its path nor its value. A value called as the value of a pair is, inside an item of a list, is withheld, and so is a
+// string that is an item itself. A type whose schema was not read withholds every value, as its pages show none.
 func withholdsDryRun(places resourcecatalog.WriteOnly) func(path, value string) bool {
-	rule := withholdsValue(places)
 	return func(path, value string) bool {
-		return value != "" && (liesInAList(path, value) || rule(path, value))
+		if value == "" {
+			return false
+		}
+		if places.Everything || liesInAList(path, value) {
+			return true
+		}
+		decoded, read := readDocument(value)
+		return !read || covers(places, path, decoded)
 	}
+}
+
+// covers says that the pages' rule covers something of a value where it stands in an object. The object is not at hand:
+// what is built around the value is the way to it alone, a list for a segment of digits and a group for any other.
+func covers(places resourcecatalog.WriteOnly, path string, value resourcev2.Value) bool {
+	if path != "" {
+		segments := strings.Split(strings.TrimPrefix(path, "/"), "/")
+		for _, segment := range slices.Backward(segments) {
+			var around resourcev2.Value
+			if isIndex(segment) {
+				around.Kind, around.List = packedSourceListKind, []resourcev2.Value{value}
+			} else {
+				around.Kind, around.Map = packedSourceMapKind, map[string]resourcev2.Value{unescapeSegment(segment): value}
+			}
+			value = around
+		}
+	}
+	found, err := coveredOf(value, places)
+	return err != nil || len(found) != 0
 }
 
 func liesInAList(path, value string) bool {
@@ -128,69 +152,4 @@ func (c *controller) previewPlaces(ctx context.Context, pluginID string, request
 		places.Paths = append(places.Paths, marked.Paths...)
 	}
 	return places, ctx.Err()
-}
-
-// withholdsValue is the rule over the places: path is the JSON Pointer of the value in the object, and value its JSON
-// text.
-func withholdsValue(places resourcecatalog.WriteOnly) func(path, value string) bool {
-	return func(path, value string) bool {
-		if value == "" {
-			return false
-		}
-		if places.Everything || pointsAtASecret(places, path) {
-			return true
-		}
-		decoded, read := readDocument(value)
-		walk := readWalk{looked: 0, read: 0, own: ""}
-		return !read || path == "" && holdsRootPrivate(decoded) || walk.secretWhole(decoded, 0)
-	}
-}
-
-// holdsRootPrivate says that a whole object has a member that a page covers at its root (see [privateMember]).
-func holdsRootPrivate(object resourcev2.Value) bool {
-	for name := range object.Map {
-		if privateMember(name, 0) {
-			return true
-		}
-	}
-	return false
-}
-
-// pointsAtASecret says the pointer goes through a member that names a secret or that a page covers at its depth, the
-// payload at an object's root among them, or leads at, beneath or above a place that is marked.
-func pointsAtASecret(places resourcecatalog.WriteOnly, path string) bool {
-	live := []resourcecatalog.WriteOnlyPlace{places.Root()}
-	if path != "" {
-		depth := 0
-		for segment := range strings.SplitSeq(strings.TrimPrefix(path, "/"), "/") {
-			name := unescapeSegment(segment)
-			next, marked := stepPlaces(live, name)
-			if marked || agentout.CredentialKey(name) || privateMember(name, depth) {
-				return true
-			}
-			live, depth = next, depth+1
-		}
-	}
-	return slices.ContainsFunc(live, resourcecatalog.WriteOnlyPlace.Within)
-}
-
-// stepPlaces is the places that a segment leads to from those that are live, and whether one of them is marked.
-func stepPlaces(live []resourcecatalog.WriteOnlyPlace, name string) ([]resourcecatalog.WriteOnlyPlace, bool) {
-	var next []resourcecatalog.WriteOnlyPlace
-	for _, place := range live {
-		// A segment of digits may be an item of a list or a member of a map.
-		candidates := []resourcecatalog.WriteOnlyPlace{place.Member(name, false)}
-		if name == "" || isIndex(name) {
-			candidates = append(candidates, place.Member(name, true))
-		}
-		for _, member := range candidates {
-			if member.Marked() {
-				return nil, true
-			}
-			if member.Within() {
-				next = append(next, member)
-			}
-		}
-	}
-	return next, false
 }

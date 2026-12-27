@@ -25,8 +25,9 @@ type undo struct {
 	// was and wrote hold, by path, what the preview of the fix read there and what it says it wrote. No value is held,
 	// only digests.
 	was, wrote map[string]seen
-	// failed says the run of the fix failed: it may not have written.
-	failed bool
+	// short says that the preview of the fix left changes out, so that was and wrote do not hold all of them, and
+	// unanswered that nobody knows whether the fix wrote.
+	short, unanswered bool
 }
 
 const (
@@ -34,7 +35,7 @@ const (
 	movedNote     = "Changed since the fix wrote it: "
 	notAsNote     = "Not as it was before the fix: "
 	unsureNote    = "It cannot be told whether this changed since the fix: "
-	failedNote    = "The fix may not have written: its run failed or was cancelled."
+	shortNote     = "Preview of the fix: Some changes were omitted."
 	noSuchRun     = "No rollback is offered for this run."
 	objectChanged = "The object is not the one that the fix wrote."
 	objectUnread  = "The object cannot be read now."
@@ -42,7 +43,7 @@ const (
 )
 
 // Rollback runs the action that undoes a fix, with the params that were made when the fix was applied. It is offered for
-// a fix that has ended, whatever became of it, and needs no firing finding: only the object that the fix wrote, read in
+// a fix that has ended and wrote, or may have written, and needs no firing finding: only the object that the fix wrote, read in
 // full now. It is a run of its own, which previews and asks, and nothing starts it but this call. runID is the record of
 // the fix.
 func (c *Coordinator) Rollback(ctx context.Context, plugin, connection, runID string) (Applied, error) {
@@ -116,7 +117,7 @@ func (c *Coordinator) reserveRollback(plugin, connection, runID string) (*entry,
 	run.of, run.title, run.bound = runID, of.title, of.bound
 	c.asked(run)
 	taken := *of.undo
-	taken.failed = of.state == StateRunFailed
+	taken.unanswered = of.unanswered
 	return run, taken, of.bound, nil
 }
 
@@ -216,7 +217,7 @@ func changesNothing(changes []sdkaction.Change) bool {
 // under says one JSON Pointer is of a value inside the value of the other.
 func under(path, other string) bool { return strings.HasPrefix(path, other+"/") }
 
-// sinceTheFix is what the question of a rollback says of the object: whether the fix may not have written, which values
+// sinceTheFix is what the question of a rollback says of the object: whether the preview of the fix was shortened, which values
 // the rollback would read differently from what the fix wrote, which is another writer's edit that it would write over,
 // which it would leave otherwise than the fix found it, and which of them cannot be compared.
 func sinceTheFix(of *undo, changes []sdkaction.Change) []access.Note {
@@ -235,15 +236,16 @@ func sinceTheFix(of *undo, changes []sdkaction.Change) []access.Note {
 					break
 				}
 			}
-		case was.unknown || now.unknown:
+		// Where nobody knows whether the fix wrote, what differs from it is not known to be a change since.
+		case was.unknown || now.unknown || of.unanswered && was != now:
 			unsure = append(unsure, change.Path)
 		case was != now:
 			differs = append(differs, change.Path)
 		}
 	}
 	var notes []access.Note
-	if of.failed {
-		notes = append(notes, access.Note{Text: failedNote, Source: access.NoteFromHost})
+	if of.short {
+		notes = append(notes, access.Note{Text: shortNote, Source: access.NoteFromHost})
 	}
 	for _, said := range []struct {
 		text  string
