@@ -14,7 +14,7 @@
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:73f10b441735a31b6f6ed2c9a65abd7e9b199811c5bde2ac96173d6ae60439bd",
+      "digest": "sha256:7db260083dea7dd702c113d3d06fa6cadad2d99148036fd033f3d74e8be0627c",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -1405,6 +1405,10 @@
           "since": 0
         },
         {
+          "key": "export:ViewTitle",
+          "since": 65
+        },
+        {
           "key": "export:VisualKey",
           "since": 0
         },
@@ -1707,6 +1711,10 @@
         {
           "key": "export:useUnsaved",
           "since": 63
+        },
+        {
+          "key": "export:useViewTitle",
+          "since": 65
         },
         {
           "key": "export:useVisual",
@@ -2636,7 +2644,7 @@
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:192d01de5eb3f45025acc4f3039b5ddd030769d736b4d692f6bbca2eaa6ead61",
+      "digest": "sha256:5f9a30836810310d7462d0ed02e540291ecea385fe4a6c0c4d899cb17c4a3533",
       "items": [
         {
           "key": "export:AccessChip",

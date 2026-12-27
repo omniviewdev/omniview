@@ -7,7 +7,7 @@
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:73f10b441735a31b6f6ed2c9a65abd7e9b199811c5bde2ac96173d6ae60439bd",
+  "digest": "sha256:7db260083dea7dd702c113d3d06fa6cadad2d99148036fd033f3d74e8be0627c",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -1398,6 +1398,10 @@
       "since": 0
     },
     {
+      "key": "export:ViewTitle",
+      "since": 65
+    },
+    {
       "key": "export:VisualKey",
       "since": 0
     },
@@ -1700,6 +1704,10 @@
     {
       "key": "export:useUnsaved",
       "since": 63
+    },
+    {
+      "key": "export:useViewTitle",
+      "since": 65
     },
     {
       "key": "export:useVisual",
@@ -2534,6 +2542,10 @@
       "since": 19
     },
     {
+      "key": "member:Connection.(0).unpromptedSignIn",
+      "since": 65
+    },
+    {
       "key": "member:Connection.Client",
       "since": 0
     },
@@ -2588,6 +2600,10 @@
     {
       "key": "member:Connection.uid",
       "since": 0
+    },
+    {
+      "key": "member:Connection.unpromptedSignIn",
+      "since": 65
     },
     {
       "key": "member:ConnectionAutoConnect.(0).enabled",
@@ -8822,6 +8838,10 @@
       "since": 19
     },
     {
+      "key": "member:Schema.properties.items.path",
+      "since": 65
+    },
+    {
       "key": "member:Schema.properties.items.properties",
       "since": 19
     },
@@ -8848,6 +8868,10 @@
     {
       "key": "member:Schema.properties.minimum",
       "since": 19
+    },
+    {
+      "key": "member:Schema.properties.path",
+      "since": 65
     },
     {
       "key": "member:Schema.properties.properties",
@@ -8988,6 +9012,10 @@
     {
       "key": "member:SchemaProperty.minimum",
       "since": 0
+    },
+    {
+      "key": "member:SchemaProperty.path",
+      "since": 65
     },
     {
       "key": "member:SchemaProperty.properties",
@@ -10124,6 +10152,14 @@
     {
       "key": "member:VersionWords.thisVersion",
       "since": 0
+    },
+    {
+      "key": "member:ViewTitle.resource",
+      "since": 65
+    },
+    {
+      "key": "member:ViewTitle.words",
+      "since": 65
     },
     {
       "key": "member:VisualReader.get",
