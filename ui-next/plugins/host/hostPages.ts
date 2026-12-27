@@ -2,6 +2,7 @@ import type { HomeProblems } from './homePage';
 import type { IconName } from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
 import type { ModifierEvent, Route, ShellRegistration, TabId, TabsStore } from '../../shell';
+import type { LeftOpen } from '../../shell/activity/leftopen/model';
 import type { Operations } from '../../shell/panel/operations';
 import type { OpenSubject } from '../../shell/panel/subject';
 import type { OpenResult, TabResult } from '../../shell/core/tabs/types';
@@ -37,7 +38,7 @@ export type HostPageProps = {
   /** The window's slot overlay switch (EX5b): the Extensions page turns it on and off. Absent: the window has none, and a page that offers it offers none. */
   readonly slots?: SlotSwitch | undefined;
   /** The window's operations, and the way to what one is about. Absent: the window has none. */
-  readonly runs?: { readonly model: Operations; readonly open: OpenSubject } | undefined;
+  readonly runs?: { readonly model: Operations; readonly open: OpenSubject; readonly leftOpen?: LeftOpen | undefined } | undefined;
   /** Opens a settings page in this window's Settings surface. */
   readonly openSettings?: ((target: string) => void) | undefined;
   /** The window's problems, of which Home shows what resolved. Absent: the window has no list of problems. */

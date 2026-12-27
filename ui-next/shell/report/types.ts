@@ -78,11 +78,9 @@ export type PreviewFile = {
   readonly rows: ReadonlyArray<readonly string[]>;
   readonly tree: readonly TreeRow[];
   readonly text: string;
-  readonly total: number;
-  readonly truncated: boolean;
 };
 
-export type Preview = { readonly item: string; readonly note: string; readonly files: readonly PreviewFile[] };
+export type Preview = { readonly item: string; readonly note: string; readonly files: readonly PreviewFile[]; readonly namesMayBeLeft: boolean };
 
 export type SaveResult = { readonly saved: boolean; readonly path: string; readonly bytes: number };
 
