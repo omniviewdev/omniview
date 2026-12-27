@@ -1102,6 +1102,22 @@ describe('an open that failed for want of its server', () => {
     expect(view.result.current.state.phase).toBe('ready');
   });
 
+  it('is asked again within 2 s of the answer when the page was opened while the server did not answer', async () => {
+    renderHook(() => useConnectionReadiness({ pluginID: 'plugin', connectionID: 'c' }), { wrapper });
+    await advance(20);
+    await silent();
+    mocks.open.mockRejectedValue(unanswered);
+    const view = renderHook(() => useBinding(binding), { wrapper });
+    await waitFor(() => { expect(view.result.current.state.phase).toBe('unavailable'); });
+    await advance(30_000);
+    expect(mocks.open).toHaveBeenCalledTimes(1);
+    mocks.open.mockResolvedValue(served);
+
+    await back();
+    await advance(2000);
+    expect(mocks.open).toHaveBeenCalledTimes(2);
+  });
+
   it('is asked again when it was the first of a new connection generation', async () => {
     await ready(() => useBinding(binding));
     mocks.open.mockReset().mockRejectedValue(unanswered);
