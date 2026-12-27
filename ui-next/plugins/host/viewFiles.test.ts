@@ -51,32 +51,56 @@ it('holds no view where the host could not be read, so that no page waits, and t
   });
 });
 
-it('marks what it holds as out of date from a change until the answer is in', async () => {
-  let answer = (_: ReturnType<typeof listing>) => undefined as void;
+it('marks what it holds as out of date from a change until the last read of it has answered', async () => {
+  const asked: Array<(value: ReturnType<typeof listing>) => void> = [];
   let changed = () => undefined as void;
   const files = createViewFiles({
-    list: async () => new Promise((done) => {
-      answer = done;
+    list: async () => new Promise((answer) => {
+      asked.push(answer);
     }),
     subscribe: (heard) => {
       changed = heard;
     },
   });
-  await new Promise((done) => {
+  const turn = () => new Promise((done) => {
     setTimeout(done);
   });
-  answer(listing(1));
-  await vi.waitFor(() => {
-    expect(files.getSnapshot()?.revision).toBe(1);
-  });
+  await turn();
+  asked[0]?.(listing(1));
+  await turn();
 
   changed();
+  changed();
   expect(files.getSnapshot()?.stale).toBe(true);
-  await new Promise((done) => {
-    setTimeout(done);
+  await turn();
+  asked[1]?.(listing(2));
+  await turn();
+  expect(files.getSnapshot()).toMatchObject({ revision: 2, stale: true });
+  asked[2]?.(listing(2));
+  await turn();
+  expect(files.getSnapshot()?.stale).toBeUndefined();
+});
+
+it('asks again for a later reader where every read so far has failed, a change between them or not', async () => {
+  let changed = () => undefined as void;
+  const list = vi.fn(async (): Promise<ReturnType<typeof listing>> => Promise.reject(new Error('no')));
+  const files = createViewFiles({
+    list,
+    subscribe: (heard) => {
+      changed = heard;
+    },
   });
-  answer(listing(1));
+  await vi.waitFor(() => {
+    expect(files.getSnapshot()?.views).toEqual([]);
+  });
+  changed();
   await vi.waitFor(() => {
     expect(files.getSnapshot()?.stale).toBeUndefined();
+  });
+
+  list.mockResolvedValue(listing(1));
+  files.subscribe(() => undefined);
+  await vi.waitFor(() => {
+    expect(files.getSnapshot()?.revision).toBe(1);
   });
 });

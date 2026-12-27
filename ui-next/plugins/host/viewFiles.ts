@@ -30,14 +30,22 @@ export function createViewFiles(api: ViewFilesApi): ViewFiles {
     }
   };
 
+  // The reads asked so far: what is held is up to date only when the last of them has answered.
+  let asked = 0;
   const read = () => {
+    const mine = ++asked;
     api.list().then((listing) => {
       // Answers may arrive out of order: the revision says which is newer.
-      if (held === undefined || listing.revision > held.revision || (held.stale === true && listing.revision === held.revision)) {
-        hold(listing);
+      const stale = held?.stale === true;
+      if (held === undefined || listing.revision > held.revision || (stale && mine === asked && listing.revision === held.revision)) {
+        hold(stale && mine !== asked ? { ...listing, stale } : listing);
       }
     }, () => {
       // A read that fails leaves what is held: the next change, or the next reader, asks again. With nothing held it is an answer all the same, of no view, so that no page waits for what will not come.
+      if (mine !== asked) {
+        return;
+      }
+
       if (held === undefined) {
         hold(NONE);
       } else if (held.stale === true) {
@@ -59,7 +67,7 @@ export function createViewFiles(api: ViewFilesApi): ViewFiles {
     getSnapshot: () => held,
     subscribe: (listener) => {
       listeners.add(listener);
-      if (held === undefined || held === NONE) {
+      if (held === undefined || held.revision === NONE.revision) {
         read();
       }
 
