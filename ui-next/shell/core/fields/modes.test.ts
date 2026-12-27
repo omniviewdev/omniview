@@ -151,6 +151,35 @@ describe('a value the host could not apply', () => {
     expect(row.message?.retry).toBeUndefined();
   });
 
+  const REFUSED = JSON.stringify({ type: 'omniview:resource/forbidden', title: 'Notifications are off', status: 403, detail: 'Notifications are off in System Settings.' });
+
+  it('says no reason under a switch that the person has turned back before the host refused', async () => {
+    const answer = deferred<SubmitOutcome>();
+    const { store, submits } = makeForm(SETTINGS, { ...apply, submit: async () => answer.promise });
+    const sent = committed(store.setValue('folding', false));
+    void store.setValue('folding', true);
+    answer.reject(new Error(REFUSED));
+    await sent;
+
+    const row = field(store.getSnapshot(), 'folding');
+    expect(row).toMatchObject({ value: true, dirty: false });
+    expect(row.message?.kind).not.toBe('error');
+    expect(submits).toHaveLength(1);
+  });
+
+  it('drops the reason of a refused switch when another window has turned it', async () => {
+    const { store } = makeForm(SETTINGS, { ...apply, submit: () => {
+      throw new Error(REFUSED);
+    } });
+    await committed(store.setValue('folding', false));
+    expect(field(store.getSnapshot(), 'folding').message?.kind).toBe('error');
+    store.rebase({ folding: false });
+
+    const row = field(store.getSnapshot(), 'folding');
+    expect(row).toMatchObject({ value: false, dirty: false });
+    expect(row.message?.kind).not.toBe('error');
+  });
+
   it('leaves a switch as it was, and says nothing, when the person cancelled the question', async () => {
     const { store } = makeForm(SETTINGS, { ...apply, submit: () => {
       throw new Error(JSON.stringify({ type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled.' }));

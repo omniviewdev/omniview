@@ -199,9 +199,11 @@ func TestAPressOnAQuestionWaitsForTheApplicationToBeInFront(t *testing.T) {
 		d.question = "q-1"
 		go d.center.pressed("run:" + run.ID + ":asks")
 		time.Sleep(arrival / 2)
+		synctest.Wait()
 		require.Empty(t, d.did)
 		d.center.with(func() { d.center.front = true })
 		time.Sleep(arrival / 4)
+		synctest.Wait()
 		require.Equal(t, []string{"question q-1"}, d.did)
 
 		d.center.with(func() { d.center.front = false })
@@ -210,6 +212,35 @@ func TestAPressOnAQuestionWaitsForTheApplicationToBeInFront(t *testing.T) {
 		d.center.pressed("run:" + run.ID + ":asks")
 		require.Equal(t, []string{"question q-1"}, d.did, "it is shown all the same")
 		require.LessOrEqual(t, time.Since(began), arrival+arriveCheck)
+	})
+}
+
+func TestAPressLeadsNowhereOnceTheApplicationEnds(t *testing.T) {
+	atDesk(t, true, true, func(t *testing.T, d *aDesk) {
+		d.notices.windowsReady()
+		require.NoError(t, d.runs.ActivateProducer("native:alpha"))
+		run, err := d.runs.BeginOwnedTask("native:alpha", sdk.Spec{Presentation: resourcev2.ActivityPresentation{Title: "Work"}}, nil)
+		require.NoError(t, err)
+		require.NoError(t, d.runs.SetOwnedTaskAsking("native:alpha", run.ID, "q-1", 1))
+		d.question = "q-1"
+		waits := make(chan struct{})
+		go func() { d.center.pressed("run:" + run.ID + ":asks"); close(waits) }()
+		time.Sleep(arrival / 2)
+		began := time.Now()
+		d.notices.close()
+		<-waits
+		require.Less(t, time.Since(began), arrival/4, "it does not wait on")
+		d.center.pressed("run:a")
+		require.Empty(t, d.did)
+	})
+	atDesk(t, true, true, func(t *testing.T, d *aDesk) {
+		go d.center.pressed("run:a")
+		synctest.Wait()
+		d.notices.close()
+		synctest.Wait()
+		d.notices.windowsReady()
+		synctest.Wait()
+		require.Empty(t, d.did, "it ended before there were windows")
 	})
 }
 

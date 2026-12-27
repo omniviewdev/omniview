@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"maps"
+	"sync"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/activity"
@@ -53,11 +54,14 @@ type osNotices struct {
 	notices *osnotice.Notices
 	// ready is closed once there are windows: what started the application may have been a press.
 	ready chan struct{}
+	// ending is closed as the application ends: a press leads nowhere then.
+	ending chan struct{}
+	once   sync.Once
 }
 
 // newOSNotices shows nothing before the person turned the switch on, and asks for nothing.
 func newOSNotices(newCenter func(pressed func(id string)) osnotice.Center, host osNoticesHost) *osNotices {
-	o := &osNotices{host: host, center: nil, notices: nil, ready: make(chan struct{})}
+	o := &osNotices{host: host, center: nil, notices: nil, ready: make(chan struct{}), ending: make(chan struct{}), once: sync.Once{}}
 	o.center = newCenter(o.press)
 	if o.center == nil {
 		return nil
@@ -134,6 +138,7 @@ func (o *osNotices) windowsReady() {
 
 func (o *osNotices) close() {
 	if o != nil {
+		o.once.Do(func() { close(o.ending) })
 		o.notices.Close()
 	}
 }
@@ -152,21 +157,49 @@ func workspaceOf(starter string, windows []window.Info) string {
 // from the window of a question, which is a process of its own.
 func (o *osNotices) arrive() {
 	for until := time.Now().Add(arrival); !o.center.Front() && time.Now().Before(until); {
-		time.Sleep(arriveCheck)
+		select {
+		case <-o.ending:
+			return
+		case <-time.After(arriveCheck):
+		}
 	}
+}
+
+func (o *osNotices) ends() bool {
+	select {
+	case <-o.ending:
+		return true
+	default:
+		return false
+	}
+}
+
+// showQuestion brings the question of a run to the front, if it is the one that is asked now.
+func (o *osNotices) showQuestion(run string) bool {
+	question := o.host.runs.QuestionOf(run)
+	if question == "" || o.host.question == nil {
+		return false
+	}
+	o.arrive()
+	if o.ends() {
+		return false
+	}
+	shown, _ := o.host.question(question)
+	return shown
 }
 
 // press leads to what a notice was of, and does nothing else.
 func (o *osNotices) press(id string) {
-	<-o.ready
+	select {
+	case <-o.ready:
+	case <-o.ending:
+	}
+	if o.ends() {
+		return
+	}
 	run, asks := osnotice.Pressed(id)
-	if asks && o.host.question != nil {
-		if question := o.host.runs.QuestionOf(run); question != "" {
-			o.arrive()
-			if shown, _ := o.host.question(question); shown {
-				return
-			}
-		}
+	if asks && o.showQuestion(run) || o.ends() {
+		return
 	}
 	name := o.host.windowOf(run)
 	o.host.runs.AskToOpen(name, run)
