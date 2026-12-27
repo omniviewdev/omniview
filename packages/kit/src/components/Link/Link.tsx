@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { ownPress } from '../../shared/ownPress';
 import { MissingValue } from '../MissingValue';
 import styles from './Link.module.css';
 
@@ -253,8 +254,13 @@ export function Link({ to, children, mono, label, ...rest }: LinkProps): ReactEl
   }
 
   if (typeof opening === 'string') {
-    // A mark that names why, and never a sentence on the page.
-    return <>{children} <MissingValue name="Link" reason={opening} data-ov-tip={opening} {...dataAttributes(rest)} /></>;
+    // A mark that names why, and never a sentence on the page. It stands outside of what a short line cuts, or a long name would take it away.
+    return (
+      <span className={styles.shut}>
+        <span className={styles.words} data-ov-clip="">{children}</span>{' '}
+        <MissingValue name="Link" reason={opening} data-ov-tip={opening} {...dataAttributes(rest)} />
+      </span>
+    );
   }
 
   // A link to a row opens for a person's press alone; a press that is none still leaves the page where it is.
@@ -266,7 +272,7 @@ export function Link({ to, children, mono, label, ...rest }: LinkProps): ReactEl
   };
 
   const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
-    if (event.defaultPrevented || event.button !== 0) {
+    if (event.defaultPrevented || event.button !== 0 || !ownPress(event)) {
       return;
     }
 
@@ -275,7 +281,7 @@ export function Link({ to, children, mono, label, ...rest }: LinkProps): ReactEl
 
   // The middle button fires auxclick, not click: it opens in the background, and the platform's own new tab is not wanted.
   const onAuxClick = (event: MouseEvent<HTMLAnchorElement>) => {
-    if (event.defaultPrevented || event.button !== 1) {
+    if (event.defaultPrevented || event.button !== 1 || !ownPress(event)) {
       return;
     }
 

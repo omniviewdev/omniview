@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { ownPress } from '../../shared/ownPress';
 import { uniqueKeys } from '../../shared/uniqueKeys';
 import { Link, useShut, type LinkedRowLinkTarget, type LinkTarget } from '../Link/Link';
 import { PopoverPanel } from '../Popover/Popover';
@@ -80,7 +81,7 @@ const drawn = (node: ReactNode) => node !== undefined && node !== null && node !
  * over an optional muted detail line, each clipped to one line with an ellipsis, and an optional trailing muted value. The rows share their
  * columns: a glyph, a meta, an aside or none is the same width in every row, so each cell starts at the same x in each row, and a row is 24 px
  * at the least (22 px compact) and as tall as its lines. A row is text unless it is given `onActivate` (a button) or `to` (a link): then its
- * cells are one control and one Tab stop, and the `aside` controls that follow it are siblings, each its own Tab stop. A link in a title of a
+ * cells are one control and one Tab stop, whose text is not selected by dragging; a press on a control that a cell holds is that control's alone, and the `aside` controls that follow it are siblings, each its own Tab stop. A link in a title of a
  * text row is the caller's. The list is a native `ul` named by `label`. A list whose rows open panels is one Tab stop (a `RovingGroup`): Up and Down move between its rows. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Tables & lists
  * @icon list
@@ -154,8 +155,10 @@ function Item({ row }: { readonly row: ListRow }) {
     // The row's tip is the control's, so that it is not said over the panel, which is a child of the row.
     body = (
       <>
-        <button {...dataAttributes(tip(row.tip))} ref={trigger} type="button" data-ov-action="panel" aria-haspopup="dialog" aria-expanded={open} onClick={() => {
-          setOpen(!open);
+        <button {...dataAttributes(tip(row.tip))} ref={trigger} type="button" data-ov-action="panel" aria-haspopup="dialog" aria-expanded={open} onClick={(event) => {
+          if (ownPress(event)) {
+            setOpen(!open);
+          }
         }}>
           {cells}
         </button>
@@ -183,8 +186,8 @@ function Item({ row }: { readonly row: ListRow }) {
         aria-pressed={row.selected}
         aria-disabled={reason === undefined ? undefined : 'true'}
         aria-describedby={reason === undefined ? undefined : reasonId}
-        onClick={() => {
-          if (reason === undefined) {
+        onClick={(event) => {
+          if (reason === undefined && ownPress(event)) {
             activate();
           }
         }}

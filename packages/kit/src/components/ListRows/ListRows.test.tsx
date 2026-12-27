@@ -593,6 +593,23 @@ describe('a row that the host named by a handle', () => {
     expect(opened).toHaveBeenCalledTimes(1);
   });
 
+  it('leaves a press on a control inside it to that control, with every button of the mouse and whatever the row does', () => {
+    opened.mockClear();
+    const pressed = vi.fn(), activate = vi.fn();
+    const cells = { title: 'disk-07', meta: <button type="button" onClick={pressed}><svg data-testid="glyph" /></button> };
+    render(<LinkProvider handler={handler}><ListRows label="Disks" rows={[{ id: '1', ...cells, to: { linked: 'known' } }, { id: '2', ...cells, onActivate: activate }, { id: '3', ...cells, panel: { label: 'Panel', content: 'More' } }]} /></LinkProvider>);
+    for (const glyph of screen.getAllByTestId('glyph')) {
+      // Prevented too: the anchor around it would follow its address.
+      expect(fireEvent.click(glyph)).toBe(glyph.closest('a') === null);
+      fireEvent(glyph, new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }));
+    }
+
+    expect(pressed).toHaveBeenCalledTimes(3);
+    expect([opened.mock.calls.length, activate.mock.calls.length, screen.queryByRole('dialog')]).toEqual([0, 0, null]);
+    fireEvent.click(screen.getAllByText('disk-07')[0]!);
+    expect(opened).toHaveBeenCalledTimes(1);
+  });
+
   it('is text where the host does not know the handle, and marks its title where nothing shows it', () => {
     const { rerender } = render(row('unknown'));
     expect(screen.queryByRole('link')).toBeNull();
