@@ -3,7 +3,6 @@ package actions
 import (
 	"encoding/json"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
@@ -14,8 +13,10 @@ import (
 
 var plainWord = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
 
-// hostWords are what the host says in the place of a value: a value that is one of them keeps its quotes.
-var hostWords = []string{"nothing", "removed"}
+// hostWord tells whether word is what the host says in the place of a value: a value that is one keeps its quotes.
+func hostWord(word string) bool {
+	return word == "nothing" || word == "removed"
+}
 
 // namePlanned names each line of one object as a person reads it: an annotation or a label of the object by its key, and
 // any other field by its whole path, so that no line can be taken for a change of another field. An annotation's or a
@@ -64,7 +65,7 @@ func quotedData(text string) string {
 func bareValue(shown string) string {
 	word, isString := strings.CutPrefix(shown, `"`)
 	word, ends := strings.CutSuffix(word, `"`)
-	if !isString || !ends || !plainWord.MatchString(word) || slices.Contains(hostWords, word) {
+	if !isString || !ends || !plainWord.MatchString(word) || hostWord(word) {
 		return shown
 	}
 	return word

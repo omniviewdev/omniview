@@ -109,9 +109,12 @@ func ownerKind(kind string) bool {
 // factString is the tag of a fact that is a text, the one a section draws.
 const factString = "string"
 
+// factList is the tag of a fact that is a list of texts.
+const factList = "list"
+
 // factTag reports whether tag is one of a fact this host knows.
 func factTag(tag string) bool {
-	return tag == factString || tag == "number" || tag == "list"
+	return tag == factString || tag == "number" || tag == factList
 }
 
 // checkFacts applies the rules of the facts that a plugin declares of its own: the tags this host knows, and for a section the schema of what it shows.

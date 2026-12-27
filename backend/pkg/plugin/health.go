@@ -158,24 +158,26 @@ func (hc *HealthChecker) checkPlugin(id, source string, record *plugintypes.Plug
 		}
 		return true
 	}
-	if probeErr != nil {
-		// Managed verification also checks identity, protocol and serving
-		// status. Do not defer a definitive rejection.
-		code := status.Code(probeErr)
-		retryable := generation == "" || code == codes.DeadlineExceeded || code == codes.Unavailable
-		if isExternal && retryable && !external.ProcessExited() && !hc.recordProbe(id, record, external, false) {
-			if generation == "" && code == codes.Unavailable {
-				hc.probeAgainSoon(id, record, external)
-			}
-			return true
+	if probeErr == nil {
+		return false
+	}
+	// Managed verification also checks identity, protocol and serving
+	// status. Do not defer a definitive rejection.
+	code := status.Code(probeErr)
+	retryable := generation == "" || code == codes.DeadlineExceeded || code == codes.Unavailable
+	if isExternal && retryable && !external.ProcessExited() && !hc.recordProbe(id, record, external, false) {
+		if generation == "" && code == codes.Unavailable {
+			hc.probeAgainSoon(id, record, external)
 		}
-		if generation != "" {
-			unlock := hc.pm.lockProbedCrash(id, &probedCrash{record: record, backend: backend}, lifecycle.PhaseRunning)
-			if unlock != nil {
-				hc.pm.observeManagedLifecycle(id, source, generation, false, false, probeErr)
-				unlock()
-			}
-		}
+		return true
+	}
+	if generation == "" {
+		return false
+	}
+	crash := &probedCrash{record: record, backend: backend, reported: false}
+	if unlock := hc.pm.lockProbedCrash(id, crash, lifecycle.PhaseRunning); unlock != nil {
+		hc.pm.observeManagedLifecycle(id, source, generation, false, false, probeErr)
+		unlock()
 	}
 	return false
 }
@@ -235,33 +237,43 @@ func (hc *HealthChecker) probeAgainSoon(id string, record *plugintypes.PluginRec
 				return
 			case <-time.After(hc.retryInterval):
 			}
-			hc.pm.recordsMu.RLock()
-			current := hc.pm.records[id] == record && record.Backend == backend && record.Phase == lifecycle.PhaseRunning
-			hc.pm.recordsMu.RUnlock()
-			if !current || hc.pm.quit.started.Load() {
+			if !hc.probeAgain(id, record, backend) {
 				return
 			}
-			started := time.Now()
-			healthy, reason, err := probePlugin(id, "", backend)
-			hc.observeProbe(id, started, healthy, reason, err)
-			if healthy {
-				hc.recordProbe(id, record, backend, true)
-				return
-			}
-			// A process that has been reaped meanwhile is gone for certain: it needs no further failure.
-			if !backend.ProcessExited() {
-				if status.Code(err) != codes.Unavailable {
-					return
-				}
-				if !hc.recordProbe(id, record, backend, false) {
-					continue
-				}
-			}
-			hc.logger.Warnw(hc.pm.ctx, "plugin cannot be reached, triggering recovery", "pluginID", id)
-			go hc.pm.handleProbedCrash(id, record, backend)
-			return
 		}
 	}()
+}
+
+// probeAgain makes one quick probe, starts the recovery where it is the last one needed, and tells whether another is to
+// follow.
+func (hc *HealthChecker) probeAgain(
+	id string, record *plugintypes.PluginRecord, backend *plugintypes.ExternalBackend,
+) bool {
+	hc.pm.recordsMu.RLock()
+	current := hc.pm.records[id] == record && record.Backend == backend && record.Phase == lifecycle.PhaseRunning
+	hc.pm.recordsMu.RUnlock()
+	if !current || hc.pm.quit.started.Load() {
+		return false
+	}
+	started := time.Now()
+	healthy, reason, err := probePlugin(id, "", backend)
+	hc.observeProbe(id, started, healthy, reason, err)
+	if healthy {
+		hc.recordProbe(id, record, backend, true)
+		return false
+	}
+	// A process that has been reaped meanwhile is gone for certain: it needs no further failure.
+	if !backend.ProcessExited() {
+		if status.Code(err) != codes.Unavailable {
+			return false
+		}
+		if !hc.recordProbe(id, record, backend, false) {
+			return true
+		}
+	}
+	hc.logger.Warnw(hc.pm.ctx, "plugin cannot be reached, triggering recovery", "pluginID", id)
+	go hc.pm.handleProbedCrash(id, record, backend)
+	return false
 }
 
 // Only periodic and quick probes count. A late failure must not displace the streak of
