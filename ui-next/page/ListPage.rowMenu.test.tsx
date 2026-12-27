@@ -251,6 +251,25 @@ describe('ListPage: selection and row actions', () => {
   const headerCheckbox = () => checkbox('all loaded rows');
   const inspectButton = () => screen.getByRole('button', { name: 'Inspect selected' });
 
+  // A list whose identities come with its actions names none while it may be out of date: an identity that is missing says nothing of the object.
+  it('does not take a row for gone because its identity was not known while the list was out of date', () => {
+    const notice = vi.fn();
+    const identified: Selection = { actions: [{ id: 'inspect', label: 'Inspect selected', onSelect: () => undefined }], getRowIdentity: (row) => `object:${row.key}` };
+    const listed = (access: 'readable' | 'stale') => (
+      <MenuHost>
+        <ListPage kind="filter-list" definition={{ ...filterDefinition, rowMenu: own }} selection={access === 'stale' ? undefined : identified} onRowMenuNotice={notice}
+          source={{ ...source(), filtering: { contextKey: 'east', access, received: 'snapshot', enumeration: 'exhausted' } }} />
+      </MenuHost>
+    );
+    const { rerender } = render(listed('readable'));
+    rerender(listed('stale'));
+    fireEvent.contextMenu(rowOf('alpha'), { button: 2, clientX: 40, clientY: 60 });
+    rerender(listed('readable'));
+
+    expect(screen.getByRole('menuitem', { name: 'Open alpha' })).not.toHaveAttribute('aria-disabled');
+    expect(notice).not.toHaveBeenCalled();
+  });
+
   it('names checkboxes from row labels or identity text without capturing action targets', () => {
     const witness = vi.fn(() => {
       throw new Error('Target resolution failed');
@@ -434,13 +453,19 @@ describe('ListPage: selection and row actions', () => {
     expect(captureRow.mock.calls[0][0].current()).toEqual([ITEMS[0]]);
 
     rerender(scopedPage(selection, { access }));
-    expect(screen.queryByRole('menu')).toBeNull();
     if (access === 'stale') {
+      // The menu stays with the host's item unavailable, and one opened now has it so too.
+      expect(screen.getByRole('menuitem', { name: 'Open alpha' })).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+      fireEvent.contextMenu(rowOf('alpha'), { button: 2, clientX: 40, clientY: 60 });
+      expect(screen.getByRole('menuitem', { name: 'Open alpha' })).toHaveAttribute('aria-disabled', 'true');
+      expect(captureRow.mock.lastCall![0].current()).toBeUndefined();
       // The rows stay with their column and what was selected, all unavailable.
       expect(checkbox('alpha')).toHaveAttribute('aria-disabled', 'true');
       expect(checkbox('alpha')).toBeChecked();
       expect(inspectButton()).toHaveAttribute('aria-disabled', 'true');
     } else {
+      expect(screen.queryByRole('menu')).toBeNull();
       expect(screen.queryByRole('button', { name: 'Inspect selected' })).toBeNull();
     }
 

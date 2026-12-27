@@ -29,17 +29,17 @@ type Opening = { readonly menu: Contributed; readonly point: string; readonly ke
  * object has (`detail`: a tab of that page can then be opened), or `own` as it is when nothing can be added: the window has no authority or notices, the page is not the one on screen, or its connection is not connected. `refresh` is for the surface that learns that the facts of a menu's subject changed: it is
  * asked what the subject's outlet is now, and the facts are placed again or the opening ends.
  */
-function usePageMenus(host: PlaceHost, entries: readonly PluginEntry[], bare: boolean, menuScope?: string) {
+function usePageMenus(host: PlaceHost, entries: readonly PluginEntry[], bare: boolean, menuScope?: string, keptConnection?: string) {
   const authority = useContext(ExtensionAuthorityContext);
   const navigation = useContext(ExtensionMenuNavigationContext);
   const notices = useMaybeNotices();
   const actions = useActionHost();
   const [openings] = useState(() => new Set<Opening>());
   // What is read when a menu opens, and not before: the names of the contributors and what the window can open. They change without the page changing, and a menu that is not open has no use for them.
-  const latest = useRef({ navigation, entries });
+  const latest = useRef({ navigation, entries, keptConnection });
   useLayoutEffect(() => {
-    latest.current = { navigation, entries };
-  }, [navigation, entries]);
+    latest.current = { navigation, entries, keptConnection };
+  }, [navigation, entries, keptConnection]);
   const { entry, route, tabs, tabId, connections } = host;
   const { id: owner, generation } = entry;
 
@@ -56,7 +56,7 @@ function usePageMenus(host: PlaceHost, entries: readonly PluginEntry[], bare: bo
       return own;
     }
 
-    const place = placeNow({ entry, route, tabs, tabId, connections }, bare);
+    const place = placeNow({ entry, route, tabs, tabId, connections }, bare, latest.current.keptConnection);
     if (!place) {
       return own;
     }
@@ -231,12 +231,14 @@ export function useRowMenu<TRow>(
   menuScope?: string,
   /** The list's own record of a row, which names its object. */
   recordOf?: (row: TRow) => HostRecord | undefined,
+  /** The connection of rows that may be out of date (`placeNow`). */
+  keptConnection?: string,
 ): ListPageProps<TRow>['extendRowMenu'] {
   const { getRowKey } = definition;
   const rowOutlet = rows === undefined ? undefined : definition.rowOutlet;
   const { entry, route } = host;
   const { id } = entry;
-  const { open, refresh } = usePageMenus(host, entries, false, menuScope);
+  const { open, refresh } = usePageMenus(host, entries, false, menuScope, keptConnection);
   // A row's outlet is the owner's code: a throw costs that row its contributions and nothing else.
   const outletOfRow = useCallback((row: TRow): Outlet | undefined => {
     try {
