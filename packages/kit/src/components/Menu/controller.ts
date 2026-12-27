@@ -208,6 +208,8 @@ export function createMenuController(rootId: string): MenuController {
   let epoch = 0;
   let hover: { readonly level: MenuLevel; readonly row: MenuRow; x: number; y: number } | undefined;
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+  // Where the pointer last moved in a menu, until a key takes over or it leaves: rows that change under a resting pointer give no event.
+  let resting: { readonly depth: number; readonly x: number; readonly y: number } | undefined;
   // The pointer over a column of flyout triggers: what is scheduled (opening a trigger's menu, `null` closing the one the pointer opened), where the pointer last was on the open flyout's trigger,
   // the trigger it is over, and the trigger whose menu closed under it (it does not open again until the pointer leaves it).
   let flyoutTimer: ReturnType<typeof setTimeout> | undefined;
@@ -274,6 +276,7 @@ export function createMenuController(rootId: string): MenuController {
 
     session = undefined;
     open.disconnect();
+    resting = undefined;
     clearHover();
     clearFlyout();
     flyoutRest = flyoutOver;
@@ -681,6 +684,44 @@ export function createMenuController(rootId: string): MenuController {
     }
   }
 
+  /**
+   * After rows changed under a resting pointer, the highlight must not stay on a row the pointer is no longer on, where Enter would choose it. A dimmed row now under it takes the highlight;
+   * an available one does not, as nobody pointed at it: then nothing is highlighted. A crossing to a submenu that is still being timed is left to its timer.
+   */
+  function reconcile(open: Session, level: MenuLevel) {
+    const panel = panels.get(level);
+    if (panel === undefined || resting?.depth !== level.depth || hoverTimer !== undefined) {
+      return;
+    }
+
+    const doc = panel.element.ownerDocument;
+    const focused = doc.activeElement;
+    if (focused === null || focused === panel.element || !panel.element.contains(focused)) {
+      return;
+    }
+
+    // An environment that lays nothing out has no hit testing, and nothing moved in it.
+    const hit = doc.elementFromPoint?.(resting.x, resting.y);
+    if (hit === undefined) {
+      return;
+    }
+
+    const row = panel.element.contains(hit) ? rowAt(level, hit) : undefined;
+    if (row !== undefined && row === rowAt(level, focused)) {
+      return;
+    }
+
+    if (row?.disabled) {
+      focusRow(open, level, row.index, false);
+      return;
+    }
+
+    panel.element.focus({ preventScroll: true });
+    if (open.view.levels.length > level.depth + 1) {
+      setLevels(open, open.view.levels.slice(0, level.depth + 1));
+    }
+  }
+
   function focusInitial(open: Session, level: MenuLevel, focus = level.focus) {
     if (focus === 'none') {
       return;
@@ -717,6 +758,7 @@ export function createMenuController(rootId: string): MenuController {
       }
     }
 
+    reconcile(open, level);
     const source = open.pendingSource;
     if (source !== undefined && level.depth === 0 && session === open) {
       open.pendingSource = undefined;
@@ -853,6 +895,7 @@ export function createMenuController(rootId: string): MenuController {
       clearFlyout();
     }
 
+    resting = { depth: level.depth, x, y };
     if (row === undefined) {
       clearHover();
       return;
@@ -891,6 +934,7 @@ export function createMenuController(rootId: string): MenuController {
       const panel = panels.get(latest);
       const target = latest === level ? row : rowAt(latest, button);
       if (panel?.level !== latest || target === undefined || panel.buttons.item(target.index) !== button) {
+        reconcile(open, latest);
         return;
       }
 
@@ -907,6 +951,7 @@ export function createMenuController(rootId: string): MenuController {
   }
 
   function keyDown(level: MenuLevel, event: KeyboardEvent): boolean {
+    resting = undefined;
     const handled = menuKey(level, event);
     if (handled && session?.hovered === true) {
       claim(session);
@@ -1236,6 +1281,10 @@ export function createMenuController(rootId: string): MenuController {
     keyDown,
     pointerMove,
     pointerLeave(level: MenuLevel) {
+      if (resting?.depth === level.depth) {
+        resting = undefined;
+      }
+
       if (hover?.level.epoch === level.epoch) {
         clearHover();
       }

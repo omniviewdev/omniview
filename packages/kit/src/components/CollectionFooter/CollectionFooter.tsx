@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { Button, type ButtonTone } from '../Button';
 import { widthOf, useMeasure } from '../DataTable/useMeasure';
@@ -96,16 +96,28 @@ function itemsOf(actions: readonly CollectionFooterAction[]): readonly MenuItem[
 /**
  * The menu the commands become in a narrow lane. An open one is published the commands as they change, so it stays open and in place while they dim, wake or take other words, and what it runs is the command as it is now.
  */
-function useCommandMenu(actions: readonly CollectionFooterAction[] | undefined): { readonly menu: string; readonly open: boolean } {
+function useCommandMenu(actions: readonly CollectionFooterAction[] | undefined, width: number, lane: RefObject<HTMLElement | null>): { readonly menu: string; readonly open: boolean } {
   const latest = useRef(actions);
-  const listener = useRef<(items: readonly MenuItem[]) => void>(undefined);
+  const listener = useRef<(items: readonly MenuItem[] | null) => void>(undefined);
   const [open, setOpen] = useState(false);
   useLayoutEffect(() => {
     latest.current = actions;
-    if (actions !== undefined) {
-      listener.current?.(itemsOf(actions));
+    const tell = listener.current;
+    if (tell === undefined) {
+      return;
     }
-  }, [actions]);
+
+    if (actions !== undefined) {
+      tell(itemsOf(actions));
+      return;
+    }
+
+    // The button the menu stands on left with the commands: the menu goes, and its focus goes to Clear selection where that stays, else the selection's end answers for it.
+    tell(null);
+    if (document.activeElement === document.body) {
+      lane.current?.querySelector<HTMLElement>('[data-ov-selection] > button')?.focus();
+    }
+  }, [actions, lane]);
   const menu = useMenu(() => {
     const shown = latest.current ?? [];
     return {
@@ -124,7 +136,8 @@ function useCommandMenu(actions: readonly CollectionFooterAction[] | undefined):
         };
       },
     };
-  });
+    // A lane of another width has moved the button: an open menu would stand away from it, so it is dismissed.
+  }, width);
   return { menu, open };
 }
 
@@ -146,7 +159,7 @@ export function CollectionFooter({ shown, total, noun, plural, withoutCount, sel
 
   const lane = useRef<HTMLDivElement>(null);
   const width = useMeasure(lane, widthOf, WIDE);
-  const { menu, open } = useCommandMenu(actions);
+  const { menu, open } = useCommandMenu(actions, width, lane);
 
   // The commands are buttons while they fit. When the lane overflows with them, it remembers how wide they needed to be (for this set of commands, with what shares the lane with them), and draws one menu until the lane is that wide again. A change to either is measured again.
   const lead = [withoutCount === true ? '' : countKey(shown, total, noun, plural), chosen?.count].join('\u0000');

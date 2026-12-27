@@ -381,6 +381,48 @@ describe('CollectionFooter', () => {
         expect(screen.queryByRole('menu')).toBeNull();
       });
 
+      it.each([
+        ['the selection ends', { count: 0 }, 1],
+        ['only the commands end', { count: 2 }, 0],
+      ])('gives the focus of an open menu on when %s', (_, next, lost) => {
+        laneWidth.current = 400;
+        const onFocusLost = vi.fn();
+        const base = { count: 2, onClear: () => undefined, onFocusLost, actions: many(2) };
+        const view = (selection: CollectionFooterProps['selection']) => <MenuHost menus={{}}>{footer({ selection })}</MenuHost>;
+        const { rerender } = render(view(base));
+        screen.getByRole('button', { name: 'Actions' }).focus();
+        fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+        expect(document.activeElement).toBe(screen.getAllByRole('menuitem')[0]);
+        rerender(view({ ...base, ...next, actions: lost === 1 ? base.actions : [] }));
+        expect(screen.queryByRole('menu')).toBeNull();
+        expect(onFocusLost).toHaveBeenCalledTimes(lost);
+        if (lost === 0) {
+          expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Clear selection' }));
+        }
+      });
+
+      it('closes an open menu when the lane takes another width, which would leave it standing away from its button', () => {
+        const watchers = new Set<() => void>();
+        vi.stubGlobal('ResizeObserver', vi.fn(function observer(callback: () => void) {
+          return { observe: () => watchers.add(callback), unobserve: () => undefined, disconnect: () => watchers.delete(callback) };
+        }));
+        try {
+          laneWidth.current = 400;
+          render(lane(3));
+          fireEvent.keyDown(screen.getByRole('button', { name: 'Actions' }), { key: 'ArrowDown' });
+          act(() => {
+            laneWidth.current = 1000;
+            for (const watcher of watchers) {
+              watcher();
+            }
+          });
+          expect(screen.queryByRole('menu')).toBeNull();
+          expect(screen.getByRole('button', { name: 'Command 0' })).toBeTruthy();
+        } finally {
+          vi.unstubAllGlobals();
+        }
+      });
+
       it('are measured again when the commands change: three more need more room', () => {
         laneWidth.current = 700;
         const { rerender } = render(lane(2));
