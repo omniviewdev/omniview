@@ -39,7 +39,9 @@ class DataModule {
 
     const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
     for (const statement of sf.statements) {
+      // What says a type and nothing that runs, as `requires.gen.ts` adds its types to the runtime's.
       if (ts.isTypeAliasDeclaration(statement) || ts.isInterfaceDeclaration(statement) || ts.isEmptyStatement(statement) ||
+          ts.isModuleDeclaration(statement) && statement.modifiers?.some(m => m.kind === ts.SyntaxKind.DeclareKeyword) === true ||
           ts.isExpressionStatement(statement) && ts.isStringLiteral(statement.expression)) {
         continue;
       }

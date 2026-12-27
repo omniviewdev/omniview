@@ -116,8 +116,11 @@ export { useResolvedResourceTarget } from '../hooks/resource/useResolvedResource
 // that no arm reads yet, and `state` says which field. A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the names, so a plugin tests for them.
 export { useBinding } from '../viewdata/useBinding';
 export type { BindingData, BindingResult } from '../viewdata/useBinding';
+// What a contributed view reads of the plugin whose page it is on: the page's object, the object of a linked or listed row, and the objects of a type that `requires` asks for (`requires.gen.ts`).
+export { useObject, useObjects, usePageObject } from '../viewdata/lentHooks';
+export type { ObjectRow, ObjectsOptions, Requires, TypeValue } from '../viewdata/lentHooks';
 export type { GraphAnswers, GraphRequests } from '../viewdata/binding';
-export type { Binding, BindingProjection, CountsAnswer, CountsBinding, HandleBinding, LentBinding, ObjectBinding, PluginGraphBinding, PluginGraphRead, ProblemRow, ProblemsAnswer, ProblemsBinding, ProblemSubject, ReadActionTarget, ReadBinding, ResourcesBinding, SchemaBinding, TypeCount } from '../viewdata/binding';
+export type { Binding, BindingProjection, CountsAnswer, CountsBinding, HandleBinding, ObjectBinding, PluginGraphBinding, PluginGraphRead, ProblemRow, ProblemsAnswer, ProblemsBinding, ProblemSubject, ReadActionTarget, ReadBinding, ResourcesBinding, SchemaBinding, TypeCount } from '../viewdata/binding';
 export { detailStateOf, listSourceStateOf } from '../viewdata/state';
 export { linkedRead, readField } from '../viewdata/panelReads';
 export type { LinkedRowV2, LinkedV2 } from './extensions/v2';

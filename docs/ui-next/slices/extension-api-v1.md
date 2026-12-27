@@ -203,11 +203,10 @@ Draw the body with the kit's `PanelBody`, which keeps the frame's height through
 
 ```tsx
 import { PanelBody } from '@omniviewdev/kit';
-import { linkedRead, readField, useBinding } from '@omniviewdev/runtime/ui/v2';
-import type { PanelProps } from '@omniviewdev/runtime/ui/extensions/v2';
+import { linkedRead, readField, usePageObject, type PanelProps } from '@omniviewdev/runtime/ui/v2';
 
 export function limits({ input }: PanelProps<Offers['limits']>) {
-  const pool = useBinding({ of: 'kubernetes', source: 'object' });
+  const pool = usePageObject();
   return <PanelBody read={pool} select={record => readField(record, ['spec', 'limits'], limitsOf)} empty="No limits">{limits => <Meters limits={limits} />}</PanelBody>;
 }
 ```
@@ -330,7 +329,7 @@ One offer is for one point, not a union of points. An offer that is on two point
 
 **Views.** A Body is a synchronous function component taking `ViewProps<O>`: `input`, `graph` (`ctx.graph` for your plugin), on the page of a resource `anchor`, and `linked` only if the offer declares it. `graph.linked({ target: anchor, types })` answers what a key links to that resource of your plugin's own resources, read as your offer's `when: { linked }` is: of now, by keys, without recorded facts, ten at most. It is the only read offered from `anchor`, and it stops when the page's visit ends. It is drawn as a component under a local boundary and is **never called** to find a label. It receives no `CustomPageContextV1`, `setParams` or connection handle, and not the owner's `LinkProvider` (an `href` resolved under it could disclose the owner's connection); local controls are fine, navigating as the host is not. Use the host's React and kit: no portals into the owner's chrome, global styles or listeners, Wails, network, raw runtime APIs or externally actionable links. Name components freely and export them under the offer keys (`export { Detail as detail }`; a legal ID that is not a JS identifier is `export { Body as 'deployment-status' }`).
 
-**Linked resources.** A view or a section offer may declare `linked`: a list of types, or `{ types, relationships?, includeWeak? }`. A type written as text is one of your own plugin's. The host joins the keys of the page's resource with your resources and answers each offer on its own: `linked` (a view's prop, a section's second argument) is `{ state: 'unavailable' | 'loading' | 'failed' | 'not-recorded' }` or `{ state: 'ready', rows, coverage, truncated }`. A row carries the `handle` that opens the resource and no address (a row of your own plugin's is also read with your `useBinding`, `{ source: 'object', plugin, handle }`; a lent row is read with `{ of, source: 'object', handle }` ([Reading what the page's plugin lends you](#reading-what-the-pages-plugin-lends-you))); `relationship` and `sense` say how it is linked. The links are those that keys make. Where the page is of your own plugin, the relationships that your plugin declares between its types are among them too, as for a lent type (below). An empty `ready` with `coverage.partial` is not "none": something that could hold a link is not listed yet. A row that you were shown stays while its type is not listed again, and leaves once it is and the row is not in the answer. A condition of `when` may be `{ linked: kind }`, which holds unless the host says there is no such link; it holds on a detail page only. At most 64 types and 32 selections over a plugin's offers and conditions. The rows of an offer are the first ten over all its `kinds` together, so a kind with many can push another out (`truncated` says that there are more): where you need to see each kind, ask one kind per offer.
+**Linked resources.** A view or a section offer may declare `linked`: a list of types, or `{ types, relationships?, includeWeak? }`. A type written as text is one of your own plugin's. The host joins the keys of the page's resource with your resources and answers each offer on its own: `linked` (a view's prop, a section's second argument) is `{ state: 'unavailable' | 'loading' | 'failed' | 'not-recorded' }` or `{ state: 'ready', rows, coverage, truncated }`. A row carries the `handle` that opens the resource and no address (`useObject(row)` reads the whole object of either ([Reading what the page's plugin lends you](#reading-what-the-pages-plugin-lends-you))); `relationship` and `sense` say how it is linked. The links are those that keys make. Where the page is of your own plugin, the relationships that your plugin declares between its types are among them too, as for a lent type (below). An empty `ready` with `coverage.partial` is not "none": something that could hold a link is not listed yet. A row that you were shown stays while its type is not listed again, and leaves once it is and the row is not in the answer. A condition of `when` may be `{ linked: kind }`, which holds unless the host says there is no such link; it holds on a detail page only. At most 64 types and 32 selections over a plugin's offers and conditions. The rows of an offer are the first ten over all its `kinds` together, so a kind with many can push another out (`truncated` says that there are more): where you need to see each kind, ask one kind per offer.
 
 **Types of the page's plugin.** With `types({ owner, provider, type })`, a view or a section offer reads what the page's resource is linked to among the types of the plugin whose page it is on, though your plugin owns none of them, and need own no type and no connection at all. A condition names them the same way: `when: { linked: cogs }`. All types of one list are your own, or all of one plugin's; another plugin's type written as text is refused.
 
@@ -423,18 +422,34 @@ A view or feature that imports `@omniviewdev/runtime/ui/v2` is not linked to the
 
 ## Reading what the page's plugin lends you
 
-In a contributed view, `useBinding` with `of` reads objects of the page's plugin, though your plugin serves none of them and has no connection. A tab is on the page of a resource and reads all three below; a view of the sidebar is on a connection and has no resource of its own, so it reads `resources` (`object` with no `handle` fails there with `UNSUPPORTED`):
+In a contributed view, three hooks read objects of the page's plugin, though your plugin serves none of them and has no connection. A tab is on the page of a resource and reads all three; a view of the sidebar is on a connection and has no resource of its own, so `usePageObject` is refused there (`UNSUPPORTED`):
 
-```ts
-// The page's own resource.
-const own = useBinding({ of: 'acme', source: 'object' });
-// The resource of a row of `linked` that this view was given.
-const claim = useBinding(row && { of: 'acme', source: 'object', handle: row.handle });
-// The resources of one type, in the connection of the page.
-const cogs = useBinding({ of: 'acme', source: 'resources', type: 'acme:/cogs' });
+```yaml
+# plugin.yaml: what you ask of the page's plugin. An operation of one grant never reaches a type of another.
+requires:
+  connections:
+    - plugin: acme
+      optional: true
+      grants:
+        - { operations: [catalog, get, enumerate], resource_types: ['acme:/cogs'] }
+        - { operations: [catalog, get], resource_types: ['acme:/pegs'] }
 ```
 
-- Your manifest requires the type of that plugin (`requires.connections`) with `get` for an object and `enumerate` for resources, and that plugin exports it. No connection and no address is named: they are the page's, which the window's runtime writes. The host's Go side holds the type, the operation, the two plugins and the person, not which page the window is on. A member that a lent binding does not have (`connection`, `subject`, `plugin`, `representation`) is refused. `scope` and `updates` are taken for `resources`. A `handle` that is written and is no text is refused, and is not read as the page's own resource. `resources` with no `scope` are all of the connection, also where the person chose fewer in the owner's sidebar.
+```ts
+import { useObject, useObjects, usePageObject } from '@omniviewdev/runtime/ui/v2';
+import { acme } from './requires.gen.js';
+
+// The page's own resource.
+const own = usePageObject();
+// The whole object of a row: of `linked`, or one that `useObjects` listed. With no row nothing is read, and the state is `idle`.
+const claim = useObject(row);
+// The objects of one type, in the connection of the page.
+const cogs = useObjects(acme.cogs, { fields: ['/metadata/name'], updates: 'none' });
+```
+
+- **`requires.gen.ts`** is written from `requires` of your `plugin.yaml`: one constant for each plugin you ask of, with each exact type under its last part (`acme.cogs`; where two have one last part, those with a group take it, `acme.pods_metrics_k8s_io`), and the types that `useObjects` takes. The dev server writes it, and `omniview-requires` (in your UI project) writes it where no dev server has run. Commit it. A build refuses one that says something else than `plugin.yaml`. A group (`acme:shop.io/*`) gives no constant: name an exact type of it with `types()`, or as a literal `as const`. A group itself is never read.
+- Your manifest requires the type of that plugin (`requires.connections`) with `get` for an object and `enumerate` for a list, and that plugin exports it. No connection, plugin or address is named: they are the page's. The host's Go side holds the type, the operation, the two plugins and the person, not which page the window is on. A list with no `scope` is all of the connection, also where the person chose fewer in the owner's sidebar.
+- The three hooks take what `useBinding` takes of the records it delivers (`fields`, `noBody`, `facts`, `displayName`, `conceal`), and answer what it answers.
 - You are given a copy. What the owner's schema marks write-only is `[withheld]`, so is a text that is itself a copy of an object where the schema marks any place. What the owner's own page would cover (a value whose name, shape or place says that it may be secret, a serialized object kept as text) is `null`, and the record's `covered` names it by its JSON pointer: do not read such a `null` as absent, and a record with more such values than the host lists has an empty body and partial coverage. A record has no display name, no facts and no visuals, and the plugin's own sentences of a failure or a limit are replaced by the host's. A type that is sensitive or hidden from agents is never lent, even where the owner exports it. With the Kubernetes plugin that is so for ConfigMaps as well as for Secrets.
 - The read is of the person: what they may not read, you may not. It joins the source that the owner's own views read, so it costs the owner's plugin nothing more, and it follows the object as they do. A plugin holds at most 16 lent views in a window.
 - Each read has one state. **A value that is not `ready` says nothing about the object: do not draw it as off or as none.**
@@ -443,14 +458,31 @@ const cogs = useBinding({ of: 'acme', source: 'resources', type: 'acme:/cogs' })
 |---|---|---|
 | Loading | `loading`, `idle` | |
 | Ready | `ready` | |
-| Not shared with your plugin: not required, not exported, sensitive, or `of` is not the page's plugin | `denied` | `not_lent` |
+| Not shared with your plugin: not required, not exported, sensitive, or of another plugin than the page's | `denied` | `not_lent` |
 | The owner is not running | `unavailable` | `not_running` |
 | The person has no access | `denied` | |
 | The object is gone, or another has its address | `not-found`, `replaced` | |
 | Failed | `failed`, `unavailable` | |
 
 - When the lending ends while the view is open (a plugin is stopped or updated, the requirement or the export is gone, the type became sensitive), what was told is forgotten and the state says why. `refresh` asks again.
-- A section offer (a card) is a function, not a component, and cannot read this way: it has the facts of its point and `linked`. A sidebar view is on no resource's page, and reads nothing with `of`.
+- A section offer (a card) is a function, not a component, and cannot read this way: it has the facts of its point and `linked`. `useBinding` reads your own plugin alone.
+
+### Testing a view
+
+`createViewDouble` of `@omniviewdev/runtime/ui/testing` draws a view with what you say it reads, and is as strict as the host with what a view is told: a record holds only the `fields` that were asked for, no display name or facts, and `null` where a value is covered; a list of another plugin's type is refused; and a read you did not describe throws with the type or the row in it.
+
+```tsx
+import { render } from '@testing-library/react';
+import { createViewDouble } from '@omniviewdev/runtime/ui/testing';
+
+const view = createViewDouble({ object: node, objects: [[acme.cogs, [cog]]], rows: [[cogRow, cog]], linked: [cogRow] });
+// The double gives the view its `graph`, `linked` and `refreshes`.
+const screen = render(view.draw(Node, { input: {} }));
+view.answer({ object: { state: 'stale', data: node, asOf: '2026-12-27T06:00:00Z' } });   // the mounted tree draws again
+view.reads;                                                // ['object', 'objects acme:/cogs', 'row "…" (acme:/cogs)']
+```
+
+An object is written as its owner writes it (`{ metadata: { name: 'a' } }`) or as a record. A read is in a state: `'loading'`, `'denied'`, `'not-found'`, `'unavailable'`, `'failed'`, or `{ state, data, reason, asOf, coverage, truncated, covered }` (`{ state: 'denied', reason: 'not_lent' }` is "not shared"; with no reason it is "no access"). The plugin of the page is the owner of the first type in `objects`, or `page`.
 
 ## Build, install and develop
 

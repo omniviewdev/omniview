@@ -34,8 +34,10 @@ import { busyWait } from './retry';
 import type { DataState } from './state';
 import { LiveSignalsScope } from '../signals/live';
 import './lent';
-import { LentReaderContext, type LentReader } from './lentReader';
-import { useBinding, type BindingResult } from './useBinding';
+import { LentReaderContext, type LentReader, type LentRow } from './lentReader';
+import { useBinding, type BindingResult, useRead } from './useBinding';
+import { useObject, useObjects, usePageObject } from './lentHooks';
+import type { LinkedRowV2 } from '../ui/extensions/v2';
 
 const route = { connection: 'c' };
 const binding: ResourcesBinding = { source: 'resources', plugin: 'plugin', connection: 'c', type: 'items', scope: [{ dimension: 'namespace', match: 'oneOf', values: ['team-a', 'team-b'] }] };
@@ -1442,7 +1444,8 @@ describe('what a contributed view reads of the plugin whose page it is on', () =
   const opens = () => mocks.open.mock.calls.map(([request]) => ({ ...(request as { binding: string; contributor?: string }), binding: JSON.parse((request as { binding: string }).binding) as Record<string, unknown> }));
   /** A view of the contributor `by` on the page, as the host renders one. */
   const viewOf = (by: LentReader | undefined) => ({ children }: { children: React.ReactNode }) => wrapper({ children: React.createElement(LentReaderContext.Provider, { value: by }, children) });
-  const lent = (asked: unknown) => () => useBinding(asked as LentBinding);
+  // The read the hooks of a contributed view make (`lentHooks.ts`).
+  const lent = (asked: unknown) => () => useRead(asked as LentBinding, undefined, true) as BindingResult<HostRecord | readonly HostRecord[] | undefined>;
   const refusal = (code: string) => ({ type: 'resource', title: 'Not shared', status: code === 'OWNER_UNAVAILABLE' ? 503 : 403, detail: 'The words of a plugin.', code });
 
   /** `ready` for a view of the contributor. */
@@ -1588,6 +1591,80 @@ describe('what a contributed view reads of the plugin whose page it is on', () =
     const elsewhere = renderHook(lent({ of: 'plugin', source: 'object', handle: 'row-2' }), { wrapper: viewOf(reader) });
     await waitFor(() => { expect(elsewhere.result.current.state.phase).toBe('not-found'); });
     expect(mocks.open).not.toHaveBeenCalled();
+  });
+
+  it('is refused by hand, with the hooks to write, and asks the host for nothing', async () => {
+    const view = renderHook(() => useBinding({ of: 'plugin', source: 'object' } as unknown as ObjectBinding), { wrapper: viewOf(reader) });
+    await advance(100);
+
+    expect(mocks.open).not.toHaveBeenCalled();
+    expect(view.result.current.state).toMatchObject({ phase: 'failed', error: { code: 'UNSUPPORTED', message: expect.stringContaining('usePageObject, useObject or useObjects') as unknown } });
+  });
+
+  const nodes = { owner: 'plugin', provider: 'plugin', type: 'items' };
+  // The types of a project come from `requires.gen.ts`, which the fixture of the types checks: here a hook is called with a value of one.
+  const listing = useObjects as unknown as (type: unknown, options?: object) => BindingResult<readonly HostRecord[]>;
+
+  it('reads the object of the page, and the objects of a type, with no plugin or connection named by the view', async () => {
+    const view = await readyAs(() => usePageObject(), [row('a')]);
+    expect(opens()).toEqual([{ binding: { source: 'object', plugin: 'plugin', subject: { route, reference: page.reference }, binding: 'omniview.binding/v1' }, contributor: 'peer' }]);
+    expect(view.result.current.data).toMatchObject({ key: 'a' });
+
+    mocks.open.mockClear();
+    renderHook(() => listing(nodes, { updates: 'none' }), { wrapper: viewOf(reader) });
+    await waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(1); });
+    expect(opens()[0]).toMatchObject({ binding: { source: 'resources', plugin: 'plugin', connection: 'c', type: 'items', updates: 'none' }, contributor: 'peer' });
+  });
+
+  it('opens a row of linked and a listed row by its handle, and a linked row of the view’s own plugin as its own', async () => {
+    mocks.openHandle.mockResolvedValue({ pluginID: 'plugin', route, reference: page.reference });
+    await readyAs(() => useObject({ plugin: 'plugin', handle: 'row-1' } as LinkedRowV2));
+    renderHook(() => useObject({ ...row('b'), target: { linked: 'lent:b' } }), { wrapper: viewOf(reader) });
+    renderHook(() => useObject({ plugin: 'peer', handle: 'row-own' } as LinkedRowV2), { wrapper: viewOf(reader) });
+
+    await waitFor(() => { expect(mocks.openHandle.mock.calls).toEqual(expect.arrayContaining([['peer', 'row-1'], ['peer', 'lent:b'], ['peer', 'row-own']])); });
+  });
+
+  it('opens a row that it listed, or the page’s own record, by where the row is: no handle of the host’s names one, and the host is asked for none', async () => {
+    // As the host answers a handle it did not seal.
+    mocks.openHandle.mockRejectedValue({ type: 'resource', title: 'Not found', status: 404, detail: 'No such handle.', code: 'NOT_FOUND' });
+    const rows = { ...reader, rows: new Map<string, LentRow>() };
+    const listedRow = { ...row('a'), record: { reference: { address: { ...page.reference.address, id: 'a' } } } } as unknown as HostRecord;
+    const view = renderHook(() => {
+      const listed = listing(nodes);
+      return { listed, whole: useObject(listed.data[0]) };
+    }, { wrapper: viewOf(rows) });
+    await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(1); });
+    await snapshot('one', [listedRow]);
+    await waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(2); });
+    expect(view.result.current.listed.data[0]?.target).toEqual({ linked: expect.stringContaining('lent:') as unknown });
+    expect(opens()[1]).toEqual({ binding: { source: 'object', plugin: 'plugin', subject: { route: { connection: 'c' }, reference: listedRow.record.reference }, binding: 'omniview.binding/v1' }, contributor: 'peer' });
+    expect(mocks.openHandle).not.toHaveBeenCalled();
+  });
+
+  it('reads nothing with no row, on a page that has an object', async () => {
+    const view = renderHook(() => useObject(undefined), { wrapper: viewOf(reader) });
+    await advance(100);
+
+    expect(mocks.open).not.toHaveBeenCalled();
+    expect(mocks.openHandle).not.toHaveBeenCalled();
+    expect(view.result.current).toMatchObject({ data: undefined, state: { phase: 'idle' } });
+  });
+
+  it('refuses a group of types, a page about no object, a record that says nothing of where it is, and a page that is no contributed view', async () => {
+    const sidebar = viewOf({ contributor: 'peer', page: JSON.stringify({ plugin: 'plugin', connection: 'c' }) });
+    const group = renderHook(() => listing({ ...nodes, type: 'items/*' }), { wrapper: viewOf(reader) });
+    const object = renderHook(() => usePageObject(), { wrapper: sidebar });
+    const record = renderHook(() => useObject(row('a')), { wrapper: viewOf(reader) });
+    const outside = renderHook(() => ({ page: usePageObject(), listed: listing(nodes) }), { wrapper });
+    await advance(100);
+
+    expect(mocks.open).not.toHaveBeenCalled();
+    for (const view of [group.result.current, object.result.current, record.result.current, outside.result.current.page, outside.result.current.listed]) {
+      expect(view.state).toMatchObject({ phase: 'failed', error: { code: 'UNSUPPORTED' } });
+    }
+    expect([group.result.current.data, outside.result.current.listed.data]).toEqual([[], []]);
+    expect(object.result.current.data).toBeUndefined();
   });
 });
 

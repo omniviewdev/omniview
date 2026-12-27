@@ -408,6 +408,10 @@ class ExtensionCompile {
       try {
         // Loading the compiler here keeps a dev server of a project without extensions off the TypeScript and Rollup graph.
         const { prepareExtensions } = await import('./build');
+        const { writeRequiresFile } = await import('./requires');
+        // Read before the compile says so: a plugin.yaml that cannot be read is compiled again when it is corrected.
+        read.add(path.resolve(this.root, '../plugin.yaml'));
+        writeRequiresFile(this.root);
         // Role modules are what an installed package ships: the host links them for no development renderer, so they carry the production JSX runtime.
         const files = await prepareExtensions(this.root, descriptor, false, file => {
           read.add(path.resolve(file));

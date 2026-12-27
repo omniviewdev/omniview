@@ -701,9 +701,9 @@ describe('the owner-hosted sidebar location', () => {
   });
 });
 
-describe('what a view of the sidebar reads with `of`', () => {
+describe('what a view of the sidebar reads of the page\'s plugin', () => {
   const reading = `System.register(['react/jsx-runtime','@omniviewdev/runtime/ui/v2'],function(ex){var jsx,rt;return {setters:[function(m){jsx=m.jsx;},function(m){rt=m;}],execute:function(){
-    function Reads(){return jsx('p',{children:'Read is '+rt.useBinding({of:'inventory',source:'resources',type:'acme:cogs/Cog'}).state.phase});}
+    function Reads(){return jsx('p',{children:'Read is '+rt.useObjects({owner:'inventory',provider:'inventory',type:'acme:cogs/Cog'}).state.phase});}
     ex('manager',Reads); ex('audit',Reads);
   }};});`;
   const asked = async (connection: string | null, owned: ContributionV1 = contribution) => {
