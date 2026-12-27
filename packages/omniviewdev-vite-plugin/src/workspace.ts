@@ -1,17 +1,16 @@
 import { realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import type { UserConfig } from 'vite';
-import { inNodeModules, slashed } from './paths';
+import { inside } from './extensions/data';
+import { inNodeModules } from './paths';
 
 /**
- * Whether a module is one of the project's own: a file under it that is no installed package. Both sides are the real path with `/`, which is how Vite names a module, whatever link the project is reached by and on every system.
+ * Whether a module is one of the project's own: a file under it that is no installed package. The root is the real path as the disk writes it, which is how Vite names a module, whatever link the project is reached by; on Windows
+ * `inside` also takes a drive letter or folder typed in another case.
  */
 export function ownModules(root: string): (id: string) => boolean {
-  const base = `${slashed(realpathSync(root))}/`;
-  return id => {
-    const file = slashed(id);
-    return file.startsWith(base) && !inNodeModules(file);
-  };
+  const base = realpathSync.native(root);
+  return id => path.isAbsolute(id) && inside(base, id) && !inNodeModules(id);
 }
 
 export function configureWorkspaceOutput(config: UserConfig): void {

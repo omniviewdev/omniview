@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { authorConfig } from '../src/extensions/project';
 import { inNodeModules, samePath, slashed } from '../src/paths';
+import { ownModules } from '../src/workspace';
 
 // The inputs are written as Windows writes them, so that this runs on every system.
 test('a path is the same however its parts are separated', () => {
@@ -33,5 +34,27 @@ test('the project of src/extension.ts is found when the descriptor is written wi
     assert.deepEqual(config.fileNames.map(slashed), [slashed(path.join(root, 'src/extension.ts'))]);
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// A terminal may name the project's folder in another case than the disk does; Vite names modules as the disk does.
+test('a module is the project’s own however its folder was typed', t => {
+  const base = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'omniview own ')));
+  try {
+    const root = path.join(base, 'Proj');
+    mkdirSync(root);
+    const typed = path.join(base, 'PROJ');
+    if (!existsSync(typed)) {
+      t.skip('this file system tells the cases apart');
+      return;
+    }
+
+    const own = ownModules(typed);
+    assert.ok(own(path.join(root, 'src/page.tsx')));
+    assert.ok(!own(path.join(root, 'node_modules/x/index.js')));
+    assert.ok(!own(path.join(base, 'other.ts')));
+    assert.ok(!own('\0virtual:module'));
+  } finally {
+    rmSync(base, { recursive: true, force: true });
   }
 });
