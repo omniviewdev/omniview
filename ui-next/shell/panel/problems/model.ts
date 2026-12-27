@@ -2,12 +2,17 @@ import type { ToolBadge } from '../badge';
 import type { Fixes, ProblemsSnapshot } from './types';
 import { PROBLEM_NOUNS } from './words';
 
-/** What is listed while nothing is searched: what a person silenced or snoozed is found by searching for it. */
-export const UNSEARCHED = '-is:snoozed -is:suppressed';
+const NOT_PUT_AWAY = '-is:snoozed -is:suppressed';
+
+/** What is listed while nothing is searched: what a person silenced or snoozed is found by searching for it, and a note is no problem. */
+export const UNSEARCHED = `${NOT_PUT_AWAY} -is:note`;
+
+/** The search of the notes, which their chip asks for. */
+export const NOTES = `is:note ${NOT_PUT_AWAY}`;
 
 /** What the tool says before the host has answered. */
 export const NOTHING: ProblemsSnapshot = {
-  rows: [], unsure: [], total: 0, unsureTotal: 0, putAway: 0, leftOut: 0, severities: [], categories: [], query: '', answered: '', refusal: undefined, failed: false, loaded: false, checking: undefined, open: 0, off: [],
+  rows: [], unsure: [], total: 0, unsureTotal: 0, putAway: 0, leftOut: 0, severities: [], categories: [], query: '', answered: '', refusal: undefined, failed: false, loaded: false, checking: undefined, open: 0, notes: 0, off: [],
 };
 
 export function sameFixes(a: Fixes | undefined, b: Fixes | undefined): boolean {
