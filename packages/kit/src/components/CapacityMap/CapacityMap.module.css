@@ -289,6 +289,8 @@
   }
 
   button.tile:focus-visible {
+    /* A tile is positioned, so the one after it would paint over the ring of the focused one. */
+    z-index: 1;
     outline: 2px solid var(--ov-focus-ring);
     outline-offset: 1px;
   }
