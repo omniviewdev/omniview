@@ -155,6 +155,9 @@ func (pm *pluginManager) installDevPluginFromPath(path string, review *localPlug
 	if err = pm.settleOwedBeforeInstall(pm.installBaseContext(), metadata.ID); err != nil {
 		return info, apperror.Internal(err, "Stored credentials of the plugin could not be erased").WithInstance(metadata.ID)
 	}
+	if err = pm.forgetBeforeFirstInstall(pm.installBaseContext(), metadata.ID); err != nil {
+		return info, apperror.Internal(err, earlierNotForgotten).WithInstance(metadata.ID)
+	}
 	// Linking over a plugin that runs replaces it, as an update does.
 	if pm.prepareReplace != nil {
 		release, endErr := pm.prepareReplace(pm.installBaseContext(), metadata.ID, "Link plugin", "link")
@@ -303,7 +306,7 @@ func (pm *pluginManager) unloadForReinstall(pluginID string, cause UnloadCause, 
 				"Failed to stop existing dev server").WithInstance(pluginID)
 		}
 	}
-	if err := pm.UnloadPlugin(pluginID); err != nil {
+	if err := pm.unloadPlugin(pluginID, cause == UnloadReloaded); err != nil {
 		return apperror.Wrap(err, apperror.TypePluginLoadFailed, http.StatusConflict,
 			"Failed to unload existing plugin").WithInstance(pluginID)
 	}
@@ -495,6 +498,7 @@ func (v archiveVerification) provenance() plugintypes.ArchiveProvenance {
 }
 
 func registryDownloadError(err error) error {
+	var sentence *registryKeyringError
 	switch {
 	case errors.Is(err, registry.ErrRegistryChanged):
 		return apperror.WrapWithDetail(err, apperror.TypePluginSelectionChanged, http.StatusConflict,
@@ -511,6 +515,9 @@ func registryDownloadError(err error) error {
 		return packageVerificationError(err, "The downloaded package does not match its expected checksum.")
 	case errors.Is(err, context.Canceled):
 		return apperror.Cancelled()
+	case errors.As(err, &sentence):
+		return apperror.WrapWithDetail(err, apperror.TypePluginInstallFailed, http.StatusBadGateway,
+			"Package download unavailable", sentence.Error()+" Nothing was installed.")
 	default:
 		// SDK and transport errors can quote a registry response or a presigned
 		// artifact URL. Neither belongs in the binding or the update_error event.
@@ -559,6 +566,9 @@ func (pm *pluginManager) downloadRegistryArchive(ctx context.Context, id, versio
 	}
 	path, digest, err := client.DownloadPluginFromSource(ctx, id, version, source)
 	if err != nil {
+		if origin.ID == sharedRegistryID {
+			err = sharedDownloadError(err)
+		}
 		return "", archiveVerification{}, registryDownloadError(err)
 	}
 	if selection != nil && digest != selection.ArtifactChecksum {
@@ -619,6 +629,7 @@ func (pm *pluginManager) installPluginVersionLocked(
 	pm.installLogger().Debugw(ctx, "installing plugin from downloaded archive", "pluginID", pluginID, "version", version)
 	meta, err = pm.installPluginArchive(ctx, tmpPath, pluginID, version, channel, verification, check)
 	if err != nil {
+		pm.rememberRefusal(ctx, pluginID, version, verification.digest, err)
 		pm.emitter.Emit(EventUpdateError, UpdateErrorPayload{PluginID: pluginID, Error: err.Error()})
 		return meta, err
 	}
@@ -643,6 +654,7 @@ func (pm *pluginManager) installAutomaticUpdate(ctx context.Context, pluginID, v
 		return meta, err
 	}
 	update.drop()
+	pm.rememberRefusal(ctx, pluginID, version, update.verification.digest, err)
 	if errors.Is(err, errPluginInUse) {
 		err = errPluginNeverIdle
 	}
@@ -745,6 +757,9 @@ func (pm *pluginManager) installPluginArchive(
 	if err = pm.settleOwedBeforeInstall(ctx, metadata.ID); err != nil {
 		return nil, apperror.Internal(err, "Stored credentials of the plugin could not be erased").WithInstance(metadata.ID)
 	}
+	if err = pm.forgetBeforeFirstInstall(ctx, metadata.ID); err != nil {
+		return nil, apperror.Internal(err, earlierNotForgotten).WithInstance(metadata.ID)
+	}
 
 	statePublished, err := pm.installArchiveCandidate(ctx, path, metadata, version, channel, verification, check)
 	if err != nil {
@@ -775,6 +790,10 @@ func (pm *pluginManager) installPluginArchive(
 func incompatibleManifestError(err error) error {
 	refusal := folderManifestError(err)
 	var problem *apperror.AppError
+	var unknown *unknownKeyError
+	if errors.As(err, &unknown) && errors.As(refusal, &problem) {
+		problem.Detail = unknown.sentence()
+	}
 	if errors.Is(err, errBuiltForOlderOmniview) && errors.As(refusal, &problem) {
 		problem.Code, problem.Title = "PLUGIN_BUILT_FOR_OLDER_OMNIVIEW", registry.NoVersionYet
 	}

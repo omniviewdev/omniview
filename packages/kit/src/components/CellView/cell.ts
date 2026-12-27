@@ -4,6 +4,7 @@ import type { DataColor } from '../../theme/dataColor';
 import type { ChipTone } from '../Chip';
 import type { IconName } from '../Icon';
 import type { LinkTarget } from '../Link';
+import type { MissingValueState } from '../MissingValue';
 import type { StatusRole } from '../Status';
 
 // The closed set of values a page draws in a cell, a row of a section or a fact: `omniview.cell/v1`. A cell is a plain object with a `kind`: data, never a function, a node or a colour, so it can cross a
@@ -11,7 +12,7 @@ import type { StatusRole } from '../Status';
 // tag of its own. `CellView` draws every kind; a cell a plugin draws in its own React code is typed and needs no admission.
 //
 // Amounts are in the base unit of an id of the signal vocabulary (`UnitId`): bytes, seconds, cores, a ratio of 0 to 1. The scaling to KiB, ms or millicores happens in `formatUnit` and nowhere else. An instant is epoch milliseconds.
-// A missing value is the `none` cell and never an empty string, a zero or a phrase. An optional member that does not apply is left out.
+// A missing value is the `none` cell and never an empty string, a zero or a phrase; its `state` tells what is not told from what is not there. An optional member that does not apply is left out.
 
 /** Words: a name, an address, a version, a count of words. `tip` says what the cell cuts or abbreviates (the whole list behind `a, b +2`); without it the tip is the text. */
 export type TextCell = {
@@ -61,9 +62,13 @@ export type RefCell = {
   readonly tip?: string;
 };
 
-/** Nothing to say: the dash. `reason` is why, for assistive technology; it is not drawn. */
+/**
+ * No value. With no `state` there is none, or it does not apply: the dash, whose `reason` is for assistive technology and is not drawn. With one the value is not told: a quiet glyph, never the dash, whose tip says the word and the `reason`.
+ */
 export type NoneCell = {
   readonly kind: 'none';
+  /** Why it is not told: `unknown`, nobody knows; `refused`, it is not shared with the plugin; `forbidden`, the person has no access. None of them is a warning. A host older than this member refuses the cell and draws the dash. */
+  readonly state?: Exclude<MissingValueState, 'none'>;
   readonly reason?: string;
 };
 

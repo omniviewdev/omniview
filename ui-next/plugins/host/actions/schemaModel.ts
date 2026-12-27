@@ -23,7 +23,7 @@ const boundOf = (text: string | undefined): number | undefined => {
 };
 
 /** A stated default as the form says it: a text as it reads, a number as its own text, so that nothing rounds it. */
-function defaultOf(text: string | undefined): string | boolean | undefined {
+export function defaultOf(text: string | undefined): string | boolean | undefined {
   if (text === 'true' || text === 'false') {
     return text === 'true';
   }

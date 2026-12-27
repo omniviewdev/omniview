@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import type { Binding, CatalogSignal, Datasource, DatasourcesClient, Form, Health, Preference, Provider, SignIn, Target, TestResult } from './types';
+import type { Binding, CatalogSignal, Catalogue, Datasource, DatasourcesClient, Form, FoundObject, FoundSource, Health, Idle, Preference, Provider, SignIn, Target, TestResult } from './types';
 
 // The host's signals service kept in memory, for the page's tests and its browser checks: invented plugins and sources.
 
@@ -41,15 +41,23 @@ export type World = {
   formOf?: Record<string, Form>;
   saved?: Datasource[];
   providers?: Provider[];
-  notRunning?: string[];
+  notRunning?: Idle[];
+  /** The kinds a further source could answer for every connection. */
+  fills?: string[];
   health?: Health[];
   droppedValues?: number;
   bindings?: Record<string, Binding[]>;
   preferences?: Record<string, Preference[]>;
   signals?: CatalogSignal[];
   /** The catalogue of one connection, where it takes its time or fails. */
-  catalogue?: (about: Target) => Promise<readonly CatalogSignal[]>;
+  catalogue?: (about: Target) => Promise<readonly CatalogSignal[] | Catalogue>;
   refusal?: (datasource: Datasource) => TestResult | null;
+  /** What each connection holds that looks like a source, by `plugin/connection`; a connection that is not here cannot say. */
+  found?: Record<string, readonly FoundSource[]>;
+  /** The connections whose lists were not read. */
+  unread?: readonly string[];
+  /** The connections that hold more than they say. */
+  more?: readonly string[];
   tried?: (datasource: Datasource, signIn: SignIn | null) => Promise<TestResult>;
   setUp?: (datasource: Datasource, signal?: AbortSignal) => Promise<void>;
   save?: (datasource: Datasource) => Promise<void>;
@@ -57,6 +65,7 @@ export type World = {
 
 const listening = new Set<() => void>();
 const questioned = new Set<(open: boolean) => void>();
+const changing = new Set<() => void>();
 
 export function world(over: World = {}) {
   let saved = [...(over.saved ?? [])];
@@ -64,6 +73,7 @@ export function world(over: World = {}) {
   const bindings = new Map(Object.entries(over.bindings ?? {}));
   const keyOf = (target: Target) => `${target.plugin}/${target.connection}`;
   const calls: string[] = [];
+  const hidden = new Set<string>();
   const aboutOf = (key: string) => {
     const [pluginId, connection] = key.split('/') as [string, string];
     return { pluginId, connection };
@@ -115,12 +125,46 @@ export function world(over: World = {}) {
     }),
     refusal: async (_target: Target, datasource: Datasource) => over.refusal?.(datasource) ?? null,
     setPreference: vi.fn(async () => undefined),
-    signals: async (about: Target) => (over.catalogue === undefined ? over.signals ?? [] : over.catalogue(about)),
+    catalogue: async (about: Target): Promise<Catalogue> => {
+      const answer = over.catalogue === undefined ? over.signals ?? [] : await over.catalogue(about);
+      return 'signals' in answer ? answer : { signals: answer, fills: over.fills ?? [], failures: [] };
+    },
     health: async () => health,
+    found: vi.fn(async (target: Target) => {
+      if (over.unread?.includes(keyOf(target)) === true) {
+        throw new Error(JSON.stringify({ type: 'about:blank', code: 'FAILED', title: 'Failed', status: 500, detail: 'Not read.' }));
+      }
+
+      const answer = over.found?.[keyOf(target)];
+      if (answer === undefined) {
+        throw new Error(JSON.stringify({ type: 'about:blank', code: 'UNSUPPORTED', title: 'Unsupported', status: 501, detail: 'Not known.' }));
+      }
+
+      const sources = answer.filter((each) => !hidden.has(`${keyOf(target)}/${each.type}/${each.where}`));
+      return { sources, more: over.more?.includes(keyOf(target)) === true, hidden: answer.length - sources.length };
+    }),
+    showFound: vi.fn(async (target: Target) => {
+      for (const each of hidden) {
+        if (each.startsWith(`${keyOf(target)}/`)) {
+          hidden.delete(each);
+        }
+      }
+    }),
+    hideFound: vi.fn(async (target: Target, objects: readonly FoundObject[]) => {
+      for (const each of objects) {
+        hidden.add(`${keyOf(target)}/${each.type}/${each.where}`);
+      }
+    }),
     onQuestion: (listener: (open: boolean) => void) => {
       questioned.add(listener);
       return () => {
         questioned.delete(listener);
+      };
+    },
+    onPlugins: (listener: () => void) => {
+      changing.add(listener);
+      return () => {
+        changing.delete(listener);
       };
     },
     onHealth: (listener: () => void) => {
@@ -139,6 +183,12 @@ export function world(over: World = {}) {
         listener(open);
       }
     },
+    /** The host said that a plugin changed phase. */
+    says: () => {
+      for (const listener of changing) {
+        listener();
+      }
+    },
     /** The host heard something new of a source. */
     hear: (next: Health[]) => {
       health = next;
@@ -153,8 +203,14 @@ export function world(over: World = {}) {
 export function tabStrip() {
   let state: { order: string[]; tabs: Record<string, unknown> } = { order: ['t'], tabs: { t: { location: { route: { plugin: 'host', contribution: 'data-sources' } } } } };
   const listeners = new Set<() => void>();
+  let unsaved = false;
   return {
+    /** Whether the page marked its tab as holding what a close would lose. */
+    marked: () => unsaved,
     tabs: {
+      setUnsaved: (_id: string, value: boolean) => {
+        unsaved = value;
+      },
       getSnapshot: () => state,
       subscribe: (listener: () => void) => {
         listeners.add(listener);

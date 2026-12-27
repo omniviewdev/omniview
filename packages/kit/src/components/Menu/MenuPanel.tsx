@@ -6,11 +6,15 @@ import { Count } from '../Count';
 import { countText } from '../Count/Count';
 import { Icon } from '../Icon';
 import { KeyHint } from '../KeyHint';
+import { PluginIcon } from '../PluginIcon';
 import { ResourceGlyph } from '../ResourceGlyph';
 import { rowAt, type MenuController, type MenuLevel, type MenuView } from './controller';
 import type { MenuKeyHint, MenuModel, MenuRow } from './items';
 import { keepMenu, placeMenu, type MenuPlacement, type MenuPosition } from './placement';
 import styles from './Menu.module.css';
+
+/** The room beside a menu that a tip of a sentence's length takes. */
+const TIP_ROOM = 240;
 
 type Expanded = { readonly index: number; readonly id: string };
 
@@ -52,7 +56,11 @@ function MenuButton({ row, expanded }: { readonly row: MenuRow; readonly expande
           {radio ? null : <Icon name={row.checked === 'mixed' ? 'minus' : 'check'} />}
         </span>
       ) : null}
-      {isBrandMarkId(entry.brand) ? (
+      {entry.mark !== undefined ? (
+        <span className={styles.icon} data-ov-menu-icon="">
+          <PluginIcon src={entry.mark.image} fallback={entry.mark.icon} brand={entry.mark.brand} tone={entry.mark.tone ?? 'inherit'} size={16} />
+        </span>
+      ) : isBrandMarkId(entry.brand) ? (
         <span className={styles.icon} data-ov-menu-icon="">
           <BrandMark brand={entry.brand} icon={entry.icon ?? 'box'} size={16} />
         </span>
@@ -232,7 +240,7 @@ export function MenuPanel({ controller, level, view, parentPlaced = true }: Pane
   const placed = useRef<MenuPlacement>(undefined);
   /** How far the body of a menu that opened upward can scroll. */
   const past = useRef<number>(undefined);
-  const [layout, setLayout] = useState<{ level: MenuLevel; placement: MenuPlacement }>();
+  const [layout, setLayout] = useState<{ level: MenuLevel; placement: MenuPlacement; tipSide: 'left' | 'right' }>();
   const [focused, setFocused] = useState<number>();
 
   useLayoutEffect(() => {
@@ -269,7 +277,12 @@ export function MenuPanel({ controller, level, view, parentPlaced = true }: Pane
     const room = { width: viewport.clientWidth, height: viewport.clientHeight };
     // A submenu is placed again, beside the row that holds it; the menu itself is placed once for an opening.
     placed.current = level.depth === 0 && placed.current !== undefined ? keepMenu(placed.current, natural, room) : placeMenu(position, natural, room, rtl);
-    setLayout({ level, placement: placed.current });
+    // A row's tip stands beside the menu, not over the rows the pointer goes to next: after it in the reading direction where there is room for a tip, else on the wider side.
+    const left = placed.current.left;
+    const right = room.width - left - natural.width;
+    const after = rtl ? left : right;
+    const tipSide = (after >= TIP_ROOM || after >= (rtl ? right : left)) !== rtl ? 'right' : 'left';
+    setLayout({ level, placement: placed.current, tipSide });
   }, [controller, level, mode, parentPlaced, rtl]);
 
   useLayoutEffect(() => {
@@ -312,6 +325,7 @@ export function MenuPanel({ controller, level, view, parentPlaced = true }: Pane
       data-ov-menu-owner={ownerId}
       data-ov-menu-profile={mode}
       data-ov-side={placement?.side}
+      data-ov-tip-side={layout?.tipSide}
       style={{
         '--_x': placement === undefined ? undefined : `${placement.left}px`,
         '--_y': placement === undefined ? undefined : `${placement.top}px`,
@@ -337,7 +351,8 @@ export function MenuPanel({ controller, level, view, parentPlaced = true }: Pane
 
         const row = rowAt(level, event.target);
         if (row !== undefined) {
-          controller.select(level, row);
+          // A click with no count was made by a key, or by what stands in for one.
+          controller.select(level, row, event.detail === 0);
         }
       }}
       onKeyDown={(event) => {

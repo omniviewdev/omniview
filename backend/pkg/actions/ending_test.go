@@ -97,7 +97,15 @@ func startEndRun(t *testing.T, mode sdkaction.Cancellation) *trackedStopFixture 
 func TestOnlyARunThatAStopReachesIsAskedAbout(t *testing.T) {
 	for mode, want := range map[sdkaction.Cancellation]int{sdkaction.CancellationStop: 1, sdkaction.CancellationDetach: 0, "": 0} {
 		f := startEndRun(t, mode)
-		require.Len(t, NewEndings(f.hub, nil).Running(EndScope{PluginID: "", ConnectionID: ""}), want, "cancellation %q", mode)
+		endings := NewEndings(f.hub, nil)
+		require.Len(t, endings.Running(EndScope{PluginID: "", ConnectionID: ""}), want, "cancellation %q", mode)
+		// What goes on without the app is counted for the question of a disconnect.
+		goesOn := 0
+		if mode == sdkaction.CancellationDetach {
+			goesOn = 1
+		}
+		require.Equal(t, goesOn, endings.GoesOn(pipelineGuardPlugin, "conn-1"), "cancellation %q", mode)
+		require.Zero(t, endings.GoesOn(pipelineGuardPlugin, "another"))
 	}
 	for effect, want := range map[sdkaction.Effect]bool{
 		sdkaction.EffectRead: false, sdkaction.EffectOpenUI: false, sdkaction.EffectWrite: true, sdkaction.EffectDestructive: true,
@@ -114,7 +122,7 @@ func TestKeepRunningEndsNothingAndAdmitsRunsAgain(t *testing.T) {
 	endings := NewEndings(f.hub, window)
 	done := prepareEnd(t, endings, quitting(), nil)
 	question := receiveConsentTest(t, window.shown)
-	require.Equal(t, "Quit and stop 1 running operation?", question.Title)
+	require.Equal(t, "Quit and stop 1 running activity?", question.Title)
 	require.Equal(t, "Stop and quit", question.Label)
 	require.Equal(t, []access.EndedOperation{{Title: "Run native stream", State: "Running", Plugin: pipelineGuardPlugin, Where: ""}}, question.Operations)
 	require.False(t, question.Stopping)
@@ -136,7 +144,7 @@ func TestStopAndQuitAsksThePluginToStopAndWaitsForTheEnd(t *testing.T) {
 
 	waiting := receiveConsentTest(t, window.shown)
 	require.True(t, waiting.Stopping)
-	require.Equal(t, "Stopping 1 operation", waiting.Title)
+	require.Equal(t, "Stopping 1 activity", waiting.Title)
 	require.Equal(t, "Quit now", waiting.Label)
 	require.Equal(t, "Stopping", waiting.Operations[0].State)
 	require.Empty(t, done, "the run has not ended")
@@ -262,10 +270,10 @@ func TestOneYesIsAboutEveryRunThatStartedDuringTheQuestion(t *testing.T) {
 	var ends []func()
 	for count := 2; count < 12; count++ {
 		ends = append(ends, addEndRun(t, f.hub.runs, "Upgrade"))
-		require.Contains(t, receiveConsentTest(t, window.changes).Title, " running operations?")
+		require.Contains(t, receiveConsentTest(t, window.changes).Title, " running activities?")
 	}
 	ends[0]()
-	require.Equal(t, "Quit and stop 10 running operations?", receiveConsentTest(t, window.changes).Title, "the count follows a run that ends")
+	require.Equal(t, "Quit and stop 10 running activities?", receiveConsentTest(t, window.changes).Title, "the count follows a run that ends")
 
 	window.answer <- true
 	require.True(t, receiveConsentTest(t, window.shown).Stopping, "asked a second time")
@@ -322,14 +330,14 @@ func TestTheEndOfTheContextEndsTheQuestionAndTheWait(t *testing.T) {
 
 func TestARunOnALentConnectionCountsForBothPlugins(t *testing.T) {
 	run := &stoppableRun{plugin: "borrower", owner: "lender", connection: "c", label: "Upgrade", stopOpening: func() {}}
-	for _, scope := range []EndScope{{}, {"borrower", ""}, {"borrower", "c"}, {"lender", ""}, {"lender", "c"}} {
+	for _, scope := range []EndScope{{}, {"borrower", "", false}, {"borrower", "c", false}, {"lender", "", false}, {"lender", "c", false}} {
 		require.True(t, scope.cuts(run), "%+v", scope)
 	}
-	for _, scope := range []EndScope{{"lender", "another"}, {"another", "c"}} {
+	for _, scope := range []EndScope{{"lender", "another", false}, {"another", "c", false}} {
 		require.False(t, scope.cuts(run), "%+v", scope)
 	}
 	r := newRuns(nil)
-	r.holdScope(EndScope{"lender", "c"})
+	r.holdScope(EndScope{"lender", "c", false})
 	require.Error(t, r.refuses("borrower", "lender", "c"))
 	require.NoError(t, r.refuses("borrower", "", "c"))
 }
@@ -355,7 +363,7 @@ func TestADisconnectNamesItsConnectionAndWhatElseEnds(t *testing.T) {
 	window := newEndWindow()
 	endings := NewEndings(f.hub, window)
 	connection := f.request.Request.Route.Connection
-	endings.AlsoEnds = func(_, id string) string { return "2 terminals on " + id }
+	endings.AlsoEnds = func(_, id string) AlsoEnds { return AlsoEnds{{Noun: "terminal on " + id, Count: 1}} }
 	type result struct {
 		ran bool
 		err error
@@ -365,7 +373,7 @@ func TestADisconnectNamesItsConnectionAndWhatElseEnds(t *testing.T) {
 		_, ran, err := endings.PrepareConnection(t.Context(), pipelineGuardPlugin, connection, "Disconnect", "disconnect")
 		done <- result{ran, err}
 	}()
-	require.Equal(t, "2 terminals on "+connection, receiveConsentTest(t, window.shown).AlsoEnds)
+	require.Equal(t, "1 terminal on "+connection, receiveConsentTest(t, window.shown).AlsoEnds)
 	window.answer <- false
 	kept := receiveConsentTest(t, done)
 	require.True(t, kept.ran)
@@ -375,6 +383,119 @@ func TestADisconnectNamesItsConnectionAndWhatElseEnds(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, ran)
 	release()
+}
+
+// countedEnds is what else a connection ends, as it changes while a question is open.
+type countedEnds struct{ terminals, forwards atomic.Int32 }
+
+func (c *countedEnds) now(string, string) AlsoEnds {
+	return AlsoEnds{{Noun: "terminal", Count: int(c.terminals.Load())}, {Noun: "port forward", Count: int(c.forwards.Load())}}
+}
+
+func restarted(t *testing.T, e *Endings, connection string) <-chan endResult {
+	t.Helper()
+	done := make(chan endResult, 1)
+	go func() {
+		release, err := e.PrepareRestart(t.Context(), pipelineGuardPlugin, connection, "Sign in again", "sign in")
+		done <- endResult{release, err}
+	}()
+	return done
+}
+
+// A restart with nothing running asks only where it ends something else, and says in the question what. A yes covers no more than that.
+func TestARestartAsksAboutAllThatItEnds(t *testing.T) {
+	f := newTrackedStopFixture(t, sdkaction.CancellationStop, true)
+	window, ends := newEndWindow(), &countedEnds{}
+	endings := NewEndings(f.hub, window)
+	endings.AlsoEnds = ends.now
+	asks := func(also string) {
+		t.Helper()
+		question := receiveConsentTest(t, window.shown)
+		require.Equal(t, "Sign in again?", question.Title)
+		require.Equal(t, "End and sign in", question.Label)
+		require.Equal(t, also, question.AlsoEnds)
+		require.Empty(t, question.Operations)
+	}
+	receiveConsentTest(t, restarted(t, endings, "prod")).release() // Nothing else ends, so nobody is asked.
+
+	ends.terminals.Store(2)
+	ends.forwards.Store(1)
+	done := restarted(t, endings, "prod")
+	asks("2 terminals, 1 port forward")
+	window.reply(t, false)
+	require.Equal(t, apperror.CodeDeclined, endCode(t, receiveConsentTest(t, done).err))
+
+	done = restarted(t, endings, "prod")
+	asks("2 terminals, 1 port forward")
+	endings.Raise(pipelineGuardPlugin, "another")
+	endings.Raise(pipelineGuardPlugin, "prod")
+	require.True(t, receiveConsentTest(t, window.changes).Raise)
+	require.Empty(t, window.changes, "the question of another connection was raised")
+	ends.terminals.Store(1) // Fewer of one kind does not make up for more of another.
+	ends.forwards.Store(2)
+	window.reply(t, true)
+	asks("1 terminal, 2 port forwards")
+	ends.forwards.Store(1)
+	window.reply(t, true)
+	allowed := receiveConsentTest(t, done)
+	require.NoError(t, allowed.err, "fewer than the question named")
+	allowed.release()
+
+	endings.ask = nil
+	require.Error(t, receiveConsentTest(t, restarted(t, endings, "prod")).err, "without a window nothing ends")
+}
+
+// Nor does a yes to the question about operations. They run on until every question is answered.
+func TestAYesToStopOperationsCoversNoMoreOfTheRest(t *testing.T) {
+	f := startEndRun(t, sdkaction.CancellationStop)
+	window, ends := newEndWindow(), &countedEnds{}
+	endings := NewEndings(f.hub, window)
+	endings.AlsoEnds = ends.now
+	ends.terminals.Store(1)
+	done := restarted(t, endings, f.request.Request.Route.Connection)
+	question := receiveConsentTest(t, window.shown)
+	require.Len(t, question.Operations, 1)
+	require.Equal(t, "1 terminal", question.AlsoEnds)
+	ends.terminals.Store(2)
+	window.reply(t, true)
+	question = receiveConsentTest(t, window.shown)
+	require.Len(t, question.Operations, 1, "the operation was stopped before the person was asked anew")
+	require.Equal(t, "2 terminals", question.AlsoEnds)
+	window.reply(t, false)
+	require.Equal(t, apperror.CodeDeclined, endCode(t, receiveConsentTest(t, done).err))
+}
+
+// A question that closes because its operations ended was not answered. What else would end is asked about by itself.
+func TestOperationsThatEndAreNoYesToTheRest(t *testing.T) {
+	f := startEndRun(t, sdkaction.CancellationStop)
+	window, ends := newEndWindow(), &countedEnds{}
+	endings := NewEndings(f.hub, window)
+	endings.AlsoEnds = ends.now
+	ends.terminals.Store(2)
+	done := restarted(t, endings, f.request.Request.Route.Connection)
+	require.Len(t, receiveConsentTest(t, window.shown).Operations, 1)
+	close(f.finish)
+	question := receiveConsentTest(t, window.shown)
+	require.Empty(t, question.Operations)
+	require.Equal(t, "2 terminals", question.AlsoEnds)
+	window.reply(t, false)
+	require.Equal(t, apperror.CodeDeclined, endCode(t, receiveConsentTest(t, done).err))
+}
+
+// A larger end that is under way covers the operations, and so nobody would be asked about them again and again. The sign in gives way to it.
+func TestARestartGivesWayToAnEndThatIsUnderWay(t *testing.T) {
+	f := startEndRun(t, sdkaction.CancellationStop)
+	window, ends := newEndWindow(), &countedEnds{}
+	endings := NewEndings(f.hub, window)
+	endings.AlsoEnds = ends.now
+	ends.terminals.Store(1)
+	hold := f.hub.runs.holdScope(EndScope{PluginID: pipelineGuardPlugin})
+	f.hub.runs.settle(hold)
+	// Ends the loop where the test fails.
+	t.Cleanup(func() { f.hub.runs.unhold(hold)(); ends.terminals.Store(0) })
+	done := restarted(t, endings, f.request.Request.Route.Connection)
+	require.Equal(t, apperror.CodeDeclined, endCode(t, receiveConsentTest(t, done).err))
+	require.Empty(t, window.shown)
 }
 
 // endOf is the end of the fixture's connection, or without one of its whole plugin.
@@ -475,6 +596,6 @@ func TestAQuestionNamesThePluginsFromTheHostsRecords(t *testing.T) {
 	encoded, err := json.Marshal(question.Operations)
 	require.NoError(t, err)
 	require.Contains(t, string(encoded), `"plugin":`+strconv.Quote("Named "+pipelineGuardPlugin))
-	require.Equal(t, "Disable plugin “Named "+pipelineGuardPlugin+"” and stop 1 running operation?", question.Title)
+	require.Equal(t, "Disable plugin “Named "+pipelineGuardPlugin+"” and stop 1 running activity?", question.Title)
 	window.answer <- false
 }

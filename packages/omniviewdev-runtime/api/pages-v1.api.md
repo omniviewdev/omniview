@@ -174,10 +174,15 @@ export type ContributionV1 = {
 
 // @public
 export type CustomPageContextV1 = ContextV1 & {
+    readonly stopRun?: ((target: StopRunTargetV1) => Promise<StopRunResultV1>) | undefined;
     readonly connections: ConnectionsHostV1;
     readonly setParams: (next: Readonly<Record<string, string>>, options?: SetParamsOptionsV1) => void;
     readonly openPage?: ((target: OpenPageTargetV1, options?: OpenPageOptionsV1) => void) | undefined;
-    readonly settings?: { readonly open: () => void } | undefined;
+    readonly openExternal?: ((address: string) => Promise<OpenExternalResultV1>) | undefined;
+    readonly settings?: {
+        readonly open: () => void;
+        readonly pickFolder?: ((setting: string) => Promise<PickFolderResultV1>) | undefined;
+    } | undefined;
     readonly inspector?: { readonly show: (record: InspectRecordV1 | null) => void; readonly hasRoom?: (() => boolean) | undefined } | undefined;
     readonly extensions?: {
         readonly menu: (outlet: MenuOutlet, scopeKey: string, own: readonly MenuItem[], about?: string) => readonly MenuItem[] | MenuSource;
@@ -251,6 +256,15 @@ export type DetailDonutSection = DetailSectionBase & {
 };
 
 // @public
+export type DetailEvent = {
+    readonly id: string;
+    readonly label: string;
+    readonly startMs: number;
+    readonly endMs?: number | undefined;
+    readonly tone?: 'info' | 'warning' | 'error' | undefined;
+};
+
+// @public
 export type DetailIdentity = {
     readonly name: string;
     readonly facets?: readonly string[] | undefined;
@@ -276,6 +290,7 @@ export type DetailKvSection = DetailSectionBase & {
 // @public
 export type DetailListRow = {
     readonly id: string;
+    readonly tile?: Pick<DetailPageDefinition['tile'], 'icon' | 'tone'> | undefined;
     readonly lead?: StatusCell | FindingCell | undefined;
     readonly title: Cell;
     readonly detail?: string | undefined;
@@ -365,7 +380,8 @@ export type DetailState =
 | { readonly kind: 'ready' }
 | { readonly kind: 'not-found'; readonly title?: string | undefined; readonly message?: string | undefined }
 | { readonly kind: 'denied'; readonly traceId?: string; readonly message?: string | undefined }
-| { readonly kind: 'failed'; readonly traceId?: string; readonly message?: string | undefined; readonly retry?: (() => void) | undefined };
+/** `retry` and `reread` are as those of a list (`ListSourceState`). */
+| { readonly kind: 'failed'; readonly traceId?: string; readonly message?: string | undefined; readonly retry?: (() => void) | undefined; readonly reread?: (() => void) | undefined };
 
 // @public
 export type DetailStatsSection = DetailSectionBase & {
@@ -387,6 +403,7 @@ export type DetailTabContent =
 | {
     readonly kind: 'overview';
     readonly sections: readonly DetailSection[];
+    readonly events?: readonly DetailEvent[] | undefined;
     readonly outlets?: readonly DetailOutlet[] | undefined;
 }
 | {
@@ -608,9 +625,11 @@ export type ListSourceState =
 | { readonly kind: 'ready' }
 /**
 * A read failed. With no rows the failure is the page's body; beside rows they stay and the page keeps listing them. `retry` is
-* given only when asking again can help; without it the page draws no Retry (a button that does nothing is a stub).
+* given only when asking again can help; without it the page draws no Retry (a button that does nothing is a stub). It is a
+* person's press. `reread` is what the host calls by itself, once the login is done and the connection is up: it reads, and never starts a
+* connection. Absent: `retry`, else the source's `refresh`. A source whose `retry` may start the connection gives it. An older host ignores it.
 */
-| { readonly kind: 'failed'; readonly traceId?: string; readonly message?: string | undefined; readonly retry?: (() => void) | undefined };
+| { readonly kind: 'failed'; readonly traceId?: string; readonly message?: string | undefined; readonly retry?: (() => void) | undefined; readonly reread?: (() => void) | undefined };
 
 // @public
 export type ListSummaryV1 = {
@@ -659,12 +678,19 @@ export type LogFeedOptionsV1 = {
 };
 
 // @public
+export type LogFeedRetryingV1 = {
+    readonly failureClass?: string | undefined;
+    readonly message: string;
+};
+
+// @public
 export type LogFeedSnapshotV1 = LogFeedSnapshot & {
     readonly sources?: readonly LogFeedSourceV1[] | undefined;
     readonly dimensions?: readonly LogFeedDimensionV1[] | undefined;
     readonly summary?: LogFeedSummaryV1 | undefined;
     readonly options?: LogFeedOptionsV1 | undefined;
     readonly stalled?: LogFeedStalledV1 | undefined;
+    readonly retrying?: LogFeedRetryingV1 | undefined;
     readonly revoked?: boolean | undefined;
     readonly endMessage?: string | undefined;
 };
@@ -817,6 +843,31 @@ export { MenuActionItemV1 }
 export type MenuOutlet = { readonly point: string; readonly context: Readonly<Record<string, unknown>> };
 
 // @public
+export type OpenExternalRefusalV1 =
+/** Not `http` or `https`. */
+| 'scheme'
+/** A user name or a password is in the address: it can show one host and open another. */
+| 'userinfo'
+/** A server of the host itself, in any spelling. */
+| 'own-server'
+/** Not an address, or one with a space, a control character or a character the system's opener does not take. */
+| 'malformed'
+| 'too-long'
+/** No press of a person is under way, or an address was opened for it already. */
+| 'no-press'
+/** The window has not the focus, or the page is not on screen. */
+| 'not-in-front'
+/** Another address is being opened. */
+| 'busy'
+/** The host did not answer within 10 seconds. The browser may still open. */
+| 'timeout'
+/** The browser could not be started. */
+| 'failed';
+
+// @public
+export type OpenExternalResultV1 = { readonly ok: true } | { readonly ok: false; readonly reason: OpenExternalRefusalV1 };
+
+// @public
 export type OpenPageOptionsV1 = {
     readonly newTab?: boolean | undefined;
 };
@@ -825,6 +876,11 @@ export type OpenPageOptionsV1 = {
 export type OpenPageTargetV1 = {
     readonly page: string;
     readonly params?: Readonly<Record<string, string>> | undefined;
+};
+
+// @public
+export type OverviewContextV1 = ContextV1 & {
+    readonly connections?: ConnectionsHostV1 | undefined;
 };
 
 // @public
@@ -838,7 +894,7 @@ export type OverviewPageDefinition = {
 export type OverviewPageV1 = {
     readonly kind: 'overview';
     readonly definition: OverviewPageDefinition;
-    readonly usePage: (context: ContextV1) => DetailPageViewV1;
+    readonly usePage: (context: OverviewContextV1) => DetailPageViewV1;
     readonly usePrefetch?: ((context: ContextV1) => void) | undefined;
 };
 
@@ -1014,6 +1070,22 @@ export type PanelV1 = {
 };
 
 // @public
+export type PickFolderResultV1 = 'added' | 'saved' | 'there' | 'cancelled' | 'failed' | 'busy' | 'unavailable';
+
+// @public
+export type PortForwardEndReasonV1 =
+/** Closed through the host: `stop()`, the Ports tool, another window, or the host itself when the connection came to reach another system. */
+| 'stopped'
+/** The tunnel broke, as when what it reaches goes. */
+| 'failed'
+/** Its connection is no longer connected. */
+| 'connection'
+/** Its plugin stopped, crashed or was unloaded. */
+| 'plugin'
+/** It no longer runs, and nothing says why. */
+| 'unknown';
+
+// @public
 export type PortForwardErrorCodeV1 =
 /** The request is not one the host or the plugin's forwarder takes: no resource, a port that is not a whole number from 1 to 65535, a protocol that is not TCP or UDP, a text or a body over the host's bounds (the host refuses these itself, in words that name the member and the number: the request's size, a resource id of more than 1024 characters), or one the forwarder does not take (UDP, for a TCP forwarder). */
 | 'INVALID_REQUEST'
@@ -1069,6 +1141,7 @@ export type PortForwardSessionV1 = {
     readonly localPort: number;
     readonly localHost?: string | undefined;
     readonly stop: () => Promise<void>;
+    readonly ended?: Promise<{ readonly reason: PortForwardEndReasonV1 }>;
 };
 
 // @public
@@ -1231,6 +1304,14 @@ export type SidebarV1 = {
     readonly usePanes?: ((context: SidebarContextV1) => readonly SidebarPaneV1[] | undefined) | undefined;
     readonly useOutletContext?: ((context: SidebarContextV1) => Readonly<Record<string, string | number | readonly string[]>> | undefined) | undefined;
 };
+
+// @public
+export type StopRunResultV1 = 'reached' | 'asked' | 'ended' | 'unfollowed' | 'cancelled' | 'several' | 'none' | 'failed';
+
+// @public
+export type StopRunTargetV1 =
+| { readonly reference: ResourceReference; readonly activityId?: string | undefined; readonly typeTarget?: undefined }
+| { readonly typeTarget: TypeActionTarget; readonly activityId: string; readonly reference?: undefined };
 
 // @public
 export type TerminalMenuOriginV1 = {

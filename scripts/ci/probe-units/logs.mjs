@@ -15,11 +15,18 @@
 
 export const units = [
   {
-    id: 'logs',
-    name: 'Probe the Logs tool in a real engine',
+    id: 'logs-webkit',
+    name: 'Probe the Logs tool in a real engine (WebKit)',
     script: 'ui-next/shell/probes/logs-probe.mjs',
-    env: { PART: 'tool', REPORT: '$RUNNER_TEMP/logs-probe.json' },
-    seconds: 420,
+    env: { ENGINES: 'webkit', PART: 'tool', REPORT: '$RUNNER_TEMP/logs-webkit-probe.json' },
+    seconds: 335,
+  },
+  {
+    id: 'logs-chromium',
+    name: 'Probe the Logs tool in a real engine (Chromium)',
+    script: 'ui-next/shell/probes/logs-probe.mjs',
+    env: { ENGINES: 'chromium', PART: 'tool', REPORT: '$RUNNER_TEMP/logs-chromium-probe.json' },
+    seconds: 380,
   },
 
   // The sources of a Logs session (LOGS-MS, S4b, logs-sources.mjs) on the fixture plugin's two sets of sources, `many` (340 sources at a limit of 20) and `few` (six): the strip draws a chip for each source while they fit and the summary
@@ -33,7 +40,7 @@ export const units = [
     id: 'logs-sources',
     name: 'Probe the sources of a Logs session in a real engine',
     script: 'ui-next/shell/probes/logs-sources-probe.mjs',
-    seconds: 175,
+    seconds: 250,
   },
 
   // The negative controls of the Logs probe, first group: the feed goes quiet once the view is hidden, which a view that costs nothing because its feed is quiet would pass every zero of; every Source cell says the other
@@ -46,7 +53,7 @@ export const units = [
     script: 'ui-next/shell/probes/logs-probe.mjs',
     controls: ['feed-stopped', 'source-label', 'column-moves', 'kept-leak', 'close-twice', 'kept-lines', 'second-stream', 'lone-scope', 'same-name', 'axe-name', 'over-lines'],
     plants: 'page',
-    seconds: 125,
+    seconds: 215,
   },
 
   // The negative controls of the Logs probe, second group, the toolbar's (P1b-4a, D11): the toolbar's column stands 3 px from where the mock's does, the view draws lines while the toolbar says paused, a copy names no source, the
@@ -58,7 +65,7 @@ export const units = [
     script: 'ui-next/shell/probes/logs-probe.mjs',
     controls: ['toolbar-moved', 'pause-leaks', 'copy-no-source', 'clear-miscount', 'state-lost', 'more-missing', 'wrap-ignored', 'pause-commits', 'toolbar-timer'],
     plants: 'page',
-    seconds: 210,
+    seconds: 295,
   },
 
   // The negative controls of the Logs probe, third group, the sources of a session's (logs-sources.mjs; each is detected by its own check and by no other, and passes undetected with that check removed): the strip's box is
@@ -71,6 +78,6 @@ export const units = [
     script: 'ui-next/shell/probes/logs-probe.mjs',
     controls: ['chips-thrash', 'picker-stale-response', 'picker-unbounded-pages', 'failed-hidden', 'empty-level-only', 'order-arrival', 'order-source-swap', 'reopen-loses-filters', 'previous-skipped', 'export-origin-lost'],
     plants: 'page',
-    seconds: 80,
+    seconds: 135,
   },
 ];

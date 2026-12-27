@@ -32,7 +32,12 @@ function takenOfSdk(file: string, text: string): string[] | undefined {
   return names;
 }
 
-export async function prepareExtensions(root: string, descriptor: string, development: boolean, watch: Watch, evidence?: ExtensionEvidence): Promise<Map<string, string>> {
+export async function prepareExtensions(
+  root: string, descriptor: string, development: boolean, watch: Watch, evidence?: ExtensionEvidence,
+  warn: (message: string) => void = message => {
+    console.warn(`Omniview extensions v2: ${message}`);
+  },
+): Promise<Map<string, string>> {
   const sources = new Set<string>();
   const seen: Watch = file => {
     sources.add(file);
@@ -48,7 +53,8 @@ export async function prepareExtensions(root: string, descriptor: string, develo
 
   const config = authorConfig(root, descriptor, seen);
   const graph = new StaticGraph(root, config.options, seen);
-  const { json, roles } = compileManifest(plugin.id, graph.descriptor(descriptor), graph, await loadOutletTests());
+  const { json, roles, warnings } = compileManifest(plugin.id, graph.descriptor(descriptor), graph, await loadOutletTests(), plugin.requires);
+  warnings.forEach(warn);
   for (const role of roles) {
     if (!existsSync(path.join(root, 'src', role.source))) {
       fail(`expected src/${role.source} for its declared offers`);

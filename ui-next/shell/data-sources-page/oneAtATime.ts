@@ -18,7 +18,7 @@ export function oneAtATime(client: DatasourcesClient): DatasourcesClient {
 
   return {
     ...client,
-    addBinding: async (about, provider, datasource, values) => after([about, provider], async () => client.addBinding(about, provider, datasource, values)),
+    addBinding: async (about, provider, datasource, values, front) => after([about, provider], async () => client.addBinding(about, provider, datasource, values, front)),
     settings: async (target) => after([target], async () => client.settings(target)),
     list: async (target) => after([target], async () => client.list(target)),
     save: async (target, datasource) => after([target], async () => client.save(target, datasource)),

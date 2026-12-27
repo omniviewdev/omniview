@@ -17,6 +17,8 @@ import (
 // Judger judges one finding now.
 type Judger interface {
 	Judge(ctx context.Context, plugin, connection, findingID string) (checks.Judgement, error)
+	// Project says what the checks would say of the finding's object after the changes. It records nothing.
+	Project(ctx context.Context, plugin, connection, findingID string, changes []sdkaction.Change) (checks.Projection, error)
 }
 
 // Actions is what a fix asks of the actions hub.
@@ -77,6 +79,9 @@ const (
 	RollbackBound Rollback = "bound"
 	// RollbackNone says the check says the fix cannot be undone.
 	RollbackNone Rollback = "none"
+	// RollbackUnavailable says the check names an action that would undo the fix, and it cannot run. The reason is the
+	// host's own words.
+	RollbackUnavailable Rollback = "unavailable"
 )
 
 // Offer is one fix of a finding, as it is now. Hash is set for an action fix that can be applied, and Reason for one
@@ -103,10 +108,12 @@ type Answer struct {
 	Offers   []Offer
 }
 
-// Previewed is one offer with the dry run of its action, which is empty unless the offer can be applied.
+// Previewed is one offer with the dry run of its action, which is empty unless the offer can be applied, and what the
+// checks would say after what the dry run lists.
 type Previewed struct {
-	Offer   Offer
-	Preview sdkaction.Preview
+	Offer      Offer
+	Preview    sdkaction.Preview
+	Projection checks.Projection
 }
 
 // Applied is what came of an apply: the activity record of the run, or what the finding offers now when the apply was

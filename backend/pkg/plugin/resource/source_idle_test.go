@@ -387,6 +387,51 @@ func TestSourceCancellationAfterPublicationReturnsWindowSlot(t *testing.T) {
 	require.NoError(t, err, "the next open can use the returned slot")
 }
 
+func TestTenReloadsOfAWindowLeaveItsViewsAsAtTheStartAndThoseOfAnotherWindowAlone(t *testing.T) {
+	ctrl, _, _, target := sourceTestFixture(t)
+	request := HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"}
+	window, other := invocation.NewScope(invocation.KindWindow), invocation.NewScope(invocation.KindWindow)
+	t.Cleanup(func() {
+		ctrl.RetireSourceOwner(window.Principal().Owner())
+		ctrl.RetireSourceOwner(other.Principal().Owner())
+	})
+	page := func(scope *invocation.Scope) []string {
+		var ids []string
+		for range 6 {
+			opened, err := ctrl.openView(scope.Context(t.Context()), "p1", request)
+			require.NoError(t, err)
+			ids = append(ids, opened.ViewID)
+		}
+		return ids
+	}
+	held := func() (int, int) {
+		ctrl.sources.mu.Lock()
+		defer ctrl.sources.mu.Unlock()
+		return len(ctrl.sources.views), len(ctrl.sources.interests)
+	}
+	kept, last := page(other), page(window)
+	views, interests := held()
+	require.Equal(t, 12, views)
+
+	for range 10 {
+		ctrl.EndSourcePage(window.Principal().Owner())
+		last = page(window)
+	}
+
+	viewsNow, _ := held()
+	require.Equal(t, views, viewsNow)
+	require.Eventually(t, func() bool { _, now := held(); return now == interests }, 10*time.Second, time.Millisecond, "what held them goes after the answer")
+	for _, id := range append(kept, last...) {
+		require.Contains(t, ctrl.sources.views, id, "a view of a living page")
+	}
+	// The window could be loaded again for ever: every place that a page took is given back.
+	ctrl.EndSourcePage(window.Principal().Owner())
+	for range viewdata.MaxWindowViews {
+		require.NoError(t, ctrl.sources.delivery.TakeView(window.Principal().Owner()))
+	}
+	require.Error(t, ctrl.sources.delivery.TakeView(window.Principal().Owner()))
+}
+
 func TestAWindowHoldsAtMostTwoHundredAndFiftySixViewsAndAnotherWindowIsNotRefusedForIt(t *testing.T) {
 	ctrl, _, _, target := sourceTestFixture(t)
 	request := HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -98,7 +99,8 @@ func TestAMutationOutlivesTheCallThatAskedForIt(t *testing.T) {
 
 // Closing the window lets the delete that was sent finish, through the plugin's own call, and sends no further one.
 func TestADeleteSentBeforeItsWindowClosedReachesTheServer(t *testing.T) {
-	for _, ids := range [][]string{{"one"}, {"one", "two", "three"}} {
+	// Eight go at once; the two after them had not been read when the window closed, and are not sent.
+	for _, ids := range [][]string{{"one"}, {"a", "b", "c", "d", "e", "f", "g", "h", "i", "j"}} {
 		t.Run(strconv.Itoa(len(ids)), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				ctrl, _ := newTestControllerWithEmitter(t)
@@ -111,11 +113,14 @@ func TestADeleteSentBeforeItsWindowClosedReachesTheServer(t *testing.T) {
 				realm := invocation.NewWindowRealm(nil, invocation.WithNativeWindowCreation(func(add func(application.Window)) { create = add }))
 				window := &estatePerfWindow{id: 1}
 				create(window)
+				var sending sync.Mutex
 				var sent []string
+				answer := make(chan struct{})
 				provider.MutateFunc = func(ctx context.Context, request resourcev2.MutationRequest) (resourcev2.Record, error) {
+					sending.Lock()
 					sent = append(sent, request.Reference.Address.ID)
-					window.closing(nil)
-					synctest.Wait() // What the close would cut is cut by now.
+					sending.Unlock()
+					<-answer
 					if err := ctx.Err(); err != nil {
 						return resourcev2.Record{}, err
 					}
@@ -130,14 +135,28 @@ func TestADeleteSentBeforeItsWindowClosedReachesTheServer(t *testing.T) {
 				})
 				require.NoError(t, err)
 
-				result, err := service.Run(invocation.WithNativeWindowID(context.WithValue(t.Context(), application.WindowKey, window), window.ID()),
-					"p1", "delete", string(encoded))
+				var result actions.RunResult
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					result, err = service.Run(invocation.WithNativeWindowID(context.WithValue(t.Context(), application.WindowKey, window), window.ID()),
+						"p1", "delete", string(encoded))
+				}()
+				synctest.Wait()
+				window.closing(nil)
+				synctest.Wait() // What the close would cut is cut by now.
+				close(answer)
+				<-done
 
 				require.NoError(t, err)
-				require.Equal(t, []string{"one"}, sent)
-				require.Equal(t, "accepted", result.Delete.Outcomes[0].Status)
-				for _, rest := range result.Delete.Outcomes[1:] {
-					require.Equal(t, "skipped", rest.Status)
+				atOnce := min(len(ids), 8)
+				require.ElementsMatch(t, ids[:atOnce], sent)
+				for i, outcome := range result.Delete.Outcomes {
+					want := "accepted"
+					if i >= atOnce {
+						want = "skipped"
+					}
+					require.Equal(t, want, outcome.Status, ids[i])
 				}
 			})
 		})

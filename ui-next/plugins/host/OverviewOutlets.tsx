@@ -1,8 +1,10 @@
 import { PLACEMENTS } from '@omniviewdev/runtime/internal/extensions-v2';
-import { useEffect, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
 import { DetailFocus } from './DetailFocus';
 import { DetailFact } from './DetailScalar';
+import { pluginOf } from './extensionDeclarations';
+import { Still } from './Still';
 import { bindingLabel, useDetailPoints, type DetailPoint, type OverviewPoints } from './detailPlacements';
 import type { DetailScope } from './detailScope';
 import type { ExtensionBinding } from './extensionAuthority';
@@ -16,7 +18,7 @@ type Props = {
 /** The cards of the owner's outlets. They are loaded with the first page whose view has outlets. */
 export default function OverviewOutlets({ scope, overview, strip, children }: Props) {
   return <>
-    {scope && overview && <Cards scope={scope} overview={overview} strip={strip} />}
+    {scope && overview && <Cards key={scope.extensionScopeKey} scope={scope} overview={overview} strip={strip} />}
     {children}
   </>;
 }
@@ -39,8 +41,31 @@ function Cards({ scope, overview: { requests, duplicate }, strip }: { readonly s
     }
   }
 
+  // The card of a plugin that is updated or started again keeps its place while there is none to draw. A place is of an outlet and an offer: one offer may be at several.
+  const [stood, setStood] = useState<ReadonlyArray<{ readonly key: string; readonly offer: string }>>([]);
+  const { authority } = scope;
+  const subscribe = useCallback((notify: () => void) => authority.subscribeCatalogue(notify), [authority]);
+  const staying = useSyncExternalStore(subscribe, () => stood.filter(place => authority.standing(pluginOf(place.offer)) === 'starting').map(place => place.key).join('\n'));
+  const drawn = new Map(cards.map(card => [`${card.point.placement.point} ${card.row.offer}`, card]));
+  const places = [...drawn].map(([key, card]) => ({ key, offer: card.row.offer }));
+  const kept = staying.split('\n');
+  for (const [at, place] of stood.entries()) {
+    if (!drawn.has(place.key) && kept.includes(place.key)) {
+      places.splice(at, 0, place);
+    }
+  }
+
+  if (places.length !== stood.length || places.some((place, at) => place.key !== stood[at].key)) {
+    setStood(places);
+  }
+
   const labels = cards.map(c => c.row);
   return <DetailFocus id={strip.id} selected={strip.selected}>
-    {cards.map(({ point, row }) => <DetailFact key={`${point.placement.generation}/${row.generation}`} scope={scope} placement={point.placement} binding={row} label={bindingLabel(row, labels)} refreshes={strip.refreshes} />)}
+    {places.map(({ key, offer }) => {
+      const card = drawn.get(key);
+      return <Still key={key} authority={authority} plugin={pluginOf(offer)}>
+        {card && <DetailFact key={`${card.point.placement.generation}/${card.row.generation}`} scope={scope} placement={card.point.placement} binding={card.row} label={bindingLabel(card.row, labels)} refreshes={strip.refreshes} />}
+      </Still>;
+    })}
   </DetailFocus>;
 }

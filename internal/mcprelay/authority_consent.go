@@ -24,6 +24,33 @@ func (a *Authority) Confirm(ctx context.Context) (bool, error) {
 	return c.confirm, nil
 }
 
+// Insist has a person asked about the change of the call. A group is asked about what it finds.
+func (a *Authority) Insist(ctx context.Context) {
+	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
+	if !ok {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	c.insisted = true
+	c.confirm = c.confirm || c.tool.Group == "" && !c.tool.ReadOnly
+}
+
+// goOn has a call of a group look for its change without a question, and owe one about the change.
+func (a *Authority) goOn(ctx context.Context) bool {
+	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
+	if !ok {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !c.bound || c.dispatched || c.tool.Group == "" || !a.startsLocked(ctx, c) {
+		return false
+	}
+	c.confirm, c.owed = false, true
+	return true
+}
+
 // Approve accepts only the decision for this still-current immutable call.
 // Consent never carries over to another revision or target.
 func (a *Authority) Approve(ctx context.Context) error {
@@ -33,7 +60,7 @@ func (a *Authority) Approve(ctx context.Context) error {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if !c.bound || c.dispatched || c.approved || ctx.Err() != nil || !a.allowedLocked(c) {
+	if !c.bound || c.dispatched || c.approved || !a.startsLocked(ctx, c) {
 		return errAuthority
 	}
 	c.approved = true
@@ -60,7 +87,7 @@ func (a *Authority) confirmation(ctx context.Context, present bool) access.Confi
 	if present {
 		// The broker isolates the immutable target scope from the presenter.
 		req.Target = c.target
-		req.Incarnation = c.incarnation
+		req.Incarnation, req.CreatedAt = c.incarnation, c.createdAt
 		if req.Target.Action == "" {
 			req.Target.Action = c.operation
 		}
@@ -79,7 +106,7 @@ func (a *Authority) confirmation(ctx context.Context, present bool) access.Confi
 			req.Parameters = parameters
 		}
 	}
-	req.Stage = "exact"
+	req.Stage = stageExact
 	if tool.Group != "" {
 		req.Stage = "group"
 	}
@@ -134,11 +161,11 @@ func (a *Authority) Policy(ctx context.Context) (Config, error) {
 	return c.config.clone(), nil
 }
 
-// reaches is the connection that the admitted call is about, of the plugin that owns it.
-func (a *Authority) reaches(ctx context.Context) reached {
+// reaches is the connection that the admitted call is about, and the plugin that owns it.
+func (a *Authority) reaches(ctx context.Context) (string, string) {
 	c, _ := ctx.Value(authorityContextKey{}).(*authorityCall)
 	if c == nil {
-		return reached{plugin: "", connection: ""}
+		return "", ""
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -147,7 +174,7 @@ func (a *Authority) reaches(ctx context.Context) reached {
 		tool = *c.resolved
 	}
 	if tool.ConnectionOwner != "" {
-		return reached{plugin: tool.ConnectionOwner, connection: c.connection}
+		return tool.ConnectionOwner, c.connection
 	}
-	return reached{plugin: tool.PluginID, connection: c.connection}
+	return tool.PluginID, c.connection
 }

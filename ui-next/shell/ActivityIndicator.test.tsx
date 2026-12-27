@@ -1,18 +1,24 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActivityBinding } from './ActivityIndicator';
 import { activity } from './activity';
 import { installPopover, teardown } from './notices/testing';
-import { createActivityFeed, type ActivityRecordLike, type TaskState } from './panel/activity';
+import { createActivityFeed, type ActivityRecordLike, type StopAsked, type TaskState } from './panel/activity';
 import { createOperations, OPERATIONS_TOOL, OPERATIONS_TOOL_ID } from './panel/operations';
 import { names } from './panel/operations/testing';
 import { staticPanel } from './panel/testing';
 import { StaticShell } from './testing';
 
+// jsdom has no `showModal`, which a dialog uses.
+const dialog = HTMLDialogElement.prototype as unknown as { showModal?: () => void };
+dialog.showModal ??= function showModal(this: HTMLDialogElement) {
+  this.open = true;
+};
+
 afterEach(teardown);
 
-const NAME = /^Operations/;
+const NAME = /^Activity/;
 const bar = () => within(screen.getByRole('contentinfo', { name: 'Status bar' }));
 const trigger = () => bar().getByRole('button', { name: NAME });
 const list = () => within(screen.getByRole('dialog', { name: NAME }));
@@ -27,16 +33,19 @@ function record(id: string, state: TaskState, over: Partial<ActivityRecordLike> 
   };
 }
 
-function mount(records: readonly ActivityRecordLike[], keep = true) {
+function mount(records: readonly ActivityRecordLike[], keep = true, cancel = vi.fn(async (): Promise<ActivityRecordLike | undefined> => undefined), askStop = async (_id: string): Promise<StopAsked | undefined> => ({ id: 'q-1' })) {
   installPopover();
   const change = (id: string, visibility: ActivityRecordLike['visibility']) => {
     control.push(control.feed.getSnapshot().map((row) => (row.id === id ? { ...row, visibility } : row)));
   };
 
   const control = createActivityFeed({
-    cancel: async () => undefined,
-    markRead: async (id) => {
-      change(id, { read: true });
+    askStop,
+    cancel,
+    markRead: async (ids) => {
+      ids.forEach((id) => {
+        change(id, { read: true });
+      });
     },
     clear: async (id) => {
       if (!keep) {
@@ -56,43 +65,172 @@ function mount(records: readonly ActivityRecordLike[], keep = true) {
   const clearFailed = vi.fn();
   const panel = staticPanel({ tools: [OPERATIONS_TOOL] });
   render(<StaticShell registration={{ plugin: { name: 'Acme' } }} panel={panel} activity={{ operations, open, clearFailed }} />);
-  return { push: control.push, open, clearFailed, panel };
+  return { push: control.push, open, clearFailed, panel, cancel };
 }
+
+it('shows nothing where all that ended is a read that nobody asked for', () => {
+  mount([record('a', 'succeeded', { actor: { kind: 'agent' }, action: { id: 'look', label: 'Look', scope: 'instance', effect: 'read', digest: '' } })]);
+  expect(bar().queryByRole('button', { name: NAME })).toBeNull();
+});
+
+it('counts what Show all has more, with the reads that the list leaves out', async () => {
+  mount([record('mine', 'succeeded'), record('a', 'succeeded', { actor: { kind: 'agent' }, action: { id: 'look', label: 'Look', scope: 'instance', effect: 'read', digest: '' } })]);
+  await userEvent.click(bar().getByRole('button', { name: NAME }));
+  expect(await screen.findByRole('button', { name: 'Show all · 1 more' })).toBeVisible();
+});
 
 it('shows nothing when nothing was ever done', () => {
   mount([]);
   expect(bar().queryByRole('button', { name: NAME })).toBeNull();
 });
 
+describe('Stop', () => {
+  const runs = (cancellation: 'unsupported' | 'available' | 'requested', state: TaskState = 'running') => [record('web', state, { task: { state, cancellation } })];
+  const question = () => screen.getByRole('dialog', { name: 'Stop “Restart web”?' });
+
+  it('asks first, in this window, and stops the run once', async () => {
+    const user = userEvent.setup();
+    const { cancel, push } = mount(runs('available'));
+    await user.click(trigger());
+    await user.click(list().getByRole('button', { name: 'Stop Restart web' }));
+    expect(question()).toContainElement(document.activeElement as HTMLElement);
+    await user.click(within(question()).getByRole('button', { name: 'Cancel' }));
+    expect(cancel).not.toHaveBeenCalled();
+    expect(trigger()).toHaveFocus();
+
+    await user.click(trigger());
+    await user.click(list().getByRole('button', { name: 'Stop Restart web' }));
+    await user.click(within(question()).getByRole('button', { name: 'Stop' }));
+    expect(cancel).toHaveBeenCalledExactlyOnceWith('web', 'q-1');
+    act(() => {
+      push(runs('requested'));
+    });
+    await user.click(trigger());
+    expect(list().getByRole('listitem')).toHaveTextContent('Stopping…');
+    expect(list().getByRole('button', { name: 'Stop Restart web' })).toHaveAccessibleDescription('Stopping…');
+    // The plugin has not heard of it: nothing is stopping yet.
+    act(() => {
+      push(runs('requested').map((record) => ({ ...record, stopPending: true })));
+    });
+    expect(list().getByRole('listitem')).toHaveTextContent('Stop asked');
+  });
+
+  it('is one press and no question where it only ends the watching, and the row says what goes on', async () => {
+    const user = userEvent.setup();
+    const task = { state: 'running' as const, cancellation: 'available' as const, cancelEffect: 'detach' as const };
+    const cancel = vi.fn(async (): Promise<ActivityRecordLike | undefined> => undefined);
+    const { push } = mount([record('web', 'running', { task })], true, cancel, async () => ({ id: '', none: true }));
+    await user.click(trigger());
+    await user.click(list().getByRole('button', { name: 'Stop watching Restart web' }));
+    expect(cancel).toHaveBeenCalledExactlyOnceWith('web', '');
+    expect(screen.queryByRole('dialog', { name: /^Stop/ })).not.toBeInTheDocument();
+    act(() => {
+      push([record('web', 'cancelled', { unfollowed: true, presentation: { title: 'Restart web', message: 'What it started goes on.' } })]);
+    });
+    expect(list().getByRole('listitem')).toHaveTextContent('Not watched');
+    expect(list().getByRole('listitem')).toHaveTextContent('Goes on in north');
+  });
+
+  it('asks where the host asks, whatever the row says', async () => {
+    const user = userEvent.setup();
+    const task = { state: 'running' as const, cancellation: 'available' as const, cancelEffect: 'detach' as const };
+    const cancel = vi.fn(async (): Promise<ActivityRecordLike | undefined> => undefined);
+    mount([record('web', 'running', { task }), record('all', 'running', { task, batchSize: 2 })], true, cancel);
+    await user.click(trigger());
+    await user.click(list().getByRole('button', { name: 'Stop Restart all' }));
+    const batch = within(screen.getByRole('dialog', { name: 'Stop “Restart all”?' }));
+    expect(batch.getByText('What has begun goes on.')).toBeInTheDocument();
+    await user.click(batch.getByRole('button', { name: 'Cancel' }));
+    await user.click(trigger());
+    await user.click(list().getByRole('button', { name: 'Stop watching Restart web' }));
+    expect(screen.getByRole('dialog', { name: 'Stop watching “Restart web”?' })).toBeInTheDocument();
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
+  it('leaves the question to the host where that asks in a window of its own, and says so until it is answered', async () => {
+    const user = userEvent.setup();
+    const answer = Promise.withResolvers<ActivityRecordLike | undefined>();
+    const cancel = vi.fn(async (): Promise<ActivityRecordLike | undefined> => answer.promise);
+    const asked = Promise.withResolvers<StopAsked>();
+    mount(runs('available'), true, cancel, async () => asked.promise);
+    await user.click(trigger());
+    await user.click(list().getByRole('button', { name: 'Stop Restart web' }));
+    expect(screen.queryByRole('dialog', { name: 'Stop “Restart web”?' }), 'not before it is known who asks').not.toBeInTheDocument();
+    await act(async () => {
+      asked.resolve({ id: 'q-2', apart: true });
+    });
+    expect(cancel).toHaveBeenCalledExactlyOnceWith('web', 'q-2');
+    expect(screen.queryByRole('dialog', { name: 'Stop “Restart web”?' })).not.toBeInTheDocument();
+    await user.click(trigger());
+    expect(list().getByRole('listitem')).toHaveTextContent('Running');
+    expect(list().getByRole('listitem')).not.toHaveTextContent('Stopping…');
+    expect(list().getByRole('button', { name: 'Stop Restart web' })).toHaveAccessibleDescription('Waiting for your answer');
+    await act(async () => {
+      answer.resolve(undefined);
+    });
+    expect(list().getByRole('button', { name: 'Stop Restart web' }), 'the person said no').not.toHaveAccessibleDescription('Waiting for your answer');
+  });
+
+  it('is of the attempt it was pressed for', async () => {
+    const user = userEvent.setup();
+    const first = { ...record('web', 'running', { task: { state: 'running', cancellation: 'available' } }), retryRootId: 'web', attempt: 1 };
+    const { push } = mount([first]);
+    await user.click(trigger());
+    await user.click(list().getByRole('button', { name: 'Stop Restart web' }));
+    act(() => {
+      push([{ ...first, task: { state: 'failed', cancellation: 'unsupported' } }, { ...first, id: 'again', attempt: 2 }]);
+    });
+    expect(question()).toHaveTextContent('It has ended.');
+  });
+
+  it('says that the run has ended while it asked', async () => {
+    const user = userEvent.setup();
+    const { cancel, push } = mount(runs('available'));
+    await user.click(trigger());
+    await user.click(list().getByRole('button', { name: 'Stop Restart web' }));
+    act(() => {
+      push(runs('unsupported', 'succeeded'));
+    });
+    expect(question()).toHaveTextContent('It has ended.');
+    expect(within(question()).queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing more of a run that another window stopped while it asked', async () => {
+    const user = userEvent.setup();
+    const { cancel, push } = mount(runs('available'));
+    await user.click(trigger());
+    await user.click(list().getByRole('button', { name: 'Stop Restart web' }));
+    act(() => {
+      push(runs('requested'));
+    });
+    await user.click(within(question()).getByRole('button', { name: 'Stop' }));
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
+  it('is not there for a run that has none', async () => {
+    const user = userEvent.setup();
+    mount(runs('unsupported'));
+    await user.click(trigger());
+    expect(list().queryByRole('button', { name: /^Stop/ })).not.toBeInTheDocument();
+  });
+});
+
 describe('a failed operation', () => {
-  it('is counted until the list was opened, stays in it, and opens its object', async () => {
+  it('is counted until its object was opened, and stays in the list', async () => {
     const user = userEvent.setup();
     const { open } = mount([record('web', 'failed'), record('api', 'running')]);
-    expect(trigger()).toHaveAccessibleName(/^Operations: Restart web north failed \d\d:\d\d, 1 running$/);
+    expect(trigger()).toHaveAccessibleName(/^Activity: Restart web north failed \d\d:\d\d, 1 running$/);
     expect(trigger()).toHaveAccessibleDescription('Image not found');
     await user.click(trigger());
-    expect(trigger()).toHaveAccessibleName(/^Operations: Restart api/);
     expect(list().getAllByRole('listitem').map((row) => row.getAttribute('data-activity'))).toEqual(['api', 'web']);
     expect(list().getByRole('button', { name: /^Restart web, north \/ z,/ })).toHaveTextContent('north / z');
     await user.click(list().getByRole('button', { name: /^Restart web/ }));
     expect(open.mock.calls.map(([subject]) => subject)).toEqual([{ kind: 'resource', plugin: 'alpha', connection: 'c-1', address: { provider: 'p', type: 'service', id: 'web', scope: [{ dimension: 'zone', value: 'z' }] } }]);
     expect(screen.queryByRole('dialog', { name: NAME })).toBeNull();
-    expect(trigger()).toHaveAccessibleName(/^Operations: Restart api/);
+    expect(trigger()).toHaveAccessibleName(/^Activity: Restart api/);
     await user.click(trigger());
     expect(list().getByRole('button', { name: 'Clear Restart web' })).toBeInTheDocument();
-  });
-
-  it('that comes while the list is open is counted until the list closes', async () => {
-    const user = userEvent.setup();
-    const { push } = mount([record('web', 'failed')]);
-    await user.click(trigger());
-    expect(trigger()).toHaveAccessibleName('Operations');
-    act(() => {
-      push([record('api', 'failed'), record('web', 'failed', { visibility: { read: true } })]);
-    });
-    expect(trigger()).toHaveAccessibleName(/^Operations: Restart api north failed/);
-    await user.keyboard('{Escape}');
-    expect(trigger()).toHaveAccessibleName('Operations');
   });
 
   it('leaves the bar when it is cleared, stays in the open list, and comes back with Undo on the button that has the focus', async () => {
@@ -115,7 +253,7 @@ describe('a failed operation', () => {
     mount([record('web', 'failed'), record('api', 'failed')]);
     await user.click(trigger());
     await user.click(list().getByRole('button', { name: 'Clear 2' }));
-    expect(trigger()).toHaveAccessibleName('Operations');
+    expect(trigger()).toHaveAccessibleName('Activity');
     await user.keyboard('{Escape}');
     await user.click(trigger());
     await user.click(list().getByRole('button', { name: 'Undo clear' }));
@@ -151,7 +289,7 @@ describe('a failed operation', () => {
     act(() => {
       push([record('web', 'failed', { createdAt: new Date(Date.now() - 60_000).toISOString() }), { ...record('web', 'succeeded'), id: 'again' }]);
     });
-    expect(trigger()).toHaveAccessibleName(/^Operations: Restart web north succeeded \d\d:\d\d$/);
+    expect(trigger()).toHaveAccessibleName(/^Activity: Restart web north succeeded \d\d:\d\d$/);
   });
 
   it('stays, and the window is told, when the host does not keep the clear', async () => {
@@ -159,7 +297,7 @@ describe('a failed operation', () => {
     const { clearFailed } = mount([record('web', 'failed'), record('api', 'failed')], false);
     await user.click(trigger());
     await user.click(list().getByRole('button', { name: 'Clear 2' }));
-    expect(clearFailed).toHaveBeenCalledExactlyOnceWith(2);
+    expect(clearFailed).toHaveBeenCalledExactlyOnceWith(2, 'clear');
     expect(list().getByRole('button', { name: 'Clear 2' })).toBeInTheDocument();
   });
 });
@@ -170,7 +308,7 @@ describe('what a run that goes on says of itself', () => {
 
   it('is in the bar and in its row where there is no count', async () => {
     mount([waiting()]);
-    expect(trigger()).toHaveAccessibleName(`Operations: Restart web north ${said}`);
+    expect(trigger()).toHaveAccessibleName(`Activity: Restart web north ${said}`);
     await userEvent.setup().click(trigger());
     expect(list().getByText(said)).toHaveAttribute('data-ov-clip');
     expect(list().getByRole('button', { name: /Running, web-1 waits/ })).toBeInTheDocument();
@@ -178,13 +316,13 @@ describe('what a run that goes on says of itself', () => {
 
   it('gives way to the count', () => {
     mount([waiting({ kind: 'units', current: '3', total: '5', unit: 'items' })]);
-    expect(trigger()).toHaveAccessibleName('Operations: Restart web north 3 of 5 items');
+    expect(trigger()).toHaveAccessibleName('Activity: Restart web north 3 of 5 items');
   });
 });
 
 it('says nothing of a success after ten minutes', () => {
   mount([record('web', 'succeeded', { finishedAt: new Date(Date.now() - 11 * 60_000).toISOString() })]);
-  expect(trigger()).toHaveAccessibleName('Operations');
+  expect(trigger()).toHaveAccessibleName('Activity');
 });
 
 it('goes from row to row with the arrows, and every control is a Tab stop', async () => {
@@ -208,7 +346,7 @@ it('goes from row to row with the arrows, and every control is a Tab stop', asyn
 it('lists eight of 300 and leads to the tool for the rest', async () => {
   const user = userEvent.setup();
   const { panel } = mount(Array.from({ length: 300 }, (_, index) => record(`s-${String(index)}`, index < 12 ? 'failed' : 'running')));
-  expect(trigger()).toHaveAccessibleName('Operations: 12 failed, 288 running');
+  expect(trigger()).toHaveAccessibleName('Activity: 12 failed, 288 running');
   await user.click(trigger());
   expect(list().getAllByRole('listitem')).toHaveLength(8);
   await user.click(list().getByRole('button', { name: 'Show all · 292 more' }));
@@ -216,6 +354,108 @@ it('lists eight of 300 and leads to the tool for the rest', async () => {
 });
 
 // Last: the window keeps what its own work came to for as long as it lives.
+const ROW = 40;
+/** The list is `rows` rows high, as its style makes it five. jsdom measures nothing. */
+const measure = (rows = 5) => vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function rect(this: HTMLElement) {
+  const region = this.closest('ul');
+  return this.tagName === 'LI' && region !== null
+    ? new DOMRect(0, 300 + ([...region.children].indexOf(this) * ROW) - region.scrollTop, 100, ROW)
+    : new DOMRect(0, 300, 100, rows * ROW);
+});
+const failed = (count: number) => Array.from({ length: count }, (_, index) => record(`r${String(index)}`, 'failed', { finishedAt: new Date(Date.now() - (index * 1000)).toISOString() }));
+const wait = (ms: number) => {
+  act(() => {
+    vi.advanceTimersByTime(ms);
+  });
+};
+
+const front = (isInFront: boolean) => {
+  vi.spyOn(document, 'hasFocus').mockReturnValue(isInFront);
+  fireEvent(window, new Event(isInFront ? 'focus' : 'blur'));
+};
+
+describe('what the list has shown', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    measure();
+    front(true);
+  });
+
+  it('is read after a second in sight, and no row below it is', () => {
+    mount(failed(40));
+    fireEvent.click(trigger());
+    expect(list().getAllByRole('listitem')).toHaveLength(8);
+    wait(999);
+    expect(trigger()).toHaveTextContent('40 failed');
+    wait(1);
+    expect(trigger()).toHaveTextContent('35 failed');
+    wait(10_000);
+    expect(trigger()).toHaveTextContent('35 failed');
+
+    const region = list().getByRole('list');
+    region.scrollTop = 3 * ROW;
+    fireEvent.scroll(region);
+    wait(1000);
+    expect(trigger()).toHaveTextContent('32 failed');
+  });
+
+  it('leaves a stalled run in the bar, however long it was in sight, and its end unread', () => {
+    const stalled = { ...record('web', 'running'), run: { revision: 1, blocked: true, stalled: true } };
+    const { push } = mount([stalled]);
+    fireEvent.click(trigger());
+    wait(10_000);
+    expect(trigger()).toHaveTextContent('stalled');
+    fireEvent.click(trigger());
+    act(() => {
+      push([record('web', 'failed', { finishedAt: new Date().toISOString() })]);
+    });
+    expect(trigger()).toHaveAccessibleName(/failed/u);
+  });
+
+  it('is not read by a look of less than a second, nor by several of them', () => {
+    mount(failed(1));
+    for (let look = 0; look < 3; look += 1) {
+      fireEvent.click(trigger());
+      wait(600);
+      fireEvent.click(trigger());
+      wait(600);
+    }
+
+    expect(trigger()).toHaveAccessibleName(/^Activity: Restart r0 north failed/);
+  });
+
+  it('is not read in a window that is not in front', () => {
+    mount(failed(1));
+    fireEvent.click(trigger());
+    wait(600);
+    front(false);
+    wait(10_000);
+    expect(trigger()).toHaveAccessibleName(/^Activity: Restart r0 north failed/);
+    front(true);
+    wait(999);
+    expect(trigger()).toHaveAccessibleName(/^Activity: Restart r0 north failed/);
+    wait(1);
+    expect(trigger()).toHaveAccessibleName('Activity');
+  });
+
+  it('counts one that came while it was open, until that was in sight for its own second', () => {
+    const before = failed(5);
+    const { push } = mount(before);
+    fireEvent.click(trigger());
+    wait(1000);
+    act(() => {
+      push([record('late', 'failed'), ...before.map((row) => ({ ...row, visibility: { read: true } }))]);
+    });
+    wait(5000);
+    expect(trigger()).toHaveAccessibleName(/^Activity: Restart late north failed/);
+    const region = list().getByRole('list');
+    region.scrollTop = ROW;
+    fireEvent.scroll(region);
+    wait(1000);
+    expect(trigger()).toHaveAccessibleName('Activity');
+  });
+});
+
 it('keeps this window\'s work visible through its end, ticking only while running details are on screen', async () => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance', 'Date'] });
   installPopover();
@@ -230,7 +470,7 @@ it('keeps this window\'s work visible through its end, ticking only while runnin
     task.update('Scanning', 2, 8);
     vi.advanceTimersByTime(3000);
   });
-  expect(trigger()).toHaveAccessibleName('Operations: Read records Scanning · 2 of 8');
+  expect(trigger()).toHaveAccessibleName('Activity: Read records Scanning · 2 of 8');
   expect(list().getByRole('progressbar')).toHaveAttribute('aria-valuetext', 'Scanning · 2 of 8');
   expect(list().getByText('3 s')).toBeVisible();
   expect(vi.getTimerCount()).toBe(idle + 1);
@@ -239,8 +479,27 @@ it('keeps this window\'s work visible through its end, ticking only while runnin
     task.finish('failed', 'Connection timed out');
   });
   expect(vi.getTimerCount()).toBe(idle);
-  expect(trigger()).toHaveAccessibleName(/^Operations: Read records failed \d\d:\d\d$/);
+  expect(trigger()).toHaveAccessibleName(/^Activity: Read records failed \d\d:\d\d$/);
   expect(list().getByRole('listitem')).toHaveTextContent(/Failed.*Scanning · 2 of 8 · Connection timed out/);
   fireEvent.click(list().getByRole('button', { name: 'Clear Read records' }));
-  expect(trigger()).toHaveAccessibleName('Operations');
+  expect(trigger()).toHaveAccessibleName('Activity');
+});
+
+// This window's own work outlives a test, so this one is the last of the file.
+it('reads the failures of this window\'s own work by the same rule', () => {
+  vi.useFakeTimers();
+  measure();
+  front(true);
+  mount([]);
+  act(() => {
+    for (let index = 0; index < 7; index += 1) {
+      activity.start(`Read ${String(index)}`, `key-${String(index)}`).finish('failed');
+    }
+  });
+  fireEvent.click(trigger());
+  const below = list().getAllByRole('listitem').slice(5);
+  expect(trigger()).toHaveTextContent('7 failed');
+  wait(1000);
+  expect(trigger()).toHaveTextContent(`${String(below.length)} failed`);
+  expect(below.length).toBeLessThan(7);
 });

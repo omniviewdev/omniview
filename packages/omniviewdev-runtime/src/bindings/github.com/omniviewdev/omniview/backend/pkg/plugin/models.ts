@@ -2940,6 +2940,11 @@ export class RegistryList {
     "registries": Registry[];
     "canStoreTokens": boolean;
 
+    /**
+     * Shared is the registry of plugins shared with the person. It is not one that Settings lists.
+     */
+    "shared": SharedRegistry;
+
     /** Creates a new RegistryList instance. */
     constructor($$source: Partial<RegistryList> = {}) {
         if (!("registries" in $$source)) {
@@ -2947,6 +2952,9 @@ export class RegistryList {
         }
         if (!("canStoreTokens" in $$source)) {
             this["canStoreTokens"] = false;
+        }
+        if (!("shared" in $$source)) {
+            this["shared"] = (new SharedRegistry());
         }
 
         Object.assign(this, $$source);
@@ -2957,9 +2965,13 @@ export class RegistryList {
      */
     static createFrom($$source: any = {}): RegistryList {
         const $$createField0_0 = $$createType42;
+        const $$createField2_0 = $$createType43;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("registries" in $$parsedSource) {
             $$parsedSource["registries"] = $$createField0_0($$parsedSource["registries"]);
+        }
+        if ("shared" in $$parsedSource) {
+            $$parsedSource["shared"] = $$createField2_0($$parsedSource["shared"]);
         }
         return new RegistryList($$parsedSource as Partial<RegistryList>);
     }
@@ -3054,7 +3066,7 @@ export class RegistryReleaseHistory {
      * Creates a new RegistryReleaseHistory instance from a string or object.
      */
     static createFrom($$source: any = {}): RegistryReleaseHistory {
-        const $$createField0_0 = $$createType44;
+        const $$createField0_0 = $$createType45;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("versions" in $$parsedSource) {
             $$parsedSource["versions"] = $$createField0_0($$parsedSource["versions"]);
@@ -3096,6 +3108,137 @@ export class RegistryThemeSelection {
     static createFrom($$source: any = {}): RegistryThemeSelection {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new RegistryThemeSelection($$parsedSource as Partial<RegistryThemeSelection>);
+    }
+}
+
+/**
+ * SharedCatalog is the plugins shared with the person.
+ */
+export class SharedCatalog {
+    "plugins": registry$1.AvailablePlugin[];
+
+    /**
+     * SignInRequired means that a member of a publisher sees more after signing in again.
+     */
+    "signInRequired": boolean;
+
+    /** Creates a new SharedCatalog instance. */
+    constructor($$source: Partial<SharedCatalog> = {}) {
+        if (!("plugins" in $$source)) {
+            this["plugins"] = [];
+        }
+        if (!("signInRequired" in $$source)) {
+            this["signInRequired"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SharedCatalog instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SharedCatalog {
+        const $$createField0_0 = $$createType47;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("plugins" in $$parsedSource) {
+            $$parsedSource["plugins"] = $$createField0_0($$parsedSource["plugins"]);
+        }
+        return new SharedCatalog($$parsedSource as Partial<SharedCatalog>);
+    }
+}
+
+/**
+ * SharedRegistry is the registry of plugins shared with the person, as the Plugins page shows it.
+ */
+export class SharedRegistry {
+    /**
+     * Registry is nil while the person is signed out.
+     */
+    "registry": Registry | null;
+    "username": string;
+
+    /**
+     * SignIn is the sign-in under way.
+     */
+    "signIn": SharedSignIn | null;
+
+    /**
+     * Unavailable says why nobody can sign in here.
+     */
+    "unavailable": string;
+
+    /**
+     * Message says how the last sign-in ended, where it did not succeed, or that it ran out.
+     */
+    "message": string;
+
+    /** Creates a new SharedRegistry instance. */
+    constructor($$source: Partial<SharedRegistry> = {}) {
+        if (!("registry" in $$source)) {
+            this["registry"] = null;
+        }
+        if (!("username" in $$source)) {
+            this["username"] = "";
+        }
+        if (!("signIn" in $$source)) {
+            this["signIn"] = null;
+        }
+        if (!("unavailable" in $$source)) {
+            this["unavailable"] = "";
+        }
+        if (!("message" in $$source)) {
+            this["message"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SharedRegistry instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SharedRegistry {
+        const $$createField0_0 = $$createType48;
+        const $$createField2_0 = $$createType50;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("registry" in $$parsedSource) {
+            $$parsedSource["registry"] = $$createField0_0($$parsedSource["registry"]);
+        }
+        if ("signIn" in $$parsedSource) {
+            $$parsedSource["signIn"] = $$createField2_0($$parsedSource["signIn"]);
+        }
+        return new SharedRegistry($$parsedSource as Partial<SharedRegistry>);
+    }
+}
+
+/**
+ * SharedSignIn is a sign-in that waits for the person's answer in the browser.
+ */
+export class SharedSignIn {
+    "code": string;
+    "url": string;
+    "expiresAt": string;
+
+    /** Creates a new SharedSignIn instance. */
+    constructor($$source: Partial<SharedSignIn> = {}) {
+        if (!("code" in $$source)) {
+            this["code"] = "";
+        }
+        if (!("url" in $$source)) {
+            this["url"] = "";
+        }
+        if (!("expiresAt" in $$source)) {
+            this["expiresAt"] = "0001-01-01T00:00:00.000Z";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SharedSignIn instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SharedSignIn {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SharedSignIn($$parsedSource as Partial<SharedSignIn>);
     }
 }
 
@@ -3333,8 +3476,8 @@ export class ThemeFamiliesSnapshot {
      * Creates a new ThemeFamiliesSnapshot instance from a string or object.
      */
     static createFrom($$source: any = {}): ThemeFamiliesSnapshot {
-        const $$createField1_0 = $$createType46;
-        const $$createField2_0 = $$createType48;
+        const $$createField1_0 = $$createType52;
+        const $$createField2_0 = $$createType54;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("owners" in $$parsedSource) {
             $$parsedSource["owners"] = $$createField1_0($$parsedSource["owners"]);
@@ -3387,9 +3530,9 @@ export class ThemeFamilyOwner {
      * Creates a new ThemeFamilyOwner instance from a string or object.
      */
     static createFrom($$source: any = {}): ThemeFamilyOwner {
-        const $$createField4_0 = $$createType49;
+        const $$createField4_0 = $$createType55;
         const $$createField5_0 = $$createType1;
-        const $$createField6_0 = $$createType51;
+        const $$createField6_0 = $$createType57;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("families" in $$parsedSource) {
             $$parsedSource["families"] = $$createField4_0($$parsedSource["families"]);
@@ -3481,7 +3624,7 @@ export class ThemeVariantRefusal {
      * Creates a new ThemeVariantRefusal instance from a string or object.
      */
     static createFrom($$source: any = {}): ThemeVariantRefusal {
-        const $$createField1_0 = $$createType53;
+        const $$createField1_0 = $$createType59;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("issues" in $$parsedSource) {
             $$parsedSource["issues"] = $$createField1_0($$parsedSource["issues"]);
@@ -3569,7 +3712,7 @@ export class UnloadedPayload {
      * Creates a new UnloadedPayload instance from a string or object.
      */
     static createFrom($$source: any = {}): UnloadedPayload {
-        const $$createField2_0 = $$createType55;
+        const $$createField2_0 = $$createType61;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("incompatibility" in $$parsedSource) {
             $$parsedSource["incompatibility"] = $$createField2_0($$parsedSource["incompatibility"]);
@@ -3711,16 +3854,22 @@ const $$createType39 = PluginUpdateBlocked.createFrom;
 const $$createType40 = $Create.Array($$createType39);
 const $$createType41 = Registry.createFrom;
 const $$createType42 = $Create.Array($$createType41);
-const $$createType43 = registry$1.VersionInfo.createFrom;
-const $$createType44 = $Create.Array($$createType43);
-const $$createType45 = ThemeFamilyOwner.createFrom;
-const $$createType46 = $Create.Array($$createType45);
-const $$createType47 = ThemeLastSelected.createFrom;
-const $$createType48 = $Create.Nullable($$createType47);
-const $$createType49 = $Create.Array($Create.Any);
-const $$createType50 = AcceptedThemeFamily.createFrom;
-const $$createType51 = $Create.Array($$createType50);
-const $$createType52 = ThemeVariantIssue.createFrom;
-const $$createType53 = $Create.Array($$createType52);
-const $$createType54 = types$0.Incompatibility.createFrom;
-const $$createType55 = $Create.Nullable($$createType54);
+const $$createType43 = SharedRegistry.createFrom;
+const $$createType44 = registry$1.VersionInfo.createFrom;
+const $$createType45 = $Create.Array($$createType44);
+const $$createType46 = registry$1.AvailablePlugin.createFrom;
+const $$createType47 = $Create.Array($$createType46);
+const $$createType48 = $Create.Nullable($$createType41);
+const $$createType49 = SharedSignIn.createFrom;
+const $$createType50 = $Create.Nullable($$createType49);
+const $$createType51 = ThemeFamilyOwner.createFrom;
+const $$createType52 = $Create.Array($$createType51);
+const $$createType53 = ThemeLastSelected.createFrom;
+const $$createType54 = $Create.Nullable($$createType53);
+const $$createType55 = $Create.Array($Create.Any);
+const $$createType56 = AcceptedThemeFamily.createFrom;
+const $$createType57 = $Create.Array($$createType56);
+const $$createType58 = ThemeVariantIssue.createFrom;
+const $$createType59 = $Create.Array($$createType58);
+const $$createType60 = types$0.Incompatibility.createFrom;
+const $$createType61 = $Create.Nullable($$createType60);

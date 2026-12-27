@@ -1,4 +1,4 @@
-import { Icon, Popover, SearchField, Text } from '@omniviewdev/kit';
+import { Icon, Popover, SearchField, Text, tip } from '@omniviewdev/kit';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import type { TabId, TabsState } from '../core/tabs';
 import { useTabLabels, type TabLabels } from '../labels';
@@ -155,7 +155,7 @@ function List({ onDone }: { readonly onDone: () => void }) {
       <ul className={styles.list} aria-label="All tabs">
         {rows.map(({ id, item, where }, at) => (
           <li key={id} className={styles.row}>
-            <button type="button" tabIndex={0} className={styles.go} data-tab-row="" aria-label={tabName(item)} aria-current={id === state.active ? 'page' : undefined} onClick={() => {
+            <button type="button" tabIndex={0} className={styles.go} data-tab-row="" aria-label={tabName(item)} aria-description={item.note} {...tip(item.note)} aria-current={id === state.active ? 'page' : undefined} onClick={() => {
               go(id);
             }}>
               <TabGlyph item={item} />

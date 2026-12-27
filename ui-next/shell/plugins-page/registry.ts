@@ -51,8 +51,15 @@ export function watchRegistryCache(queryClient: QueryClient, events: EventSource
   };
 }
 
-export function useRegistryCatalog(client: RegistryClient | undefined, capability?: string): Catalog {
+export function useRefreshRegistry(): () => void {
   const queryClient = useQueryClient();
+  return useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: registryKey }, { cancelRefetch: false });
+    void queryClient.invalidateQueries({ queryKey: REGISTRY_DIRECTORY_KEY }, { cancelRefetch: false });
+  }, [queryClient]);
+}
+
+export function useRegistryCatalog(client: RegistryClient | undefined, capability?: string): Catalog {
   const scope = registryQueryScope(client?.registry);
   const { data, error, isPending, isFetching, isError, dataUpdatedAt } = useQuery({
     ...registryReadOptions,
@@ -73,10 +80,7 @@ export function useRegistryCatalog(client: RegistryClient | undefined, capabilit
 
     return matches;
   }, [data, capability]);
-  const refresh = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: registryKey }, { cancelRefetch: false });
-    void queryClient.invalidateQueries({ queryKey: REGISTRY_DIRECTORY_KEY }, { cancelRefetch: false });
-  }, [queryClient]);
+  const refresh = useRefreshRegistry();
   // A configured registry is refused in fixed sentences of the host (`registryReadError`). What the primary one throws can quote a response, and is never shown.
   const reason = client?.registry !== undefined && !client.registry.builtin && error instanceof Error ? error.message : undefined;
   return { entries, loading: client !== undefined && isPending, fetching: isFetching, failed: isError, reason, fetchedAt: dataUpdatedAt, refresh };

@@ -4740,8 +4740,7 @@
       "query": "cpu and memory usage of a pod",
       "first3": [
         "kubernetes/op/k8s:/pods/metrics"
-      ],
-      "unmet": "operations have no keywords of their own, so every read of a pod ties and the id decides"
+      ]
     },
     {
       "id": "r28",

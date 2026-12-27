@@ -22,7 +22,7 @@ import { createRoot } from 'react-dom/client';
 import { createSettingsControl, Shell, type ShellRegistration } from '..';
 import { deferred, type Deferred } from '../core/fields/testing';
 import { agentRow, category, fakeHost, fakeWindows, hostSnapshot, setting, withAgentAccess, withKeymap } from '../settings/model/testing';
-import type { AgentAccessClient, AgentAccessRow } from '../settings/model/agentAccess';
+import type { AgentAccessClient, AgentAccessRow, AgentReach, AgentTool } from '../settings/model/agentAccess';
 import { memoryBindings, memoryHost } from '../chords/testing';
 import { provideKeymapBindings } from '../chords/windowBindings';
 import { platformOf } from '../core/chords';
@@ -131,7 +131,16 @@ if (HOST === 'held') {
 
 /** Core snapshot faults must not replace a plugin's own scoped answer. */
 const AGENTS = params.get('agents') === 'demo';
-const keyed: SettingsClient = KEYMAP ? withKeymap(host.client) : host.client;
+// The page the probe measures the heading of says something under its title. In the product only Privacy & Diagnostics does (#2097), which is not among these six.
+const described: SettingsClient = {
+  ...host.client,
+  snapshot: async (scope) => {
+    const answer = await host.client.snapshot(scope);
+    const terminal = scope.kind === 'host' ? answer.categories.terminal : undefined;
+    return terminal === undefined ? answer : { ...answer, categories: { ...answer.categories, terminal: { ...terminal, description: 'Customize the behavior of the terminal' } } };
+  },
+};
+const keyed: SettingsClient = KEYMAP ? withKeymap(described) : described;
 const base: SettingsClient = AGENTS ? withAgentAccess(keyed) : keyed;
 const client: SettingsClient = HOST === 'down' || HOST === 'empty' ? {
   ...base,
@@ -196,30 +205,44 @@ Reflect.set(window, '__control', control);
 // The views of plugins as this fixture loads them: the fixture plugin's own module, or a bundle that does not load.
 const views = createPluginViews({ load: async () => (params.get('views') === 'fail' ? Promise.reject(new Error('The bundle did not load.')) : fixtureViews), timeoutMs: 4000 });
 // The policy for agents in memory: what the host says after two connections blocked in an earlier release took new ids.
-const clusters = ['production', 'staging', 'development', 'sandbox', 'tools'].map((name) => agentRow({
-  pluginID: 'acme', pluginName: 'Acme Resources', connectionID: `${name}-7f3a`, connectionName: name,
-  ...(name === 'production' || name === 'staging'
-    ? { access: 'blocked', effectiveAccess: false, blockedFrom: name, blockedFromClaimed: true }
-    : {}),
-  ...(name === 'tools' ? { preset: 'none', effectivePreset: 'none', anyTool: false, noneFrom: name, noneFromClaimed: true } : {}),
-}));
-let held: readonly AgentAccessRow[] = [...clusters, agentRow({ pluginID: 'acme', pluginName: 'Acme Resources', connectionID: 'old-lab', connectionName: 'old-lab', access: 'blocked', effectiveAccess: false, gone: true })];
+const toolsAt = (reach: AgentReach): AgentTool[] => [
+  { name: 'read', title: 'Resource read', reach: reach === 'never' ? 'never' : 'read', asks: false },
+  { name: 'logs', title: 'Resource logs', reach: reach === 'never' ? 'never' : 'read', asks: false },
+  { name: 'write', title: 'Resource write', reach: reach === 'change' ? 'change' : 'never', asks: true },
+  { name: 'action', title: 'Resource action', reach: reach === 'change' ? 'change' : 'never', asks: true },
+];
+const clusters = (['production', 'staging', 'development', 'sandbox', 'tools'] as const).map((name) => {
+  const reach: AgentReach = name === 'production' ? 'never' : name === 'development' ? 'change' : 'read';
+  return agentRow({
+    pluginID: 'acme', pluginName: 'Acme Resources', connectionID: `${name}-7f3a`, connectionName: name, reach, tools: toolsAt(reach),
+    ...(name === 'production' ? { access: 'blocked', effectiveAccess: false, blockedFrom: 'production', blockedFromClaimed: true } : {}),
+    ...(name === 'tools' ? { changingTools: 1, tools: toolsAt('read').map((tool) => (tool.name === 'action' ? { ...tool, reach: 'change' as const } : tool)) } : {}),
+    ...(name === 'development' ? { preset: 'all', effectivePreset: 'all' } : {}),
+  });
+});
+let held: readonly AgentAccessRow[] = [...clusters, agentRow({ pluginID: 'acme', pluginName: 'Acme Resources', connectionID: '', connectionName: '', reach: 'never', effectiveAccess: false, access: 'blocked', tools: [{ name: 'sync', title: 'Sync catalog', reach: 'never', asks: true }] }), agentRow({ pluginID: 'acme', pluginName: 'Acme Resources', connectionID: 'old-lab', connectionName: 'old-lab', access: 'blocked', effectiveAccess: false, gone: true }),
+  // A plugin that is off for agents, and what it lends.
+  agentRow({ pluginID: 'vault', pluginName: 'Vault', connectionID: 'main', connectionName: 'main', reach: 'never', effectiveAccess: false, pluginOff: true }),
+  agentRow({ pluginID: 'acme', pluginName: 'Acme Resources', ownerID: 'vault', ownerName: 'Vault', connectionID: 'shared-2c1d', connectionName: 'shared', reach: 'never', effectiveAccess: false, ownerOff: true, tools: toolsAt('never') })];
 const agents: AgentAccessClient = {
   list: async () => held,
-  setAccess: async (row, access) => {
-    held = held.map((other) => (other.connectionID === row.connectionID ? { ...other, access, blockedFrom: '', effectiveAccess: access !== 'blocked' } : other));
+  setPluginEnabled: async (pluginID, enabled) => {
+    const reach: AgentReach = enabled ? 'read' : 'never';
+    held = held.map((other) => ({ ...other, ...(other.pluginID === pluginID ? { pluginOff: !enabled, reach, changingTools: 0, effectiveAccess: enabled, tools: toolsAt(reach) } : {}), ...(other.ownerID === pluginID ? { ownerOff: !enabled, reach, effectiveAccess: enabled, tools: toolsAt(reach) } : {}) }));
   },
   remove: async (row) => {
     held = held.filter((other) => other.connectionID !== row.connectionID);
   },
-  usePreset: async () => undefined,
-  liftNone: async () => undefined,
+  setReach: async (row, reach) => {
+    const next: AgentReach = reach === 'default' ? 'read' : reach;
+    held = held.map((other) => (other.connectionID === row.connectionID ? { ...other, reach: next, tools: toolsAt(next), blockedFrom: '', access: reach === 'default' ? '' : 'allowed', preset: '' } : other));
+  },
   onChanged: () => () => undefined,
 };
 // The agent server in memory: what the host says of one that is off, and turns it on when asked.
 let server: AgentServerState = {
-  enabled: false, running: false, endpoint: 'http://127.0.0.1:9590/mcp', error: '', port: 9590, blockByDefault: false, globalPreset: 'read-only', graphReads: true,
-  savedToolChoices: 2, widerConnections: 1, looserToolChoices: 1, resetChangesPreset: true, contextSharing: 'page', contextUnanswered: false,
+  enabled: false, running: false, endpoint: 'http://127.0.0.1:9590/mcp', error: '', port: 9590, defaultReach: 'read', defaultChangingTools: 0, graphReads: true,
+  widerConnections: 1, looserToolChoices: 1, resetChangesPreset: true, contextSharing: 'page', contextUnanswered: false,
 };
 const serverListeners = new Set<() => void>();
 const changeServer = (next: Partial<AgentServerState>): void => {
@@ -237,13 +260,13 @@ const agentServer: AgentServerClient = {
   setPort: async (port) => {
     changeServer({ port, endpoint: `http://127.0.0.1:${port}/mcp` });
   },
-  setBlockByDefault: async (blockByDefault) => {
-    changeServer({ blockByDefault });
+  setDefaultReach: async (defaultReach) => {
+    changeServer({ defaultReach });
   },
   copy: async () => undefined,
   rotateToken: async () => undefined,
   resetTools: async () => {
-    changeServer({ globalPreset: 'read-only', graphReads: false, savedToolChoices: 0, widerConnections: 0, looserToolChoices: 0, resetChangesPreset: false });
+    changeServer({ graphReads: false, widerConnections: 0, looserToolChoices: 0, resetChangesPreset: false });
   },
   setContextSharing: async (contextSharing) => {
     changeServer({ contextSharing });

@@ -91,22 +91,31 @@ func checkSelectors(where, member string, test *extmanifest.Comparison, selector
 	if !alone(test) || test.Label != nil || test.Equals != nil || test.Type != nil && test.Serves != nil {
 		return refuse(where, "only these members: "+member)
 	}
+	if why := selectorsRefusal(selectors); why != "" {
+		return refuse(where, why)
+	}
+	return nil
+}
+
+// selectorsRefusal says why what a test or a set of facts names is not 1–16 selectors of one provider, each once, and
+// nothing where it is. The shape of the manifest holds the most.
+func selectorsRefusal(selectors []extmanifest.Selector) string {
 	if len(selectors) == 0 {
-		return refuse(where, "an array of 1–16 entries")
+		return "an array of 1–16 entries"
 	}
 	seen := make(map[string]bool, len(selectors))
 	for _, selector := range selectors {
 		if !word(selector.Provider) || strings.Contains(selector.Provider, "*") || selector.Provider != selectors[0].Provider ||
 			!word(selector.Type) || !typeselect.Valid(selector.Type) || seen[selector.Type] {
-			return refuse(where, "distinct selectors of one provider, each exact, a prefix and /*, or *")
+			return "distinct selectors of one provider, each exact, a prefix and /*, or *"
 		}
 		// The key of a visual writes the provider in front of the type: an author who copies it names no type.
 		if key := "type:" + selector.Provider + "/"; strings.HasPrefix(selector.Type, key) {
-			return refuse(where, "a type without \""+key+"\", which is the key of a visual")
+			return "a type without \"" + key + "\", which is the key of a visual"
 		}
 		seen[selector.Type] = true
 	}
-	return nil
+	return ""
 }
 
 // checkLabel holds a test of a label to its key and, where one is given, its value.

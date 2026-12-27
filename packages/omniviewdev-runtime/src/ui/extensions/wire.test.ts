@@ -419,10 +419,12 @@ describe('offers at the points the host declares', () => {
   const hostEntries = Object.values(PLACEMENTS).filter((entry) => 'hostPoint' in entry);
   type HostEntry = (typeof hostEntries)[number];
   const targetOf = (entry: HostEntry) => `host/${entry.hostPoint.id}`;
-  // A menu item says what it does, and no other offer must.
+  // A menu item says what it does, a column where its value comes from and the types it is for, a panel its size and one of a resource its types, and no other offer must.
+  const typedAt = (entry: HostEntry) => entry.kind === 'cell' || entry.placement === 'resource-panel';
   const offerAt = (entry: HostEntry, changes: Record<string, unknown> = {}) => ({ id: 'cost', label: 'Cost', kind: entry.kind, protocol: entry.hostPoint.protocol, requests: Object.keys(entry.facts),
-    ...(entry.kind === 'menu' ? { action: { kind: 'info' } } : {}), ...changes });
-  const bindAt = (entry: HostEntry, offer: object, edge: Record<string, unknown> = {}) => ({ id: 'peer', offers: [offer], bindings: [{ offer: 'cost', target: targetOf(entry), ...edge }] });
+    ...(entry.kind === 'menu' ? { action: { kind: 'info' } } : {}), ...(entry.kind === 'cell' ? { value: { label: 'tier' } } : {}), ...(entry.placement.endsWith('-panel') ? { size: 'small' } : {}), ...changes });
+  const typed = { type: [{ provider: 'acme', type: 'widgets:/cogs' }] };
+  const bindAt = (entry: HostEntry, offer: object, edge: Record<string, unknown> = {}) => ({ id: 'peer', offers: [offer], bindings: [{ offer: 'cost', target: targetOf(entry), ...(typedAt(entry) ? { when: [typed] } : entry.placement === 'connection-panel' ? { when: [{ serves: typed.type }] } : {}), ...edge }] });
   const decodePeer = (changes: Record<string, unknown>) => decode(changes, 'peer');
 
   it('says which placements a plugin\'s point of that kind may have, and none of the host\'s', () => {
@@ -446,7 +448,7 @@ describe('offers at the points the host declares', () => {
     for (const order of [OFFER_ORDER.min, OFFER_ORDER.max, undefined]) {
       for (const action of [...none, ...entry.actions.map((kind) => (kind === 'openView' ? { kind, point: shown, offer: 'tools' } : kind === 'action' ? { kind, id: 'restart' } : { kind }))]) {
         // What opens what is linked names it in a condition.
-        const when = action?.kind === 'openLinked' ? [...test, { linked: 'cogs' }] : test;
+        const when = action?.kind === 'openLinked' ? [...test, { linked: 'cogs' }] : typedAt(entry) ? [...test, typed] : test;
         const bound = bindAt(entry, offerAt(entry, { order, action }), when.length === 0 ? {} : { when });
         const data = action?.kind === 'openView' ? { ...bound, offers: [...bound.offers, view], bindings: [...bound.bindings, { offer: 'tools', target: shown }] } : bound;
         const text = JSON.stringify(document(data));
@@ -506,6 +508,19 @@ describe('offers at the points the host declares', () => {
     expect(() => decodePeer(bindAt(entry, offerAt(entry, { protocol: entry.hostPoint.protocol.replace(/@\d+$/, '@9') })))).toThrow('Extension manifest protocol of offer "cost"');
     const other = entry.kind === 'menu' ? { kind: 'view', action: undefined } : { kind: 'menu', action: { kind: 'info' } };
     expect(() => decodePeer(bindAt(entry, offerAt(entry, other)))).toThrow(`Extension manifest kind of offer "cost": expected ${entry.kind}, the kind of ${entry.hostPoint.protocol}`);
+  });
+
+  it('takes no column of a protocol that a plugin defines: a cell is the host\'s alone', () => {
+    const own = { id: 'cost', label: 'Cost', kind: 'cell', protocol: 'peer/mine@1', fields: {}, requests: [], value: { label: 'tier' } };
+    expect(() => decodePeer({ id: 'peer', offers: [own], bindings: [{ offer: 'cost', target: 'host/list-column', when: [typed] }] })).toThrow('Extension manifest offers[0].kind: expected one of section, menu, view');
+  });
+
+  it('loads no code of the plugin for a column: it has no role module and no command', () => {
+    for (const entry of hostEntries.filter((held) => held.kind === 'cell')) {
+      const [offer] = decodePeer(bindAt(entry, offerAt(entry))).offers;
+      expect(extensionOfferRole(offer!)).toBeUndefined();
+      expect(commandExportOf(offer!)).toBeUndefined();
+    }
   });
 
   it('refuses an offer a plugin defines, of any kind, at a point of the host, and an order or a definition of the host that it makes its own', () => {
@@ -690,7 +705,7 @@ describe('the cases of host bindings that both languages decide alike', () => {
 
 // Every placement of the real catalogue, and the tests of an outlet that an offer there may make: what was taken before the host had its own points of a resource is taken still.
 describe('the tests of an outlet that each placement of the catalogue takes, by the table the host reads too', () => {
-  type Entry = { readonly placement: string; readonly kind: 'section' | 'menu' | 'view' | 'item'; readonly hostPoint?: { readonly id: string; readonly protocol: string } };
+  type Entry = { readonly placement: string; readonly kind: 'section' | 'menu' | 'view' | 'item' | 'cell'; readonly hostPoint?: { readonly id: string; readonly protocol: string }; readonly panel?: object; readonly names?: string };
   const read = <T>(name: string): T => JSON.parse(readFileSync(path.join(import.meta.dirname, name), 'utf8')) as T;
   const table = read<{ readonly placements: Readonly<Record<string, readonly string[]>> }>('conditionPoints.cases.json').placements;
   const entries = read<{ readonly placements: readonly Entry[] }>('placements.v2.json').placements;
@@ -701,8 +716,11 @@ describe('the tests of an outlet that each placement of the catalogue takes, by 
   const at = (entry: Entry, when: unknown) => {
     const { kind, hostPoint } = entry;
     const definition = hostPoint ? { protocol: hostPoint.protocol } : { protocol: 'owner/p@1', fields: {}, ...(kind === 'section' ? { schema: { label: 'string', value: 'string' } } : {}) };
-    const offer = { id: 'x', label: 'X', kind, ...definition, requests: [], ...(kind === 'menu' ? { action: { kind: 'info' } } : {}) };
-    return JSON.stringify({ schemaVersion: 2, id: 'peer', points: [], offers: [offer], bindings: [{ offer: 'x', target: hostPoint ? `host/${hostPoint.id}` : 'owner/p', when: [when] }] });
+    // A cell says where its value comes from, and names a type whatever else it tests, as a panel of a resource does; a panel says its size.
+    const cell = kind === 'cell' ? { value: { label: 'tier' } } : entry.panel ? { size: 'small' } : {};
+    const typed = (kind === 'cell' || (entry.panel !== undefined && entry.names !== undefined)) && !('type' in (when as object)) ? [TESTS.type] : [];
+    const offer = { id: 'x', label: 'X', kind, ...definition, requests: [], ...cell, ...(kind === 'menu' ? { action: { kind: 'info' } } : {}) };
+    return JSON.stringify({ schemaVersion: 2, id: 'peer', points: [], offers: [offer], bindings: [{ offer: 'x', target: hostPoint ? `host/${hostPoint.id}` : 'owner/p', when: [when, ...typed] }] });
   };
   /** The same at a point of the manifest's own plugin, whose placement is then known. */
   const own = (entry: Entry, when: unknown) => {

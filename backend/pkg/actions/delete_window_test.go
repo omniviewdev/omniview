@@ -96,7 +96,7 @@ func newWailsDeleteFixture(t *testing.T) *wailsDeleteFixture {
 				return NativeDeletePlan{
 					Context: ctx, Lifetime: lifetime, Generation: "generation", Digest: f.digest, Revision: 1, DeletesContents: f.holds, TypeName: func(typ string) string { return typ },
 					Evidence: f.evidence(len(requests)), Release: release,
-					Recheck: func(ctx context.Context) (DeleteRecheck, error) {
+					Recheck: func(ctx context.Context, target int) (DeleteRecheck, error) {
 						f.rechecks.Add(1)
 						if f.recheck != nil {
 							if err := f.recheck(ctx); err != nil {
@@ -106,7 +106,7 @@ func newWailsDeleteFixture(t *testing.T) *wailsDeleteFixture {
 						if f.now != nil {
 							return DeleteRecheck{Evidence: []*DeleteEvidence{f.now}}, nil
 						}
-						return recheckUnchanged(ctx)
+						return recheckUnchanged(ctx, target)
 					},
 					Dispatch: func(ctx context.Context, request resourcev2.MutationRequest, gate DeleteDispatchGate) (resourcev2.ResourceReference, error) {
 						return f.dispatch(ctx, host, plugin, request, gate)
@@ -359,68 +359,7 @@ func TestADeleteTheRecheckRefusesDeletesNothing(t *testing.T) {
 	})
 }
 
-// A question asked again, of what changed since the yes, is not yet answered: the window takes it back as it takes the first one back.
-func TestAQuestionAskedAgainIsTakenBack(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		// reading has the window leave while the host reads the target again, before the second question opens.
-		reading bool
-		window  func(*testing.T, *wailsDeleteFixture, string, context.CancelFunc)
-	}{
-		{name: "withdrawn", window: func(t *testing.T, f *wailsDeleteFixture, token string, _ context.CancelFunc) {
-			t.Helper()
-			f.withdraw(t, token)
-		}},
-		{name: "withdrawn during the read before it", reading: true, window: func(t *testing.T, f *wailsDeleteFixture, token string, _ context.CancelFunc) {
-			t.Helper()
-			f.withdraw(t, token)
-		}},
-		{name: "the window's call ends", window: func(_ *testing.T, _ *wailsDeleteFixture, _ string, leave context.CancelFunc) { leave() }},
-		{name: "the window's call ended during the read before it", reading: true, window: func(_ *testing.T, _ *wailsDeleteFixture, _ string, leave context.CancelFunc) { leave() }},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				f := newWailsDeleteFixture(t)
-				f.now = &DeleteEvidence{Unrecorded: true}
-				release := make(chan struct{})
-				f.recheck = func(context.Context) error {
-					<-release
-					return nil
-				}
-				var leave context.CancelFunc
-				f.caller, leave = context.WithCancel(f.caller)
-				token := wailsTestDeleteToken()
-				done := f.start(token)
-				receiveConsentTest(t, f.prompt)
-				f.decision <- true
-				synctest.Wait()
-				caller := f.caller
-				f.caller = context.WithoutCancel(caller)
-				if tc.reading {
-					tc.window(t, f, token, leave)
-					close(release)
-				} else {
-					close(release)
-					receiveConsentTest(t, f.prompt)
-					tc.window(t, f, token, leave)
-				}
-				synctest.Wait()
-
-				select {
-				case reply := <-done:
-					requireWailsDeleteRefused(t, reply, "CANCELLED")
-				default:
-					t.Error("the second question stayed open")
-					f.decision <- false
-					<-done
-				}
-				require.Zero(t, f.dispatched.Load())
-			})
-		})
-	}
-}
-
-// What was sent when the window closed runs to its end; the rest of the batch is not sent.
+// What was sent when the window closed runs to its end.
 func TestADeleteSentBeforeItsWindowClosedRunsToItsEnd(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newWailsDeleteFixture(t)
@@ -445,6 +384,7 @@ func TestADeleteSentBeforeItsWindowClosedRunsToItsEnd(t *testing.T) {
 		receiveConsentTest(t, f.prompt)
 		f.decision <- true
 		sent := <-sending
+		synctest.Wait() // The other has reached the wire too.
 
 		f.replaceCaller()
 		synctest.Wait()
@@ -454,28 +394,9 @@ func TestADeleteSentBeforeItsWindowClosedRunsToItsEnd(t *testing.T) {
 		reply := <-done
 		require.NoError(t, reply.err)
 		require.Len(t, reply.result.Delete.Outcomes, 2)
+		// Both were on their way when the window closed: several of a batch are sent at once.
 		require.Equal(t, "accepted", reply.result.Delete.Outcomes[0].Status)
-		require.Equal(t, "skipped", reply.result.Delete.Outcomes[1].Status)
-		require.EqualValues(t, 1, f.dispatched.Load())
-	})
-}
-
-// A yes to the question asked again is no yes where the window's call had ended by then, though what follows the call has not heard of it yet.
-func TestASecondYesToACallThatHasEndedDeletesNothing(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		f := newWailsDeleteFixture(t)
-		f.now = &DeleteEvidence{Unrecorded: true}
-		call := &unheardCall{Context: f.caller, ended: new(atomic.Bool), done: make(chan struct{})}
-		defer close(call.done)
-		f.caller = call
-		done := f.start(wailsTestDeleteToken())
-		receiveConsentTest(t, f.prompt)
-		f.decision <- true
-		receiveConsentTest(t, f.prompt)
-		call.ended.Store(true)
-		f.decision <- true
-
-		requireWailsDeleteRefused(t, receiveConsentTest(t, done), "CANCELLED")
-		require.Zero(t, f.dispatched.Load())
+		require.Equal(t, "accepted", reply.result.Delete.Outcomes[1].Status)
+		require.EqualValues(t, 2, f.dispatched.Load())
 	})
 }

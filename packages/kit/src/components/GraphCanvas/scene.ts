@@ -89,10 +89,34 @@ export function bundleLabel(path: GraphScenePath): string | undefined {
   return path.count !== undefined && path.count > 1 ? `×${String(path.count)}` : undefined;
 }
 
-/** Try the middle, then the nearest stops along the routed line, clear of names, slots and visible words. */
-export function placeEdgeWord(path: GraphScenePath, middle: GraphPoint, label: string, taken: Grid): GraphPoint | undefined {
+/** Whether a leg of a square line passes through a box. */
+function crosses({ kind, points }: GraphScenePath, box: GraphRect): boolean {
+  for (let i = 1; kind === 'elbow' && i < points.length; i += 1) {
+    const a = points[i - 1]!;
+    const b = points[i]!;
+    if (Math.min(a.x, b.x) <= box.x1 && Math.max(a.x, b.x) >= box.x0 && Math.min(a.y, b.y) <= box.y1 && Math.max(a.y, b.y) >= box.y0) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/** Try the middle, then the nearest stops along the routed line, clear of names, slots and visible words, and first where no other line runs. */
+export function placeEdgeWord(path: GraphScenePath, middle: GraphPoint, label: string, taken: Grid, others: readonly GraphScenePath[] = []): GraphPoint | undefined {
+  // Lines that share an end share a stretch before it: a word there reads as the word of any of them.
+  const isShared = (at: GraphPoint) => {
+    const box = wordBox(label, at);
+    return others.some((other) => crosses(other, box));
+  };
+
+  let shared: GraphPoint | undefined;
   if (clearWord(taken, label, middle)) {
-    return middle;
+    if (!isShared(middle)) {
+      return middle;
+    }
+
+    shared = middle;
   }
 
   for (const share of EDGE_WORD_STOPS) {
@@ -100,11 +124,15 @@ export function placeEdgeWord(path: GraphScenePath, middle: GraphPoint, label: s
     // Rounded to a hundredth, as the layout rounds its positions.
     const rounded = { x: Math.round(at.x * 100) / 100, y: Math.round(at.y * 100) / 100 };
     if (clearWord(taken, label, rounded)) {
-      return rounded;
+      if (!isShared(rounded)) {
+        return rounded;
+      }
+
+      shared ??= rounded;
     }
   }
 
-  return undefined;
+  return shared;
 }
 
 export function kindOf(kinds: Readonly<Record<string, GraphKind>>, key: string): GraphKind {
@@ -164,7 +192,7 @@ export function sameChips(a: CanvasNode['chips'], b: CanvasNode['chips']): boole
 /** A retained fold can have new observations on both the visible originals and its hidden members. */
 export function sameObservedNode(a: CanvasNode, b: CanvasNode): boolean {
   return a === b || (sameNodeExceptStatus(a, b) && sameStatus(a.status, b.status)
-    && a.fold?.dock === b.fold?.dock && a.fold?.stackAt === b.fold?.stackAt
+    && a.fold?.dock === b.fold?.dock && a.fold?.stackAt === b.fold?.stackAt && a.fold?.stackOnNeighbour === b.fold?.stackOnNeighbour
     && a.findings?.count === b.findings?.count && a.findings?.severity === b.findings?.severity && sameChips(a.chips, b.chips));
 }
 
@@ -219,7 +247,7 @@ export function repaintNodes(scene: GraphScene, model: GraphModel, shaped?: Shap
     const rollup = paint?.rollups.get(node.id);
     const failures = paint?.failures.get(node.id);
     const statusChanged = !sameStatus(drawn.status, status)
-      || drawn.rollup?.role !== rollup?.role || drawn.rollup?.affected !== rollup?.affected || drawn.rollup?.observed !== rollup?.observed || drawn.rollup?.total !== rollup?.total
+      || drawn.rollup?.role !== rollup?.role || drawn.rollup?.affected !== rollup?.affected || drawn.rollup?.moving !== rollup?.moving || drawn.rollup?.observed !== rollup?.observed || drawn.rollup?.total !== rollup?.total
       || drawn.failures?.role !== failures?.role || drawn.failures?.count !== failures?.count;
     const chipsChanged = !sameChips(drawn.chips, chips);
     const findingsChanged = drawn.findings?.count !== findings?.count || drawn.findings?.severity !== findings?.severity;
@@ -343,9 +371,35 @@ function wordsOf(edge: CanvasEdge, placed: PlacedEdge, flow: boolean): { readonl
 /** For each line of a layout, in its order, where its word is clear of what is drawn, or nothing: x and y in turn, NaN for none. */
 export type WordPlaces = Float64Array;
 
+/** The square lines of a flow by the cards they join. */
+function pathsByEnd(layout: GraphLayout): ReadonlyMap<string, readonly GraphScenePath[]> {
+  const byEnd = new Map<string, GraphScenePath[]>();
+  for (const { from, to, route: { path } } of layout.edges) {
+    for (const end of from === to ? [from] : [from, to]) {
+      const held = byEnd.get(end);
+      if (held === undefined) {
+        byEnd.set(end, [path]);
+      } else {
+        held.push(path);
+      }
+    }
+  }
+
+  return byEnd;
+}
+
+/** Between two cards with more lines than this, hardly a place is free of them all, and to look costs the square of their number. */
+const BESIDE_LIMIT = 16;
+
+function othersOf(byEnd: ReadonlyMap<string, readonly GraphScenePath[]> | undefined, { from, to }: CanvasEdge, own: GraphScenePath): readonly GraphScenePath[] {
+  const [out, into] = [byEnd?.get(from) ?? [], byEnd?.get(to) ?? []];
+  return out.length + into.length > BESIDE_LIMIT ? [] : [...out, ...into].filter((path) => path !== own);
+}
+
 function placeWords(taken: Grid, edgeOf: ReadonlyMap<string, CanvasEdge>, layout: GraphLayout): WordPlaces {
   const flow = layout.flow !== undefined;
   const places = new Float64Array(layout.edges.length * 2).fill(NaN);
+  const beside = flow ? pathsByEnd(layout) : undefined;
   for (const [index, placed] of layout.edges.entries()) {
     const edge = edgeOf.get(placed.id);
     if (edge === undefined) {
@@ -355,7 +409,7 @@ function placeWords(taken: Grid, edgeOf: ReadonlyMap<string, CanvasEdge>, layout
     const { route } = placed;
     const { label, count } = wordsOf(edge, placed, flow);
     const word = label ?? count;
-    const at = word === undefined ? undefined : placeEdgeWord(route.path, route.labelAt, word, taken);
+    const at = word === undefined ? undefined : placeEdgeWord(route.path, route.labelAt, word, taken, count === undefined ? undefined : othersOf(beside, edge, route.path));
     if (at !== undefined) {
       places[index * 2] = at.x;
       places[index * 2 + 1] = at.y;

@@ -23,6 +23,8 @@ export {
     FacetValuesAnswer,
     Failure,
     FixedConnection,
+    FoundAnswer,
+    FoundSource,
     Issue,
     NoData,
     Option,

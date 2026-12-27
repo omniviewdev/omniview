@@ -25,17 +25,23 @@ function accessProblem(code: AccessCode): AppError & { code: AccessCode } {
   };
 }
 
+/** `lentNotOffered` of the host. */
+export const NOT_OFFERED = 'The owner of this does not offer it to other plugins.';
+
 /** The open command admits a new read. A denial of sync or refresh does not imply this refusal. */
 export class SourceReadAdmissionDenied extends Error {
-  constructor(readonly cause: AppError) {
+  /** `notLent`: the refusal is of the lending between two plugins, and not of the person. `notOffered`: of those, the owner does not offer the type to any plugin. */
+  constructor(readonly cause: AppError, readonly notLent = false, readonly notOffered = false) {
     super(cause.detail);
   }
 }
 
 export function openSourceDenial(reason: unknown): SourceReadAdmissionDenied | undefined {
+  if (reason instanceof SourceReadAdmissionDenied) return reason;
   const problem = parseAppError(reason);
   const code = accessCode(problem.code) ?? (problem.status === 401 ? 'UNAUTHORIZED' : problem.status === 403 ? 'FORBIDDEN' : undefined);
-  if (code) return new SourceReadAdmissionDenied(accessProblem(code));
+  // The host's sentence for a type that is not offered is known by its whole text: no other text of an error goes on.
+  if (code) return new SourceReadAdmissionDenied(accessProblem(code), problem.code === 'GRANT_DENIED', problem.code === 'GRANT_DENIED' && problem.detail === NOT_OFFERED);
 }
 
 export interface SourceMembershipFailure {

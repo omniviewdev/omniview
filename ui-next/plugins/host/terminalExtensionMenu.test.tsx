@@ -168,7 +168,7 @@ async function workspace(
   const rootSource = new CollectionRootSource(owner, connection, 'native-view', 'target', 'provider', 'cluster', 'item');
   const a = record('a'), b = record('b');
   rootSource.remember(a, '1'); rootSource.remember(b, '2'); rootSource.publish('native-generation', new Map([[a.key, a], [b.key, b]]));
-  const handle = shells.handle(owner, connection)!;
+  const handle = shells.handle(entry, connection)!;
   const request = (r: HostRecord): ResourceShellRequestV1 => ({ record: r, route: { page: 'item', params: { name: 'twin', child: r.key, privateSelector: 'owner only' } }, params: { child: r.key } });
   await handle.open(request(a)); await handle.open(request(b));
   const [first, second] = panel.getSnapshot().order as readonly [string, string];
@@ -178,7 +178,7 @@ async function workspace(
   const tabs = staticTabs([{ title: 'Other resource', icon: 'box', path: ['Other'] }, { title: 'Another visit', icon: 'box', path: ['Next'] }]);
   const menu = createTerminalExtensionMenu({ authority, sessions, shells, panel, tabs, actions, name: plugin => `${plugin} plugin`, ...(commanding?.told ? { notices: notices.store } : {}), ...(realFeature ? {} : { evaluate }) });
   const openDetail = vi.fn<ExtensionMenuNavigation['openDetail']>((_row, _origin, allowed) => allowed());
-  const dispatch: ExtensionMenuNavigation = { canOpenDetail: () => navigation, openDetail, canOpenSidebar: () => false, openSidebar: () => false, onDetailReady: vi.fn(), openPage: () => false };
+  const dispatch: ExtensionMenuNavigation = { canOpenDetail: () => navigation, openDetail, canOpenSidebar: () => false, openSidebar: () => false, canOpenOwnView: () => false, openOwnView: () => false, onDetailReady: vi.fn(), openPage: () => false };
   const bindings = {
     ...staticPanel({ store: panel, renderBody: (session, visible) => surface === 'terminal-body' ? terminals.bodyOf(session, visible) : null }),
     terminalMenu: menu.open, terminalMenuContent: <TerminalMenuContent menu={menu} />,

@@ -101,19 +101,19 @@ describe('what it costs while it is not shown', () => {
     expect(fake.on()).toBe(0);
   });
 
-  it('asks and listens from the moment it is shown, and lets go of both when it is not: five events on, five off, for each time', async () => {
+  it('asks and listens from the moment it is shown, and lets go of both when it is not: seven events on, seven off, for each time', async () => {
     const { fake, user } = mount({ open: true });
     await user.click(tab('Ports'));
     expect(body()).not.toBeNull();
     expect(fake.listed()).toBe(1);
-    expect(fake.handlers()).toBe(5);
+    expect(fake.handlers()).toBe(7);
     await user.click(tab('Terminal'));
     expect(body()).toBeNull();
     expect(fake.handlers()).toBe(0);
-    expect(fake.off()).toBe(5);
+    expect(fake.off()).toBe(7);
     await user.click(tab('Ports'));
     expect(fake.listed()).toBe(2);
-    expect(fake.handlers()).toBe(5);
+    expect(fake.handlers()).toBe(7);
   });
 
   it('lets go when the panel is hidden, and asks again when it is shown: what it held is not known to be true after a while away', async () => {

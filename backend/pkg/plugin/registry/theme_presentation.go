@@ -78,6 +78,8 @@ type registryResponse[T any] struct {
 	Data       T                     `json:"data"`
 	Message    string                `json:"message"`
 	Pagination *regclient.Pagination `json:"pagination"`
+	// SignInRequired is only of the registry of plugins shared with a person.
+	SignInRequired bool `json:"sign_in_required"`
 }
 
 // The published registry client does not model the theme extension. Read its

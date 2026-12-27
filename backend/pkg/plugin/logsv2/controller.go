@@ -65,6 +65,8 @@ type Controller interface {
 	AckLines(ctx context.Context, pluginID, connectionID, sessionID string, seq uint64)
 	// RetireWindow closes the sessions of a window that is gone, as CloseSession closes one.
 	RetireWindow(window invocation.WindowIdentity)
+	// EndPage closes the sessions of a window whose page is over, and returns before the plugins have answered: the next page of the window waits for it.
+	EndPage(window invocation.WindowIdentity)
 	ReadResourceLogs(ctx context.Context, pluginID string, request HeadlessRequest) (*hostlogs.HeadlessResult, error)
 }
 
@@ -732,10 +734,21 @@ func (c *controller) CloseSession(ctx context.Context, pluginID, connectionID, s
 // RetireWindow closes the sessions of a window that is gone. The host forgets them and asks the plugin to close each, as CloseSession does for one that the window closes itself; nobody is told, since the window
 // the sessions were for is the one that went. A close that fails does not keep the others from being asked.
 func (c *controller) RetireWindow(window invocation.WindowIdentity) {
-	ctx, end := startOp(c.baseContext(), "logs.v2.RetireWindow")
+	c.closeOf(window, "logs.v2.RetireWindow", "window-retired").Wait()
+}
+
+// EndPage closes the sessions of a window whose page is over while the window stays. No later page can take them over: the table of the sources of a session is sent once. The host has forgotten them, and
+// sends nothing more of them, when EndPage returns; the plugins are asked to close them meanwhile.
+func (c *controller) EndPage(window invocation.WindowIdentity) {
+	c.closeOf(window, "logs.v2.EndPage", "page-ended")
+}
+
+// closeOf forgets the sessions of a window at once, and asks the plugin to close each: the group is done when every plugin has answered.
+func (c *controller) closeOf(window invocation.WindowIdentity, operation, reason string) *sync.WaitGroup {
+	ctx, end := startOp(c.baseContext(), operation)
 	var err error
 	defer end(&err)
-	var retired []*session
+	var closed []*session
 	var providers []sdklogs.Provider
 	c.mu.Lock()
 	for id, s := range c.sessions {
@@ -743,12 +756,12 @@ func (c *controller) RetireWindow(window invocation.WindowIdentity) {
 			continue
 		}
 		delete(c.sessions, id)
-		retired = append(retired, s)
+		closed = append(closed, s)
 		providers = append(providers, c.plugins[s.pluginID].provider)
 	}
 	c.mu.Unlock()
-	var closing sync.WaitGroup
-	for i, s := range retired {
+	closing := new(sync.WaitGroup)
+	for i, s := range closed {
 		s.sink.discard()
 		closing.Add(1)
 		go func() {
@@ -757,8 +770,8 @@ func (c *controller) RetireWindow(window invocation.WindowIdentity) {
 				c.logger.Warnw(ctx, "log session close failed", "pluginID", s.pluginID, "sessionID", s.id, "errorClass", telemetryutil.ErrorClass(closeErr))
 				return
 			}
-			c.logger.Infow(ctx, "log session closed", "pluginID", s.pluginID, "sessionID", s.id, "closeReason", "window-retired")
+			c.logger.Infow(ctx, "log session closed", "pluginID", s.pluginID, "sessionID", s.id, "closeReason", reason)
 		}()
 	}
-	closing.Wait()
+	return closing
 }

@@ -340,8 +340,10 @@ function problemActions({ store, runner, connectionReady }: NonNullable<PanelToo
 export function attachPanelTools({ plugins, connections, feed, problems, operations, resolve, extensions, actions, problemActionOwners = createProblemActionOwners() }: PanelToolsDeps): () => void {
   const fixes = actions === undefined ? undefined : problemActions(actions, { plugins, feed }, problemActionOwners);
   let syncingAlerts = false;
+  let stopped: ReturnType<typeof pluginConditions> = [];
   const syncPlugins = (): void => {
-    problems.publish('plugins', pluginConditions(plugins.getSnapshot()));
+    stopped = pluginConditions(plugins.getSnapshot(), stopped);
+    problems.publish('plugins', stopped);
   };
 
   const syncAlerts = (): void => {
@@ -415,7 +417,7 @@ export function attachPanelTools({ plugins, connections, feed, problems, operati
 }
 
 /**
- * What the tool tabs carry: the Problems tab its count of errors (or a dot for warnings), the Operations tab a dot for an unread failure (ch16 S114). One object for the window: its `of` answers the model's own badge, which keeps its
+ * What the tool tabs carry: the Problems tab how many are open, the Operations tab a dot for an unread failure (ch16 S114). One object for the window: its `of` answers the model's own badge, which keeps its
  * identity while it says the same, and a tab is told whenever either model changes and renders when its own badge did.
  */
 export function badgesOf(problems: Pick<HostProblems, 'getSnapshot' | 'subscribe'>, operations: Operations): ToolBadges {
@@ -434,18 +436,22 @@ export function badgesOf(problems: Pick<HostProblems, 'getSnapshot' | 'subscribe
 
 /**
  * What the person is told when the host did not stop a task they asked it to stop (S84: Cancel never claims more than the producer did): an error notice of the host, which stays until they have seen it, as every error does (S78). While the
- * work is still running (`running`, read after the row was made again from the feed's latest record) it says so, with a Retry that asks again, which is the model's and puts the row back to `requested`. Once the work had finished (it ended
- * while the request was on its way, or the host dropped it) the row is no longer cancellable and a Retry would ask for nothing, so the notice says that the work had already finished and offers none. The words are the host's own: nothing
+ * work is still running (`running`, read after the row was made again from the feed's latest record) it says so, with a Retry that asks again, which is the model's and puts the row back to `requested`. Once the work has ended there is
+ * nothing to stop, and nothing is said: its row says how it ended. The words are the host's own: nothing
  * of the error's text is drawn (the host's refusals are plain Go errors whose text holds what the producer wrote).
  */
 export function cancelFailed(store: NoticesStore, { title, error, running, retry }: CancelFailure): void {
+  if (!running) {
+    return;
+  }
+
   console.error(`[operations] the host did not cancel "${title}"`, error);
   store.notify({
     severity: 'error',
     title: `Couldn't cancel ${title}`,
-    detail: running ? 'The work is still running.' : 'The work had already finished.',
+    detail: 'The work is still running.',
     initiator: 'user',
-    actions: running ? [{ id: 'again', label: 'Retry', icon: 'refresh', primary: true, run: retry }] : [],
+    actions: [{ id: 'again', label: 'Retry', icon: 'refresh', primary: true, run: retry }],
   });
 }
 

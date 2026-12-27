@@ -53,6 +53,8 @@ const NOT_CHECKED_TYPE = {
   'no-body': 'Not checked: the content of its type is not read.',
   'withheld-labels': 'Not checked: its type withholds label values, so its content is not read.',
   'turned-off': 'Not checked: every check of this type is turned off.',
+  'not-lent': 'Not checked: its type is not shared with the plugin of the check.',
+  'not-followed': 'Not checked: nothing else reads what the check needs.',
 };
 
 /** What the page of an object says where an empty answer would not mean that nothing is wrong with it. */
@@ -67,6 +69,77 @@ export function notCheckedWords({ of, reason }: Uncovered): string {
 export const unjudgedWords = (checks: number): string => `${String(checks)} ${checks === 1 ? 'check' : 'checks'} could not judge this resource.`;
 
 export const OPEN_PROBLEMS = 'Open Problems';
+
+/** Why the host cannot tell whether a finding still holds. */
+export const unprovenWords = (reason: string): string => said({
+  ...COVERAGE, off: 'checks are turned off', stopped: 'the connection is not checked', withdrawn: 'the check was withdrawn', quarantined: 'the check was stopped', undecided: 'the check could not decide',
+  'no-finding': 'the host holds no such finding',
+}, reason);
+
+const OFFER_REASONS = {
+  'not-firing': 'The check does not fire on the object now.',
+  unproven: 'Nothing can be said of the finding now.',
+  'action-missing': 'The object has no action for this fix.',
+  unsupported: 'This host does not run this kind of fix.',
+  'no-preview': 'What it would change cannot be previewed for this object.',
+  params: 'Its values cannot be made for this object.',
+  withheld: 'Not offered.',
+  running: 'A run of this finding is under way.',
+  unavailable: 'The actions of the object could not be read now.',
+  unpinned: 'Its plugin cannot hold the write to what was previewed.',
+};
+
+/** Why a fix cannot be run; `detail` is the host's own sentence about it. */
+export const offerReasonWords = (reason: string, detail: string | undefined): string => `${said(OFFER_REASONS, reason)}${detail === undefined || detail === '' ? '' : ` ${detail}`}`;
+
+/** What a fix does to the object, and whether it can be undone, which the check says. `quoted` follows the words: what the check says of why, to be drawn as its quotation. */
+export function effectWords({ effect, rollback, rollbackReason = '' }: { readonly effect?: string; readonly rollback?: string; readonly rollbackReason?: string }): { readonly words: string; readonly quoted?: string } {
+  const does = effect === undefined || effect === '' ? '' : `${said({ write: 'Writes to the object', destructive: 'Destroys something' }, effect)}. `;
+  if (rollback === 'none') {
+    return rollbackReason === '' ? { words: `${does}Cannot be rolled back.` } : { words: `${does}Cannot be rolled back. The check says: `, quoted: rollbackReason };
+  }
+
+  // Why the named action cannot run is the host's own sentence.
+  if (rollback === 'unavailable') {
+    return { words: `${does}${rollbackReason}`.trim() };
+  }
+
+  return { words: rollback === 'bound' ? `${does}Can be rolled back.` : does.trim() };
+}
+
+/** Where a run of a fix stands. A finding that cleared says only that: another's change gives the same answer. */
+const RUN_STATES = {
+  asking: 'Waiting for approval', running: 'Running', verifying: 'Waiting for the check to clear', cleared: 'The finding cleared', 'not-cleared': 'The check still fires', gone: 'The object is gone',
+  unproven: 'It can\'t be told whether the finding cleared', 'rolled-back': 'Rolled back', 'run-failed': 'The run failed or was canceled',
+};
+const UNANSWERED = 'It is not known whether this was done.';
+/** A rollback that left some of what the fix wrote says where, naming the first paths and counting the others. */
+const stayedWords = (paths: readonly string[]): string => {
+  const more = paths.length - 3;
+  return `Not rolled back as a whole: not shown as put back: ${paths.slice(0, 3).join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}.`;
+};
+
+/**
+ * Where a run stands. A write that got no answer is told as such until the finding cleared or the object went: what the check says does not say the run left it so.
+ */
+export const runWords = ({ state, unanswered, stayed, ofRun }: { readonly state: string; readonly unanswered?: boolean; readonly stayed?: readonly string[] | null; readonly ofRun?: string }): string => {
+  if (unanswered === true && state !== 'cleared' && state !== 'gone') {
+    return UNANSWERED;
+  }
+
+  if (stayed !== undefined && stayed !== null && stayed.length > 0) {
+    return stayedWords(stayed);
+  }
+
+  // What is not proven of a rollback is what it put back, not whether the finding cleared.
+  return state === 'unproven' && ofRun !== undefined && ofRun !== '' ? 'It can\'t be told whether all of the fix was rolled back.' : said(RUN_STATES, state);
+};
+
+export const FIXES_FORBIDDEN = 'Fixes can\'t be applied from this window.';
+/** The host asked nothing, after a no of a moment ago. */
+export const pausedWords = (seconds: number): string => `Paused. Nothing was asked: try again in ${String(seconds)} ${seconds === 1 ? 'second' : 'seconds'}.`;
+export const OFFER_CHANGED = 'The offer changed, so nothing was run. Preview it again.';
+export const PREVIEW_STALE = 'The offer changed since this preview. Preview it again.';
 
 /** What a suppression hides, in the words of the choice that makes one. */
 export function coverWords({ scope, dimension, value }: { readonly scope: string; readonly dimension?: string; readonly value?: string }): string {

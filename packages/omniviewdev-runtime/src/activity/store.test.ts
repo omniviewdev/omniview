@@ -569,3 +569,86 @@ describe('revisioned activity read model', () => {
     expect(client.unsubscribe).toHaveBeenCalledWith('view');
   });
 });
+
+describe('the texts of messages that a call did not bring', () => {
+  const told = (revision: number, title: string, id = 'told'): ActivityRecord => ({ ...record(id, revision), kind: 'message', task: undefined, presentation: { title } });
+  const connected = async (attachText: () => Promise<ActivitySnapshot>) => {
+    const store = new ActivityStore();
+    let change = (_: ActivityChange): void => undefined;
+    const asked = vi.fn(attachText);
+    const bare = { revision: 1, records: [told(1, '')] };
+    await connectActivityStore(store, {
+      subscribe: vi.fn().mockResolvedValue({ id: 'view', snapshot: bare }),
+      listen: vi.fn((_id: string, apply: (next: ActivityChange) => void) => {
+        change = apply;
+        return vi.fn();
+      }),
+      attach: vi.fn().mockResolvedValue(bare),
+      attachText: asked,
+      unsubscribe: vi.fn().mockResolvedValue(undefined),
+    }, new AbortController().signal);
+    const settled = async () => {
+      for (let turn = 0; turn < 5; turn += 1) await Promise.resolve();
+    };
+    return {
+      store, asked,
+      push: async (next: ActivityChange) => {
+        change(next);
+        await settled();
+      },
+      open: async () => {
+        store.readTexts();
+        await settled();
+      },
+      titles: () => store.getSnapshot().records.map(({ presentation }) => presentation.title),
+    };
+  };
+
+  it('are asked for again at the next change, and then no more', async () => {
+    const f = await connected(async () => ({ revision: 2, records: [told(1, 'Feed closed'), told(2, 'Sync failed', 'next')] }));
+    expect([f.asked.mock.calls, f.titles()]).toEqual([[], ['']]);
+    await f.push({ revision: 2, records: [told(2, '', 'next')] });
+    expect(f.titles().sort()).toEqual(['Feed closed', 'Sync failed']);
+    await f.push({ revision: 3, records: [told(3, 'With its text', 'last')] });
+    await f.open();
+    expect(f.asked.mock.calls).toEqual([['view']]);
+  });
+
+  it('are asked for when a list is opened, also after a call that failed', async () => {
+    let answers = false;
+    const f = await connected(async () => {
+      if (!answers) throw new Error('no answer');
+      return { revision: 1, records: [told(1, 'Feed closed')] };
+    });
+    await f.open();
+    expect(f.titles()).toEqual(['']);
+    answers = true;
+    await f.open();
+    expect(f.titles()).toEqual(['Feed closed']);
+  });
+
+  it('are asked for again after a call that nobody answers', async () => {
+    vi.useFakeTimers();
+    try {
+      let answers = false;
+      const f = await connected(async () => (answers ? { revision: 1, records: [told(1, 'Feed closed')] } : new Promise(() => undefined)));
+      await f.open();
+      answers = true;
+      await f.open();
+      expect(f.titles()).toEqual(['']);
+      await vi.advanceTimersByTimeAsync(10_000);
+      await f.open();
+      expect(f.titles()).toEqual(['Feed closed']);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('are asked for more and more seldom where they are refused', async () => {
+    const f = await connected(async () => Promise.reject(new Error('refused')));
+    for (let revision = 2; revision < 102; revision += 1) await f.push({ revision, records: [told(revision, '')] });
+    expect(f.asked.mock.calls.length).toBeGreaterThan(2);
+    expect(f.asked.mock.calls.length).toBeLessThan(10);
+  });
+});

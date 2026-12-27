@@ -24,7 +24,7 @@ type metricFrontendSession struct {
 // refusal comes first; this is the registry's own bound, not the one a window meets.
 const maxMetricFrontendSessions = 64
 
-// retireWindow is the realm's signal that a window is gone: its session's observations end and its slot is free.
+// retireWindow is the realm's signal that a window is gone, or that the page it had is: its session's observations end and its slot is free. The next page of the window gets a session of its own.
 func (s *ServiceWrapper) retireWindow(key invocation.WindowIdentity) {
 	s.sessionsMu.Lock()
 	session := s.sessions[key]
@@ -49,7 +49,10 @@ func (s *ServiceWrapper) metricSession(ctx context.Context) (context.Context, *m
 	defer s.sessionsMu.Unlock()
 	// The realm's retirement signal releases a session: a server-mode page never fires its window's close event.
 	// The subscription is made under the lock a session is made under, so a retirement cannot slip between a scope and its session.
-	s.retireOnce.Do(func() { s.Realm.OnRetire(s.retireWindow) })
+	s.retireOnce.Do(func() {
+		s.Realm.OnRetire(s.retireWindow)
+		s.Realm.OnPageEnd(func(window invocation.WindowIdentity, _ *invocation.Scope) { s.retireWindow(window) })
+	})
 	key := invocation.IdentityOf(window)
 	if s.sessions == nil {
 		s.sessions = map[invocation.WindowIdentity]*metricFrontendSession{}

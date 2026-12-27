@@ -118,6 +118,7 @@ export function view(extra: Partial<RecordView> = {}): RecordView {
     id: 'n1',
     kind: 'message',
     rev: 1,
+    rank: 4,
     source: 'cloud',
     sourceName: 'Cloud',
     initiator: 'system',

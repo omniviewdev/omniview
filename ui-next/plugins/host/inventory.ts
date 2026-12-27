@@ -42,6 +42,7 @@ export type InstalledPlugin = {
    */
   readonly capabilities?: readonly string[] | null;
   readonly incompatible?: unknown;
+  readonly unfit?: unknown;
   /**
    * Set when the host refused the plugin because its id breaks the plugin id rule (`PluginInfo.idRefused`, backend/pkg/plugin/types/plugin_record.go). Nothing of it is loaded here: the plugins page words the refusal from the same entry, and the window
    * holds no interface for the plugin, so the rail offers no Retry for what the same id would refuse again.
@@ -64,6 +65,12 @@ const FAILED_PHASES: ReadonlySet<string> = new Set(['Failed', 'BuildFailed']);
  * (backend/pkg/plugin/extension_dev.go). Nothing is known of its page: the window holds it as loading and imports nothing. Another plugin that says it has no page and no source is one whose update is not yet durable.
  */
 const waitingForItsDevServer = (plugin: InstalledPlugin): boolean => plugin.devMode === true && plugin.hasPage === false && !plugin.extension;
+
+/**
+ * No load of the plugin's extension files is served now: of a package that has them the host says it has a page and gives no source, and of a link whose process does not run it says neither. With the extensions turned off no plugin has a source,
+ * which says nothing of its process.
+ */
+const isUnserved = (plugin: InstalledPlugin): boolean => !plugin.extension && plugin.extensionsOff !== true && (plugin.hasPage === true || (plugin.devMode === true && plugin.phase !== 'Running'));
 
 /**
  * The capabilities the plugin's manifest declares (`metadata.capabilities`), or `undefined` when the inventory says nothing of them: a list that is absent, `null` or empty. This is the one place the window learns what a plugin has to draw: the top-level
@@ -104,7 +111,7 @@ export function describePlugins(plugins: readonly InstalledPlugin[]): readonly P
       // Product-owned frontends and plugins the user turned off have no bundle to load here.
       .filter((plugin) => plugin.origin !== 'builtin' && plugin.enabled && plugin.idRefused == null && !withoutInterface(plugin) && (plugin.hasPage !== false || waitingForItsDevServer(plugin)))
       .map((plugin): PluginDescriptor => {
-        const incompatible = readIncompatibility(plugin.incompatible);
+        const incompatible = readIncompatibility(plugin.incompatible, plugin.unfit);
         const brand = brandMarkOfIconName(plugin.metadata.icon);
         const categoryGlyph = categoryGlyphOf(plugin.metadata.category);
         const resourceProvider = resourceProviderOf(plugin);
@@ -118,6 +125,7 @@ export function describePlugins(plugins: readonly InstalledPlugin[]): readonly P
           ...(categoryGlyph === undefined ? {} : { categoryGlyph }),
           ...(plugin.devMode === true ? { dev: true } : {}),
           ...(waitingForItsDevServer(plugin) ? { pending: true } : {}),
+          ...(isUnserved(plugin) ? { unserved: true } : {}),
           ...(FAILED_PHASES.has(plugin.phase) ? { failed: true } : {}),
           ...(incompatible === undefined ? {} : { incompatible }),
         };

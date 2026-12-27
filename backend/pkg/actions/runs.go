@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"sync"
 	"time"
@@ -25,6 +26,8 @@ const (
 	actionSnapshotBudget      = 64 * 1024
 	actionRealmQuota          = 32
 	actionTotalQuota          = 64
+	// outlivedQuota is how many members of batches go on without their batch, over all windows. They take no place of the two above.
+	outlivedQuota = 2 * maxBulkTargets
 	// actionGrantQuota is the most runs one grant has in flight at once, from the hub's admission of a run to its outcome, whatever scopes make the runs. A grant is
 	// for one connection, and a runner that wants more than this waits for a run to end.
 	actionGrantQuota = 8
@@ -47,6 +50,10 @@ type ActionEventDTO struct {
 	// Run is how the run stands, apart from Activity: only the activity of the action takes it. It is in no JSON, so that no window,
 	// agent or store that a snapshot is sent to gets a producer's log.
 	Run *resourcev2.ActivityRun `json:"-"`
+	// refused says that the event is the provider's refusal of the action, made before the run reported anything ([refusedRun]). The activity of the action says it; no window reads it here.
+	refused bool
+	// wroteNothing says that the end of a run carries the plugin's proof that nothing was written.
+	wroteNothing bool
 }
 
 // ActionSnapshot is the latest event and its position in an action stream.
@@ -75,6 +82,7 @@ type actionReservation struct {
 	requestCancel func() error
 	private       bool
 	detachOnly    bool
+	leave         func() *resourcev2.ActivityPresentation // What a run that can only be left says when it is.
 	observer      func(ActionSnapshot)
 	record        func(ActionSnapshot)
 	affected      actionAffectedObserver
@@ -95,6 +103,8 @@ type actionHandle struct {
 	attached        bool
 	detached        bool
 	detachOnly      bool
+	leave           func() *resourcev2.ActivityPresentation
+	outlived        bool // Its batch goes on without it.
 	snapshot        ActionSnapshot
 	attachTimer     actionTimer
 	lifetimeTimer   actionTimer
@@ -211,6 +221,17 @@ func tooManyActions() error {
 	return apperror.New(apperror.TypeResourceLimit, http.StatusTooManyRequests, "Resource limit", "Too many active actions.")
 }
 
+// notBegun is the error of a run that its record refused. The limit is what the plugin, or all of them, still have open, and nothing that the provider did.
+func notBegun(err error) error {
+	if errors.Is(err, hostactivity.ErrHostLimit) {
+		return apperror.New(apperror.TypeResourceLimit, http.StatusTooManyRequests, "Resource limit", "Too much is still running.")
+	}
+	if errors.Is(err, hostactivity.ErrLimit) {
+		return apperror.New(apperror.TypeResourceLimit, http.StatusTooManyRequests, "Resource limit", "Too much is still running for this plugin.")
+	}
+	return err
+}
+
 // reserveGrant counts one run of the grant of an automation as in flight, and returns what gives the run back, or refuses it with the limit error when the grant
 // already has actionGrantQuota in flight. The count is the grant's, not its principal's: each scope of a grant is a principal of its own, so a quota for each
 // principal would leave a runner that makes a scope for each run unbounded. A caller of any other kind holds no grant and has nothing counted. Every run of an
@@ -256,12 +277,17 @@ func (r *Runs) reserve(request invocation.Request, cancel context.CancelFunc) (*
 			count++
 		}
 	}
+	total := len(r.pending)
 	for _, handle := range r.entries {
+		if handle.outlived {
+			continue
+		}
+		total++
 		if handle.request.Principal() == request.Principal() {
 			count++
 		}
 	}
-	if count >= actionRealmQuota || len(r.pending)+len(r.entries) >= actionTotalQuota {
+	if count >= actionRealmQuota || total >= actionTotalQuota {
 		return nil, tooManyActions()
 	}
 	reservation := new(actionReservation)
@@ -270,6 +296,30 @@ func (r *Runs) reserve(request invocation.Request, cancel context.CancelFunc) (*
 	reservation.cancel = cancel
 	r.pending[reservation] = struct{}{}
 	return reservation, nil
+}
+
+// letGo has a batch go on without a member that runs, which then takes no place of its window. It refuses while too many do, and for one that has ended,
+// and answers a channel that closes when a run starts, is accepted or ends.
+func (r *Runs) letGo(id string) (bool, <-chan struct{}) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	handle, outlived := r.entries[id], 0
+	for _, other := range r.entries {
+		if other.outlived && !other.closing && !other.snapshot.Terminal {
+			outlived++
+		}
+	}
+	if handle == nil || handle.closing || handle.snapshot.Terminal || outlived >= outlivedQuota {
+		return false, r.changed
+	}
+	handle.outlived = true
+	return true, nil
+}
+
+func (r *Runs) after(d time.Duration, fn func()) actionTimer {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.afterFunc(d, fn)
 }
 
 // beginRecord enrolls a pending run immediately before durable admission. Run
@@ -322,6 +372,8 @@ func (r *Runs) commit(ctx context.Context, reservation *actionReservation) (*act
 		attached:      false,
 		detached:      reservation.private,
 		detachOnly:    reservation.detachOnly,
+		leave:         reservation.leave,
+		outlived:      false,
 		snapshot: ActionSnapshot{
 			Sequence:          1,
 			Event:             ActionEventDTO{Type: sdkaction.EventReady, Data: nil, Error: nil, Activity: ready, Run: run},
@@ -634,7 +686,13 @@ func (r *Runs) requestCancellation(id string) error {
 		return nil
 	}
 	if handle.detachOnly {
-		return resourcev2.NewError("UNSUPPORTED", "The action only supports detaching observation.")
+		// The work is not the plugin's to stop: only the following of it ends.
+		var said *resourcev2.ActivityPresentation
+		if handle.leave != nil {
+			said = handle.leave()
+		}
+		r.update(handle, ActionEventDTO{Type: sdkaction.EventCancelled, Data: nil, Error: nil, Activity: said, Run: nil}, true)
+		return nil
 	}
 	return handle.interrupt()
 }

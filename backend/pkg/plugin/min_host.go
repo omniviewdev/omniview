@@ -29,11 +29,16 @@ func neededHost(minimum string) *plugintypes.HostVersion {
 	return &needed
 }
 
-// newerHostRefusal is the refusal of a package of the plugin called name, which needs the release needed.
+// newerHostRefusal is the refusal of a package of the plugin called name, which needs the release needed. A manifest
+// that gives neither a name nor an id that can be said has an empty one.
 func newerHostRefusal(name string, needed *plugintypes.HostVersion) *apperror.AppError {
+	of := name
+	if name == "" {
+		name, of = "This plugin", "this plugin"
+	}
 	return apperror.New(apperror.TypePluginNeedsNewerOmniview, http.StatusUnprocessableEntity,
 		fmt.Sprintf("%s needs Omniview %s or newer", name, needed),
-		fmt.Sprintf("Update Omniview, then install it again, or install an earlier version of %s.", name))
+		fmt.Sprintf("Update Omniview, then install it again, or install an earlier version of %s.", of))
 }
 
 // newerHostNeeded is the refusal of a start of an installed plugin that needs the release needed. It is an

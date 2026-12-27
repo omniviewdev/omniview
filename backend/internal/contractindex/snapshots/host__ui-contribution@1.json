@@ -1,12 +1,12 @@
 {
   "id": "host/ui-contribution@1",
   "native": "@omniviewdev/runtime/ui/pages/v1",
-  "revision": 17,
+  "revision": 26,
   "kind": [
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:75ce7daf443a242566aa3151393c48bf0b2f1c624c27f708646b5f0a0c5632b1",
+  "digest": "sha256:f96be0f52c86ee0e796155a0aead89f79fc97c4a9a148849d7ab693d1b19115d",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -99,6 +99,10 @@
     {
       "key": "export:DetailDonutSection",
       "since": 0
+    },
+    {
+      "key": "export:DetailEvent",
+      "since": 20
     },
     {
       "key": "export:DetailIdentity",
@@ -285,6 +289,10 @@
       "since": 0
     },
     {
+      "key": "export:LogFeedRetryingV1",
+      "since": 19
+    },
+    {
       "key": "export:LogFeedSnapshotV1",
       "since": 0
     },
@@ -357,12 +365,24 @@
       "since": 0
     },
     {
+      "key": "export:OpenExternalRefusalV1",
+      "since": 18
+    },
+    {
+      "key": "export:OpenExternalResultV1",
+      "since": 18
+    },
+    {
       "key": "export:OpenPageOptionsV1",
       "since": 0
     },
     {
       "key": "export:OpenPageTargetV1",
       "since": 0
+    },
+    {
+      "key": "export:OverviewContextV1",
+      "since": 25
     },
     {
       "key": "export:OverviewPageDefinition",
@@ -477,6 +497,14 @@
       "since": 0
     },
     {
+      "key": "export:PickFolderResultV1",
+      "since": 21
+    },
+    {
+      "key": "export:PortForwardEndReasonV1",
+      "since": 18
+    },
+    {
       "key": "export:PortForwardErrorCodeV1",
       "since": 0
     },
@@ -575,6 +603,14 @@
     {
       "key": "export:SidebarV1",
       "since": 0
+    },
+    {
+      "key": "export:StopRunResultV1",
+      "since": 24
+    },
+    {
+      "key": "export:StopRunTargetV1",
+      "since": 24
     },
     {
       "key": "export:TerminalMenuOriginV1",
@@ -1141,6 +1177,10 @@
       "since": 0
     },
     {
+      "key": "member:CustomPageContextV1.openExternal",
+      "since": 18
+    },
+    {
       "key": "member:CustomPageContextV1.openPage",
       "since": 0
     },
@@ -1171,6 +1211,14 @@
     {
       "key": "member:CustomPageContextV1.settings.open",
       "since": 0
+    },
+    {
+      "key": "member:CustomPageContextV1.settings.pickFolder",
+      "since": 21
+    },
+    {
+      "key": "member:CustomPageContextV1.stopRun",
+      "since": 24
     },
     {
       "key": "member:CustomPageV1.Body",
@@ -1505,6 +1553,26 @@
       "since": 0
     },
     {
+      "key": "member:DetailEvent.endMs",
+      "since": 20
+    },
+    {
+      "key": "member:DetailEvent.id",
+      "since": 20
+    },
+    {
+      "key": "member:DetailEvent.label",
+      "since": 20
+    },
+    {
+      "key": "member:DetailEvent.startMs",
+      "since": 20
+    },
+    {
+      "key": "member:DetailEvent.tone",
+      "since": 20
+    },
+    {
       "key": "member:DetailIdentity.facets",
       "since": 0
     },
@@ -1689,6 +1757,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailListRow.meta[kind=none].state",
+      "since": 26
+    },
+    {
       "key": "member:DetailListRow.meta[kind=number].kind",
       "since": 0
     },
@@ -1843,6 +1915,18 @@
     {
       "key": "member:DetailListRow.removed",
       "since": 0
+    },
+    {
+      "key": "member:DetailListRow.tile",
+      "since": 25
+    },
+    {
+      "key": "member:DetailListRow.tile.icon",
+      "since": 25
+    },
+    {
+      "key": "member:DetailListRow.tile.tone",
+      "since": 25
     },
     {
       "key": "member:DetailListRow.tip",
@@ -2713,6 +2797,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailState.reread",
+      "since": 22
+    },
+    {
       "key": "member:DetailState.retry",
       "since": 0
     },
@@ -2743,6 +2831,10 @@
     {
       "key": "member:DetailState[kind=failed].message",
       "since": 0
+    },
+    {
+      "key": "member:DetailState[kind=failed].reread",
+      "since": 22
     },
     {
       "key": "member:DetailState[kind=failed].retry",
@@ -2829,6 +2921,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailTabContent.events",
+      "since": 20
+    },
+    {
       "key": "member:DetailTabContent.fill",
       "since": 0
     },
@@ -2855,6 +2951,10 @@
     {
       "key": "member:DetailTabContent[kind=custom].kind",
       "since": 0
+    },
+    {
+      "key": "member:DetailTabContent[kind=overview].events",
+      "since": 20
     },
     {
       "key": "member:DetailTabContent[kind=overview].kind",
@@ -3053,6 +3153,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailView.tabs.events",
+      "since": 20
+    },
+    {
       "key": "member:DetailView.tabs.fill",
       "since": 0
     },
@@ -3079,6 +3183,10 @@
     {
       "key": "member:DetailView.tabs[kind=custom].kind",
       "since": 0
+    },
+    {
+      "key": "member:DetailView.tabs[kind=overview].events",
+      "since": 20
     },
     {
       "key": "member:DetailView.tabs[kind=overview].kind",
@@ -3385,6 +3493,10 @@
       "since": 0
     },
     {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=action].mark",
+      "since": 23
+    },
+    {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=action].metadata",
       "since": 0
     },
@@ -3447,6 +3559,10 @@
     {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].label",
       "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].mark",
+      "since": 23
     },
     {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=checkbox].metadata",
@@ -3559,6 +3675,10 @@
     {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].label",
       "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].mark",
+      "since": 23
     },
     {
       "key": "member:ListFilterDefinition.rowMenu.()[kind=submenu].metadata",
@@ -4121,6 +4241,10 @@
       "since": 0
     },
     {
+      "key": "member:ListSourceState.reread",
+      "since": 22
+    },
+    {
       "key": "member:ListSourceState.retry",
       "since": 0
     },
@@ -4135,6 +4259,10 @@
     {
       "key": "member:ListSourceState[kind=failed].message",
       "since": 0
+    },
+    {
+      "key": "member:ListSourceState[kind=failed].reread",
+      "since": 22
     },
     {
       "key": "member:ListSourceState[kind=failed].retry",
@@ -4241,6 +4369,14 @@
       "since": 0
     },
     {
+      "key": "member:LogFeedRetryingV1.failureClass",
+      "since": 19
+    },
+    {
+      "key": "member:LogFeedRetryingV1.message",
+      "since": 19
+    },
+    {
       "key": "member:LogFeedSnapshotV1.cause",
       "since": 0
     },
@@ -4259,6 +4395,10 @@
     {
       "key": "member:LogFeedSnapshotV1.paused",
       "since": 0
+    },
+    {
+      "key": "member:LogFeedSnapshotV1.retrying",
+      "since": 19
     },
     {
       "key": "member:LogFeedSnapshotV1.revoked",
@@ -4641,6 +4781,26 @@
       "since": 0
     },
     {
+      "key": "member:OpenExternalResultV1.ok",
+      "since": 18
+    },
+    {
+      "key": "member:OpenExternalResultV1.reason",
+      "since": 18
+    },
+    {
+      "key": "member:OpenExternalResultV1[ok=false].ok",
+      "since": 18
+    },
+    {
+      "key": "member:OpenExternalResultV1[ok=false].reason",
+      "since": 18
+    },
+    {
+      "key": "member:OpenExternalResultV1[ok=true].ok",
+      "since": 18
+    },
+    {
       "key": "member:OpenPageOptionsV1.newTab",
       "since": 0
     },
@@ -4651,6 +4811,42 @@
     {
       "key": "member:OpenPageTargetV1.params",
       "since": 0
+    },
+    {
+      "key": "member:OverviewContextV1.connections",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.deleteResources",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.findings",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.graph",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.panel",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.plugin",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.route",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.scope",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.settings",
+      "since": 25
     },
     {
       "key": "member:OverviewPageDefinition.tabs",
@@ -5517,6 +5713,14 @@
       "since": 0
     },
     {
+      "key": "member:PortForwardSessionV1.ended",
+      "since": 18
+    },
+    {
+      "key": "member:PortForwardSessionV1.ended.reason",
+      "since": 18
+    },
+    {
       "key": "member:PortForwardSessionV1.localHost",
       "since": 0
     },
@@ -5983,6 +6187,18 @@
     {
       "key": "member:SidebarV1.usePanes",
       "since": 8
+    },
+    {
+      "key": "member:StopRunTargetV1.activityId",
+      "since": 24
+    },
+    {
+      "key": "member:StopRunTargetV1.reference",
+      "since": 24
+    },
+    {
+      "key": "member:StopRunTargetV1.typeTarget",
+      "since": 24
     },
     {
       "key": "member:TerminalMenuOriginV1.connection",

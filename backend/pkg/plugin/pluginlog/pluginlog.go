@@ -500,7 +500,7 @@ var hclogLineRe = regexp.MustCompile(
 // parseLine extracts structured fields from an hclog-formatted line, JSON or text.
 // Falls back to treating the entire line as the message if parsing fails.
 func parseLine(pluginID, line string) LogEntry {
-	if entry, ok := parseJSONLine(pluginID, line); ok {
+	if entry, ok := ParseJSONLine(pluginID, line); ok {
 		return entry
 	}
 
@@ -533,9 +533,9 @@ func isReservedJSONKey(key string) bool {
 	return false
 }
 
-// parseJSONLine reads one hclog JSON line. It reports false when the line is not a JSON
+// ParseJSONLine reads one hclog JSON line of a plugin's log. It reports false when the line is not a JSON
 // object with an hclog level or message, so that the caller reads it as text.
-func parseJSONLine(pluginID, line string) (LogEntry, bool) {
+func ParseJSONLine(pluginID, line string) (LogEntry, bool) {
 	if !strings.HasPrefix(line, "{") {
 		return LogEntry{Timestamp: "", PluginID: "", Source: "", Level: "", Message: "", TraceID: "", SpanID: ""}, false
 	}

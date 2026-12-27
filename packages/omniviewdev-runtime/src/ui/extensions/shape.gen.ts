@@ -72,6 +72,39 @@ const linkedShape: Shape = {
   },
 };
 
+const valueLinkShape: Shape = {
+  kind: 'object',
+  members: {
+    of: { kind: 'string', max: 128 },
+    kind: { kind: 'string', max: 256 },
+  },
+};
+
+const valueSourceShape: Shape = {
+  kind: 'object',
+  members: {
+    label: { kind: 'string', max: 317 },
+    linked: valueLinkShape,
+  },
+};
+
+const selectorShape: Shape = {
+  kind: 'object',
+  members: {
+    provider: { kind: 'string', max: 64 },
+    type: { kind: 'string', max: 256 },
+  },
+};
+
+const factSetShape: Shape = {
+  kind: 'object',
+  members: {
+    protocol: { kind: 'string', max: 267 },
+    types: { kind: 'list', max: 16, of: selectorShape },
+    fields: { kind: 'map', max: 64, key: 128, of: { kind: 'string', max: 32 } },
+  },
+};
+
 const offerShape: Shape = {
   kind: 'object',
   members: {
@@ -85,15 +118,13 @@ const offerShape: Shape = {
     requests: { kind: 'list', max: 64, of: { kind: 'string', max: 128 } },
     action: actionShape,
     linked: linkedShape,
+    value: valueSourceShape,
+    facts: factSetShape,
+    width: { kind: 'string', max: 32 },
+    align: { kind: 'string', max: 32 },
+    size: { kind: 'string', max: 32 },
+    opens: { kind: 'string', max: 128 },
     order: { kind: 'any' },
-  },
-};
-
-const selectorShape: Shape = {
-  kind: 'object',
-  members: {
-    provider: { kind: 'string', max: 64 },
-    type: { kind: 'string', max: 256 },
   },
 };
 
@@ -128,5 +159,6 @@ export const MANIFEST_SHAPE: Shape = {
     points: { kind: 'list', max: 1024, of: pointShape },
     offers: { kind: 'list', max: 1024, of: offerShape },
     bindings: { kind: 'list', max: 1024, of: bindingShape },
+    facts: { kind: 'list', max: 64, of: factSetShape },
   },
 };

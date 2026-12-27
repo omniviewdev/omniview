@@ -45,6 +45,8 @@ function runnerOf() {
     getPending: () => undefined,
     pending: () => false,
     busy: () => false,
+    front: () => false,
+    raise: () => false,
     dispose: () => undefined,
   } satisfies ActionRunner;
 }

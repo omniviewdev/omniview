@@ -154,6 +154,12 @@ export const ConnectionAlsoEnds = (pluginID: string, id: string) =>
 /** A person's Connect: it ends the hold of their Disconnect, and starts the connection. */
 export const ConnectConnection = (pluginID: string, id: string) =>
   invoke<ConnectionStatus>('ConnectConnection', pluginID, id);
+/** A person's Cancel of a start: one that runs is ended as `DisconnectConnection` ends it, and the host asks where more ends. One that did not begin is only taken back. */
+export const CancelConnection = (pluginID: string, id: string) =>
+  invoke<undefined>('CancelConnection', pluginID, id);
+/** `ConnectConnection` for a connection whose login is not done: that login ends, and another begins. */
+export const StartOverConnection = (pluginID: string, id: string) =>
+  invoke<ConnectionStatus>('StartOverConnection', pluginID, id);
 /** A person's Disconnect: the connection is stopped, and started for no one until `ConnectConnection`. `inUseOnly` as `StopConnectionInUse`: false, and nothing done, when nothing runs on it. */
 export const DisconnectConnection = (pluginID: string, id: string, inUseOnly: boolean) =>
   invoke<boolean>('DisconnectConnection', pluginID, id, inUseOnly);

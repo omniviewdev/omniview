@@ -13,6 +13,7 @@ import { neighbourhood, node } from '../../graph/testing';
 import { installPopover } from '../../shell/notices/testing';
 import { recordedState } from '../../shell/settings/model/testing';
 import { openSession, SESSION_VERSION } from '../../shell/session';
+import { outlivesPlugin } from '../../shell/core/drafts';
 import { acme, answering, startedOn, widgetPage, WIDGETS } from '../testing';
 import type { TabsStore } from '../../shell/core/tabs';
 import { PluginManager } from '@omniviewdev/runtime/api';
@@ -26,6 +27,8 @@ import { ServesGate } from './ServesGate';
 import { fakeFindingService } from './checks/testing';
 import type { ConnectionsApi } from './connections/api';
 import type { GraphSource } from './graphHost';
+import { ColumnLayoutsContext, createColumnLayouts } from '../../page/columnLayout';
+import { fakeBackend } from '../../page/columnLayout/testing';
 import { unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
@@ -135,7 +138,8 @@ const answer = (method: string, args: readonly unknown[]): unknown => {
       return Promise.resolve(wire.covered()).then((covered) => ({ covered, declared: wire.declared(body) }));
     }
 
-    case 'ShownResource': return { labels: (args[5] as unknown[]).map(() => 'yes'), resource: wire.shown.get(args[2] as string) ?? null };
+    case 'ColumnLabels': return (args[4] as readonly string[]).map(() => ({ labels: (args[3] as readonly string[]).map(() => ({ state: 'value', value: 'general' })) }));
+    case 'ShownResource': return (args[3] as ReadonlyArray<{ readonly key: string; readonly tests: unknown[] }>).map(({ key, tests }) => ({ labels: tests.map(() => 'yes'), resource: wire.shown.get(key) ?? null }));
     default: return {};
   }
 };
@@ -260,7 +264,7 @@ const at = (type: string, page = 'omniview.schema'): PageLink => ({ plugin: 'acm
 /** The route of the host's page of the object `id` of `type`, in the bay `east`. */
 const objectAt = (type: string, id = 'alpha', params: Readonly<Record<string, string>> = { 'scope.bay': '=east' }): PageLink => ({ plugin: 'acme', page: 'omniview.schema-object', connection: 'north', params: { type, id, ...params } });
 
-function show(link: HostRoute, client = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } }), graph?: PluginHostProps['graph'], problemsService?: PluginHostProps['problemsService'], authority?: ExtensionAuthority, session?: PluginHostProps['session']) {
+function show(link: HostRoute, client = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } }), graph?: PluginHostProps['graph'], problemsService?: PluginHostProps['problemsService'], authority?: ExtensionAuthority, session?: PluginHostProps['session'], layouts?: ReturnType<typeof createColumnLayouts>) {
   // The window mounts one host of menus, which the menu of a tree's row is drawn in.
   const connections: ConnectionsApi = {
     ...unusedVerbs,
@@ -276,9 +280,11 @@ function show(link: HostRoute, client = new QueryClient({ defaultOptions: { quer
   );
   const view = render(
     <MenuHost>
-      <QueryClientProvider client={client}>
-        {authority === undefined ? host : <><ServesGate authority={authority} /><ExtensionAuthorityContext.Provider value={authority}>{host}</ExtensionAuthorityContext.Provider></>}
-      </QueryClientProvider>
+      <ColumnLayoutsContext.Provider value={layouts}>
+        <QueryClientProvider client={client}>
+          {authority === undefined ? host : <><ServesGate authority={authority} /><ExtensionAuthorityContext.Provider value={authority}>{host}</ExtensionAuthorityContext.Provider></>}
+        </QueryClientProvider>
+      </ColumnLayoutsContext.Provider>
     </MenuHost>,
   );
   return { view, client, user: userEvent.setup() };
@@ -391,6 +397,28 @@ describe('the schema list of a type no page claims', () => {
     expect(opens()[0]?.projection).toEqual({ noBody: true, displayName: true });
   });
 
+  it('draws a ticked column of another plugin on the list the host makes of a type', async () => {
+    const offer: unknown = { id: 'pool', label: 'Pool', kind: 'cell', protocol: 'host/column@1', requests: [], value: { label: 'pool' } };
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([{
+      id: 'gears', name: 'Gears', generation: 'one', ordinaryReady: false,
+      manifest: JSON.stringify({ schemaVersion: 2, id: 'gears', points: [], offers: [offer], bindings: [{ offer: 'pool', target: 'host/list-column', when: [{ type: [{ provider: 'acme', type: 'sprockets' }] }] }] }),
+    }]);
+    const backend = fakeBackend({ version: 1, lists: { 'acme/type:acme/sprockets': { columns: [{ id: 'name' }, { id: 'offer:gears/pool@label' }] } } });
+    const layouts = createColumnLayouts({ backend, lifecycle: { onHide: () => () => undefined }, report: vi.fn() });
+    layouts.activate();
+    backend.answer();
+
+    show(at('sprockets'), undefined, undefined, undefined, authority, undefined, layouts);
+    await rows([record('sprockets', 'alpha', map({}))]);
+
+    const region = await table('Sprocket');
+    await waitFor(() => {
+      expect(cellsOf(region, 'alpha').join('|')).toContain('general');
+    }, LONG);
+    expect(within(region).getByRole('columnheader', { name: 'Pool, from Gears' })).toBeInTheDocument();
+  });
+
   it('draws no hinted value of a record that its source read only partly', async () => {
     show(at('sprockets'));
     const body = map({ phase: text('Spinning'), made: text('2026-12-20T00:00:00Z') });
@@ -443,6 +471,78 @@ describe('the schema list of a type no page claims', () => {
     show(at('cogs'));
     await rows([Object.assign(record('cogs', 'beta', map({ phase: { kind: 'null' } })), { covered: ['/phase'] })]);
     expect(await screen.findByRole('img', { name: 'Hidden: may be secret' }, LONG)).toBeVisible();
+  });
+
+  // A time long past and one not yet reached, so that no run of the test stands anywhere near the time the warning starts.
+  it.each([['2000-01-01T00:00:00Z', 'attention'], ['2999-01-01T00:00:00Z', 'info']])('says Deleting over the condition of an object that was asked to go at %s', async (asked, role) => {
+    wire.types = [typed('cogs', 'Cog', { leavingField: ['gone'], conditionsField: { path: ['checks'], type: 'name', status: 'ok' }, statusConditions: [{ type: 'Ready', true: 'Ready' }], statusRoles: { Ready: 'healthy' } }), ...TYPES.slice(2)];
+    show(at('cogs'));
+    await rows([record('cogs', 'beta', map({ gone: text(asked), checks: list([map({ name: text('Ready'), ok: text('True') })]) }))]);
+    const region = await table('Cog');
+    expect(cellsOf(region, 'beta').join('|')).toContain('Deleting');
+    expect(within(region).getByText('Deleting').closest('[data-ov-role]')).toHaveAttribute('data-ov-role', role);
+    expect(within(region).queryByText('Ready')).toBeNull();
+    expect(opens()[0]?.projection).toMatchObject({ fields: expect.arrayContaining(['/gone']) });
+  });
+
+  it('marks the name of an object that is leaving in a list of a type that says no status', async () => {
+    wire.types = [typed('cogs', 'Cog', { leavingField: ['gone'] }), ...TYPES.slice(2)];
+    show(at('cogs'));
+    await rows([record('cogs', 'beta', map({ gone: text('2000-01-01T00:00:00Z') }))]);
+    const region = await table('Cog');
+    expect(headers(region)).toEqual(['Name', 'Bay']);
+    expect(within(region).getByText(/^Deleting since /)).toBeInTheDocument();
+  });
+
+  // What a clock is at these tests; an object asked to go four minutes before it has a minute left to be neutral.
+  const NOW = Date.parse('2026-12-21T12:00:00Z');
+  const ago = (seconds: number) => new Date(NOW - seconds * 1000).toISOString();
+  const roleOf = (element: HTMLElement) => element.closest('[data-ov-role]')?.getAttribute('data-ov-role');
+
+  it('turns into a warning on screen five minutes after it was asked to go, with nothing new read', async () => {
+    vi.useFakeTimers({ now: NOW, shouldAdvanceTime: true });
+    try {
+      wire.types = [typed('cogs', 'Cog', { leavingField: ['gone'], statusField: ['phase'] }), ...TYPES.slice(2)];
+      show(at('cogs'));
+      await rows([record('cogs', 'beta', map({ gone: text(ago(240)), phase: text('Spinning') }))]);
+      const region = await table('Cog');
+      expect(roleOf(within(region).getByText('Deleting'))).toBe('info');
+      await act(async () => vi.advanceTimersByTimeAsync(60_000));
+      expect(roleOf(within(region).getByText('Deleting'))).toBe('attention');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('takes no time of day without a zone, and not the empty time of Go, for a time of leaving', async () => {
+    wire.types = [typed('cogs', 'Cog', { leavingField: ['gone'], statusField: ['phase'] }), ...TYPES.slice(2)];
+    show(at('cogs'));
+    await rows([record('cogs', 'beta', map({ gone: text('2000-01-01T00:00:00'), phase: text('Spinning') })), record('cogs', 'gamma', map({ gone: text('0001-01-01T00:00:00Z'), phase: text('Turning') }))]);
+    const region = await table('Cog');
+    expect(within(region).getByText('Spinning')).toBeInTheDocument();
+    expect(within(region).getByText('Turning')).toBeInTheDocument();
+    expect(within(region).queryByText('Deleting')).toBeNull();
+  });
+
+  it('finds an object that is leaving by the word in a list of a type that says no status', async () => {
+    wire.types = [typed('cogs', 'Cog', { leavingField: ['gone'] }), ...TYPES.slice(2)];
+    show(at('cogs'));
+    await rows([record('cogs', 'beta', map({ gone: text('2000-01-01T00:00:00Z') })), record('cogs', 'gamma', map({}))]);
+    await userEvent.setup().type(screen.getByRole('searchbox', { name: /^Search/ }), 'deleting{Enter}');
+    await waitFor(() => {
+      expect(within(screen.getByRole('region', { name: 'Cog' })).queryByText('gamma')).toBeNull();
+    }, LONG);
+    expect(within(screen.getByRole('region', { name: 'Cog' })).getByText('beta')).toBeInTheDocument();
+  });
+
+  it('keeps the title of the column that is the status, and says Deleting in it', async () => {
+    wire.types = [typed('cogs', 'Cog', { leavingField: ['gone'], statusField: ['health'], columns: [{ id: 'health', title: 'Health Status', path: ['health'], cell: 'status', priority: 0 }] }), ...TYPES.slice(2)];
+    show(at('cogs'));
+    await rows([record('cogs', 'beta', map({ gone: text('2000-01-01T00:00:00Z'), health: text('Healthy') })), record('cogs', 'gamma', map({ health: text('Degraded') }))]);
+    const region = await table('Cog');
+    expect(headers(region)).toEqual(['Name', 'Bay', 'Health Status']);
+    expect(cellsOf(region, 'beta').join('|')).toContain('Deleting');
+    expect(cellsOf(region, 'gamma').join('|')).toContain('Degraded');
   });
 
   it('takes back the rows it was told of a list that is still read, when the host does', async () => {
@@ -632,6 +732,51 @@ describe('the schema page of one object', () => {
       subject: { route: { connection: 'north' }, reference: { address: { provider: 'acme', authority: 'a1', type: 'pumps', scope: [{ dimension: 'bay', value: 'east' }], id: 'alpha' } } },
     })]);
     expect(reads()).toEqual([]);
+  });
+
+  it('says Deleting in the header and the Status row of an object that is leaving, with since when', async () => {
+    wire.types = [addressed('pumps', 'Pump', { presentation: { ...TYPES.find(({ type }) => type === 'pumps')!.presentation, leavingField: ['gone'] } }), ...TYPES.filter(({ type }) => type !== 'pumps')];
+    show(objectAt('pumps'), undefined, related().sources);
+    await object(whole('pumps', 'alpha', map({ ...(PUMP as { readonly value: Record<string, Value> }).value, gone: text('2000-01-01T00:00:00Z') })));
+
+    await waitFor(() => {
+      expect(pair('Status')).toHaveTextContent('Deleting');
+    }, LONG);
+    expect(pair('Status').querySelector('[data-ov-role]')).toHaveAttribute('data-ov-role', 'attention');
+    expect(screen.getByText(/^Deleting for \d+/)).toBeVisible();
+  });
+
+  const leavingPump = async (gone: string) => {
+    wire.types = [addressed('pumps', 'Pump', { presentation: { ...TYPES.find(({ type }) => type === 'pumps')!.presentation, leavingField: ['gone'] } }), ...TYPES.filter(({ type }) => type !== 'pumps')];
+    show(objectAt('pumps'), undefined, related().sources);
+    return object(whole('pumps', 'alpha', map({ ...(PUMP as { readonly value: Record<string, Value> }).value, gone: text(gone) })));
+  };
+
+  it('turns the Status row and the header into a warning five minutes on, with nothing new read', async () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-21T12:00:00Z'), shouldAdvanceTime: true });
+    try {
+      await leavingPump('2026-12-21T11:56:00Z');
+      await waitFor(() => {
+        expect(pair('Status')).toHaveTextContent('Deleting');
+      }, LONG);
+      expect(pair('Status').querySelector('[data-ov-role]')).toHaveAttribute('data-ov-role', 'info');
+      await act(async () => vi.advanceTimersByTimeAsync(60_000));
+      expect(pair('Status').querySelector('[data-ov-role]')).toHaveAttribute('data-ov-role', 'attention');
+      expect(screen.getByText('Deleting for 5m').closest('[data-ov-role]')).toHaveAttribute('data-ov-role', 'attention');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says only Deleting of a time the clock of this computer has not reached, and keeps the status the object reports in its trees', async () => {
+    await leavingPump('2999-01-01T00:00:00Z');
+    await waitFor(() => {
+      expect(pair('Status')).toHaveTextContent('Deleting');
+    }, LONG);
+    expect(screen.queryByText(/^Deleting for/)).toBeNull();
+    expect(screen.getAllByText('Deleting').length).toBeGreaterThan(1);
+    // A person looks at what the object last reported when its delete hangs.
+    expect(screen.getByText('Spinning')).toBeInTheDocument();
   });
 
   it('lists the findings of the object it read, after its values', async () => {
@@ -963,6 +1108,48 @@ describe('an edit on the schema page of one object', () => {
     await press(user, 'Save');
     await says(refusal);
     expect(sent('Run')).toEqual([]);
+  });
+
+  // The draft is on a tab, and the tab is what a close of it, a close of the window and a quit ask about.
+  it('marks its tab while the draft holds a change, also over a plugin that loads again, and not once it is put away', async () => {
+    const { user } = await openValve();
+    const marked = () => screen.queryByRole('tab', { name: /unsaved changes/, hidden: true });
+    const editor = await editYaml(user);
+    expect(marked()).toBeNull();
+    type(editor, 'label: old', 'label: new');
+    expect(marked()).not.toBeNull();
+    type(editor, 'label: new', 'label: old');
+    expect(marked()).toBeNull();
+    type(editor, 'label: old', 'label: new');
+    await pluginIs('loading');
+    await pluginIs('ready');
+    await object(valve(VALVE));
+    expect(marked()).not.toBeNull();
+    await press(user, 'Cancel');
+    await discardIt(user);
+    expect(marked()).toBeNull();
+  });
+
+  // The mark has to be set again while the tab is behind another one, where `Activity` runs no layout effect.
+  it('keeps the mark of a tab behind another one over a plugin that loads again, and says that the draft outlives its plugin', async () => {
+    let tabs: TabsStore | undefined;
+    const session = startedOn(entries)!;
+    const { user } = show(objectAt('valves'), undefined, undefined, undefined, undefined, { ...session, attach: (parts) => {
+      tabs = parts.tabs as TabsStore;
+      return session.attach(parts);
+    } });
+    await object(valve(VALVE));
+    const tab = tabs!.getSnapshot().active!;
+    await typedLabel(user);
+    fireEvent.click(screen.getByRole('button', { name: 'New tab', hidden: true }));
+    await waitFor(() => {
+      expect(tabs!.getSnapshot().active).not.toBe(tab);
+    });
+    await pluginIs('loading');
+    await pluginIs('ready');
+    expect(tabs!.getSnapshot().tabs[tab]?.flags.unsaved).toBe(true);
+    // A restart of the plugin does not take the draft with it, so it is not asked about for that.
+    expect(outlivesPlugin(tab)).toBe(true);
   });
 
   it('says a save of an object that changed in the host\'s words', async () => {
@@ -2596,9 +2783,11 @@ describe('the host\'s points and actions on its page of an object', { timeout: 3
   });
   beforeEach(() => {
     held = entries.map((entry) => ({ ...entry, generation: 'acme-life' }));
+    type DeletedRecord = Awaited<ReturnType<typeof runDeleteBatch>>['record'];
+    const deleted: Partial<DeletedRecord> = { id: 'deleted' };
     // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
     vi.mocked(runDeleteBatch).mockReset().mockImplementation((_plugin, request) => CancellablePromise.resolve({
-      record: undefined as never, outcomes: request.targets.map((target) => ({ target, status: 'accepted' as const, reference: target.reference })),
+      record: deleted as DeletedRecord, outcomes: request.targets.map((target) => ({ target, status: 'accepted' as const, reference: target.reference })),
     }));
     // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
     vi.spyOn(PluginManager, 'ReadExtensionAsset').mockImplementation((_id: string, _generation: string, role: string) =>
@@ -2669,6 +2858,20 @@ describe('the host\'s points and actions on its page of an object', { timeout: 3
     const [plugin, request] = vi.mocked(runDeleteBatch).mock.calls[0];
     expect(plugin).toBe('acme');
     expect(request).toMatchObject({ route: { connection: 'north' }, targets: [{ reference: { incarnation: 'alpha-1', address: { id: 'alpha', type: 'valves' } } }] });
+  });
+
+  it('goes back to the type\'s list once the object that was deleted from its page is gone', async () => {
+    deletable();
+    const { user } = show(objectAt('valves'), undefined, undefined, undefined, await offered());
+    await object(revisioned(whole('valves', 'alpha', PUMP)));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }, LONG));
+    await waitFor(() => {
+      expect(runDeleteBatch).toHaveBeenCalledTimes(1);
+    }, LONG);
+    const state = { phase: 'not-found', freshness: 'live', coverage: 'complete', asOf: '2026-12-21T01:00:00Z', source: { owner: 'sessions', key: 'k' } };
+    await tell('viewdata/batch', { events: [{ viewId: `view-${String(wire.views)}`, viewGeneration: 'one', sequence: '3', kind: 'status', status: { state: 'following', mode: 'snapshotAndUpdates', count: { kind: 'exact', value: '0' } }, state }] });
+    expect(await table('Valve')).toBeVisible();
+    expect(screen.queryByRole('heading', { level: 1, name: 'alpha' })).not.toBeInTheDocument();
   });
 
   it('draws no card before the values of the object are drawn, so that they push none', async () => {

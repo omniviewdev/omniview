@@ -1,8 +1,8 @@
-import { historyOf } from './state';
+import { flagsOf, historyOf } from './state';
 import { normaliseTabRoute, sameRoute } from './route';
 import { isObject, isPlainObject } from './json';
 import type { Plugins } from './plugins';
-import { LIMITS, type Availability, type Face, type History, type Json, type Preferences, type TabDestination, type TabRoute, type TabId } from './types';
+import { LIMITS, type Availability, type Face, type History, type Json, type Preferences, type TabDestination, type TabRoute, type TabId, type Location, type Tab } from './types';
 
 // What every operation needs besides the state, and how a destination becomes a route, a face and a key.
 
@@ -10,9 +10,22 @@ export type Context = {
   readonly plugins: Plugins;
   readonly newId: () => TabId;
   readonly preferences: () => Preferences;
+  /** Whether the page that is drawn at `from` is the one that is drawn at `to`, and so keeps what is typed in it. Without it no move keeps a page. */
+  readonly keepsPage?: ((from: Location, to: Resolved) => boolean) | undefined;
+  /** Whether a form in the tab's page holds typed text now. The mark (`Flags.holding`) follows the forms a moment later, so a form that is sent and leads away in one step is not asked about. Without it the mark is taken. */
+  readonly holds?: ((id: TabId) => boolean) | undefined;
 };
 
 export type Resolved = { readonly route: TabRoute; readonly face: Face; readonly key: string };
+
+/**
+ * Whether a move of the tab asks first (ch16 S27): for what the page says of itself always, and for the typed text of its forms but where the move is the page's own (`byPage`): its `setParams`, or a step between entries it pushed. A move by a link, the
+ * sidebar or `open` may draw the page anew also where it is the same page, for a plugin can key what it draws by its parameters.
+ */
+export const losesDraft = (ctx: Context, tab: Tab, byPage: boolean): boolean => tab.flags.reported || (tab.flags.holding && !byPage && ctx.holds?.(tab.id) !== false);
+
+/** The flags of a tab that moved to `to`: the page starts clean, but for the text of its forms where the page stays. */
+export const movedFlags = (ctx: Context, tab: Tab, to: Resolved) => flagsOf({ ...tab.flags, preview: false, reported: false, holding: tab.flags.holding && ctx.keepsPage?.(tab.location, to) === true });
 
 export type Resolution =
   | { readonly ok: true; readonly resolved: Resolved; readonly availability: Availability }
@@ -48,6 +61,12 @@ export type Moved = { readonly history: History; readonly pageState: Json };
 /** The member of a page state that says where the page is scrolled (ch16 S141): the one thing in it the model reads. */
 export const PAGE_SCROLL = 'scroll';
 
+/** The member of a page state that says which filter a list page has taken from its route (`ui-next/page/ListPage.tsx`): a new navigation to the place asks for it again, so it is not seeded either. */
+export const PAGE_ASKED_FILTER = 'askedFilter';
+
+/** What a page is left with that is of the one visit. */
+const OF_A_VISIT: readonly string[] = [PAGE_SCROLL, PAGE_ASKED_FILTER];
+
 // A seed is another holder of the same kept view. Its volatile lineage never retains the JSON or enters the session.
 export type PageStateLineage = { readonly kind: 'page-state-lineage' };
 const pageStateLineages = new WeakMap<Readonly<Record<string, unknown>>, PageStateLineage>();
@@ -72,11 +91,11 @@ export function ensurePageStateLineage(state: Readonly<Record<string, unknown>>)
  * what give a place back as it was left, offset included.
  */
 export function seeded(state: Json): Json {
-  if (!isPlainObject(state) || !Object.hasOwn(state, PAGE_SCROLL)) {
+  if (!isPlainObject(state) || !OF_A_VISIT.some((member) => Object.hasOwn(state, member))) {
     return state;
   }
 
-  const rest = Object.fromEntries(Object.entries(state).filter(([member]) => member !== PAGE_SCROLL));
+  const rest = Object.fromEntries(Object.entries(state).filter(([member]) => !OF_A_VISIT.includes(member)));
   if (Object.keys(rest).length === 0) {
     return null;
   }
@@ -88,6 +107,8 @@ export function seeded(state: Json): Json {
 
 /** What each entry's page kept when it was left, one for each entry: `null` where nothing was (`History.states`, which is absent while nothing was kept). */
 const statesOf = (history: History): Json[] => history.entries.map((_entry, i) => history.states?.[i] ?? null);
+/** `History.own`, one for each entry. */
+const ownOf = (history: History): boolean[] => history.entries.map((_entry, i) => history.own?.[i] === true);
 
 /**
  * A tab's place at one more step (ch16 S60): the entry after the current one, the entries ahead of it dropped with what their pages kept, at most 50 kept, the oldest and what its page kept going first.
@@ -95,11 +116,12 @@ const statesOf = (history: History): Json[] => history.entries.map((_entry, i) =
  * holds this very route, the page starts with what the NEWEST such entry kept, except where it was scrolled (the mock keeps a list's state per tab while the list is the same, the mock's list module, docs/ui-next/status/H7.md).
  * An entry the cap drops with this very step is not held, and does not give its state.
  */
-export function pushed(history: History, route: TabRoute, left: Json): Moved {
+export function pushed(history: History, route: TabRoute, left: Json, byPage = false): Moved {
   const upto = history.index + 1;
   const from = Math.max(0, upto - (LIMITS.history - 1));
   const entries = history.entries.slice(from, upto);
   const states = statesOf(history).slice(from, upto);
+  const own = ownOf(history).slice(from, upto);
   states[states.length - 1] = left;
   let pageState: Json = null;
   for (let i = entries.length - 2; i >= 0; i -= 1) {
@@ -110,7 +132,7 @@ export function pushed(history: History, route: TabRoute, left: Json): Moved {
     }
   }
 
-  return { history: historyOf([...entries, route], entries.length, [...states, null]), pageState };
+  return { history: historyOf([...entries, route], entries.length, [...states, null], [...own, byPage]), pageState };
 }
 
 /** A step to the entry at `to` (ch16 S50): the entry the tab leaves keeps `left`, and the page of the entry it goes to is given what that entry kept, which it no longer holds: the page on screen keeps its own. */
@@ -119,11 +141,14 @@ export function stepped(history: History, to: number, left: Json): Moved {
   const pageState = states[to] ?? null;
   states[history.index] = left;
   states[to] = null;
-  return { history: historyOf(history.entries, to, states), pageState };
+  return { history: historyOf(history.entries, to, states, history.own), pageState };
 }
 
-/** The current entry is another route (a change inside the page, or of its scope): what the other entries' pages kept stays with them. */
-export const replaced = (history: History, route: TabRoute): History => historyOf(history.entries.map((entry, i) => (i === history.index ? route : entry)), history.index, history.states);
+/**
+ * The current entry is another route (a change inside the page, or of its scope): what the other entries' pages kept stays with them. A change that is not the page's own (`byPage`) puts another page between its neighbours.
+ */
+export const replaced = (history: History, route: TabRoute, byPage: boolean): History => historyOf(history.entries.map((entry, i) => (i === history.index ? route : entry)), history.index, history.states,
+  byPage ? history.own : history.own?.map((linked, i) => linked && i !== history.index && i !== history.index + 1));
 
 const historyStart = (index: number, count: number, limit: number): number => Math.min(Math.max(index - Math.floor(limit / 2), 0), Math.max(0, count - limit));
 

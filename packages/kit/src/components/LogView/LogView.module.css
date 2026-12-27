@@ -144,7 +144,8 @@
     background-color: var(--ov-hover-row);
   }
 
-  .seg > button[aria-checked='true'] {
+  .seg > button[aria-checked='true'],
+  .seg > button[aria-pressed='true'] {
     z-index: 1;
     border-color: var(--ov-segment-border);
     background-color: var(--ov-segment-bg);
@@ -409,6 +410,11 @@
     line-height: var(--ov-lh-18);
     tab-size: 4;
     white-space: pre;
+  }
+
+  /* The other fields of a line that is JSON, after its message. */
+  .fields {
+    color: var(--ov-fg-muted);
   }
 
   .head {

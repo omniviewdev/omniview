@@ -2,8 +2,9 @@ import { Button, KeyValue, SectionCard, SLOW_PENDING_MS, usePendingVisible } fro
 import { useCallback, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import type { DetailScope } from './detailScope';
 import { EXTENSION_INPUT_CHANGED, type ExtensionBinding, type ExtensionDemand, type ExtensionPlacement } from './extensionAuthority';
-import { linkedOfferOf } from './extensionDeclarations';
+import { linkedOfferOf, pluginOf } from './extensionDeclarations';
 import { evaluateExtensionFeature, type ExtensionFeatureResult } from './extensionFeature';
+import { besides, ownMark } from './notices';
 import styles from './DetailOutlets.module.css';
 
 type Result = ExtensionFeatureResult | 'failed';
@@ -14,8 +15,33 @@ function invokeDetailFeature(scope: DetailScope, demand: ExtensionDemand): Detai
   return { demand, settled: evaluateExtensionFeature(scope.authority, demand).catch(() => 'failed' as const) };
 }
 
+/** A text of one line: cut at its end, and whole in the kit's tip, by the keyboard too while it is cut. */
+function Cut({ text, className }: { readonly text: string; readonly className: string | undefined }) {
+  const reach = useCallback((element: HTMLSpanElement | null) => {
+    if (element === null) {
+      return undefined;
+    }
+
+    const measure = () => {
+      if (element.scrollWidth > element.clientWidth + 1) {
+        element.tabIndex = 0;
+      } else {
+        element.removeAttribute('tabindex');
+      }
+    };
+
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
+    observer?.observe(element);
+    return () => {
+      observer?.disconnect();
+    };
+  }, []);
+  return <span ref={reach} className={className} data-ov-clip="">{text}</span>;
+}
+
 /** The token and not the presence of a React element decides whether even an error may be displayed. */
-function ScalarAnswer({ scope, invocation, label, onRetry }: { readonly scope: DetailScope; readonly invocation: DetailInvocation; readonly label: string; readonly onRetry?: () => void }) {
+function ScalarAnswer({ scope, invocation, label, line, onRetry }: { readonly scope: DetailScope; readonly invocation: DetailInvocation; readonly label: string; readonly line: boolean; readonly onRetry?: () => void }) {
   const { authority } = scope;
   const { demand, settled } = invocation;
   const [result, setResult] = useState<Result>();
@@ -50,10 +76,12 @@ function ScalarAnswer({ scope, invocation, label, onRetry }: { readonly scope: D
 
   return <div className={styles.result}>
     <div role="group" aria-label={label} aria-busy={result === undefined}>
-      {result !== undefined && result !== 'failed' && 'value' in result && <KeyValue rows={[{ label: result.label, value: result.value }]} />}
+      {result !== undefined && result !== 'failed' && 'value' in result && (line
+        ? <span className={styles.answer}><Cut className={styles.answerLabel} text={result.label} /><Cut className={styles.answerValue} text={String(result.value)} /></span>
+        : <KeyValue rows={[{ label: result.label, value: result.value }]} />)}
     </div>
     <span role="status" aria-label={label} aria-atomic="true">{result === undefined ? (slow ? 'Still loading…' : announced ? 'Loading…' : '') : result === 'failed' ? 'Information unavailable.' : ''}</span>
-    {result === 'failed' && onRetry && <Button size="compact" onClick={onRetry}>Retry</Button>}
+    {result === 'failed' && onRetry && <> <Button size="compact" onClick={onRetry}>Retry</Button></>}
   </div>;
 }
 
@@ -112,12 +140,14 @@ function observeFact(scope: DetailScope, placement: ExtensionPlacement, binding:
   };
 }
 
-export function DetailFact({ scope, placement, binding, label, by, refreshes }: {
+export function DetailFact({ scope, placement, binding, label, by, refreshes, within }: {
   readonly scope: DetailScope; readonly placement: ExtensionPlacement; readonly binding: ExtensionBinding; readonly label: string;
   /** The page's count of the person's Refresh: the card is asked again when it changes. */
   readonly refreshes: number;
   /** The plugin the card is of, said on it: a card at a point of the host is beside no name of the page's plugin. */
   readonly by?: string | undefined;
+  /** Set where the answer stands in a frame of its plugin that another draws, and not in a card of its own: `line` while a panel stands below it, so that a late or long answer moves nothing. */
+  readonly within?: 'line' | 'padded' | undefined;
 }) {
   const [attempt, retry] = useReducer((n: number) => n + 1, 0);
   // Retry takes its button away: the focus stays on the card.
@@ -135,10 +165,23 @@ export function DetailFact({ scope, placement, binding, label, by, refreshes }: 
   useLayoutEffect(() => observation.start(retry), [observation, attempt, retry, linked, refreshes]);
   const invocation = useSyncExternalStore(observation.subscribe, observation.snapshot);
   // What a screen reader calls the card says whose it is, as the card does.
-  const named = by === undefined ? label : `${label}, ${by}`;
-  return <SectionCard title={label} meta={by} pad><div ref={body} tabIndex={-1}>{invocation
-    ? <ScalarAnswer key={invocation.demand.generation} scope={scope} invocation={invocation} label={named} onRetry={again} />
+  const meta = by === undefined ? undefined : besides(label, by);
+  const named = meta === undefined ? label : `${label}, ${meta}`;
+  const facts = <div ref={body} tabIndex={-1} className={within === undefined ? undefined : within === 'line' ? styles.answerLine : styles.facts}>{invocation
+    ? <ScalarAnswer key={invocation.demand.generation} scope={scope} invocation={invocation} label={named} line={within === 'line'} onRetry={again} />
     : invocation === null ? <span role="status" aria-label={named} aria-atomic="true">Information unavailable. <Button size="compact" onClick={again}>Retry</Button></span>
       : <div className={styles.result} role="group" aria-label={named} aria-busy="true" />}
-  </div></SectionCard>;
+  </div>;
+  if (within !== undefined) {
+    return facts;
+  }
+
+  // Another plugin's card is marked as its tabs are; the page's own plugin's is not.
+  return <SectionCard title={label} mark={cardMark(scope, binding)} meta={meta} pad>{facts}</SectionCard>;
+}
+
+/** The mark of the card of another plugin than the page's. */
+export function cardMark(scope: DetailScope, binding: ExtensionBinding) {
+  const contributor = pluginOf(binding.offer);
+  return contributor === scope.owner ? undefined : ownMark(scope.authority, contributor, 'box');
 }

@@ -1,9 +1,6 @@
 import { useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  ClosePortForwardSession,
-  ListAllPortForwardSessions,
-} from '../../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/networker/servicewrapper';
+import { ClosePortForwardSession, RunningPortForwardSessions } from '../../networker';
 import { Events } from '@wailsio/runtime';
 import { openExternalURL } from '../../openExternal';
 import { useNotifications } from '../../activity/context';
@@ -22,7 +19,7 @@ export function usePortForwardSessions() {
   const sessions = useQuery({
     queryKey: [...ALL_SESSIONS_KEY],
     queryFn: async () =>
-      ListAllPortForwardSessions().catch((e: unknown) => {
+      RunningPortForwardSessions().catch((e: unknown) => {
         const appErr = parseAppError(e);
         // Suppress "not found" — means no networker plugins are loaded
         if (appErr.detail.includes('not found')) return [];
@@ -39,17 +36,19 @@ export function usePortForwardSessions() {
     const cancelClosed = Events.On('core/networker/portforward/closed', () => {
       queryClient.invalidateQueries({ queryKey: [...ALL_SESSIONS_KEY] });
     });
+    // Its tunnel broke, or its plugin stopped.
+    const cancelEnded = Events.On('core/networker/portforward/ended', () => {
+      queryClient.invalidateQueries({ queryKey: [...ALL_SESSIONS_KEY] });
+    });
 
     return () => {
       cancelCreated();
+      cancelEnded();
       cancelClosed();
     };
   }, [queryClient]);
 
-  // All sessions from ListAllPortForwardSessions are inherently active — closed
-  // sessions are removed from the host-side session index. The proto→SDK state
-  // conversion has a known bug (int→string gives a code point, not "ACTIVE"),
-  // so we don't filter by state here.
+  // The host says which run: a forward that ended stays in its list of all, and is not in this one.
   const activeSessions = sessions.data ?? [];
 
   const closeMutation = useMutation({

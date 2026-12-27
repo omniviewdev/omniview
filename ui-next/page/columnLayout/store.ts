@@ -1,7 +1,7 @@
 import type { DataTableLayout } from '@omniviewdev/kit';
 import {
-  CHROME_KEY, detailKey, entryFrom, entryOf, fitsLimit, isScope, layoutOf, listKey, listOf, MAX_COLUMNS, pageKey, readDocument, sameEntry, sidebarKey, writeDocument,
-  type ArrangedItem, type StoredDocument, type StoredEntry, type StoredItem,
+  CHROME_KEY, detailKey, entryFrom, entryOf, fitsLimit, isScope, layoutOf, listKey, listOf, MAX_COLUMNS, namedList, namesOf, pageKey, readDocument, sameEntry, sidebarKey, writeDocument,
+  type ArrangedItem, type StoredDocument, type StoredEntry, type StoredList, type StoredItem,
 } from './document';
 
 // The window's copy of the person's arrangements (`document.ts`): the column choices of every list, the tab and section choices of every detail page, the trees of every sidebar and the order of the bars' items, ONE document that the host keeps as a settings category.
@@ -56,10 +56,12 @@ export type ColumnLayoutSnapshot = {
   readonly layout: DataTableLayout | undefined;
   /** Whether a choice can be kept now: a read has answered, and what the host holds is a document this build reads. Without it the list shows what it has and offers no way to change it. */
   readonly writable: boolean;
+  /** What columns that another owner declares were last called, by id. */
+  readonly names?: Readonly<Record<string, string>> | undefined;
 };
 
 /** The order and hiding of the tabs and sections of the detail pages of one scope. An id the owner no longer offers stays in it. */
-export type DetailArrangement = { readonly tabs: readonly ArrangedItem[]; readonly sections: readonly ArrangedItem[] };
+export type DetailArrangement = { readonly tabs: readonly ArrangedItem[]; readonly sections: readonly ArrangedItem[]; readonly panels: readonly ArrangedItem[] };
 
 export type DetailLayoutSnapshot = DetailArrangement & { readonly writable: boolean };
 
@@ -84,6 +86,8 @@ export type ColumnLayoutStore = Reads & {
   readonly snapshot: (scope: string) => ColumnLayoutSnapshot;
   /** The function a list calls with the layout the person chose: one for each scope, the same function every time. It does nothing while the scope is not writable. */
   readonly writer: (scope: string) => (next: DataTableLayout) => void;
+  /** Keeps what columns of the list are called (`ColumnLayoutSnapshot.names`): of those the list holds a choice of, by id. */
+  readonly name: (scope: string, names: ReadonlyMap<string, string>) => void;
   /** Starts reading and following the document. While it is active, another call does nothing; after `dispose` it starts again, and does not wait for what it has read already. */
   readonly activate: () => void;
   /** Writes what is owed now (the page is going away). */
@@ -147,7 +151,7 @@ type Cached = { readonly version: number; readonly entry: StoredEntry | undefine
 
 const NO_ITEMS: readonly StoredItem[] = [];
 const NO_SCOPE: ColumnLayoutSnapshot = { layout: undefined, writable: false };
-const NO_DETAIL: DetailLayoutSnapshot = { tabs: NO_ITEMS, sections: NO_ITEMS, writable: false };
+const NO_DETAIL: DetailLayoutSnapshot = { tabs: NO_ITEMS, sections: NO_ITEMS, panels: NO_ITEMS, writable: false };
 const NOTHING = (): void => undefined;
 const NO_STOP = (): (() => void) => NOTHING;
 
@@ -158,6 +162,7 @@ export const INERT: ColumnLayoutStore = {
   waiting: () => false,
   unreadable: () => false,
   writer: () => NOTHING,
+  name: NOTHING,
   activate: NOTHING,
   flush: NOTHING,
   dispose: NOTHING,
@@ -452,8 +457,8 @@ export function createColumnLayoutStore({ backend, lifecycle, report = warn }: C
 
   return {
     subscribe,
-    snapshot: (name) => project(listKey(name), (entry, writable): ColumnLayoutSnapshot => ({ layout: layoutOf(entry), writable })),
-    detail: (name) => project(detailKey(name), (entry, writable): DetailLayoutSnapshot => ({ tabs: entry?.tabs ?? NO_ITEMS, sections: entry?.sections ?? NO_ITEMS, writable })),
+    snapshot: (name) => project(listKey(name), (entry, writable): ColumnLayoutSnapshot => ({ layout: layoutOf(entry), writable, names: namesOf(entry) })),
+    detail: (name) => project(detailKey(name), (entry, writable): DetailLayoutSnapshot => ({ tabs: entry?.tabs ?? NO_ITEMS, sections: entry?.sections ?? NO_ITEMS, panels: entry?.panels ?? NO_ITEMS, writable })),
     sidebar: (plugin) => project(sidebarKey(plugin), (entry, writable): SidebarLayoutSnapshot => ({ trees: entry?.trees ?? NO_ITEMS, writable })),
     writeSidebar: (plugin, trees) => {
       write(sidebarKey(plugin), plugin, entryFrom({ trees }));
@@ -465,11 +470,17 @@ export function createColumnLayoutStore({ backend, lifecycle, report = warn }: C
     chrome: () => project(CHROME_KEY, (entry, writable): ChromeLayoutSnapshot => ({ statusBar: entry?.statusBar ?? NO_ITEMS, topBar: entry?.topBar ?? NO_ITEMS, writable })),
     waiting: () => waits,
     unreadable: () => (loaded ? stored().document.foreign : stored().snapshot.phase === 'error'),
+    name: (name, names) => {
+      const before = entryOfKey(listKey(name), stored().document);
+      if (before?.columns !== undefined) {
+        write(listKey(name), name, namedList(before as StoredList, before, names));
+      }
+    },
     writer: (name) => {
       let writer = writers.get(name);
       if (writer === undefined) {
         writer = (next) => {
-          write(listKey(name), name, listOf(next));
+          write(listKey(name), name, namedList(listOf(next), entryOfKey(listKey(name), stored().document)));
         };
 
         writers.set(name, writer);
@@ -481,7 +492,7 @@ export function createColumnLayoutStore({ backend, lifecycle, report = warn }: C
       let writer = detailWriters.get(name);
       if (writer === undefined) {
         writer = (next) => {
-          write(detailKey(name), name, entryFrom({ tabs: next.tabs, sections: next.sections }));
+          write(detailKey(name), name, entryFrom({ tabs: next.tabs, sections: next.sections, panels: next.panels }));
         };
 
         detailWriters.set(name, writer);
@@ -570,7 +581,9 @@ export function createColumnLayouts(options: ColumnLayoutsOptions): ColumnLayout
       let view = lists.get(owner);
       if (view === undefined) {
         view = isOwner(owner)
-          ? { ...reads, snapshot: (scope) => store.snapshot(filed(owner, scope)), writer: (scope) => store.writer(filed(owner, scope)), activate: store.activate, flush: store.flush, dispose: store.dispose }
+          ? { ...reads, snapshot: (scope) => store.snapshot(filed(owner, scope)), writer: (scope) => store.writer(filed(owner, scope)), name: (scope, names) => {
+            store.name(filed(owner, scope), names);
+          }, activate: store.activate, flush: store.flush, dispose: store.dispose }
           : INERT;
         lists.set(owner, view);
       }

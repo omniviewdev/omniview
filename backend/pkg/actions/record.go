@@ -12,6 +12,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -115,9 +116,6 @@ func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourc
 		// The runs of a grant leave the last of the plugin's active tasks to the person, and are refused with the limit class, not as a failure of the provider.
 		grantID, _, _ = caller.Principal().Grant()
 		started, err = r.service.BeginAutomationTask(owner, spec, grantID, origin)
-		if errors.Is(err, hostactivity.ErrLimit) {
-			err = tooManyActions()
-		}
 	case origin != nil:
 		return nil, unattributedOrigin()
 	default:
@@ -127,13 +125,16 @@ func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourc
 		return nil, retryUnavailable()
 	}
 	if err != nil {
-		return nil, err
+		return nil, notBegun(err)
 	}
 	if lent != nil {
 		r.service.LendOwnedTask(owner, started.ID, lent.record.owner, lent.record.connectionID)
 	}
 	if user {
 		r.service.StartedIn(started.ID, caller.Principal())
+	}
+	if automation && input.Scope() == sdkaction.ScopeInstance {
+		r.service.NameRunObject(started.ID, input.Reference.Address.ID)
 	}
 	recording := r.recording(ctx, owner, started)
 	recording.diagnostic, recording.title = diagnostic, via
@@ -218,6 +219,14 @@ func (r *nativeRecorder) beginBatch(ctx context.Context, plugin, title string, r
 		title = actionRecordTitle(&requests[0])
 	}
 	owner := nativeActionOwnerPrefix + plugin
+	// A batch on a borrowed connection is recorded as a run on one is (see Begin): no connection and no object of the
+	// plugin's own is named, and the title names the owner and its connection.
+	lent := loanOf(ctx)
+	var via string
+	if lent != nil {
+		via = titleVia(title, lent.record)
+		title = via
+	}
 	parent := sdkactivity.Spec{
 		Presentation: resourcev2.ActivityPresentation{Title: title, Message: saidYes(ctx), Details: "", Progress: nil, Metrics: nil, Actions: nil, Run: nil},
 		Source:       &sdkactivity.Source{PluginID: plugin, ConnectionID: target.Connection, Resource: nil},
@@ -236,12 +245,25 @@ func (r *nativeRecorder) beginBatch(ctx context.Context, plugin, title string, r
 			Severity:     "",
 			ParentID:     "",
 		}
+		if lent != nil {
+			parent.Source.ConnectionID, children[i].Source.ConnectionID, children[i].Source.Resource = "", "", nil
+			children[i].Presentation.Title = titleVia(children[i].Presentation.Title+" "+visibleText(input.Reference.Address.ID), lent.record)
+		}
 	}
 	started, startedChildren, err := r.service.BeginUserActionBatchForCaller(owner, caller, parent, children, cancel)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, notBegun(err)
+	}
+	if lent != nil {
+		r.service.LendOwnedTask(owner, started.ID, lent.record.owner, lent.record.connectionID)
+		for _, child := range startedChildren {
+			r.service.LendOwnedTask(owner, child.ID, lent.record.owner, lent.record.connectionID)
+		}
 	}
 	r.service.StartedIn(started.ID, caller.Principal())
+	if d := requests[0].ExpectedDescriptor; d != nil && d.Cancellation == sdkaction.CancellationDetach {
+		r.service.StopLeavesWork(started.ID)
+	}
 	var evidence RunStart
 	if r.history != nil {
 		// The batch gate admitted one descriptor and parameter set for all
@@ -343,8 +365,8 @@ func newOwnedRecording(service *hostactivity.Service, owner string, started sdka
 func (r *ownedRecording) ID() string { return r.id }
 
 // setAsking is best effort: a question is put whether or not the windows can be told of it.
-func (r *ownedRecording) setAsking(question string) {
-	_ = r.service.SetOwnedTaskAsking(r.owner, r.id, question)
+func (r *ownedRecording) setAsking(question string, turn uint64) {
+	_ = r.service.SetOwnedTaskAsking(r.owner, r.id, question, turn)
 }
 
 // Both native and relay attempts bind to their existing owned row.
@@ -408,6 +430,9 @@ func (r *nativeRecording) Observe(snapshot ActionSnapshot) {
 		outcome = snapshotOutcome(snapshot)
 	}
 	var reset func()
+	if snapshot.Terminal {
+		r.notePartial(&snapshot.Event)
+	}
 	r.update(outcome, func() (bool, error) {
 		if snapshot.Terminal {
 			if snapshot.Event.Error != nil && snapshot.Event.Error.Code == actionResetRequired {
@@ -495,19 +520,44 @@ func (r *nativeRecording) observe(snapshot ActionSnapshot) (bool, error) {
 	if update == nil && snapshot.Event.Error == nil && !snapshot.ResultUnavailable {
 		return r.finish(r.outcome, nil)
 	}
+	if snapshot.Event.refused {
+		r.service.MarkRunRefused(r.owner, r.id)
+	}
 	presentation := mergeActivityPresentation(r.presentation, r.titled(update), r.contextual)
 	presentation.Run = snapshot.Event.Run
 	if snapshot.Event.Error != nil {
-		// Hub snapshots already carry only public-safe error details.
-		presentation.Details = snapshot.Event.Error.Detail
-		if update == nil && snapshot.Event.Error.Code == observationLostCode {
-			presentation = hostactivity.LostPresentation(presentation, lostWords(snapshot.Event.Error.Detail))
-		}
+		presentation = failedPresentation(presentation, update, snapshot.Event.Error)
 	}
 	if snapshot.ResultUnavailable {
 		presentation.Details = "The action completed, but its result could not be included in the activity update."
 	}
 	return r.finish(r.outcome, &presentation)
+}
+
+// failedPresentation is what the record of a run that ended in problem says: its cause as the message, unless the producer's last word has one of its own. What stood as the message before stays beside it:
+// the note of who said yes, or what was said while the run went on.
+func failedPresentation(p resourcev2.ActivityPresentation, last *resourcev2.ActivityPresentation, problem *apperror.AppError) resourcev2.ActivityPresentation {
+	before := p.Message
+	if last != nil && last.Message != "" {
+		before = ""
+	}
+	note := hostactivity.SaidYes(before)
+	if note {
+		p.Message = ""
+	}
+	// Hub snapshots already carry only public-safe error details.
+	p.Details = problem.Detail
+	lost := last == nil && problem.Code == observationLostCode
+	if lost {
+		p = hostactivity.LostPresentation(p, lostWords(problem.Detail))
+	}
+	switch {
+	case note:
+		p.Message, p.Details = p.Details, before
+	case !lost && before != "" && problem.Detail != "":
+		p.Message, p.Details = problem.Detail, "Last message: "+before
+	}
+	return p
 }
 
 // lostWords is why a run was lost, by the detail of the event that ended it.

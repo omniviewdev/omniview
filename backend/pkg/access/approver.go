@@ -86,7 +86,9 @@ type EvidenceRow struct {
 
 // Change is a redacted change shown to the approver. Values are JSON text.
 type Change struct {
-	Path   string `json:"path"`
+	Path string `json:"path"`
+	// Name is the host's reading of Path as a person says it, for the lines of a plan.
+	Name   string `json:"name,omitempty"`
 	Op     string `json:"op"`
 	Before string `json:"before,omitempty"`
 	After  string `json:"after,omitempty"`
@@ -214,8 +216,6 @@ type LinkedEvidence struct {
 	Partial bool `json:"partial,omitempty"`
 	// Reason is [LinksNotCheckedReason] when nothing was read, and then there is no other member.
 	Reason string `json:"reason,omitempty"`
-	// Every is not part of a question. It holds a fingerprint of each linked resource, the ones Items leaves out included, for the host to compare two readings by.
-	Every []uint64 `json:"-"`
 }
 
 // LinkedResource is one resource that a key links to the target. Every string but the direction is a plugin's: it is drawn as data and never as the host's words.
@@ -295,13 +295,17 @@ type Confirmation struct {
 	Title           string            `json:"title"`
 	Message         string            `json:"message"`
 	Label           string            `json:"label"`
-	// TypedName is what a person types before the yes works, of a deletion that takes much with it; empty where nothing is typed. The host sets it.
+	// StoppedAt is when a person stopped an equal change of an agent, which may still run. The host sets it, on the question about that change alone.
+	StoppedAt *time.Time `json:"stoppedAt,omitempty"`
+	// TypedName is what a person types before the yes works, of a deletion that takes much with it, and of a plugin's destructive action on many; empty where nothing is typed. The host sets it.
 	TypedName        string `json:"typedName,omitempty"`
 	Effect           string `json:"effect"`
 	ProviderDeclared bool   `json:"providerDeclared"`
 	DescriptorDigest string `json:"descriptorDigest"`
 	Generation       string `json:"generation"`
 	Incarnation      string `json:"incarnation"`
+	// CreatedAt is when the object of an agent's change was made, where the host read that before it asked.
+	CreatedAt *time.Time `json:"createdAt,omitempty"`
 	// GrantID is the id of the grant of the automation that asks. The host sets it from the admitted caller, for a question of kind automation, and it is
 	// absent from every other question, so that the JSON of those is what it always was.
 	GrantID string   `json:"grantID,omitempty"`
@@ -338,6 +342,8 @@ type Confirmation struct {
 	// Facts are the rows of a question of the host's about data sources or a credential, and Detail the whole of it in lines, for the details.
 	Facts  []Fact `json:"facts,omitempty"`
 	Detail string `json:"detail,omitempty"`
+	// Planned is what a run on chosen objects would write on a borrowed connection. Only its question has it.
+	Planned *Planned `json:"planned,omitempty"`
 }
 
 // EndedOperation is one running operation of a question about an end. The title is a plugin's text, the state the host's word.
@@ -357,6 +363,44 @@ type EndChange struct {
 	Operations []EndedOperation `json:"operations"`
 }
 
+// Planned is the host's own writing of a plugin's plan: each object it would write and each line of what changes there,
+// taken from the objects the host itself read. The plugin's words are only Warnings and the reasons it gave.
+type Planned struct {
+	// Dangers are what the host says first: a whole block that is removed, what is secret, a right of access, or a count brought to nothing.
+	Dangers []string `json:"dangers,omitempty"`
+	// Targets are the objects that are written, in this order.
+	Targets []PlannedTarget `json:"targets"`
+	// Left are the chosen objects that are not changed.
+	Left []PlannedLeft `json:"left,omitempty"`
+	// Stops says that one object that is not written stops the rest.
+	Stops bool `json:"stops,omitempty"`
+	// Warnings are the plugin's own words.
+	Warnings []string `json:"warnings,omitempty"`
+	// OwnAccess says that the plugin that acts serves connections of its own: what it does there is not in this list.
+	OwnAccess bool `json:"ownAccess,omitempty"`
+	// Again says that the question takes the place of one whose yes came after the plan had changed.
+	Again bool `json:"again,omitempty"`
+}
+
+// PlannedTarget is one object of a plan.
+type PlannedTarget struct {
+	Kind  string   `json:"kind"`
+	ID    string   `json:"id"`
+	Scope []string `json:"scope,omitempty"`
+	// Chosen says that the person chose it: one that they did not is changed as well.
+	Chosen bool `json:"chosen"`
+	// Changes are empty where the object already holds what the plan would write.
+	Changes []Change `json:"changes,omitempty"`
+}
+
+// PlannedLeft is a chosen object that a plan leaves as it is. Reason is the plugin's, empty where it said nothing of it.
+type PlannedLeft struct {
+	Kind   string   `json:"kind"`
+	ID     string   `json:"id"`
+	Scope  []string `json:"scope,omitempty"`
+	Reason string   `json:"reason,omitempty"`
+}
+
 // Borrowed names the two plugins of a question about an action on a borrowed connection.
 type Borrowed struct {
 	// Asks is the plugin whose action runs, and Owner the plugin whose connection it runs on: each the name its manifest
@@ -370,6 +414,10 @@ type Borrowed struct {
 	// Given is everything the action was given, a parameter for each, in the order of their names. Its descriptor names no
 	// object, so this and Object are all that the host can say of what the run is about.
 	Given []Given `json:"given,omitempty"`
+	// Reach is the types that the grant lets the action change on the connection, or read where it only reads: by the owner's
+	// name for each, or its key where the host has none. It is read from the grant and the owner's catalog, never from the
+	// action's words. Which objects of them a run touches, and how many, nothing bounds. Empty: not known.
+	Reach []string `json:"reach,omitempty"`
 }
 
 // BorrowedObject is the object of a borrowed run as the host holds it on the lent connection.

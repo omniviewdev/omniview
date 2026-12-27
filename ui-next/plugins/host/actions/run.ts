@@ -1,7 +1,8 @@
 import { valueToJSONText, type ActivityRecord } from '@omniviewdev/runtime';
-import { addressKey, ErrorTypes, parseAppError, type AccessRoute, type AppErrorProviderAccess, type Value } from '@omniviewdev/runtime/ui/v2';
+import { addressKey, ErrorTypes, parseAppError, type AccessRoute, type AppErrorProviderAccess, type ResourceReference, type Value } from '@omniviewdev/runtime/ui/v2';
+import { declaredFacts, type DeclaredFact } from './formState';
 import {
-  AttachStreamAction, CancelStreamAction, ListenStreamAction, StreamAction,
+  AttachStreamAction, CancelStreamAction, ListenStreamAction, onPlanProgress, PlanAction, StopPlan, StreamAction,
   assertHostActionRequestBudget, callHostAction, previewAction, retryAction, runBulkAction, startResourceAction,
   watchHostActionReadiness, withHostActionConnectionReady,
   type ActionQuestion, type ActionSnapshot, type Approval, type ChosenObject, type DeleteBatchRequest, type DeleteBatchResult, type HostActionBudgetRequest, type HostActionRequest,
@@ -9,6 +10,8 @@ import {
 import type { PreviewAsk } from './ActionParameters';
 import { places } from './places';
 import { pinActionReadiness } from './readiness';
+import { firstAnswer, HOLD_MS, type Runs } from './firstAnswer';
+import { actionTitle } from './title';
 import type { Refused } from './refusal';
 import type { Filling } from './filled';
 import { emptyParameters, EXPECTED_SOURCE_REVISION, needsParameters, requiresSourceRevision } from './parameters';
@@ -35,6 +38,10 @@ type RunOptions = BulkOptions & {
   readonly stays?: (() => boolean) | undefined;
   /** What the form starts with: what was typed in the one it is opened in place of. */
   readonly draft?: Refused['draft'] | undefined;
+  /** The objects a person chose an action that accepts them on, at least one: the host plans the run on them, asks and writes. */
+  readonly planned?: readonly ResourceReference[] | undefined;
+  /** Told the record of a run on chosen objects that ended and was not stopped. */
+  readonly recorded?: ((record: ActivityRecord) => void) | undefined;
   /**
    * The same action on the newest version of the same object. With it, `current` speaks of the place alone, and a new version of the object withdraws nothing:
    * the form and the call belong to the object. `undefined` where it cannot be told just now, from which nothing is concluded.
@@ -55,6 +62,10 @@ type DeleteOptions = {
   readonly request: DeleteBatchRequest;
   readonly current: () => boolean;
   readonly watch?: Watch;
+  /** The plural of the targets' type, where the page names one. */
+  readonly many?: string | undefined;
+  /** Whether the delete has the person's yes: not while a question of the host's is open, also one that is asked a second time, and from a yes given in this window on. */
+  readonly onAnswer?: ((yes: boolean) => void) | undefined;
   readonly execute: (request: DeleteBatchRequest & {
     readonly pluginID: string; readonly current: () => boolean; readonly watch: Watch; readonly approval: Approval;
   }) => Promise<DeleteBatchResult>;
@@ -64,7 +75,14 @@ type ValidateInput = (input: Value) => void;
 export type ResultFacts = ReadonlyArray<readonly [key: string, value: string | undefined]>;
 
 /** What a dialog is about: the action's items, several for a batch, and the name the caller knows the target by. */
-type About = { readonly items: readonly ActionItemV1[]; readonly subject: string | undefined };
+type About = {
+  readonly items: readonly ActionItemV1[];
+  readonly subject: string | undefined;
+  /** What several of the targets are called, as the page that listed them says it. */
+  readonly many?: string | undefined;
+  /** The question is the host's delete: every one of its dialogs says who uses what is deleted. */
+  readonly deletes?: true | undefined;
+};
 type DialogBase = { readonly id: number; readonly about: About };
 type PreviewDialog = { readonly ask: PreviewAsk; readonly auto: boolean };
 export type ActionDialog = DialogBase & (
@@ -78,6 +96,12 @@ export type ActionDialog = DialogBase & (
     readonly again?: ((typed: Refused['draft']) => void) | null | undefined;
     /** What the form starts with. */
     readonly draft?: Refused['draft'] | undefined;
+    /** The form was sent and its first answer is awaited: it keeps what was typed, nothing is sent twice, and closing it leaves the run alone. */
+    readonly sending?: boolean | undefined;
+    /** While sent, closing it stops the run it waits for (a run on chosen objects): nothing of it is written without the host's question. */
+    readonly stops?: boolean | undefined;
+    /** Why the server refused what was sent last, in the words a list of runs shows for it. */
+    readonly failure?: string | undefined;
     /** Present only when the action declares a dry run. */
     readonly preview: PreviewDialog | undefined;
     /** The last run of this form, refused by field. */
@@ -90,6 +114,14 @@ export type ActionDialog = DialogBase & (
   /** `facts`: a result of plain values, by name. Any other shape is `text`. */
   | { readonly kind: 'result'; readonly message: string; readonly text: string | undefined; readonly facts?: ResultFacts | undefined; readonly dismiss: () => void }
   | { readonly kind: 'failure'; readonly message: string; readonly dismiss: () => void }
+  /** The host has the plugin plan a run on chosen objects. Its question opens in its own window; dismissing this stops the run, and `stopping` says that it was. */
+  | {
+    readonly kind: 'planning';
+    readonly stopping?: boolean | undefined;
+    /** The write that is under way, counted from 1, where the host has said the person's yes was followed by one. */
+    readonly writing?: { readonly at: number; readonly of: number } | undefined;
+    readonly dismiss: () => void;
+  }
   /** What the host asks before the run: nothing has run. */
   | {
     readonly kind: 'question'; readonly question: ActionQuestion;
@@ -109,7 +141,12 @@ export type ActionDialog = DialogBase & (
 );
 
 /** `version` changes when the object does: an answer from before is dropped and the read is made again. */
-export type FormStateSource = { readonly version: string | undefined; readonly read: (signal: AbortSignal) => Promise<Value> };
+export type FormStateSource = {
+  readonly version: string | undefined;
+  /** The lines the read says it answers about what the action would hit (`declaredFacts`). */
+  readonly facts?: readonly DeclaredFact[] | undefined;
+  readonly read: (signal: AbortSignal) => Promise<Value>;
+};
 
 export type ActionRunner = {
   readonly runAction: (item: ActionItemV1, options?: RunOptions) => Promise<void>;
@@ -128,6 +165,10 @@ export type ActionRunner = {
   /** Whether this exact action on this exact target waits on the host. */
   readonly pending: (item: ActionItemV1) => boolean;
   readonly busy: () => boolean;
+  /** Where the question of the run in hand is open, here or in a window of the host's that can be raised, brings it to the front and answers `true`: a press made meanwhile is for that question, and nothing is said of it. */
+  readonly front: () => boolean;
+  /** Raises the window of the host's that asks about a run of the plugin's, and answers whether a record names one to raise; it answers no question. */
+  readonly raise: (plugin: string) => boolean;
   readonly dispose: () => void;
 };
 
@@ -155,8 +196,8 @@ const changedObject: Withdrawal = { asked: 'This resource changed and may have b
  * the answer before the host's reply: an approval given just before is said. One that the host asks nothing about may already be on its way.
  */
 function withdrawnCall(why: Withdrawal, asked: boolean): string {
-  return asked ? `${why.asked}, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Operations.`
-    : `${why.unasked} after the action was sent. Check Operations to see whether it ran.`;
+  return asked ? `${why.asked}, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Activity.`
+    : `${why.unasked} after the action was sent. Check Activity to see whether it ran.`;
 }
 
 /** Whether a form of the action has something to fill: only then is its button the person's yes, as the host holds it too. */
@@ -169,6 +210,7 @@ function asksFirst({ confirmation, effect, connectionOwner }: ActionItemV1['desc
 
 const catalogChanged = 'The available actions changed. Select the action again.';
 const failed = 'The action could not be completed.';
+const unavailable = 'The source is unavailable.';
 const unknown = 'The action outcome is unknown.';
 const cancelled = 'The action was cancelled.';
 const invalidBatch = 'This set of targets cannot run the action together.';
@@ -176,7 +218,7 @@ const maxBulkTargets = 50;
 const resultLimit = 8192;
 const activityTitleLimit = 512;
 
-class RunIssue extends Error {
+export class RunIssue extends Error {
   constructor(message: string, readonly show = true) {
     super(message);
   }
@@ -301,7 +343,27 @@ function publicIssue(error: unknown, plugin = 'The plugin'): RunIssue {
     return new RunIssue(deniedByPlugin(plugin, providerAccess));
   }
 
+  // A source that did not answer is said in the host's own sentence: the fixed words alone name nothing a person can do. No word of a provider's is in it.
+  if (code === 'UNAVAILABLE' || code === 'CONNECTION_ERROR') {
+    return new RunIssue(`${failed} ${unavailable}`);
+  }
+
   return code === 'RESET_REQUIRED' ? new CatalogResetIssue() : new RunIssue(failed);
+}
+
+const planStopped = 'Cancelled. Nothing more is written.';
+const planUnheard = 'Cancelled, but Omniview did not answer: it is not known what was written. Look in Activity.';
+/** How long a stopped run has to say what it wrote before its outcome is said to be not known. */
+const stopAnswerMs = 5000;
+
+/** The host's title and sentence for a refused plan, with why: the host has quoted a plugin's words as the plugin's. */
+function plannedRefusal(error: unknown, plugin: string): RunIssue {
+  const { code, title, detail, suggestions = [] } = parseAppError(error);
+  if (code === 'DECLINED' || code === 'CANCELLED' || detail === undefined) {
+    return publicIssue(error, plugin);
+  }
+
+  return new RunIssue([`${title}: ${detail}`, ...suggestions].join(' '));
 }
 
 function requestFor(item: ActionItemV1, input: Value): HostActionRequest {
@@ -341,6 +403,7 @@ function formStateOf(item: ActionItemV1): FormStateSource | undefined {
   const read: ActionItemV1 = { ref: { action: formState, target }, descriptor };
   return {
     version: versionOf(item),
+    facts: declaredFacts(descriptor.outputSchema),
     read: async (signal) => callHostAction({ pluginID: target.pluginID, request: requestFor(read, emptyParameters(descriptor)), signal }),
   };
 }
@@ -548,6 +611,20 @@ async function admitMutation(
   approval?: Approval,
 ): Promise<ActivityRecord> {
   let receipt: ActivityRecord | undefined;
+  let handed = false;
+  // A question that could not be put was answered in place of a run: nothing ran.
+  let unasked = false;
+  const asking: Approval | undefined = approval === undefined ? undefined : {
+    ...approval,
+    ask: async question => {
+      try {
+        return await approval.ask(question);
+      } catch (error) {
+        unasked = true;
+        throw error;
+      }
+    },
+  };
   const work = withHostActionConnectionReady(readyIn, route, async () => {
     let settled = false;
     // A raw Wails reply can already have queued its projection when readiness invalidates.
@@ -576,9 +653,11 @@ async function admitMutation(
 
     dispatch();
     // Hold the native promise itself: an async wrapper would erase its cancellation.
-    const call = envelope.lane === 'tracked' ? startResourceAction(envelope.request, observe, approval)
-      : envelope.lane === 'bulk' ? runBulkAction(pluginID, envelope.request, observe, approval)
-        : retryAction(pluginID, envelope.request, observe, approval);
+    const call = envelope.lane === 'tracked' ? startResourceAction(envelope.request, observe, asking)
+      : envelope.lane === 'bulk' ? runBulkAction(pluginID, envelope.request, observe, asking)
+        : retryAction(pluginID, envelope.request, observe, asking);
+    // Only now is there a call: what the request's own encoding refused never left the window.
+    handed = true;
     const observed = call.then(record => {
       if (!settled) {
         observe(record);
@@ -603,12 +682,22 @@ async function admitMutation(
     // A lost readiness fence cannot undo a durable admission the host acknowledged.
     if (receipt === undefined) {
       // Only the person's decline is DECLINED; a refused permission stays FORBIDDEN and is reported as the failure it is.
-      throw parseAppError(error).code === 'DECLINED' ? new DeniedIssue() : error;
+      const { code, notDispatched } = parseAppError(error);
+      if (code === 'DECLINED') {
+        throw new DeniedIssue();
+      }
+
+      // The host answers a start before anything is sent, and says so with every failure. A call that was handed over and ended without that word lost its
+      // answer on the way: the host may have taken the write. What the window ended itself keeps its own reason.
+      if (handed && !unasked && notDispatched !== true && !signal.aborted) {
+        throw new RunIssue(unknown);
+      }
+
+      throw error;
     }
 
     return receipt;
   });
-  requireKnownAdmission(record.task?.state);
   return record;
 }
 
@@ -720,6 +809,8 @@ function displayResult(item: ActionItemV1, value: Value | undefined): { message:
 type Active = {
   readonly abort: AbortController;
   readonly changed: () => void;
+  /** The plugin of a run whose question the host asks in a window of its own. */
+  elsewhere?: string;
 };
 type Intent = {
   readonly id: number;
@@ -738,6 +829,8 @@ type Intent = {
   readonly early: (ask: Asked) => Approval & { readonly close: () => Promise<void> };
   /** Lets another run begin while this one only waits for the host. */
   readonly free: () => void;
+  /** The host's record answered the last send: the run takes back nothing that it sent. */
+  readonly answered: () => void;
 };
 /** How the host's question of a run is put to the person. */
 export type Asked = {
@@ -759,7 +852,9 @@ export type Asked = {
 export type Moves = (pluginID: string, connection: string) => { readonly moved: () => boolean; readonly watch: (notify: () => void) => () => void };
 
 /** `native`: the window is the app's own, which the host answers with a question; a page served to a browser is asked in the host's window. */
-export function createActionRunner(store: ActionStore, moves?: Moves, native = false): ActionRunner {
+export function createActionRunner(store: ActionStore, moves?: Moves, native = false, runs?: Runs,
+  /** Told of the title of a run whose form closed because the window can no longer hear its runs: no notice comes from a record that cannot be read. */
+  unheard: (title: string) => void = () => undefined): ActionRunner {
   let dialog: ActionDialog | null = null;
   let resultCurrent: (() => boolean) | undefined;
   let releaseResult: (() => void) | undefined;
@@ -792,6 +887,41 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
 
   let afterwards: (() => void) | undefined;
 
+  const showAsked = async (id: string) => {
+    const told = await runs?.showQuestion?.(id);
+    // The question in front may be another run's: it is the one to answer first.
+    if (told?.shown === false && told.another && told.other !== undefined) {
+      await runs?.showQuestion?.(told.other);
+    }
+  };
+
+  const raise = (plugin: string) => {
+    const asked = runs?.getSnapshot().find((record) => record.asking === true && record.source.pluginID === plugin);
+    if (asked === undefined) {
+      return false;
+    }
+
+    void showAsked(asked.id).catch((error: unknown) => {
+      console.warn('The question could not be shown', error);
+    });
+    return true;
+  };
+
+  const front = () => {
+    if (dialog?.kind !== 'question') {
+      // With nothing to raise the press is not swallowed: it is answered as any other while the window is busy.
+      return active?.elsewhere !== undefined && raise(active.elsewhere);
+    }
+
+    // Its Cancel, unless the person is already in it. It is the question's: a sheet under it has one of its own.
+    const cancel = document.querySelector<HTMLElement>('[data-ov-question] [data-ov-part="cancel"]');
+    if (cancel?.closest('dialog')?.contains(document.activeElement) === false) {
+      cancel.focus();
+    }
+
+    return true;
+  };
+
   const show = (next: ActionDialog | null) => {
     if (next === dialog) {
       return;
@@ -816,6 +946,9 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
       show(null);
     }
   });
+
+  /** Whether the dialog on screen is the one of a run that is under way: its form that waits, or its status. */
+  const runShown = (id: number) => dialog?.id === id && (dialog.kind === 'planning' || (dialog.kind === 'parameters' && dialog.sending === true));
 
   const dismiss = (id: number) => {
     if (dialog?.id === id && (dialog.kind === 'result' || dialog.kind === 'failure')) {
@@ -870,7 +1003,8 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
     const id = ++nextID;
     // A second press cannot replace a draft or in-flight invocation.
     if (active !== undefined) {
-      // The pending control already says why; a second press is dropped without a window.
+      // The pending control or the open question already says why; a second press is dropped without a window.
+      front();
       release?.();
       throw new BusyIssue();
     }
@@ -1012,7 +1146,21 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
             await take();
           }
 
+          if (question.apart) {
+            run.elsewhere = asked.about.items[0]?.ref.target.pluginID;
+          }
+
+          // While the person is asked, nothing runs: no control says that it waits on the host.
+          const waited = pending;
+          if (!question.apart) {
+            setPending(undefined);
+          }
+
           const yes = await put.ask(question);
+          if (yes) {
+            setPending(waited);
+          }
+
           written = yes && sentAs !== undefined ? { asked: false } : undefined;
           return yes;
         },
@@ -1040,7 +1188,9 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
       }
 
       check();
-      intent = { id, signal, current, check, sent, cancel, withdraw, approval, early, free };
+      intent = { id, signal, current, check, sent, cancel, withdraw, approval, early, free, answered: () => {
+        written = undefined;
+      } };
       return await work(intent);
     } catch (error) {
       if (!showErrors) {
@@ -1147,7 +1297,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
     let held: Value | undefined;
     const revise = ({ id, withdraw }: Intent) => {
       const told = look();
-      if (dialog?.kind === 'parameters' && dialog.id === id) {
+      if (dialog?.kind === 'parameters' && dialog.id === id && dialog.sending !== true) {
         if (held !== undefined) {
           if (told) {
             dialog.submit(held);
@@ -1173,7 +1323,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
         return;
       }
 
-      if (dialog?.kind === 'parameters') {
+      if (dialog?.kind === 'parameters' && dialog.sending !== true) {
         dialog.dismiss();
       } else {
         looked?.();
@@ -1202,7 +1352,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
      * Opened anew it is by a page that stands then, which need not be the one it was opened on.
      */
     const keptForm = (current: () => boolean) => {
-      if (dialog?.kind !== 'parameters' || opened.removed()) {
+      if (dialog?.kind !== 'parameters' || dialog.sending === true || opened.removed()) {
         return false;
       }
 
@@ -1334,34 +1484,187 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
         active?.changed();
       };
 
-      // Once, and again for each run that sends the form back with the fields it refused.
+      const planned = options?.planned;
+      // What a dialog of the run is about. Several chosen objects are named by how many, and each is on the connection the action runs on.
+      const about: About = planned === undefined || planned.length === 1 ? { items: [item], subject: options?.subject }
+        : { items: planned.map(reference => ({ ...item, ref: { ...item.ref, target: { ...item.ref.target, reference } } })) as [ActionItemV1, ...ActionItemV1[]], subject: undefined };
+      let failure: string | undefined;
+      // What was typed for a run that comes back to its form after the status of it took the form's place.
+      let kept: Refused['draft'] | undefined;
+      // Once, and again for each run that sends the form back: with the fields it refused, or with the server's words.
       for (;;) {
         let draft: Refused['draft'] = {};
         // A form sent back keeps what was typed, so it reopens and says what it cannot send.
-        if (refused === undefined) {
+        if (refused === undefined && failure === undefined) {
           verify();
         }
 
         shown = latest;
         held = undefined;
-        const input = asks
-          ? await ask(intent, drawn ? { ...latest, descriptor: drawn } : latest, fits, dryRun === undefined ? undefined : { ask: dryRun, auto: previewFirst }, refused, value => {
+        // A run with no form takes its input at once: nothing of it waits a turn.
+        let input: Value;
+        if (asks) {
+          const answered = ask(intent, drawn ? { ...latest, descriptor: drawn } : latest, fits, dryRun === undefined ? undefined : { ask: dryRun, auto: previewFirst }, refused, value => {
             draft = value;
-          }, { items: [item], subject: options?.subject }, lapse?.message, admit, edit, options?.draft)
-          : retryOf === undefined && supplied !== undefined ? structuredClone(supplied) : emptyParameters(descriptor);
+          }, about, lapse?.message, admit, edit, kept ?? options?.draft);
+          if (failure !== undefined && dialog?.kind === 'parameters') {
+            show({ ...dialog, failure });
+          }
+
+          input = await answered;
+        } else {
+          input = retryOf === undefined && supplied !== undefined ? structuredClone(supplied) : emptyParameters(descriptor);
+        }
+
         verify();
+        if (planned !== undefined) {
+          const { action } = shown.ref;
+          const token = crypto.randomUUID();
+          // The host asks in its own window about what was planned: this window sends no yes, and can only stop. It hears
+          // of each write as it begins, and at the end the call's own answer says what was written.
+          let stopping = false;
+          let writing: { readonly at: number; readonly of: number } | undefined;
+          let overdue: ReturnType<typeof setTimeout> | undefined;
+          const { promise: unanswered, reject: giveUp } = Promise.withResolvers<never>();
+          const cancelPlan = () => {
+            // A second press is the same wish.
+            if (stopping) {
+              return;
+            }
+
+            stopping = true;
+            planningNow();
+            overdue = setTimeout(() => {
+              giveUp(new RunIssue(planUnheard));
+            }, stopAnswerMs);
+            // A stop that is refused or lost stops nothing: the wait ends at once, which withdraws the call, so that nothing
+            // more is written.
+            void Promise.resolve(StopPlan(pluginID, token)).catch(() => {
+              giveUp(new RunIssue(planUnheard));
+            });
+          };
+
+          const planningNow = () => {
+            show({ id, about, kind: 'planning', stopping, writing, dismiss: cancelPlan });
+          };
+
+          // A form stays with what was typed until the host asks: a field the plugin refuses is marked in it.
+          if (asks && dialog?.kind === 'parameters') {
+            show({ ...dialog, sending: true, stops: true, failure: undefined, blocked: undefined, dismiss: cancelPlan });
+          } else {
+            planningNow();
+          }
+
+          setPending(new Set([actionPendingKey(item)]));
+          // The host may write once the person has said yes in its window: a withdrawal after that says to check Activity.
+          sent(pluginID, shown.ref.target.route, { asked: true }, readyIn);
+          const call = PlanAction(pluginID, { route: shown.ref.target.route, action, input, expectedDescriptor: shown.descriptor, chosen: planned }, token);
+          const drop = () => {
+            stopNative(call);
+          };
+
+          signal.addEventListener('abort', drop, { once: true });
+          const deaf = onPlanProgress(token, (at, of) => {
+            writing = of === 0 ? undefined : { at, of };
+            // A dialog of something else that took this one's place stays.
+            if (runShown(id)) {
+              planningNow();
+            }
+          });
+          let answer: { readonly record?: ActivityRecord; readonly message?: string; readonly sent?: readonly string[] };
+          try {
+            answer = await Promise.race([call, unanswered]);
+          } catch (error) {
+            if (signal.aborted) {
+              throw error;
+            }
+
+            if (!stopping) {
+              const { code, fields } = parseAppError(error);
+              // A field the plugin refused, or what would change did not hold: nothing was written, and the form says it
+              // over what was typed, at the field where one is named.
+              if (!asks || code === 'RESET_REQUIRED' || (fields === undefined && code !== 'CONFLICT')) {
+                throw plannedRefusal(error, pluginID);
+              }
+
+              check();
+              intent.answered();
+              setPending(undefined);
+              kept = draft;
+              refused = fields === undefined ? undefined : { draft, fields };
+              failure = fields === undefined ? plannedRefusal(error, pluginID).message : undefined;
+              continue;
+            }
+
+            // A run that sent nothing is over with its question. Of any other end of a stopped one, the outcome is not told.
+            if (parseAppError(error).notDispatched === true) {
+              show(null);
+              return;
+            }
+
+            drop();
+            throw new RunIssue(planUnheard);
+          } finally {
+            clearTimeout(overdue);
+            signal.removeEventListener('abort', drop);
+            deaf();
+          }
+
+          // Nothing is checked again here: what was written is written, wherever the person stands now. A person who
+          // stopped the run is told what was written, and nothing where nothing was. Else the host says where nothing
+          // was written, or there is more to do, and the run's record says the rest.
+          if (!stopping && answer.record !== undefined) {
+            options?.recorded?.(answer.record);
+          }
+
+          const said = stopping ? (answer.sent?.length ? planStopped : undefined) : answer.message;
+          show(said === undefined || said === '' ? null : { id, about, kind: 'result', message: said, text: stopping ? answer.sent?.join('\n') : undefined, dismiss: () => {
+            dismiss(id);
+          } });
+          return;
+        }
+
         const catalogToken = tracked ? store.catalogToken(shown) : undefined;
         const envelope = singleEnvelope(shown, input, tracked, retryOf, revisionOf(shown), catalogToken, chosen);
-        // Close the form; the triggering control shows the wait while the host confirms and dispatches.
-        show(null);
+        // A form whose write can be refused stays, with what was typed, until the first answer; every other run closes its form at once, and the triggering control shows the wait.
+        const gone = new AbortController();
+        const waits = runs !== undefined && asks && dialog?.kind === 'parameters' && (envelope.lane === 'tracked' || envelope.lane === 'retry') ? runs : undefined;
+        if (waits !== undefined && dialog?.kind === 'parameters') {
+          show({ ...dialog, sending: true, failure: undefined, dismiss: () => {
+            show(null);
+            gone.abort();
+          } });
+        } else {
+          show(null);
+        }
+
         setPending(new Set([actionPendingKey(item)]));
 
         if (envelope.lane === 'tracked' || envelope.lane === 'retry') {
           const { route } = envelope.request.request;
-          await admitMutation(pluginID, route, signal, envelope, () => {
+          const record = await admitMutation(pluginID, route, signal, envelope, () => {
             sendWrite(route);
           }, beforeDispatch, readyIn, approval);
           // Admission is not completion. The operation's host-owned activity reports its outcome.
+          const answer = waits === undefined || gone.signal.aborted ? 'taken' : await firstAnswer(record, waits, AbortSignal.any([signal, gone.signal]), descriptor.streaming ? HOLD_MS : undefined);
+          // An admission the host acknowledged is no failure, whatever ended the wait.
+          const heard = !gone.signal.aborted && !signal.aborted;
+          if (heard && typeof answer === 'object') {
+            // Refused: the form asks again, with what was typed and the server's words.
+            failure = answer.refused;
+            sentToHost = false;
+            intent.answered();
+            setPending(undefined);
+            continue;
+          }
+
+          // With a form that waited, the run's own notice says how it ended, from its record: a second voice here could only contradict it.
+          if (waits === undefined) {
+            requireKnownAdmission(record.task?.state);
+          } else if (heard && answer === 'lost') {
+            unheard(actionTitle(item, 1, options?.subject));
+          }
+
           show(null);
           return;
         }
@@ -1458,6 +1761,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
         sent(pluginID, route, { asked: asksFirst(descriptor) });
         signal.throwIfAborted();
       }, undefined, pluginID, approval);
+      requireKnownAdmission(record.task?.state);
       if (record.task === undefined) {
         throw new RunIssue(unknown);
       }
@@ -1467,7 +1771,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
     }, { catalogItem: selected[0], about: selected.length === 0 ? undefined : { items: selected, subject: undefined } });
   }
 
-  async function runDelete(item: ActionItemV1, { request, current: origin, watch, execute }: DeleteOptions): Promise<DeleteBatchResult> {
+  async function runDelete(item: ActionItemV1, { request, current: origin, watch, execute, many, onAnswer }: DeleteOptions): Promise<DeleteBatchResult> {
     let delegated = false;
     return invoke(() => item.disabledReason === undefined && store.current(item), { current: origin }, async ({ current, signal, approval, early, free }) => {
       const { action, target: { pluginID, route, reference } } = item.ref;
@@ -1485,7 +1789,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
       delegated = true;
       // What changes in the object is the host's to judge: the question, and the delete, stand while the page and the connection do.
       const stands = () => !signal.aborted && origin();
-      const about = { items: request.targets.map(exact => ({ ...item, ref: { ...item.ref, target: { ...item.ref.target, reference: exact.reference } } })), subject: undefined };
+      const about = { items: request.targets.map(exact => ({ ...item, ref: { ...item.ref, target: { ...item.ref.target, reference: exact.reference } } })), subject: undefined, many, deletes: true as const };
       const asked: Asked = { about, stands, follows: { pluginID, route } };
       // The app's own window draws the dialog at once, while the host reads what goes with the delete. A page served to a browser is asked in the host's window, and a connection that is known to be down is refused at once.
       let down = false;
@@ -1504,8 +1808,14 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
         approval: {
           ...held,
           ask: async (one: ActionQuestion) => {
+            onAnswer?.(false);
             const yes = await held.ask(one);
             free();
+            // A question that the host asks in a window of its own has its yes there: this one is not told.
+            if (yes && !one.apart) {
+              onAnswer?.(true);
+            }
+
             return yes;
           },
         },
@@ -1576,6 +1886,8 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
     getSnapshot: () => dialog,
     getPending: () => pending,
     pending: item => pending?.has(actionPendingKey(item)) === true,
+    front,
+    raise,
     busy: () => active !== undefined,
     dispose: () => {
       if (disposed) {

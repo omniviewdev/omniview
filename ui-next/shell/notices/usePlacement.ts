@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { lineOf, type RunNotice } from '../activity/notice/model';
 import type { ToastItem } from '../core/notices';
 import { decide, heightAt, HOME, type Control, type Place } from './placement';
 import { toastLabel } from './words';
@@ -144,7 +143,6 @@ export function usePlacement(
   layer: RefObject<HTMLElement | null>,
   host: RefObject<HTMLElement | null>,
   items: readonly ToastItem[],
-  notice: RunNotice | undefined,
   tell: (text: string, options: { readonly urgent: boolean }) => void,
   holds: { readonly hold: (reason: 'yield', on: boolean) => boolean },
   giveBack: () => void,
@@ -152,7 +150,7 @@ export function usePlacement(
   const [place, setPlace] = useState<Standing>(HOME);
   const stands = useRef<Standing>(HOME);
   const told = useRef(new Set<string>());
-  const count = items.length + (notice === undefined ? 0 : 1);
+  const count = items.length;
 
   useLayoutEffect(() => {
     const home = layer.current;
@@ -177,7 +175,7 @@ export function usePlacement(
 
     decide();
     return count === 0 || home === null || stack === null ? undefined : watch(home, stack, () => stands.current.mode === 'yield', decide);
-  }, [layer, host, items, notice, count]);
+  }, [layer, host, items, count]);
 
   useEffect(() => {
     if (place.mode !== 'yield') {
@@ -194,12 +192,6 @@ export function usePlacement(
       tell(yieldText(fresh), { urgent: fresh.some((item) => item.urgent) });
     }
   }, [place.mode, items, tell]);
-
-  useEffect(() => {
-    if (place.mode === 'yield' && notice !== undefined) {
-      tell(lineOf(notice), { urgent: false });
-    }
-  }, [place.mode, notice, tell]);
 
   useEffect(() => {
     if (place.mode !== 'yield') {

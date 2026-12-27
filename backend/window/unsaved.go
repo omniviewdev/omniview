@@ -2,12 +2,17 @@ package window
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
+
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 )
 
-// A window says which of its tabs hold unsaved changes. A close of a window that holds some is held until the person has said yes to losing
-// them, and the end of the host asks about those of every window.
+// A window says what it holds unsaved: its tabs with unsaved changes, and beside them what is typed in a dialog or a form on no tab, each under an
+// id of its own. A close of a window that holds some is held until the person has said yes to losing them, and the end of the host asks about
+// those of every window.
 
 // UnsavedTab is a tab of a window that holds unsaved changes: the id the window knows it by, and its title.
 type UnsavedTab struct {
@@ -15,6 +20,10 @@ type UnsavedTab struct {
 	Title string `json:"title"`
 	// Plugin is the plugin whose page holds the changes: the end of its process drops them.
 	Plugin string `json:"plugin,omitempty"`
+	// Owner is the plugin of the page that a form of another plugin is on: its end takes the page, and the form with it.
+	Owner string `json:"owner,omitempty"`
+	// Kept is text that the window keeps for a plugin: an end after which the plugin runs again does not lose it.
+	Kept bool `json:"kept,omitempty"`
 }
 
 // A window's word is held with so many tabs, so many of them with their titles, each so long: a question names the titled ones and counts the rest.
@@ -23,6 +32,102 @@ const (
 	maxUnsavedTitles = 64
 	maxUnsavedTitle  = 256
 )
+
+// Called is what a person is told the window of this name is, at the start of a sentence. A window that has no name of its
+// own is told by the title of its tab in front, as far as the window has saved it.
+func Called(s *Service, name string) string {
+	switch name {
+	case MainWindowName:
+		return "Omniview’s main window"
+	case SettingsWindowName:
+		return "The Settings window"
+	case ReportWindowName:
+		return "The report window"
+	}
+	s.mu.Lock()
+	var saved string
+	if entry, ok := s.registry.get(name); ok {
+		saved = entry.states[sessionSlot]
+	}
+	s.mu.Unlock()
+	if title := frontTitle(saved); title != "" {
+		return "The window with “" + title + "”"
+	}
+	return "Another Omniview window"
+}
+
+// sessionSlot is the slot of a window that holds its session (ui-next, shell/session).
+const sessionSlot = "session"
+
+// maxCalledTitle is the most characters of a tab's title that name its window.
+const maxCalledTitle = 60
+
+// frontTitle is the title of the tab on screen in a saved session, or nothing when the session does not say one.
+func frontTitle(session string) string {
+	var saved struct {
+		Tabs struct {
+			Active string `json:"active"`
+			Tabs   []struct {
+				ID   string `json:"id"`
+				Face struct {
+					Title string `json:"title"`
+				} `json:"face"`
+			} `json:"tabs"`
+		} `json:"tabs"`
+	}
+	if json.Unmarshal([]byte(session), &saved) != nil {
+		return ""
+	}
+	for _, tab := range saved.Tabs.Tabs {
+		if tab.ID != saved.Tabs.Active {
+			continue
+		}
+		// A plugin words the title: nothing in it may break the line or turn the words around.
+		clean := apperror.CleanDisplayText(tab.Face.Title)
+		if title := []rune(clean); len(title) > maxCalledTitle {
+			return string(title[:maxCalledTitle]) + "…"
+		}
+		return clean
+	}
+	return ""
+}
+
+// UnsavedNames names what these tabs held in one line, those with no title counted: "Unsaved: web, api and 2 more".
+func UnsavedNames(tabs []UnsavedTab) string {
+	named := make([]string, 0, len(tabs))
+	for _, tab := range tabs {
+		if tab.Title != "" {
+			named = append(named, tab.Title)
+		}
+	}
+	line := "Unsaved: " + strings.Join(named, ", ")
+	switch more := len(tabs) - len(named); {
+	case more == 0:
+	case len(named) == 0:
+		line += "changes in " + strconv.Itoa(more) + " places"
+	default:
+		line += " and " + strconv.Itoa(more) + " more"
+	}
+	return line
+}
+
+// DropUnsaved lets go of what the named window held unsaved, for the page that held it is gone, and answers what that was.
+// It is the host's to say, so it is no method that a page could call.
+func DropUnsaved(s *Service, name string) []UnsavedTab {
+	s.mu.Lock()
+	entry, ok := s.registry.get(name)
+	if !ok || len(entry.unsaved) == 0 {
+		s.mu.Unlock()
+		return nil
+	}
+	lost, changed := entry.unsaved, s.unsavedChanged
+	entry.unsaved, entry.leaving = nil, false
+	s.mu.Unlock()
+	if changed != nil {
+		changed()
+	}
+	return lost
+}
 
 // GuardUnsaved has a window that holds unsaved changes ask before it closes. It returns what every window holds, which the end of the host would
 // lose. ask is one attempt at a close: it reads what the window holds, as often as it needs, and says whether the window may close. It is called
@@ -41,6 +146,9 @@ func bounded(tabs []UnsavedTab) []UnsavedTab {
 		if len(tab.Plugin) > maxUnsavedTitle {
 			held[i].Plugin = "" // No plugin has an id that long.
 		}
+		if len(tab.Owner) > maxUnsavedTitle {
+			held[i].Owner = ""
+		}
 		switch {
 		case i >= maxUnsavedTitles:
 			held[i].Title = ""
@@ -49,6 +157,12 @@ func bounded(tabs []UnsavedTab) []UnsavedTab {
 		}
 	}
 	return held
+}
+
+// DraftsAgreed tells the windows which drafts a person has agreed to lose, by the ids that GuardUnsaved answers them under. A window that draws
+// them away says nothing more of them. It is the host's to say, so it is no method that a page could call.
+func DraftsAgreed(s *Service, ids []string) {
+	s.emitter.emit(EventDraftsAgreed, DraftsAgreedEvent{IDs: ids})
 }
 
 // WatchUnsaved has changed called, with no lock held, whenever what the windows hold unsaved may have changed.
@@ -120,12 +234,12 @@ func (s *Service) unsaved() []UnsavedTab {
 	return tabs
 }
 
-// keeps says whether a close of the window would be held. It asks nothing.
+// keeps says whether a close of the window would be held, for a question of its own or as a quit that can be taken back. It asks nothing.
 func (s *Service) keeps(name string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	entry, ok := s.registry.get(name)
-	return ok && s.keptLocked(entry)
+	return ok && (s.keptLocked(entry) || s.quitsLocked(name))
 }
 
 func (s *Service) keptLocked(entry *windowEntry) bool {
@@ -140,6 +254,7 @@ func (s *Service) holdClose(name string) bool {
 	if !ok || !s.keptLocked(entry) {
 		return false
 	}
+	entry.shut = false // It stays.
 	ask, native := s.askDiscard, entry.native
 	read := func() []UnsavedTab {
 		s.mu.Lock()

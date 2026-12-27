@@ -1,13 +1,12 @@
 import { vi } from 'vitest';
-import { createActivityFeed, type ActivityFeed, type ActivityRecordLike } from '../../panel/activity';
+import { createNoticesStore } from '../../core/notices';
+import { createActivityFeed, type ActivityFeed, type ActivityFeedControl, type ActivityRecordLike } from '../../panel/activity';
 import { createOperations } from '../../panel/operations';
 import { names, task } from '../../panel/operations/testing';
-import type { OpenSubject } from '../../panel/subject';
 import { segmentsOf, tally } from '../model';
-import { lineOf } from './model';
-import { createRunNotices } from './store';
+import { createRunTeller } from './source';
 
-// What the tests of the notice drive: the real store over runs that a test begins and ends, on fake timers.
+// What the tests of the toasts of runs drive: the real stores over runs that a test begins and ends, on fake timers. Two windows are two of these over one host.
 
 export const START = Date.UTC(2026, 11, 25, 12);
 const iso = (at: number): string => new Date(at).toISOString();
@@ -15,63 +14,66 @@ const iso = (at: number): string => new Date(at).toISOString();
 export type Take = NonNullable<ActivityFeed['takeNotices']>;
 export const all: Take = async (ids) => ({ mine: ids, later: [] });
 
-export function follow({ take = vi.fn(all), sight = new Set<string>() }: { readonly take?: ReturnType<typeof vi.fn<Take>>; readonly sight?: Set<string> } = {}) {
+/** The activity service, as every window sees it. */
+export function host() {
   let records: readonly ActivityRecordLike[] = [];
-  const nothing = async () => undefined;
-  const markRead = vi.fn(async (id: string) => {
-    put({ id, visibility: { read: true } });
-  });
-  const control = createActivityFeed({ cancel: nothing, markRead, clear: nothing, restore: nothing });
-  const operations = createOperations({ feed: control.feed, resolve: names().resolve });
-  operations.attach();
-  const open = vi.fn<OpenSubject>();
-  const sources = new Set<string>();
-  const heard = new Set<() => void>();
-  const muted = { has: (source: string) => sources.has(source), subscribe: (listener: () => void) => {
-    heard.add(listener);
-    return () => {
-      heard.delete(listener);
-    };
-  } };
-  const runs = createRunNotices({ operations, take, muted, inSight: ({ id }) => sight.has(id), open });
-  const said: string[] = [];
-  runs.subscribe(() => {
-    const now = runs.getSnapshot();
-    const line = now === undefined ? '' : lineOf(now);
-    if (line !== (said.at(-1) ?? '')) {
-      said.push(line);
-    }
-  });
-  function put(change: Partial<ActivityRecordLike> & { readonly id: string }): void {
-    records = records.map((record) => (record.id === change.id ? { ...record, ...change } : record));
-    control.push(records);
-  }
+  const windows = new Set<ActivityFeedControl>();
+  const push = (next: readonly ActivityRecordLike[]): void => {
+    records = next;
+    windows.forEach((control) => {
+      control.push(records);
+    });
+  };
+
+  const put = (change: Partial<ActivityRecordLike> & { readonly id: string }): void => {
+    push(records.map((record) => (record.id === change.id ? { ...record, ...change } : record)));
+  };
 
   return {
-    runs, said, take, open, markRead, put,
-    /** Mutes the plugin of every run, or lets it be heard again. */
-    mute: (on: boolean) => {
-      if (on) {
-        sources.add('alpha');
-      } else {
-        sources.clear();
-      }
-
-      heard.forEach((listener) => {
-        listener();
-      });
-    },
-    begin: (id: string, more: Partial<ActivityRecordLike> = {}) => {
-      records = [...records, { ...task(id, { title: id, createdAt: iso(Date.now()) }), actor: { kind: 'you' }, ...more }];
+    put,
+    join: (control: ActivityFeedControl) => {
+      windows.add(control);
       control.push(records);
+    },
+    markRead: vi.fn(async (ids: readonly string[]) => {
+      ids.forEach((id) => {
+        put({ id, visibility: { read: true } });
+      });
+    }),
+    clear: vi.fn(async (id: string) => {
+      put({ id, visibility: { read: false, toastDismissed: true } });
+    }),
+    restore: vi.fn(async (id: string) => {
+      put({ id, visibility: { read: false, toastDismissed: false } });
+    }),
+    begin: (id: string, more: Partial<ActivityRecordLike> = {}) => {
+      push([...records, { ...task(id, { title: id, createdAt: iso(Date.now()) }), actor: { kind: 'you' }, ...more }]);
     },
     end: (id: string, state: 'failed' | 'succeeded' | 'unknown' = 'failed') => {
       put({ id, finishedAt: iso(Date.now()), task: { state, cancellation: 'unsupported' } });
     },
-    line: () => {
-      const now = runs.getSnapshot();
-      return now === undefined ? undefined : lineOf(now);
+    remove: (id: string) => {
+      push(records.filter((record) => record.id !== id));
     },
+  };
+}
+
+export function follow({ take = vi.fn(all), sight = new Set<string>(), on = host() }: { readonly take?: ReturnType<typeof vi.fn<Take>>; readonly sight?: Set<string>; readonly on?: ReturnType<typeof host> } = {}) {
+  const nothing = async () => undefined;
+  const showQuestion = vi.fn(async () => ({ shown: true, another: false }));
+  const control = createActivityFeed({ cancel: nothing, markRead: on.markRead, clear: on.clear, restore: on.restore, showQuestion });
+  const operations = createOperations({ feed: control.feed, resolve: names().resolve });
+  operations.attach();
+  const store = createNoticesStore();
+  const refused = vi.fn<(count: number, what: 'clear' | 'undo') => void>();
+  const runs = createRunTeller({ operations, notices: store, take, refused, inSight: ({ id }) => sight.has(id) });
+  const detach = runs.attach();
+  on.join(control);
+  return {
+    ...on, runs, store, take, detach, showQuestion, refused,
+    toasts: () => store.getSnapshot().toasts.items.map(({ record, summary }) => record?.title ?? `${String(summary?.count)} more`),
+    /** Each row of the list: its title, and whether it is unread. */
+    rows: () => store.getSnapshot().recent.map(({ title, unread }) => [title, unread]),
     bar: () => segmentsOf(tally(operations.getSnapshot(), { count: 0, running: [], recent: [] }), runs.told()).map(({ text }) => text),
   };
 }

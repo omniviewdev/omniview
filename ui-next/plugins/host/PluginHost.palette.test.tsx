@@ -418,6 +418,19 @@ describe('the providers of the plugins, through the window', () => {
     expect(lookup).toHaveBeenCalledWith('abc', expect.objectContaining({ plugin: null }), expect.any(AbortSignal));
   });
 
+  it('has the command Home first and selected as `home` is typed to its end, while a plugin is still asked, and Enter runs it', async () => {
+    const lookup = vi.fn(async (query: string) => (query === 'hom' ? [] : new Promise<never>(() => undefined)));
+    const { user } = open(source([bringing('acme', 'Acme', { providers: { lookups: { kind: 'search', section: 'Lookups', search: lookup } } })]));
+    await search(user, 'hom');
+    await screen.findByRole('option', { name: 'Command: Home, Window' });
+    await user.keyboard('e');
+
+    expect(screen.getAllByRole('option').map((option) => [option.getAttribute('aria-label'), option.getAttribute('aria-selected')])[0]).toEqual(['Command: Home, Window', 'true']);
+    await user.keyboard('{Enter}');
+    expect(screen.queryByRole('dialog', { name: 'Search' })).toBeNull();
+    expect(strip()).toContain('Home*');
+  });
+
   it.each([
     ['is loaded again', loading],
     ['does not load', failed],
@@ -437,10 +450,12 @@ describe('the providers of the plugins, through the window', () => {
     const plugins = source([pending, other]);
     const { user } = open(plugins);
     await search(user, 'sprocket');
-    const row = await screen.findByRole('option', { name: 'Page: Sprocket box, Hardware' });
+    await screen.findByRole('option', { name: 'Page: Sprocket box, Hardware' });
+    await waitFor(() => {
+      expect(signal).toBeDefined();
+    });
     const first = signal;
     await user.keyboard('{Backspace}');
-    expect(row).toHaveAttribute('aria-disabled', 'true');
     await waitFor(() => {
       expect(signal).not.toBe(first);
     });
@@ -546,7 +561,7 @@ describe('the providers of the plugins, through the window', () => {
         },
       }),
     };
-    const networker: PortForwardNetwork = { start: vi.fn(async () => Promise.resolve({ id: 'forward-1', local_port: 9090 })), stop: vi.fn(async () => Promise.resolve(undefined)), onClosed: () => () => undefined };
+    const networker: PortForwardNetwork = { start: vi.fn(async () => Promise.resolve({ id: 'forward-1', local_port: 9090 })), stop: vi.fn(async () => Promise.resolve(undefined)), ends: { list: async () => [], onEnded: () => () => undefined, onReconnect: () => () => undefined }, onClosed: () => () => undefined };
     const { user } = open(source([entry]), { networker, link: { plugin: 'acme', page: 'widgets', connection: 'north', params: {} }, session: undefined });
     await waitFor(() => {
       expect(seen.at(-1)?.panel).toBeDefined();
@@ -684,7 +699,7 @@ describe('the connection a row says, through the window', () => {
     await user.click(screen.getByRole('button', { name: /^Search/ }));
     expect(within(screen.getByRole('dialog')).getByText('north')).toBeInTheDocument();
     await user.keyboard('operations');
-    expect(await screen.findByRole('option', { name: /Operations/ })).toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: /Activity/ })).toBeInTheDocument();
   });
 
   it('says the name the page\'s lane gives, in its chips and its rows, and the key the route carries is in nothing the palette draws', async () => {

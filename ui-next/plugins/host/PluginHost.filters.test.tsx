@@ -286,7 +286,7 @@ describe('a filter list under contributionV1', () => {
     expect(screen.getByRole('cell', { name: 'beta' })).toBeVisible();
   });
 
-  it('does not reopen an untouched legacy search under a different scope after remount', async () => {
+  it('keeps an untouched legacy search when the same list reads another choice of its connection, after a remount', async () => {
     const { user, replace } = mount(entry(base, 'old'));
     await user.type(screen.getByRole('searchbox', { name: 'Search Widgets' }), 'alpha{Enter}');
     replace(entry(filtered('scope/first').page, 'new-first'));
@@ -294,11 +294,10 @@ describe('a filter list under contributionV1', () => {
     expect(screen.queryByRole('link', { name: 'beta' })).toBeNull();
 
     replace(entry(filtered('scope/second').page, 'new-second'));
-    expect(screen.getByRole('alert')).toHaveTextContent('Saved filters belong to a different data scope');
-    expect(screen.queryByRole('searchbox')).toBeNull();
-    expect(screen.queryByRole('table', { name: 'Widgets' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Clear saved filters' }));
-    expect(screen.getByRole('link', { name: 'beta' })).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('searchbox', { name: 'Search Widgets' })).toHaveValue('alpha');
+    expect(screen.getByRole('link', { name: 'alpha' })).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'beta' })).toBeNull();
   });
 
   it('unobserved legacy state works, but rollback cannot prove a legacy binding made by the new renderer', async () => {
@@ -320,10 +319,7 @@ describe('a filter list under contributionV1', () => {
     expect(screen.getByRole('cell', { name: 'beta' })).toBeVisible();
   });
 
-  it.each([
-    ['scope replacement', 'Saved filters belong to a different data scope'],
-    ['rollback', 'This plugin version cannot apply the saved filters'],
-  ] as const)('guards legacy state on %s after an unobserved seeded visit', async (outcome, message) => {
+  it('guards legacy state on rollback after an unobserved seeded visit, and keeps it for another choice of its connection', async () => {
     const old = { ...base, usePage: vi.fn(base.usePage) };
     const { user, tabs, replace } = mount(entry(old, 'old'));
     await user.type(screen.getByRole('searchbox', { name: 'Search Widgets' }), 'alpha{Enter}');
@@ -351,15 +347,18 @@ describe('a filter list under contributionV1', () => {
     go('widget', { name: 'alpha' });
 
     old.usePage.mockClear();
-    replace(outcome === 'rollback' ? entry(old, 'rolled-back') : entry(filtered('west').page, 'filtered-west'));
+    replace(entry(filtered('west').page, 'filtered-west'));
     go('widgets');
-    expect(screen.getByRole('alert')).toHaveTextContent(message);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('searchbox', { name: 'Search Widgets' })).toHaveValue('alpha');
+    replace(entry(old, 'rolled-back'));
+    expect(screen.getByRole('alert')).toHaveTextContent('This plugin version cannot apply the saved filters');
     expect(screen.queryByRole('searchbox')).toBeNull();
     expect(screen.queryByRole('table', { name: 'Widgets' })).toBeNull();
     expect(old.usePage).not.toHaveBeenCalled();
   });
 
-  it('keeps the real Refresh button and operation slot through handoff, and blocks refresh on denial', async () => {
+  it('keeps the real Refresh button and operation slot through handoff, and asks again after a denial', async () => {
     vi.useFakeTimers();
     try {
       const ready = READABLE_FILTERING;
@@ -425,11 +424,11 @@ describe('a filter list under contributionV1', () => {
         vi.advanceTimersByTime(FELT_MS); 
       });
       expect(screen.getByRole('alert')).toHaveTextContent('Access to Widgets denied');
-      expect(refreshButton).toHaveAttribute('aria-disabled', 'true');
+      expect(refreshButton).not.toHaveAttribute('aria-disabled', 'true');
       expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
       expect(screen.queryByRole('button', { name: 'Act on widgets' })).toBeNull();
       fireEvent.click(refreshButton);
-      expect(refresh).toHaveBeenCalledTimes(2);
+      expect(refresh).toHaveBeenCalledTimes(3);
       expect(retry).not.toHaveBeenCalled();
     } finally {
       cleanup();

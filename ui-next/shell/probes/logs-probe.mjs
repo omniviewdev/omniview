@@ -1914,8 +1914,8 @@ for (const engineName of engineNames) {
 
 production?.server.close();
 development?.server.close();
-// A section that was asked for (SECTIONS, or the part's) and ran in no engine fails the run: a run that proved nothing does not pass (`memory` measures the heap in Chromium only).
-const asked = ONLY.length > 0 ? ONLY : PART === '' ? [] : PARTS[PART];
+// A section that was asked for (SECTIONS, or the part's) and ran in no engine fails the run: a run that proved nothing does not pass. `memory` measures the heap in Chromium only: a part run without Chromium is not asked for it.
+const asked = ONLY.length > 0 ? ONLY : PART === '' ? [] : PARTS[PART].filter((name) => name !== 'memory' || engineNames.includes('chromium'));
 if (CONTROL === '') for (const name of asked) if (!ran.has(name)) fail('sections', `${name} was asked for (${ONLY.length > 0 ? 'SECTIONS' : `PART=${PART}`}) and ran in no engine of ${engineNames.join(', ')}`);
 if (ONLY.length > 0) report.notes.push(`SECTIONS=${ONLY.join(',')}: ran ${[...ran].join(', ') || 'nothing'}`);
 if (PART !== '') report.notes.push(`PART=${PART}: ran ${[...ran].join(', ') || 'nothing'}`);

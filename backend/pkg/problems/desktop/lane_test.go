@@ -16,6 +16,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/problems/desktop"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/severity"
@@ -36,6 +37,10 @@ func (laneHost) Acquire(context.Context, string, resourcev2.AccessRoute) (action
 
 func (laneHost) Log(context.Context, logging.Level, string, ...logging.Field) {}
 
+func (laneHost) PreviewWithholds(context.Context, string, resourcev2.ActionRequest, resourcev2.ResourceType) (func(sdkaction.Preview) []bool, error) {
+	return nil, nil
+}
+
 type yes struct{ asked []access.Confirmation }
 
 func (y *yes) Approve(_ context.Context, c access.Confirmation) (bool, error) {
@@ -53,6 +58,11 @@ type otherLanes interface {
 type lane struct {
 	*actions.Hub
 	otherLanes
+}
+
+// The host lane plans nothing: a hub's own plan takes what only the resource controller prepares.
+func (lane) RunPlanned(context.Context, string, resourcev2.ActionRequest) (actions.PlannedOutcome, error) {
+	return actions.PlannedOutcome{}, actions.ErrNothingWritten
 }
 
 func windowCall(t *testing.T) context.Context {

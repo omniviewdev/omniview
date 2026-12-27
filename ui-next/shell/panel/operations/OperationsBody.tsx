@@ -1,18 +1,22 @@
-import { ActivityTrack, Button, Chip, DataView, ErrorBody, IconButton, SearchField, SegmentedControl, Select, tip, useAge, type DataTableColumn } from '@omniviewdev/kit';
-import { createContext, useContext, useDeferredValue, useLayoutEffect, useMemo, useState, useSyncExternalStore, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
+import { ActivityTrack, Button, Chip, DataView, ErrorBody, Icon, IconButton, SearchField, SegmentedControl, Select, tip, useAge, type DataTableColumn } from '@omniviewdev/kit';
+import { createContext, useContext, useDeferredValue, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { HOST_SCOPES, useHostColumns } from '../../../page/columnLayout';
 import { activity } from '../../activity';
 import { endedWhen, isOpenFailure, nameOf, reachedOf, trackOf, workedSince } from '../../activity/model';
 import { OperationState } from '../../activity/OperationState';
+import { SourceName } from '../../activity/SourceName';
 import { countKind, isSection, keyOf, narrowed, NO_FILTERS, pluginsOf, rowsOf, runsOf, targetsOf, type Filters, type Kind, type Row } from '../../activity/rows';
 import { runningFor, runOfBatch } from '../../activity/run/model';
+import { LeftOpenRow } from '../../activity/leftopen/LeftOpenRow';
+import type { LeftOpen, LeftOpenRowData } from '../../activity/leftopen/model';
 import { openLabel, RunView, type RunCommands } from '../../activity/run/RunView';
-import { placeOf, StopQuestion } from '../../activity/run/StopQuestion';
+import { hasEnded, placeOf, StopQuestion } from '../../activity/run/StopQuestion';
 import { useListFocus } from '../../activity/useListFocus';
 import { useSeen } from '../../activity/useSeen';
 import { useRun } from '../../activity/run/useRun';
 import { useRunCommands } from '../../activity/run/useRunCommands';
+import { foldsOf, type Folds } from '../../core/notices';
 import { useSteadyRows } from '../../activity/useSteadyRows';
 import { PanelEmpty } from '../PanelEmpty';
 import type { OpenSubject } from '../subject';
@@ -20,8 +24,9 @@ import { ToolColumn } from '../ToolColumn';
 import { stampOf } from './stamp';
 import styles from './Operations.module.css';
 import { OPERATIONS_EMPTY, OPERATIONS_ICON, OPERATIONS_UNAVAILABLE, OPERATIONS_WORDS } from './tool';
-import type { Operation, Operations } from './types';
-import { ANSWER, CANCELING, OPEN_ICON, OPENING_RETRY } from './words';
+import type { DrawFinding, Operation, Operations, OperationsSnapshot } from './types';
+import type { FindingRef } from '../problems/types';
+import { ANSWER, OPEN_ICON, OPENING_RETRY, ORIGIN_CHIPS, onlyWatches, stopHeld, stopLabel } from './words';
 
 // The Operations tool: every run of every plugin in one list, by what a person has to do about it (needs an answer, running, ended today, earlier), and the one that is chosen beside it. It draws what the models say
 // (`./model.ts`, `../../activity/rows.ts`) and decides nothing. The columns a person chose are the host's own (`HOST_SCOPES.operations`), so the ids of the columns are never changed.
@@ -36,6 +41,10 @@ type List = {
   readonly choose: (id: string) => void;
   /** The column that has Answer in it: the first of these three that the list draws. */
   readonly answerIn: 'progress' | 'actions' | 'state';
+  /** No column says whose a message is, so its name does. */
+  readonly signs: boolean;
+  /** The messages that stand under a line of their own. */
+  readonly folds: Folds;
 };
 const ListContext = createContext<List | null>(null);
 
@@ -49,14 +58,19 @@ function useList(): List {
 }
 
 function NameCell({ row }: { readonly row: Operation }) {
-  const { chosen, choose } = useList();
+  const { chosen, choose, signs, folds } = useList();
   const isChosen = chosen === row.id;
   const by = row.actorLabel === 'You' ? undefined : row.actorLabel;
+  const times = row.pile?.count ?? row.told?.times ?? 1;
   return (
-    <button type="button" tabIndex={0} className={styles.name} data-run={row.id} aria-current={isChosen ? 'true' : undefined} data-current={isChosen ? '' : undefined} onClick={() => {
+    <button type="button" tabIndex={0} className={styles.name} data-member={folds.get(row.id)?.line !== undefined ? '' : undefined} data-run={row.id} aria-expanded={row.pile?.isOpen} aria-current={isChosen ? 'true' : undefined} data-current={isChosen ? '' : undefined} onClick={() => {
       choose(row.id);
     }}>
+      {row.pile === undefined ? null : <Icon name={row.pile.isOpen ? 'chevron-down' : 'chevron-right'} />}
       <span className={styles.clip} data-ov-clip="">{nameOf(row)}</span>
+      {row.told === undefined || !signs ? null : <SourceName source={row.source} />}
+      {times < 2 ? null : <Chip size="small" tone="muted" data-times="">{`×${times.toLocaleString('en-US')}`}</Chip>}
+      {row.origin === undefined ? null : <Chip size="small" tone="muted">{ORIGIN_CHIPS[row.origin.kind]}</Chip>}
       {by === undefined ? null : <Chip size="small" tone="muted">{by}</Chip>}
       {row.attempt === undefined || row.attempt.number < 2 ? null : <Chip size="small" tone="muted">{`Attempt ${String(row.attempt.number)}`}</Chip>}
     </button>
@@ -85,7 +99,7 @@ function ProgressCell({ row }: { readonly row: Operation }) {
 
   const track = trackOf(row);
   if (track === undefined) {
-    return <Muted>{row.state === 'succeeded' ? undefined : row.batch === undefined ? (row.message ?? reachedOf(row)) : (reachedOf(row) ?? row.message)}</Muted>;
+    return <Muted>{row.told !== undefined ? row.message : row.state === 'succeeded' ? undefined : row.batch === undefined ? (row.message ?? reachedOf(row)) : (reachedOf(row) ?? row.message)}</Muted>;
   }
 
   return (
@@ -100,7 +114,7 @@ function ProgressCell({ row }: { readonly row: Operation }) {
 function TimeCell({ row }: { readonly row: Operation }) {
   const running = useAge(row.active ? workedSince(row) : undefined, runningFor);
   const ended = useAge(row.active ? undefined : (row.endedAt ?? row.startedAt), endedWhen);
-  return Number.isFinite(row.startedAt) ? <time className={styles.time} dateTime={new Date(row.startedAt).toISOString()} {...tip(`Started ${stampOf(row.startedAt)}`)}>{row.active ? running : ended}</time> : null;
+  return Number.isFinite(row.startedAt) ? <time className={styles.time} dateTime={new Date(row.startedAt).toISOString()} {...tip(row.told === undefined ? `Started ${stampOf(row.startedAt)}` : row.told.times > 1 ? `First ${stampOf(row.startedAt)}` : stampOf(row.startedAt))}>{row.active ? running : ended}</time> : null;
 }
 
 /** Words of a cell that may be cut: the window's one tooltip says them whole while they are. */
@@ -134,11 +148,11 @@ function ActionsCell({ row }: { readonly row: Operation }) {
   }
 
   const name = nameOf(row);
-  const stopping = row.cancel === 'requested';
+  const stopping = stopHeld(row.cancel);
   const opening = row.retry === 'requested';
   return (
     <span className={styles.actions}>
-      {row.cancel === 'none' ? <span /> : <IconButton icon="octagon-x" variant="ghost" size="row" label={`Stop ${name}`} disabledReason={stopping ? CANCELING : undefined} {...tip(stopping ? CANCELING : `Stop ${name}…`)} onClick={() => {
+      {row.cancel === 'none' ? <span /> : <IconButton icon="octagon-x" variant="ghost" size="row" label={`${stopLabel(row)} ${name}`} disabledReason={stopping} {...tip(stopping ?? `${stopLabel(row)} ${name}${onlyWatches(row) ? '' : '…'}`)} onClick={() => {
         commands.stop(row);
       }} />}
       {row.retry === undefined ? <span /> : <IconButton icon="rotate-cw" variant="ghost" size="row" label={`Retry ${name}`} disabledReason={opening ? OPENING_RETRY : undefined} {...tip(opening ? OPENING_RETRY : `Retry ${name}`)} onClick={() => {
@@ -156,13 +170,13 @@ const run = (cell: (row: Operation) => ReactElement) => (row: Row): ReactElement
 /** One list for the life of the module: the table's cells and its fit are made from it once. Every column but the name has its width, and the name takes the rest: nothing a run says moves a column. */
 const COLUMNS: ReadonlyArray<DataTableColumn<Row>> = [
   {
-    id: 'operation', header: 'Operation', fit: 'id', lead: 12, text: (row) => (isSection(row) ? row.title : `${nameOf(row)}${row.actorLabel === 'You' || row.actorLabel === undefined ? '' : ` ${row.actorLabel}`}`),
+    id: 'operation', header: 'Activity', fit: 'id', lead: 12, text: (row) => (isSection(row) ? row.title : row.told !== undefined ? `${nameOf(row)} ${row.source.name}` : [nameOf(row), row.origin === undefined ? '' : ORIGIN_CHIPS[row.origin.kind], row.actorLabel === 'You' ? '' : (row.actorLabel ?? '')].filter(Boolean).join(' ')),
     cell: (row) => (isSection(row) ? <span className={styles.section}><strong>{row.title}</strong>{row.count === 0 ? null : <span>{row.count.toLocaleString('en-US')}</span>}</span> : <NameCell row={row} />),
   },
   { id: 'state', header: 'State', fit: 'fixed', width: 152, cell: run((row) => <StateCell row={row} />) },
   { id: 'progress', header: 'Progress', fit: 'fixed', width: 240, cell: run((row) => <ProgressCell row={row} />) },
   { id: 'target', header: 'Connection', fit: 'fixed', width: 176, cell: run((row) => <PlaceCell row={row} />) },
-  { id: 'source', header: 'Plugin', fit: 'fixed', width: 128, cell: run(({ source }) => <Muted>{source.name === '' ? 'Omniview' : source.name}</Muted>) },
+  { id: 'source', header: 'Plugin', fit: 'fixed', width: 152, cell: run(({ source }) => <SourceName source={source} />) },
   { id: 'started', header: 'Time', fit: 'fixed', width: 96, align: 'end', cell: run((row) => <TimeCell row={row} />) },
   { id: 'actions', header: 'Actions', hideHeader: true, fit: 'fixed', width: 100, cell: run((row) => <ActionsCell row={row} />) },
 ];
@@ -225,37 +239,114 @@ function useFresh(runs: readonly Operation[]): ReadonlySet<string> {
   return next;
 }
 
+const NOT_FOLDED: Folds = new Map();
+
+/** Which messages take one line: said when the list has its first rows, and for each that comes while it is open. */
+function useFolds({ rows, messages }: OperationsSnapshot): Folds {
+  const [folds, setFolds] = useState<Folds>();
+  const next = folds === undefined && rows.length + messages.length === 0 ? undefined
+    : foldsOf(messages.map(({ id, told }) => ({ id, pile: told?.pile, unread: told?.isNew === true })), folds);
+  if (next !== folds) {
+    setFolds(next);
+  }
+
+  return next ?? NOT_FOLDED;
+}
+
 const startOfToday = (): number => new Date().setHours(0, 0, 0, 0);
 
+const NOTHING_LEFT: readonly LeftOpenRowData[] = [];
+const noneLeft = () => NOTHING_LEFT;
+const never = () => () => undefined;
+const noneDropped = () => 0;
+const saved = () => false;
+const notChosen = () => false;
+
+type Leaving = { readonly dismiss: (entry: LeftOpenRowData['entry']) => void; readonly look: LeftOpen['look']; readonly open: OpenSubject };
+const LeavingContext = createContext<Leaving | null>(null);
+
+function LeftCell({ row: { entry, offReason, run: onRun } }: { readonly row: LeftOpenRowData }) {
+  const leaving = useContext(LeavingContext);
+  const look = leaving?.look;
+  // The table draws the rows in view: those are the ones whose rights are asked.
+  useLayoutEffect(() => look?.(entry.id), [look, entry.id]);
+  return leaving === null ? null : (
+    <LeftOpenRow entry={entry} offReason={offReason} onRun={onRun} onDismiss={leaving.dismiss} onOpen={(_entry, event) => {
+      if (entry.target !== undefined) {
+        const { provider, type, id, scope } = entry.target.reference.address;
+        leaving.open({ kind: 'resource', plugin: entry.plugin, connection: entry.target.route.connection, address: { provider, type, id, scope } }, event);
+      }
+    }} />
+  );
+}
+
+/** One column: the row is the same one that Home draws, and the table draws only those in view. */
+const LEFT_COLUMNS: ReadonlyArray<DataTableColumn<LeftOpenRowData>> = [{ id: 'left', header: 'Left open', hideHeader: true, fit: 'id', cell: (row) => <LeftCell row={row} /> }];
+const leftKey = ({ entry }: LeftOpenRowData) => entry.id;
+
 export type OperationsBodyProps = {
+  /** What was left open. Absent: the window has none to ask. */
+  readonly leftOpen?: LeftOpen | undefined;
   readonly operations: Operations;
   /** Opens where a row goes, in the way the click or key that chose it says (a background tab, a new tab): the host's. */
   readonly open: OpenSubject;
+  /** Draws the sheet of the finding that a run's fix was for: mounting is opening, and `close` takes it away. */
+  readonly finding: DrawFinding;
 };
 
-export function OperationsBody({ operations, open }: OperationsBodyProps): ReactElement {
+export function OperationsBody({ operations, open, finding, leftOpen }: OperationsBodyProps): ReactElement {
+  const [opened, setOpened] = useState<FindingRef | null>(null);
+  const leftRows = useSyncExternalStore(leftOpen?.subscribe ?? never, leftOpen?.getSnapshot ?? noneLeft);
+  const dropped = useSyncExternalStore(leftOpen?.subscribe ?? never, leftOpen?.getDropped ?? noneDropped);
+  const unsaved = useSyncExternalStore(leftOpen?.subscribe ?? never, leftOpen?.getUnsaved ?? saved);
+  // A list that was not kept is said even with no row: it must never go quietly.
+  const hasLeft = leftRows.length > 0 || unsaved;
+  const wantsLeft = useSyncExternalStore(leftOpen?.subscribe ?? never, leftOpen?.isChosen ?? notChosen);
   const snapshot = useSyncExternalStore(operations.subscribe, operations.getSnapshot);
   const work = useSyncExternalStore(activity.subscribe, activity.getSnapshot);
   const columns = useHostColumns(HOST_SCOPES.operations, COLUMNS, 'tools');
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [chosen, setChosen] = useState<string>();
+  const [piles, setPiles] = useState<ReadonlySet<string>>(() => new Set());
   const [stopping, setStopping] = useState<Operation>();
   const [view, setView] = useState<HTMLDivElement | null>(null);
+  const leftFocus = useRef<{ readonly gone: string; readonly next: string | undefined }>(undefined);
+  const root = useRef<HTMLDivElement>(null);
 
+  const leaving = useMemo<Leaving>(() => ({ dismiss: (entry) => {
+    const at = leftRows.findIndex((row) => row.entry.id === entry.id);
+    leftFocus.current = { gone: entry.id, next: (leftRows[at + 1] ?? leftRows[at - 1])?.entry.id };
+    void leftOpen?.dismiss(entry);
+  }, look: leftOpen?.look ?? never, open }), [leftOpen, leftRows, open]);
+  // A dismissed row takes its button with it: the focus goes to the next one's, and after the last to the filter.
+  useLayoutEffect(() => {
+    const pending = leftFocus.current;
+    if (pending === undefined || leftRows.some((row) => row.entry.id === pending.gone)) {
+      return;
+    }
+
+    leftFocus.current = undefined;
+    if (document.activeElement === document.body) {
+      const next = [...(view?.querySelectorAll<HTMLElement>('[data-dismiss]') ?? [])].find((one) => one.dataset.dismiss === pending.next);
+      // With no run either there is no filter left: the tool itself takes the focus.
+      (next ?? view?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ?? root.current)?.focus();
+    }
+  }, [leftRows, view]);
   const words = useDeferredValue(filters.words);
   const runs = useMemo(() => runsOf(snapshot, work), [snapshot, work]);
   const left = useMemo(() => narrowed(runs, snapshot.rows, { ...filters, words }), [runs, snapshot.rows, filters, words]);
   const midnight = startOfToday();
   const unseen = useFresh(runs);
-  const wanted = useMemo(() => rowsOf(left, filters.kind, midnight, unseen), [left, filters.kind, midnight, unseen]);
+  const folds = useFolds(snapshot);
+  const wanted = useMemo(() => rowsOf(left, filters.kind, midnight, unseen, folds, piles), [left, filters.kind, midnight, unseen, folds, piles]);
   const listed = useMemo(() => new Set(wanted.map(keyOf)), [wanted]);
   const focus = useListFocus(view, listed);
-  const { rows, fresh, moved, update } = useSteadyRows(wanted, runs, focus.busy, JSON.stringify([filters.kind, filters.plugin, filters.target, words]), focus.on);
+  const { rows, fresh, moved, update } = useSteadyRows(wanted, runs, focus.busy, JSON.stringify([filters.kind, filters.plugin, filters.target, words, ...piles]), focus.on);
   useSeen(operations, view);
   // React writes the attributes of a controlled field again at each draw: the field is drawn when its words change, not at each step of a run.
   const search = useMemo(() => (
     <span className={styles.search}>
-      <SearchField label={`Search ${OPERATIONS_WORDS.many}`} placeholder="Search" value={filters.words} onValueChange={(next) => {
+      <SearchField label="Search activity" placeholder="Search" value={filters.words} onValueChange={(next) => {
         setFilters((before) => ({ ...before, words: next }));
       }} />
     </span>
@@ -275,21 +366,29 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
   const told = useRun(operations, shown);
   const detail = useMemo(() => told ?? (shown === undefined ? undefined : runOfBatch(shown, snapshot.rows)), [told, shown, snapshot.rows]);
 
-  const commands = useRunCommands(operations, open, setStopping);
+  const commands = useRunCommands(operations, open, setStopping, setOpened);
   const drawn = shown === undefined || isNarrow ? room : BESIDE;
   const isDrawn = (column: string) => drawn.some(({ id }) => id === column) && columns.layout?.hidden?.includes(column) !== true;
   const answerIn = isDrawn('progress') ? 'progress' : isDrawn('actions') ? 'actions' : 'state';
-  const context = useMemo<List>(() => ({ commands, chosen: shown?.id, choose: setChosen, answerIn }), [commands, shown?.id, answerIn]);
+  const signs = !isDrawn('source');
+  const context = useMemo<List>(() => ({ commands, chosen: shown?.id, choose: (id) => {
+    if (!id.startsWith('pile:')) {
+      setChosen(id);
+      return;
+    }
+
+    setPiles((before) => new Set(before.has(id) ? [...before].filter((one) => one !== id) : [...before, id]));
+  }, answerIn, signs, folds }), [commands, shown?.id, answerIn, signs, folds]);
 
   const frame = (content: ReactNode): ReactElement => (
-    <div className={styles.operations}>
+    <div ref={root} tabIndex={-1} className={styles.operations}>
       {columns.chooser === undefined ? null : <ToolColumn label={TOOLS_LABEL}>{columns.chooser}</ToolColumn>}
       {content}
     </div>
   );
 
   // A failed read and a read of no activity both hold no row: only the second is "No operations".
-  if (runs.length === 0) {
+  if (runs.length === 0 && !hasLeft) {
     return frame(snapshot.unavailable === undefined
       ? <PanelEmpty icon={OPERATIONS_ICON} title={OPERATIONS_EMPTY.title} />
       : <div className={styles.view}><ErrorBody title={OPERATIONS_UNAVAILABLE.title} message={snapshot.unavailable} /></div>);
@@ -338,8 +437,8 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
       focus.focusRun(keyOf(next));
     }
 
-    if (shown !== undefined) {
-      setChosen(keyOf(next));
+    if (shown !== undefined && !isSection(next) && next.pile === undefined) {
+      setChosen(next.id);
     }
   };
 
@@ -350,17 +449,21 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
   const option = (value: Kind, label: string) => ({ value, label, count: countKind(left, value) });
 
   const isFiltered = filters.kind !== 'all' || filters.plugin !== '' || filters.target !== '' || filters.words !== '';
+  // With nothing left open there is no filter for it, and the list of runs is back.
+  const isLeft = wantsLeft && hasLeft;
   const waiting = fresh > 0 ? `${fresh.toLocaleString('en-US')} new` : moved && focus.byKeys ? 'Update list' : undefined;
-  const asked = stopping === undefined ? undefined : runs.find(({ id }) => id === stopping.id);
-  return frame(
+  const list = frame(
     // The list and the run share their keys: Escape in the run closes it.
     <div ref={setView} className={styles.view} onKeyDown={onKeyDown} {...focus.view}>
       <div className={styles.filters}>
         <div className={styles.tools} role="group" aria-label="Filters">
           <div className={styles.line}>
-            <SegmentedControl<Kind> label="State" value={filters.kind} onValueChange={(kind) => {
-              set({ kind });
-            }} options={[{ value: 'all', label: 'All' }, option('asks', 'Needs an answer'), option('running', 'Running'), option('failed', 'Failed'), option('unknown', 'Unknown'), { value: 'ended', label: 'Ended' }, option('background', 'Background')]} />
+            <SegmentedControl<Kind | 'left'> label="State" value={isLeft ? 'left' : filters.kind} onValueChange={(kind) => {
+              leftOpen?.choose(kind === 'left');
+              if (kind !== 'left') {
+                set({ kind });
+              }
+            }} options={[{ value: 'all', label: 'All' }, option('asks', 'Questions'), option('running', 'Running'), option('failed', 'Failed'), option('unknown', 'Unknown'), { value: 'ended', label: 'Ended' }, option('messages', 'Messages'), option('background', 'Background'), ...(!hasLeft ? [] : [{ value: 'left' as const, label: 'Left open', count: leftRows.length }])]} />
             {/* Its room is always there: a word that comes must not move the list. Under the pointer the list takes what waits when the pointer leaves it; the keys have to say so. */}
             <span className={styles.waiting}>
               {waiting === undefined ? null : !focus.byKeys ? <span className={styles.muted}>{waiting}</span> : <Button size="compact" variant="ghost" data-fresh="" onClick={() => {
@@ -369,7 +472,7 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
               }}>{waiting}</Button>}
             </span>
           </div>
-          <div className={styles.line}>
+          {isLeft ? null : <div className={styles.line}>
             {search}
             {plugins.length < 2 && filters.plugin === '' ? null : <Select label="Plugin" value={filters.plugin} options={[{ value: '', label: 'All plugins' }, ...plugins]} onValueChange={(plugin) => {
               set({ plugin });
@@ -380,12 +483,27 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
             <span className={styles.clear}>{isFiltered ? <Button size="compact" variant="ghost" onClick={() => {
               setFilters(NO_FILTERS);
             }}>Clear filters</Button> : null}</span>
-          </div>
+          </div>}
         </div>
       </div>
-      <div className={styles.split} data-detail={shown === undefined ? undefined : ''} data-narrow={replaced ? '' : undefined}>
+      {isLeft ? (
+        <div className={styles.left}>
+          {unsaved || dropped > 0 ? <div className={styles.kept}>{unsaved ? <span>Not saved</span> : null}{dropped > 0 ? <span>{dropped.toLocaleString('en-US')} dropped</span> : null}</div> : null}
+          <LeavingContext value={leaving}>
+            <DataView<LeftOpenRowData>
+              label="Left open"
+              state={leftRows.length > 0 ? { kind: 'ready' } : { kind: 'no-match', title: 'Nothing left open' }}
+              table={{ rows: leftRows, getRowKey: leftKey, columns: LEFT_COLUMNS, lines: 1, rowsAreImmutable: true }}
+              footer={{ shown: leftRows.length, total: { kind: 'exact', value: leftRows.length }, noun: 'entry', plural: 'entries' }}
+              hideFooter
+            />
+          </LeavingContext>
+        </div>
+      ) : null}
+      {/* The list of runs stays mounted: it is where it was when the filter is left. */}
+      <div hidden={isLeft} className={styles.split} data-detail={shown === undefined ? undefined : ''} data-narrow={replaced ? '' : undefined}>
         <div className={styles.list} onKeyDownCapture={onRunKey} {...focus.list}>
-          {columns.waiting ? null : (
+          {runs.length === 0 && snapshot.unavailable !== undefined ? <ErrorBody title={OPERATIONS_UNAVAILABLE.title} message={snapshot.unavailable} /> : columns.waiting ? null : (
             <ListContext value={context}>
               <DataView<Row>
                 label={OPERATIONS_WORDS.name}
@@ -406,11 +524,18 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
         </div>
         {shown === undefined ? null : <div className={styles.detail}><RunView key={shown.id} row={shown} run={detail} commands={commands} onClose={close} /></div>}
       </div>
-      {stopping === undefined ? null : <StopQuestion row={stopping} ended={asked?.active !== true} onStop={() => {
-        void operations.cancel(stopping.id, stopping.attempt?.id ?? stopping.id);
-      }} onClose={() => {
+      {stopping === undefined ? null : <StopQuestion row={stopping} ended={hasEnded(stopping, snapshot.rows)} operations={operations} onClose={() => {
         setStopping(undefined);
       }} />}
     </div>,
+  );
+  // Outside the list, so that no key of the sheet is one of the list's.
+  return (
+    <>
+      {list}
+      {opened === null ? null : finding(opened, () => {
+        setOpened(null);
+      })}
+    </>
   );
 }

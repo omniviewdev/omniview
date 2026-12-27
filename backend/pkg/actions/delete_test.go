@@ -300,112 +300,21 @@ func TestNativeDeleteRespectsWithdrawalAfterAdmissionExpires(t *testing.T) {
 	})
 }
 
-// A question is asked again for what it did not show: a dependent that took the place of another, under the same count, and a linked resource that was not listed. A
-// graph that read no links the first time says nothing of which are new.
-func TestDeleteAsksAgainForAnotherDependentOrLink(t *testing.T) {
-	dependent := func(uid string) resourcev2.ResourceReference {
-		return resourcev2.ResourceReference{
-			Address:     resourcev2.ResourceAddress{Provider: "provider", Authority: "authority", Type: "pods", Scope: nil, ID: "member"},
-			Incarnation: new(uid),
-		}
-	}
-	link := access.LinkedResource{Direction: "from", Relationship: "uses", Plugin: "p1", Type: "pods", Connection: "", Name: "consumer", Hidden: false}
-	evidence := func(uid string, linked *access.LinkedEvidence) *DeleteEvidence {
-		out := new(DeleteEvidence)
-		out.Dependents, out.LinkedEvidence = []resourcev2.ResourceReference{dependent(uid)}, linked
-		return out
-	}
-	links := &access.LinkedEvidence{Items: []access.LinkedResource{link}, Omitted: 0, Partial: false, Reason: ""}
-	changes := func(before, after *DeleteEvidence) string {
-		return deleteChanges([]*DeleteEvidence{before}, DeleteRecheck{Evidence: []*DeleteEvidence{after}, Lost: nil}, func(typ string) string {
-			return map[string]string{"pods": "Pod"}[typ]
-		})
-	}
+// Neither what depends on a target nor what keys link to it holds a delete: both are a courtesy of the question.
+func TestADeletesYesDoesNotHangOnWhatDependsOrLinks(t *testing.T) {
+	shown, now := new(DeleteEvidence), new(DeleteEvidence)
+	shown.DependentCounts = &access.DependentCounts{Total: &access.DependentNumber{N: 20, AtLeast: false}, ByType: nil, OmittedTypes: 0, Partial: false, Reason: ""}
+	now.LinkedEvidence = &access.LinkedEvidence{Items: []access.LinkedResource{{Direction: "from", Relationship: "uses", Plugin: "p1", Type: "pods", Connection: "", Name: "consumer", Hidden: false}}}
 
-	require.Empty(t, changes(evidence("first", links), evidence("first", links)))
-	require.Equal(t, "New dependent: Pod member.", changes(evidence("first", nil), evidence("second", nil)))
-	require.Equal(t, "New linked resource: Pod consumer.", changes(evidence("first", nil), evidence("first", links)))
-	hidden := access.LinkedResource{Direction: "", Relationship: "uses", Plugin: "p1", Type: "pods", Connection: "", Name: "", Hidden: true}
-	hiddenLinks := func(n int) *access.LinkedEvidence {
-		return &access.LinkedEvidence{Items: slices.Repeat([]access.LinkedResource{hidden}, n), Omitted: 0, Partial: false, Reason: ""}
-	}
-	require.Equal(t, "New linked resource: Pod (hidden).", changes(evidence("first", hiddenLinks(1)), evidence("first", hiddenLinks(2))), "a second one like the first")
-	require.Empty(t, changes(evidence("first", hiddenLinks(2)), evidence("first", hiddenLinks(1))))
-
-	// What the graph only counts is a courtesy that a yes is never held to.
-	counted := func(n int) *DeleteEvidence {
-		out := evidence("first", nil)
-		out.DependentCounts = &access.DependentCounts{Total: &access.DependentNumber{N: n, AtLeast: false}, ByType: nil, OmittedTypes: 0, Partial: false, Reason: ""}
-		return out
-	}
-	require.Empty(t, changes(counted(20), counted(21)))
-	require.Empty(t, changes(counted(20), evidence("first", nil)))
-
-	unread := access.LinksNotChecked()
-	require.Empty(t, changes(evidence("first", &unread), evidence("first", links)))
+	require.Empty(t, deleteChanges([]*DeleteEvidence{shown}, DeleteRecheck{Evidence: []*DeleteEvidence{now}, Lost: nil}))
 }
 
-// The question names a few of what is new and counts the rest, each name cleaned as a question's names are.
-func TestDeleteQuestionNamesWhatIsNew(t *testing.T) {
-	evidence := func(finalizers []string, members ...string) *DeleteEvidence {
-		out := new(DeleteEvidence)
-		out.Finalizers = finalizers
-		for _, finalizer := range finalizers {
-			out.FinalizersDigest.Add(finalizer)
-		}
-		for _, id := range members {
-			out.Dependents = append(out.Dependents, resourcev2.ResourceReference{
-				Address:     resourcev2.ResourceAddress{Provider: "provider", Authority: "authority", Type: "sets", Scope: nil, ID: id},
-				Incarnation: new("uid-" + id),
-			})
-		}
-		return out
-	}
-	before := []*DeleteEvidence{evidence(nil), evidence([]string{"example.com/old"})}
-	after := []*DeleteEvidence{evidence([]string{"example.com/hold"}, "web-\u202e7c9f", "b", "c", "d", "e"), evidence([]string{"example.com/hold"})}
+// The reason names a few of what is new and counts the rest.
+func TestADeletesReasonNamesWhatIsNew(t *testing.T) {
+	before, after := new(DeleteEvidence), new(DeleteEvidence)
+	after.Finalizers, after.FinalizersDigest = []string{"a/one", "b/two", "c/three", "d/four", "e/five"}, Digest{Count: 5, Sum: 1}
 
-	said := deleteChanges(before, DeleteRecheck{Evidence: after, Lost: nil}, func(string) string { return "ReplicaSet" })
+	said := deleteChanges([]*DeleteEvidence{before}, DeleteRecheck{Evidence: []*DeleteEvidence{after}, Lost: nil})
 
-	require.Equal(t, "New dependents: ReplicaSet web-7c9f, ReplicaSet b, ReplicaSet c and 2 more. New finalizer: example.com/hold. Finalizer removed: example.com/old.", said)
-}
-
-// What a question could not show, or what a later reading no longer gives, is compared all the same.
-func TestDeleteAsksAgainForWhatWasNotShownOrNotReadAgain(t *testing.T) {
-	member := func(id string) resourcev2.ResourceReference {
-		return resourcev2.ResourceReference{
-			Address:     resourcev2.ResourceAddress{Provider: "provider", Authority: "authority", Type: "pods", Scope: nil, ID: id},
-			Incarnation: new("uid-" + id),
-		}
-	}
-	evidence := func(change func(*DeleteEvidence)) *DeleteEvidence {
-		out := new(DeleteEvidence)
-		change(out)
-		return out
-	}
-	owned := func(listed string, all ...string) *DeleteEvidence {
-		return evidence(func(e *DeleteEvidence) {
-			e.Dependents = []resourcev2.ResourceReference{member(listed)}
-			for _, id := range all {
-				e.Owned = append(e.Owned, DependentFingerprint(member(id)))
-			}
-		})
-	}
-	linked := func(omitted int, every ...uint64) *DeleteEvidence {
-		return evidence(func(e *DeleteEvidence) {
-			e.LinkedEvidence = &access.LinkedEvidence{Items: nil, Omitted: omitted, Partial: false, Reason: "", Every: every}
-		})
-	}
-	changes := func(before, after *DeleteEvidence) string {
-		return deleteChanges([]*DeleteEvidence{before}, DeleteRecheck{Evidence: []*DeleteEvidence{after}, Lost: nil}, func(typ string) string { return typ })
-	}
-	nothing := evidence(func(*DeleteEvidence) {})
-
-	require.Equal(t, "New dependent: 1 more.", changes(owned("a", "a", "b"), owned("a", "a", "c")))
-	require.Empty(t, changes(owned("a", "a", "b"), owned("a", "a")), "one that left")
-	require.Equal(t, "New linked resource: 1 more.", changes(linked(2, 1, 2), linked(2, 1, 3)))
-	require.Empty(t, changes(linked(2, 1, 2), linked(1, 1)), "one that left")
-
-	failed := evidence(func(e *DeleteEvidence) { e.RecheckFailed, e.DependentsUnread = true, true })
-	require.Equal(t, "The resource could not be read again. The dependents could not be read again.", changes(nothing, failed))
-	require.Empty(t, changes(failed, failed), "it is asked about once")
+	require.Equal(t, "New finalizers: a/one, b/two, c/three and 2 more.", said)
 }

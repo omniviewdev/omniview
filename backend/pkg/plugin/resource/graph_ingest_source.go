@@ -79,9 +79,14 @@ type ingestSource struct {
 	retrying atomic.Bool
 	// refused says that the last end of the source was the plugin's refusal to let the host read the type: it answered FORBIDDEN or UNAUTHORIZED, or the
 	// access was retired. A source that ended for any other reason, or that has not ended, is not refused.
-	refused  atomic.Bool
-	watching sync.Mutex
-	observed ingestObserved
+	refused atomic.Bool
+	// parked says that this source ended with such a refusal, and askedAgain that another is to be begun for its type: a decision of the connection keeps it as it is
+	// until then, so that what was refused is asked again only as ask_refused.go says.
+	parked, askedAgain atomic.Bool
+	// askedMeanwhile says that it was asked for while this source had no answer of the plugin: a refusal that then comes is asked again.
+	askedMeanwhile atomic.Bool
+	watching       sync.Mutex
+	observed       ingestObserved
 
 	// What follows belongs to the goroutine of the source.
 	baseline  bool
@@ -462,6 +467,12 @@ func (s *ingestSource) run() {
 	defer s.forgetIndex()
 	defer s.forgetKeys()
 	s.followFeed()
+	// One that is begun for a type that was refused waits for its turn.
+	if s.refused.Load() && !g.ctrl.sources.waitTurn(s.ctx, 0, askedTurns(s.conn.key.pluginID, s.conn.key.connection)) {
+		s.listing.Store(false)
+		s.finish(s.ctx.Err())
+		return
+	}
 	if s.typ.polled {
 		s.poll()
 		return
@@ -582,6 +593,8 @@ func (s *ingestSource) follow(interest *sourceInterest) error {
 				s.failures = 0
 				s.setRetrying(false)
 				s.listingEnded()
+				// What was asked for is answered.
+				s.askedMeanwhile.Store(false)
 			}
 		}
 		select {
@@ -1203,6 +1216,12 @@ func (s *ingestSource) reset(reason graphhistory.ResetReason) {
 func (s *ingestSource) finish(err error) ingestAction {
 	reason, action := s.classify(err)
 	s.refused.Store(reason == graphhistory.ResetAccessLost)
+	// Before the source says anything of its end: whoever asks from now on finds it refused.
+	s.parked.Store(reason == graphhistory.ResetAccessLost)
+	if s.parked.Load() && s.askedMeanwhile.Load() {
+		s.askedAgain.Store(true)
+		defer s.conn.wake()
+	}
 	s.reset(reason)
 	switch {
 	case s.ctx.Err() != nil:
@@ -1253,6 +1272,9 @@ func (s *ingestSource) status() GraphHistoryTypeState {
 		}
 
 		return GraphHistoryTypeRecording
+	case s.refused.Load():
+		// Also while it is asked again (askRefused): it is stopped until it is followed.
+		return GraphHistoryTypeStopped
 	case s.retrying.Load():
 		return GraphHistoryTypeInterrupted
 	}

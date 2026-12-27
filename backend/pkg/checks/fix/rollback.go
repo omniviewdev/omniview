@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -22,17 +24,21 @@ type undo struct {
 	params json.RawMessage
 	// hash is that of the offer the fix was applied from.
 	hash string
-	// wrote holds, by path, what the preview of the fix says it wrote there. No value is held, only digests.
-	wrote map[string]seen
-	// failed says the run of the fix failed: it may not have written.
-	failed bool
+	// was and wrote hold, by path, what the preview of the fix read there and what it says it wrote. No value is held,
+	// only digests.
+	was, wrote map[string]seen
+	// short says that the preview of the fix left changes out, so that was and wrote do not hold all of them, and
+	// unanswered that nobody knows whether the fix wrote.
+	short, unanswered bool
 }
 
 const (
 	noUndoNote    = "The check says this fix cannot be undone: "
-	movedNote     = "Changed since the fix wrote it: "
-	unsureNote    = "It cannot be told whether this changed since the fix: "
-	failedNote    = "The fix may not have written: its run failed or was cancelled."
+	movedNote     = "changed since the fix"
+	notAsNote     = "not as before the fix"
+	unsureNote    = "of which it cannot be told whether a change was made since the fix"
+	shortNote     = "Preview of the fix: Some changes were omitted."
+	stayedNote    = "not shown as put back by this rollback"
 	noSuchRun     = "No rollback is offered for this run."
 	objectChanged = "The object is not the one that the fix wrote."
 	objectUnread  = "The object cannot be read now."
@@ -40,7 +46,7 @@ const (
 )
 
 // Rollback runs the action that undoes a fix, with the params that were made when the fix was applied. It is offered for
-// a fix that has ended, whatever became of it, and needs no firing finding: only the object that the fix wrote, read in
+// a fix that has ended and wrote, or may have written, and needs no firing finding: only the object that the fix wrote, read in
 // full now. It is a run of its own, which previews and asks, and nothing starts it but this call. runID is the record of
 // the fix.
 func (c *Coordinator) Rollback(ctx context.Context, plugin, connection, runID string) (Applied, error) {
@@ -55,9 +61,7 @@ func (c *Coordinator) Rollback(ctx context.Context, plugin, connection, runID st
 	handed := false
 	defer func() {
 		if !handed {
-			c.mu.Lock()
-			defer c.mu.Unlock()
-			c.ledger.forget(run)
+			c.drop(run)
 		}
 	}()
 	f := run.finding
@@ -86,7 +90,18 @@ func (c *Coordinator) Rollback(ctx context.Context, plugin, connection, runID st
 			}
 			return unread
 		},
-		Notes: func(_ context.Context, changes []sdkaction.Change) []access.Note { return sinceTheFix(&of, changes) },
+		Notes: func(_ context.Context, preview sdkaction.Preview) []access.Note {
+			revision, changes := preview.Revision, preview.Changes
+			left := stayed(&of, changes)
+			c.mu.Lock()
+			run.revision, run.stayed, run.partial = revision, left, of.short
+			c.mu.Unlock()
+			notes := sinceTheFix(&of, changes)
+			if len(left) != 0 {
+				notes = append(notes, access.Note{Text: naming(stayedNote, left), Source: access.NoteFromHost})
+			}
+			return notes
+		},
 	}, func(snapshot actions.ActionSnapshot) { c.ran(run, snapshot) })
 	if handed = record != ""; handed {
 		c.mu.Lock()
@@ -113,9 +128,10 @@ func (c *Coordinator) reserveRollback(plugin, connection, runID string) (*entry,
 	if err != nil {
 		return nil, undo{}, bound{}, err
 	}
-	run.of, run.bound = runID, of.bound
+	run.of, run.title, run.bound = runID, of.title, of.bound
+	c.asked(run)
 	taken := *of.undo
-	taken.failed = of.state == StateRunFailed
+	taken.unanswered = of.unanswered
 	return run, taken, of.bound, nil
 }
 
@@ -175,14 +191,16 @@ type seen struct {
 // see reads one side of a change. has says the operation leaves a value on that side: one that is not there then was
 // left out, being too long or not to be shown, and a value that holds a mark of what was taken out tells no more.
 func see(value string, has bool) seen {
-	var decoded any
-	switch {
-	case !has:
+	if !has {
 		return seen{} //nolint:exhaustruct // Nothing is there.
-	case value == "" || json.Unmarshal([]byte(value), &decoded) != nil || marked(decoded):
+	}
+	decoded, read := decodedValue(value)
+	// However it is written, one value has one text.
+	text, err := json.Marshal(decoded)
+	if !read || err != nil || marked(decoded) {
 		return seen{unknown: true} //nolint:exhaustruct // Not told.
 	}
-	return seen{unknown: false, present: true, digest: sha256.Sum256([]byte(value))}
+	return seen{unknown: false, present: true, digest: sha256.Sum256(text)}
 }
 
 // written is what a preview says would be at each path that it would change.
@@ -194,39 +212,141 @@ func written(changes []sdkaction.Change) map[string]seen {
 	return wrote
 }
 
+// found is what a preview says is at each path that it would change.
+func found(changes []sdkaction.Change) map[string]seen {
+	was := make(map[string]seen, min(len(changes), sdkaction.MaxPreviewChanges))
+	for _, change := range changes[:min(len(changes), sdkaction.MaxPreviewChanges)] {
+		was[change.Path] = see(change.Before, change.Op != sdkaction.ChangeAdd)
+	}
+	return was
+}
+
+// changesNothing says that a preview shows no value that the run would alter. A value that it does not tell may be
+// altered.
+func changesNothing(changes []sdkaction.Change) bool {
+	return !slices.ContainsFunc(changes, func(change sdkaction.Change) bool {
+		before := see(change.Before, change.Op != sdkaction.ChangeAdd)
+		return before.unknown || before != see(change.After, change.Op != sdkaction.ChangeRemove)
+	})
+}
+
 // under says one JSON Pointer is of a value inside the value of the other.
 func under(path, other string) bool { return strings.HasPrefix(path, other+"/") }
 
-// sinceTheFix is what the question of a rollback says of the object: whether the fix may not have written, which values
+// stayed is the paths that the fix changed and that the preview of its rollback does not show put back as they were.
+func stayed(of *undo, changes []sdkaction.Change) []string {
+	var left []string
+	for path, wrote := range of.wrote {
+		was := of.was[path]
+		if !was.unknown && was == wrote {
+			continue // The fix left it as it was.
+		}
+		if now, reached := leftBy(changes, path); !reached || was.unknown || now.unknown || now != was {
+			left = append(left, path)
+		}
+	}
+	slices.Sort(left)
+	return left
+}
+
+// leftBy is what the preview of a rollback shows at a path once it has run, by a change at the path or of a value above
+// it, and whether it has one.
+func leftBy(changes []sdkaction.Change, path string) (seen, bool) {
+	for _, change := range changes {
+		has := change.Op != sdkaction.ChangeRemove
+		switch {
+		case change.Path == path:
+			return see(change.After, has), true
+		case under(path, change.Path) && !has:
+			return seen{}, true //nolint:exhaustruct // Nothing is there.
+		case under(path, change.Path):
+			return within(change.After, path[len(change.Path):]), true
+		}
+	}
+	return seen{}, false //nolint:exhaustruct // Nothing is known of it.
+}
+
+// within is what a value of a preview holds at a JSON Pointer inside it.
+func within(value, pointer string) seen {
+	decoded, read := decodedValue(value)
+	if !read {
+		return seen{unknown: true} //nolint:exhaustruct // Not told.
+	}
+	for step := range strings.SplitSeq(strings.TrimPrefix(pointer, "/"), "/") {
+		step = strings.ReplaceAll(strings.ReplaceAll(step, "~1", "/"), "~0", "~")
+		var held bool
+		switch holder := decoded.(type) {
+		case map[string]any:
+			decoded, held = holder[step]
+		case []any:
+			if i, err := strconv.Atoi(step); err == nil && i >= 0 && i < len(holder) {
+				decoded, held = holder[i], true
+			}
+		}
+		if !held {
+			return seen{} //nolint:exhaustruct // Nothing is there.
+		}
+	}
+	inner, err := json.Marshal(decoded)
+	if err != nil {
+		return seen{unknown: true} //nolint:exhaustruct // Not told.
+	}
+	return see(string(inner), true)
+}
+
+// decodedValue is the JSON value of a text of a preview, with its numbers as they are written.
+func decodedValue(text string) (any, bool) {
+	if !json.Valid([]byte(text)) {
+		return nil, false
+	}
+	decoder := json.NewDecoder(strings.NewReader(text))
+	decoder.UseNumber()
+	var decoded any
+	return decoded, decoder.Decode(&decoded) == nil
+}
+
+// sinceTheFix is what the question of a rollback says of the object: whether the preview of the fix was shortened, which values
 // the rollback would read differently from what the fix wrote, which is another writer's edit that it would write over,
-// and which of them cannot be compared.
+// which it would leave otherwise than the fix found it, and which of them cannot be compared.
 func sinceTheFix(of *undo, changes []sdkaction.Change) []access.Note {
-	var differs, unsure []string
+	var differs, other, unsure []string
 	for _, change := range changes[:min(len(changes), sdkaction.MaxPreviewChanges)] {
-		now := see(change.Before, change.Op != sdkaction.ChangeAdd)
+		now, then := see(change.Before, change.Op != sdkaction.ChangeAdd), see(change.After, change.Op != sdkaction.ChangeRemove)
+		before, read := of.was[change.Path]
+		if read && !before.unknown && !then.unknown && before != then {
+			other = append(other, change.Path)
+		}
 		was, at := of.wrote[change.Path]
 		switch {
 		case !at:
-			for path := range of.wrote {
-				if under(path, change.Path) || under(change.Path, path) {
-					unsure = append(unsure, change.Path)
-					break
-				}
+			switch {
+			case slices.ContainsFunc(slices.Collect(maps.Keys(of.wrote)), func(path string) bool {
+				return under(path, change.Path) || under(change.Path, path)
+			}):
+				unsure = append(unsure, change.Path)
+			// The fix did not write here, so what the rollback puts is not what the fix found. A shortened preview of the
+			// fix does not say where it wrote.
+			case !of.short && len(of.wrote) != 0 && (now.unknown || now != then):
+				other = append(other, change.Path)
 			}
-		case was.unknown || now.unknown:
+		// Where nobody knows whether the fix wrote, what differs from it is not known to be a change since.
+		case was.unknown || now.unknown || of.unanswered && was != now:
 			unsure = append(unsure, change.Path)
 		case was != now:
 			differs = append(differs, change.Path)
+		// What was there before the fix was not told, so what is put there now cannot be held against it.
+		case before.unknown && !then.unknown:
+			unsure = append(unsure, change.Path)
 		}
 	}
 	var notes []access.Note
-	if of.failed {
-		notes = append(notes, access.Note{Text: failedNote, Source: access.NoteFromHost})
+	if of.short {
+		notes = append(notes, access.Note{Text: shortNote, Source: access.NoteFromHost})
 	}
 	for _, said := range []struct {
 		text  string
 		paths []string
-	}{{movedNote, differs}, {unsureNote, unsure}} {
+	}{{movedNote, differs}, {notAsNote, other}, {unsureNote, unsure}} {
 		if len(said.paths) != 0 {
 			notes = append(notes, access.Note{Text: naming(said.text, said.paths), Source: access.NoteFromHost})
 		}
@@ -234,12 +354,30 @@ func sinceTheFix(of *undo, changes []sdkaction.Change) []access.Note {
 	return notes
 }
 
-// naming is a note that names the first paths and counts the others.
-func naming(text string, paths []string) string {
+// naming is a note that says how many fields it is of, names the first of them whose paths fit it whole, and counts the
+// others: a path that was cut would read as the path of another field.
+func naming(said string, paths []string) string {
 	const named = 3
-	text += strings.Join(paths[:min(len(paths), named)], ", ")
-	if more := len(paths) - named; more > 0 {
+	fields := " fields "
+	if len(paths) == 1 {
+		fields = " field "
+	}
+	text := strconv.Itoa(len(paths)) + fields + said
+	room := actions.MaxRunNoteBytes - len(text) - len(": "+" and "+strconv.Itoa(len(paths))+" more")
+	var shown []string
+	for _, path := range paths {
+		path = agentout.Redact(path)
+		// The question spells a path, which makes it longer.
+		if size := max(len(path), len(apperror.SpelledName(path))) + len(", "); size <= room && len(shown) < named {
+			shown, room = append(shown, path), room-size
+		}
+	}
+	if len(shown) == 0 {
+		return text + "."
+	}
+	text += ": " + strings.Join(shown, ", ")
+	if more := len(paths) - len(shown); more > 0 {
 		text += " and " + strconv.Itoa(more) + " more"
 	}
-	return cut(agentout.Redact(text), actions.MaxRunNoteBytes)
+	return text
 }

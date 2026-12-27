@@ -9,6 +9,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"slices"
 	"sync"
 
 	"github.com/google/uuid"
@@ -58,6 +59,7 @@ type connectionTargets struct {
 	// system it reached before (OnConnectionAccepted).
 	ends    func(pluginID, connectionID string) error
 	revokes func(pluginID, connectionID string) error
+	stopped func(pluginID, connectionID string)
 	// given says that something was given to a connection (SetGivenConnections).
 	given func(pluginID, connectionID string) bool
 	// replaced are the connections whose plugin found another system behind what they say they reach, until a person answers.
@@ -82,6 +84,23 @@ func (c *controller) OnConnectionMoved(end func(pluginID, connectionID string) e
 	c.targets.mu.Lock()
 	c.targets.ends = end
 	c.targets.mu.Unlock()
+}
+
+// OnConnectionStopped tells of each connection that is held or was disconnected, but not of one that the host ended because it moved. A hold is told before
+// its stop, which can still fail.
+func (c *controller) OnConnectionStopped(stopped func(pluginID, connectionID string)) {
+	c.targets.mu.Lock()
+	c.targets.stopped = stopped
+	c.targets.mu.Unlock()
+}
+
+func (c *controller) tellStopped(pluginID, connectionID string) {
+	c.targets.mu.Lock()
+	stopped := c.targets.stopped
+	c.targets.mu.Unlock()
+	if stopped != nil {
+		stopped(pluginID, connectionID)
+	}
 }
 
 // OnConnectionAccepted has what was given for the system a connection reached before end when a person answers its move: agent access rules and
@@ -267,16 +286,33 @@ func (c *controller) targetMoved(pluginID, connectionID string) bool {
 	return waits
 }
 
+// ConnectionDisconnectedSentence is what an agent reads of a call on a connection that a person disconnected.
+const ConnectionDisconnectedSentence = "The connection is disconnected."
+
+// ErrConnectionDisconnected is what a start of such a connection answers.
+var ErrConnectionDisconnected = resourcev2.NewError("CONNECTION_ERROR", ConnectionDisconnectedSentence)
+
+// PluginKeepsStoppingSentence is what an agent reads of a call on a connection that the host holds, because its plugin kept stopping.
+const PluginKeepsStoppingSentence = "The plugin keeps stopping, so its connection stays off. A person has to press Connect."
+
+// ErrPluginKeepsStopping is what a start of such a connection answers.
+var ErrPluginKeepsStopping = resourcev2.NewError("CONNECTION_ERROR", PluginKeepsStoppingSentence)
+
 // mayStart is the one question of whether a connection may be started, whoever asks: a page, the start on discovery, an agent or the host.
 func (c *controller) mayStart(pluginID, connectionID string) error {
 	// A connection that moved says so also where a person disconnected it: its notice is what they are to answer.
 	if c.targetMoved(pluginID, connectionID) {
 		return connectionMoved()
 	}
-	if c.connectionHeld(pluginID, connectionID) {
-		return resourcev2.NewError("CONNECTION_ERROR", "The connection is disconnected.")
+	if !c.connectionHeld(pluginID, connectionID) {
+		return nil
 	}
-	return nil
+	c.connsMu.RLock()
+	defer c.connsMu.RUnlock()
+	if failure := c.startFailures[pluginID][connectionID]; failure != nil && failure.Detail == pluginKeepsStopping {
+		return ErrPluginKeepsStopping // A person's disconnect leaves no failure.
+	}
+	return ErrConnectionDisconnected
 }
 
 // connectionMove is a move that waits: to what, under the id that its notice says, and what the host knows of it (MoveCause).
@@ -484,6 +520,30 @@ func (c *controller) listedTarget(pluginID, connectionID string) string {
 	return c.targets.listed[pluginID][connectionID]
 }
 
+// ConnectionReach says which system a connection reaches and how it signs in there, by what its last start or listing said. Each is a digest, for
+// the host alone to compare, and empty where the plugin says nothing.
+func (c *controller) ConnectionReach(pluginID, connectionID string) (string, string) {
+	c.connsMu.RLock()
+	at := slices.IndexFunc(c.connections[pluginID], func(one types.Connection) bool { return one.ID == connectionID })
+	var held types.Connection
+	if at >= 0 {
+		held = c.connections[pluginID][at]
+	}
+	c.connsMu.RUnlock()
+	system := targetsOf([]types.Connection{held})[held.ID]
+	if system == "" {
+		system = c.listedTarget(pluginID, connectionID)
+	}
+	var login string
+	if len(held.SignIn) != 0 {
+		if encoded, err := json.Marshal(held.SignIn); err == nil {
+			sum := sha256.Sum256(encoded)
+			login = hex.EncodeToString(sum[:16])
+		}
+	}
+	return system, login
+}
+
 // keepFirstTarget keeps what a connection reached when it was first started, as what a person has it connected to. Only their
 // answer changes it: a start may be overtaken by a listing that says another target.
 func (c *controller) keepFirstTarget(pluginID, connectionID, reached string) {
@@ -551,15 +611,16 @@ func (c *controller) endMovedConnection(pluginID, connectionID string) {
 	ending.running++
 	ends := c.targets.ends
 	c.targets.mu.Unlock()
-	go func() {
-		defer func() {
-			c.targets.mu.Lock()
-			if ending.running--; ending.running == 0 {
-				delete(c.targets.ending, key)
-				close(ending.over)
-			}
-			c.targets.mu.Unlock()
-		}()
+	over := func() {
+		c.targets.mu.Lock()
+		if ending.running--; ending.running == 0 {
+			delete(c.targets.ending, key)
+			close(ending.over)
+		}
+		c.targets.mu.Unlock()
+	}
+	started := c.background.start(func(quit context.Context) {
+		defer over()
 		if ends != nil {
 			// What does not end here is logged by what ends it, and tried again at the answer.
 			_ = ends(pluginID, connectionID)
@@ -567,11 +628,14 @@ func (c *controller) endMovedConnection(pluginID, connectionID string) {
 		if !c.connectionStarted(pluginID, connectionID) {
 			return
 		}
-		if _, err := c.StopConnection(invocation.HostContext(context.Background()), pluginID, connectionID); err != nil {
-			c.logger.Warnw(context.Background(), "a connection that reaches another system could not be stopped",
+		if _, err := c.stopConnection(invocation.HostContext(quit), pluginID, connectionID); err != nil {
+			c.logger.Warnw(quit, "a connection that reaches another system could not be stopped",
 				"pluginID", pluginID, "connection_id", connectionID, "errorClass", telemetryutil.ErrorClass(err))
 		}
-	}()
+	})
+	if !started {
+		over() // The quit ends the clients with their plugins.
+	}
 }
 
 func (c *controller) writeConnectionTexts(pluginID, name string, texts map[string]string) error {

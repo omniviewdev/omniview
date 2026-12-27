@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -46,8 +47,12 @@ type authorityCall struct {
 	operation               string
 	target                  invocation.Target
 	incarnation             string
-	bound, dispatched       bool
-	confirm, approved       bool
+	// createdAt is when the object with that incarnation was made, where that is known.
+	createdAt         *time.Time
+	bound, dispatched bool
+	confirm, approved bool
+	// begun says that the write of the call began: it was allowed then, and a rule saved later that asks no longer ends it.
+	begun bool
 	// accessPreflighted is set when the call's one provider access preflight began; accessOpen only while the relay asks it.
 	accessPreflighted, accessOpen bool
 	accessAuthorizations          int
@@ -58,13 +63,24 @@ type authorityCall struct {
 	delegated          bool
 	sessionLifetime    context.Context
 	generationLifetime context.Context
+	// asking says that a person is asked about a change of one known object. The end of its plugin does not end the call then: the yes is held to
+	// the object and to the definition that it was given for (Relay.settle).
+	asking bool
 	// pinned are the lifetimes of what the person was asked about besides the tool's own generation: the plugin instance that runs the
 	// action and the owner's connection it borrows. The call ends when any of them does.
 	pinned []context.Context
+	// insisted says that a person is asked about the change, whatever the rules let run (Insist).
+	insisted bool
+	// owed says that the question about its group was left out, so that the change is asked about whatever the policy says of it.
+	owed bool
+	// caller ends when the agent no longer waits for the answer; nil for a call that no handler of a tool made.
+	caller context.Context
 	// read is set for a bound read of a provider's content (bound_read.go), which has no tool.
 	read *readBinding
 	// native holds only the distinct routes the native boundary admitted.
 	native []access.Key
+	// entry is the id of the catalog entry that the call is of; empty for a direct call.
+	entry string
 }
 
 // Authority owns the relay's credential epoch and immutable call observations.
@@ -74,9 +90,12 @@ type authorityCall struct {
 // session identifiers. Session IDs are ownership labels, not second credentials.
 // Retirement invalidates every credential and session scope.
 //
-// Policy updates and dispatch admission linearize under mu. An update that wins
-// admission prevents dispatch. An update after admission cancels accepted work
-// and fences its result; native side effects already started cannot be undone.
+// Policy updates and dispatch admission linearize under mu. An update that no
+// longer allows a call ends it: one that wins admission prevents dispatch, and
+// one after admission cancels accepted work and fences its result; native side
+// effects already started cannot be undone. A change that the update still allows
+// goes on; one that began, or that a person said yes to, also where it now asks
+// (carryLocked).
 // No authority lock is held across a provider call or native resource lock.
 //
 // The authority is the port that says which connections the session of an agent may read ([access.AgentPolicy], see [Authority.Reads]). The access policy asks it for each connection of a
@@ -96,6 +115,8 @@ type Authority struct {
 	// call it makes until the SDK says that it ended, as it is in sessions.
 	sessionIDs map[string]*authoritySession
 	observers  map[access.AgentObserver]struct{}
+	// rightsChanged is told that the policy changed, or that every credential ended (startFor). It is called with no lock held.
+	rightsChanged func()
 	// sessionEnd is told that a session ended, once for each (see [Authority.OnSessionEnd]).
 	sessionEnd func(session string)
 }
@@ -144,11 +165,21 @@ func (a *Authority) retireLocked() []string {
 	return ended
 }
 
+// OnRightsChanged has changed called after each change of the policy, and after the end of every credential.
+func (a *Authority) OnRightsChanged(changed func()) {
+	a.mu.Lock()
+	a.rightsChanged = changed
+	a.mu.Unlock()
+}
+
 // Retire revokes listener, credential and all outstanding consent ownership.
 func (a *Authority) Retire() {
 	a.mu.Lock()
-	ended := a.retireLocked()
+	ended, tell := a.retireLocked(), a.rightsChanged
 	a.unlockAndNotify(ended)
+	if tell != nil {
+		tell()
+	}
 }
 
 func (a *Authority) UpdatePolicy(cfg Config) {
@@ -158,11 +189,6 @@ func (a *Authority) UpdatePolicy(cfg Config) {
 		return
 	}
 	a.policy++
-	for _, c := range a.calls {
-		if c.bound {
-			c.cancel()
-		}
-	}
 	var changed []string
 	if a.cfg.Token != cfg.Token || a.cfg.Port != cfg.Port || a.cfg.Enabled != cfg.Enabled {
 		changed = a.retireLocked()
@@ -170,7 +196,60 @@ func (a *Authority) UpdatePolicy(cfg Config) {
 		changed = []string{""}
 	}
 	a.cfg = cfg.clone()
+	for _, c := range a.calls {
+		if c.bound {
+			a.carryLocked(c)
+		}
+	}
+	tell := a.rightsChanged
 	a.unlockAndNotify(changed)
+	if tell != nil {
+		tell()
+	}
+}
+
+// standing says whether tools stay on for the connection, under the policy in force whenever it is asked, and the credential of now.
+func (a *Authority) standing(plugin, connection string, tools []ToolInfo) func() bool {
+	a.mu.Lock()
+	epoch := a.epoch
+	a.mu.Unlock()
+	return func() bool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return a.epoch == epoch && a.cfg.Enabled && !slices.ContainsFunc(tools, func(tool ToolInfo) bool {
+			return !a.cfg.ConnectionEnabled(plugin, connection, tool)
+		})
+	}
+}
+
+// carryLocked holds a change that the policy now in force still allows to that policy, and ends every other bound call. A
+// change that has not begun, has no yes and is now to be asked about is not allowed: it would run unasked.
+// A read is ended: its reply is of the policy that admitted it, and it changes nothing when it is asked again. Only the
+// reply of a grouped read of one connection is not: the policy says whether it may be read, and whether a person is asked
+// first, and no more. It goes on as a change does, so that a rule of something else does not end it. A question that such
+// a call only asks for the catalog ([Relay.ask]) is for a reply about several connections, and ends.
+func (a *Authority) carryLocked(c *authorityCall) {
+	operation := c.tool
+	if c.resolved != nil {
+		operation = *c.resolved
+	}
+	ofOneConnection := c.tool.Group != "" && c.connection != "" && len(c.tool.nativeOperations) == 0 && c.ctx.Value(askOnlyKey{}) == nil
+	if c.read == nil && (!operation.ReadOnly || ofOneConnection) && (c.begun || c.approved || !a.asksAnewLocked(c, operation)) {
+		admitted := c.policy
+		c.policy = a.policy
+		if a.allowedLocked(c) {
+			return
+		}
+		c.policy = admitted
+	}
+	c.cancel()
+}
+
+// asksAnewLocked says whether the policy now in force asks about a change that was not going to be asked about. A group
+// that has not resolved its change is none yet: it takes the policy of now when it does. A read may have nothing to resolve.
+func (a *Authority) asksAnewLocked(c *authorityCall, operation ToolInfo) bool {
+	return !c.confirm && !c.owed && (c.tool.Group == "" || c.resolved != nil || operation.ReadOnly) &&
+		a.cfg.confirmOperation(c.tool.PluginID, c.connection, c.tool, operation)
 }
 
 func (a *Authority) UpdateCatalog(tools []ToolInfo) {
@@ -182,7 +261,7 @@ func (a *Authority) UpdateCatalog(tools []ToolInfo) {
 	a.catalog++
 	a.tools = append(a.tools[:0], tools...)
 	for _, c := range a.calls {
-		if c.bound && !a.allowedLocked(c) {
+		if c.bound && !c.asking && !a.allowedLocked(c) {
 			c.cancel()
 		}
 	}
@@ -192,7 +271,8 @@ func (a *Authority) allowedLocked(c *authorityCall) bool {
 	if c.ctx.Err() != nil || c.epoch != a.epoch || !a.cfg.Enabled || a.calls[c.principal.Owner()] != c {
 		return false
 	}
-	if retiredLifetime(c.sessionLifetime) || retiredLifetime(c.generationLifetime) {
+	// The end of its session ends a call as the agent's own does (caller): what was sent goes on.
+	if c.caller == nil && retiredLifetime(c.sessionLifetime) || !c.asking && retiredLifetime(c.generationLifetime) {
 		return false
 	}
 	for _, lifetime := range c.pinned {
@@ -223,20 +303,132 @@ func (a *Authority) allowedLocked(c *authorityCall) bool {
 	if c.connection != "" {
 		return a.cfg.ConnectionEnabled(c.tool.PluginID, c.connection, c.tool)
 	}
-	return a.cfg.GlobalEnabled(c.tool)
+	return a.cfg.offered(c.tool)
+}
+
+// startsLocked says whether what the call asks for may begin: it is still allowed, and its agent still waits for the answer. A yes to a question of an agent that has gone
+// starts nothing. What began goes on without its agent.
+func (a *Authority) startsLocked(ctx context.Context, c *authorityCall) bool {
+	return ctx.Err() == nil && !retiredLifetime(c.caller) && !retiredLifetime(c.sessionLifetime) && a.allowedLocked(c)
+}
+
+// begins is [Authority.starts] for the call whose write is about to begin, and marks it (carryLocked).
+func (a *Authority) begins(ctx context.Context) bool {
+	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
+	if !ok {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	c.begun = c.begun || a.startsLocked(ctx, c)
+	return c.begun
+}
+
+// starts is startsLocked for the call that ctx was bound for.
+func (a *Authority) starts(ctx context.Context) bool {
+	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
+	if !ok {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.startsLocked(ctx, c)
+}
+
+// pluginEnded says whether the call ended because the plugin that it runs on did.
+func (a *Authority) pluginEnded(ctx context.Context) bool {
+	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
+	if !ok {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return c.epoch == a.epoch && a.cfg.Enabled && c.policy == a.policy && retiredLifetime(c.generationLifetime)
+}
+
+// left says whether the call ended because its agent did, and not because the person's rules or the relay changed.
+func (a *Authority) left(ctx context.Context) bool {
+	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
+	if !ok {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return c.epoch == a.epoch && a.cfg.Enabled && retiredLifetime(c.caller)
 }
 
 func retiredLifetime(lifetime context.Context) bool {
 	return lifetime != nil && lifetime.Err() != nil
 }
 
-func (c *authorityCall) watchGeneration(lifetime context.Context) {
+// restartTime is how long a question waits for a plugin that ended.
+const restartTime = 30 * time.Second
+
+// watchGenerationLocked ends the call with the provider generation that it runs on, unless a person is asked just then.
+func (a *Authority) watchGenerationLocked(lifetime context.Context, c *authorityCall) {
 	if lifetime == nil {
 		return
 	}
 	c.generationLifetime = lifetime
-	stop := context.AfterFunc(lifetime, c.cancel)
+	stop := context.AfterFunc(lifetime, func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		switch {
+		case c.generationLifetime != lifetime:
+		case c.asking:
+			// Its plugin may be started anew while the person reads. One that stays away has no yes to wait for.
+			time.AfterFunc(restartTime, func() {
+				a.mu.Lock()
+				defer a.mu.Unlock()
+				if c.asking && !a.allowedLocked(c) {
+					c.cancel()
+				}
+			})
+		default:
+			c.cancel()
+		}
+	})
 	context.AfterFunc(c.ctx, func() { stop() })
+}
+
+// asks says that a person is asked about what the call resolved to, until adopt. outlives says that the yes may be for a plugin that was started
+// anew meanwhile, which only the identity of the object can tell.
+func (a *Authority) asks(ctx context.Context, outlives bool) error {
+	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
+	if !ok {
+		return errAuthority
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if c.resolved == nil || c.approved || !a.startsLocked(ctx, c) {
+		return errAuthority
+	}
+	c.asking = outlives
+	return nil
+}
+
+// adopt has the call go on with the same change as it is offered after the yes, by the provider generation that offers it then. The caller has
+// compared the two definitions (sameChange).
+func (a *Authority) adopt(ctx context.Context, tool ToolInfo, target invocation.Target) error {
+	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
+	if !ok || tool.Resource == nil {
+		return errAuthority
+	}
+	_, lifetime := tool.Resource.Observation.Generation()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if c.resolved == nil || !c.approved {
+		return errAuthority
+	}
+	tool.descriptorDigest = c.resolved.descriptorDigest
+	c.resolved, c.target = &tool, target
+	a.watchGenerationLocked(lifetime, c)
+	c.asking = false
+	if !a.startsLocked(ctx, c) {
+		c.cancel()
+		return errAuthority
+	}
+	return nil
 }
 
 // WatchLifetimes ends a bound call when one of the lifetimes ends: a call that waits for the person's answer is bound to the
@@ -312,7 +504,9 @@ func (a *Authority) Bind(ctx context.Context, tool ToolInfo, connection string, 
 	c := &authorityCall{principal: scope.Principal(), ctx: callCtx, cancel: cancel,
 		credential: parent.credential, session: session.id, id: uuid.NewString(), epoch: a.epoch,
 		policy: a.policy, catalog: a.catalog, tool: tool, connection: connection,
-		arguments: append([]byte(nil), args...), operation: operation, target: target, incarnation: incarnation, bound: true}
+		arguments: append([]byte(nil), args...), operation: operation, target: target, incarnation: incarnation, bound: true,
+		entry: parent.entry}
+	c.caller, _ = ctx.Value(callerKey{}).(context.Context)
 	c.confirm = actions.HasRunOrigin(ctx) || a.cfg.Confirm(tool.PluginID, connection, tool)
 	// Authority replaces its document on update; the captured maps remain
 	// immutable and share the exact revision used to bind consent.
@@ -321,7 +515,7 @@ func (a *Authority) Bind(ctx context.Context, tool ToolInfo, connection string, 
 	c.sessionLifetime = session.ctx
 	if tool.Resource != nil {
 		_, lifetime := tool.Resource.Observation.Generation()
-		c.watchGeneration(lifetime)
+		a.watchGenerationLocked(lifetime, c)
 	}
 	a.calls[c.principal.Owner()] = c
 	if !a.allowedLocked(c) {
@@ -371,10 +565,10 @@ func (a *Authority) resolveResourceGroup(ctx context.Context, tool ToolInfo, raw
 	c.target = target
 	c.incarnation = args.incarnation()
 	c.arguments = append([]byte(nil), raw...)
-	c.confirm = actions.HasRunOrigin(ctx) || a.cfg.confirmOperation(c.tool.PluginID, c.connection, c.tool, tool)
+	c.confirm = actions.HasRunOrigin(ctx) || c.insisted && !tool.ReadOnly || c.owed || a.cfg.confirmOperation(c.tool.PluginID, c.connection, c.tool, tool)
 	c.approved = false
-	c.watchGeneration(lifetime)
-	return resourceInvocation{args: args, target: readTarget}, c.confirm, nil
+	a.watchGenerationLocked(lifetime, c)
+	return resourceInvocation{args: args, target: readTarget, observed: nil, held: false, tool: tool, again: nil}, c.confirm, nil
 }
 
 // beginAccessPreflight opens the one window in which the relay may ask the provider about the action this call resolved, before the person
@@ -406,6 +600,21 @@ func (a *Authority) beginAccessPreflight(ctx context.Context, request resourcev2
 	}, nil
 }
 
+// pin has the question of the call say which object the host observed, and when that was made. An empty incarnation says that it does not know.
+func (a *Authority) pin(ctx context.Context, incarnation string, createdAt *time.Time) error {
+	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
+	if !ok {
+		return errAuthority
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !c.dispatched || c.resolved == nil || c.approved {
+		return errAuthority
+	}
+	c.incarnation, c.createdAt = incarnation, createdAt
+	return nil
+}
+
 func (a *Authority) approveResolvedResource(ctx context.Context) error {
 	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
 	if !ok {
@@ -413,7 +622,7 @@ func (a *Authority) approveResolvedResource(ctx context.Context) error {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if !c.dispatched || c.resolved == nil || c.approved || ctx.Err() != nil || !a.allowedLocked(c) {
+	if !c.dispatched || c.resolved == nil || c.approved || !a.startsLocked(ctx, c) {
 		return errAuthority
 	}
 	c.approved = true
@@ -427,7 +636,7 @@ func (a *Authority) verifyResolvedResource(ctx context.Context) error {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if c.resolved == nil || (c.confirm && !c.approved) || ctx.Err() != nil || !a.allowedLocked(c) {
+	if c.resolved == nil || (c.confirm && !c.approved) || !a.startsLocked(ctx, c) {
 		return errAuthority
 	}
 	return nil
@@ -445,7 +654,7 @@ func (a *Authority) Dispatch(ctx context.Context, fn func(context.Context) error
 		return errAuthority
 	}
 	a.mu.Lock()
-	if !c.bound || c.dispatched || (c.confirm && !c.approved) || ctx.Err() != nil || !a.allowedLocked(c) {
+	if !c.bound || c.dispatched || (c.confirm && !c.approved) || !a.startsLocked(ctx, c) {
 		a.mu.Unlock()
 		a.Record(ctx, "dispatch-denied")
 		return errAuthority
@@ -562,6 +771,10 @@ func (a *Authority) Authorize(p invocation.Principal, operation string, target i
 	}
 	if c.read != nil {
 		// A provider reads host stores as the host and the graph through the hub; the agent's own authority admits nothing for it.
+		// A description is admitted for the reads of the one live catalog that it is built from (authority_describe.go).
+		if c.read.describes.admits(operation, target) {
+			return nil
+		}
 		return errAuthority
 	}
 	if !c.bound {
@@ -578,25 +791,8 @@ func (a *Authority) Authorize(p invocation.Principal, operation string, target i
 		return errAuthority
 	}
 	if c.dispatched && c.tool.Group != "" && c.resolved == nil {
-		switch operation {
-		case "resource.StartConnection", "resource.Catalog":
-			if reflect.DeepEqual(target, invocation.Target{Provider: c.tool.PluginID, Connection: c.connection}) {
-				return nil
-			}
-		case "resource.Features":
-			if reflect.DeepEqual(target, invocation.Target{Provider: c.tool.PluginID}) {
-				return nil
-			}
-		case "resource.ResolveTarget":
-			expected := invocation.Target{Provider: c.tool.PluginID, Connection: c.connection, ResourceType: target.ResourceType}
-			if target.ResourceType != "" && reflect.DeepEqual(target, expected) {
-				return nil
-			}
-		case "resource.GetActions":
-			expected := invocation.Target{Provider: c.tool.PluginID, Connection: c.connection, ResourceType: target.ResourceType, Scope: map[string]string{"resource-scope": "null", "authority": ""}}
-			if target.ResourceType != "" && reflect.DeepEqual(target, expected) {
-				return nil
-			}
+		if liveCatalogRead(c.tool.PluginID, c.connection, operation, target) {
+			return nil
 		}
 		return errAuthority
 	}

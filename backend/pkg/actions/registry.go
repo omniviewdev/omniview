@@ -265,6 +265,28 @@ func descriptorKey(key registryType, catalog *catalogSnapshot) registryEntry {
 	return registryEntry{registryCatalog: registryCatalog{registryRoute: key.registryRoute, stamp: catalog.value.Stamp}, typ: key.typ, version: catalog.version}
 }
 
+// Declared is an action of a type of a plugin's connection in the newest list that is held of it, however long ago. listed
+// says that there is such a list: the descriptor is zero where that list lacks the action. It asks no plugin.
+func (r *Registry) Declared(plugin string, route resourcev2.AccessRoute, typ, id string) (sdkaction.Descriptor, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var found sdkaction.Descriptor
+	var newest *descriptorSnapshot
+	var version uint64
+	for key, snapshot := range r.descriptors {
+		if key.plugin == plugin && key.route == route && key.typ == typ && key.version >= version {
+			newest, version = snapshot, key.version
+		}
+	}
+	if newest == nil {
+		return found, false
+	}
+	if i, ok := newest.byID[id]; ok {
+		found = newest.list[i].Clone()
+	}
+	return found, true
+}
+
 func (r *Registry) List(ctx context.Context, source Source, plugin string, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
 	list, _, err := r.list(ctx, source, plugin, route, typ)
 	return list, err
@@ -1040,6 +1062,7 @@ func ownActionRequest(input resourcev2.ActionRequest) resourcev2.ActionRequest {
 		input.ExpectedDescriptor = new(input.ExpectedDescriptor.Clone())
 	}
 	input.Input = ownActionValue(input.Input)
+	input.Chosen = slices.Clone(input.Chosen)
 	return input
 }
 

@@ -1,6 +1,7 @@
 import type { MouseEvent } from 'react';
 import { dataAttributes } from '../../shared/dataAttributes';
 import { Icon } from '../Icon';
+import { PluginIcon } from '../PluginIcon';
 import { sortableItem, useSortable } from '../Sortable';
 import styles from './DataTable.module.css';
 import type { HeaderReorder } from './headerReorder';
@@ -107,9 +108,12 @@ export function TableHeader<TRow>({ columns, selection, reason, reasonId, sort, 
         )}
         {columns.map((column, position) => {
           const slot = position + shift;
-          const sortable = onSort !== undefined && column.sortKey !== undefined;
+          const sortable = onSort !== undefined && column.sortKey !== undefined && !column.head;
           const direction = sort?.column === column.id ? sort.direction : undefined;
           const sized = sizable?.[position] === true;
+          // Whose the column is, said with its word: one name and one tip.
+          const said = column.note === undefined ? undefined : `${column.header}, ${column.note}`;
+          const mark = column.mark === undefined || column.head ? null : <PluginIcon src={column.mark.image} fallback={column.mark.icon} brand={column.mark.brand} tone={column.mark.tone} size={16} />;
           return (
             <th
               key={column.id}
@@ -122,18 +126,21 @@ export function TableHeader<TRow>({ columns, selection, reason, reasonId, sort, 
               data-ov-edge={pins.edge === slot ? '' : undefined}
               aria-sort={sortable ? (direction ?? 'none') : undefined}
               // The handle is in the cell, and a cell is named from what is in it: the cell keeps the name of its column, not "Group Resize Group column".
-              aria-label={sized ? column.header : undefined}
+              aria-label={said ?? (sized || column.head ? column.header : undefined)}
+              data-ov-tip={said}
               {...dataAttributes(reorder?.draggable.has(column.id) === true ? sortableItem(column.id) : {})}
             >
-              {sortable ? (
+              {column.head ?? (sortable ? (
                 <button
                   type="button"
                   tabIndex={0}
                   className={styles.sort}
+                  aria-description={column.note}
                   onClick={() => {
                     onSort(column.id);
                   }}
                 >
+                  {mark}
                   {column.header}
                   {direction === undefined ? null : <Icon name={direction === 'ascending' ? 'arrow-up' : 'arrow-down'} size={12} />}
                 </button>
@@ -141,9 +148,14 @@ export function TableHeader<TRow>({ columns, selection, reason, reasonId, sort, 
                 <span className={styles.hidden} data-ov-hidden="">
                   {column.header}
                 </span>
-              ) : (
+              ) : mark === null ? (
                 column.header
-              )}
+              ) : (
+                <span className={styles.marked}>
+                  {mark}
+                  {column.header}
+                </span>
+              ))}
               {sized ? <button type="button" tabIndex={0} className={styles.resize} data-ov-resize={column.id} aria-label={`Resize ${column.header} column`} aria-description={RESIZE_HINT} /> : null}
             </th>
           );

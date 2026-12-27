@@ -1,5 +1,6 @@
 import { WindowClient } from '@omniviewdev/runtime/api';
-import { Events } from '@omniviewdev/runtime/runtime';
+import { Events, Window } from '@omniviewdev/runtime/runtime';
+import { isNativeWindow } from '../core/native';
 import { ReportBinding, TelemetryBinding } from './hostReportClient';
 import type { CaptureClient, Launch, LaunchClient, ReportClient } from './types';
 
@@ -36,6 +37,7 @@ function isLaunch(value: unknown): value is Launch {
 export function runtimeLaunchClient(): LaunchClient {
   return {
     current: async () => WindowClient.GetReportLaunch(),
+    unsaved: !isNativeWindow() ? undefined : async (drafts) => WindowClient.SetUnsaved(await Window.Name(), [...drafts]),
     onLaunch: (listener) =>
       Events.On('report/launch', (event) => {
         const data: unknown = event.data;

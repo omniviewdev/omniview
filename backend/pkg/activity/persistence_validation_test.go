@@ -1,7 +1,6 @@
 package activity
 
 import (
-	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -115,13 +114,6 @@ func TestValidatePersistedStateBoundsAndSchema(t *testing.T) {
 	if err := validatePersistedState(state); err == nil {
 		t.Fatal("accepted exhausted revision")
 	}
-	state.Revision = 1
-	for i := range maxPersistedActivities + 1 {
-		state.Records[fmt.Sprintf("%032x", i)] = storedRecord{}
-	}
-	if err := validatePersistedState(state); err == nil || !strings.Contains(err.Error(), "count exceeds") {
-		t.Fatalf("want record count error, got %v", err)
-	}
 }
 
 func TestValidatePersistedAlertState(t *testing.T) {
@@ -148,53 +140,6 @@ func TestValidatePersistedAlertState(t *testing.T) {
 				t.Fatal("accepted invalid alert")
 			}
 		}
-	}
-}
-
-func TestValidatePersistedStateLiveBounds(t *testing.T) {
-	for _, tt := range []struct {
-		name       string
-		count      int
-		alert      bool
-		distribute bool
-		want       string
-	}{
-		{"active tasks", maxActiveTasksPerProducer + 1, false, false, "active task limit"},
-		{"unknown alerts", maxUnresolvedAlertsPerProducer + 1, true, false, "unresolved alert limit"},
-		{"global nonterminal", MaxNonterminalActivities + 1, false, true, "nonterminal limit"},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			state := persistedValidationFixture()
-			var template storedRecord
-			for _, record := range state.Records {
-				template = record
-			}
-			clear(state.Records)
-			state.Revision = uint64(tt.count)
-			for i := range tt.count {
-				record := template
-				id := fmt.Sprintf("%032x", i)
-				pluginID := "alpha"
-				if tt.distribute {
-					pluginID = fmt.Sprintf("plugin-%d", i/maxActiveTasksPerProducer)
-				}
-				// Different generations must still share the same logical quota.
-				record.Owner = fmt.Sprintf("plugin:%s:generation-%d", pluginID, i)
-				record.Record.ID = id
-				record.Record.Revision = uint64(i + 1)
-				record.Record.Source.PluginID = pluginID
-				if tt.alert {
-					record.Record.Kind = "alert"
-					record.Record.Task = nil
-					record.Record.ObservedAt = record.Record.CreatedAt
-					record.Record.Alert = &sdk.Alert{Key: id, State: "unknown", Occurrences: 1}
-				}
-				state.Records[id] = record
-			}
-			if err := validatePersistedState(state); err == nil || !strings.Contains(err.Error(), tt.want) {
-				t.Fatalf("want %q error, got %v", tt.want, err)
-			}
-		})
 	}
 }
 

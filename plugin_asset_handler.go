@@ -176,7 +176,7 @@ func (h *PluginAssetHandler) serveIcon(res http.ResponseWriter, req *http.Reques
 		header.Set("Cache-Control", "no-store")
 	}
 
-	http.ServeContent(res, req, "icon", time.Time{}, bytes.NewReader(icon.Data))
+	http.ServeContent(res, req, "icon", time.Time{}, bytes.NewReader(plugin.IconForScheme(icon, req.URL.Query().Get("scheme"))))
 }
 
 func (h *PluginAssetHandler) writeAsset(res http.ResponseWriter, req *http.Request, requestedFilename string, fileData []byte) {

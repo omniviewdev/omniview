@@ -20,7 +20,7 @@ export const REPO_ROOT = path.resolve(import.meta.dirname, '../../..');
 export const FORBIDDEN_VOCABULARY = /\b(?:pods?|namespaces?|kubectl|kubernetes|k8s|kubeconfig|kube)\b/gi;
 
 export const TEXT_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.mjs', '.cjs', '.css', '.html', '.md', '.json', '.yaml']);
-const SKIPPED_NAMES = new Set(['node_modules', 'dist', 'coverage']);
+const SKIPPED_NAMES = new Set(['node_modules', 'dist', 'coverage', '.tool-cache']);
 
 /** The trees the scan reads, each with the directories (repo-relative, posix) it leaves out. */
 const TREES = [

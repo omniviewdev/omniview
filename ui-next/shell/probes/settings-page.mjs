@@ -307,7 +307,7 @@ async function readGeometry(page) {
 /** The rows each host page draws, in the order its sections declare them (the fixture's six host categories). */
 const ROW_ORDER = {
   appearance: 'themeMode,theme,density,textSize,tabLabels,windowMaterial,chromeOpacity,contentOpacity,menuOpacity,sheetOpacity,motion,reduceTransparency'.split(',').map((key) => `appearance.${key}`),
-  general: 'language,restoreSession,update_mode,check_interval_hours'.split(',').map((key) => `general.${key}`),
+  general: 'language,restoreSession,update_mode,check_interval_hours,live_metrics'.split(',').map((key) => `general.${key}`),
   editor: 'theme,fontSize,fontWeight,lineHeight,formatOnPaste,formatOnType,lineNumbers,lineNumbersMinChars,folding,foldingHighlight,minimapEnabled,minimapSide,minimapSize,minimapScale,minimapShowSlider'.split(',').map((key) => `editor.${key}`),
   terminal: 'defaultShell,remoteShells,shellIntegration,theme,fontFamily,fontSize,lineHeight,cursorStyle,blinkingCursor,scrollback,copyOnSelect,multiLinePasteWarning,macOptionIsMeta,bell,confirmOnExit,wordSeparators,gpuAcceleration'.split(',').map((key) => `terminal.${key}`),
   telemetry: 'level,crash_auto_send,profiling'.split(',').map((key) => `telemetry.${key}`),

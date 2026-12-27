@@ -23,7 +23,7 @@ func (t terms) Terms(_ context.Context, _ string, _ access.Key, _ string, types 
 
 // One table for what may be lent, whoever asks.
 func TestWhatIsLent(t *testing.T) {
-	granted := access.Terms{Running: true, Asked: true, Exported: true, Listed: true, NeverLent: false}
+	granted := access.Terms{Running: true, Asked: true, Exported: true, Granted: true, Listed: true, NeverLent: false}
 	with := func(edit func(*access.Terms)) access.Terms {
 		out := granted
 		edit(&out)
@@ -35,20 +35,21 @@ func TestWhatIsLent(t *testing.T) {
 		terms       access.Terms
 		want        access.Lending
 	}{
-		"own":      {"owner", access.Terms{}, access.Lending{State: access.Lent, Reason: access.LendingOwn}},
-		"granted":  {"guest", granted, access.Lending{State: access.Lent, Reason: access.LendingGranted}},
-		"stopped":  {"guest", with(func(t *access.Terms) { t.Running = false }), access.Lending{State: access.LendingRefused, Reason: access.LendingNotRunning}},
-		"unasked":  {"guest", with(func(t *access.Terms) { t.Asked = false }), access.Lending{State: access.LendingRefused, Reason: access.LendingNotAsked}},
-		"withheld": {"guest", with(func(t *access.Terms) { t.Exported = false }), access.Lending{State: access.LendingRefused, Reason: access.LendingNotLent}},
-		"never":    {"guest", with(func(t *access.Terms) { t.NeverLent = true }), access.Lending{State: access.LendingRefused, Reason: access.LendingNotLent}},
-		"unread":   {"guest", with(func(t *access.Terms) { t.Listed = false }), access.Lending{State: access.LendingUnknown, Reason: access.LendingNotRead}},
+		"own":         {"owner", access.Terms{}, access.Lending{State: access.Lent, Reason: access.LendingOwn}},
+		"granted":     {"guest", granted, access.Lending{State: access.Lent, Reason: access.LendingGranted}},
+		"stopped":     {"guest", with(func(t *access.Terms) { t.Running = false }), access.Lending{State: access.LendingRefused, Reason: access.LendingNotRunning}},
+		"unasked":     {"guest", with(func(t *access.Terms) { t.Asked = false }), access.Lending{State: access.LendingRefused, Reason: access.LendingNotAsked}},
+		"withheld":    {"guest", with(func(t *access.Terms) { t.Exported, t.Granted = false, false }), access.Lending{State: access.LendingRefused, Reason: access.LendingNotLent}},
+		"not granted": {"guest", with(func(t *access.Terms) { t.Granted = false }), access.Lending{State: access.LendingRefused, Reason: access.LendingNotAsked}},
+		"never":       {"guest", with(func(t *access.Terms) { t.NeverLent = true }), access.Lending{State: access.LendingRefused, Reason: access.LendingNotLent}},
+		"unread":      {"guest", with(func(t *access.Terms) { t.Listed = false }), access.Lending{State: access.LendingUnknown, Reason: access.LendingNotRead}},
 	} {
 		assert.Equal(t, c.want, access.Judge(c.contributor, owner, c.terms), name)
 	}
 }
 
 func TestMayReadAsksThePortAndRefusesWhoIsNoPlugin(t *testing.T) {
-	policy := access.New(accesstest.NewSources(), access.WithLending(terms{of: access.Terms{Running: true, Asked: true, Exported: true, Listed: true}}))
+	policy := access.New(accesstest.NewSources(), access.WithLending(terms{of: access.Terms{Running: true, Asked: true, Exported: true, Granted: true, Listed: true}}))
 	owner := access.Key{Plugin: "owner", Connection: "c"}
 
 	assert.Equal(t, access.LendingRefused, policy.MayRead(t.Context(), host(), owner, "t", "get").State)

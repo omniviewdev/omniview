@@ -61,6 +61,7 @@ const (
 )
 
 // Record is one row of the list. It holds no evidence, fix, link or group, and it is never changed once published.
+// Fixable says only that there is a fix to read elsewhere.
 type Record struct {
 	// Source and Key tell the record apart. A source sets Key; the registry sets Source.
 	Source   Source
@@ -89,6 +90,8 @@ type Record struct {
 	State               State
 	Stale, Unknown      bool
 	Flapping            bool
+	// Fixable says the check of a finding declares a fix that runs. What it offers is asked when the finding is opened.
+	Fixable bool
 	// Reason is a closed word of the host.
 	Reason string
 
@@ -99,7 +102,15 @@ type Record struct {
 	// Group is shared by the records that a folded search shows as one row, and is empty for a record that is about
 	// nothing with an owner.
 	Group string
+	// born is the revision that the record came into the list with, and freed the one that it stopped being put away
+	// with, zero for one that was not. The links between records are the registry's: see [Registry.Link].
+	born, freed uint64
+	// thing is of a record that stands for a cause that is no record.
+	thing bool
 }
+
+// ListedAfter says that the record came into the list after a revision.
+func (r *Record) ListedAfter(revision uint64) bool { return r.born > revision }
 
 // The bounds of a record. A longer text is cut. An id is never cut: a record whose key or whose ids are longer than they
 // can be is left out and counted as lost. All of it together, the subject's data and the labels among it, is within
@@ -157,7 +168,11 @@ func bounded(r Record) (Record, bool) {
 	for i := range r.TypeNames {
 		r.TypeNames[i] = clip(r.TypeNames[i], maxNameBytes)
 	}
-	r.Category, r.Class, r.Reason = clip(r.Category, maxWordBytes), clip(r.Class, maxNameBytes), clip(r.Reason, maxWordBytes)
+	r.Category, r.Reason = clip(r.Category, maxWordBytes), clip(r.Reason, maxWordBytes)
+	// A class is compared (what a person narrows by): one past its bound is left out, never cut into one that another check may have. The loader tells the author.
+	if len(r.Class) > maxNameBytes {
+		r.Class = ""
+	}
 	r.EvidenceDigest = clip(r.EvidenceDigest, maxLabelBytes)
 	// The address key says what a reference says: one that is too large is dropped.
 	if referenceBytes(r.Subject.Reference) > maxReferenceBytes {
@@ -270,6 +285,7 @@ func same(a, b *Record) bool {
 	return a.Severity == b.Severity && a.State == b.State && a.Title == b.Title && a.Label == b.Label &&
 		a.Category == b.Category && a.Class == b.Class && a.SourceName == b.SourceName && a.TargetName == b.TargetName &&
 		a.EvidenceDigest == b.EvidenceDigest && a.ConnectionName == b.ConnectionName && a.TypeNames == b.TypeNames && a.Reason == b.Reason && a.Stale == b.Stale && a.Unknown == b.Unknown &&
+		a.Fixable == b.Fixable &&
 		a.Count == b.Count && a.FirstSeen.Equal(b.FirstSeen) && a.LastSeen.Equal(b.LastSeen) && maps.Equal(a.Labels, b.Labels) &&
 		sameSubject(&a.Subject, &b.Subject)
 }
@@ -292,3 +308,7 @@ func incarnation(reference *resourcev2.ResourceReference) string {
 	}
 	return *reference.Incarnation
 }
+
+// Note says that a record is no problem: it says what may break later, or what is weakly secured. One that could not be
+// evaluated is not known to say either.
+func (r *Record) Note() bool { return r.Severity == severity.Info && !r.Unknown }

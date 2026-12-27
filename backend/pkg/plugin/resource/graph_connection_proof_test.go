@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -31,6 +32,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/hostgraph"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/links"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -434,6 +436,9 @@ func (w *proofWorld) hubRead(connection string, depth int) graphquery.Neighbourh
 	admission := NewGraphHistoryAdmission(
 		func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil }, windows.WindowRealm, invocation.NewBoundary(allowAll), w.rig.settings, w.rig.ingest, logging.NewNop(),
 	)
+	index := links.New(links.DefaultLimits())
+	w.t.Cleanup(index.Close)
+	w.rig.ingest.SetLinks(index)
 	hub := NewGraphHub(w.rig.sink, admission, policy, nil)
 	address := resourcev2.ResourceAddress{Provider: w.data.cloud, Authority: "authority-of-" + connection, Type: w.data.clusterType, Scope: w.data.clusterScope, ID: w.data.clusterID}
 	target := graphquery.Target{PluginID: w.data.cloud, Route: resourcev2.AccessRoute{Connection: connection}, Reference: &resourcev2.ResourceReference{Address: address, Incarnation: nil}}
@@ -487,6 +492,35 @@ func TestTheHostsHubShowsTheClosedClusterConnectionAndTheAccountConnectionOnceIt
 	assert.Equal(t, want, hubLinks(connected), "and, once the account is connected and verified, to the connection that holds it")
 }
 
+// What the hub joins with the resources that no history holds: the connections that the host lists now, with their keys, addressed as the history's are.
+func TestTheHostGivesItsHubTheConnectionsItListsWithTheirKeys(t *testing.T) {
+	data := loadProof(t)
+	world := newProofWorld(t, data)
+	source := graphLinkSource{ingest: world.rig.ingest}
+	node := func() (hostgraph.Node, bool) {
+		nodes := source.HostNodes()
+		at := slices.IndexFunc(nodes, func(node hostgraph.Node) bool { return node.Name == data.cluster+"/"+data.context })
+		if at < 0 {
+			return hostgraph.Node{}, false
+		}
+		return nodes[at], true
+	}
+
+	held, listed := node()
+	require.True(t, listed)
+	ref := world.connectionRef(data.cluster, data.context)
+	assert.Equal(t, []string{ref.Type, ref.Scope}, []string{held.Type, held.Scope})
+	assert.Equal(t, valuesOf(data.kubeconfigKeys, link.KindHTTPOrigin), identitiesOf(held.Keys, link.KindHTTPOrigin))
+	provider, authority, bound := source.Binding(t.Context(), access.HostPlugin, access.HostConnection, held.Type)
+	assert.True(t, bound)
+	assert.Equal(t, []string{access.HostPlugin, access.HostAuthority}, []string{provider, authority})
+
+	// A connection that the person no longer records is listed no more.
+	world.rig.settings.set(true)
+	world.rig.ingest.SettingsChanged()
+	require.Eventually(t, func() bool { _, still := node(); return !still }, 10*time.Second, time.Millisecond)
+}
+
 func ruleIn(rules []graphhistory.KeyLinkRule, name string) bool {
 	return slices.ContainsFunc(rules, func(rule graphhistory.KeyLinkRule) bool { return rule.Name == name })
 }
@@ -528,8 +562,8 @@ func TestTheClusterConnectionReachesTheAccountConnectionOnlyThroughTheVerifiedAc
 	require.Len(t, account, 1)
 	credentials, signedIn := data.connectionOfType(t, "credentials"), data.connectionOfType(t, "sso")
 	require.Equal(t, account[0], signedIn.Labels["account_id"], "the profile of the capture says the account of the estate, as text")
-	require.Empty(t, signedIn.Keys, "and the plugin lists no key of it: the text of a profile is not evidence")
-	require.Empty(t, credentials.Keys)
+	require.Empty(t, valuesOf(signedIn.Keys, link.KindAWSAccount), "and the plugin lists no account of it: the text of a profile is not evidence")
+	require.Empty(t, valuesOf(credentials.Keys, link.KindAWSAccount))
 
 	world := newProofWorld(t, data)
 	connection, cluster := world.connectionRef(data.cluster, data.context), world.clusterRef()

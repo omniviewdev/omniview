@@ -713,6 +713,8 @@ it('caps visible cards across points in owner order without displacing surviving
   await waitFor(() => {
     expect(screen.getByRole('status', { name: 'Extra (w/fact)' })).toHaveTextContent('Information unavailable.');
   });
+  // The reason and what tries again stand apart.
+  expect(screen.getByRole('status', { name: 'Extra (w/fact)' }).parentElement).toHaveTextContent('Information unavailable. Retry');
   const headings = screen.getAllByRole('heading', { level: 2 }).map(h => h.textContent);
   expect(headings.slice(headings.indexOf('Owner facts'))).toEqual(['Owner facts', 'Usage', 'Extra (w/fact)', 'Extra (x/fact)', 'Extra (y/fact)']);
   expect(readAsset.mock.calls.some(([id]) => id === 'z')).toBe(false);
@@ -828,6 +830,100 @@ it('notifies an open menu of actual detail membership changes and retires the ol
   });
   expect(detailMenuTarget(authority, origin, 'owner/panels', 'peer/inspect')).toBeUndefined();
   unsubscribe();
+});
+
+it('puts nothing of its own around the owner\'s tab, whose depth the frame\'s rules for a filling body count', async () => {
+  await mount();
+  const panel = () => document.getElementById(screen.getByRole('tablist', { name: 'Item sections' }).querySelector('[aria-selected="true"]')!.getAttribute('aria-controls')!)!;
+  expect(panel().querySelector('[class*="through"]')).toBeNull();
+  fireEvent.click(tab('Peer panel (peer/inspect)'));
+  await screen.findByText(/^Inspect /);
+  expect(panel().querySelector('[class*="through"]')).not.toBeNull();
+  fireEvent.click(tab('Overview'));
+  expect(panel().querySelector('[class*="through"]')).toBeNull();
+});
+
+it('draws a card for each outlet that one offer is bound to, each with what its outlet says', async () => {
+  const twice = { ...peer, manifest: JSON.stringify({ ...JSON.parse(peer.manifest) as Record<string, unknown>, bindings: [...edges, { target: 'owner/a-facts', offer: 'usage' }] }) };
+  const both = view('first', scope, true);
+  const overview = both.tabs.main as unknown as { outlets: unknown[] };
+  overview.outlets.push({ point: 'a-facts', context: { used: 9, capacity: 10 } });
+  await mount(both, 'detail', twice);
+  expect(await screen.findByText('0/3')).toBeVisible();
+  expect(await screen.findByText('9/10')).toBeVisible();
+});
+
+it('draws the owner\'s outlet card with its words in every frame of the contributor\'s update', async () => {
+  const { authority } = await mount(view('first', scope, true));
+  await screen.findByText('0/3');
+  // Where a picture lies on a place, the picture is what is seen of it.
+  const read = () => {
+    const seen = document.body.cloneNode(true) as Element;
+    for (const picture of seen.querySelectorAll('[data-still]')) {
+      picture.nextElementSibling?.remove();
+    }
+
+    return [...seen.querySelectorAll('[data-ov-part="section-card"]')].map((card) => card.textContent).join(' / ');
+  };
+
+  const frames = new Set([read()]);
+  const observer = new MutationObserver(() => {
+    frames.add(read());
+  });
+  observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+  await act(async () => {
+    authority.setUpdating('peer', true);
+    await authority.replaceSources([owner]);
+  });
+  await act(async () => {
+    await authority.replaceSources([{ ...peer, generation: 'peer-updated' }, owner]);
+    authority.setUpdating('peer', false);
+  });
+  await waitFor(() => {
+    expect(document.querySelector('[data-still]')).toBeNull();
+  });
+  observer.disconnect();
+  expect([...frames]).toHaveLength(1);
+});
+
+it('keeps a contributed tab chosen over an update of its plugin, and draws the new build in it by itself', async () => {
+  const { authority } = await mount();
+  fireEvent.click(tab('Peer panel (peer/inspect)'));
+  expect(await screen.findByText(/^Inspect /)).toBeVisible();
+  act(() => {
+    authority.setUpdating('peer', true);
+    authority.retireSource('peer');
+  });
+  expect(tab('Peer panel (peer/inspect)')).toHaveAttribute('aria-selected', 'true');
+  // The old build's view is gone, and what it drew stands as a picture that does nothing.
+  expect(screen.queryByRole('button', { name: /^Inspect / })).toBeNull();
+  expect(screen.getByText(/^Inspect /).closest('[data-still]')).not.toBeNull();
+  expect(screen.queryByText('View unavailable')).toBeNull();
+  await act(async () => authority.replaceSources([{ ...peer, generation: 'peer-updated' }, owner]));
+  act(() => {
+    authority.setUpdating('peer', false);
+  });
+  expect(await screen.findByText(/^Inspect /)).toBeVisible();
+  expect(tab('Peer panel (peer/inspect)')).toHaveAttribute('aria-selected', 'true');
+});
+
+it('keeps a chosen tab chosen over a restart of a plugin whose conditions make its manifest take more steps to read', async () => {
+  // One more offer of the same plugin, at a point of the host's own, under a condition on the resource's type.
+  const conditional: ExtensionSource = { ...peer, manifest: JSON.stringify({ schemaVersion: 2, id: 'peer', points: [],
+    offers: [...offers, { id: 'describe-item', label: 'Describe the item', kind: 'menu', protocol: 'host/resource-item@1', requests: [], action: { kind: 'info' } }],
+    bindings: [...edges, { target: 'host/resource-item', offer: 'describe-item', when: [{ type: [{ provider: 'acme', type: 'items' }] }] }] }) };
+  const { authority } = await mount(view(), 'detail', conditional);
+  fireEvent.click(tab('Peer panel (peer/inspect)'));
+  expect(await screen.findByText(/^Inspect /)).toBeVisible();
+  // The host's word of the restart comes first, and then a list with the new load: nothing said that an update was under way.
+  act(() => {
+    // The window's list as it stood: the plugin is enabled and ran with something to read.
+    authority.setListed(['owner', 'peer']);
+    authority.retireSource('peer');
+  });
+  await act(async () => authority.replaceSources([{ ...conditional, generation: 'peer-restarted' }, owner]));
+  expect(await screen.findByText(/^Inspect /)).toBeVisible();
+  expect(tab('Peer panel (peer/inspect)')).toHaveAttribute('aria-selected', 'true');
 });
 
 it('isolates one contributor load failure and preserves an independently installed sibling', async () => {

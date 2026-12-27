@@ -6,6 +6,7 @@ import { MenuHost } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { heldDrafts } from '../../../shell/core/drafts';
 import type { Row } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import type { OpenSubject } from '../../../shell/panel/subject';
 import ProblemsTool from '../problems/ProblemsTool';
@@ -243,6 +244,21 @@ describe('each button sends exactly its action\'s input', () => {
     await user.click(button('Suppress')!);
 
     expect(findings.runs).toEqual([{ action: 'omniview/checks.suppress.v1', input: { ...where, scope: 'check-in', finding: 'f-1', dimension: 'area', reason: 'handled-elsewhere', note: 'Ticket 4', expires: '2026-12-17T00:00:00.000Z' } }]);
+  });
+
+  it('holds a note that was typed as a draft of the window, and no choice alone', async () => {
+    const { user } = mount();
+    const sheet = await openSheet(user);
+    const held = () => heldDrafts().map((draft) => draft.title);
+    await user.click(button('Suppress')!);
+    await user.selectOptions(within(sheet).getByRole('combobox', { name: 'Reason' }), 'Handled elsewhere');
+    expect(held()).toEqual([]);
+    await user.type(within(sheet).getByRole('textbox', { name: 'Note' }), 'Ticket 4');
+    expect(held()).toEqual(['Suppress finding']);
+    await user.click(button('Suppress')!);
+    await waitFor(() => {
+      expect(held()).toEqual([]);
+    });
   });
 
   it('suppresses a connection with no finding named', async () => {
@@ -697,12 +713,29 @@ describe('a sheet opened by a finding\'s ids alone', () => {
 
   it('finds a row that is on a later page, and quotes what it searches by', async () => {
     const findings = fakeFindingService(explanationOf({ finding: { connection: 'c "1' } }));
+    findings.lists({ subject: { kind: 'resource', plugin: 'alpha', connection: 'c "1' } });
     findings.listsAfter([[{ id: 'other', source: 'checks', key: 'f:other' }]]);
     mountById(findings, { plugin: 'alpha', connection: 'c "1', id: 'f-1' });
 
     const sheet = await screen.findByRole('dialog');
     expect(await within(sheet).findByRole('button', { name: 'Snooze' })).toBeInTheDocument();
     expect(findings.searched).toEqual(Array(2).fill('source:checks plugin:"alpha" connection:"c \\"1" check:"fixture/check"'));
+  });
+
+  // The search ignores the case of what it is asked, and two connections can hold a finding of one id.
+  it('takes the row of its own connection alone, not of one whose id differs in case', async () => {
+    const findings = fakeFindingService();
+    findings.listsAfter([[
+      { id: 'r-other-connection', source: 'checks', key: 'f:f-1', subject: { kind: 'resource', plugin: 'alpha', connection: 'C-1' } },
+      { id: 'r-other-plugin', source: 'checks', key: 'f:f-1', subject: { kind: 'resource', plugin: 'Alpha', connection: 'c-1' } },
+    ]]);
+    const { user } = mountById(findings);
+    const sheet = await screen.findByRole('dialog');
+
+    await user.click(await within(sheet).findByRole('button', { name: 'Snooze' }));
+    await user.click(button('Snooze')!);
+
+    expect(findings.runs).toEqual([{ action: 'omniview/problems.snooze.v1', input: { id: 'r-1' } }]);
   });
 
   it('says only why, when the host holds nothing to show', async () => {
@@ -712,5 +745,70 @@ describe('a sheet opened by a finding\'s ids alone', () => {
 
     expect(await within(sheet).findByText('The host no longer holds this finding.')).toBeInTheDocument();
     expect(button('Open resource')).toBeNull();
+  });
+});
+
+describe('a sheet that stays open', () => {
+  it('names the connection anew when the window renames it', async () => {
+    let name = 'north';
+    const { user, problems } = mount([row()], fakeFindingService(), () => name);
+    const sheet = await openSheet(user);
+
+    name = 'north, renamed';
+    act(() => {
+      problems.renamed();
+    });
+
+    expect(facts(sheet)).toContainEqual(['Connection', 'north, renamed']);
+  });
+
+  it('keeps the focus in it when the button that had it goes', async () => {
+    const { user, findings } = mount();
+    const sheet = await openSheet(user);
+    const disable = button('Turn check off')!;
+    act(() => {
+      disable.focus();
+    });
+
+    act(() => {
+      findings.holds(explanationOf({ check: { enabled: false } }));
+    });
+    await waitFor(() => {
+      expect(button('Turn check off')).toBeNull();
+    });
+
+    expect(sheet.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+});
+
+describe('the causes of a finding', () => {
+  it('says what it is because of and how many problems are under it', async () => {
+    const { user, findings } = mount();
+    findings.lists({ cause: { id: 'r-9', name: 'node-7', label: 'Node is not ready', reason: 'it runs on it' }, under: 100, group: 'under:r-1' });
+    const sheet = await openSheet(user);
+
+    expect(within(sheet).getByText('Caused by')).toBeInTheDocument();
+    expect(within(sheet).getByRole('button', { name: 'node-7 · Node is not ready' })).toHaveAttribute('data-ov-tip', 'it runs on it');
+    expect(within(sheet).getByRole('button', { name: '100' })).toBeInTheDocument();
+  });
+
+  it('says that a finding is part of its owner', async () => {
+    const { user, findings } = mount();
+    findings.lists({ cause: { name: 'web', part: true } });
+    const sheet = await openSheet(user);
+
+    expect(within(sheet).getByText('Part of')).toBeInTheDocument();
+  });
+});
+
+describe('a check of another plugin than the connection’s', () => {
+  it('names that plugin', async () => {
+    const { user } = mount([row()], fakeFindingService(explanationOf({ finding: { by: 'alpha' } })));
+
+    const sheet = await openSheet(user);
+
+    expect(within(sheet).getByText('Check from')).toBeDefined();
+    expect(within(sheet).getByText('Alpha Cloud')).toBeDefined();
   });
 });

@@ -78,7 +78,7 @@ export const entries = {
     guidance: [
       'Pass Markdown as `source`. Supply `label` when the document needs a named region.',
       'Raw HTML is ignored and images show their alternative text without fetching an image.',
-      'Only absolute HTTP(S) links and document footnotes are interactive. Set `onOpenLink` when the host should own external navigation.',
+      'Only absolute HTTP(S) links and document footnotes are interactive. A web link is an ExternalLink under a LinkProvider that has `external`; set `onOpenLink` to handle it yourself.',
     ],
   },
   MiddleEllipsis: {
@@ -93,7 +93,7 @@ export const entries = {
     summary: 'A muted em dash for a value that is missing or does not apply.',
     guidance: [
       'Use it for absent data, not for zero or a real boolean value. It fits the surrounding text size and line height.',
-      'The dash has the accessible name Not applicable by default. Pass name to describe a different kind of absence.',
+      'Set state for a value that is not told: unknown, refused where it is not shared with the plugin, forbidden where the person has no access. Each has a glyph of its own. The dash has the accessible name Not applicable by default. Pass name to describe a different kind of absence.',
       'Pass reason when the cause matters. It becomes part of the accessible name rather than relying on a tooltip.',
     ],
   },

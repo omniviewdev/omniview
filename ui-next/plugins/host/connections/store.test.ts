@@ -1221,6 +1221,81 @@ describe('a loss of health the host found', () => {
   });
 });
 
+describe('a start that no person pressed for', () => {
+  /** A host with both starts: the person's (`start`), which ends the hold of a disconnect, and the plain one. */
+  const both = () => {
+    const signIn = vi.fn(async () => ({ status: 'signed-in' as const }));
+    const plain: Array<Deferred<StartStatus>> = [];
+    const world = build({}, { signIn, startUnasked: async () => {
+      const start = deferred<StartStatus>();
+      plain.push(start);
+      return start.promise;
+    } });
+    return { world, signIn, plain };
+  };
+
+  it('is the plain start, which signs nothing in where the login has expired', async () => {
+    const { world, signIn, plain } = both();
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+
+    const outcome = watch(world.store.startUnasked('acme', 'main'));
+    expect(stateOf(world, 'acme', 'main')).toBe('connecting');
+    plain[0]?.reject(wails(UNAUTHORIZED));
+    await flush();
+    world.reads[1].resolve({ acme: [record('main', 'Main', 'DISCONNECTED')] });
+    await flush();
+
+    expect(signIn).not.toHaveBeenCalled();
+    expect(world.starts, 'the person\'s start, which would end a hold, is not asked').toHaveLength(0);
+    expect(outcome.value()).toMatchObject({ status: 'failed', state: 'unauthorized' });
+  });
+
+  it('leaves the failure that the host said on the row, until a person presses', async () => {
+    const { world, plain } = both();
+    await loadedWith(world, { acme: [record('main', 'Main', 'FAILED', NOT_RESPONDING)] });
+
+    void world.store.startUnasked('acme', 'main');
+    expect(plain).toHaveLength(1);
+    expect(stateOf(world, 'acme', 'main')).toBe('unreachable');
+    void world.store.connect('acme', 'main');
+    expect(stateOf(world, 'acme', 'main')).toBe('connecting');
+    plain[0]?.reject(wails(NOT_RESPONDING));
+    await flush();
+    world.reads[1].resolve({ acme: [record('main', 'Main', 'FAILED', NOT_RESPONDING)] });
+    await flush();
+    expect(world.starts).toHaveLength(1);
+    expect(stateOf(world, 'acme', 'main')).toBe('connecting');
+  });
+
+  it('starts nothing on a host that has no plain start', async () => {
+    const world = build();
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+
+    await expect(world.store.startUnasked('acme', 'main')).resolves.toMatchObject({ status: 'failed' });
+    expect(world.starts).toHaveLength(0);
+  });
+
+  it('does not stand in for a press that finds it under way: that one starts after it', async () => {
+    const { world, plain } = both();
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+
+    void world.store.startUnasked('acme', 'main');
+    const pressed = watch(world.store.connect('acme', 'main'));
+    expect(world.starts).toHaveLength(0);
+    plain[0]?.reject(wails(UNAUTHORIZED));
+    await flush();
+    world.reads[1].resolve({ acme: [record('main', 'Main', 'DISCONNECTED')] });
+    await flush();
+
+    expect(world.starts).toHaveLength(1);
+    world.starts[0].resolve({ status: 'CONNECTED' });
+    await flush();
+    world.reads[2].resolve({ acme: [record('main', 'Main', 'CONNECTED')] });
+    await flush();
+    expect(pressed.value()).toEqual({ status: 'connected' });
+  });
+});
+
 describe('a start that needs a sign-in', () => {
   it('is signed in by the host and started again, connecting all along, and connected after', async () => {
     const signIn = vi.fn(async () => ({ status: 'signed-in' as const }));

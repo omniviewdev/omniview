@@ -7,6 +7,7 @@ import { createElement, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetConnectionReadinessForTests } from '../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
+import { heldDrafts, watchLostDrafts } from '../../shell/core/drafts';
 import { clearBundle, importBundle, importDevBundle } from './importBundle';
 
 // What the host answers to a request tells something of the plugin it names (that a type is not one of its catalog, say), so what a page asks names its own plugin: the loader binds every function of the curated entry that reads or opens something of
@@ -110,6 +111,8 @@ describe('the runtime a loaded bundle is given', () => {
 
     expect(names).toContain('runAction');
     expect(names.filter((name) => ['applyResource', 'previewAction', 'callHostAction', 'runBulkAction'].includes(name))).toEqual([]);
+    // A page ends the runs it started by their own signal, and no run by its id.
+    expect(names.filter((name) => ['activityClient', 'stopRun', 'requestCancellation', 'useActivityActions'].includes(name))).toEqual([]);
   });
 });
 
@@ -279,5 +282,71 @@ describe('another function of the entry from a bundle the loader loaded', () => 
     read(page, { source: 'resources', plugin: 'other', connection: 'north', type: 'widgets' });
 
     expect(warned).toHaveBeenCalledExactlyOnceWith('[plugin acme] A call named another plugin. It was made for this plugin, as every call of its page is.');
+  });
+});
+
+describe('typed text that a page of a loaded bundle holds', () => {
+  const FORM = 'System.register(["@omniviewdev/runtime/ui/v2"],function(e){return{setters:[function(m){e("useUnsaved",m.useUnsaved)}],execute:function(){}}});';
+  type Form = Pick<typeof Runtime, 'useUnsaved'>;
+  const DEV = 'http://127.0.0.1:5173';
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(FORM, { status: 200, headers: { 'content-type': 'application/javascript' } })));
+  });
+
+  it('is held under the plugin of the bundle, under another plugin\'s context and in a root of its own, and goes with its place', async () => {
+    const page = await importBundle('acme') as Form;
+    const shown = render(drawn(() => {
+      page.useUnsaved('New widget', true);
+    }, 'other'));
+    const detached = createRoot(document.createElement('div'));
+    act(() => {
+      detached.render(drawn(() => {
+        page.useUnsaved('New gadget', true);
+      }));
+    });
+
+    expect(heldDrafts().map(({ title, plugin }) => [title, plugin])).toEqual([['New widget', 'acme'], ['New gadget', 'acme']]);
+    expect(new Set(heldDrafts().map(({ id }) => id)).size).toBe(2);
+    shown.unmount();
+    act(() => {
+      detached.unmount();
+    });
+    expect(heldDrafts()).toEqual([]);
+  });
+
+  it.each([['a linked plugin', true], ['an installed plugin', false]] as const)('says that typed text was lost when the load of %s ends under it: %s', async (_which, linked) => {
+    const lost = vi.fn<(plugin: string) => void>();
+    const stop = watchLostDrafts(lost);
+    const page = (linked ? await importDevBundle('acme', DEV) : await importBundle('acme')) as Form;
+    const shown = render(drawn(() => {
+      page.useUnsaved('New widget', true);
+    }));
+
+    clearBundle('acme');
+    await Promise.resolve();
+    shown.unmount();
+    stop();
+
+    expect(lost.mock.calls).toEqual(linked ? [['acme', undefined]] : []);
+  });
+
+  it('says nothing for a linked plugin whose form held nothing when its load ended', async () => {
+    const lost = vi.fn<(plugin: string) => void>();
+    const stop = watchLostDrafts(lost);
+    const page = await importDevBundle('acme', DEV) as Form;
+    const Form = ({ typed }: { readonly typed: boolean }) => {
+      page.useUnsaved('New widget', typed);
+      return null;
+    };
+
+    const shown = render(<Form typed />);
+    shown.rerender(<Form typed={false} />);
+
+    clearBundle('acme');
+    await Promise.resolve();
+    stop();
+
+    expect(lost).not.toHaveBeenCalled();
   });
 });

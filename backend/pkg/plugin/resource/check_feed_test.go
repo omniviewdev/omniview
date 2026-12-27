@@ -393,6 +393,8 @@ func TestGraphCheckFeedRelistBarrier(t *testing.T) {
 	if errs := engine.LoadPacks("owner", []check.Pack{pack}); len(errs) > 0 {
 		t.Fatal(errs)
 	}
+	// The host says whose a connection is before the engine watches it: a feed lends nothing of one that it was not told of.
+	f.owned(c, "owner")
 	if err := engine.Observe(c); err != nil {
 		t.Fatal(err)
 	}

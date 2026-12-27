@@ -12,6 +12,8 @@ import (
 type CatalogAnswer struct {
 	Signals  []Signal  `json:"signals"`
 	Failures []Failure `json:"failures"`
+	// Fills are the kinds that a further source could answer for the connection ([hub.Catalog.Fills]); none for one subject.
+	Fills []string `json:"fills"`
 }
 
 // Signal is one signal of a subject: the claim that reads of it use, and the other claims on its id.
@@ -37,6 +39,8 @@ type Claim struct {
 	Message       string `json:"message"`
 	// Inputs are the names of the values that a person supplies for the source to read the signal.
 	Inputs []string `json:"inputs"`
+	// By is the plugin whose definition the claim is, where it is one that is lent the subject's type.
+	By string `json:"by,omitempty"`
 	// Dimensions and Options are what a logs signal can be grouped by and asked with.
 	Dimensions []Dimension `json:"dimensions"`
 	Options    []Option    `json:"options"`
@@ -125,6 +129,10 @@ func catalogAnswer(catalog hub.Catalog) *CatalogAnswer {
 	out := &CatalogAnswer{
 		Signals:  make([]Signal, 0, len(catalog.Descriptors)),
 		Failures: make([]Failure, 0, len(catalog.Failures)),
+		Fills:    make([]string, 0, len(catalog.Fills)),
+	}
+	for _, kind := range catalog.Fills {
+		out.Fills = append(out.Fills, string(kind))
 	}
 	for _, choice := range catalog.Descriptors {
 		signal := Signal{
@@ -156,7 +164,7 @@ func claimOf(claim hub.Claim) Claim {
 		options[i] = Option{Kind: string(option.Kind), Label: option.Label}
 	}
 	return Claim{
-		Inputs: append([]string{}, claim.Inputs...), Dimensions: dimensions, Options: options,
+		Inputs: append([]string{}, claim.Inputs...), By: claim.By, Dimensions: dimensions, Options: options,
 		Kind: string(d.Kind), Unit: string(d.Unit), Display: d.Display, Stream: d.Stream,
 		MinIntervalMs: d.MinInterval.Milliseconds(),
 		Source: Source{

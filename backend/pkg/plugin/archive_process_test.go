@@ -47,9 +47,11 @@ func (h *cutHost) processRecord() (devcontract.ProcessIdentity, bool) {
 	return record, found
 }
 
+// processRecordGone is the question that a start asks of a record (MayRun). A process that is ending is not gone yet: the system takes its executable away before
+// it says that the process has ended, so what verifies a record to signal it says "gone" too early for a start that does not wait.
 func processRecordGone(record devcontract.ProcessIdentity) bool {
-	owner := devsession.ProcessOwner{WorkspaceID: record.WorkspaceID, Generation: record.Generation, Role: record.Role, Source: record.Source}
-	return errors.Is(devsession.VerifyOwnedProcess(record, owner), devsession.ErrProcessGone)
+	live, err := devsession.ProcessRecordLive(record)
+	return err == nil && !live
 }
 
 const (

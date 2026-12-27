@@ -57,6 +57,10 @@ describe('the stylelint config rejects', () => {
     ['a rule for body', 'body { margin: 0; }', 'selector-disallowed-list'],
     ['a rule for html', 'html { margin: 0; }', 'selector-disallowed-list'],
     ['a rule for every element', '* { margin: 0; }', 'selector-disallowed-list'],
+    // WebKit restyles the whole page at every move of the focus for one (docs: the comment in SearchField.module.css).
+    ['a negated :focus-within that reaches a descendant', '.a:not(:focus-within) .b { color: var(--ov-fg); }', 'selector-disallowed-list'],
+    ['one in a list of states, past a :has', '.a:not([data-x], :focus-within):has(> .c) .b { color: var(--ov-fg); }', 'selector-disallowed-list'],
+    ['one that reaches a child', '.a:not(:focus-within) > .b { color: var(--ov-fg); }', 'selector-disallowed-list'],
     ['!important', '.a { color: var(--ov-fg) !important; }', 'declaration-no-important'],
     ['an @import', '@import url(other.css);', 'at-rule-disallowed-list'],
     ['a backdrop filter', '.a { backdrop-filter: blur(4px); }', 'property-disallowed-list'],
@@ -113,6 +117,12 @@ describe('the stylelint config makes its exceptions, each in one file only', () 
     expect(await lint(`.a { --ov-shadow-tooltip: 0 2px 8px ${shadow}; }`, generated)).toEqual([]);
     expect(await lint(`.a { --ov-surface-content: ${shadow}; }`, generated)).toContain('declaration-property-value-disallowed-list');
     expect(await lint('.a { --ov-shadow-popup: color-mix(in srgb, transparent, currentcolor); }', generated)).toContain('declaration-property-value-disallowed-list');
+  });
+
+  it('lets a negated :focus-within be asked of the element that the rule is for, and reach its sibling', async () => {
+    expect(await lint('.a:not([data-x], :focus-within):has(> .c) { --_room: 4px; }')).toEqual([]);
+    expect(await lint('.a:not(:focus-within) + .b { color: var(--ov-fg); }')).toEqual([]);
+    expect(await lint('.a:focus-within .b { color: var(--ov-fg); }')).toEqual([]);
   });
 
   it('lets the host\'s document reset write a rule for body, and only that file', async () => {

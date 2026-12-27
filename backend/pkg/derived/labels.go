@@ -3,7 +3,8 @@ package derived
 import resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 
 // What the engine holds of a resource that a window shows, for the host's own reading of it. A value of a label leaves the
-// engine for the host's Go alone, which answers yes or no of it.
+// engine for the host's Go alone: a condition is answered yes or no of it, and a column of a list is told the value only
+// where the rule of what may be said of a label admits it.
 
 // watcher is one caller that is told when what is held of a key may have changed.
 type watcher struct{ changed func() }
@@ -17,6 +18,8 @@ type Held struct {
 	Scope     []resourcev2.ScopeEntry
 	Labels    map[string]string
 	HasLabels bool
+	// Facts are the derived facts of the object, nil where it has none.
+	Facts *FactSet
 }
 
 // Held is what a session holds of the resource at key now; false while none does, also where the last values are kept
@@ -31,12 +34,12 @@ func (e *Engine) Held(key string) (Held, bool) {
 	}
 	return Held{
 		Provider: n.provider, Authority: n.authority, Type: n.typ, Incarnation: n.uid, Name: n.name, Version: n.version,
-		Scope: n.scope, Labels: n.labels, HasLabels: n.hasLabels,
+		Scope: n.scope, Labels: n.labels, HasLabels: n.hasLabels, Facts: n.facts,
 	}, true
 }
 
 // Watch tells changed, on a goroutine of its own, each time what Held says of the resource at key may have changed: it
-// appeared, went, stopped or started being held, was relabelled, renamed or replaced by another object. The release it returns ends the watch.
+// appeared, went, stopped or started being held, was relabelled, renamed or replaced by another object, or its facts changed. The release it returns ends the watch.
 func (e *Engine) Watch(key string, changed func()) func() {
 	watch := &watcher{changed: changed}
 	e.mu.Lock()

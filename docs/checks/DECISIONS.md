@@ -272,7 +272,7 @@ The rows C3-1 to C3-16 are the phase's decisions. The ones after them were decid
 | C3-1 | The engine has its own followers. The input the graph history lent it is gone **(overrule)** | Checks must run without history, on types with no relationship. Two inputs would be two sets of findings |
 | C3-2 | Background checks run as the host on connected connections | Plan question 19 |
 | C3-3 | Checking is on by default for every connected connection; one core setting turns it off **(overrule)** | Plan question 3. One switch must exist before the per-connection switches of C4 |
-| C3-4 | A check runs only on its own plugin's connections | Plugins may share a provider name |
+| C3-4 | A check runs on its own plugin's connections, and on another plugin's only for the types that plugin lends to it, and only over what that plugin's and the person's checks already read: it opens no source of its own (XT5) | Plugins may share a provider name, so a name alone reads nothing |
 | C3-5 | A type with no source of updates is not checked | A one-time list cannot be confirmed or resolved later |
 | C3-6 | A wildcard never reads a sensitive type **(overrule)** | A background read of secrets should be asked for by name |
 | C3-7 | Checks have no session limit of their own: a `*` check opens one session for each type it matches **(overrule)** | Background reads have an allowance of their own, so they take nothing from windows. PR 4 dropped the limit of 32 and the order of types |
@@ -342,7 +342,7 @@ C1 moved the pack format, the validator, the CEL profile and the evaluator into 
 | What a fix may read: the accepted limits | A value whose name stands somewhere else, in a neighbouring object or in a parallel list (`names[i]` beside `values[i]`), is not recognised as a secret by its name. Nor is one in an object of 4 or more members that sits under a member of another name, in a command text with spaces, in a pair inside YAML text, or a bare secret under an ordinary name. Only its shape can withhold it |
 | What a fix may read: for authors | `list.filter(...)[0]` and the last index of a list read the whole list, so one secret anywhere in it withholds the fix. Use `each`, which reads the one element. A binding other than a metric withholds: both `restore-limit` fixes of the SDK packs read a `history` binding and are never offered, which is to be decided before C7 |
 | A binding named as a CEL type | Not declared, so the name keeps its meaning; advice |
-| Bindings without a reader | One that no expression of the verdict names is skipped; one that is named is `unavailable`. Read before the anchor prefilter |
+| Bindings without a reader | Bindings are read only where the verdict needs them (SDK v0.81.1): a predicate that is false whatever they hold is clear, one the anchor prefilter decides included. Where they are read, one that no expression of the verdict names is skipped and one that is named is `unavailable` |
 | Sensitive subject | An `each` key read from the subject is `forbidden`, and no part is emitted |
 | Escaping | Literal message text, values a message quotes and fact names in details have control, format and line separator characters written as `\uXXXX`, joiners of emoji and Persian text included. Evidence keeps the value |
 | Body | One over the protocol's value limits is `over-budget`; a malformed one is `invalid` |
@@ -366,10 +366,73 @@ C1 moved the pack format, the validator, the CEL profile and the evaluator into 
 | Follow-up | Where |
 | --- | --- |
 | Programs multiply by distinct fact declarations (8.5 KB each, about 100 MB at the limits): share the program and cache only the refusal and advice for each facts key | SDK |
-| The reason of an `explains` link keeps its placeholders unfilled | C7 |
+| A finding keeps the reasons of its `explains` filled, as its last firing gave them; the linker fills a link from them | C7 |
 | The pack decoder rounds `9007199254740993.0` | SDK |
 | `eval.Request.Fired` has no cap | SDK |
 | `FactReader` cannot say that an input is withheld | SDK |
-| The port answers no `related`, `history`, `findings` or `detector` binding; `sdk_parity_test.go` lists the fixtures that wait for one | C7 |
+| The port answers no `related`, `history`, `findings` or `detector` binding. A `related` binding that only `explains` names loads all the same: no evaluation reads it, `checks/causes` does, to link findings; `sdk_parity_test.go` lists the fixtures that wait for one | C7 |
 | `CoverageRow.Refused` has no surface yet | C4 |
 | Cross-check links (`eval.DeclaredLinks`) are not called by the host | C7 |
+
+## C4: problems
+
+The rows C4-1 to C4-10 are the phase's decisions. Those marked **(overrule)** are the ones a person may want to change. Each is **Proposed** until Joshua overrules it.
+
+| # | Decision | Reason |
+| --- | --- | --- |
+| C4-1 | One host action lane, used by C4, C5 and C8 | A lane per action repeats admission, question and record |
+| C4-2 | Every change of check state asks in the consent window **(overrule)** | A plugin page could otherwise hide a security finding |
+| C4-3 | The list of problems holds no evidence; the sheet asks `checks.Service` | One copy, one redaction rule |
+| C4-4 | Events carry a revision only | As C3-15 |
+| C4-5 | Three producers stay in the window | Their facts exist only there |
+| C4-6 | Search compiles to Go, with no CEL profile for problem filters **(overrule)** | The keys are closed. A CEL program over 20,000 rows buys nothing |
+| C4-7 | Two connections, two rows | A finding is what one connection could confirm |
+| C4-8 | Facts are for visual rules and U4 only | A rule reads the worst finding of an object and how many it has |
+| C4-9 | A cooldown of 60 s; flapping after 3 open and clear cycles in 10 minutes, the cooldown doubling up to 10 minutes | Decision 16. The hand run on a real cluster confirms them or changes them |
+| C4-10 | A snooze is one record for one person | Decision 18 |
+
+Residual risks. A plugin page can raise a consent question and never answer it. It can publish a `window:*` row that names another plugin, as it can already draw what it likes. It can read findings and evidence through the bound methods until there are permissions.
+
+## C5: fixes
+
+The rows C5-1 to C5-12 are the phase's decisions, **Proposed** in the same sense.
+
+| # | Decision | Reason |
+| --- | --- | --- |
+| C5-1 | A fix needs a dry run and a revision that the plugin enforces **(overrule)** | "A fix acts on what was previewed" cannot be true without both |
+| C5-2 | The revision is opaque and the plugin's | Only the plugin can check it atomically with the write |
+| C5-3 | The pin is that of the preview the consent window shows, not of the sheet's | That is the preview a person approves. No preview is held |
+| C5-4 | A fix calls only an action on one object, of the check's own plugin, on `self` | No binding reaches another object before C7 |
+| C5-5 | Offers are computed when asked | Nothing to invalidate |
+| C5-6 | A verification needs a positive proof that the type is read | No entry of coverage is no proof |
+| C5-7 | `gone` is an outcome of its own **(overrule)** | A deleted object did not pass a check |
+| C5-8 | An unknown outcome is verified | The write may have happened |
+| C5-9 | The ledger of runs is in memory: a restart loses the history of fixes and the offers to roll back **(overrule)** | Findings are in memory too. C9 records history |
+| C5-10 | A rollback is what the pack declares, and nothing else | The values before are not an action's params |
+| C5-11 | A retry of a fix or rollback run is refused | It has no fence. Run it again from the finding |
+| C5-12 | Verification waits 5 minutes unless the fix says otherwise, at most 1 hour | An entry of the ledger must end |
+
+Bounds: 256 runs remembered and 32 under way for a connection, each under 64 KiB; one timer; a revision of at most 256 bytes; a value of a param at most 4 KiB and the params of a call 16 KiB. A preview is one dry run; an approved apply is two dry runs and one write; offers ask for no dry run; an apply that is refused before the question writes nothing (`plugin/resource/check_journey_test.go`).
+
+Limits.
+
+- A restart loses the history of fixes and the offers to roll back.
+- Evidence that changes at every evaluation is not part of an offer's identity, but a param made of it is: keep the values a fix is made of stable.
+- A param derived from a withheld place, but without the mark of a withheld value in it, is not detected.
+- The object the host judged can be older than the one the plugin previews. The question shows the plugin's preview.
+- A rollback is not verified: the check may fire again after it.
+
+### Failed and stuck runs in Problems
+
+- A run that failed, whose outcome is unknown or that the producer says is stalled is a row of source `actions`. The host keeps no clock of its own for "stuck".
+- An outcome that is not known is said as such, never as a failure.
+- The run of a fix or a rollback is linked under its finding, so that the two count once; it is a row of its own while the finding is snoozed or gone.
+- Runs that ended before the first listing of a start are history and no problem.
+
+### The projected re-check
+
+The preview of a fix says what the checks would say after it: the host applies the changes of the dry run to a copy of the body it holds, judges that, and records nothing. It says that the finding would clear or still fire, and names the checks of the type that would come to fire. It never holds back or lets through a run.
+
+Nothing is said where the check reads a fact, a clock or a binding, or not the body; the type is sensitive; the check is one of a plugin the type is lent to; the dry run has a warning, a blocker or a redacted value; a change does not fit the body the host holds, holds a null, or would make a list longer or shorter. A check whose predicate reads the status of the object is not named as one that would open: a controller writes it after the change, which no dry run shows. The finding's own check, if it reads the status, is judged on the status as it is.
+
+The list's bound of 32 MiB for 20,000 open records holds for records that hold little more than their names (27.5 MiB). Records like a check's finding take 45.3 MiB; holding them within it needs another shape of the record, which is not built (BASELINE.md, "C4 and C5 measurements").

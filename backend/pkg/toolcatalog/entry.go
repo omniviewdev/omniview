@@ -35,7 +35,8 @@ type ResourceFacet struct {
 	Group      string
 	ShortNames []string
 	Categories []string
-	// ActionsIndexed says that the actions of the type are in the index.
+	// ActionsIndexed says that no action that can run is missing from the index: a type of a plugin that can run none
+	// lacks none.
 	ActionsIndexed bool
 }
 

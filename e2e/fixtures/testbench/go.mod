@@ -2,7 +2,7 @@ module github.com/omniviewdev/testbench
 
 go 1.27.0
 
-require github.com/omniviewdev/plugin-sdk v0.73.0
+require github.com/omniviewdev/plugin-sdk v0.83.0
 
 require (
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
@@ -51,4 +51,4 @@ require (
 )
 
 // Source-session receive controls require the scoped grpc-go fork.
-replace google.golang.org/grpc => github.com/omniviewdev/grpc-go v1.79.3-0.20261103012409-4c6f1d1c4e10
+replace google.golang.org/grpc => github.com/omniviewdev/grpc-go v1.85.2-0.20261226152344-6b9ef6035007

@@ -94,9 +94,14 @@ describe('splitTitle for a session tab (the mock\'s `splitEnd`, shell-panel.js)'
 });
 
 describe('splitName', () => {
+  it('keeps four characters of a long end and no more, so that the beginning, which says which app it is, has the rest of the room', () => {
+    expect(splitName('cart-669569fd-2zw55')).toEqual(['cart-669569fd-2', 'zw55']);
+    expect(splitName('payment-5c8b9d7f4-hx8tn')).toEqual(['payment-5c8b9d7f4-h', 'x8tn']);
+  });
+
   it('keeps as the end a short last part, and a generated one, and no last word', () => {
-    expect(splitName('checkout-worker-x2kqp')).toEqual(['checkout-worker', '-x2kqp']);
-    expect(splitName('checkout-worker-7d9f8b6c5')).toEqual(['checkout-worker', '-7d9f8b6c5']);
+    expect(splitName('checkout-worker-x2kqp')).toEqual(['checkout-worker-x', '2kqp']);
+    expect(splitName('checkout-worker-7d9f8b6c5')).toEqual(['checkout-worker-7d9f8', 'b6c5']);
     expect(splitName('data-store-0')).toEqual(['data-store', '-0']);
     expect(splitName('payments/checkout-api')).toEqual(['payments/checkout', '-api']);
     expect(splitName('payments-production')).toEqual(['payments-production', '']);

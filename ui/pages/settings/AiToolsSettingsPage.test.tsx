@@ -201,6 +201,21 @@ describe('AiToolsSettingsPage', () => {
 
   afterEach(cleanup);
 
+  it('lists the five catalog tools as rows that nobody can switch', async () => {
+    renderPage();
+    const group = await screen.findByRole('group', { name: 'Omniview catalog' });
+    const switches = within(group).getAllByRole('switch');
+    expect(switches.map((row) => row.getAttribute('aria-label')?.split(' ')[0])).toEqual([
+      'omniview_tools_search', 'omniview_tools_describe', 'omniview_tools_call_read', 'omniview_tools_call', 'omniview_connections',
+    ]);
+    for (const row of switches) {
+      expect(row).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(row);
+    }
+
+    expect(mocks.setToolOverride).not.toHaveBeenCalled();
+  });
+
   it('filters tools by readable title, plugin, and connection without changing policy', async () => {
     const hashedName = `resource_${'a'.repeat(64)}`;
     mocks.listTools.mockResolvedValue([
@@ -822,7 +837,7 @@ describe('AiToolsSettingsPage', () => {
     await act(async () => {
       fireEvent.click(remove);
     });
-    expect(mocks.removeConnectionRule).toHaveBeenCalledWith('kubernetes', 'old-name');
+    expect(mocks.removeConnectionRule).toHaveBeenCalledWith({ pluginID: 'kubernetes', ownerID: '', connectionID: 'old-name' });
     // The button is gone with its rule: the focus goes to the list of scopes, not to the page's body.
     await waitFor(() => {
       expect(screen.getByRole('combobox', { name: 'Policy scope' })).toHaveFocus();

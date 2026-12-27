@@ -73,11 +73,18 @@ func (o *attachObserver) arrange(around func(ctx context.Context, connection str
 }
 
 // observedSources is the manager's credential hook with a look at what each revoke left behind when it returns, which is when
-// the controller goes on to show the plugin the change.
+// the controller goes on to show the plugin the change. An observer stands in front of a bind before the first attach to it: the
+// host starts what was on by itself once its plugin is up again, and that attach comes before a test can look at the bind.
 type observedSources struct {
 	resource.CredentialSources
-	mu    sync.Mutex
-	after func(connections []string)
+	observe func()
+	mu      sync.Mutex
+	after   func(connections []string)
+}
+
+func (o *observedSources) AttachCredentialSources(ctx context.Context, plugin, connection string, epoch uint64) error {
+	o.observe()
+	return o.CredentialSources.AttachCredentialSources(ctx, plugin, connection, epoch)
 }
 
 func (o *observedSources) RevokeCredentialSources(plugin string, connections []string) {
@@ -150,7 +157,7 @@ func newUnloadedAttachChain(t *testing.T, declared ...string) *attachChain {
 	}); ok {
 		source.SetFatalTransportCallback(pm.markFatalSourceTransport)
 	}
-	c.hook = &observedSources{CredentialSources: pm}
+	c.hook = &observedSources{CredentialSources: pm, observe: func() { c.observe() }}
 	hooked, ok := c.ctrl.(interface {
 		SetCredentialSources(resource.CredentialSources)
 	})
@@ -169,19 +176,31 @@ func (c *attachChain) load() {
 	loadCredentialPlugin(c.t, c.pm)
 }
 
-// adopt takes the bind of the plugin as it is now: the SDK's client of it, and the observer that stands in front of it.
-func (c *attachChain) adopt() {
-	c.t.Helper()
+// observe puts an observer in front of the bind of the plugin as it is now, unless one stands there. Nil: there is no bind.
+func (c *attachChain) observe() *attachObserver {
 	c.pm.credentialBinds.mu.Lock()
 	defer c.pm.credentialBinds.mu.Unlock()
 	process, bound := c.pm.credentialBinds.processes[credentialPluginID]
-	require.True(c.t, bound, "the plugin is bound")
-	sdk, ok := process.client.(*credential.PluginClient)
+	if !bound {
+		return nil
+	}
+	observer, stands := process.client.(*attachObserver)
+	if !stands {
+		observer = &attachObserver{credentialClient: process.client}
+		process.client = observer
+		c.pm.credentialBinds.processes[credentialPluginID] = process
+	}
+	return observer
+}
+
+// adopt takes the bind of the plugin as it is now: the SDK's client of it, and the observer that stands in front of it.
+func (c *attachChain) adopt() {
+	c.t.Helper()
+	c.observer = c.observe()
+	require.NotNil(c.t, c.observer, "the plugin is bound")
+	sdk, ok := c.observer.credentialClient.(*credential.PluginClient)
 	require.True(c.t, ok, "the client of a bind that was made with a process is the SDK's")
 	c.sdk = sdk
-	c.observer = &attachObserver{credentialClient: process.client}
-	process.client = c.observer
-	c.pm.credentialBinds.processes[credentialPluginID] = process
 }
 
 func (c *attachChain) setHook(sources resource.CredentialSources) {
@@ -338,7 +357,7 @@ func (c *attachChain) hostContext() context.Context {
 }
 
 func (c *attachChain) start(connection string) error {
-	_, err := c.ctrl.StartConnection(c.hostContext(), credentialPluginID, connection)
+	_, err := c.ctrl.StartConnection(resource.ByPress(c.hostContext()), credentialPluginID, connection)
 	return err
 }
 
@@ -631,6 +650,7 @@ func TestTheFirstStartAfterARestartAttachesAgainstTheNewBind(t *testing.T) {
 	require.NoError(t, c.start("conn-1"))
 	before := requireBoundCredential(t, c.pm, credentialPluginID)
 	old := c.observer.attaches()[0]
+	require.NoError(t, c.stop("conn-1"), "the host starts what was on again by itself, before the new bind is watched")
 
 	_, err := c.pm.ReloadPlugin(credentialPluginID)
 	require.NoError(t, err)
@@ -650,6 +670,29 @@ func TestTheFirstStartAfterARestartAttachesAgainstTheNewBind(t *testing.T) {
 	require.NotEqual(t, old.refs[0], attached[0].refs[0])
 	require.True(t, c.served(attached[0].refs[0]))
 	require.Equal(t, []string{"conn-1=ok", "conn-1=ok"}, c.plugin(), "the process that was started again created its client from the new set")
+	require.Equal(t, "ok:1:"+digestOf("material-1"), c.check("conn-1"))
+}
+
+// The host starts what was on by itself once its plugin is up again, and nobody asks for it: that start attaches a fresh set to the new bind.
+func TestTheHostsOwnStartAfterARestartAttachesAgainstTheNewBind(t *testing.T) {
+	c := newAttachChain(t)
+	c.bind("conn-1", onAPI("cred-1"))
+	require.NoError(t, c.start("conn-1"))
+	before, old := c.observer, c.observer.attaches()[0]
+
+	_, err := c.pm.ReloadPlugin(credentialPluginID)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return len(c.plugin()) == 2 }, 30*time.Second, time.Millisecond, "the host started it again")
+	c.adopt()
+
+	require.Len(t, before.attaches(), 1, "the old bind was asked for nothing more")
+	attached := c.observer.attaches()
+	require.Len(t, attached, 1)
+	require.EqualValues(t, 1, attached[0].revision, "the new bind's revisions begin again")
+	require.NotEqual(t, old.refs[0], attached[0].refs[0])
+	require.False(t, c.served(old.refs[0]))
+	require.True(t, c.served(attached[0].refs[0]))
+	require.Equal(t, []string{"conn-1=ok", "conn-1=ok"}, c.plugin(), "its client was created from that set")
 	require.Equal(t, "ok:1:"+digestOf("material-1"), c.check("conn-1"))
 }
 

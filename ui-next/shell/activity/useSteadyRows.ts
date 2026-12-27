@@ -29,7 +29,8 @@ function kept(before: readonly Row[], now: readonly Row[], all: readonly Operati
     }
   }
 
-  const runs = new Map(all.map((row) => [row.id, row]));
+  // A pile of messages is made by the list and is in it alone.
+  const runs = new Map([...all, ...now.filter((row): row is Operation => !isSection(row))].map((row) => [row.id, row]));
   let moved = false;
   let settles = false;
   const rows = before.map((row): Row => {

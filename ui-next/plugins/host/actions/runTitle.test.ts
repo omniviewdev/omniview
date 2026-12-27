@@ -30,13 +30,14 @@ async function settled(): Promise<void> {
 describe('the title of a run', () => {
   const title = (store: ActionStore, titled: TitledRun) => runTitle(store, PLUGIN, 'a', 'widget', titled);
 
-  it('is the label of the type\'s catalog, a hidden or page action included', async () => {
-    const store = storeOf(async () => [descriptor('scale', 'Scale'), descriptor('tidy', 'Tidy', { hidden: true }), descriptor('open', 'Open', { effect: 'open-ui' })]);
+  it('is the label of the type\'s catalog, a hidden, page or agents\' action included', async () => {
+    const store = storeOf(async () => [descriptor('scale', 'Scale'), descriptor('tidy', 'Tidy', { hidden: true }), descriptor('restart', 'Restart', { presentation: { agentOnly: true } }), descriptor('open', 'Open', { effect: 'open-ui' })]);
     store.retain(target);
     await settled();
 
     expect(title(store, run('scale'))).toEqual({ title: 'Scale' });
     expect(title(store, run('tidy'))).toEqual({ title: 'Tidy' });
+    expect(title(store, run('restart'))).toEqual({ title: 'Restart' });
     expect(title(store, run('open'))).toEqual({ title: 'Open' });
   });
 

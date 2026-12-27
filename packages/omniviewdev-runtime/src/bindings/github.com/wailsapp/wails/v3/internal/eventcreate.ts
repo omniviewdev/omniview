@@ -59,8 +59,10 @@ function configure() {
     Object.freeze(Object.assign($Create.Events, {
         "connection/held": $$createType0,
         "connection/status": $$createType1,
+        "core/networker/portforward/changed": $$createType3,
         "core/networker/portforward/closed": $$createType3,
         "core/networker/portforward/created": $$createType3,
+        "core/networker/portforward/ended": $$createType3,
         "crash/notice": $$createType4,
         "credential/binding_changed": $$createType5,
         "credential/changed": $$createType6,
@@ -113,11 +115,12 @@ function configure() {
         "webview/notice": $$createType45,
         "windows/changed": $$createType46,
         "windows/closed": $$createType47,
-        "windows/drag/begin": $$createType48,
-        "windows/drag/drop": $$createType49,
-        "windows/drag/end": $$createType50,
-        "windows/drag/hover": $$createType49,
-        "windows/drag/leave": $$createType51,
+        "windows/drafts/agreed": $$createType48,
+        "windows/drag/begin": $$createType49,
+        "windows/drag/drop": $$createType50,
+        "windows/drag/end": $$createType51,
+        "windows/drag/hover": $$createType50,
+        "windows/drag/leave": $$createType52,
     }));
 }
 
@@ -170,9 +173,10 @@ const $$createType44 = viewdata$0.Batch.createFrom;
 const $$createType45 = telemetry$0.WebviewNotice.createFrom;
 const $$createType46 = window$0.WindowsChangedEvent.createFrom;
 const $$createType47 = window$0.WindowClosedEvent.createFrom;
-const $$createType48 = window$0.DragBeginEvent.createFrom;
-const $$createType49 = window$0.DragPointerEvent.createFrom;
-const $$createType50 = window$0.DragEndEvent.createFrom;
-const $$createType51 = window$0.DragLeaveEvent.createFrom;
+const $$createType48 = window$0.DraftsAgreedEvent.createFrom;
+const $$createType49 = window$0.DragBeginEvent.createFrom;
+const $$createType50 = window$0.DragPointerEvent.createFrom;
+const $$createType51 = window$0.DragEndEvent.createFrom;
+const $$createType52 = window$0.DragLeaveEvent.createFrom;
 
 configure();

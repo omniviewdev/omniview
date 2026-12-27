@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -104,8 +105,8 @@ func TestCancellationAndPresentationStayIndependent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !r.Visibility.Collapsed || !r.Visibility.ToastDismissed || !r.Visibility.Read {
-		t.Fatal("terminal update reset presentation")
+	if !r.Visibility.Collapsed || r.Visibility.ToastDismissed || r.Visibility.Read {
+		t.Fatal("what was read and closed before the end is not the end")
 	}
 	if r.Task.State != "succeeded" {
 		t.Fatal("cancel request replaced real outcome")
@@ -229,26 +230,26 @@ func TestSubscriptionAttachAndRevision(t *testing.T) {
 	}
 }
 
-func TestChangeDoesNotPublishPrunedRecord(t *testing.T) {
+func TestANewMessageIsKeptThoughTheClockWentBack(t *testing.T) {
 	s, _ := testService(t)
-	// Retained history may have a later timestamp after a wall clock rollback.
-	for i := 1; i <= historyLimit; i++ {
+	for i := 1; i <= messageLimit; i++ {
 		id := fmt.Sprintf("%032x", i)
 		s.state.Records[id] = storedRecord{Owner: "ui", Actor: nil, NativeAction: nil, Record: sdk.Record{
 			ID: id, Revision: uint64(i), Kind: "message", Severity: "info",
 			CreatedAt: "9999-01-01T00:00:00Z", UpdatedAt: "9999-01-01T00:00:00Z",
 			Presentation: taskSpec("history").Presentation,
 		}}
+		s.tally = nil
 	}
-	s.state.Revision = historyLimit
+	s.state.Revision = messageLimit
 	var changes []Change
 	watchActionBaseline(t, s, func(_ string, c Change) { changes = append(changes, c) })
-	record, err := s.publishMessage("ui", taskSpec("pruned"))
+	record, err := s.publishMessage("ui", taskSpec("new"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(changes) != 1 || changes[0].Revision != record.Revision ||
-		len(changes[0].Records) != 0 || len(changes[0].RemovedIDs) != 1 || changes[0].RemovedIDs[0] != record.ID {
+		len(changes[0].Records) != 1 || len(changes[0].RemovedIDs) != 1 || changes[0].RemovedIDs[0] != fmt.Sprintf("%032x", 1) {
 		t.Fatalf("change did not reflect final retention state: %+v", changes)
 	}
 }
@@ -259,10 +260,9 @@ func TestRestartAndBoundedTerminalRetention(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := range historyLimit + 3 {
-		if _, err = s.publishMessage("ui", taskSpec(fmt.Sprint(i))); err != nil {
-			t.Fatal(err)
-		}
+	fillHistory(s, "native:alpha", historyLimit, stateSucceeded, "")
+	for i := range 3 {
+		endedTask(t, s, "native:alpha", strconv.Itoa(i), stateSucceeded)
 	}
 	snapshot := s.Snapshot()
 	if len(snapshot.Records) != historyLimit+1 {
@@ -354,6 +354,7 @@ func TestActivitySnapshotOrdersInstantsAcrossRFC3339Forms(t *testing.T) {
 			ID: id, Revision: uint64(i + 1), Kind: kindMessage, Severity: "info",
 			CreatedAt: timestamp, UpdatedAt: timestamp, Presentation: taskSpec("history").Presentation,
 		}}
+		s.tally = nil
 	}
 	s.state.Revision = uint64(len(timestamps))
 	records := s.Snapshot().Records
@@ -465,12 +466,12 @@ func TestAQuestionIsShownOnlyForTheRunThatWaits(t *testing.T) {
 		return shown
 	}
 	require.Equal(t, QuestionShown{Shown: false, Another: true, Other: ""}, show(first.ID), "the question is of no run, such as an end")
-	require.NoError(t, s.SetOwnedTaskAsking(checkpointOwner, second.ID, "question-2"))
+	require.NoError(t, s.SetOwnedTaskAsking(checkpointOwner, second.ID, "question-2", 1))
 	require.Equal(t, QuestionShown{Shown: false, Another: true, Other: second.ID}, show(first.ID), "the open one is another run's")
 	require.Empty(t, raised, "and is not brought up in its place")
 	require.Equal(t, QuestionShown{Shown: true, Another: false, Other: ""}, show(second.ID))
 	require.Equal(t, []string{"question-2"}, raised)
 	front = ""
-	require.NoError(t, s.SetOwnedTaskAsking(checkpointOwner, second.ID, ""))
+	require.NoError(t, s.SetOwnedTaskAsking(checkpointOwner, second.ID, "", 1))
 	require.Equal(t, QuestionShown{Shown: false, Another: false, Other: ""}, show(second.ID), "it is answered")
 }

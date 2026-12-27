@@ -51,6 +51,24 @@ type Config struct {
 	Names func(ctx context.Context, pluginID, connectionID string) (plugin, connection string, err error)
 	// Providers lists the plugins that serve signals. It is optional: a service without it lists none.
 	Providers func() ([]ProviderAnswer, error)
+	// Front reports whether a call that says it is the press of a button of the host's own form is taken as the person's yes: the window is the focused one, and the
+	// rails of an unasked change hold. It is optional: a service without it takes none, so every such call is asked about as any other.
+	Front func(ctx context.Context, caller invocation.Principal) bool
+	// Tell tells the window of ctx that a datasource it saved was added, or sends elsewhere now. It is optional.
+	Tell func(ctx context.Context, change hub.SourceChange)
+}
+
+// changed tells the window of ctx of a datasource that was added or sends elsewhere now.
+func (s *Service) changed(ctx context.Context) func(hub.SourceChange) {
+	if s.config.Tell == nil {
+		return nil
+	}
+	return func(change hub.SourceChange) { s.config.Tell(ctx, change) }
+}
+
+// front reports whether a call that says it is the press of the host's own form is taken as one. A call that does not say so counts nothing.
+func (s *Service) front(ctx context.Context, caller invocation.Principal, said bool) bool {
+	return said && s.config.Front != nil && s.config.Front(ctx, caller)
 }
 
 // Service is the Wails service of signals. Each exported method is bound to the page. The package comment is the

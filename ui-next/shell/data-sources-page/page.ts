@@ -1,3 +1,4 @@
+import type { Found } from './found';
 import type { HostConnection } from '../../plugins/host/connections';
 import type { CredentialsSnapshot } from '../credentials-page/store';
 import type { Product, Source, Standing } from './model';
@@ -54,5 +55,18 @@ export type Page = {
   /** Reads a connection's list again, with what may have changed beside it. */
   readonly reread: (target: Target) => Promise<readonly Source[] | undefined>;
   readonly reload: () => void;
+  /** What the connections hold that looks like a source a person can add. */
+  readonly found: readonly Found[];
+  /** A connection holds more than it said. */
+  readonly foundMore: boolean;
+  /** How many of them a person hid. */
+  readonly foundHidden: number;
+  /** The connections of which nothing was read that could say what they hold, by name. */
+  readonly notLookedAt: readonly string[];
+  /** Begins the steps with it: its address where one is known, its connection to share with, and nothing of any other. Nothing is contacted. */
+  readonly takeFound: (found: Found) => void;
+  readonly hideFound: (found: Found) => void;
+  /** Brings back what was hidden. */
+  readonly showFound: () => void;
   readonly openPlugins: (() => void) | undefined;
 };

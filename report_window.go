@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
+	"github.com/omniviewdev/omniview/internal/knownnames"
 	coresettings "github.com/omniviewdev/omniview/internal/settings"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	"github.com/omniviewdev/omniview/internal/telemetry/capture"
@@ -25,6 +27,8 @@ var reportGateway string //nolint:gochecknoglobals // set at link time
 //
 //nolint:exhaustruct // the options and dialog fields that are not set here keep their defaults
 func newReportService(stateRoot, channel string, svc *telemetry.Service, core *settingsservice.Service, app *AppService, plugins plugin.Manager, slowness *capture.Service) *report.Service {
+	// What connections that were removed long ago were known by is dropped here, also of a plugin that lists none any more.
+	knownnames.Prune(stateRoot, time.Now())
 	unavailable := func() string {
 		return reportUnavailable(telemetry.MachinePolicyPath(), channel, reportGateway)
 	}

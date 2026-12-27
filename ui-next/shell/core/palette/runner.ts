@@ -2,7 +2,7 @@ import { isObject } from '../tabs/json';
 import { candidateOf, type Cand, type Owner } from './results';
 import { LIMITS, TIMING, type ErrorHook, type Provider, type Scheduler, type SearchScope, type SourceState } from './types';
 
-// Both lanes share a concurrency cap and one deadline. Only a fully settled batch is publishable.
+// Both lanes share a concurrency cap and one deadline. Each answer is told as it comes.
 
 /** A provider that answers asynchronously, with everything the runner needs to ask it and to read what it says. */
 export type AsyncSource = {
@@ -43,6 +43,8 @@ export type Request = { readonly query: string; readonly scope: SearchScope };
 
 export type RunnerOptions = {
   readonly scheduler: Scheduler;
+  /** Called for an answer that leaves others still out. */
+  readonly onAnswer: () => void;
   /** Called once for a settled batch, including an empty request or a change from forgetting a source. */
   readonly onSettled: () => void;
   /** Called with a failure of a provider's code that was not an expected one (not a timeout, not an abort). */
@@ -78,7 +80,8 @@ type Deadline = { readonly at: number; timer: unknown };
 
 const LIVE_STATES: readonly SourceState[] = ['ready', 'partial', 'limited'];
 const NO_SCOPE: SearchScope = { plugin: null, chips: [], scope: null, kind: 'all' };
-const local = ({ provider }: AsyncSource): boolean => provider.plugin === 'host' && provider.local === true;
+/** A source of the host's own whose index is in memory: the list waits a moment for it. */
+export const isLocal = ({ provider }: AsyncSource): boolean => provider.plugin === 'host' && provider.local === true;
 
 const blank = (source: AsyncSource, query: string): Answer => Object.freeze({ id: source.id, source, state: 'pending', rows: [], query, limited: 0, partial: false, live: true, message: '', coverage: '', word: '', attempts: 0, invalid: 0, ms: 0, doneAt: 0 });
 
@@ -125,7 +128,7 @@ const timeoutOf = (source: AsyncSource, elapsed: number): Partial<Answer> => fai
   : `${source.title} did not answer.`);
 
 export function createRunner(options: RunnerOptions): Runner {
-  const { scheduler, onSettled, onError } = options;
+  const { scheduler, onAnswer, onSettled, onError } = options;
   const answers = new Map<string, Answer>();
   const runs = new Map<string, Run>();
   const queue: Work[] = [];
@@ -270,6 +273,10 @@ export function createRunner(options: RunnerOptions): Runner {
       complete(run, result, now);
       // Release resources after the answer is recorded. Late answers cannot modify it.
       abort(run);
+      if (pending() > 0) {
+        onAnswer();
+      }
+
       pump();
     };
 
@@ -380,7 +387,7 @@ export function createRunner(options: RunnerOptions): Runner {
       for (const source of list) {
         const answer = blank(source, query);
         answers.set(source.id, answer);
-        const lane = local(source) ? localLane : remoteLane;
+        const lane = isLocal(source) ? localLane : remoteLane;
         queue.push({ previous: answer, mode: 'search', lane });
       }
 
@@ -406,7 +413,7 @@ export function createRunner(options: RunnerOptions): Runner {
 
     refresh: (id, invalidate) => {
       const answer = answers.get(id);
-      if (answer === undefined || !local(answer.source) || (!invalidate && pending() > 0)) {
+      if (answer === undefined || !isLocal(answer.source) || (!invalidate && pending() > 0)) {
         return false;
       }
 
@@ -417,6 +424,11 @@ export function createRunner(options: RunnerOptions): Runner {
       }
 
       enqueue(answer, invalidate ? 'search' : 'refresh');
+      if (invalidate) {
+        // What it found before is not to be shown while it is asked again.
+        update(id, { rows: [], limited: 0 });
+      }
+
       if (run !== undefined) {
         runs.delete(id);
         abort(run);

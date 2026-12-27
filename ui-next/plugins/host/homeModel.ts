@@ -2,7 +2,7 @@ import type { IconName, KindTileTone } from '@omniviewdev/kit';
 import { connectionVisualKey } from '@omniviewdev/runtime/ui/v2';
 import { failureWords } from '../loader/failure';
 import type { HomeConnectionGroup, HomeConnectionRow, HomeEntry } from './Home';
-import { faceOf, type HostConnection, type RecentConnection } from './connections';
+import { faceOf, loginActOf, type HostConnection, type RecentConnection } from './connections';
 import type { PluginEntry } from './pluginStore';
 import { fallbackGlyphOf, railOf } from './rail';
 
@@ -48,6 +48,7 @@ function rowOf(connection: HostConnection, icon: IconName, tone: KindTileTone, b
     word,
     reason: connection.reason,
     busy: connection.state === 'connecting',
+    signIn: connection.busy === undefined ? loginActOf(connection) : undefined,
   };
   made.set(connection, row);
   return row;

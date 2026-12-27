@@ -1,3 +1,4 @@
+import type { ToolBadge } from '../badge';
 import { badgeOf, NOTHING, sameFixes } from './model';
 import type { Condition, Problems, ProblemsSnapshot, Severity } from './types';
 import { problemCount } from './words';
@@ -54,6 +55,9 @@ export function createProblems(): FakeProblems {
     toggle: (group) => {
       toggled.push(group);
     },
+    showUnder: (group) => {
+      toggled.push(group);
+    },
     retried: () => retries,
     retry: () => {
       retries += 1;
@@ -71,7 +75,8 @@ export function createProblems(): FakeProblems {
       publish({ ...snapshot, query, answered: query });
     },
     answer: (patch) => {
-      publish({ ...snapshot, loaded: true, ...patch, unsureTotal: patch.unsureTotal ?? patch.unsure?.length ?? snapshot.unsureTotal });
+      const unsureTotal = patch.unsureTotal ?? patch.unsure?.length ?? snapshot.unsureTotal;
+      publish({ ...snapshot, loaded: true, open: patch.total === undefined ? snapshot.open : patch.total - unsureTotal, ...patch, unsureTotal });
     },
     say: (name, conditions) => {
       said.set(name, conditions);
@@ -84,8 +89,25 @@ export function createProblems(): FakeProblems {
         return;
       }
 
-      const errors = rows.filter((row) => row.severity === 'error' || row.severity === 'fatal').length;
-      publish({ ...snapshot, loaded: true, rows, total: problemCount(rows), badge: badgeOf(errors, rows.filter((row) => row.severity === 'warning').length) });
+      const open = problemCount(rows);
+      publish({ ...snapshot, loaded: true, rows, total: open, open });
+    },
+  };
+}
+
+/** What the window's own store says of the list for its tab, from the same rows: the worst of them is first. */
+export function tabOf(problems: Problems): { readonly subscribe: Problems['subscribe']; readonly getSnapshot: () => { readonly badge: ToolBadge | undefined } } {
+  let snapshot: { readonly badge: ToolBadge | undefined } = { badge: undefined };
+  return {
+    subscribe: problems.subscribe,
+    getSnapshot: () => {
+      const { open, rows } = problems.getSnapshot();
+      const badge = badgeOf(open, rows[0]?.severity ?? '');
+      if (badge?.label !== snapshot.badge?.label) {
+        snapshot = { badge };
+      }
+
+      return snapshot;
     },
   };
 }

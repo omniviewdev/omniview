@@ -251,11 +251,6 @@ describe('a problem of one of several connections', () => {
     mount([condition('c', { target: 'north', connection: 'north' })]);
     expect(screen.getByRole('button', { name: 'Open north' })).toBeInTheDocument();
   });
-
-  it('names it for a folded row\'s button too', () => {
-    mount([condition('g', { target: 'web \u00b7 2 Widgets', connection: 'staging', group: { id: 'g1', count: 2, owner: 'web', things: 'Widgets', open: false } })]);
-    expect(screen.getByRole('button', { name: 'List the 2 Widgets of web (staging)' })).toBeInTheDocument();
-  });
 });
 
 describe('with no condition', () => {
@@ -414,7 +409,7 @@ describe('searching the list', () => {
     expect(chip).toHaveAttribute('aria-pressed', 'false');
     await user.click(chip);
     // What is not listed while nothing is searched is not listed by narrowing either: the chip's count stays true.
-    expect(problems.searched.at(-1)).toBe('-is:snoozed -is:suppressed severity:error');
+    expect(problems.searched.at(-1)).toBe('-is:snoozed -is:suppressed -is:note severity:error');
     expect(chip).toHaveAttribute('aria-pressed', 'true');
     await user.click(chip);
     expect(problems.searched.at(-1)).toBe('');
@@ -471,6 +466,27 @@ describe('searching the list', () => {
     });
     expect(screen.getByText('No problems found')).toBeInTheDocument();
     expect(field).toHaveFocus();
+  });
+
+  it('says how many of all that is open match the search', () => {
+    const { problems } = mount([ERROR, WARNING, INFO]);
+    act(() => {
+      problems.answer({ query: 'north', answered: 'north', rows: [ERROR], total: 1, open: 3 });
+    });
+    expect(footer(document.body)).toBe('1 of 3 problems');
+  });
+
+  it('counts alone what a search finds beside the open ones', () => {
+    const { problems } = mount([ERROR, WARNING]);
+    act(() => {
+      problems.answer({ query: 'is:snoozed', answered: 'is:snoozed', rows: [{ ...INFO, state: 'snoozed' }], total: 1, putAway: 1, open: 2 });
+    });
+    expect(footer(document.body)).toBe('1 problem');
+    // Some of a folded row were put away, and the row is open for the others.
+    act(() => {
+      problems.answer({ query: 'north', answered: 'north', rows: [{ ...ERROR, group: { id: 'g', count: 5, owner: 'web', things: 'items', open: false } }], total: 5, putAway: 3, open: 2 });
+    });
+    expect(footer(document.body)).toBe('5 problems');
   });
 
   it('counts in the footer what was evaluated, and in the group all that was not', () => {
@@ -801,15 +817,236 @@ describe('a row that stands for the problems of one owner', () => {
     label: 'Cannot start', target: 'web · 3 Widgets', subject: undefined, group: { id: 'g1', count: 3, owner: 'web', things: 'Widgets', open: false },
   });
 
-  it('is opened by its button and by its row, and by the keyboard, and counts as its problems', async () => {
+  it('is opened by its arrow and by its row, and by the keyboard, and counts as its problems', async () => {
     const { user, problems, view } = mount([FOLDED, ERROR]);
-    const button = screen.getByRole('button', { name: 'List the 3 Widgets of web' });
-    expect(button.getAttribute('aria-pressed')).toBe('false');
+    const row = screen.getByText('web \u00b7 3 Widgets').closest('tr')!;
+    expect(row.getAttribute('aria-expanded')).toBe('false');
+    expect(row.getAttribute('aria-level')).toBe('1');
     expect(footer(view.container)).toContain('4 problems');
 
-    button.focus();
-    await user.keyboard('{Enter}');
-    await user.click(screen.getByText('web · 3 Widgets'));
-    expect(problems.toggled).toEqual(['g1', 'g1']);
+    await user.click(row.querySelector('[data-ov-toggle]')!);
+    await user.click(screen.getByText('web \u00b7 3 Widgets'));
+    fireEvent.keyDown(row, { key: 'ArrowRight' });
+    expect(problems.toggled).toEqual(['g1', 'g1', 'g1']);
+  });
+});
+
+describe('a row whose check has a fix', () => {
+  const FINDING = { plugin: 'alpha', connection: 'c-1', id: 'f-1' };
+
+  it('has a Fix button in place of the details button, which opens the finding\'s sheet and goes to no page', async () => {
+    const problems = createProblems();
+    const details = vi.fn(() => null);
+    const open = vi.fn<OpenSubject>();
+    problems.say('p', [{ ...ERROR, finding: FINDING, fixable: true }, { ...WARNING, finding: { ...FINDING, id: 'f-2' } }]);
+    render(<MenuHost><ProblemsBody details={details} problems={problems} open={open} /></MenuHost>);
+    const user = userEvent.setup();
+
+    expect(screen.queryByRole('button', { name: 'Details of Did not start (Alpha Cloud)' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Details of Needs sign-in (north)' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Fix Did not start (Alpha Cloud)' }));
+
+    expect(details).toHaveBeenCalledWith(expect.objectContaining({ key: 'e' }), FINDING, expect.any(Function), expect.any(Function));
+    expect(open).not.toHaveBeenCalled();
+  });
+});
+
+describe('the notes', () => {
+  const NOTES = 'is:note -is:snoozed -is:suppressed';
+  const chip = (count: number) => screen.queryByRole('button', { name: `info ${String(count)}` });
+
+  it('stand behind one chip, which a second press leaves', async () => {
+    const { problems, user } = mount([ERROR]);
+    act(() => {
+      problems.answer({ total: 1, open: 1, notes: 30 });
+    });
+
+    await user.click(chip(30)!);
+    expect(problems.searched).toEqual([NOTES]);
+    expect(chip(30)?.getAttribute('aria-pressed')).toBe('true');
+    await user.click(chip(30)!);
+    expect(problems.searched).toEqual([NOTES, '']);
+    expect(chip(30)?.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('have their chip last, so that the chips which leave with a press do not move it from under the pointer', () => {
+    const { problems } = mount([ERROR]);
+    act(() => {
+      problems.answer({ notes: 1, severities: [{ value: 'error', count: 5 }, { value: 'info', count: 1 }], categories: [{ value: 'availability', count: 10 }] });
+    });
+
+    expect(within(chip(1)!.parentElement!).getAllByRole('button').at(-1)).toBe(chip(1));
+  });
+
+  it('go back to the search that they took the place of', async () => {
+    const { problems, user } = mount([ERROR]);
+    act(() => {
+      problems.search('name:north');
+      problems.answer({ notes: 2 });
+    });
+
+    await user.click(chip(2)!);
+    await user.click(chip(2)!);
+    expect(problems.searched).toEqual(['name:north', NOTES, 'name:north']);
+  });
+
+  it('go back to it also after the panel was closed and opened', async () => {
+    const { problems, user, view } = mount([ERROR]);
+    act(() => {
+      problems.search('name:north');
+      problems.answer({ notes: 2 });
+    });
+
+    await user.click(chip(2)!);
+    view.unmount();
+    mount([], vi.fn(), problems);
+    await user.click(chip(2)!);
+    expect(problems.searched).toEqual(['name:north', NOTES, 'name:north']);
+  });
+
+  it('leave the sentence of no problem as it is, with the chip beside it', () => {
+    const { problems } = mount();
+    act(() => {
+      problems.answer({ notes: 30 });
+    });
+
+    expect(screen.getByText('No problems found')).toBeDefined();
+    expect(chip(30)).not.toBeNull();
+  });
+
+  it('have one chip of their severity, and the foot says that a search found them', () => {
+    const { problems } = mount([INFO]);
+    act(() => {
+      problems.answer({ total: 4, open: 6, notes: 4, query: NOTES, answered: NOTES, severities: [{ value: 'info', count: 4 }] });
+    });
+
+    expect(screen.getAllByRole('button', { name: /^info / })).toHaveLength(1);
+    expect(screen.getByText(/of 4 notes/)).toBeDefined();
+  });
+
+  it('are not counted as problems by the foot of a search that finds both', () => {
+    const { problems } = mount([ERROR, INFO]);
+    act(() => {
+      problems.answer({ total: 2, open: 6, notes: 4, query: 'north', answered: 'north', severities: [{ value: 'error', count: 1 }, { value: 'info', count: 1 }] });
+    });
+
+    expect(screen.getByText(/2 problems and notes/)).toBeDefined();
+  });
+});
+
+describe('what is not read, beside rows', () => {
+  const item = (name: string) => ({ id: name, label: name, state: 'Not seen', run: undefined });
+  // 30 connections of which one is in use: only what was lost is said under rows.
+  const coverage = (lost: readonly string[], retry?: () => void) => ({ total: 30, read: 1, unread: [item('left off'), ...lost.map(item)], lost: lost.map(item), failed: false, pending: retry !== undefined, retry });
+  const body = (problems: Problems, over: ReturnType<typeof coverage>) => <MenuHost><ProblemsBody details={() => null} problems={problems} open={vi.fn()} coverage={over} /></MenuHost>;
+  const some = () => {
+    const problems = createProblems();
+    problems.say('p', [ERROR]);
+    return problems;
+  };
+
+  it('counts the lost connections under the rows, opens those, and says nothing once all is read', async () => {
+    const user = userEvent.setup();
+    const problems = some();
+    const view = render(body(problems, coverage(['north'])));
+    await user.click(screen.getByRole('button', { name: '1 connection not read' }));
+    expect((await screen.findAllByRole('menuitem', { hidden: true })).map((one) => one.textContent)).toEqual([expect.stringContaining('north')]);
+    view.rerender(body(problems, coverage(['north', 'south', 'east'])));
+    expect(screen.getByRole('button', { name: '3 connections not read' })).toBeDefined();
+    view.rerender(body(problems, coverage([])));
+    expect(screen.queryByRole('button', { name: /not read|connections read/ })).toBeNull();
+  });
+
+  it('is said also where only rows that could not be evaluated are listed', () => {
+    const problems = createProblems();
+    problems.answer({ unsure: [ERROR], unsureTotal: 1 });
+    render(body(problems, coverage(['north'])));
+    expect(screen.getByRole('button', { name: '1 connection not read' })).toBeDefined();
+  });
+
+  it('says nothing under the rows while nothing is lost long enough, also where the gaps could not be read', () => {
+    render(body(some(), coverage([], vi.fn())));
+    expect(screen.queryByRole('button', { name: /not read|Retry/ })).toBeNull();
+  });
+
+  it('says under the rows that the gaps could not be read, with Retry', async () => {
+    const retry = vi.fn();
+    const user = userEvent.setup();
+    render(body(some(), coverage(['north'], retry)));
+    expect(screen.getByText('Couldn\'t read the list of problems')).toBeDefined();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(retry).toHaveBeenCalledOnce();
+  });
+});
+
+describe('causes', () => {
+  const HEAD = condition('node', { label: 'Node is not ready', target: 'node-7', group: { id: 'under:node', count: 100, owner: '', things: '', open: false, under: true, worst: 'fatal' } });
+  const LATE = condition('late', { label: 'Worker restarts', target: 'billing-1', cause: { name: 'node-9', probable: false, part: false } });
+  const OWNED = condition('owned', { label: 'Unavailable', target: 'web', cause: { name: 'web', probable: false, part: true } });
+
+  it('counts what is under a head beside its own severity, marks a cause that came late, and opens a head with its page one press away', () => {
+    const { problems } = mount([HEAD, LATE, OWNED]);
+
+    const count = screen.getByText('100 under it');
+    expect(count).toHaveAttribute('data-ov-tip', '100 problems under it');
+    expect(count).toHaveAttribute('data-severity', 'fatal');
+    expect(screen.getByText('↳ node-9')).toHaveAttribute('data-ov-tip', 'Caused by node-9');
+    expect(screen.getByText('↳ web')).toHaveAttribute('data-ov-tip', 'Part of web');
+
+    const row = count.closest('tr')!;
+    expect(within(row).getByRole('button', { name: 'Open node-7' })).toBeInTheDocument();
+    fireEvent.keyDown(row, { key: 'ArrowRight' });
+    expect(problems.toggled).toEqual(['under:node']);
+  });
+
+  it('counts every row that is drawn, and takes from "under them" the ones a late cause left standing', () => {
+    const { problems, view } = mount([HEAD, LATE]);
+    act(() => {
+      // The host counts `late` under its head; the list on screen still draws it as a row.
+      problems.answer({ total: 1, open: 1, under: 8, openUnder: 8 });
+    });
+
+    expect(footer(view.container)).toContain('2 problems \u00b7 7 under them');
+  });
+
+  it('says at the foot how many problems are under the ones listed', () => {
+    const { problems } = mount([HEAD]);
+    act(() => {
+      problems.answer({ total: 1, under: 100 });
+    });
+
+    expect(screen.getByText(/1 problem · 100 under them/)).toBeInTheDocument();
+  });
+});
+
+describe('the foot beside causes', () => {
+  const SYMPTOM = (key: string) => condition(key, { cause: { name: 'node-9', probable: false, part: false } });
+
+  it('counts a search that lists symptoms out of all the problems, those under a head too', () => {
+    const { problems, view } = mount([SYMPTOM('a'), SYMPTOM('b'), condition('c')]);
+    act(() => {
+      problems.search('severity:error');
+      problems.answer({ total: 2, open: 2, openUnder: 40 });
+    });
+
+    expect(footer(view.container)).toContain('3 of 42 problems');
+  });
+
+  it('never counts more rows than there are problems', () => {
+    const { problems, view } = mount([SYMPTOM('a'), condition('b')]);
+    act(() => {
+      problems.answer({ total: 1, open: 1, under: 1, openUnder: 1 });
+    });
+
+    expect(footer(view.container)).not.toContain(' of ');
+  });
+});
+
+describe('a cause that draws nothing under it', () => {
+  it('says how many are in the list, and offers no button that does nothing', () => {
+    const { view } = mount([condition('head', { label: 'Needs sign-in', target: 'prod', subject: undefined, inList: 2 })]);
+
+    expect(screen.getByText('2 in the list')).toBeTruthy();
+    expect(view.container.querySelector('[data-problem-command="open"]')).toBeNull();
   });
 });

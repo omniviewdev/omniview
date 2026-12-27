@@ -165,7 +165,7 @@ const PANEL_TOOLS: readonly ToolInput[] = [
   { id: 'logs', label: 'Logs', icon: 'scroll-text', order: 20 },
   { id: 'ports', label: 'Ports', icon: 'columns', order: 30 },
   { id: 'problems', label: 'Problems', icon: 'status-warning', order: 40 },
-  { id: 'operations', label: 'Operations', icon: 'clock', order: 50 },
+  { id: 'operations', label: 'Activity', icon: 'clock', order: 50 },
 ];
 
 const params = new URLSearchParams(window.location.search);

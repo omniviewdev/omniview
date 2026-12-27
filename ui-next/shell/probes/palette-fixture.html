@@ -2,6 +2,8 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <!-- The kit's layer order, before any stylesheet: a chunk that comes first would otherwise set its own. -->
+    <style>@layer ov.tokens, ov.reset, ov.base, ov.plugin, ov.components, ov.shell;</style>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Palette fixture</title>
     <!-- The same three preloaded faces as ui-next/index.html (see fixture.html): the probe's geometry is about the palette, not about a face swapping after the first layout. -->

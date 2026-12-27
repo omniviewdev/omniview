@@ -1,0 +1,28 @@
+/* The account of shared plugins, at the foot of the list. */
+@layer ov.shell {
+  .lane {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+    padding: var(--ov-spacing-8) var(--ov-spacing-12);
+    border-block-start: 1px solid var(--ov-border-subtle);
+  }
+
+  .words {
+    min-inline-size: 0;
+  }
+
+  .name {
+    display: block;
+    overflow-wrap: anywhere;
+  }
+
+  .code {
+    font-family: var(--ov-font-code);
+    font-size: var(--ov-fs-18);
+    line-height: var(--ov-lh-24);
+  }
+}

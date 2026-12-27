@@ -9,6 +9,8 @@ import type { PluginSource } from '../contributions';
 import { HomeContent } from '../homePage';
 import type { PluginEntry } from '../pluginStore';
 import { COUNT, PLUGIN, connectionsOf } from './home-world.mjs';
+import { leftOpenWorld } from './left-open-world';
+import { resolvedWorld } from './resolved-world';
 import styles from './home-fixture.module.css';
 
 // The real Home content (`HomeContent`, homePage.tsx) over a fake host, for the cost probe (home-perf.mjs): a fake `HostConnections` whose connections the page can change (`window.__host`), a plugin source with ONE plugin, the real kit's
@@ -34,6 +36,9 @@ function createStore(initial: readonly HostConnection[]): ConnectionsStore & { r
     },
     refresh: async () => Promise.resolve(),
     connect: async () => Promise.resolve({ status: 'connected' as const }),
+    startUnasked: async () => Promise.resolve({ status: 'connected' as const }),
+    startOver: async () => ({ status: 'connected' }),
+    cancel: async () => undefined,
     moves: () => undefined,
     onMoves: () => undefined,
     changed: async () => Promise.resolve(),
@@ -54,6 +59,12 @@ function createStore(initial: readonly HostConnection[]): ConnectionsStore & { r
   };
 }
 
+/** `?resolved=1` adds what resolved to the page, and `?resolved=gaps` the gaps alone: for pictures, and counted by no probe. */
+const resolved = params.get('resolved');
+/** `?left=1` adds what was left open: for pictures too. */
+const left = params.has('left') ? { list: leftOpenWorld(), showActivity: (): void => undefined } : undefined;
+const problems = resolved === null && left === undefined ? undefined : { host: resolvedWorld(resolved ?? 'gaps'), open: (): void => undefined, showProblems: (): void => undefined, leftOpen: left };
+
 const store = createStore(connectionsOf(count, { long: params.get('names') === 'long' }));
 const calls = { go: [] as Array<readonly [string, string]>, openPlugin: [] as string[] };
 const worked = async (): Promise<ActionResult> => Promise.resolve({ ok: true });
@@ -66,6 +77,10 @@ const actions: ConnectionActions = {
   goOrSwitch: worked,
 };
 const connections: HostConnections = { store, recents: createRecents(), actions };
+if (resolved !== null) {
+  // With a connection used last, so that the picture has Recent over what resolved.
+  connections.recents.touch(PLUGIN.id, store.getSnapshot().connections[0].key);
+}
 
 const entries: readonly PluginEntry[] = [
   {
@@ -112,6 +127,7 @@ function Page(): ReactNode {
           plugins={plugins}
           connections={connections}
           empty={false}
+          problems={problems}
           onOpenPlugin={(id) => {
             calls.openPlugin.push(id);
           }}

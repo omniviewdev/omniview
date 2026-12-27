@@ -3,14 +3,15 @@ package resource
 import (
 	"context"
 	"encoding/json"
-	"strings"
+	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 )
 
 // checkPolicy answers the engine from the person's settings. The engine knows an opaque connection ID; the host knows
-// the plugin and route it denotes. A check runs only on the connections of its own plugin.
+// the plugin and route it denotes. A check of a plugin runs on the connections of its own plugin, and on those of a plugin
+// that its manifest asks something of, where the type is lent to it (check_lending.go).
 type checkPolicy struct{ host *CheckHost }
 
 var (
@@ -32,8 +33,8 @@ func (p checkPolicy) Check(ctx context.Context, connection string, info checks.C
 	}
 	key, ok := p.key(connection)
 	// The engine has already validated the ID and the pack's ownership.
-	owner, _, _ := strings.Cut(info.ID, "/")
-	if !ok || owner != key.pluginID || !p.host.background() {
+	owner := checkOwner(info.ID)
+	if !ok || !p.host.background() || owner != key.pluginID && !slices.Contains(p.host.Lenders(key.pluginID, key.connection), owner) {
 		return off, nil
 	}
 	return p.host.store.For(key.pluginID, key.connection).Check(info, p.host.development), nil
@@ -106,7 +107,7 @@ func (s *checkSinks) Transition(ctx context.Context, transition checks.Transitio
 		if key, held := s.keyOf(transition.Finding.Connection); held {
 			s.host.fixes.Changed(key.pluginID, key.connection, transition.Finding.ID)
 		}
-	case checks.TransitionSuppressed, checks.TransitionUnsuppressed, checks.TransitionUpdated:
+	case checks.TransitionSuppressed, checks.TransitionUnsuppressed, checks.TransitionUpdated, checks.TransitionReread:
 	}
 	for _, sink := range s.others {
 		sink.Transition(ctx, transition)

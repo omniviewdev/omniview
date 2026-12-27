@@ -60,6 +60,9 @@ type OpenRequest struct {
 	// and gives both: the host refuses the label of a target that does not say which provider and authority it was resolved for. A reader that holds no target may give neither.
 	ExpectedProvider  *string `json:"expectedProvider,omitempty"`
 	ExpectedAuthority *string `json:"expectedAuthority,omitempty"`
+	// Contributor names the plugin that reads what another plugin lends it, where the window opens the view for a contribution to that plugin's page. Empty is the reader's own binding.
+	// Only a list and an object are lent. The window says who the contributor is, as it says the plugin of a binding: it is what the lending is asked about, and no proof.
+	Contributor string `json:"contributor,omitempty"`
 }
 
 // Reader is what one reader of a binding chooses for itself and the key of the binding leaves out. The arm that opens the view keeps it with the view.
@@ -70,6 +73,8 @@ type Reader struct {
 	Projection Projection
 	// TargetID is the label the records of the view carry. Empty lets the arm make one.
 	TargetID string
+	// Contributor is the plugin that the view is lent to ([OpenRequest.Contributor]). Empty for a view that is not lent.
+	Contributor string
 	// The preconditions of a reader that already resolved its target: the provider and authority it resolved it for. A reader that gives a TargetID gives both.
 	ExpectedProvider  *string
 	ExpectedAuthority *string
@@ -169,12 +174,20 @@ func (s *Service) Open(ctx context.Context, request OpenRequest) (Opened, error)
 	if err = projection.CheckFor(binding); err != nil {
 		return Opened{}, err
 	}
+	if request.Contributor != "" {
+		if source := binding.Source(); source != SourceResources && source != SourceObject {
+			return Opened{}, refuseUnsupported(memberSource, "is not lent to a contributor")
+		}
+		if len(request.Contributor) > maxTokenBytes {
+			return Opened{}, refuse("contributor", reasonInvalid)
+		}
+	}
 	arm := s.armOf(binding.Source())
 	if arm == nil {
 		return Opened{}, refuseUnsupported(memberSource, "has no arm that reads it yet")
 	}
 	opened, err := arm.Open(ctx, binding, Reader{
-		Document: request.Document, Projection: projection, TargetID: request.TargetID,
+		Document: request.Document, Projection: projection, TargetID: request.TargetID, Contributor: request.Contributor,
 		ExpectedProvider: request.ExpectedProvider, ExpectedAuthority: request.ExpectedAuthority,
 	})
 	if err == nil {
@@ -223,8 +236,25 @@ func (s *Service) Sync(ctx context.Context, id string) error {
 }
 
 // Refresh reads the upstream of one of the window's views again. Every reader of the upstream is told the new snapshot: one read serves them all.
-func (s *Service) Refresh(ctx context.Context, id string) error {
-	return s.ownerOf(ctx, func(ctx context.Context, arm Arm) error { return arm.Refresh(ctx, id) })
+//
+// It answers when the host has taken the request. The read goes on, and what the view told of the read before may still reach the window: where the answer is above zero, the verdict
+// that answers this request is the first status of the view that carries it, or a later mark (HostSourceStatus.Answers). Zero is an arm that marks no answer.
+func (s *Service) Refresh(ctx context.Context, id string) (uint64, error) {
+	var mark uint64
+	err := s.ownerOf(ctx, func(ctx context.Context, arm Arm) error {
+		if marking, ok := arm.(markingArm); ok {
+			var failed error
+			mark, failed = marking.RefreshMarked(ctx, id)
+			return failed
+		}
+		return arm.Refresh(ctx, id)
+	})
+	return mark, err
+}
+
+// markingArm is an arm whose views say which refresh a verdict answers.
+type markingArm interface {
+	RefreshMarked(ctx context.Context, id string) (uint64, error)
 }
 
 // Visible tells the host that the panel of one of the window's views is shown or hidden. The host closes the view of a panel that stays hidden for [HiddenPause], in every arm, and tells nobody:

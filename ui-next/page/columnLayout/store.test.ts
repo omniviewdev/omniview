@@ -707,7 +707,7 @@ describe('a window\'s store', () => {
   it('disposes the one store: what it owes is written and it lets go of the host', async () => {
     const { backend, layouts } = windowLayouts(OWNED);
     layouts.of('acme').writer('a')({ order: ['name'] });
-    layouts.detailsOf('acme').writer('a')({ tabs: [{ id: 'logs' }], sections: [] });
+    layouts.detailsOf('acme').writer('a')({ tabs: [{ id: 'logs' }], sections: [], panels: [] });
     layouts.dispose();
     await settle();
     expect(backend.swaps).toHaveLength(1);
@@ -727,9 +727,9 @@ describe('detail pages and bars in the same document', () => {
   it('reads a scope\'s tabs and sections and the bars\' items, the same object until they change', async () => {
     const { backend, layouts } = windowLayouts(DETAILS);
     const widgets = layouts.detailsOf('acme').snapshot('widgets');
-    expect(widgets).toEqual({ tabs: [{ id: 'logs' }, { id: 'events', hidden: true }], sections: [{ id: 'labels' }], writable: true });
+    expect(widgets).toEqual({ tabs: [{ id: 'logs' }, { id: 'events', hidden: true }], sections: [{ id: 'labels' }], panels: [], writable: true });
     expect(layouts.detailsOf('acme').snapshot('widgets')).toBe(widgets);
-    expect(layouts.detailsOf('acme').snapshot('nodes')).toEqual({ tabs: [], sections: [], writable: true });
+    expect(layouts.detailsOf('acme').snapshot('nodes')).toEqual({ tabs: [], sections: [], panels: [], writable: true });
     const bars = layouts.chrome.snapshot();
     expect(bars).toEqual({ statusBar: [{ id: 'clock' }, { id: 'sync', hidden: true }], topBar: [], writable: true });
     backend.remote({ ...DETAILS, lists: { 'acme/x': { columns: [{ id: 'a' }] } } });
@@ -739,8 +739,8 @@ describe('detail pages and bars in the same document', () => {
 
   it('writes the choices of lists, detail pages and bars made in one burst as ONE write, and keeps what it does not own: ids nothing offers, other members, other scopes', async () => {
     const { backend, layouts } = windowLayouts(DETAILS);
-    layouts.detailsOf('acme').writer('widgets')({ tabs: [{ id: 'events' }, { id: 'ghost' }, { id: 'logs', hidden: true }], sections: [{ id: 'labels' }] });
-    layouts.detailsOf('acme').writer('nodes')({ tabs: [], sections: [{ id: 'taints', hidden: true }] });
+    layouts.detailsOf('acme').writer('widgets')({ tabs: [{ id: 'events' }, { id: 'ghost' }, { id: 'logs', hidden: true }], sections: [{ id: 'labels' }], panels: [] });
+    layouts.detailsOf('acme').writer('nodes')({ tabs: [], sections: [{ id: 'taints', hidden: true }], panels: [] });
     layouts.chrome.writer()({ statusBar: [{ id: 'sync' }, { id: 'clock' }], topBar: [{ id: 'search', hidden: true }] });
     layouts.of('acme').writer('widgets')({ order: ['name'], widths: { name: 120 } });
     await settle(SAVE_DELAY_MS);
@@ -775,8 +775,8 @@ describe('detail pages and bars in the same document', () => {
   it('takes a scope out of the document when its arrangement says nothing, and leaves the members of the entry it does not write', async () => {
     const stored = { ...DETAILS, details: { 'acme/widgets': { tabs: [{ id: 'logs' }], sections: [], pinned: true }, 'acme/nodes': { tabs: [{ id: 'a' }] } } };
     const { backend, layouts } = windowLayouts(stored);
-    layouts.detailsOf('acme').writer('widgets')({ tabs: [{ id: 'logs' }, { id: 'events' }], sections: [] });
-    layouts.detailsOf('acme').writer('nodes')({ tabs: [], sections: [] });
+    layouts.detailsOf('acme').writer('widgets')({ tabs: [{ id: 'logs' }, { id: 'events' }], sections: [], panels: [] });
+    layouts.detailsOf('acme').writer('nodes')({ tabs: [], sections: [], panels: [] });
     await settle(SAVE_DELAY_MS);
     const written = backend.swaps[0]?.value;
     expect(written).toMatchObject({ details: { 'acme/widgets': { tabs: [{ id: 'logs' }, { id: 'events' }], pinned: true } } });
@@ -790,8 +790,8 @@ describe('detail pages and bars in the same document', () => {
     layouts.activate();
     backend.answer();
     const tabs = Array.from({ length: 513 }, (_, index) => ({ id: `t${String(index)}` }));
-    layouts.detailsOf('acme').writer('widgets')({ tabs, sections: [] });
-    layouts.detailsOf('acme').writer('widgets')({ tabs: [{ id: 'logs' }, { id: 'events', hidden: true }], sections: [{ id: 'labels' }, { id: '' }, { id: 'labels' }] });
+    layouts.detailsOf('acme').writer('widgets')({ tabs, sections: [], panels: [] });
+    layouts.detailsOf('acme').writer('widgets')({ tabs: [{ id: 'logs' }, { id: 'events', hidden: true }], sections: [{ id: 'labels' }, { id: '' }, { id: 'labels' }], panels: [] });
     layouts.chrome.writer()({ statusBar: [{ id: 'clock' }, { id: 'sync', hidden: true }], topBar: [] });
     await settle(SAVE_DELAY_MS);
     expect(report).toHaveBeenCalledWith('This choice cannot be kept: its scope or its items are out of bounds', undefined);
@@ -800,10 +800,10 @@ describe('detail pages and bars in the same document', () => {
 
   it('keeps the arrangements read-only while the host\'s document is a later build\'s, and unreadable', async () => {
     const { backend, layouts } = windowLayouts({ version: 2, details: { 'acme/widgets': { tabs: [{ id: 'logs' }] } } });
-    expect(layouts.detailsOf('acme').snapshot('widgets')).toEqual({ tabs: [], sections: [], writable: false });
+    expect(layouts.detailsOf('acme').snapshot('widgets')).toEqual({ tabs: [], sections: [], panels: [], writable: false });
     expect(layouts.chrome.snapshot().writable).toBe(false);
     expect(layouts.chrome.unreadable()).toBe(true);
-    layouts.detailsOf('acme').writer('widgets')({ tabs: [{ id: 'events' }], sections: [] });
+    layouts.detailsOf('acme').writer('widgets')({ tabs: [{ id: 'events' }], sections: [], panels: [] });
     layouts.chrome.writer()({ statusBar: [{ id: 'clock' }], topBar: [] });
     await settle(SAVE_DELAY_MS);
     expect(backend.swaps).toEqual([]);

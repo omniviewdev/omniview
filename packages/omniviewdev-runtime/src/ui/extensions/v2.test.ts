@@ -7,7 +7,7 @@ import * as sdk from './v2.js';
 describe('@omniviewdev/runtime/ui/extensions/v2', () => {
   it('exports only literal author builders, the points of the host and the outlet presenters', () => {
     expect(Object.keys(sdk).sort()).toEqual([
-      'defineItemOffer', 'defineMenuOffer', 'defineOffer', 'definePlugin', 'definePoint', 'defineProtocol', 'defineViewOffer',
+      'defineCellOffer', 'defineItemOffer', 'defineMenuOffer', 'defineOffer', 'definePlugin', 'definePoint', 'defineProtocol', 'defineViewOffer',
       'hostPoints', 'menuOutlet', 'outlet', 'tabOutlet', 'types',
     ]);
   });
@@ -22,6 +22,11 @@ describe('@omniviewdev/runtime/ui/extensions/v2', () => {
       resourceTab: resource('resource-tab', 'Resource tab', 'view'),
       resourceItem: resource('resource-item', 'Resource item', 'menu'),
       resourceSection: resource('resource-section', 'Resource section', 'section'),
+      resourcePanel: resource('resource-panel', 'Resource panel', 'view'),
+      connectionPanel: {
+        owner: 'host', id: 'connection-panel', label: 'Connection panel', placement: 'connection-panel',
+        protocol: { id: 'host/connection-panel@1', published: true, kind: 'view', fields: { plugin: 'string', connection: 'string' }, optional: [] },
+      },
       statusBar: {
         owner: 'host', id: 'status-bar', label: 'Status bar', placement: 'status-bar',
         protocol: { id: 'host/status-item@1', published: true, kind: 'item', fields: { plugin: 'string', connection: 'string', resourceType: 'string', resourceKey: 'string' }, optional: ['plugin', 'connection', 'resourceType', 'resourceKey'] },
@@ -30,10 +35,33 @@ describe('@omniviewdev/runtime/ui/extensions/v2', () => {
         owner: 'host', id: 'top-bar', label: 'Top bar', placement: 'top-bar',
         protocol: { id: 'host/top-item@1', published: true, kind: 'item', fields: { plugin: 'string', connection: 'string', resourceType: 'string', resourceKey: 'string' }, optional: ['plugin', 'connection', 'resourceType', 'resourceKey'] },
       },
+      listColumn: { owner: 'host', id: 'list-column', label: 'List column', placement: 'list-column', protocol: { id: 'host/column@1', published: true, kind: 'cell', fields: {}, optional: [] } },
     });
     for (const point of Object.values(sdk.hostPoints)) {
       expect([point, point.protocol, point.protocol.fields, point.protocol.optional].every(Object.isFrozen)).toBe(true);
     }
+  });
+
+  it('has no type for a column of two sources, of two tests of the type, of five tests or of a value the backend reads', () => {
+    const type = { type: { provider: 'acme', type: 'widgets:/cogs' } } as const;
+    const serves = { serves: { provider: 'acme', type: 'widgets:acme.io/*' } } as const;
+    const refused = () => [
+      // @ts-expect-error a value has one source
+      sdk.defineCellOffer(sdk.hostPoints.listColumn, { label: 'Pool', value: { label: 'tier', linked: { kind: 'pools' } }, when: [type] }),
+      // @ts-expect-error the type is tested once
+      sdk.defineCellOffer(sdk.hostPoints.listColumn, { label: 'Pool', value: { label: 'tier' }, when: [type, type] }),
+      // @ts-expect-error at most four tests
+      sdk.defineCellOffer(sdk.hostPoints.listColumn, { label: 'Pool', value: { label: 'tier' }, when: [type, serves, serves, serves, serves] }),
+      // @ts-expect-error no read of the backend is offered
+      sdk.defineCellOffer(sdk.hostPoints.listColumn, { label: 'Pool', value: { read: 'claims', member: 'age' }, when: [type] }),
+    ];
+    expect(refused).toBeTypeOf('function');
+  });
+
+  it('binds a column to its host point alone, and asks it for no fact', () => {
+    const when = [{ type: { provider: 'acme', type: 'widgets:/cogs' } }] as const;
+    const column = sdk.defineCellOffer(sdk.hostPoints.listColumn, { label: 'Pool', value: { label: 'acme.io/pool' }, width: 'wide', when });
+    expect(column).toEqual({ protocol: sdk.hostPoints.listColumn.protocol, targets: [{ point: sdk.hostPoints.listColumn, when }], label: 'Pool', value: { label: 'acme.io/pool' }, width: 'wide', requests: [] });
   });
 
   it('binds an item offer to its host point alone, with the condition on that one binding and the rest of its options as written', () => {
@@ -94,4 +122,33 @@ describe('@omniviewdev/runtime/ui/extensions/v2', () => {
     expect(diagnostics).toBe('');
     // The compiler reads the whole library here. The limit is for a hang: how fast the machine is does not decide the result.
   }, 120_000);
+});
+
+describe('the offers of a panel', () => {
+  const pools = sdk.types({ provider: 'kubernetes', type: 'k8s:karpenter.sh/nodepools' });
+  const tools = sdk.definePoint('kubernetes', 'tools', sdk.defineProtocol('kubernetes/tools@1', { kind: 'view', fields: {} }), { label: 'Tools', placement: 'sidebar' });
+  const about = sdk.defineViewOffer(tools.protocol, { label: 'About', requests: [], targets: [tools] });
+
+  it('asks for nothing where it says nothing, and says its size and what its heading opens', () => {
+    const limits = sdk.defineViewOffer(sdk.hostPoints.resourcePanel, { label: 'Limits', size: 'small', when: [{ type: pools }] });
+    const fleet = sdk.defineViewOffer(sdk.hostPoints.connectionPanel, { label: 'Karpenter', size: 'medium', when: [{ serves: pools }], opens: 'about' });
+    expect([limits.requests, limits.size, fleet.opens]).toEqual([[], 'small', 'about']);
+    sdk.definePlugin({ id: 'karpenter', offers: { limits, fleet, about } });
+    const tab = sdk.defineViewOffer(sdk.hostPoints.resourceTab, { label: 'Pools', requests: [], when: [{ type: pools }] });
+    sdk.definePlugin({ id: 'karpenter', offers: { tab, opener: sdk.defineViewOffer(sdk.hostPoints.resourcePanel, { label: 'Limits', size: 'small', when: [{ type: pools }], opens: 'tab' }) } });
+    // @ts-expect-error -- a panel of a connection has no page to switch a tab of
+    sdk.definePlugin({ id: 'karpenter', offers: { tab, opener: sdk.defineViewOffer(sdk.hostPoints.connectionPanel, { label: 'K', size: 'small', when: [{ serves: pools }], opens: 'tab' }) } });
+    // @ts-expect-error -- a panel says its size
+    sdk.defineViewOffer(sdk.hostPoints.resourcePanel, { label: 'Limits', when: [{ type: pools }] });
+    // @ts-expect-error -- a panel of a resource names the types of its pages
+    sdk.defineViewOffer(sdk.hostPoints.resourcePanel, { label: 'Limits', size: 'small' });
+    // @ts-expect-error -- and they are tested first
+    sdk.defineViewOffer(sdk.hostPoints.resourcePanel, { label: 'Limits', size: 'small', when: [{ serves: pools }] });
+    // @ts-expect-error -- a tab has no size
+    sdk.defineViewOffer(sdk.hostPoints.resourceTab, { label: 'Tab', requests: [], size: 'small' });
+    // @ts-expect-error -- a panel of a connection says which connections
+    sdk.defineViewOffer(sdk.hostPoints.connectionPanel, { label: 'K', size: 'small' });
+    // @ts-expect-error -- a panel opens a view of the plugin's own, and this is none
+    sdk.definePlugin({ id: 'karpenter', offers: { fleet: sdk.defineViewOffer(sdk.hostPoints.connectionPanel, { label: 'K', size: 'small', when: [{ serves: pools }], opens: 'nothing' }) } });
+  });
 });

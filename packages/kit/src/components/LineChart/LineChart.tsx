@@ -318,6 +318,8 @@ const LINE_HEIGHT = 20;
 const LABEL_HEIGHT = 16;
 /** One line of the key under the plot, its gap included. */
 const KEY_HEIGHT = 24;
+/** One line of the events' labels under the plot, its gap included. */
+const EVENTS_HEIGHT = 32;
 
 /** The key is drawn by default for more than one series, and for the words of a threshold. */
 const drawsKey = ({ legend, series, thresholds = NO_THRESHOLDS }: Pick<LineChartProps, 'legend' | 'series' | 'thresholds'>) => legend ?? (series.length > 1 || thresholds.length > 0);
@@ -334,13 +336,13 @@ function Readings({ chart, bucketMs, sort, onSortChange }: TimeChartProps & { re
   // A new answer brings a new `series`: the columns stay while its names do.
   const heads = JSON.stringify(series.map(({ id, label: name }) => ({ id, label: name })));
   const names = useMemo(() => JSON.parse(heads) as ReadonlyArray<{ readonly id: string; readonly label: string }>, [heads]);
-  const marks = annotations && annotationLayers(label, annotations, { start, end, scale: SCALE, xOf: projectTime(start, end) });
+  const marks = annotations && annotationLayers(label, annotations, { start, end, scale: SCALE, xOf: projectTime(start, end) }, timeZone, { id: undefined, hold: () => undefined });
   const context: LegendItem[] = [
     ...thresholds.map((threshold): LegendItem => ({ label: threshold.label, tone: threshold.tone ?? 'warning', mark: 'dashed' })),
     ...(marks?.visible ?? []).map((event): LegendItem => ({ label: event.label, tone: event.tone, mark: event.endMs === undefined ? 'dashed' : 'ring' })),
   ];
-  // The columns name the series, so a key of series alone is not drawn here: the table takes its line, and what is below stays where it is.
-  const keyHeight = drawsKey(chart) && context.length === 0 ? KEY_HEIGHT : 0;
+  // The columns name the series, so a key of series alone is not drawn here, and events are words in the one key: the table takes the lines that are left, and what is below stays where it is.
+  const keyHeight = (drawsKey(chart) ? KEY_HEIGHT : 0) + (marks?.visible ? EVENTS_HEIGHT : 0) - (context.length > 0 ? KEY_HEIGHT : 0);
 
   return (
     <div {...dataAttributes(chart)} className={styles.root} data-ov-part="line-chart">
@@ -358,6 +360,7 @@ function Readings({ chart, bucketMs, sort, onSortChange }: TimeChartProps & { re
         )}
       {marks && !marks.visible ? marks.key : null}
       {context.length > 0 ? <Legend label={`${label}: limits and events`} items={context} /> : null}
+      {marks?.cut}
     </div>
   );
 }
@@ -369,7 +372,9 @@ function Drawing({ chart, bucketMs }: TimeChartProps) {
   const plot = useMemo(() => preparePlot({ label, series, range, format, min, max, thresholds, height, legend, zone }, bucketMs, inspected, summary),
     [label, series, range, format, min, max, thresholds, height, legend, zone, bucketMs, inspected, summary]);
   const { start, end } = plot;
-  const marks = useMemo(() => annotations && annotationLayers(label, annotations, { start, end, scale: SCALE, xOf: projectTime(start, end) }), [label, annotations, start, end]);
+  const timeZone = resolveZone(zone ?? 'local', undefined);
+  const [held, hold] = useState<string>();
+  const marks = useMemo(() => annotations && annotationLayers(label, annotations, { start, end, scale: SCALE, xOf: projectTime(start, end) }, timeZone, { id: held, hold }), [label, annotations, start, end, timeZone, held]);
   const given = inspection?.stops;
   const stops = useMemo(() => (inspected ? given ?? stopsOf(series, start, end, format ?? plain, zone ?? 'local', bucketMs) : undefined), [inspected, given, series, start, end, format, zone, bucketMs]);
   // Given readings are each checked. Of the chart's own a sample is enough to know the room they need.

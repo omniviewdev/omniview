@@ -61,6 +61,44 @@ bool omniviewIsolateConsentWebView(const char *document) {
     }
 }
 
+// A window on the screen that nobody sees and nothing reaches: WebKit then draws its page as it draws one that is seen. It is not made key, so no key goes to it,
+// and the clicks over it go to what is under it. Called on the main thread.
+void omniviewConsentCover(void *window) {
+    NSWindow *covered = (NSWindow *)window;
+    covered.alphaValue = 0;
+    covered.ignoresMouseEvents = YES;
+    covered.accessibilityHidden = YES;
+    [covered orderFrontRegardless];
+}
+
+void omniviewConsentUncover(void *window) {
+    NSWindow *covered = (NSWindow *)window;
+    covered.ignoresMouseEvents = NO;
+    covered.accessibilityHidden = NO;
+    covered.alphaValue = 1;
+}
+
+// The host's own Escape, for a page that drew nothing and may hear no key. Called on the main thread. An Escape in the first moment was meant for what the person
+// had in front before.
+void omniviewConsentEscapeCloses(bool closes) {
+    static id escape = nil;
+    static bool offered = false;
+    static NSTimeInterval since = 0;
+    offered = closes;
+    since = NSProcessInfo.processInfo.systemUptime;
+    if (escape == nil) {
+        escape = [[NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *event) {
+            if (!offered || event.keyCode != 53) {
+                return event;
+            }
+            if (!event.isARepeat && NSProcessInfo.processInfo.systemUptime - since >= 0.7) {
+                [event.window performClose:nil];
+            }
+            return nil;
+        }] retain];
+    }
+}
+
 // While the dialog is open its loop is nested in a block of the main queue, which therefore runs no other: only blocks of the run loop do.
 static void onModalLoop(void (^block)(void)) {
     CFRunLoopPerformBlock(CFRunLoopGetMain(), (__bridge CFTypeRef)NSModalPanelRunLoopMode, block);

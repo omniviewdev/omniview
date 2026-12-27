@@ -6,6 +6,7 @@ import { CHAR_WIDTH, overlaps } from './geometry';
 import { buildHitIndex } from './hit';
 import { layoutGraph } from './layout';
 import { buildModel } from './model';
+import { pathPoint } from './path';
 import { buildScene, placeEdgeWord } from './scene';
 import type { CanvasEdge, CanvasNode, GraphSlot } from './types';
 import { WORDS } from './words';
@@ -175,5 +176,18 @@ describe('the place of a word along its line', () => {
   it('is none when the whole line is covered, and the word is then not drawn at rest', () => {
     const covered: GraphRect = { x0: -10, y0: -20, x1: 210, y1: 20 };
     expect(placeEdgeWord(line, middle, 'owns', boxes(covered))).toBeUndefined();
+  });
+
+  it('puts the count of a line where no line with the same end runs, and on the shared stretch only when there is no other place', () => {
+    const elbow = (y: number): GraphScenePath => ({ kind: 'elbow', points: [{ x: 0, y }, { x: 40, y }, { x: 40, y: 0 }, { x: 80, y: 0 }] });
+    const own = elbow(160);
+    const other = elbow(80);
+    const middle = pathPoint(own, 0.5);
+    // The middle is where the shorter line turns into the stretch that both run along.
+    expect(placeEdgeWord(own, middle, '×13', boxes())).toEqual(middle);
+    const at = placeEdgeWord(own, middle, '×13', boxes(), [other])!;
+    expect(at.x).toBe(40);
+    expect(at.y).toBeGreaterThan(80 + 8);
+    expect(placeEdgeWord(own, middle, '×13', boxes(), [own])).toEqual(middle);
   });
 });

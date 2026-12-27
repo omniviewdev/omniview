@@ -35,7 +35,7 @@ type ConnectionState struct {
 	// for it, unless the provider reports it CONNECTED.
 	Readiness types.ConnectionStatusCode `json:"readiness"`
 
-	// Held: a person disconnected it, and the host starts it for no one until a window asks with ConnectConnection (connection_held.go).
+	// Held: a person disconnected it, or its plugin keeps stopping (it then reads FAILED), and the host starts it for no one until a window asks with ConnectConnection (connection_held.go).
 	Held bool `json:"held,omitempty"`
 
 	// Why the connection is not ready. For a connection whose last start failed it is the error of
@@ -49,6 +49,9 @@ type ConnectionState struct {
 
 	// When the host found the connection not answering (connection_health.go). Set only with a ReadinessError that is a loss of health, never for a failed start.
 	ReadinessSince *time.Time `json:"readinessSince,omitempty"`
+
+	// Pending: the connection is started, and its last check was not done: `login` where the plugin says that a login is under way, such as one that waits for a person in a browser, else `connecting` (connection_health.go).
+	Pending string `json:"pending,omitempty"`
 
 	// Per-resource source states (resource key → source state).
 	Resources map[string]string `json:"resources"`

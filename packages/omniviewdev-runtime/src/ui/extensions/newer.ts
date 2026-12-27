@@ -51,8 +51,8 @@ export function isManifestShape(value: unknown): boolean {
   return misfit(value, MANIFEST_SHAPE) === undefined;
 }
 
-// The shape of one point, offer or binding.
-function shapeOf(member: 'points' | 'offers' | 'bindings'): Shape {
+// The shape of one point, offer, binding or set of facts.
+function shapeOf(member: 'points' | 'offers' | 'bindings' | 'facts'): Shape {
   const manifest = MANIFEST_SHAPE as Extract<Shape, { kind: 'object' }>;
   return (manifest.members[member] as Extract<Shape, { kind: 'list' }>).of;
 }
@@ -76,7 +76,7 @@ function memberOf(message: string): string {
   const at = /^Extension manifest (.*?): expected /.exec(message)?.[1] ?? '';
   const condition = /^condition (\d+) of /.exec(at);
   if (condition) return `when[${Number(condition[1]) - 1}]`;
-  const indexed = /^(?:points|offers|bindings)\[\d+\]\.?(.*)$/.exec(at);
+  const indexed = /^(?:points|offers|bindings|facts)\[\d+\]\.?(.*)$/.exec(at);
   if (indexed) return indexed[1]!;
   const [, member, confirmation] = /^(?:(\w+) of )?(the confirmation of )?/.exec(at)!;
   if (confirmation) return member ? `action.confirm.${member}` : 'action.confirm';
@@ -92,14 +92,16 @@ type Binding = ExtensionManifest['bindings'][number];
  */
 function overLinked({ offers, bindings }: ExtensionManifest): ReadonlyMap<ExtensionOffer | Binding, string> {
   const over = new Map<ExtensionOffer | Binding, string>();
-  const taken = new Map<string, Linked>();
-  const take = (part: ExtensionOffer | Binding, reads: readonly Linked[]): void => {
+  // What each part asks, as the offer the bounds are asked of: a selection of a view, or a column, which counts for its type alone.
+  const taken = new Map<string, unknown>();
+  const take = (part: ExtensionOffer | Binding, reads: readonly Linked[], column?: string): void => {
     const more = new Map(taken);
     // The same types in another order are the selection already taken, as the bounds count it.
-    for (const read of reads) more.set(JSON.stringify([[...read.kinds].sort(), read.relationships && [...read.relationships].sort(), read.includeWeak === true, read.of]), read);
+    for (const read of reads) more.set(JSON.stringify([[...read.kinds].sort(), read.relationships && [...read.relationships].sort(), read.includeWeak === true, read.of]), { kind: 'view', linked: read });
+    if (column !== undefined) more.set(JSON.stringify(column), { kind: 'cell', value: { linked: { kind: column } } });
     if (more.size === taken.size) return;
     try {
-      linkedBounds({ offers: [...more.values()].map(linked => ({ kind: 'view', linked })), bindings: [] } as unknown as ExtensionManifest);
+      linkedBounds({ offers: [...more.values()], bindings: [] } as unknown as ExtensionManifest);
       for (const [key, read] of more) taken.set(key, read);
     } catch (error) {
       over.set(part, (error as Error).message.replace('Extension manifest ', ''));
@@ -110,8 +112,9 @@ function overLinked({ offers, bindings }: ExtensionManifest): ReadonlyMap<Extens
   const left = new Set<string>();
   for (const offer of offers) {
     const linked = links.get(offer.id);
-    if (!linked) continue;
-    take(offer, [linked]);
+    if (offer.kind === 'cell' && offer.value.linked) take(offer, [], offer.value.linked.kind);
+    else if (linked) take(offer, [linked]);
+    else continue;
     if (over.has(offer)) left.add(offer.id);
   }
   for (const binding of bindings) {
@@ -152,8 +155,10 @@ export function readExtensionManifest(installedId: string, json: string): ReadEx
     delete value[member];
     tell(nameAt(member, position), 'a member that this version does not know');
   }
-  type Member = 'points' | 'offers' | 'bindings';
-  const lists = { points: value.points, offers: value.offers, bindings: value.bindings } as Record<Member, readonly unknown[]>;
+  type Member = 'points' | 'offers' | 'bindings' | 'facts';
+  // A manifest need not publish facts: where it has none, it gains no member.
+  const members: readonly Member[] = value.facts === undefined ? ['points', 'offers', 'bindings'] : ['points', 'offers', 'bindings', 'facts'];
+  const lists = { points: value.points, offers: value.offers, bindings: value.bindings, facts: value.facts } as Record<Member, readonly unknown[]>;
   const listed = (member: Member): readonly unknown[] => (Array.isArray(lists[member]) ? lists[member] : []);
   const offerOf = (binding: unknown): unknown => (isObject(binding) ? binding.offer : undefined);
   // One id twice refuses the manifest, whether this version reads both or not.
@@ -204,13 +209,13 @@ export function readExtensionManifest(installedId: string, json: string): ReadEx
   };
   // A binding of an offer that is left out goes with it.
   const trim = (): void => {
-    for (const member of ['points', 'offers', 'bindings'] as const) {
+    for (const member of members) {
       value[member] = (value[member] as readonly unknown[]).filter(item => !out.has(item) && !(member === 'bindings' && lost.has(offerOf(item))));
     }
   };
   // Keeps of each list what the decoder's own checks take.
   const read = (): void => {
-    const current = { points: value.points, offers: value.offers, bindings: value.bindings } as Record<Member, readonly unknown[]>;
+    const current = { points: value.points, offers: value.offers, bindings: value.bindings, facts: value.facts } as Record<Member, readonly unknown[]>;
     const unit: Unit = (member, at, check) => {
       const item = current[member][at];
       // A binding of an offer that is left out goes with it.
@@ -241,7 +246,7 @@ export function readExtensionManifest(installedId: string, json: string): ReadEx
   if (over.size) {
     for (const [part, bound] of over) {
       if ('offer' in part) leave('bindings', part, 'when', bound);
-      else leave('offers', part, 'linked', bound);
+      else leave('offers', part, part.kind === 'cell' ? 'value' : 'linked', bound);
     }
     trim();
     read();

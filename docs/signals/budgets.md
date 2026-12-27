@@ -54,17 +54,16 @@ mean most are the ones that do not depend on timing: bytes, allocations, counts,
 
 ## The nightly run
 
-S0 adds **no row to `scripts/ci/action-benchmarks.sh`**. The nightly paired run samples every listed row at the pinned
-baseline too (`BASELINE_HOST_SHA` in `.github/workflows/pr.yml`, a commit that has none of these benchmarks), so a row
-listed now would fail the nightly with "got 0 samples" until the pin moves. The plugin-sdk rows cannot be listed at all
-until a plugin-sdk release that carries them is the one the host's `go.mod` pins. The rows are ready to paste in
-"Rows for the nightly run" below, for one later change that bumps the pin and adds them together.
+S0 adds **no row to `scripts/ci/action-benchmarks.sh`**. The nightly paired run compares the tree under test with
+`main` as it was a day before, and reports a row that the older tree does not have as new, so a row can be listed with
+the change that adds its benchmark. The plugin-sdk rows cannot be listed at all until a plugin-sdk release that carries
+them is the one the host's `go.mod` pins. The rows are ready to paste in "Rows for the nightly run" below.
 
 What S0 did add to the gate is inert until then: `scripts/ci/action-budgets.mjs` holds logs rows (the `logsv2` package,
 the plugin-sdk `pkg/v2/logs` package and the telemetry tool's logs operation) to **no regression at all**: a logs row
 fails when its candidate median is slower and the five samples are slower than the baseline's at p < 0.05 (exact
-two-sided Mann-Whitney test, the test benchstat applies), whatever the size of the change, besides the +10% every row is
-held to. Because the five-and-five test gives a false alarm on about one run in forty for each row when the code
+two-sided Mann-Whitney test, the test benchstat applies), whatever the size of the change. Every other row fails when
+its median is more than 10% up and its samples are apart at that same level. Because the five-and-five test gives a false alarm on about one run in forty for each row when the code
 under test differs, and about sixty logs rows are listed, expect a spurious failure on most nights in which a logs
 package changed. Whether to keep p < 0.05 for every row, to require the failure on two nights, or to take the gate's
 rows from the quiet ones, is for Joshua [open question].
@@ -625,7 +624,7 @@ is slower at p < 0.05 is to be named when the times are recorded.
 
 ### Rows for the nightly run, host delivery
 
-For the same later change as below, after the pin holds these benchmarks. The inline rows only, as the script chooses
+For the same later change as below. The inline rows only, as the script chooses
 the transport by the environment.
 
 ```bash
@@ -727,8 +726,7 @@ GOWORK=off GOTOOLCHAIN=local go test ./backend/pkg/signals -run '^$' -bench '^Be
 
 ## Rows for the nightly run
 
-For the later change that bumps `BASELINE_HOST_SHA` (and `BASELINE_SDK_VERSION`) to commits that carry these
-benchmarks, and adds the rows to `scripts/ci/action-benchmarks.sh` together with the matching `packages` list of
+For a later change to add to `scripts/ci/action-benchmarks.sh`, together with the matching `packages` list of
 `scripts/ci/action-benchmarks.test.mjs`. The leaf names are those the benchmarks print.
 
 ```bash

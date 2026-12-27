@@ -9,6 +9,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/exec"
 	pluginlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/networker"
+	networkersdk "github.com/omniviewdev/plugin-sdk/pkg/v1/networker"
 )
 
 // Kinds of ActiveWork.
@@ -70,8 +71,10 @@ func activeLogStreams(controller pluginlogs.Controller) []ActiveWork {
 	return work
 }
 
-func activePortForwards(controller networker.Controller) []ActiveWork {
-	sessions, err := controller.ListAllPortForwardSessions()
+func activePortForwards(controller interface {
+	RunningPortForwardSessions() ([]*networkersdk.PortForwardSession, error)
+}) []ActiveWork {
+	sessions, err := controller.RunningPortForwardSessions()
 	if err != nil {
 		return unconfirmedWork("port forwards", err)
 	}
@@ -82,30 +85,30 @@ func activePortForwards(controller networker.Controller) []ActiveWork {
 	return work
 }
 
-// endsWithConnection words the terminals and port forwards that the end of a connection ends.
-func endsWithConnection(terminals, forwards interface{ CountSessions(string, string) int }) func(string, string) string {
-	return func(plugin, connection string) string {
-		var ends []string
-		for _, kind := range []struct {
-			count int
-			noun  string
-		}{{terminals.CountSessions(plugin, connection), "terminal"}, {forwards.CountSessions(plugin, connection), "port forward"}} {
-			switch kind.count {
-			case 0:
-			case 1:
-				ends = append(ends, "1 "+kind.noun)
-			default:
-				ends = append(ends, fmt.Sprintf("%d %ss", kind.count, kind.noun))
-			}
+// endsWith counts what an end cuts off beside its operations and the unsaved changes: the terminals and port forwards of a connection, and
+// for a quit, which names neither plugin nor connection, all of them and the questions that are open. quitAsks says whether this system's
+// quit asks about those.
+func endsWith(terminals, forwards interface{ CountSessions(string, string) int }, questions func() int, quitAsks bool) func(string, string) actions.AlsoEnds {
+	return func(plugin, connection string) actions.AlsoEnds {
+		quit := plugin == "" && connection == ""
+		if quit && !quitAsks {
+			return nil
 		}
-		return strings.Join(ends, ", ")
+		ends := actions.AlsoEnds{
+			{Noun: "terminal", Count: terminals.CountSessions(plugin, connection)},
+			{Noun: "port forward", Count: forwards.CountSessions(plugin, connection)},
+		}
+		if quit {
+			ends = append(ends, actions.AlsoEnd{Noun: "open question", Count: questions()})
+		}
+		return ends
 	}
 }
 
 // activeTasks leaves out the operations that the host asks about itself before a restart (UpdateService.Restart).
 func activeTasks(service *activity.Service, endings *actions.Endings) []ActiveWork {
 	asked := make(map[string]bool)
-	for _, op := range endings.Running(actions.EndScope{PluginID: "", ConnectionID: ""}) {
+	for _, op := range endings.Running(actions.EndScope{PluginID: "", ConnectionID: "", Removes: false}) {
 		asked[op.ID] = true
 	}
 	var work []ActiveWork
@@ -123,4 +126,18 @@ func activeTasks(service *activity.Service, endings *actions.Endings) []ActiveWo
 		}
 	}
 	return work
+}
+
+// namedIn is what a list of active work names of what a quit ends beside its operations: the terminals and port forwards.
+func namedIn(work []ActiveWork) actions.AlsoEnds {
+	var terminals, forwards int
+	for _, running := range work {
+		switch running.Kind {
+		case activeWorkTerminal:
+			terminals++
+		case activeWorkPortForward:
+			forwards++
+		}
+	}
+	return actions.AlsoEnds{{Noun: "terminal", Count: terminals}, {Noun: "port forward", Count: forwards}}
 }

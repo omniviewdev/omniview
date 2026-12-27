@@ -1,6 +1,8 @@
 import type { MouseEvent, ReactNode } from 'react';
 import type { DataAttributes } from '../../shared/dataAttributes';
+import type { FacetVisual } from '../FacetLabel';
 import type { IconName } from '../Icon';
+import type { StatusIndicator } from '../Status/roles';
 import type { TextRun } from '../TableFit/sample';
 
 export type { TextRun } from '../TableFit/sample';
@@ -62,6 +64,19 @@ export type DataTableColumn<TRow> = {
    * table scrolls sideways it stays at the end edge, so the buttons of a row stay in reach when the page is narrowed (by a quick view beside it).
    */
   readonly hideHeader?: boolean | undefined;
+  /**
+   * What the header draws in place of its word: a time axis (`AxisHead`). The word stays the column's name, and the column cannot be sorted.
+   * A `LaneCell` in such a column takes the column's drawn width. With `fit: 'flex'` and a `width` the column takes that much and its share of the room.
+   * Keep the element the same while nothing about it changes, as the list of columns is.
+   */
+  readonly head?: ReactNode;
+  /**
+   * Whose the column is, where it is another's than the page's: that owner's mark before the word of the header, in a box of 16 px from the start, so that an image that arrives or fails moves nothing. A `fixed` column with a
+   * mark is as wide as the wider of its `width` and its header, which is measured before the table is first painted. Decoration: `note` says the name.
+   */
+  readonly mark?: Exclude<FacetVisual, StatusIndicator> | undefined;
+  /** What the header does not say of the column (whose it is): the tip of the header cell is the word and this, and so is its name for assistive technology ("Pool, from Acme"). */
+  readonly note?: string | undefined;
   readonly fit: DataTableFit;
   /** The person cannot hide this column. The identity column (the first with `fit: 'id'`) and the trailing commands column are required without saying so. */
   readonly required?: boolean | undefined;
@@ -69,6 +84,8 @@ export type DataTableColumn<TRow> = {
   readonly defaultHidden?: true | undefined;
   /** `false`: the table takes no width of the person's for this column, whatever the layout holds, and draws no handle on its header. Spare room goes to another column while there is one. */
   readonly resizable?: false | undefined;
+  /** The column is not drawn while the table is too narrow for all its columns at their declared and least widths. The person's choice of columns is kept. */
+  readonly givesWay?: true | undefined;
   /** The width of a `fixed` column's cell in px, its padding included: the mock's fitted widths (a ready count 59, a status 157). */
   readonly width?: number | undefined;
   readonly align?: DataTableAlign | undefined;
@@ -78,6 +95,12 @@ export type DataTableColumn<TRow> = {
   readonly trail?: number | undefined;
   /** What the cell shows for a row. It must be a function of the row alone: a cell renders again only when its row changes. */
   readonly cell: (row: TRow) => ReactNode;
+  /**
+   * Whether the row's cell in this column is the one shown elsewhere, in a panel beside the table: it has the fill of a selected row and `aria-current`.
+   * Nothing else changes: it selects no row, takes no focus and no key, and the controls in the cell stay what they are. Like `cell` it is a function of the row:
+   * when what is chosen changes, give the table a new list of columns, and the rows in view render again.
+   */
+  readonly chosen?: ((row: TRow) => boolean) | undefined;
   /** The value the column sorts by. A column without one cannot be sorted. A missing value (`undefined`) is last in either direction. */
   readonly sortKey?: ((row: TRow) => string | number | undefined) | undefined;
   readonly sortKind?: DataTableSortKind | undefined;
@@ -93,6 +116,16 @@ export type DataTableSelection<TRow> = {
   readonly selected: ReadonlySet<string>;
   /** A row's checkbox was used. */
   readonly onToggle: (row: TRow) => void;
+  /**
+   * Shift took a range of the rows as they are shown: all of them are now `selected`, or none. With the pointer it runs from the last box used to the one now used, and takes what that box would
+   * take; with the keys (Shift and an arrow) it grows and shrinks from the row where Shift began. Without it, Shift changes nothing.
+   */
+  readonly onRange?: ((rows: readonly TRow[], selected: boolean) => void) | undefined;
+  /**
+   * What chooses and groups the rows (a search, a filter, a scope), as one comparable text: another one forgets where a range started, as another sort does. Shift then takes the one row, which
+   * becomes the start. So does a start that is no longer checked or is not shown, and a range that would now hold a row that was not between its two ends when the start was taken.
+   */
+  readonly view?: string | undefined;
   /** The accessible name of a row's checkbox: "Select" and the row's name. */
   readonly label: (row: TRow) => string;
   /** The checkbox of the header, when the table has a select-all. Without it the header cell stays empty (no invented select-all). */
@@ -136,12 +169,41 @@ export type DataTableRowButtons<TRow> = {
   readonly onPress: (row: TRow, id: string, button: HTMLElement) => void;
 };
 
+/**
+ * A table whose rows have rows under them: an outline of levels, one column set. The identity column (the first with `fit: 'id'`, else the
+ * first) draws the chevron, the indent and the guides; a cell still gets its row alone, and a column with nothing to say for a level
+ * draws nothing. The table is a `treegrid`: rows take the focus, Up and Down move between them, Right opens a row and then goes to its
+ * first child, Left closes it and then goes to its parent, Enter does what a click does (on a table with no `onRowActivate`, it opens).
+ * Home and End go to the first and last row. Tab goes from a row through its own controls and then leaves the table; Left on a control
+ * returns to the row. While the focused row is scrolled or sorted out of sight the region holds the focus, and the arrows go on from the row.
+ *
+ * - `getRowKey` is unique in the whole tree. Two rows that share a key under different parents are both drawn, but they open, close and
+ *   are selected together. A row whose key is that of a row above it (data that holds itself) does not open.
+ * - `open` may hold keys no row has: they are ignored and kept. A row that turns into a leaf draws as one, and opens again if it gets children.
+ * - Selecting a row selects that row alone, never the rows under it.
+ * - A sort orders each set of siblings on its own, with the same key; a level whose rows have no value keeps the order it was given.
+ * - The indent stops growing at the ninth level; `aria-level` stays true.
+ *
+ * Cost: a change of `rows` or `open` walks the rows that are shown once. A sort key is read for the rows of a group only when the group is
+ * opened or its array of children is a new one, so keep an unchanged array (with `rowsAreImmutable`; without it, every new `rows` sorts
+ * every open group again). Keep `children` one function: a new one walks the shown rows again.
+ */
+export type DataTableNest<TRow> = {
+  /** The rows under a row: `'loading'` while they are on their way, `undefined` (or none) for a leaf. */
+  readonly children: (row: TRow) => readonly TRow[] | 'loading' | undefined;
+  /** The keys of the open rows. */
+  readonly open: ReadonlySet<string>;
+  readonly onOpenChange: (open: ReadonlySet<string>) => void;
+};
+
 export type DataTableProps<TRow> = {
   /** Names the scroll region: the table's own name ("Items"). */
   readonly label: string;
   /** The previous content's measured slot and UI font (CSS pixels). A first-render hint only; the table checks its own box and font before paint. */
   readonly initialFit?: { readonly width: number; readonly fontFamily: string; readonly fontSize: number } | undefined;
   readonly rows: readonly TRow[];
+  /** Rows with rows under them: `rows` are then the roots. Without it the table is flat. */
+  readonly nest?: DataTableNest<TRow> | undefined;
   /** The identity of a row: stable across updates, never a field a person edits. */
   readonly getRowKey: (row: TRow) => string;
   /** The columns the table declares, those the person hid included: `layout` chooses which are drawn, so showing or hiding one does not change this list, and a hidden column still sorts when `sort` names it. */
@@ -210,4 +272,11 @@ export type DataTableProps<TRow> = {
    * line. Groups are read in the order the rows are given: a table that is sorted has none, and the rule is not drawn.
    */
   readonly groupStart?: ((row: TRow) => boolean) | undefined;
+  /**
+   * Told the keys (`getRowKey`) of the rows that are mounted, in the order they are drawn: after the first commit that draws rows, and after each commit that draws other rows or the same ones in another order. A commit that leaves
+   * them as they are (a patch of a row, a selection, a width, a scroll inside the window already mounted) says nothing. The rows mounted are those in view and a few on each side. What reads a value for the rows on screen asks by these.
+   * A table that goes says an empty list.
+   * Keep one function: it is told of changes, not of itself.
+   */
+  readonly onDrawnRows?: ((keys: readonly string[]) => void) | undefined;
 } & DataAttributes;

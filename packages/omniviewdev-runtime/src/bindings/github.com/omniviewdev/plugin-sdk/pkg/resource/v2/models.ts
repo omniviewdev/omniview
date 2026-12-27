@@ -1311,6 +1311,26 @@ export enum Feature {
     FeatureDeletesContents = "deletesContents",
 
     /**
+     * FeatureSessionProgress is announced by a host that reads how a port forward stands: the reconnecting
+     * and reason of its session. A plugin sends them only on calls that announce it, so a host that predates
+     * them never receives a field that it would refuse, and with it all sessions of the plugin.
+     */
+    FeatureSessionProgress = "sessionProgress",
+
+    /**
+     * FeatureTypePlural is announced by a host that reads ResourceType.Plural. A plugin sends it only on calls that
+     * announce it, so a host that predates it never receives a field its strict admission would refuse.
+     */
+    FeatureTypePlural = "typePlural",
+
+    /**
+     * FeatureStreamWriteProof is announced by a host that reads the proof that nothing was written on the error event
+     * of an action stream. A plugin sends it only on streams that announce it, so a host that predates it never
+     * receives a field its strict admission would refuse.
+     */
+    FeatureStreamWriteProof = "streamWriteProof",
+
+    /**
      * FeatureTypePresentation is announced by a host that reads type presentation:
      * ResourceType.Presentation, the column hints, status roles, conditions and
      * read-only paths of a type, as data. A plugin sends the block only on calls that
@@ -1334,6 +1354,12 @@ export enum Feature {
     FeatureStatusConditions = "statusConditions",
 
     /**
+     * FeatureLeavingField is announced by a host that reads TypePresentation.LeavingField. A plugin sends the member
+     * only on calls that announce it, so a host from before it is never sent a field its strict admission would refuse.
+     */
+    FeatureLeavingField = "leavingField",
+
+    /**
      * FeatureConditionsWithoutStatus is announced by a host that reads
      * ConditionsHint.WithoutStatus. A plugin sends a hint that says it only on calls that
      * announce it: a host from before the field refuses the whole catalog that carries
@@ -1349,6 +1375,49 @@ export enum Feature {
      * plugin.Client.Announce. The SDK announces it for no host.
      */
     FeatureActionFormHints = "actionFormHints",
+
+    /**
+     * FeatureActionAgentOnly is announced by a host that reads action.Presentation.AgentOnly. A plugin sends it only on
+     * calls that announce it: a host from before it refuses a catalog that carries one, so it is sent the action
+     * without it, and offers it to people too.
+     */
+    FeatureActionAgentOnly = "actionAgentOnly",
+
+    /**
+     * FeatureActionReversedBy is announced by a host that reads action.Descriptor.ReversedBy. A plugin sends it only on
+     * calls that announce it: a host from before it refuses a catalog that carries one, so it is sent the action
+     * without it.
+     */
+    FeatureActionReversedBy = "actionReversedBy",
+
+    /**
+     * FeatureActionPlan is announced by a host that asks for the plan of an action that accepts chosen objects
+     * (action.Descriptor.Accepts), shows it to a person and writes it. A plugin sends such an action only on calls that
+     * announce it: a host from before it is not offered the action, and nothing runs it without a plan. It asks the host
+     * to plan, so the host announces it with plugin.Client.Announce. The SDK announces it for no host.
+     */
+    FeatureActionPlan = "actionPlan",
+
+    /**
+     * FeatureStartRefusal is announced by a host that reads why a port forward was refused its start: the code of a
+     * networker.Reason beside the class of the error. A plugin sends it only on calls that announce it. A host from
+     * before it is told the class alone, as it always was.
+     */
+    FeatureStartRefusal = "startRefusal",
+
+    /**
+     * FeatureConnectionWait is announced by a host that reads types.ConnectionStatus.WaitsFor. A plugin sends it only
+     * on calls that announce it: a host from before it refuses a status that carries one, so it is sent the status
+     * without it.
+     */
+    FeatureConnectionWait = "connectionWait",
+
+    /**
+     * FeatureConnectionClientID is announced by a host that reads types.ConnectionStatus.ClientID. A plugin sends it
+     * only on calls that announce it: a host from before it refuses a status that carries one, so it is sent the
+     * status without it.
+     */
+    FeatureConnectionClientID = "connectionClientId",
 
     /**
      * FeatureAgentValues is announced by a host that reads

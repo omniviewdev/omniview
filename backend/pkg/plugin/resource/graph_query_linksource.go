@@ -7,6 +7,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	"github.com/omniviewdev/omniview/backend/pkg/hostgraph"
 	"github.com/omniviewdev/omniview/backend/pkg/links"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -18,6 +19,9 @@ import (
 type graphLinkSource struct{ ingest *GraphIngest }
 
 var _ graphquery.LinkSource = graphLinkSource{ingest: nil}
+
+// Follows says whether the host keeps an index of keys: a build without a history installs none.
+func (s graphLinkSource) Follows() bool { return s.ingest.keyFeed() != nil }
 
 // DeclaredKind resolves a plugin kind only from readable catalogs. A single find cannot compare two different normalizations of the same kind.
 func (s graphLinkSource) DeclaredKind(allowed []access.Key, name string) (link.Kind, bool) {
@@ -156,15 +160,15 @@ func (s graphLinkSource) plannedNow(held *ingestConnection) (ingestPlan, bool) {
 	return plan, planned
 }
 
-// Bearing says which types of each open connection declare keys, from the plan of what is followed of it: those it follows that do, and those it left out, of which the host cannot say
-// that they do not. A connection that has no plan, or whose catalog changed since it was made, is said to have none yet: also while the catalog that the host holds of it is another than the
-// plan's, before the ingest has heard of it, for what that catalog added is not known to bear no key.
+// Bearing says which types of each open connection declare keys, from the plan of what is followed of it: those it follows that do, and those that do and that it left out. A type that declares
+// none is not among them, and is named apart where it was left out of the recording. A connection that has no plan, or whose catalog changed since it was made, is said to have none yet: also while the catalog
+// that the host holds of it is another than the plan's, before the ingest has heard of it, for what that catalog added is not known to bear no key.
 func (s graphLinkSource) Bearing() []graphquery.KeyBearing {
 	connections := s.ingest.held()
 	out := make([]graphquery.KeyBearing, 0, len(connections))
 	for _, held := range connections {
 		plan, planned := s.plannedNow(held)
-		bearing := graphquery.KeyBearing{Plugin: held.key.pluginID, Connection: held.key.connection, Planned: planned, Types: nil}
+		bearing := graphquery.KeyBearing{Plugin: held.key.pluginID, Connection: held.key.connection, Planned: planned, Types: nil, LeftOut: nil}
 		if bearing.Planned {
 			for i := range plan.types {
 				if plan.types[i].keys.declared() {
@@ -175,7 +179,11 @@ func (s graphLinkSource) Bearing() []graphquery.KeyBearing {
 				bearing.Types = append(bearing.Types, plan.keyOnly[i].typ)
 			}
 			for _, skip := range plan.skipped {
-				bearing.Types = append(bearing.Types, skip.typ)
+				if skip.keysOnly {
+					bearing.Types = append(bearing.Types, skip.typ)
+				} else {
+					bearing.LeftOut = append(bearing.LeftOut, skip.typ)
+				}
 			}
 		}
 		out = append(out, bearing)
@@ -203,9 +211,20 @@ func (s graphLinkSource) LiveScopes(plugin, connection, typ string) ([]string, b
 	return source.observed.units, true
 }
 
+// HostNodes lists the nodes with keys that the writers of the host listed last.
+func (s graphLinkSource) HostNodes() []hostgraph.Node {
+	if host := s.ingest.host.Load(); host != nil {
+		return host.Keyed()
+	}
+	return nil
+}
+
 // Binding names what the resources of a type of a connection are addressed by: the provider of the route and the authority its binding gives the type. It asks the plugin for the binding
 // only when the host does not hold it already, as the host's own reads do.
 func (s graphLinkSource) Binding(ctx context.Context, plugin, connection, typ string) (string, string, bool) {
+	if plugin == access.HostPlugin && connection == access.HostConnection {
+		return access.HostPlugin, access.HostAuthority, true
+	}
 	if s.ingest == nil || s.ingest.ctrl == nil || s.ingest.connection(plugin, connection) == nil {
 		return "", "", false
 	}

@@ -1,6 +1,7 @@
 import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
+import { inNodeModules, samePath, slashed } from '../paths';
 import { fail, inside, SDK, type Data, type LiteralExport, type Role, type Watch } from './data';
 
 function diagnostic(d: ts.Diagnostic): never {
@@ -32,7 +33,7 @@ export function authorConfig(root: string, descriptor: string, watch: Watch): ts
       diagnostic(config.errors[0]);
     }
 
-    if (config.fileNames.includes(descriptor)) {
+    if (config.fileNames.some(name => samePath(name, descriptor))) {
       return config;
     }
 
@@ -144,7 +145,9 @@ function signatureChecks(roles: readonly Role[]): string {
         ...(view ? [] : [command
           ? `type ${handler} = ItemCommandV1<${offer}>;`
           : `type ${handler} = ${offer} extends { readonly protocol: { readonly kind: 'item' } } ? ItemWatchV1<${offer}> : ${offer} extends { readonly action: { readonly kind: 'command' } } ? (input: OfferInput<${offer}>, context: CommandContextV1) => OfferResult<${offer}> : (input: OfferInput<${offer}>, ...second: ${offer} extends { readonly linked: object } ? [linked: LinkedV2] : [signal: AbortSignal]) => OfferResult<${offer}> | PromiseLike<OfferResult<${offer}>>;`]),
-        `export type Callable${i} = Fits<IsAny<${impl}> extends true ? false : ${impl} extends ${view ? `(props: ViewProps<${offer}>) => ReactElement | null` : handler} ? true : false>;`,
+        // A panel is also given the count of the person's Refresh. Spelled out, not the runtime's `PanelProps`: this check compiles against the plugin's own runtime, which may be older than that name.
+        ...(view ? [`type ${handler} = (props: ${offer} extends { readonly protocol: { readonly id: 'host/resource-panel@1' | 'host/connection-panel@1' } } ? ViewProps<${offer}> & { readonly refreshes: number } : ViewProps<${offer}>) => ReactElement | null;`] : []),
+        `export type Callable${i} = Fits<IsAny<${impl}> extends true ? false : ${impl} extends ${handler} ? true : false>;`,
         `type ${result} = ${view ? `ReturnType<${impl}>` : `Awaited<ReturnType<${impl}>>`};`,
         `export type Result${i} = Fits<IsAny<${result}> extends true ? false : ${view ? 'true' : `ExactResult<${result}, ${command ? 'CommandResultV1' : `Awaited<OfferResult<${offer}>>`}>`}>;`);
       i++;
@@ -160,7 +163,7 @@ function importedFiles(root: string, program: ts.Program, entries: readonly stri
   const pending = [...entries];
   for (let file = pending.pop(); file !== undefined; file = pending.pop()) {
     const sf = program.getSourceFile(file);
-    if (!sf || found.has(sf.fileName) || sf.isDeclarationFile || !inside(root, sf.fileName) || sf.fileName.split(path.sep).includes('node_modules')) {
+    if (!sf || found.has(sf.fileName) || sf.isDeclarationFile || !inside(root, sf.fileName) || inNodeModules(sf.fileName)) {
       continue;
     }
 
@@ -177,7 +180,8 @@ function importedFiles(root: string, program: ts.Program, entries: readonly stri
 }
 
 export function checkAuthor(root: string, descriptor: string, config: ts.ParsedCommandLine, proofs: readonly LiteralExport[], roles: readonly Role[], watch: Watch): ts.Program {
-  const file = path.join(root, 'src/__omniview_extensions_v1_checks__.ts');
+  // As TypeScript will name it: it is found among the program's files by this name.
+  const file = slashed(path.join(root, 'src/__omniview_extensions_v1_checks__.ts'));
   if (existsSync(file)) {
     fail('reserved compiler check filename already exists');
   }
@@ -199,7 +203,7 @@ export function checkAuthor(root: string, descriptor: string, config: ts.ParsedC
   }
 
   for (const sf of program.getSourceFiles()) {
-    if (sf.fileName === file || sf.isDeclarationFile || !inside(root, sf.fileName) || sf.fileName.split(path.sep).includes('node_modules')) {
+    if (sf.fileName === file || sf.isDeclarationFile || !inside(root, sf.fileName) || inNodeModules(sf.fileName)) {
       continue;
     }
 
@@ -215,7 +219,7 @@ export function checkAuthor(root: string, descriptor: string, config: ts.ParsedC
 
   // A declaration file of the project (an ambient `.d.ts`) is imported by nothing, and what it declares is in the check of every file: an edit of one is a reason to check again.
   for (const sf of program.getSourceFiles()) {
-    if (sf.isDeclarationFile && inside(root, sf.fileName) && !sf.fileName.split(path.sep).includes('node_modules')) {
+    if (sf.isDeclarationFile && inside(root, sf.fileName) && !inNodeModules(sf.fileName)) {
       watch(sf.fileName);
     }
   }

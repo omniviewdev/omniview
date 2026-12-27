@@ -18,6 +18,8 @@ export interface SignalSourceClaim {
   readonly minIntervalMs: number;
   readonly source: { readonly pluginId?: string; readonly connectionId?: string; readonly providerId?: string; readonly native?: boolean };
   readonly provider: { readonly pluginId: string; readonly connectionId: string };
+  /** The plugin whose definition the signal is, where it is not the subject's plugin but one that is lent the subject's type. */
+  readonly by?: string;
   /** `ok`, or why the signal cannot be read now. */
   readonly status: SignalStatus;
   readonly message: string;
@@ -60,7 +62,7 @@ const loading: CatalogSnapshot = { ...idle, phase: 'loading' };
 const keyPrefix = 'catalog ';
 
 /** The declared members of a claim, copied: what the host sends beside them is no part of the runtime's contract. */
-function claimOf({ kind, unit, display, stream, minIntervalMs, source, provider, status, message, dimensions, options }: SignalSourceClaim): SignalSourceClaim {
+function claimOf({ kind, unit, display, stream, minIntervalMs, source, provider, by, status, message, dimensions, options }: SignalSourceClaim): SignalSourceClaim {
   const { pluginId, connectionId, providerId, native } = source;
   return {
     kind,
@@ -70,6 +72,7 @@ function claimOf({ kind, unit, display, stream, minIntervalMs, source, provider,
     minIntervalMs,
     source: { pluginId, connectionId, providerId, native },
     provider: { pluginId: provider.pluginId, connectionId: provider.connectionId },
+    ...(by ? { by } : {}),
     status,
     message,
     dimensions: dimensions.map(({ key, label }) => ({ key, label })),

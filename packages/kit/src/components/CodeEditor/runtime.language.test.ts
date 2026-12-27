@@ -22,6 +22,7 @@ const vendor = vi.hoisted(() => {
     }),
     setModel: vi.fn(),
     layout: vi.fn(),
+    trigger: vi.fn(),
     focus: vi.fn(),
     dispose: vi.fn(),
   };
@@ -42,7 +43,8 @@ vi.mock('./platform', () => ({
   waitForStyles: async () => undefined,
 }));
 vi.mock('./presentation', () => ({ createPresentation: vi.fn() }));
-vi.mock('./languages', () => ({ languageOf: vendor.languageOf, attachSurface: vendor.attachSurface }));
+vi.mock('./languages', () => ({ languageOf: vendor.languageOf }));
+vi.mock('./surfaces', () => ({ attachSurface: vendor.attachSurface }));
 
 function fakeLease(text: string) {
   return {
@@ -62,9 +64,10 @@ const props = (more: Partial<CodeEditorProps> = {}): CodeEditorProps => ({ uri: 
 function surface(input: CodeEditorProps, glyph?: Parameters<typeof createSource>[3]) {
   const lease = fakeLease(input.value);
   vendor.leases.push(lease);
-  const made = createSource(document.createElement('div'), {}, vi.fn(), glyph);
+  const container = document.createElement('div');
+  const made = createSource(container, {}, vi.fn(), glyph);
   made.update(input, true);
-  return { made, lease };
+  return { made, lease, container };
 }
 
 const options = () => vendor.widget.updateOptions.mock.calls.flatMap((call: Array<{ quickSuggestions?: unknown }>) => (call[0]?.quickSuggestions === undefined ? [] : [call[0]]));
@@ -83,6 +86,53 @@ beforeEach(() => {
     return vendor.leases[vendor.leases.length - 1];
   });
   vendor.attachSurface.mockImplementation(() => vi.fn());
+});
+
+describe('the way out with the keyboard', () => {
+  /** The keys that the engine gets, of those pressed inside the editor. */
+  function pressedIn(widget: string, ...keys: ReadonlyArray<string | KeyboardEventInit>): string[] {
+    const { made, container } = surface(props());
+    container.innerHTML = `<div class="monaco-editor">${widget}<textarea></textarea></div>`;
+    const inside = container.querySelector('textarea')!;
+    const got: string[] = [];
+    inside.addEventListener('keydown', (event) => {
+      got.push(event.key);
+      expect(event.defaultPrevented).toBe(false);
+    });
+    for (const key of keys) {
+      inside.dispatchEvent(key === 'click' ? new Event('pointerdown', { bubbles: true }) : new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...(typeof key === 'string' ? { key } : key) }));
+    }
+
+    made.dispose();
+    return got;
+  }
+
+  const pressed = (...keys: ReadonlyArray<string | KeyboardEventInit>) => pressedIn('', ...keys);
+
+  it('is Escape and then Tab, forward and back: the browser gets that Tab, and not the engine', () => {
+    expect(pressed('Escape', 'Tab')).toEqual(['Escape']);
+    expect(pressed('Escape', { key: 'Shift', shiftKey: true }, { key: 'Tab', shiftKey: true })).toEqual(['Escape', 'Shift']);
+  });
+
+  it('is no Tab that anything else came before', () => {
+    expect(pressed('Tab')).toEqual(['Tab']);
+    expect(pressed('Escape', 'a', 'Tab')).toEqual(['Escape', 'a', 'Tab']);
+    expect(pressed('Escape', 'click', 'Tab')).toEqual(['Escape', 'Tab']);
+    expect(pressed('Escape', { key: 'Tab', ctrlKey: true })).toEqual(['Escape', 'Tab']);
+    expect(pressed('Escape', 'Tab', 'Tab')).toEqual(['Escape', 'Tab']);
+  });
+
+  it('is not the Escape that closes a list or a search of this editor', () => {
+    expect(pressedIn('<div class="suggest-widget visible"></div>', 'Escape', 'Tab')).toEqual(['Escape', 'Tab']);
+    expect(pressedIn('<div class="find-widget visible"></div>', 'Escape', 'Tab')).toEqual(['Escape', 'Tab']);
+  });
+
+  it('is not barred by the search of another editor, which this Escape does not close', () => {
+    const other = document.body.appendChild(document.createElement('div'));
+    other.innerHTML = '<div class="monaco-editor"><div class="find-widget visible"></div></div>';
+    expect(pressed('Escape', 'Tab')).toEqual(['Escape']);
+    other.remove();
+  });
 });
 
 describe('editor entry', () => {
@@ -214,6 +264,40 @@ describe('the completions of the source editor', () => {
     expect(options()).toHaveLength(1);
     made.update(props(), true);
     expect(options()).toEqual([expect.objectContaining({ acceptSuggestionOnEnter: 'smart' }), { quickSuggestions: false, acceptSuggestionOnEnter: 'on' }]);
+  });
+
+  it('marks no row where only what is chosen may be written, whoever offers it, and marks the first again after that', () => {
+    const { made } = surface(props({ language: 'yaml', suggestions: 'chosen' }));
+    expect(options()).toEqual([expect.objectContaining({ suggest: { selectionMode: 'never' }, quickSuggestions: { other: 'on', comments: 'off', strings: 'on' } })]);
+    made.update(props({ completion: () => [], suggestions: 'chosen' }), true);
+    expect(options()).toHaveLength(1);
+    vendor.actions.find(({ id }) => id === 'ov-editor-suggest')?.run();
+    expect(vendor.widget.trigger).toHaveBeenCalledWith('ov-editor', 'editor.action.triggerSuggest', { auto: true });
+    made.update(props({ completion: () => [], suggestions: 'first' }), true);
+    expect(options()[1]).toMatchObject({ suggest: { selectionMode: 'always' }, acceptSuggestionOnEnter: 'smart' });
+  });
+
+  it.each([
+    ['Macintosh', ['cursorDown', 'cursorUp', 'cursorPageDown', 'cursorPageUp', 'cursorBottom', 'cursorTop', 'scrollPageDown', 'scrollPageUp', 'cursorDown', 'cursorUp']],
+    ['X11; Linux', ['cursorDown', 'cursorUp', 'cursorPageDown', 'cursorPageUp', 'scrollLineDown', 'scrollLineUp', undefined, undefined]],
+  ])('leaves the keys that mark a row to the caret until the list is shown, on %s', (system, moves) => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(system);
+    vendor.actions.length = 0;
+    const { container } = surface(props({ language: 'yaml', suggestions: 'chosen' }));
+    const keys = vendor.actions.filter(({ id }) => id.startsWith('ov-editor-list-'));
+    const pressed = () => keys.map(({ run }) => {
+      vendor.widget.trigger.mockClear();
+      run();
+      return (vendor.widget.trigger.mock.calls as unknown[][])[0]?.[1];
+    });
+
+    expect(keys.every(({ precondition }) => precondition.includes('!suggestWidgetHasFocusedSuggestion'))).toBe(true);
+    const list = container.appendChild(document.createElement('div'));
+    list.className = 'suggest-widget';
+    expect(pressed()).toEqual(moves);
+    list.classList.add('visible');
+    expect(pressed()).toEqual(['selectNextSuggestion', 'selectPrevSuggestion', 'selectNextPageSuggestion', 'selectPrevPageSuggestion', 'selectNextSuggestion', 'selectPrevSuggestion', 'selectNextPageSuggestion', 'selectPrevPageSuggestion', 'selectNextSuggestion', 'selectPrevSuggestion'].slice(0, moves.length));
+    vi.restoreAllMocks();
   });
 });
 

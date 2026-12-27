@@ -23,6 +23,7 @@ type fakeBorrowing struct {
 	check   error
 	end     context.CancelFunc
 	borrows []string
+	object  func(resourcev2.ResourceAddress) (string, error)
 }
 
 func (f *fakeBorrowing) MayBorrow(_ string, descriptor sdkaction.Descriptor) error {
@@ -47,7 +48,7 @@ func (f *fakeBorrowing) Borrow(ctx context.Context, consumer string, descriptor 
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		return f.check
-	}}, nil
+	}, Object: f.object}, nil
 }
 
 func (f *fakeBorrowing) set(change func()) {
@@ -319,4 +320,22 @@ func TestTheLogOfABorrowedRunEndsWithTheLendersConnection(t *testing.T) {
 		run, _ := service.Run(record.ID)
 		require.Empty(t, run.Run.Log)
 	}
+}
+
+type movedOwnerHost struct{ Host }
+
+func (movedOwnerHost) ConnectionMoved(plugin, connection string) error {
+	if plugin == borrowOwner && connection == borrowedRoute1 {
+		return resourcev2.NewError("CONFLICT", "It points at another cluster.")
+	}
+	return nil
+}
+
+// The connection is the owner's, so what is said of it is said of the owner's.
+func TestABorrowedConnectionThatMovedSaysSo(t *testing.T) {
+	r := newWindowBorrowRig(t)
+	r.hub.host = movedOwnerHost{r.hub.host}
+	require.ErrorContains(t, <-r.press(t, "borrow"), "It points at another cluster.")
+	require.Empty(t, r.lending.made())
+	r.ranNothing(t)
 }

@@ -51,8 +51,16 @@ export function splitTitle(text: string, rule: SplitRule = DOCUMENT_RULE): reado
 // The end of a resource's name that tells it from its siblings: a last part of at most six characters (`-x2kqp`, `-0`), or a longer one with a digit in it, as a generated suffix has. A last word is none.
 const NAME_END = /[-/:](?:[^-/:]{1,6}|(?=[^-/:]*\d)[^-/:]{7,10})$/u;
 
-/** A resource's name as the head that gives way and the end that stays whole: all head where it has no such end, or where the head would be under three characters. */
+// How much of a long end is kept: enough to tell siblings apart, so that the beginning, which says which app it is, has the rest of the room.
+const NAME_KEPT = 4;
+
+/** A resource's name as the head that gives way and the end that stays whole, the last four characters of a longer one: all head where it has no such end, or where the head would be under three characters. */
 export function splitName(name: string): readonly [head: string, tail: string] {
   const at = name.search(NAME_END);
-  return at < 3 ? [name, ''] : [name.slice(0, at), name.slice(at)];
+  if (at < 3) {
+    return [name, ''];
+  }
+
+  const cut = Math.max(at, name.length - NAME_KEPT);
+  return [name.slice(0, cut), name.slice(cut)];
 }

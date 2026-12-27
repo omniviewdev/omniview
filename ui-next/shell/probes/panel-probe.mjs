@@ -254,6 +254,12 @@ const TWINS_SETUP = ({ scopes, state = 'running' }) => {
 async function scenario(browser, viewport, origin, name) {
   const { page, context, errors } = await open(browser, fixtureUrl(origin), viewport);
   await normalizeFont(page, { rootVar: '--ov-font-ui' });
+  // The mock still calls the fourth tool Operations: its word is put there so that every place after it is read against the mock's. The name the shell gives it is asserted by the keys and the late-plugin checks.
+  await page.evaluate(() => {
+    for (const node of [...document.querySelectorAll('[role="tablist"][aria-label="Panel tools"] [role="tab"] span')].flatMap((span) => [...span.childNodes])) {
+      if (node.nodeValue === 'Activity') node.nodeValue = 'Operations';
+    }
+  });
   await sleep(250);
   if (name !== 'hidden') {
     await page.evaluate((tool) => {
@@ -994,7 +1000,7 @@ async function keyboard(browser, engine, viewportName, viewport, origin) {
   check('ArrowRight moves the focus to Logs and selects nothing', at.label === 'Logs' && s.tool === 'Terminal', { at, s });
   await page.keyboard.press('End');
   at = await focus();
-  check('End focuses the last tool', at.label === 'Operations', at);
+  check('End focuses the last tool', at.label === 'Activity', at);
   await page.keyboard.press('ArrowRight');
   at = await focus();
   check('ArrowRight from the last wraps to the first', at.label === 'Terminal', at);
@@ -1305,15 +1311,15 @@ async function late(browser, engine, viewportName, viewport, origin) {
     await page.getByRole('button', { name: 'Panel', exact: true }).click();
     await sleep(300);
     const tools = await page.evaluate(TOOLS);
-    if (tools.join() !== 'Terminal*,Logs,Ports,Problems,Operations,Alpha streams,Beta streams') fail(`${where} closed`, `the strip draws ${JSON.stringify(tools)} once it is opened, wanted the host's Terminal tool (first, on screen), its Logs, Ports, Problems and Operations tools, Alpha streams and Beta streams`);
+    if (tools.join() !== 'Terminal*,Logs,Ports,Problems,Activity,Alpha streams,Beta streams') fail(`${where} closed`, `the strip draws ${JSON.stringify(tools)} once it is opened, wanted the host's Terminal tool (first, on screen), its Logs, Ports, Problems and Operations tools, Alpha streams and Beta streams`);
     for (const error of errors) fail(`errors ${where} closed`, error);
     await context.close();
   }
   // b. The user opens the panel before the second plugin is there, on the first plugin's tool (the host's Logs tool is first in the strip and would be on screen otherwise): the second plugin's tool joins the
   // strip. Nothing but the strip's own content moves, and the tool that was on screen stays on screen.
   for (const [label, query, wantedTools, wantedFirst] of [
-    ['after', 'plugins=2&lateMs=900', 'Terminal,Logs,Ports,Problems,Operations,Alpha streams*,Beta streams', 'Alpha streams'],
-    ['before', 'plugins=2&lateMs=900&first=beta', 'Terminal,Logs,Ports,Problems,Operations,Beta streams,Alpha streams*', 'Alpha streams'],
+    ['after', 'plugins=2&lateMs=900', 'Terminal,Logs,Ports,Problems,Activity,Alpha streams*,Beta streams', 'Alpha streams'],
+    ['before', 'plugins=2&lateMs=900&first=beta', 'Terminal,Logs,Ports,Problems,Activity,Beta streams,Alpha streams*', 'Alpha streams'],
   ]) {
     const { page, context, errors } = await open(browser, hostUrl(origin, query), viewport, { init: SAMPLE });
     // The first plugin's tool is there at about 400 ms; the user opens the panel then, and the second plugin arrives 900 ms later.

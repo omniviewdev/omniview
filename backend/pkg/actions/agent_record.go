@@ -13,6 +13,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
@@ -74,6 +75,9 @@ func (r *AgentRecorder) Begin(ctx context.Context, req access.Confirmation) (_ c
 	}
 	source := sdkactivity.Source{PluginID: req.PluginID, ConnectionID: req.ConnectionID, Resource: nil}
 	title := agentOperationTitle(req.MCPName)
+	if said, _ := ctx.Value(recordedTitleKey{}).(string); validActionRecordTitle(said) {
+		title = said
+	}
 	lent, _ := ctx.Value(recordedOwnerKey{}).(recordedOwner)
 	if lent.owner != "" {
 		// The connection of a borrowing run is the owner's, and a source has a plugin and a connection id and no owner: the id would
@@ -84,10 +88,13 @@ func (r *AgentRecorder) Begin(ctx context.Context, req access.Confirmation) (_ c
 	}
 	started, err := r.service.BeginAgentTask(owner, source, title, req.SessionID, origin)
 	if err != nil {
-		return ctx, nil, err
+		return ctx, nil, notBegun(err)
 	}
 	if lent.owner != "" {
 		r.service.LendOwnedTask(owner, started.ID, lent.owner, lent.connectionID)
+	}
+	if object, _ := ctx.Value(recordedObjectKey{}).(string); object != "" {
+		r.service.NameRunObject(started.ID, object)
 	}
 	var label string
 	if r.history != nil {
@@ -113,13 +120,29 @@ func (r *AgentRecorder) Begin(ctx context.Context, req access.Confirmation) (_ c
 	return context.WithValue(ctx, agentRecordingKey{}, run), run, nil
 }
 
-// Only the name the agent called identifies the tool. A plugin's local ID
-// can itself look like a host tool name. Never use it or consent text here.
+// agentOperationTitle is the title of an operation that says nothing of what it does. Only the name the agent called identifies the tool: a
+// plugin's local ID can itself look like a host tool name.
 func agentOperationTitle(mcpName string) string {
 	if !ident.ValidMCPName(mcpName) {
-		return "Agent operation"
+		return "Agent activity"
 	}
 	return mcpName
+}
+
+type recordedTitleKey struct{}
+
+// WithRecordedTitle says what the operation that Begin records does, in the words of the row of a window's run. The relay makes it, of text it
+// cleaned.
+func WithRecordedTitle(ctx context.Context, title string) context.Context {
+	return context.WithValue(ctx, recordedTitleKey{}, title)
+}
+
+type recordedObjectKey struct{}
+
+// WithRecordedObject names the object of the run that Begin records, which its record cannot say. The relay makes it, of
+// text it cleaned.
+func WithRecordedObject(ctx context.Context, object string) context.Context {
+	return context.WithValue(ctx, recordedObjectKey{}, object)
 }
 
 type recordedOwnerKey struct{}
@@ -141,7 +164,7 @@ const maxRecordedName = 128
 // connection. The connection is the person's name for it, held as plain text: a name with a control character or past the bound is
 // left out.
 func agentOperationTitleVia(title string, lent recordedOwner) string {
-	if lent.owner == "" || len(lent.owner) > 128 || agentOperationTitle(lent.owner) == "Agent operation" {
+	if lent.owner == "" || len(lent.owner) > 128 || agentOperationTitle(lent.owner) == "Agent activity" {
 		return title
 	}
 	title += " via " + lent.owner
@@ -254,6 +277,19 @@ func (r *AgentRun) BindEvidence(ctx context.Context, plugin string, input resour
 
 func (r *AgentRun) Observe(snapshot ActionSnapshot) {
 	if snapshot.Terminal {
+		r.notePartial(&snapshot.Event)
+		if failure := snapshot.Event.Error; failure != nil {
+			switch {
+			// An end that nobody observed has no class: its row says that the outcome is unknown, and not that the host failed.
+			case failure.Code == observationLostCode:
+				r.Explain(failure.Title)
+			// What was sent and failed is said as a person's row says it.
+			case r.dispatched.Load() && snapshotOutcome(snapshot) == sdkaction.OutcomeFailed:
+				r.Say(apperror.WriteSentence("", failure.Code))
+			default:
+				r.Failed(failure.Code)
+			}
+		}
 		_ = r.Finish(snapshotOutcome(snapshot))
 	}
 }
@@ -299,6 +335,50 @@ func (r *AgentRun) Finish(outcome sdkaction.Outcome) error {
 	finish.publish()
 	endActionStage(span, err)
 	return err
+}
+
+// Began says that the write of the run began, and lets a person stop it: stop is called once at their yes.
+func (r *AgentRun) Began(stop func()) error {
+	return r.service.AgentWriteBegan(r.owner, r.id, func() error { stop(); return nil })
+}
+
+// NameObject names the object of the run, once that is known.
+func (r *AgentRun) NameObject(object string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.service.NameRunObject(r.id, object)
+}
+
+// Retitle says what the run does, once that is known.
+func (r *AgentRun) Retitle(title string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !validActionRecordTitle(title) || title == r.committed.Presentation.Title {
+		return nil
+	}
+	record, err := r.service.RetitleAgentTask(r.owner, r.id, title)
+	if err == nil {
+		r.committed = record
+	}
+	return err
+}
+
+// Failed keeps the class of the error that the run ends with, which its activity then says in the host's words, unless more is known.
+func (r *AgentRun) Failed(code string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.why == "" {
+		r.why = apperror.ClassTitle(code)
+	}
+}
+
+// Say is [AgentRun.Failed] in these words of the host's.
+func (r *AgentRun) Say(why string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.why == "" {
+		r.why = why
+	}
 }
 
 // Explain keeps why the run ends without having been done, which its activity then says.

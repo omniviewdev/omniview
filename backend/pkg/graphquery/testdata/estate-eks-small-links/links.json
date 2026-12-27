@@ -444,6 +444,13 @@
   ],
   "dangling": [
     {
+      "from": "kubernetes/k8s:/pods/web-5d8f7c9b6d-x2k4p",
+      "rule": "uses oci.digest",
+      "kind": "oci.digest",
+      "value": "sha256:0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9",
+      "why": "no resource of the estate holds an image digest: the AWS plugin declares keys on the ECR repository and none on its images, and the estate lists no ecr::v1::Image"
+    },
+    {
       "from": "kubernetes/k8s:/services/legacy",
       "rule": "uses aws.elb.dns",
       "kind": "aws.elb.dns",

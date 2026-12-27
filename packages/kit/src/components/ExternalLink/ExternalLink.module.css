@@ -1,0 +1,46 @@
+@layer ov.components {
+  /* In a sentence: it wraps as the words around it do, and nothing of it is cut. */
+  .root,
+  .text {
+    overflow-wrap: anywhere;
+  }
+
+  .root {
+    display: inline;
+    padding: 0;
+    border: 0;
+    background-color: transparent;
+    color: var(--ov-link);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .root:hover {
+    text-decoration: underline;
+  }
+
+  .root:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 2px;
+  }
+
+  .root svg {
+    margin-inline-start: var(--ov-spacing-4);
+    vertical-align: baseline;
+  }
+
+  .host {
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
+
+  .host,
+  .said {
+    color: var(--ov-fg-muted);
+  }
+
+  .said[data-ov-failed] {
+    color: var(--ov-error-fg);
+  }
+}

@@ -21,6 +21,8 @@ export type LinkHost = {
   readonly resources?: ResourceLinkHandler | undefined;
   /** Where a person's intent to open a link goes (the window's prefetcher). Absent: the link reports none. */
   readonly intent?: Prefetcher['intent'] | undefined;
+  /** Opens an address outside the app. Absent: an external link is text. */
+  readonly external?: LinkHandler['external'];
 };
 
 /** The parameters a target opens with: the page's connection first, and the target's own after it, so a target can name another connection. */
@@ -30,9 +32,10 @@ export const paramsOfTarget = (target: PageLinkTarget, connection: string | unde
 });
 
 /** The handler a page's links are given. It holds the page's plugin and connection, not the tab model's state, so it changes only when the page moves. */
-export function createLinkHandler({ tabs, platform, plugin, connection, resources, intent }: LinkHost): LinkHandler {
+export function createLinkHandler({ tabs, platform, plugin, connection, resources, intent, external }: LinkHost): LinkHandler {
   return {
     resources,
+    external,
     hrefOf: (target) => addressOf({ plugin, page: target.page, params: paramsOfTarget(target, connection) }),
     onOpen: (target, activation) => {
       // The model's answer is not the link's to report: a refusal (the plugin cannot serve it) or a window (there is none) changes nothing, and the page stays where it is.

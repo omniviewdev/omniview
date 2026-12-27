@@ -19,7 +19,7 @@ func widgetsAndScopes() *fakeSource {
 	declared.QueryDimensions = []resourcev2.Dimension{{Name: "area"}}
 	source.connect(fixturePlugin, []string{"c1"}, declared)
 	answer := source.types["fixture-plugin/c1"]
-	answer.Features.Traits = []resourcev2.Feature{resourcev2.FeatureScopeValues}
+	answer.Features.Traits = append(answer.Features.Traits, resourcev2.FeatureScopeValues)
 	source.types["fixture-plugin/c1"] = answer
 	return source
 }

@@ -3,7 +3,7 @@ import { clipText } from '../../../page/sectionClip';
 import type { ShellScopePicker } from '../../../shell';
 import { sinceText } from '../../../../packages/omniviewdev-runtime/src/connection/silentSentence';
 import type { HostConnection } from './types';
-import { faceOf } from './words';
+import { faceOf, loginActOf } from './words';
 
 // The picker the scope lane's connection face opens (HM1), made from what the window knows: the connections of the plugin whose page is on screen, each by its NAME with the state it is in (`words.ts`), and the one the face says
 // now. The shell draws it and tells the host what was chosen; nothing here draws.
@@ -26,6 +26,10 @@ export type PickerInput = {
   readonly onChoose: (key: string) => void;
   /** The connection the face says is to be disconnected. Absent: nothing here can. */
   readonly onDisconnect?: ((key: string) => void) | undefined;
+  /** The connection the face says is to be signed in to, where its login was refused. Absent: nothing here can. */
+  readonly onSignIn?: ((key: string) => void) | undefined;
+  /** The start under way of the connection the face says is to end. Absent: nothing here can. */
+  readonly onCancel?: ((key: string) => void) | undefined;
 };
 
 const TITLE = 'Connections';
@@ -64,7 +68,7 @@ export const disconnectLabel = (name: string): string => `Disconnect ${clipText(
  * The picker of the connection face, or `undefined` when the plugin has no connection the window knows (the face is then text, as it always was). The CURRENT option is the one the route names; when the route names none (the
  * plugin chose its first itself) it is the one connection whose name is the face's text, and when two share it, none is: nothing is marked rather than the wrong one.
  */
-export function pickerOf({ plugin, connections, named, text, icon, onOpen, onChoose, onDisconnect }: PickerInput): Extract<ShellScopePicker, { readonly many?: undefined }> | undefined {
+export function pickerOf({ plugin, connections, named, text, icon, onOpen, onChoose, onDisconnect, onSignIn, onCancel }: PickerInput): Extract<ShellScopePicker, { readonly many?: undefined }> | undefined {
   const mine = connections.filter((connection) => connection.plugin === plugin);
   if (mine.length === 0) {
     return undefined;
@@ -82,9 +86,15 @@ export function pickerOf({ plugin, connections, named, text, icon, onOpen, onCho
   // The route's own key when it names one; only a route that names none is read by the name its face says (and only when one connection has it).
   const current = named !== undefined ? (mine.some((connection) => connection.key === named) ? named : undefined) : byName.length === 1 ? byName[0]?.key : undefined;
   const here = mine.find((connection) => connection.key === current);
-  const action = onDisconnect === undefined || here?.state !== 'connected' || here.busy !== undefined ? undefined
-    : { label: disconnectLabel(here.name), icon: 'unplug' as const, onSelect: () => {
-      onDisconnect(here.key);
-    } };
-  return { title: TITLE, placeholder: 'Search connections', empty: 'None to choose from', icon, options, current, onOpen, onChoose, asked, action };
+  const login = here && loginActOf(here);
+  // A start under way can be left, and a connection whose login is not done can also be disconnected.
+  const acts = here === undefined ? [] : [
+    ...(here.busy === undefined && login !== undefined && onSignIn !== undefined ? [{ label: login === 'Sign in' ? `Sign in to ${clipText(here.name, NAME_AT, NAME_END)}` : login, icon: 'log-in' as const, run: onSignIn }] : []),
+    ...(here.busy === undefined && here.state === 'connected' && onDisconnect !== undefined ? [{ label: disconnectLabel(here.name), icon: 'unplug' as const, run: onDisconnect }] : []),
+    ...(here.state === 'connecting' && onCancel !== undefined ? [{ label: 'Cancel', icon: 'unplug' as const, run: onCancel }] : []),
+  ];
+  const actions = here === undefined || acts.length === 0 ? undefined : acts.map(({ label, icon: glyph, run }) => ({ label, icon: glyph, onSelect: () => {
+    run(here.key);
+  } }));
+  return { title: TITLE, placeholder: 'Search connections', empty: 'None to choose from', icon, options, current, onOpen, onChoose, asked, actions };
 }

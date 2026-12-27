@@ -202,6 +202,11 @@ func TestTheOrderIsThatOfTheWindow(t *testing.T) {
 			at("t", severity.Trace, "a", ""), at("i", severity.Info, "a", ""), at("w", severity.Warning, "b", ""),
 			at("e", severity.Error, "z", ""), at("f", severity.Fatal, "z", ""), at("d", severity.Debug, "a", ""),
 		}, []string{"f", "e", "w", "i", "d", "t"}},
+		"what is inside no scope first, among those as severe": {[]Record{
+			{Key: "within", Severity: severity.Error, SourceName: "a", TargetName: "alpha", Labels: map[string]string{"check": "c", "scope.shelf": "one"}},
+			{Key: "outside", Severity: severity.Error, SourceName: "a", TargetName: "west", Labels: map[string]string{"check": "d"}},
+			{Key: "warned", Severity: severity.Warning, SourceName: "a", TargetName: "west", Labels: map[string]string{"check": "d"}},
+		}, []string{"outside", "within", "warned"}},
 		"sources by name": {[]Record{
 			at("k-beta", severity.Error, "beta", ""), at("k-ten", severity.Error, "Alpha 10", ""),
 			at("k-two", severity.Error, "alpha 2", ""), at("k-plain", severity.Error, "Alpha", ""),
@@ -292,6 +297,19 @@ func TestARecordIsBounded(t *testing.T) {
 	labels := maps.Clone(held.Labels)
 	long.Labels["k100"] = "changed by the source afterwards"
 	assert.Equal(t, labels, only(t, r).Labels, "the registry keeps its own")
+}
+
+// A class is what a person narrows by: two cut to the same beginning would be counted and found as one.
+func TestAClassPastItsBoundIsLeftOut(t *testing.T) {
+	r := registry(t, nil)
+	long := record("a")
+	long.Class = strings.Repeat("c", maxNameBytes+1)
+	r.Publish(checks, []Record{long}, nil)
+	assert.Empty(t, only(t, r).Class)
+
+	long.Class = long.Class[:maxNameBytes]
+	r.Publish(checks, []Record{long}, nil)
+	assert.Equal(t, long.Class, only(t, r).Class)
 }
 
 // database is a settings database in memory.
@@ -417,6 +435,9 @@ func TestNothingWaitsWhereNothingCools(t *testing.T) {
 		time.Sleep(flapWindow)
 		synctest.Wait()
 		assert.Zero(t, r.histories(), "a history ends after ten quiet minutes")
+		assert.True(t, r.waits(), "what resolved is still to be forgotten")
+		time.Sleep(resolvedKept)
+		synctest.Wait()
 		assert.False(t, r.waits(), "no timer is armed with nothing waiting")
 		r.Close()
 	})

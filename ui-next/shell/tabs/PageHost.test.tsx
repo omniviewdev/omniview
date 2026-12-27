@@ -1,3 +1,4 @@
+import { PlacementBoundary } from '../../page';
 import { readFileSync } from 'node:fs';
 import { SearchField, WorkspaceToolbar } from '@omniviewdev/kit';
 import path from 'node:path';
@@ -8,9 +9,11 @@ import userEvent from '@testing-library/user-event';
 import postcss from 'postcss';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { heldDrafts } from '../core/drafts';
 import type { KeepAlive, TabRoute, TabsStore } from '../core/tabs';
 import { boot, cloudPage } from '../core/tabs/testing';
 import { Shell } from '../Shell';
+import { useHeldDraft } from '../useHeldDraft';
 import { useDrawnPage, usePageLocation, type DrawnPage } from './drawn';
 import { PAGE_HOLD_MS, useReportSettled } from './settle';
 
@@ -86,6 +89,74 @@ function mount(pages: readonly string[], options: { readonly keepAlive?: KeepAli
 const slots = () => [...document.querySelectorAll<HTMLElement>('[data-page-slot]')];
 const slotOf = (id: string) => slots().find((slot) => slot.dataset.tabId === id);
 const shown = (slot: HTMLElement | undefined) => slot !== undefined && slot.style.display !== 'none';
+
+describe('a tab that leaves with a page that throws as it goes', () => {
+  // Armed just before the tab is closed: a page that is hidden releases its effects too.
+  let armed = false;
+  function Draft({ name }: { readonly name: string }) {
+    useReportSettled(true);
+    useEffect(() => () => {
+      if (armed && name === 'beta') {
+        throw new Error('On the way out');
+      }
+    }, [name]);
+    return <input aria-label={name} />;
+  }
+
+  it('leaves what is typed in another tab, which is not drawn anew', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const h = boot({ home: false });
+    const ids = h.openAll(['alpha', 'beta']);
+    render(
+      <Shell
+        registration={{ plugin: { name: 'Cloud' } }}
+        tabs={h.store}
+        around={(pages) => <PlacementBoundary placement="test" fallback={(retry) => <button type="button" onClick={retry}>lost</button>}>{pages}</PlacementBoundary>}
+        renderPage={({ location }) => <Draft name={pageName(location.route)} />}
+        empty={<p>Nothing open</p>}
+      />,
+    );
+    const user = userEvent.setup();
+    act(() => {
+      h.store.activate(ids[0]);
+    });
+    await user.type(screen.getByRole('textbox', { name: 'alpha' }), 'a draft');
+    const typed = screen.getByRole('textbox', { name: 'alpha' });
+    // On screen as it is closed: a hidden page's effects have been released already.
+    act(() => {
+      h.store.activate(ids[1]);
+    });
+    armed = true;
+    act(() => {
+      h.store.close(ids[1]);
+    });
+    // The boundary of the tab that left goes with it a turn later; the one around all tabs would stay, and show `lost`.
+    await vi.waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'lost' })).toBeNull();
+    });
+    expect(screen.getByRole('textbox', { name: 'alpha' })).toBe(typed);
+    expect(typed).toHaveValue('a draft');
+  });
+});
+
+describe('what is typed in a form of a page', () => {
+  function Form() {
+    useReportSettled(true);
+    useHeldDraft('New bucket', 'cloud');
+    return null;
+  }
+
+  it('is known to sit in the tab of its page, so that a page that says it is unsaved is not told twice', () => {
+    const h = boot({ home: false });
+    const [tab] = h.openAll(['alpha']);
+    const shown = render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={() => <Form />} empty={<p>Nothing open</p>} />);
+
+    expect(heldDrafts().map(({ title }) => title)).toEqual(['New bucket']);
+    expect(heldDrafts([{ id: tab, title: 'alpha', plugin: 'cloud' }])).toEqual([]);
+    shown.unmount();
+    expect(heldDrafts()).toEqual([]);
+  });
+});
 
 describe('keyboard entry', () => {
   function open() {

@@ -34,6 +34,8 @@ export type Stored = {
   readonly a?: string;
   /** How many parts use a token. */
   readonly u?: number;
+  /** A component or an export of a subpath: the subpath it is imported from. */
+  readonly f?: string;
 };
 
 /** A record as the build writes it: what is stored, plus the words that are indexed and not kept. */
@@ -89,7 +91,7 @@ const INDEXED = ['name', 'alias', 'keywords', 'text'];
 export const indexOptions: Options<SearchDoc> = {
   idField: 'id',
   fields: INDEXED,
-  storeFields: ['k', 'n', 'p', 's', 'd', 'a', 'u'],
+  storeFields: ['k', 'n', 'p', 's', 'd', 'a', 'u', 'f'],
   // The name is the stored `n`, kept once to keep the shards small. A usage tip is its own text, so it has no name to count twice.
   // Only a component keeps the whole of its camel-case name; the words of every other record are cut apart here, so that none of them adds a term of its own.
   extractField: (doc, field): unknown => {

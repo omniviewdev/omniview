@@ -286,20 +286,21 @@ describe('the Software update dialog', () => {
     expect(screen.getByRole('region', { name: 'Plugins' })).not.toHaveTextContent('Waiting');
     host.held.plugins = { available: [{ ...gadgetUpdate, waitsFor: 1 }] };
     await updates.check();
-    await vi.waitFor(() => expect(screen.getByRole('region', { name: 'Plugins' })).toHaveTextContent('Waiting for 1 operation'));
+    await vi.waitFor(() => expect(screen.getByRole('region', { name: 'Plugins' })).toHaveTextContent('Waiting for 1 activity'));
     host.held.plugins = { available: [{ ...gadgetUpdate, waitsForTabs: 1 }] };
     await updates.check();
-    await vi.waitFor(() => expect(screen.getByRole('region', { name: 'Plugins' })).toHaveTextContent('Waiting for unsaved changes in 1 tab'));
+    await vi.waitFor(() => expect(screen.getByRole('region', { name: 'Plugins' })).toHaveTextContent('Waiting for unsaved changes in 1 place'));
     expect(screen.getByRole('region', { name: 'Plugins' })).not.toHaveTextContent('operation');
     host.held.plugins = { available: [{ ...gadgetUpdate, waitsFor: 2, waitsForTabs: 3 }] };
     await updates.check();
-    await vi.waitFor(() => expect(screen.getByRole('region', { name: 'Plugins' })).toHaveTextContent('Waiting for 2 operations and unsaved changes in 3 tabs'));
+    await vi.waitFor(() => expect(screen.getByRole('region', { name: 'Plugins' })).toHaveTextContent('Waiting for 2 activities and unsaved changes in 3 places'));
   });
 
   it.each([
     ['a package whose signature is wrong', refusal('omniview:plugin/verification-failed', 'Package verification failed', 'The package signature is not valid. Nothing was installed.'), 'Package verification failed', 'The package signature is not valid. Nothing was installed.'],
     ['a release that is in, with its cleanup left', refusal('omniview:plugin/committed-cleanup-pending', 'Plugin committed; backup cleanup pending', 'candidate commit is confirmed; recovery files at /state/stage', 500), 'Release applied; cleanup pending', 'The host installed the selected release. Installation cleanup remains.'],
     ['an error whose sentence is not the host’s own', refusal('omniview:plugin/install-failed', 'Plugin archive rollback requires recovery', 'open https://signed.example/?token=x', 500), 'Plugin archive rollback requires recovery', ''],
+    ['a release for an older Omniview', refusal('omniview:plugin/incompatible', 'Cog 2.0.0 is for an older Omniview', 'Nothing was installed.'), 'Cog 2.0.0 is for an older Omniview', 'Nothing was installed.'],
     ['a plugin whose owner still needs its update', refusal('omniview:plugin/owner-update-needed', 'Update not installed', 'This plugin needs the Cedar update first.'), 'Update not installed', 'This plugin needs the Cedar update first.'],
   ])('says of %s what the host says, and no more', async (_case, error, title, detail) => {
     const host = fakeHost();

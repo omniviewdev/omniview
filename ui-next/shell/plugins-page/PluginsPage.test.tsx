@@ -947,7 +947,7 @@ describe('registry', () => {
     await mount([inventoryEntry('berry', { phase: 'Failed', archiveProvenance })], {
       entries: [waitingEntry('berry', undefined)],
       registries: {
-        list: async () => ({ registries: [{ id: 'registry', name: 'Omniview', url: 'https://registry.example', publicKey: '', hasToken: false, builtin: true, source: 'one' }], canStoreTokens: true }),
+        list: async () => ({ registries: [{ id: 'registry', name: 'Omniview', url: 'https://registry.example', publicKey: '', hasToken: false, builtin: true, source: 'one' }], canStoreTokens: true, shared: { registry: null, username: '', signIn: null, unavailable: '', message: '' } }),
         client: () => registryFixture(),
       },
     });

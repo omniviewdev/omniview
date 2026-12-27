@@ -15,6 +15,7 @@
 //   keyboard    every Button and IconButton is reachable by Tab in document order, a reasoned-disabled one included; Enter and Space
 //               activate an available button; busy shows the loader after one second and the loader holds still under reduced motion
 //   a11y        the accessibility tree of each example (Playwright aria snapshot), and axe-core when AXE is given
+//   strip       Tabs/WithPanel in a box that fits its tabs and in one that does not, back and forth: the strip keeps its height and what follows stays where it is
 //   lane        DataView/ToolbarLane at 1440, 1280, 1024, 800 and 520 wide: the search, the choice and the end group on one line (beside the strip while they fit, under it when not), the end group at the end of the line, and the end group the first to wrap
 //   applied     DataView/AppliedFilters: Enter on a focused Remove hands the focus to the next chip, then to the toolbar's search when none is left; Enter on Clear filters does the same; never the document, and with no toolbar to the region of the rows
 //   container   NavList, Meter and Timeline on the parts page: the now line and the grid lines reach the last row, a cadence reaches the end of its lane, stacked timelines share their lane edges, the tracks of meters on one scale end at one x
@@ -39,7 +40,7 @@ const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).spli
 const ALL_VIEWPORTS = { ...VIEWPORTS, '1280x800': { width: 1280, height: 800 } };
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(VIEWPORTS).join(',')).split(',');
 const SHOTS = process.env.SHOTS;
-// ONLY=busy, ONLY=commands, ONLY=glyphs, ONLY=rail, ONLY=container, ONLY=chart-paint or ONLY=matrix runs just that section.
+// ONLY=busy, ONLY=commands, ONLY=glyphs, ONLY=rail, ONLY=container, ONLY=chart-paint, ONLY=matrix or ONLY=strip runs just that section.
 const ONLY = process.env.ONLY;
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
@@ -530,6 +531,98 @@ async function lane(browser, url, where) {
   await context.close();
 }
 
+// ---- a tab strip that scrolls sideways is no taller than one whose tabs fit: nothing below it moves as the box narrows and widens ------------------
+async function strip(browser, url, where) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  await page.goto(`${url}&part=Tabs`, { waitUntil: 'load' });
+  await page.waitForSelector('[data-example="Tabs/WithPanel"]');
+  await awaitFonts(page);
+  const seen = [];
+  for (const width of [900, 200, 900, 200]) {
+    const at = await page.evaluate(async (boxWidth) => {
+      const figure = document.querySelector('[data-example="Tabs/WithPanel"]');
+      const list = figure.querySelector('[role="tablist"]');
+      const panel = figure.querySelector('[role="tabpanel"]');
+      // The gallery lays an example out as it likes: here the panel follows the strip, in a box of the width asked for.
+      list.parentElement.style.display = 'block';
+      list.parentElement.style.width = `${boxWidth}px`;
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return { overflows: list.scrollWidth > list.clientWidth, height: list.getBoundingClientRect().height, below: panel.getBoundingClientRect().top - list.getBoundingClientRect().top };
+    }, width);
+    seen.push({ width, ...at });
+  }
+  const [fits] = seen;
+  const named = `${where} tab strip`;
+  if (fits.overflows) fail(named, 'the wide box does not hold the tabs, so the check says nothing');
+  for (const { width, overflows, height, below } of seen) {
+    if (width < 900 && !overflows) fail(named, 'the narrow box holds the tabs, so the check says nothing');
+    if (height !== fits.height || below !== fits.below) fail(named, `at ${width} wide the strip is ${height} px high and what follows starts ${below} px under it, ${fits.height} and ${fits.below} where the tabs fit`);
+  }
+  report.notes.push(`${where} tab strip: ${seen.map((entry) => entry.height).join(', ')} px high`);
+
+  // With no bar: the side with more fades, a plain wheel moves the strip, and pressing the face at the edge walks to the last one.
+  const list = page.locator('[data-example="Tabs/WithPanel"] [role="tablist"]');
+  const read = () =>
+    list.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const faces = [...element.querySelectorAll('[role="tab"]')].map((face) => ({ left: face.getBoundingClientRect().left - box.left, right: face.getBoundingClientRect().right - box.left }));
+      return { at: element.scrollLeft, width: element.clientWidth, faces, more: element.getAttribute('data-ov-more'), mask: getComputedStyle(element).maskImage };
+    });
+  await list.evaluate((element) => {
+    element.parentElement.style.width = '900px';
+  });
+  await page.waitForFunction(() => !document.querySelector('[data-example="Tabs/WithPanel"] [role="tablist"]').hasAttribute('data-ov-more'), undefined, { timeout: 2000 }).catch(() => fail(named, 'a strip that holds its tabs says it has more'));
+  await list.evaluate((element) => {
+    element.parentElement.style.width = '200px';
+  });
+  await page.waitForTimeout(100);
+  let now = await read();
+  if (now.more !== 'end' || now.mask === 'none') fail(named, `a strip with more after it says ${now.more}, mask ${now.mask}`);
+  for (let presses = 0; presses < 12 && now.faces.at(-1).right > now.width + 1; presses += 1) {
+    const cut = now.faces.find((face) => face.right > now.width + 1);
+    await list.click({ position: { x: Math.max(1, Math.min(cut.left + 4, now.width - 2)), y: 20 } });
+    await page.waitForTimeout(50);
+    const then = await read();
+    if (then.at <= now.at) {
+      fail(named, `pressing the face at the edge stopped at ${now.at} px, with faces still out of sight`);
+      break;
+    }
+    now = then;
+  }
+  if (now.faces.at(-1).right > now.width + 1) fail(named, 'pressing the faces at the edge did not reach the last one');
+  if (now.more !== 'start') fail(named, `at the end the strip says ${now.more}, not start`);
+  await list.hover({ position: { x: 100, y: 20 } });
+  await page.mouse.wheel(0, -2000);
+  await page.waitForTimeout(100);
+  if ((await read()).at !== 0) fail(named, 'a plain wheel did not move the strip back to its start');
+  await context.close();
+
+  // A strip that opens on a face out of sight shows it.
+  const opened = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  // The box is narrow before the strip is first drawn: the style stands before the page's scripts run.
+  await opened.addInitScript(() => {
+    const narrow = () => {
+      const style = document.createElement('style');
+      style.textContent = '[data-example="Tabs/SelectedMiddleTab"] [role="tablist"] { width: 150px !important; }';
+      document.documentElement.append(style);
+    };
+    if (document.documentElement) narrow();
+    else new MutationObserver((_, watch) => document.documentElement && (watch.disconnect(), narrow())).observe(document, { childList: true });
+  });
+  const narrow = await opened.newPage();
+  await narrow.goto(`${url}&part=Tabs`, { waitUntil: 'load' });
+  await narrow.waitForSelector('[data-example="Tabs/SelectedMiddleTab"] [role="tab"][aria-selected="true"]');
+  await awaitFonts(narrow);
+  const shown = await narrow.locator('[data-example="Tabs/SelectedMiddleTab"] [role="tablist"]').evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const face = element.querySelector('[aria-selected="true"]').getBoundingClientRect();
+    return { inside: face.left >= box.left - 1 && face.right <= box.right + 1, width: box.width, at: element.scrollLeft, left: face.left - box.left, face: face.width };
+  });
+  if (shown.width > 151 || !shown.inside) fail(named, `a strip ${shown.width} px wide opens with its selected face out of sight: scrolled ${shown.at}, the face ${shown.face} px wide at ${shown.left}`);
+  await opened.close();
+}
+
 // ---- the filters in force: removing a chip by keyboard never drops the focus to the document; with no toolbar it goes to the region of the rows --------
 async function applied(browser, url, where) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
@@ -946,7 +1039,8 @@ async function matrixWindowTracks(page, list, where) {
     const faces = await varied.evaluate((tr) => {
       const [sampled, free] = tr.querySelectorAll('[data-ov-part="window-face"]');
       free.scrollLeft = free.scrollWidth;
-      return { sampledFits: sampled.scrollWidth <= sampled.clientWidth + 1, reachable: free.scrollLeft > 0 && free.tabIndex === 0
+      // The marks of a Matrix are one Tab stop and the arrows move between them (#2160), so a face that scrolls is focusable, not a stop of its own.
+      return { sampledFits: sampled.scrollWidth <= sampled.clientWidth + 1, reachable: free.scrollLeft > 0 && free.hasAttribute('tabindex')
         && free.querySelector('[aria-label="Retryable"]').getBoundingClientRect().right <= free.getBoundingClientRect().right + 1 };
     });
     if (!faces.sampledFits || !faces.reachable) fail(where, `Matrix: representative marks must fit; wider unhinted marks must remain reachable (${JSON.stringify(faces)})`);
@@ -1258,6 +1352,7 @@ async function containerPartsV2(page, where) {
         table: rect(table),
         scrolls: region.scrollWidth > region.clientWidth + 1,
         upright: table.getAttribute('data-ov-vertical') === 'true',
+        startAligned: region.closest('[data-ov-mark-align="start"]') !== null || region.querySelector('[data-ov-mark-align="start"]') !== null,
         scope: scope === null ? null : { box: rect(scope), corner: rect(scope.closest('th')), options: [...scope.querySelectorAll('[role="radio"]')].map(rect) },
         distinguishesUnavailable: unavailable !== null && dash !== undefined && paint(unavailable) !== paint(dash),
         rows: [...table.querySelectorAll('tr[data-ov-part="row"]:has(th[scope="row"])')].map((tr) => {
@@ -1397,8 +1492,14 @@ async function containerPartsV2(page, where) {
       if (!cellsLined || (targetLine === 0) !== withinGroup) fail(where, `${matrix.example}: missing grid divider or incorrect divider within a group`);
       if (group !== null && (!near(group.box.height, group.span * 24, 1) || group.line === 0)) fail(where, `${matrix.example}: a group cell doesn't span its rows with a final divider`);
     }
-    for (const { cell, content } of matrix.cells) if (content !== null && !near(centre(content, 'x'), centre(cell, 'x'), 1)) fail(where, `${matrix.example}: a mark is centred at ${centre(content, 'x')}, its cell at ${centre(cell, 'x')}`);
-    if (!matrix.upright) for (const { cell, heading } of matrix.headings) if (heading !== null && !near(centre(heading, 'x'), centre(cell, 'x'), 1)) fail(where, `${matrix.example}: a column name is centred at ${centre(heading, 'x')}, its column at ${centre(cell, 'x')}`);
+    // With `markAlign="start"` marks and names begin at one side of their column: near its start, past a gutter of 16 px at most.
+    const atStart = (inner, cell) => inner.left - cell.left >= -0.5 && inner.left - cell.left <= 16;
+    if (matrix.startAligned) {
+      for (const { cell, content } of matrix.cells) if (content !== null && !atStart(content, cell)) fail(where, `${matrix.example}: a mark starts ${content.left - cell.left} px into its cell, expected it at the start`);
+      if (!matrix.upright) for (const { cell, heading } of matrix.headings) if (heading !== null && !atStart(heading, cell)) fail(where, `${matrix.example}: a column name starts ${heading.left - cell.left} px into its column, expected it at the start`);
+    }
+    for (const { cell, content } of matrix.startAligned ? [] : matrix.cells) if (content !== null && !near(centre(content, 'x'), centre(cell, 'x'), 1)) fail(where, `${matrix.example}: a mark is centred at ${centre(content, 'x')}, its cell at ${centre(cell, 'x')}`);
+    if (!matrix.upright && !matrix.startAligned) for (const { cell, heading } of matrix.headings) if (heading !== null && !near(centre(heading, 'x'), centre(cell, 'x'), 1)) fail(where, `${matrix.example}: a column name is centred at ${centre(heading, 'x')}, its column at ${centre(cell, 'x')}`);
     if (matrix.upright) for (const { cell, label, heading, glyph, text, link, cut } of matrix.headings) {
       if (heading === null || text === null) continue;
       if (!(text.height > text.width)) fail(where, `${matrix.example}: an upright column name is ${text.width} x ${text.height}`);
@@ -1462,7 +1563,7 @@ async function containerPartsV2(page, where) {
   const closed = await layout();
   await trigger.hover();
   const popup = example.getByRole('dialog', { name: 'Profiles' });
-  await popup.hover({ timeout: 3000 });
+  await popup.hover({ timeout: 3000 }).catch(async (error) => { console.log(`Matrix/Expanded on failure: ${JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('[data-example="Matrix/Expanded"] :is([data-ov-detail-trigger], [role="dialog"])')].map((el) => ({ what: el.getAttribute('role') ?? 'trigger', hovered: el.matches(':hover'), box: el.getBoundingClientRect().toJSON() }))).catch(() => 'page gone'))}`); throw error; });
   if (await layout() !== closed) fail(where, 'Matrix/Expanded: previewing a mark moved the table');
   await page.keyboard.press('Escape');
   await popup.waitFor({ state: 'hidden', timeout: 3000 });
@@ -1782,7 +1883,8 @@ try {
   for (const engineName of engineNames) {
     const browser = await launch(engineName);
     if (ONLY === undefined || ONLY === 'container' || ONLY === 'matrix') await matrixColumnSizing(browser, partsUrl, engineName);
-    if (ONLY === 'matrix') {
+    if (ONLY === undefined || ONLY === 'strip') await strip(browser, partsUrl, engineName);
+    if (ONLY === 'matrix' || ONLY === 'strip') {
       await browser.close();
       continue;
     }

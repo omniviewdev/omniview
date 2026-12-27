@@ -107,11 +107,18 @@ export type TabContext = {
   readonly resourceKey?: string | undefined;
 };
 
+/** The picture of the plugin that added a view to another's sidebar: its image on the window's own origin, else its brand's mark. */
+export type TabMark = { readonly image?: string | undefined; readonly brand?: string | undefined };
+
 /** What a plugin says about a route (ch16 DM1: the closed set `describe(route)` returns). The host reads nothing else. */
 export type Description = {
   /** The page's own name: `{name} · {Kind}` for an object (TI1), at most three words for a page (S17). */
   readonly title: string;
   readonly icon?: string | undefined;
+  /** The host's word on an extension view (`describeView`), read for no other route: the tab draws it in place of `icon`, which stays its fallback. */
+  readonly mark?: TabMark | undefined;
+  /** The host's word on an extension view as well: whose it is ("From Acme"), where the title does not say it. */
+  readonly note?: string | undefined;
   /** What the page is about, for the glyph of its tab (`VisualSubject`). Absent: the tab draws its `icon`. */
   readonly subject?: VisualSubject | undefined;
   /** Where the page belongs, for the tab's tooltip and its short label (`TabContext`). Absent: the host says none. */
@@ -121,6 +128,10 @@ export type Description = {
   readonly path?: readonly CrumbInput[] | undefined;
   /** The plugin's qualifiers, most to least preferred: from them the model builds the qualifier of a tab that would read like another (TI1). */
   readonly facets?: readonly string[] | undefined;
+  /**
+   * What the page itself said to tell it from another that reads alike, in a person's words: it comes before `facets`, whose words can be ids of the route. `''`: the page said that it has none. Absent: the page has not said yet, and a tab keeps what its page said before.
+   */
+  readonly qualifier?: string | undefined;
   /** What the plugin is called, for the tooltip and as the last facet. Absent for a host page. */
   readonly pluginName?: string | undefined;
   /** `none`: a fresh blank view, so every open is a new tab (S26). */
@@ -179,6 +190,8 @@ export type Face = {
   readonly scope?: Scope | undefined;
   readonly path: readonly Crumb[];
   readonly facets: readonly string[];
+  /** What the page said to tell it from another (`Description.qualifier`), before `facets`. */
+  readonly qualifier?: string | undefined;
   readonly pluginName: string;
   readonly singleton: boolean;
   readonly identity: 'key' | 'none';
@@ -186,6 +199,9 @@ export type Face = {
   readonly subject?: VisualSubject | undefined;
   /** Where the tab belongs (`TabContext`). */
   readonly context?: TabContext | undefined;
+  /** Whose the view is, where another plugin added it (`Description.mark`, `Description.note`). */
+  readonly mark?: TabMark | undefined;
+  readonly note?: string | undefined;
 };
 
 /** Where the page on screen is: all a page host needs to draw a tab's page. It changes when the route does, not when a title does. */
@@ -206,7 +222,11 @@ export type PersistedHistory = { readonly entries: readonly TabRoute[]; readonly
  * lives. The member is absent while no page has left anything (a history that saved nothing is the history it always was), and when present it is as long as `entries` and the oldest entry and its
  * state go together at the cap. Each state is at most `LIMITS.pageStateBytes`, so a tab holds at most `LIMITS.history + 1` of them. A closed tab and a saved session hold none: they are for the window's life.
  */
-export type History = PersistedHistory & { readonly states?: readonly Json[] | undefined };
+export type History = PersistedHistory & {
+  readonly states?: readonly Json[] | undefined;
+  /** `own[i]`: the page of `entries[i - 1]` pushed `entries[i]` itself (`NavigateOptions.byPage`), so a step between the two keeps what is typed in its forms. Absent while no entry is so, and for the window's life alone. */
+  readonly own?: readonly boolean[] | undefined;
+};
 
 export type Attention = false | 'warning' | 'error';
 
@@ -214,8 +234,14 @@ export type Flags = {
   readonly pinned: boolean;
   /** Muted, and replaced by the next preview open (ch16 S24). At most one in the strip. */
   readonly preview: boolean;
-  /** The page holds a draft that closing or leaving would discard (ch16 S27). */
+  /** The page holds a draft that closing would discard (ch16 S27): it says so itself (`reported`), a form in it holds typed text (`holding`), or the window keeps such text for it (`keeping`). Leaving the page asks for the first two only. */
   readonly unsaved: boolean;
+  /** What `setUnsaved` said of the page. */
+  readonly reported: boolean;
+  /** What `setHolding` said of the forms in the page. A move that the page makes itself asks nothing of them (`NavigateOptions.byPage`). */
+  readonly holding: boolean;
+  /** What `setKeeping` said: the window keeps typed text for this tab, wherever in it it was typed. A move within the tab loses none of it, so only an end of the tab asks. */
+  readonly keeping: boolean;
   /** An operation started here ended badly while the tab was not on screen (ch16 S22). Cleared when the tab is shown. */
   readonly attention: Attention;
 };
@@ -319,6 +345,8 @@ export const LIMITS = Object.freeze({
   closed: 25,
   /** A scope label (ch16 S10). */
   scopeLabel: 24,
+  /** What a page says to tell it from another. */
+  qualifier: 80,
   /** Facets read from a description. */
   facets: 4,
   /** Titles listed for Back and Forward (ch16 S50). */
@@ -389,6 +417,11 @@ export type OpenOptions = NavigationGuard & {
   readonly source?: string | undefined;
   /** A new tab goes directly after this one (ch16 S28). Default: after the tab on screen. */
   readonly after?: TabId | undefined;
+  /**
+   * Where a link was pressed: the tab and the key of the place it showed. While that is still on screen, `smart` navigates a page that is read in no scope into the destination's scope, as a browser follows a link. Where it is
+   * no longer, the person has moved on: `smart` brings nothing to the front, opening behind what is on screen, or leaving the tab that already shows the destination as it is.
+   */
+  readonly follow?: { readonly tab: TabId; readonly key: string } | undefined;
 };
 
 /** A point in a window's own pixels (the client space of its page). */
@@ -425,6 +458,8 @@ export type NavigateOptions = NavigationGuard & {
   /** `push` (the default) adds an entry to the tab's history; `replace` swaps the current one, as a change of scope does (ch16 S60). */
   readonly history?: 'push' | 'replace' | undefined;
   readonly source?: string | undefined;
+  /** The page asks for itself, for a change of its own parameters (`setParams`): it stays drawn and knows what it keeps, so the typed text of its forms is not asked about (`Flags.holding`). */
+  readonly byPage?: boolean | undefined;
   /**
    * A place is one tab (ch16 S26: `{plugin}:{scope}:{page}`): `open` shows the tab that already shows a key instead of opening a second one, but a navigation moves THIS tab, so two tabs may come to show one place, as `new` and Duplicate let them. With `reuse`, a destination that another tab already
    * shows is that tab's: it is shown, and this tab stays where it is with its route and its history, as it does for a singleton page. A change of scope asks it (the connection of a tab chosen while an overview or a list of that connection is open in another tab: N4 of the review of HM3b).
@@ -481,6 +516,8 @@ export type StripItem = {
   readonly identity: Identity;
   readonly icon: string;
   readonly subject?: VisualSubject | undefined;
+  readonly mark?: TabMark | undefined;
+  readonly note?: string | undefined;
   /** Where the tab belongs: always an object, empty for a tab the host says nothing of. */
   readonly context: TabContext;
   /** The scope's label, for the face's muted text. */

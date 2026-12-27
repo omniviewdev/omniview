@@ -49,6 +49,9 @@ func (s *Service) SetActionPreImage(owner, id string, changes []sdkaction.Change
 		return errors.New("action cannot accept a pre-image")
 	}
 	v.PreImage = image
+	if err = s.fitOpenLocked(owner, &v); err != nil {
+		return err
+	}
 	_, err = s.persistAndPublishLocked(v)
 	return err
 }

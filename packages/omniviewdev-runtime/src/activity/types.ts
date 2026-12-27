@@ -114,6 +114,8 @@ export type ActivityRunSummary = {
   failed?: number;
   /** A part of it waits for something that does not come by itself. */
   blocked?: boolean;
+  /** A part of it is held up and may go on by itself. */
+  stalled?: boolean;
   /** A part of it got no answer. */
   unknown?: boolean;
 };
@@ -145,11 +147,25 @@ export type ActivityRecord = {
   readonly unanswered?: boolean;
   /** The run never began: the person who started it said no to its question. */
   readonly declined?: boolean;
+  /** A person stopped watching it, and its work goes on. Its state is `cancelled`. */
+  readonly unfollowed?: boolean;
+  /** The person's stop is not known to have reached the plugin: the host gives it again while the run lives. */
+  readonly stopPending?: boolean;
+  /** The provider answered that it did not make the write, before anything of the run was reported. */
+  readonly refused?: boolean;
   readonly run?: ActivityRunSummary;
   /** The run waits for the answer to its question. */
   readonly asking?: boolean;
   /** When that question was answered, RFC 3339: the work began then. */
   readonly answeredAt?: string;
+  /** How often a message was told, where that is more than once. */
+  readonly count?: number;
+  /** When it was told last, RFC 3339, where that is more than once. */
+  readonly repeatedAt?: string;
+  /** Where a message comes from. What a page says has no source, for a page proves none. */
+  readonly via?: 'host' | 'process' | 'page';
+  /** The plugin that the page of a message says it is of. */
+  readonly page?: string;
   data?: Value;
   task?: {
     state: TaskState;

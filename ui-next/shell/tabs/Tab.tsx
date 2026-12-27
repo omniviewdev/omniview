@@ -1,7 +1,7 @@
-import { Icon, Text, hoverCard, hoverCardAnchor, isIconName, menuTrigger, tip } from '@omniviewdev/kit';
+import { Icon, PluginIcon, Text, hoverCard, hoverCardAnchor, isIconName, menuTrigger, tip } from '@omniviewdev/kit';
 import { platformOf } from '../core/chords';
 import { splitName, splitTitle } from '../core/title';
-import type { TabId, VisualSubject } from '../core/tabs';
+import type { TabId, TabMark, VisualSubject } from '../core/tabs';
 import { useTabLabels } from '../labels';
 import { SubjectGlyph } from '../SubjectGlyph';
 import { useTabs } from './context';
@@ -25,21 +25,25 @@ type TabProps = {
 /** A plugin's glyph name is data from outside: a name the kit does not have draws the generic one rather than throwing in the strip. */
 const FALLBACK_GLYPH = 'box';
 
-/** The glyph of a tab's face, and of its row in the list of all tabs: what the tab is about, else its page's. */
-export function TabGlyph({ item }: { readonly item: { readonly icon: string; readonly subject?: VisualSubject | undefined } }) {
+/** The glyph of a tab's face, its card and its row in the list of all tabs: the mark of the plugin that added the view, else what the tab is about, else its page's. */
+export function TabGlyph({ item }: { readonly item: { readonly icon: string; readonly subject?: VisualSubject | undefined; readonly mark?: TabMark | undefined } }) {
   const glyph = isIconName(item.icon) ? item.icon : FALLBACK_GLYPH;
+  if (item.mark !== undefined) {
+    return <PluginIcon src={item.mark.image} brand={item.mark.brand} fallback={glyph} tone="inherit" size={16} />;
+  }
+
   return item.subject === undefined ? <Icon name={glyph} /> : <SubjectGlyph icon={glyph} subject={item.subject} />;
 }
 
-/** A title in two parts: the head gives way with an ellipsis, and the tail keeps its end. */
-function TitleParts({ head, tail }: { readonly head: string; readonly tail: string }) {
+/** A title in two parts: the head gives way with an ellipsis, and the tail keeps its end. The tail of a resource's name (`named`) is its last few characters and is never cut. */
+function TitleParts({ head, tail, named }: { readonly head: string; readonly tail: string; readonly named: boolean }) {
   return (
     <>
       <span className={styles.head} data-short={head.length < 8 ? '' : undefined}>
         <Text>{head}</Text>
       </span>
       {tail === '' ? null : (
-        <span className={styles.tail}>
+        <span className={styles.tail} data-named={named ? '' : undefined}>
           <span>
             <Text>{tail}</Text>
           </span>
@@ -75,7 +79,8 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
   // A twin's short name is one part and comes whole, before its qualifier: its kind, the same on every twin, is left to the glyph.
   const whole = identity.qualifier !== '' && splitTitle(name)[1] === '';
   // A resource's own name, which the short label is, keeps the same end.
-  const [head, tail] = whole ? [name, ''] : kind !== '' || title !== identity.title ? splitName(name) : splitTitle(name);
+  const named = !whole && (kind !== '' || title !== identity.title);
+  const [head, tail] = whole ? [name, ''] : named ? splitName(name) : splitTitle(name);
   const closeLabel = `Close ${identity.title}`;
   return (
     <div
@@ -99,6 +104,7 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
         aria-controls={panelId}
         aria-keyshortcuts="Delete"
         aria-label={tabName(item)}
+        aria-description={item.note}
         tabIndex={stop ? 0 : -1}
         data-tab-id={id}
         data-shell-focus={stop ? '' : undefined}
@@ -144,10 +150,10 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
         {labels === 'icon' ? null : (
           <span className={styles.content}>
             <span className={styles.title} data-whole={whole ? '' : undefined} dir="auto">
-              {whole || kind === '' ? <TitleParts head={head} tail={tail} /> : (
+              {whole || kind === '' ? <TitleParts head={head} tail={tail} named={named} /> : (
                 <>
                   <span className={styles.name}>
-                    <TitleParts head={head} tail={tail} />
+                    <TitleParts head={head} tail={tail} named={named} />
                   </span>
                   <span className={styles.kind}>
                     <Text>{kind}</Text>

@@ -30,7 +30,7 @@ export { createPanelStore, restorePanel, createPanelSaver, toolIdOf, HOST as PAN
 export { focusPane, paneDefaults } from './paneRegions';
 export type { PanelStore, PanelState, PluginTools, Session as PanelSession, SessionInput as PanelSessionInput, SessionState as PanelSessionState, ToolInput as PanelToolInput } from './core/panel';
 export type { PanelBindings, PanelCard, PanelCardAction, PanelEmpty, PanelLink, PanelNewSession } from './panel/host';
-export { browserSave, completeLogCard, createLogStreams, DEFAULT_SELECTION, LogsBody, logCardOf, LOGS_EMPTY, LOGS_TOOL, LOGS_TOOL_ID, nativeSave, summaryFact } from './panel/logs';
+export { browserSave, completeLogCard, createLogStreams, DEFAULT_SELECTION, LogsBody, logCardOf, LOGS_EMPTY, LOGS_TOOL, LOGS_TOOL_ID, nativeSave, sessionLogKeep, summaryFact } from './panel/logs';
 export type {
   LogFeedHandle,
   LogFeedStatus,
@@ -46,7 +46,7 @@ export type {
   SaveRoute,
 } from './panel/logs';
 export { copyToClipboard } from './panel/logs/clipboard';
-export { createRailChoice, loadSession, resolveWindowName, SUPPLIED_SLOT, takeSuppliedSession, windowStorage, withoutTabs } from './session';
+export { createRailChoice, hostKnowsPage, loadSession, resolveWindowName, SUPPLIED_SLOT, takeSuppliedSession, windowStorage, withoutTabs } from './session';
 export { defaultKeymap } from './core/keymap/keymap';
 export type { Keymap } from './core/keymap/keymap';
 export { chordGlyphs } from '@omniviewdev/kit';

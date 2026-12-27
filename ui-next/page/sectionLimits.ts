@@ -92,7 +92,7 @@ export function forgetKindRefusal(): void {
 const taken = new WeakMap<readonly unknown[], { readonly limit: number; readonly length: number; readonly list: readonly unknown[] }>();
 
 /** The first `limit` members of a list, taken with the language's own `slice` (the plugin's array may say another): nothing when it is not a list or cannot be read. */
-function firstOf(value: unknown, limit: number): readonly unknown[] | undefined {
+export function firstOf(value: unknown, limit: number): readonly unknown[] | undefined {
   if (!Array.isArray(value)) {
     return undefined;
   }

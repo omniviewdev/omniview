@@ -7,6 +7,7 @@ export {
 };
 
 export {
+    ApplyAnswer,
     Check,
     ChecksAnswer,
     CoverageAnswer,
@@ -16,8 +17,16 @@ export {
     Explanation,
     ExportAnswer,
     Finding,
+    FixOffer,
+    FixRun,
+    FixesAnswer,
     ListAnswer,
+    Mark,
+    MarksAnswer,
     NotLoaded,
+    NotRun,
+    OffersAnswer,
+    PreviewAnswer,
     Quarantine,
     SkippedType,
     SourceCoverage,
@@ -25,5 +34,6 @@ export {
     Suppression,
     SuppressionsAnswer,
     Transition,
-    TypeCoverage
+    TypeCoverage,
+    TypeDimensions
 } from "./models.js";

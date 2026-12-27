@@ -290,6 +290,7 @@ func TestRunsAreBoundedAndAFloodTakesItsOwnRoom(t *testing.T) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.state.Records[id] = storedRecord{Owner: owner, Record: sdk.Record{ID: id, Kind: "task", FinishedAt: finishedAt, Task: task}}
+		s.tally = nil
 		s.holdRunLocked(id, owner, &run)
 	}
 	hold("other", "native:beta", "2026-01-01T00:00:00Z")
@@ -403,8 +404,9 @@ func TestACredentialInTheSavedHistoryIsCleanedWhenItIsLoaded(t *testing.T) {
 	stored.Record.Presentation.Message = strings.Repeat("token=hunter2 ", 290)
 	stored.Record.Presentation.Details = "password=hunter2"
 	s.state.Records[id] = stored
+	s.tally = nil
 	s.holdRunLocked(id, checkpointOwner, leakyRun())
-	_, err := s.persistFittedLocked("")
+	err := s.persistStateLocked()
 	s.mu.Unlock()
 	require.NoError(t, err)
 	s.writeRuns()
@@ -431,6 +433,7 @@ func TestAProducerThatFillsTheRunsFileLeavesTheOthersTheirs(t *testing.T) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.state.Records[id] = storedRecord{Owner: owner, Record: sdk.Record{ID: id, Kind: "task", FinishedAt: "2026-01-01T00:00:00Z", Task: &sdk.Task{State: stateSucceeded}}}
+		s.tally = nil
 		s.holdRunLocked(id, owner, &bounded)
 	}
 	hold("small", "native:gamma", importRun("Duplicate"))
@@ -511,8 +514,8 @@ func TestRunsAreLoadedOldestFirst(t *testing.T) {
 	}
 }
 
-// A checkpoint that has no room removes old records, and their runs with them.
-func TestARecordThatACheckpointRemovedHasNoRun(t *testing.T) {
+// What is above the share of its source is forgotten, and its run with it.
+func TestARecordThatWasForgottenHasNoRun(t *testing.T) {
 	s, _ := testService(t)
 	id := beginRunTask(t, s)
 	reportRun(t, s, id, importRun("Duplicate"))
@@ -522,18 +525,19 @@ func TestARecordThatACheckpointRemovedHasNoRun(t *testing.T) {
 	for i := range 300 {
 		big := s.state.Records[id]
 		big.Record.ID = strings.Repeat("0", 29) + strconv.Itoa(100+i)
-		big.Record.UpdatedAt = time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano)
+		s.state.Revision++
+		big.Record.Revision = s.state.Revision
 		big.Record.Presentation.Details = strings.Repeat("x", 65000)
 		s.state.Records[big.Record.ID] = big
+		s.tally = nil
 	}
-	s.armCheckpointLocked()
-	timer := s.checkpoint
 	s.mu.Unlock()
-	s.writeCheckpoint(&timer)
+	_, err = s.publishMessage(checkpointOwner, taskSpec("told"))
+	require.NoError(t, err)
 	s.mu.Lock()
 	_, kept := s.state.Records[id]
 	s.mu.Unlock()
-	require.False(t, kept, "the test needs a history without room")
+	require.False(t, kept, "the test needs a history above its share")
 	_, ok := s.Run(id)
 	require.False(t, ok)
 }

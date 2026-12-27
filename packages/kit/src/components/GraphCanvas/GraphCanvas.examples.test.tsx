@@ -423,7 +423,7 @@ describe('the examples of the graph canvas', () => {
       expect(screen.getByRole('button', { name: 'Update status' }).getAttribute('aria-disabled')).toBe('true');
     });
 
-    it('draws every role, a word with no role and the roll-ups of the stack and the folded group, and nothing for what was not read', () => {
+    it('draws every role, a word with no role and the roll-up of the stack, and nothing for what was not read nor for a folded group with members of no known role', () => {
       const { container } = draw();
       fireEvent.click(screen.getByRole('switch', { name: 'Live status' }));
       const camera = container.querySelector('[data-ov-camera]')!;
@@ -436,8 +436,8 @@ describe('the examples of the graph canvas', () => {
       expect(named(/order-queue.*Reconciling/).getAttribute('aria-label')).not.toContain('Reconciling (');
       expect(camera.querySelector('[data-ov-docked][data-ov-id="flags"] [data-ov-part="status"][data-ov-role="info"]')).not.toBeNull();
       expect(camera.querySelector('[data-ov-docked][data-ov-id="token"] [data-ov-part="status"]')).toBeNull();
-      expect(camera.querySelector('[data-ov-form="stack"] [data-ov-part="status-rollup"]')).not.toBeNull();
-      expect(camera.querySelector('[data-ov-form="summary"] [data-ov-part="status-rollup"]')).not.toBeNull();
+      expect(camera.querySelector('[data-ov-form="stack"] [data-ov-part="status-word"]')?.textContent).toMatch(/^In progress, \d+ of \d+$/);
+      expect(camera.querySelector('[data-ov-form="summary"] [data-ov-part="status-rollup"]')).toBeNull();
       expect(roster().getByText('Healthy 12')).toBeDefined();
       expect(roster().getByText('Information 1')).toBeDefined();
       expect(container.querySelector('[data-ov-spin]')).toBeNull();

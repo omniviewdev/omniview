@@ -17,6 +17,9 @@ export const UNSURE_LABEL = 'Couldn\'t evaluate';
 export const NO_MATCH = 'No problem matches';
 export const READ_FAILED = 'Couldn\'t read the list of problems';
 
+/** The group of what resolved, under the open ones; also the word of Home's card. */
+export const RESOLVED_LABEL = 'Resolved';
+
 export const RETRY_LABEL = 'Retry';
 
 /** What the tool says of the problems that the host's list had no room for. */
@@ -24,6 +27,12 @@ export const leftOutLabel = (count: number): string => `${String(count)} more ${
 
 /** What the footer counts: `1 problem`, `8 problems`. The footer prints the nouns as they are written here. */
 export const PROBLEM_NOUNS = { one: 'problem', other: 'problems' } as const;
+/** What the foot counts where a search found notes alone, and where it found both. */
+export const NOTE_NOUNS = { one: 'note', other: 'notes' } as const;
+export const MIXED_NOUNS = { one: 'problem or note', other: 'problems and notes' } as const;
+
+/** The word of the chip of the notes, beside their number: their severity. */
+export const NOTES_CHIP = 'info';
 
 /** What the dash of an empty Connection cell is named by. */
 export const NO_CONNECTION = 'No connection';
@@ -48,16 +57,29 @@ const within = (connection: string | undefined): string => (connection === undef
 /** The name of the button of a folded row, which is pressed while its members are listed. */
 export const membersLabel = (group: NonNullable<Condition['group']>, connection?: string): string => `List the ${String(group.count)} ${group.things} of ${group.owner}${within(connection)}`;
 
+export const underIt = (count: number): string => `${String(count)} ${count === 1 ? 'problem' : 'problems'} under it`;
+export const inTheList = (count: number): string => `${String(count)} ${count === 1 ? 'problem' : 'problems'} of it in the list`;
+export const headLabel = (condition: Condition, count: number): string =>
+  `${String(count)} ${count === 1 ? 'problem' : 'problems'} under ${condition.label}${condition.target === undefined ? '' : ` (${condition.target})`}${within(condition.connection)}`;
+export const causeLabel = (cause: NonNullable<Condition['cause']>): string => `${cause.part ? 'Part of' : cause.probable ? 'Probably caused by' : 'Caused by'} ${cause.name}`;
+
 /** How many problems rows stand for: a folded row for all of its members, which are not counted again where they are listed. */
-export const problemCount = (rows: readonly Condition[]): number => rows.reduce((count, row) => (row.member === true ? count : count + (row.group?.count ?? 1)), 0);
+export const problemCount = (rows: readonly Condition[]): number => rows.reduce((count, row) => (row.member === true ? count : count + (row.group === undefined || row.group.under === true ? 1 : row.group.count)), 0);
 
 export const DETAILS_ICON = 'info';
 
 /** The name of the button that opens a finding's sheet: what is wrong, and with what. */
-export const detailsLabel = (condition: Condition): string => {
+const whichOf = (condition: Condition): string => {
   const { object, connection } = aboutOf(condition);
-  return `Details of ${condition.label} (${connection === undefined ? object : `${object}, ${connection}`})`;
+  return `${condition.label} (${connection === undefined ? object : `${object}, ${connection}`})`;
 };
+
+export const detailsLabel = (condition: Condition): string => `Details of ${whichOf(condition)}`;
+
+export const FIX_ICON = 'wrench';
+
+/** The name of the button that opens the sheet of a finding with a fix: the fix is chosen there. */
+export const fixLabel = (condition: Condition): string => `Fix ${whichOf(condition)}`;
 
 /** The name of a row's open button: the action and its object (`Open north`), the object being what the row is about, else the plugin it is from. */
 export const openLabel = (condition: Condition): string => {

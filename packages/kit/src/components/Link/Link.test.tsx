@@ -770,6 +770,14 @@ describe('a link to a linked row', () => {
     expect(screen.getByRole('img', { name: 'Link: No page shows it.' }).getAttribute('data-ov-tip')).toBe('No page shows it.');
   });
 
+  it('keeps the mark outside of what is cut, so that a long name does not take it away', () => {
+    row('h2');
+    const mark = screen.getByRole('img', { name: 'Link: No page shows it.' });
+    expect(mark.previousElementSibling?.textContent).toBe('second');
+    expect(mark.previousElementSibling?.hasAttribute('data-ov-clip')).toBe(true);
+    expect(mark.closest('[data-ov-clip]')).toBeNull();
+  });
+
   it('is its text alone for a handle the host did not give', () => {
     const { container } = row('invented');
     expect(screen.queryByRole('link')).toBeNull();

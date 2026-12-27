@@ -1,3 +1,4 @@
+import { quitsByChord } from '../../shell/chords/useQuitChord';
 import type { ThemeCatalogTheme } from '@omniviewdev/kit';
 import type { Intent, Updates } from '../../shell/updates/store';
 import type { ThemePreview } from '../../appearance';
@@ -139,6 +140,8 @@ export type HostPaletteDeps = {
   readonly sourceNeeds?: WindowCommand['needs'];
   /** Closes the window, where the app has one of its own. */
   readonly onCloseWindow: (() => void) | undefined;
+  /** Quits the app. It is offered where the app has no application menu to quit from. */
+  readonly onQuit?: (() => void) | undefined;
   /** Opens Settings (the shell's control: `shell/settings/host.ts`). Absent: the window has none, and the command is not offered. */
   readonly openSettings?: ((target?: string) => void) | undefined;
   /** The window's updates (`shell/updates`). Absent: the commands are not offered. */
@@ -517,6 +520,8 @@ type HostCommand = {
   readonly title: string;
   readonly context: string;
   readonly icon: string;
+  /** Words it is found by besides its title. */
+  readonly keywords?: string | undefined;
   /** The chord the host binds to it, written for the platform. Absent: none is bound, and none is invented. */
   readonly shortcut?: string;
   /** Why it cannot run now. Absent: it can. */
@@ -540,7 +545,7 @@ type Stacked = { readonly owner: string; readonly sidebar: ShellSidebar };
  * Close window (only on a Mac, and only when the app can close its window: elsewhere the main window hides and nothing brings it back, decision A17). The palette lists them and the runner looks them
  * up here, so what it runs is what it checked a moment before.
  */
-function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openSettings, openReport, updates, filterButton, terminalScreenReader, terminalAccessibleView, newTerminal, terminalPanes, slots, bindings, pageLayouts }: HostPaletteDeps, changeTheme: (() => boolean) | undefined, bars: ChromeBindings | undefined, stacked: Stacked | undefined): HostCommand[] {
+function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, onQuit, openSettings, openReport, updates, filterButton, terminalScreenReader, terminalAccessibleView, newTerminal, terminalPanes, slots, bindings, pageLayouts }: HostPaletteDeps, changeTheme: (() => boolean) | undefined, bars: ChromeBindings | undefined, stacked: Stacked | undefined): HostCommand[] {
   // The app's own window gets the chords the shell binds natively; a browser tab keeps those for itself, and the shell's Control Option chords are what work there.
   const native = onCloseWindow !== undefined;
   const keymap: Keymap = bindings?.getSnapshot().keymap ?? defaultKeymap(platform, native);
@@ -850,6 +855,21 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
     });
   }
 
+  if (platform !== 'mac' && onQuit !== undefined) {
+    commands.push({
+      id: 'host.app.quit',
+      title: 'Quit',
+      context: 'Window',
+      icon: 'close',
+      // The chord is not the keymap's (`useQuitChord`).
+      shortcut: quitsByChord(window) ? 'Ctrl+Q' : undefined,
+      run: () => {
+        onQuit();
+        return true;
+      },
+    });
+  }
+
   // The host's own pages. Home, Plugins and Data sources (`WINDOW_PAGES`, the top row's buttons too) show the page's own tab where it is open and else open one of their own (`openHostPage`, `'new'`): they never replace another page's tab.
   // A page the window does not offer (`HostPageDefinition.unavailable`) is left out.
   for (const page of allHostPages().filter((candidate) => candidate.unavailable?.() === undefined)) {
@@ -858,6 +878,7 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
       title: page.title,
       context: 'Window',
       icon: page.icon,
+      keywords: page.keywords,
       run: () => {
         const opened = openHostPage(tabs, page, 'command', WINDOW_PAGES.includes(page.id) ? 'new' : undefined);
         return opened.status === 'refused' ? { ok: false, reason: opened.message } : true;
@@ -1088,6 +1109,11 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       }
 
       const runner = actions.runner;
+      // An open question is what the pick is for: the palette closes on it.
+      if (runner.front()) {
+        return true;
+      }
+
       if (actionLaunchPending || runner.busy()) {
         return ACTION_BUSY;
       }
@@ -1185,7 +1211,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       title: 'Commands',
       section: 'commands',
       match: (_query, scope) => {
-        const rows = commandsOf(deps, changeTheme, bars, stacked).map<PaletteCandidate>(({ id, title, context, icon, shortcut, unavailable }) => ({ id, kind: 'command', title, context, icon, shortcut, unavailable, keywords: title.toLowerCase(), command: { id } }));
+        const rows = commandsOf(deps, changeTheme, bars, stacked).map<PaletteCandidate>(({ id, title, context, icon, shortcut, unavailable, keywords }) => ({ id, kind: 'command', title, context, icon, shortcut, unavailable, keywords: keywords === undefined ? title.toLowerCase() : `${title.toLowerCase()} ${keywords}`, command: { id } }));
         if (actions === undefined) {
           return rows;
         }

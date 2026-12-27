@@ -7,6 +7,8 @@ import { LineSearch, SEARCH_CHUNK_LINES } from './lineSearch';
 import { LEVEL_RANK } from './level';
 import { LineView } from './lineView';
 import { MAX_MATCH_COUNT, SEARCH_TIME_BUDGET_MS } from './regexSafety';
+import { matchRanges } from './runs';
+import { drawnText } from './structured';
 import type { LineEntry, LogEntry, LogLevel } from './types';
 
 // `execSafeSearchRange` reads `performance.now()` against a guard of 100 ms. A worker that is descheduled that long inside a chunk would stop a scan on a time cap and end a test that is about
@@ -476,5 +478,79 @@ describe('what a change of the version says', () => {
     expect(search.step(5)).toBe(false);
     expect(search.version).toBe(settled);
     expect(new Set(versions).size).toBe(3);
+  });
+});
+
+// A line that is JSON is drawn as its message and fields, and is searched as written and as drawn: in two passes, which find what one pass over "the written line, or else the drawn one" finds.
+describe('lines that are drawn as other text than was written', () => {
+  const held = (search: LineSearch) => Array.from({ length: search.count }, (_, index) => search.at(index));
+  /** Numbers that repeat from the same seed. */
+  const random = (seed: number) => () => {
+    seed = (seed * 48_271) % 2_147_483_647;
+    return seed / 2_147_483_647;
+  };
+
+  it('finds in two passes what the written line, or else the drawn one, holds: random lines, every kind of query, lines that come while it searches', () => {
+    const next = random(7);
+    const pick = <Value>(values: readonly Value[]) => values[Math.floor(next() * values.length)] as Value;
+    const words = ['ok', 'status', '200', 'a b', 'x="y"', 'café', 'c:\\tmp', 'two\nlines', '\u202eabc', 'request', 'ms'];
+    const line = () => (next() < 0.2 ? `plain ${pick(words)}` : JSON.stringify({ level: 'info', msg: pick(words), [pick(['status', 'user', 'a b'])]: pick<unknown>([...words, 200, 12]) }));
+    const queries = [literal('status'), literal('200'), literal('status=200'), literal('a b'), literal('"y"'), literal('café'), literal('\\tmp'), literal('u202e'), literal('lines'), literal('ok status'), { query: '^request .*=', regex: true, caseSensitive: false }, { query: 'STATUS', regex: false, caseSensitive: true }];
+    for (const options of queries) {
+      const { view, add, addMany, search } = setup();
+      addMany(1500, line);
+      search.readAlso(drawnText);
+      search.configure(options);
+      search.step(0);
+      for (let index = 0; index < 100; index += 1) {
+        add(line());
+      }
+
+      drain(search, 0);
+      const pattern = search.pattern!;
+      const expected: number[] = [];
+      for (let index = 0; index < view.length; index += 1) {
+        const at = view.at(index) as LineEntry;
+        const drawn = drawnText(at);
+        if (matchRanges(at.text, pattern, 1).length > 0 || (drawn !== undefined && matchRanges(drawn, pattern, 1).length > 0)) {
+          expected.push(at.n);
+        }
+      }
+
+      expect([options.query, search.status, held(search)]).toEqual([options.query, 'done', expected]);
+    }
+  });
+
+  it('finds the newest of the drawn matches first, and says it is still searching until the oldest line is read', () => {
+    const { add, addMany, search } = setup();
+    addMany(20_000, () => '{"msg":"tick","status":200}');
+    add('{"msg":"tick","status":504}');
+    addMany(3000, () => '{"msg":"tick","status":200}');
+    search.readAlso(drawnText);
+    search.configure(literal('status=504'));
+    let slices = 0;
+    while (search.count === 0) {
+      search.step(0);
+      slices += 1;
+    }
+
+    // The written lines are all read, and then the drawn ones from the newest: the hit is 3,000 lines back.
+    expect(slices).toBeLessThan(23_001 / SEARCH_CHUNK_LINES + 3001 / 32 + 2);
+    expect([search.deepening, held(search)]).toEqual([true, [20_001]]);
+    drain(search);
+    expect([search.status, search.deepening, held(search)]).toEqual(['done', false, [20_001]]);
+  });
+
+  it('reads no line a second time for a query the drawn form cannot add to', () => {
+    const { addMany, search } = setup();
+    addMany(2000, () => '{"msg":"tick","status":200}');
+    const read = vi.fn(drawnText);
+    search.readAlso(read);
+    search.configure(literal('status'));
+    drain(search);
+    expect([search.count, read.mock.calls.length]).toEqual([2000, 0]);
+    search.configure(literal('nowhere'));
+    drain(search);
+    expect([search.status, search.count, read.mock.calls.length]).toEqual(['done', 0, 0]);
   });
 });

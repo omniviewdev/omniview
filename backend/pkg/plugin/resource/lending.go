@@ -12,7 +12,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	"github.com/omniviewdev/plugin-sdk/pkg/typeselect"
 )
 
 // NeverLent says that no other plugin is lent anything of a type: its history is sensitive, or it is hidden from agents.
@@ -27,7 +26,9 @@ type PluginLending struct {
 	Running bool
 	// Requirement is what the borrower's manifest asks of the owner.
 	Requirement config.ConnectionRequirement
-	// Grant is what the owner's exports give of it: all of it or nothing.
+	// Offered is what the owner's exports hold of it, met or not. It grants nothing.
+	Offered config.ConnectionGrant
+	// Grant is what the two give: a required connection whole or nothing, an optional one what is offered.
 	Grant config.ConnectionGrant
 }
 
@@ -44,18 +45,23 @@ func NewLenders(plugins func(contributor, owner string) PluginLending, ctrl Cont
 	return windowLenders{plugins: plugins, held: implementation}
 }
 
+// terms is what the two manifests say of one operation on a type. It says nothing of the type itself.
+func (l PluginLending) terms(operation, typ string) access.Terms {
+	return access.Terms{
+		Running:  l.Running,
+		Asked:    l.Requirement.Asks(operation, typ),
+		Exported: l.Offered.Allows(operation, typ),
+		Granted:  l.Grant.Allows(operation, typ),
+		Listed:   false, NeverLent: false,
+	}
+}
+
 // Terms is [access.Lenders.Terms].
 func (l windowLenders) Terms(_ context.Context, contributor string, owner access.Key, operation string, types []string) ([]access.Terms, error) {
 	lending := l.plugins(contributor, owner.Plugin)
-	asks := slices.Contains(lending.Requirement.Operations, operation)
 	terms := make([]access.Terms, len(types))
 	for i, typ := range types {
-		terms[i] = access.Terms{
-			Running:  lending.Running,
-			Asked:    asks && slices.ContainsFunc(lending.Requirement.ResourceTypes, func(pattern string) bool { return typeselect.Matches(pattern, typ) }),
-			Exported: lending.Grant.Allows(operation, typ),
-			Listed:   false, NeverLent: false,
-		}
+		terms[i] = lending.terms(operation, typ)
 		if l.held != nil {
 			declared, listed, known := l.held.heldDeclaration(owner.Plugin, owner.Connection, typ, true)
 			terms[i].Listed, terms[i].NeverLent = known, listed && NeverLent(declared)
@@ -75,18 +81,32 @@ func (l windowLenders) Terms(_ context.Context, contributor string, owner access
 func (c *controller) Withheld(
 	ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ, representation string, records []resourcev2.Record,
 ) ([]resourcev2.Record, bool, error) {
-	notRead := resourcev2.NewError(sourceReadUnavailableCode, "The schema of this type is not read, so what it may show is not known. Try again.")
-	catalog, err := c.Catalog(ctx, pluginID, resourcev2.CatalogRequest{Route: route, Refresh: false})
+	schema, err := c.lendingSchema(ctx, pluginID, route, typ, representation)
 	if err != nil {
 		return nil, false, err
 	}
+	if schema == nil {
+		return records, false, nil
+	}
+	schema.lendEach(ctx, records)
+	return records, true, ctx.Err()
+}
+
+// lendingSchema is the schema that records of a type are withheld by, or nil where nothing is to be taken out of them. It asks the plugin for its catalog, so a reader that lends
+// many times holds what it answered.
+func (c *controller) lendingSchema(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ, representation string) (*checkSchema, error) {
+	notRead := resourcev2.NewError(sourceReadUnavailableCode, "The schema of this type is not read, so what it may show is not known. Try again.")
+	catalog, err := c.Catalog(ctx, pluginID, resourcev2.CatalogRequest{Route: route, Refresh: false})
+	if err != nil {
+		return nil, err
+	}
 	at := typeIndex(&catalog, typ)
 	if at < 0 {
-		return nil, false, notRead
+		return nil, notRead
 	}
 	format := slices.IndexFunc(catalog.Types[at].Representations, func(r resourcev2.Representation) bool { return r.ID == representation })
 	if format < 0 {
-		return nil, false, notRead
+		return nil, notRead
 	}
 	schema, err := c.readCheckSchema(ctx, pluginID, resourcev2.SchemaRequest{
 		Route: route, Type: typ,
@@ -95,26 +115,30 @@ func (c *controller) Withheld(
 	if err != nil {
 		// A plugin that resolves no schemas marks nothing. For any other, a schema that did not come is not known.
 		if !c.resolvesSchemas(ctx, pluginID) {
-			return records, false, nil
+			return nil, nil //nolint:nilnil // nothing is marked
 		}
 		if resourcecatalog.Permanent(err) {
-			return nil, false, resourcev2.NewError(sourceReadUnavailableCode, "The schema of this type cannot be read, so what it may show is not known.")
+			return nil, resourcev2.NewError(sourceReadUnavailableCode, "The schema of this type cannot be read, so what it may show is not known.")
 		}
-		return nil, false, notRead
+		return nil, notRead
 	}
 	if !schema.places.Everything && len(schema.places.Paths) == 0 {
-		return records, false, nil
+		return nil, nil //nolint:nilnil // nothing is marked
 	}
+	return &schema, nil
+}
+
+// lendEach takes every marked value out of the records, which are changed.
+func (s *checkSchema) lendEach(ctx context.Context, records []resourcev2.Record) {
 	for i := range records {
 		records[i].Derived = nil
-		body, whole := schema.lend(ctx, records[i])
+		body, whole := s.lend(ctx, records[i])
 		records[i].Body = body
 		if !whole {
 			records[i].Coverage.Kind = "partial"
 			records[i].Coverage.Reason = "The body is withheld: the values that may not be shown could not be told apart."
 		}
 	}
-	return records, true, ctx.Err()
 }
 
 // lend is the body of a record with every marked value taken out, or an empty object, and false, where that cannot be

@@ -43,7 +43,7 @@ function setup(descriptor: ActionDescriptor = scale) {
   const store: ActionStore = {
     current: () => true, subscribe: () => () => undefined,
     snapshot: () => 0, items: () => [], retain: () => () => undefined,
-    invalidate: () => undefined, refreshAfterReset: vi.fn(), retryFailedDiscovery: () => undefined,
+    invalidate: () => undefined, reread: () => undefined, refreshAfterReset: vi.fn(), retryFailedDiscovery: () => undefined,
     catalogToken: () => undefined, dispose: () => undefined,
     instanceDescriptors: () => [], typeCatalog: () => ({ state: 'unread', declared: new Map() }), typeLoad: () => undefined, registerBuiltinDelete: () => undefined, readHost: () => undefined, retryHost: () => undefined, hostState: () => 'ready', hostItems: () => [], hostEntry: () => undefined,
     requestAccess: () => () => undefined,
@@ -113,7 +113,8 @@ it('allows different inputs without a preview but remembers a blocker even after
   await user.type(field, '0');
   expect(within(dialog).queryByRole('region', { name: 'Preview' })).toBeNull();
   expect(within(dialog).queryByText('The target is locked.')).toBeNull();
-  expect(within(dialog).getByText('Not previewed')).toBeVisible();
+  // Nothing is said of a preview that was not asked for: the command beside is the offer.
+  expect(within(dialog).queryByText(/preview/i, { selector: 'p, span:not(button span)' })).toBeNull();
   expect(disabled(button(dialog, RUN))).toBe(false);
 
   native.previewAction.mockResolvedValue(answer);

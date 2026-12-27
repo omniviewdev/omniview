@@ -9,6 +9,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -90,7 +91,7 @@ func (w *testWindows) caller(id uint) context.Context {
 	if ctx, ok := w.contexts[id]; ok {
 		return ctx
 	}
-	window := &commandTestWindow{Window: nil, id: id, closing: nil}
+	window := &commandTestWindow{Window: nil, id: id, closing: nil, mu: sync.Mutex{}, events: nil}
 	ctx := invocation.WithNativeWindowID(context.WithValue(w.t.Context(), application.WindowKey, window), id)
 	_, scope, err := w.windows.AdmitCaller(ctx)
 	require.NoError(w.t, err)
@@ -365,7 +366,7 @@ func openBulkRig(t *testing.T, person *scriptedApprover) approverRig {
 					Object: "", Action: first.Action, Scope: nil,
 				},
 				CatalogRevision: f.catalog.catalog.Stamp.Changes, Stage: "action-batch",
-				Subject: &access.Subject{Name: "2 resources", Kind: f.catalog.catalog.Resource.Types[0].DisplayName, Meta: first.Route.Connection},
+				Subject: &access.Subject{Name: counted("2", f.catalog.catalog.Resource.Types[0].DisplayName), Kind: f.catalog.catalog.Resource.Types[0].DisplayName, Meta: first.Route.Connection},
 				Title:   "Restart (2 selected)?", Message: "This restarts (2 selected).", Label: "Restart", Effect: string(sdkaction.EffectWrite),
 				ProviderDeclared: true, DescriptorDigest: digest, Generation: "test-generation", Parameters: []access.Given{{Name: "replicas", Value: "18446744073709551615"}},
 			}

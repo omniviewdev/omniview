@@ -104,6 +104,30 @@ type UninstallObserver interface {
 	OnPluginUninstalled(ctx context.Context, pluginID string) error
 }
 
+// earlierNotForgotten is the refusal of an installation whose ID a FirstInstallObserver could not forget.
+const earlierNotForgotten = "What was saved for an earlier plugin of this ID could not be removed"
+
+// FirstInstallObserver is an UninstallObserver that is also told before a plugin is installed under an ID that is not
+// installed: what it keeps of the ID is of a plugin whose end nobody told it, as one whose directory was removed by hand.
+type FirstInstallObserver interface {
+	OnPluginFirstInstall(ctx context.Context, pluginID string) error
+}
+
+// forgetBeforeFirstInstall has every FirstInstallObserver forget an ID that is not installed, before anything of the plugin
+// that is to be installed under it is there. A failure stops the installation: the plugin would have what was kept.
+func (pm *pluginManager) forgetBeforeFirstInstall(ctx context.Context, id string) error {
+	if pm.Installed(id) {
+		return nil
+	}
+	var errs []error
+	for _, observer := range pm.uninstallObservers {
+		if first, ok := observer.(FirstInstallObserver); ok {
+			errs = append(errs, first.OnPluginFirstInstall(ctx, id))
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // notifyUninstalled asks every controller that keeps state for the plugin outside
 // its directory to erase the credential-class part of it and to release what was
 // bound to the removed directory, and then every observer registered with

@@ -40,8 +40,8 @@ func (pm *pluginManager) markFatalSourceTransport(id string, backend plugintypes
 		return
 	}
 	pm.emitThemesChanged(id, themesChanged)
-	if pm.healthChecker != nil {
-		pm.healthChecker.CancelRecovery(id)
+	if pm.healthChecker != nil && pm.healthChecker.CancelRecovery(id) {
+		pm.recoveryAbandoned(id, fatalSourceTransportMessage)
 	}
 	if machine != nil {
 		machine.ForcePhase(lifecycle.PhaseFailed, fatalSourceTransportMessage)
@@ -56,6 +56,7 @@ func (pm *pluginManager) retireFailedBackend(id string) {
 	pm.retireActivities(id)
 	pm.retireHostGraph(id)
 	pm.retireSignalsProvider(id)
+	pm.retirePortForwards(id)
 	pm.retireCredential(id)
 }
 

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -44,17 +45,21 @@ type generatedNativeSource struct {
 	history              *resourcev2.HistoryPolicy
 	agentValues          resourcev2.AgentValues
 	actionDescriptors    []sdkaction.Descriptor
+	connectionActions    []sdkaction.Descriptor
 	actionDiscoveryError error
 	actionCalls          int
 	expectedAction       *sdkaction.Descriptor
 	validateAction       func(resourcev2.ActionRequest) error
 	gets                 bool
-	catalogCalls         int
+	catalogCalls         atomic.Int64 // a held catalog is filled while a call reads it
 	typeCount            int
 	displayName          string
-	onActions            func()
-	onMutation           func()
-	mutationIncarnation  *string
+	system               string
+	// typeDescription is what the type says of itself. The relay copies it into no tool.
+	typeDescription     string
+	onActions           func()
+	onMutation          func()
+	mutationIncarnation *string
 	// facts, when set, is declared as a "tier" fact and returned with every record.
 	facts *resourcev2.DerivedFacts
 	// body, when set, is the body of the record that Get answers.
@@ -62,7 +67,7 @@ type generatedNativeSource struct {
 }
 
 func (source *generatedNativeSource) Catalog(_ context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-	source.catalogCalls++
+	source.catalogCalls.Add(1)
 	revision, err := resourcev2.BindCatalogRevision(source.epoch, source.revision)
 	if err != nil {
 		return resourcev2.Catalog{}, err
@@ -75,6 +80,10 @@ func (source *generatedNativeSource) Catalog(_ context.Context, request resource
 	if source.displayName != "" {
 		descriptor.DisplayName = source.displayName
 	}
+	if source.system != "" {
+		descriptor.NativeAuthorityHint = &resourcev2.NativeAuthorityHint{Scheme: "test", ID: source.system, Continuity: resourcev2.ContinuityConnectionLocal}
+	}
+	descriptor.Description = source.typeDescription
 	descriptor.History = source.history
 	descriptor.AgentValues = source.agentValues
 	if request.Route.Connection == "route-a" {
@@ -438,7 +447,10 @@ func (source *generatedNativeSource) ScopeValues(ctx context.Context, route reso
 	}
 	return []string{"default"}, nil
 }
-func (source *generatedNativeSource) GetActions(context.Context, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error) {
+func (source *generatedNativeSource) GetActions(_ context.Context, _ resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
+	if typ == "" && source.connectionActions != nil {
+		return source.connectionActions, nil
+	}
 	if source.onActions != nil {
 		source.onActions()
 	}
@@ -720,7 +732,7 @@ func TestGroupedDiscoveryKeepsOtherOperationsWithoutActionDiscovery(t *testing.T
 	ctrl, source := generatedController(t)
 	source.actions = true
 	source.actionDiscoveryError = resourcev2.NewError("UNSUPPORTED", "No action discovery on this route.")
-	relay := &Relay{connections: ctrl}
+	relay := &Relay{connections: ctrl, authority: openAuthority()}
 	const plugin, cluster = "fixture", "route-a"
 	tool := actionBaselineDiscoverTool(t, resourceGroupTools(plugin, plugin))
 	ctx := invocation.HostContext(t.Context())
@@ -739,10 +751,10 @@ func TestGeneratedDiscoveryCatalogAcquisitionsStayBounded(t *testing.T) {
 	ctrl, source := generatedController(t)
 	source.actions = true
 	source.typeCount = 20
-	start := source.catalogCalls
+	start := source.catalogCalls.Load()
 	tools, err := BuildResourceCatalog(invocation.HostContext(context.Background()), ctrl, []ResourceRoute{{PluginID: "fixture", Route: resourcev2.AccessRoute{Connection: "route-a"}}})
 	require.NoError(t, err)
-	require.Equal(t, 2, source.catalogCalls-start)
+	require.EqualValues(t, 2, source.catalogCalls.Load()-start)
 	counts := map[string]int{}
 	for _, tool := range tools {
 		counts[tool.Resource.Operation]++

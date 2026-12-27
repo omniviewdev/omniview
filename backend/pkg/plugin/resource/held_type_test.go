@@ -235,7 +235,8 @@ func TestHeldTypeAnswersNothingOfACatalogThatTheCheckBeforeADeleteSawReplaced(t 
 	provider.setCatalog(func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
 		catalog := initial
 		if rotated.Load() {
-			catalog.Revision = "replacement"
+			catalog = canonicalTestCatalog("native", "pods")
+			catalog.Revision, catalog.Types[0].DisplayName = "replacement", "Other pods"
 		}
 		return catalog, nil
 	})

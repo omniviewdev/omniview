@@ -4,7 +4,7 @@ import { normaliseRoute } from '../tabs/route';
 import { commandOf } from './actions';
 import { normFields, normSeverity, normSource } from './normalise';
 import { deriveSeverity, isActive, maxSeverity } from './policy';
-import { line } from './text';
+import { line, name } from './text';
 import { LIMITS, NOTICES_VERSION, STATES, type ActionKind, type FoldKind, type PersistedAction, type PersistedNotices, type PersistedRecord } from './types';
 
 // The history survives a restart (ch16 S74: "Records persist (at most 200, 7 days) and a record that was active reloads as unknown", with the bound the lead ruled on 2026-11-20 for the owner's decision B7: 500 records; the mock's `reload`). The saved form carries its version and
@@ -113,7 +113,7 @@ function readRecord(entry: unknown, note: (why: string) => void): PersistedRecor
     return undefined;
   }
 
-  const title = line(entry.title, LIMITS.title);
+  const title = name(entry.title, LIMITS.title);
   if (title === '') {
     note('has no title');
     return undefined;
@@ -131,8 +131,8 @@ function readRecord(entry: unknown, note: (why: string) => void): PersistedRecor
   const raised = isObject(entry) && typeof entry.raised === 'string' ? normSeverity(entry.raised, 'info') : undefined;
   const wasActive = isActive(state);
   const finalState = wasActive ? 'unknown' : state;
-  const target = isPlainObject(entry.target) && typeof entry.target.label === 'string' && line(entry.target.label, 60) !== ''
-    ? { label: line(entry.target.label, 60), kind: line(entry.target.kind, 24).toLowerCase(), ...(entry.target.route === undefined || normaliseRoute(entry.target.route) === undefined ? {} : { route: normaliseRoute(entry.target.route) }), ...(entry.target.removed === true ? { removed: true } : {}) }
+  const target = isPlainObject(entry.target) && typeof entry.target.label === 'string' && name(entry.target.label, 60) !== ''
+    ? { label: name(entry.target.label, 60), kind: line(entry.target.kind, 24).toLowerCase(), ...(entry.target.route === undefined || normaliseRoute(entry.target.route) === undefined ? {} : { route: normaliseRoute(entry.target.route) }), ...(entry.target.removed === true ? { removed: true } : {}) }
     : undefined;
   const actions: PersistedAction[] = [];
   const ids = new Set<string>();
@@ -153,7 +153,7 @@ function readRecord(entry: unknown, note: (why: string) => void): PersistedRecor
     severity: wasActive ? maxSeverity('warning', raised ?? 'info') : deriveSeverity(kind, finalState, posted, raised),
     state: finalState,
     title,
-    doneTitle: line(entry.doneTitle, LIMITS.title),
+    doneTitle: name(entry.doneTitle, LIMITS.title),
     detail: line(entry.detail, LIMITS.detail),
     ...(target === undefined ? {} : { target }),
     fields: normFields(entry.fields),

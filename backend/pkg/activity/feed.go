@@ -61,13 +61,25 @@ func (f *WindowFeeds) bind(subscription string, window application.Window) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	topic := changeTopic(subscription)
-	feed := f.feeds[topic]
-	if feed == nil {
-		feed = new(windowFeed)
-		f.feeds[topic] = feed
+	for _, topic := range topicsOf(subscription) {
+		feed := f.feeds[topic]
+		if feed == nil {
+			feed = new(windowFeed)
+			f.feeds[topic] = feed
+		}
+		feed.window = window
 	}
-	feed.window = window
+}
+
+// topicsOf are the topics that a subscription may be sent on. It is sent on one of them.
+func topicsOf(subscription string) [2]string {
+	return [...]string{changeTopic(subscription), textTopic(subscription)}
+}
+
+func (f *WindowFeeds) flushAll(subscription string) {
+	for _, topic := range topicsOf(subscription) {
+		f.flush(topic)
+	}
 }
 
 // flush sends what the subscription's window has not been told.
@@ -109,7 +121,9 @@ func (f *WindowFeeds) close(subscription string) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.closeLocked(changeTopic(subscription))
+	for _, topic := range topicsOf(subscription) {
+		f.closeLocked(topic)
+	}
 }
 
 func (f *WindowFeeds) closeAll() {

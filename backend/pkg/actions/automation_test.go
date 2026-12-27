@@ -617,7 +617,7 @@ func TestConsentRefusalOfEveryReason(t *testing.T) {
 	require.Equal(t, "CONFIRMATION_UNAVAILABLE", codeOf(confirmationUnavailable))
 	// A window reads the code, the status and the host's words; a provider that sends the code is not passed on as the host.
 	published := apperror.ForResource(consentRefusal(confirmationUnavailable), "request-1")
-	require.Equal(t, []any{"CONFIRMATION_UNAVAILABLE", 503, "none", "Omniview could not ask for a confirmation."}, []any{published.Code, published.Status, published.Recovery, published.Detail})
+	require.Equal(t, []any{"CONFIRMATION_UNAVAILABLE", 503, "none", "The question could not be shown."}, []any{published.Code, published.Status, published.Recovery, published.Detail})
 	require.Equal(t, "CONFIRMATION_UNAVAILABLE", apperror.ForResource(published, "request-2").Code, "published once more, it says the same")
 	forged := apperror.ForResource(&resourcev2.ResourceOperationError{Code: "CONFIRMATION_UNAVAILABLE", Title: "PLUGIN-TITLE", Message: "PLUGIN-SENTENCE"}, "request-3")
 	require.Equal(t, "INTERNAL", forged.Code)

@@ -924,6 +924,13 @@ describe('GraphCanvas with a drawing engine', () => {
     fireEvent.pointerMove(canvasOf(container), { clientX: x, clientY: y, pointerId: 1, pointerType: 'mouse' });
     expect(label()?.textContent).toBe('uses ×2');
 
+    // The same fold with new words: the word stays only while it is true of both.
+    const worded = (word: string) => edges.map((edge) => edge.id === 'e2' ? { ...edge, label: word } : edge);
+    rerender(<GraphCanvas {...props} engine={undefined} edges={worded('owns')} viewport={{ x: 0, y: 0, k: 1 }} />);
+    expect(label()?.textContent).toBe('×2');
+    rerender(<GraphCanvas {...props} engine={undefined} edges={worded('uses')} viewport={{ x: 0, y: 0, k: 1 }} />);
+    expect(label()?.textContent).toBe('uses ×2');
+
     // Compact flow leaves one unlabelled line and still reports the reduction.
     rerender(<GraphCanvas {...props} engine={undefined} edges={edges} viewport={{ x: 0, y: 0, k: 0.5 }} />);
     const paths = sceneOf(container).querySelectorAll('g[data-ov-id] path');

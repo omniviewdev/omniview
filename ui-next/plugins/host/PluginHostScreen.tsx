@@ -3,7 +3,7 @@ import { activityClient, ActivityProvider, useActivities } from '@omniviewdev/ru
 import type { ReportCategory } from './palette';
 import { createGraphReads, NetworkerClient, PluginManager, ResourceClient, WindowClient } from '@omniviewdev/runtime/api';
 import { window as windowModels } from '@omniviewdev/runtime/models';
-import { Events, Window } from '@omniviewdev/runtime/runtime';
+import { Application, Events, onEventsReconnect, Window } from '@omniviewdev/runtime/runtime';
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { MAIN_WINDOW, type WindowState, type WindowStorageOptions } from '../../shell/session/window';
 import { isNativeWindow, loadNotices, loadSession, noticesStorage, resolveWindowName, SUPPLIED_SLOT, takeSuppliedSession, windowStorage, withoutTabs, type LoadedNotices, type LoadedSession } from '../../shell';
@@ -24,11 +24,13 @@ import { createHostExtensionSettings } from './extensionSettings';
 import { ExtensionSettingsContext } from './extensionSettingsContext';
 import { createActivityFeed, type ActivityFeedControl } from '../../shell/panel/activity';
 import { CLOSED_EVENT } from '../../shell/panel/ports/api';
+import { ENDED_EVENT } from './portEnds';
 import { attachLocalTerminal, localRestartTarget, restoreLocalTerminals, type TerminalsOptions } from '../../shell/panel/terminal';
 import { createWindowLayouts } from './layout/windowLayouts';
 import { loadAppTerminalChannels } from '../../shell/panel/terminal/terminalChannel';
 import { listenForLifecycle } from './lifecycle';
 import { PluginHost } from './PluginHost';
+import type { PressedRuns } from '../../shell/activity/pressed';
 import { hostUpdateClient } from '../../shell/updates/hostUpdateClient';
 import { MountedDocument } from '../../MountedDocument';
 import type { GraphSource } from './graphHost';
@@ -38,6 +40,7 @@ import { CrashNoticeBinding } from './hostCrashClient';
 import { hostAgentAccess } from '../../shell/settings/agentAccessService';
 import { type WebviewNoticeSource } from './webviewNotice';
 import { PluginStore } from './pluginStore';
+import { askStop, markRead, stopRun, takeOpened } from '../../../packages/omniviewdev-runtime/src/activity/client';
 import * as PageContextBinding from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/agentcontext/desktop/service';
 import type { PageSharingHost } from './context/publisher';
 import type { PortForwardNetwork } from './portForward';
@@ -50,6 +53,10 @@ import { createScopeValues, productionReader, productionWatcher } from './scopes
 import { loadScopesWithin, scopesStorage, type WindowScopes } from './windowScopes';
 import { ServesGate } from './ServesGate';
 import { followSources } from './followSources';
+import type { SourceChanges } from './sourceChangedNotice';
+import type { LeftOpenApi } from '../../shell/activity/leftopen/model';
+import { listedOf } from '../../shell/activity/leftopen/host';
+import * as LeftOpenService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/leftopen/desktop/service';
 
 /**
  * Hands what the runtime's activity provider holds to the feed the Problems and Operations tools read (`shell/panel/activity.ts`): its records, and its `unavailable`, the sentence for why it cannot observe the host's activity service
@@ -59,10 +66,10 @@ import { followSources } from './followSources';
  * It renders nothing, and it is what renders when a record changes (a task's progress ticks many times a second): the host above it is not told, and each tool reads the feed itself.
  */
 function ActivityTap({ control }: { readonly control: ActivityFeedControl }) {
-  const { records, unavailable } = useActivities();
+  const { records, unavailable, readTexts } = useActivities();
   useEffect(() => {
-    control.push(records, unavailable);
-  }, [control, records, unavailable]);
+    control.push(records, unavailable, readTexts);
+  }, [control, records, unavailable, readTexts]);
   return null;
 }
 
@@ -73,6 +80,13 @@ function ActivityTap({ control }: { readonly control: ActivityFeedControl }) {
 function closeWindow(): void {
   Window.Close().catch((error: unknown) => {
     console.warn('[window] the window could not be closed', error);
+  });
+}
+
+/** A quit of the person: the host asks about what it would cut off. */
+function quitApp(): void {
+  Application.Quit().catch((error: unknown) => {
+    console.warn('[app] the app could not quit', error);
   });
 }
 
@@ -113,14 +127,23 @@ const graphSource: GraphSource = {
 
 /**
  * The host's networker as a page's forward reaches it (`ctx.panel.ports.forward`, and the `stop` of the forward it answers): the runtime's own calls, as they are, and nothing decided here. `start` is the typed start: the plugin and the
- * connection the page is read in are its routing, and the request is the typed one the host admits and hands to the plugin's forwarder. `stop` is the close of a forward by its id, and the session the host answers is not read. What comes
+ * connection the page is read in are its routing, and the request is the typed one the host admits and hands to the plugin's forwarder. `stop` is the close of a forward by its id and when it was made, and the session the host answers is not read. What comes
  * of either is worded by the forward (`portForward.ts`), so the host's refusal is the call's rejection as it came. `onClosed` is the host's word that a forward was closed, by whoever closed it: its event, `core/networker/portforward/closed`,
  * whose payload is the session, heard through the runtime from the moment it is asked for until the function it answers is called. The window asks only while it counts a forward, so a window that forwards nothing listens to nothing.
  */
 const networker: PortForwardNetwork = {
   start: async (plugin, connection, request) => NetworkerClient.StartResourcePortForwardingSession(plugin, connection, request),
-  stop: async (sessionId) => {
-    await NetworkerClient.ClosePortForwardSession(sessionId);
+  stop: async (sessionId, created) => {
+    await NetworkerClient.ClosePortForwardSession(sessionId, created);
+  },
+  ends: {
+    onEnded: (listener) => Events.On(ENDED_EVENT, ({ data }) => {
+      if (data !== null) {
+        listener(data);
+      }
+    }),
+    onReconnect: onEventsReconnect,
+    list: async () => NetworkerClient.ListAllPortForwardSessions(),
   },
   onClosed: (listener) =>
     Events.On(CLOSED_EVENT, ({ data }) => {
@@ -131,6 +154,14 @@ const networker: PortForwardNetwork = {
     }),
 };
 
+/** The notifications of the system that a person presses (`os_notices.go`). The event names no run: the window that is meant asks. */
+const pressedRuns: PressedRuns = {
+  take: takeOpened,
+  subscribe: (listener) => Events.On('activity/opened', () => {
+    listener();
+  }),
+};
+
 /** The host's webview notices (`internal/telemetry/webview_health.go`) as the window hears them: the runtime's event. */
 const webviewNoticeSource: WebviewNoticeSource = (handler) => Events.On('webview/notice', ({ data }) => {
   handler(data);
@@ -138,6 +169,17 @@ const webviewNoticeSource: WebviewNoticeSource = (handler) => Events.On('webview
 
 // Taking them is once for the installation: the host answers the main window alone, which keeps the history of notices.
 const takeUnreadSetups = async () => (await PluginManager.TakeUnreadSetups()) ?? {};
+
+/** What the person left open, as the host keeps it (`leftopen/desktop`), and its event, which carries a revision and nothing of an entry. */
+const leftOpenHost: LeftOpenApi = {
+  list: async () => listedOf(await LeftOpenService.List()),
+  dismiss: async (id) => LeftOpenService.Dismiss(id),
+  subscribe: (changed) => Events.On('leftopen:changed', changed),
+};
+
+const sourceChanges: SourceChanges = (heard) => Events.On('signals/changed', ({ data }) => {
+  heard(data);
+});
 
 /**
  * The host's crash notice (`internal/telemetry/crashsend`, event `crash/notice`) as the window hears it. The host tells the main window only, and a page that loads later asks for the open notice, so the other windows ask for none. Review and Report a problem open the
@@ -205,6 +247,25 @@ const loadWindowSession = async (storage: WindowStorageOptions): Promise<{ reado
   return { session: reopen || supplied ? session : withoutTabs(session), supplied };
 };
 
+/** Where the document keeps that it has told the host of itself: a module that is loaded again (a hot update) is in the same page. */
+const TOLD = Symbol.for('omniview.window.pageStarted');
+const told = window as unknown as { [TOLD]?: Promise<void> };
+
+/**
+ * Tells the host, once in the life of the document, that the window has a new page, so that it ends the logs and the metric observations of the page before. A document in a frame is not the window's page and says nothing: the page
+ * around it lives. It never rejects: a host that does not know the call keeps those of the page before until the window closes.
+ */
+const pageStarted = async (): Promise<void> => {
+  if (window.parent !== window) {
+    return;
+  }
+
+  told[TOLD] ??= WindowClient.PageStarted(performance.timeOrigin).catch((error: unknown) => {
+    console.warn('[window] the host was not told of the new page', error);
+  });
+  return told[TOLD];
+};
+
 // GetState returns all slots together. Share one snapshot across the readers
 // of this restore only; never retain it across a new mount or cache writes. The
 // notice of the earlier version's tabs is one of them: it asks what was there at
@@ -242,6 +303,7 @@ const toastDuration = appToastDuration();
 export function PluginHostScreen() {
   const [store] = useState(() => new PluginStore());
   const [onCloseWindow] = useState(() => (isNativeWindow() ? closeWindow : undefined));
+  const [onQuit] = useState(() => (isNativeWindow() ? quitApp : undefined));
   const [windows] = useState(() => (isNativeWindow() ? windowService : undefined));
   const [openSettingsWindow] = useState(() => (isNativeWindow() ? showSettingsWindow : undefined));
   const [openReportWindow] = useState(() => (isNativeWindow() ? showReportWindow : undefined));
@@ -295,8 +357,9 @@ export function PluginHostScreen() {
   // What the two panel tools ask of the activity service besides reading it: stop a task the producer can stop, and keep that a record was read. The window's calls, through the runtime's client.
   const [activity] = useState(() =>
     createActivityFeed({
-      cancel: async (id) => activityClient.requestCancellation(id),
-      markRead: async (id) => activityClient.setPresentation({ id, read: true }),
+      askStop: async (id) => askStop(id),
+      cancel: async (id, question) => stopRun(id, question),
+      markRead,
       clear: async (id) => activityClient.setPresentation({ id, toastDismissed: true }),
       restore: async (id) => activityClient.setPresentation({ id, toastDismissed: false }),
       showQuestion: async (id) => activityClient.showQuestion(id),
@@ -335,11 +398,13 @@ export function PluginHostScreen() {
     // The offer of the Graph page is waited for beside them (bounded, and it never rejects): a saved tab of a page the build does not have is dropped as the tabs come back, which is when the answer is needed.
     const storage = restoreStorage();
     void Promise.all([
+      // What the page before this one held ends first: no page of a plugin is drawn, and no log is opened, until the host has answered.
+      pageStarted(),
       loadWindowSession(storage),
       loadNotices(noticesStorage(storage)),
       loadScopesWithin(scopesStorage(storage)),
       graphHistoryOffer.settle(),
-    ]).then(([{ session, supplied }, notices, savedScopes]) => {
+    ]).then(([, { session, supplied }, notices, savedScopes]) => {
       if (current) {
         // When the window attaches, the Terminal tool asks the host for the terminals this window left (`restoreLocalTerminals`), and a terminal another tab took over is attached again (`attachLocalTerminal`) and an ended one is started again in its tab (`localRestartTarget`), all
         // through the page's channels, which hold the capabilities. A stream that drops is connected again by its own feed, so there is no signal to forward. A link a person follows in a terminal opens in the system browser (`openExternal`).
@@ -394,6 +459,7 @@ export function PluginHostScreen() {
                   }}
                   onRetryInventory={inventory.retry}
                   onCloseWindow={onCloseWindow}
+                  onQuit={onQuit}
                   windows={windows}
                   openSettingsWindow={openSettingsWindow}
                   openReportWindow={openReportWindow}
@@ -409,7 +475,10 @@ export function PluginHostScreen() {
                   networker={networker}
                   graph={graphSource}
                   webviewNotices={webviewNoticeSource}
+                  pressedRuns={pressedRuns}
                   crashNotices={crashNoticeHost}
+                  sourceChanges={sourceChanges}
+                  leftOpen={leftOpenHost}
                   unreadSetups={takeUnreadSetups}
                   earlierTabs={loaded.earlierTabs}
                   agentAccess={hostAgentAccess}

@@ -81,7 +81,8 @@ export type DetailState =
   | { readonly kind: 'ready' }
   | { readonly kind: 'not-found'; readonly title?: string | undefined; readonly message?: string | undefined }
   | { readonly kind: 'denied'; readonly traceId?: string; readonly message?: string | undefined }
-  | { readonly kind: 'failed'; readonly traceId?: string; readonly message?: string | undefined; readonly retry?: (() => void) | undefined };
+  /** `retry` and `reread` are as those of a list (`ListSourceState`). */
+  | { readonly kind: 'failed'; readonly traceId?: string; readonly message?: string | undefined; readonly retry?: (() => void) | undefined; readonly reread?: (() => void) | undefined };
 
 /** Where a section sits: the object's own content in the main column, usage and metadata in the aside (design 13 OVW1). The aside stacks under the main column in a narrow page. */
 export type DetailPlacement = 'main' | 'aside';
@@ -188,6 +189,8 @@ export type DetailTagsSection = DetailSectionBase & {
  */
 export type DetailListRow = {
   readonly id: string;
+  /** The tile of what the row is (a kind of thing), before the title of a row that has no `lead`. A host that does not know the member draws the row without it. */
+  readonly tile?: Pick<DetailPageDefinition['tile'], 'icon' | 'tone'> | undefined;
   /** A state before the title: the glyph and word of a `status`, or of a `finding`. A cell of another kind is refused. */
   readonly lead?: StatusCell | FindingCell | undefined;
   readonly title: Cell;
@@ -344,6 +347,23 @@ export type DetailBarSection = DetailSectionBase & {
  */
 export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTagsSection | DetailListSection | DetailStatsSection | DetailMetersSection | DetailBarSection | DetailChartSection | DetailBucketsSection | DetailDonutSection;
 
+/**
+ * Something that happened to the object, at a moment or over a span: a release, a container that ended, a maintenance window. Each chart of the Overview draws the ones in its time, as a dashed line or a band with its words under the plot, so a
+ * reading can be seen beside what came before it. It says when, and never why.
+ */
+export type DetailEvent = {
+  /** Tells it apart, and keeps it chosen through a refresh: unique among the events of the Overview. */
+  readonly id: string;
+  /** What happened, short and without its time, which the chart puts first ("Release orders:42"). At most 128 characters are shown. */
+  readonly label: string;
+  /** When it happened, or began, in epoch milliseconds. */
+  readonly startMs: number;
+  /** When a span ended, at or after its start. Left out, not `null`: a moment. */
+  readonly endMs?: number | undefined;
+  /** Default: `info`. */
+  readonly tone?: 'info' | 'warning' | 'error' | undefined;
+};
+
 /** The pure SDK outlet builders check a point's exact context before erasing its type at this ordinary page boundary. */
 export type DetailOutlet = { readonly point: string; readonly context: Readonly<Record<string, unknown>> };
 
@@ -356,6 +376,12 @@ export type DetailTabContent =
     readonly kind: 'overview';
     /** The first section is the first thing under the strip: no line comes before it, so nothing moves it when the data arrives. */
     readonly sections: readonly DetailSection[];
+    /**
+     * What happened to the object, in any order, on every chart of this Overview. A chart draws the latest 12 in its time, by when they ended, and says when it left some out. One with no id, no label or no valid time is left out, as is a
+     * second one of an id, and the others are drawn. The page reads the first 10,000. Give the list with the sections, since its labels take a line under each chart; keep it between renders while it is the same, and give a new one when it changes. A host that does not know the member draws the charts without them,
+     * so say nothing here alone.
+     */
+    readonly events?: readonly DetailEvent[] | undefined;
     /** The host draws admitted sections after this Overview's owner sections, in its main column. */
     readonly outlets?: readonly DetailOutlet[] | undefined;
   }

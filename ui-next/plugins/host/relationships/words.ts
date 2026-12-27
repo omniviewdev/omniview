@@ -1,4 +1,4 @@
-import type { IconName } from '@omniviewdev/kit';
+import type { IconName, StatusRole } from '@omniviewdev/kit';
 import type { GraphSkipReason } from '@omniviewdev/runtime/models';
 import { CANVAS, causeName, causeWord, DISCLOSURE, INSPECTOR, limitsName, STATUS_LINE, stateWords } from '../../../graph/words';
 
@@ -99,6 +99,15 @@ export const NOT_READ = {
   } satisfies Readonly<Record<NotReadReason, MarkWords>>,
 };
 
+/** The block of the kinds that a bound cut from what is listed: how many there are of each. */
+export const LEFT_OUT = {
+  title: 'Not all shown',
+  of: ({ total, atLeast, shown }: { readonly total: number; readonly atLeast: boolean; readonly shown: number }): string => `${String(total)}${atLeast ? '+' : ''} in all, ${shown === 0 ? 'none' : String(shown)} shown`,
+  unknown: 'How many there are is not known.',
+  /** The host could not count everything: a kind can be missing here. */
+  more: 'The count is not complete, so there can be more.',
+} as const;
+
 /** The state of a resource that a relationship names, as a mark on its row. */
 export type RowState = 'only-referenced' | 'not-found' | 'removed' | 'replaced' | 'last-known';
 
@@ -127,13 +136,24 @@ export const ACTIONS = {
   none: 'This resource has no actions.',
 } as const;
 
+/** What a state means, in a word: the kind of trouble or of health, and not the plugin's own word for it, which may be an earlier one. */
+export const STATES: Readonly<Record<StatusRole, string>> = {
+  healthy: 'Healthy',
+  running: 'Running',
+  progress: 'In progress',
+  attention: 'Needs attention',
+  error: 'Error',
+  stopped: 'Stopped',
+  info: 'Information',
+};
+
 export const GRAPH = {
   view: 'Relationship view',
   open: 'Open in Graph',
   selected: 'Selected resource',
   nouns: { node: CANVAS.nodes, edge: CANVAS.edges },
-  label: (lens: string, centre: string, nodes: number, edges: number): string =>
-    `Relationship graph, ${lens}, centred on ${centre}. One step up and one down. Showing ${String(nodes)} resources and ${String(edges)} ${edges === 1 ? 'relationship' : 'relationships'}.`,
+  label: (centre: string, nodes: number, edges: number): string =>
+    `Relationship graph, centred on ${centre}. One step up and one down. Showing ${String(nodes)} resources and ${String(edges)} ${edges === 1 ? 'relationship' : 'relationships'}.`,
 } as const;
 
 export const MORE = {

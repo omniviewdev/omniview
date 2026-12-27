@@ -32,11 +32,11 @@ func TestAWindowBorrowsOnlyWhatTheGrantAllowsOfAStartedConnection(t *testing.T) 
 		record.Phase, record.StateMachine = lifecycle.PhaseRunning, nil
 		pm.records[meta.ID] = record
 	}
-	export := &config.ExportsSpec{Connections: &config.ConnectionExport{Operations: []string{"catalog", "update"}, ResourceTypes: []string{"widgets"}}}
+	export := &config.ExportsSpec{Connections: &config.ConnectionExport{Operations: []string{"catalog", "get", "update"}, ResourceTypes: []string{"widgets"}}}
 	running(config.PluginMeta{ID: "owner", Name: "Widgets", Exports: export})
 	running(config.PluginMeta{ID: "stranger", Exports: export})
 	guest := config.PluginMeta{ID: "guest", Name: "Acme", Requires: &config.RequiresSpec{Connections: []config.ConnectionRequirement{
-		catalogOf("owner", false, "widgets"),
+		{Plugin: "owner", Operations: []string{"catalog", "get"}, ResourceTypes: []string{"widgets"}},
 	}}}
 	running(guest)
 	reads := sdkaction.Descriptor{ID: "peek", Effect: sdkaction.EffectRead, ConnectionOwner: "owner"}

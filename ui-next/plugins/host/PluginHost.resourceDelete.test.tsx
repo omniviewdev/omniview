@@ -1,5 +1,6 @@
 import { MenuHost } from '@omniviewdev/kit';
 import type * as Runtime from '@omniviewdev/runtime/runtime';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CancellablePromise } from '@wailsio/runtime';
@@ -15,6 +16,8 @@ import { ConnectionStatus, ConnectionStatusCode } from '../../../packages/omnivi
 import { resetConnectionReadinessForTests } from '../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
 import { CollectionRootSource } from '../../../packages/omniviewdev-runtime/src/resource/v2/extensionRoot';
 import type { TabsStore } from '../../shell';
+import { createActivityFeed, type ActivityFeed } from '../../shell/panel/activity';
+import { task } from '../../shell/panel/operations/testing';
 import { installPopover, teardown } from '../../shell/notices/testing';
 import type { LoadedSession } from '../../shell/session';
 import { admitOrThrow } from '../contract/admit';
@@ -163,6 +166,8 @@ type ScenarioOptions = {
   readonly selectionActions?: ReadonlyArray<ListSelectionActionV1<Widget>>;
   readonly rowMenu?: ListPageDefinition<Widget>['rowMenu'];
   readonly headerOutlet?: boolean;
+  /** The window's records of runs. */
+  readonly activity?: ActivityFeed;
   /** What the list vouches for a row with, in place of the record its fields describe. */
   readonly recordOf?: (row: Row) => HostRecord | undefined;
   /** A further condition of the list's `delete` predicate, on top of a row not being `unavailable`. */
@@ -304,13 +309,15 @@ function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA,
   };
   const props: PluginHostProps = {
     plugins: pluginSource([entry]), inventory: 'ready', link, connections: api, session,
-    onRetry: vi.fn(), onRetryInventory: vi.fn(), terminals: { shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } },
+    onRetry: vi.fn(), onRetryInventory: vi.fn(), terminals: { shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }, activity: options.activity,
   };
-  const host = (at: HostRoute) => <ColumnLayoutsContext.Provider value={options.layouts}><MenuHost><PluginHost {...props} link={at} /></MenuHost></ColumnLayoutsContext.Provider>;
+  // The host's question draws what the window's catalogs name.
+  const client = new QueryClient();
+  const host = (at: HostRoute) => <QueryClientProvider client={client}><ColumnLayoutsContext.Provider value={options.layouts}><MenuHost><PluginHost {...props} link={at} /></MenuHost></ColumnLayoutsContext.Provider></QueryClientProvider>;
   const view = render(host(link));
   return {
     user: userEvent.setup(), rows, detail, refresh, refreshing,
-    unmount: view.unmount, reload: () => tabs?.reload(),
+    unmount: view.unmount, reload: () => tabs?.reload(), tabs: () => tabs!,
     deleteFromList: (target: ResourceDeleteTargetV1) => askFromList?.([target]),
     deleteFromKept: (target: ResourceDeleteTargetV1) => askKept?.([target]),
     kept: () => askKept !== undefined,
@@ -809,11 +816,28 @@ describe('host resource deletion', () => {
     });
   });
 
-  it('shows on the object’s page that its delete is running, until the host answers', async () => {
+  it('shows on the object’s page that its delete is running from the yes on, until the host answers', async () => {
     const native = pendingDelete();
     const { user } = scenario(route('widget', { name: 'alpha' }));
     await user.click(await screen.findByRole('button', { name: 'Delete' }));
     const main = within(screen.getByRole('main'));
+    // Nothing is deleted while the host has yet to ask, and while its question is open.
+    expect(main.queryByText('Deleting')).not.toBeInTheDocument();
+    // A second press says nothing and sends nothing: before the question there is nothing to show, and after it the question is brought to the front.
+    await user.click(main.getByRole('button', { name: 'Delete' }));
+    expect(screen.queryByText('Couldn’t delete resources')).not.toBeInTheDocument();
+    let yes: Promise<boolean> | undefined;
+    await act(async () => {
+      yes = submit.mock.calls[0][3]!.ask({ id: 'q-1', title: 'Delete alpha?', label: 'Delete', destructive: true });
+    });
+    const question = await screen.findByRole('dialog', { name: 'Delete alpha?' });
+    expect(screen.queryByText('Deleting')).not.toBeInTheDocument();
+    await user.click(main.getByRole('button', { name: 'Delete' }));
+    expect(within(question).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    expect(screen.queryByText('Couldn’t delete resources')).not.toBeInTheDocument();
+    expect(submit).toHaveBeenCalledOnce();
+    await user.click(within(question).getByRole('button', { name: 'Delete' }));
+    expect(await yes).toBe(true);
     expect(main.getByText('Deleting')).toBeVisible();
     await user.click(main.getByRole('button', { name: 'Delete' }));
     expect(await screen.findByText('A selected resource is still being deleted.')).toBeVisible();
@@ -823,6 +847,79 @@ describe('host resource deletion', () => {
       native.fail({ type: 'omniview:action/declined', title: 'Declined', status: 499, code: 'DECLINED', detail: 'The request was not approved.', notDispatched: true });
     });
     expect(main.queryByText('Deleting')).not.toBeInTheDocument();
+  });
+
+  it('raises the host’s own window at a second Delete while the question is asked there', async () => {
+    const native = pendingDelete();
+    const showQuestion = vi.fn(async () => ({ shown: true, another: false }));
+    const { feed, push } = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined, showQuestion });
+    const { user } = scenario(route('widget', { name: 'alpha' }), [ALPHA, BETA], { activity: feed });
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    await act(async () => {
+      await submit.mock.calls[0][3]!.ask({ id: 'q-1', title: 'Delete alpha?', label: 'Delete', destructive: true, apart: true });
+      push([task('run-1', { source: { pluginID: 'acme' } })].map((one) => ({ ...one, asking: true })));
+    });
+    expect(showQuestion).not.toHaveBeenCalled();
+    await user.click(within(screen.getByRole('main')).getByRole('button', { name: 'Delete' }));
+    expect(showQuestion).toHaveBeenCalledExactlyOnceWith('run-1');
+    expect(screen.queryByText('Couldn’t delete resources')).not.toBeInTheDocument();
+    expect(submit).toHaveBeenCalledOnce();
+    await act(async () => {
+      native.finish(accepted(openedDelete()));
+    });
+  });
+
+  it('says nothing is running again while the question is asked a second time, and leaves the page as it was on a No', async () => {
+    const native = pendingDelete();
+    const { user } = scenario(route('widget', { name: 'alpha' }));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    const main = within(screen.getByRole('main'));
+    const answer = async (id: string, press: string) => {
+      let said: Promise<boolean> | undefined;
+      await act(async () => {
+        said = submit.mock.calls[0][3]!.ask({ id, title: 'Delete alpha?', label: 'Delete', destructive: true });
+      });
+      const question = await screen.findByRole('dialog', { name: 'Delete alpha?' });
+      return { question, said: async () => said, press: async () => user.click(within(question).getByRole('button', { name: press })) };
+    };
+
+    await (await answer('q-1', 'Delete')).press();
+    expect(main.getByText('Deleting')).toBeVisible();
+
+    const again = await answer('q-2', 'Cancel');
+    expect(screen.queryByText('Deleting')).not.toBeInTheDocument();
+    await again.press();
+    expect(await again.said()).toBe(false);
+    expect(screen.queryByText('Deleting')).not.toBeInTheDocument();
+
+    await act(async () => {
+      native.fail({ type: 'omniview:action/declined', title: 'Declined', status: 499, code: 'DECLINED', detail: 'The request was not approved.', notDispatched: true });
+    });
+    expect(screen.queryByText('Deleting')).not.toBeInTheDocument();
+    expect(main.getByRole('button', { name: 'Delete' })).toBeEnabled();
+  });
+
+  // Whatever ran out of time on the way, a delete that was not sent was not answered in time: one sentence says it.
+  const timedOut = { type: 'omniview:resource/timeout', title: 'Timed out', status: 408, code: 'TIMEOUT', detail: 'The operation exceeded its deadline.', notDispatched: true } as const;
+
+  it('says that nothing was sent where the delete ran out of time before it was sent', async () => {
+    refuseNext(Object.assign(new Error('timed out'), timedOut));
+    const { user } = scenario(route('widgets'), [ALPHA, BETA]);
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    await user.click(bulk());
+    expect(await screen.findByText('No answer. Nothing was sent.')).toBeVisible();
+    expect(screen.queryByText(timedOut.detail)).not.toBeInTheDocument();
+  });
+
+  it('says the same of an object of a batch that ran out of time', async () => {
+    // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
+    submit.mockImplementationOnce((_plugin, request) => CancellablePromise.resolve({
+      record, outcomes: request.targets.map((target): DeleteBatchResult['outcomes'][number] => ({ target, status: 'skipped', error: timedOut })),
+    }));
+    const { user } = scenario(route('widgets'), [ALPHA, BETA]);
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    await user.click(bulk());
+    expect(await screen.findByText('alpha: No answer. Nothing was sent.')).toBeVisible();
   });
 
   it('says the reason that a server gave for a refusal', async () => {
@@ -835,7 +932,57 @@ describe('host resource deletion', () => {
     const { user } = scenario(route('widgets'), [ALPHA, BETA]);
     await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
     await user.click(bulk());
-    expect(await screen.findByText('0 of 1 deletion requests accepted. alpha: Widgets are protected by a policy.')).toBeVisible();
+    expect(await screen.findByText('alpha: Widgets are protected by a policy.')).toBeVisible();
+    // Nothing was deleted, and the title says that.
+    expect(screen.getByText('Couldn’t delete resources')).toBeVisible();
+  });
+
+  it('cuts a reason that is too long before a word', async () => {
+    const detail = `Widgets ${'are held '.repeat(14)}by a policy.`;
+    // oxlint-disable-next-line typescript/promise-function-async -- The binding promise retains its own cancel method.
+    submit.mockImplementationOnce((_plugin, request) => CancellablePromise.resolve({
+      record, outcomes: request.targets.map((target): DeleteBatchResult['outcomes'][number] => ({
+        target, status: 'failed', error: { type: 'omniview:resource/forbidden', title: 'Forbidden', status: 403, code: 'FORBIDDEN', detail },
+      })),
+    }));
+    const { user } = scenario(route('widgets'), [ALPHA, BETA]);
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    await user.click(bulk());
+    expect(await screen.findByText(/^alpha: Widgets .*(?:are|held)…$/)).toBeVisible();
+  });
+
+  it('keeps a selection made while a delete runs, through the list being read again at its end', async () => {
+    const native = pendingDelete();
+    const filtering = resourceState<ListFilterSource<Widget>['filtering']>(READABLE_FILTERING);
+    const { user } = scenario(route('widgets'), [ALPHA, BETA, GAMMA], { filters: { useFiltering: filtering.useValue } });
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    await user.click(bulk());
+    await user.click(selected('alpha'));
+    await user.click(selected('beta'));
+    const reference = rowTarget('alpha', 'first-alpha').reference;
+    await act(async () => {
+      native.finish({ record, outcomes: [{ target: { reference }, status: 'accepted', reference }] });
+    });
+    act(() => {
+      filtering.set({ contextKey: 'pending', access: 'unavailable', received: 'none', enumeration: 'unknown' });
+    });
+    act(() => {
+      filtering.set(READABLE_FILTERING);
+    });
+    expect(await screen.findByRole('checkbox', { name: 'Select beta' })).toBeChecked();
+    expect(screen.getByText('1 selected')).toBeVisible();
+  });
+
+  it('keeps a row selected that another reading lists under another row key', async () => {
+    const { user, rows } = scenario(route('widgets'), [ALPHA, BETA]);
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    act(() => {
+      rows.set([{ ...ALPHA, key: 'a-again' }, BETA]);
+    });
+    expect(selected('alpha')).toBeChecked();
+    expect(screen.getByText('1 selected')).toBeVisible();
+    await user.click(bulk());
+    expect(openedDelete().targets.map(target => target.reference.incarnation)).toEqual(['first-alpha']);
   });
 
   it('keeps the question while the window is hidden', async () => {
@@ -883,7 +1030,7 @@ describe('host resource deletion', () => {
     const { user } = scenario(route('widgets'), [ALPHA, BETA, GAMMA]);
     await user.click(await screen.findByRole('checkbox', { name: 'Select all loaded rows' }));
     await user.click(bulk());
-    expect(await screen.findByText('0 of 3 deletion requests accepted. alpha: replaced. beta, gamma: gone.')).toBeVisible();
+    expect(await screen.findByText('alpha: replaced. beta, gamma: gone.')).toBeVisible();
   });
 
   it('takes no title of a plugin for a word of its own', async () => {
@@ -896,7 +1043,7 @@ describe('host resource deletion', () => {
     const { user } = scenario(route('widgets'), [ALPHA, BETA, GAMMA]);
     await user.click(await screen.findByRole('checkbox', { name: 'Select all loaded rows' }));
     await user.click(bulk());
-    expect(await screen.findByText('0 of 3 deletion requests accepted. alpha, beta, gamma: The provider refused it.')).toBeVisible();
+    expect(await screen.findByText('alpha, beta, gamma: The provider refused it.')).toBeVisible();
   });
 
   it('keeps the selection and reports uncertainty when the native result is lost', async () => {
@@ -924,16 +1071,15 @@ describe('host resource deletion', () => {
     expect(submit).toHaveBeenCalledOnce();
   });
 
-  it('fences a reused row key', async () => {
+  it('does not take a new object at a reused row key for the one that was selected', async () => {
     const { user, rows } = scenario(route('widgets'), [ALPHA, BETA]);
     await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
     await user.click(selected('beta'));
     act(() => {
       rows.set([{ ...ALPHA, incarnation: 'replacement' }, BETA]); 
     });
-    expect(bulk()).toHaveAccessibleDescription('Some selected rows are hidden, changed, or unavailable. Clear selection or select rows again.');
-    await user.click(bulk());
-    expect(submit).not.toHaveBeenCalled();
+    expect(selected('alpha')).not.toBeChecked();
+    expect(screen.getByText('1 selected')).toBeVisible();
 
     await user.click(selected('alpha'));
     await user.click(bulk());
@@ -1101,14 +1247,15 @@ describe('host resource deletion', () => {
     });
   });
 
-  it('keeps the detail open after acceptance and offers return only after the source reports absence', async () => {
-    const { user, detail } = scenario(route('widget', { name: 'alpha' }));
+  it('keeps the detail open after acceptance, and goes back to the list once the source reports absence', async () => {
+    const { user, detail, open } = scenario(route('widgets'));
+    expect(await screen.findByRole('heading', { name: 'Widgets' })).toBeVisible();
+    open(route('widget', { name: 'alpha' }));
     await user.click(await screen.findByRole('button', { name: 'Delete' }));
     const main = within(screen.getByRole('main'));
     expect(main.getByText('Deletion requested')).toBeVisible();
     expect(main.getByText('Observed first-alpha')).toBeVisible();
     expect(main.getByText('Needs repair')).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Return to Widgets' })).not.toBeInTheDocument();
 
     act(() => {
       detail.set({ ...ALPHA, terminating: true }); 
@@ -1120,8 +1267,28 @@ describe('host resource deletion', () => {
     act(() => {
       detail.set(undefined); 
     });
-    expect(screen.getByText('Resource no longer exists')).toBeVisible();
-    expect(screen.getByRole('heading', { name: 'alpha' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Widgets' })).toBeVisible();
+    expect(screen.queryByText('Resource no longer exists')).not.toBeInTheDocument();
+    // What was asked is still said where the person now is.
+    expect(screen.getAllByText('Deletion requested').length).toBeGreaterThan(0);
+  });
+
+  it('moves nobody who left the page before the object was gone', async () => {
+    const { user, detail, tabs } = scenario(route('widget', { name: 'alpha' }), undefined, { captureTabs: true });
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    const first = tabs().getSnapshot().active!;
+    act(() => {
+      tabs().open({ route: { plugin: 'acme', contribution: 'gadgets', params: { connection: 'north' } } }, { how: 'new' });
+    });
+    expect(await screen.findByRole('heading', { name: 'Gadgets' })).toBeVisible();
+    act(() => {
+      detail.set(undefined); 
+    });
+    expect(screen.getByRole('heading', { name: 'Gadgets' })).toBeVisible();
+    act(() => {
+      tabs().activate(first);
+    });
+    expect(await screen.findByText('Resource no longer exists')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Return to Widgets' }));
     expect(screen.getByRole('heading', { name: 'Widgets' })).toBeVisible();
   });

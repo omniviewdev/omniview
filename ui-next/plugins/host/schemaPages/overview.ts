@@ -5,10 +5,10 @@ import { CELL_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/con
 import { clipText } from '../../../page/sectionClip';
 import { COVERED } from './conceal';
 import { nameWords } from './words';
-import { cellAt, conditionRole, conditionWord, hasStatus, own, scalarText, statusCell, valueAt } from './cells';
+import { cellAt, conditionRole, conditionWord, hasStatus, leavingSince, leavingWords, own, scalarText, statusCell, valueAt } from './cells';
 
-// What the Overview of the host's page of one object holds: the sections of cells, which are those of every detail page, and the fields that each get a tree. The members of a record that the page names are those the type's presentation names, which the
-// host serves only while it can tell that their values are not secret.
+// The host's own sections of the Overview of one object, which a view places (`view/lower.ts`): what identifies it, and its conditions. The members of a record that they name are those the type's presentation names, which the host serves only while it
+// can tell that their values are not secret.
 
 /** A value the page has a place for and cannot draw: the dash. */
 const DASH: Cell = Object.freeze({ kind: 'none' });
@@ -16,7 +16,7 @@ const DASH: Cell = Object.freeze({ kind: 'none' });
 const textCell = (text: string): Cell => (text === '' ? DASH : { kind: 'text', text: clipText(text, CELL_LIMITS.text) });
 
 /** What identifies the object, then its age and its status where the type says where they are and the body was read. */
-function identity(address: ResourceAddress, displayName: string | undefined, body: Value | undefined, presentation: TypePresentation | undefined): DetailSection {
+export function identity(address: ResourceAddress, displayName: string | undefined, body: Value | undefined, presentation: TypePresentation | undefined): DetailSection {
   const named = displayName === undefined || displayName === '' ? address.id : displayName;
   const rows: DetailKvRow[] = [
     { id: 'name', label: 'Name', cell: textCell(named) },
@@ -27,13 +27,15 @@ function identity(address: ResourceAddress, displayName: string | undefined, bod
     rows.push({ id: 'age', label: 'Age', cell: cellAt(valueAt(body, presentation.createdField), 'age') ?? DASH });
   }
 
-  if (body !== undefined && hasStatus(presentation)) {
-    rows.push({ id: 'status', label: 'Status', cell: statusCell((path) => valueAt(body, path), presentation) ?? DASH });
+  const status = body === undefined ? undefined : statusCell((path) => valueAt(body, path), presentation);
+  const since = body === undefined ? undefined : leavingSince((path) => valueAt(body, path), presentation);
+  if (body !== undefined && (hasStatus(presentation) || status !== undefined)) {
+    rows.push({ id: 'status', label: 'Status', cell: status?.kind === 'status' && since !== undefined ? { ...status, tip: leavingWords(since) } : status ?? DASH });
   }
 
   // What the type's list shows of an object is what a person asks of it first. A column the rows above already say is not said twice.
   // The status field is said by the status only where no condition's word stands for it.
-  const stated = body !== undefined && conditionWord((path) => valueAt(body, path), presentation) === undefined ? presentation?.statusField : undefined;
+  const stated = body !== undefined && since === undefined && conditionWord((path) => valueAt(body, path), presentation) === undefined ? presentation?.statusField : undefined;
   const said = [presentation?.createdField, stated].filter((path) => path !== undefined).map((path) => JSON.stringify(path));
   for (const { id, title, path, cell, priority } of body === undefined ? [] : presentation?.columns ?? []) {
     // A covered value is said once, in its tree, which is where it can be revealed.
@@ -48,7 +50,7 @@ function identity(address: ResourceAddress, displayName: string | undefined, bod
 /**
  * The conditions where the type says they are, as a list of one line each: nothing for a record that has none, a dash for a value that is no list. The message is in the row's tip and in its card, so a message that comes or goes moves nothing.
  */
-function conditions(body: Value, presentation: TypePresentation, hint: ConditionsHint): DetailSection | undefined {
+export function conditions(body: Value, presentation: TypePresentation, hint: ConditionsHint): DetailSection | undefined {
   const value = valueAt(body, hint.path);
   if (value === undefined || own(value, 'kind') === 'null') {
     return undefined;
@@ -86,10 +88,4 @@ function conditions(body: Value, presentation: TypePresentation, hint: Condition
   });
   const bad = rows.filter((row) => row.lead?.kind === 'status' && (row.lead.role === 'attention' || row.lead.role === 'error')).length;
   return { id: 'conditions', kind: 'list', title: 'Conditions', count: rows.length, ...(bad === 0 ? {} : { meta: `${String(bad)} not OK` }), rows };
-}
-
-/** The sections of cells. A body that is `undefined` was not read, or not whole: the address alone says what the object is. */
-export function overviewSections(address: ResourceAddress, displayName: string | undefined, body: Value | undefined, presentation: TypePresentation | undefined): readonly DetailSection[] {
-  const listed = body === undefined || presentation?.conditionsField === undefined ? undefined : conditions(body, presentation, presentation.conditionsField);
-  return [identity(address, displayName, body, presentation), ...(listed === undefined ? [] : [listed])];
 }

@@ -362,7 +362,7 @@ export async function carryOutCommand(choice: CommandChoice, demand: ExtensionDe
       const said = `${clipboard}${outcome.message ?? `${line(declaration.label, 80)} finished.`}`;
       producer.notify({ title, detail: said, details: said, severity: 'info', initiator: 'user' });
     } else if (outcome.copied !== undefined || await host.tells?.(contributor, since) !== true) {
-      // The run that the command started says it itself, in the one notice of runs.
+      // The run that the command started says it itself, in its toast.
       const said = `${clipboard}${outcome.reason}`;
       producer.notify({ title, detail: said, details: said, severity: 'error', initiator: 'user' });
     }

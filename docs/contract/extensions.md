@@ -21,8 +21,10 @@ The window decides what loads (`packages/omniviewdev-runtime/src/ui/extensions/n
 ## Additive, in `extensions.v2.json`
 
 - A member of a point, an offer or a binding, or of anything inside one.
-- A word of a closed set: a kind, a placement, a kind of action, a fact tag, a protocol of the host or a major of one, a test of a condition.
+- A word of a closed set: a kind, a placement, a kind of action, a fact tag, a protocol of the host or a major of one, a test of a condition, a width or an alignment of a column.
+- A source of a column's value (a new member of `value`), and a new point of the host: an older host leaves that offer out and keeps the rest.
 - A higher bound on something inside one point, offer or binding (a longer label, more tests in a condition, more selectors).
+- `facts`, the sets of facts of types that a plugin publishes, and `facts` on an offer at a point of the host that is at a resource, are such members: an older host ignores the first and leaves out each offer that has the second.
 - A member of the manifest itself **only if it adds**. 0.37 ignores it and keeps everything else, so a member that takes away or narrows what another part does cannot be written there: it belongs in the part it changes.
 
 ## The role modules
@@ -43,4 +45,4 @@ The modules hold the code of every offer, also of the ones an older host leaves 
 
 ## The gates of the contract
 
-The install and load gates (`README.md`, K5 to K10) must not refuse a plugin because it needs a later revision of `host/extension-manifest@2`: the host leaves out the parts it does not know, as above.
+The install and load gates (`README.md`, K5 to K10) must not refuse a plugin because it needs a later revision of `host/extension-manifest@2`: the host leaves out the parts it does not know, as above. The same holds for `host/ui-extensions@2`, whose items are built into the plugin: an older host leaves its offers out. The index says so with the item `negotiated:additions` on both surfaces, and the check takes a later revision or a missing item of such a surface as a warning. Put it on a surface only where the host really leaves out what it does not know.

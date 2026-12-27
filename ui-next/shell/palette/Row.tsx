@@ -159,6 +159,7 @@ export function PaletteRow({ row, id, active, selected, current, trailing }: Row
       data-state={availability.state}
       data-active={active ? '' : undefined}
       data-inert={row.inert ? '' : undefined}
+      data-stale={row.stale === true ? '' : undefined}
       {...tip(reason)}
     >
       {tile === undefined ? null : (

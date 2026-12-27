@@ -48,11 +48,35 @@ function Outcome({ dialog, names }: { readonly dialog: Extract<Dialog, { readonl
   );
 }
 
+/** The run of an action on chosen objects, from the press to its end. The host's question opens in its own window; closing this one stops the run. The sentences are near one length, so that the sheet stays as it is when one takes another's place. */
+function planningSays(writing: Extract<Dialog, { readonly kind: 'planning' }>['writing']): string {
+  return writing === undefined
+    ? 'Working out what would change. Omniview asks in its own window, then writes what you approve. Cancel stops what is not yet written.'
+    : `Writing ${String(writing.at)} of ${String(writing.of)}. Omniview writes what you approved, one object after another. Cancel stops what is not yet written.`;
+}
+
+function Planning({ dialog, names }: { readonly dialog: Extract<Dialog, { readonly kind: 'planning' }>; readonly names: ConnectionNames | undefined }) {
+  const messageId = useId();
+  const { about } = dialog;
+  return (
+    <ActionSheet title={actionTitle(about.items[0], about.items.length, about.subject)} items={about.items} names={names} describedBy={messageId} onClose={dialog.dismiss}
+      footer={<FormActions cancel={{ label: 'Cancel', onSelect: dialog.dismiss }} autoFocus="cancel" />}>
+      <div id={messageId}>
+        <Text>{dialog.stopping ? 'Cancelling…' : planningSays(dialog.writing)}</Text>
+      </div>
+    </ActionSheet>
+  );
+}
+
 /** Every dialog of an action: its form, the host's question, and what came of it. One part, so that the outcome takes the form's place in the same commit. */
 export function ActionDialog({ dialog, pluginName, names }: ActionDialogProps) {
   if (dialog.kind === 'question') {
     // A new question starts clean: nothing typed for another one counts.
     return <QuestionDialog key={dialog.mount ?? dialog.question.id} dialog={dialog} names={names} />;
+  }
+
+  if (dialog.kind === 'planning') {
+    return <Planning key={dialog.id} dialog={dialog} names={names} />;
   }
 
   if (dialog.kind !== 'parameters') {
@@ -75,6 +99,9 @@ export function ActionDialog({ dialog, pluginName, names }: ActionDialogProps) {
       again={dialog.again}
       typed={dialog.draft}
       refused={dialog.refused}
+      sending={dialog.sending}
+      stops={dialog.stops}
+      failure={dialog.failure}
       state={dialog.state}
       keep={dialog.keep}
       onEdit={dialog.edit}

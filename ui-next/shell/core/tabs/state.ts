@@ -55,16 +55,22 @@ export function patch(state: TabsState, changes: Partial<TabsState>): TabsState 
 
 export const NO_ATTENTION: Attention = false;
 
-export const flagsOf = (flags: Partial<Flags> = {}): Flags =>
-  Object.freeze({ pinned: flags.pinned === true, preview: flags.preview === true && flags.pinned !== true, unsaved: flags.unsaved === true, attention: flags.attention ?? NO_ATTENTION });
+/** `unsaved` follows from `reported`, `holding` and `keeping`: what is passed as it is not read. */
+export const flagsOf = (flags: Partial<Flags> = {}): Flags => {
+  const reported = flags.reported === true;
+  const holding = flags.holding === true;
+  const keeping = flags.keeping === true;
+  return Object.freeze({ pinned: flags.pinned === true, preview: flags.preview === true && flags.pinned !== true, unsaved: reported || holding || keeping, reported, holding, keeping, attention: flags.attention ?? NO_ATTENTION });
+};
 
 /**
  * A history of these routes, with what the page of each kept when it was left (`History.states`). The states are taken only when there is one for every entry and one of them is something: a history that
  * saved nothing is `{ entries, index }`, as it always was.
  */
-export function historyOf(entries: readonly TabRoute[], index: number, states?: readonly Json[]): History {
+export function historyOf(entries: readonly TabRoute[], index: number, states?: readonly Json[], own?: readonly boolean[]): History {
   const kept = states?.length === entries.length && states.some((held) => held !== null) ? Object.freeze(states.slice()) : undefined;
-  return Object.freeze({ entries: Object.freeze(entries.slice()), index, ...(kept === undefined ? {} : { states: kept }) });
+  const linked = own?.length === entries.length && own.includes(true) ? Object.freeze(own.slice()) : undefined;
+  return Object.freeze({ entries: Object.freeze(entries.slice()), index, ...(kept === undefined ? {} : { states: kept }), ...(linked === undefined ? {} : { own: linked }) });
 }
 
 /** The history as a closed tab and a saved session hold it: the routes and the entry on screen, and none of what the pages kept (H7). The same object when it holds none. */

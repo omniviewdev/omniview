@@ -74,6 +74,8 @@ export interface ActionPresentation {
   primary?: boolean;
   palette?: boolean;
   agent?: boolean;
+  /** Offered to agents and to no person: no menu, button, palette, batch or shortcut of the host lists it. */
+  agentOnly?: boolean;
 }
 export interface ActionDescriptor {
   id: string;
@@ -106,6 +108,8 @@ export interface ActionDescriptor {
   preview?: ActionPreviewMode;
   /** The plugin that owns the connection a connection action borrows. Connection actions only. */
   connectionOwner?: string;
+  /** The types of the owner's objects that a planned action runs on, and whether it takes one or many. The host plans it, asks and writes: it is never run. */
+  accepts?: { types: string[]; selection: 'one' | 'many' };
 }
 
 export type ActionEventType = 'ready' | 'progress' | 'complete' | 'error' | 'cancelled' | 'unknown';

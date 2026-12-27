@@ -210,6 +210,9 @@ func printSummary(out io.Writer, b *Bundle, path string) {
 		_, _ = fmt.Fprintf(out, "  %-9s %9d bytes  %4d replaced  %s\n", it.ID, it.Bytes, it.Scrubbed, state)
 	}
 	_, _ = fmt.Fprintf(out, "total %d bytes before compression, %d replaced\n", m.TotalBytes, m.Scrubbed)
+	if m.NamesMayBeLeft {
+		_, _ = fmt.Fprintln(out, "names of connections may be left")
+	}
 }
 
 // WriteFile writes the bundle as a zip at path, through a temporary file next to it, so that a

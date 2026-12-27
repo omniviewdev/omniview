@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { Icon, isIconName, type IconName, type IconSize } from '../Icon';
+import { useThemeScheme } from '../../theme/ThemeProvider';
 import styles from './KindTile.module.css';
 
 /** The colour of the glyph: the icon role, or one of the brand hues of the design (13 GL1; the seven hues of the token scale). */
@@ -59,13 +60,24 @@ export function isLocalSource(src: unknown): src is string {
   return typeof src === 'string' && LOCAL_SOURCE.test(src);
 }
 
+/**
+ * The address a part asks for a picture at. An address that ends `scheme=auto` (a parameter of its query) says that the server has the picture for a light theme and for a dark one: it is asked for in the scheme of the app's theme.
+ * An `<img>` of an SVG that asks `prefers-color-scheme` would answer the system's by itself (WebKit does, whatever `color-scheme` the element has). Kit-internal.
+ */
+export function useSchemedSource(src: string | undefined): string | undefined {
+  const scheme = useThemeScheme();
+  // What a plugin hands over may be no text: it is checked before it is read as one, and is left for the part to refuse.
+  return scheme !== undefined && isLocalSource(src) && src.endsWith('scheme=auto') ? src.slice(0, -'auto'.length) + scheme : src;
+}
+
 function Picture({ src, fallback, size }: { readonly src: string; readonly fallback: IconName; readonly size: IconSize }) {
   const [failed, setFailed] = useState(false);
   if (failed) {
     return <Icon name={fallback} size={size} />;
   }
 
-  return <img className={styles.image} src={src} alt="" width={size} height={size} decoding="async" draggable={false} onError={() => {
+  // Decoded as it is painted: with `async`, WebKit paints nothing first for a picture it has and has not decoded, so the tile blanks for one paint. The stored pictures are at most 64 px a side.
+  return <img className={styles.image} src={src} alt="" width={size} height={size} decoding="sync" draggable={false} onError={() => {
     setFailed(true);
   }} />;
 }
@@ -93,7 +105,7 @@ function Mask({ src, fallback, size }: { readonly src: string; readonly fallback
 function Art({ visual, fallback, size }: { readonly visual: TileVisual | undefined; readonly fallback: IconName; readonly size: IconSize }) {
   const glyph = visual?.icon;
   const name = typeof glyph === 'string' && isIconName(glyph) ? glyph : fallback;
-  const src = visual?.src;
+  const src = useSchemedSource(visual?.src);
   if (!isLocalSource(src)) {
     return <Icon name={name} size={size} />;
   }

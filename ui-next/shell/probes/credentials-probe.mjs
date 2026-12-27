@@ -2516,8 +2516,12 @@ const SAID_READ = (selector) => {
   };
 };
 
-/** The time the page says for an instant: the same words in every zone (`stampOf`). */
-const stampOf = (iso) => `${new Date(iso).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+/** The time the page says for an instant: by the person's clock, which is this machine's here (#2097; UTC is in the tooltip). */
+const wallOf = (iso) => {
+  const at = new Date(iso);
+  const two = (part) => String(part).padStart(2, '0');
+  return `${String(at.getFullYear())}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}:${two(at.getMinutes())}`;
+};
 
 async function revocationsSection(browser, engine, viewportName, viewport, origin, plant, axe) {
   const { out, fail } = reporter(`${engine} ${viewportName}`);
@@ -2610,11 +2614,11 @@ async function revocationsSection(browser, engine, viewportName, viewport, origi
       if (name === 'deploy token') {
         const owed = seen.find((lease) => lease.state === 'owed');
         const rows = new Map(owed?.rows ?? []);
-        if (!/^(in )?[0-9]+m/.test(rows.get('Next try') ?? '') || !(rows.get('Next try') ?? '').includes(stampOf(entry('op-active-6').next))) lacks.push(`its next try says "${rows.get('Next try')}" (wanted the time left and ${stampOf(entry('op-active-6').next)})`);
+        if (!/^(in )?[0-9]+m/.test(rows.get('Next try') ?? '') || !(rows.get('Next try') ?? '').includes(wallOf(entry('op-active-6').next))) lacks.push(`its next try says "${rows.get('Next try')}" (wanted the time left and ${wallOf(entry('op-active-6').next)})`);
         if (rows.get('Tries') !== '3 tries' || !(rows.get('Why') ?? '').startsWith('The issuer can\'t be reached.') || !(rows.get('Ended') ?? '').endsWith('A newer one took over.')) lacks.push(`its owed lease says tries "${rows.get('Tries')}", why "${rows.get('Why')}", ended "${rows.get('Ended')}"`);
       }
 
-      if (name === 'build token' && !(new Map(seen[0]?.rows ?? []).get('Valid until') ?? '').includes(stampOf(entry('op-renewing-1').notAfter))) lacks.push(`its valid until says "${new Map(seen[0]?.rows ?? []).get('Valid until')}" (wanted ${stampOf(entry('op-renewing-1').notAfter)})`);
+      if (name === 'build token' && !(new Map(seen[0]?.rows ?? []).get('Valid until') ?? '').includes(wallOf(entry('op-renewing-1').notAfter))) lacks.push(`its valid until says "${new Map(seen[0]?.rows ?? []).get('Valid until')}" (wanted ${wallOf(entry('op-renewing-1').notAfter)})`);
       if (lacks.length > 0) fail('revocations.card', `${name}: ${lacks.join('; ')}`);
       if (name === 'deploy token') {
         await page.evaluate(() => document.querySelector('[data-cu-part="revocation"]')?.scrollIntoView({ block: 'start' }));
@@ -2665,8 +2669,8 @@ async function revocationsSection(browser, engine, viewportName, viewport, origi
       const read = await page.evaluate(SAID_READ, DELETE_DIALOG);
       const lines = [
         'Before it is deleted, Omniview ends 2 leases that are in use or waiting to be revoked and asks the issuers to revoke them, for up to 10 seconds. What is not revoked by then can\'t be once it is gone. ' +
-          `They stay valid until ${stampOf(entry('op-active-6').notAfter)} at the latest.`,
-        `1 lease can't be revoked: this kind of lease ends at its expiry. It stays valid until ${stampOf(entry('op-renewing-1').notAfter)} at the latest.`,
+          `They stay valid until ${wallOf(entry('op-active-6').notAfter)} at the latest.`,
+        `1 lease can't be revoked: this kind of lease ends at its expiry. It stays valid until ${wallOf(entry('op-renewing-1').notAfter)} at the latest.`,
       ];
       const lacks = lines.filter((line) => read === null || !read.text.includes(line));
       if (lacks.length > 0 || !inWindow(read)) fail('revocations.dialogs', `the delete dialog of vault login says "${read?.text}" (wanted ${lacks.map((line) => `"${line}"`).join(' and ')}, inside the window)`);
@@ -2700,7 +2704,7 @@ async function revocationsSection(browser, engine, viewportName, viewport, origi
     if (!resetOpen) fail('revocations.dialogs', 'the reset dialog is not open after Reset store was pressed');
     else {
       const read = await page.evaluate(SAID_READ, DIALOG);
-      const line = `The store can't be read, so Omniview may not be able to revoke 6 leases before it is erased. They may stay valid until ${stampOf(entry('op-gone-1').notAfter)} at the latest.`;
+      const line = `The store can't be read, so Omniview may not be able to revoke 6 leases before it is erased. They may stay valid until ${wallOf(entry('op-gone-1').notAfter)} at the latest.`;
       if (read === null || !read.text.includes(line) || !inWindow(read)) fail('revocations.dialogs', `the reset dialog says "${read?.text}" (wanted "${line}", inside the window)`);
       await shot('revocations-reset');
     }

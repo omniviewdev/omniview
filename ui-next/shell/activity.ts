@@ -15,6 +15,8 @@ export type RunningActivity = {
   /** What the work is on, in which connection. Two runs of one title and key are the same work. */
   readonly key: string;
   readonly title: string;
+  /** It only reads, and no person started it by a press on it. */
+  readonly reads: boolean;
   /** Wall time for correlation with logs; monotonic time for elapsed durations. */
   readonly startedAt: number;
   readonly started: number;
@@ -29,7 +31,7 @@ export type RecentActivity = RunningActivity & {
   readonly elapsed: number;
   /** A failure a person cleared, or that a later run of the same work repaired. */
   readonly dealt: boolean;
-  /** A person has had the list of it open. */
+  /** It was in sight of a person. */
   readonly seen: boolean;
 };
 
@@ -90,10 +92,10 @@ export function createActivity() {
       : snapshot.recent;
   }
 
-  /** `key` names what the work is on, with its connection: it is compared and never shown. */
-  function start(title: string, key: string): ActivityHandle {
+  /** `key` names what the work is on, with its connection: it is compared and never shown. `reads`: it only reads, and no person started it by a press on it. */
+  function start(title: string, key: string, { reads = false }: { readonly reads?: boolean } = {}): ActivityHandle {
     const id = ++sequence;
-    let row: RunningActivity = { id, key, title: summary(title, 80) || 'Background task', startedAt: Date.now(), started: performance.now(), stage: '' };
+    let row: RunningActivity = { id, key, title: summary(title, 80) || 'Background task', reads, startedAt: Date.now(), started: performance.now(), stage: '' };
     let finished = false;
     publish({ ...snapshot, count: snapshot.count + 1, running: prepend(row, snapshot.running) });
     return {
@@ -140,10 +142,11 @@ export function createActivity() {
     restore(id: number) {
       publish({ ...snapshot, recent: snapshot.recent.map(row => (row.id === id ? { ...row, dealt: false } : row)) });
     },
-    /** A person has had the list open. */
-    see() {
-      if (snapshot.recent.some(row => !row.seen)) {
-        publish({ ...snapshot, recent: snapshot.recent.map(row => (row.seen ? row : { ...row, seen: true })) });
+    /** A person has had these in sight. */
+    see(ids: ReadonlySet<number>) {
+      const isNew = (row: RecentActivity) => !row.seen && ids.has(row.id);
+      if (snapshot.recent.some(isNew)) {
+        publish({ ...snapshot, recent: snapshot.recent.map(row => (isNew(row) ? { ...row, seen: true } : row)) });
       }
     },
     getSnapshot: () => snapshot,

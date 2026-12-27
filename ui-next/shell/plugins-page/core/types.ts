@@ -1,6 +1,9 @@
+import type { Fit, Incompatibility } from '../../../plugins/loader/failure';
 // What the Plugins page knows of an installed plugin, and where each fact comes from. The page draws state the host says and nothing it guesses (decision: a fact the host or the page would have to guess is a gap in
 // what the producer says, and is catalogued in docs/ui-next/status/PL1.md, never worked around): the manifest facts and the phase come from the host's inventory (`PluginManager.ListPlugins`), the interface half from the
 // window's plugin store (the same entries the rail reads), the moves between phases from the host's events, and the work in flight from this page's own calls.
+
+import type { RequiredConnection } from '../../../plugins/host/requirement';
 
 /** The members of a person or a group a manifest names. */
 export type InventoryAuthor = { readonly name: string };
@@ -41,8 +44,16 @@ export type InventoryEntry = {
   readonly capabilities?: readonly string[] | null | undefined;
   /** The capabilities the running process reports and its manifest does not declare (`PluginInfo.undeclaredCapabilities`): names from the host's own list, which the host does not activate. Absent when there are none. */
   readonly undeclaredCapabilities?: readonly string[] | null | undefined;
-  /** The optional connection requirements the last start left out (`PluginInfo.refusedRequirements`): the owner's id and the host's own code. */
-  readonly refusedRequirements?: ReadonlyArray<{ readonly plugin: string; readonly code: string }> | null | undefined;
+  /** What each connection requirement gives (`PluginInfo.connectionAccess`), made by the host's grant. */
+  readonly connectionAccess?: ReadonlyArray<{ readonly plugin: string; readonly pairs: ReadonlyArray<{ readonly operation: string; readonly type: string; readonly partly?: boolean | undefined }> | null }> | null | undefined;
+  /** The connection requirements that give less than they ask (`PluginInfo.refusedRequirements`): the owner's id, the host's own code, and the asked pairs that the owner does not offer. */
+  readonly refusedRequirements?: ReadonlyArray<{ readonly plugin: string; readonly code: string; readonly missing?: ReadonlyArray<{ readonly operation: string; readonly type: string; readonly partly?: boolean | undefined }> | null | undefined }> | null | undefined;
+  /** Why the host refused the plugin, which way its `contract.json` does not fit, and that it was judged and fits (`PluginInfo`). */
+  readonly incompatible?: unknown;
+  readonly unfit?: unknown;
+  readonly fits?: boolean | undefined;
+  /** The types of its connections that it lends, as the host reads its exports (`PluginInfo.lends`). */
+  readonly lends?: ReadonlyArray<{ readonly type: string; readonly changes?: boolean | undefined }> | null | undefined;
   readonly metadata: {
     readonly name: string;
     readonly version: string;
@@ -56,9 +67,7 @@ export type InventoryEntry = {
     readonly website: string;
     readonly tags: readonly string[];
     /** The connections of other plugins the manifest requires (`requires.connections`): each names its owner plugin. Go sends a missing list as null. */
-    readonly requires?: { readonly connections?: ReadonlyArray<{ readonly plugin: string; readonly operations?: readonly string[] | null | undefined; readonly resource_types?: readonly string[] | null | undefined }> | null } | null | undefined;
-    /** What the manifest lends of its connections (`exports.connections`). */
-    readonly exports?: { readonly connections?: { readonly operations?: readonly string[] | null | undefined; readonly resource_types?: readonly string[] | null | undefined } | null | undefined } | null | undefined;
+    readonly requires?: { readonly connections?: readonly RequiredConnection[] | null } | null | undefined;
     /** The capability kinds the plugin DECLARES (`resource`, `exec`, `log`...): what surfaces it offers, not what it may access. The top-level `capabilities` of the entry is what a live process detected, and is empty for a plugin that is not running. */
     readonly capabilities: readonly string[] | null;
   };
@@ -94,6 +103,10 @@ export type Installed = {
   readonly undeclaredCapabilities: readonly string[];
   /** The rule the host says the plugin's id breaks, when it refused the plugin for its id: the host's sentence of the rule, bounded. The page words the refusal from it and offers no Retry. */
   readonly idRefusal?: string | undefined;
+  /** Why the host refused it for another version of Omniview (`readIncompatibility`). */
+  readonly incompatible?: Incompatibility | undefined;
+  /** Its `contract.json` was judged and everything it uses is here. */
+  readonly fits?: true | undefined;
   /** The host holds the plugin back on an installation that was cut off (`InventoryEntry.interrupted`). */
   readonly interrupted?: string | undefined;
   /** `InventoryEntry.interruptedProcess`; a `pid` of 0 where the host could not read which process. */
@@ -161,6 +174,10 @@ export type State = {
   readonly waitsFor?: string | undefined;
   /** The host refused it because it needs a newer Omniview: no update of the plugin is offered for that. */
   readonly needsOmniview?: true | undefined;
+  /** Which way its own `contract.json` does not fit: what the box and its buttons both go by. */
+  readonly fit?: Fit | undefined;
+  /** The one it waits for uses something this Omniview does not have. */
+  readonly ownerLacks?: true | undefined;
   /** The status lane's sentence, in the host's words. For a failure it is the sentence the rail's tip says. */
   readonly sentence: string;
   /** Whether the state is a fault (the error glyph) and not a plugin on its way. */

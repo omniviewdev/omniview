@@ -1,6 +1,8 @@
 package mcprelay
 
 import (
+	"bytes"
+	"encoding/json"
 	"reflect"
 	"slices"
 )
@@ -43,6 +45,7 @@ func sameTool(a, b ToolInfo) bool {
 		a.OpenWorld == b.OpenWorld &&
 		a.BuiltIn == b.BuiltIn &&
 		a.Status == b.Status &&
+		a.refusal == b.refusal &&
 		a.Group == b.Group &&
 		a.Host == b.Host &&
 		a.offering == b.offering &&
@@ -91,6 +94,33 @@ func sameBinding(a, b *ResourceBinding) bool {
 		reflect.DeepEqual(a.MetricDescriptors, b.MetricDescriptors) &&
 		a.metricsLeftOut == b.metricsLeftOut &&
 		reflect.DeepEqual(a.Types, b.Types)
+}
+
+// sameChange says that two readings of a catalog offer the same change: all that a person was shown of it and that decides whether they are
+// asked. Left out are which generation of the plugin offers it and by which catalog, the id that the host gave the connection's system then
+// (settle looks at that), and SharedName, which another type decides.
+func sameChange(asked, now ToolInfo) bool {
+	if asked.Resource == nil || now.Resource == nil {
+		return false
+	}
+	binding := *now.Resource
+	from, to := binding.Target.Authority, asked.Resource.Target.Authority
+	binding.Observation, binding.actionObservation, binding.SharedName = asked.Resource.Observation, asked.Resource.actionObservation, asked.Resource.SharedName
+	binding.Target.Authority = to
+	now.Resource = &binding
+	if from != to {
+		// The schema of its reference names that id.
+		schema, err := json.Marshal(now.InputSchema)
+		if err != nil {
+			return false
+		}
+		was, err := json.Marshal(asked.InputSchema)
+		if err != nil || !bytes.Equal(was, bytes.ReplaceAll(schema, []byte(from), []byte(to))) {
+			return false
+		}
+		now.InputSchema = asked.InputSchema
+	}
+	return sameTool(asked, now)
 }
 
 // sameLane compares two read lanes by identity. It never looks inside a lane,

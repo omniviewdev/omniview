@@ -1,5 +1,5 @@
 import type { PluginEntry } from '../../../plugins/host/pluginStore';
-import { failureWords, releaseName, unloadedFailure, type GoneCause, type LoadFailure } from '../../../plugins/loader/failure';
+import { failureWords, FIT_WORDS, incompatibleFailure, needsNewerOmniview, releaseName, unloadedFailure, type Fit, type GoneCause, type LoadFailure, type Unfit } from '../../../plugins/loader/failure';
 import { SENTENCES } from './words';
 import type { Cause, Installed, State, StateKind, Tone } from './types';
 
@@ -49,6 +49,23 @@ const GONE_TITLES: Readonly<Record<GoneCause, (name: string) => string>> = {
   incompatible: (name) => `${name} is not compatible with this version of Omniview`,
 };
 
+const FIT_TITLES: Readonly<Record<Fit, string>> = { 'too-new': FIT_WORDS['too-new'], 'too-old': 'needs an update', missing: FIT_WORDS.missing };
+const FIT_SENTENCES: Readonly<Record<Fit, string>> = {
+  'too-new': 'Update Omniview, or install an earlier version of this plugin.',
+  'too-old': 'Install another version of this plugin.',
+  missing: 'Update Omniview, or install another version of this plugin.',
+};
+
+/** A manifest of a later Omniview is said with its first key, which is what its author would ask about. */
+function fitSentence(fit: Fit, unfit: Unfit | undefined): string {
+  const lack = unfit?.lacks[0];
+  if (fit === 'too-old' || lack?.surface !== 'plugin.yaml' || lack.item === undefined) {
+    return FIT_SENTENCES[fit];
+  }
+
+  return `plugin.yaml has "${lack.item.replace(/^key:/, '')}", which this Omniview does not know. ${FIT_SENTENCES[fit]}`;
+}
+
 const done = (facts: Facts, name: string): State => ({
   kind: facts.kind,
   word: facts.word,
@@ -64,17 +81,21 @@ const done = (facts: Facts, name: string): State => ({
 function goneState(failure: LoadFailure, name: string): State {
   const cause = failure.cause ?? 'crashed';
   const words = failureWords(failure);
-  const needed = failure.incompatibility?.minOmniview;
+  const facts = failure.incompatibility;
+  const needed = facts?.minOmniview;
+  const fit = facts?.waitsFor === undefined ? facts?.unfit?.fit : undefined;
   return {
     kind: cause === 'reloaded' ? 'starting' : cause === 'incompatible' ? 'incompatible' : 'failed',
     word: words.caption,
     tone: words.faulted ? 'error' : 'neutral',
     busy: !words.faulted,
     cause,
-    title: needed === undefined || failure.incompatibility?.waitsFor !== undefined ? GONE_TITLES[cause](name) : `${name} needs Omniview ${releaseName(needed)} or newer`,
-    sentence: failure.message,
+    title: fit !== undefined ? `${name} ${FIT_TITLES[fit]}` : needed === undefined || facts?.waitsFor !== undefined ? GONE_TITLES[cause](name) : `${name} needs Omniview ${releaseName(needed)} or newer`,
+    sentence: fit !== undefined ? fitSentence(fit, facts?.unfit) : failure.message,
     waitsFor: failure.incompatibility?.waitsFor,
-    needsOmniview: needed === undefined ? undefined : true,
+    needsOmniview: needsNewerOmniview(facts) ? true : undefined,
+    fit,
+    ownerLacks: facts?.waitsFor !== undefined && facts.unfit?.fit === 'missing' ? true : undefined,
     faulted: words.faulted,
   };
 }
@@ -170,6 +191,11 @@ export function stateOf({ installed, entry, removing }: StateInput): State {
 
   if (installed.idRefusal !== undefined) {
     return refusedState(installed, installed.idRefusal);
+  }
+
+  // The inventory says which way it does not fit, which the event does not; and a plugin with no page has no entry at all.
+  if (installed.incompatible !== undefined && installed.phase === 'Failed') {
+    return goneState(incompatibleFailure(installed.incompatible), name);
   }
 
   if (entry?.phase === 'failed') {

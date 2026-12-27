@@ -96,6 +96,26 @@ func instantsOf(changes []graphhistory.NodeChange) []graphhistory.Instant {
 	return instants
 }
 
+func sentenceChangesOfASharedCut(t T, harness Harness) {
+	k := start(t, harness)
+	widgets, many, few := k.pop(typeWidgets), k.pop(alphas), k.pop(gammas)
+	allow := []graphhistory.Population{widgets, many, few}
+	w0 := ref(widgets, nameW0)
+	k.list(widgets, upsert("", nameW0, "1"))
+	k.list(many, owners(w0, graphhistory.MaxNeighbourhoodNodes+1, "1")...)
+	one := func(revision string) graphhistory.Upsert {
+		return linked("", "the-one", revision, edgeTo(w0, relOwns, graphhistory.SenseInverse))
+	}
+	k.list(few, one("1"))
+	k.settle()
+	begin := k.b.Clock()
+	k.give(few, []graphhistory.Upsert{one("2")})
+	k.settle()
+
+	// The neighbourhood holds the one resource of the small kind, so its window tells what changes of it.
+	wantKinds(t, "a window around a resource with more neighbours than an answer holds", k.changes(allow, w0, 0, 1, begin, k.b.Clock(), 0, ""), map[string]string{"the-one": changeModified})
+}
+
 func sentenceChangesPages(t T, harness Harness) {
 	k := start(t, harness)
 	widgets, gadgets := k.pop(typeWidgets), k.pop("gadgets")

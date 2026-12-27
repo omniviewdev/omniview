@@ -1,7 +1,9 @@
 import { HOST_OWNER, isPlacementOf, type Answered } from '@omniviewdev/runtime/internal/extensions-v2';
+import { addressOfKey } from '../../../packages/omniviewdev-runtime/src/resource/v2/addressKey';
 import type { ShownReading } from '../../../packages/omniviewdev-runtime/src/resource/v2/shown';
 import type { Asking, ExtensionAuthority } from './extensionAuthority';
 import type { PreparedEdge } from './extensionContract';
+import { asksOf } from './extensionProjection';
 
 // What placements and pages ask of catalogs, and what is answered. It is loaded with the followers (`ServesFollowers.tsx`) and not with the window: the authority holds only the data.
 
@@ -46,10 +48,46 @@ function wantedBy(asking: Asking, resource: string): Array<readonly [contributor
   return AT_RESOURCE.flatMap(point => neededBy(asking, point, at));
 }
 
-/** Whether everything the offers at a wanted resource ask has an answer. */
+/** The points of the host at a resource, whose offers may name a set of facts of its type. */
+const WITH_FACTS = ['host/resource-tab', 'host/resource-item', 'host/resource-section', 'host/resource-panel'];
+
+/** The facts that offers ask of a wanted resource, `[plugin, connection, key]` as text: those of the sets of its plugin that are of its type, sorted, a line each. */
+export function factsAsked(authority: ExtensionAuthority, resource: string): string {
+  const [, , , , snapshot] = authority.asking();
+  const [plugin, , key] = JSON.parse(resource) as [string, string, string];
+  const address = addressOfKey(key);
+  const names = new Set<string>();
+  for (const point of WITH_FACTS) {
+    for (const { rule, peer } of snapshot(point).list) {
+      if (rule.facts) {
+        for (const name of asksOf(rule, plugin, address, peer.edge.rules!.typeMatches)) {
+          names.add(name);
+        }
+      }
+    }
+  }
+
+  return [...names].sort().join('\n');
+}
+
+/** Whether everything the offers at a wanted resource ask has an answer: a fact that the host was not asked for when it last answered has none. */
 export function answered(authority: ExtensionAuthority, resource: string): boolean {
   const asking = authority.asking();
-  return wantedBy(asking, resource).every(([, need]) => asking[3].has(need));
+  const told = asking[8].get(resource);
+  const facts = factsAsked(authority, resource);
+  return wantedBy(asking, resource).every(([, need]) => asking[3].has(need)) && (facts === '' || facts.split('\n').every(name => told?.has(name)));
+}
+
+/** The facts that the host was asked for when it answered of a wanted resource: what its reading has none of is absent. */
+export function setTold(authority: ExtensionAuthority, resource: string, names: readonly string[]): void {
+  const [, , , , , reanswer, , , told] = authority.asking();
+  const before = told.get(resource);
+  if (before?.size === names.length && names.every(name => before.has(name))) {
+    return;
+  }
+
+  told.set(resource, new Set(names));
+  reanswer(() => false);
 }
 
 /**
@@ -75,6 +113,16 @@ export function servedNeeds(authority: ExtensionAuthority): string {
   return shared(needs).join('\n');
 }
 
+/** Whether a needed answer is held. */
+export function isServed(authority: ExtensionAuthority, key: string): boolean {
+  return authority.asking()[3].has(key);
+}
+
+/** The reading held of a wanted resource, if any. */
+export function readingHeld(authority: ExtensionAuthority, resource: string): ShownReading | null | undefined {
+  return authority.asking()[7].get(resource);
+}
+
 /** What one needed answer is now: a connection's catalog, or yes or no of a label (`null`: not known); nothing when it is followed no longer, which takes what was held of it. */
 export function setServed(authority: ExtensionAuthority, key: string, catalog: Answered | undefined): void {
   const asking = authority.asking();
@@ -93,11 +141,30 @@ export function setServed(authority: ExtensionAuthority, key: string, catalog: A
   reanswer(lease => neededBy(asking, lease.token.point, lease.outlet).some(([, need]) => need === key));
 }
 
+export function failuresOf(authority: ExtensionAuthority, resource: string): number {
+  return authority.asking()[9].get(resource) ?? 0;
+}
+
+/** A read of a wanted resource that failed. The pages that wait for it go on as with nothing held; a row's menu says that it was not read, and asks again. What was read before is kept. */
+export function setFailed(authority: ExtensionAuthority, resource: string): void {
+  const before = failuresOf(authority, resource);
+  if (!readingHeld(authority, resource)) {
+    setReading(authority, resource, null);
+  }
+
+  const [, , , , , reanswer, , , , failed] = authority.asking();
+  failed.set(resource, before + 1);
+  // Said also where the reading stands as it was: a menu that waits for more of it hears that the read failed.
+  reanswer(() => false);
+}
+
 /** What the host read of a wanted resource (`null`: it holds none of it); nothing when it is asked about no longer. */
 export function setReading(authority: ExtensionAuthority, resource: string, reading: ShownReading | null | undefined): void {
-  const [, , , , , reanswer, , readings] = authority.asking();
+  const [, , , , , reanswer, , readings, told, failed] = authority.asking();
+  failed.delete(resource);
   if (reading === undefined) {
     readings.delete(resource);
+    told.delete(resource);
   } else {
     readings.set(resource, reading);
   }

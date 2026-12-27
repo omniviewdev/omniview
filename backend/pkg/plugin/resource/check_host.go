@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/signalbind"
@@ -54,6 +55,8 @@ type CheckHost struct {
 	covered func()
 	// removed is told of a removed connection. It may be nil.
 	removed func(pluginID, connection string)
+	// lending is what two plugins' manifests give one of the other, and nil where nothing is lent.
+	lending func(contributor, owner string) PluginLending
 
 	ctx       context.Context
 	cancel    context.CancelFunc
@@ -103,8 +106,10 @@ type CheckHostOptions struct {
 	Sinks []checks.FindingSink
 	// Signals is what the checks that bind a signal read.
 	Signals CheckSignals
-	// Fixes is told what bears on the runs of fixes. It may be nil.
-	Fixes CheckFixes
+	// Lending is what the manifests of two plugins give the one of the other. With it the checks of a plugin run on the
+	// types of another's connections that are lent to it; without it on its own alone. It is asked with no lock of the
+	// host held.
+	Lending func(contributor, owner string) PluginLending
 }
 
 // CheckFixes hears what bears on the runs of fixes, by the plugin and connection that they are of. Every method only
@@ -146,10 +151,8 @@ func newCheckHost(ctrl *controller, options CheckHostOptions) *CheckHost {
 	h := new(CheckHost)
 	h.ctrl, h.store, h.background, h.development = ctrl, options.Settings, options.Background, options.Development
 	h.log, h.clock, h.wake, h.covered, h.removed = options.Log, options.Clock, options.Wake, options.Covered, options.Removed
-	h.fixes = options.Fixes
-	if h.fixes == nil {
-		h.fixes = noCheckFixes{}
-	}
+	h.lending = options.Lending
+	h.fixes = noCheckFixes{}
 	h.ctx, h.cancel = context.WithCancel(context.Background())
 	h.shut = make(chan struct{})
 	h.connections = make(map[ingestConnectionKey]*checkConnection)
@@ -183,6 +186,13 @@ func newCheckHost(ctrl *controller, options CheckHostOptions) *CheckHost {
 
 // Engine is the engine the plugin loader gives the check packs to.
 func (h *CheckHost) Engine() *checks.Engine { return h.engine }
+
+// SetFixes has fixes told what bears on the runs of fixes. It is called once, before any connection is connected: what
+// runs fixes judges with the host, so the host is made first.
+func (h *CheckHost) SetFixes(fixes CheckFixes) { h.fixes = fixes }
+
+// Actions is the hub that lists, previews and runs the actions of the connections that are checked.
+func (h *CheckHost) Actions() *actions.Hub { return h.ctrl.Hub }
 
 // Connected reports whether a connection is connected, whether or not checks read it. It is false once a stop begins.
 func (h *CheckHost) Connected(pluginID, connection string) bool {
@@ -256,8 +266,10 @@ func (h *CheckHost) notify(key ingestConnectionKey) {
 }
 
 // PacksChanged says that the checks of a plugin were loaded or unloaded. It is told of each connection of the plugin,
-// and with no connection when none is held.
+// and with no connection when none is held. Which connections the checks of a plugin run on may be another thing now:
+// each is looked at again.
 func (h *CheckHost) PacksChanged(pluginID string) {
+	h.LendingChanged()
 	var keys []ingestConnectionKey
 	h.mu.Lock()
 	for key := range h.connections {
@@ -308,6 +320,52 @@ func (h *CheckHost) connectionReady(pluginID, connection string, generation *plu
 		go held.run()
 	}
 	held.wake()
+}
+
+// askRefused has the checks of a connection ask again what was refused to them: the types whose sources were refused, its
+// catalog and its signal sources. It says whether anything was. What is said of each stays until the answer says another.
+func (h *CheckHost) askRefused(pluginID, connection string) bool {
+	if h == nil {
+		return false
+	}
+	key := ingestConnectionKey{pluginID: pluginID, connection: connection}
+	h.mu.Lock()
+	held := h.liveLocked(key)
+	if held == nil {
+		h.mu.Unlock()
+		return false
+	}
+	refused := held.state.denied
+	if refused {
+		// The catalog itself was refused. One that was read stays as it is: another would have every type decided again,
+		// those that are left out as unsupported or for a limit too.
+		held.stale = true
+	}
+	for _, entry := range held.table {
+		follower := entry.follower
+		if follower == nil || !follower.parked() {
+			continue
+		}
+		follower.mu.Lock()
+		denied := follower.reason == CheckCoverageDenied
+		follower.mu.Unlock()
+		if denied {
+			// The next table gives the type another follower (retableLocked). This one says what it says until then.
+			follower.reask = true
+			refused = true
+		}
+	}
+	observed := held.observed
+	h.mu.Unlock()
+	if observed != nil && slices.ContainsFunc(h.sourcesOf(observed.ID), func(source CheckSourceCoverage) bool { return source.Reason == CheckCoverageDenied }) {
+		refused = true
+	}
+	if !refused {
+		return false
+	}
+	// The table is made again of the catalog that is held, and the signal sources are asked with it.
+	held.wake()
+	return true
 }
 
 // retireLocked takes a connection out: nothing is read or served of it from here on. h.mu is held.

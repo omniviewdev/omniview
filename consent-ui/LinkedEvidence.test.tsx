@@ -32,8 +32,8 @@ const prompt = async () => within(await screen.findByRole('alertdialog'));
 /** The one line of the front that says what is linked. */
 const front = async () => (await prompt()).getAllByText('Linked', { selector: 'dt' })[0].nextElementSibling as HTMLElement;
 /** The same in the details, whole. */
-const linked = async (value: unknown) => {
-  ask({ linkedEvidence: value });
+const linked = async (value: unknown, fields: Record<string, unknown> = {}) => {
+  ask({ linkedEvidence: value, ...fields });
   await userEvent.setup().click((await prompt()).getByRole('button', { name: 'Details' }));
   return within((await prompt()).getByText('Linked resources', { selector: 'dt' }).nextElementSibling as HTMLElement);
 };
@@ -86,13 +86,13 @@ describe('a question that names linked resources', () => {
     expect(section.getByText('+199 more not shown')).toBeVisible();
   });
 
-  it('says that nothing was read rather than that nothing is linked, and marks what was not checked', async () => {
-    expect((await linked({ partial: true })).getByText('Unknown: not everything was read')).toBeVisible();
-    expect(await front()).toHaveTextContent(/^Unknown$/);
+  it('says of the host’s deletion that nothing was read rather than that nothing is linked, and marks what was not checked', async () => {
+    expect((await linked({ partial: true }, { providerDeclared: false })).getByText('Unknown: not everything was read')).toBeVisible();
+    expect(await front()).toHaveTextContent(/^Not known$/);
     cleanup();
 
-    const section = await linked({ reason: 'notChecked' });
-    expect(await front()).toHaveTextContent(/^Unknown$/);
+    const section = await linked({ reason: 'notChecked' }, { providerDeclared: false });
+    expect(await front()).toHaveTextContent(/^Not known$/);
     expect(section.getByText('Unknown: not checked')).toBeVisible();
     expect(section.queryByRole('list')).toBeNull();
   });
@@ -212,11 +212,11 @@ describe('a batch that names linked resources', () => {
   it.each([
     { name: 'links and one not checked', members: [named('a'), named('b'), notChecked], line: 'At least 2 of 3 targets · 1 incomplete' },
     { name: 'links and none unread', members: [named('a'), undefined], line: '1 of 2 targets' },
-    { name: 'none found and one not checked', members: [undefined, notChecked], line: 'Unknown on 1 of 2 targets' },
-    { name: 'nothing checked', members: [notChecked, notChecked], line: 'Unknown' },
-    { name: 'a part read', members: [{ partial: true }, undefined], line: 'Unknown on 1 of 2 targets' },
+    { name: 'none found and one not checked', members: [undefined, notChecked], line: 'Not known on 1 of 2 targets' },
+    { name: 'nothing checked', members: [notChecked, notChecked], line: 'Not known' },
+    { name: 'a part read', members: [{ partial: true }, undefined], line: 'Not known on 1 of 2 targets' },
   ])('says on the front of $name', async ({ members, line }) => {
-    ask(batchOf('action-batch', members.map((linkedEvidence, at) => ({ ...target(String(at)), linkedEvidence }))));
+    ask(batchOf('resource-delete', members.map((linkedEvidence, at) => ({ ...target(String(at)), evidence: { linkedEvidence } }))));
 
     expect((await front()).textContent).toBe(line);
   });

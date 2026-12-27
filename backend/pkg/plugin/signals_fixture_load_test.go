@@ -13,6 +13,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/internal/testexec"
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/signalsprovider"
@@ -116,7 +117,7 @@ func TestTheSignalsFixtureIsAdmittedStartedAndDescribedThroughTheHub(t *testing.
 	program, err := os.ReadFile(binary)
 	require.NoError(t, err)
 	installed := filepath.Join(directory, "bin", plugintypes.BinaryName())
-	require.NoError(t, os.WriteFile(installed, program, 0o700))
+	require.NoError(t, testexec.WriteFile(installed, program, 0o700))
 	t.Setenv(devcontract.WorkspaceEnvironment, manifest)
 
 	// Without the record of a verified build the workspace's host refuses the process.

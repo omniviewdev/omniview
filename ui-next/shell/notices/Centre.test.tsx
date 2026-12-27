@@ -102,6 +102,9 @@ describe('the list', () => {
       m.f.store.notify({ title: 'Newest', source: 'stack' });
     });
     await m.flush();
+    act(() => {
+      m.f.store.readAll();
+    });
     await open(m);
     expect(titles()).toEqual(['Newest', 'Older today', 'Oldest']);
     expect(outline()).toEqual(['# Recent', '# Today', 'Newest', 'Older today', '# Yesterday', 'Oldest']);
@@ -120,6 +123,9 @@ describe('the list', () => {
       m.f.store.notify({ title: 'Newest', source: 'stack' });
     });
     await m.flush();
+    act(() => {
+      m.f.store.readAll();
+    });
     await open(m);
     const items = [...list().children];
     expect(items.map((item) => item.tagName)).toEqual(['LI', 'LI', 'LI', 'LI', 'LI']);
@@ -183,7 +189,7 @@ describe('the list', () => {
     m.f.store.read(m.f.store.getSnapshot().recent.find((record) => record.title === 'Snapshot created')?.id ?? '');
     await m.flush();
     await open(m);
-    const [success, error] = rows();
+    const [error, success] = rows();
     expect(error?.hasAttribute('data-unread')).toBe(true);
     expect(within(error).getByText('Unread')).toBeInTheDocument();
     expect(error?.querySelector('[data-notices-part="rowDot"]')?.getAttribute('data-tone')).toBe('error');
@@ -216,12 +222,31 @@ describe('the list', () => {
     });
 
     await m.flush();
+    act(() => {
+      m.f.store.readAll();
+    });
     await open(m);
     expect(rows()).toHaveLength(50);
     const more = within(dialog()).getByRole('button', { name: 'Show 10 older' });
     await m.user.click(more);
     expect(rows()).toHaveLength(60);
     expect(within(dialog()).queryByRole('button', { name: /older$/ })).toBeNull();
+  });
+
+  it('says New over what comes while it is open, and moves no row that is read', async () => {
+    const m = mountWindow();
+    act(() => {
+      m.f.store.notify({ title: 'First', source: 'cloud' });
+      m.f.store.notify({ title: 'Second', source: 'stack' });
+    });
+    await m.flush();
+    await open(m);
+    await m.user.click(rows()[0]?.querySelector('[data-notices-part="rowToggle"]') ?? document.body);
+    act(() => {
+      m.f.store.notify({ title: 'Third', source: 'cloud' });
+    });
+    await m.flush();
+    expect(outline()).toEqual(['# New', 'Third', '# Unread', 'Second', 'First']);
   });
 
   it('puts a new record at the top of an open list, once, without moving the rows that were there', async () => {
@@ -256,6 +281,9 @@ describe('a day that ends while the centre is open', () => {
       m.f.store.notify({ title: 'Late', source: 'cloud' });
     });
     await m.pass(local(14, 23, 50) - m.clock.now());
+    act(() => {
+      m.f.store.readAll();
+    });
     await open(m);
     expect(outline()).toEqual(['# Recent', '# Today', 'Late', '# Yesterday', 'Day before']);
     await m.pass(local(15, 0, 10) - m.clock.now());
@@ -265,7 +293,7 @@ describe('a day that ends while the centre is open', () => {
       m.f.store.notify({ title: 'After midnight', source: 'stack' });
     });
     await m.flush();
-    expect(outline()).toEqual(['# Recent', '# Today', 'After midnight', '# Yesterday', 'Late', `# ${dated(local(13, 10))}`, 'Day before']);
+    expect(outline()).toEqual(['# New', 'After midnight', '# Recent', '# Yesterday', 'Late', `# ${dated(local(13, 10))}`, 'Day before']);
   });
 
   it.each(ZONES)('puts the first notice of a new day under Today in %s, whatever day the centre was opened on', async (zone) => {
@@ -273,6 +301,7 @@ describe('a day that ends while the centre is open', () => {
     const m = mountWindow({ at: local(14, 23, 30) });
     act(() => {
       m.f.store.notify({ title: 'Last of the day', source: 'cloud' });
+      m.f.store.readAll();
     });
     await m.flush();
     await open(m);
@@ -282,7 +311,7 @@ describe('a day that ends while the centre is open', () => {
       m.f.store.notify({ title: 'First of the next', source: 'stack' });
     });
     await m.flush();
-    expect(outline()).toEqual(['# Recent', '# Today', 'First of the next', '# Yesterday', 'Last of the day']);
+    expect(outline()).toEqual(['# New', 'First of the next', '# Recent', '# Yesterday', 'Last of the day']);
   });
 });
 
@@ -704,5 +733,26 @@ describe('what the centre does not draw', () => {
     const m = mountWindow();
     await everything(m);
     expect(dialog().textContent).not.toContain('stack trace');
+  });
+});
+
+describe('many messages of one plugin', () => {
+  const rowOf = (index: number) => ({
+    id: `m${String(index)}`, source: 'acme', from: { id: 'acme', name: 'Acme' }, pile: 'acme|error|process', title: `Noise ${String(index)}`, detail: 'No answer', severity: 'error' as const, at: START - 1000 + index, read: false, asks: false, rank: 4 as const, toastOnly: false, actions: [],
+  });
+
+  it('take one line, which opens to them in its place', async () => {
+    const m = mountWindow();
+    act(() => {
+      m.f.store.drawRuns({ rows: () => Array.from({ length: 5 }, (_, index) => rowOf(index)), subscribe: () => () => undefined, read: vi.fn(), clear: vi.fn(), restore: vi.fn() });
+    });
+    await open(m);
+    expect(titles()).toEqual(['Noise 4']);
+    await m.user.click(within(rows()[0]).getByRole('button', { name: /Noise 4.*Acme.*×5/su, expanded: false }));
+    expect(titles()).toEqual(['Noise 4', 'Noise 4', 'Noise 3', 'Noise 2', 'Noise 1', 'Noise 0']);
+    await m.user.keyboard('{ArrowDown}');
+    expect(rows()[1]).toContainElement(document.activeElement as HTMLElement);
+    await m.user.click(within(rows()[0]).getByRole('button', { expanded: true }));
+    expect(titles()).toEqual(['Noise 4']);
   });
 });

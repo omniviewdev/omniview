@@ -1,11 +1,12 @@
 import { isCancelledError, parseAppError } from '@omniviewdev/runtime/ui/v2';
+import type { IconName, TabsItem } from '@omniviewdev/kit';
 import { createCentre, createNoticesAnnouncer, createNoticesStore, type Contributions, type LoadedNotices, type NoticesBindings, type NoticesStore, type Route, type TabsStore } from '../../shell';
-import type { RunNoticesDeps } from '../../shell/activity/notice/store';
 import { activePageIn } from '../../shell/core/context';
 import { line } from '../../shell/core/notices/text';
 import type { TabRoute } from '../../shell/core/tabs';
 import { routeKey, type PluginSource } from './contributions';
 import type { PluginEntry } from './pluginStore';
+import { DEFAULT_RAIL_ICON, railOf } from './rail';
 import type { ExtensionAuthority } from './extensionAuthority';
 import { createHostValue, type HostValue } from '../../shell/settings/hostValue';
 import type { HostCategory, SettingsClient } from '../../shell/settings/model/types';
@@ -109,21 +110,24 @@ export function contributorSignature(entries: readonly PluginEntry[], authority:
   return line(entries.find((entry) => entry.id === id)?.name ?? authority.sourceName(id) ?? id, SIGNATURE_LIMIT);
 }
 
-/** The plugins that the person has muted, for what else is told of a plugin. */
-export function mutedPlugins(store: Pick<NoticesStore, 'getSnapshot' | 'subscribe'>): RunNoticesDeps['muted'] {
-  return {
-    has: (plugin) => store.getSnapshot().muted.some(({ source }) => source === plugin.toLowerCase()),
-    subscribe: (listener) => {
-      let last = store.getSnapshot().muted;
-      return store.subscribe(() => {
-        const next = store.getSnapshot().muted;
-        if (next !== last) {
-          last = next;
-          listener();
-        }
-      });
-    },
-  };
+/** What a card or a panel says after its title: whose it is, and nothing where the title is that name already. */
+export const besides = (title: string, by: string): string | undefined => (title.toLowerCase() === by.toLowerCase() ? undefined : by);
+
+/** What a contributor's own tab is marked with: what the rail draws for a plugin it lists, else what the manifest declares (a plugin with no page). */
+export function contributorMark(entries: readonly PluginEntry[], authority: Pick<ExtensionAuthority, 'sourceMark'>, id: string): NonNullable<TabsItem['mark']> {
+  const listed = railOf(entries).find((entry) => entry.id === id);
+  if (listed !== undefined) {
+    return { icon: listed.icon, tone: listed.accent ?? 'neutral', image: listed.image, brand: listed.brand };
+  }
+
+  const declared = authority.sourceMark(id);
+  return { icon: declared?.glyph ?? DEFAULT_RAIL_ICON, image: declared?.image, brand: declared?.brand };
+}
+
+/** The mark of a contributor that has a picture of its own (an image, or its brand's), in a place that draws `glyph` for one that has none. */
+export function ownMark(authority: Pick<ExtensionAuthority, 'sourceMark'>, id: string, glyph: IconName): NonNullable<TabsItem['mark']> | undefined {
+  const { image, brand } = authority.sourceMark(id) ?? {};
+  return image === undefined && brand === undefined ? undefined : { icon: glyph, image, brand };
 }
 
 export function createHostNotices(deps: HostNoticesDeps): HostNotices {

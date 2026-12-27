@@ -23,16 +23,6 @@
     pointer-events: none;
   }
 
-  /* The one line of a run that has a cause to say. The toasts above it keep their width. */
-  .layer[data-wide] {
-    inline-size: min(640px, calc(100vw - 24px));
-  }
-
-  .layer[data-wide] .toast {
-    align-self: end;
-    inline-size: min(420px, 100%);
-  }
-
   /* The landmark: it exists only while there is a toast, so the layer is the one thing that is always there for a screen reader to listen to. */
   .host {
     display: flex;

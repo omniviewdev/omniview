@@ -35,6 +35,8 @@ const liveEdgeBytes = 256
 type liveIndexed struct {
 	header *sourceMemberHeader
 	body   bool
+	// edges says that the edges of the body were read, and not its keys alone.
+	edges  bool
 	sweeps uint8
 }
 
@@ -148,6 +150,14 @@ type liveWalk struct {
 	// whole are the types read as every member of them, and own the members read for the edges they hold, with the sweeps they are read for.
 	whole map[string]bool
 	own   map[string]uint8
+	// keyed holds the roots of a linked read whose bodies are read for their keys, whatever their edges are asked for.
+	keyed map[string]bool
+	// moved says that a listing of an earlier round of a walk that accepts it (see [liveWalk.held]) had changed when a later one was read.
+	moved bool
+	// keyless holds the roots whose documents are not complete, and so say no key: whether a key links them is not known.
+	keyless map[graphhistory.Ref]bool
+	// expanded holds the roots of a linked read that were there when it began, which are the ones that it answers.
+	expanded map[string]bool
 	// The answer reports gaps by type. Acquisition and re-admission remember the particular
 	// scopes that could not be listed; the other scopes of the same type remain readable.
 	unread     map[string]graphquery.UnreadReason
@@ -230,7 +240,7 @@ func (l *GraphLive) prepareWalk(ctx context.Context, request graphquery.LiveRequ
 		live: l, request: request, pluginID: pluginID, route: route, operation: request.Operation, admission: admission.catalogAdmission, catalog: catalog, review: review,
 		declarations: make(map[string][]resourcev2.RelationshipDescriptor), revision: catalog.Revision, authorities: make(map[string]string),
 		targets: make(map[string]resourcev2.ReadTarget), interests: make(map[string]*sourceInterest),
-		holders: make(map[string]bool), whole: make(map[string]bool), own: make(map[string]uint8), unread: make(map[string]graphquery.UnreadReason),
+		holders: make(map[string]bool), whole: make(map[string]bool), own: make(map[string]uint8), keyed: make(map[string]bool), keyless: make(map[graphhistory.Ref]bool), expanded: make(map[string]bool), unread: make(map[string]graphquery.UnreadReason),
 		index: graphextract.NewIndex(), graph: newLiveGraph(), edgeBytes: make(map[graphhistory.Ref]int), observed: make(map[graphhistory.Ref]*sourceMemberHeader),
 		indexed: make(map[string]liveIndexed), keys: make(map[graphhistory.Ref][]graphhistory.Key), keyBytes: make(map[graphhistory.Ref]int),
 	}
@@ -793,7 +803,7 @@ func (w *liveWalk) openPopulation(ctx context.Context, target resourcev2.ReadTar
 	return interest, graphquery.ReadPopulationIncomplete.Wrap(w.live.ctrl.sources.attachReadInterest(interest))
 }
 
-// needsBody says whether the body of a member is read: its type holds an edge that the walk follows from it, and the member is one the walk reads as a holder.
+// needsBody says whether the body of a member is read: its type holds an edge that the walk follows from it, and the member is one the walk reads as a holder, or as a root for its keys.
 func (w *liveWalk) needsBody(header *sourceMemberHeader) bool {
 	if header == nil {
 		return false
@@ -802,7 +812,7 @@ func (w *liveWalk) needsBody(header *sourceMemberHeader) bool {
 	if reader, _ := w.following(typ); len(reader.Rules) == 0 && w.keyReaders[typ] == nil {
 		return false
 	}
-	return w.whole[typ] || w.own[header.key] != 0
+	return w.whole[typ] || w.own[header.key] != 0 || w.keyed[header.key]
 }
 
 // following is what reads the edges of the members of a type for this walk: the rules and the relations of links of its reader that say a relationship the walk follows. The edges of one
@@ -979,9 +989,11 @@ func (w *liveWalk) project(ctx context.Context) error {
 		}
 	}
 	for i := range prior {
-		if err := w.live.ctrl.sources.graphPopulationCurrent(prior[i]); err != nil {
+		moved, err := w.held(prior[i])
+		if err != nil {
 			return err
 		}
+		w.moved = w.moved || moved
 	}
 	return w.projectMembers(ctx, seen, metadataBytes)
 }
@@ -1057,6 +1069,9 @@ func (w *liveWalk) take(seen map[string]sourceMember, member sourceMember, retai
 	if old, exists := seen[address]; exists {
 		if !sameIncarnation(old.header.reference.Incarnation, member.header.reference.Incarnation) || !sameIncarnation(old.header.sourceRevision, member.header.sourceRevision) ||
 			!bytes.Equal(old.body, member.body) || !reflect.DeepEqual(old.metadata, member.metadata) {
+			if w.lenient() {
+				return nil // The two sessions list one member at two moments: the first that was read stands.
+			}
 			return graphquery.ReadPopulationChanged.Wrap(resourcev2.NewError("UNAVAILABLE", "Overlapping graph populations contain conflicting observations."))
 		}
 		return nil
@@ -1238,10 +1253,17 @@ func (w *liveWalk) read(ctx context.Context, address string, member sourceMember
 	bodied := w.needsBody(header)
 	linked := member.facts != nil && len(reader.Links.Relations) > 0
 	if !bodied && !linked {
+		if before, was := w.indexed[address]; was && before.header != header {
+			// This version of the member says no link, and the one that did is gone.
+			w.dropEdges(refOf(header.reference.Address))
+			delete(w.indexed, address)
+		}
 		return nil
 	}
 	holder := graphextract.Holder{Type: typ, Key: header.key}
-	witness := liveIndexed{header: header, body: bodied, sweeps: w.own[header.key]}
+	// The body of a root that is read for its keys alone says nothing of its edges, which nobody asked for.
+	edged := bodied && (w.whole[typ] || w.own[header.key] != 0)
+	witness := liveIndexed{header: header, body: bodied, edges: edged, sweeps: w.own[header.key]}
 	if _, changed := dirty[holder]; !changed && w.indexed[address] == witness {
 		return nil
 	}
@@ -1256,6 +1278,13 @@ func (w *liveWalk) read(ctx context.Context, address string, member sourceMember
 	if linked {
 		read.Links = member.facts.Links()
 	}
+	delete(w.keyless, ref)
+	if bodied && !edged && header.coverage.Kind != readCoverageComplete {
+		// The other roots of the read have their answer.
+		w.keyless[ref] = true
+		w.dropKeys(ref)
+		bodied = false
+	}
 	if bodied {
 		if header.coverage.Kind != readCoverageComplete {
 			return resourcev2.NewError("UNAVAILABLE", "Graph declaring document is not complete.")
@@ -1269,28 +1298,21 @@ func (w *liveWalk) read(ctx context.Context, address string, member sourceMember
 		}
 		read.Body = body
 	}
-	// The body is what the host encoded itself from the checked value of the member ([controller.ingestBody]), or none: never the bytes of a plugin, so the scan does not validate it again.
-	reader.ScanValid(&w.doc, read.Body)
+	body := read.Body
+	if !edged {
+		read.Body = nil
+	}
 	defer w.doc.Clear()
-	if reads {
-		limit := maxGraphIngestEdges
-		if w.request.Counts || w.operation == graphquery.OperationLinked || w.operation == graphquery.OperationDependents {
-			// The ingest caps the edges one member writes. That cap is not a count of its neighbours.
-			limit = maxGraphResultItems
-		}
-		result := reader.ReadDoc(liveEnvironment, read, &w.doc, w.index, limit)
-		if result.Cut > 0 && !w.cut {
-			w.contributes(ref)
-			w.cutAt(typ, "edge limit", nil)
-		}
-		// An edge to a type that the connection has no authority for names a resource that nothing can name.
-		edges := slices.DeleteFunc(result.Edges, func(edge graphhistory.Edge) bool { _, bound := w.authorities[edge.Target.Type]; return !bound })
-		if err := w.holdEdges(ref, edges); err != nil {
+	if reads && (edged || linked) {
+		if err := w.readEdges(ref, reader, read); err != nil {
 			return err
 		}
 	}
 	if keyReader != nil && bodied {
 		// The keys are read from the body that the edges were read from, through the same lookups, as the ingest reads them.
+		if !edged || !reads {
+			reader.ScanValid(&w.doc, body)
+		}
 		if err := w.holdKeys(ref, keyReader.ReadDoc(&w.doc, nil, nil)); err != nil {
 			return err
 		}
@@ -1303,6 +1325,25 @@ func (w *liveWalk) read(ctx context.Context, address string, member sourceMember
 		return err
 	}
 	return nil
+}
+
+// readEdges reads the edges a member holds, from its body when it has one here and from the links that came with it, and leaves its document scanned.
+func (w *liveWalk) readEdges(ref graphhistory.Ref, reader graphextract.Reader, read graphextract.Member) error {
+	// The body is what the host encoded itself from the checked value of the member ([controller.ingestBody]), or none: never the bytes of a plugin, so the scan does not validate it again.
+	reader.ScanValid(&w.doc, read.Body)
+	limit := maxGraphIngestEdges
+	if w.request.Counts || w.operation == graphquery.OperationLinked || w.operation == graphquery.OperationDependents {
+		// The ingest caps the edges one member writes. That cap is not a count of its neighbours.
+		limit = maxGraphResultItems
+	}
+	result := reader.ReadDoc(liveEnvironment, read, &w.doc, w.index, limit)
+	if result.Cut > 0 && !w.cut {
+		w.contributes(ref)
+		w.cutAt(read.Holder.Type, "edge limit", nil)
+	}
+	// An edge to a type that the connection has no authority for names a resource that nothing can name.
+	edges := slices.DeleteFunc(result.Edges, func(edge graphhistory.Edge) bool { _, bound := w.authorities[edge.Target.Type]; return !bound })
+	return w.holdEdges(ref, edges)
 }
 
 func (w *liveWalk) candidateRule(sweeps uint8, rule *graphextract.Rule) bool {
@@ -1332,6 +1373,22 @@ func (w *liveWalk) wantCandidates(reader graphextract.Reader, sweeps uint8) {
 			w.pending = append(w.pending, liveScope{typ: rule.Target, scope: entries})
 		}
 	}
+}
+
+// lenient says whether the walk answers though a member of a list changes while it reads: a linked read and a neighbourhood do. A walk that finds a path or counts dependents, and one that reviews a
+// deletion, answers for one moment.
+func (w *liveWalk) lenient() bool {
+	return w.operation == graphquery.OperationLinked || w.operation == graphquery.OperationNeighbourhood
+}
+
+// held refuses a population that changed since the walk read it. A lenient walk accepts one whose members changed: in a busy connection something always does, and a list column or the card of a
+// resource with many neighbours would never have its answer. Its links are all of what the last round read (see [liveWalk.linkedAnswer] and [liveWalk.answer]), whose lists are read one after the other,
+// and nothing is written from them.
+func (w *liveWalk) held(population graphPopulation) (bool, error) {
+	if !w.lenient() {
+		return false, w.live.ctrl.sources.graphPopulationCurrent(population)
+	}
+	return w.live.ctrl.sources.graphPopulationMoved(population)
 }
 
 // current refuses a walk whose catalog, authorities, populations or declarations changed while it read: what it found was found for a catalog that is not the plugin's now.
@@ -1371,7 +1428,7 @@ func (w *liveWalk) current(ctx context.Context) error {
 	for _, population := range w.populations {
 		// A one-off deletion snapshot is checked at its final boundary, before its batch releases it. Its binding and admission are checked again below.
 		if !w.review {
-			if err = ctrl.sources.graphPopulationCurrent(population); err != nil {
+			if _, err = w.held(population); err != nil {
 				return err
 			}
 		}
@@ -1474,7 +1531,7 @@ func (w *liveWalk) sameDeclarations(ctx context.Context, catalog resourcev2.Cata
 
 // run walks the graph around the root: a level at a time, each direction apart, it reads what the nodes of the level need and follows the edges it found to the nodes of the
 // next, and when the walk is as deep as it was asked it answers with the nodes and edges the sweeps reached.
-func (w *liveWalk) run(ctx context.Context) (graphquery.LiveNeighbourhood, error) { //nolint:gocognit // the levels of the walk and the rounds that read what each needs
+func (w *liveWalk) run(ctx context.Context) (graphquery.LiveNeighbourhood, error) {
 	root, err := nodeAt(w.root.Address)
 	if err != nil {
 		return graphquery.LiveNeighbourhood{}, err
@@ -1497,6 +1554,21 @@ func (w *liveWalk) run(ctx context.Context) (graphquery.LiveNeighbourhood, error
 			return graphquery.LiveNeighbourhood{}, resourcev2.NewError("RESET_REQUIRED", "Graph root incarnation retired.")
 		}
 	}
+	// A list that changed between two rounds can have brought a resource that no level went on from: the levels are walked again, over what the last round read, for as long as that asks for another list.
+	for {
+		before := len(w.targets)
+		w.moved = false
+		if err = w.levels(ctx, root, up, down); err != nil {
+			return graphquery.LiveNeighbourhood{}, err
+		}
+		if !w.moved || before == len(w.targets) {
+			return w.answer(ctx, root)
+		}
+	}
+}
+
+// levels reads what each level of the walk needs, from the root outwards.
+func (w *liveWalk) levels(ctx context.Context, root liveNode, up, down int) error { //nolint:gocognit // the levels of the walk and the rounds that read what each needs
 	fronts := [...]struct {
 		sign  int
 		depth int
@@ -1509,19 +1581,20 @@ func (w *liveWalk) run(ctx context.Context) (graphquery.LiveNeighbourhood, error
 	for depth := range max(1, up, down) {
 		for i := range fronts {
 			if depth < fronts[i].depth {
-				if err = w.expand(ctx, fronts[i].front, fronts[i].sign); err != nil {
-					return graphquery.LiveNeighbourhood{}, err
+				if err := w.expand(ctx, fronts[i].front, fronts[i].sign); err != nil {
+					return err
 				}
 			}
 		}
-		if err = w.load(ctx); err != nil {
-			return graphquery.LiveNeighbourhood{}, err
+		if err := w.load(ctx); err != nil {
+			return err
 		}
 		for i := range fronts {
 			var next []liveNode
 			if depth+1 < fronts[i].depth {
+				var err error
 				if next, err = w.follow(ctx, fronts[i].front, fronts[i].sign, fronts[i].seen); err != nil {
-					return graphquery.LiveNeighbourhood{}, err
+					return err
 				}
 			}
 			fronts[i].front = next
@@ -1530,7 +1603,7 @@ func (w *liveWalk) run(ctx context.Context) (graphquery.LiveNeighbourhood, error
 			break
 		}
 	}
-	return w.answer(ctx, root)
+	return nil
 }
 
 // Load holders first, then each scope their selectors need. All rounds belong to one demand.

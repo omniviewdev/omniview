@@ -219,7 +219,7 @@ function HeaderFrame({ name, tile, version, summary, facts, meta, primary, secon
 
 function headerFacts(publisher: string, license: string, category: string, catalog: CatalogPlugin | undefined, repository: string, onOpenLink: HeaderProps['onOpenLink']): ReactNode[] {
   const facts: ReactNode[] = [publisher === '' ? '' : `by ${publisher}`, license, category].filter(Boolean);
-  if (catalog !== undefined) {
+  if (catalog !== undefined && catalog.shared !== true) {
     facts.push(`${compactCount(catalog.download_count)} downloads`);
     const rating = ratingOf(catalog);
     if (rating !== undefined) {
@@ -268,7 +268,7 @@ export function Header({ row, model, onUninstall, catalog, update, releaseWorkin
       for (let i = 0; i < items.length; i++) {
         const item = items[i];
         if (item?.kind === 'action') {
-          items[i] = { ...item, disabled: 'Wait for the current plugin operation to finish.' };
+          items[i] = { ...item, disabled: 'Wait for the current plugin activity to finish.' };
         }
       }
     }
@@ -375,7 +375,7 @@ export function RegistryHeader({ plugin, version, action, working, onVersions, o
       primary={working !== undefined ? <Progress word={working} name={name} claim={releaseClaim} restoreToDetail />
         : action === undefined ? null : <Button variant="primary" icon="download" disabledReason={action.reason} onClick={action.run}>{action.label}</Button>}
       more={onVersions === undefined ? null : <IconButton icon="ellipsis" label={`More actions for ${name}`} variant="ghost" size="row" data-pl-part="head-more" {...menuTrigger(menu)} />}
-      meta={<>{plugin.official ? <Chip>Official</Chip> : null}<Chip>Registry</Chip></>}
+      meta={plugin.shared === true ? <Chip>Private</Chip> : <>{plugin.official ? <Chip>Official</Chip> : null}<Chip>Registry</Chip></>}
     />
   );
 }

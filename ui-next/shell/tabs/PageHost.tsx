@@ -2,10 +2,12 @@ import { SearchShortcutProvider } from '@omniviewdev/kit';
 import { PanelVisibility } from '@omniviewdev/runtime/api';
 import { Activity, useCallback, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { keepScroll, keptScroll } from '../../page/kept';
+import { Staying } from '../../page/Staying';
 import { usePageSearchKeys } from '../chords/useKeymap';
 import type { Location, TabId, TabsStore } from '../core/tabs';
 import { useTabs } from './context';
 import { DrawnPageContext } from './drawn';
+import { DraftTab } from '../useHeldDraft';
 import { keyOfPage, type Held, type PageHold, type PageKey, type PageLayout } from './hold';
 import { useActiveId, useLocation, useMountedIds, useTabsSelector } from './hooks';
 import { PageSurfaceContext, useSuspendedModals } from './modals';
@@ -20,6 +22,10 @@ export type PageTab = { readonly id: TabId; readonly location: Location };
 type PageHostProps = {
   /** Draws the page of one tab. Called for every mounted tab, so a hidden page keeps its own state and its own subscriptions' place. */
   readonly renderPage: (tab: PageTab) => ReactNode;
+  /**
+   * What stands around the page of each tab, and around all of them, and so stays when a page or a tab goes: the host's boundary for what a plugin's code throws as it is taken away. A boundary that leaves with its page catches nothing of that.
+   */
+  readonly around?: ((pages: ReactNode) => ReactNode) | undefined;
   /** What the region shows while no tab is on screen (the plugins are loading, or none is installed). */
   readonly empty: ReactNode;
   /**
@@ -273,27 +279,29 @@ function PageSlot({ id, visible, layout, held, release, renderPage, pageKey }: S
   // The bindings that the page reads are told whether its tab is on screen (`PanelVisibility`): the host closes the view of a tab that stays in the background for 5 s, and its upstream with its last view.
   return (
     <PanelVisibility visible={visible}>
-      <Activity mode={visible ? 'visible' : 'hidden'}>
-        <div
-          ref={root}
-          className={styles.content}
-          data-layout={shown}
-          data-page-slot=""
-          data-tab-id={id}
-          data-holding={held === null ? undefined : ''}
-          onScrollCapture={(event) => {
-            if (ordinary && event.target instanceof Element && event.target !== event.currentTarget) {
-              const layer = event.target.closest(AT);
-              if (layer !== null) {
-                remember(layer, event.target, memory, place);
+      <DraftTab value={id}>
+        <Activity mode={visible ? 'visible' : 'hidden'}>
+          <div
+            ref={root}
+            className={styles.content}
+            data-layout={shown}
+            data-page-slot=""
+            data-tab-id={id}
+            data-holding={held === null ? undefined : ''}
+            onScrollCapture={(event) => {
+              if (ordinary && event.target instanceof Element && event.target !== event.currentTarget) {
+                const layer = event.target.closest(AT);
+                if (layer !== null) {
+                  remember(layer, event.target, memory, place);
+                }
               }
-            }
-          }}
-        >
-          {held === null ? null : <Layer key={held.key} layer="held" drawnKey={held.key} id={id} location={held.location} keyNow={keyNow} renderPage={renderPage} release={release} />}
-          <Layer key={key} layer={held === null ? 'shown' : 'staged'} drawnKey={key} id={id} location={location} layout={held === null ? undefined : layout} keyNow={keyNow} renderPage={renderPage} release={release} />
-        </div>
-      </Activity>
+            }}
+          >
+            {held === null ? null : <Layer key={held.key} layer="held" drawnKey={held.key} id={id} location={held.location} keyNow={keyNow} renderPage={renderPage} release={release} />}
+            <Layer key={key} layer={held === null ? 'shown' : 'staged'} drawnKey={key} id={id} location={location} layout={held === null ? undefined : layout} keyNow={keyNow} renderPage={renderPage} release={release} />
+          </div>
+        </Activity>
+      </DraftTab>
     </PanelVisibility>
   );
 }
@@ -306,7 +314,9 @@ function PageSlot({ id, visible, layout, held, release, renderPage, pageKey }: S
  * Scroll. A hidden page's own scrollers keep their offsets (measured in WebKit and Chromium: `display: none` does not reset them). The region itself scrolls the pages that do not own
  * their scrolling (`document`), and it is one element for every tab, so its offset is kept per tab here and put back before the tab is painted.
  */
-export function PageHost({ renderPage, empty, layout, prefix, panelId, pageKey, hold }: PageHostProps) {
+const bare = (pages: ReactNode): ReactNode => pages;
+
+export function PageHost({ renderPage, around = bare, empty, layout, prefix, panelId, pageKey, hold }: PageHostProps) {
   const store = useTabs();
   const mounted = useMountedIds(store);
   const active = useActiveId(store);
@@ -335,9 +345,9 @@ export function PageHost({ renderPage, empty, layout, prefix, panelId, pageKey, 
       onPointerDownCapture={keep}
       onKeyDownCapture={keep}
     >
-      {hosted ? (
-        mounted.map((id) => <PageSlot key={id} id={id} visible={id === active} layout={box} held={id === active ? hold.held : null} release={hold.release} renderPage={renderPage} pageKey={pageKey} />)
-      ) : (
+      {/* A closed tab leaves through a boundary of its own (`Staying`): the other tabs are not drawn anew for what its page throws. */}
+      {around(<Staying around={around} items={hosted ? mounted.map((id) => ({ key: id, node: <PageSlot id={id} visible={id === active} layout={box} held={id === active ? hold.held : null} release={hold.release} renderPage={renderPage} pageKey={pageKey} /> })) : []} />)}
+      {hosted ? null : (
         <div ref={emptyEntry} className={styles.content} data-layout={box} data-page-empty="">
           <SearchShortcutProvider keys={searchKeys} root={emptyEntry}>{empty}</SearchShortcutProvider>
         </div>

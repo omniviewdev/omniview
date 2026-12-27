@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ActionConfirm as CurrentConfirm } from '../ui/consent/ActionConfirm';
 import { ActionConfirm as NextConfirm } from '../ui-next/consent/ActionConfirm';
@@ -42,6 +42,13 @@ function ask(Confirm: typeof NextConfirm, request: Record<string, unknown>) {
   render(<ConsentPage Confirm={Confirm} />);
 }
 
+// The question takes no answer until the window was in front for this long, and a little more.
+const guarded = async () => act(async () => {
+  await new Promise((resolve) => {
+    setTimeout(resolve, 800);
+  });
+});
+
 afterEach(() => {
   cleanup();
   answers.length = 0;
@@ -50,6 +57,30 @@ afterEach(() => {
 });
 
 describe.each([['current', CurrentConfirm], ['next', NextConfirm]] as const)('the question before an end in the %s window', (_, Confirm) => {
+  it('goes back to the safe answer when the window loses the focus, and to nothing where there is none', async () => {
+    ask(Confirm, question);
+    const stop = await screen.findByRole('button', { name: 'Stop and quit' });
+    const keep = screen.getByRole('button', { name: 'Keep running' });
+    await guarded();
+    stop.focus();
+    expect(stop).toHaveFocus();
+    act(() => {
+      window.dispatchEvent(new Event('blur'));
+    });
+    expect(keep).toHaveFocus();
+
+    cleanup();
+    ask(Confirm, { ...question, stopping: true });
+    const last = await screen.findByRole('button', { name: 'Stop and quit' });
+    await guarded();
+    last.focus();
+    expect(last).toHaveFocus();
+    act(() => {
+      window.dispatchEvent(new Event('blur'));
+    });
+    expect(last).not.toHaveFocus();
+  });
+
   it('asks about unsaved changes alone, and keeps editing by default', async () => {
     const { operations: _, ...rest } = question;
     ask(Confirm, { ...rest, title: 'Discard the changes in web?', label: 'Discard', unsaved: true });
@@ -60,8 +91,8 @@ describe.each([['current', CurrentConfirm], ['next', NextConfirm]] as const)('th
   });
 
   it('lists the tabs whose changes would be lost, each on a line of its own', async () => {
-    ask(Confirm, { ...question, title: 'Quit, stop 2 running operations and discard the changes in 2 tabs?', unsaved: true, discards: ['web', 'ap\u202ei'] });
-    expect(await screen.findByRole('heading', { name: 'Quit, stop 2 running operations and discard the changes in 2 tabs?' })).toBeVisible();
+    ask(Confirm, { ...question, title: 'Quit, stop 2 running operations and discard the changes in 2 places?', unsaved: true, discards: ['web', 'ap\u202ei'] });
+    expect(await screen.findByRole('heading', { name: 'Quit, stop 2 running operations and discard the changes in 2 places?' })).toBeVisible();
     expect(screen.getByText('web')).toBeVisible();
     expect(screen.getByText('ap⟦U+202E⟧i')).toBeVisible();
   });
@@ -83,6 +114,7 @@ describe.each([['current', CurrentConfirm], ['next', NextConfirm]] as const)('th
     await waitFor(() => {
       expect(keep).toHaveFocus();
     });
+    await guarded();
     fireEvent.click(keep);
     await screen.findByText('Decision sent.');
     expect(answers).toEqual([false]);
@@ -91,6 +123,9 @@ describe.each([['current', CurrentConfirm], ['next', NextConfirm]] as const)('th
   it('says what else ends', async () => {
     ask(Confirm, { ...question, alsoEnds: '2 terminals, 1 port forward' });
     expect(await screen.findByText('Also ends: 2 terminals, 1 port forward')).toBeVisible();
+    cleanup();
+    ask(Confirm, { ...question, title: 'Sign in again?', label: 'End and sign in', operations: [], alsoEnds: '2 terminals' });
+    expect(await screen.findByText('Ends: 2 terminals')).toBeVisible();
   });
 
   it('says whose each operation is, on the name that the host has for the plugin', async () => {
@@ -106,9 +141,7 @@ describe.each([['current', CurrentConfirm], ['next', NextConfirm]] as const)('th
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Stop and quit' })).toBeEnabled();
     });
-    await new Promise((resolve) => {
-      setTimeout(resolve, 600);
-    });
+    await guarded();
     fireEvent.click(screen.getByRole('button', { name: 'Stop and quit' }));
     await screen.findByText('Decision sent.');
     expect(answers).toEqual([true]);
@@ -147,7 +180,21 @@ it('keeps everything running on Escape, and does nothing on it while the operati
   await waitFor(() => {
     expect(keep).toHaveFocus();
   });
+  await guarded();
   fireEvent.keyDown(window, { key: 'Escape' });
+  await screen.findByText('Decision sent.');
+  expect(answers).toEqual([false]);
+});
+
+it('keeps everything running by its button on a page that never got the focus', async () => {
+  vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+  ask(NextConfirm, question);
+  const keep = await screen.findByRole('button', { name: 'Keep running' });
+  // No focus comes, and the page lets its answer go after the first moment.
+  await waitFor(() => {
+    expect(keep).not.toHaveAttribute('aria-disabled');
+  }, { timeout: 3000 });
+  fireEvent.click(keep);
   await screen.findByText('Decision sent.');
   expect(answers).toEqual([false]);
 });

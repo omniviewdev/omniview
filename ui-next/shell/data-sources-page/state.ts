@@ -1,3 +1,4 @@
+import { draftHold } from '../core/drafts';
 import type { SignIn, TestResult } from './types';
 import { holdsUser, type Asked } from './model';
 import type { Refused } from './parts/refusal';
@@ -7,7 +8,7 @@ import type { Refused } from './parts/refusal';
 export type Step = 'type' | 'address' | 'test' | 'use';
 
 /** `from`: the source that was open, or whose card or row gets the focus back. `native`: a plugin that takes no source, opened in the Workbench. */
-export type View = { readonly kind: 'overview'; readonly from?: string | undefined } | { readonly kind: 'wizard' } | { readonly kind: 'source'; readonly key: string } | { readonly kind: 'native'; readonly plugin: string };
+export type View = { readonly kind: 'overview'; readonly from?: string | undefined } | { readonly kind: 'wizard' } | { readonly kind: 'source'; readonly key: string } | { readonly kind: 'native'; readonly plugin: string } | { readonly kind: 'found'; readonly key: string };
 
 /** A test that runs or ran: `result` is absent while it runs, and after a refusal, which `refused` says in the host's words. */
 export type Tried = { readonly asked: Asked; readonly running: boolean; readonly result?: TestResult | undefined; readonly refused?: string | undefined };
@@ -22,6 +23,16 @@ export type Draft = {
   readonly name: string;
   readonly values: ReadonlyMap<string, string>;
   readonly signIn: SignInChoice;
+  /** What the form was filled from, for a draft of something that was found. */
+  readonly from?: string | undefined;
+  /** What it held when it was filled ([typedIn]), until a test is made of it: the same still, it holds nothing of a person's. */
+  readonly filled?: string | undefined;
+  /** The draft as it started: what a close would lose is what differs from it, also after a test. Absent: it started empty. */
+  readonly started?: Draft | undefined;
+  /** What is ticked was chosen, by the person or by what asked for the source, none included: it is not what a product starts with. */
+  readonly ticked?: boolean | undefined;
+  /** The address field was left: from then on what is wrong with what it holds is said. */
+  readonly left?: boolean | undefined;
   /** The fields of a sign-in that is typed now. */
   readonly material: ReadonlyMap<string, string>;
   readonly tried?: Tried | undefined;
@@ -33,12 +44,36 @@ export type Draft = {
   readonly refused?: string | undefined;
 };
 
+/** What a person could have changed of a draft, as one text. */
+export const typedIn = ({ product, name, values, signIn, material, share }: Draft): string => JSON.stringify([product, name, filledOf(values), signIn, filledOf(material), [...share].sort()]);
+
+/** The fields that hold something: an emptied one, or a switch that is off, holds what one nobody touched does. */
+const filledOf = (fields: ReadonlyMap<string, string>): ReadonlyArray<readonly [string, string]> => [...fields].filter(([, value]) => value !== '' && value !== 'false').sort(([a], [b]) => a.localeCompare(b));
+
 export const NEW_DRAFT: Draft = { product: '', step: 'type', name: '', values: new Map(), signIn: '', material: new Map(), share: new Set(), saving: false };
 
+/** A draft that holds nothing of a person's yet: what it starts with is no change of theirs. */
+export const startOfDraft = (draft: Draft): Draft => ({ ...draft, filled: typedIn(draft), started: { ...draft, started: undefined } });
+
+/** Whether a draft holds something that is not as it started. An emptied name is nothing typed. */
+const isTyped = (draft: Draft): boolean => {
+  const start = draft.started ?? NEW_DRAFT;
+  return typedIn(draft.name.trim() === '' ? { ...draft, name: start.name } : draft) !== typedIn(start);
+};
+
 /** A change of a saved source that is not saved yet. */
-export type Edit = { readonly key: string; readonly name: string; readonly values: ReadonlyMap<string, string>; readonly slot: string; readonly tried?: Tried | undefined; readonly precheck?: Refused | undefined };
+export type Edit = { readonly key: string; readonly name: string; readonly values: ReadonlyMap<string, string>; readonly slot: string; /** What it held when it was opened ([typedInEdit]). */ readonly opened?: string | undefined; readonly tried?: Tried | undefined; readonly precheck?: Refused | undefined; readonly left?: boolean | undefined };
+
+/** What a person could have changed of a saved source, as one text. */
+export const typedInEdit = ({ name, values, slot }: Edit): string => JSON.stringify([name, filledOf(values), slot]);
+
+export type Tab = 'sources' | 'coverage';
 
 export type PageState = {
+  readonly tab: Tab;
+  /** The cell of Coverage that is open, by its connection's key and its kind; and what its search holds. */
+  readonly cell: { readonly about: string; readonly kind: string } | undefined;
+  readonly find: string;
   readonly view: View;
   readonly draft: Draft | undefined;
   /** The changes of saved sources that are not saved, by their keys: each stays until it is saved or given up. */
@@ -63,10 +98,34 @@ export type PageStore = {
 };
 
 export function createPageStore(): PageStore {
-  let state: PageState = { view: { kind: 'overview' }, draft: undefined, edits: new Map(), tests: new Map(), untested: new Set(), search: '' };
+  let state: PageState = { tab: 'sources', cell: undefined, find: '', view: { kind: 'overview' }, draft: undefined, edits: new Map(), tests: new Map(), untested: new Set(), search: '' };
   const listeners = new Set<() => void>();
+  // What is typed here outlives the page and its tab, so the window holds it from the store and not from anything drawn.
+  const holds = new Map<string, ReturnType<typeof draftHold>>();
+  const hold = (): void => {
+    const unsaved = new Map<string, string>();
+    const { draft, edits } = state;
+    // A draft with a typed secret is the tab's to ask about (`DataSourcesPage.tsx`): a close of the tab loses the secret too.
+    if (draft !== undefined && !holdsTypedSecret(draft) && isTyped(draft)) {
+      unsaved.set('', draft.name.trim() === '' ? 'New data source' : draft.name.trim());
+    }
+
+    for (const [key, edit] of edits) {
+      if (typedInEdit(edit) !== edit.opened) {
+        unsaved.set(key, edit.name.trim() === '' ? 'Data source' : edit.name.trim());
+      }
+    }
+
+    for (const key of new Set([...holds.keys(), ...unsaved.keys()])) {
+      const held = holds.get(key) ?? draftHold();
+      holds.set(key, held);
+      held(unsaved.get(key));
+    }
+  };
+
   const set: PageStore['set'] = (next) => {
     state = { ...state, ...next(state) };
+    hold();
     for (const listener of [...listeners]) {
       listener();
     }
@@ -113,10 +172,16 @@ export function signInOf(choice: SignInChoice, material: ReadonlyMap<string, str
   return null;
 }
 
+/** The fields of an address that hold a password typed into it. */
+const passwordsIn = (draft: Draft | undefined): readonly string[] => [...draft?.values ?? []].filter(([, value]) => holdsUser(value)).map(([name]) => name);
+
+/** Whether a draft holds a secret that a person typed: a sign-in, or a password in an address. */
+export const holdsTypedSecret = (draft: Draft | undefined): boolean => [...draft?.material.values() ?? []].some((value) => value !== '') || passwordsIn(draft).length > 0;
+
 /** A typed secret is held only while its wizard is open: what was tried with it goes with it, and the sign-in is asked for again. So is a password typed into an address. */
 export function forgetSecrets(store: PageStore): void {
   const draft = store.getSnapshot().draft;
-  const inAddress = [...draft?.values ?? []].filter(([, value]) => holdsUser(value)).map(([name]) => name);
+  const inAddress = passwordsIn(draft);
   if ((draft?.material.size ?? 0) === 0 && inAddress.length === 0) {
     return;
   }

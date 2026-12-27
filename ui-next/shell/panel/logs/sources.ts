@@ -1,6 +1,6 @@
 import type { PagedPickerRow, PagedPickerState } from '@omniviewdev/kit';
 import type { LogSourceFilter, LogSourceRow, LogSourceRule, LogSourceSelection } from './catalog';
-import type { LogFeedStatus, LogSourceListing, LogStalled, LogSummary } from './feed';
+import type { LogFeedStatus, LogSourceListing, LogRetrying, LogStalled, LogSummary } from './feed';
 
 // What the host says and decides about the sources of a Logs session, as plain functions (LOGS-MS S4b): which listed source is selected, the selection a press of a chip makes, the words of the summary button, the picker's
 // footer and the limit it offers to raise, why nothing streams, and what a refused change says. Nothing here names a kind of source or a dimension: everything comes from the feed's own counts, labels and words.
@@ -311,15 +311,48 @@ export function stalledText(stalled: LogStalled, held = 0): string {
 
 /**
  * What the list says when it has no line to show and no source streams: the feed's own fact that every selected source failed (`stalled`), or the failures it carries in its counts while the sources it holds back wait, which that fact
- * does not cover (it is made only when no source waits). Nothing while a source streams, and while the limit is why sources wait.
+ * does not cover (it is made only when no source waits). While every source it follows is opened again after a failure (`retrying`), why, and that it goes on. Nothing while a source streams, and while the limit is why sources wait.
  */
-export function emptyNoticeOf(stalled: LogStalled | undefined, failure: LogFailure | undefined): string | undefined {
+export function emptyNoticeOf(stalled: LogStalled | undefined, failure: LogFailure | undefined, retrying?: LogRetrying, waits?: string): string | undefined {
   const held = failure?.held ?? 0;
   if (stalled !== undefined) {
     return stalledText(stalled, held);
   }
 
+  // What the sources wait for says more than that they are tried again: a container that cannot start is asked over and over.
+  if (waits !== undefined) {
+    return waits;
+  }
+
+  if (retrying !== undefined) {
+    return `${withoutStop(retrying.message)}. Retrying…`;
+  }
+
   return failure?.idle === true && failure.failed > 0 ? stalledText({ failureClass: failure.failureClass, failed: failure.failed, message: failure.said }, held) : undefined;
+}
+
+/**
+ * What the list says when it has no line to show and none of the sources that may still write has started: what they wait for, as the feed says it on each (the label `waiting`: a container's `ImagePullBackOff`, say). A source that has
+ * ended writes nothing more and is not asked. Undefined as soon as one of the others streams or waits for no word of a start, since its lines may come.
+ */
+export function waitingNoticeOf(listing: readonly LogSourceListing[]): string | undefined {
+  const followed = listing.filter((listed) => listed.selected !== false && listed.state !== 'removed' && listed.state !== 'available' && listed.state !== 'ended');
+  const reasons = new Set<string>();
+  for (const listed of followed) {
+    const reason = listed.state === 'streaming' ? undefined : listed.labels?.waiting;
+    if (reason === undefined || reason === '') {
+      return undefined;
+    }
+
+    reasons.add(reason);
+  }
+
+  const only = followed.length === 1 ? followed[0] : undefined;
+  if (followed.length === 0) {
+    return undefined;
+  }
+
+  return `${only === undefined ? `${n(followed.length)} sources are` : `${only.label ?? only.id} is`} waiting to start: ${[...reasons].join(', ')}`;
 }
 
 /**

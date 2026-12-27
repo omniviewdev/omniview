@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -20,7 +21,7 @@ import (
 )
 
 // deleteDialog is a window that asks with its own dialog, over a delete of the named objects.
-func deleteDialog(t *testing.T, ctrl *controller, ids ...string) (func() actions.RunResult, func(actions.RunResult) actions.RunResult) {
+func deleteDialog(t *testing.T, ctrl *controller, ids ...string) (func() actions.RunResult, func(actions.RunResult) (actions.RunResult, error)) {
 	t.Helper()
 	var create func(application.Window)
 	realm := invocation.NewWindowRealm(nil, invocation.WithNativeWindowCreation(func(add func(application.Window)) { create = add }))
@@ -39,10 +40,8 @@ func deleteDialog(t *testing.T, ctrl *controller, ids ...string) (func() actions
 		require.NotNil(t, asked.Question)
 		return asked
 	}
-	yes := func(asked actions.RunResult) actions.RunResult {
-		result, runErr := service.RunApproved(call, "p1", "delete", string(encoded), asked.Question.ID)
-		require.NoError(t, runErr)
-		return result
+	yes := func(asked actions.RunResult) (actions.RunResult, error) {
+		return service.RunApproved(call, "p1", "delete", string(encoded), asked.Question.ID)
 	}
 	return ask, yes
 }
@@ -58,8 +57,11 @@ func TestADeletesCountNeverHoldsItsSend(t *testing.T) {
 			gets.Add(1)
 			return batchDeleteRecord(req), nil
 		}
+		var sending sync.Mutex
 		var first time.Time
 		provider.MutateFunc = func(_ context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
+			sending.Lock()
+			defer sending.Unlock()
 			if first.IsZero() {
 				first = time.Now()
 			}
@@ -82,7 +84,8 @@ func TestADeletesCountNeverHoldsItsSend(t *testing.T) {
 		require.Equal(t, actions.CountWait, time.Since(began))
 		counted := counts.Load()
 		began = time.Now()
-		yes(asked)
+		_, err := yes(asked)
+		require.NoError(t, err)
 		require.Zero(t, first.Sub(began), "nothing waits between the yes and the first send")
 		require.Equal(t, counted, counts.Load(), "nothing is counted after the yes")
 		require.EqualValues(t, 2*len(ids), gets.Load(), "one read of each for the question and one before its DELETE")
@@ -103,8 +106,11 @@ func TestAnObjectGoneUnderTheQuestionDoesNotHoldBackTheRest(t *testing.T) {
 			}
 			return batchDeleteRecord(req), nil
 		}
+		var sending sync.Mutex
 		var sent []string
 		provider.MutateFunc = func(_ context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
+			sending.Lock()
+			defer sending.Unlock()
 			sent = append(sent, req.Reference.Address.ID)
 			return batchDeleteRecord(resourcev2.GetRequest{Route: req.Route, Reference: req.Reference, Representation: "native"}), nil
 		}
@@ -112,9 +118,10 @@ func TestAnObjectGoneUnderTheQuestionDoesNotHoldBackTheRest(t *testing.T) {
 		ask, yes := deleteDialog(t, ctrl, "one", "two", "three")
 		asked := ask()
 		gone.Store(true)
-		result := yes(asked)
+		result, err := yes(asked)
+		require.NoError(t, err)
 		require.Nil(t, result.Question)
-		require.Equal(t, []string{"one", "three"}, sent)
+		require.ElementsMatch(t, []string{"one", "three"}, sent)
 		require.Equal(t, "skipped", result.Delete.Outcomes[1].Status)
 		require.Equal(t, "This resource is gone. It was not deleted.", result.Delete.Outcomes[1].Error.Detail)
 		ctrl.StopConsent()

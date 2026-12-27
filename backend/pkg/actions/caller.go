@@ -21,18 +21,31 @@ type followed struct {
 
 // FollowCaller gives a window's call a context that ends with it until KeepRunning.
 func FollowCaller(call context.Context) (context.Context, context.CancelFunc) {
-	ctx, cancel := context.WithCancel(context.WithoutCancel(call))
-	if deadline, ok := call.Deadline(); ok {
+	root := call
+	if outer, ok := call.Value(callKey{}).(*followed); ok && !outer.isKept() {
+		root = outer.call
+	}
+	return follow(call, root)
+}
+
+// stoppable gives a run of which the call of its window also ends at stop, while that call goes on to be answered:
+// until KeepRunning the run ends with it, and after it nothing more is sent (windowOf).
+func stoppable(ctx context.Context) (context.Context, context.CancelCauseFunc, context.CancelFunc) {
+	call, stop := context.WithCancelCause(windowOf(ctx))
+	run, done := follow(ctx, call)
+	return run, stop, func() { done(); stop(nil) }
+}
+
+// follow is values with its deadline, ending with call until KeepRunning.
+func follow(values, call context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(context.WithoutCancel(values))
+	if deadline, ok := values.Deadline(); ok {
 		var stop context.CancelFunc
 		ctx, stop = context.WithDeadline(ctx, deadline)
 		end := cancel
 		cancel = func() { stop(); end() }
 	}
-	root := call
-	if outer, ok := call.Value(callKey{}).(*followed); ok && !outer.isKept() {
-		root = outer.call
-	}
-	caller := &followed{call: root, cancel: cancel, leave: context.AfterFunc(root, cancel), mu: sync.Mutex{}, kept: false}
+	caller := &followed{call: call, cancel: cancel, leave: context.AfterFunc(call, cancel), mu: sync.Mutex{}, kept: false}
 	return context.WithValue(ctx, callKey{}, caller), func() { caller.leave(); cancel() }
 }
 
@@ -62,6 +75,15 @@ func (c *followed) heed(keep bool) error {
 	return nil
 }
 
+// windowOf is the call of the window that asked for the run of ctx, which says when that call is over also for a run that
+// no longer ends with it.
+func windowOf(ctx context.Context) context.Context {
+	if caller, ok := ctx.Value(callKey{}).(*followed); ok {
+		return caller.call
+	}
+	return ctx
+}
+
 // heedCall is asked at a yes: the call of a window that has ended by then has withdrawn what it asked for.
 func heedCall(ctx context.Context) error {
 	if caller, ok := ctx.Value(callKey{}).(*followed); ok {
@@ -79,22 +101,6 @@ func KeepRunning(ctx context.Context) error {
 		return caller.heed(true)
 	}
 	return nil
-}
-
-// whileCalling is ctx for a question asked again of a run that was approved before: until it is answered, it ends with the window's
-// call, and its yes is held to that call as the first one was. It fails where the call has already ended.
-func whileCalling(ctx context.Context) (context.Context, context.CancelFunc, error) {
-	ctx, cancel := context.WithCancel(ctx)
-	caller, ok := ctx.Value(callKey{}).(*followed)
-	if !ok {
-		return ctx, cancel, nil
-	}
-	// The run is kept from the first yes; this question is not.
-	again := &followed{call: caller.call, cancel: cancel, leave: context.AfterFunc(caller.call, cancel), mu: sync.Mutex{}, kept: false}
-	if err := again.heed(false); err != nil {
-		return nil, nil, err
-	}
-	return context.WithValue(ctx, callKey{}, again), func() { again.leave(); cancel() }, nil
 }
 
 // keepWrite is KeepRunning for an action that writes. A page's stream stays the page's call: ending it is how a page stops it.

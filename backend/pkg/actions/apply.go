@@ -309,8 +309,9 @@ func applyProblem(ctx context.Context, err error, sent bool) error {
 	request, _ := invocation.FromContext(ctx)
 	problem := apperror.ForResource(err, request.ID())
 	problem.NotDispatched = !sent
-	if sent {
+	if sent && unsettled(err) {
 		problem.Err = MarkOutcomeUnknown(problem.Err)
+		problem.Detail = UntoldChange(problem.Detail)
 	}
 	return problem
 }
@@ -439,9 +440,13 @@ func (h *Hub) runNativeApply(ctx context.Context, pluginID string, input ApplyRe
 	event := ActionEventDTO{Type: sdkaction.EventComplete, Data: nil, Error: nil, Activity: nil}
 	if err != nil {
 		caller, _ := invocation.FromContext(ctx)
-		// A failed reply does not say whether the plugin wrote: the outcome is unknown. A write given up after a conflict is known not to be made.
-		if event = unobservedActionEvent(err, caller.ID()); !sent {
-			event = failedActionEvent(err, caller.ID())
+		// A write that was sent ends as one: a refusal is a failure, and what nothing settles is unknown. One given up after a conflict is known not to be made.
+		if event = failedActionEvent(err, caller.ID()); sent {
+			event = nativeActionFailureEvent(err, caller.ID(), true)
+			// The record says of an unknown save what the call answers.
+			if event.Type == sdkaction.EventUnknown && resourcev2.ErrorCode(err) != actionCancelledCode {
+				event.Error.Detail = UntoldChange(apperror.ForResource(err, caller.ID()).Detail)
+			}
 		}
 	}
 	recordActionSnapshot(recording, ActionSnapshot{Sequence: 1, Event: event, Terminal: true, ResultUnavailable: false})
@@ -700,7 +705,8 @@ func applyPreview(diff applyDiff, sensitive bool, blockers []string, lead ...str
 		preview := sdkaction.Preview{Changes: changes, Warnings: warnings, Blockers: append([]string{}, blockers...)}
 		err := resourcev2.ValidateActionPreview(preview)
 		if err == nil {
-			return redactPreview(preview, sensitive)
+			// The values that may be secrets were taken out of the diff (see [ApplyPlan.scope]).
+			return redactPreview(preview, sensitive, nil)
 		}
 		if !errors.Is(err, sdkaction.ErrLimit) || len(changes) == 0 {
 			return sdkaction.Preview{}, err

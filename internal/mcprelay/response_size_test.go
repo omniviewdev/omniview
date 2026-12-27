@@ -102,7 +102,7 @@ func TestResponseSizeAChangeAsksOnlyWhenItRaises(t *testing.T) {
 	require.Equal(t, map[string]string{"scope": "Reply size in bytes", "before": "32768", "after": "65536"}, detailsOf(t, asked[0]))
 
 	relay.broker = nil
-	require.ErrorContains(t, service.SetResponseBytes(ctx, 65536), "approval unavailable")
+	require.ErrorIs(t, service.SetResponseBytes(ctx, 65536), errQuestionUnshown)
 	require.Equal(t, agentout.DefaultResponseBytes, service.configView().ResponseBytes)
 
 	person := &askedBroker{answer: true}

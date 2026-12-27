@@ -5,7 +5,7 @@ import { withLimit } from '../problems/reading';
 import type { HostProblems } from '../problems/store';
 import type { FindingApi } from './api';
 import { unjudged } from './coverage';
-import { followed, readSubject, type Followed } from './subject';
+import { followed, readSubject, sharedViews } from './subject';
 import { FINDING_KEY } from './words';
 
 // What a plugin's page is told of the findings of one of its own objects (`ctx.findings`): what the Findings section of the object's page reads, narrowed to the checks of the plugin. An answer is made of the members it names and nothing else of a row,
@@ -15,7 +15,7 @@ const LOADING: FindingsV1 = Object.freeze({ state: 'loading' });
 const UNAVAILABLE: FindingsV1 = Object.freeze({ state: 'unavailable' });
 
 /** Whether a check of these types, written as a check writes its target, judges `type`: the host's rule. */
-const judges = (pattern: string, type: string): boolean => pattern === '*' || pattern === type || (pattern.endsWith('/*') && type.startsWith(pattern.slice(0, -1)));
+export const judges = (pattern: string, type: string): boolean => pattern === '*' || pattern === type || (pattern.endsWith('/*') && type.startsWith(pattern.slice(0, -1)));
 
 const findingOf = (row: Row): FindingV1 => Object.freeze({
   id: row.key.slice(FINDING_KEY.length),
@@ -27,6 +27,9 @@ const findingOf = (row: Row): FindingV1 => Object.freeze({
   firstSeen: row.firstSeen,
   lastSeen: row.lastSeen,
 });
+
+/** Says a check is of the connection's own plugin, or a person's, and not of one that it is shared with. */
+export const ownCheck = ({ by }: Check): boolean => by === undefined || by === '';
 
 /** Of the checks of the plugin that judge the type: how many are known not to have judged the object, and whether one has not judged the type yet. */
 function judgement(coverage: CoverageAnswer, checks: readonly Check[], type: string, found: ReadonlySet<string>): { readonly missed: number; readonly pending: boolean } {
@@ -63,7 +66,7 @@ const reads = new WeakMap<FindingApi, Map<string, () => Promise<OfConnection>>>(
 /**
  * The read of a connection that all its objects share: at most one is out and one waits, so whoever asks is answered by a read that began after it asked, and all who ask meanwhile by the same one. Nothing of an answer is kept.
  */
-function readOfConnection(api: FindingApi, plugin: string, connection: string): () => Promise<OfConnection> {
+export function readOfConnection(api: FindingApi, plugin: string, connection: string): () => Promise<OfConnection> {
   let held = reads.get(api);
   if (held === undefined) {
     held = new Map();
@@ -103,20 +106,22 @@ async function readObject(api: FindingApi, object: Asked): Promise<FindingsV1> {
     throw new Error('The host did not answer.');
   }
 
-  const own = new Set(listed.checks.map((check) => check.id));
+  // A plugin's page is told of its own checks: not of those that another plugin runs on what is shared with it.
+  const mine = listed.checks.filter(ownCheck);
+  const own = new Set(mine.map((check) => check.id));
   const ofPlugin = findings.filter((row) => own.has(row.labels?.check ?? ''));
   const open = Object.freeze(ofPlugin.filter((row) => row.state === 'open').map(findingOf));
-  const checks = listed.checks.filter((check) => check.enabled && !check.refusals?.includes('provider') && judges(check.type, type));
+  const checks = mine.filter((check) => check.enabled && !check.refusals?.includes('provider') && judges(check.type, type));
   const { missed, pending } = judgement(coverage, checks, type, new Set(ofPlugin.map((row) => row.labels?.check ?? '')));
   // The words are those the host answers agents with.
-  const why = gap?.reason ?? (checks.length === 0 ? 'no-check' : pending ? 'not-yet' : missed >= checks.length ? 'could-not-judge' : undefined);
+  // Why only another plugin's check does not look at a type is nothing to a plugin that has none of its own there.
+  const why = (gap?.reason === 'not-lent' || gap?.reason === 'not-followed' ? undefined : gap?.reason) ?? (checks.length === 0 ? 'no-check' : pending ? 'not-yet' : missed >= checks.length ? 'could-not-judge' : undefined);
   return Object.freeze(why === undefined
     ? { state: 'ready', checked: true, couldNotJudge: missed, findings: open }
     : { state: 'ready', checked: false, why, findings: open });
 }
 
-/** The views of the objects that are read now, of each window. */
-const views = new WeakMap<HostProblems, Map<string, { readonly view: Followed<FindingsV1>; listeners: number }>>();
+const views = sharedViews<FindingsV1>();
 
 /** What the host is asked for a target, or nothing where the handle of `plugin` answers none: another plugin's resource, an address that the host would refuse, or a window with no list of problems. */
 function askedOf(host: HostProblems, plugin: string, { pluginID, route, reference }: GraphResourceTarget): Asked | undefined {
@@ -133,35 +138,11 @@ export function watchObject(host: HostProblems, plugin: string, target: GraphRes
     return () => undefined;
   }
 
-  let held = views.get(host);
-  if (held === undefined) {
-    held = new Map();
-    views.set(host, held);
-  }
-
-  const key = JSON.stringify(object);
-  let entry = held.get(key);
-  if (entry === undefined) {
-    // A read that failed keeps nothing: what was shown may be of an access that has ended.
-    entry = { view: followed(host, LOADING, async (api) => readObject(api, object), () => UNAVAILABLE), listeners: 0 };
-    held.set(key, entry);
-  }
-
-  const { view } = entry;
-  entry.listeners += 1;
-  const stop = view.subscribe(listener);
-  // The reader was told "loading" before this code had come.
-  listener();
-  return () => {
-    stop();
-    entry.listeners -= 1;
-    if (entry.listeners === 0) {
-      held.delete(key);
-    }
-  };
+  // A read that failed keeps nothing: what was shown may be of an access that has ended.
+  return views.watch(host, JSON.stringify(object), () => followed(host, LOADING, async (api) => readObject(api, object), () => UNAVAILABLE), listener);
 }
 
 export function objectSnapshot(host: HostProblems, plugin: string, target: GraphResourceTarget): FindingsV1 | undefined {
   const object = askedOf(host, plugin, target);
-  return object === undefined ? UNAVAILABLE : views.get(host)?.get(JSON.stringify(object))?.view.getSnapshot();
+  return object === undefined ? UNAVAILABLE : views.snapshot(host, JSON.stringify(object));
 }

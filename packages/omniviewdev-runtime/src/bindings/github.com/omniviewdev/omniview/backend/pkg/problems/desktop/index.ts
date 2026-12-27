@@ -9,9 +9,13 @@ export {
 export {
     Count,
     Facets,
+    LostConnection,
+    NotRead,
     PublishAnswer,
     Read,
     Row,
+    RowCause,
+    RowThing,
     SearchAnswer,
     Subject,
     SubjectAnswer

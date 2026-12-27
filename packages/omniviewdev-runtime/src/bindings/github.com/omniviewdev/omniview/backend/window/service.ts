@@ -177,6 +177,15 @@ export function OpenSettings(target: string): $CancellablePromise<string> {
 }
 
 /**
+ * PageStarted ends what the page before this one held in the window that calls: its log sessions and its metric observations, which nothing would end before the window closes. The top document of a window calls it
+ * once, with the time that it began, and asks for nothing of the kind before the answer. It is the page that says so, for the host cannot tell: a frame that loads the window's address sends the very request that the window's own document
+ * sends. A page of a browser is a window of its own to the host, and ends with its events socket: its call does nothing.
+ */
+export function PageStarted(began: number): $CancellablePromise<void> {
+    return $Call.ByID(705424757, began);
+}
+
+/**
  * ReportViewport records the named window's webview viewport size in CSS
  * px. Together with the native bounds it locates the window's content on
  * screen for drag hit-testing. Reports from unknown windows (for example a

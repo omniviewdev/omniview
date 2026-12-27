@@ -1,5 +1,5 @@
-import { Fragment, type ReactNode } from 'react';
-import type { ActionConfirmProps, EndedOperation, TitlePart } from './ConsentPage';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import type { ActionConfirmProps, EndedOperation, Planned, TitlePart } from './ConsentPage';
 import type { DependentCounts, LinkedEvidence, LinkedResource, NativeDetails } from './NativeArguments';
 
 export const CONSENT_TITLE = 'Allow action request?';
@@ -12,16 +12,17 @@ const stageCopy: Readonly<Record<ActionConfirmProps['request']['stage'], { reado
   group: { label: 'Connection and resolution', note: 'Does not approve an exact action' },
   exact: { label: 'Exact action' },
   'action-batch': { label: 'Exact action batch', note: 'Same parameters for every target' },
+  'action-plan': { label: 'Changes to chosen objects', note: 'Written by Omniview, each object once' },
   'resource-delete': { label: 'Resource deletion', note: 'Provider defaults' },
   command: { label: 'Extension command' },
-  'end-operations': { label: 'Running operations' },
+  'end-operations': { label: 'Running activity' },
   settings: { label: 'Host settings change' },
   'plugin-install': { label: 'Plugin installation from a file', note: 'Its code will run' },
   credential: { label: 'Copy bearer credential to clipboard', note: 'Anyone with it can use the relay as its policy allows' },
 };
 const REQUEST_DETAILS = 'Request details (may include provider text)';
 // A run of no-break spaces shows too: it sets text apart as the page's own layout would. One alone is how a number holds to its unit.
-const HIDDEN_OR_MARKER = /[⟦\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]|[\u00a0\u2007\u202f]{2,}/gu;
+const HIDDEN_OR_MARKER = /[⟦\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]|[\u00a0\u2007\u202f]{2,}/gu;
 
 export function visibleText(value: string, preserveLineFeeds = false): string {
   // Escape the marker itself, so literal text cannot look like an escaped
@@ -33,6 +34,56 @@ export function visibleText(value: string, preserveLineFeeds = false): string {
 
     return Array.from(found, character => `⟦U+${character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}⟧`).join('');
   });
+}
+
+/** How long ago that was. */
+function agoText(at: string): string {
+  const minutes = Math.floor((Date.now() - Date.parse(at)) / 60_000);
+  if (minutes < 60) {
+    return minutes < 1 ? 'just now' : `${String(minutes)} min ago`;
+  }
+
+  const hours = Math.floor(minutes / 60);
+  return hours < 48 ? `${String(hours)} h ago` : `${String(Math.floor(hours / 24))} days ago`;
+}
+
+/** What a question says of a change that the person stopped a few minutes ago. */
+export function stoppedText(stoppedAt: string): string {
+  return `You stopped this ${agoText(stoppedAt)} · May still run`;
+}
+
+const NOT_CHECKED = 'Not checked which one';
+
+/** What the row of the types that a grant lets a borrowed action reach is called. It bounds the lent connection only, which is said with it: what the action does by another route is not in it. */
+export const reachLabel = (effect: string) => effect === 'read' ? 'May read' : 'May change';
+
+/** Which object an agent's change is for, where the name alone does not say it: another one may have the name by now. */
+export function whichText({ kind, stage, target, incarnation, createdAt }: ActionConfirmProps['request']): string | undefined {
+  if (createdAt !== undefined) {
+    return `Created ${agoText(createdAt)}`;
+  }
+
+  return kind === 'agent' && stage === 'exact' && target.Object !== '' && target.Action !== 'create' && incarnation === '' ? NOT_CHECKED : undefined;
+}
+
+/** How long ago an agent asked, once that is more than the time that any other question has. */
+export function useAskedText({ kind, requestedAt }: ActionConfirmProps['request']): string | undefined {
+  const [now, setNow] = useState(Date.now);
+  const isTimed = kind === 'agent' && requestedAt !== undefined;
+  useEffect(() => {
+    if (!isTimed) {
+      return undefined;
+    }
+
+    const timer = setInterval(() => {
+      setNow(Date.now());
+    }, 10_000);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [isTimed]);
+  const minutes = isTimed ? Math.floor((now - Date.parse(requestedAt)) / 60_000) : 0;
+  return minutes < 2 ? undefined : `${String(minutes)} min ago`;
 }
 
 /** A title, of text that is escaped. `unseen` is a class that draws nothing: a screen reader then hears the marks around each value. Each value in it is an element of its own, in the code face: no sign in it ends it, and its direction moves no word around it. */
@@ -388,8 +439,70 @@ function RunsWith({ parameters }: { readonly parameters: ActionConfirmProps['req
   );
 }
 
-export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>) {
+const objectOf = ({ kind, id, scope = [] }: { readonly kind: string; readonly id: string; readonly scope?: readonly string[] }) => <>
+  <bdi>{visibleText(kind)}</bdi> <code><bdi>{visibleText(id)}</bdi></code>
+  {scope.map(entry => <Fragment key={entry}>, <code><bdi>{visibleText(entry)}</bdi></code></Fragment>)}
+</>;
+
+/** A side of a change that the host has and does not show is empty. */
+// A value is whole and wraps: what the yes is to, and what it takes the place of, so that no two that differ read alike.
+const valueOf = (value: string | undefined) => value === undefined || value === '' ? <em>not shown</em> : <code><bdi>{visibleText(value)}</bdi></code>;
+
+/** Every object that a plan writes, with every line of what changes there, what is left, and what the plugin warns of. Nothing of it is cut or folded away. */
+export function PlannedChanges({ planned: { targets, left = [], dangers = [], stops, warnings = [], ownAccess, again }, plugin }: { readonly planned: Planned; readonly plugin: string }) {
+  // Said before the list, where a removal far down in it would go unseen.
+  const removing = targets.map(target => target.changes?.filter(({ op }) => op === 'remove').length ?? 0);
+  const removed = removing.reduce((sum, count) => sum + count, 0);
+  const losing = removing.filter(count => count > 0).length;
+  const changed = targets.reduce((sum, target) => sum + (target.changes?.length ?? 0), 0);
+  return (
+    <section aria-label="What changes">
+      {again === true && <p><strong>The plan changed while you were asked. Nothing was written from the one before. This is the new one.</strong></p>}
+      {dangers.length > 0 && <ul aria-label="Dangers">{dangers.map(line => <li key={line}><strong><bdi>{visibleText(line)}</bdi></strong></li>)}</ul>}
+      <p>
+        {targets.length === 1 ? '1 object' : `${String(targets.length)} objects`}
+        {changed === 1 ? ', 1 change' : `, ${String(changed)} changes`}
+        {targets.length > 1 && (stops === true ? ', in this order. If one is not written, the rest are not tried.' : '. Each is tried, also where another is not written.')}
+      </p>
+      {removed > 0 && <p><strong>{`Removes ${removed === 1 ? '1 value' : `${String(removed)} values`} on ${losing === 1 ? '1 object' : `${String(losing)} objects`}`}</strong></p>}
+      <ol aria-label="Objects">
+        {targets.map((target, at) => (
+          <li key={at}>
+            {objectOf(target)}
+            {!target.chosen && <> · <strong>Also changes: you did not choose it</strong></>}
+            {target.changes === undefined || target.changes.length === 0 ? <div>Already so</div> : <ul>
+              {target.changes.map(({ path, name, before, after, op }) => (
+                <li key={path}>
+                  <code><bdi>{visibleText(name ?? path)}</bdi></code>{': '}
+                  {op === 'add' ? <em>nothing</em> : valueOf(before)}
+                  {' → '}
+                  {op === 'remove' ? <strong>removed</strong> : valueOf(after)}
+                </li>
+              ))}
+            </ul>}
+          </li>
+        ))}
+      </ol>
+      {left.length > 0 && <>
+        <p>Not changed</p>
+        <ul aria-label="Not changed">
+          {left.map((object, at) => <li key={at}>{objectOf(object)}{' · '}{object.reason === undefined ? 'The plugin said nothing of it' : <>The plugin says: <bdi>{visibleText(object.reason)}</bdi></>}</li>)}
+        </ul>
+      </>}
+      {ownAccess === true && <p><bdi>{visibleText(plugin)}</bdi> also has access of its own, which this list does not cover.</p>}
+      {warnings.length > 0 && <>
+        <p>The plugin warns</p>
+        <ul aria-label="The plugin warns">{warnings.map((line, at) => <li key={at}><bdi>{visibleText(line)}</bdi></li>)}</ul>
+      </>}
+    </section>
+  );
+}
+
+/** `plan` is false where the page draws the plan itself, outside these details. */
+export function ConsentDetails({ request, plan = true }: Pick<ActionConfirmProps, 'request'> & { readonly plan?: boolean }) {
   const isAgent = request.kind === 'agent';
+  const which = whichText(request);
+  const asked = useAskedText(request);
   const stage = stageCopy[request.stage];
   // Effect classification does not attest who authored the display text.
   const hasHostProse = request.stage === 'settings' || request.stage === 'credential' || request.stage === 'resource-delete' || request.stage === 'plugin-install';
@@ -401,7 +514,20 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
     ? request.details : undefined;
   return (
     <>
+      {plan && request.stage === 'action-plan' && <PlannedChanges planned={request.planned} plugin={[request.borrowed?.asks, request.borrowed?.asksID].find(Boolean) ?? ''} />}
       <dl>
+        {request.stoppedAt !== undefined && <>
+          <dt>Stopped</dt>
+          <dd><strong>{stoppedText(request.stoppedAt)}</strong></dd>
+        </>}
+        {which !== undefined && <>
+          <dt>Object</dt>
+          <dd>{which}</dd>
+        </>}
+        {asked !== undefined && <>
+          <dt>Asked</dt>
+          <dd>{asked}</dd>
+        </>}
         <dt>Approval stage</dt>
         <dd><strong>{stage.label}</strong>{stage.note !== undefined && <><br />{stage.note}</>}</dd>
         <dt>Action ID</dt>
@@ -425,8 +551,16 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
           <dd><bdi>{visibleText(request.borrowed.asks)}</bdi> <code><bdi>{visibleText(request.borrowed.asksID)}</bdi></code></dd>
           <dt>Owner of the connection</dt>
           <dd><bdi>{visibleText(request.borrowed.owner)}</bdi> <code><bdi>{visibleText(request.borrowed.ownerID)}</bdi></code></dd>
-          <dt>{request.effect === 'read' ? 'Objects read' : 'Objects changed'}</dt>
-          <dd>Unknown: Omniview checks neither which nor how many</dd>
+          {request.borrowed.reach !== undefined && request.borrowed.reach.length > 0 && <>
+            <dt>{reachLabel(request.effect)} on this connection</dt>
+            <dd>
+              <ul aria-label={`${reachLabel(request.effect)} on this connection, all`}>{request.borrowed.reach.map((name, index) => <li key={index}><bdi>{visibleText(name)}</bdi></li>)}</ul>
+            </dd>
+          </>}
+          {request.stage !== 'action-plan' && <>
+            <dt>{request.effect === 'read' ? 'Objects read' : 'Objects changed'}</dt>
+            <dd>Unknown: Omniview checks neither which nor how many</dd>
+          </>}
         </>}
         {request.borrowed?.object !== undefined && <>
           <dt>Object</dt>
@@ -454,7 +588,7 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
           <dt>Tool ID</dt>
           <dd><bdi>{visibleText(request.mcpName)}</bdi></dd>
         </>}
-        {(!details && (request.incarnation || (request.stage === 'exact' && request.target.Object))) && <>
+        {(!details && (request.incarnation || (!isAgent && request.stage === 'exact' && request.target.Object))) && <>
           <dt>Incarnation</dt>
           <dd><bdi>{visibleText(request.incarnation) || 'Not pinned'}</bdi></dd>
         </>}

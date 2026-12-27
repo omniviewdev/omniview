@@ -21,6 +21,7 @@ import {
   Tabs,
   TagList,
   Text,
+  type ChartAnnotations,
   type ChartInspection,
   type DataTableProps,
   type FormAction,
@@ -37,15 +38,18 @@ import {
 import { createContext, Suspense, use, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { StagedPageContext } from '../shell/tabs/settle';
 import { CoveredChecks } from './coveredChecks';
+import { readEvents } from './detailEvents';
 import { useKeptView } from './useKeptView';
+import { LateSections } from './lateSections';
 import { FailureTrace } from './FailureTrace';
+import { failureAction, SignInContext, useReadAfterLogin } from './signIn';
 import styles from './DetailPage.module.css';
-import type { DetailChartSection, DetailPageDefinition, DetailSection, DetailSource, DetailTabContent } from '@omniviewdev/runtime/ui/pages/v1';
+import type { DetailChartSection, DetailPageDefinition, DetailSection, DetailSource, DetailTabContent, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
 import type { RouteParams } from './detailIdentity';
 import { useDetailLayout, type ArrangedItem, type DetailLayoutBinding } from './columnLayout';
 import { deriveDetailModel, LOADING_STATE, overviewColumns, type DetailBody } from './detailView';
 import { CELL_LIMITS } from '../../packages/omniviewdev-runtime/src/ui/contract/cell';
-import { clipText } from './sectionClip';
+import { clipText, UNSHOWN_TAGS } from './sectionClip';
 import { limitSections, own, SECTION_LIMITS, type Cut } from './sectionLimits';
 import { keepDetailTab, keptDetailTab } from './kept';
 import type { PageMemory } from './memory';
@@ -66,9 +70,13 @@ export type OwnerDetailStrip = Pick<TabsProps, 'id' | 'label' | 'tabs' | 'select
   readonly panel: (afterMainSections?: ReactNode) => ReactNode;
   /** How many times the person has pressed Refresh on this page: what the page draws beside the source is read again with each. */
   readonly refreshes: number;
+  /** The page has one tab and takes no other: no strip is drawn. */
+  readonly bare: boolean;
 };
 
 export type DetailPageProps = {
+  /** Host-only: no other plugin's tab can stand on this page (an overview is of no object), so with one tab of its own it draws no strip. */
+  readonly lone?: boolean | undefined;
   readonly definition: DetailPageDefinition;
   /** The route's parameters: the object's identity. The page reads the name from them, as the definition says. */
   readonly params: RouteParams;
@@ -134,23 +142,37 @@ function LinkedBars(props: BarChartProps) {
   return <BarChart {...props} inspection={props.view === 'table' ? NO_TIME : use(InspectedTimeContext)} />;
 }
 
-/** Holds the inspected time beside the sections and not above them: they are its children, which it does not draw again, so a move of the pointer draws the charts and nothing else. */
-function LinkedCharts({ children }: { readonly children: ReactNode }) {
+/** The events of an Overview and the one a person chose, which every chart then draws alone. `undefined` for none. */
+const EventsContext = createContext<ChartAnnotations | undefined>(undefined);
+
+/** Holds the inspected time and the events beside the sections and not above them: they are its children, which it does not draw again, so a move of the pointer draws the charts and nothing else. */
+function LinkedCharts({ events, children }: { readonly events: unknown; readonly children: ReactNode }) {
   const [timeMs, onChange] = useState<number | null>(null);
-  const value = useMemo(() => ({ timeMs, onChange }), [timeMs]);
-  return <InspectedTimeContext value={value}>{children}</InspectedTimeContext>;
+  const time = useMemo(() => ({ timeMs, onChange }), [timeMs]);
+  const items = useMemo(() => readEvents(events), [events]);
+  const [selectedId, onSelect] = useState<string | null>(null);
+  // An event that is gone is let go, so that it is not chosen when it is there again.
+  if (selectedId !== null && !items.some(({ id }) => id === selectedId)) {
+    onSelect(null);
+  }
+
+  const shared = useMemo(() => (items.length === 0 ? undefined : { items, selectedId, onSelect }), [items, selectedId]);
+  return <InspectedTimeContext value={time}><EventsContext value={shared}>{children}</EventsContext></InspectedTimeContext>;
 }
 
-/** The host's way in for a chart that needs a source and has no reading: it is given the section and the card as it is drawn, and draws in the card's place. */
-type Gap = (section: DetailChartSection, drawn: ReactNode) => ReactNode;
+/** The host's way in for a chart that needs a source and has no reading: it is given the section and the card as it is drawn, and draws in the card's place. `waited`: the card stood at its chart's height while readings were on their way. */
+type Gap = (section: DetailChartSection, drawn: ReactNode, waited: boolean) => ReactNode;
 const GapContext = createContext<Gap | undefined>(undefined);
 
 /** A chart or a buckets section, with the switch between its drawing and the same readings as a table. The page owns the switch, so every plugin's chart has it; the choice is the section's own and lasts while the Overview is open. */
 function ChartSection({ section, cut, actions }: { readonly section: Extract<DetailSection, { readonly kind: 'chart' | 'buckets' }>; readonly cut: Cut | undefined; readonly actions: ReactNode }) {
   const [view, setView] = useState<LineChartView>('chart');
   const gap = use(GapContext);
+  // Kept from the first draw: the way in is loaded after the card, and would not know what stood there.
+  const [waited] = useState(section.kind === 'chart' && section.loading === true);
+  const annotations = use(EventsContext);
   const { range, format, max, thresholds, height } = section;
-  const shared = { label: section.label ?? section.title, view, range, format, max, thresholds, height };
+  const shared = { label: section.label ?? section.title, view, range, format, max, thresholds, height, annotations };
   const refused = cut?.spent === true
     ? 'Not drawn: the charts above it hold as many readings as a page draws.'
     : cut?.unstackable === undefined ? undefined : `Not drawn: it stacks ${String(cut.unstackable)} series, and a chart holds ${String(SECTION_LIMITS.series)}.`;
@@ -170,7 +192,7 @@ function ChartSection({ section, cut, actions }: { readonly section: Extract<Det
   );
   // The card as it is drawn stands while the host's way in is loaded.
   return gap !== undefined && section.kind === 'chart' && (section.needsSource === 'metrics' || section.loading === true) && !section.series.some(({ points }) => points.some(({ value }) => value !== null))
-    ? <Suspense fallback={drawn}>{gap(section, drawn)}</Suspense>
+    ? <Suspense fallback={drawn}>{gap(section, drawn, waited)}</Suspense>
     : drawn;
 }
 
@@ -186,12 +208,18 @@ function More({ cut }: { readonly cut: Cut | undefined }) {
   );
 }
 
+/** What a host's own list of tags left out, under it. */
+function UnshownTags({ items }: { readonly items: readonly unknown[] }) {
+  const unshown = typeof items === 'object' && items !== null ? UNSHOWN_TAGS.get(items) : undefined;
+  return unshown === undefined ? null : <Text tone="muted" variant="caption">{`${String(unshown)} more not shown`}</Text>;
+}
+
 /** One section of the Overview, in the kit's section card. A kind the page does not know draws nothing (`overviewColumns` has already left it out). `cut` is what the limits cut of it. */
 function SectionView({ section, cut, initialFit }: SectionProps) {
   const { action } = section;
   const actions =
     action === undefined ? undefined : (
-      <Button variant="ghost" size="compact" icon={action.icon} onClick={action.onSelect}>
+      <Button variant="ghost" size="row" icon={action.icon} onClick={action.onSelect}>
         {action.label}
       </Button>
     );
@@ -215,6 +243,7 @@ function SectionView({ section, cut, initialFit }: SectionProps) {
       return (
         <SectionCard title={section.title} count={count} actions={actions} pad data-detail-section={section.id}>
           <TagList label={section.title} items={section.items} visible={section.visible} />
+          <UnshownTags items={section.items} />
         </SectionCard>
       );
     case 'list':
@@ -294,8 +323,9 @@ type Slots = { single: InitialFit; main: InitialFit; aside: InitialFit };
 type OverviewProps = {
   readonly slots: Slots | undefined;
   readonly content: Extract<DetailTabContent, { readonly kind: 'overview' }>;
-  /** The host's own sections and then its Relationships section: after the main column's sections, before `afterMainSections`. */
+  /** The host's own sections: after the main column's sections, before `afterMainSections`. */
   readonly hostSections?: ReactNode;
+  /** The host's Relationships section: the last card of the page, under both columns, as it comes late and takes the height it needs. */
   readonly relationships?: ReactNode;
   readonly afterMainSections?: ReactNode;
   /** The order and hiding of the sections the person arranged, inside their columns. */
@@ -333,20 +363,20 @@ function Overview({ content, hostSections, relationships, afterMainSections, arr
         content: <Section section={section} cut={limited.cuts.get(section)} initialFit={aside.length === 0 ? slots?.single : slots?.main} />,
       }))} />
       <CoveredChecks value={covered}>{hostSections}</CoveredChecks>
-      {relationships}
-      {afterMainSections}
+      <div data-late="">{afterMainSections}</div>
+      {aside.length === 0 ? relationships : null}
     </Stack>
   );
   if (aside.length === 0) {
     return (
       <div ref={root} className={styles.single} data-detail-part="overview">
-        {column}
+        <LateSections>{column}</LateSections>
       </div>
     );
   }
 
   return (
-    <div className={styles.pair} data-detail-part="overview">
+    <LateSections><div className={styles.pair} data-detail-part="overview">
       <div ref={root} className={styles.main} data-detail-part="main">
         {column}
       </div>
@@ -357,14 +387,16 @@ function Overview({ content, hostSections, relationships, afterMainSections, arr
           ))}
         </Stack>
       </div>
-    </div>
+      <div className={styles.last}>{relationships}</div>
+    </div></LateSections>
   );
 }
 
 /** What the panel shows: the state's own words in the kit's state bodies, or the tab's content. */
-function Body({ body, hostSections, relationships, afterMainSections, arranged, notFoundAction }: { readonly body: DetailBody; readonly hostSections?: ReactNode; readonly relationships?: ReactNode; readonly afterMainSections?: ReactNode; readonly arranged?: readonly ArrangedItem[] | undefined; readonly notFoundAction?: FormAction | undefined }) {
+function Body({ body, reading, hostSections, relationships, afterMainSections, arranged, notFoundAction }: { readonly body: DetailBody; readonly reading: boolean; readonly hostSections?: ReactNode; readonly relationships?: ReactNode; readonly afterMainSections?: ReactNode; readonly arranged?: readonly ArrangedItem[] | undefined; readonly notFoundAction?: FormAction | undefined }) {
   // While loading, let CSS resolve the actual pane width, including wrapping
   // and the scrollbar. Never force layout or wait for a measurement to arrive.
+  const signIn = useContext(SignInContext);
   const [slots, setSlots] = useState<Slots>();
   const sizeSlots = useCallback((node: HTMLDivElement | null) => {
     if (!node || typeof ResizeObserver === 'undefined') {
@@ -389,6 +421,10 @@ function Body({ body, hostSections, relationships, afterMainSections, arranged, 
       observer.disconnect();
     };
   }, []);
+  if (signIn?.title !== undefined && (body.kind === 'loading' || body.kind === 'failed')) {
+    return <EmptyBody title={signIn.title} hint={signIn.hint} action={{ label: signIn.label, onSelect: signIn.onSelect }} />;
+  }
+
   switch (body.kind) {
     case 'loading':
       return <>
@@ -405,14 +441,15 @@ function Body({ body, hostSections, relationships, afterMainSections, arranged, 
     case 'denied':
       return <ErrorBody title={body.title} message={body.message} />;
     case 'failed':
-      return <ErrorBody title={body.title} message={body.message} onRetry={body.retry} />;
+      // The source reads again behind a failure that stays: its Retry says that it is working.
+      return <ErrorBody title={body.title} message={body.message} {...signIn === undefined && body.retry !== undefined ? { action: { label: 'Retry', onSelect: body.retry, busy: reading } } : failureAction(signIn, body.retry)} />;
     case 'tab':
       if (body.content === undefined) {
         return null;
       }
 
       // The plugin's own content, as given: a fragment keeps this a plain component (a node may be a promise in React's types, which only a server component can await).
-      return body.content.kind === 'overview' ? <LinkedCharts key={body.tab}><Overview content={body.content} slots={slots} hostSections={hostSections} relationships={relationships} afterMainSections={afterMainSections} arranged={arranged} /></LinkedCharts> : <>{body.content.content}</>;
+      return body.content.kind === 'overview' ? <LinkedCharts key={body.tab} events={own(body.content, 'events')}><Overview content={body.content} slots={slots} hostSections={hostSections} relationships={relationships} afterMainSections={afterMainSections} arranged={arranged} /></LinkedCharts> : <>{body.content.content}</>;
   }
 
   return null;
@@ -476,9 +513,40 @@ function useReadOnReturn(readAt: number | undefined, read: () => Promise<void>):
  * the identity line is always present (a progress word while the object is on its way, the kind when the plugin gives no fact), and the Refresh command is the page's. The user's own
  * Refresh is felt in the header's slot, as the list's is.
  */
-export function DetailPage({ definition, params, source, memory, renderStrip, extendMenu, guardedCommands, menuRevision, onMenuNotice, notFoundAction, relationships, hostSections, operationFallback, layout, gap }: DetailPageProps) {
+/**
+ * A page that showed its object keeps it: a source that fails later and has nothing of the object left to give (a server that stays silent) is drawn with what was last shown, under the same failure, and while it reads again too. `not-found`,
+ * `denied` and another object end it.
+ */
+function useKeptObject(params: DetailPageProps['params'], source: DetailSource): DetailSource {
+  const [kept, setKept] = useState<{ readonly params: DetailPageProps['params']; readonly view: DetailView; readonly failed: DetailSource['state'] | undefined }>();
+  const { state, view } = source;
+  const same = kept?.params === params ? kept : undefined;
+  if (view !== undefined && (state.kind === 'ready' || state.kind === 'failed')) {
+    if (same?.view !== view || (state.kind === 'ready' && same.failed !== undefined)) {
+      setKept({ params, view, failed: state.kind === 'failed' ? state : undefined });
+    }
+  } else if (state.kind === 'not-found' || state.kind === 'denied') {
+    if (kept !== undefined) {
+      setKept(undefined);
+    }
+  } else if (same !== undefined && state.kind === 'failed' && same.failed === undefined) {
+    setKept({ ...same, failed: state });
+  }
+
+  if (view !== undefined || same === undefined) {
+    return source;
+  }
+
+  if (state.kind === 'failed') {
+    return { ...source, view: same.view };
+  }
+
+  return state.kind === 'loading' && same.failed !== undefined ? { ...source, state: same.failed, view: same.view, refreshing: true } : source;
+}
+
+export function DetailPage({ definition, params, source: given, memory, renderStrip, extendMenu, guardedCommands, menuRevision, onMenuNotice, notFoundAction, relationships, hostSections, operationFallback, layout, gap, lone }: DetailPageProps) {
+  const source = useKeptObject(params, given);
   const [chosen, setChosen] = useState(() => keptDetailTab(memory?.read()));
-  const [dismissed, setDismissed] = useState<string | undefined>(undefined);
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const [opened] = useState(() => memory?.read());
@@ -489,40 +557,30 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
   // timer in place until reveal: changing either before the focused list
   // leaves forces layout on removal, then again for the incoming tables.
   const staged = useContext(StagedPageContext);
+  const signIn = useContext(SignInContext);
   const presented = staged && source.view !== undefined ? { ...source, view: undefined } : source;
   const model = deriveDetailModel(definition, params, presented, { tab: chosen }, arrangement);
   // The progress word waits for the pending delay, so an object that is read quickly never flashes it; the object's own state replaces it, so it has no minimum to stay.
   const loadingWord = usePendingVisible(model.loading, { minVisibleMs: 0 });
   const feedback = useRefreshFeedback({ title: model.heading, refresh: source.refresh, failed: source.state.kind === 'failed' });
   const waiting = model.body.kind === 'loading';
+  useReadAfterLogin(signIn, source.state, source.refresh);
   useReadOnReturn(source.readAt, async () => {
     setRefreshes((asked) => asked + 1);
     return source.refresh();
   });
   const regionLabel = `${definition.kind} content`;
-  const scroll = useScrollMemory({ root, memory, opened, label: regionLabel, settled: !waiting, availability: staged ? 'suspended' : undefined });
+  const scroll = useScrollMemory({ root, memory, opened, label: regionLabel, settled: !waiting, availability: staged ? 'suspended' : undefined, grows: true });
   const fill = model.body.kind === 'tab' && model.body.content?.kind === 'custom' && model.body.content.fill === true;
 
-  // A read that failed while the object stays on screen is said in the header's slot, where the page's other acknowledgements go, with the plugin's Retry; it moves nothing below it. It is put
-  // away with Dismiss until the failure is another one or has gone: state adjusted while rendering, as React documents for state that follows what it is given.
+  // A read that failed while the object stays on screen takes no room: the header's mark says it, beside Refresh, which asks again, and nothing below moves. A sign-in alone needs a control of its own, in the header's slot.
   const { failure } = model;
   const said = failure === undefined ? undefined : failure.message === undefined ? failure.title : `${failure.title}: ${failure.message}`;
-  if (dismissed !== undefined && dismissed !== said) {
-    setDismissed(undefined);
-  }
-
   const reported: PageOperation | null =
-    failure === undefined || said === undefined || dismissed === said
-      ? null
-      : {
-        title: failure.title,
-        state: 'failed',
-        text: said,
-        actions: failure.retry === undefined ? [] : [{ id: 'retry', label: 'Retry', kind: 'retry', onSelect: failure.retry }],
-        onDismiss: () => {
-          setDismissed(said);
-        },
-      };
+    signIn?.title !== undefined && model.shown
+      ? { title: signIn.title, state: 'running', text: signIn.title }
+      : signIn === undefined || failure === undefined || said === undefined ? null
+        : { title: failure.title, state: 'failed', text: said, actions: [{ id: 'sign-in', label: signIn.label, kind: 'retry', onSelect: signIn.onSelect }] };
 
   const commands: PageHeaderCommands = {
     ...(model.shown ? guardedCommands ?? model.commands : undefined),
@@ -545,6 +603,8 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
     },
   };
 
+  // One tab is nothing to choose between: no strip is drawn for it, where no other can come. What says so is known before the first frame.
+  const bare = lone === true && model.tabs.length === 1;
   const header = (
     <div className={styles.top} data-detail-part="header">
       <PageHeader
@@ -553,13 +613,15 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
         state={model.loading && loadingWord ? LOADING_STATE : model.state}
         facts={model.facts}
         commands={commands}
+        stale={said === undefined ? undefined : { label: `${said.replace(/\.$/u, '')}. Refresh to try again.`, graceMs: 0 }}
         readAt={model.shown ? source.readAt : undefined}
+        unread={model.body.kind === 'loading' ? 'loading' : model.body.kind !== 'tab'}
         menuRevision={menuRevision}
         onMenuRefused={() => onMenuNotice?.(`${model.heading} changed, so nothing was done.`)}
         extendMenu={extendMenu}
         operation={model.operation ?? feedback.operation ?? reported ?? operationFallback ?? null}
       />
-      {(source.state.kind === 'failed' || source.state.kind === 'denied') && source.state.traceId !== undefined
+      {(source.state.kind === 'failed' || source.state.kind === 'denied') && !model.shown && source.state.traceId !== undefined
         ? <FailureTrace key={source.state.traceId} traceId={source.state.traceId} />
         : null}
     </div>
@@ -570,15 +632,15 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
     <GapContext value={gap}>
       <div ref={root} className={styles.page} onScrollCapture={scroll.onScrollCapture} onPointerDownCapture={scroll.flush} onKeyDownCapture={scroll.flush}>
         {renderStrip ? renderStrip({
-          ...strip, header, fill, refreshes, region: regionLabel, overview: model.body.kind === 'tab' && model.body.content?.kind === 'overview' ? model.body.content : undefined,
-          panel: afterMainSections => <Body body={model.body} hostSections={hostSections} relationships={relationships} afterMainSections={afterMainSections} arranged={arrangement.sections} notFoundAction={notFoundAction} />,
+          ...strip, bare, header, fill, refreshes, region: regionLabel, overview: model.body.kind === 'tab' && model.body.content?.kind === 'overview' ? model.body.content : undefined,
+          panel: afterMainSections => <Body body={model.body} reading={source.refreshing} hostSections={hostSections} relationships={relationships} afterMainSections={afterMainSections} arranged={arrangement.sections} notFoundAction={notFoundAction} />,
         }) : (
-          <ViewFrame label={regionLabel} header={header} fill={fill} resetKey={model.selected} tabs={<Tabs {...strip} />}>
-            <TabPanel id={id} selected={model.selected}><Body body={model.body} hostSections={hostSections} relationships={relationships} arranged={arrangement.sections} notFoundAction={notFoundAction} /></TabPanel>
+          <ViewFrame label={regionLabel} header={header} fill={fill} resetKey={model.selected} tabs={bare ? undefined : <Tabs {...strip} />}>
+            <TabPanel id={id} selected={model.selected} alone={bare}><Body body={model.body} reading={source.refreshing} hostSections={hostSections} relationships={relationships} arranged={arrangement.sections} notFoundAction={notFoundAction} /></TabPanel>
           </ViewFrame>
         )}
         <span className={styles.live} role="status">
-          {feedback.announcement}
+          {feedback.announcement || (signIn === undefined ? said : undefined)}
         </span>
         {model.layer === undefined ? null : <PageLayer name="detail layer" layer={model.layer} data-detail-layer="" />}
       </div>

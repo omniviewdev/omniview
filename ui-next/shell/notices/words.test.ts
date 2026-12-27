@@ -42,12 +42,12 @@ describe('severity: a glyph and a word', () => {
 
 describe('the summary toast', () => {
   it('says how many more there are, in the mock\'s words', () => {
-    expect(summaryTitle(3)).toBe('3 more notifications');
-    expect(summaryTitle(2)).toBe('2 more notifications');
+    expect(summaryTitle({ count: 3, asks: false })).toBe('3 more notifications');
+    expect(summaryTitle({ count: 2, asks: true })).toBe('2 more questions');
   });
 
   it('is correct for one, which the stack never hides alone but a count must not get wrong', () => {
-    expect(summaryTitle(1)).toBe('1 more notification');
+    expect(summaryTitle({ count: 1, asks: false })).toBe('1 more notification');
   });
 });
 

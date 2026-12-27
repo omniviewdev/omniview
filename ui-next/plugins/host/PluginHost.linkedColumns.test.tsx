@@ -1,7 +1,9 @@
 import { GraphQueryClient, type Cancellable } from '@omniviewdev/runtime/api';
 import type { ListPageV1, ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { GraphLinkedRequest } from '@omniviewdev/runtime/ui/v2';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { rowCells } from '@omniviewdev/kit';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ColumnLayoutsContext, createColumnLayouts } from '../../page/columnLayout';
 import { fakeBackend } from '../../page/columnLayout/testing';
@@ -17,20 +19,27 @@ import { NO_ROUTE } from './route';
 // resources here have no incarnation, as a source that gives none has.
 
 const reads = vi.hoisted(() => [] as GraphLinkedRequest[]);
+/** What the next drawing of the read says, and a way to have it drawn. */
+const link = vi.hoisted(() => ({ count: 1, overtaken: false, again: (): void => undefined }));
 
 vi.mock('@omniviewdev/runtime/api', async (original) => ({
   ...await original<Record<string, unknown>>(),
   GraphQueryClient: { Catalog: vi.fn() },
   useGraphBinding: (binding: { readonly read: string; readonly request: GraphLinkedRequest } | undefined) => {
+    const [, turn] = useState(0);
     if (binding?.read !== 'linked') {
       return { data: undefined, state: { phase: 'loading' }, refresh: async () => undefined };
     }
 
     reads.push(binding.request);
+    link.again = () => {
+      turn((n) => n + 1);
+    };
+
     return {
-      state: { phase: 'ready' }, refresh: async () => undefined,
+      state: link.overtaken ? { phase: 'unavailable', error: { reason: 'population_changed', message: 'Changed.' } } : { phase: 'ready' }, refresh: async () => undefined,
       data: {
-        roots: (binding.request.roots ?? []).map(() => ({ found: true, edges: [], count: { n: 1, atLeast: false }, nodes: [{ resource: { reference: { address: { id: 'gadget-1' } } } }] })),
+        roots: (binding.request.roots ?? []).map(() => ({ found: true, edges: [], count: { n: link.count, atLeast: false }, nodes: [{ resource: { pluginID: 'acme', route: { connection: 'north' }, reference: { address: { provider: 'acme', type: 'gadgets', scope: [], id: 'gadget-1' } } } }] })),
         coverage: { partial: false, unobserved: [] }, truncation: {},
       },
     };
@@ -86,6 +95,8 @@ const graph = {
 
 beforeEach(() => {
   reads.length = 0;
+  link.count = 1;
+  link.overtaken = false;
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   vi.mocked(GraphQueryClient.Catalog).mockResolvedValue({ linkedTypes: { state: 'listed', types: [{ pluginID: 'acme', type: 'gadgets', weak: false, connection: 'north' }], truncated: false } } as never);
 });
@@ -94,6 +105,13 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
+
+/** The cell of a row in the linked column: the column after the name. */
+const linkedCell = (row: string): HTMLElement => {
+  const cell = screen.getByText(row, { selector: 'td, td *' }).closest('tr')?.querySelectorAll<HTMLElement>('td')[1];
+  expect(cell).toBeDefined();
+  return cell!;
+};
 
 it('draws the column the person chose with what each row is linked to, rows with no incarnation among them', async () => {
   const backend = fakeBackend({ version: 1, lists: { 'acme/type:acme/res:/widgets': { columns: [{ id: 'name' }, { id: 'linked:gadgets' }] } } });
@@ -115,11 +133,48 @@ it('draws the column the person chose with what each row is linked to, rows with
   );
 
   expect(await screen.findByRole('columnheader', { name: 'Linked: Gadget' }, { timeout: 8000 })).toBeInTheDocument();
-  expect(await screen.findAllByText('1 · gadget-1', { selector: '*' }, { timeout: 8000 })).not.toHaveLength(0);
+  // The cell names what it is linked to, and Copy says it on one line, as the cell reads.
+  await waitFor(() => {
+    expect(linkedCell('alpha')).toHaveTextContent('1 · gadget-1');
+  }, { timeout: 8000 });
+  expect(rowCells(linkedCell('alpha'))).toContainEqual({ header: 'Linked: Gadget', text: '1 · gadget-1' });
   await act(async () => {
     await Promise.resolve();
   });
   expect(reads.at(-1)).toMatchObject({ target: { pluginID: 'acme', route: { connection: 'north' } }, types: ['gadgets'] });
   expect(reads.at(-1)?.roots?.map((root) => root.address.id)).toEqual(['alpha', 'beta']);
+  layouts.dispose();
+});
+
+it.each([[1, '1 · gadget-1'], [0, '0']])('shows a count of %i from before changes overtook the read as old', async (count, shownAs) => {
+  link.count = count;
+  const backend = fakeBackend({ version: 1, lists: { 'acme/type:acme/res:/widgets': { columns: [{ id: 'name' }, { id: 'linked:gadgets' }] } } });
+  const layouts = createColumnLayouts({ backend, lifecycle: { onHide: () => () => undefined }, report: vi.fn() });
+  layouts.activate();
+  backend.answer();
+  const text = JSON.stringify({
+    version: SESSION_VERSION,
+    tabs: { version: 1, active: 't1', tabs: [{ id: 't1', route: { plugin: 'acme', contribution: 'widgets', params: {} }, key: 'acme:widgets:', pinned: false, preview: false }] },
+    rail: null, panel: { version: 1 },
+  });
+  const session = openSession({ read: async () => text, write: async () => undefined, keep: async () => undefined }, text);
+  const props: PluginHostProps = { plugins, inventory: 'ready', link: NO_ROUTE, onRetry: vi.fn(), onRetryInventory: vi.fn(), session, graph };
+
+  render(
+    <ColumnLayoutsContext.Provider value={layouts}>
+      <PluginHost {...props} />
+    </ColumnLayoutsContext.Provider>,
+  );
+
+  await waitFor(() => {
+    expect(linkedCell('alpha')).toHaveTextContent(shownAs);
+  }, { timeout: 8000 });
+
+  link.overtaken = true;
+  await act(async () => {
+    link.again();
+  });
+
+  expect(screen.getAllByText(shownAs)[0].closest('[data-ov-tip]')?.getAttribute('data-ov-tip')).toMatch(new RegExp(`^${shownAs} · Read \\d`));
   layouts.dispose();
 });

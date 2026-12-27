@@ -23,17 +23,18 @@ export type RunActionOptions = CallActionOptions & {
  *   was sent (a plugin that answers a dry run may have received the input as one). It is not a `denied`, since nobody said no, and only the host raises it. `ENDING` is another: Omniview, the plugin or the connection was ending, so nothing was sent. `fields` is there when the page's plugin named what is wrong with the input of its own action: a JSON
  *   Pointer into the action's input and one sentence the plugin wrote for each, at most 32. Show a sentence as text, attributed to the plugin. The apply has no `fields`.
  * - `cancelled`: the page's signal stopped the call, or the host cancelled it. The signal asks a streaming action to stop only until its plugin accepted it: a run that was accepted at that moment goes on, and Activity shows it. The same request is then answered with that run, once also within 30 seconds after its end.
- * - `denied`: the action did not run because it was not approved. The person declined the confirmation, or let it expire, or the host's rules refused the request before it was sent (an action that is not
+ * - `denied`: the action was not sent. The person declined the confirmation, or let it expire, or the host's rules refused the request before it was sent (an action that is not
  *   of the page's own plugin, an action of the host other than the apply, an apply of a record the page on screen does not show, a target that is not a resource, a permission the host refused), or the
  *   window withdrew an apply because the page on screen changed while it waited. That last one has `withdrawn`: nobody declined anything, and a page says so. A refusal of class FORBIDDEN before anything was
- *   sent, by a rule or for a permission, has `code: 'FORBIDDEN'`: nobody was asked, and a page says that the person may not do it. The others it cannot tell apart, and is not meant to. A decline is remembered for a short time: the same request is `denied` again without asking the person, and so is every request of the action after three of them were declined, or of the plugin after six.
+ *   sent, by a rule or for a permission, has `code: 'FORBIDDEN'`: nobody was asked, and a page says that the person may not do it.
+ *   Where the login of the connection was not accepted before anything was sent, it has `code: 'UNAUTHORIZED'`: that is no answer of the person, who may have approved it, and a page says that they have to sign in. The others it cannot tell apart, and is not meant to. A decline is remembered for a short time: the same request is `denied` again without asking the person, and so is every request of the action after three of them were declined, or of the plugin after six.
  *   Such an answer has `code: 'PAUSED'` and `retryAfterSeconds`: show `Paused` with the time that is left, since the press looks dead otherwise.
  */
 export type ActionOutcome =
   | { readonly status: 'ok'; readonly value: Value; readonly activityId?: string }
   | { readonly status: 'error'; readonly code: string; readonly message: string; readonly fields?: Readonly<Record<string, string>> }
   | { readonly status: 'cancelled' }
-  | { readonly status: 'denied'; readonly withdrawn?: true; readonly code?: 'PAUSED' | 'FORBIDDEN'; readonly retryAfterSeconds?: number };
+  | { readonly status: 'denied'; readonly withdrawn?: true; readonly code?: 'PAUSED' | 'FORBIDDEN' | 'UNAUTHORIZED'; readonly retryAfterSeconds?: number };
 
 /**
  * The outcome that a rejection of the run lane means. The host decides the classes: the person's decline or silence is `DECLINED`, and a refusal of permission before dispatch is `FORBIDDEN`
@@ -49,7 +50,7 @@ function outcomeOf(error: unknown, signal: AbortSignal | undefined): ActionOutco
 
   if (code === 'DECLINED' || (problem.notDispatched === true && (code === 'FORBIDDEN' || code === 'UNAUTHORIZED'))) {
     const { retryAfterSeconds } = problem;
-    return { status: 'denied', ...(code === 'FORBIDDEN' ? { code } : code === 'DECLINED' && retryAfterSeconds !== undefined ? { code: 'PAUSED', retryAfterSeconds } : undefined) };
+    return { status: 'denied', ...(code === 'FORBIDDEN' || code === 'UNAUTHORIZED' ? { code } : code === 'DECLINED' && retryAfterSeconds !== undefined ? { code: 'PAUSED', retryAfterSeconds } : undefined) };
   }
 
   // The outcome holds the class, the host's public sentence of the problem and the plugin's field map and nothing else: not the request, not the answer, not the text of a transport failure.

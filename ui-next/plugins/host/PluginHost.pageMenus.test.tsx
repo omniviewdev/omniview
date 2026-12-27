@@ -479,12 +479,22 @@ async function mount(kind: 'list' | 'board' | 'landing' | 'item', { rows: initia
     },
     usePage,
   } satisfies ListPageV1<Row>;
+  // Whether the filtering source may be acted on: a list that may be out of date names no type to act on, as a plugin's does.
+  let access: 'readable' | 'stale' = 'readable';
+  let context = 'west';
+  // A list that comes back may have the same row objects, or what was read anew, and may name its context anew.
+  const reach = (next: typeof access, read: readonly Row[] = [...rows], key = context) => {
+    access = next;
+    context = key;
+    set(read);
+  };
+
   const filtered: FilterListPageV1<Row> = {
     kind: 'filter-list',
     definition: { ...list.definition, filters: { fields: [{ id: 'tag', label: 'Tag', kind: 'string', suggest: 'observed', read: (row) => row.tag }] } },
     usePage: () => {
       const view = usePage();
-      return { ...view, source: { ...view.source, filtering: { contextKey: 'west', access: 'readable', received: 'snapshot', enumeration: 'exhausted' } } };
+      return { ...view, ...(access === 'stale' ? { typeTarget: undefined } : {}), source: { ...view.source, filtering: { contextKey: context, access, received: 'snapshot', enumeration: 'exhausted' } } };
     },
   };
   const board: CustomPageV1 = eager ? { ...boardPage, Body: EagerBoard } : boardPage;
@@ -539,7 +549,14 @@ async function mount(kind: 'list' | 'board' | 'landing' | 'item', { rows: initia
 
   const states = async () => {
     reads += 1;
-    return { owner: [listed, ...also].map((id) => ({ connection: { id, name: id }, readiness: connected && !held ? 'CONNECTED' : 'DISCONNECTED', held, ...move })) };
+    return { owner: [listed, ...also].map((id) => ({ connection: { id, name: id }, readiness: connected && !held && !lost ? 'CONNECTED' : 'DISCONNECTED', held, ...move })) };
+  };
+
+  // A long outage has the connection declared lost, and then found again.
+  let lost = false;
+  const lose = async (next: boolean) => {
+    lost = next;
+    await relisted(listed);
   };
 
   // The host's word that a connection came to reach another system: waiting for a person, or answered by one in another window.
@@ -598,7 +615,7 @@ async function mount(kind: 'list' | 'board' | 'landing' | 'item', { rows: initia
     baseline.windowCommits += 1;
   }}>{root}</Profiler>);
   await (kind === 'list' ? screen.findByRole('button', { name: 'alpha' }) : screen.findByRole('button', { name: kind === 'item' ? 'Attach' : 'Card a' }));
-  return { authority, set, relist, relisted, hold, moveConnection, restart, ready, join, connectionReads: () => reads, tabs: () => store!, notices: () => notices ?? probe.notices! };
+  return { authority, set, reach, lose, relist, relisted, hold, moveConnection, restart, ready, join, connectionReads: () => reads, tabs: () => store!, notices: () => notices ?? probe.notices! };
 }
 
 // A menu loads this file when a submenu opens. Its first load, on a busy machine, takes longer than a waitFor waits.
@@ -826,6 +843,174 @@ it('combines local and contributed items with ordered row actions, and keeps des
   }));
 });
 
+// The rows of a list that may be out of date are what was last read: their menu keeps every item, and nothing that acts may be chosen.
+const dimmed = (name: string) => screen.getByRole('menuitem', { name }).getAttribute('aria-disabled') === 'true';
+const ACTING = ['Copy name', 'Check item', 'Inspect item', 'Share item', 'Remove item'];
+const SHOWING = ['Always item'];
+
+async function mountStaleable(contributing?: ExtensionSource) {
+  serveRowActions(rowActions);
+  const mounted = await mount('list', { rows: ROWS.map(row => observedRow(row)), record: row => row.record, filterList: true, ...(contributing ? { contributing } : {}) });
+  await act(async () => undefined);
+  return mounted;
+}
+
+it('builds the same row menu on a list that may be out of date, with what acts dimmed for the list\'s mark and what only shows usable', async () => {
+  const { reach } = await mountStaleable();
+  openRow('alpha');
+  const live = drawn();
+  dismissMenu();
+
+  reach('stale');
+  openRow('alpha');
+  expect(drawn()).toEqual(live);
+  for (const name of ACTING) {
+    expect(dimmed(name)).toBe(true);
+    expect(screen.getByRole('menuitem', { name })).toHaveAttribute('aria-description', expect.stringMatching(/out of date/i));
+  }
+
+  for (const name of [...SHOWING, 'Copy']) {
+    expect(dimmed(name)).toBe(false);
+  }
+});
+
+it('dims an open row menu when the list goes out of date, runs nothing then, and gives it back when the list is current', async () => {
+  const { reach } = await mountStaleable();
+  nativeActions.startResourceAction.mockReturnValue(Object.assign(new Promise<never>(() => undefined), { cancel: vi.fn() }));
+  openRow('alpha');
+  const live = drawn();
+
+  reach('stale');
+  expect(drawn()).toEqual(live);
+  for (const name of ACTING) {
+    expect(dimmed(name)).toBe(true);
+  }
+
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Remove item' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Inspect item' }));
+  expect(nativeActions.callHostAction).not.toHaveBeenCalled();
+  expect(nativeActions.startResourceAction).not.toHaveBeenCalled();
+  expect(screen.queryByRole('dialog')).toBeNull();
+
+  reach('readable');
+  expect(drawn()).toEqual(live);
+  expect(dimmed('Inspect item')).toBe(false);
+  await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Check item' }));
+  expect(await screen.findByRole('dialog', { name: /Check/ })).toBeVisible();
+});
+
+it('gives back a row menu that was opened on an out-of-date list, with what the current rows allow', async () => {
+  const { reach } = await mountStaleable();
+  reach('stale');
+  openRow('alpha');
+  expect(dimmed('Check item')).toBe(true);
+
+  reach('readable');
+  await act(async () => undefined);
+  expect(dimmed('Check item')).toBe(false);
+  await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Check item' }));
+  expect(await screen.findByRole('dialog', { name: /Check/ })).toBeVisible();
+});
+
+it.each(['open', 'opened'] as const)('gives back the server\'s actions of a row menu after a connection that was lost (%s)', async (when) => {
+  const { reach, lose } = await mountStaleable();
+  openRow('alpha');
+  const live = drawn();
+  dismissMenu();
+  if (when === 'open') {
+    openRow('alpha');
+  }
+
+  reach('stale');
+  await lose(true);
+  if (when === 'opened') {
+    openRow('alpha');
+  }
+
+  expect(drawn()).toEqual(live);
+  expect(dimmed('Inspect item')).toBe(true);
+  reach('readable');
+  await act(async () => undefined);
+  expect(drawn()).toEqual(live);
+  expect(dimmed('Inspect item')).toBe(true);
+  // The list is current: what holds the items is the connection, and they say so.
+  expect(screen.getByRole('menuitem', { name: 'Inspect item' })).toHaveAttribute('aria-description', 'Waiting for the connection.');
+  await lose(false);
+  await act(async () => undefined);
+  expect(drawn()).toEqual(live);
+  expect(dimmed('Inspect item')).toBe(false);
+});
+
+it.each([false, true])('keeps an open row menu when the list comes back under a new context (opened while out of date: %s)', async (late) => {
+  const { reach } = await mountStaleable();
+  openRow('alpha');
+  const live = drawn();
+  if (late) {
+    dismissMenu();
+  }
+
+  reach('stale');
+  if (late) {
+    openRow('alpha');
+  }
+
+  reach('readable', ROWS.map(row => readAgain(row)), 'west-again');
+  await act(async () => undefined);
+  expect(drawn()).toEqual(live);
+  expect(dimmed('Inspect item')).toBe(false);
+});
+
+it('dims a contributor\'s command on a list that may be out of date', async () => {
+  const { reach } = await mountStaleable(commander);
+  reach('stale');
+  openRow('alpha');
+  expect(dimmed('Run it')).toBe(true);
+});
+
+/** What the list reads of a row once it is current again: a new object for the row, of the same resource unless it was made again. */
+const readAgain = (row: Row, incarnation = `observed-${row.key}`) => observedRow(row, incarnation, 'west', '2');
+const titled = (store: NoticesStore) => store.selectors.recent().map((record) => record.title);
+
+it('keeps the actions of an open row menu when the list comes back with its rows read anew', async () => {
+  const { reach } = await mountStaleable();
+  openRow('alpha');
+  const live = drawn();
+
+  reach('stale');
+  reach('readable', ROWS.map(row => readAgain(row)));
+  await act(async () => undefined);
+  expect(drawn()).toEqual(live);
+  await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Check item' }));
+  expect(await screen.findByRole('dialog', { name: /Check/ })).toBeVisible();
+});
+
+it.each(['before', 'while'] as const)('closes a row menu opened %s the list was out of date when its object was made again meanwhile, and says so', async (when) => {
+  const { reach, notices } = await mountStaleable();
+  if (when === 'before') {
+    openRow('alpha');
+    reach('stale');
+  } else {
+    reach('stale');
+    openRow('alpha');
+  }
+
+  reach('readable', [readAgain(ROWS[0], 'observed-again'), ...ROWS.slice(1).map(row => readAgain(row))]);
+  await act(async () => undefined);
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(titled(notices())).toEqual([expect.stringMatching(/no longer in the list/)]);
+});
+
+it('closes a row menu whose row is gone when the list is current again, and says so', async () => {
+  const { reach, notices } = await mountStaleable();
+  reach('stale');
+  openRow('alpha');
+
+  reach('readable', ROWS.slice(1).map(row => readAgain(row)));
+  await act(async () => undefined);
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(titled(notices())).toEqual([expect.stringMatching(/no longer in the list/)]);
+});
+
 const armedActions = [
   { ...actionBase, id: 'rotate', label: 'Rotate item', availability: { reason: 'Declared reason.', provider: { operations: ['items:rotate'] } } },
   { ...actionBase, id: 'seal', label: 'Seal item', availability: { reason: 'Declared reason.', provider: { operations: ['items:seal'] } } },
@@ -975,7 +1160,7 @@ it.each([false, true])('admits the first tracked row action on cold readiness an
   if (replaced) {
     set([observedRow(ROWS[0], 'new-incarnation', 'west', '3')]);
     expect(await screen.findByRole('dialog', { name: / failed$/ })).toHaveTextContent(
-      'This resource was replaced by another one with the same name, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Operations.',
+      'This resource was replaced by another one with the same name, so the action was cancelled. Nothing was sent, unless you had just approved it: then check Activity.',
     );
     expect(cancel).toHaveBeenCalledOnce();
   } else {
@@ -1578,7 +1763,7 @@ async function showOperations(report: (current: number) => void) {
   report(0);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Panel' }));
-  await user.click(screen.getByRole('tab', { name: 'Operations' }));
+  await user.click(screen.getByRole('tab', { name: 'Activity' }));
   const progress = await screen.findByRole('progressbar', { name: 'Restart' });
   expect(progress).toHaveAttribute('aria-valuetext', '0 of 100 items');
   return progress;

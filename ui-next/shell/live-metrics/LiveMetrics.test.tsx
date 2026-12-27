@@ -2,9 +2,10 @@
 import { MenuHost, PageHeader } from '@omniviewdev/kit';
 import { useSignalQuery, useTableSignalDemand } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { useEffect } from 'react';
+import { createElement, useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HostCategory, HostSnapshot, SettingsChange, SettingsClient } from '../settings/model/types';
+import type * as Runtime from '@omniviewdev/runtime';
 import { createLiveSetting, PageLiveMetrics, WindowLiveMetrics, type LiveSetting } from './LiveMetrics';
 
 const reads = vi.hoisted(() => ({ count: 0 }));
@@ -19,6 +20,19 @@ vi.mock('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewd
   Close: async () => undefined,
   ListSessions: async () => [],
 }));
+
+// What a binding under a page tells its header of an old answer goes through the runtime's scope, whose own test is the binding's: here the test tells the page itself.
+const told = vi.hoisted(() => ({ onOld: undefined as ((since: number) => () => void) | undefined }));
+vi.mock('@omniviewdev/runtime', async (importOriginal) => {
+  const real = await importOriginal<typeof Runtime>();
+  return {
+    ...real,
+    LiveSignalsScope: (props: Runtime.LiveSignalsScopeProps) => {
+      told.onOld = props.onOld ?? told.onOld;
+      return createElement(real.LiveSignalsScope, props);
+    },
+  };
+});
 
 const flush = async (): Promise<void> => {
   await act(async () => {
@@ -100,6 +114,45 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** A list that shows what was read at `since`, of a server that does not answer. */
+function Old({ since }: { readonly since: number | undefined }) {
+  useEffect(() => (since === undefined ? undefined : told.onOld?.(since)), [since]);
+  return null;
+}
+
+describe('a page whose server does not answer', () => {
+  it('says since when nothing answered where it says that it is live, and is live again when it answers', async () => {
+    vi.setSystemTime(new Date(2026, 11, 7, 6, 0));
+    const { setting } = host('normal');
+    const shows = (since: number | undefined, reads: boolean) => (
+      <MenuHost>
+        <PageLiveMetrics setting={setting}>
+          <PageHeader title="Machines" />
+          {reads ? <Reads /> : null}
+          <Old since={since} />
+          <Old since={since === undefined ? undefined : since + 60_000} />
+        </PageLiveMetrics>
+      </MenuHost>
+    );
+    const view = render(shows(undefined, true));
+    await flush();
+    await drawn();
+    expect(screen.getByRole('button', { name: 'Live' })).toBeDefined();
+
+    view.rerender(shows(new Date(2026, 11, 7, 5, 56).getTime(), true));
+    expect(screen.queryByRole('button', { name: 'Live' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'As of 05:56' })).toBeDefined();
+
+    view.rerender(shows(undefined, true));
+    expect(screen.getByRole('button', { name: 'Live' })).toBeDefined();
+
+    // A page that reads no live values says it too.
+    cleanup();
+    render(shows(new Date(2026, 11, 7, 5, 56).getTime(), false));
+    expect(screen.getByText('As of 05:56')).toBeDefined();
+  });
+});
+
 describe('live metrics', () => {
   it('are offered on a page that reads them, and on no other', async () => {
     const { setting } = host('normal');
@@ -109,10 +162,40 @@ describe('live metrics', () => {
 
     view.rerender(page(setting, true));
     await drawn();
-    expect(screen.getByRole('button', { name: 'Live' }).getAttribute('data-ov-tip')).toBe('Live metrics: Normal');
     view.rerender(page(setting, false));
     await drawn();
     expect(screen.queryByRole('button', { name: 'Live' })).toBeNull();
+  });
+
+  it('say how often the page asks, by the fastest reader on it, and how often it would ask if slower', async () => {
+    const { setting } = host('normal');
+    const view = render(page(setting, true));
+    await flush();
+    await drawn();
+    const face = () => screen.getByRole('button', { name: 'Live' });
+    const options = async () => {
+      await act(async () => {
+        fireEvent.click(face());
+      });
+      return screen.getAllByRole('menuitemradio', { hidden: true }).map((item) => item.textContent);
+    };
+
+    // A table that says no interval asks at the host's own.
+    expect(face().getAttribute('data-ov-tip')).toBe('Live metrics: Every 30 s');
+    view.rerender(
+      <MenuHost>
+        <WindowLiveMetrics setting={setting}>
+          <PageLiveMetrics setting={setting}>
+            <PageHeader title="Machines" />
+            <Reads />
+            <Machine />
+          </PageLiveMetrics>
+        </WindowLiveMetrics>
+      </MenuHost>,
+    );
+    await drawn();
+    expect(face().getAttribute('data-ov-tip')).toBe('Live metrics: Every 15 s');
+    expect(await options()).toEqual(['Every 15 s', 'Every minute', 'Off']);
   });
 
   it('say what the host holds, and commit what the person chooses', async () => {

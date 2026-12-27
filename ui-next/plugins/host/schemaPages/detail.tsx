@@ -13,7 +13,7 @@ import type { ConnectionNames } from '../connectionName';
 import type { HostConnections } from '../connections';
 import { routeKey, textParamsOf, type PluginSource } from '../contributions';
 import { PAGE_POINTS, useOwnerOutlets, useResourceOffers } from '../DetailOutlets';
-import { linkedPageOf, useDetailCommands, useHostDeleteEntry } from '../detailResource';
+import { linkedPageOf, useDetailCommands, useHostDeleteEntry, useReturnOnceDeleted } from '../detailResource';
 import type { PageFrames } from '../frameLifetime';
 import { useGraphShow, type Graphs } from '../graphHost';
 import { detailAbout, listAbout } from '../pageAbout';
@@ -26,16 +26,18 @@ import { createRefreshes } from '../relationships/refreshes';
 import { FindingsSlot, type FindingsSlotProps } from '../checks/FindingsSlot';
 import { RelationshipsSlot } from '../relationships/RelationshipsSlot';
 import { useRouteGeneration } from '../useRouteGeneration';
-import { cellAt, hasStatus, readWhole, statusCell, valueAt } from './cells';
+import { cellAt, leavingSince, readWhole, statusCell, valueAt } from './cells';
+import { forHowLong, useLeavingLong } from './leaving';
 import { claimsDetail, listOf } from './claims';
 import { cover, COVERED, useCovered } from './conceal';
 import { editRefusal } from './editDraft';
-import { useObjectEditor } from './editor';
-import { overviewSections } from './overview';
+import { preloadEditor, useObjectEditor } from './editor';
 import { SCHEMA_OBJECT_PAGE, schemaObjectOf } from './routes';
 import { useVouchedSchema } from './schema';
 import { CatalogRead, MissingType, SchemaState, useSchemaType } from './type';
-import { WITHHELD, withheldOf, withholdWriteOnly } from './withheld';
+import { createLowering } from './view/lower';
+import { DERIVED_VIEW } from './view/view';
+import { HIDDEN, withheldOf, withholdWriteOnly } from './withheld';
 
 // The host's page of one object of a type that no detail page of its plugin claims. It is the detail page of every object, given what the plugin's catalog says of the type and the one record of the object, read by its ID. The values of a sensitive
 // type are not the host's to show, nor are those of a type whose plugin cannot read one object by its ID: the page of either names the object from its route, says why it shows no more, and reads no part of its body: the record's identity alone, where
@@ -48,6 +50,12 @@ const Raw = lazy(async () => import('./Raw').then(({ Raw: tab }) => ({ default: 
 const trees = async () => import('./trees');
 const ObjectSections = lazy(async () => trees().then(({ ObjectSections: sections }) => ({ default: sections })));
 
+/** Says that what stands before it in its boundary is drawn. */
+function Drawn({ onDrawn }: { readonly onDrawn: () => void }): null {
+  useLayoutEffect(onDrawn, [onDrawn]);
+  return null;
+}
+
 const SENSITIVE = 'This type is marked sensitive, so its values are not shown.';
 const NOT_BY_ID = 'This plugin cannot read one object of this type by its ID, so its values are not shown.';
 const PARTIAL = 'Only part of this object was read, so its values are not shown.';
@@ -55,7 +63,6 @@ const NOT_EDITABLE = 'It cannot be edited here.';
 const UNJUDGED = 'Reading the schema of this type before its values are shown.';
 const UNKNOWN = 'The host cannot say which values of this type are write-only, so they are not shown.';
 const UNSCREENED = 'The host cannot say which values of this object may be secret, so they are not shown.';
-const HIDDEN = { kind: 'string', value: WITHHELD } as const;
 const NOTHING = { kind: 'null' } as const;
 /** What the page takes of a record whose values it shows none of. */
 const IDENTITY_ONLY = { noBody: true } as const;
@@ -111,6 +118,11 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
   const overview = useMemo(() => (screen?.paths === undefined ? undefined : cover(screen.body, screen.paths, COVERED)), [screen]);
   const unscreened = screen !== undefined && screen.paths === undefined ? UNSCREENED : undefined;
   const unjudged = whole !== undefined && places === undefined;
+  // Whether the sections of the object's values are drawn: their code comes after the page's own on the first object of a window.
+  const [sectioned, setSectioned] = useState(false);
+  const drewSections = useCallback(() => {
+    setSectioned(true);
+  }, []);
   // While the host cannot say, the schema is read so that it can, whichever tab is shown.
   const { unread } = useVouchedSchema(plugin, connection, unjudged ? type.type : undefined);
   const unsaid = unjudged ? (unread ? UNKNOWN : UNJUDGED) : undefined;
@@ -121,7 +133,11 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
 
   // The header and its line are made from the record without its write-only values: none of them, and no stand-in for one, is said there.
   const said = useMemo(() => (screen?.paths === undefined || places === undefined ? undefined : cover(withholdWriteOnly(screen.body, places, NOTHING).body, screen.paths, NOTHING)), [screen, places]);
-  const status = said === undefined || !hasStatus(type.presentation) ? undefined : statusCell((path) => valueAt(said, path), type.presentation);
+  const status = said === undefined ? undefined : statusCell((path) => valueAt(said, path), type.presentation);
+  const since = said === undefined ? undefined : leavingSince((path) => valueAt(said, path), type.presentation);
+  const goingFor = useAge(since, forHowLong);
+  // Read again when an object that is leaving has taken long: the Status row is among the sections.
+  const long = useLeavingLong(since);
   const created = said === undefined || type.presentation?.createdField === undefined ? undefined : cellAt(valueAt(said, type.presentation.createdField), 'age');
   const age = useAge(created?.kind === 'age' ? created.at : undefined, compactAge);
 
@@ -157,10 +173,21 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
   }, [read, edited, gone, type, reread]);
   const uneditable = notice !== undefined ? NOT_EDITABLE : record === undefined || unjudged ? undefined : editRefusal(type, record);
   const editable = uneditable === undefined && !saving && !unjudged ? record : undefined;
+  const offersEdit = editable !== undefined;
+  useEffect(() => {
+    if (offersEdit) {
+      void preloadEditor();
+    }
+  }, [offersEdit]);
   // A table keeps its columns and rows while nothing they are made from changes. The address is the route's and the target's, so its parts name it.
+  const [lower] = useState(createLowering);
+  // Of a body that is still to be judged the page draws still bars; of one that it cannot draw, that it is not known.
+  const missing = notice !== undefined || unscreened !== undefined || unsaid === UNKNOWN ? 'unknown' : 'pending';
   const sections = useMemo(
-    () => overviewSections({ provider: target.provider, authority: target.authority, type: type.type, ...object }, displayName, overview, type.presentation),
-    [target, type, object, displayName, overview],
+    () => lower(DERIVED_VIEW, { address: { provider: target.provider, authority: target.authority, type: type.type, ...object }, displayName, body: overview, missing, presentation: type.presentation }),
+    // `long` is not read here: the Status row is built from the clock, and is built again when the object has taken long.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [lower, target, type, object, displayName, overview, missing, long],
   );
   // The words the identity says, which the object's bookkeeping does not say again.
   const identified = useMemo(() => [['name', object.id] as const, ...object.scope.map(({ dimension, value }) => [dimension, value] as const)], [object]);
@@ -170,7 +197,8 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
     ...object.scope.filter(({ value }) => value !== '').slice(0, 2).map(({ value }) => ({ text: clipText(value, CELL_LIMITS.word) })),
     ...(age === '' ? [] : [{ text: age }]),
   ];
-  const chip: DetailView['state'] = status?.kind === 'status' ? { label: status.label, role: status.role } : undefined;
+  // The header draws no tip, so for how long an object has been leaving is in the words.
+  const chip: DetailView['state'] = status?.kind === 'status' ? { label: `${status.label}${goingFor}`, role: status.role } : undefined;
   const chosen = useScope(selection, plugin, connection, contribution.scopes);
   const host = { entry, route, tabs, tabId, connections: connections?.store };
   const deleteEntry = useHostDeleteEntry(actions);
@@ -231,7 +259,7 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
 
   const reference = current?.record.reference;
   const evidence: DetailPageViewV1 = { source, resourceReference: reference, record: recordOf };
-  const { guardedCommands, menuRevision, onMenuNotice, source: displayed, operationFallback } = useDetailCommands({ actions, entry, tabId, location, connection, selection, chosen, deletes, bind }, evidence);
+  const { guardedCommands, menuRevision, onMenuNotice, source: displayed, gone: deleted, requested, operationFallback } = useDetailCommands({ actions, entry, tabId, location, connection, selection, chosen, deletes, bind }, evidence);
   // What the person arranged of the tabs is filed under the type, as for a plugin's page of it and its list.
   const windowLayouts = useContext(ColumnLayoutsContext);
   const layout = useMemo<DetailLayoutBinding | undefined>(
@@ -240,7 +268,7 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
   );
   const relationshipsSource = graph?.relationships;
   const linked = linkedPageOf(plugin, connection, reference, relationshipsSource, names, tabId);
-  const outlets = useOwnerOutlets({ ...host, source, layout }, entries, name, graphs.page, linked, { record: recordOf, relationships: relationshipsSource, names, filling: unjudged && !unread || held !== undefined && screen === undefined });
+  const outlets = useOwnerOutlets({ ...host, source, layout }, entries, name, graphs.page, linked, { record: recordOf, relationships: relationshipsSource, names, filling: unjudged && !unread || held !== undefined && (screen === undefined || screen.paths !== undefined && !sectioned) });
 
   // A neighbourhood is read from the collections the object stands among, so only an object whose values the page shows has one.
   const show = useGraphShow(graph, plugin, connection);
@@ -252,15 +280,19 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
   const subject = record?.record.reference.address ?? (withheld === undefined ? undefined : address);
 
   const pluginName = contribution.plugin.name;
-  const face = useMemo(() => {
+  const listRoute = useMemo(() => {
     const listed = listOf(contribution.pages, target.provider, type);
+    return listed === undefined ? undefined : { plugin, contribution: listed.page, params: { ...listed.params, connection } };
+  }, [contribution, target, type, plugin, connection]);
+  useReturnOnceDeleted(requested, deleted, { tabs, tabId, route, list: listRoute });
+  const face = useMemo(() => {
     return {
       tab: { title: `${name} · ${title}`, icon: 'box' as const, visual },
       path: [pluginName, ...(connectionName === undefined ? [] : [connectionName]), title, name],
       scope: [{ label: 'Connection', role: 'connection' as const, icon: 'server' as const, text: connectionName ?? 'Choose connection' }],
-      ...(listed === undefined ? {} : { list: { plugin, contribution: listed.page, params: { ...listed.params, connection } } }),
+      ...(listRoute === undefined ? {} : { list: listRoute }),
     };
-  }, [name, title, visual, pluginName, connectionName, contribution, target, type, plugin, connection]);
+  }, [name, title, visual, pluginName, connectionName, listRoute]);
   const generation = useRouteGeneration(frames, route);
   useLayoutEffect(() => {
     const about = detailAbout(recordOf) ?? listAbout(target);
@@ -296,6 +328,7 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
             {screen?.paths === undefined ? null : (
               <Suspense fallback={null}>
                 <ObjectSections body={screen.body} covered={screen.paths} declared={screen.declared} incarnation={incarnation} presentation={type.presentation} said={identified} />
+                <Drawn onDrawn={drewSections} />
               </Suspense>
             )}
           </>

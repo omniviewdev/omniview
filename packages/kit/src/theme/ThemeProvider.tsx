@@ -5,7 +5,7 @@
  * where the old provider took `initial*` props plus setters; `useTheme()` outside a provider throws instead of returning a
  * silent default. The catalog owns runtime stylesheets; the provider only reads their metadata and flips attributes.
  */
-import { createContext, useContext, useInsertionEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useContext, useInsertionEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import {
   DEFAULT_DENSITY,
   DEFAULT_TEXT_SIZE,
@@ -47,6 +47,23 @@ const ThemeContext = createContext<ThemeState | null>(null);
 const builtinCatalog = new ThemeCatalog();
 const CatalogContext = createContext(builtinCatalog);
 
+// The scheme of the document's one provider, for what is drawn outside its tree (a menu of a host that stands above it).
+let documentScheme: ThemeScheme | undefined;
+const schemeListeners = new Set<() => void>();
+const subscribeScheme = (listener: () => void) => {
+  schemeListeners.add(listener);
+  return () => {
+    schemeListeners.delete(listener);
+  };
+};
+
+function publishScheme(scheme: ThemeScheme | undefined): void {
+  documentScheme = scheme;
+  for (const listener of schemeListeners) {
+    listener();
+  }
+}
+
 /** The admitted themes available for selection, in picker order. */
 export function useCatalogThemes(): readonly ThemeCatalogTheme[] {
   const catalog = useContext(CatalogContext);
@@ -85,6 +102,13 @@ export function ThemeProvider({
     ['data-ov-text-size', textSize],
   ]), [paintCatalog, id, density, textSize]);
 
+  useLayoutEffect(() => {
+    publishScheme(scheme);
+    return () => {
+      publishScheme(undefined);
+    };
+  }, [scheme]);
+
   const state = useMemo(() => ({
     requestedThemeId: themeId, activeTheme: { id, name, scheme }, isFallback: id !== themeId, density, textSize,
   }), [themeId, id, name, scheme, density, textSize]);
@@ -93,6 +117,14 @@ export function ThemeProvider({
       <ThemeContext.Provider value={state}>{children}</ThemeContext.Provider>
     </CatalogContext.Provider>
   );
+}
+
+/** The scheme of the theme that paints: the provider's above, else the document's (a part in a layer of its own); none without a provider. */
+export function useThemeScheme(): ThemeScheme | undefined {
+  const provided = useContext(ThemeContext)?.activeTheme.scheme;
+  // The provider publishes to the document after its first commit: a part under it must not be drawn again for that.
+  const read = () => provided ?? documentScheme;
+  return useSyncExternalStore(subscribeScheme, read, read);
 }
 
 export function useTheme(): ThemeState {

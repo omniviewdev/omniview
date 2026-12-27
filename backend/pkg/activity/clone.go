@@ -85,8 +85,17 @@ func (s *Service) viewRecordLocked(stored storedRecord, principal invocation.Pri
 			strings.HasPrefix(stored.Owner, "native:"),
 		Declined: stored.Record.Task != nil && stored.Record.Task.State == stateDenied && stored.Record.Presentation.Details == QuestionDeclined &&
 			stored.Actor != nil && stored.Actor.Kind == actorYou,
-		Asking:     s.asking[stored.Record.ID] != "" && active(stored.Record),
-		AnsweredAt: s.answered[stored.Record.ID],
+		Unfollowed: stored.Record.Task != nil && stored.Record.Task.State == stateCancelled && stored.Record.Presentation.Message == WorkGoesOn &&
+			strings.HasPrefix(stored.Owner, "native:"),
+		StopPending: s.pendingLocked(stored.Record.ID) && active(stored.Record),
+		Refused:     s.refusals[stored.Record.ID],
+		Asking:      s.asking[stored.Record.ID] != "" && active(stored.Record),
+		Turn:        s.turnLocked(stored.Record),
+		AnsweredAt:  s.answered[stored.Record.ID],
+		Count:       s.repeats[stored.Record.ID].count,
+		RepeatedAt:  s.repeats[stored.Record.ID].at,
+		Via:         viaOf(&stored),
+		Page:        s.pages[stored.Record.ID],
 	}
 	if out.Origin != nil {
 		out.Origin.EvidenceHash = ""
@@ -99,21 +108,51 @@ func (s *Service) viewRecordLocked(stored storedRecord, principal invocation.Pri
 			out.Actor.SessionLabel = actor.SessionID[:actorLabelBytes]
 		}
 	}
+	if cancel := s.cancellations[out.ID]; cancel.ofHost && active(stored.Record) && s.offeredLocked(cancel, principal) {
+		out.Task.Cancellation, out.Task.CancelEffect = cancel.actionState, cancelEffectStop
+	}
 	if meta := stored.NativeAction; meta != nil {
 		out.RetryRootID, out.Attempt = meta.RetryRootID, meta.Attempt
 		out.RetryEligible, out.RetrySuperseded = retryEligible(stored), meta.Superseded
 		out.TypeTarget = cloneTypeTarget(meta.TypeTarget)
 		out.BatchSize, out.BatchChild, out.BatchSkipped = meta.BatchSize, meta.BatchChild, meta.BatchSkipped
-		if !meta.BatchChild && active(stored.Record) {
-			cancel := s.cancellations[out.ID]
-			if cancel.actionState != "" && cancel.matchesWindow(principal) {
+		cancel := s.cancellations[out.ID]
+		if (!meta.BatchChild || cancel.actionState != "") && active(stored.Record) {
+			offered := s.offeredLocked(cancel, principal)
+			if cancel.actionState != "" && offered {
 				out.Task.Cancellation, out.Task.CancelEffect = cancel.actionState, cancelEffectStop
-			} else if meta.BatchSize != 0 && !cancel.matchesWindow(principal) {
+			} else if meta.BatchSize != 0 && !offered {
 				out.Task.Cancellation, out.Task.CancelEffect = cancellationUnsupported, ""
+			}
+			if s.leaves[out.ID] && out.Task.CancelEffect == cancelEffectStop {
+				out.Task.CancelEffect = cancelEffectDetach
 			}
 		}
 	}
 	return out
+}
+
+// bareRecords has of a message that there is one, whose, when and how bad. It says what passes and not what is left out, so that a new
+// member of a record does not pass before somebody has looked at it. The plugin that a page names is a text that the page chose.
+func bareRecords(records []Record) []Record {
+	out := slices.Clone(records)
+	for i := range out {
+		r := &out[i]
+		if r.Kind != kindMessage {
+			continue
+		}
+		bare := Record{} //nolint:exhaustruct // What is not named below does not pass.
+		bare.ID, bare.Revision, bare.Kind, bare.Severity = r.ID, r.Revision, r.Kind, r.Severity
+		bare.CreatedAt, bare.UpdatedAt, bare.RepeatedAt, bare.Count = r.CreatedAt, r.UpdatedAt, r.RepeatedAt, r.Count
+		bare.Source.PluginID, bare.Via, bare.Visibility = r.Source.PluginID, r.Via, r.Visibility
+		out[i] = bare
+	}
+	return out
+}
+
+func withoutTexts(snapshot Snapshot) Snapshot {
+	snapshot.Records = bareRecords(snapshot.Records)
+	return snapshot
 }
 
 // viewChangeLocked is the change a subscription is sent as an event, in the view of the principal that subscribed: the same for every window that hears it, but for what the

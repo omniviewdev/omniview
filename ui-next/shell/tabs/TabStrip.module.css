@@ -209,6 +209,11 @@
     flex: 0 0 auto;
   }
 
+  /* A resource's name, `checkout-669569fd-2zw55`: its beginning says which app it is and its last characters tell siblings apart. Those few are never cut through: only the beginning gives way. */
+  .tail[data-named] {
+    flex-shrink: 0;
+  }
+
   /* A resource's title, `{name} · {Kind}`: the kind is drawn whole beside a whole name, or not at all. Where the two do not fit one line it wraps to a second, which the title's one line of height clips, and the name has all the room.
      The name is cut in its middle, and its end stays whole. */
   .title:has(> .kind) {
@@ -226,6 +231,7 @@
   .name > .tail {
     flex-shrink: 0;
   }
+
 
   .kind {
     flex: 0 0 auto;

@@ -25,6 +25,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/link"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -669,8 +670,38 @@ func (c *controller) emitConnectionSync(pluginID string) {
 // emitConnectionStatus tells every window that a connection's status changed, naming it as a window does.
 func (c *controller) emitConnectionStatus(payload ConnectionStatusPayload) {
 	payload.Name = c.displayedName(payload.PluginID, payload.ConnectionID, payload.Name)
+	// What is noted as told is in the order it is sent: crossed, a late failure would follow a connected that stays noted,
+	// and the next start would not tell the windows.
+	c.statusMu.Lock()
+	c.noteToldStatus(payload.PluginID, payload.ConnectionID, payload.Status)
 	c.emitter.Emit(EventConnectionStatus, payload)
+	c.statusMu.Unlock()
 	c.connectionsChanged()
+}
+
+// noteToldStatus keeps whether the windows are told that a connection is connected.
+func (c *controller) noteToldStatus(pluginID, connectionID, status string) {
+	c.pluginsMu.Lock()
+	defer c.pluginsMu.Unlock()
+	state := c.plugins[pluginID]
+	switch {
+	case state == nil:
+	case status != string(types.ConnectionStatusConnected):
+		delete(state.toldConnected, connectionID)
+	default:
+		if state.toldConnected == nil {
+			state.toldConnected = make(map[string]bool)
+		}
+		state.toldConnected[connectionID] = true
+	}
+}
+
+// windowsToldConnected says that the last the windows were told of a connection is that it is connected.
+func (c *controller) windowsToldConnected(pluginID, connectionID string) bool {
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	state := c.plugins[pluginID]
+	return state != nil && state.toldConnected[connectionID]
 }
 
 func (c *controller) connectionsChanged() {
@@ -695,6 +726,51 @@ func ListedConnections(ctrl Controller) map[string][]string {
 			ids[i] = listed[i].ID
 		}
 		out[plugin] = ids
+	}
+	return out
+}
+
+// SignInValues are the values that a connection holds from its plugin's configuration and those that it signs in with,
+// of the core kinds, each in its normal form.
+type SignInValues struct {
+	Holds, Refers []link.ConnectionKey
+}
+
+// ListedSignIns is how the connections that the host lists sign in, by plugin and connection, for those that say it. It is
+// read from the host's own lists and asks no plugin. It is for the host alone: a window is told nothing of it
+// (forWindow), and a value can name a file of the person's.
+func ListedSignIns(ctrl Controller) map[string]map[string]SignInValues {
+	implementation, ok := ctrl.(*controller)
+	if !ok {
+		return nil
+	}
+	implementation.connsMu.RLock()
+	defer implementation.connsMu.RUnlock()
+	out := map[string]map[string]SignInValues{}
+	for plugin, listed := range implementation.connections {
+		for i := range listed {
+			values := SignInValues{Holds: normalKeys(listed[i].Keys), Refers: normalKeys(signInKeys(listed[i]))}
+			if len(values.Holds)+len(values.Refers) == 0 {
+				continue
+			}
+			if out[plugin] == nil {
+				out[plugin] = map[string]SignInValues{}
+			}
+			out[plugin][listed[i].ID] = values
+		}
+	}
+	return out
+}
+
+// normalKeys are the keys of the core kinds among keys, each in its normal form, as a slice of its own.
+func normalKeys(keys []link.ConnectionKey) []link.ConnectionKey {
+	var out []link.ConnectionKey
+	for _, key := range keys {
+		if kind, known := link.Core().Lookup(key.Kind); known {
+			if value, accepted := kind.Normalize(key.Value); accepted {
+				out = append(out, link.ConnectionKey{Kind: kind.Name, Value: value})
+			}
+		}
 	}
 	return out
 }

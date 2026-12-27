@@ -254,7 +254,7 @@ const PANEL_TOOLS: readonly ToolInput[] = [
   { id: 'logs', label: 'Logs', icon: 'layers', order: 20 },
   { id: 'ports', label: 'Ports', icon: 'columns', order: 30 },
   { id: 'problems', label: 'Problems', icon: 'status-warning', order: 40 },
-  { id: 'operations', label: 'Operations', icon: 'clock', order: 50 },
+  { id: 'operations', label: 'Activity', icon: 'clock', order: 50 },
 ];
 const panel = staticPanel({ tools: PANEL_TOOLS, sessions: [{ tool: 'terminal', title: 'zsh', state: 'running' }] });
 Reflect.set(window, '__panel', panel.store);

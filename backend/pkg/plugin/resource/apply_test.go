@@ -265,6 +265,28 @@ func TestApplyWithholdsCredentialNamesWithNoSchema(t *testing.T) {
 	requireNoSecret(t, f, preview)
 }
 
+// The stored object says what a value inside a list is: the name beside it, or the flag before it.
+func TestApplyWithholdsOneValueInsideAListThatTheObjectNamesASecret(t *testing.T) {
+	object := func(secret, region string) map[string]resourcev2.Value {
+		text := func(value string) resourcev2.Value { return resourcev2.Value{Kind: "string", String: value} }
+		pair := func(name, value string) resourcev2.Value {
+			return resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"name": text(name), "value": text(value)}}
+		}
+		return map[string]resourcev2.Value{
+			"env":  {Kind: "list", List: []resourcev2.Value{pair("DB_PASSWORD", secret), pair("REGION", region)}},
+			"args": {Kind: "list", List: []resourcev2.Value{text("--password"), text(secret)}},
+		}
+	}
+	f := newApplyFixture(t)
+	maps.Copy(f.stored.Body.Map, object(applySecret, "north"))
+
+	preview, err := f.preview(t, f.request(t, "r1", object(applySecretNew, "south")))
+
+	require.NoError(t, err)
+	require.Contains(t, preview.Changes, sdkaction.Change{Path: "/replicas", Op: sdkaction.ChangeReplace, Before: "1", After: "3"})
+	requireNoSecret(t, f, preview)
+}
+
 // The schema's privacy is the catalog's scope: a pattern property marked write-only is withheld, and a document whose keywords the scope does not
 // model shows no value at all, while its rows still say what changed.
 func TestApplyReadsPrivacyFromTheCatalogScope(t *testing.T) {
@@ -393,6 +415,25 @@ func TestApplyDoesNotSendAgainAConflictOfAnObjectThatDidNotMove(t *testing.T) {
 	_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
 	require.Equal(t, "CONFLICT", requireAppError(t, err).Code)
 	require.Len(t, f.mutations, 1)
+}
+
+// A conflict or a denial that the plugin marks as of an unknown outcome says nothing of the write: it is not sent again, and it is not told as refused.
+func TestApplyBelievesAnUnknownOutcomeOverItsClass(t *testing.T) {
+	for _, code := range []string{"CONFLICT", "FORBIDDEN"} {
+		f := newApplyFixture(t)
+		f.provider.MutateFunc = func(_ context.Context, request resourcev2.MutationRequest) (resourcev2.Record, error) {
+			f.mutations = append(f.mutations, request)
+			// The object moved under the write, which would settle a conflict again.
+			f.restore("r2", func(body map[string]resourcev2.Value) { body["ready"] = num("2") })
+			return resourcev2.Record{}, actions.MarkOutcomeUnknown(resourcev2.NewError(code, "another owner"))
+		}
+		_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+		problem := requireAppError(t, err)
+		require.Len(t, f.mutations, 1, code)
+		require.False(t, problem.NotDispatched, code)
+		require.Equal(t, "PROVIDER_ERROR", problem.Code, "neither that another wrote first, nor that it was refused: "+code)
+		require.True(t, actions.OutcomeUnknown(err), code)
+	}
 }
 
 // A connection that died while the person was asked does not hold the yes: the second read has the bound of a dry run.
@@ -672,6 +713,36 @@ func TestApplyAnswersAProviderRefusalInTheHostsWords(t *testing.T) {
 	require.Equal(t, "INVALID_REQUEST", problem.Code)
 	require.Len(t, f.mutations, 1)
 	requireNoSecret(t, f, problem.Error(), problem, record)
+}
+
+// After the write was sent, an answer that does not say how it ended is not told as refused: a rate limit with no proof, and a reply the host cannot read.
+func TestApplyDoesNotTellAnUnsettledWriteAsRefused(t *testing.T) {
+	const untold = "It is not known whether the change was made. "
+	limited := resourcev2.NewError("RESOURCE_LIMIT", "too many requests")
+	for name, c := range map[string]struct {
+		answer       error
+		code, detail string
+	}{
+		"a rate limit":                {limited, "RESOURCE_LIMIT", untold + "A limit was reached."},
+		"a catalog that moved":        {resourcev2.NewError("RESET_REQUIRED", "moved"), "RESET_REQUIRED", untold + "The resource or its connection changed since it was read."},
+		"an outage":                   {resourcev2.NewError("UNAVAILABLE", "gone"), "UNAVAILABLE", untold + "The source is unavailable."},
+		"a proven rate limit":         {resourcev2.WriteRefused(limited), "RESOURCE_LIMIT", "A limit was reached."},
+		"a reply that cannot be read": {nil, "PROVIDER_ERROR", untold + "The provider could not complete the operation."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newApplyFixture(t)
+			f.provider.MutateFunc = func(_ context.Context, request resourcev2.MutationRequest) (resourcev2.Record, error) {
+				f.mutations = append(f.mutations, request)
+				var none resourcev2.Record
+				return none, c.answer
+			}
+			_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
+			require.Len(t, f.mutations, 1)
+			problem := requireAppError(t, err)
+			require.Equal(t, c.code, problem.Code)
+			require.Equal(t, c.detail, problem.Detail)
+		})
+	}
 }
 
 // A connection retired while the host reads the catalog for the last time, after the person said yes, stops the write.

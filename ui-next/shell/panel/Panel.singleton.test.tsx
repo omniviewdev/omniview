@@ -14,7 +14,7 @@ import { staticPanel, type StaticPanelOptions } from './testing';
 const registration: ShellRegistration = { plugin: { name: 'Acme' } };
 const TERMINAL: ToolInput = { id: 'terminal', label: 'Terminal', icon: 'terminal', order: 10 };
 const PROBLEMS: ToolInput = { id: 'problems', label: 'Problems', icon: 'status-warning', order: 30 };
-const OPERATIONS: ToolInput = { id: 'operations', label: 'Operations', icon: 'activity', order: 40 };
+const OPERATIONS: ToolInput = { id: 'operations', label: 'Activity', icon: 'activity', order: 40 };
 
 /** A badge source a test drives: the one the host builds from its models, in a few lines. */
 function badges(initial: Readonly<Record<string, ToolBadge | undefined>> = {}) {
@@ -117,29 +117,42 @@ describe('a tool that has no sessions', () => {
 });
 
 describe('the badge of a tool tab (ch16 S114: a count on a tab is allowed)', () => {
-  it('is a count with its words in the tab name, the visible text whole inside it: "Problems 2 errors"', () => {
-    const source = badges({ problems: { kind: 'count', count: 2, label: '2 errors' } });
+  it('is a count with its words in the tab name, the visible text whole inside it: "Problems 7 problems, worst: error"', () => {
+    const source = badges({ problems: { kind: 'count', count: 7, tone: 'error', label: '7 problems, worst: error' } });
     mount({ badges: source.source });
-    const found = tab('Problems 2 errors');
-    expect(within(found).getByText('2')).toBeInTheDocument();
-    expect(tab('Operations')).toBeInTheDocument();
+    const found = tab('Problems 7 problems, worst: error');
+    expect(within(found).getByText('7')).toBeInTheDocument();
+    expect(found.querySelector('[data-shell-part="toolBadge"]')).toHaveAttribute('data-tone', 'error');
+    expect(tab('Activity')).toBeInTheDocument();
   });
 
   it('is a dot with its words in the tab name: "Operations, 1 unread failure"; the dot says its tone and draws no number', () => {
     const source = badges({ operations: { kind: 'dot', tone: 'error', label: '1 unread failure' } });
     mount({ badges: source.source });
-    const found = tab('Operations, 1 unread failure');
+    const found = tab('Activity, 1 unread failure');
     expect(found.querySelector('[data-shell-part="toolBadge"]')).toHaveAttribute('data-tone', 'error');
     expect(found.querySelector('[data-shell-part="toolBadge"]')).toHaveAttribute('data-kind', 'dot');
     expect(within(found).queryByText(/\d/)).toBeNull();
+  });
+
+  it('says quietly that not everything is read, beside the number and alone', () => {
+    const source = badges({ problems: { kind: 'count', count: 5, tone: 'error', quiet: true, label: '5 problems, worst: error, not everything read' } });
+    mount({ badges: source.source });
+    const found = tab('Problems 5 problems, worst: error, not everything read');
+    expect([...found.querySelectorAll('[data-shell-part="toolBadge"]')].map((mark) => [mark.getAttribute('data-kind'), mark.getAttribute('data-tone')])).toEqual([['count', 'error'], ['dot', 'quiet']]);
+    expect(found).toHaveAttribute('data-ov-tip', 'Not everything read');
+    source.set({ problems: { kind: 'dot', tone: 'quiet', label: 'not everything read' } });
+    expect(tab('Problems, not everything read')).toHaveAttribute('data-ov-tip', 'Not everything read');
+    source.set({ problems: { kind: 'count', count: 5, label: '5 problems' } });
+    expect(tab('Problems 5 problems')).not.toHaveAttribute('data-ov-tip');
   });
 
   it('follows the host while the panel is on screen: it appears, changes and goes, and a tab that has none is named by its words alone', () => {
     const source = badges();
     mount({ badges: source.source });
     expect(tab('Problems')).toBeInTheDocument();
-    source.set({ problems: { kind: 'count', count: 1, label: '1 error' } });
-    expect(tab('Problems 1 error')).toBeInTheDocument();
+    source.set({ problems: { kind: 'count', count: 1, label: '1 problem' } });
+    expect(tab('Problems 1 problem')).toBeInTheDocument();
     source.set({ problems: { kind: 'dot', tone: 'warning', label: '3 warnings' } });
     expect(tab('Problems, 3 warnings').querySelector('[data-shell-part="toolBadge"]')).toHaveAttribute('data-tone', 'warning');
     source.set({});

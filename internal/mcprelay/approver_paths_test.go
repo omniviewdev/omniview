@@ -151,14 +151,17 @@ func openAgentRig(t *testing.T, person *relayApprover) relayRig {
 		recorder: actions.NewAgentRecorder(newRelayActivity(t), nil),
 	}
 	args := []byte(`{"input":"immutable"}`)
+	next := args
 	call, endCall := context.WithCancel(session)
 	t.Cleanup(endCall)
 	return relayRig{
 		ask: func() <-chan string {
-			bound, err := a.Bind(call, tool, "", args)
+			sent := next
+			next = []byte(`{"input":"another"}`) // the same again would take the place of the first
+			bound, err := a.Bind(call, tool, "", sent)
 			require.NoError(t, err)
 			return goRelayOutcome(func() string {
-				_, runErr := relay.runToolAttempt(context.WithValue(bound, hubPinKey{}, &hubPin{}), tool, nil, args)
+				_, runErr := relay.runToolAttempt(context.WithValue(bound, hubPinKey{}, &hubPin{}), tool, nil, sent)
 				return relayOutcome(runErr)
 			})
 		},

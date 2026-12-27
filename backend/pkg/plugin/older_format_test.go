@@ -52,8 +52,8 @@ func TestADevelopmentFolderSaysTheLineThatRefusedIt(t *testing.T) {
 // An update built before 0.37 is offered only to a plugin that runs no process.
 func TestAnUpdateOfAnOlderPluginFormatIsNotOffered(t *testing.T) {
 	update := regclient.PluginUpdate{Status: regclient.UpdateAvailable, Target: &regclient.UpdateTarget{Version: "1.1.0", MinIDEVersion: "0.35.0"}}
-	_, offered := offeredTarget(registry.NewClient("http://127.0.0.1:0"), pluginUpdateCandidate{version: "1.0.0", process: true}, update)
+	_, offered := offeredTarget(&pluginUpdateGroup{client: registry.NewClient("http://127.0.0.1:0")}, pluginUpdateCandidate{version: "1.0.0", process: true}, update)
 	assert.False(t, offered)
-	_, offered = offeredTarget(registry.NewClient("http://127.0.0.1:0"), pluginUpdateCandidate{version: "1.0.0"}, update)
+	_, offered = offeredTarget(&pluginUpdateGroup{client: registry.NewClient("http://127.0.0.1:0")}, pluginUpdateCandidate{version: "1.0.0"}, update)
 	assert.True(t, offered)
 }

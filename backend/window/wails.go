@@ -38,6 +38,14 @@ type ServiceOptions struct {
 	// ReportClosed is called when the Report a problem window has closed, so
 	// that the draft it held is dropped. Nil is not called.
 	ReportClosed func()
+	// Quit ends the app as a person's quit does, and is called at the close of the last window on screen. It is set where nothing can
+	// bring a hidden window back (Linux, Windows) and nil elsewhere, where the main window hides.
+	Quit func()
+	// PageStarted is called with a native window whose new page has begun, before
+	// that page asks for anything that the one before it could hold too: what the
+	// earlier page held ends in it. began is the time the page began, its mark.
+	// Nil is not called.
+	PageStarted func(window application.Window, began float64)
 }
 
 // NewService creates the window service around the existing main window:
@@ -61,6 +69,8 @@ func NewService(
 		dropTimeout:   dropResponseTimeout,
 		settingsGrace: 0,
 		reportClosed:  options.ReportClosed,
+		quit:          options.Quit,
+		pageStarted:   options.PageStarted,
 	}
 	if host.paint != nil {
 		// Only the new UI has a first paint gate, and only its Settings page says
@@ -102,6 +112,32 @@ type wailsWindowHost struct {
 	app      *application.App
 	template application.WebviewWindowOptions
 	paint    *nativeFirstPaint
+	// ownMenu makes the menu of a window, where windows cannot show the application's; ownMenus lets each go. The map
+	// is used on the main thread alone.
+	ownMenu  func() (*application.Menu, func())
+	ownMenus map[application.Window]func()
+}
+
+// SetWindowMenus has each window that s creates shown with a menu of its own, which add makes; what add answers beside
+// it lets the menu go once the window is closed. Call it before the application runs.
+func SetWindowMenus(s *Service, add func() (*application.Menu, func())) {
+	if host, ok := s.host.(*wailsWindowHost); ok && runsNativeWindows {
+		host.ownMenu, host.ownMenus = add, map[application.Window]func(){}
+	}
+}
+
+// releaseClosed lets go of the menu of each window that is not open.
+func releaseClosed[W comparable](menus map[W]func(), open []W) {
+	live := make(map[W]bool, len(open))
+	for _, window := range open {
+		live[window] = true
+	}
+	for window, release := range menus {
+		if !live[window] {
+			release()
+			delete(menus, window)
+		}
+	}
 }
 
 func (h *wailsWindowHost) createWindow(spec windowSpec, sink windowEventSink) nativeWindow {
@@ -145,7 +181,18 @@ func (h *wailsWindowHost) createWindow(spec windowSpec, sink windowEventSink) na
 		options.InitialPosition = application.WindowXY
 		options.X, options.Y = spec.Position.X, spec.Position.Y
 	}
+	var release func()
+	if h.ownMenu != nil {
+		// A change of bindings writes the menus on the main thread.
+		application.InvokeSync(func() {
+			releaseClosed(h.ownMenus, h.app.Window.GetAll())
+			options.Linux.Menu, release = h.ownMenu()
+		})
+	}
 	window := NewWebviewWindow(h.app, options)
+	if release != nil {
+		application.InvokeSync(func() { h.ownMenus[window] = release })
+	}
 	if !runsNativeWindows {
 		return newRegistryWindow(h.app, window, spec, sink)
 	}
@@ -158,10 +205,13 @@ func (h *wailsWindowHost) createWindow(spec windowSpec, sink windowEventSink) na
 		native.kept = func() bool { return sink.keeps(spec.Name) }
 		// A hook runs before the listeners that close the window, and a close it cancels does not reach them.
 		window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
-			if sink.holdClose(spec.Name) {
+			// A quit comes first: its question names the unsaved changes of every window.
+			if sink.closeQuits(spec.Name) || sink.holdClose(spec.Name) {
 				event.Cancel()
 			}
 		})
+		// After the hook above: a close it holds does not reach this one.
+		window.RegisterHook(events.Common.WindowClosing, func(_ *application.WindowEvent) { endPageWithWindow(window) })
 		window.OnWindowEvent(events.Common.WindowClosing, func(_ *application.WindowEvent) {
 			sink.windowClosed(spec.Name)
 		})
@@ -189,6 +239,9 @@ func hideOnClose(native wailsWindow, name string, sink windowEventSink) func(*ap
 			return
 		}
 		event.Cancel()
+		if sink.closeQuits(name) {
+			return
+		}
 		native.Hide()
 		go func() {
 			sink.windowVisibilityChanged(name, false)
@@ -310,15 +363,21 @@ func (w wailsWindow) Close() {
 func (w wailsWindow) Hide() {
 	p := w.paint
 	if p == nil {
-		w.window.Hide()
+		hideWindow(w.window)
 		return
 	}
 	p.gate.invoke(func() {
 		if p.live() {
 			p.presentation = firstPaintHide
-			w.window.Hide()
+			hideWindow(w.window)
 		}
 	})
+}
+
+// hideWindow is the one way in which a window of the host is put out of sight. A window that is covered, or on another Space, does not come here.
+func hideWindow(window application.Window) {
+	endPathPanel(window)
+	window.Hide()
 }
 
 func (w wailsWindow) IsVisible() bool {

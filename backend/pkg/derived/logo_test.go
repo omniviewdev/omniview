@@ -266,3 +266,49 @@ func TestDescribedKeysThatSayTooMuchAreHeldAsNothing(t *testing.T) {
 		t.Fatal("pins are left")
 	}
 }
+
+// Two sessions can hold one resource in two formats, and one of them says nothing of it, as an index of names. What the
+// other said stays, whichever came last, until the session that said it is gone or takes it back.
+func TestASessionThatSaysNothingTakesNothingAway(t *testing.T) {
+	h := started(t)
+	art := logoAsset("a")
+	h.art.deliver(logoURL, art)
+	logo := VisualStyle{Src: art.URL, Mode: visuals.ModeImage}
+	full, index := h.holder, h.engine.NewHolder()
+	say := func(holder *Holder, facts map[string]resourcev2.FactValue) {
+		h.upsert(holder, item{typ: "release", id: "cache", facts: facts})
+	}
+	say(full, chartFacts("redis", logoURL))
+	say(index, nil)
+	expectStyle(t, h.style("release", "cache"), logo)
+	say(full, nil)
+	expectDefault(t, h.style("release", "cache"))
+
+	other := h.engine.NewHolder()
+	say(full, chartFacts("redis", logoURL))
+	say(other, chartFacts("redis", logoURL))
+	h.detach(other, h.key("release", "cache"))
+	say(index, nil)
+	expectStyle(t, h.style("release", "cache"), logo)
+	h.detach(full, h.key("release", "cache"))
+	say(index, nil)
+	expectDefault(t, h.style("release", "cache"))
+}
+
+// The same for labels: a format without metadata takes away none that another session gave.
+func TestASessionWithoutLabelsTakesNoneAway(t *testing.T) {
+	h := started(t)
+	h.userRules(visuals.Rule{ID: "app", Target: target("deployment"), When: matchesApp(), Style: visuals.Style{Identity: "dashboard"}})
+	full, index := h.holder, h.engine.NewHolder()
+	labelled, bare := item{typ: "deployment", id: "web", labels: map[string]string{"app": "dashboard"}}, item{typ: "deployment", id: "web"}
+	h.upsert(full, labelled)
+	h.upsert(index, bare)
+	expectStyle(t, h.style("deployment", "web"), VisualStyle{Identity: "dashboard"})
+	h.upsert(full, bare)
+	expectDefault(t, h.style("deployment", "web"))
+
+	h.upsert(full, labelled)
+	h.detach(full, h.key("deployment", "web"))
+	h.upsert(index, bare)
+	expectDefault(t, h.style("deployment", "web"))
+}

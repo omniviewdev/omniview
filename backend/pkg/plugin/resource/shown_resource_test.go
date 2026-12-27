@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 
@@ -19,6 +20,25 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
+// askShownOne asks of one resource as a window that shows only it: a resource past what the window may ask about is an
+// error.
+func askShownOne(
+	wrapper *ServiceWrapper, ctx context.Context, pluginID, connection, key, page string, number int, tests []LabelTest, //nolint:revive // The context follows the receiver it stands for.
+) (ShownAnswers, error) {
+	answers, err := wrapper.ShownResource(ctx, pluginID, connection, page, []ShownAsk{{Key: key, Number: number, Tests: tests}})
+	if err != nil {
+		return ShownAnswers{}, err
+	}
+	if answers[0] == nil {
+		return ShownAnswers{}, errShownLimit()
+	}
+	return *answers[0], nil
+}
+
+func releaseShownOne(wrapper *ServiceWrapper, ctx context.Context, pluginID, connection, key, page string, number int) error { //nolint:revive // As askShownOne.
+	return wrapper.ShownRelease(ctx, pluginID, connection, page, []ShownAsk{{Key: key, Number: number, Tests: nil}})
+}
+
 // A window is told whether the resource it shows has a label, and never what the label says. What a host may not record
 // is "no", as to a check, and what it does not hold is not known.
 type labelRig struct {
@@ -30,9 +50,12 @@ type labelRig struct {
 	key     string
 }
 
-func newLabelRig(t *testing.T) *labelRig {
+func newLabelRig(t *testing.T, declare ...func(*checkRig)) *labelRig {
 	t.Helper()
 	rig := newCheckRig(t)
+	for _, before := range declare {
+		before(rig)
+	}
 	loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "nodes")
 	rig.start(t, "p1", checkRigConnection)
 	open := rig.open(t, "nodes")
@@ -55,7 +78,7 @@ func (r *labelRig) node(labels map[string]string) {
 func (r *labelRig) ask(t *testing.T, window application.Window, key string) ([]LabelAnswer, error) {
 	t.Helper()
 	ctx := context.WithValue(t.Context(), application.WindowKey, window)
-	answers, err := r.wrapper.ShownResource(ctx, "p1", checkRigConnection, key, "page", 1, []LabelTest{{Label: "app"}})
+	answers, err := askShownOne(r.wrapper, ctx, "p1", checkRigConnection, key, "page", 1, []LabelTest{{Label: "app"}})
 	return answers.Labels, err
 }
 
@@ -65,7 +88,7 @@ func TestALabelTestInAnyScriptIsTaken(t *testing.T) {
 		rig := newLabelRig(t)
 		rig.node(map[string]string{"app": "web"})
 		value := strings.Repeat("€", 256)
-		answers, err := rig.wrapper.ShownResource(context.WithValue(t.Context(), application.WindowKey, rig.window), "p1", checkRigConnection,
+		answers, err := askShownOne(rig.wrapper, context.WithValue(t.Context(), application.WindowKey, rig.window), "p1", checkRigConnection,
 			rig.key, "page", 1, []LabelTest{{Label: strings.Repeat("é", 317)}, {Label: "tier", Equals: &value}, {Label: "app"}})
 		require.NoError(t, err)
 		assert.Equal(t, []LabelAnswer{LabelNo, LabelNo, LabelYes}, answers.Labels)
@@ -81,12 +104,12 @@ func TestAnOlderAskThatArrivesLastReplacesNothing(t *testing.T) {
 		ctx := context.WithValue(t.Context(), application.WindowKey, rig.window)
 		ask := func(page string, number int) {
 			t.Helper()
-			answers, err := rig.wrapper.ShownResource(ctx, "p1", checkRigConnection, rig.key, page, number, []LabelTest{{Label: "app"}})
+			answers, err := askShownOne(rig.wrapper, ctx, "p1", checkRigConnection, rig.key, page, number, []LabelTest{{Label: "app"}})
 			require.NoError(t, err)
 			assert.Equal(t, []LabelAnswer{LabelYes}, answers.Labels)
 		}
 		release := func(page string, number int) {
-			require.NoError(t, rig.wrapper.ShownRelease(ctx, "p1", checkRigConnection, rig.key, page, number))
+			require.NoError(t, releaseShownOne(rig.wrapper, ctx, "p1", checkRigConnection, rig.key, page, number))
 		}
 		ask("first", 5)
 		ask("first", 4)
@@ -110,6 +133,8 @@ func TestAnOlderAskThatArrivesLastReplacesNothing(t *testing.T) {
 func TestAResourceThatArrivesDuringTheFirstAskIsAnswered(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newLabelRig(t)
+		// No catalog of the connection is held, so the ask waits for the plugin's.
+		rig.ctrl.forgetPresentations("p1", checkRigConnection)
 		hold := make(chan struct{})
 		inner := rig.provider.CatalogFunc
 		rig.provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
@@ -128,6 +153,49 @@ func TestAResourceThatArrivesDuringTheFirstAskIsAnswered(t *testing.T) {
 		rig.node(map[string]string{"app": "web"})
 		close(hold)
 		assert.Equal(t, []LabelAnswer{LabelYes}, <-answered)
+	})
+}
+
+// A list asks about every row it draws at once: one call, answered from the catalog the host holds of the connection, so
+// that the plugin is asked nothing however many rows there are.
+func TestTheRowsOfAListAreAskedOfInOneCallAndOfNoPlugin(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newLabelRig(t)
+		rig.node(map[string]string{"app": "web"})
+		inner := rig.provider.currentCatalog()
+		var calls atomic.Int32
+		rig.provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			calls.Add(1)
+			return inner(ctx, request)
+		})
+		ctx := context.WithValue(t.Context(), application.WindowKey, rig.window)
+		asks := []ShownAsk{{Key: rig.key, Number: 1, Tests: []LabelTest{{Label: "app"}}}}
+		for at := 1; at < 35; at++ {
+			asks = append(asks, ShownAsk{Key: fmt.Sprintf("key-%d", at), Number: at + 1, Tests: nil})
+		}
+
+		answers, err := rig.wrapper.ShownResource(ctx, "p1", checkRigConnection, "page", asks)
+		require.NoError(t, err)
+		require.Len(t, answers, 35)
+		assert.Equal(t, []LabelAnswer{LabelYes}, answers[0].Labels)
+		require.NotNil(t, answers[0].Resource)
+		assert.Nil(t, answers[34].Resource, "nothing is held at that key")
+		assert.Zero(t, calls.Load(), "the catalog the host holds answers")
+
+		require.NoError(t, rig.wrapper.ShownRelease(ctx, "p1", checkRigConnection, "page", asks))
+		assert.Empty(t, rig.ctrl.shownAsks.owners)
+
+		// Past what a window may ask about, the rest are not answered, and those before them are.
+		filled := make([]ShownAsk, 0, maxShownResources)
+		for at := range maxShownResources - 1 {
+			filled = append(filled, ShownAsk{Key: fmt.Sprintf("held-%d", at), Number: at + 100, Tests: nil})
+		}
+		_, err = rig.wrapper.ShownResource(ctx, "p1", checkRigConnection, "page", filled)
+		require.NoError(t, err)
+		answers, err = rig.wrapper.ShownResource(ctx, "p1", checkRigConnection, "page", asks[:2])
+		require.NoError(t, err)
+		assert.NotNil(t, answers[0])
+		assert.Nil(t, answers[1])
 	})
 }
 
@@ -203,7 +271,7 @@ func TestLabelsAreAnsweredAndNeverGiven(t *testing.T) {
 		ask := func() []LabelAnswer {
 			t.Helper()
 			number++
-			answers, askErr := wrapper.ShownResource(ctx, "p1", checkRigConnection, key, "page", number, tests)
+			answers, askErr := askShownOne(wrapper, ctx, "p1", checkRigConnection, key, "page", number, tests)
 			require.NoError(t, askErr)
 			return answers.Labels
 		}
@@ -242,17 +310,17 @@ func TestLabelsAreAnsweredAndNeverGiven(t *testing.T) {
 		assert.Len(t, window.heard(&window.labels), 2)
 		assert.Equal(t, []LabelAnswer{LabelYes, LabelYes, LabelNo, LabelYes, LabelNo}, ask())
 
-		require.NoError(t, wrapper.ShownRelease(ctx, "p1", checkRigConnection, key, "page", number-1))
+		require.NoError(t, releaseShownOne(wrapper, ctx, "p1", checkRigConnection, key, "page", number-1))
 		relabel(map[string]string{"app": "db"})
 		assert.Len(t, window.heard(&window.labels), 3, "a release of an earlier ask ends nothing")
-		require.NoError(t, wrapper.ShownRelease(ctx, "p1", checkRigConnection, key, "page", number))
+		require.NoError(t, releaseShownOne(wrapper, ctx, "p1", checkRigConnection, key, "page", number))
 		relabel(map[string]string{"app": "web"})
 		assert.Len(t, window.heard(&window.labels), 3, "a released resource is told of no more")
 
 		for _, refused := range [][]LabelTest{
 			make([]LabelTest, 65), {{Label: strings.Repeat("a", 952)}}, {{Label: "app", Equals: text(strings.Repeat("a", 769))}},
 		} {
-			_, err = wrapper.ShownResource(ctx, "p1", checkRigConnection, key, "page", number, refused)
+			_, err = askShownOne(wrapper, ctx, "p1", checkRigConnection, key, "page", number, refused)
 			require.Error(t, err)
 		}
 
@@ -270,7 +338,7 @@ func TestLabelsAreAnsweredAndNeverGiven(t *testing.T) {
 				Labels: map[string]string{"app": "web"}, HasLabels: true, Facts: nil, Version: "native",
 			})
 			tx.Commit()
-			answers, askErr := wrapper.ShownResource(ctx, "p1", checkRigConnection, other, "page", 1, tests[:1])
+			answers, askErr := askShownOne(wrapper, ctx, "p1", checkRigConnection, other, "page", 1, tests[:1])
 			require.NoError(t, askErr)
 			assert.Equal(t, []LabelAnswer{LabelUnknown}, answers.Labels, name)
 		}
@@ -289,7 +357,7 @@ func TestTheHostSaysWhatItHoldsOfAResourceAWindowShows(t *testing.T) {
 		read := func(key string) *ShownResource {
 			t.Helper()
 			number++
-			answers, err := rig.wrapper.ShownResource(ctx, "p1", checkRigConnection, key, "page", number, nil)
+			answers, err := askShownOne(rig.wrapper, ctx, "p1", checkRigConnection, key, "page", number, nil)
 			require.NoError(t, err)
 			assert.Empty(t, answers.Labels)
 			return answers.Resource
@@ -346,7 +414,7 @@ func TestNothingIsAnsweredToAConnectionOfWhatAnotherRead(t *testing.T) {
 		ctx := context.WithValue(t.Context(), application.WindowKey, rig.window)
 		ask := func(connection string) ShownAnswers {
 			t.Helper()
-			answers, err := rig.wrapper.ShownResource(ctx, "p1", connection, rig.key, "page", 1, []LabelTest{{Label: "app"}})
+			answers, err := askShownOne(rig.wrapper, ctx, "p1", connection, rig.key, "page", 1, []LabelTest{{Label: "app"}})
 			require.NoError(t, err)
 			return answers
 		}
@@ -354,5 +422,69 @@ func TestNothingIsAnsweredToAConnectionOfWhatAnotherRead(t *testing.T) {
 		other := ask("conn-2")
 		assert.Nil(t, other.Resource)
 		assert.Equal(t, []LabelAnswer{LabelUnknown}, other.Labels)
+	})
+}
+
+// The facts of a resource that a window names are told from what the host holds of it: those the type declares and the
+// object has, of the kinds a condition can test, and a change of one is told.
+func TestTheHostTellsTheFactsOfAResourceThatAWindowNames(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newLabelRig(t, func(rig *checkRig) {
+			rig.provider.declare("nodes", []resourcev2.FactField{
+				{Name: "phase", Kind: resourcev2.FactKindString}, {Name: "restarts", Kind: resourcev2.FactKindNumber},
+				{Name: "zones", Kind: resourcev2.FactKindStrings}, {Name: "ready", Kind: resourcev2.FactKindBool},
+			}, nil)
+		})
+		facts := func(phase string, restarts float64) map[string]resourcev2.FactValue {
+			return map[string]resourcev2.FactValue{
+				"phase": resourcev2.StringFact(phase), "restarts": resourcev2.NumberFact(restarts),
+				"zones": resourcev2.StringsFact([]string{"a"}), "ready": resourcev2.BoolFact(true),
+			}
+		}
+		ingestSnapshot(rig.open, resourcev2.EnumerationExhausted,
+			ingestObservationFacts(rig.open, "one", "uid-1", map[string]resourcev2.Value{}, nil, facts("Running", 3)))
+		rig.judge()
+		ctx := context.WithValue(t.Context(), application.WindowKey, rig.window)
+		number := 0
+		read := func(names ...string) map[string]any {
+			t.Helper()
+			number++
+			answers, err := rig.wrapper.ShownResource(ctx, "p1", checkRigConnection, "page", []ShownAsk{{Key: rig.key, Number: number, Tests: nil, Facts: names}})
+			require.NoError(t, err)
+			require.NotNil(t, answers[0].Resource)
+			return answers[0].Resource.Facts
+		}
+
+		assert.Empty(t, read(), "nothing is told of a fact that was not named")
+		assert.Equal(t, map[string]any{"phase": "Running", "restarts": float64(3), "zones": []any{"a"}},
+			read("phase", "restarts", "zones", "ready", "ghost", "name"), "a flag, a fact that the object has none of and the host's own names are not told")
+
+		read("phase")
+		told := len(rig.window.heard(&rig.window.labels))
+		ingestChanged(rig.open, ingestObservationFacts(rig.open, "one", "uid-1", map[string]resourcev2.Value{}, nil, facts("Running", 4)))
+		rig.judge()
+		assert.Len(t, rig.window.heard(&rig.window.labels), told, "a fact that was not named changes nothing")
+		ingestChanged(rig.open, ingestObservationFacts(rig.open, "one", "uid-1", map[string]resourcev2.Value{}, nil, facts("Failed", 4)))
+		rig.judge()
+		assert.Len(t, rig.window.heard(&rig.window.labels), told+1, "a named fact that changes is told")
+		assert.Equal(t, map[string]any{"phase": "Failed"}, read("phase"))
+
+		_, err := rig.wrapper.ShownResource(ctx, "p1", checkRigConnection, "page", []ShownAsk{{Key: rig.key, Number: 99, Tests: nil, Facts: make([]string, 65)}})
+		assert.Error(t, err, "more facts than a type declares are not asked for")
+	})
+}
+
+// No fact of a sensitive type is told.
+func TestNoFactOfASensitiveTypeIsTold(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newLabelRig(t, func(rig *checkRig) {
+			rig.provider.declare("nodes", []resourcev2.FactField{{Name: "phase", Kind: resourcev2.FactKindString}}, &resourcev2.HistoryPolicy{Sensitive: true})
+		})
+		rig.node(nil)
+		ctx := context.WithValue(t.Context(), application.WindowKey, rig.window)
+		answers, err := rig.wrapper.ShownResource(ctx, "p1", checkRigConnection, "page", []ShownAsk{{Key: rig.key, Number: 1, Tests: nil, Facts: []string{"phase"}}})
+		require.NoError(t, err)
+		require.NotNil(t, answers[0].Resource)
+		assert.Empty(t, answers[0].Resource.Facts)
 	})
 }

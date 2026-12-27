@@ -52,7 +52,7 @@ export const entries = {
       'Mount one MenuHost per document. Pass static definitions in its menus prop, keyed by ID, or call useMenu(definition, revision?) in a descendant for live commands. Use the returned ID with menuTrigger. Resolvers run only on open, and the menu keeps that opening’s items. Change the optional revision when an open snapshot becomes stale.',
       'Spread menuTrigger(id, contextKey?) onto a native button, Button, or IconButton. Give icon-only buttons an accessible name that identifies their target. Share one definition across repeated rows and pass each record’s stable key, not its position. For a context menu, use menuTrigger(id, contextKey, \'context\') on a keyboard-focusable target. Use data-ov-menu-label to name the popup separately.',
       'Use actions, checkboxes, radio groups, groups, separators, and submenus for commands, not as a substitute for a value picker. Give entries stable IDs unique among siblings. Shortcut labels and key hints describe existing bindings; they do not create them. Use explicit verbs for destructive actions. A disabled item can explain why it is unavailable without becoming actionable.',
-      'Enter, Space, or Down opens a dropdown at its first available item; Up opens at the last. Use the Context Menu key or Shift+F10 on a context trigger. Pointer opening focuses the menu itself unless the trigger sets data-ov-menu-pointer-focus="first". Within a menu, use Up and Down to wrap, Home and End to jump, and typeahead to find a label. Arrow and page navigation skip disabled items, but typeahead can focus them to expose their reason.',
+      'Enter, Space, or Down opens a dropdown at its first available item; Up opens at the last. Use the Context Menu key or Shift+F10 on a context trigger. Pointer opening focuses the menu itself unless the trigger sets data-ov-menu-pointer-focus="first". Within a menu, use Up and Down to wrap, Home and End to jump, and typeahead to find a label. Arrow, page and typeahead navigation also stop at unavailable items, which say why; they never activate.',
       'Use the inline forward and back arrows to enter and leave submenus. Escape closes one level at a time. Tab closes the menu and continues from the trigger. Selection closes the menu and returns focus before running the action. A removed or recycled trigger does not regain focus.',
       'The host mounts only the open menu and its open submenu branch. It uses the top layer where supported while keeping the popup inside its containing dialog or popover. Placement follows the trigger or context point and constrains the popup to the viewport. The item list scrolls when needed.',
     ],
@@ -131,6 +131,15 @@ export const entries = {
       'Enter and primary click invoke the host, as does middle click. Right click keeps the native context menu. Use link text that names the destination, not just its color or position.',
       'Provide a non-color cue for links embedded in running text. Kit Link is not underlined at rest.',
       'Normal text stays inline and inherits its type. Use mono for identifiers. In a constrained row, wrap a long name in MiddleEllipsis to keep its suffix visible and its full text accessible.',
+    ],
+  },
+  ExternalLink: {
+    summary: 'ExternalLink is a link that leaves the app, and always shows the host it opens.',
+    guidance: [
+      'Use it for every web address outside the app: it opens through LinkProvider’s external, and no page starts a browser by itself. Use Link for a page of the app.',
+      'Give it words when there are better ones than the address. The host then stands beside them, whole and as it is opened: a look-alike letter shows as xn--. The rest of the address is in the tip.',
+      'Why an address did not open is said beside the link, and its context menu copies the address. Do not add a second Copy button.',
+      'Where the app cannot open addresses it is text with the same menu, so a page needs no second form for that.',
     ],
   },
   PageHeader: {

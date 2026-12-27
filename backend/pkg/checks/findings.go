@@ -3,8 +3,10 @@ package checks
 import (
 	"cmp"
 	"context"
+	"hash/maphash"
 	"iter"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -94,12 +96,26 @@ type Finding struct {
 	Part *resourcev2.Part
 	// Stable says Key is a durable key, so the finding outlives a restart. A connection-local finding is not stable.
 	Stable bool
+	// Reread says that the finding was cleared by a version of the subject that it had not fired on: the object was read
+	// since, and the clear is not of the clock or of what was held. A provider without versions never sets it.
+	Reread bool
+	// Count is how many times the finding has opened: one for the first, and one more for each reopening,
+	// which stops at the most that the field holds.
+	Count uint16
+	// revision is a mark of the provider's version of the subject that the finding last fired on, zero for none. readAt
+	// is when the latest such version that was new to the finding was read, and clearRead when the version that Reread
+	// speaks of was; both in seconds since 1970.
+	revision  uint32
+	readAt    uint32
+	clearRead uint32
 	// Severity is the severity of the finding: the check's, or the one a person set for it.
 	Severity severity.Severity
 	// Declared is the severity the check declares, set only when a person overrode it and Severity says otherwise.
 	Declared severity.Severity
 	// Message is the sentence of the finding at the last firing: at most check.MaxMessageBytes.
 	Message string
+	// reasons are those of [Finding.Reasons], nil for a check with no explains: a finding of such a check pays a word.
+	reasons *[]string
 	// Evidence is the evidence of the last firing, ordered by name. It is the storage of the evaluation that gave it,
 	// which nothing changes again.
 	Evidence []check.EvidenceItem
@@ -115,10 +131,26 @@ type Finding struct {
 	LastSeen time.Time
 	// Resolved is when the finding was resolved. It is the zero time unless State is StateResolved.
 	Resolved time.Time
-	// Count is how many times the finding has opened: one for the first, and one more for each reopening.
-	Count int
 	// Transitions are the latest MaxTransitions transitions, oldest first.
 	Transitions []Step
+}
+
+// Reasons are the reasons of the explains of the check, filled, at the last firing: in the order of the explains, and
+// nil for a check with none.
+func (f *Finding) Reasons() []string {
+	if f.reasons == nil {
+		return nil
+	}
+	return *f.reasons
+}
+
+func reasonsOf(ev *eval.Evaluation) *[]string {
+	if len(ev.Result.Reasons) == 0 {
+		return nil
+	}
+	// The evaluation is the caller's to reuse: the slice is kept by a header of its own.
+	reasons := ev.Result.Reasons
+	return &reasons
 }
 
 // IsStale reports whether the finding carries a stale mark.
@@ -153,6 +185,8 @@ type Verdict struct {
 	// from Check, and does not read Evaluation.Check. It keeps the evidence of a result that fires, and a part by a copy
 	// of it. An unknown evaluation with no part concerns every part the check has a finding on, as Evaluation.Part says.
 	Evaluations []eval.Evaluation
+	// OnePart says that one part alone was judged, so that what is decided of it decides nothing of the object.
+	OnePart bool
 }
 
 // SuppressionScope says what a suppression covers.
@@ -474,14 +508,22 @@ func (s *Store) Apply(verdicts []Verdict) {
 		if row == nil || row.typ != v.Subject.Type || row.checkID != v.Check.ID {
 			row = current.row(v.Subject.Type, v.Check.ID)
 		}
+		var cannot check.Reason
 		for j := range v.Evaluations {
-			s.apply(current, row, v, &v.Evaluations[j], now)
+			cannot = cmp.Or(cannot, s.apply(current, row, v, &v.Evaluations[j], now))
+		}
+		switch {
+		case cannot != "":
+			row.cannot(v.Subject.Key, cannot)
+		case !v.OnePart:
+			row.decided(v.Subject.Key)
 		}
 	}
 	s.sweep(now)
 }
 
-func (s *Store) apply(p *partition, row *coverageRow, v *Verdict, ev *eval.Evaluation, now time.Time) {
+// apply records one evaluation of a verdict, and returns why it could not decide, empty where it did.
+func (s *Store) apply(p *partition, row *coverageRow, v *Verdict, ev *eval.Evaluation, now time.Time) check.Reason {
 	// What is due is dropped before the verdict is matched: a batch and its single steps end the same, and no firing
 	// reopens what retention or MaxResolved has ended.
 	p.purge(now, s.retention)
@@ -498,9 +540,11 @@ func (s *Store) apply(p *partition, row *coverageRow, v *Verdict, ev *eval.Evalu
 		if !reason.Valid() {
 			reason = check.ReasonInvalid
 		}
-		row.unknown.add(reason)
+		row.unknown++
 		s.unknown(p, v, ev, reason, now)
+		return reason
 	}
+	return ""
 }
 
 func failedEvidence(items []check.EvidenceItem) uint64 {
@@ -548,11 +592,16 @@ func (s *Store) open(p *partition, recs []*Finding, at int, v *Verdict, ev *eval
 		Key:          key,
 		Reference:    reference,
 		inputVersion: v.Subject.Version,
+		revision:     revisionMark(v.Subject.Revision),
+		readAt:       seconds(v.Subject.Read),
+		clearRead:    0,
+		Reread:       false,
 		Part:         clonePart(ev.Part),
 		Stable:       v.Subject.Durable,
 		Severity:     v.Check.Severity,
 		Declared:     v.Check.Declared,
 		Message:      ev.Result.Message,
+		reasons:      reasonsOf(ev),
 		Evidence:     ev.Result.Evidence,
 		State:        StateOpen,
 		Stale:        nil,
@@ -578,8 +627,10 @@ func (s *Store) reopen(p *partition, prev *Finding, v *Verdict, ev *eval.Evaluat
 	next := *prev
 	observeFiring(&next, v, ev, now)
 	next.State = StateOpen
-	next.Resolved = time.Time{}
-	next.Count++
+	next.Resolved, next.Reread = time.Time{}, false
+	if next.Count < math.MaxUint16 {
+		next.Count++
+	}
 	next.Transitions = pushStep(prev.Transitions, Step{Kind: TransitionReopened, At: now})
 	p.swap(prev, &next)
 	s.announce(p, TransitionReopened, &next, now)
@@ -612,9 +663,13 @@ func (s *Store) confirm(p *partition, prev *Finding, v *Verdict, ev *eval.Evalua
 func observeFiring(next *Finding, v *Verdict, ev *eval.Evaluation, now time.Time) {
 	next.Version = v.Check.Version
 	next.inputVersion = v.Subject.Version
+	if mark := revisionMark(v.Subject.Revision); mark != next.revision {
+		next.revision, next.readAt = mark, seconds(v.Subject.Read)
+	}
 	next.Severity = v.Check.Severity
 	next.Declared = v.Check.Declared
 	next.Message = ev.Result.Message
+	next.reasons = reasonsOf(ev)
 	next.Evidence = ev.Result.Evidence
 	next.LastSeen = now
 	if referenceChanged(next.Reference, v.Subject.Reference) {
@@ -627,9 +682,71 @@ func (s *Store) clear(p *partition, v *Verdict, ev *eval.Evaluation, now time.Ti
 	if len(recs) == 0 {
 		return
 	}
-	if at, found := findSlot(recs, v.Check.ID, ev.Part); found && recs[at].State.Live() {
-		s.resolve(p, recs[at], TransitionCleared, now)
+	at, found := findSlot(recs, v.Check.ID, ev.Part)
+	if !found {
+		return
 	}
+	prev := recs[at]
+	mark := revisionMark(v.Subject.Revision)
+	reread := mark != 0 && prev.revision != 0 && mark != prev.revision
+	switch {
+	case prev.State.Live():
+		next := *prev
+		next.Reread, next.clearRead = reread, 0
+		if reread {
+			next.clearRead = seconds(v.Subject.Read)
+		}
+		s.resolve(p, &next, TransitionCleared, now)
+	// A version that comes after the clear and still clears says that the object was read.
+	case reread && seconds(v.Subject.Read) > prev.clearRead+rereadStep && len(prev.Transitions) != 0 && prev.Transitions[len(prev.Transitions)-1].Kind == TransitionCleared:
+		next := *prev
+		next.Reread, next.clearRead = true, seconds(v.Subject.Read)
+		p.swap(prev, &next)
+		if queued := slices.Index(p.resolved, prev); queued >= 0 {
+			p.resolved[queued] = &next
+		}
+		s.announce(p, TransitionReread, &next, now)
+	}
+}
+
+// rereadStep is how much later, in seconds, a version that still clears a finding is read for it to be told again.
+const rereadStep = 10
+
+// ClearReadAt is when the version of the subject that [Finding.Reread] speaks of was read, to the second, and zero
+// without one.
+func (f *Finding) ClearReadAt() time.Time { return fromSeconds(f.clearRead) }
+
+// Versioned says that the provider of the subject gives versions, without which nothing is ever read anew.
+func (f *Finding) Versioned() bool { return f.revision != 0 }
+
+// ReadAt is when the latest version of the subject that was new to the finding, and that it fired on, was read. It is
+// zero where the source of the subject does not say.
+func (f *Finding) ReadAt() time.Time { return fromSeconds(f.readAt) }
+
+func fromSeconds(at uint32) time.Time {
+	if at == 0 {
+		return time.Time{}
+	}
+	return time.Unix(int64(at), 0)
+}
+
+func seconds(at time.Time) uint32 {
+	if at.IsZero() {
+		return 0
+	}
+	return uint32(at.Unix()) //nolint:gosec // Holds until 2106.
+}
+
+//nolint:gochecknoglobals // The seed of the marks of one process.
+var revisionSeed = maphash.MakeSeed()
+
+// revisionMark marks a provider's version, and is zero for none. Two versions with one mark read as one, which proves
+// nothing.
+func revisionMark(revision string) uint32 {
+	if revision == "" {
+		return 0
+	}
+	return uint32(maphash.String(revisionSeed, revision)) | 1 //nolint:gosec // A part of the hash is meant.
 }
 
 // resolve resolves a live finding for the reason kind says.
@@ -696,6 +813,9 @@ func (s *Store) Gone(connection, key string) {
 	p := s.parts[connection]
 	if p == nil {
 		return
+	}
+	for _, row := range p.rows {
+		row.decided(key)
 	}
 	recs := p.bySubject[key]
 	for i := range recs {
@@ -767,10 +887,66 @@ func (s *Store) ForgetType(connection, typ string) {
 			s.resolve(p, f, TransitionWithdrawn, now)
 		}
 	})
+	p.forget(func(f *Finding) bool { return f.Type == typ })
+	for key := range p.rows {
+		if key.typ == typ {
+			delete(p.rows, key)
+		}
+	}
+	delete(p.relisting, typ)
+	s.sweep(now)
+}
+
+// ForgetPluginType drops what the store holds of the checks of one plugin on one type of a connection, as ForgetType
+// does for every check of it: their live findings are withdrawn first.
+func (s *Store) ForgetPluginType(connection, typ, plugin string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.clock.Now()
+	p := s.parts[connection]
+	if p == nil {
+		return
+	}
+	of := func(f *Finding) bool { return f.Type == typ && f.Plugin == plugin }
+	p.each(func(f *Finding) {
+		if of(f) && f.State.Live() {
+			s.resolve(p, f, TransitionWithdrawn, now)
+		}
+	})
+	p.forget(of)
+	for key := range p.rows {
+		if key.typ == typ && strings.HasPrefix(key.checkID, plugin+"/") {
+			delete(p.rows, key)
+		}
+	}
+	s.sweep(now)
+}
+
+// WithdrawFrom takes back what one check holds of one type of a connection, as [Store.Withdraw] does of every type: its
+// live findings are withdrawn and its counts of the type are gone.
+func (s *Store) WithdrawFrom(connection, typ, checkID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.clock.Now()
+	p := s.parts[connection]
+	if p == nil {
+		return
+	}
+	p.each(func(f *Finding) {
+		if f.Type == typ && f.Check == checkID && f.State.Live() {
+			s.resolve(p, f, TransitionWithdrawn, now)
+		}
+	})
+	delete(p.rows, rowKey{typ: typ, checkID: checkID})
+	s.sweep(now)
+}
+
+// forget drops the records of the findings that of picks, which are resolved.
+func (p *partition) forget(of func(*Finding) bool) {
 	for key, records := range p.bySubject {
 		kept := records[:0]
 		for _, f := range records {
-			if f.Type == typ {
+			if of(f) {
 				// A finding that is forgotten is resolved, and leaves the count of the ones kept.
 				p.kept--
 				continue
@@ -784,16 +960,9 @@ func (s *Store) ForgetType(connection, typ string) {
 			p.bySubject[key] = kept
 		}
 	}
-	for key := range p.rows {
-		if key.typ == typ {
-			delete(p.rows, key)
-		}
-	}
 	// A place in the queue would hold the sentence of a finding that is forgotten.
-	p.resolved = slices.DeleteFunc(p.resolved, func(f *Finding) bool { return f.Type == typ })
-	delete(p.relisting, typ)
+	p.resolved = slices.DeleteFunc(p.resolved, of)
 	p.view = nil
-	s.sweep(now)
 }
 
 // SetSuppressions replaces the suppressions of a connection and marks the findings they cover suppressed, and the ones

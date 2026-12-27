@@ -17,23 +17,27 @@ const SLOWER_MS = 60_000;
 interface Scope {
   readonly cadence: LiveCadence;
   readonly asked: number;
-  /** A reader of live values has come; what it returns says that it has gone. */
-  readonly onReading: (() => () => void) | undefined;
+  /** A reader of live values has come, which asks this often; what it returns says that it has gone. */
+  readonly onReading: ((intervalMs: number) => () => void) | undefined;
+  /** A reader shows what was last read at `since`, of a server that does not answer; what it returns says that it does no more. */
+  readonly onOld: ((since: number) => () => void) | undefined;
 }
 
-const Live = createContext<Scope>({ cadence: 'normal', asked: 0, onReading: undefined });
+const Live = createContext<Scope>({ cadence: 'normal', asked: 0, onReading: undefined, onOld: undefined });
 
 export interface LiveSignalsScopeProps {
   readonly cadence: LiveCadence;
   /** How often a person has asked for the values: each time it grows while the choice is `off`, what is read below is read once. */
   readonly asked?: number | undefined;
-  /** Told of each reader of live values below, whatever the choice: a page that has one shows the choice. Keep it the same function. */
-  readonly onReading?: (() => () => void) | undefined;
+  /** Told of each reader of live values below and how often it asks, whatever the choice: a page that has one shows the choice. Keep it the same function. */
+  readonly onReading?: ((intervalMs: number) => () => void) | undefined;
+  /** Told of each reader below that shows what is old because its server does not answer, and of when it was read: the page says so where it says that it is live. Keep it the same function. */
+  readonly onOld?: ((since: number) => () => void) | undefined;
   readonly children?: Drawn;
 }
 
-export function LiveSignalsScope({ cadence, asked = 0, onReading, children }: LiveSignalsScopeProps): Drawn {
-  const scope = useMemo(() => ({ cadence, asked, onReading }), [cadence, asked, onReading]);
+export function LiveSignalsScope({ cadence, asked = 0, onReading, onOld, children }: LiveSignalsScopeProps): Drawn {
+  const scope = useMemo(() => ({ cadence, asked, onReading, onOld }), [cadence, asked, onReading, onOld]);
   return createElement(Live, { value: scope }, children);
 }
 
@@ -42,9 +46,15 @@ export function paced(intervalMs: number, cadence: LiveCadence): number {
   return cadence === 'slower' ? Math.max(SLOWER_MS, intervalMs) : intervalMs;
 }
 
-/** The choice and how often the values were asked for, for a reader that says whether it reads values again and again. */
-export function useLiveSignals(repeats: boolean): Pick<Scope, 'cadence' | 'asked'> {
+/** The choice and how often the values were asked for, for a reader that says how often it reads values again and again, or nothing when it does not. */
+export function useLiveSignals(intervalMs: number | undefined): Pick<Scope, 'cadence' | 'asked'> {
   const { cadence, asked, onReading } = useContext(Live);
-  useEffect(() => (repeats ? onReading?.() : undefined), [repeats, onReading]);
+  useEffect(() => (intervalMs === undefined ? undefined : onReading?.(intervalMs)), [intervalMs, onReading]);
   return { cadence, asked };
+}
+
+/** Tells the page that a reader of it shows what was last read at `since`, or nothing while what it shows is kept current. */
+export function useOldAnswer(since: number | undefined): void {
+  const { onOld } = useContext(Live);
+  useEffect(() => (since === undefined ? undefined : onOld?.(since)), [since, onOld]);
 }

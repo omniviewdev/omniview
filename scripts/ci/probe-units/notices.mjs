@@ -5,11 +5,18 @@
 
 export const units = [
   {
-    id: 'notices',
-    name: 'Probe the toasts and the notification centre: what they say, their keys, lifetimes, placement and costs',
+    id: 'notices-webkit',
+    name: 'Probe the toasts and the notification centre: what they say, their keys, lifetimes, placement and costs (WebKit)',
     script: 'ui-next/shell/probes/notices-probe.mjs',
-    env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/notices-probe.json' },
+    env: { ENGINES: 'webkit', FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/notices-webkit-probe.json' },
     seconds: 370,
+  },
+  {
+    id: 'notices-chromium',
+    name: 'Probe the toasts and the notification centre: what they say, their keys, lifetimes, placement and costs (Chromium)',
+    script: 'ui-next/shell/probes/notices-probe.mjs',
+    env: { ENGINES: 'chromium', FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/notices-chromium-probe.json' },
+    seconds: 255,
   },
 
   // The negative controls of the toast probe, each perturbs one measured value in the page after it loaded and passes only when the probe sees it, on the section that must (Chromium, 1440 x 900); with that assertion
@@ -25,7 +32,7 @@ export const units = [
       'no-alert', 'no-live', 'told-twice', 'steals-focus', 'f6-first', 'no-restore', 'sticky-closes', 'no-hold', 'hover-stuck', 'modal-leaks', 'timer-left', 'layout-shift', 'no-avoid', 'covers', 'yield-stop', 'yield-expires', 'yield-drops-focus',
     ],
     plants: 'page',
-    seconds: 60,
+    seconds: 110,
   },
 
   // The notification centre's: a bell dot that is a number, an unnamed dialog, a centre that Escape does
@@ -40,6 +47,6 @@ export const units = [
       'centre-bell-number', 'centre-no-name', 'centre-escape', 'centre-focus', 'centre-outside', 'centre-two-stops', 'centre-listener-left', 'centre-timer-left', 'centre-second-commit', 'centre-slow-open',
     ],
     plants: 'page',
-    seconds: 60,
+    seconds: 110,
   },
 ];

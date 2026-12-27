@@ -3,7 +3,7 @@ import type { GraphModel } from './model';
 import type { ShapedGraph } from './shape';
 import type { CanvasEdge, CanvasNode, GraphEdgeRole } from './types';
 
-type Rollup = { readonly role?: StatusRole; readonly affected: number; readonly observed: number; readonly total: number };
+type Rollup = { readonly role?: StatusRole; readonly affected: number; readonly moving?: number; readonly observed: number; readonly total: number };
 type Failures = { readonly role: StatusRole; readonly count: number };
 type EdgeStatus = NonNullable<CanvasEdge['status']>;
 
@@ -57,6 +57,7 @@ function rollupsOf(model: GraphModel, shaped: ShapedGraph, leaves: ReadonlySet<s
     const stack = !shaped.groupForSummary.has(id);
     let total = 0;
     let affected = 0;
+    let moving = 0;
     let observed = 0;
     let judged = 0;
     let worded = false;
@@ -82,15 +83,17 @@ function rollupsOf(model: GraphModel, shaped: ShapedGraph, leaves: ReadonlySet<s
         // A member that runs, waits, is stopped or only informs is no fault: only a problem is counted, as the failures below a card are.
         if (known === 'attention' || known === 'error') {
           affected += 1;
+        } else if (known === 'progress') {
+          moving += 1;
         }
       }
     }
 
-    // With no status at all, as with live status off, the fold has nothing to say of its members.
-    if (worded && (role !== undefined || observed < total)) {
-      // Work under way and a problem are true of the fold when one member has them. Any other role is said of it only when each member has a verdict.
-      const said = role === 'progress' || role === 'attention' || role === 'error' || judged === total ? role : undefined;
-      rollups.set(id, said === undefined ? { affected, observed, total } : { role: said, affected, observed, total });
+    // Work under way and a problem are true of the fold when one member has them. Any other role is said of it only when each member has a verdict.
+    const said = role === 'progress' || role === 'attention' || role === 'error' || judged === total ? role : undefined;
+    // With no status at all, as with live status off, the fold has nothing to say of its members. Nor has it where some have no verdict and the others no problem: "0 of 5" would vouch for them all.
+    if (worded && (said !== undefined || observed < total)) {
+      rollups.set(id, said === undefined ? { affected, observed, total } : { role: said, affected, ...(said === 'progress' ? { moving } : undefined), observed, total });
     }
   }
 

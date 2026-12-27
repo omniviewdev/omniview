@@ -30,6 +30,7 @@ import { OrderStage, type StageSink } from './orderStage';
 import { matchRanges } from './runs';
 import { SourceCounters, type LogSourceCounts } from './sourceCounts';
 import { LogSources, NO_VALUES, type SourceMemory, type SourceTag } from './sources';
+import { drawnText } from './structured';
 import { formatStamp, lineInstant, timeText } from './time';
 import type { LogEntry, LogFeed, LogFeedBatch, LogFeedState, LogLevel, LogTimestamps } from './types';
 import { BOTTOM_EDGE, windowOf, windowOfPx, type RowWindow } from './window';
@@ -103,6 +104,8 @@ export type SearchSnapshot = {
    * held matches away and the scan goes on; the carried engine's time guard (a slow pattern) does not lift until the query or the filter changes.
    */
   readonly capped: boolean;
+  /** The written lines are searched and the drawn ones still are: the count may grow. */
+  readonly deepening: boolean;
 };
 
 /** What a list that wraps its lines draws with (D11): how high the rows are together, where the mounted rows begin, and the columns the text is drawn in. */
@@ -955,6 +958,18 @@ export class LogViewModel {
   }
 
   // ---- search ----
+
+  /** The list draws a line that is JSON as its message and fields (`formatted`), so a search looks into that too. */
+  setFormatted(formatted: boolean): void {
+    if (!this.search.readAlso(formatted ? drawnText : undefined)) {
+      return;
+    }
+
+    this.currentMatch = 0;
+    this.autoCurrent = true;
+    this.requestFrame();
+    this.publish(undefined);
+  }
 
   setSearch(options: SearchOptions): void {
     this.options = options;
@@ -2042,6 +2057,7 @@ export class LogViewModel {
       current: this.currentMatch,
       position: this.currentMatch === 0 ? 0 : search.indexOf(this.currentMatch) + 1,
       capped: search.status === 'capped',
+      deepening: search.deepening,
     };
   }
 
@@ -2100,6 +2116,7 @@ export class LogViewModel {
     const previous = this.searchSnapshot;
     if (
       next.status !== previous.status ||
+      next.deepening !== previous.deepening ||
       next.count !== previous.count ||
       next.current !== previous.current ||
       next.position !== previous.position ||

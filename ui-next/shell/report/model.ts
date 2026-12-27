@@ -1,6 +1,6 @@
-// The Report window's plain logic: words, sizes, what is highlighted and how a flat tree nests. No React, no kit.
+// The Report window's plain logic: words, sizes and what is highlighted. No React, no kit.
 
-import type { Category, Form, Support, TreeRow } from './types';
+import type { Category, Form, Support } from './types';
 
 export const CATEGORIES: ReadonlyArray<{ readonly value: Category; readonly label: string }> = [
   { value: 'bug', label: 'Bug' },
@@ -48,25 +48,6 @@ export function pieces(text: string): readonly Piece[] {
   }
 
   return out;
-}
-
-export type TreeNode = { readonly row: TreeRow; readonly children: readonly TreeNode[] };
-
-/** Nests the flat rows of a tree preview by their depth. A row deeper than its predecessor by more than one level hangs from that predecessor. */
-export function nest(rows: readonly TreeRow[]): readonly TreeNode[] {
-  const roots: Array<{ row: TreeRow; children: unknown[] }> = [];
-  const stack: Array<{ row: TreeRow; children: unknown[] }> = [];
-  for (const row of rows) {
-    const node = { row, children: [] as unknown[] };
-    while (stack.length > 0 && stack[stack.length - 1].row.depth >= row.depth) {
-      stack.pop();
-    }
-
-    (stack.length === 0 ? roots : stack[stack.length - 1].children).push(node);
-    stack.push(node);
-  }
-
-  return roots as TreeNode[];
 }
 
 export const LIMITS = { description: 8192, expected: 4096, steps: 4096 } as const;

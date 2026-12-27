@@ -1,7 +1,8 @@
 import { Badge, Button, Chip, Disclosure, Field, FormActions, Icon, MissingValue, Status, Text, TextInput, TooltipHost, formatTime, type IconName } from '@omniviewdev/kit';
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { CONSENT_ALLOW, CONSENT_TITLE, breakableAfterDots, ConsentDetails, cut, dependentsFact, dependentsRollup, isolatedText, linkedFact, linkedRollup, Titled, visibleText, type Fact } from '../../consent-ui/ConsentDetails';
+import { CONSENT_ALLOW, CONSENT_TITLE, breakableAfterDots, ConsentDetails, cut, dependentsFact, dependentsRollup, isolatedText, linkedFact, linkedRollup, PlannedChanges, reachLabel, stoppedText, Titled, useAskedText, visibleText, whichText, type Fact } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps, Change, RunContext } from '../../consent-ui/ConsentPage';
+import { useSafeFocus } from '../../consent-ui/safeFocus';
 import { scopeOfTarget, type DependentCounts, type Scope, type ScopePart } from '../../consent-ui/NativeArguments';
 import styles from './ActionConfirm.module.css';
 import type { Fact as HostFact } from '../../consent-ui/ConsentPage';
@@ -19,6 +20,7 @@ const EXPLAINS = '\n\n';
 // How many types or scopes a fact names beside its number, and how many parts of a scope have a row. The details name them all.
 const NAMED_LIMIT = 2;
 const SCOPE_LIMIT = 3;
+const REACH_LIMIT = 4;
 // The columns that a title of about three lines holds, those that its values share, and the least that one gets.
 const TITLE_ROOM = 100;
 const TITLE_VALUES_ROOM = 72;
@@ -28,8 +30,8 @@ const ID_ENDS = { head: 28, tail: 40 } as const;
 // A name over this many characters may not fit two lines. Its start then gives way on the first, and its end, these many characters, stands below it and is never cut.
 const NAME_ENDS = { whole: 40, tail: 20 } as const;
 // The labels that are the host's own. A plugin's label that reads as one of them says that it is a scope's.
-const HOST_LABELS: ReadonlySet<string> = new Set(['target', 'object', 'connection', 'connection id', 'asked by', 'dependents', 'linked', 'plugin', 'owned by', 'changes', 'reads', 'parameters', 'file', 'scope', 'details', 'why']);
-// What a person types when the page has no name of the subject to ask for. It is the host's own word, by the effect, and never one that a plugin wrote.
+const HOST_LABELS: ReadonlySet<string> = new Set(['target', 'object', 'connection', 'connection id', 'asked by', 'dependents', 'linked', 'plugin', 'owned by', 'changes', 'reads', 'parameters', 'file', 'scope', 'details', 'why', 'stopped', 'asked']);
+// What a person types when the page has no name to ask for that can be typed. It is the host's own word, by the effect, and never one that a plugin wrote.
 const hostVerb = (effect: string) => (effect === 'destructive' ? 'delete' : 'confirm');
 
 function Cutoff({ hidden }: { readonly hidden: number }) {
@@ -73,6 +75,35 @@ function HostId({ id }: { readonly id: string }) {
 function Known({ fact: { text, isUnknown } }: { readonly fact: Fact }) {
   return isUnknown ? <span className={styles.unknown}><Icon name="circle-help" />{text}</span> : <span className={styles.number}>{text}</span>;
 }
+
+// The types that the grant lets a borrowed action reach: the first few, and how many more the details name. Each is an element of its own, so that a name with a comma is not read as two.
+function Reach({ names }: { readonly names: readonly string[] }) {
+  if (names.length === 0) {
+    return <Known fact={{ text: 'Unknown', isUnknown: true }} />;
+  }
+
+  return (
+    <span>
+      {names.slice(0, REACH_LIMIT).map((name, at) => {
+        const { text, hidden } = cut(name, NAME_LIMIT);
+        return <Fragment key={at}>{at > 0 && ', '}<bdi>{visibleText(text)}</bdi><Cutoff hidden={hidden} /></Fragment>;
+      })}
+      {names.length > REACH_LIMIT && ` +${String(names.length - REACH_LIMIT)}`}
+    </span>
+  );
+}
+
+// Of a person's own question, what a plugin's action reaches is a row only where it is known: nothing there was read and failed. The host's own deletion says what it could not learn. The details say both.
+function reachOf(fact: Fact | undefined, isPersonal: boolean, isOfPlugin: boolean): Fact | undefined {
+  if (!isPersonal || fact?.isUnknown !== true) {
+    return fact;
+  }
+
+  return isOfPlugin ? undefined : { ...fact, text: fact.text.replace(/^Unknown/, 'Not known') };
+}
+
+/** A name when it is short enough to be read and typed and is drawn as it is, with no marker for a hidden character, so that what is read is what is typed; empty otherwise. */
+const typable = (name = '') => (name.length > NAME_LIMIT || visibleText(name) !== name ? '' : name.trim());
 
 /** Text from a check, a plugin or a cluster, drawn as quoted data: escaped, and set apart from the words of the host. It scrolls in a box of its own when it is long, and the box is a Tab stop, so that a keyboard can read the rest. */
 function Quote({ text, label }: { readonly text: string; readonly label: string }) {
@@ -248,12 +279,12 @@ function Names({ names, all }: { readonly names: ReadonlyArray<{ readonly text: 
 
 // What depends on the one target the question is about, as the graph counted it. Why a number is not known, and every type, are in the details. A question about several targets
 // carries these with each target, in the details, and says them together here.
-function Dependents({ counts }: { readonly counts: DependentCounts }) {
+function Dependents({ fact, counts }: { readonly fact: Fact; readonly counts: DependentCounts }) {
   const { byType = [], omittedTypes = 0 } = counts;
   // A least number of a type is in the details: beside a name that gives way it could be cut to a smaller one.
   return (
     <Row icon="workflow" label="Dependents">
-      <Known fact={dependentsFact(counts)} />
+      <Known fact={fact} />
       <Names names={byType.map(({ type, n, atLeast }) => ({ text: type, count: atLeast === true ? undefined : n }))} all={byType.length + omittedTypes} />
     </Row>
   );
@@ -369,7 +400,7 @@ function ParameterRows({ label, parameters }: { readonly label: string; readonly
 
 // The glyph of each row of a question of the host's, by its label.
 const FACT_ICONS: Readonly<Record<string, IconName>> = {
-  Target: 'box', Credential: 'key-round', For: 'server', 'Sends to': 'globe', 'Until now': 'history', 'May name an address': 'globe', 'Other settings': 'settings', Address: 'globe', Changes: 'git-compare', Ends: 'unplug', 'Asked by': 'user', Until: 'clock', 'Used by': 'workflow',
+  Target: 'box', Credential: 'key-round', For: 'server', 'Sends to': 'globe', 'Until now': 'history', 'May name an address': 'globe', 'Other settings': 'settings', Address: 'globe', Changes: 'git-compare', Ends: 'unplug', 'Asked by': 'user', Covers: 'layers', Until: 'clock', 'Used by': 'workflow',
   Plugin: 'blocks', Connection: 'server', 'Shared with': 'link', 'Made by': 'package', Told: 'link', 'Its connection': 'server', 'Whose names': 'box', 'Data source': 'box',
   'Queries sent with': 'sliders-horizontal', 'Stays shared': 'link',
 };
@@ -466,10 +497,12 @@ export function ActionConfirm({ request, ...rest }: ActionConfirmProps) {
   return request.stage === 'end-operations' ? <EndOperations request={request} {...rest} /> : <Question request={request} {...rest} />;
 }
 
-function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) {
+function Question({ request, onDecision, refusedNos, onContentHeight }: ActionConfirmProps) {
   const titleId = useId();
   const messageId = useId();
   const factsId = useId();
+  const which = whichText(request);
+  const askedText = useAskedText(request);
   const reachId = useId();
   const wholeId = useId();
   const [open, setOpen] = useState(false);
@@ -477,16 +510,21 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
   // A long message of a plugin is whole or cut.
   const [isMore, setMore] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+  const typedField = useRef<HTMLDivElement>(null);
   const header = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
-  useContentHeight({ root, header, scroller }, `${String(open)} ${String(isMore)}`, onContentHeight);
+  const { isArmed, isHeld } = useArmed(askedText === undefined ? '' : 'asked', refusedNos);
+  useContentHeight({ root, header, scroller }, onContentHeight);
+  useSafeFocus(() => typedField.current?.querySelector('input') ?? root.current?.querySelector<HTMLElement>('[data-ov-part="cancel"]'));
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented) {
         event.preventDefault();
-        onDecision(false);
+        if (!isHeld) {
+          onDecision(false);
+        }
       }
     };
 
@@ -494,21 +532,25 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [onDecision]);
-
-  const isArmed = useArmed();
+  }, [isHeld, onDecision]);
 
   const { subject, context, pageOf, pageName = '', borrowed, facts = [] } = request;
+  // A person asked for it in the app, on a connection of the plugin's own. An agent's question, and one about another plugin's connection, say and ask for more.
+  const isPersonal = request.kind === 'window' && borrowed === undefined;
   // The host puts them on one of the two.
-  const parameters = request.parameters ?? borrowed?.given;
+  const allParameters = request.parameters ?? borrowed?.given;
+  // What was not given is in the details of a person's own question, and not among what was.
+  const parameters = isPersonal && allParameters !== undefined && allParameters.length > 0 ? allParameters.filter(parameter => parameter.unset !== true) : allParameters;
   const batch = 'details' in request && request.details.kind === 'batch' ? request.details : undefined;
   const only = batch?.targets.length === 1 ? batch.targets[0] : undefined;
   const dependentCounts = request.dependentCounts ?? only?.evidence?.dependentCounts ?? only?.dependentCounts;
-  const dependentsTogether = batch !== undefined && batch.targets.length > 1 ? dependentsRollup(batch.targets.map(target => target.evidence?.dependentCounts ?? target.dependentCounts)) : undefined;
+  const dependents = reachOf(dependentCounts && dependentsFact(dependentCounts), isPersonal, request.providerDeclared);
+  const dependentsTogether = reachOf(batch !== undefined && batch.targets.length > 1 ? dependentsRollup(batch.targets.map(target => target.evidence?.dependentCounts ?? target.dependentCounts)) : undefined, isPersonal, request.providerDeclared);
   const linkedEvidence = request.linkedEvidence ?? only?.evidence?.linkedEvidence ?? only?.linkedEvidence;
-  const linkedTogether = batch !== undefined && batch.targets.length > 1 ? linkedRollup(batch.targets.map(target => target.evidence?.linkedEvidence ?? target.linkedEvidence)) : undefined;
+  const linked = reachOf(linkedEvidence && linkedFact(linkedEvidence), isPersonal, request.providerDeclared);
+  const linkedTogether = reachOf(batch !== undefined && batch.targets.length > 1 ? linkedRollup(batch.targets.map(target => target.evidence?.linkedEvidence ?? target.linkedEvidence)) : undefined, isPersonal, request.providerDeclared);
   // What the action reaches beyond its target is in the scroller: the header and the footer never push each other out of the window.
-  const hasReach = dependentCounts !== undefined || dependentsTogether !== undefined || linkedEvidence !== undefined || linkedTogether !== undefined;
+  const hasReach = dependents !== undefined || dependentsTogether !== undefined || linked !== undefined || linkedTogether !== undefined;
   const action = visibleText(request.target.Action);
   const titled = titleInRoom(request.titleParts);
   const title = visibleText(request.title.trim()) || (action === '' ? CONSENT_TITLE : `Run ${action}?`);
@@ -536,12 +578,11 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
         // An action on a type names no object: that its scope takes any id is not a fact of a target.
         ?.filter(({ dimension, values }) => values !== 'all' || dimension !== request.typeTarget?.idDimension);
   const message = request.message.trim();
-  // What a person types before a destructive request can be approved: the name of its one subject, when it is short enough to be read and typed and is drawn as it is, with no marker for a hidden character, so that what is read is what is
-  // typed. Otherwise it is a word of the host's own, never one that a plugin wrote: a batch has no one name, a name that is cut or marked cannot be typed, and a question with no subject (an agent's) has none to ask for.
-  const isBatch = 'details' in request && request.details.kind === 'batch' && request.details.targets.length > 1;
-  const name = subject === undefined || subject.name.length > NAME_LIMIT || visibleText(subject.name) !== subject.name ? '' : subject.name.trim();
-  // A deletion of many has the host's count to type.
-  const phrase = !isDestructive ? undefined : isBatch ? request.typedName ?? hostVerb(request.effect) : name !== '' ? name : hostVerb(request.effect);
+  // What a person types before the request can be approved. Of their own question it is the word that the host asks for, and nothing where it asks for none. Of any other destructive one it is the name of its one subject.
+  // A name that cannot be typed as it is drawn gives way to a word of the host's own, never one that a plugin wrote: a batch has no one name, and a question with no subject (an agent's) has none to ask for.
+  const isBatch = batch !== undefined && batch.targets.length > 1;
+  const asked = isPersonal || isBatch ? request.typedName : subject?.name;
+  const phrase = isPersonal && asked === undefined ? undefined : isPersonal || isDestructive ? typable(asked) || hostVerb(request.effect) : undefined;
   const isTyped = phrase === undefined || typed.normalize('NFC').trim() === phrase.normalize('NFC');
 
   // A delete asked again says what changed since the yes: that is read before the facts, in the smallest window too. Every other message follows the facts, so
@@ -569,6 +610,8 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
           </Text>
         </div>
         <dl id={factsId} className={styles.rows}>
+          {request.stoppedAt !== undefined && <Row icon="circle-help" label="Stopped">{stoppedText(request.stoppedAt)}</Row>}
+          {askedText !== undefined && <Row icon="clock" label="Asked">{askedText}</Row>}
           {borrowed !== undefined ? <>
             <Row icon="blocks" label="Plugin"><Plugin name={borrowed.asks} id={borrowed.asksID} /></Row>
             {borrowed.object !== undefined && (
@@ -577,11 +620,16 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
                 {borrowed.object.kind !== '' && <span className={styles.line}><Text variant="caption" tone="muted"><bdi>{visibleText(borrowed.object.kind)}</bdi></Text></span>}
               </Row>
             )}
-            <Row icon="target" label={request.effect === 'read' ? 'Reads' : 'Changes'}><Known fact={{ text: 'Unknown', isUnknown: true }} /></Row>
+            {/* Which objects a borrowed action touches, and how many, nothing bounds: the object above is not its whole reach. */}
+            <Row icon="target" label={reachLabel(request.effect)}>
+              <Reach names={borrowed.reach ?? []} />
+              <span className={styles.line}><Text variant="caption" tone="muted">On this connection</Text></span>
+            </Row>
           </> : target !== '' && (
             <Row icon="box" label="Target">
               <Text variant="title"><Named text={target} /></Text>
               {targetKind !== '' && <span className={styles.line}><Text variant="caption" tone="muted"><bdi>{visibleText(targetKind)}</bdi></Text></span>}
+              {which !== undefined && <span className={styles.line}><Text variant="caption" tone="muted">{which}</Text></span>}
               {hostID !== '' && <HostId id={hostID} />}
             </Row>
           )}
@@ -605,15 +653,15 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
               <Plugin name={pageName} id={pageOf} />
             </>}
           </Row>}
-          {(parameters ?? (borrowed === undefined ? undefined : []))?.length === 0 && <Row icon="sliders-horizontal" label="Parameters">None</Row>}
+          {request.stage !== 'action-plan' && (allParameters ?? (borrowed === undefined ? undefined : []))?.length === 0 && <Row icon="sliders-horizontal" label="Parameters">None</Row>}
         </dl>
       </header>
-      <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || message !== '' || titled.whole.length > 0 || parameters !== undefined || context !== undefined || hasReach ? 0 : undefined}>
+      <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || message !== '' || titled.whole.length > 0 || parameters !== undefined || context !== undefined || hasReach || request.stage === 'action-plan' ? 0 : undefined}>
         {changedFirst && said}
         {hasReach && <dl id={reachId} className={styles.reach}>
-          {dependentCounts !== undefined && <Dependents counts={dependentCounts} />}
+          {dependentCounts !== undefined && dependents !== undefined && <Dependents fact={dependents} counts={dependentCounts} />}
           {dependentsTogether !== undefined && <Row icon="workflow" label="Dependents"><Known fact={dependentsTogether} /></Row>}
-          {linkedEvidence !== undefined && <Row icon="link" label="Linked"><Known fact={linkedFact(linkedEvidence)} /></Row>}
+          {linked !== undefined && <Row icon="link" label="Linked"><Known fact={linked} /></Row>}
           {linkedTogether !== undefined && <Row icon="link" label="Linked"><Known fact={linkedTogether} /></Row>}
         </dl>}
         {!changedFirst && said}
@@ -624,23 +672,24 @@ function Question({ request, onDecision, onContentHeight }: ActionConfirmProps) 
         </dl>}
         {parameters !== undefined && parameters.length > 0 && <Given parameters={parameters} lent={borrowed !== undefined} />}
         {context !== undefined && <Why context={context} />}
+        {request.stage === 'action-plan' && <div className={styles.planned}><PlannedChanges planned={request.planned} plugin={[borrowed?.asks, borrowed?.asksID].find(Boolean) ?? ''} /></div>}
         <Disclosure title="Details" open={open} onOpenChange={setOpen}>
           <div className={styles.details}>
-            <ConsentDetails request={request} />
+            <ConsentDetails request={request} plan={false} />
           </div>
         </Disclosure>
       </div>
       <footer className={styles.footer}>
         {phrase !== undefined && (
-          <div className={styles.typed}>
+          <div ref={typedField} className={styles.typed}>
             <Field label={`Type ${phrase} to confirm`} layout="stacked">
               <TextInput mono autoFocus value={typed} onValueChange={setTyped} />
             </Field>
           </div>
         )}
         <FormActions
-          cancel={{ label: 'Cancel', onSelect: () => {
-            onDecision(false); 
+          cancel={{ label: 'Cancel', disabledReason: isHeld ? 'Wait a moment to enable Cancel' : undefined, onSelect: () => {
+            onDecision(false);
           } }}
           primary={{
             label: confirmLabel,

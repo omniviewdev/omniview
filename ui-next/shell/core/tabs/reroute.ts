@@ -36,9 +36,9 @@ export function reroute(state: TabsState, ctx: Context, to: (route: TabRoute) =>
   for (const id of state.order) {
     const tab = state.tabs[id];
     let next = moved(tab);
-    if (tab.flags.unsaved && to(tab.location.route) !== undefined) {
+    if ((tab.flags.reported || tab.flags.holding) && to(tab.location.route) !== undefined) {
       dropped.push(id);
-      next = { ...next, flags: flagsOf({ ...tab.flags, unsaved: false }) };
+      next = { ...next, flags: flagsOf({ ...tab.flags, reported: false, holding: false }) };
     }
 
     if (next !== tab) {

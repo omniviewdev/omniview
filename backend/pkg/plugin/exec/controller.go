@@ -906,15 +906,18 @@ func (c *controller) ListSessions() (_ []*exec.Session, err error) {
 func (c *controller) CountSessions(pluginID, connectionID string) int {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
+	// Naming neither counts all that run, the local shells included.
+	all := pluginID == "" && connectionID == ""
 	count := 0
 	for id, session := range c.sessionIndex {
-		if session.pluginID == pluginID && session.connectionID == connectionID && !session.local && !session.ended && !isResourceProcessID(id) {
+		of := all || session.pluginID == pluginID && session.connectionID == connectionID && !session.local
+		if of && !session.ended && !isResourceProcessID(id) {
 			count++
 		}
 	}
 	// The shells of resources are processes of the connection too: each lives from when its attachment is published until its lifetime ends.
 	for _, shell := range c.resourceShells {
-		if shell.plugin == pluginID && shell.route.Connection == connectionID && !shell.created.IsZero() && shell.lifetime.Err() == nil {
+		if (all || shell.plugin == pluginID && shell.route.Connection == connectionID) && !shell.created.IsZero() && shell.lifetime.Err() == nil {
 			count++
 		}
 	}

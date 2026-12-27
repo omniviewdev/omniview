@@ -14,7 +14,7 @@ const (
 	// never converted. TestFloorMatchesTheControllerPin fails when the
 	// controller's own pin moves, so raising the floor is always a deliberate edit
 	// of this constant.
-	FloorVersion = "v0.73.0"
+	FloorVersion = "v0.83.0"
 
 	// minimumFloor is the lowest value FloorVersion may ever take: the first
 	// release with reviewed state-root isolation behavior. A drifting pin can
@@ -356,6 +356,66 @@ var reviewedReleases = []Published{
 		Module: Module, Version: "v0.73.0",
 		ModuleSum: "h1:Wv2yQU0Mi8gj07RA5l69AOvqkAhN6b4h9pZjlGmwJaM=",
 		GoModSum:  "h1:0UEI2bhZVhLTP6OeyTNYXh8kTxlHCVomiYkvYlBsmOE=",
+	},
+	{
+		Module: Module, Version: "v0.74.0",
+		ModuleSum: "h1:w4aRqrVICADUmUcV0acLjMxo7jrJ0Wv3ukDBRRqAZ0U=",
+		GoModSum:  "h1:0UEI2bhZVhLTP6OeyTNYXh8kTxlHCVomiYkvYlBsmOE=",
+	},
+	{
+		Module: Module, Version: "v0.75.0",
+		ModuleSum: "h1:TazIyhZqXu3setuLdeVS7EiaXISvnRyPgOmQ8ZDTkgY=",
+		GoModSum:  "h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=",
+	},
+	{
+		Module: Module, Version: "v0.76.0",
+		ModuleSum: "h1:wxUA7BvMy++g5a0h7Sm/BIubR38c4puf9I+JnSL/pQw=",
+		GoModSum:  "h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=",
+	},
+	{
+		Module: Module, Version: "v0.77.0",
+		ModuleSum: "h1:hZPuzOknrYJu/mKr037e9OOAFLTflmwGcTQGRcTIIDI=",
+		GoModSum:  "h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=",
+	},
+	{
+		Module: Module, Version: "v0.78.0",
+		ModuleSum: "h1:58S30pL0yfmFxZvyUdZ8zOIL34HuCIDme/C28YR8h9k=",
+		GoModSum:  "h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=",
+	},
+	{
+		Module: Module, Version: "v0.79.0",
+		ModuleSum: "h1:UU/kJKwGwzUDoazjt6a43i6uanb79fd1V//girQomDw=",
+		GoModSum:  "h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=",
+	},
+	{
+		Module: Module, Version: "v0.80.0",
+		ModuleSum: "h1:bjmLQgRnfUIeACimp9RrM67SSfp8FcfEPNV2+Ge78Ds=",
+		GoModSum:  "h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=",
+	},
+	{
+		Module: Module, Version: "v0.80.1",
+		ModuleSum: "h1:m893TmFIaewDcRPSsHSV4gC0SIJ+51z49ApJPfkHDjY=",
+		GoModSum:  "h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=",
+	},
+	{
+		Module: Module, Version: "v0.81.0",
+		ModuleSum: "h1:3myZNCiGAb9QwprECMYrXslq6ujP1GN6eNNFW6zp+qQ=",
+		GoModSum:  "h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=",
+	},
+	{
+		Module: Module, Version: "v0.81.1",
+		ModuleSum: "h1:VgjkXk004iKcdLQhR9gMXP1ZGN5mrhGLWB9YZQz53c0=",
+		GoModSum:  "h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=",
+	},
+	{
+		Module: Module, Version: "v0.82.0",
+		ModuleSum: "h1:Fq4SXnoj8WZMF10iNJUclMb3iVzRNL5RW/xO7a6aJVM=",
+		GoModSum:  "h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=",
+	},
+	{
+		Module: Module, Version: "v0.83.0",
+		ModuleSum: "h1:9ikIal++OdR/Z5Ozmkhx9FXLBuVFq5oRJ8yo0g3pnu0=",
+		GoModSum:  "h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=",
 	},
 }
 

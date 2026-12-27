@@ -22,7 +22,7 @@ const cases = JSON.parse(
 ) as readonly Case[];
 
 const answerOf = ({ rows = [], ...coverage }: Case['coverage']): CoverageAnswer => ({
-  off: false, types: [], skipped: [], turnedOff: [], passes: 1, stale: false, quarantines: [], sources: [], ...coverage,
+  off: false, types: [], skipped: [], turnedOff: [], absent: [], dimensions: [], passes: 1, stale: false, quarantines: [], sources: [], notRun: [], ...coverage,
   rows: rows.map((row) => ({ type: '', check: '', evaluated: 0, cleared: 0, unknown: {}, skipped: 0, evidenceErrors: 0, quarantined: false, refused: [], ...row })),
 });
 

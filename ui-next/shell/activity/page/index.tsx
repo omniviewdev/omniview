@@ -7,11 +7,12 @@ const Body = lazy(async () => import('./OperationsPage'));
 
 const Page = (props: HostPageProps) => <Suspense fallback={null}><Body {...props} /></Suspense>;
 
-/** Every operation as a page, and each of them as one: what the panel's tool shows, with more room. */
+/** All activity as a page, and each run as one: what the panel's tool shows, with more room. */
 export const operationsPage: HostPageDefinition = {
   id: OPERATIONS_PAGE,
   title: OPERATIONS_WORDS.name,
   icon: OPERATIONS_ICON,
+  keywords: 'operations',
   Page,
   singleton: false,
   reuse: true,
