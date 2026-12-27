@@ -103,6 +103,10 @@ vi.mock('./servedNeeds', () => ({
     setServed(key, catalog);
   },
   setReading: () => undefined,
+  setFailed: () => undefined,
+  failuresOf: () => 0,
+  isServed: (_: unknown, key: string) => setServed.mock.calls.findLast(([need]) => need === key)?.[1] !== undefined,
+  readingHeld: () => undefined,
 }));
 
 describe('the labels that conditions ask about', () => {
@@ -133,15 +137,17 @@ describe('the labels that conditions ask about', () => {
       expect(setServed).toHaveBeenLastCalledWith(lines[1], true);
     });
 
-    // A refused ask is made once more, and then nothing is known: an old answer is not kept.
+    // A refused ask is made once more, and then says nothing new: what was answered stands.
     asked.refuse = true;
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const asksBefore = asked.calls.length;
+    const answered = setServed.mock.calls.length;
     tell('one');
     await waitFor(() => {
-      expect(setServed).toHaveBeenLastCalledWith(lines[1], null);
+      expect(asked.calls).toHaveLength(asksBefore + 2);
     });
-    expect(asked.calls).toHaveLength(asksBefore + 2);
+    await act(async () => undefined);
+    expect(setServed).toHaveBeenCalledTimes(answered);
     logged.mockRestore();
     asked.refuse = false;
 
@@ -237,6 +243,39 @@ describe('a connection whose server stopped answering while it stays connected',
     expect(setServed).toHaveBeenCalledTimes(answered);
     host.silent = false;
     connect(true);
+    shown.unmount();
+  });
+});
+
+describe('an answer of not known while the connection counts as open', () => {
+  it('takes nothing away that was known, also before the window hears that the server is silent', async () => {
+    host.connected = true;
+    host.silent = false;
+    asked.answer = 'yes';
+    const line = JSON.stringify(['owner', 'c1', 'race', 'app', null]);
+    const authority = ({ needs: line, retries: () => 0, subscribeSlots: () => () => undefined }) as unknown as ExtensionAuthority;
+    const shown = render(<QueryClientProvider client={new QueryClient()}><ServesFollowers authority={authority} /></QueryClientProvider>);
+    await waitFor(() => {
+      expect(setServed).toHaveBeenLastCalledWith(line, true);
+    });
+    const [made, answered] = [asked.calls.length, setServed.mock.calls.length];
+    const changed = async () => {
+      await act(async () => {
+        host.told.get('resource/shown/changed')?.({ data: { pluginId: '', connectionId: '', key: '' } });
+      });
+    };
+
+    asked.answer = 'unknown';
+    await changed();
+    expect(asked.calls).toHaveLength(made + 1);
+    expect(setServed).toHaveBeenCalledTimes(answered);
+    asked.refuse = true;
+    await changed();
+    expect(setServed).toHaveBeenCalledTimes(answered);
+    asked.refuse = false;
+    asked.answer = 'no';
+    await changed();
+    expect(setServed).toHaveBeenLastCalledWith(line, false);
     shown.unmount();
   });
 });

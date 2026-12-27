@@ -205,7 +205,7 @@ type Mounted = { /** The record of a row's own page comes when this is called, a
 const OWNED: DetailTabContent = { kind: 'overview', sections: [{ id: 'facts', kind: 'kv', title: 'Owner facts', rows: [{ label: 'Type', cell: { kind: 'text', text: 'Wheel' } }] }] };
 
 /** What a test does with a page once its record has gone silent and answered again. */
-type AnsweredAgain = { readonly authority: ExtensionAuthority; readonly disconnect: () => void; readonly answers: (next: HostRecord) => Promise<void> };
+type AnsweredAgain = { readonly say: Awaited<ReturnType<typeof mount>>['say']; readonly authority: ExtensionAuthority; readonly disconnect: () => void; readonly answers: (next: HostRecord) => Promise<void> };
 
 async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly ExtensionSource[] = [cogs, bolts], { late = false, recordOfRow = recordOf, overview = false, others = [], shared, layouts }: Mounted & { readonly overview?: boolean; readonly others?: readonly PluginEntry[] } = {}) {
   const authority = new ExtensionAuthority();
@@ -536,10 +536,7 @@ describe('the host\'s points on the page of a resource', () => {
 
   it.each([
     ['another object is shown', async ({ answers }) => answers(recordOf('first', { incarnation: 'uid-other' }))],
-    ['the object is deleted', async () => {
-      host.held.delete('key-first');
-      changed();
-    }],
+    ['the object is deleted', async ({ say }) => say({ state: { kind: 'not-found', message: 'Gone.' }, recorded: false })],
     ['its offer is turned off', async ({ authority }) => {
       act(() => {
         authority.setSwitches({ enabled: true, disabled: new Set(['cogs/face']) });
@@ -610,11 +607,19 @@ describe('the host\'s points on the page of a resource', () => {
     });
   });
 
-  it('takes the tab away when the host no longer holds the object, also while the page has nothing to name', async () => {
-    const { show } = await chosen();
+  it('keeps the tab while the host holds nothing of the object, and takes it away when the page says that it is gone', async () => {
+    const { face, show, say } = await chosen();
     show(undefined);
+    // The host holds nothing: of a connection it is reading again that is not known, which is no no.
     host.held.delete('key-first');
+    const asked = host.asks.length;
     changed();
+    await waitFor(() => {
+      expect(host.asks.length).toBeGreaterThan(asked);
+    });
+    await act(async () => undefined);
+    stays(face);
+    say({ state: { kind: 'not-found', message: 'Gone.' }, recorded: false });
     await waitFor(() => {
       expect(screen.queryByRole('tab', { name: 'Cog face' })).toBeNull();
     });
@@ -671,7 +676,7 @@ describe('the host\'s points on the page of a resource', () => {
     });
   });
 
-  it('draws nothing of what the host does not hold, draws it when the host does, and takes it away when it goes', async () => {
+  it('draws nothing of what the host does not hold, draws it when the host does, and keeps it while the host holds nothing again', async () => {
     host.held.delete('key-first');
     await mount('detail');
     await waitFor(() => {
@@ -682,11 +687,13 @@ describe('the host\'s points on the page of a resource', () => {
     changed();
     expect(await screen.findByRole('tab', { name: 'Cog face' })).toBeTruthy();
     host.held.delete('key-first');
+    const asked = host.asks.length;
     changed();
     await waitFor(() => {
-      expect(screen.queryByRole('tab', { name: 'Cog face' })).toBeNull();
+      expect(host.asks.length).toBeGreaterThan(asked);
     });
-    expect(screen.queryByRole('button', { name: /^More actions for/ })).toBeNull();
+    await act(async () => undefined);
+    expect(screen.getByRole('tab', { name: 'Cog face' })).toBeTruthy();
   });
 
   it('asks nothing and shows nothing more where no plugin offers anything at the host\'s points', async () => {
@@ -802,12 +809,21 @@ describe('the host\'s points on the rows of a list', () => {
     logged.mockRestore();
   });
 
-  it('takes the open menu with what the host holds no more', async () => {
+  it('keeps the open menu while the host holds nothing of the row, and takes it with another object at its key', async () => {
     await mount('list');
     await read('row-2');
     openRow('row-2');
     expect(menuNames()).toContain('Describe cog');
+    const held = host.held.get('key-row-2') as { readonly reference: object };
     host.held.delete('key-row-2');
+    const asked = host.asks.length;
+    changed();
+    await waitFor(() => {
+      expect(host.asks.length).toBeGreaterThan(asked);
+    });
+    await act(async () => undefined);
+    expect(menuNames()).toContain('Describe cog');
+    host.held.set('key-row-2', { ...held, reference: { ...held.reference, incarnation: 'uid-other' } });
     changed();
     await waitFor(() => {
       expect(screen.queryByRole('menu')).toBeNull();
