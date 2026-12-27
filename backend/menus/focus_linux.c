@@ -32,13 +32,20 @@ static GtkWidget *openMenu(GtkWidget *widget) {
     return NULL;
 }
 
+// Set on a window from the time a menu of its bar is open until the focus has left the bar.
+static const char *menuWasOpen = "omniview-menu-was-open";
+
 static void look(GtkWindow *window) {
     GtkWidget *focus = gtk_window_get_focus(window);
     if (focus == NULL) return;
     GtkWidget *bar = gtk_widget_get_ancestor(focus, GTK_TYPE_POPOVER_MENU_BAR);
-    if (bar == NULL) return;
+    if (bar == NULL) {
+        g_object_set_data(G_OBJECT(window), menuWasOpen, NULL);
+        return;
+    }
     GtkWidget *menu = openMenu(bar);
     if (menu != NULL) {
+        g_object_set_data(G_OBJECT(window), menuWasOpen, window);
         // A menu may close with the focus where it is, which nothing but the menu tells.
         if (g_object_get_data(G_OBJECT(menu), "omniview-watched") == NULL) {
             g_object_set_data(G_OBJECT(menu), "omniview-watched", menu);
@@ -46,6 +53,9 @@ static void look(GtkWindow *window) {
         }
         return;
     }
+    // The keyboard may walk onto the bar with no menu open, and stays there.
+    if (g_object_get_data(G_OBJECT(window), menuWasOpen) == NULL) return;
+    g_object_set_data(G_OBJECT(window), menuWasOpen, NULL);
     // Wails puts the bar before the web view in the window's box.
     GtkWidget *view = gtk_widget_get_next_sibling(bar);
     if (view != NULL) gtk_widget_grab_focus(view);

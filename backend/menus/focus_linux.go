@@ -13,7 +13,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
-// keepPageFocus gives the page of window the keyboard again whenever its menu bar's menu closes. GTK4 leaves it on the
+// keepPageFocus gives the page of window the keyboard again whenever a menu of its bar closes. GTK4 leaves it on the
 // bar, where the page's shortcuts do nothing until a click in the page.
 func keepPageFocus(window application.Window) {
 	// The first load is the first moment at which there is a window to watch; a later one finds it watched.

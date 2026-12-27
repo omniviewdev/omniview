@@ -252,10 +252,20 @@ func TestACommandWithNoWindowInFrontRunsNowhere(t *testing.T) {
 	})
 }
 
+func TestLinuxNamesAWindowThatIsNotActiveAsCurrent(t *testing.T) {
+	idle, active := &commandedWindow{}, &commandedWindow{focused: true}
+	assert.Nil(t, inFront(idle, "linux"), "named for want of an active one")
+	assert.Same(t, active, inFront(active, "linux"))
+	assert.Same(t, idle, inFront(idle, "darwin"), "elsewhere the current window is the one in front")
+}
+
 // commandedWindow records the events sent to it alone.
 type commandedWindow struct {
-	heard [][2]any
+	heard   [][2]any
+	focused bool
 }
+
+func (w *commandedWindow) IsFocused() bool { return w.focused }
 
 func (w *commandedWindow) DispatchWailsEvent(event *application.CustomEvent) {
 	w.heard = append(w.heard, [2]any{event.Name, event.Data})

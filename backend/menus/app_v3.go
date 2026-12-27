@@ -53,6 +53,7 @@ type AppMenuOptions struct {
 // The GOOS of the systems whose menus differ from the others'.
 const (
 	darwin  = "darwin"
+	linux   = "linux"
 	windows = "windows"
 )
 
@@ -85,10 +86,28 @@ type appCommands struct {
 }
 
 func (a appCommands) front() commandTarget {
-	if window := a.current(); window != nil {
-		return window
+	// A click runs on a goroutine of its own, and which window is in front is the system's to say on the main thread.
+	return application.InvokeSyncWithResult(func() commandTarget {
+		if window := a.current(); window != nil {
+			return inFront(window, runtime.GOOS)
+		}
+		return nil
+	})
+}
+
+// focusable is a window that says whether it is the active one.
+type focusable interface {
+	commandTarget
+	IsFocused() bool
+}
+
+// inFront is window, which Wails names as the current one, if it is in front: on Linux it names the first window where
+// none, or one it does not know, is active.
+func inFront(window focusable, goos string) commandTarget {
+	if goos == linux && !window.IsFocused() {
+		return nil
 	}
-	return nil
+	return window
 }
 
 // commandRow is an item that runs a command of the new shell. It says the label and the command and nothing of the
@@ -415,7 +434,7 @@ func SetupAppMenu(
 	keepPageFocus(mainWindow)
 	app.Window.OnCreate(keepPageFocus)
 	own := newOwnMenus(build, keymap.NewSelection(selection))
-	if options.OwnWindowMenus != nil && runtime.GOOS == "linux" {
+	if options.OwnWindowMenus != nil && runtime.GOOS == linux {
 		options.OwnWindowMenus(own.add)
 	}
 	return func(next keymap.Selection) {
@@ -517,7 +536,7 @@ func buildAppMenu(
 func addQuit(fileMenu *application.Menu, quit func(), goos string) {
 	fileMenu.AddSeparator()
 	item := fileMenu.Add("Quit").OnClick(func(*application.Context) { quit() })
-	if goos == "linux" {
+	if goos == linux {
 		item.SetAccelerator("CmdOrCtrl+Shift+Q")
 	}
 }
