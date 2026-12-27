@@ -396,7 +396,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     if (running !== wasRunning) {
       const replacements = new Map<string, Row>();
       for (const row of rows) {
-        const inert = row.id === running;
+        const inert = row.id === running || row.stale === true;
         if (row.inert !== inert) {
           replacements.set(row.id, Object.freeze({ ...row, inert }));
         }

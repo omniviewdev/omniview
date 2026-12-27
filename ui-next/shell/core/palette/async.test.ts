@@ -83,6 +83,20 @@ describe('what is in memory first, what is searched below', () => {
     expect(rows(f).some((row) => row.stale === true)).toBe(false);
   });
 
+  it('keeps the greyed rows unusable after a command is started', async () => {
+    const f = makePalette({ run: async () => new Promise<never>(() => undefined) });
+    f.palette.registerProvider({ id: 'host:commands', plugin: 'host', section: 'commands', match: () => [command('tools', 'Cart tools')] });
+    f.palette.registerProvider(resources(f));
+    f.palette.open({ query: 'car' });
+    await f.clock.advance(450);
+    f.palette.setQuery('cart');
+    expect(f.palette.key({ key: 'Enter' }).result).toMatchObject({ status: 'ran', outcome: 'pending' });
+
+    expect(rows(f).slice(1).map((row) => row.inert)).toEqual([true, true]);
+    expect(f.palette.activate(rows(f)[1].id)).toMatchObject({ status: 'refused', reason: 'inert' });
+    expect(f.tabs.ids()).toEqual([]);
+  });
+
   it.each([
     ['another plugin registers', (f: Fixture) => {
       f.palette.registerProvider(resources(f, { id: 'cloud:names', plugin: 'cloud', rowsOf: () => [] }));
