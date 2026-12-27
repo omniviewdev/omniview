@@ -85,8 +85,10 @@ type pass struct {
 	out []eval.Evaluation
 	// part is the part that modeJudge judges, nil for a check without parts, and calls are what its fixes would call.
 	// stands, when set, is asked in the turn: a pass whose caller no longer stands judges nothing.
-	part   *resourcev2.Part
-	calls  []eval.FixCall
+	part  *resourcev2.Part
+	calls []eval.FixCall
+	// lentTo is the plugin of the check that modeJudge judged, where the type is lent to it.
+	lentTo string
 	stands func() bool
 	// capRuns are the checks that fired in the turns since their open findings were last counted.
 	capRuns []*checkRun
@@ -331,9 +333,10 @@ func (p *pass) judge(ctx context.Context, w *worker, s *Subject, n need, seen ui
 				var offer eval.Offer
 				if offer, err = w.eval.Offer(ctx, prog, request, p.part); err == nil {
 					w.evals, spent = append(w.evals, offer.Evaluation), offer.Evaluation.Result.Cost
-					// A check of another plugin than the connection's calls no action: what would run is bound for none.
-					if w.programs[i].loan == nil {
-						p.calls = offer.Calls
+					// What a check of another plugin would call is bound from what is lent; the host says whether it may run.
+					p.calls = offer.Calls
+					if w.programs[i].loan != nil {
+						p.lentTo = run.fc.Plugin
 					}
 				}
 			} else {

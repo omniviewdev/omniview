@@ -36,4 +36,4 @@ A write that fails is said on the console and left behind; the next change write
 
 ## The version
 
-`SESSION_VERSION` is the wrapper's. A change in the tab or panel model's part is migrated in that part (`MIGRATIONS` of each model); a change of the wrapper (a new field, a renamed one) is a step in `MIGRATIONS` here, which `readSession` applies one version at a time (the tab model's `migrate`, with the steps and the current version injected). `MIGRATIONS` has one step, from version 1 (the first release) to version 2, which adds `terminalScreenReader`, off; a field that is not a yes or a no reads as off and never refuses the session.
+`SESSION_VERSION` is the wrapper's. A change in the tab or panel model's part is migrated in that part (`MIGRATIONS` of each model); a change of the wrapper (a new field, a renamed one) is a step in `MIGRATIONS` here, which `readSession` applies one version at a time (the tab model's `migrate`, with the steps and the current version injected). `MIGRATIONS` is empty: no release wrote an older version. A `terminalScreenReader` that is not a yes or a no reads as off and never refuses the session.

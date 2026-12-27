@@ -73,6 +73,14 @@ type Judgement struct {
 	Clocked bool
 	// Sensitive says the type of the subject may hold secrets: no fix of it is bound.
 	Sensitive bool
+	// LentTo is the plugin of the check where the type is lent to it: what its fixes run is an action of the
+	// connection's own plugin that this one suggests. LentWrites says that the loan holds the write of the type now,
+	// without which no fix of such a check is bound.
+	LentTo     string
+	LentWrites bool
+	// LentActions are the connection's plugin's actions that its manifest names for others' fixes, where the write is
+	// lent.
+	LentActions []string
 	// CheckVersion and Params are the version of the check and the values of its params that judged.
 	CheckVersion string
 	Params       map[string]json.RawMessage

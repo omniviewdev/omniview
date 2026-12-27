@@ -332,7 +332,7 @@ func record(target resource.ReadTarget, connection, name string) (resource.Recor
 		return resource.Record{}, err
 	}
 	return resource.Record{
-		Reference: resource.ResourceReference{Address: resource.ResourceAddress{Provider: target.Provider, Authority: target.Authority, Type: target.Type, ID: name}},
+		Reference: resource.ResourceReference{Address: resource.ResourceAddress{Provider: target.Provider, Authority: target.Authority, Type: target.Type, ID: name}, Incarnation: &name},
 		Body:      body, Representation: representation(), Coverage: resource.Coverage{Kind: coverageComplete},
 	}, nil
 }

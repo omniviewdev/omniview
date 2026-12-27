@@ -3,7 +3,7 @@ import type { DetailKvSection, DetailListSection, DetailMetersSection, DetailSec
 import { jsonToValue, type TypePresentation, type Value } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it } from 'vitest';
 
-import { PENDING_CELL, UNSHOWN_TAGS } from '../../../../page/sectionClip';
+import { ONE_LINE_ROWS, PENDING_CELL, TAGS_STATE, UNSHOWN_TAGS } from '../../../../page/sectionClip';
 import { limitSections } from '../../../../page/sectionLimits';
 import { cover, COVERED } from '../conceal';
 import { HIDDEN, WITHHELD } from '../withheld';
@@ -142,13 +142,13 @@ describe('a table and tags of a view', () => {
   };
   const table = (sections: readonly DetailSection[]) => sections[0] as DetailTableSection<{ readonly key: string }>;
   const tableCells = (section: DetailTableSection<{ readonly key: string }>) => section.rows.map((row) => section.columns.map((column) => column.cell(row)));
-  /** Why each lists nothing: the table says it in every column of one row, so that it stays a table, and the tags in one row with no second title. */
+  /** Why each lists nothing: the table says it in every column of one row, so that it stays a table, and the tags in the room of one line of tags, with no second title. */
   const why = (sections: readonly DetailSection[]) => {
-    expect(sections.map(({ kind }) => kind)).toEqual(['table', 'list']);
+    expect(sections.map(({ kind }) => kind)).toEqual(['table', 'tags']);
     expect(table(sections).rows).toHaveLength(1);
     const [needs] = tableCells(table(sections));
     expect(needs?.[1]).toBe(needs?.[0]);
-    return [needs?.[0], (sections[1] as DetailListSection).rows[0]?.title];
+    return [needs?.[0], TAGS_STATE.get((sections[1] as DetailTagsSection).items)];
   };
 
   it('draw a row for each object of the list and a tag for each label', () => {
@@ -166,7 +166,7 @@ describe('a table and tags of a view', () => {
 
   it('say how many a table lists, so that an empty one is not read as one item with no values', () => {
     const count = (body: unknown) => table(draw(view, body === undefined ? undefined : jsonToValue(body))).count;
-    expect([count({ needs: [{}] }), count({ needs: [] }), count({})]).toEqual([1, 0, 0]);
+    expect([count({ needs: [{}] }), count({ needs: [] }), count({})]).toEqual([1, 0, undefined]);
     expect([count({ needs: 'none' }), count(undefined)]).toEqual([undefined, undefined]);
     expect(table(draw(view, cover(jsonToValue({ needs: [{}] }), [['needs']], COVERED))).count).toBeUndefined();
   });
@@ -237,5 +237,59 @@ describe('the conditions of an object with a view of its own', () => {
     expect(ids({ sections: [{ id: 'conditions', kind: 'conditions' }, ...facts({}).sections] })).toEqual(['conditions', 'facts']);
     expect(ids(facts({}))).toEqual(['facts', 'conditions']);
     expect(ids({ sections: [{ id: 'fields', kind: 'fields' }] })).toEqual(['conditions']);
+  });
+
+  it('are drawn once, and so is what identifies the object, wherever a file places them again', () => {
+    expect(ids({ sections: [{ id: 'a', kind: 'identity' }, { id: 'b', kind: 'conditions' }, { id: 'c', kind: 'conditions' }, { id: 'd', kind: 'identity' }] })).toEqual(['identity', 'conditions']);
+  });
+});
+
+describe('a view of a file, which stands from the first frame', () => {
+  const presentation: TypePresentation = {
+    createdField: ['made'], statusField: ['phase'], statusConditions: [{ type: 'Ready', true: 'Ready' }], conditionsField: { path: ['checks'], type: 'name', status: 'ok' },
+    columns: [{ id: 'phase', title: 'Phase', path: ['phase'], cell: 'text', priority: 0 }, { id: 'made', title: 'Made', path: ['made'], cell: 'time', priority: 0 }],
+  };
+  const view: View = {
+    file: true,
+    sections: [
+      { id: 'identity', kind: 'identity' },
+      { id: 'conditions', kind: 'facts', title: 'Named alike', rows: [{ id: 'a', label: 'A', value: '/a' }] },
+      { id: 'limits', kind: 'meters', title: 'Limits', meters: [{ id: 'cpu', label: 'CPU', value: '/a' }] },
+      { id: 'labels', kind: 'tags', title: 'Labels', items: '/labels' },
+    ],
+  };
+  /** What stands where: the sections, their kinds and the rows and items of each. */
+  const shape = (sections: readonly DetailSection[]) => sections.map((section) => [section.id, section.kind, section.kind === 'kv' ? section.rows.map(({ id }) => id) : section.kind === 'meters' ? section.items.map(({ id }) => id) : []]);
+  const whole = [
+    ['identity', 'kv', ['name', 'age', 'status', 'field:phase']],
+    ['view:conditions', 'kv', ['a']],
+    ['view:limits', 'meters', ['cpu']],
+    ['view:labels', 'tags', []],
+    ['conditions', 'list', []],
+  ];
+
+  it('has the same sections, rows and items whatever the object holds, and before it is read', () => {
+    const bodies = [undefined, jsonToValue({}), jsonToValue({ a: 'x', phase: 'Up', made: '2026-11-17T02:08:43Z', checks: [{ name: 'Ready', ok: 'True' }, { name: 'Other', ok: 'False' }], labels: { tier: 'web' } }), jsonToValue({ a: { b: 'c' }, checks: 'none', labels: 'web', phase: null }), jsonToValue({ checks: [] })];
+    for (const body of bodies) {
+      expect(shape(draw(view, body, { presentation }))).toEqual(whole);
+    }
+
+    const covered = cover(jsonToValue({ a: 'x', phase: 'Up', checks: [{ name: 'Ready' }] }), [['phase'], ['a']], COVERED);
+    expect(shape(draw(view, covered, { presentation }))).toEqual(whole);
+  });
+
+  it('says in one row why it lists no condition', () => {
+    const why = (body: Value | undefined, missing: 'pending' | 'unknown' = 'pending') => (draw(view, body, { presentation, missing }).at(-1) as DetailListSection).rows[0]?.title;
+    expect(why(undefined)).toBe(PENDING_CELL);
+    expect(why(undefined, 'unknown')).toEqual(UNKNOWN);
+    expect(why(jsonToValue({}))).toEqual(DASH);
+    expect(why(jsonToValue({ checks: [] }))).toEqual(DASH);
+    expect(why(jsonToValue({ checks: 'none' }))).toEqual(UNKNOWN);
+  });
+
+  it('keeps its rows of facts to one line, and the host\u2019s own view does not', () => {
+    const rows = (of: View) => (draw(of, jsonToValue({ a: 'x' }), { presentation })[of === view ? 1 : 0] as DetailKvSection).rows;
+    expect(rows(view).every((row) => ONE_LINE_ROWS.has(row))).toBe(true);
+    expect(rows({ sections: [{ id: 'identity', kind: 'identity' }] }).some((row) => ONE_LINE_ROWS.has(row))).toBe(false);
   });
 });

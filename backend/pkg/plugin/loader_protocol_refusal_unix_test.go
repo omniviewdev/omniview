@@ -44,7 +44,8 @@ func TestARefusedPluginIsReapedWhenTheLoadReturnsAndLeavesNoOpenFileAndNoGorouti
 		refuse()
 	}
 
-	assert.Equal(t, files, openFiles(t), "%d refusals leave no file open", refusals)
+	// Fewer is no leak: what an earlier test of the package still had open may close meanwhile.
+	assert.LessOrEqual(t, openFiles(t), files, "%d refusals leave no file open", refusals)
 	const slack = 5 // goroutines of the package's other tests may come and go; a Kill after the refusal leaves four for each of the refusals (6 before, 86 after 20 refusals)
 	assert.Eventually(t, func() bool { return runtime.NumGoroutine() <= goroutines+slack }, 5*time.Second, 20*time.Millisecond,
 		"%d refusals leave no goroutine behind (go-plugin's Kill, which a refusal does not make, dials the plugin and leaves the connection's goroutines): %d before, %d after", refusals, goroutines, runtime.NumGoroutine())

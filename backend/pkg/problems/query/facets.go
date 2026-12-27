@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/base64"
 	"encoding/binary"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -110,8 +111,12 @@ func Search(snapshot problems.Snapshot, access Access, q Query, cursor string, l
 	if owner != "" {
 		q.Fold = false
 	}
+	bound := maxLimit
+	if q.Whole {
+		bound = math.MaxInt
+	}
 	s := search{ //nolint:exhaustruct // Filled as the list is read.
-		snapshot: snapshot, access: access, q: q, owner: owner, from: from, limit: min(limit, maxLimit),
+		snapshot: snapshot, access: access, q: q, owner: owner, from: from, limit: min(limit, bound),
 		out: Answer{Revision: snapshot.Revision, Rows: []*problems.Record{}}, //nolint:exhaustruct // Filled below.
 	}
 	// A page is as of the revision of the one before it, so that no link made between them moves a row.

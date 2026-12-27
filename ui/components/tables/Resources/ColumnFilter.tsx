@@ -75,6 +75,5 @@ const ColumnFilter: React.FC<Props> = ({ anchorEl, table, onClose, onClick }) =>
 };
 
 ColumnFilter.displayName = 'ColumnFilter';
-ColumnFilter.whyDidYouRender = true;
 
 export default ColumnFilter;

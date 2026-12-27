@@ -402,7 +402,7 @@ The rows C5-1 to C5-12 are the phase's decisions, **Proposed** in the same sense
 | C5-1 | A fix needs a dry run and a revision that the plugin enforces **(overrule)** | "A fix acts on what was previewed" cannot be true without both |
 | C5-2 | The revision is opaque and the plugin's | Only the plugin can check it atomically with the write |
 | C5-3 | The pin is that of the preview the consent window shows, not of the sheet's | That is the preview a person approves. No preview is held |
-| C5-4 | A fix calls only an action on one object, of the check's own plugin, on `self` | No binding reaches another object before C7 |
+| C5-4 | A fix calls only an action on one object, on `self`, of the check's own plugin, or of the connection's plugin where the check's type is lent for update and the action is named (XT5, below) | No binding reaches another object before C7 |
 | C5-5 | Offers are computed when asked | Nothing to invalidate |
 | C5-6 | A verification needs a positive proof that the type is read | No entry of coverage is no proof |
 | C5-7 | `gone` is an outcome of its own **(overrule)** | A deleted object did not pass a check |
@@ -436,3 +436,12 @@ The preview of a fix says what the checks would say after it: the host applies t
 Nothing is said where the check reads a fact, a clock or a binding, or not the body; the type is sensitive; the check is one of a plugin the type is lent to; the dry run has a warning, a blocker or a redacted value; a change does not fit the body the host holds, holds a null, or would make a list longer or shorter. A check whose predicate reads the status of the object is not named as one that would open: a controller writes it after the change, which no dry run shows. The finding's own check, if it reads the status, is judged on the status as it is.
 
 The list's bound of 32 MiB for 20,000 open records holds for records that hold little more than their names (27.5 MiB). Records like a check's finding take 45.3 MiB; holding them within it needs another shape of the record, which is not built (BASELINE.md, "C4 and C5 measurements").
+
+## XT5: a fix of another plugin's check
+
+A check that runs on a type lent to its plugin may offer a fix that runs an action of the connection's plugin on the object. The plugin of the check suggests; the connection's plugin runs its own action, with its dry run, its revision and the person's yes.
+
+- It is offered only where the loan holds the read and `update` of the type **and** the connection's plugin names the action in `exports.connections.actions`, as the manifests are now. A loan to read leads to no write. An action can do more than change the one object, so the loan alone is not enough. The fence of an apply and a rollback ask again, and an apply asks once more after the last dry run.
+- Not an action that is destructive, is planned over chosen objects, runs on a borrowed connection, or has no dry run or revision.
+- The question names the plugin that suggests the run, and shows whole every value it runs with.
+- The connection's plugin sees a dry run and a write of its own action. It is not told of the check or the finding, and the other plugin is told nothing.

@@ -13,7 +13,8 @@ import type { ExtensionsStore } from './store';
 
 type Told = (key: string, catalog: Served | undefined) => void;
 
-function Read({ plugin, connection, id, told }: { readonly plugin: string; readonly connection: string; readonly id: string; readonly told: Told }) {
+/** Reads the catalog of one open connection and tells what it serves, under `id`. */
+export function ReadCatalog({ plugin, connection, id, told }: { readonly plugin: string; readonly connection: string; readonly id: string; readonly told: Told }) {
   const { data, isError } = useResourceCatalog({ pluginID: plugin, route: { connection }, enabled: true, refresh: 'whenStale', select: servedOf });
   // What was read before a read that failed is not what the connection serves now.
   const catalog = isError ? undefined : data;
@@ -55,5 +56,5 @@ export default function ServedTypes({ store, connections, tabs, tabId }: { reado
   useEffect(() => {
     store.setServed(new Map([...servedWords(asks, open.map(({ plugin, id }) => ({ plugin, catalog: catalogs.get(id) })), loaded && !failed), ...labelWords(labelAsks, (counts?.of === labelAsks ? counts.values : null) ?? [])]));
   }, [store, asks, labelAsks, counts, open, catalogs, loaded, failed]);
-  return open.map(({ plugin, connection, id }) => <Read key={id} plugin={plugin} connection={connection} id={id} told={told} />);
+  return open.map(({ plugin, connection, id }) => <ReadCatalog key={id} plugin={plugin} connection={connection} id={id} told={told} />);
 }

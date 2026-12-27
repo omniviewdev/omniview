@@ -1,7 +1,7 @@
 import { cellTip, CellView, HiddenValue, Link, MiddleEllipsis, MissingValue, PendingValue, formatUnit, type Cell, type CellTag, type DataTableAlign, type DataTableColumn, type KeyValueRow, type LinkTarget, type ListRow, type TextRun, KindTile, isKindTileTone, isIconName } from '@omniviewdev/kit';
 import { lazy, Suspense, type ReactNode } from 'react';
 import { admitCell, admitLinkTarget, CELL_LIMITS, type CellRefusal } from '../../packages/omniviewdev-runtime/src/ui/contract/cell';
-import { clipCell, clipText, COLUMN_ROOM, HIDDEN_CELL, isRecord, PENDING_CELL } from './sectionClip';
+import { clipCell, clipText, COLUMN_ROOM, HIDDEN_CELL, isRecord, ONE_LINE_ROWS, PENDING_CELL } from './sectionClip';
 import styles from './sectionCells.module.css';
 import { own, SECTION_LIMITS } from './sectionLimits';
 
@@ -309,7 +309,7 @@ const drawn = (cell: Cell | undefined, missing: string): ReactNode => (cell === 
 
 /** The pairs of a key-value section. A refused value is a pair with no value, which the kit's list draws as the dash named for its label. A `text` cell is the row's own text, not `CellView`'s one clipped line: a value of this list (a selector, a command, an address) is read whole and wraps in its column. */
 /** What draws one of the host's own two values, told by what it is: nothing for any other, such as a plugin's cell that reads like one. */
-function ofTheHost(cell: unknown): ReactNode {
+export function ofTheHost(cell: unknown): ReactNode {
   if (cell === PENDING_CELL) {
     return <PendingValue />;
   }
@@ -331,6 +331,14 @@ export function keyValueRows(rows: readonly unknown[]): readonly KeyValueRow[] {
     const shown = admitted(given, 'key-value');
     if (shown === undefined) {
       return { id, label, value: undefined, wide };
+    }
+
+    if (typeof row === 'object' && row !== null && ONE_LINE_ROWS.has(row)) {
+      // One line whatever the value is: a text is cut in the middle, and any other cell at its end.
+      const value = shown.kind === 'text'
+        ? <div className={shown.mono === true ? styles.code : styles.tail}><MiddleEllipsis data-ov-tip={shown.tip ?? shown.text}>{shown.text}</MiddleEllipsis></div>
+        : <div className={styles.line} data-ov-tip={shown.kind === 'status' && shown.tip === undefined ? shown.label : undefined}><CellView cell={shown} /></div>;
+      return { id, label, value, wide };
     }
 
     if (shown.kind === 'text') {

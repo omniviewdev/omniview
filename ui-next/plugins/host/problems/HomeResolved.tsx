@@ -46,7 +46,7 @@ export default function HomeResolved({ problems: { host: problems, open, showPro
             id: row.key,
             title: <span className={styles.gone}><Status role={ROLE_OF[row.severity]}>{row.label}</Status></span>,
             // How often is last in the line that is cut, so that the time is not.
-            detail: [row.target ?? row.source.name, row.connection, row.times].filter((word, at, all) => word !== undefined && all.indexOf(word) === at).join(' \u00b7 '),
+            detail: [row.target ?? row.source.name, row.under === undefined ? undefined : `${String(row.under)} under it`, row.connection, row.times].filter((word, at, all) => word !== undefined && all.indexOf(word) === at).join(' \u00b7 '),
             meta: (
               <>
                 <span className={styles.heard}>Resolved </span>

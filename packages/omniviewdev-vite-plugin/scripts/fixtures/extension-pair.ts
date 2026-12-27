@@ -99,7 +99,7 @@ export function packOwnerContract(base: string, version: string, legacy: Legacy)
   rmSync(publisher, { recursive: true });
 }
 
-export const peerDescriptor = `import { definePlugin, defineOffer, defineItemOffer, defineMenuOffer, defineViewOffer, hostPoints } from '${SDK}';
+export const peerDescriptor = `import { definePlugin, defineOffer, defineItemOffer, defineMenuOffer, defineViewOffer, hostPoints, types } from '${SDK}';
 import { cpu, details, legacy, terminal as menu, sidebar, where } from '${POINTS}';
 const when = [{field:'kind', equals:'Thing'}, {field:'manager', equals:'tools'}] as const;
 const opts = {requests:['kind','manager'], targets:[{point:menu, when}]} as const;
@@ -127,7 +127,9 @@ const pulse = defineItemOffer(hostPoints.statusBar, {label:'Peer pulse', request
 const alerts = defineItemOffer(hostPoints.topBar, {label:'Peer alerts', requests:['plugin'], action:{kind:'openView',point:sidebar,offer:'tools-view'}});
 // An item that does something when it is pressed: the status bar's second item of this contributor asks for the connection of the tab, and asks first. Its command is a second export, beside its watch, under its id and the word Command.
 const sweep = defineItemOffer(hostPoints.statusBar, {label:'Peer sweep', requests:['connection'], order:20, action:{kind:'command', confirm:{title:'Sweep the cache', body:'Everything the peer swept is lost.', verb:'Sweep', destructive:true}}});
-export default definePlugin({id:'${PEER}', offers:{note,show,'show-edges':showEdges,fact,stale,zone,'tools-view':tools,detail,broken,'gated-tab':gatedTab,'gated-tool':gatedTool,'loaded-tool':loadedTool,probe,refuse,purge,spare,pulse,alerts,sweep}});`;
+// A tab at a point of the HOST's own, on the page of an object the owner's process serves.
+const itemTab = defineViewOffer(hostPoints.resourceTab, {label:'Peer item', requests:['name'], when:[{type: types({provider:'${OWNER}', type:'fixture::v1::Item'})}]});
+export default definePlugin({id:'${PEER}', offers:{note,show,'show-edges':showEdges,fact,stale,zone,'tools-view':tools,detail,broken,'gated-tab':gatedTab,'gated-tool':gatedTool,'loaded-tool':loadedTool,probe,refuse,purge,spare,pulse,alerts,sweep,'item-tab':itemTab}});`;
 export const features = `import type plugin from './extension.js';
 import type {CommandContextV1, ItemCommandV1, ItemWatchV1, OfferInput, OfferResult} from '${SDK}';
 import { listConnections } from '${RUNTIME}';
@@ -195,12 +197,14 @@ function Ready() {
   return <Listing label="The owner's connection, asked for as the owner" items={[phase]} />;
 }
 function Detail({input,linked}: ViewProps<Offers['detail']>) { return <div><p>{input.kind} {linked.state} ({build})</p><Own asked="" /><Own asked="${OWNER}" /><Ready /></div>; }
+function ItemTab({input}: ViewProps<Offers['item-tab']>) { return <p>Item {input.name} ({build})</p>; }
 function Broken(_props: ViewProps<Offers['broken']>): never { throw new Error('This view fails on purpose'); }
 function GatedTab({input}: ViewProps<Offers['gated-tab']>) { return <p>Tagged {(input.tags ?? []).join(' ')}</p>; }
 function Spare({input}: ViewProps<Offers['spare']>) { return <p>Spare {(input.tags ?? []).join(' ')}</p>; }
 function GatedTool({input}: ViewProps<Offers['gated-tool']>) { return <h2>Gated tools ({(input.capabilities ?? []).join(' ')})</h2>; }
 function LoadedTool({input}: ViewProps<Offers['loaded-tool']>) { return <h2>Loaded tools ({(input.capabilities ?? []).join(' ')})</h2>; }
 export { Tools as 'tools-view', Detail as detail, Broken as broken };
+export { ItemTab as 'item-tab' };
 export { GatedTab as 'gated-tab', GatedTool as 'gated-tool', LoadedTool as 'loaded-tool', Spare as spare };`;
 export const owner = `import { definePlugin } from '${SDK}'; import { cpu, details as detail, terminal, sidebar, legacy, where } from '${POINTS}';
 export default definePlugin({id:'${OWNER}', points:[cpu, detail, terminal, sidebar, legacy, where]});`;

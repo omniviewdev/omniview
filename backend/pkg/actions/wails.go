@@ -38,6 +38,8 @@ const (
 	lanePlan = "plan"
 	// lanePlanStop stops a press of the plan lane, named by its token, while that call goes on to be answered.
 	lanePlanStop = "plan-stop"
+	// lanePlanForm reads what stands in the chosen objects for the form of such an action ([Hub.PlannedForm]).
+	lanePlanForm = "plan-form"
 	// planActionField is the plan lane's name of the action.
 	planActionField = "action"
 	// laneChosen is a unary run whose input the host completes from the object the person chose ([Chosen]).
@@ -70,6 +72,7 @@ type wailsController interface {
 	RunApply(context.Context, string, ApplyRequest) (sdkactivity.Record, error)
 	// RunPlanned runs an action that accepts chosen objects: see [Hub.RunPlanned].
 	RunPlanned(context.Context, string, resourcev2.ActionRequest) (PlannedOutcome, error)
+	PlannedForm(context.Context, string, resourcev2.ActionRequest) (resourcev2.Value, error)
 	WithdrawDelete(context.Context, string, string) (bool, error)
 	WithdrawPageApply(context.Context, string, ApplyRequest, string) (bool, error)
 	ConfirmExtensionCommand(context.Context, invocation.AuthenticatedWindows, CommandResolver, string, CommandRequest) (bool, error)
@@ -345,7 +348,7 @@ func (s *Service) serve(ctx context.Context, pluginID, lane, encoded string, ask
 	if err != nil {
 		// A call that is not admitted never reached the hub. A page reads that as a refusal before dispatch.
 		return RunResult{}, classifyRunError(err, lane == laneDelete || lane == laneApply || lane == laneRun || lane == laneFront || lane == laneRead || lane == laneHost ||
-			lane == laneTracked || lane == laneBulk || lane == laneRetry || lane == lanePlan)
+			lane == laneTracked || lane == laneBulk || lane == laneRetry || lane == lanePlan || lane == lanePlanForm)
 	}
 	ctx, done := FollowCaller(ctx)
 	defer done()
@@ -389,6 +392,8 @@ func (s *Service) dispatch(ctx context.Context, scope *invocation.Scope, pluginI
 		return s.runPlanned(ctx, scope.Principal(), pluginID, encoded)
 	case lanePlanStop:
 		return s.stopPlanned(ctx, scope.Principal(), pluginID, encoded)
+	case lanePlanForm:
+		return s.plannedForm(ctx, scope.Principal(), pluginID, encoded)
 	case laneUnary, laneStream, laneChosen:
 		return s.runAction(ctx, scope.Principal(), pluginID, lane, encoded)
 	case laneFront, laneRun, laneRead:
@@ -679,6 +684,29 @@ func (s *Service) requireHostWindow(ctx context.Context, caller invocation.Princ
 	}
 	err := apperror.ForResource(resourcev2.NewError(actionForbiddenCode, applyWindowOnly), uuid.NewString())
 	return classifyRunError(finishRunDecode(ctx, applyOperation, "", err), true)
+}
+
+// plannedForm takes the owner's connection, the action as it was offered and what was chosen, and answers what stands
+// in the fields of its form. It runs nothing.
+func (s *Service) plannedForm(ctx context.Context, caller invocation.Principal, pluginID, encoded string) (RunResult, error) {
+	if err := s.requireHostWindow(ctx, caller); err != nil {
+		return RunResult{}, err
+	}
+	var request resourcev2.ActionRequest
+	if err := decodeRunObject(ctx, planOperation, pluginID, lanePlanForm, encoded, runObject{
+		{name: "route", destination: &request.Route, optional: false},
+		{name: planActionField, destination: &request.Action, optional: false},
+		{name: "input", destination: &request.Input, optional: false},
+		{name: "chosen", destination: &request.Chosen, optional: false},
+		{name: "expectedDescriptor", destination: &request.ExpectedDescriptor, optional: false},
+	}); err != nil {
+		return RunResult{}, classifyRunError(err, true)
+	}
+	value, err := s.controller.PlannedForm(ctx, pluginID, request)
+	if err != nil {
+		return RunResult{}, err
+	}
+	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil, ActivityID: "", Question: nil, Message: "", Sent: nil}, nil
 }
 
 // runPlanned takes the owner's connection, the action as it was offered with its input, what was chosen, and the token

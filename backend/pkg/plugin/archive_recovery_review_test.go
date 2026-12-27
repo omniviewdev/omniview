@@ -176,7 +176,7 @@ func TestARemovedPluginLeavesNoCredentialForTheNextPluginOfItsID(t *testing.T) {
 	stage := h.holdLoad("start", nil)
 	killed := h.installingUntilKilled(h.archive("2.0.0"))
 	receive(t, stage.entered, "the new version is loading")
-	h.pm.emitter = killOn{EventStateChange}
+	h.pm.emitter = newKillOn(EventStateChange)
 	stage.let()
 	require.True(t, receive(t, killed, "the update"), "the host must have died before the commit")
 	marker, err := h.pm.readArchiveRecovery(credentialPluginID)

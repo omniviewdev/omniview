@@ -40,6 +40,7 @@ const (
 
 	lentOperationGet       = "get"
 	lentOperationEnumerate = "enumerate"
+	lentOperationUpdate    = "update"
 
 	// lentResetRevoked is the reason of the reset that says that a lent view tells nothing more, and that what it told is to be forgotten.
 	lentResetRevoked = "revoked"
@@ -321,7 +322,7 @@ func (c *controller) revokeLent(l *lentRead, reason string) {
 	stateError := viewdata.NewStateError(code, message)
 	stateError.Reason = reason
 	event.State = &viewdata.DataState{
-		Phase: phase, Freshness: viewdata.FreshnessStale, Coverage: viewdata.CoverageUnknown, Truncated: viewdata.TruncationNone, AsOf: time.Time{},
+		Phase: phase, Freshness: viewdata.FreshnessStale, Coverage: viewdata.CoverageUnknown, Truncated: viewdata.TruncationNone, AsOf: time.Time{}, HeldCoverage: "",
 		Source: viewdata.StateSource{Owner: viewdata.OwnerSessions, Key: v.viewKey.String()}, Error: stateError,
 	}
 	// The view first: what waits to be told is dropped, and it closes with no word of its own. What is told after it says why. Its reader stays subscribed, so that a page of a

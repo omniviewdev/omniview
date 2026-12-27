@@ -203,6 +203,14 @@ The V5 rows of section 12.3 of the plan, and the two V5 adds. None has a figure 
 | Apply, added cost over a plain update for a 50 KiB object: time, bytes, allocations | none set | **Not recorded** | `BenchmarkApplyLocalDiff` times the diff alone. |
 | Memory the Kubernetes plugin keeps for its wider watch of 500 definitions | none set | **Not recorded** | No leaf in the host; the plugin owns the watch. |
 
+## A view in a file (step 10, V6)
+
+| Measure | Budget | Measured | How |
+| --- | --- | --- | --- |
+| Turning one view and one object into sections, at 100 rows | 1 ms | **0.16 ms** (100 rows of 4 columns, mean of 300, jsdom on an Apple M5 Max under load) | A leaf written for the measurement and not kept. |
+| Reads that a view in a file adds on the host's page | 0 | **0**; one read of the schema for a plugin that is linked to its source folder | `PluginHost.schemaPages.test.tsx`, "with a view file of its plugin". |
+| Movement after the first frame of a view in a file, but for rows that come and go | 0 px | **0 px** at windows of 580, 700, 1440 and 1600 px in WebKit, and at 1440 px in Chromium: a real server build with a fixture plugin, its values judged after the first frame | Positions of every section and label, read in WebKit and Chromium before and after the values are judged. |
+
 ## Not measured
 
 - The Wails bridge, the runtime's listener and the store commit: the owner-change row is the Go part and the 100 ms interval.

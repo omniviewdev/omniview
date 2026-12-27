@@ -14,6 +14,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/problems"
 	"github.com/omniviewdev/omniview/backend/pkg/problems/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/problems/history"
+	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 )
 
 func (r *rig) resolved(t *testing.T, request string) *history.ResolvedAnswer {
@@ -179,5 +180,50 @@ func TestTheGapsOfAPageAreBounded(t *testing.T) {
 		assert.Equal(t, []string{"0"}, lasting)
 		assert.True(t, r.registry.HasGaps(time.Time{}), "Problems has gaps to say")
 		assert.False(t, r.registry.HasResolved(time.Time{}, func(*problems.Record) bool { return true }), "and Home nothing")
+	})
+}
+
+// What resolved together with its cause is one row, one in the total, and so is what one missing thing held up.
+func TestAGroupThatResolvedIsOneRow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &rig{registry: problems.New(nil), windows: &windows{}}
+		defer r.registry.Close()
+		r.service = history.New(r.registry, r.windows, &host{})
+		source := problems.Source{Name: "checks", Plugin: "demo", Connection: "c1"}
+		to := func(key string) problems.Ref { return problems.Ref{Source: source, Key: key} }
+		missing := &problems.Thing{Key: "shop/pw", TypeName: "Setting", Name: "pw", State: "missing", Plugin: "demo", Connection: "c1"}
+		records := []problems.Record{{Key: "node", Severity: severity.Warning, Title: "node"}}
+		links := []problems.Link{}
+		for i := range 100 {
+			key := strconv.Itoa(i)
+			records = append(records, problems.Record{Key: key, Severity: severity.Error, Title: key})
+			links = append(links, problems.Link{To: to(key), From: to("node"), Kind: problems.LinkCauses})
+		}
+		for _, key := range []string{"x", "y"} {
+			records = append(records, problems.Record{Key: key, Severity: severity.Error, Title: key})
+			links = append(links, problems.Link{To: to(key), Thing: missing, Kind: problems.LinkCauses})
+		}
+		r.registry.Publish(source, records, nil)
+		r.registry.Link(source, links, nil)
+		r.registry.Publish(source, nil, nil)
+		time.Sleep(time.Hour)
+		synctest.Wait()
+
+		answer := r.resolved(t, `{}`)
+		assert.Equal(t, 2, answer.Total)
+		require.Len(t, answer.Rows, 2)
+		byName := map[string]desktop.Row{}
+		for _, one := range answer.Rows {
+			byName[one.Row.Title] = one.Row
+		}
+		assert.Equal(t, 100, byName["node"].Under)
+		assert.Equal(t, 2, byName["pw"].Under)
+		assert.Equal(t, &desktop.RowThing{TypeName: "Setting", State: "missing"}, byName["pw"].Thing)
+
+		first := r.resolved(t, `{"limit":1}`)
+		rest := r.resolved(t, `{"limit":1,"cursor":"`+first.Cursor+`"}`)
+		require.Len(t, rest.Rows, 1)
+		assert.NotEqual(t, first.Rows[0].Row.ID, rest.Rows[0].Row.ID)
+		assert.Empty(t, rest.Cursor)
 	})
 }

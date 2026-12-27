@@ -27,10 +27,10 @@ const dist = path.resolve(root, process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY || '
  * data types, and the kit's functions that they call are an argument (`GraphKit`). The scripts import nothing of it, since it carries a stylesheet that the stable build's `api` and a plugin's test run must not load (`scripts/ui-flavour.test.mjs`).
  */
 const ALLOWED = {
-  // The declarations name the types of the hooks' results: the query client's and the kit's data types, and nothing of React or Wails.
-  declarations: ['@tanstack/react-query', '@omniviewdev/kit'],
-  // The source reads Wails in the generated bindings, and the kit's types. A bundled build folds its runtime into a chunk, so the scripts do not import it.
-  source: ['react', '@tanstack/react-query', '@wailsio/runtime', '@omniviewdev/kit'],
+  // The declarations name the types of the hooks' results: the query client's and the kit's data types and the pages' contract (a view opens and keeps parameters in a page's words), and nothing of React or Wails.
+  declarations: ['@tanstack/react-query', '@omniviewdev/kit', '@omniviewdev/runtime/ui/pages/v1'],
+  // The source reads Wails in the generated bindings, the kit's types and the pages' contract's. A bundled build folds its runtime into a chunk, so the scripts do not import it.
+  source: ['react', '@tanstack/react-query', '@wailsio/runtime', '@omniviewdev/kit', '@omniviewdev/runtime/ui/pages/v1'],
   script: ['react', 'react/compiler-runtime', 'react/jsx-runtime', '@tanstack/react-query', '@wailsio/runtime'],
 } as const;
 

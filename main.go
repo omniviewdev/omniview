@@ -71,6 +71,7 @@ import (
 	problemsdesktop "github.com/omniviewdev/omniview/backend/pkg/problems/desktop"
 	problemshistory "github.com/omniviewdev/omniview/backend/pkg/problems/history"
 	problemsources "github.com/omniviewdev/omniview/backend/pkg/problems/sources"
+	problemstools "github.com/omniviewdev/omniview/backend/pkg/problems/tools"
 	problemviews "github.com/omniviewdev/omniview/backend/pkg/problems/views"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/signals/contextsource"
@@ -78,6 +79,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/backend/pkg/views"
 	"github.com/omniviewdev/omniview/backend/pkg/visualassets"
 	"github.com/omniviewdev/omniview/backend/window"
 	"github.com/omniviewdev/omniview/internal/appstate"
@@ -224,6 +226,7 @@ func boundServiceTypes() []any {
 		(*checksdesktop.Service)(nil),
 		(*problemsdesktop.Service)(nil),
 		(*leftopendesktop.Service)(nil),
+		(*views.Service)(nil),
 		(*problemshistory.Service)(nil),
 		(*resource.ObservedResourceSearch)(nil),
 		(*resource.EstateInventoryBinding)(nil),
@@ -712,7 +715,6 @@ func main() {
 			coresettings.ResourceVisuals.ID: coresettings.MigrateResourceVisuals(visualAssets),
 			coresettings.GraphHistory.ID:    coresettings.MigrateGraphHistoryValues,
 			coresettings.Telemetry.ID:       coresettings.MigrateTelemetryValues,
-			coresettings.Keymap.ID:          coresettings.MigrateKeymapValues,
 		},
 		Guards: map[string]settingsservice.Guard{
 			coresettings.ResourceVisualsConfiguration: coresettings.GuardResourceVisuals(visualAssets),
@@ -893,7 +895,8 @@ func main() {
 	// What earlier launches left behind becomes local events, once the hub runs. Then the next-start flow (plans/05 section 2.5)
 	// tells the person, or sends the summaries, as the level and telemetry.crash_auto_send say. Reports stay on disk until they are
 	// sent, counted or dismissed.
-	crashFlow := newCrashFlow(telemetrySvc, stateDir.RootDir().ResolvePath("telemetry"), hostCrashDir)
+	crashReportGateway := crashGateway(levelInputs.Policy, policyErr)
+	crashFlow := newCrashFlow(telemetrySvc, stateDir.RootDir().ResolvePath("telemetry"), hostCrashDir, crashReportGateway)
 	if hub := telemetrySvc.Hub(); hub != nil {
 		go func() {
 			ledger := crashcapture.LedgerPath(stateDir.RootDir().ResolvePath(""))
@@ -1204,7 +1207,13 @@ func main() {
 	}
 	// Fixes judge with the checks and run through the hub, which asks a person before each. Only the window service asks
 	// for one.
-	checkFixes := checkfix.New(checkHost, checkHost.Actions(), checkfix.Options{Clock: checks.SystemClock(), Published: checkEvents.Changed})
+	checkFixes := checkfix.New(checkHost, checkHost.Actions(), checkfix.Options{
+		Clock: checks.SystemClock(), Published: checkEvents.Changed,
+		PluginName: func(id string) string {
+			name, _ := pluginName(id)
+			return name
+		},
+	})
 	checkHost.SetFixes(checkFixes)
 	app.OnShutdown(checkFixes.Close)
 	// Links findings to their causes, which the source of the checks waits for a moment.
@@ -1437,6 +1446,10 @@ func main() {
 		checkHost.PacksChanged(pluginID)
 		runs.Changed()
 	})
+	viewStore := new(views.Store)
+	pluginManager.SetViewFiles(viewStore, func(revision uint64) {
+		app.Event.Emit(views.ChangedEvent, map[string]uint64{"revision": revision})
+	})
 	// The credential store opens with the key custody of this instance, and an uninstall erases the plugin's records
 	// from it as one of its last steps. A store that cannot be opened, or is locked, does not stop the host.
 	wireCredentialStore(context.Background(), pluginManager, profile.Descriptor, stateDir.RootDir(), log)
@@ -1573,7 +1586,7 @@ func main() {
 
 	// Create the AppService
 	appService := NewAppService(profile.Descriptor)
-	appService.sharing = sharingOf(fieldInstall, levelInputs.Policy, crashGateway())
+	appService.sharing = sharingOf(fieldInstall, levelInputs.Policy, crashReportGateway)
 	// The Report a problem window's binding; the window service drops its draft when the window closes.
 	// Report slowness: the flight snapshot, goroutine and window profiles of the host and of the plugin behind the active
 	// surface, for the diagnostics bundle (plans/05 section 2.8). The window starts it through TelemetryBinding and the
@@ -1741,7 +1754,12 @@ func main() {
 	graphTools := graphtools.New(graphtools.Config{Hub: graphHub, Reads: graphReads, Boundary: resourceBoundary})
 	// One list holds the host's own entries: the delete the hub runs and every tool of the families below. The relay serves the same families to agents; a window reads the list through
 	// the action service.
-	hostFamilies := []toolcatalog.HostTools{devTools.MCPTools(), graphTools, contexttools.New(pageView)}
+	// An agent reads the list of problems as a window does, of what it may see.
+	problemTools := problemstools.New(problemstools.Config{
+		Registry: problemList, Host: checkHost, Connections: pageHost, Types: pageHost, Reads: problemReads, Checks: checkHost.Engine().Checks,
+		Listed: func() map[string][]string { return resource.ListedConnections(resourceController) },
+	})
+	hostFamilies := []toolcatalog.HostTools{devTools.MCPTools(), graphTools, contexttools.New(pageView), problemTools}
 	hostCatalog := actions.NewHostCatalog(hostFamilies...)
 	defer hostCatalog.Close()
 	// A window reads the list again when it changes: the event carries nothing.
@@ -1951,6 +1969,7 @@ func main() {
 		application.NewService(checkService),
 		application.NewService(problemService),
 		application.NewService(leftOpenService),
+		application.NewService(views.NewService(viewStore, authenticatedWindows)),
 		application.NewService(problemshistory.New(problemList, authenticatedWindows, checkHost)),
 		application.NewService(resource.NewObservedResourceSearch(resourceController, authenticatedWindows)),
 		application.NewService(inventoryBinding),
@@ -2210,7 +2229,7 @@ func main() {
 	draftsOf := func(tabs []window.UnsavedTab) []actions.Draft {
 		drafts := make([]actions.Draft, len(tabs))
 		for i, tab := range tabs {
-			drafts[i] = actions.Draft{Key: tab.ID, Title: tab.Title, Plugin: tab.Plugin, Owner: tab.Owner, Kept: tab.Kept}
+			drafts[i] = actions.Draft{Key: tab.ID, Title: tab.Title, Plugin: tab.Plugin, Owner: tab.Owner, Kept: tab.Kept, Stays: tab.Stays}
 		}
 		return drafts
 	}

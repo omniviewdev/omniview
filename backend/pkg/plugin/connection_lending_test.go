@@ -107,8 +107,12 @@ func TestALendingIsOfTwoPluginsThatRun(t *testing.T) {
 		Connections: []config.ConnectionRequirement{catalogOf("owner", false, "widgets")},
 	}})
 	owner := running("owner", connectionMeta("owner", []string{"widgets"}))
+	// An export names actions only where it lends a type for update.
+	owner.Metadata.Exports.Connections.Grants = []config.RequirementGrant{{Operations: []string{"catalog", "update"}, ResourceTypes: []string{"gadgets"}}}
+	owner.Metadata.Exports.Connections.Actions = []string{"restart"}
 
 	lending := LendingOf(pm, "guest", "owner")
+	require.Equal(t, []string{"restart"}, lending.Actions)
 	require.True(t, lending.Running)
 	require.Equal(t, []string{"widgets"}, lending.Requirement.ResourceTypes)
 	require.True(t, lending.Grant.Allows("catalog", "widgets"))

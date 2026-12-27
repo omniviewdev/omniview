@@ -503,6 +503,21 @@ describe('connect', () => {
     expect(stateOf(world, 'acme', 'main')).toBe('connected');
   });
 
+  it('says that a start connected where the read after it fails, whatever the row said before', async () => {
+    const world = build();
+    await loadedWith(world, { acme: [record('main', 'Main', 'FAILED', UNAUTHORIZED)] });
+
+    const outcome = watch(world.store.connect('acme', 'main'));
+    await flush();
+
+    world.starts[0].resolve({ status: 'CONNECTED' });
+    await flush();
+    world.reads[1].reject(new Error('Connection configuration is changing.'));
+    await flush();
+
+    expect(outcome.value()).toEqual({ status: 'connected' });
+  });
+
   it('reads the list again after the start ended even when a read that began before it is in flight: that one may not have seen the connection come up', async () => {
     const world = build();
     await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });

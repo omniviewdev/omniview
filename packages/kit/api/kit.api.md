@@ -4275,6 +4275,8 @@ export type PaneStackPane = {
     readonly id: string;
     readonly title: string;
     readonly note?: string | undefined;
+    readonly mark?: Exclude<FacetVisual, StatusIndicator> | undefined;
+    readonly onPress?: ((event: MouseEvent_2<HTMLButtonElement>) => void) | undefined;
     readonly weight?: number | undefined;
     readonly defaultWeight: number;
     readonly collapsed: boolean;
@@ -4948,6 +4950,7 @@ export type SchemaFormLive = {
     readonly start?: string | undefined;
     readonly outside?: string | undefined;
     readonly note?: string | undefined;
+    readonly unset?: string | undefined;
 };
 
 // @public
@@ -5618,6 +5621,8 @@ export function Stat(input: StatProps): JSX.Element;
 export type StatItem = {
     readonly label: string;
     readonly value?: string | number | null | undefined;
+    readonly state?: Exclude<MissingValueState, 'none'> | undefined;
+    readonly reason?: string | undefined;
     readonly unit?: string | undefined;
     readonly note?: string | undefined;
     readonly tone?: StatTone | undefined;
@@ -6587,6 +6592,7 @@ export type TreeProps<Node extends TreeNode = TreeNode> = {
     readonly contextMenu?: ((node: Node) => readonly MenuItem[]) | undefined;
     readonly virtual?: boolean | undefined;
     readonly height?: 'fill' | 'content' | undefined;
+    readonly inset?: boolean | undefined;
     readonly surface?: 'pane' | 'bordered' | undefined;
     readonly handle?: Ref<TreeHandle> | undefined;
 } & DataAttributes;

@@ -489,6 +489,7 @@ export class Connection {
     "name": string;
     "target"?: string;
     "uid": string;
+    "unpromptedSignIn"?: string;
 }
 
 // @public
@@ -727,6 +728,7 @@ export interface DataState {
     };
     // (undocumented)
     readonly freshness: DataFreshness;
+    readonly heldCoverage?: DataCoverage;
     // (undocumented)
     readonly phase: DataPhase;
     readonly source: {
@@ -2762,6 +2764,17 @@ export type OpenedResource = 'opened' | 'unavailable';
 export function openLogSession(request: LogSessionOpenRequest, options?: LogSessionOpenOptions): LogSession;
 
 // @public
+export type OpenPageOptionsV1 = {
+    readonly newTab?: boolean | undefined;
+};
+
+// @public
+export type OpenPageTargetV1 = {
+    readonly page: string;
+    readonly params?: Readonly<Record<string, string>> | undefined;
+};
+
+// @public
 export function openResource(resource: LinkedResource, activation?: LinkActivation): OpenedResource;
 
 // @public
@@ -3613,6 +3626,7 @@ export type SchemaProperty<Numeric extends string | number = string> = {
     description?: string;
     title?: string;
     default?: string;
+    path?: string;
 } & (Schema<Numeric> | {
     type: 'array';
     items?: SchemaProperty<Numeric>;
@@ -3660,6 +3674,11 @@ export interface ScopeEntry {
 
 // @public
 export function scopeKeyOf(scope: readonly ScopeEntry[]): string;
+
+// @public
+export type SetParamsOptionsV1 = {
+    readonly history?: 'push' | 'replace' | undefined;
+};
 
 // @public
 export function settledMillis(read: Pick<ReadNeighbourhood, 'settled'>, kit: Pick<GraphKit, 'parseInstant'>): number | undefined;
@@ -4117,6 +4136,9 @@ export interface UseMetricObservationOptions {
 }
 
 // @public
+export function useOpenPage(): (target: OpenPageTargetV1, options?: OpenPageOptionsV1) => void;
+
+// @public
 export function useResolvedResourceTarget(input: ResolveTargetRequest & {
     pluginID?: string;
     enabled?: boolean;
@@ -4338,6 +4360,12 @@ export interface UseTableSignalDemandOptions {
 export function useUnsaved(title: string, unsaved: boolean): void;
 
 // @public
+export function useViewParams<T>(parse: (kept: unknown) => T | undefined): readonly [params: T | undefined, setParams: (next: Readonly<Record<string, string>>, options?: SetParamsOptionsV1) => void];
+
+// @public
+export function useViewTitle(title: ViewTitle | null | undefined): void;
+
+// @public
 export function useVisual(key?: VisualKey, typeKey?: VisualKey): VisualStyle | undefined;
 
 // @public
@@ -4460,6 +4488,13 @@ export type VersionWords = {
         readonly endB: string;
         readonly endNow: string;
     };
+};
+
+// @public
+export type ViewTitle = {
+    readonly resource: LinkedResource;
+} | {
+    readonly words: string;
 };
 
 // @public

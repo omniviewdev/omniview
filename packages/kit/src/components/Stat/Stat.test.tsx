@@ -187,3 +187,8 @@ describe('the Stat stylesheet', () => {
     expect(declarationsOf(css, '.strip[data-ov-columns=\'3\'] > .grid', 'width < 460px')['grid-template-columns']).toBe('repeat(2, minmax(0, 1fr))');
   });
 });
+
+it('says that a number is not known with the quiet sign, never as none', () => {
+  render(<StatStrip label="Totals" items={[{ label: 'Nodes', state: 'unknown', reason: 'Not read yet' }]} />);
+  expect(screen.getByRole('img').getAttribute('aria-label')).toBe('Not known: Not read yet');
+});
