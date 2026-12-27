@@ -120,6 +120,7 @@ const (
 	mutNeighbourhoodDepthPerSweep
 	mutNeighbourhoodCutInOrder
 	mutChangesCutInOrder
+	mutNeighbourhoodLinksCutInOrder
 	mutCoverageEndWraps
 	mutCoverageStartWraps
 	mutFramesIgnoreScope

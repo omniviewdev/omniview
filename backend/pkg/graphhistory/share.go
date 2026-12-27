@@ -65,12 +65,12 @@ func ShareNodes[T any](nodes []T, room int, at func(T) (Ref, int)) []T {
 // CutExtra keeps `room` of the links of an answer, in their order. A link that is the first by which a sweep of the walk reached a resource is needed, and is kept before any that is not, so that no
 // resource of the answer stands without a link.
 func CutExtra[T any](links []T, room int, needed func(T) bool) []T {
+	kept := make([]T, 0, room)
 	for _, link := range links {
 		if needed(link) {
 			room--
 		}
 	}
-	kept := make([]T, 0, len(links))
 	for _, link := range links {
 		switch {
 		case needed(link):

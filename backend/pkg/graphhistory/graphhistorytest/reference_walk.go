@@ -99,6 +99,8 @@ type hood struct {
 	reverse bool
 	// firstCome is set for a reference that is broken to cut the answer in its order, without sharing the room.
 	firstCome bool
+	// linksInOrder is set for a reference that is broken to cut the links in their order.
+	linksInOrder bool
 }
 
 func (h *hood) sharedSteps(steps []step, room int) []step {
@@ -132,7 +134,7 @@ type sweep struct {
 // walkLocked reads the resources around the root, up and down, as of an instant. The two directions are separate sweeps from the root, and
 // a walk never goes up and then down.
 func (r *Reference) walkLocked(spec *walkSpec) *hood {
-	found := &hood{nodes: map[graphhistory.Ref]int{spec.root: 0}, links: make(map[*edge]bool), causes: 0, beyond: nil, reverse: r.is(mutEdgeAttributesUnordered), firstCome: r.is(mutNeighbourhoodCutInOrder) || spec.window && r.is(mutChangesCutInOrder)}
+	found := &hood{nodes: map[graphhistory.Ref]int{spec.root: 0}, links: make(map[*edge]bool), causes: 0, beyond: nil, reverse: r.is(mutEdgeAttributesUnordered), firstCome: r.is(mutNeighbourhoodCutInOrder) || spec.window && r.is(mutChangesCutInOrder), linksInOrder: r.is(mutNeighbourhoodLinksCutInOrder)}
 	for _, s := range [...]*sweep{
 		{sign: 1, depth: spec.down, level: map[graphhistory.Ref]int{spec.root: 0}, front: []graphhistory.Ref{spec.root}},
 		{sign: -1, depth: spec.up, level: map[graphhistory.Ref]int{spec.root: 0}, front: []graphhistory.Ref{spec.root}},
@@ -392,7 +394,7 @@ func (h *hood) finish(root graphhistory.Ref, capNodes int) ([]graphhistory.Ref, 
 		)
 	})
 	if len(links) > maxLinks {
-		links, cut = graphhistory.CutExtra(links, maxLinks, func(e *edge) bool { return h.links[e] }), cut|causeEdges
+		links, cut = graphhistory.CutExtra(links, maxLinks, func(e *edge) bool { return h.links[e] && !h.linksInOrder }), cut|causeEdges
 	}
 	return refs, links, cut
 }
