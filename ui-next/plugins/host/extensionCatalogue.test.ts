@@ -80,12 +80,12 @@ describe('the catalogue', () => {
     a.dispose();
   });
 
-  it('lists a column as waiting, since nothing draws it yet', async () => {
-    const offers = [{ id: 'pool', label: 'Pool', kind: 'cell', protocol: 'host/column@1', requests: [], value: { label: 'acme.io/pool' } }] as const satisfies readonly ExtensionOffer[];
+  it('lists at most 8 columns of one plugin on a list, and says of the rest that they are over the limit', async () => {
+    const offers = Array.from({ length: 9 }, (_, index) => ({ id: `c${String(index)}`, label: `C${String(index)}`, kind: 'cell' as const, protocol: 'host/column@1' as const, requests: [] as const, value: { label: `l${String(index)}` } }));
     const when = [{ type: [{ provider: 'acme', type: 'widgets:/cogs' }] }];
     const a = new ExtensionAuthority();
-    await a.replaceSources([source('peer', [], offers, [{ offer: 'pool', target: 'host/list-column', when }], { name: 'Peer' })]);
-    expect(entriesOf(a, 'host/list-column').map(e => [e.offer, e.state, e.sentence])).toEqual([['peer/pool', 'waiting', 'Peer › Pool is waiting: Omniview does not draw it yet.']]);
+    await a.replaceSources([source('peer', [], offers, offers.map(({ id }) => ({ offer: id, target: 'host/list-column', when })), { name: 'Peer' })]);
+    expect(entriesOf(a, 'host/list-column').map(e => e.state)).toEqual([...Array.from({ length: 8 }, () => 'active'), 'over']);
     a.dispose();
   });
 

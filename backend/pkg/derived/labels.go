@@ -3,7 +3,8 @@ package derived
 import resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 
 // What the engine holds of a resource that a window shows, for the host's own reading of it. A value of a label leaves the
-// engine for the host's Go alone, which answers yes or no of it.
+// engine for the host's Go alone: a condition is answered yes or no of it, and a column of a list is told the value only
+// where the rule of what may be said of a label admits it.
 
 // watcher is one caller that is told when what is held of a key may have changed.
 type watcher struct{ changed func() }

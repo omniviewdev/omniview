@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 58,
+  "revision": 59,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:01f1a4e95d3fe651f321c0a011e8f8e2546c2f78ae6b4f7af872d1ae8cfbd837",
+  "digest": "sha256:777cfaef5fd599f5766c3dc909207b62985556ef991e9645aa18edbd461666f3",
   "items": [
     {
       "key": "export:AccessChip",
@@ -4934,6 +4934,10 @@
       "since": 0
     },
     {
+      "key": "member:ChooserPanelProps.missing",
+      "since": 59
+    },
+    {
       "key": "member:ChooserPanelProps.note",
       "since": 22
     },
@@ -5404,6 +5408,10 @@
     {
       "key": "member:ColumnChooserProps.layout",
       "since": 0
+    },
+    {
+      "key": "member:ColumnChooserProps.missing",
+      "since": 59
     },
     {
       "key": "member:ColumnChooserProps.onLayoutChange",

@@ -24,6 +24,8 @@ export type ColumnLayoutState = {
   readonly layout: DataTableLayout | undefined;
   /** What the table calls when the person changes the layout; `undefined` while a choice cannot be kept, and then the table offers none. */
   readonly onLayoutChange: ((next: DataTableLayout) => void) | undefined;
+  /** What columns of other owners were last called, by id. */
+  readonly names?: Readonly<Record<string, string>> | undefined;
 };
 
 /**
@@ -34,7 +36,7 @@ export function useColumnLayout(binding: ColumnLayoutBinding | undefined): Colum
   const store = binding?.store ?? INERT;
   const scope = binding?.scope ?? '';
   const state = useSyncExternalStore(store.subscribe, () => store.snapshot(scope));
-  return { layout: state.layout, onLayoutChange: state.writable ? store.writer(scope) : undefined };
+  return { layout: state.layout, onLayoutChange: state.writable ? store.writer(scope) : undefined, names: state.names };
 }
 
 /** What a detail page is told of where its tab and section choices are kept: its owner's view of the window's layout store and the scope the page's choices are filed under (`layoutScope`). The same shape as a list's. */
