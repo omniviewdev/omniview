@@ -23,6 +23,42 @@ function pair(generation = 'one') {
 }
 
 describe('window admission', () => {
+  it('holds a plugin on its way from the start of an install until the list read after its end is admitted', async () => {
+    const authority = new ExtensionAuthority();
+    const bridge = new ExtensionWindow(authority, new PluginStore());
+    const handlers = new Map<string, (event: { data: unknown }) => void>();
+    const stop = bridge.listen({ On: (name: string, handler: (event: { data: unknown }) => void) => {
+      handlers.set(name, handler);
+      return vi.fn();
+    } }, vi.fn(), fn => {
+      fn(true);
+      return vi.fn();
+    });
+    try {
+      const [owner, peer] = pair();
+      await bridge.inventory(async () => [owner, peer]);
+      handlers.get('plugin/install_started')!({ data: { id: 'peer' } });
+      // The host has unloaded it and lists it no more.
+      await bridge.inventory(async () => [owner]);
+      expect(authority.standing('peer')).toBe('starting');
+      handlers.get('plugin/install_finished')!({ data: { id: 'peer' } });
+      expect(authority.standing('peer')).toBe('starting');
+      await bridge.inventory(async () => pair('two'));
+      await vi.waitFor(() => {
+        expect(authority.standing('peer')).toBe('ready');
+      });
+      // One that the list no longer has once the install has ended is gone.
+      handlers.get('plugin/install_started')!({ data: { id: 'peer' } });
+      handlers.get('plugin/inventory_changed')!({ data: { pluginID: 'peer' } });
+      await bridge.inventory(async () => [pair('two')[0]]);
+      await vi.waitFor(() => {
+        expect(authority.standing('peer')).toBe('off');
+      });
+    } finally {
+      stop();
+    }
+  });
+
   it('refuses a row whose extension failed to read with the host’s sentence, publishes nothing for one that has no manifest, and keeps its page', async () => {
     const authority = new ExtensionAuthority();
     const replace = vi.spyOn(authority, 'replaceSources');

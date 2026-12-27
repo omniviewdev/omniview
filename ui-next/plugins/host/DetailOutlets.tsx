@@ -1,5 +1,5 @@
 import { HOST_OWNER } from '@omniviewdev/runtime/internal/extensions-v2';
-import { TabPanel, Tabs, ViewFrame, focusEntry, type MenuItem, type PageHeaderProps, type TabsItem } from '@omniviewdev/kit';
+import { LoadingRegion, TabPanel, Tabs, ViewFrame, focusEntry, type MenuItem, type PageHeaderProps, type TabsItem } from '@omniviewdev/kit';
 import { Fragment, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
@@ -14,7 +14,7 @@ import { pluginOf } from './extensionDeclarations';
 import { attachDetailTarget, detailMenuTarget, subscribeDetailTarget } from './detailMenuTarget';
 import { bindingLabel, detailTabPoint, headerMenuPoint, overviewPoints, useDetailPoints, type DetailPoint } from './detailPlacements';
 import { ownData, useOwnerScope, useRecordShown, type DetailHost, type DetailScope, type OwnerScope } from './detailScope';
-import type { ExtensionAuthority, ExtensionBinding, ExtensionPlacement } from './extensionAuthority';
+import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
 import type { LinkedWant } from './extensionLinked';
 import { contributedMenu, lentTo, menuScreen, sidebarActs, supersedeOthers, type Contributed, type LinkedObject, type MenuActs } from './extensionMenu';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
@@ -104,10 +104,14 @@ export function useResourceOffers(...points: readonly string[]): boolean {
 }
 
 type Face = TabsItem & { readonly binding: ExtensionBinding; readonly scope: DetailScope; readonly point: DetailPoint; readonly subject: string | undefined };
-type Selection = { readonly placement: ExtensionPlacement; readonly offer: string; readonly generation: number; readonly focusPanel: boolean };
+/** The page (its scope is another for another object, and for the same one opened again), the point and the offer: not the build of the plugin that serves it. */
+type Selection = { readonly scope: DetailScope; readonly point: string; readonly offer: string; readonly focusPanel: boolean };
 type Lane = readonly [scope: DetailScope | undefined, point: DetailPoint | undefined, subject: string | undefined];
 
 /** The tabs of others, after the owner's: the owner's point first and then the host's. */
+/** What a tab of the strip shows, without what it mounts. */
+const heldTab = ({ id, label, note, mark }: Face): TabsItem => ({ id, label, ...(note === undefined ? {} : { note }), ...(mark === undefined ? {} : { mark }) });
+
 function tabFaces(owner: readonly TabsItem[], lanes: readonly Lane[], page: string, entries: readonly PluginEntry[]): readonly Face[] {
   const ids = new Set(owner.map(t => t.id));
   const labels = new Set(owner.map(t => t.label));
@@ -298,11 +302,29 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
   const [choice, choose] = useState<Selection>();
   // The cards and panels of the last object leave through a boundary of their own (`Staying`).
   const around = (content: ReactNode): ReactNode => contributing(authority, undefined, content);
-  const selected = choice && faces.find(face => face.point.placement === choice.placement && face.binding.offer === choice.offer && face.binding.generation === choice.generation);
-  // Re-admission, replacement and A → B → A must not reselect an obsolete choice.
-  if (choice && !selected) {
+  // The chosen tab is the offer's at that point, whichever build of its plugin serves it: an update, a restart or a reload keeps it chosen, and the new build is drawn by itself.
+  const selected = choice && faces.find(face => face.scope === choice.scope && face.binding.point === choice.point && face.binding.offer === choice.offer);
+  const subscribeStanding = useCallback((notify: () => void) => authority?.subscribeCatalogue(notify) ?? (() => undefined), [authority]);
+  const standing = useSyncExternalStore(subscribeStanding, () => choice && authority?.standing(pluginOf(choice.offer)));
+  // The chosen tab as it stands in the strip, and where: what holds its place while its plugin is on its way.
+  const [kept, keep] = useState<{ readonly tab: TabsItem; readonly at: number }>();
+  if (selected && (kept?.tab.id !== selected.id || kept.at !== faces.indexOf(selected))) {
+    keep({ tab: heldTab(selected), at: faces.indexOf(selected) });
+  }
+
+  const coming = choice !== undefined && kept !== undefined && !selected && standing === 'starting' ? kept : undefined;
+  // A → B → A must not reselect an obsolete choice.
+  if (choice && !selected && !coming) {
     choose(undefined);
   }
+
+  // A view that comes back does not take the focus again.
+  if (coming && choice?.focusPanel) {
+    choose({ ...choice, focusPanel: false });
+  }
+
+  // The view's own code failed here: a build that replaces it does not run by itself.
+  const [failed, setFailed] = useState<Pick<Selection, 'scope' | 'point' | 'offer'>>();
 
   const resolve = useCallback((qualifiedPoint: string, offer: string) => {
     const [at, point] = lanes.find(([, lane]) => lane?.placement.point === qualifiedPoint) ?? [];
@@ -317,7 +339,8 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
         return false;
       }
 
-      choose({ placement: point.placement, offer, generation: row.generation, focusPanel: true });
+      choose({ scope: at, point: qualifiedPoint, offer, focusPanel: true });
+
       return true;
     };
   }, [lanes, choose]);
@@ -349,7 +372,10 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
     }
   }, [choice, strip.id, peerId, here]);
 
-  const selectedId = selected?.id ?? strip.selected;
+  const selectedId = selected?.id ?? (coming?.tab.id ?? strip.selected);
+  // While its plugin is on its way, the chosen tab keeps its place in the strip.
+  const listed: readonly TabsItem[] = faces;
+  const others = coming ? listed.toSpliced(coming.at, 0, coming.tab) : listed;
   const contributor = selected && pluginOf(selected.binding.offer);
   // A string, so that the graph of a view is the same one for as long as its contributor and the page's resource are.
   const subject = selected?.subject ?? (linked && JSON.stringify(linked.subject));
@@ -359,23 +385,31 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
   const places = [...overview?.requests.map(request => request.point) ?? [], ...strip.overview && cards ? ['host/resource-section', 'host/resource-panel'] : []].join(' ') || undefined;
   return <DetailFocus id={strip.id} selected={selectedId}>
     {scope && (linked ? <Suspense fallback={null}><LinkedFollower authority={scope.authority} visit={scope.visit} page={linked} /></Suspense> : <UnlinkedPage authority={scope.authority} visit={scope.visit} />)}
-    <ViewFrame label={strip.region} header={strip.header} fill={!selected && strip.fill} resetKey={selectedId} tabs={<Tabs id={strip.id} label={strip.label} tabs={faces.length ? [...strip.tabs, ...faces] : strip.tabs} selected={selectedId} data-extension-slot={slot} onSelect={id => {
+    <ViewFrame label={strip.region} header={strip.header} fill={!selected && !coming && strip.fill} resetKey={selectedId} tabs={<Tabs id={strip.id} label={strip.label} tabs={others.length ? [...strip.tabs, ...others] : strip.tabs} selected={selectedId} data-extension-slot={slot} onSelect={id => {
       const peer = faces.find(face => face.id === id);
       if (peer) {
         const { scope: at, point, binding } = peer;
         if (at.current() && at.authority.eligible(point.placement).includes(binding) && at.current()) {
-          choose({ placement: point.placement, offer: binding.offer, generation: binding.generation, focusPanel: false });
+          choose({ scope: at, point: binding.point, offer: binding.offer, focusPanel: false });
         }
       } else if (strip.tabs.some(tab => tab.id === id)) {
         choose(undefined);
         strip.onSelect(id);
       }
     }} />}>
-      <TabPanel id={strip.id} selected={selectedId} data-extension-slot={selected ? undefined : places}>
-        {contributing(authority, selected?.binding, selected ? <ExtensionView key={`${selected.point.placement.generation}/${selected.binding.generation}`} placement={selected.point.placement} binding={selected.binding} surface={selected.scope.owner === HOST_OWNER ? 'resource-tab' : undefined} reads={reads} page={subject} />
-          : strip.panel(strip.overview && (outleted
-            ? <OwnerCards key={strip.selected} scope={scope} overview={overview} strip={strip}><Staying around={around} items={partsOf(cards?.(strip, graphOf))} /></OwnerCards>
-            : <Fragment key={strip.selected}><Staying around={around} items={partsOf(cards?.(strip, graphOf))} /></Fragment>)))}
+      <TabPanel id={strip.id} selected={selectedId} data-extension-slot={(selected ?? coming) ? undefined : places}>
+        {contributing(authority, selected?.binding, selected ? <ExtensionView key={`${selected.point.placement.generation}/${selected.binding.generation}`} placement={selected.point.placement} binding={selected.binding} surface={selected.scope.owner === HOST_OWNER ? 'resource-tab' : undefined} reads={reads} page={subject}
+          held={failed?.scope === selected.scope && failed.point === selected.binding.point && failed.offer === selected.binding.offer}
+          onFailed={() => {
+            setFailed({ scope: selected.scope, point: selected.binding.point, offer: selected.binding.offer });
+          }}
+          onDrawn={() => {
+            setFailed(undefined);
+          }} />
+          : coming ? <LoadingRegion label={coming.tab.label} />
+            : strip.panel(strip.overview && (outleted
+              ? <OwnerCards key={strip.selected} scope={scope} overview={overview} strip={strip}><Staying around={around} items={partsOf(cards?.(strip, graphOf))} /></OwnerCards>
+              : <Fragment key={strip.selected}><Staying around={around} items={partsOf(cards?.(strip, graphOf))} /></Fragment>)))}
       </TabPanel>
     </ViewFrame>
   </DetailFocus>;

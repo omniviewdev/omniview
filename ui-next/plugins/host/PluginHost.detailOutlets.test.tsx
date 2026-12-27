@@ -832,6 +832,25 @@ it('notifies an open menu of actual detail membership changes and retires the ol
   unsubscribe();
 });
 
+it('keeps a contributed tab chosen over an update of its plugin, and draws the new build in it by itself', async () => {
+  const { authority } = await mount();
+  fireEvent.click(tab('Peer panel (peer/inspect)'));
+  expect(await screen.findByText(/^Inspect /)).toBeVisible();
+  act(() => {
+    authority.setUpdating('peer', true);
+    authority.retireSource('peer');
+  });
+  expect(tab('Peer panel (peer/inspect)')).toHaveAttribute('aria-selected', 'true');
+  expect(screen.queryByText(/^Inspect /)).toBeNull();
+  expect(screen.queryByText('View unavailable')).toBeNull();
+  await act(async () => authority.replaceSources([{ ...peer, generation: 'peer-updated' }, owner]));
+  act(() => {
+    authority.setUpdating('peer', false);
+  });
+  expect(await screen.findByText(/^Inspect /)).toBeVisible();
+  expect(tab('Peer panel (peer/inspect)')).toHaveAttribute('aria-selected', 'true');
+});
+
 it('isolates one contributor load failure and preserves an independently installed sibling', async () => {
   const { authority } = await mount();
   const rival: ExtensionSource = { id: 'rival', generation: 'r', ordinaryReady: false,

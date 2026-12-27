@@ -1219,6 +1219,44 @@ describe('a sidebar entry that asks what its connection serves', () => {
     expect(await screen.findByText(managerBody)).toBeVisible();
   });
 
+  /** The contributor is replaced by another build, as the host does it: for a while its list has none of it. */
+  const update = async (authority: ExtensionAuthority, generation: string) => {
+    act(() => {
+      authority.setUpdating(peer, true);
+      authority.retireSource(peer);
+      authority.setListed([owner]);
+    });
+    expect(busy()).not.toBeNull();
+    expect(seen()).toBe(false);
+    await act(async () => authority.replaceSources([capableOwner, { ...capablePeer, generation }]));
+    act(() => {
+      authority.setUpdating(peer, false);
+    });
+  };
+
+  it('holds the place over an update, says nothing of the view being gone, and draws the new build by itself', async () => {
+    const { authority } = await serving();
+    expect(await screen.findByText(managerBody)).toBeVisible();
+    await update(authority, 'peer-updated');
+    expect(await screen.findByText(managerBody)).toBeVisible();
+  });
+
+  it('runs no other build by itself where the view\u2019s own code failed, until a person presses Retry', async () => {
+    const { authority } = await serving();
+    expect(await screen.findByText(managerBody)).toBeVisible();
+    const broken = Object.assign(Promise.reject(new Error('broken build')), { cancel: async () => undefined });
+    broken.catch(() => undefined);
+    readRole.mockReturnValueOnce(broken);
+    await update(authority, 'peer-broken');
+    expect(await screen.findByText('View unavailable')).toBeVisible();
+    readRole.mockClear();
+    await update(authority, 'peer-again');
+    expect(await screen.findByText('View unavailable')).toBeVisible();
+    expect(readRole).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText(managerBody)).toBeVisible();
+  });
+
   it('stops waiting, with the window open, once the contributor turns out to run and publish nothing', async () => {
     const { authority } = await serving();
     expect(await screen.findByText(managerBody)).toBeVisible();

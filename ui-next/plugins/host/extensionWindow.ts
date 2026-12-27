@@ -41,12 +41,15 @@ export class ExtensionWindow {
   private epoch = 0;
   private live = false;
   private admitted = new Map<string, string>();
+  /** The plugins whose install the host has ended: they are no longer updating once a list read after that is applied. */
+  private readonly installed = new Set<string>();
 
   constructor(private readonly authority: ExtensionAuthority, private readonly pages: PluginStore) {}
 
   async inventory<T extends InstalledPlugin>(list: () => Promise<readonly T[]>): Promise<readonly T[]> {
     const epoch = this.epoch;
     const subscribed = this.live;
+    const settled = [...this.installed];
     let rows: readonly T[];
     try {
       rows = await list(); 
@@ -101,7 +104,12 @@ export class ExtensionWindow {
     this.authority.setNotRead(absent.filter(({ running }) => running).map(({ plugin }) => plugin));
     this.admitted = owners;
     // Ordinary page discovery never waits for extension metadata to be decoded.
-    void this.authority.replaceSources(sources).catch(() => {
+    void this.authority.replaceSources(sources).then(() => {
+      for (const id of settled) {
+        this.installed.delete(id);
+        this.authority.setUpdating(id, false);
+      }
+    }, () => {
       if (epoch === this.epoch) {
         this.authority.clearSources();
       } 
@@ -142,6 +150,11 @@ export class ExtensionWindow {
       schedule();
     };
 
+    const idOf = (data: unknown): string | undefined => {
+      const id = data && typeof data === 'object' ? 'pluginID' in data ? data.pluginID : 'id' in data ? data.id : undefined : undefined;
+      return typeof id === 'string' && id ? id : undefined;
+    };
+
     const stop = () => {
       this.live = false; this.epoch++; queued = false;
       this.admitted.clear(); this.authority.clearSources();
@@ -154,6 +167,25 @@ export class ExtensionWindow {
       for (const event of [...inventoryEvents, STATE_CHANGE_EVENT, UNLOADED_EVENT]) {
         stops.push(events.On(event, ({ data }) => {
           invalidate(data); 
+        }));
+      }
+
+      // An update takes the plugin out of the list for a while: what is open of it waits for the new build, and does not say it is gone.
+      stops.push(events.On('plugin/install_started', ({ data }) => {
+        const id = idOf(data);
+        if (id !== undefined) {
+          this.installed.delete(id);
+          this.authority.setUpdating(id, true);
+        }
+      }));
+      // `inventory_changed` also ends an install that was rolled back.
+      for (const event of ['plugin/inventory_changed', 'plugin/install_finished', 'plugin/install_error']) {
+        stops.push(events.On(event, ({ data }) => {
+          const id = idOf(data);
+          if (id !== undefined) {
+            this.installed.add(id);
+            schedule();
+          }
         }));
       }
 

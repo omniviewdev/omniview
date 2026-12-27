@@ -36,6 +36,10 @@ type Props = {
   readonly onReread?: (() => void) | undefined;
   /** Told once the view's Body is drawn. */
   readonly onDrawn?: (() => void) | undefined;
+  /** The view's own code failed here before: nothing of it runs until a person's Retry, also not a newer build mounted in the same place. */
+  readonly held?: boolean | undefined;
+  /** The view's code did not load, did not draw in time, or threw while it drew. */
+  readonly onFailed?: (() => void) | undefined;
   /** The view is away because its connection does not serve what it asks: no one withdrew it, so it starts again when the connection does. */
   readonly unserved?: boolean | undefined;
 } & ({ readonly surface: 'sidebar'; readonly onBack?: (() => void) | undefined; readonly by?: never; readonly refreshes?: never }
@@ -246,7 +250,7 @@ export class ExtensionView extends Component<Props, State> {
 
   componentDidMount(): void {
     document.addEventListener('visibilitychange', this.visibilityChanged);
-    this.start();
+    this.autostart();
   }
 
   getSnapshotBeforeUpdate(): boolean {
@@ -267,7 +271,7 @@ export class ExtensionView extends Component<Props, State> {
       this.withdraw();
     } else if (!this.attempted) {
       // Cold links can arrive before either the authoritative inventory or the owner's layout lease.
-      this.start();
+      this.autostart();
     }
   }
 
@@ -321,6 +325,7 @@ export class ExtensionView extends Component<Props, State> {
     this.live?.authority.diagnostics.failed(this.live.demand.binding, 'render', error);
     this.retire();
     this.setState({ mount: null });
+    this.props.onFailed?.();
   };
 
   private readonly visibilityChanged = () => {
@@ -380,6 +385,7 @@ export class ExtensionView extends Component<Props, State> {
     if (this.current(demand)) {
       this.live?.authority.diagnostics.failed(demand.binding, 'render', undefined, `It did not finish rendering within ${String(EXTENSION_DEADLINE_MS / 1000)} s.`);
       this.withdraw();
+      this.props.onFailed?.();
     }
   };
 
@@ -410,6 +416,13 @@ export class ExtensionView extends Component<Props, State> {
       this.props.onDrawn?.();
     }
   };
+
+  /** A start nobody asked for: of this mount, or of a binding that arrived. */
+  private autostart(): void {
+    if (!this.props.held) {
+      this.start();
+    }
+  }
 
   private start(): void {
     const { binding, placement } = this.props;
@@ -442,6 +455,7 @@ export class ExtensionView extends Component<Props, State> {
     }, () => {
       if (this.current(demand)) {
         this.withdraw();
+        this.props.onFailed?.();
       }
     });
   }

@@ -74,6 +74,8 @@ type Source = {
   /** The host's own source: the inventory neither lists it nor withdraws it, and it is withdrawn with the authority and not before. */
   readonly builtin?: true;
   ordinaryReady: boolean;
+  /** It took the place of another load of the plugin: until it is read, the plugin is on its way. */
+  readonly replaced: boolean;
   refused: boolean;
   /** Why it was refused, in the host's words (the decoder's, the native inventory's): never a plugin's. */
   refusal?: string;
@@ -369,6 +371,8 @@ export class ExtensionAuthority {
 
   /** The installed plugins that could publish extensions and are not running, as the window's inventory says: they are no source, so nothing of theirs is read. */
   #listed: ReadonlyMap<string, boolean> | undefined;
+  /** The plugins the host is replacing with another build: for a while it lists none of them. */
+  readonly #updating = new Set<string>();
   #notRunning: readonly NotRunning[] = [];
   readonly #extensions = new Map<string, PluginExtensions | undefined>();
   #extensionsRevision = -1;
@@ -386,7 +390,7 @@ export class ExtensionAuthority {
     // The host is a source like any plugin, through the same index. It is ready by construction: it has no pages to draw, so none of its points is ever waiting.
     const prepared = hostSource();
     const host: Source = {
-      row: { id: HOST_OWNER, generation: HOST_GENERATION, ordinaryReady: true, backend: false }, builtin: true, ordinaryReady: true, refused: false, prepared,
+      row: { id: HOST_OWNER, generation: HOST_GENERATION, ordinaryReady: true, backend: false }, builtin: true, ordinaryReady: true, replaced: false, refused: false, prepared,
       life: new AbortController(), calls: { calls: 0, failed: 0 },
     };
     this.#sources.set(HOST_OWNER, host);
@@ -408,6 +412,7 @@ export class ExtensionAuthority {
     }
 
     const dirty = new Set<string>();
+    const replaced = new Set<string>();
     const reads: Array<Promise<void>> = [];
     let changed = false;
     for (const [id, source] of this.#sources) {
@@ -420,6 +425,7 @@ export class ExtensionAuthority {
         // A reload, an update or a rebuild is another load of the plugin: everything bound to the old one goes with it.
         this.#withdraw(source, dirty);
         this.#sources.delete(id);
+        replaced.add(id);
         changed = true;
       } else if (next.manifest !== source.manifest) {
         // Other bytes under the same generation can never become a new authority.
@@ -445,7 +451,7 @@ export class ExtensionAuthority {
         }
       } else {
         const { manifest, ...identity } = row;
-        source = { row: identity, manifest, ordinaryReady: row.ordinaryReady, refused: false, life: new AbortController(), calls: { calls: 0, failed: 0 } };
+        source = { row: identity, manifest, ordinaryReady: row.ordinaryReady, replaced: replaced.has(row.id), refused: false, life: new AbortController(), calls: { calls: 0, failed: 0 } };
         this.#sources.set(row.id, source);
         if (row.error === undefined) {
           source.pending = this.#prepare(source, manifest);
@@ -489,6 +495,21 @@ export class ExtensionAuthority {
 
   clearSources(): void {
     this.#clear(false);
+  }
+
+  /** The host began to install another build of a plugin, or the window has read the list that says how that ended. */
+  setUpdating(id: string, updating: boolean): void {
+    if (this.#updating.has(id) === updating) {
+      return;
+    }
+
+    if (updating) {
+      this.#updating.add(id);
+    } else {
+      this.#updating.delete(id);
+    }
+
+    this.#changed();
   }
 
   /** An ordinary owner adapter is required for its points, never for a route-less contributor's offers. */
@@ -818,8 +839,15 @@ export class ExtensionAuthority {
 
   /** Nothing is said of a plugin until the window's list of plugins has been told here, or of one that runs and publishes nothing. */
   standing(id: string): Standing | undefined {
-    if (this.#sources.has(id)) {
-      return 'ready';
+    const source = this.#sources.get(id);
+    // Being updated, or another build of it still being read: on its way, whatever the list says meanwhile.
+    const another = source?.replaced === true || this.#updating.has(id);
+    if (source !== undefined) {
+      return another && source.pending !== undefined ? 'starting' : 'ready';
+    }
+
+    if (another) {
+      return 'starting';
     }
 
     const absent = this.#notRunning.find((plugin) => plugin.id === id);

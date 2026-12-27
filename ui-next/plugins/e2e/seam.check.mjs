@@ -540,7 +540,7 @@ const EXTENSIONS_CONTROLS = {
   'update-withdraws': /a view mounted from the old generation is withdrawn by the update/,
   'update-fence': /after the update the old generation's module is refused and the new one's is read/,
   'update-swaps': /the update swapped the contributions in place/,
-  'reload-fence': /after the reload a tab mounted from the old generation is withdrawn/,
+  'reload-fence': /after the reload the tab that was mounted stays chosen and is drawn anew/,
   'uninstall-withdraws': /after the uninstall the page draws none of the contributions/,
   'no-grant-files': /the host wrote no grant, policy or receipt file/,
   'owner-off': /with the owner turned off the window draws none of the contributions/,
@@ -2112,6 +2112,8 @@ async function checkProviders(page, base, engine) {
     };
   }, [box.x + box.width / 2, box.y + box.height / 2]);
   const before = await standing();
+  const pointed = await under.getAttribute('data-palette-row');
+  assert.deepEqual([before.underPointer, before.active], [pointed, pointed], `${engine}: the second row is under the pointer and is the active one before the slow providers answer`);
   assert.equal((await stats())['Seam Fixture/slow'].active, 1, `${engine}: the slow provider was still out when the pointer was put on the row`);
   await rows('fixture-a-ok', 'slow|').first().waitFor({ timeout: 15_000 });
   await rows('fixture-b-dup', 'slow|').first().waitFor({ timeout: 15_000 });
@@ -15815,16 +15817,44 @@ async function checkExtensions(browser, engine, binary, work) {
       async () => assert.deepEqual([await windowTabs(), await page.locator('main').getByRole('heading', { level: 2 }).allTextContents()], [['Tools, north'], ['Tools (one)']], `${engine}: the sidebar tool mounts in the window's one tab, in the place of the owner's page`),
     );
 
-    // 2. THE UPDATE (the second archive), with the tool of the old generation mounted: that mount is withdrawn and never given the new code; the host refuses the old generation's module and reads the new one's.
+    // 2. THE UPDATE (the second archive), with the tool of the old generation mounted: that mount is withdrawn, its code and its timers end, and the new generation is mounted once in its place by itself, with a held frame of the same size in between and nothing said of the view being gone. The host refuses the old generation's module and reads the new one's.
     const before = await generationOf(PEER);
+    /** What the fixture's view says of its life: each mount and unmount of each build, and the beats of a timer it holds while it is mounted. */
+    const toolLife = () => page.evaluate(() => structuredClone(Reflect.get(window, '__toolLife')));
+    const lived = (await toolLife()).events.length;
+    // Every state the view's place goes through from here: its size, and whether it ever says that the view is gone.
+    await page.evaluate(() => {
+      const seen = { sizes: new Set(), gone: [] };
+      Reflect.set(window, '__toolPlace', seen);
+      const note = () => {
+        const place = [...document.querySelectorAll('[aria-label="View content"]')].find((element) => element.getClientRects().length > 0);
+        if (place === undefined) return;
+        const box = place.getBoundingClientRect();
+        seen.sizes.add(`${Math.round(box.width)}x${Math.round(box.height)}`);
+        if (place.textContent.includes('View unavailable')) seen.gone.push(place.textContent.slice(0, 120));
+      };
+      note();
+      new MutationObserver(note).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+    });
     await install(pair.archives.second, 'the second archive, an update');
     const second = await issue(PEER, 'the update');
-    await notice().waitFor({ timeout: 30_000 });
+    await tool('two').waitFor({ timeout: 30_000 });
+    const swapped = await toolLife();
+    await page.waitForTimeout(300);
+    const settled = await toolLife();
+    const place = await page.evaluate(() => {
+      const { sizes, gone } = Reflect.get(window, '__toolPlace');
+      return { sizes: sizes.size, gone };
+    });
     await asserting(
       'update-withdraws',
       async () => plant('main', '<h2 data-decoy>Tools (two)</h2>'),
       unplant,
-      async () => assert.deepEqual([await notice().count(), await tool('one').count(), await tool('two').count()], [1, 0, 0], `${engine}: a view mounted from the old generation is withdrawn by the update: it says View unavailable and runs no code of the new generation`),
+      async () => assert.deepEqual(
+        [await tool('one').count(), await tool('two').count(), settled.events.slice(lived), settled.beats.one - swapped.beats.one, settled.beats.two > 0, place],
+        [0, 1, ['unmount one', 'mount two'], 0, true, { sizes: 1, gone: [] }],
+        `${engine}: a view mounted from the old generation is withdrawn by the update: the new one is mounted once in its place by itself, the old one's code and timer have ended, and the place keeps its size and never says the view is gone`,
+      ),
     );
     // What the host says of the two generations is asked HERE, outside the assertion that can be removed, and the assertion compares what it was told. The control's fault is an answer that is wrong, the old generation's module read, made whether or not the assertion that must see it is there
     // and put back as the host gave it. (The check's own reads, a 200 or the host's words for a refusal, fail the check before any control.)
@@ -15841,8 +15871,6 @@ async function checkExtensions(browser, engine, binary, work) {
       },
       async () => assert.deepEqual([fence.old, fence.current], [false, true], `${engine}: after the update the old generation's module is refused and the new one's is read`),
     );
-    await page.getByRole('region', { name: 'Extension view' }).getByRole('button', { name: 'Retry' }).click();
-    await tool('two').waitFor({ timeout: 30_000 });
     await page.getByRole('group', { name: 'Navigation' }).getByRole('button', { name: 'Back' }).click();
     await reaches(shown('two'), 'the window to draw the contributions of the update where it was, after Back');
     assert.deepEqual(await windowTabs(), ['alpha · Thing, north'], `${engine}: Back returned from the sidebar tool to the owner's page in the same tab`);
@@ -15853,18 +15881,20 @@ async function checkExtensions(browser, engine, binary, work) {
       async () => assert.deepEqual([await drawn(), (await page.locator('main').innerText()).includes('(one)')], [shown('two'), false], `${engine}: the update swapped the contributions in place: the contributor's card says the new build and nothing on the page says the old one`),
     );
 
-    // 3. THE RELOAD of the contributor, with its tab on screen: the tab is withdrawn and the same contributions are drawn under a new generation.
+    // 3. THE RELOAD of the contributor, with its tab on screen: the tab stays the chosen one, the mount of the old generation is withdrawn, and the same view is drawn in it again under the new generation.
     await strip.getByRole('tab', { name: 'Edges' }).click();
     await edgesBody().getByRole('paragraph').waitFor({ timeout: 30_000 });
+    await edgesBody().evaluate((element) => element.setAttribute('data-before-reload', ''));
     await callBound(host.base, PLUGIN_SERVICE, 'ReloadPlugin', PEER);
     const third = await issue(PEER, 'the reload');
-    await waitUntil('the reload to withdraw the tab that was mounted', async () => (await edgesBody().count()) === 0, 30_000);
+    await waitUntil('the reload to draw the tab that was mounted again', async () => (await page.locator('[data-before-reload]').count()) === 0 && (await edgesBody().count()) === 1, 30_000);
     await asserting(
       'reload-fence',
       async () => plant('main', '<section aria-label="Edges" data-decoy><p>Thing unavailable (two)</p></section>'),
       unplant,
-      async () => assert.deepEqual([await edgesBody().count(), await readable(second), await readable(third)], [0, false, true], `${engine}: after the reload a tab mounted from the old generation is withdrawn, and the second generation's module is refused and the third's is read`),
+      async () => assert.deepEqual([await edgesBody().count(), await strip.getByRole('tab', { name: 'Edges' }).getAttribute('aria-selected'), await readable(second), await readable(third)], [1, 'true', false, true], `${engine}: after the reload the tab that was mounted stays chosen and is drawn anew, and the second generation's module is refused and the third's is read`),
     );
+    await strip.getByRole('tab', { name: 'Overview' }).click();
     await reaches(shown('two'), 'the window to draw the contributions again under the new generation');
     await drawnAs('two', "the contributor reloaded is drawn at the owner's points");
 
