@@ -1078,6 +1078,8 @@ func main() {
 	}, resourceController)
 	graphAccess := access.New(graphIngest, access.WithRecording(graphHistorySettings.Enabled), access.WithWindows(authenticatedWindows), access.WithHost(graphIngest),
 		access.WithHostWindows(authenticatedWindows), access.WithAgents(mcpAuthority), access.WithLending(lenders))
+	// The same policy says what a contributor's view reads of the page's plugin.
+	resourceController.SetLending(graphAccess)
 	// The hub is the one reader of the history: the service that reads the graph for a window, and the one that maintains the history, ask it.
 	graphLive := resource.NewGraphLive(resourceController, resourceBoundary)
 	graphLive.SetKeyPolicy(graphKeyPolicy)

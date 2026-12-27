@@ -105,7 +105,7 @@ func (j *joiner) countIsExact(proof *rootProof) bool {
 	return proof.live || !j.mayHaveFilledCap(proof.listed)
 }
 
-// countedByHistory says of a type of the host's own, which no index holds, that the history counted it, or that the caller may not read the host's: it did only for a recorded root whose
+// countedByHistory says of a type of the host's own, of which nothing but the history says that a list is whole, that the history counted it, or that the caller may not read the host's: it did only for a recorded root whose
 // reach observes the type. A type of any other source is none of its business.
 func (j *joiner) countedByHistory(typ string, proof *rootProof) bool {
 	host := access.HostKey()

@@ -178,8 +178,10 @@ type gate struct {
 	// observing receives each time the host says that what it observes changed. now is the clock of the host, which a test moves. history is what the host reads back what an earlier
 	// run left through.
 	observing chan struct{}
-	now       time.Time
-	history   finder
+	// keysChanged counts the times the host said that its nodes hold other keys.
+	keysChanged atomic.Int32
+	now         time.Time
+	history     finder
 	// reading runs inside each call that reads back what the history holds, with no lock held.
 	reading func()
 }
@@ -229,6 +231,8 @@ func (g *gate) advance(by time.Duration) {
 }
 
 func (g *gate) Observing() { g.observing <- struct{}{} }
+
+func (g *gate) KeysChanged() { g.keysChanged.Add(1) }
 
 // Live reads the scopes of a type that the history holds a live resource of, as the ingest does: through the read of the history, a page at a time.
 func (g *gate) Live(ctx context.Context, environment graphhistory.Environment, typ string) ([]string, error) {
