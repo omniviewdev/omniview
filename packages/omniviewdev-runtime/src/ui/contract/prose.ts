@@ -212,6 +212,82 @@ export function tipProse(element: Element, names?: readonly string[]): readonly 
   return found;
 }
 
+/** A static text of a contribution that is longer than it may be. */
+export type WordyLabel = {
+  /** Where it is, from the contribution: `sidebar.nodes[0].label`. */
+  readonly at: string;
+  readonly text: string;
+  /** The words counted. */
+  readonly words: number;
+  /** The most it may hold. */
+  readonly limit: number;
+};
+
+/** The members of a contribution that hold a label or a title: a node's or a command's `label`, a page's or a pane's `title`, a column's `header`, the `section` of a palette's results. Each string of a `words` object (a scope's) is one too. */
+const LABEL_MEMBERS: ReadonlySet<string> = new Set(['label', 'title', 'header', 'section']);
+
+/**
+ * The static labels, titles and tips of a contribution that are longer than the rule allows: a label or a title has at most `MAX_WORDS` words, the first line of a `tip` at most `MAX_TIP_WORDS`, and the plugin's own name is not counted. Empty when each is
+ * short. A plugin's test calls it on what it exports.
+ *
+ * Only what stands in the data is read: no hook, component or getter of the bundle is run, so what one of them answers is not read either. The pages drawn from those are tested with `expectNoProse`.
+ */
+export function wordyLabels(contribution: unknown): readonly WordyLabel[] {
+  const found: WordyLabel[] = [];
+  const names: string[] = [];
+  const name = data(data(contribution, 'plugin'), 'name');
+  if (typeof name === 'string' && name.trim() !== '') {
+    names.push(name.trim());
+  }
+
+  // A tree that holds itself, or one part in two places, is read once.
+  const seen = new Set<object>();
+  const walk = (value: unknown, at: string, scopeWords: boolean): void => {
+    if (typeof value !== 'object' || value === null || seen.has(value) || !isData(value)) {
+      return;
+    }
+
+    seen.add(value);
+    for (const key of Object.getOwnPropertyNames(value)) {
+      const member = data(value, key);
+      const where = Array.isArray(value) ? `${at}[${key}]` : /^[A-Za-z_$][\w$]*$/u.test(key) ? `${at}${at === '' ? '' : '.'}${key}` : `${at}[${JSON.stringify(key)}]`;
+      if (typeof member !== 'string') {
+        walk(member, where, key === 'words');
+        continue;
+      }
+
+      const limit = key === 'tip' ? MAX_TIP_WORDS : scopeWords || LABEL_MEMBERS.has(key) ? MAX_WORDS : undefined;
+      if (limit === undefined) {
+        continue;
+      }
+
+      const text = normal(key === 'tip' ? (member.split('\n')[0] ?? '') : member);
+      const words = wordsOf(text, names).length;
+      if (words > limit) {
+        found.push({ at: where, text, words, limit });
+      }
+    }
+  };
+
+  walk(contribution, '', false);
+  return found;
+}
+
+/** A member that an object holds as data: `undefined` for an accessor, which is not run, and for what is no object. */
+function data(of: unknown, key: string): unknown {
+  return typeof of === 'object' && of !== null ? (Object.getOwnPropertyDescriptor(of, key)?.value as unknown) : undefined;
+}
+
+/** Whether a value is a list or a plain object of data, of this realm or another: not an element or a component that React made, and not an instance of a class. */
+function isData(value: object): boolean {
+  if (Array.isArray(value)) {
+    return true;
+  }
+
+  const above: object | null = Object.getPrototypeOf(value) as object | null;
+  return (above === null || Object.getPrototypeOf(above) === null) && !Object.hasOwn(value, '$$typeof');
+}
+
 /** What one entry says, for the message of a failure. */
 function described(entry: Prose): string {
   switch (entry.kind) {

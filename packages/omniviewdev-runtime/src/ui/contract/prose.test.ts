@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { expectNoProse, MAX_NOTICE_WORDS, MAX_TIP_WORDS, MAX_WORDS, proseOf, tipProse, watchTips, wordsOf } from './prose.js';
+import { describe, expect, it, vi } from 'vitest';
+import { admit, CONTRIBUTION_EXPORT_V1 } from './admit.js';
+import { expectNoProse, MAX_NOTICE_WORDS, MAX_TIP_WORDS, MAX_WORDS, proseOf, tipProse, watchTips, wordsOf, wordyLabels } from './prose.js';
 
 // The guard of the less-text rule, read against pages written by hand: what a surface may say (names, values, numbers, times, labels of a few words) passes, and a sentence does not, wherever it is put on the page.
 
@@ -9,6 +10,68 @@ function page(html: string): HTMLElement {
   document.body.append(root);
   return root;
 }
+
+describe('wordyLabels', () => {
+  const contribution = {
+    plugin: { name: 'Field Notes Of Many Words' },
+    rail: { icon: 'box', label: 'Field Notes Of Many Words' },
+    sidebar: {
+      label: 'Field Notes Of Many Words resources',
+      title: 'Field Notes Of Many Words',
+      nodes: [
+        { id: 'all', label: 'Everything that people wrote down', icon: 'box' },
+        { id: 'group', label: 'Older', icon: 'box', children: [{ id: 'by-day', label: 'Dec 7, 20:02', icon: 'box' }] },
+      ],
+    },
+    pages: {
+      'notes.all': {
+        kind: 'list',
+        definition: {
+          title: 'Notes',
+          nouns: { one: 'note', other: 'notes' },
+          columns: [{ id: 'who', header: 'Who wrote it down first', fit: 'text', cell: () => null }],
+          rowActions: [{ id: 'keep', label: 'Keep', tip: 'Keep this note forever' }],
+        },
+        usePage: () => ({}),
+      },
+    },
+    palette: { providers: { notes: { kind: 'match', section: 'Notes that people kept here', match: () => [] } } },
+    scopes: [{ dimension: 'book', label: 'Book', icon: 'box', words: { all: 'All books', other: 'other books', search: 'Find a book by its name', empty: 'No book' } }],
+    home: 'notes.all',
+  };
+
+  it('gives each static label, title and tip over its limit, with its place, and counts no name of the plugin', () => {
+    expect(wordyLabels(contribution)).toEqual([
+      { at: 'sidebar.nodes[0].label', text: 'Everything that people wrote down', words: 5, limit: MAX_WORDS },
+      { at: 'pages["notes.all"].definition.columns[0].header', text: 'Who wrote it down first', words: 5, limit: MAX_WORDS },
+      { at: 'pages["notes.all"].definition.rowActions[0].tip', text: 'Keep this note forever', words: 4, limit: MAX_TIP_WORDS },
+      { at: 'palette.providers.notes.section', text: 'Notes that people kept here', words: 5, limit: MAX_WORDS },
+      { at: 'scopes[0].words.search', text: 'Find a book by its name', words: 6, limit: MAX_WORDS },
+    ]);
+  });
+
+  it('reads the copy that the host admits', () => {
+    const admitted = admit({
+      [CONTRIBUTION_EXPORT_V1]: {
+        plugin: { name: 'Notes' },
+        sidebar: { label: 'Notes', title: 'Notes', nodes: [{ id: 'all', label: 'Everything that people wrote down', icon: 'box' }] },
+        pages: { all: { kind: 'custom', scope: 'plugin', title: 'Every note of every book', icon: 'box', Body: () => null } },
+        home: 'all',
+      },
+    });
+    expect(admitted.ok ? wordyLabels(admitted.contribution).map((entry) => entry.at) : admitted.problems).toEqual(['sidebar.nodes[0].label', 'pages.all.title']);
+  });
+
+  it('runs no hook and no getter of the bundle, and ends on a tree that holds itself', () => {
+    const run = vi.fn(() => 'a label of far too many words');
+    const node: Record<string, unknown> = { label: 'One' };
+    node.children = [node];
+    Object.defineProperty(node, 'title', { get: run, enumerable: true });
+
+    expect(wordyLabels({ sidebar: { nodes: [node], useNodes: run }, panel: { tools: { one: { label: 'Tool', Body: run, card: run } } } })).toEqual([]);
+    expect(run).not.toHaveBeenCalled();
+  });
+});
 
 describe('wordsOf', () => {
   it('counts runs of letters, and not a number, a time, a name with a digit, a code in capitals or a part of a date', () => {
