@@ -162,6 +162,20 @@ describe('GraphCanvas live status', () => {
     expect(rootRow.getByRole('button', { name: 'Connects to Host pool-3, strong, one of 4 merged' })).toBeTruthy();
   });
 
+  it('counts the members of a stack that are in progress again when one more starts', () => {
+    const nodes = (starting: number) => [
+      node('root'),
+      ...Array.from({ length: 5 }, (_, index) => node(`pool-${String(index)}`, { status: index < starting ? { role: 'progress', label: 'Starting' } : { role: 'healthy', label: 'Ready' } })),
+    ];
+    const edges = nodes(0).slice(1).map(({ id }) => edge('root', id, { role: 'hierarchy' }));
+    const props = { ...FLOW, edges, centreId: 'root', onSelect: vi.fn(), onSelectEdge: vi.fn() };
+    const { rerender } = render(<GraphCanvas {...props} nodes={nodes(1)} />);
+    expect(within(drawing()).getByRole('img', { name: /1 of 5 in progress/ })).toBeTruthy();
+
+    rerender(<GraphCanvas {...props} nodes={nodes(2)} />);
+    expect(within(drawing()).getByRole('img', { name: /2 of 5 in progress/ })).toBeTruthy();
+  });
+
   it('shows word-only facts as text and does not give absent, stale or unreached facts a status mark', () => {
     const nodes = [
       node('missing'),

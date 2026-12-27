@@ -49,7 +49,7 @@ describe('status observations', () => {
   it.each(roles)('names a known %s verdict, counts it as affected only if it is a problem, and never counts an unknown as a verdict', (role) => {
     const nodes = [observed('a', role, { groupId: 'g' }), node('b', { groupId: 'g' }), observed('c', 'error', { groupId: 'g', state: 'last-seen' })];
     const shape = shapeGraph({ nodes, edges: [], groups: [{ id: 'g', label: 'Group', collapsed: true }] });
-    expect(graphStatus(model(nodes), shape)?.rollups.get(shape.holder.get('a')!)).toEqual({ ...(role === 'progress' || role === 'attention' || role === 'error' ? { role } : undefined), affected: role === 'attention' || role === 'error' ? 1 : 0, observed: 2, total: 3 });
+    expect(graphStatus(model(nodes), shape)?.rollups.get(shape.holder.get('a')!)).toEqual({ ...(role === 'progress' || role === 'attention' || role === 'error' ? { role } : undefined), affected: role === 'attention' || role === 'error' ? 1 : 0, ...(role === 'progress' ? { moving: 1 } : undefined), observed: 2, total: 3 });
   });
 
   it('says nothing of a fold where some members have no verdict and the others no problem, and claims healthy only when every one has that verdict', () => {
@@ -87,7 +87,7 @@ describe('status observations', () => {
     const open = shapeGraph({ nodes, edges, groups: [group] });
     const stack = open.holder.get('a')!;
     const before = graphStatus(model(nodes, edges), open)!;
-    expect(before.rollups.get(stack), 'a running and a starting member are not failures').toEqual({ role: 'progress', affected: 0, observed: 4, total: 4 });
+    expect(before.rollups.get(stack), 'a running and a starting member are not failures').toEqual({ role: 'progress', affected: 0, moving: 1, observed: 4, total: 4 });
     expect(before.failures.size).toBe(0);
 
     const next = nodes.map((item) => item.id === 'd' ? observed('d', 'attention', member) : item);
