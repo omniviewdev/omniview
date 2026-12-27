@@ -195,15 +195,19 @@ func (s snooze) Prepare(_ context.Context, encoded []byte) (actions.HubCall, err
 		noun = "note"
 	}
 	title := "Snooze this " + noun + "?"
+	thing := "problem"
+	if r.Note() {
+		thing = noun
+	}
 	tied := author != "" || failedConnection(r)
-	message := what + ": this one problem is hidden " + ends(r, time.Time{}, tied) + "."
+	message := what + ": this one " + thing + " is hidden " + ends(r, time.Time{}, tied) + "."
 	switch {
 	case in.Clear:
 		title = "Show this " + noun + " again?"
-		message = what + ": the snooze of this one problem ends now."
+		message = what + ": the snooze of this one " + thing + " ends now."
 	case !until.IsZero():
 		arguments.Until = until.Format(time.RFC3339)
-		message = fmt.Sprintf("%s: this one problem is hidden %s.", what, ends(r, until, tied))
+		message = fmt.Sprintf("%s: this one %s is hidden %s.", what, thing, ends(r, until, tied))
 	}
 	details, err := json.Marshal(arguments)
 	if err != nil {

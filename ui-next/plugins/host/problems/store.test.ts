@@ -231,6 +231,19 @@ describe('the list the host keeps', () => {
 });
 
 describe('what the list says of itself', () => {
+  it('waits 5 seconds once for a loss that lies ahead, as after a clock was set back', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-27T10:00:00Z') });
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    await of.asked[0].reply(answer([], { open: 0, lost: '2026-12-27T10:20:00Z' }));
+    await vi.advanceTimersByTimeAsync(3000);
+    of.change();
+    await of.asked[1].reply(answer([], { open: 0, lost: '2026-12-27T10:20:00Z' }));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(store.badge()).toEqual({ kind: 'dot', tone: 'quiet', label: 'not everything read' });
+  });
+
   it('says on the tab that not everything is read once a loss has lasted 5 seconds from its beginning, and no longer once all is read', async () => {
     vi.useFakeTimers({ now: new Date('2026-12-27T10:00:00Z') });
     const of = host();

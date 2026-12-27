@@ -441,7 +441,11 @@ func TestTheQuestionOfANoteCallsItANote(t *testing.T) {
 		r.registry.Publish(checksSource, []problems.Record{finding(severity.Info, "the widget may break", "a")}, nil)
 		call, _ := r.ask(t, "is:note", "")
 		require.Equal(t, "Snooze this note?", call.Title)
+		require.Contains(t, call.Message, "this one note is hidden")
+		timed, _ := r.ask(t, "is:note", `,"until":"`+time.Now().Add(time.Hour).UTC().Format(time.RFC3339)+`"`)
+		require.Contains(t, timed.Message, "this one note is hidden")
 		cleared, _ := r.ask(t, "is:note", `,"clear":true`)
 		require.Equal(t, "Show this note again?", cleared.Title)
+		require.Contains(t, cleared.Message, "the snooze of this one note ends now")
 	})
 }

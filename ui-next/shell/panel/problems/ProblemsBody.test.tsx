@@ -910,16 +910,41 @@ describe('the notes', () => {
 });
 
 describe('what is not read, beside rows', () => {
-  const coverage = (read: number) => ({ total: 1, read, unread: read === 1 ? [] : [{ id: 'c', label: 'north', state: 'Not seen' }], failed: false, pending: false });
-  const said = () => screen.queryByRole('button', { name: '0 of 1 connections read' });
-
-  it('is said under the rows while not all is read, and no longer once it is', () => {
+  const item = (name: string) => ({ id: name, label: name, state: 'Not seen', run: undefined });
+  // 30 connections of which one is in use: only what was lost is said under rows.
+  const coverage = (lost: readonly string[], retry?: () => void) => ({ total: 30, read: 1, unread: [item('left off'), ...lost.map(item)], lost: lost.map(item), failed: false, pending: retry !== undefined, retry });
+  const body = (problems: Problems, over: ReturnType<typeof coverage>) => <MenuHost><ProblemsBody details={() => null} problems={problems} open={vi.fn()} coverage={over} /></MenuHost>;
+  const some = () => {
     const problems = createProblems();
     problems.say('p', [ERROR]);
-    const body = (read: number) => <ProblemsBody details={() => null} problems={problems} open={vi.fn()} coverage={coverage(read)} />;
-    const view = render(body(0));
-    expect(said()?.getAttribute('aria-haspopup')).toBe('menu');
-    view.rerender(body(1));
-    expect(screen.queryByRole('button', { name: /connections read/ })).toBeNull();
+    return problems;
+  };
+
+  it('counts the lost connections under the rows, opens those, and says nothing once all is read', async () => {
+    const user = userEvent.setup();
+    const problems = some();
+    const view = render(body(problems, coverage(['north'])));
+    await user.click(screen.getByRole('button', { name: '1 connection not read' }));
+    expect((await screen.findAllByRole('menuitem', { hidden: true })).map((one) => one.textContent)).toEqual([expect.stringContaining('north')]);
+    view.rerender(body(problems, coverage(['north', 'south', 'east'])));
+    expect(screen.getByRole('button', { name: '3 connections not read' })).toBeDefined();
+    view.rerender(body(problems, coverage([])));
+    expect(screen.queryByRole('button', { name: /not read|connections read/ })).toBeNull();
+  });
+
+  it('is said also where only rows that could not be evaluated are listed', () => {
+    const problems = createProblems();
+    problems.answer({ unsure: [ERROR], unsureTotal: 1 });
+    render(body(problems, coverage(['north'])));
+    expect(screen.getByRole('button', { name: '1 connection not read' })).toBeDefined();
+  });
+
+  it('says under the rows that the gaps could not be read, with Retry', async () => {
+    const retry = vi.fn();
+    const user = userEvent.setup();
+    render(body(some(), coverage([], retry)));
+    expect(screen.getByText('Couldn\'t read the list of problems')).toBeDefined();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(retry).toHaveBeenCalledOnce();
   });
 });
