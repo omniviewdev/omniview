@@ -3,7 +3,6 @@ package actions
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -198,11 +197,7 @@ func consentText(value string, limit int) string {
 func consentPath(path string, limit int) string {
 	names := strings.Split(path, "/")
 	for i, name := range names {
-		if strings.ContainsFunc(name, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
-			names[i] = consentValue(name, limit)
-		} else {
-			names[i] = apperror.CleanDisplayText(spelled(name))
-		}
+		names[i] = consentValue(name, limit)
 	}
 	joined := strings.Join(names, "/")
 	if len(joined) > limit {
@@ -211,27 +206,19 @@ func consentPath(path string, limit int) string {
 	return joined
 }
 
-// consentValue is [consentText] of a name or a value of a change, in which the white space that cleaning would fold or
-// drop is spelled out ([spelled]), so that the question shows no other name or value than the change has.
+// consentValue is [consentText] of a name or a value of a change, [apperror.Spelled], so that the question shows no
+// other name or value than the change has. Nothing of one with no letter or digit, as {} or "", can be a credential.
 func consentValue(value string, limit int) string {
+	if !strings.ContainsFunc(value, isLetterOrDigit) {
+		return apperror.CleanDisplayText(apperror.Spelled(value))
+	}
 	if consentText(value, limit) == "[REDACTED]" {
 		return "[REDACTED]"
 	}
-	return consentText(spelled(value), limit)
+	return consentText(apperror.Spelled(value), limit)
 }
 
-// spelled writes as its code a space that stands at an end or beside another, and white space that is no space.
-func spelled(value string) string {
-	var out strings.Builder
-	for i, r := range value {
-		if r == ' ' && (i == 0 || i == len(value)-1 || value[i-1] == ' ') || r != ' ' && unicode.IsSpace(r) {
-			fmt.Fprintf(&out, `\u%04x`, r)
-			continue
-		}
-		out.WriteRune(r)
-	}
-	return out.String()
-}
+func isLetterOrDigit(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
 
 // noteText cleans a note of a question, of which each word that is a JSON Pointer is cleaned as one ([consentPath]). The
 // rules that read a text whole read it with a word in the place of each pointer.
@@ -373,7 +360,7 @@ func (h *Hub) previewFix(ctx context.Context, plugin string, action *preparedAct
 	}
 	if len(preview.Blockers) != 0 {
 		return none, &resourcev2.ResourceOperationError{
-			Code: "CONFLICT", Title: "Fix blocked", Message: "The preview found blockers.", Suggestions: preview.Blockers, Fields: nil, Err: errFixBlocked,
+			Code: applyConflictCode, Title: "Fix blocked", Message: "The preview found blockers.", Suggestions: preview.Blockers, Fields: nil, Err: errFixBlocked,
 		}
 	}
 	if err = observed.checkRequest(action.Request); err != nil {
@@ -384,6 +371,19 @@ func (h *Hub) previewFix(ctx context.Context, plugin string, action *preparedAct
 }
 
 var errFixChanged = resourcev2.NewError("CONFLICT", "It changed while you were asked.")
+
+// sameButUntold says that two changes are the same as far as both tell: the values of one of them may be left out.
+func sameButUntold(first, second sdkaction.Change) bool {
+	untold := func(c sdkaction.Change) bool { return c.Before == "" && c.After == "" }
+	return first.Path == second.Path && first.Op == second.Op && (first == second || untold(first) || untold(second))
+}
+
+// errFixUncompared is the cause of a fix whose second dry run could not be compared with its first.
+var errFixUncompared = errors.New("the dry runs of the fix cannot be compared")
+
+// FixUncompared says that a fix was not run because the dry run after the person's yes could not be compared with the one
+// that was approved.
+func FixUncompared(err error) bool { return errors.Is(err, errFixUncompared) }
 
 // errFixBlocked is the cause of a fix that a blocker of its dry run stopped.
 var errFixBlocked = errors.New("the dry run of the fix found blockers")
@@ -413,7 +413,17 @@ func (h *Hub) recheckFix(ctx context.Context, plugin string, action *preparedAct
 	}
 	current := preview.Changes
 	unseen := func(warning string) bool { return !slices.Contains(first.warnings, warning) }
-	if preview.Revision != first.revision || !slices.Equal(first.changes, current) || slices.ContainsFunc(action.warnings, unseen) {
+	if preview.Revision != first.revision || slices.ContainsFunc(action.warnings, unseen) {
+		return errFixChanged
+	}
+	if !slices.Equal(first.changes, current) {
+		// The object is the one that was approved, and one dry run states no values: nothing says it changed.
+		if slices.EqualFunc(first.changes, current, sameButUntold) {
+			return &resourcev2.ResourceOperationError{
+				Code: applyConflictCode, Title: "Fix not compared", Message: "The preview could not be compared with the one that was approved.",
+				Suggestions: nil, Fields: nil, Err: errFixUncompared,
+			}
+		}
 		return errFixChanged
 	}
 	if err = ctx.Err(); err != nil || len(current) == 0 {

@@ -181,6 +181,9 @@ func (r *RepairRig) ReadFails() {
 	r.readRefused = resourcev2.NewError("FORBIDDEN", "The object may not be read.")
 }
 
+// ReadWorks ends [RepairRig.ReadFails].
+func (r *RepairRig) ReadWorks() { r.readRefused = nil }
+
 // DryRunAwaitsRead has a dry run answer only once a read of the object has begun, or after a second. The answer is
 // whether one had.
 func (r *RepairRig) DryRunAwaitsRead() func() bool {

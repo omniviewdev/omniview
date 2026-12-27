@@ -151,6 +151,8 @@ func TestAFixIsNotRunWhenTheChecksWereTurnedOffWhileThePersonWasAsked(t *testing
 	})
 }
 
+const uncompared = "No write was sent. The preview could not be compared with the one you approved. Preview it again."
+
 // What stopped a fix is told in words, and the refusal names the record of the run that has one.
 func TestAWindowIsToldWhatStoppedAFix(t *testing.T) {
 	for name, tc := range map[string]struct {
@@ -164,6 +166,16 @@ func TestAWindowIsToldWhatStoppedAFix(t *testing.T) {
 		"a dry run with a blocker": {
 			func(r repairWindow) { r.Block("locked") }, "CONFLICT",
 			"No write was sent. The preview found: locked",
+		},
+		// The object is the same: only one of the two dry runs could be judged on it.
+		"an object that cannot be read after the yes": {
+			func(r repairWindow) { r.OnAsk = r.ReadFails }, "CONFLICT", uncompared,
+		},
+		"an object that cannot be read before the yes": {
+			func(r repairWindow) {
+				r.ReadFails()
+				r.OnAsk = r.ReadWorks
+			}, "CONFLICT", uncompared,
 		},
 		"a blocker that the dry run after the yes finds": {
 			func(r repairWindow) { r.OnAsk = func() { r.Block("locked") } }, "CONFLICT",

@@ -320,6 +320,9 @@ func fixError(err error) *apperror.AppError {
 	if actions.QuestionExpired(err) {
 		return refusal(apperror.CodeDeclined, activity.QuestionExpired)
 	}
+	if actions.FixUncompared(err) {
+		return refusal("CONFLICT", "No write was sent. The preview could not be compared with the one you approved. Preview it again.")
+	}
 	if blockers, blocked := actions.FixBlocked(err); blocked {
 		return refusal("CONFLICT", blockedSentence(blockers))
 	}
