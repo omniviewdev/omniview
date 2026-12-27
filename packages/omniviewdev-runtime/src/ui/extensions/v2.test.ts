@@ -112,7 +112,7 @@ describe('the five slips of an author', () => {
   it('are each marked on the member that is wrong', () => {
     const file = path.resolve(import.meta.dirname, '../../../scripts/fixtures/__five_slips__.ts');
     const head = [
-      "import { defineOffer, definePlugin, hostPoints, types } from '@omniviewdev/runtime/ui/extensions/v2';",
+      "import { defineOffer, definePlugin, hostPoints, types } from '../../src/ui/extensions/v2.js';",
       "const at = types({ provider: 'kubernetes', type: 'k8s:/nodes' });",
       "const tab = defineOffer(hostPoints.resourceTab, { label: 'Tab' });",
     ];
