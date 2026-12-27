@@ -69,6 +69,23 @@ describe('the header of another\'s column', () => {
     expect(Number.parseFloat(fits!)).toBeGreaterThanOrEqual(144);
   });
 
+  it('cuts the values of a marked column, which the host sizes, with the whole of a cut one in the tip, and no other fixed column', () => {
+    render(<DataTable label="Items" rows={items(1)} getRowKey={getRowKey} columns={[name, pool(88), { id: 'plain', header: 'Plain', fit: 'fixed', width: 88, cell: () => 'ten' }]} />);
+    const [, marked, plain] = screen.getAllByRole('cell');
+    expect(marked!.getAttribute('data-ov-clip')).toBe('');
+    expect(plain!.hasAttribute('data-ov-clip')).toBe(false);
+  });
+
+  it('says whose a column is to whoever reads its sort button too', () => {
+    render(<DataTable label="Items" rows={items(1)} getRowKey={getRowKey} columns={[name, { ...pool(144), sortKey: () => 'general' }]} onSortChange={() => undefined} />);
+    expect(screen.getByRole('button', { name: 'Pool' }).getAttribute('aria-description')).toBe('from Acme');
+  });
+
+  it('takes no room for the mark of a header whose word is not drawn', () => {
+    const { container } = render(<DataTable label="Items" rows={items(1)} getRowKey={getRowKey} columns={[name, { ...pool(28, 'A header of 24 units here'), hideHeader: true }, { id: 'last', header: 'Last', fit: 'fixed', width: 60, cell: () => '' }]} />);
+    expect(widths(container)[1]).toBe('28px');
+  });
+
   it('leaves a fixed column with no mark at the width it declares, whatever its word', () => {
     const { container } = render(<DataTable label="Items" rows={items(1)} getRowKey={getRowKey} columns={[name, { id: 'plain', header: 'A header of 24 units here', fit: 'fixed', width: 88, cell: () => '' }, { id: 'last', header: 'Last', fit: 'fixed', width: 60, cell: () => '' }]} />);
     expect(widths(container)[1]).toBe('88px');
@@ -143,7 +160,7 @@ describe('a cell that goes through its states', () => {
 });
 
 describe('what a copy of a row says of them', () => {
-  it('says not known and not shared, and leaves out what there is none of and what is on its way', () => {
+  it('says not known and not shared, also of what is on its way, and leaves out what there is none of', () => {
     let trigger: Element | undefined;
     const menus = { rows: (_key: string | undefined, element: HTMLElement) => {
       trigger = element;
@@ -163,7 +180,7 @@ describe('what a copy of a row says of them', () => {
       </MenuHost>,
     );
     fireEvent.contextMenu(screen.getAllByRole('cell')[0]!, { button: 2 });
-    expect(rowCells(trigger!).map(({ header, text }) => [header, text])).toEqual([['Name', 'item-0'], ['unknown', 'Not known'], ['refused', 'Not shared'], ['value', 'general']]);
+    expect(rowCells(trigger!).map(({ header, text }) => [header, text])).toEqual([['Name', 'item-0'], ['unknown', 'Not known'], ['refused', 'Not shared'], ['pending', 'Not known'], ['value', 'general']]);
   });
 });
 

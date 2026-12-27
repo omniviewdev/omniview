@@ -94,7 +94,8 @@ function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSele
       width: menu === 'shared' && trailing && column.width !== undefined ? column.width + MENU_ROOM + buttonsRoom(buttons) : column.width,
       user: widthGiven(widths, column, trailing),
       draws: !!column.head,
-      mark: column.mark !== undefined,
+      // A header whose word is not drawn draws no mark either.
+      mark: column.mark !== undefined && !(column.hideHeader === true && !sorts),
       lead: index === identity ? (column.lead ?? 0) + NEST_ROOM : column.lead,
       trail: column.trail,
       trailing,

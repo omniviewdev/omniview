@@ -135,6 +135,7 @@ export function TableHeader<TRow>({ columns, selection, reason, reasonId, sort, 
                   type="button"
                   tabIndex={0}
                   className={styles.sort}
+                  aria-description={column.note}
                   onClick={() => {
                     onSort(column.id);
                   }}
