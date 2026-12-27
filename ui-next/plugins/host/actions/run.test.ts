@@ -29,6 +29,7 @@ const native = vi.hoisted(() => ({
   runBulkAction: vi.fn(),
   retryAction: vi.fn(),
   PlanAction: vi.fn(),
+  PlannedForm: vi.fn(),
   StopPlan: vi.fn(),
 }));
 vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({ ...await original<Record<string, unknown>>(), ...native }));
@@ -2373,6 +2374,31 @@ describe('a Cancel of a run on chosen objects', () => {
     runner.dispose();
   });
 
+  it('has the host read what stands in the chosen objects for a form that names paths, and says of each such field where it cannot', async () => {
+    const limit = item({ ...replace.descriptor, paramsSchema: { type: 'object', properties: { cpu: { type: 'string', path: '/spec/cpu' }, note: { type: 'string' } } } });
+    const stands = { kind: 'map', value: { fields: { kind: 'map', value: {} } } };
+    native.PlannedForm.mockReturnValueOnce(Object.assign(Promise.resolve({ value: stands }), { cancel: vi.fn() }));
+    const { runner } = setup(true);
+    const other = { ...reference, address: { ...reference.address, id: 'other' } };
+    void runner.runAction(limit, { planned: [reference, other], current: () => true }).catch(() => undefined);
+    await vi.waitFor(() => {
+      expect(runner.getSnapshot()).toMatchObject({ kind: 'parameters', state: { host: true } });
+    });
+    const form = runner.getSnapshot();
+    if (form?.kind !== 'parameters' || form.state === undefined) {
+      throw new Error('no form');
+    }
+
+    await expect(form.state.read(new AbortController().signal)).resolves.toBe(stands);
+    expect(native.PlannedForm.mock.calls).toEqual([['fixture', expect.objectContaining({ action: limit.ref.action, expectedDescriptor: limit.descriptor, chosen: [reference, other] })]]);
+    const refused = Promise.reject(new Error('no loan'));
+    refused.catch(() => undefined);
+    native.PlannedForm.mockReturnValueOnce(Object.assign(refused, { cancel: vi.fn() }));
+    await expect(form.state.read(new AbortController().signal)).resolves.toEqual(
+      { kind: 'map', value: { fields: { kind: 'map', value: { cpu: { kind: 'map', value: { stands: { kind: 'string', value: 'unknown' } } } } } } });
+    runner.dispose();
+  });
+
   it('closes the form with the sentence that names a chosen object which is gone', async () => {
     const limit = item({ ...replace.descriptor, paramsSchema: { type: 'object', properties: { mode: { type: 'string' } } } });
     const call = Promise.withResolvers<Answer>();
@@ -2394,32 +2420,6 @@ describe('a Cancel of a run on chosen objects', () => {
     await run;
     expect(runner.getSnapshot()).toMatchObject({ kind: 'failure', message: 'Nothing was written: Item a is gone, or another one is in its place. Choose it again.' });
     runner.dispose();
-  });
-
-  it('keeps a run the host holds when its row leaves the list, and says what the host answers; a person who left the page withdraws it', async () => {
-    for (const onPage of [true, false]) {
-      native.PlanAction.mockReset();
-      const call = Promise.withResolvers<Answer>();
-      const cancel = vi.fn(() => {
-        call.reject(new Error('context canceled'));
-      });
-      native.PlanAction.mockReturnValue(Object.assign(call.promise, { cancel }));
-      const { runner } = setup(true);
-      const row = new AbortController();
-      const run = runner.runAction(replace, { planned: [reference], current: () => true, signal: row.signal, onPage: () => onPage }).catch((error: unknown) => error);
-      await vi.waitFor(() => {
-        expect(native.PlanAction).toHaveBeenCalledOnce();
-      });
-      row.abort();
-      expect(cancel).toHaveBeenCalledTimes(onPage ? 0 : 1);
-      if (onPage) {
-        call.reject(new Error(JSON.stringify({ type: ErrorTypes.RESOURCE_NOT_FOUND, status: 404, code: 'NOT_FOUND', title: 'Nothing was written', detail: 'Item item is gone, or another one is in its place. Choose it again.', recovery: 'none', notDispatched: true })));
-      }
-
-      await run;
-      expect(runner.getSnapshot()?.kind).toBe(onPage ? 'failure' : undefined);
-      runner.dispose();
-    }
   });
 
   it('says that it waits for the yes once the host asks, apart from working the plan out and from writing', async () => {

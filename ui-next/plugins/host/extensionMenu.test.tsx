@@ -643,6 +643,49 @@ describe('a named backend action', () => {
     store.dispose();
   });
 
+  it('holds a run on a chosen object to the page, and not to the row it was chosen on: the row leaving withdraws nothing, the page leaving does', async () => {
+    const borrowed: ActionDescriptor = { id: 'replace', label: 'Replace', description: '', icon: '', scope: 'connection', effect: 'destructive', streaming: false, connectionOwner: 'owner',
+      confirmation: { title: 'Replace it?', label: 'Replace' }, accepts: { types: ['nodes'], selection: 'one' } };
+    const store = createActionStore(async (_plugin, route: { connection: string; owner?: string }) => (route.owner === 'owner' ? [borrowed] : []));
+    const runner = createActionRunner(store);
+    store.retain({ pluginID: 'alpha', route: { connection: 'west' }, owner: 'owner' });
+    await Promise.resolve();
+    const call = Promise.withResolvers<{ message?: string }>();
+    const cancel = vi.fn(() => {
+      call.reject(new Error('context canceled'));
+    });
+    planAction.mockReturnValue(Object.assign(call.promise, { cancel }));
+    const standing = surface();
+    const reference = { address: { provider: 'p', authority: 'a', type: 'nodes', scope: [], id: 'ip-10-0-1-7' }, incarnation: 'uid-1' };
+    const shown = await trigger(
+      [contributor('alpha', [{ id: 'replace', label: 'Replace this', action: 'replace' }], { connections: [{ plugin: 'owner', operations: ['catalog', 'get', 'update'], resource_types: ['nodes'] }] })],
+      authority => ({ ...sidebarActs(authority, { ...standing.acts, connection: 'west' }, null, makeNotices().store, standing.acts.name, { store, runner }), linked: { plugin: 'owner', connection: 'west', reference: () => reference } }),
+    );
+    await shown.show();
+    await shown.user.click(screen.getByRole('menuitem', { name: 'Replace this' }));
+    await waitFor(() => {
+      expect(planAction).toHaveBeenCalledOnce();
+    });
+    // The row leaves the list, as when its object is deleted, and the window's lists of actions change.
+    await act(async () => {
+      shown.opened()?.retire();
+      cleanup();
+      store.retain({ pluginID: 'beta', route: { connection: 'west' }, owner: 'owner' });
+    });
+    expect(cancel).not.toHaveBeenCalled();
+    standing.live = false;
+    act(() => {
+      for (const changed of standing.watchers) {
+        changed();
+      }
+    });
+    await waitFor(() => {
+      expect(cancel).toHaveBeenCalledOnce();
+    });
+    runner.dispose();
+    store.dispose();
+  });
+
   it('dismisses an open menu when its catalog observation ends, and only a new opening can use its replacement', async () => {
     const actions = await catalog();
     startResourceAction.mockResolvedValue({ id: 'recorded' });

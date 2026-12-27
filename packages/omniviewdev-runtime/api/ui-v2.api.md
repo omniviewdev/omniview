@@ -3614,6 +3614,7 @@ export type SchemaProperty<Numeric extends string | number = string> = {
     description?: string;
     title?: string;
     default?: string;
+    path?: string;
 } & (Schema<Numeric> | {
     type: 'array';
     items?: SchemaProperty<Numeric>;

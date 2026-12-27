@@ -28,6 +28,11 @@ func (c *controller) RunPlanned(ctx context.Context, consumer string, input reso
 	return c.Hub.RunPlanned(ctx, consumer, input, c.prepareApply)
 }
 
+// PlannedForm is what stands in the chosen objects, read as RunPlanned reads them, for the form of the action.
+func (c *controller) PlannedForm(ctx context.Context, consumer string, input resourcev2.ActionRequest) (resourcev2.Value, error) {
+	return c.Hub.PlannedForm(ctx, consumer, input, c.prepareApply)
+}
+
 // PreviewApply is the host's own preview of its apply: it reads the stored object and answers what the write would change.
 func (c *controller) PreviewApply(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (actions.ApplyPreview, error) {
 	return c.PreviewNativeApply(ctx, pluginID, request, func(ctx context.Context, request resourcev2.MutationRequest) (actions.ApplyPlan, error) {
