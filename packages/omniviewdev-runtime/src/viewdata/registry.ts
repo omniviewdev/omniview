@@ -1,8 +1,11 @@
 import React from 'react';
 import { CancelledError, type QueryClient } from '@tanstack/react-query';
 import { isConnectionReadinessCurrent } from '../connection/connectionReadiness';
+import { connectionReturns, onConnectionReturned } from '../connection/returned';
+import { parseAppError } from '../errors/parseAppError';
 import { usePanelVisible } from '../context/visibility/PanelVisibilityContext';
 import type { Binding } from './binding';
+import { openSourceDenial } from './failure';
 import { MAX_LINGERING_RECORDS, MAX_LINGERING_VIEWS, PREFETCH_VIEW_LINGER_MS, VIEW_LINGER_MS } from './limits';
 import { openWhenFree } from './retry';
 import type { SourceViewClient } from './store';
@@ -11,6 +14,9 @@ import type { SourceViewClient } from './store';
  * The views of one window, shared by `useBinding` and `useResources`. A view that its last observer left lingers within shared bounds, unless it has told nothing yet, or its source failed or was denied: it closes then, and an
  * open that the host has not answered is cancelled. A `read` view never lingers: it holds a
  * slot of the window at the host and may keep running an action, so it closes as soon as its last observer leaves.
+ *
+ * A view that is read and has failed is asked for once more after its connection's server answers again, with nobody doing anything, whether it failed before that or only after: what was asked then may have failed for want of
+ * the server. A view that opened is read again and keeps its rows, and one that did not is opened again. A refusal stands.
  */
 
 /** What a hook asks the registry to hold a view for: where the view reads, which tells when it is never to be asked for again, and how it is opened. */
@@ -32,6 +38,8 @@ export type ViewAttempt = {
   stop: AbortController;
   state: 'pending' | 'opened' | 'failed';
   view?: SourceViewClient;
+  /** The host refused the open: asking again is for the person. */
+  refused?: boolean;
 };
 export type ViewEntry = {
   refs: number;
@@ -49,6 +57,9 @@ export type ViewEntry = {
   pluginID: string;
   connectionID: string;
   generation: number;
+  open: ViewSpec['open'];
+  /** `connectionReturns` when the host was last asked for the view. */
+  asked: number;
   /** Closes the view if nobody has acquired it again by then. */
   lingerTimer?: ReturnType<typeof setTimeout>;
   stopLingerWatch?: () => void;
@@ -87,25 +98,65 @@ const EVICTED_FIRST = [true, false] as const;
 export function registryFor(client: QueryClient): ViewRegistry {
   let registry = registries.get(client);
   if (!registry) {
-    registry = { views: new Map(), lingering: new Map(), carried: new Map(), readers: new Map() };
-    registries.set(client, registry);
+    const made: ViewRegistry = registry = { views: new Map(), lingering: new Map(), carried: new Map(), readers: new Map() };
+    registries.set(client, made);
+    onConnectionReturned(() => {
+      for (const [key, entry] of made.views) askAgain(made, key, entry);
+    });
   }
   return registry;
 }
 
-function openViewAttempt(registry: ViewRegistry, key: string, spec: ViewSpec): ViewAttempt {
+function openViewAttempt(registry: ViewRegistry, key: string, open: ViewSpec['open']): ViewAttempt {
   let opening!: Promise<SourceViewClient>;
   const stop = new AbortController();
-  const client = openWhenFree(() => opening = spec.open(stop.signal), stop.signal);
+  const client = openWhenFree(() => opening = open(stop.signal), stop.signal);
   const attempt: ViewAttempt = { client, get opening() { return opening; }, stop, state: 'pending' };
   void attempt.client.then((client) => {
     attempt.state = 'opened';
     attempt.view = client;
     // The host opens every view shown: one whose readers hid while it opened is told so now.
     const held = registry.views.get(key);
-    if (held?.attempt === attempt) syncShown(held);
-  }, () => { attempt.state = 'failed'; });
+    if (held?.attempt !== attempt) return;
+    syncShown(held);
+    // A view can fail long after it opened. Closing it lets go of this.
+    const check = () => {
+      const entry = registry.views.get(key);
+      if (entry?.attempt === attempt) askAgain(registry, key, entry);
+    };
+    client.subscribe(check);
+    check();
+  }, (error: unknown) => {
+    attempt.state = 'failed';
+    attempt.refused = openSourceDenial(error) !== undefined || parseAppError(error).class === 'denied';
+    const entry = registry.views.get(key);
+    if (entry?.attempt === attempt) askAgain(registry, key, entry);
+  });
   return attempt;
+}
+
+function openAgain(registry: ViewRegistry, key: string, entry: ViewEntry): ViewAttempt {
+  const attempt = openViewAttempt(registry, key, entry.open);
+  entry.attempt = attempt;
+  for (const observe of entry.listeners) observe(attempt);
+  return attempt;
+}
+
+/** Asks for a failed view that is read, if the host was last asked for it before the server answered again. */
+function askAgain(registry: ViewRegistry, key: string, entry: ViewEntry) {
+  const returns = connectionReturns(entry.pluginID, entry.connectionID);
+  if (entry.asked === returns || entry.refs === 0 || !isConnectionReadinessCurrent(entry.pluginID, entry.connectionID, entry.generation)) return;
+  const { attempt } = entry;
+  if (attempt.state === 'failed' ? attempt.refused : !attempt.view || !hasFailed(attempt.view)) return;
+  entry.asked = returns;
+  if (attempt.state === 'failed') openAgain(registry, key, entry);
+  else void attempt.view!.refresh().catch(() => undefined);
+}
+
+function hasFailed(view: SourceViewClient): boolean {
+  const { status, state } = view.getSnapshot();
+  if (state.phase === 'denied') return false;
+  return state.phase === 'failed' || (status ? status.state === 'failed' : state.phase === 'unavailable');
 }
 
 interface ViewObserver {
@@ -140,7 +191,8 @@ export function acquireView(registry: ViewRegistry, key: string, spec: ViewSpec,
     const carried = spec.bindingKey === undefined ? undefined : registry.carried.get(spec.bindingKey);
     if (spec.bindingKey !== undefined) registry.carried.delete(spec.bindingKey);
     entry = {
-      refs: 0, hiddenRefs: 0, attempt: openViewAttempt(registry, key, spec), listeners: new Set(),
+      refs: 0, hiddenRefs: 0, attempt: openViewAttempt(registry, key, spec.open), listeners: new Set(),
+      open: spec.open, asked: connectionReturns(spec.pluginID, spec.connectionID),
       base: carried ?? 0, bindingKey: spec.bindingKey,
       pluginID: spec.pluginID, connectionID: spec.connectionID, generation, speculative,
     };
@@ -277,13 +329,8 @@ export async function refreshView(registry: ViewRegistry, key: string, expected:
   const current = () => registry.views.get(key) === expected
     && isConnectionReadinessCurrent(spec.pluginID, spec.connectionID, generation);
   if (!entry || entry !== expected || !current()) throw new CancelledError({ revert: true });
-  let attempt = entry.attempt;
-  const refreshOpened = attempt.state === 'opened';
-  if (attempt.state === 'failed') {
-    attempt = openViewAttempt(registry, key, spec);
-    entry.attempt = attempt;
-    for (const observe of entry.listeners) observe(attempt);
-  }
+  const refreshOpened = entry.attempt.state === 'opened';
+  const attempt = entry.attempt.state === 'failed' ? openAgain(registry, key, entry) : entry.attempt;
   const client = await attempt.client.catch((error: unknown) => {
     // A view that closed while it opened was cancelled: that is no failure to tell a reader.
     throw current() ? error : new CancelledError({ revert: true });

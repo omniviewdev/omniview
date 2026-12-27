@@ -1044,6 +1044,99 @@ describe('an object binding by the handle of a row', () => {
   });
 });
 
+describe('a read that failed for want of its server', () => {
+  const connection = (data: Record<string, unknown>) => act(async () => {
+    handlers.get('connection/status')?.({ data: { pluginID: 'plugin', connectionID: 'c', ...data } });
+    await vi.advanceTimersByTimeAsync(20);
+  });
+  const unanswered = { type: 'omniview:resource/unavailable', code: 'UNAVAILABLE', title: 'Unavailable', status: 503, detail: 'The source is unavailable.' };
+  const silent = () => connection({ status: 'FAILED', error: unanswered, since: '2026-12-16T01:05:15Z' });
+  const back = () => connection({ status: 'CONNECTED' });
+  const failed: HostSourceStatus = { ...following, state: 'failed', error: { code: 'RESOURCE_LIMIT', title: '', message: 'Source view record could not be decoded.' } };
+  const down: DataState = { ...live, phase: 'failed', freshness: 'stale', error: { code: 'UNAVAILABLE', class: 'offline', message: 'This data cannot be reached right now.' } };
+  const page = JSON.stringify({ plugin: 'plugin', connection: 'c', reference: object.subject.reference });
+  const contributed = ({ children }: { children: React.ReactNode }) => wrapper({ children: React.createElement(LentReaderContext.Provider, { value: { contributor: 'peer', page } }, children) });
+  const reads: Array<[string, () => BindingResult<unknown>, typeof wrapper]> = [
+    ['a page reads of its own plugin', () => useBinding(binding), wrapper],
+    ['a contributed view is lent', () => useBinding({ of: 'plugin', source: 'resources', type: 'items' } as LentBinding), contributed],
+  ];
+
+  it.each(reads)('opens again, with nobody asking, what %s and was refused while the server did not answer', async (_name, read, within) => {
+    mocks.open.mockRejectedValue(unanswered);
+    const view = renderHook(read, { wrapper: within });
+    await waitFor(() => { expect(view.result.current.state.phase).toBe('unavailable'); });
+    await silent();
+    mocks.open.mockReset().mockResolvedValue({ viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target });
+
+    await back();
+    expect(mocks.open).toHaveBeenCalledTimes(1);
+    await snapshot('one', [row('a')]);
+    expect((view.result.current.data as HostRecord[]).map((record) => record.key)).toEqual(['a']);
+    expect(view.result.current.state.phase).toBe('ready');
+  });
+
+  it('opens again what was asked before the server answered and is refused only after', async () => {
+    let refuse!: (reason: unknown) => void;
+    mocks.open.mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = reject; }));
+    const view = renderHook(() => useBinding(binding), { wrapper });
+    await waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(1); });
+    await silent();
+    await back();
+
+    await act(async () => { refuse(unanswered); await vi.advanceTimersByTimeAsync(20); });
+    expect(mocks.open).toHaveBeenCalledTimes(2);
+    await snapshot('one', [row('a')]);
+    expect(view.result.current.state.phase).toBe('ready');
+  });
+
+  it('reads again a source that failed, once for each return, and keeps its rows meanwhile', async () => {
+    const view = await ready(() => useBinding(binding));
+    await silent();
+    await tell({ viewGeneration: 'one', sequence: '3', kind: 'status', status: failed, state: down });
+    expect(mocks.refresh).not.toHaveBeenCalled();
+
+    await back();
+    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+    expect((view.result.current.data as HostRecord[]).map((record) => record.key)).toEqual(['a']);
+    // Still failed: what was asked after the server answered is not asked for ever.
+    await tell({ viewGeneration: 'one', sequence: '4', kind: 'status', status: { ...failed, answers: 1 }, state: down });
+    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads again a source that fails only after the server answered', async () => {
+    await ready(() => useBinding(binding));
+    await silent();
+    await back();
+    expect(mocks.refresh).not.toHaveBeenCalled();
+
+    await tell({ viewGeneration: 'one', sequence: '3', kind: 'status', status: failed, state: down });
+    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves what was refused to the person', async () => {
+    mocks.open.mockRejectedValue({ type: 'resource', title: 'Not shared', status: 403, detail: 'Not shared.', code: 'GRANT_DENIED' });
+    const view = renderHook(() => useBinding(binding), { wrapper });
+    await waitFor(() => { expect(view.result.current.state.phase).toBe('denied'); });
+    await silent();
+    await back();
+    expect(mocks.open).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives a list of `useResources` its rows with nobody asking', async () => {
+    mocks.open.mockRejectedValue(unanswered);
+    const admission = { targetId: 'target', request: { target } } as unknown as Parameters<typeof useResources>[0]['request'];
+    const view = renderHook(() => useResources({ pluginID: 'plugin', request: admission, collection: true }), { wrapper });
+    await waitFor(() => { expect(view.result.current.resources.isError).toBe(true); });
+    await silent();
+    mocks.open.mockReset().mockResolvedValue({ viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target });
+
+    await back();
+    await snapshot('one', [row('a')]);
+    await waitFor(() => { expect(view.result.current.resources.data?.records.map((record) => record.key)).toEqual(['a']); });
+    expect(view.result.current.resources.isError).toBe(false);
+  });
+});
+
 describe('a retry of a failed read', () => {
   it('asks whether the connection is still there, so that a page whose connection ended unheard can connect again', async () => {
     mocks.open.mockRejectedValue(new Error('the route is gone'));
