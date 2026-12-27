@@ -31,6 +31,7 @@ type Registry interface {
 	Keys(source problems.Source) []string
 	Unproven(source problems.Source, keys []string)
 	Watching(plugin, connection string, missing problems.Why, asked time.Time)
+	Link(source problems.Source, links []problems.Link, unread map[string]int)
 }
 
 // runner reads what one source says on its own goroutine, one read at a time and under no lock, each time it was told
