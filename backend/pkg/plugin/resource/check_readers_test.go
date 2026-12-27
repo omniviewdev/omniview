@@ -105,7 +105,7 @@ func TestEveryReaderTakesTheChecksThatCount(t *testing.T) {
 			// Nothing but the lent check targets nodes, which it is lent: that is why nodes are not checked.
 			more: func(s *said) {
 				s.Types = append(s.Types, "nodes: not-followed")
-				s.Problems = append(s.Problems, "Not checked: 1 type (not-followed): nodes. Checks: Lent.")
+				s.Problems = append(s.Problems, "Not checked: 1 type (nothing else reads what the check needs): nodes. Checks: Lent.")
 			},
 		},
 		"a lent body check beside the owner's facts check": {

@@ -429,6 +429,19 @@ func (s *Source) gaps(
 	}
 }
 
+// reasonWords says why types are not checked: for the two reasons of a loan in the words that the window says it in
+// (ui-next/plugins/host/checks/words.ts), and else by the code of the reason.
+func reasonWords(reason resource.CheckCoverageReason) string {
+	switch reason { //nolint:exhaustive // Every other reason is its code.
+	case resource.CheckCoverageNotLent:
+		return "not shared with the plugin of the check"
+	case resource.CheckCoverageNotFollowed:
+		return "nothing else reads what the check needs"
+	default:
+		return string(reason)
+	}
+}
+
 // The bounds of what a record names of what was not checked: how many names of types and of checks, how many bytes of
 // each list, so that the sentence of a record holds both, and how long one name is. A row draws the start of the
 // sentence, and holds the whole of it where a reader opens it. The names of the security checks may take more than a
@@ -497,7 +510,7 @@ func (s *Source) notChecked(
 	names := listed(len(types), 0, min(maxListBytes, titleBytes-aroundBytes-securityBytes), 0, func(i int) string {
 		return cut(clean(cmp.Or(s.config.Host.TypeNames(of.plugin, of.id, types[i])[0], types[i])))
 	})
-	title := fmt.Sprintf("Not checked: %d %s (%s): %s.", len(types), noun, reason, names)
+	title := fmt.Sprintf("Not checked: %d %s (%s): %s.", len(types), noun, reasonWords(reason), names)
 	if reason == resource.CheckCoverageIncomplete {
 		// What such a type listed was checked.
 		title = fmt.Sprintf("Only partly checked: %d %s: %s.", len(types), noun, names)
