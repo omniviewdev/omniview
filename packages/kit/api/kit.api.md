@@ -946,6 +946,7 @@ export type DataTableColumn<TRow> = {
     readonly required?: boolean | undefined;
     readonly defaultHidden?: true | undefined;
     readonly resizable?: false | undefined;
+    readonly givesWay?: true | undefined;
     readonly width?: number | undefined;
     readonly align?: DataTableAlign | undefined;
     readonly lead?: number | undefined;
