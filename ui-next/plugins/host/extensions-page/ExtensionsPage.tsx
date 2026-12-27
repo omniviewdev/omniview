@@ -4,6 +4,7 @@ import {
 } from '@omniviewdev/kit';
 import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode, type RefObject } from 'react';
 import { HOST_SCOPES, useHostColumns, type HostColumns } from '../../../page/columnLayout';
+import type { TabsStore } from '../../../shell';
 import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../hostPages';
 import type { ConnectionsStore } from '../connections';
 import { ExtensionAuthorityContext } from '../extensionAuthorityContext';
@@ -19,7 +20,7 @@ import { createExtensionsStore, type ExtensionsStore } from './store';
 // words, and runs nothing of any plugin. The switches are the host's own settings (EX5a): the page writes them and draws what is live.
 
 /** Read only for a plugin in development. Without it the page says nothing of the types. */
-const ServedTypes = lazy<ComponentType<{ readonly store: ExtensionsStore; readonly connections: ConnectionsStore }>>(async () => import('./ServedTypes').catch(() => ({ default: () => null })));
+const ServedTypes = lazy<ComponentType<{ readonly store: ExtensionsStore; readonly connections: ConnectionsStore; readonly tabs: TabsStore; readonly tabId: string }>>(async () => import('./ServedTypes').catch(() => ({ default: () => null })));
 
 /** The page's id in a route: `{ plugin: 'host', contribution: 'extensions' }`. */
 export const EXTENSIONS_PAGE = 'extensions';
@@ -175,7 +176,7 @@ function useKeepFocus(root: RefObject<HTMLElement | null>, rows: readonly Extens
 const NEVER = (): (() => void) => () => undefined;
 const NOT_SHOWING = (): boolean => false;
 
-function ExtensionsView({ store, overlay, columns, connections }: { readonly connections: ConnectionsStore | undefined; readonly store: ExtensionsStore; readonly overlay: SlotSwitch | null; readonly columns: HostColumns }) {
+function ExtensionsView({ store, overlay, columns, connections, tabs, tabId }: { readonly tabs: TabsStore; readonly tabId: string; readonly connections: ConnectionsStore | undefined; readonly store: ExtensionsStore; readonly overlay: SlotSwitch | null; readonly columns: HostColumns }) {
   const { view, filter, enabled, startupOff, switchable, feedback, asks, labelAsks } = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const showing = useSyncExternalStore(overlay?.subscribe ?? NEVER, overlay?.getSnapshot ?? NOT_SHOWING);
   const root = useRef<HTMLDivElement>(null);
@@ -185,7 +186,7 @@ function ExtensionsView({ store, overlay, columns, connections }: { readonly con
 
   return (
     <StoreContext value={store}>
-      {connections === undefined || asks.length + labelAsks.length === 0 ? null : <Suspense><ServedTypes store={store} connections={connections} /></Suspense>}
+      {connections === undefined || asks.length + labelAsks.length === 0 ? null : <Suspense><ServedTypes store={store} connections={connections} tabs={tabs} tabId={tabId} /></Suspense>}
       <div className={styles.page} data-ext-page="" ref={root}>
         <DataView<ExtensionsRow>
           label="Extensions"
@@ -264,22 +265,22 @@ function ExtensionsView({ store, overlay, columns, connections }: { readonly con
   );
 }
 
-type LoadedProps = Pick<HostPageProps, 'plugins' | 'connections'> & { readonly authority: ExtensionAuthority; readonly overlay: SlotSwitch | null };
+type LoadedProps = Pick<HostPageProps, 'plugins' | 'connections' | 'tabs' | 'tabId'> & { readonly authority: ExtensionAuthority; readonly overlay: SlotSwitch | null };
 
-function Loaded({ authority, overlay, plugins, connections }: LoadedProps) {
+function Loaded({ authority, overlay, plugins, connections, tabs, tabId }: LoadedProps) {
   const settings = useContext(ExtensionSettingsContext);
   const [store] = useState(() => createExtensionsStore({ authority, settings, plugins }));
   const columns = useHostColumns(HOST_SCOPES.extensions, COLUMNS);
   // While the host's first read of the person's choices is out (at most `FIRST_READ_MS`) the page is not drawn: it is never drawn with the columns it declares and then moved.
-  return columns.waiting ? null : <ExtensionsView store={store} overlay={overlay} columns={columns} connections={connections?.store} />;
+  return columns.waiting ? null : <ExtensionsView store={store} overlay={overlay} columns={columns} connections={connections?.store} tabs={tabs} tabId={tabId} />;
 }
 
-function ExtensionsPageBody({ plugins, slots, connections }: HostPageProps) {
+function ExtensionsPageBody({ plugins, slots, connections, tabs, tabId }: HostPageProps) {
   const authority = useContext(ExtensionAuthorityContext);
   return authority === null ? (
     <EmptyState icon="puzzle" title="Extensions aren't available here" hint="This window has no extension system to show." />
   ) : (
-    <Loaded authority={authority} overlay={slots ?? null} plugins={plugins} connections={connections} />
+    <Loaded authority={authority} overlay={slots ?? null} plugins={plugins} connections={connections} tabs={tabs} tabId={tabId} />
   );
 }
 

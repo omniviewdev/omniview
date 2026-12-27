@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import * as ResourceVisuals from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/derived/resourcevisuals';
 import { useResourceCatalog } from '../../../../packages/omniviewdev-runtime/src/hooks/resource/useResourceCatalog';
 import type { Served } from '../../../../packages/omniviewdev-runtime/src/ui/extensions/outletTests';
+import type { TabsStore } from '../../../shell';
 import type { ConnectionsStore } from '../connections';
 import { servedOf } from '../servedCatalog';
 import type { LabelAsk } from './model';
@@ -22,7 +23,8 @@ function Read({ plugin, connection, id, told }: { readonly plugin: string; reado
   return null;
 }
 
-export default function ServedTypes({ store, connections }: { readonly store: ExtensionsStore; readonly connections: ConnectionsStore }) {
+export default function ServedTypes({ store, connections, tabs, tabId }: { readonly store: ExtensionsStore; readonly connections: ConnectionsStore; readonly tabs: TabsStore; readonly tabId: string }) {
+  const shown = useSyncExternalStore(tabs.subscribe, () => tabs.getSnapshot().active === tabId);
   const { connections: listed, loaded, failed } = useSyncExternalStore(connections.subscribe, connections.getSnapshot);
   const { asks, labelAsks } = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [catalogs, setCatalogs] = useState<ReadonlyMap<string, Served | undefined>>(new Map());
@@ -30,11 +32,11 @@ export default function ServedTypes({ store, connections }: { readonly store: Ex
   const told = useCallback<Told>((key, catalog) => {
     setCatalogs(held => (held.has(key) && held.get(key) === catalog ? held : new Map(held).set(key, catalog)));
   }, []);
-  // The host counts what the window lists now: asked again when a connection or what one serves changes. A count that was not answered says nothing.
+  // The host counts what the window lists now: asked again when a connection or what one serves changes, and when the page is shown again, since what is listed changes while a person is elsewhere. A count that was not answered says nothing.
   const [counts, setCounts] = useState<{ readonly of: readonly LabelAsk[]; readonly values: Awaited<ReturnType<typeof ResourceVisuals.LabelUse>> }>();
   useEffect(() => {
     let current = true;
-    if (labelAsks.length > 0) {
+    if (shown && labelAsks.length > 0) {
       ResourceVisuals.LabelUse(labelAsks.slice(0, 64).map(({ label, types }) => ({ label, types: types.slice(0, 64) }))).then((next) => {
         if (current) {
           setCounts({ of: labelAsks, values: next });
@@ -45,7 +47,7 @@ export default function ServedTypes({ store, connections }: { readonly store: Ex
     return () => {
       current = false;
     };
-  }, [labelAsks, open, catalogs]);
+  }, [labelAsks, open, catalogs, shown]);
   useEffect(() => {
     store.setServed(new Map([...servedWords(asks, open.map(({ plugin, id }) => ({ plugin, catalog: catalogs.get(id) })), loaded && !failed), ...labelWords(labelAsks, (counts?.of === labelAsks ? counts.values : null) ?? [])]));
   }, [store, asks, labelAsks, counts, open, catalogs, loaded, failed]);

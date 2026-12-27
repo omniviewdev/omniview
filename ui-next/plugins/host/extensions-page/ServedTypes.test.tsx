@@ -11,6 +11,15 @@ import './ServedTypes';
 
 // What the page says to the author of a linked plugin of the types that its conditions name, on the real authority and store. Only the read of a catalog is a stand-in.
 
+const tabbed = { active: 't1', listeners: new Set<() => void>() };
+const show = (active: string): void => {
+  act(() => {
+    tabbed.active = active;
+    for (const listener of tabbed.listeners) {
+      listener();
+    }
+  });
+};
 const host = vi.hoisted((): { counts: Array<{ seen: number; with: number }>; reads: string[]; coverage: string; catalogs: Record<string, readonly string[] | 'failed' | undefined> } => ({ counts: [], reads: [], coverage: 'complete', catalogs: {} }));
 vi.mock('../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/derived/resourcevisuals', () => ({ LabelUse: async () => Promise.resolve(host.counts) }));
 vi.mock('../../../../packages/omniviewdev-runtime/src/hooks/resource/useResourceCatalog', async () => {
@@ -35,6 +44,7 @@ Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true
 
 beforeEach(() => {
   host.counts = [];
+  tabbed.active = 't1';
   host.reads.length = 0;
   host.coverage = 'complete';
   host.catalogs = { a: ['acme:cogs/cogs'], b: [] };
@@ -57,7 +67,13 @@ async function drawn(dev: boolean, states: Readonly<Record<string, ConnectionSta
     },
   } } as unknown as HostConnections;
   const props: HostPageProps = {
-    tabs: { getSnapshot: () => ({}), selectors: { tab: () => undefined }, setPageState: vi.fn() } as unknown as TabsStore, tabId: 't1',
+    tabs: {
+      getSnapshot: () => tabbed, selectors: { tab: () => undefined }, setPageState: vi.fn(),
+      subscribe: (listener: () => void) => {
+        tabbed.listeners.add(listener);
+        return () => tabbed.listeners.delete(listener);
+      },
+    } as unknown as TabsStore, tabId: 't1',
     plugins: { getSnapshot: () => [], subscribe: () => () => undefined }, onRetry: vi.fn(), openPlugin: vi.fn(), connections,
   };
   render(<ExtensionAuthorityContext.Provider value={authority}><extensionsPage.Page {...props} /></ExtensionAuthorityContext.Provider>);
@@ -78,6 +94,15 @@ it('names a label key that no object seen has, and says nothing of one where non
   host.counts = [{ seen: 37, with: 0 }];
   await drawn(true, undefined, labelled);
   expect(await screen.findByText('No label on 37 objects seen: acme.io/tema')).toBeInTheDocument();
+});
+
+it('counts again when the page is shown again, after more was listed', async () => {
+  host.counts = [{ seen: 0, with: 0 }];
+  await drawn(true, undefined, labelled);
+  show('t2');
+  host.counts = [{ seen: 5, with: 0 }];
+  show('t1');
+  expect(await screen.findByText('No label on 5 objects seen: acme.io/tema')).toBeInTheDocument();
 });
 
 it('keeps a label key not known while no object was seen', async () => {
