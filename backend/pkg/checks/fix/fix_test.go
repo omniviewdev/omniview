@@ -65,6 +65,8 @@ type rig struct {
 	during func()
 	// several answers RunFixes, given the pass that makes its members.
 	several func(context.Context, actions.FixPass) (actions.FixesOutcome, error)
+	// object is the object that a finding is of, where the findings are not all of one.
+	object func(finding string) string
 }
 
 func newRig(t *testing.T) *rig {
@@ -108,9 +110,13 @@ func newRig(t *testing.T) *rig {
 	}
 }
 
-func (r *rig) Judge(context.Context, string, string, string) (checks.Judgement, error) {
+func (r *rig) Judge(_ context.Context, _, _, finding string) (checks.Judgement, error) {
 	r.judges++
-	return r.judged, nil
+	judged := r.judged
+	if r.object != nil {
+		judged.Reference.Address.ID = r.object(finding)
+	}
+	return judged, nil
 }
 
 func (r *rig) Project(_ context.Context, _, _, _ string, changes []sdkaction.Change) (checks.Projection, error) {

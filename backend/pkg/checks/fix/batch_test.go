@@ -2,6 +2,7 @@ package fix_test
 
 import (
 	"context"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -27,6 +28,7 @@ func newBulk(t *testing.T) *bulk {
 	t.Helper()
 	b := &bulk{rig: newRig(t), yes: func([]actions.FixMember) {}}
 	b.listed[0].Bulk = true
+	b.object = func(finding string) string { return finding }
 	b.several = func(ctx context.Context, build actions.FixPass) (actions.FixesOutcome, error) {
 		members, skipped, err := build(ctx)
 		if err != nil {
@@ -151,4 +153,66 @@ func TestSeveralFindingsAreOfOneConnectionEachOnceAndNoMoreThanAQuestionHolds(t 
 
 		assert.Error(t, err, name)
 	}
+}
+
+// The writes of several follow one another: the check may be turned off, or an earlier write may clear a later finding.
+func TestAFindingOfSeveralIsJudgedAgainJustBeforeItsWrite(t *testing.T) {
+	b := newBulk(t)
+	c := b.coordinator()
+	var refused error
+	b.yes = func(members []actions.FixMember) {
+		require.NoError(t, members[0].Run.Fence(t.Context()))
+		b.judged.State = checks.JudgeClear
+		refused = members[1].Run.Fence(t.Context())
+	}
+
+	_, err := c.ApplyFixes(window(t), chosen("finding-1", "finding-2"), "resume")
+
+	require.NoError(t, err)
+	require.ErrorContains(t, refused, "It changed while you were asked.")
+}
+
+func TestOfTwoFindingsOfOneObjectTheFirstIsFixed(t *testing.T) {
+	b := newBulk(t)
+	b.object = func(finding string) string {
+		if finding == "finding-3" {
+			return "two"
+		}
+		return "one"
+	}
+
+	_, err := b.coordinator().ApplyFixes(window(t), chosen("finding-1", "finding-2", "finding-3"), "resume")
+
+	require.NoError(t, err)
+	require.Len(t, b.members, 2)
+	assert.Equal(t, "finding-1", b.members[0].Run.Origin.FindingID)
+	assert.Equal(t, "finding-3", b.members[1].Run.Origin.FindingID)
+	require.Len(t, b.skipped, 1)
+	assert.Equal(t, "finding-2", b.skipped[0].Reference.Address.ID)
+	assert.Equal(t, "Another finding of the same object is fixed first.", b.skipped[0].Reason)
+}
+
+func TestWhatDoesNotFitAmongTheRunsUnderWayIsLeftOutAndNamed(t *testing.T) {
+	b := newBulk(t)
+	c := b.coordinator()
+	b.yes = func(members []actions.FixMember) {
+		for _, member := range members {
+			member.Began("record-" + member.Run.Origin.FindingID)
+		}
+	}
+	ids := make([]string, actions.MaxFixes-1)
+	for i := range ids {
+		ids[i] = "finding-" + strconv.Itoa(i)
+	}
+	_, err := c.ApplyFixes(window(t), chosen(ids...), "resume")
+	require.NoError(t, err)
+
+	_, err = c.ApplyFixes(window(t), chosen("next-1", "next-2", "next-3"), "resume")
+
+	require.NoError(t, err)
+	require.Len(t, b.members, 1)
+	assert.Equal(t, "next-1", b.members[0].Run.Origin.FindingID)
+	require.Len(t, b.skipped, 2)
+	assert.Equal(t, "next-2", b.skipped[0].Reference.Address.ID)
+	assert.Equal(t, "Too many fixes are under way.", b.skipped[0].Reason)
 }

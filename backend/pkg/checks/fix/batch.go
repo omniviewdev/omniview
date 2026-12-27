@@ -32,6 +32,8 @@ const (
 	skippedNotLent   = "The type is not lent for changes."
 	skippedNotOpened = "The action is not open to the other plugin."
 	skippedPreview   = "What it would change cannot be previewed."
+	skippedSameTwice = "Another finding of the same object is fixed first."
+	skippedFull      = "Too many fixes are under way."
 )
 
 // skippedWhy is the sentence about a fix that cannot be offered for a reason.
@@ -99,7 +101,8 @@ func (c *Coordinator) ApplyFixes(ctx context.Context, chosen []Chosen, fixID str
 	return Several{Record: outcome.Record, Message: outcome.Message}, err
 }
 
-// reserveSeveral holds each finding for a run. A finding that has one under way is left out.
+// reserveSeveral holds each finding for a run. A finding that has one under way, or that does not fit among the runs
+// under way, is left out.
 func (c *Coordinator) reserveSeveral(chosen []Chosen, fixID string) ([]*held, []actions.FixSkipped, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -116,10 +119,9 @@ func (c *Coordinator) reserveSeveral(chosen []Chosen, fixID string) ([]*held, []
 		// One question may hold as many of a connection as it can ask about.
 		run, err := c.ledger.reserve(one.Finding, fixID, actions.MaxFixes)
 		if err != nil {
-			for _, taken := range runs {
-				c.ledger.forget(taken.run)
-			}
-			return nil, nil, err
+			// No run of the finding is under way: the ledger is full.
+			busy = append(busy, actions.FixSkipped{Reference: one.Reference, Reason: skippedFull})
+			continue
 		}
 		c.asked(run)
 		runs = append(runs, &held{run: run, chosen: one, began: false})
@@ -131,10 +133,22 @@ func (c *Coordinator) reserveSeveral(chosen []Chosen, fixID string) ([]*held, []
 func (c *Coordinator) members(ctx context.Context, runs []*held, busy []actions.FixSkipped) ([]actions.FixMember, []actions.FixSkipped, error) {
 	var members []actions.FixMember
 	skipped := append([]actions.FixSkipped(nil), busy...)
+	// Two runs of one object could not both hold the revision of their dry runs: the first is made.
+	written := map[string]bool{}
 	for _, one := range runs {
 		member, why := c.member(ctx, one)
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
+		}
+		if why == "" {
+			object, err := resourcev2.AddressKey(member.Request.Reference.Address)
+			if err != nil {
+				return nil, nil, err
+			}
+			if written[object] {
+				why = skippedSameTwice
+			}
+			written[object] = true
 		}
 		if why != "" {
 			skipped = append(skipped, actions.FixSkipped{Reference: one.chosen.Reference, Reason: why})
@@ -171,13 +185,8 @@ func (c *Coordinator) member(ctx context.Context, one *held) (actions.FixMember,
 	run.title, run.bound, run.verify, run.undo = offer.Title, boundTo(judged), offer.Verify, made.undo
 	c.mu.Unlock()
 	told := c.fixRun(run, f, judged, offer.Hash, made)
-	// The finding was judged again after the yes: what is left is that the run is still held.
-	told.Fence = func(context.Context) error {
-		if !c.approve(run, judged) {
-			return resourcev2.NewError("CONFLICT", "It changed while you were asked.")
-		}
-		return nil
-	}
+	// Judged again just before its own write: the writes before it may have cleared the finding, or its check be off.
+	told.Fence = c.fence(run, offer.Hash, judged, made)
 	return actions.FixMember{
 		Request: made.request, Run: told,
 		Began: func(record string) {

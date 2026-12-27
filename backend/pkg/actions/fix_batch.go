@@ -27,6 +27,7 @@ const (
 	noFixesToRun   = "Nothing can be fixed now."
 	tooManyToList  = "It would change more than can be listed."
 	fixesAskedMore = "They kept changing. Choose it again."
+	deniedFix      = "The provider does not allow this action on it."
 )
 
 // FixMember is one finding's run of a [Hub.RunFixes].
@@ -87,6 +88,7 @@ func (h *Hub) RunFixes(ctx context.Context, plugin string, build FixPass) (Fixes
 	asking, left := context.WithCancel(ctx)
 	defer left()
 	defer context.AfterFunc(window, left)()
+	var ask *pageAsk
 	for round := range maxPlanRounds {
 		pass, err := h.fixesPass(asking, plugin, build)
 		if err != nil {
@@ -100,7 +102,21 @@ func (h *Hub) RunFixes(ctx context.Context, plugin string, build FixPass) (Fixes
 			return outcome, nil
 		}
 		planProgress(ctx, 0, 0)
+		if round == 0 {
+			// A refused question is held back as that of one fix is ([Hub.askingFix]), by the action alone: another press
+			// may choose other findings of it.
+			var place resourcev2.ActionRequest
+			place.Action, place.Route = pass.targets[0].request.Action, pass.targets[0].request.Route
+			place.Input.Kind = "null"
+			if asking, ask, err = h.askingFix(asking, plugin, place); err != nil {
+				return outcome, err
+			}
+		}
 		record, err := h.askAndFix(asking, window, plugin, build, pass, round > 0, round != maxPlanRounds-1)
+		// The question was held back when its turn came.
+		if err != nil && ask != nil && ask.held.Load() > 0 {
+			err = pagePaused(ask)
+		}
 		if record != "" {
 			outcome.Record = record
 		}
@@ -122,6 +138,7 @@ func (h *Hub) fixesPass(ctx context.Context, plugin string, build FixPass) (*fix
 		return nil, resourcev2.NewError("INVALID_REQUEST", "Too many findings for one question.")
 	}
 	pass := new(fixPass)
+	var denied []int
 	if len(members) != 0 {
 		requests, invalid := fixRequests(ctx, members)
 		if invalid != nil {
@@ -133,7 +150,7 @@ func (h *Hub) fixesPass(ctx context.Context, plugin string, build FixPass) (*fix
 			return nil, refused
 		}
 		defer release()
-		if err = h.checkBulkProviderAccess(ctx, plugin, requests, pin.ActionObservation); err != nil {
+		if denied, err = h.deniedChildren(ctx, plugin, requests, pin.ActionObservation); err != nil {
 			return nil, err
 		}
 		pass.pin, pass.displayName = pin, displayName
@@ -142,15 +159,40 @@ func (h *Hub) fixesPass(ctx context.Context, plugin string, build FixPass) (*fix
 		pass.left = append(pass.left, plannedLeft(pass.displayName, one.Reference, one.Reason))
 	}
 	for i := range members {
+		if slices.Contains(denied, i) {
+			pass.left = append(pass.left, plannedLeft(pass.displayName, members[i].Request.Reference, deniedFix))
+			continue
+		}
 		if failed := h.previewMember(ctx, plugin, &members[i], pass); failed != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			pass.left = append(pass.left, plannedLeft(pass.displayName, members[i].Request.Reference,
-				apperror.ForResource(failed, "").Detail))
+			pass.left = append(pass.left, plannedLeft(pass.displayName, members[i].Request.Reference, h.whyLeft(plugin, failed)))
 		}
 	}
 	return pass, nil
+}
+
+// whyLeft is why the dry run of a finding left it out. The consent window draws the reasons of a host's plan as the
+// host's words: a sentence of the plugin's is quoted as its own.
+func (h *Hub) whyLeft(plugin string, failed error) string {
+	why := apperror.ForResource(failed, "").Detail
+	var said pluginFailure
+	var own *resourcev2.ResourceOperationError
+	if !errors.As(failed, &said) || !errors.As(said.error, &own) {
+		return why
+	}
+	// A class that shows the host's words alone shows none of the plugin's.
+	if words, shown := apperror.PublicText(own.Message, len(own.Message)); !shown || words != why {
+		return why
+	}
+	name := plugin
+	if h.pluginNames != nil {
+		if named, shown := apperror.PublicText(h.pluginNames(plugin), subjectLabelRunes); shown {
+			name = named
+		}
+	}
+	return pluginSaid(name, why)
 }
 
 // fixRequests holds the members to one action on one connection and type, each on another object.
@@ -265,6 +307,10 @@ func (h *Hub) askAndFix(
 		return record, err
 	}
 	defer approval.end()
+	// What is made again has its own time: a person who reads many objects may have taken most of the question's.
+	after, done := context.WithTimeout(approval.pending.ctx, confirmationTimeout)
+	defer done()
+	approval.ctx = after
 	// The yes was to what was shown: each is made and previewed again, and the writes are those of the second.
 	now, err := h.fixesPass(approval.ctx, plugin, build)
 	if err == nil && !sameFixes(pass, now) {
@@ -335,16 +381,19 @@ func fixQuestion(pass *fixPass, again bool) (access.Confirmation, []resourcev2.A
 	return confirmation, requests
 }
 
-// sameFixes says whether a yes to first holds for now: the same objects, the same changes and params, and the same
-// words. A newer revision alone asks nothing.
+// sameFixes says whether a yes to first holds for now: the same findings, objects, changes and params, and the same
+// words. It compares what the run of one fix holds to after its yes, not only what is listed: a value or a warning that
+// the question hides, and the offer that the origin's hash binds. A newer revision alone asks nothing.
 func sameFixes(first, now *fixPass) bool {
 	if len(first.targets) != len(now.targets) || !reflect.DeepEqual(first.left, now.left) {
 		return false
 	}
 	for i := range first.targets {
 		a, b := &first.targets[i], &now.targets[i]
-		if !reflect.DeepEqual(a.shown, b.shown) || !reflect.DeepEqual(a.request.Reference.Address, b.request.Reference.Address) ||
-			!reflect.DeepEqual(a.request.Input, b.request.Input) || !slices.Equal(a.fix.reason.Warnings, b.fix.reason.Warnings) {
+		if a.member.Run.Origin != b.member.Run.Origin || !reflect.DeepEqual(a.shown, b.shown) ||
+			!reflect.DeepEqual(a.request.Reference, b.request.Reference) || !reflect.DeepEqual(a.request.Input, b.request.Input) ||
+			!slices.Equal(a.fix.changes, b.fix.changes) || !slices.Equal(a.fix.warnings, b.fix.warnings) ||
+			!slices.Equal(a.fix.reason.Warnings, b.fix.reason.Warnings) {
 			return false
 		}
 	}
@@ -387,5 +436,6 @@ func (h *Hub) writeFixes(
 	}
 	tally.reason = reasons.String()
 	tally.stopped = ctx.Err() != nil || window.Err() != nil || h.consentLifetime.Err() != nil
+	tally.own = errors.Is(context.Cause(window), errPlanStopped)
 	tally.finish(parent, parent.Current().Presentation.Title)
 }

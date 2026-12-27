@@ -109,6 +109,11 @@ type preparedActionPreviewer interface {
 	PreviewActionPrepared(context.Context, resourcev2.ActionRequest, resourcev2.ResourceType) (sdkaction.Preview, error)
 }
 
+// pluginFailure is a dry run that the plugin refused or failed: its sentence is the plugin's, not the host's.
+type pluginFailure struct{ error }
+
+func (f pluginFailure) Unwrap() error { return f.error }
+
 // previewResolved stays inside the caller's admission and uses its exact
 // source, descriptor and catalog pin. Neither dispatch path can call Action.
 func (h *Hub) previewResolved(ctx context.Context, pluginID string, action *preparedAction) (sdkaction.Preview, ActionObservation, error) {
@@ -152,7 +157,7 @@ func (h *Hub) previewResolved(ctx context.Context, pluginID string, action *prep
 		return sdkaction.Preview{}, ActionObservation{}, verifyErr
 	}
 	if err != nil {
-		return sdkaction.Preview{}, ActionObservation{}, err
+		return sdkaction.Preview{}, ActionObservation{}, pluginFailure{err}
 	}
 	if err = invocation.Recheck(ctx); err != nil {
 		return sdkaction.Preview{}, ActionObservation{}, err

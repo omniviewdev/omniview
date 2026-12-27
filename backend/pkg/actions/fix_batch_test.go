@@ -2,12 +2,16 @@ package actions
 
 import (
 	"context"
+	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -115,7 +119,8 @@ func TestAFixWhoseDryRunFailsIsLeftOutAndNamed(t *testing.T) {
 	assert.Equal(t, []string{"one"}, plannedIDs(r.asked[0]))
 	require.Len(t, r.asked[0].Planned.Left, 1)
 	assert.Equal(t, "two", r.asked[0].Planned.Left[0].ID)
-	assert.NotEmpty(t, r.asked[0].Planned.Left[0].Reason)
+	// The consent window draws the reasons of a host's plan as the host's: a plugin's words are quoted as its own.
+	assert.Equal(t, pipelineGuardPlugin+" says: “It is paused.”", r.asked[0].Planned.Left[0].Reason)
 	assert.Equal(t, 1, r.plugin.writes)
 	require.NoError(t, r.hub.ShutdownActions(context.Background()))
 }
@@ -201,4 +206,153 @@ func TestAFixThatDestroysIsNotRunOverSeveral(t *testing.T) {
 
 	require.ErrorContains(t, err, "one at a time")
 	assert.Empty(t, r.asked)
+}
+
+// A yes is to what was listed: whatever a single fix refuses after its yes asks again, also where the list reads the same.
+func TestAFixThatReadsTheSameAndIsNotTheOneThatWasListedIsAskedAboutAgain(t *testing.T) {
+	digest := func(last string) string { return "sha256:" + strings.Repeat("a", 63) + last }
+	for name, one := range map[string]struct {
+		member  func(*FixMember)
+		preview func(*sdkaction.Preview, string)
+	}{
+		// The hash of the offer binds the object with its incarnation, the check, the descriptor and what undoes the fix.
+		"another object or declaration": {member: func(m *FixMember) { m.Run.Origin.EvidenceHash = strings.Repeat("f", 64) }},
+		"a hidden value":                {preview: func(p *sdkaction.Preview, last string) { p.Changes[0].After = `"` + digest(last) + `"` }},
+		"a hidden warning":              {preview: func(p *sdkaction.Preview, last string) { p.Warnings = []string{"Rolls to " + digest(last)} }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newBatchFixRig(t, "one", "two")
+			passes := 0
+			if one.preview != nil {
+				answer := r.plugin.preview
+				r.plugin.preview = func(ctx context.Context, request resourcev2.ActionRequest) (sdkaction.Preview, error) {
+					preview, err := answer(ctx, request)
+					last := "1"
+					if passes > 1 {
+						last = "2"
+					}
+					one.preview(&preview, last)
+					return preview, err
+				}
+			}
+			pass := func(ctx context.Context) ([]FixMember, []FixSkipped, error) {
+				passes++
+				members, left, err := r.pass(ctx)
+				if passes > 1 && one.member != nil {
+					one.member(&members[0])
+				}
+				return members, left, err
+			}
+
+			_, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, pass)
+
+			require.NoError(t, err)
+			require.Len(t, r.asked, 2)
+			assert.True(t, r.asked[1].Planned.Again)
+			assert.Equal(t, 2, r.plugin.writes, "written on the second yes alone")
+			require.NoError(t, r.hub.ShutdownActions(context.Background()))
+		})
+	}
+}
+
+// A page can call what the finding sheet calls, so a refused question of several is held back as that of one fix is,
+// whichever findings the next press names.
+func TestARefusedFixOfSeveralIsNotAskedAgainAMomentLater(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newBatchFixRig(t, "one", "two")
+		asked := 0
+		r.hub.SetBroker(NewBroker(brokerTestApprover(func(context.Context, access.Confirmation) (bool, error) {
+			asked++
+			return false, nil
+		})))
+		_, err := r.run()
+		synctest.Wait()
+		requirePipelineCode(t, classifyRunError(err, false), "DECLINED")
+		records := len(r.service.Snapshot().Records)
+
+		r.ids = []string{"two", "three"}
+		outcome, err := r.run()
+
+		var held *apperror.AppError
+		require.ErrorAs(t, err, &held)
+		require.Equal(t, actionDeclinedCode, held.Code)
+		require.Equal(t, 30, held.RetryAfterSeconds)
+		require.Empty(t, outcome.Record)
+		require.Equal(t, 1, asked, "nobody is asked")
+		require.Len(t, r.service.Snapshot().Records, records, "and nothing is recorded")
+		require.Zero(t, r.plugin.writes)
+
+		time.Sleep(pageDeclineMemory + time.Second)
+		_, err = r.run()
+		synctest.Wait()
+
+		requirePipelineCode(t, classifyRunError(err, false), "DECLINED")
+		require.Equal(t, 2, asked)
+	})
+}
+
+func TestWhatIsMadeAgainAfterTheYesHasItsOwnTime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newBatchFixRig(t, "one", "two")
+		r.hub.SetBroker(NewBroker(brokerTestApprover(func(context.Context, access.Confirmation) (bool, error) {
+			time.Sleep(confirmationTimeout - time.Second)
+			return true, nil
+		})))
+		passes := 0
+		pass := func(ctx context.Context) ([]FixMember, []FixSkipped, error) {
+			if passes++; passes == 2 {
+				time.Sleep(2 * time.Second)
+				if err := ctx.Err(); err != nil {
+					return nil, nil, err
+				}
+			}
+			return r.pass(ctx)
+		}
+
+		_, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, pass)
+
+		require.NoError(t, err)
+		require.Equal(t, 2, r.plugin.writes)
+		require.NoError(t, r.hub.ShutdownActions(context.Background()))
+	})
+}
+
+func TestAPressOfSeveralThatItsPersonStoppedIsNotRecordedAsAFailure(t *testing.T) {
+	r := newBatchFixRig(t, "one", "two", "three")
+	press, stop := context.WithCancelCause(r.window)
+	defer stop(nil)
+	r.plugin.run = func(context.Context, resourcev2.ActionRequest) { stop(errPlanStopped) }
+
+	outcome, err := r.hub.RunFixes(press, pipelineGuardPlugin, r.pass)
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, r.plugin.writes)
+	states := map[string]string{}
+	for _, row := range r.service.Snapshot().Records {
+		states[row.ID] = row.Task.State
+	}
+	assert.Equal(t, string(sdkaction.OutcomeCancelled), states[outcome.Record])
+	require.NoError(t, r.hub.ShutdownActions(context.Background()))
+}
+
+func TestAnObjectThatTheProviderDeniesIsLeftOutAndTheOthersAreFixed(t *testing.T) {
+	r := newRunFixRig(t, func(r *fixRig) {
+		r.list[0].Bulk = true
+		r.list[0].Availability = &sdkaction.Availability{Reason: "No.", Provider: &sdkaction.ProviderAccess{Operations: []string{"widgets:Patch"}}}
+		r.provider.features.Traits = append(r.provider.features.Traits, resourcev2.FeatureActionAccess)
+		r.plugin.denies = map[string]bool{"two": true}
+	})
+	r.request.ExpectedDescriptor = new(r.list[0].Clone())
+	batch := &batchFixRig{runFixRig: r, ids: []string{"one", "two", "three"}, began: map[string]string{}, ended: map[string]sdkaction.EventType{}}
+
+	_, err := batch.run()
+
+	require.NoError(t, err)
+	require.Len(t, r.asked, 1)
+	assert.Equal(t, []string{"one", "three"}, plannedIDs(r.asked[0]))
+	require.Len(t, r.asked[0].Planned.Left, 1)
+	assert.Equal(t, "two", r.asked[0].Planned.Left[0].ID)
+	assert.Equal(t, "The provider does not allow this action on it.", r.asked[0].Planned.Left[0].Reason)
+	assert.Equal(t, 2, r.plugin.writes)
+	require.NoError(t, r.hub.ShutdownActions(context.Background()))
 }
