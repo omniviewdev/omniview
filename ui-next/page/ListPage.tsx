@@ -655,7 +655,7 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
   const availability = collection.compact === true ? (actionRows === undefined && !kept ? 'suspended' : 'readable') : undefined;
   const scroll = useScrollMemory({ root: page, memory, opened, label: definition.title, settled, availability });
   // The sort the person chose stays in the page's state and memory while its column is hidden, and is in force again when the column is shown: only a column that is drawn can be the one the rows are sorted by.
-  const sort = sortInForce(resolveColumns(fields.columns, layout), chosenSort, definition.defaultSort);
+  const sort = sortInForce(resolveColumns(columns, layout), chosenSort, definition.defaultSort);
   // The list's Refresh reads the linked columns again with the rows.
   const { refresh: readRows } = source;
   const refresh = useMemo(() => linked?.refreshing(readRows) ?? readRows, [linked, readRows]);

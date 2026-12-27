@@ -971,6 +971,16 @@ export class ExtensionAuthority {
     return this.#snapshot(point).list.some(({ peer, rule }) => peer.edge.rules?.unshown(rule.when, outlet, this.#served) !== 'away');
   }
 
+  /** The tests of a label that a column makes: a list is at no one resource, so each is asked of each row of it (`contributedColumns.tsx`). */
+  rowTests(point: string, offer: string): ReadonlyArray<{ readonly label: string; readonly equals?: string }> {
+    return this.#snapshot(point).rows.get(offer)?.rule.when?.flatMap(test => (test.label === undefined ? [] : [test])) ?? [];
+  }
+
+  /** Whether the window knows what every running plugin offers: the switches are told and no manifest is still being read. */
+  read(): boolean {
+    return this.#switches !== undefined && ![...this.#sources.values()].some(source => source.pending);
+  }
+
   /** How often a person asked to have read again what could not be read, and how often the followers were to be loaded again for it. */
   retries(): number {
     return this.#retries;
@@ -1368,6 +1378,11 @@ export class ExtensionAuthority {
 
     const weak = linkedOfferOf(row.binding.declaration)?.includeWeak === true;
     return (test) => {
+      // A list is at no one resource: its rows are asked one by one (`rowTests`).
+      if (test.label !== undefined && lease.outlet.placement === 'list-column') {
+        return true;
+      }
+
       if (test.linked !== undefined) {
         // An item that opens what is linked reads the links when its menu is shown, and lists nothing where there are none.
         return opensLinked(row.binding.declaration) || holdsLink(this.linkedAnswer(lease.outlet.visit, row.binding), test.linked, weak, test.of);
@@ -1963,8 +1978,8 @@ export class ExtensionAuthority {
       const where = `${owner} › ${said(declaration.label)}`;
       const edges = this.#edges.get(point) ?? new Map<string, Offered>();
       const considered = new Map<Source, LimitOffered[]>();
-      // The cards of a resource are many plugins' at one place, so the limit of the whole place is said of them too.
-      const placed: LimitOffered[] | undefined = declaration.placement === 'resource-section' ? [] : undefined;
+      // The cards of a resource and the columns of a list are many plugins' at one place, so the limit of the whole place is said of them too.
+      const placed: LimitOffered[] | undefined = declaration.placement === 'resource-section' || declaration.placement === 'list-column' ? [] : undefined;
       const entries: CatalogueEntry[] = [];
       // The host's order and no one person's: the catalogue is made for no one place.
       for (const name of this.#inHostOrder(edges)) {
@@ -1984,9 +1999,6 @@ export class ExtensionAuthority {
           brief = undefined;
         } else if (sentence !== '') {
           state = 'refused';
-        } else if (declaration.kind === 'cell') {
-          state = 'waiting';
-          sentence = `${who} is waiting: Omniview does not draw it yet.`;
         } else if (!snapshot.owner) {
           state = 'waiting';
           sentence = `${who} is waiting for ${owner} to finish loading its pages.`;
@@ -2033,7 +2045,7 @@ export class ExtensionAuthority {
             state = 'failed';
             sentence = failure.sentence;
             brief = { problem: `It failed: ${failure.message}` };
-          } else if (placed && here.when?.length && (edges.size > surface || [...edges.values()].filter(other => other.source === peer.source).length > limit)) {
+          } else if (declaration.placement === 'resource-section' && here.when?.length && (edges.size > surface || [...edges.values()].filter(other => other.source === peer.source).length > limit)) {
             // It can come to apply once the page is full, and a card on screen keeps its place.
             limited = `the page has room when it comes to apply: a page shows at most ${String(surface)} cards, ${String(limit)} of one plugin, and keeps those on screen`;
           } else if (crowd) {

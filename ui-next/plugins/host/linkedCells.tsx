@@ -12,7 +12,7 @@ import type { WindowGraph } from './graphHost';
 // for the rows that are drawn by then. The list's Refresh reads again.
 
 /** A row as its page vouches for it: what a read of its links is made with. */
-type LinkedSubject = { readonly route: AccessRoute; readonly reference: ResourceReference };
+export type LinkedSubject = { readonly route: AccessRoute; readonly reference: ResourceReference };
 
 type Count = { readonly n: number; readonly atLeast: boolean; readonly first: string | undefined; readonly indexing: boolean };
 /** What a cell says of its row: a count, that the history has no such row, or why nothing is known. */
@@ -58,7 +58,7 @@ function countOf(answered: GraphLinked, index: number, type: string): Answer {
   };
 }
 
-function signal() {
+export function signal() {
   const listeners = new Set<() => void>();
   return {
     subscribe: (listener: () => void) => {
@@ -76,7 +76,7 @@ function signal() {
 }
 
 /** The rows that are drawn, by column, and what is known of each. */
-function linkedRows() {
+export function linkedRows() {
   const drawn = new Map<string, Map<string, { readonly subject: LinkedSubject; cells: number }>>();
   const answers = new Map<string, Answer>();
   const membership = signal();
@@ -185,7 +185,8 @@ function linkedRows() {
   };
 }
 
-type Rows = ReturnType<typeof linkedRows>;
+export type LinkedRows = ReturnType<typeof linkedRows>;
+type Rows = LinkedRows;
 type Refreshes = ReturnType<typeof signal>;
 
 type ReadProps = { readonly rows: Rows; readonly refreshes: Refreshes; readonly pluginID: string; readonly weak: boolean; readonly batch: Batch };
@@ -214,7 +215,7 @@ function LinkedRead({ rows, refreshes, pluginID, weak, batch }: ReadProps) {
   return null;
 }
 
-function LinkedReads({ rows, refreshes, pluginID, window }: { readonly rows: Rows; readonly refreshes: Refreshes; readonly pluginID: string; readonly window: WindowGraph }) {
+export function LinkedReads({ rows, refreshes, pluginID, window }: { readonly rows: Rows; readonly refreshes: Refreshes; readonly pluginID: string; readonly window: WindowGraph }) {
   const version = useSyncExternalStore(rows.membership, rows.version);
   const { weakLinks } = window.relationships;
   const weak = useSyncExternalStore(weakLinks.subscribe, weakLinks.getSnapshot);
@@ -224,13 +225,18 @@ function LinkedReads({ rows, refreshes, pluginID, window }: { readonly rows: Row
   return batches.map((batch) => <LinkedRead key={batch.id} rows={rows} refreshes={refreshes} pluginID={pluginID} weak={weak} batch={batch} />);
 }
 
-function LinkedCell({ rows, subject, type, header }: { readonly rows: Rows; readonly subject: LinkedSubject; readonly type: string; readonly header: string }) {
+/** What is known of the links of a drawn row to a type: the row is read with the others that are drawn for as long as the caller is mounted. Nothing until it is answered. */
+export function useLinked(rows: Rows, subject: LinkedSubject, type: string) {
   const { address, incarnation } = subject.reference;
   const key = JSON.stringify([subject.route, address, incarnation]);
   // The key says all of the subject.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => rows.show(type, key, subject), [rows, type, key]);
-  const answer = useSyncExternalStore(rows.answered, () => rows.get(type, key));
+  return useSyncExternalStore(rows.answered, () => rows.get(type, key));
+}
+
+function LinkedCell({ rows, subject, type, header }: { readonly rows: Rows; readonly subject: LinkedSubject; readonly type: string; readonly header: string }) {
+  const answer = useLinked(rows, subject, type);
 
   if (answer === undefined) {
     return '…';
@@ -257,7 +263,7 @@ function LinkedCell({ rows, subject, type, header }: { readonly rows: Rows; read
   return <MiddleEllipsis data-ov-tip={text}>{text}</MiddleEllipsis>;
 }
 
-function subjectOf<TRow>(recordOf: ListPageViewV1<TRow>['record'], row: TRow): LinkedSubject | undefined {
+export function subjectOf<TRow>(recordOf: ListPageViewV1<TRow>['record'], row: TRow): LinkedSubject | undefined {
   try {
     const evidence = recordOf?.(row);
     return evidence === undefined ? undefined : { route: evidence.route, reference: evidence.record.reference };
