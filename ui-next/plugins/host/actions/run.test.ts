@@ -1,6 +1,3 @@
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { ActivityRecord } from '@omniviewdev/runtime';
 import { ErrorTypes, parseAppError, type ActionDescriptor, type Value } from '@omniviewdev/runtime/ui/v2';
 import { CancellablePromise } from '@wailsio/runtime/cancellable';

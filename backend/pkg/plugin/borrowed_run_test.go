@@ -19,7 +19,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
-	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/connshare"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
@@ -47,17 +46,13 @@ func (w *borrowedRunWindow) OnWindowEvent(_ events.WindowEventType, fn func(*app
 	return func() {}
 }
 
-// borrowedRunApprover says yes. meanwhile is what happens while the person reads the question.
+// borrowedRunApprover says yes.
 type borrowedRunApprover struct {
-	asked     chan access.Confirmation
-	meanwhile *func()
+	asked chan access.Confirmation
 }
 
 func (a borrowedRunApprover) Approve(_ context.Context, confirmation access.Confirmation) (bool, error) {
 	a.asked <- confirmation
-	if *a.meanwhile != nil {
-		(*a.meanwhile)()
-	}
 	return true, nil
 }
 
@@ -84,12 +79,8 @@ type borrowedRun struct {
 	read  chan error
 	given chan resourcev2.Value
 	// sent is what reached the owner's plugin of what was asked through the broker.
-	sent  chan string
-	asked chan access.Confirmation
-	// meanwhile runs before the person answers.
-	meanwhile func()
-	// holder is what the host holds objects through, as an open list of the owner's page does.
-	holder    *derived.Holder
+	sent      chan string
+	asked     chan access.Confirmation
 	resources connshare.Resources
 	mu        sync.Mutex
 	settings  string
@@ -114,15 +105,10 @@ func newBorrowedRun(t *testing.T) *borrowedRun {
 	boundary := invocation.NewBoundary(activityBrokerRegistrar{})
 	rig.ctrl = hostresource.NewController(testLogger(t), nil, state.PluginStore, boundary)
 	rig.ctrl.Run(t.Context()) // Without an app the controller tells nobody.
-	engine := derived.NewEngine(derived.Options{})
-	engine.Start()
-	rig.ctrl.SetDerived(engine)
-	t.Cleanup(engine.Stop)
-	rig.holder = engine.NewHolder()
 	pm.configureConnectionSharing(rig.ctrl, boundary)
 	brokered, ok := rig.ctrl.(interface{ SetBroker(*actions.Broker) })
 	require.True(t, ok)
-	brokered.SetBroker(actions.NewBroker(borrowedRunApprover{asked: rig.asked, meanwhile: &rig.meanwhile}))
+	brokered.SetBroker(actions.NewBroker(borrowedRunApprover{asked: rig.asked}))
 	activity, err := hostactivity.NewService(state.RootDir(), nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, activity.Shutdown()) })
