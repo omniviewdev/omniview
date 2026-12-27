@@ -217,7 +217,7 @@ func saysWhereOrWho(key string, held map[string]any) bool {
 	return false
 }
 
-// alnum says whether c is part of a word: an underscore joins a name to others, as in kubeconfig_name.
+// alnum says whether c is part of a word: an underscore joins a name to others, as in config_name.
 func alnum(c byte) bool {
 	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9'
 }
