@@ -60,11 +60,18 @@ export function lentSelection(asked: object, reader: LentReader): LentSelection 
     : read({ source, plugin: of, subject: { route: { connection: page.connection }, reference: page.reference } } satisfies ObjectBinding);
 }
 
-/** The handles of the last answer of each list a reader was lent. */
-const sent = new WeakMap<Map<string, LentRow>, Map<string, ReadonlySet<string>>>();
+type Held = { readonly records: readonly HostRecord[]; readonly handles: ReadonlySet<string> };
 
-/** The list of `lending` now holds `handles`; a row that none of the reader's lists holds any more is let go, and opens nothing. */
-function holds(rows: Map<string, LentRow>, lending: LentSelection, handles: ReadonlySet<string>): void {
+/** The last answer of each list a reader was lent, and the handles of its rows. */
+const sent = new WeakMap<Map<string, LentRow>, Map<string, Held>>();
+
+const handleOf = (record: HostRecord): string => `lent:${record.addressKey}`;
+
+/**
+ * The list of `lending` now holds the rows of `records`; a row that none of the reader's lists holds any more is let go, and opens nothing. Nothing is done for an answer that the list holds already, which every drawing asks of again: unless its rows
+ * were cleared, as a view that starts anew does.
+ */
+function holds(rows: Map<string, LentRow>, lending: LentSelection, records: readonly HostRecord[]): boolean {
   const source = lending.binding as { readonly plugin: string; readonly type?: unknown; readonly scope?: unknown };
   const list = JSON.stringify([source.plugin, lending.connection, source.type, source.scope]);
   let lists = sent.get(rows);
@@ -73,19 +80,25 @@ function holds(rows: Map<string, LentRow>, lending: LentSelection, handles: Read
   }
 
   const before = lists.get(list);
-  lists.set(list, handles);
-  for (const handle of before ?? []) {
-    if (![...lists.values()].some(held => held.has(handle))) {
+  if (before?.records === records && (records.length === 0 || rows.has(handleOf(records[0])))) {
+    return false;
+  }
+
+  lists.set(list, { records, handles: new Set(records.map(handleOf)) });
+  for (const handle of before?.handles ?? []) {
+    if (![...lists.values()].some(held => held.handles.has(handle))) {
       rows.delete(handle);
     }
   }
+
+  return true;
 }
 
 // One copy of each row and of each list, so that what is read stays the same object while the host says the same.
 const targeted = new WeakMap<object, unknown>();
 
 function rowTargeted(record: HostRecord, plugin: string, connection: string, rows: Map<string, LentRow>): HostRecord {
-  const handle = `lent:${record.addressKey}`;
+  const handle = handleOf(record);
   rows.set(handle, { plugin, connection, reference: record.record.reference });
   let copy = targeted.get(record) as HostRecord | undefined;
   if (copy === undefined) {
@@ -94,6 +107,8 @@ function rowTargeted(record: HostRecord, plugin: string, connection: string, row
 
   return copy;
 }
+
+const NO_RECORDS: readonly HostRecord[] = [];
 
 /** The data of a lent read with each row's `target`, which a link of the view takes (`<ResourceRef target={row.target}>`). The data itself where nothing keeps the rows of this reader. `over`: the read gives no data and is not on its way to any. */
 export function lentTargets<Data>(data: Data, lending: LentSelection, { rows }: LentReader, over = false): Data {
@@ -104,7 +119,7 @@ export function lentTargets<Data>(data: Data, lending: LentSelection, { rows }: 
   const listed = (lending.binding as { readonly source?: unknown }).source === 'resources';
   if (data === undefined) {
     if (over && listed) {
-      holds(rows, lending, new Set());
+      holds(rows, lending, NO_RECORDS);
     }
 
     return data;
@@ -117,11 +132,13 @@ export function lentTargets<Data>(data: Data, lending: LentSelection, { rows }: 
   }
 
   const records = data as readonly HostRecord[];
-  holds(rows, lending, new Set(records.map(record => `lent:${record.addressKey}`)));
-  const copies = records.map(record => rowTargeted(record, plugin, connection, rows));
+  const changed = holds(rows, lending, records);
   let list = targeted.get(records) as readonly HostRecord[] | undefined;
-  if (list === undefined) {
-    targeted.set(records, list = copies);
+  if (changed || list === undefined) {
+    const copies = records.map(record => rowTargeted(record, plugin, connection, rows));
+    if (list === undefined) {
+      targeted.set(records, list = copies);
+    }
   }
 
   return list as Data;

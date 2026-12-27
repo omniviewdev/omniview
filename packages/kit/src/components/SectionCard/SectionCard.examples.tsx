@@ -1,4 +1,4 @@
-import { Button, IconButton, KeyValue, QuickFilters, SearchField, SectionCard, TagList } from '@omniviewdev/kit';
+import { Button, IconButton, KeyValue, QuickFilters, SearchField, SectionCard, SectionPart, TagList } from '@omniviewdev/kit';
 import { useState } from 'react';
 import styles from './SectionCard.examples.module.css';
 
@@ -238,3 +238,11 @@ export const CollapsibleControlled = () => {
     </SectionCard>
   );
 };
+
+/** A card with a part under what it always shows: the part has a heading of its own and opens below, and nothing above it moves. */
+export const WithPart = () => (
+  <SectionCard title="Node pool">
+    <KeyValue rows={[{ label: 'Nodes', value: '12 of 20' }]} />
+    <SectionPart title="Would a node be taken?" rows={3} collapse={{ defaultOpen: true }} />
+  </SectionCard>
+);

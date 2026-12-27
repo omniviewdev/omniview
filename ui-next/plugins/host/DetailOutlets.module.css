@@ -6,6 +6,11 @@
     overflow-wrap: anywhere;
   }
 
+  /* The facts of a card that has parts under it: on the inset that the body of a card without them has. */
+  .facts {
+    padding: var(--ov-spacing-12);
+  }
+
   /* A panel's view fills the rows its section keeps, and is held in them: what it places by position, a fixed one too, is placed in this box, which clips nothing of its own. */
   .panel {
     position: relative;

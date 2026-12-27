@@ -5152,6 +5152,19 @@ export type SectionGridSection = {
 };
 
 // @public
+export function SectionPart(input: SectionPartProps): JSX.Element;
+
+// @public (undocumented)
+export type SectionPartProps = {
+    readonly title: string;
+    readonly by?: string | undefined;
+    readonly actions?: ReactNode;
+    readonly collapse?: ExpandState | undefined;
+    readonly rows?: number | undefined;
+    readonly children?: ReactNode;
+};
+
+// @public
 export function SegmentedControl<Value extends string>(input: SegmentedControlProps<Value>): JSX.Element;
 
 // @public (undocumented)

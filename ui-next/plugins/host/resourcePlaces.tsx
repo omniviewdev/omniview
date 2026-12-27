@@ -12,7 +12,7 @@ import { useActionHost } from './actions/context';
 import type { ConnectionNames } from './connectionName';
 import { DetailFocus } from './DetailFocus';
 import { UnlinkedPage, useHeaderMenu, useResourceOffers, type Hosted } from './DetailOutlets';
-import { DetailFact } from './DetailScalar';
+import { DetailFact, type CardFrame } from './DetailScalar';
 import { joinRowMenu } from './actions/project/rowMenu';
 import { READING_ID } from './offerButtons';
 import { bindingLabel, detailTabPoint, useDetailPoints } from './detailPlacements';
@@ -159,7 +159,7 @@ type CardsProps = {
 
 /**
  * The cards and panels of other plugins in the Overview of a resource, each with the name of its plugin: the cards in the order the authority gives them (the host's, and one that comes to apply later after those on screen), each plugin's panels
- * after its card. Once a panel was offered its heading's place stays, so that the heading of a plugin that is turned off stands until the page is left.
+ * in its card. Once a panel was offered its heading's place stays, so that the heading of a plugin that is turned off stands until the page is left.
  */
 function ResourceBlocks(props: ResourcePanelsProps) {
   const { scope, context, entries, strip } = props;
@@ -175,10 +175,12 @@ function ResourceBlocks(props: ResourcePanelsProps) {
   const cards = point?.bindings.map((row) => {
     const plugin = pluginOf(row.offer);
     const key = `${point.placement.generation}/${row.generation}`;
+    const label = bindingLabel(row, point.bindings);
+    const by = contributorSignature(entries, scope.authority, plugin);
     return {
       plugin,
       key: `card:${key}`,
-      node: <DetailFact key={key} scope={scope} placement={point.placement} binding={row} label={bindingLabel(row, point.bindings)} by={contributorSignature(entries, scope.authority, plugin)} refreshes={strip.refreshes} />,
+      draw: (frame: CardFrame | undefined) => <DetailFact scope={scope} placement={point.placement} binding={row} label={label} by={by} refreshes={strip.refreshes} frame={frame} />,
     };
   }) ?? [];
   return <DetailFocus id={strip.id} selected={strip.selected}>

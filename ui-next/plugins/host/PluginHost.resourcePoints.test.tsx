@@ -1827,6 +1827,34 @@ describe('the host\'s panels on the page of a resource', () => {
     vi.unstubAllGlobals();
   });
 
+  it('gives a plugin with a card and a panel one frame: the card as it is, the panel a part under its facts, one menu', async () => {
+    const [card, panel] = [carded('gears'), paneled('gears')].map((source) => JSON.parse(source.manifest) as { offers: unknown[]; bindings: unknown[] });
+    const both = { ...carded('gears'), manifest: JSON.stringify({ ...card, offers: [...card.offers, ...panel.offers], bindings: [...card.bindings, ...panel.bindings] }) };
+    await mount('detail', [both], { overview: true, layouts: stored() });
+    await shownCards('gears card', 'gears shows');
+    const frame = cardOf('gears card');
+    expect(document.querySelectorAll('[data-detail-part="overview"] [data-ov-part="section-card"]')).toHaveLength(2);
+    expect(within(frame).getByRole('heading', { name: 'gears shows', level: 3 })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'More for gears shows' })).toBeNull();
+    await waitFor(() => {
+      expect(frame).toHaveTextContent('Held');
+    });
+    const facts = within(frame).getByRole('group', { name: /gears card/ });
+    const read = readAsset.mock.calls.filter((call) => call[2] !== 'views').length;
+    await open('gears shows', 'gears');
+    await waitFor(() => {
+      expect(frame).toHaveTextContent('Panel of Wheel');
+    });
+    // The facts stay as they stood: the card is neither drawn anew nor asked again for the part that opens under it.
+    expect(within(frame).getByRole('group', { name: /gears card/ })).toBe(facts);
+    expect(readAsset.mock.calls.filter((call) => call[2] !== 'views')).toHaveLength(read);
+    await userEvent.click(within(frame).getByRole('button', { name: 'More for gears' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Hide gears shows' }));
+    await shownCards('gears card');
+    expect(within(frame).getByRole('group', { name: /gears card/ })).toBe(facts);
+    expect(within(frame).queryByRole('button', { name: 'More for gears' })).toBeNull();
+  });
+
   it('keeps the heading of a plugin that is turned off while its panel is open, and nothing of it runs', async () => {
     const { authority } = await mount('detail', [paneled('pools')], { overview: true });
     await shownCards('pools shows');

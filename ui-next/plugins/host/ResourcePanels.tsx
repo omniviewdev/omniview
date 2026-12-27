@@ -1,5 +1,5 @@
-import { IconButton, menuTrigger, MissingValue, SectionCard, tip, useMenu } from '@omniviewdev/kit';
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { IconButton, menuTrigger, MissingValue, SectionCard, SectionPart, tip, useMenu } from '@omniviewdev/kit';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useDetailLayout, type ArrangedItem, type DetailLayoutBinding } from '../../page/columnLayout';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
 import { useViewReads } from './DetailOutlets';
@@ -17,10 +17,11 @@ import { ViewStays } from './ViewStays';
 import { retried, starting, stuck } from './panelStarts';
 import { Staying, type StayingPart } from '../../page/Staying';
 import styles from './DetailOutlets.module.css';
+import type { CardFrame } from './DetailScalar';
 
 // The panels of other plugins on the page of a resource. A panel is a heading that the person opens: closed, no code of its plugin runs and nothing is read for it; open, it stands open on every object of its type. Its body keeps the
 // height its offer says from the first frame, so that nothing above or below it moves when its data comes, is late or fails. What the person opened and hid is kept with the page's other choices for the type (`columnLayout`).
-// A plugin's panels stand directly after its card; the panels of a plugin with no card come after all cards.
+// A plugin that has a card and a panel on the page has one frame for them: the card as it is, its panels as parts under its facts, one menu. The panels of a plugin with no card have their own frames, after all cards.
 
 /** The rows of the body of each size. */
 const ROWS = { small: 5, medium: 10, large: 15 } as const;
@@ -82,8 +83,8 @@ export type ResourcePanelsProps = {
 };
 
 /** A card of the page, and the plugin whose it is. */
-export type Card = StayingPart & { readonly plugin: string };
-type Block = StayingPart & { readonly binding?: ExtensionBinding | undefined };
+export type Card = { readonly plugin: string; readonly key: string; readonly draw: (frame: CardFrame | undefined) => ReactNode };
+type PanelBlock = StayingPart & { readonly plugin: string; readonly offer: string; readonly label: string; readonly binding: ExtensionBinding | undefined };
 
 const NO_REQUESTS: readonly never[] = Object.freeze([]);
 
@@ -131,13 +132,17 @@ export function ResourcePanels({ visit, scope, context, subject, layout, entries
     }
   };
 
-  const panels = headings.map(heading => {
+  const framed = new Set(cards.map(card => card.plugin));
+  const panels: readonly PanelBlock[] = headings.map(heading => {
     const binding = bindings.find(candidate => candidate.offer === heading.offer);
+    const plugin = pluginOf(heading.offer);
     return {
-      plugin: pluginOf(heading.offer),
+      plugin,
+      offer: heading.offer,
+      label: heading.label,
       key: `panel:${heading.offer}`,
       binding,
-      node: <Panel scope={scope} heading={heading} entries={entries} subject={subject} refreshes={strip.refreshes} graphOf={graphOf}
+      node: <Panel scope={scope} heading={heading} entries={entries} subject={subject} refreshes={strip.refreshes} graphOf={graphOf} part={framed.has(plugin)}
         placement={placement} binding={binding} open={items.some(item => item.id === heading.offer && item.open === true)}
         onOpenChange={open => {
           change(heading.offer, { open });
@@ -147,10 +152,39 @@ export function ResourcePanels({ visit, scope, context, subject, layout, entries
         })} />,
     };
   });
-  // After the last card of its plugin.
-  const after = (card: Card, at: number) => cards.some((other, later) => later > at && other.plugin === card.plugin) ? [] : panels.filter(panel => panel.plugin === card.plugin);
-  const blocks: readonly Block[] = [...cards.flatMap((card, at) => [card, ...after(card, at)]), ...panels.filter(panel => !cards.some(card => card.plugin === panel.plugin))];
-  return <Staying items={blocks} around={(content, block) => <ViewStays authority={scope.authority} binding={block?.binding}>{content}</ViewStays>} />;
+  // The plugins of the cards in the cards' order, then those that have panels alone. A plugin whose last panel goes keeps its place, empty: what leaves is caught by its own boundary there.
+  const here = [...new Set([...cards.map(card => card.plugin), ...panels.map(panel => panel.plugin)])];
+  const [known, setKnown] = useState(here);
+  if (here.some(plugin => !known.includes(plugin))) {
+    setKnown([...known, ...here.filter(plugin => !known.includes(plugin))]);
+  }
+
+  const plugins = [...here, ...known.filter(plugin => !here.includes(plugin))];
+  return <Staying items={plugins.map(plugin => ({
+    key: plugin,
+    node: <PluginBlock authority={scope.authority} by={contributorSignature(entries, scope.authority, plugin)} cards={cards.filter(card => card.plugin === plugin)} panels={panels.filter(panel => panel.plugin === plugin)}
+      onHide={onArrangementChange && (offer => {
+        change(offer, { hidden: true });
+      })} />,
+  }))} around={content => <ViewStays authority={scope.authority}>{content}</ViewStays>} />;
+}
+
+/** What one plugin has on the page: its cards, the first of which holds the panels as its parts, or else its panels, each in its own frame. */
+function PluginBlock({ authority, by, cards, panels, onHide }: {
+  readonly authority: DetailScope['authority']; readonly by: string; readonly cards: readonly Card[]; readonly panels: readonly PanelBlock[]; readonly onHide: ((offer: string) => void) | undefined;
+}) {
+  const hide = panels.length > 0 ? onHide : undefined;
+  const menu = useMenu(() => (hide ? panels.map(panel => ({ kind: 'action' as const, id: panel.offer, label: `Hide ${panel.label}`, onSelect: () => {
+    hide(panel.offer);
+  } })) : null), hide);
+  // Each panel leaves through a boundary of its own: its siblings are not drawn anew for what its view throws.
+  const parts = <Staying items={panels} around={(content, panel) => <ViewStays authority={authority} binding={panel?.binding}>{content}</ViewStays>} />;
+  if (cards.length === 0) {
+    return parts;
+  }
+
+  const frame: CardFrame = { framed: panels.length > 0, parts, actions: hide ? <IconButton icon="ellipsis" label={`More for ${by}`} variant="ghost" size="row" {...menuTrigger(menu)} /> : undefined };
+  return <Staying items={cards.map((card, at) => ({ key: card.key, node: card.draw(at === 0 ? frame : undefined) }))} around={content => <ViewStays authority={authority}>{content}</ViewStays>} />;
 }
 
 type PanelProps = {
@@ -161,6 +195,8 @@ type PanelProps = {
   readonly refreshes: number;
   readonly graphOf: Graphs['page'];
   readonly placement: ExtensionPlacement | undefined;
+  /** Whether the panel is a part of its plugin's card, and not a frame of its own. */
+  readonly part: boolean;
   /** Absent while the offer is not there to run: its plugin is off or being loaded, or its condition no longer holds. */
   readonly binding: ExtensionBinding | undefined;
   readonly open: boolean;
@@ -168,7 +204,7 @@ type PanelProps = {
   readonly onHide: (() => void) | undefined;
 };
 
-function Panel({ scope, heading, entries, subject, refreshes, graphOf, placement, binding, open, onOpenChange, onHide }: PanelProps) {
+function Panel({ scope, heading, entries, subject, refreshes, graphOf, placement, binding, open, onOpenChange, onHide, part }: PanelProps) {
   const plugin = pluginOf(heading.offer);
   const by = contributorSignature(entries, scope.authority, plugin);
   const opening = useOpening(scope, heading.opens === undefined ? undefined : `${plugin}/${heading.opens}`);
@@ -177,18 +213,24 @@ function Panel({ scope, heading, entries, subject, refreshes, graphOf, placement
   const [held, setHeld] = useState(() => stuck(heading.offer));
   const shown = open && !held;
   const framed = binding !== undefined || open;
-  return <SectionCard title={heading.label} meta={besides(heading.label, by)} mark={contributorMark(entries, scope.authority, plugin)} rows={framed ? heading.rows : undefined}
-    collapse={framed ? { open: shown, onOpenChange: next => {
-      retried(heading.offer);
-      setHeld(false);
-      onOpenChange(next);
-    } } : undefined}
+  const collapse = framed ? { open: shown, onOpenChange: (next: boolean) => {
+    retried(heading.offer);
+    setHeld(false);
+    onOpenChange(next);
+  } } : undefined;
+  const opens = binding && opening && <IconButton icon="external-link" label={`Open ${by}`} variant="ghost" size="row" {...tip(`Open ${by}`)} onClick={opening} />;
+  const body = !shown ? null : binding && placement ? <PanelView scope={scope} placement={placement} binding={binding} subject={subject} refreshes={refreshes} by={by} graphOf={graphOf} />
+    : <div className={styles.panelLine}><MissingValue state="unknown" reason="It is not available." /></div>;
+  if (part) {
+    return <SectionPart title={heading.label} by={besides(heading.label, by)} rows={framed ? heading.rows : undefined} collapse={collapse} actions={opens}>{body}</SectionPart>;
+  }
+
+  return <SectionCard title={heading.label} meta={besides(heading.label, by)} mark={contributorMark(entries, scope.authority, plugin)} rows={framed ? heading.rows : undefined} collapse={collapse}
     actions={<>
-      {binding && opening && <IconButton icon="external-link" label={`Open ${by}`} variant="ghost" size="row" {...tip(`Open ${by}`)} onClick={opening} />}
+      {opens}
       {onHide && <IconButton icon="ellipsis" label={`More for ${heading.label}`} variant="ghost" size="row" {...menuTrigger(menu)} />}
     </>}>
-    {!shown ? null : binding && placement ? <PanelView scope={scope} placement={placement} binding={binding} subject={subject} refreshes={refreshes} by={by} graphOf={graphOf} />
-      : <div className={styles.panelLine}><MissingValue state="unknown" reason="It is not available." /></div>}
+    {body}
   </SectionCard>;
 }
 

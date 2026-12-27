@@ -1,5 +1,5 @@
 import { Button, KeyValue, SectionCard, SLOW_PENDING_MS, usePendingVisible } from '@omniviewdev/kit';
-import { useCallback, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { DetailScope } from './detailScope';
 import { EXTENSION_INPUT_CHANGED, type ExtensionBinding, type ExtensionDemand, type ExtensionPlacement } from './extensionAuthority';
 import { linkedOfferOf, pluginOf } from './extensionDeclarations';
@@ -113,12 +113,16 @@ function observeFact(scope: DetailScope, placement: ExtensionPlacement, binding:
   };
 }
 
-export function DetailFact({ scope, placement, binding, label, by, refreshes }: {
+export type CardFrame = { readonly framed: boolean; readonly actions: ReactNode; readonly parts: ReactNode };
+
+export function DetailFact({ scope, placement, binding, label, by, refreshes, frame }: {
   readonly scope: DetailScope; readonly placement: ExtensionPlacement; readonly binding: ExtensionBinding; readonly label: string;
   /** The page's count of the person's Refresh: the card is asked again when it changes. */
   readonly refreshes: number;
   /** The plugin the card is of, said on it: a card at a point of the host is beside no name of the page's plugin. */
   readonly by?: string | undefined;
+  /** What the plugin's panels add to its first card, under its facts: the parts, the one menu of the frame, and whether there is a part at all. */
+  readonly frame?: CardFrame | undefined;
 }) {
   const [attempt, retry] = useReducer((n: number) => n + 1, 0);
   // Retry takes its button away: the focus stays on the card.
@@ -141,9 +145,10 @@ export function DetailFact({ scope, placement, binding, label, by, refreshes }: 
   // Another plugin's card is marked as its tabs are; the page's own plugin's is not.
   const contributor = pluginOf(binding.offer);
   const mark = contributor === scope.owner ? undefined : ownMark(authority, contributor, 'box');
-  return <SectionCard title={label} mark={mark} meta={meta} pad><div ref={body} tabIndex={-1}>{invocation
+  const framed = frame?.framed === true;
+  return <SectionCard title={label} mark={mark} meta={meta} pad={!framed} actions={framed ? frame.actions : undefined}><div ref={body} tabIndex={-1} className={framed ? styles.facts : undefined}>{invocation
     ? <ScalarAnswer key={invocation.demand.generation} scope={scope} invocation={invocation} label={named} onRetry={again} />
     : invocation === null ? <span role="status" aria-label={named} aria-atomic="true">Information unavailable. <Button size="compact" onClick={again}>Retry</Button></span>
       : <div className={styles.result} role="group" aria-label={named} aria-busy="true" />}
-  </div></SectionCard>;
+  </div>{frame?.parts}</SectionCard>;
 }

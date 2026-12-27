@@ -48,12 +48,12 @@ function counted(): () => boolean {
 }
 
 /** Draws what stands now again, at once, for each failure; what keeps failing is left out. */
-function Again({ error, retry, again }: { readonly error: Error; readonly retry: () => void; readonly again: () => boolean }): null {
+function Again({ failure, retry, again }: { readonly failure: number; readonly retry: () => void; readonly again: () => boolean }): null {
   useLayoutEffect(() => {
     if (again()) {
       retry();
     }
-  }, [error, retry, again]);
+  }, [failure, retry, again]);
   return null;
 }
 
@@ -65,15 +65,18 @@ export function ViewStays({ authority, binding, children }: { readonly authority
   }
 
   const [again] = useState(counted);
+  // Counted, and not told apart by what was thrown: two views may throw the same object.
+  const [failures, setFailures] = useState(0);
   return (
     <PlacementBoundary placement="contributed view" plugin={held && pluginOf(held.offer)} onError={error => {
+      setFailures(count => count + 1);
       const whose = blamed(authority, held, binding);
       if (whose === undefined) {
         console.error('[extensions] a view failed as it left, and no plugin is named for it', error);
       } else {
         authority.diagnostics.failed(whose, 'render', error);
       }
-    }} fallback={(retry, error) => <Again error={error} retry={retry} again={again} />}>
+    }} fallback={retry => <Again failure={failures} retry={retry} again={again} />}>
       {children}
     </PlacementBoundary>
   );
