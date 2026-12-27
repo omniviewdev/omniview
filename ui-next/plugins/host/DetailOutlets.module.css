@@ -8,8 +8,6 @@
 
   /* A card's answer in a frame of its plugin: on the inset that the body of a card has. */
   .facts {
-    display: flex;
-    flex-direction: column;
     padding: var(--ov-spacing-12);
   }
 
@@ -18,6 +16,7 @@
     display: flex;
     box-sizing: content-box;
     align-items: center;
+    gap: var(--ov-spacing-8);
     min-inline-size: 0;
     block-size: 28px;
     overflow: hidden;
@@ -84,6 +83,11 @@
     padding: var(--ov-spacing-8) var(--ov-spacing-12);
     min-inline-size: 0;
     overflow-wrap: anywhere;
+  }
+
+  /* The bars of a panel that waits, on the inset of what a panel says of itself. */
+  .panelWaiting {
+    padding: var(--ov-spacing-8) var(--ov-spacing-12);
   }
 
   /* A view that draws nothing is said to be not known after 5 s, and no longer once it draws something. */
