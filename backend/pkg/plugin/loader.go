@@ -692,6 +692,21 @@ func controllerFailure(err error) error {
 	return err
 }
 
+// teardownFailure is controllerFailure for a plugin that is stopped. A provider that cannot be reached because its process
+// has ended is closed, so that is no failure: a crashed plugin can be reloaded, updated and turned off.
+func (pm *pluginManager) teardownFailure(record *plugintypes.PluginRecord, err error) error {
+	if err == nil {
+		return nil
+	}
+	pm.recordsMu.RLock()
+	backend := record.Backend
+	pm.recordsMu.RUnlock()
+	if backend != nil && backend.Exited() && telemetryutil.ErrorClass(err) == "UNAVAILABLE" {
+		return nil
+	}
+	return controllerFailure(err)
+}
+
 // startFailure is the error of a capability controller's failed start, as the load reports it.
 func startFailure(capability string, err error) error {
 	return fmt.Errorf("start %s controller: %w", capability, controllerFailure(err))
@@ -1003,8 +1018,14 @@ func (pm *pluginManager) tracedReload(
 			pm.logger.Infow(pm.lifecycleCtx(id), "plugin reloaded", "pluginID", id,
 				"durationMs", time.Since(started).Milliseconds())
 		} else {
-			pm.logger.Errorw(pm.lifecycleCtx(id), "plugin reload failed", "pluginID", id,
-				"errorClass", telemetryutil.ErrorClass(resultErr), "durationMs", time.Since(started).Milliseconds())
+			// The reload's own error is the host's, whatever it failed on.
+			cause := resultErr
+			if wrapped := new(apperror.AppError); errors.As(resultErr, &wrapped) && wrapped.Err != nil {
+				cause = wrapped.Err
+			}
+			telemetryutil.LogError(pm.lifecycleCtx(id), pm.logger, logging.LevelError, "plugin reload failed", resultErr, "pluginID", id,
+				"errorClass", telemetryutil.ErrorClass(resultErr), "causeClass", telemetryutil.ErrorClass(cause),
+				"durationMs", time.Since(started).Milliseconds())
 		}
 	}()
 	return pm.reloadPluginLocked(id)
@@ -1362,7 +1383,7 @@ func (pm *pluginManager) stopPlugin(record *plugintypes.PluginRecord) error {
 		}
 	}
 	if ctrl := pm.connlessControllers[capability.Settings]; ctrl != nil {
-		if err := controllerFailure(ctrl.OnPluginStop(pluginID, record.Metadata)); err != nil {
+		if err := pm.teardownFailure(record, ctrl.OnPluginStop(pluginID, record.Metadata)); err != nil {
 			errs = append(errs, fmt.Errorf("stop settings: %w", err))
 		}
 	}
@@ -1371,7 +1392,7 @@ func (pm *pluginManager) stopPlugin(record *plugintypes.PluginRecord) error {
 			continue
 		}
 		if ctrl := pm.controllerFor(cap); ctrl != nil {
-			if err := controllerFailure(ctrl.OnPluginStop(pluginID, record.Metadata)); err != nil {
+			if err := pm.teardownFailure(record, ctrl.OnPluginStop(pluginID, record.Metadata)); err != nil {
 				errs = append(errs, fmt.Errorf("stop %s: %w", cap, err))
 			}
 		}
@@ -1427,7 +1448,7 @@ func (pm *pluginManager) shutdownPlugin(pluginID string, record *plugintypes.Plu
 	}
 	endShutdown(result)
 	if result != nil {
-		pm.logger.Warnw(ctx, "plugin shutdown failed", "pluginID", pluginID,
+		telemetryutil.LogError(ctx, pm.logger, logging.LevelWarn, "plugin shutdown failed", result, "pluginID", pluginID,
 			"errorClass", telemetryutil.ErrorClass(result), "durationMs", time.Since(shutdownStarted).Milliseconds())
 	} else {
 		pm.logger.Infow(ctx, "plugin stopped", "pluginID", pluginID,
@@ -1449,7 +1470,7 @@ func (pm *pluginManager) shutdownPluginRuntime(ctx context.Context, pluginID str
 		if ctrl == nil {
 			continue
 		}
-		if err := controllerFailure(ctrl.OnPluginShutdown(pluginID, record.Metadata)); err != nil {
+		if err := pm.teardownFailure(record, ctrl.OnPluginShutdown(pluginID, record.Metadata)); err != nil {
 			errs = append(errs, fmt.Errorf("shutdown %s: %w", cap, err))
 		}
 	}
@@ -1457,12 +1478,12 @@ func (pm *pluginManager) shutdownPluginRuntime(ctx context.Context, pluginID str
 		if cap == capability.Settings || ctrl == nil {
 			continue
 		}
-		if err := controllerFailure(ctrl.OnPluginShutdown(pluginID, record.Metadata)); err != nil {
+		if err := pm.teardownFailure(record, ctrl.OnPluginShutdown(pluginID, record.Metadata)); err != nil {
 			errs = append(errs, fmt.Errorf("shutdown %s: %w", cap, err))
 		}
 	}
 	if ctrl := pm.connlessControllers[capability.Settings]; ctrl != nil {
-		if err := controllerFailure(ctrl.OnPluginShutdown(pluginID, record.Metadata)); err != nil {
+		if err := pm.teardownFailure(record, ctrl.OnPluginShutdown(pluginID, record.Metadata)); err != nil {
 			errs = append(errs, fmt.Errorf("shutdown settings: %w", err))
 		}
 	}
