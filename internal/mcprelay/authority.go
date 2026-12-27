@@ -248,7 +248,7 @@ func (a *Authority) carryLocked(c *authorityCall) {
 // asksAnewLocked says whether the policy now in force asks about a change that was not going to be asked about. A group
 // that has not resolved its change is none yet: it takes the policy of now when it does. A read may have nothing to resolve.
 func (a *Authority) asksAnewLocked(c *authorityCall, operation ToolInfo) bool {
-	return !c.confirm && (c.tool.Group == "" || c.resolved != nil || operation.ReadOnly) &&
+	return !c.confirm && !c.owed && (c.tool.Group == "" || c.resolved != nil || operation.ReadOnly) &&
 		a.cfg.confirmOperation(c.tool.PluginID, c.connection, c.tool, operation)
 }
 

@@ -255,3 +255,28 @@ func TestASavedRuleEndsOnlyTheGroupedReadsThatItConcerns(t *testing.T) {
 		})
 	}
 }
+
+// A read whose question waits until its object is found asked before the change, so the same question is no new one.
+func TestAReadThatStillOwesItsQuestionIsNotEndedByARuleOfAnotherTool(t *testing.T) {
+	for name, change := range map[string]func(*Authority, Config){"saved": (*Authority).UpdatePolicy, "narrowed": (*Authority).narrow} {
+		t.Run(name, func(t *testing.T) {
+			a, cfg, tool, ctx := savedRuleFixture(t, true)
+			tool.Group = resourceReadGroup
+			a.UpdateCatalog([]ToolInfo{tool})
+			cfg.ids = listedAs(map[string][]string{"plugin": {"c1", "c2"}})
+			cfg.Global.ToolOverrides["plugin_write"] = ToolOverride{Confirm: new(true)}
+			a.UpdatePolicy(cfg)
+			bound, err := a.Bind(ctx, tool, "c1", []byte(`{}`))
+			require.NoError(t, err)
+			require.True(t, a.goOn(bound))
+			next := cfg.clone()
+			next.Global.ToolOverrides["plugin_other"] = ToolOverride{Enabled: new(false)}
+			change(a, next)
+			require.NoError(t, bound.Err())
+			next = next.clone()
+			next.Global.ToolOverrides["plugin_write"] = ToolOverride{Enabled: new(false)}
+			change(a, next)
+			require.Error(t, bound.Err(), "a rule that forbids it ends it")
+		})
+	}
+}
