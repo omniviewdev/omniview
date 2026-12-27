@@ -64,6 +64,7 @@ vi.mock('../../connection/connectionReadiness', () => ({
     native.phase === 'connected' &&
     generation === (native.generations.get(connection) ?? native.generation),
   connectionReadinessStore: () => ({
+    getSnapshot: () => ({}),
     subscribe: (listener: () => void) => {
       native.listeners.add(listener);
       return () => {

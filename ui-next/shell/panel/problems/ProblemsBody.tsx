@@ -102,7 +102,8 @@ function FirstButton({ condition }: { readonly condition: Condition }) {
 
 /** The button of a row of the table: it opens the subject. What is under a row is opened by the row's own arrow, so a folded row, which has no page, has no button. */
 function PageButton({ condition }: { readonly condition: Condition }) {
-  return condition.group !== undefined && condition.subject === undefined ? null : <OpenButton condition={condition} />;
+  // A cause with no page whose problems are rows of the list has no button that does nothing.
+  return (condition.group !== undefined || condition.inList !== undefined) && condition.subject === undefined ? null : <OpenButton condition={condition} />;
 }
 
 function ProblemCommands({ condition }: { readonly condition: Condition }) {
@@ -246,6 +247,8 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = linesAside([
     id: 'source',
     header: 'Source',
     fit: 'fixed',
+    // Beside a connection's column a narrow table has no room for the target, which tells two rows apart.
+    givesWay: true,
     width: 144,
     cell: (row) => (
       <span className={styles.clip} data-ov-clip="">
@@ -501,11 +504,10 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
   const among = putAway > 0 || notesFound > 0 ? found : openTotal + (query === '' ? 0 : openUnder);
   const nouns = notesFound === 0 ? PROBLEM_NOUNS : notesFound === found ? NOTE_NOUNS : MIXED_NOUNS;
 
-  const beneath = underHeads === 0 ? '' : ` \u00b7 ${String(underHeads)} under them`;
-
-  // Rows that a late cause took under its head stay where they are: the host's total does not count them, so neither does the foot.
-  const held = problemCount(rows) > among;
-  const counted = held ? problemCount(rows.filter((row) => row.member === true || row.cause === undefined || row.cause.probable)) : problemCount(rows);
+  // Rows that a late cause took under its head stay where they are: they are drawn as rows, so they are counted as rows and not under one.
+  const drawn = problemCount(rows);
+  const late = Math.max(0, drawn - among);
+  const beneath = underHeads > late ? ` \u00b7 ${String(underHeads - late)} under them` : '';
 
   // Nothing is said before the first answer.
   if (!loaded && !failed) {
@@ -606,9 +608,7 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
                         rowsAreImmutable: true,
                         onRowActivate: activate,
                       }}
-                      footer={held
-                        ? { shown: counted, total: { kind: 'exact', value: counted }, noun: nouns.one, plural: nouns.other }
-                        : { shown: problemCount(rows), total: { kind: 'exact', value: among }, noun: `${nouns.one}${beneath}`, plural: `${nouns.other}${beneath}` }}
+                      footer={{ shown: drawn, total: { kind: 'exact', value: among + late }, noun: `${nouns.one}${beneath}`, plural: `${nouns.other}${beneath}` }}
                     />
                   )}
                   <Unsure rows={unsure} total={unsureTotal} notRead={snapshot.notRead} />
@@ -621,9 +621,7 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
             setOpened(null);
           }, (group) => {
             setOpened(null);
-            if (rows.find((row) => row.group?.id === group)?.group?.open !== true) {
-              problems.toggle(group);
-            }
+            problems.showUnder(group);
           })}
         </DetailsContext>
       </FixMenuContext>

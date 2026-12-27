@@ -2,7 +2,7 @@ import { Icon, Status, tip } from '@omniviewdev/kit';
 import { createContext, useContext } from 'react';
 import styles from './Problems.module.css';
 import type { Condition } from './types';
-import { causeLabel, RESOLVED_LABEL, ROLE_OF, underIt } from './words';
+import { causeLabel, inTheList, RESOLVED_LABEL, ROLE_OF, underIt } from './words';
 
 /** What a press on the button of a line does. */
 export const LineContext = createContext<((key: string) => void) | null>(null);
@@ -44,6 +44,8 @@ export function ConditionCell({ condition }: { readonly condition: Condition }) 
   // What stands beside the word is never cut: the word gives way to it.
   const count = condition.group?.under === true && resolved === undefined ? (
     <span className={styles.count} data-severity={condition.group.worst ?? condition.severity} {...tip(underIt(condition.group.count))}>{`${String(condition.group.count)} under it`}</span>
+  ) : condition.inList !== undefined && resolved === undefined ? (
+    <span className={styles.cause} {...tip(inTheList(condition.inList))}>{`${String(condition.inList)} in the list`}</span>
   ) : null;
   const cause = condition.cause !== undefined && condition.member !== true && resolved === undefined ? (
     <span className={styles.cause} {...tip(causeLabel(condition.cause))}>{`\u21b3 ${condition.cause.name}`}</span>

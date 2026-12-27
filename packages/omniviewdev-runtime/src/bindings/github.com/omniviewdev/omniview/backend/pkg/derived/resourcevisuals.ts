@@ -33,11 +33,20 @@ export function Catalog(): $CancellablePromise<$models.CatalogResult> {
 }
 
 /**
+ * LabelUse answers one count for each ask and in their order: at most 64.
+ */
+export function LabelUse(asks: $models.LabelAsk[]): $CancellablePromise<$models.LabelCount[]> {
+    return $Call.ByID(1514814032, asks).then(($result: any) => {
+        return $$createType2($result);
+    });
+}
+
+/**
  * Preview reports what a user rule draft would match and restyle. It changes nothing.
  */
 export function Preview(draft: visuals$0.Rule): $CancellablePromise<$models.PreviewResult> {
     return $Call.ByID(2253647403, draft).then(($result: any) => {
-        return $$createType1($result);
+        return $$createType3($result);
     });
 }
 
@@ -47,7 +56,7 @@ export function Preview(draft: visuals$0.Rule): $CancellablePromise<$models.Prev
  */
 export function PutAsset(name: string, data: string): $CancellablePromise<visualassets$0.Asset> {
     return $Call.ByID(3789169142, name, data).then(($result: any) => {
-        return $$createType2($result);
+        return $$createType4($result);
     });
 }
 
@@ -57,7 +66,7 @@ export function PutAsset(name: string, data: string): $CancellablePromise<visual
  */
 export function Types(): $CancellablePromise<$models.TypesSnapshot> {
     return $Call.ByID(3020587070).then(($result: any) => {
-        return $$createType3($result);
+        return $$createType5($result);
     });
 }
 
@@ -75,13 +84,15 @@ export function Unwatch(keys: string[]): $CancellablePromise<void> {
  */
 export function Watch(keys: string[]): $CancellablePromise<$models.WatchAnswer> {
     return $Call.ByID(1278829964, keys).then(($result: any) => {
-        return $$createType4($result);
+        return $$createType6($result);
     });
 }
 
 // Private type creation functions
 const $$createType0 = $models.CatalogResult.createFrom;
-const $$createType1 = $models.PreviewResult.createFrom;
-const $$createType2 = visualassets$0.Asset.createFrom;
-const $$createType3 = $models.TypesSnapshot.createFrom;
-const $$createType4 = $models.WatchAnswer.createFrom;
+const $$createType1 = $models.LabelCount.createFrom;
+const $$createType2 = $Create.Array($$createType1);
+const $$createType3 = $models.PreviewResult.createFrom;
+const $$createType4 = visualassets$0.Asset.createFrom;
+const $$createType5 = $models.TypesSnapshot.createFrom;
+const $$createType6 = $models.WatchAnswer.createFrom;

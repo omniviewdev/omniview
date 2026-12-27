@@ -347,6 +347,8 @@ describe('the panel\'s visibility', () => {
     beforeEach(() => { vi.useFakeTimers(); });
 
     it('is asked for again by itself, and keeps what it holds meanwhile', async () => {
+      // No random part, so that the wait ends when its number says.
+      vi.spyOn(Math, 'random').mockReturnValue(0);
       const view = await open('info');
       told('answer', 'g1', { graph: { read: 'info', answer: { recording: true } }, state: READY });
       told('status', 'g1', { state: BUSY });
