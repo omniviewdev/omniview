@@ -2427,6 +2427,44 @@ describe('nothing flickers while a contributor is updated', () => {
     expect(stop()).toHaveLength(1);
   });
 
+  it('keeps an open panel\'s picture until the new view has drawn, also while the panel has yet to hear that it is near the screen', async () => {
+    // As a browser answers: in a turn of its own, after the panel's box is in the page.
+    vi.stubGlobal('IntersectionObserver', class {
+      readonly unobserve = vi.fn();
+      readonly disconnect = vi.fn();
+      constructor(private readonly tell: (entries: ReadonlyArray<{ readonly isIntersecting: boolean }>) => void) {}
+      observe() {
+        setTimeout(() => {
+          this.tell([{ isIntersecting: true }]);
+        }, 20);
+      }
+    });
+    const gears = everywhere();
+    const { authority } = await mount('detail', [gears, bolts], { overview: true });
+    await screen.findByText('Wheel');
+    await screen.findByRole('button', { name: 'Expand gears shows, from gears' });
+    await open('gears shows', 'gears');
+    await waitFor(() => {
+      expect(bodyOf('gears shows')?.textContent).not.toBe('');
+      expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+    });
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    const stop = watched();
+    await act(async () => {
+      authority.setUpdating('gears', true);
+      await authority.replaceSources([bolts, owner]);
+    });
+    await act(async () => {
+      await authority.replaceSources([{ ...gears, generation: 'gears-next' }, bolts, owner]);
+      authority.setUpdating('gears', false);
+    });
+    await waitFor(() => {
+      expect(document.querySelector('[data-still]')).toBeNull();
+    });
+    expect(stop()).toHaveLength(1);
+    vi.unstubAllGlobals();
+  });
+
   it('pictures nothing of a plugin that crashed: its places are not drawn as though it ran', async () => {
     const gears = everywhere();
     const { authority } = await mount('detail', [gears, bolts], { overview: true });

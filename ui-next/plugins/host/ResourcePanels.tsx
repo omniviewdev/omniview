@@ -544,7 +544,8 @@ function PanelView({ scope, placement, binding, subject, refreshes, by, graphOf 
   };
 
   // A screen reader's press sends the mouse's events and no pointer's.
-  return <div ref={around} className={styles.panel} onPointerDownCapture={pressed} onMouseDownCapture={pressed} onFocus={event => {
+  // Busy until it is near: the empty box before the view starts is not a view that has drawn.
+  return <div ref={around} className={styles.panel} aria-busy={near ? undefined : true} onPointerDownCapture={pressed} onMouseDownCapture={pressed} onFocus={event => {
     if (!asked.current) {
       const from = event.relatedTarget;
       if (from instanceof HTMLElement) {
