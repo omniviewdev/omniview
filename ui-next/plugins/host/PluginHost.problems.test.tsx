@@ -96,6 +96,12 @@ function mount() {
         service.holds(records.filter((record) => record.kind === 'alert').map(rowOf));
       });
     },
+    /** The host's list holds these rows. */
+    hold: (...rows: Row[]) => {
+      act(() => {
+        service.holds(rows);
+      });
+    },
     /** The activity service cannot be observed: the provider holds no record, and says why. */
     fail: (sentence: string) => {
       act(() => {
@@ -144,6 +150,34 @@ describe('the link from an operation to its finding', () => {
 
     const sheet = await screen.findByRole('dialog', { name: 'Widget without replicas' });
     expect(await within(sheet).findByText('north')).toBeInTheDocument();
+  });
+});
+
+describe('the row of a fix that failed', () => {
+  const failedFix: Row = {
+    id: 'r-9', source: 'actions', key: 'run:t-9', severity: 'error', label: 'Fix failed', title: 'Widget without replicas: Scale. Refused.', state: 'open',
+    targetName: 'w1', firstSeen: '', lastSeen: '', count: 1, labels: { check: 'fixture/check', finding: 'f-1' },
+    subject: { kind: 'connection', plugin: 'acme', connection: 'c-1' },
+  };
+
+  it('has the sheet of the finding it names, and chooses it over the page of its subject', async () => {
+    const { user, hold } = mount();
+    hold(failedFix);
+    await showProblems(user);
+
+    await user.click(await screen.findByRole('button', { name: /^Details of Fix failed/ }));
+
+    const sheet = await screen.findByRole('dialog', { name: 'Widget without replicas' });
+    expect(await within(sheet).findByText('north')).toBeInTheDocument();
+  });
+
+  it('names no sheet where the run has no finding', async () => {
+    const { user, hold } = mount();
+    hold({ ...failedFix, label: 'Failed', labels: {} });
+    await showProblems(user);
+    await screen.findByRole('button', { name: /^Open / });
+
+    expect(screen.queryByRole('button', { name: /^Details of/ })).toBeNull();
   });
 });
 

@@ -406,7 +406,7 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
   const places = [...overview?.requests.map(request => request.point) ?? [], ...strip.overview && cards ? hosted?.cardPoints ?? ['host/resource-section', 'host/resource-panel'] : []].join(' ') || undefined;
   return <DetailFocus id={strip.id} selected={selectedId}>
     {scope && (linked ? <Suspense fallback={null}><LinkedFollower authority={scope.authority} visit={scope.visit} page={linked} /></Suspense> : <UnlinkedPage authority={scope.authority} visit={scope.visit} />)}
-    <ViewFrame label={strip.region} header={strip.header} fill={!selected && !coming && strip.fill} resetKey={selectedId} tabs={<Tabs id={strip.id} label={strip.label} tabs={others.length ? [...strip.tabs, ...others] : strip.tabs} selected={selectedId} data-extension-slot={slot} onSelect={id => {
+    <ViewFrame label={strip.region} header={strip.header} fill={!selected && !coming && strip.fill} resetKey={selectedId} tabs={strip.bare ? undefined : <Tabs id={strip.id} label={strip.label} tabs={others.length ? [...strip.tabs, ...others] : strip.tabs} selected={selectedId} data-extension-slot={slot} onSelect={id => {
       const peer = faces.find(face => face.id === id);
       if (peer) {
         const { scope: at, point, binding } = peer;
@@ -418,7 +418,7 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
         strip.onSelect(id);
       }
     }} />}>
-      <TabPanel id={strip.id} selected={selectedId} data-extension-slot={(selected ?? coming) ? undefined : places}>
+      <TabPanel id={strip.id} selected={selectedId} alone={strip.bare} data-extension-slot={(selected ?? coming) ? undefined : places}>
         {contributing(authority, selected?.binding, selected ? <ExtensionView key={`${selected.point.placement.generation}/${selected.binding.generation}`} placement={selected.point.placement} binding={selected.binding} surface={selected.scope.owner === HOST_OWNER ? 'resource-tab' : undefined} reads={reads} page={subject}
           // Of a plugin in development a new build is a person's save: it runs.
           held={failed?.scope === selected.scope && failed.point === selected.binding.point && failed.offer === selected.binding.offer && authority?.sourceInfo(pluginOf(selected.binding.offer))?.dev !== true ? failed.why : undefined}

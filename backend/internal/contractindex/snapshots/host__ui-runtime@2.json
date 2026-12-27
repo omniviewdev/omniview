@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 63,
+  "revision": 64,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:629b6293375f16af21126f44aa736d3e7c5589722c7cea156aab7f94bd07a1ef",
+  "digest": "sha256:81b54d02f0dfb21c2f6492accdaea7769abe57ee9edd52bfda944fc027bc15ea",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -994,6 +994,22 @@
       "since": 0
     },
     {
+      "key": "export:ProblemRow",
+      "since": 63
+    },
+    {
+      "key": "export:ProblemSubject",
+      "since": 63
+    },
+    {
+      "key": "export:ProblemsAnswer",
+      "since": 63
+    },
+    {
+      "key": "export:ProblemsBinding",
+      "since": 63
+    },
+    {
       "key": "export:QueryScope",
       "since": 0
     },
@@ -1670,6 +1686,10 @@
       "since": 27
     },
     {
+      "key": "export:useUnsaved",
+      "since": 63
+    },
+    {
       "key": "export:useVisual",
       "since": 0
     },
@@ -2126,8 +2146,16 @@
       "since": 0
     },
     {
+      "key": "member:Binding.filter",
+      "since": 63
+    },
+    {
       "key": "member:Binding.handle",
       "since": 30
+    },
+    {
+      "key": "member:Binding.limit",
+      "since": 63
     },
     {
       "key": "member:Binding.params",
@@ -7502,6 +7530,150 @@
       "since": 0
     },
     {
+      "key": "member:ProblemRow.category",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemRow.class",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemRow.connectionName",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemRow.count",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemRow.firstSeen",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemRow.id",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemRow.label",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemRow.lastSeen",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemRow.severity",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemRow.source",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemRow.sourceName",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemRow.stale",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemRow.state",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemRow.subject",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemRow.targetName",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemRow.title",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemRow.unknown",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemSubject.addressKey",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemSubject.connection",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemSubject.kind",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemSubject.page",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemSubject.part",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemSubject.part.kind",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemSubject.part.name",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemSubject.plugin",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemSubject.reference",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemsAnswer.checking",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemsAnswer.leftOut",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemsAnswer.rows",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemsAnswer.total",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemsAnswer.unread",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemsAnswer.unsure",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemsBinding.filter",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemsBinding.limit",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemsBinding.plugin",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemsBinding.source",
+      "since": 63
+    },
+    {
       "key": "member:ReadActionTarget.reference",
       "since": 0
     },
@@ -8851,7 +9023,7 @@
     },
     {
       "key": "member:SignalClaim.by",
-      "since": 63
+      "since": 64
     },
     {
       "key": "member:SignalClaim.dimensions",
@@ -9155,7 +9327,7 @@
     },
     {
       "key": "member:SignalSourceClaim.by",
-      "since": 63
+      "since": 64
     },
     {
       "key": "member:SignalSourceClaim.dimensions",

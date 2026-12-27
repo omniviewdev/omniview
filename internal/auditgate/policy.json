@@ -650,6 +650,7 @@
     {"match": "prefix", "name": "menu/", "decision": "deny", "reason": "native menu and accelerator events from the local desktop user"},
     {"match": "prefix", "name": "extensions/", "decision": "deny", "reason": "extension diagnostics requests and inspector hand-off"},
     {"match": "prefix", "name": "windows/drag/", "decision": "deny", "reason": "tab drag payloads; every drag method is denied"},
+    {"match": "exact", "name": "windows/drafts/agreed", "decision": "deny", "reason": "a yes given in a local window to give up typed text; not needed read-only"},
     {"match": "prefix", "name": "windows/tab/", "decision": "deny", "reason": "client-emitted tab hand-off between windows"},
     {"match": "exact", "name": "plugin/state_write_error", "decision": "deny", "reason": "no UI subscriber; it carries Go error text that can include host paths"},
     {"match": "exact", "name": "plugin/deprecated_protocol", "decision": "deny", "reason": "no UI subscriber"},

@@ -98,3 +98,52 @@ func TestThePluginsOperationsAndDraftsAreOneQuestion(t *testing.T) {
 	require.Error(t, receiveConsentTest(t, done).err)
 	require.Empty(t, window.shown)
 }
+
+func TestAYesIsToldOfTheDraftsThatItWasAskedAboutAndANoOfNone(t *testing.T) {
+	for _, yes := range []bool{true, false} {
+		f := newTrackedStopFixture(t, sdkaction.CancellationStop, true)
+		window := newEndWindow()
+		endings := NewEndings(f.hub, window)
+		pluginDrafts(endings)
+		var agreed []Draft
+		endings.Agreed = func(drafts []Draft) { agreed = append(agreed, drafts...) }
+		done := make(chan error, 1)
+		go func() {
+			release, err := endings.PreparePlugin(t.Context(), "kube", "Reload plugin", "reload")
+			if release != nil {
+				release()
+			}
+			done <- err
+		}()
+
+		receiveConsentTest(t, window.shown)
+		require.Empty(t, agreed)
+		window.answer <- yes
+		err := receiveConsentTest(t, done)
+		if !yes {
+			require.Error(t, err)
+			require.Empty(t, agreed)
+			continue
+		}
+		require.NoError(t, err)
+		require.Equal(t, []Draft{{Key: "main/1", Title: "web", Plugin: "kube", Owner: ""}}, agreed)
+	}
+}
+
+// A form of one plugin on a page of another goes with either of them.
+func TestAFormOnAnotherPluginsPageIsAskedAboutWhenEitherEnds(t *testing.T) {
+	f := newTrackedStopFixture(t, sdkaction.CancellationStop, true)
+	endings := NewEndings(f.hub, newEndWindow())
+	endings.Unsaved = func() []Draft {
+		return []Draft{{Key: "main/held:1", Title: "New label", Plugin: "peer", Owner: "kube"}}
+	}
+
+	for _, plugin := range []string{"peer", "kube"} {
+		release, operations, tabs, _ := endings.EndPluginIdle(plugin)
+		require.Nil(t, release, plugin)
+		require.Equal(t, [2]int{0, 1}, [2]int{operations, tabs}, plugin)
+	}
+	release, _, _, _ := endings.EndPluginIdle("another")
+	require.NotNil(t, release)
+	release()
+}

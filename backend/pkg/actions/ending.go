@@ -68,7 +68,7 @@ type endHold struct {
 // Draft is what a window holds unsaved: a tab's changes, or what is typed in a dialog or a form on no tab. Key says which, so that the same words
 // for another are not taken for it.
 // Plugin is the plugin whose page holds them: the end of its process drops them.
-type Draft struct{ Key, Title, Plugin string }
+type Draft struct{ Key, Title, Plugin, Owner string }
 
 // RunningOperation is an operation that an end would cut off.
 type RunningOperation struct {
@@ -391,6 +391,8 @@ type Endings struct {
 	// Unsaved is what the windows hold that an end of the host would lose: their tabs with unsaved changes. It is read again after every answer
 	// and before what cannot be undone, for the windows stay in use: a yes covers only what its question named. Set as AlsoEnds is.
 	Unsaved func() []Draft
+	// Agreed, where it is set, is told the drafts that a question about an end named and a person said yes to losing, before anything of the end is done.
+	Agreed func(drafts []Draft)
 	// Warn takes what an end loses without a yes, where no window could ask. Set as AlsoEnds is.
 	Warn func(message string)
 
@@ -401,7 +403,7 @@ type Endings struct {
 
 // NewEndings asks through the host's window. A build that has none gives nil: the operations are then stopped and not asked about.
 func NewEndings(hub *Hub, ask EndWindow) *Endings {
-	return &Endings{runs: hub.runs, ask: ask, AlsoEnds: nil, PluginName: nil, Unsaved: nil, Warn: nil, mu: sync.Mutex{}, open: nil, line: nil}
+	return &Endings{runs: hub.runs, ask: ask, AlsoEnds: nil, PluginName: nil, Unsaved: nil, Agreed: nil, Warn: nil, mu: sync.Mutex{}, open: nil, line: nil}
 }
 
 // GoesOn counts the actions on a connection that go on without the app, such as a restart that rolls out. An end of the connection asks nothing about them,
@@ -616,7 +618,7 @@ func (e *Endings) drafts(scope EndScope) []Draft {
 	if scope.PluginID == "" {
 		return drafts
 	}
-	return slices.DeleteFunc(drafts, func(d Draft) bool { return d.Plugin != scope.PluginID })
+	return slices.DeleteFunc(drafts, func(d Draft) bool { return d.Plugin != scope.PluginID && d.Owner != scope.PluginID })
 }
 
 // uncovered says whether an end of the scope would lose what no yes of an allowed end covers.
@@ -649,7 +651,7 @@ func listedNames(drafts []Draft) []string {
 	names := make([]string, listed, listed+1)
 	for i := range names {
 		if names[i] = consentText(drafts[i].Title, pluginNameRunes); names[i] == "" {
-			names[i] = "A tab with no title"
+			names[i] = "A place with no title"
 		}
 	}
 	if more := len(drafts) - listed; more > 0 {
@@ -1113,6 +1115,9 @@ func (e *Endings) question(ctx context.Context, open *openEnd, again <-chan stru
 	case answer == endApproved:
 		open.also = also
 		e.runs.answered(attempt, named, wholesale)
+		if e.Agreed != nil && len(named) != 0 {
+			e.Agreed(named)
+		}
 	}
 	return answer, idle
 }

@@ -143,7 +143,7 @@ func TestAPagesChangeRunsUnaskedOnlyInFrontAndNotInABurst(t *testing.T) {
 		require.NoError(t, err)
 	}
 	require.Zero(t, rig.apart)
-	require.Equal(t, startedFromPage, rig.records.Snapshot().Records[0].Presentation.Message, "the record says that nobody was asked in a window")
+	require.Equal(t, hostactivity.StartedFromPage, rig.records.Snapshot().Records[0].Presentation.Message, "the record says that nobody was asked in a window")
 	_, err = rig.service.RunAsking(rig.window, pipelineGuardPlugin, laneFront, rig.encoded(t))
 	require.NoError(t, err)
 	require.Equal(t, 1, rig.apart, "the sixth change in two seconds is a script's")

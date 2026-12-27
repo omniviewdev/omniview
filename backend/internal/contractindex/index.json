@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 63,
+      "revision": 64,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:629b6293375f16af21126f44aa736d3e7c5589722c7cea156aab7f94bd07a1ef",
+      "digest": "sha256:81b54d02f0dfb21c2f6492accdaea7769abe57ee9edd52bfda944fc027bc15ea",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -1001,6 +1001,22 @@
           "since": 0
         },
         {
+          "key": "export:ProblemRow",
+          "since": 63
+        },
+        {
+          "key": "export:ProblemSubject",
+          "since": 63
+        },
+        {
+          "key": "export:ProblemsAnswer",
+          "since": 63
+        },
+        {
+          "key": "export:ProblemsBinding",
+          "since": 63
+        },
+        {
           "key": "export:QueryScope",
           "since": 0
         },
@@ -1677,6 +1693,10 @@
           "since": 27
         },
         {
+          "key": "export:useUnsaved",
+          "since": 63
+        },
+        {
           "key": "export:useVisual",
           "since": 0
         },
@@ -1721,12 +1741,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 25,
+      "revision": 26,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:594b25ccff531d90d0e862b8a09239c996f6bf6a5690e6398c3bdd0b4d9e6784",
+      "digest": "sha256:f96be0f52c86ee0e796155a0aead89f79fc97c4a9a148849d7ab693d1b19115d",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",
@@ -2594,13 +2614,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 66,
+      "revision": 67,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:a40e928f9a91e3af12a10e94d0922b1877b538dd058f9a8d1113304f4cd4462f",
+      "digest": "sha256:aba4751d398901260c09b2fefce2f3e21a510663cf831bfb7480deb9cd539897",
       "items": [
         {
           "key": "export:AccessChip",
@@ -6157,6 +6177,10 @@
         {
           "key": "export:bucketMinutesFor",
           "since": 0
+        },
+        {
+          "key": "export:cellTip",
+          "since": 67
         },
         {
           "key": "export:changeDensityOf",

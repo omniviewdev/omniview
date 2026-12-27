@@ -193,9 +193,9 @@ export function placeOf({ entry, route, tabs, tabId, connections }: PlaceHost, v
 
 /**
  * The page as it stands now, for a menu that opens in it: the connection it is read in (none for a page read in none) and what its placements hold to. Nothing while the page is not the one on screen, or while the connection it is read in is not connected. It reads the stores
- * once and subscribes to none: a menu that has nothing open costs the page nothing.
+ * once and subscribes to none: a menu that has nothing open costs the page nothing. `kept` is the connection of rows that may be out of date: their menu is made with it, connected or not, to show what they offer (nothing of it is run).
  */
-export function placeNow(host: PlaceHost, bare: boolean): (PlaceTerms & { readonly connection: string | undefined }) | undefined {
+export function placeNow(host: PlaceHost, bare: boolean, kept?: string): (PlaceTerms & { readonly connection: string | undefined }) | undefined {
   const { entry, route, tabs, tabId, connections } = host;
   const visit = visitOf(tabs, tabId, route);
   if (visit === undefined) {
@@ -206,9 +206,13 @@ export function placeNow(host: PlaceHost, bare: boolean): (PlaceTerms & { readon
     return { ...placeOf(host, visit, undefined), connection: undefined };
   }
 
-  const connected = verifiedOf(entry, route, connections);
-  return typeof connected === 'string' ? { ...placeOf(host, visit, connected), connection: connected } : undefined;
+  const verified = verifiedOf(entry, route, connections);
+  const connected = typeof verified === 'string' ? verified : kept;
+  return connected === undefined ? undefined : { ...placeOf(host, visit, connected, kept !== undefined), connection: connected };
 }
+
+/** Whether the window has yet to verify the connection that a page is read in: it is not connected, so far as the window knows. */
+export const unverified = ({ entry, route, connections }: Pick<PlaceHost, 'entry' | 'route' | 'connections'>): boolean => verifiedOf(entry, route, connections) === undefined;
 
 /**
  * What an item that moves the tab its menu was opened in holds to once it has: the connection it was chosen in, still the one the window has verified. The visit is not held, which the move itself ends. `onRetire` calls `notify` when the window's connections change and answers the stop.

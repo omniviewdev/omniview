@@ -20,6 +20,8 @@ type UnsavedTab struct {
 	Title string `json:"title"`
 	// Plugin is the plugin whose page holds the changes: the end of its process drops them.
 	Plugin string `json:"plugin,omitempty"`
+	// Owner is the plugin of the page that a form of another plugin is on: its end takes the page, and the form with it.
+	Owner string `json:"owner,omitempty"`
 }
 
 // A window's word is held with so many tabs, so many of them with their titles, each so long: a question names the titled ones and counts the rest.
@@ -142,6 +144,9 @@ func bounded(tabs []UnsavedTab) []UnsavedTab {
 		if len(tab.Plugin) > maxUnsavedTitle {
 			held[i].Plugin = "" // No plugin has an id that long.
 		}
+		if len(tab.Owner) > maxUnsavedTitle {
+			held[i].Owner = ""
+		}
 		switch {
 		case i >= maxUnsavedTitles:
 			held[i].Title = ""
@@ -150,6 +155,12 @@ func bounded(tabs []UnsavedTab) []UnsavedTab {
 		}
 	}
 	return held
+}
+
+// DraftsAgreed tells the windows which drafts a person has agreed to lose, by the ids that GuardUnsaved answers them under. A window that draws
+// them away says nothing more of them. It is the host's to say, so it is no method that a page could call.
+func DraftsAgreed(s *Service, ids []string) {
+	s.emitter.emit(EventDraftsAgreed, DraftsAgreedEvent{IDs: ids})
 }
 
 // WatchUnsaved has changed called, with no lock held, whenever what the windows hold unsaved may have changed.

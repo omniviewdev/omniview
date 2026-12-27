@@ -1,5 +1,6 @@
 import type { MenuItem, MenuSource } from '@omniviewdev/kit';
 import type { Away } from './serverAway';
+import { onlyShows } from '../../page/heldMenu';
 import { HOST_OWNER } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { matches } from '../../../packages/omniviewdev-runtime/src/ui/extensions/typeselect';
@@ -317,17 +318,17 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
   const itemsNow = (): MenuItem[] => rows.flatMap(({ binding, label, metadata }): MenuItem | readonly MenuItem[] => {
     if (opensLinked(binding.declaration)) {
       const contributor = contributorOf(binding);
-      return openersOf(contributor)[0] === binding ? {
+      return openersOf(contributor)[0] === binding ? onlyShows({
         id: `extension:linked:${contributor}`, kind: 'submenu', label: 'Open linked', metadata, items: linkedItems.get(contributor) ?? reading, onOpen: () => {
           readLinked(contributor);
         },
-      } : [];
+      }) : [];
     }
 
     const backend = actionItems?.get(binding)?.item;
     // An action of a plugin's own server, or a command that asks before it changes something, is sent; a copy, a note and a view are not.
     const sent = backend !== undefined || commandActionOf(binding.declaration)?.confirm !== undefined;
-    return {
+    const item: MenuItem = {
       id: `extension:${binding.point}:${binding.offer}`, kind: 'action', label, metadata,
       disabled: withdrawn.has(binding) ? 'No longer applies.' : busy(binding) ? 'Running…' : (sent ? acts.away?.now() : undefined) ?? backend?.disabledReason,
       destructive: backend ? backend.descriptor.effect === 'destructive' : commandActionOf(binding.declaration)?.confirm?.destructive === true,
@@ -335,6 +336,8 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
         choose(binding);
       },
     };
+    // What opens a view or says a note runs nothing: it stays usable on a row that nothing may be done to.
+    return binding.declaration.kind === 'menu' && (binding.declaration.action.kind === 'openView' || binding.declaration.action.kind === 'info') ? onlyShows(item) : item;
   });
   const items = itemsNow();
   // An open menu says which items run: it is drawn again when a run starts or ends while it is open.

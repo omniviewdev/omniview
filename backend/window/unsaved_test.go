@@ -152,9 +152,18 @@ func TestUnsavedChangesSayTheirPluginAndEveryChangeIsToldOfIt(t *testing.T) {
 	require.Equal(t, []UnsavedTab{{ID: name + "/1", Title: "web", Plugin: "kube"}}, unsaved())
 	require.Equal(t, 1, told)
 
+	// A form in another window, under the same id of that window's page, is another draft of the plugin.
+	other := h.open(t, KindWorkspace, nil)
+	require.NoError(t, h.service.SetUnsaved(context.Background(), other, []UnsavedTab{{ID: "1", Title: "New web", Plugin: "kube"}}))
+	require.Equal(t, []UnsavedTab{{ID: name + "/1", Title: "web", Plugin: "kube"}, {ID: other + "/1", Title: "New web", Plugin: "kube"}}, unsaved())
+
 	h.service.windowClosed(name)
+	require.Equal(t, []UnsavedTab{{ID: other + "/1", Title: "New web", Plugin: "kube"}}, unsaved())
+	require.Equal(t, 3, told)
+
+	h.service.windowClosed(other)
 	require.Empty(t, unsaved())
-	require.Equal(t, 2, told)
+	require.Equal(t, 4, told)
 }
 
 // A page whose process ended took what was typed in it: its window holds nothing unsaved after, and closes without a question.

@@ -1,4 +1,4 @@
-import type { Binding, HandleBinding, LentBinding, ObjectBinding, ResourcesBinding } from './binding';
+import type { Binding, HandleBinding, LentBinding, ObjectBinding, ProblemsBinding, ResourcesBinding } from './binding';
 import { lentLoaded, type LentPage, type LentReader, type LentRow } from './lentReader';
 import type { HostRecord } from '../resource/v2/host';
 import { failedState, ownState, type DataState } from './state';
@@ -8,7 +8,7 @@ import { failedState, ownState, type DataState } from './state';
 
 /** What a lent binding comes to: the binding of the owner's data that the host is asked for, or why nothing is asked. */
 export type LentSelection =
-  | { readonly binding: Binding; readonly contributor: string; readonly connection: string; readonly refused?: undefined }
+  | { readonly binding: Exclude<Binding, ProblemsBinding>; readonly contributor: string; readonly connection: string; readonly refused?: undefined }
   | { readonly refused: DataState; readonly binding?: undefined; readonly contributor?: undefined; readonly connection?: undefined };
 
 const members: Readonly<Record<LentBinding['source'], Readonly<Record<string, true>>>> = {
@@ -43,7 +43,7 @@ export function lentSelection(asked: object, reader: LentReader): LentSelection 
     return { refused: notLentState };
   }
 
-  const read = (binding: Binding): LentSelection => ({ binding, contributor: reader.contributor, connection: page.connection });
+  const read = (binding: Exclude<Binding, ProblemsBinding>): LentSelection => ({ binding, contributor: reader.contributor, connection: page.connection });
   if (source === 'resources') {
     const { type, scope, updates } = written as Extract<LentBinding, { source: 'resources' }>;
     return read({ source, plugin: of, connection: page.connection, type, ...(scope === undefined ? {} : { scope }), ...(updates === undefined ? {} : { updates }) } satisfies ResourcesBinding);

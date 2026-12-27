@@ -2,7 +2,7 @@ import { keepSaid } from './face';
 import { equalJson, lenientJson } from './json';
 import { normaliseKeepAlive } from './keepAlive';
 import { ensureHome, findByKey } from './open';
-import { replaced, stepped, type Context } from './resolve';
+import { losesDraft, movedFlags, replaced, stepped, type Context, type Resolved } from './resolve';
 import { sameRoute } from './route';
 import { applyKeepAlive, changeTab, fits, flagsOf, patch, pinnedCount, refuse, show, staleOrigin, unchanged, withTab, type Step } from './state';
 import { LIMITS, type Attention, type HistoryDirection, type HistoryItem, type KeepAlive, type NavigationGuard, type Tab, type TabId, type TabResult, type TabsState } from './types';
@@ -114,14 +114,14 @@ export function setPageState(state: TabsState, id: TabId, value: unknown): Step<
   return { state: withTab(state, changeTab(tab, { pageState })), result: true };
 }
 
-/** A draft makes a preview permanent. Clearing the draft may let the cap evict its page. */
-export function setUnsaved(state: TabsState, id: TabId, unsaved: boolean): Step<boolean> {
+/** A draft makes a preview permanent. Clearing the draft may let the cap evict its page. `part`: who says it, the page or the forms in it. */
+export function setDraft(state: TabsState, id: TabId, part: 'reported' | 'holding', value: boolean): Step<boolean> {
   const tab = state.tabs[id];
-  if (!tab || tab.flags.unsaved === unsaved) {
+  if (!tab || tab.flags[part] === value) {
     return { state, result: false };
   }
 
-  return { state: applyKeepAlive(withTab(state, changeTab(tab, { flags: flagsOf({ ...tab.flags, unsaved, preview: !unsaved && tab.flags.preview }) }))), result: true };
+  return { state: applyKeepAlive(withTab(state, changeTab(tab, { flags: flagsOf({ ...tab.flags, [part]: value, preview: !value && tab.flags.preview }) }))), result: true };
 }
 
 /** An operation started here ended badly while the tab was not on screen (ch16 S22). An outcome that ends while the tab is on screen sets nothing. */
@@ -160,7 +160,7 @@ export function reload(state: TabsState, id: TabId | null, guard: NavigationGuar
   }
 
   const reloaded = Object.freeze({ ...tab.location, generation: tab.location.generation + 1 });
-  return done(applyKeepAlive(withTab(state, changeTab(tab, { location: reloaded, flags: flagsOf({ ...tab.flags, unsaved: false }) }))), id);
+  return done(applyKeepAlive(withTab(state, changeTab(tab, { location: reloaded, flags: flagsOf({ ...tab.flags, reported: false, holding: false }) }))), id);
 }
 
 export const canGo = (tab: Tab | undefined, direction: HistoryDirection): boolean =>
@@ -194,7 +194,9 @@ export function step(state: TabsState, ctx: Context, id: TabId | null, direction
     return done(show(state, elsewhere.id), elsewhere.id);
   }
 
-  if (tab.flags.unsaved && guard.confirmed !== true) {
+  const to: Resolved = { route, face: looked.face, key: looked.key };
+  // The link between the two entries: the later one says who made it.
+  if (losesDraft(ctx, tab, tab.history.own?.[Math.max(index, tab.history.index)] === true) && guard.confirmed !== true) {
     return { state, result: { status: 'confirm', action: 'navigate', tabs: [id] } };
   }
 
@@ -204,7 +206,8 @@ export function step(state: TabsState, ctx: Context, id: TabId | null, direction
     face: looked.face,
     history: arrived.history,
     pageState: arrived.pageState,
-    flags: flagsOf({ ...tab.flags, unsaved: false }),
+    // A step in the history is no new keep of a preview.
+    flags: flagsOf({ ...movedFlags(ctx, tab, to), preview: tab.flags.preview }),
     reveal: undefined,
   });
   return done(applyKeepAlive(withTab(state, moved)), id);
@@ -269,7 +272,7 @@ export function refresh(state: TabsState, ctx: Context, plugin?: string): TabsSt
 
     changed = true;
     tabs[id] = rerouted
-      ? changeTab(tab, { location: Object.freeze({ route, key: looked.key, generation: tab.location.generation }), face, history: replaced(tab.history, route), pageState: null })
+      ? changeTab(tab, { location: Object.freeze({ route, key: looked.key, generation: tab.location.generation }), face, history: replaced(tab.history, route, true), pageState: null })
       : changeTab(tab, { location: looked.key === tab.location.key ? tab.location : Object.freeze({ ...tab.location, key: looked.key }), face });
   }
 

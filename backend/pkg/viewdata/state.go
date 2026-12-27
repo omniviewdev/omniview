@@ -91,6 +91,8 @@ const (
 	OwnerActions DataOwner = "actions"
 	// OwnerGraph is the graph hub.
 	OwnerGraph DataOwner = "graph"
+	// OwnerProblems is the list of problems.
+	OwnerProblems DataOwner = "problems"
 )
 
 // DataState is what one binding reports to the reader that holds it. Every arm maps its owner's own words onto it with one table, and each table has a test: a page
