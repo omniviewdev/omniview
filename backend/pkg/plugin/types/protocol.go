@@ -68,6 +68,13 @@ type Incompatibility struct {
 	Fit string `json:"fit,omitempty"`
 }
 
+// Held is a plugin that does not run because it does not fit this build, or waits for one that does not.
+type Held struct {
+	Why Incompatibility
+	// Connections says that its manifest declares the resource capability: without it a plugin has no connections.
+	Connections bool
+}
+
 // HostVersion is a release of Omniview as three numbers, so that no word of a plugin's travels in it.
 type HostVersion struct {
 	Major int `json:"major"`
