@@ -9,4 +9,12 @@
     min-width: 0;
     font-family: var(--ov-font-code);
   }
+
+  /* A value of a row that stays one line: what does not fit is cut. */
+  .line {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
 }

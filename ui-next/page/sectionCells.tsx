@@ -333,8 +333,12 @@ export function keyValueRows(rows: readonly unknown[]): readonly KeyValueRow[] {
       return { id, label, value: undefined, wide };
     }
 
-    if (shown.kind === 'text' && typeof row === 'object' && row !== null && ONE_LINE_ROWS.has(row)) {
-      return { id, label, value: <div className={shown.mono === true ? styles.code : styles.tail}><MiddleEllipsis data-ov-tip={shown.tip ?? shown.text}>{shown.text}</MiddleEllipsis></div>, wide };
+    if (typeof row === 'object' && row !== null && ONE_LINE_ROWS.has(row)) {
+      // One line whatever the value is: a text is cut in the middle, and any other cell at its end.
+      const value = shown.kind === 'text'
+        ? <div className={shown.mono === true ? styles.code : styles.tail}><MiddleEllipsis data-ov-tip={shown.tip ?? shown.text}>{shown.text}</MiddleEllipsis></div>
+        : <div className={styles.line}><CellView cell={shown} /></div>;
+      return { id, label, value, wide };
     }
 
     if (shown.kind === 'text') {
