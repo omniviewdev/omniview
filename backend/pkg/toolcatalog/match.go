@@ -18,6 +18,7 @@ const (
 	aliasPrefix   = levelPrefix * titleWeight
 	typoScore     = 40 * keywordWeight
 	phraseBonus   = 120
+	samePercent   = 75
 	// A word shorter than this has no typo: one edit of it names too much.
 	minTypoRunes = 5
 	// A shorter word than this matches only where it stands whole, or as the start of a name of the type.
@@ -97,13 +98,15 @@ func literalScore(word string, w *entryWords) (int, bool) {
 type queryWord struct {
 	text    string
 	letters uint64
+	// also are the words that say the same ([sameAs]).
+	also []string
 }
 
 func newQueryWord(text string) queryWord {
 	if utf8.RuneCountInString(text) < minTypoRunes || !strings.ContainsFunc(text, unicode.IsLetter) {
-		return queryWord{text: text, letters: 0}
+		return queryWord{text: text, letters: 0, also: sameAs(text)}
 	}
-	return queryWord{text: text, letters: letters(text)}
+	return queryWord{text: text, letters: letters(text), also: sameAs(text)}
 }
 
 // near says that the runes of two words leave one edit between them possible: one edit brings at most one rune that the
@@ -143,6 +146,8 @@ type matches struct {
 	words uint16
 	// named says that one of them is a whole kind, plural or short name.
 	named bool
+	// borrowed says that an entry that destroys something matches a word only by one that says the same.
+	borrowed bool
 }
 
 func (m *matches) add(at, score int, named bool) {
@@ -167,15 +172,39 @@ func (m *matches) inPhrase(words int, phrase string, w *entryWords) {
 
 // scoreWords is what an entry is to the words of a query, with its typos and without them. phrase is the words joined by
 // spaces.
+//
+// A word that says the same as another ([sameAs]) counts for an entry that destroys something only where the entry matches
+// every word of the query, by itself or by such a word, and its hit is behind those that match as many words by their own:
+// "remove a label from a deployment" and "kill the process in a pod" ask for no deletion.
 func scoreWords(words []queryWord, phrase string, w *entryWords, left *int) (matches, matches) {
 	var loose, strict matches
+	var own, same [maxQueryWords]int
+	var named [maxQueryWords]bool
+	lends := true
 	for i, word := range words {
-		best, named := literalScore(word.text, w)
-		strict.add(i, best, named)
+		own[i], named[i] = literalScore(word.text, w)
+		// A word that says the same counts for less than the word itself, and names no kind.
+		for _, other := range word.also {
+			score, _ := literalScore(other, w)
+			same[i] = max(same[i], score*samePercent/percent)
+		}
+		lends = lends && (!w.destructive || own[i] > 0 || same[i] > 0)
+	}
+	for i, word := range words {
+		best := own[i]
+		borrows := false
+		switch {
+		case !w.destructive:
+			best = max(best, same[i])
+		case lends && best == 0 && same[i] > 0:
+			best, borrows = same[i], true
+		}
+		strict.add(i, best, named[i])
 		if best == 0 && typo(word, w, left) {
 			best = typoScore
 		}
-		loose.add(i, best, named)
+		loose.add(i, best, named[i])
+		loose.borrowed, strict.borrowed = loose.borrowed || borrows, strict.borrowed || borrows
 	}
 	loose.inPhrase(len(words), phrase, w)
 	strict.inPhrase(len(words), phrase, w)

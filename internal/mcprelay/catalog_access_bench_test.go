@@ -121,7 +121,7 @@ func BenchmarkCatalogSearchPageOverSize(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		query := toolcatalog.Query{Text: text, Limit: 20}
-		if _, err := searchPage(snapshot, relay.catalogAccess().access(), query, true, frame); err != nil {
+		if _, err := searchPage(snapshot, relay.catalogAccess().searched(), query, true, nil, frame); err != nil {
 			b.Fatal(err)
 		}
 	}

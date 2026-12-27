@@ -261,7 +261,7 @@ func (c *controller) SetCredentialSources(sources CredentialSources) {
 // connection at the attach, and never lets it go on to the plugin that holds the set it had.
 //
 // When the attach would replace sources that a client of the connection may be running on, that client is stopped first
-// (stopRunningGeneration), which moves the lifecycle epoch: the epoch the start goes on under is returned, with an error
+// (stopRunningGeneration, with replacing called before it), which moves the lifecycle epoch: the epoch the start goes on under is returned, with an error
 // that is the stop's own when it failed. It also returns what the attach was, as the manager said before it
 // (CredentialSourcesAttachment). Current: the host took the plugin to hold the connection's sources already and the attach
 // left them alone, so a plugin that then fails the start as unauthorized has lost them (dropBelievedCredentialSources).
@@ -274,7 +274,7 @@ func (c *controller) SetCredentialSources(sources CredentialSources) {
 // the start.
 func (c *controller) attachCredentialSources(
 	ctx context.Context, sources CredentialSources, generation *pluginState, provider resourcev2.ConnectionLifecycle,
-	pluginID, connectionID string, epoch uint64, bindingsErr error,
+	pluginID, connectionID string, epoch uint64, bindingsErr error, replacing func(),
 ) (uint64, CredentialAttachment, error) {
 	if !sources.HoldsCredentialSources(pluginID) {
 		return epoch, CredentialAttachmentNone, nil
@@ -288,6 +288,7 @@ func (c *controller) attachCredentialSources(
 		return epoch, attachment, nil
 	}
 	if attachment == CredentialAttachmentReplaced {
+		replacing()
 		var stopErr error
 		if epoch, stopErr = c.stopRunningGeneration(ctx, generation, provider, pluginID, connectionID, epoch); stopErr != nil {
 			return epoch, attachment, stopErr

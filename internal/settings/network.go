@@ -36,7 +36,7 @@ var Network = settings.Category{
 			ID:    settingProxyMode,
 			Type:  settings.Text,
 			Label: "Proxy",
-			Description: "The proxy the app's own requests go through (marketplace, updates, telemetry export). System follows the HTTP_PROXY, HTTPS_PROXY and NO_PROXY " +
+			Description: "The proxy the app's own requests go through (marketplace, updates, chart icons, telemetry export). System follows the HTTP_PROXY, HTTPS_PROXY and NO_PROXY " +
 				"variables the app was started with. Plugins make their own connections and are not affected. Connections already open keep their route until they close.",
 			Default: netconfig.ModeSystem,
 			Options: []settings.SettingOption{

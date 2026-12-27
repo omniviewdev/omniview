@@ -450,10 +450,12 @@ type SearchAnswer struct {
 	Total  int    `json:"total"`
 	// Unsure counts the ones of Total that are stale or unknown, which are listed after all the others.
 	Unsure int `json:"unsure"`
-	// Badge counts the open errors and fatals that are confirmed, of the whole list.
-	Badge int `json:"badge"`
-	// Warnings counts the open warnings that are confirmed, of the whole list.
-	Warnings int    `json:"warnings"`
+	// PutAway counts the ones of Total that somebody snoozed or suppressed, the unsure ones left out: they are none of Open.
+	PutAway int `json:"putAway"`
+	// Open counts the open problems of the whole list, whatever was asked for: what the tool's tab says.
+	Open int `json:"open"`
+	// Worst is the worst severity of the open ones, and is empty when there is none.
+	Worst    string `json:"worst"`
 	LeftOut  int    `json:"leftOut"`
 	Revision uint64 `json:"revision"`
 	// Reads are the connections the checks read, and Checking says the list may lack what they first find of one.
@@ -499,7 +501,7 @@ func (s *Service) Search(ctx context.Context, encoded string) (*SearchAnswer, er
 		}
 	}
 	return &SearchAnswer{
-		Rows: rows, Cursor: found.Cursor, Total: found.Total, Unsure: found.Unsure, Badge: found.Badge, Warnings: found.Warnings,
+		Rows: rows, Cursor: found.Cursor, Total: found.Total, Unsure: found.Unsure, PutAway: found.PutAway, Open: found.Open, Worst: string(found.Worst),
 		LeftOut:  found.LeftOut,
 		Revision: found.Revision,
 		Reads:    reads,

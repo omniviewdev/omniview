@@ -413,13 +413,13 @@ const PT_CONTROLS = {
   'ops-succeeded': /a task that finished is Succeeded in the Operations tool, with no progress and no dot/,
   'ops-dot': /a task that failed while Problems was on screen puts a dot on the Operations tab/,
   'ops-read': /the Operations tool clears the dot once it has shown the failure/,
-  'alert-fires': /a firing alert is a row of the Problems tool and a warning dot on its tab/,
+  'alert-fires': /a firing alert is a row of the Problems tool and counts on its tab, in the tone of a warning/,
   'alert-resolves': /a resolved alert leaves the Problems tool and its tab/,
   'keys-reach': /the keys choose the Problems tool and reach its table and the open button of a row/,
   'keys-open': /Enter on the open button of a Problems row opens the page of its plugin in a tab/,
   'conn-listed': /a connection that could not be reached is a row of Problems, with its words, its plugin and itself/,
   'conn-told': /the host told the window that a start it did not make failed, in its public words/,
-  'conn-count': /the tab of Problems counts the connection that could not be reached as one error/,
+  'conn-count': /the tab of Problems counts what the tool lists, the connection that could not be reached as the worst/,
   'conn-public': /none of the plugin's own words about the failure is anywhere in the window/,
   'conn-refused': /choosing the row of a connection that is still down asks the host again and opens no tab/,
   'conn-toast': /choosing the row of a connection that is still down tells the person in a sticky error toast/,
@@ -5591,7 +5591,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
           id: tab.getAttribute('data-tab-id') ?? '',
           name: tab.getAttribute('aria-label') ?? (tab.textContent ?? '').trim(),
           text: (tab.textContent ?? '').trim(),
-          badge: badge === null ? 'none' : badge.getAttribute('data-kind') === 'dot' ? `dot ${badge.getAttribute('data-tone')}` : 'count',
+          badge: badge === null ? 'none' : `${badge.getAttribute('data-kind')} ${badge.getAttribute('data-tone')}`,
         };
       }),
     );
@@ -5605,10 +5605,11 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
   };
   // What the tool on screen lists: the rows of its table as a person reads them, its footer's count, and the words of its empty state.
   const regionOf = (name) => page.getByRole('region', { name, exact: true }).first();
-  // A problem that ended stays listed for a minute, its label ending "(resolving)": it is no longer counted on the tab, and the row and the footer still hold it.
+  // A problem that ended stays listed for a minute, its label ending "(resolving)": the row, the footer and the tab hold it for as long.
+  // What resolved is under a head of its own, a line with no severity, and is closed: it is no problem.
   const listedRows = async () =>
     regionOf('Problems')
-      .locator('tbody tr[data-ov-index]')
+      .locator('tbody tr[data-ov-index]:has([data-ov-role])')
       .evaluateAll((rows) =>
         rows.map((row) => {
           const cells = [...row.querySelectorAll('td')];
@@ -5631,6 +5632,16 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
   const listedCount = async () => {
     const count = (await listedRows()).length;
     return count === 1 ? '1 problem' : `${String(count)} problems`;
+  };
+  /** What the tab of Problems has to say: the number of the footer, in the tone of the worst row. */
+  const tabCounts = async () => {
+    const rows = await listedRows();
+    if (rows.length === 0) {
+      return noProblems;
+    }
+
+    const worst = rows.some((row) => row.role === 'error') ? 'error' : 'warning';
+    return { name: `Problems ${await listedCount()}, worst: ${worst}`, text: `Problems ${String(rows.length)}`, badge: `count ${worst}` };
   };
   /** The runs of the list, its headings left out. */
   const operationRows = async () =>
@@ -5838,7 +5849,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
       ],
     );
 
-    // 4. ALERTS. A plugin's process reports an alert: it is a row of Problems and a warning dot on its tab while it fires, and when the plugin resolves it the row and the dot go. A second alert stays firing for what follows.
+    // 4. ALERTS. A plugin's process reports an alert: it is a row of Problems and counts on its tab while it fires, and when the plugin resolves it the row and the count go. A second alert stays firing for what follows.
     await select('problems');
     await afterwards(
       async () => {
@@ -5848,9 +5859,9 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
       [
         'alert-fires',
         async () => {
-          assert.deepEqual(await problemRows(), [{ label: 'Some groups are unavailable', role: 'attention', sentence: '', source: 'Seam Fixture', target: '—', open: 'Open Seam Fixture' }], `${engine}: a firing alert is a row of the Problems tool and a warning dot on its tab (the row)`);
-          assert.deepEqual(await tabSays('problems'), { name: 'Problems, 1 warning', text: 'Problems', badge: 'dot warning' }, `${engine}: a firing alert is a row of the Problems tool and a warning dot on its tab (the tab)`);
-          assert.equal(await footerOf(), '1 problem', `${engine}: a firing alert is a row of the Problems tool and a warning dot on its tab (the footer)`);
+          assert.deepEqual(await problemRows(), [{ label: 'Some groups are unavailable', role: 'attention', sentence: '', source: 'Seam Fixture', target: '—', open: 'Open Seam Fixture' }], `${engine}: a firing alert is a row of the Problems tool and counts on its tab, in the tone of a warning (the row)`);
+          assert.deepEqual(await tabSays('problems'), { name: 'Problems 1 problem, worst: warning', text: 'Problems 1', badge: 'count warning' }, `${engine}: a firing alert is a row of the Problems tool and counts on its tab, in the tone of a warning (the tab)`);
+          assert.equal(await footerOf(), '1 problem', `${engine}: a firing alert is a row of the Problems tool and counts on its tab, in the tone of a warning (the footer)`);
         },
       ],
     );
@@ -5864,7 +5875,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
         async () => {
           assert.deepEqual(await problemRows(), [], `${engine}: a resolved alert leaves the Problems tool and its tab (no problem is open)`);
           assert.deepEqual((await listedRows()).map((row) => row.label), ['Some groups are unavailable (resolving)'], `${engine}: a resolved alert leaves the Problems tool and its tab (the tool says that it is resolving)`);
-          assert.deepEqual(await tabSays('problems'), noProblems, `${engine}: a resolved alert leaves the Problems tool and its tab (the tab)`);
+          assert.deepEqual(await tabSays('problems'), await tabCounts(), `${engine}: a resolved alert leaves the Problems tool and its tab (the tab counts what the tool lists)`);
         },
       ],
     );
@@ -6023,9 +6034,16 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
       [
         'conn-count',
         async () => {
-          assert.deepEqual(await tabSays('problems'), { name: 'Problems 1 error', text: 'Problems 1', badge: 'count' }, `${engine}: the tab of Problems counts the connection that could not be reached as one error: the alert is a warning`);
+          assert.deepEqual(await tabSays('problems'), await tabCounts(), `${engine}: the tab of Problems counts what the tool lists, the connection that could not be reached as the worst`);
         },
-        ...falsify(() => toolTab('problems'), 'aria-label', 'Problems, 1 warning', 'Problems 1 error'),
+        async () => toolTab('problems').evaluate((tab) => {
+          tab.setAttribute('data-was', tab.getAttribute('aria-label'));
+          tab.setAttribute('aria-label', 'Problems 1 problem, worst: warning');
+        }),
+        async () => toolTab('problems').evaluate((tab) => {
+          tab.setAttribute('aria-label', tab.getAttribute('data-was'));
+          tab.removeAttribute('data-was');
+        }),
       ],
       [
         'conn-public',
@@ -6108,7 +6126,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
         'stopped-listed',
         async () => {
           assert.deepEqual((await problemRows()).filter((row) => row.role === 'error'), [notResponding, stopped], `${engine}: a plugin whose process was killed is a row of Problems and counts as an error on its tab (the errors: the connection's and the plugin's, by their plugins' names)`);
-          assert.deepEqual(await tabSays('problems'), { name: 'Problems 2 errors', text: 'Problems 2', badge: 'count' }, `${engine}: a plugin whose process was killed is a row of Problems and counts as an error on its tab (the tab counts two errors)`);
+          assert.deepEqual(await tabSays('problems'), await tabCounts(), `${engine}: a plugin whose process was killed is a row of Problems and counts as an error on its tab (the tab counts what the tool lists)`);
           assert.equal(await footerOf(), await listedCount(), `${engine}: a plugin whose process was killed is a row of Problems and counts as an error on its tab (the footer)`);
         },
         ...falsify(() => faceOf('Stopped'), 'data-ov-role', 'healthy', stopped.role),
@@ -6183,7 +6201,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
         'recovered',
         async () => {
           assert.deepEqual(await problemRows(), [notResponding, unconfirmed], `${engine}: after Retry the plugin runs again and leaves Problems (the rows: the connection's, and the alert, still not confirmed)`);
-          assert.deepEqual(await tabSays('problems'), { name: 'Problems 1 error', text: 'Problems 1', badge: 'count' }, `${engine}: after Retry the plugin runs again and leaves Problems (the tab counts the connection's error alone)`);
+          assert.deepEqual(await tabSays('problems'), await tabCounts(), `${engine}: after Retry the plugin runs again and leaves Problems (the tab counts what the tool lists)`);
           assert.deepEqual(called('RetryFailedPlugin').map((call) => call.args), [[OK]], `${engine}: after Retry the plugin runs again and leaves Problems (one retry, asked of the host)`);
           assert.deepEqual((await openTabs()).map((tab) => tab.title), ['Items'], `${engine}: after Retry the plugin runs again and leaves Problems (its page is in the tab)`);
         },
@@ -6266,7 +6284,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
         'conn-cleared',
         async () => {
           assert.deepEqual(await problemRows(), [], `${engine}: a connection that answers again leaves the Problems tool and its count (no problem is open)`);
-          assert.deepEqual(await tabSays('problems'), noProblems, `${engine}: a connection that answers again leaves the Problems tool and its count (the tab)`);
+          assert.deepEqual(await tabSays('problems'), await tabCounts(), `${engine}: a connection that answers again leaves the Problems tool and its count (the tab counts what the tool lists)`);
         },
         async () => {
           await regionOf('Problems').locator('tbody').evaluate((body) => {

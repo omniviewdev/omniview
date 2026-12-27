@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ActivityRecordLike } from '../../panel/activity';
 import { all, follow, host, show, START, wait, type Take } from './testing';
 
 beforeEach(() => {
@@ -19,6 +20,51 @@ const fail = async (f: Pick<ReturnType<typeof host>, 'begin' | 'end'>, id: strin
 };
 
 const OWN = { actor: undefined };
+
+// A message of the host's own says that what the person asked for did not happen (a refused quit): the bell alone is not looked at.
+describe('a message of the host\'s own', () => {
+  const said = (more: Partial<ActivityRecordLike> = {}): Partial<ActivityRecordLike> => ({
+    kind: 'message' as const, severity: 'error' as const, source: { pluginID: '' }, via: 'host',
+    presentation: { title: 'Not quit', message: 'The question could not be shown.' }, createdAt: new Date(Date.now()).toISOString(), ...more,
+  });
+
+  it('has a toast when it is told, and another each time it is told again', async () => {
+    const f = follow();
+    f.begin('quit', said());
+    await wait(2000);
+    expect(f.toasts()).toEqual(['Not quit']);
+
+    f.store.dismissToasts();
+    f.put({ id: 'quit', visibility: { read: true, toastDismissed: true } });
+    await wait(5000);
+    f.put({ id: 'quit', visibility: { read: false, toastDismissed: false }, count: 2, repeatedAt: new Date(Date.now()).toISOString() });
+    await wait(2000);
+    expect(f.toasts()).toEqual(['Not quit']);
+  });
+
+  it('has its toast in the one window that the host names', async () => {
+    const on = host();
+    const given = new Set<string>();
+    const take = vi.fn<Take>(async (ids) => {
+      const mine = ids.filter((id) => !given.has(id));
+      mine.forEach((id) => given.add(id));
+      return { mine, later: [] };
+    });
+    const first = follow({ on, take });
+    const second = follow({ on, take });
+    first.begin('quit', said());
+    await wait(2000);
+    expect([...first.toasts(), ...second.toasts()]).toEqual(['Not quit']);
+  });
+
+  it('has none where it was told before the window followed, and a plugin\'s message has none', async () => {
+    const f = follow();
+    f.begin('old', said({ createdAt: new Date(START - 60_000).toISOString() }));
+    f.begin('theirs', said({ source: { pluginID: 'alpha' }, via: 'process' }));
+    await wait(5000);
+    expect(f.toasts()).toEqual([]);
+  });
+});
 
 describe('a run that ended', () => {
   it('is a row at once, and has its toast a second later, once', async () => {

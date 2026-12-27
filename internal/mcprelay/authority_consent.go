@@ -119,10 +119,6 @@ func (a *Authority) confirmation(ctx context.Context, present bool) access.Confi
 	if tool.ConnectionOwner != "" {
 		req.PluginName += " via " + tool.ConnectionOwner
 	}
-	// The question of a call of the catalog is titled by its entry. One that is declared keeps its own title.
-	if title := calledFrom(ctx).title; title != "" {
-		tool.Title = title
-	}
 	setConsentText(&req, tool)
 	return req
 }

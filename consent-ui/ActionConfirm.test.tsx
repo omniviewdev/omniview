@@ -70,8 +70,9 @@ const requestURL = '/__omniview_consent/request';
 const answerURL = '/__omniview_consent/answer';
 const renderedURL = '/__omniview_consent/rendered';
 const resizeURL = '/__omniview_consent/resize';
+const paintedURL = '/__omniview_consent/painted';
 // The page tells the host it drew the prompt, and how tall it is; those calls are not part of the decision exchange.
-const exchange = (fetch: Mock<typeof globalThis.fetch>) => fetch.mock.calls.filter(([url]) => url !== renderedURL && url !== resizeURL);
+const exchange = (fetch: Mock<typeof globalThis.fetch>) => fetch.mock.calls.filter(([url]) => url !== renderedURL && url !== resizeURL && url !== paintedURL);
 const findLegacyDialog = async () => screen.findByRole('dialog', { name: 'Allow action request?' });
 // The next consent page is the window itself. Its technical rows sit in a disclosure that starts collapsed.
 const findPrompt = async () => screen.findByRole('alertdialog');
@@ -1634,13 +1635,15 @@ describe('a question with none of the new members', () => {
                     "Details"
         footer class="_footer"
           div class="FormActions-module_root" data-ov-part="actions" role="group"
-            button class="command-module_root" data-ov-part="cancel" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="secondary" tabindex="0" type="button"
+            button aria-describedby="id-5" aria-disabled="true" class="command-module_root" data-ov-part="cancel" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="secondary" tabindex="0" type="button"
               "Cancel"
-            button aria-describedby="id-5" aria-disabled="true" class="command-module_root" data-ov-part="primary" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="primary" tabindex="0" type="button"
-              "Restart Pods"
               span hidden="" id="id-5"
+                "Wait a moment to enable Cancel"
+            button aria-describedby="id-6" aria-disabled="true" class="command-module_root" data-ov-part="primary" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="primary" tabindex="0" type="button"
+              "Restart Pods"
+              span hidden="" id="id-6"
                 "Wait a moment to enable Restart Pods"
-        div class="TooltipHost-module_root" id="id-6" popover="manual" role="tooltip""
+        div class="TooltipHost-module_root" id="id-7" popover="manual" role="tooltip""
     `);
   });
 
@@ -1790,13 +1793,15 @@ describe('a question with none of the new members', () => {
                 "Type delete to confirm"
               input autocapitalize="off" autocomplete="off" class="control-module_face TextInput-module_input" data-ov-mono="true" data-ov-width="fill" id="id-6" spellcheck="false" type="text" value=""
           div class="FormActions-module_root" data-ov-part="actions" role="group"
-            button class="command-module_root" data-ov-part="cancel" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="secondary" tabindex="0" type="button"
+            button aria-describedby="id-8" aria-disabled="true" class="command-module_root" data-ov-part="cancel" data-ov-size="standard" data-ov-tone="neutral" data-ov-variant="secondary" tabindex="0" type="button"
               "Cancel"
-            button aria-describedby="id-8" aria-disabled="true" class="command-module_root" data-ov-part="primary" data-ov-size="standard" data-ov-tone="danger" data-ov-variant="primary" tabindex="0" type="button"
-              "Allow"
               span hidden="" id="id-8"
+                "Wait a moment to enable Cancel"
+            button aria-describedby="id-9" aria-disabled="true" class="command-module_root" data-ov-part="primary" data-ov-size="standard" data-ov-tone="danger" data-ov-variant="primary" tabindex="0" type="button"
+              "Allow"
+              span hidden="" id="id-9"
                 "Wait a moment to enable Allow"
-        div class="TooltipHost-module_root" id="id-9" popover="manual" role="tooltip""
+        div class="TooltipHost-module_root" id="id-10" popover="manual" role="tooltip""
     `);
   });
 
@@ -2964,7 +2969,8 @@ const sizeCall = (url: string, height?: number) => [url, {
   headers: { 'Content-Type': 'application/json' }, body: height === undefined ? '{}' : JSON.stringify({ height }),
 }];
 const windowCalls = (fetch: Mock<typeof globalThis.fetch>) => fetch.mock.calls.filter(([url]) => url === renderedURL || url === resizeURL);
-const urls = (fetch: Mock<typeof globalThis.fetch>) => fetch.mock.calls.map(([url]) => url);
+// Without `painted`, which follows two frames after `rendered`, whenever the test's clock draws them.
+const urls = (fetch: Mock<typeof globalThis.fetch>) => fetch.mock.calls.map(([url]) => url).filter(url => url !== paintedURL);
 
 it('tells the host once that the prompt is drawn, and not before there is a prompt', async () => {
   fakeClock();
@@ -2996,6 +3002,70 @@ it('still offers the decision when the host rejects the rendered signal', async 
   await person().keyboard('{Escape}');
   await screen.findByText('Decision sent.');
   expectDecision(fetch, false);
+});
+
+// The host shows the window when what the page drew is on the screen: the page says so after the host has heard what it drew, and two frames later, when the
+// window has the size it was given and has been painted at it.
+it('says it is painted after the host took the rendered signal and two frames were drawn', async () => {
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) => frames.push(frame));
+  let take: () => void = () => undefined;
+  const fetch = vi.fn<typeof globalThis.fetch>(async url => (
+    url === requestURL ? Response.json({ request, challenge })
+      : url === renderedURL ? new Promise<Response>(resolve => {
+        take = () => {
+          resolve(new Response(null, { status: 204 }));
+        };
+      }) : new Response(null, { status: 204 })
+  ));
+  vi.stubGlobal('fetch', fetch);
+  const painted = () => fetch.mock.calls.filter(([url]) => url === paintedURL);
+  const frame = async () => act(async () => {
+    for (const next of frames.splice(0)) {
+      next(0);
+    }
+  });
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+  await findPrompt();
+  await frame();
+  await frame();
+  expect(painted()).toEqual([]);
+  await act(async () => {
+    take();
+  });
+  await frame();
+  expect(painted()).toEqual([]);
+  await frame();
+  await waitFor(() => {
+    expect(painted()).toHaveLength(1);
+  });
+});
+
+// The host takes no answer as its window appears: the page of the current app holds its no back for the moment too, as the next one does.
+it('greys Deny for a moment when the host took no answer yet, and sends the press after it', async () => {
+  fakeClock();
+  let early = 1;
+  const fetch = vi.fn<typeof globalThis.fetch>(async url => (
+    url === requestURL ? Response.json({ request, challenge }) : new Response(null, { status: url === answerURL && early-- > 0 ? 425 : 204 })
+  ));
+  vi.stubGlobal('fetch', fetch);
+  const answers = () => fetch.mock.calls.filter(([url]) => url === answerURL);
+  render(<ConsentPage Confirm={CurrentActionConfirm} />);
+  await findLegacyDialog();
+  const deny = screen.getByRole('button', { name: 'Deny' });
+
+  await person().click(deny);
+  await waitFor(() => {
+    expect(deny).toBeDisabled();
+  });
+  await person().click(deny);
+  expect(answers()).toHaveLength(1);
+
+  await armed();
+  expect(deny).not.toBeDisabled();
+  await person().click(deny);
+  await screen.findByText('Decision sent.');
+  expect(answers()).toHaveLength(2);
 });
 
 describe('window height', () => {
@@ -3066,27 +3136,25 @@ describe('window height', () => {
     await waitFor(() => {
       expect(urls(fetch)).toEqual([requestURL, renderedURL, resizeURL]); 
     });
-    expect(fetch.mock.calls.at(-1)).toEqual(sizeCall(resizeURL, 480));
+    expect(windowCalls(fetch).at(-1)).toEqual(sizeCall(resizeURL, 480));
   });
 
-  it('puts the height it has when fonts are ready into the rendered signal', async () => {
+  // The window is hidden until the page says it is drawn, and a hidden page's fonts may be long in coming: the page says it with the height it has, at once.
+  it('says it is drawn without waiting for the fonts, and sends the height they change as a resize', async () => {
     let fontsReady: () => void = () => undefined;
     Object.defineProperty(document, 'fonts', {
-      configurable: true, value: { ready: new Promise<void>(resolve => {
+      configurable: true, value: { forEach: () => undefined, ready: new Promise<void>(resolve => {
         fontsReady = () => {
           resolve();
         };
       }) },
     });
-    const fetch = privateChannel(Response.json({ request, challenge }));
-    render(<ConsentPage Confirm={Reports} />);
-    await screen.findByRole('button', { name: 'Cancel' });
-    // Fonts change where lines break: the page says so before they are in, and the host hears only the last.
+    const fetch = await drawn();
+    expect(windowCalls(fetch)).toEqual([sizeCall(renderedURL, 333)]);
     reporter.say?.(350);
-    expect(windowCalls(fetch)).toEqual([]);
     fontsReady();
     await waitFor(() => {
-      expect(windowCalls(fetch)).toEqual([sizeCall(renderedURL, 350)]); 
+      expect(windowCalls(fetch)).toEqual([sizeCall(renderedURL, 333), sizeCall(resizeURL, 350)]);
     });
   });
 

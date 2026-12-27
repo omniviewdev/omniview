@@ -14,5 +14,6 @@ func TestAnAgentThatNobodyWasAskedForIsToldSo(t *testing.T) {
 		require.Contains(t, consentError(reason).message(), "nobody was asked")
 		require.Equal(t, sdkaction.OutcomeCancelled, consentError(reason).outcome())
 	}
+	require.Equal(t, sdkaction.OutcomeCancelled, errConsentUnavailable.outcome(), "a question that was not shown is no no")
 	require.Equal(t, sdkaction.OutcomeDenied, consentError("denied").outcome())
 }

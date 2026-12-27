@@ -1,9 +1,12 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"os"
 	"os/signal"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -12,6 +15,8 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // Wails maps false to NSTerminateCancel, and on the other platforms goes on running. Ask it again after the drain
@@ -28,8 +33,10 @@ type quitGate struct {
 	idle func() bool
 	// declined hears that the person took a quit back.
 	declined func()
-	drain    func()
-	resume   func()
+	// tell says to the person, in the app, why a quit that they asked for did not happen.
+	tell   func(resourcev2.ActivityPresentation) error
+	drain  func()
+	resume func()
 	// signals hears what Wails turns into a quit of its own.
 	signals chan os.Signal
 	again   chan struct{}
@@ -226,8 +233,8 @@ func (q *quitGate) quit(ctx context.Context) {
 // app that takes long, and Windows ends one after five seconds.
 const systemQuitLimit = 4 * time.Second
 
-// guard has a quit ask about the operations it would cut off. It never depends on the answer of a window: with none to ask in, they are
-// stopped and the quit goes on. A SIGTERM or a SIGINT, whenever it comes, has nobody to ask. The gate hears it itself, because the quit
+// guard has a quit ask about the operations it would cut off. Where no window can ask, they are stopped and the quit goes on, unless
+// something is unsaved: then the app stays open. A SIGTERM or a SIGINT, whenever it comes, has nobody to ask. The gate hears it itself, because the quit
 // that Wails makes of the first one looks like a person's, and it makes none of the next.
 func (q *quitGate) guard(endings *actions.Endings) {
 	q.idle = func() bool { return q.drain == nil && endings.EndIdle() }
@@ -242,8 +249,32 @@ func (q *quitGate) guard(endings *actions.Endings) {
 		if err != nil && ctx.Err() == nil && q.declined != nil {
 			q.declined()
 		}
+		if err != nil && ctx.Err() == nil && q.tell != nil && endings.Unsaved != nil && apperror.ForResource(err, "").Code == apperror.CodeConfirmationUnavailable {
+			// A message that cannot be kept changes nothing: the app stays open all the same.
+			_ = q.tell(notQuit(endings.Unsaved()))
+		}
 		return err == nil
 	}
+}
+
+// namedTabs is how many tabs a refused quit names.
+const namedTabs = 5
+
+// notQuit says that a quit was refused because nothing could ask about what is unsaved, and where that is.
+func notQuit(unsaved []actions.Draft) resourcev2.ActivityPresentation {
+	titles := make([]string, 0, namedTabs)
+	for _, draft := range unsaved[:min(len(unsaved), namedTabs)] {
+		titles = append(titles, cmp.Or(strings.TrimSpace(draft.Title), "A tab with no title"))
+	}
+	where := strings.Join(titles, ", ")
+	if more := len(unsaved) - namedTabs; more > 0 {
+		where += " and " + strconv.Itoa(more) + " more"
+	}
+	var said resourcev2.ActivityPresentation
+	// Short, so that a row of the bell does not cut it.
+	said.Title = "Not quit"
+	said.Message = "The question could not be shown. Save or discard your changes first: " + where
+	return said
 }
 
 func (q *quitGate) hear() {

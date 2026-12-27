@@ -462,6 +462,10 @@ func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhi
 			source.cancel()
 			return
 		}
+		if old := held[typ]; old != nil && old.refused.Load() {
+			// Asked again after a refusal: it stays refused until the source says otherwise.
+			source.refused.Store(true)
+		}
 		c.sources[typ] = source
 		c.mu.Unlock()
 		c.ingest.work.Add(1)

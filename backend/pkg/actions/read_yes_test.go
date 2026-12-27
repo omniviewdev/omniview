@@ -173,6 +173,109 @@ func TestASecondReadInTheLineIsAnsweredByTheFirstsYes(t *testing.T) {
 	}
 }
 
+// The first question's own window has the focus while the person reads it: a read pressed then waits in the same line and takes the same yes.
+func TestAReadPressedWhileTheQuestionHasTheFocusTakesItsYes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newReadRig(t)
+		answers, asked := make(chan bool), 0
+		rig.hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
+			asked++
+			return <-answers, nil
+		})))
+		done := make(chan error, 2)
+		for _, name := range []string{"first-name", "second-name"} {
+			rig.request.Input = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"name": {Kind: "string", String: name}}}
+			encoded := rig.encoded(t)
+			go func() {
+				_, err := rig.service.RunAsking(rig.window, pipelineGuardPlugin, laneRead, encoded)
+				done <- err
+			}()
+			synctest.Wait()
+			rig.focused = false
+		}
+
+		answers <- true
+		require.NoError(t, <-done)
+		require.NoError(t, <-done)
+		require.Equal(t, 1, asked)
+	})
+}
+
+// A yes that stood when two reads came does not answer them, the window being away, but a newer one given while they wait does.
+func TestANewerYesAnswersTheReadsThatWaited(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newReadRig(t)
+		require.Equal(t, 1, rig.read(t, "first-name"))
+		rig.focused = false
+		answers, asked := make(chan bool), 0
+		rig.hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
+			asked++
+			return <-answers, nil
+		})))
+		done := make(chan error, 2)
+		for _, name := range []string{"second-name", "third-name"} {
+			rig.request.Input = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"name": {Kind: "string", String: name}}}
+			encoded := rig.encoded(t)
+			go func() {
+				_, err := rig.service.RunAsking(rig.window, pipelineGuardPlugin, laneRead, encoded)
+				done <- err
+			}()
+			synctest.Wait()
+		}
+
+		answers <- true
+		require.NoError(t, <-done)
+		require.NoError(t, <-done)
+		require.Equal(t, 1, asked)
+	})
+}
+
+// slowRecorder holds the record of an allowed read until released, as a store that is slow does.
+type slowRecorder struct {
+	Recorder
+	begun, release chan struct{}
+}
+
+func (r slowRecorder) Begin(ctx context.Context, plugin string, input resourcev2.ActionRequest, presentation *resourcev2.ActivityPresentation, parentID string) (Recording, error) {
+	r.begun <- struct{}{}
+	<-r.release
+	return r.Recorder.Begin(ctx, plugin, input, presentation, parentID)
+}
+
+// A yes is given when the person gives it, not when its record is written: a read that comes between the two, from a window nobody is at, is asked.
+func TestAReadThatCameAfterTheYesDoesNotTakeItWhileItIsRecorded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newReadRig(t)
+		slow := slowRecorder{Recorder: rig.hub.recorder, begun: make(chan struct{}, 2), release: make(chan struct{})}
+		rig.hub.SetRecorder(slow)
+		asked := 0
+		rig.hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
+			asked++
+			return true, nil
+		})))
+		done := make(chan error, 2)
+		press := func(name string) {
+			rig.request.Input = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"name": {Kind: "string", String: name}}}
+			encoded := rig.encoded(t)
+			go func() {
+				_, err := rig.service.RunAsking(rig.window, pipelineGuardPlugin, laneRead, encoded)
+				done <- err
+			}()
+			synctest.Wait()
+		}
+
+		press("first-name")
+		<-slow.begun
+		rig.focused = false
+		press("second-name")
+		close(slow.release)
+
+		require.NoError(t, <-done)
+		require.NoError(t, <-done)
+		require.Equal(t, 2, asked)
+	})
+}
+
 // An agent has no part in a kept yes. Its relay asks its question itself: one waiting in the line behind the page's is put to the person after their yes to the
 // page's, and an agent's run leaves no yes for a page.
 func TestAnAgentHasNoPartInAKeptYes(t *testing.T) {

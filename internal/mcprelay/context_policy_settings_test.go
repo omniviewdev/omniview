@@ -313,7 +313,7 @@ func TestContextPolicyAChangeOfAKeyIsRecorded(t *testing.T) {
 
 	// What was refused is not recorded: no one to ask, a person who says no, a caller that is no window of the person.
 	relay.broker = nil
-	require.ErrorContains(t, sharingLevel(SharingPage)(ctx, service), "approval unavailable")
+	require.ErrorIs(t, sharingLevel(SharingPage)(ctx, service), errQuestionUnshown)
 	person := &askedBroker{answer: false}
 	relay.broker = person.broker()
 	require.ErrorContains(t, sharingLevel(SharingPage)(ctx, service), "approval denied")
@@ -334,7 +334,7 @@ func TestContextPolicyAPluginThatIsOffKeepsTheDenialOfItsContentUntilThePersonAp
 	apply(ctx, t, service, contentSwitch(fixturePlugin, false), pluginSwitch(fixturePlugin, false))
 
 	relay.broker = nil
-	require.ErrorContains(t, contentSwitch(fixturePlugin, true)(ctx, service), "approval unavailable")
+	require.ErrorIs(t, contentSwitch(fixturePlugin, true)(ctx, service), errQuestionUnshown)
 	require.Equal(t, []string{fixturePlugin}, service.configView().AgentContentOff, "the denial is still there")
 
 	refusing := &askedBroker{answer: false}
@@ -457,7 +457,7 @@ func checkMovesWithNoOneToAsk(t *testing.T, before pluginContent, order []conten
 	for _, m := range order {
 		err := m.run(ctx, service)
 		if m.raises {
-			require.ErrorContains(t, err, "approval unavailable", m.name)
+			require.ErrorIs(t, err, errQuestionUnshown, m.name)
 		} else {
 			require.NoError(t, err, m.name)
 			now = m.turn(now)

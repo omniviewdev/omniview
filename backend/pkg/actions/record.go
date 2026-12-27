@@ -409,6 +409,9 @@ func (r *nativeRecording) Observe(snapshot ActionSnapshot) {
 		outcome = snapshotOutcome(snapshot)
 	}
 	var reset func()
+	if snapshot.Terminal {
+		r.notePartial(&snapshot.Event)
+	}
 	r.update(outcome, func() (bool, error) {
 		if snapshot.Terminal {
 			if snapshot.Event.Error != nil && snapshot.Event.Error.Code == actionResetRequired {

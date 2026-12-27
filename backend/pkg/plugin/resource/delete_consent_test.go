@@ -138,7 +138,7 @@ func waitForDeleteConsent[T any](t *testing.T, ch <-chan T) T {
 	select {
 	case result := <-ch:
 		return result
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second): // Only for a stage that hangs: a busy machine takes seconds.
 		t.Fatal("deletion did not reach the expected stage")
 		var zero T
 		return zero

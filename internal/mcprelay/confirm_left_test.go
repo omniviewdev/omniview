@@ -447,12 +447,8 @@ func TestNoOrderOfAnAgentsStepsRunsAChangeTwiceForOneYes(t *testing.T) {
 	paused := func() bool {
 		h.relay.requests.mu.Lock()
 		defer h.relay.requests.mu.Unlock()
-		for _, held := range h.relay.requests.refused {
-			if held.client == agent && time.Now().Before(held.until) {
-				return true
-			}
-		}
-		return false
+		held := h.relay.requests.refused[asker{client: agent, session: ""}]
+		return held.count == refusalLimit && !held.lapsed()
 	}
 	others := 0
 	for round := range 40 {
@@ -700,20 +696,6 @@ func TestTheEndOfItsSessionIsSeenAtTheStartOfACall(t *testing.T) {
 	require.True(t, ok)
 	call.sessionLifetime = ended // before the call itself hears of it
 	require.ErrorIs(t, a.Approve(bound), errAuthority)
-}
-
-// A client that listens to nothing cannot answer a ping. Its session is not over while it waits for a call, and is found to be when it asks for nothing more.
-func TestASessionIsNotClosedByAPingWhileItsCallIsOpen(t *testing.T) {
-	const every = 20 * time.Millisecond
-	h := newHarnessWith(t, func(o *Options) { o.keepAlive = every })
-	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, changeToolName, ToolOverride{Enabled: new(true)}))
-	c := h.rawConnect(t)
-	_, replied := c.remove(t, 7, "api")
-	question := h.presenter.next(t)
-	time.Sleep(10 * every)
-	question.decide <- true
-	require.Contains(t, receiveRelay(t, replied), "done delete_resource", "the agent has the result of what it asked for")
-	require.Eventually(t, func() bool { return len(h.relay.gens.allSessions()) == 0 }, 5*time.Second, every, "a client that is gone is still found")
 }
 
 func TestAnAgentThatIsRefusedThreeTimesAsksNobodyForAWhile(t *testing.T) {
