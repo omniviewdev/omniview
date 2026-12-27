@@ -239,7 +239,9 @@ type joiner struct {
 	// All groups reuse the same scratch space. A resource can be a candidate for many near nodes.
 	ends map[links.Resource]endAdmission
 	// host are the host's own nodes, read when the first is needed.
-	host       map[links.Resource][]links.Key
+	host map[links.Resource][]links.Key
+	// hostHits are the host's own nodes by the keys they carry.
+	hostHits   map[links.Digest][]links.Hit
 	candidates map[links.Resource]links.Key
 	visible    []farEnd
 	hidden     []links.Resource
@@ -257,7 +259,7 @@ func newJoiner(c *call, request *NeighbourhoodRequest, seam bool) *joiner {
 		c: c, l: c.link, request: request, hood: nil, seam: seam, atNow: request.At == "", maxNodes: maxNodes, near: 0, ids: make(map[nodeID]int), live: nil,
 		edges: nil, stubs: make(map[stubKey]struct{}), cuts: make(map[string]map[links.Resource]struct{}), causes: nil,
 		dangling: nil, matched: make(map[matchKey]int), places: make(map[servedKey]served), hits: nil, keys: nil, farKeys: nil,
-		ends: nil, host: nil, candidates: nil, visible: nil, hidden: nil, values: nil, capped: nil, read: nil,
+		ends: nil, host: nil, hostHits: nil, candidates: nil, visible: nil, hidden: nil, values: nil, capped: nil, read: nil,
 	}
 }
 
@@ -626,7 +628,7 @@ func (j *joiner) hostNodes() map[links.Resource][]links.Key {
 	if j.host != nil {
 		return j.host
 	}
-	j.host = make(map[links.Resource][]links.Key)
+	j.host, j.hostHits = make(map[links.Resource][]links.Key), make(map[links.Digest][]links.Hit)
 	host := access.HostKey()
 	if !slices.ContainsFunc(j.c.reach.Connections(), func(one access.Connection) bool { return one.Key == host && one.Reason == access.Reads }) {
 		return j.host
@@ -643,7 +645,9 @@ func (j *joiner) hostNodes() map[links.Resource][]links.Key {
 		}
 		keys := make([]links.Key, len(node.Keys))
 		for i, key := range node.Keys {
-			keys[i] = links.Key{Kind: key.Kind, Digest: links.DigestOf(key.Kind, key.Value), Relationship: key.Relationship}
+			digest := links.DigestOf(key.Kind, key.Value)
+			keys[i] = links.Key{Kind: key.Kind, Digest: digest, Relationship: key.Relationship}
+			j.hostHits[digest] = append(j.hostHits[digest], links.Hit{Resource: res, Relationship: key.Relationship})
 		}
 		j.host[res] = keys
 	}
@@ -665,14 +669,8 @@ func (j *joiner) lookup(digest links.Digest, into []links.Hit) []links.Hit {
 	if j.seam {
 		return into
 	}
-	for res, keys := range j.hostNodes() {
-		for _, key := range keys {
-			if key.Digest == digest {
-				into = append(into, links.Hit{Resource: res, Relationship: key.Relationship})
-			}
-		}
-	}
-	return into
+	j.hostNodes()
+	return append(into, j.hostHits[digest]...)
 }
 
 // sharesHeld says whether two sets of keys hold one value of a kind.

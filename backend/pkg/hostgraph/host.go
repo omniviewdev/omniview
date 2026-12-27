@@ -150,7 +150,7 @@ type Host struct {
 	doubted, readBack uint64
 	// observedChanged says that what the host observes changed since the gate was told.
 	observedChanged bool
-	// keyed is the digest of what [Host.Keyed] answered when the gate was told last.
+	// keyed is the digest of what [Host.Keyed] answered when the gate was told last. Only the goroutine of the host uses it.
 	keyed [sha256.Size]byte
 }
 
@@ -412,6 +412,7 @@ func (h *Host) Run(ctx context.Context) {
 // reconcile brings what the history holds of the host in line with what the writers list now. It returns a channel that receives when it should be tried again, or nil: after
 // a failure, and while an update waits for its interval to end. It tells the gate once when what the host observes changed.
 func (h *Host) reconcile(ctx context.Context) <-chan time.Time {
+	defer h.announceKeys()
 	defer h.announce()
 	if !h.gate.Active() {
 		h.reset(graphhistory.ResetStopped)
@@ -1000,17 +1001,21 @@ func (h *Host) noteInvalid(ctx context.Context, index int, name, scope string, l
 	}
 }
 
-// announce tells the gate that what the host observes changed, and that the keys of its nodes did, once each for what a pass or a reset changed.
+// announce tells the gate that what the host observes changed, once for what a pass or a reset changed.
 func (h *Host) announce() {
-	keyed := digestOfKeys(h.Keyed())
 	h.mu.Lock()
-	changed, keysChanged := h.observedChanged, h.keyed != keyed
-	h.observedChanged, h.keyed = false, keyed
+	changed := h.observedChanged
+	h.observedChanged = false
 	h.mu.Unlock()
 	if changed {
 		h.gate.Observing()
 	}
-	if keysChanged {
+}
+
+// announceKeys tells the gate that the nodes the writers listed hold other keys. Only the pass, which has the writers list, calls it.
+func (h *Host) announceKeys() {
+	if keyed := digestOfKeys(h.Keyed()); keyed != h.keyed {
+		h.keyed = keyed
 		h.gate.KeysChanged()
 	}
 }
