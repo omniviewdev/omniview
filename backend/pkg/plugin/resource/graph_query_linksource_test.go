@@ -50,7 +50,7 @@ func TestAPlanIsPublishedWithItsRulesInForce(t *testing.T) {
 		rig.ingest.ruleSet.drop(held.key)
 		require.Empty(t, rig.ingest.ruleSet.rules())
 
-		held.sync(plan, environments)
+		held.sync(plan, environments, held.changes)
 
 		assert.Equal(t, rules, rig.ingest.ruleSet.rules(), "what publishes a plan publishes its rules")
 		synctest.Wait()

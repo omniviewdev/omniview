@@ -287,7 +287,7 @@ func TestADecisionThatPlannedBeforeTheChoiceRegistersNoSourceForTheHistoryWhenIt
 	require.Eventually(t, func() bool { return len(held.running()) == 0 }, 10*time.Second, time.Millisecond, "the choice ended every source of the history")
 
 	// The decision that was under way read its plan before the choice, and registers its sources now.
-	held.sync(plan, handles)
+	held.sync(plan, handles, held.changes)
 
 	assert.Empty(t, held.running(), "a source of a history that is being cleared is not registered, so that nothing can write into it")
 }
