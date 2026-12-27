@@ -195,8 +195,13 @@ func build(f Finding, judged checks.Judgement, declared *check.Fix, listed listi
 		offer.Rollback, offer.RollbackReason = RollbackUnavailable, noRunNote+cannot+"."
 	}
 	if undoer != nil && made.Rollback != nil {
-		if undoParams, _, reason = readParams(made.Rollback); reason != "" {
+		var undoValue map[string]any
+		if undoParams, undoValue, reason = readParams(made.Rollback); reason != "" {
 			return refuse(reason)
+		}
+		// A rollback is promised only of params that the action would be sent.
+		if _, unsent := resourcev2.ValueFromNative(undoValue); unsent != nil || !fits(undoParams, undoer.ParamsSchema) {
+			undoParams, cannot = nil, "does not take what the check gives it"
 		}
 	}
 	used := []sdkaction.Descriptor{*descriptor}

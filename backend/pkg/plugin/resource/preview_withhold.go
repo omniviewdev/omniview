@@ -2,47 +2,127 @@ package resource
 
 import (
 	"context"
+	"errors"
+	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// PreviewWithholds says which values of a dry run are never told (see [actions.Host]): those that a page of the object
-// would cover ([coveredOf]), those whose strings the decoding of a fix's params finds a secret in, and those of which
-// only the object beside them could say.
-func (h actionHost) PreviewWithholds(ctx context.Context, pluginID string, request resourcev2.ActionRequest, descriptor resourcev2.ResourceType) (func(path, value string) bool, error) {
+// PreviewWithholds says which changes of a dry run are never told (see [actions.Host]). The object of the dry run is read
+// whole and as the host, when the changes are at hand, and only to judge them: where it cannot be read, no value is told.
+func (h actionHost) PreviewWithholds(ctx context.Context, pluginID string, request resourcev2.ActionRequest, descriptor resourcev2.ResourceType) (func([]sdkaction.Change) []bool, error) {
 	places, err := h.ctrl.previewPlaces(ctx, pluginID, request, descriptor)
 	if err != nil {
 		return nil, err
 	}
-	return withholdsDryRun(places), nil
+	return func(changes []sdkaction.Change) []bool {
+		object, unread := h.ctrl.previewObject(ctx, pluginID, request, descriptor)
+		if unread != nil {
+			return withholdsAll(changes)
+		}
+		return withheldChanges(object, places, changes)
+	}, nil
 }
 
-// withholdsDryRun is what is not told of the dry run of a plugin, by the JSON Pointer of a value in the object and its
-// JSON text. The dry run comes without the object it changes: what names one value inside a list is beside it, in neither
-// its path nor its value. A value called as the value of a pair is, inside an item of a list, is withheld, and so is a
-// string that is an item itself. A type whose schema was not read withholds every value, as its pages show none.
-func withholdsDryRun(places resourcecatalog.WriteOnly) func(path, value string) bool {
-	return func(path, value string) bool {
-		if value == "" {
-			return false
-		}
-		if places.Everything || liesInAList(path, value) {
-			return true
-		}
-		decoded, read := readDocument(value)
-		walk := readWalk{looked: 0, read: 0, own: ""}
-		return !read || covers(places, path, decoded) || walk.secretString(decoded)
+var errNoObject = errors.New("the dry run has no object that can be read whole")
+
+// previewObject is the body of the object that a dry run is of, as it reads now.
+func (c *controller) previewObject(ctx context.Context, pluginID string, request resourcev2.ActionRequest, descriptor resourcev2.ResourceType) (_ resourcev2.Value, err error) {
+	var none resourcev2.Value
+	representation := deleteRepresentation(descriptor)
+	if request.TypeTarget != nil || representation == "" {
+		return none, errNoObject
 	}
+	get := resourcev2.GetRequest{Route: request.Route, Reference: request.Reference, Representation: representation}
+	if ctx, err = c.admit(invocation.HostContext(ctx), "resource.Get", referenceTarget(pluginID, get.Route, get.Reference)); err != nil {
+		return none, err
+	}
+	defer func() { finishResource(ctx, &err) }()
+	provider, _, work, cleanup, err := c.operationGeneration(ctx, pluginID, get.Route)
+	if err != nil {
+		return none, err
+	}
+	defer cleanup()
+	getter, ok := provider.(resourcev2.Getter)
+	if !ok {
+		return none, errNoObject
+	}
+	record, err := getter.Get(work, get)
+	if err != nil {
+		return none, err
+	}
+	if err = resourcev2.ValidateOperationResult(get, record, descriptor); err != nil {
+		return none, err
+	}
+	if record.Coverage.Kind != readCoverageComplete {
+		return none, errNoObject
+	}
+	return record.Body, nil
+}
+
+func withholdsAll(changes []sdkaction.Change) []bool {
+	return slices.Repeat([]bool{true}, len(changes))
+}
+
+// withheldChanges says which changes of a dry run over object are not told. A value is judged by the two rules that the
+// host has and no third: what a page covers ([coveredOf]) and what the decoding of a fix's params finds a secret in
+// ([readWalk.secretText]). A page's rule is asked of the object as it stands, and with the dry run's values in place of
+// what it holds, before and after: so what stands beside a value counts, and a segment of a path is the item or the
+// member that the object says it is. A change whose place the object does not say is not told.
+func withheldChanges(object resourcev2.Value, places resourcecatalog.WriteOnly, changes []sdkaction.Change) []bool {
+	withheld := make([]bool, len(changes))
+	// The object as it stands, and as the dry run says it was and would be.
+	sides := [3]resourcev2.Value{object, object, object}
+	at := make([][3][]string, len(changes))
+	for i, change := range changes {
+		at[i], withheld[i] = placeChange(&sides, change)
+	}
+	for side := range sides {
+		covered, err := coveredOf(sides[side], places)
+		if err != nil {
+			return withholdsAll(changes)
+		}
+		for i := range changes {
+			told := side == 1 && changes[i].Before == "" || side == 2 && changes[i].After == ""
+			withheld[i] = withheld[i] || !told && touches(covered, at[i][side])
+		}
+	}
+	return withheld
+}
+
+// placeChange places the values of a change in the sides of the object that they are of, before and after, and says
+// where each lies in its side, and whether the change is withheld already: the decoding of a fix's params finds a secret
+// in a value of it, or the object does not say its place.
+func placeChange(sides *[3]resourcev2.Value, change sdkaction.Change) ([3][]string, bool) {
+	path, pointed := pointerSteps(change.Path)
+	at, withheld := [3][]string{path, path, path}, false
+	for side, text := range [3]string{1: change.Before, 2: change.After} {
+		if text == "" {
+			continue
+		}
+		value, read := readDocument(text)
+		walk := readWalk{looked: 0, read: 0, own: ""}
+		withheld = withheld || !read || walk.secretString(value)
+		var placedAt []string
+		if placedAt, pointed = put(&sides[side], path, value, pointed && read); pointed {
+			at[side] = placedAt
+		}
+		withheld = withheld || !pointed
+	}
+	return at, withheld || !pointed
 }
 
 // secretString says that a string of a value may hold a secret by the reading of the params of a fix (see
 // [readWalk.secretText]), which decodes what a page's rule takes as it is: a credential that base64 carries stays
-// untold under any name. It reads no name of the value itself, which [covers] judges as a page does.
+// untold under any name. It reads no name of the value, which a page's rule judges.
 func (w *readWalk) secretString(value resourcev2.Value) bool {
 	if w.looked++; w.looked > maxReadNodes {
 		return true
@@ -58,61 +138,91 @@ func (w *readWalk) secretString(value resourcev2.Value) bool {
 	return slices.ContainsFunc(value.List, w.secretString)
 }
 
-func liesInAList(path, value string) bool {
-	inItem, atItem := false, false
-	for segment := range strings.SplitSeq(path, "/") {
-		if atItem = isIndex(segment); atItem {
-			inItem = true
-		} else if inItem && isValueName(segment) {
-			return true
-		}
+// touches says that a covered value lies at or beneath the path: a page covers values, not the groups and lists that
+// hold them. A step of the path that stands for every item or member ([eval.EveryElement]) is any step.
+func touches(covered [][]string, path []string) bool {
+	return slices.ContainsFunc(covered, func(steps []string) bool {
+		return len(steps) >= len(path) && slices.EqualFunc(steps[:len(path)], path, func(step, asked string) bool {
+			return step == asked || asked == eval.EveryElement
+		})
+	})
+}
+
+// pointerSteps is the steps of a JSON Pointer, and whether it is one.
+func pointerSteps(path string) ([]string, bool) {
+	if path == "" {
+		return []string{}, true
 	}
-	return atItem && strings.HasPrefix(value, `"`)
+	rest, pointed := strings.CutPrefix(path, "/")
+	if !pointed {
+		return nil, false
+	}
+	steps := strings.Split(rest, "/")
+	for i := range steps {
+		steps[i] = strings.ReplaceAll(strings.ReplaceAll(steps[i], "~1", "/"), "~0", "~")
+	}
+	return steps, true
+}
+
+// put places a value at the steps of an object, where pointed and the object says what they go through.
+func put(object *resourcev2.Value, steps []string, value resourcev2.Value, pointed bool) ([]string, bool) {
+	if !pointed {
+		return nil, false
+	}
+	next, at, ok := placed(*object, steps, value)
+	if ok {
+		*object = next
+	}
+	return at, ok
+}
+
+// placed is object with value at the steps, which shares what lies beside the way to it, and the steps as it has them:
+// "-" is the index that it made. It is false where the object does not say what the steps go through.
+func placed(object resourcev2.Value, steps []string, value resourcev2.Value) (resourcev2.Value, []string, bool) {
+	var none resourcev2.Value
+	if len(steps) == 0 {
+		return value, []string{}, true
+	}
+	step, rest := steps[0], steps[1:]
+	switch object.Kind {
+	case packedSourceMapKind:
+		member, held := object.Map[step]
+		if !held && len(rest) != 0 {
+			// What is not there yet holds only what the dry run makes: a group, unless the next step may be the item of a list.
+			if isIndex(rest[0]) {
+				return none, nil, false
+			}
+			member.Kind = packedSourceMapKind
+		}
+		child, at, ok := placed(member, rest, value)
+		members := make(map[string]resourcev2.Value, len(object.Map)+1)
+		maps.Copy(members, object.Map)
+		members[step] = child
+		object.Map = members
+		return object, append([]string{step}, at...), ok
+	case packedSourceListKind:
+		i, err := strconv.Atoi(step)
+		if step == "-" {
+			i, err = len(object.List), nil
+		}
+		if err != nil || i < 0 || i > len(object.List) {
+			return none, nil, false
+		}
+		items := slices.Clone(object.List)
+		if i == len(items) {
+			items = append(items, none)
+		}
+		child, at, ok := placed(items[i], rest, value)
+		items[i] = child
+		object.List = items
+		return object, append([]string{strconv.Itoa(i)}, at...), ok
+	}
+	return none, nil, false
 }
 
 // isIndex says a segment of a pointer may be an item of a list.
 func isIndex(segment string) bool {
 	return segment == "-" || segment != "" && strings.Trim(segment, "0123456789") == ""
-}
-
-// covers says that the pages' rule covers something of a value where it stands in an object. The object is not at hand:
-// what is built around the value is the way to it alone, a list for a segment of digits and a group for any other. A
-// segment of digits may be a member of a group too, which the path does not say: a mark of the type that is reached by
-// reading it so covers the value as well.
-func covers(places resourcecatalog.WriteOnly, path string, value resourcev2.Value) bool {
-	var segments []string
-	if path != "" {
-		segments = strings.Split(strings.TrimPrefix(path, "/"), "/")
-	}
-	if slices.ContainsFunc(segments, isIndex) && marksAMember(places.Paths, segments) {
-		places = resourcecatalog.WriteOnly{Everything: true, Paths: nil}
-	}
-	for _, segment := range slices.Backward(segments) {
-		var around resourcev2.Value
-		if isIndex(segment) {
-			around.Kind, around.List = packedSourceListKind, []resourcev2.Value{value}
-		} else {
-			around.Kind, around.Map = packedSourceMapKind, map[string]resourcev2.Value{unescapeSegment(segment): value}
-		}
-		value = around
-	}
-	found, err := coveredOf(value, places)
-	return err != nil || len(found) != 0
-}
-
-// marksAMember says that a place of the type is at or above the end of the segments, each read as a member's name.
-func marksAMember(paths [][]resourcecatalog.WriteOnlyStep, segments []string) bool {
-	for depth, segment := range segments {
-		var marked bool
-		if paths, marked = resourcecatalog.Under(paths, depth, unescapeSegment(segment), false); marked {
-			return true
-		}
-	}
-	return false
-}
-
-func unescapeSegment(segment string) string {
-	return strings.ReplaceAll(strings.ReplaceAll(segment, "~1", "/"), "~0", "~")
 }
 
 // placesKey names the schema of one representation of a type, which its revision changes with.

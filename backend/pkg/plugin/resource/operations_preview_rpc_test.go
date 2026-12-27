@@ -62,6 +62,12 @@ func newPreviewRPCFixture(ctx context.Context, tb testing.TB, trait, declared bo
 		}
 		return []sdkaction.Descriptor{d}, nil
 	}
+	// The object that a dry run is of, which the host reads to judge the values of the dry run.
+	p.GetFunc = func(_ context.Context, request sdkresource.GetRequest) (sdkresource.Record, error) {
+		record := canonicalTestRecord(request.Reference.Address.Provider, request.Reference.Address.Authority, request.Reference.Address.Type, request.Reference.Address.ID)
+		record.Reference, record.Body = request.Reference, sdkresource.Value{Kind: "map", Map: map[string]sdkresource.Value{"limit": {Kind: "int64", Int: "1"}}}
+		return record, nil
+	}
 	p.ActionFunc = func(context.Context, sdkresource.ActionRequest) (sdkresource.Value, error) {
 		p.writes.Add(1)
 		return actionBaselineResult(), nil
@@ -109,8 +115,9 @@ func TestPreviewRPCDispatch(t *testing.T) {
 			got, _, err := f.ctrl.Preview(ctx, previewPlugin, f.request)
 			want := actionBaselineCounts{actionBaselineUnary: tc.calls}
 			if tc.code == "" {
-				// The first preview of a type also reads its schema, once, for the values that are never told.
-				want[actionBaselineCatalog], want[actionBaselineOtherUnary] = 1, 1
+				// The first preview of a type also reads its schema, once, and every one the object, for the values that are
+				// never told.
+				want[actionBaselineCatalog], want[actionBaselineOtherUnary] = 2, 2
 			}
 			require.Equal(t, want, f.wire.since(mark))
 			require.Zero(t, f.provider.writes.Load())

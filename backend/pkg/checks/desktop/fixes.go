@@ -8,6 +8,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/activity"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/fix"
@@ -79,6 +80,8 @@ type FixRun struct {
 	CanRollBack bool   `json:"canRollBack"`
 	// Unanswered says that no answer came to the write of the run, which may still be made.
 	Unanswered bool `json:"unanswered,omitempty"`
+	// Stayed are the paths that the fix wrote and of which the preview of its rollback showed no change back.
+	Stayed []string `json:"stayed,omitempty"`
 	// StartedAt is when the run was asked for, and EndedAt when it ended.
 	StartedAt *time.Time `json:"startedAt,omitempty"`
 	EndedAt   *time.Time `json:"endedAt,omitempty"`
@@ -206,7 +209,8 @@ func (s *Service) Fixes(ctx context.Context, request string) (*FixesAnswer, erro
 	answer := &FixesAnswer{Runs: make([]FixRun, len(runs))}
 	for i, run := range runs {
 		answer.Runs[i] = FixRun{
-			Fix: run.FixID, Title: run.Title, Record: run.Record, State: string(run.State), OfRun: run.OfRun, CanRollBack: run.CanRollBack, Unanswered: run.Unanswered,
+			Fix: run.FixID, Title: run.Title, Record: run.Record, State: string(run.State), OfRun: run.OfRun, CanRollBack: run.CanRollBack,
+			Unanswered: run.Unanswered, Stayed: redacted(run.Stayed),
 			StartedAt: timeOf(run.Started), EndedAt: timeOf(run.Ended),
 		}
 	}
@@ -288,12 +292,24 @@ func applyAnswer(applied fix.Applied, err error) (*ApplyAnswer, error) {
 	return &ApplyAnswer{Record: applied.Record, Fresh: nil}, nil
 }
 
-// blockedSentence names what blocked a fix. A rollback has no preview beside it that would show it.
+func redacted(paths []string) []string {
+	if paths == nil {
+		return nil
+	}
+	out := make([]string, len(paths))
+	for i, path := range paths {
+		out[i] = agentout.Redact(path)
+	}
+	return out
+}
+
+// blockedSentence names what blocked a fix. A rollback has no preview beside it that would show it. The blocker may be
+// found by the dry run after the person's yes, so the sentence says only that nothing was written.
 func blockedSentence(blockers []string) string {
 	if said, safe := apperror.PublicText(strings.Join(blockers, " "), sdkaction.MaxPreviewTextBytes); safe {
-		return "Nothing was asked. The preview found: " + said
+		return "No write was sent. The preview found: " + said
 	}
-	return "The preview found blockers, so nothing was asked."
+	return "The preview found blockers, so no write was sent."
 }
 
 // fixError is an error of a fix as a window is told it: its code, and a sentence of this service. What the hub and the

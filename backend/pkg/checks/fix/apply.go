@@ -72,8 +72,9 @@ func (c *Coordinator) ApplyFix(ctx context.Context, f Finding, fixID, offerHash 
 			}
 			c.mu.Unlock()
 		},
-		Notes: func(_ context.Context, changes []sdkaction.Change) []access.Note {
+		Notes: func(_ context.Context, revision string, changes []sdkaction.Change) []access.Note {
 			c.mu.Lock()
+			run.revision = revision
 			// A preview that changes nothing found nothing to mend: the undo, made from what the host holds, would put there what never was.
 			// Not where changes were left out of it: what is not known to be nothing is not nothing.
 			if run.undo != nil && !run.undo.short && changesNothing(changes) {

@@ -16,6 +16,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/problems/desktop"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/severity"
@@ -36,7 +37,7 @@ func (laneHost) Acquire(context.Context, string, resourcev2.AccessRoute) (action
 
 func (laneHost) Log(context.Context, logging.Level, string, ...logging.Field) {}
 
-func (laneHost) PreviewWithholds(context.Context, string, resourcev2.ActionRequest, resourcev2.ResourceType) (func(string, string) bool, error) {
+func (laneHost) PreviewWithholds(context.Context, string, resourcev2.ActionRequest, resourcev2.ResourceType) (func([]sdkaction.Change) []bool, error) {
 	return nil, nil
 }
 

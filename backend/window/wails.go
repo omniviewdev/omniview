@@ -210,6 +210,8 @@ func (h *wailsWindowHost) createWindow(spec windowSpec, sink windowEventSink) na
 				event.Cancel()
 			}
 		})
+		// After the hook above: a close it holds does not reach this one.
+		window.RegisterHook(events.Common.WindowClosing, func(_ *application.WindowEvent) { endPageWithWindow(window) })
 		window.OnWindowEvent(events.Common.WindowClosing, func(_ *application.WindowEvent) {
 			sink.windowClosed(spec.Name)
 		})

@@ -25,9 +25,9 @@ type Host interface {
 	Finish(context.Context, *error)
 	Acquire(context.Context, string, resourcev2.AccessRoute) (Source, func(), error)
 	Log(context.Context, logging.Level, string, ...logging.Field)
-	// PreviewWithholds says which values of a dry run of the request are never told: those that may be secrets, by
-	// their JSON Pointer into the object and their JSON text.
-	PreviewWithholds(context.Context, string, resourcev2.ActionRequest, resourcev2.ResourceType) (func(path, value string) bool, error)
+	// PreviewWithholds says which changes of a dry run of the request are never told: those with a value that may be a
+	// secret. The answer of what it gives is by the index of the change.
+	PreviewWithholds(context.Context, string, resourcev2.ActionRequest, resourcev2.ResourceType) (func([]sdkaction.Change) []bool, error)
 }
 
 // Hub owns resource action admission, execution and run observation.

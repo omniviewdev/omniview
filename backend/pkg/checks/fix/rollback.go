@@ -37,6 +37,7 @@ const (
 	notAsNote     = "Not as it was before the fix: "
 	unsureNote    = "It cannot be told whether this changed since the fix: "
 	shortNote     = "Preview of the fix: Some changes were omitted."
+	stayedNote    = "The preview of the rollback shows no change back at: "
 	noSuchRun     = "No rollback is offered for this run."
 	objectChanged = "The object is not the one that the fix wrote."
 	objectUnread  = "The object cannot be read now."
@@ -88,7 +89,17 @@ func (c *Coordinator) Rollback(ctx context.Context, plugin, connection, runID st
 			}
 			return unread
 		},
-		Notes: func(_ context.Context, changes []sdkaction.Change) []access.Note { return sinceTheFix(&of, changes) },
+		Notes: func(_ context.Context, revision string, changes []sdkaction.Change) []access.Note {
+			left := stayed(&of, changes)
+			c.mu.Lock()
+			run.revision, run.stayed = revision, left
+			c.mu.Unlock()
+			notes := sinceTheFix(&of, changes)
+			if len(left) != 0 {
+				notes = append(notes, access.Note{Text: naming(stayedNote, left), Source: access.NoteFromHost})
+			}
+			return notes
+		},
 	}, func(snapshot actions.ActionSnapshot) { c.ran(run, snapshot) })
 	if handed = record != ""; handed {
 		c.mu.Lock()
@@ -217,6 +228,25 @@ func changesNothing(changes []sdkaction.Change) bool {
 
 // under says one JSON Pointer is of a value inside the value of the other.
 func under(path, other string) bool { return strings.HasPrefix(path, other+"/") }
+
+// stayed is the paths that the fix changed and of which the preview of its rollback shows no change back, at the path or
+// in a value above it.
+func stayed(of *undo, changes []sdkaction.Change) []string {
+	var left []string
+	for path, wrote := range of.wrote {
+		if was, read := of.was[path]; read && !was.unknown && was == wrote {
+			continue // The fix left it as it was.
+		}
+		back := func(change sdkaction.Change) bool {
+			return (change.Path == path || under(path, change.Path)) && !changesNothing([]sdkaction.Change{change})
+		}
+		if !slices.ContainsFunc(changes, back) {
+			left = append(left, path)
+		}
+	}
+	slices.Sort(left)
+	return left
+}
 
 // sinceTheFix is what the question of a rollback says of the object: whether the preview of the fix was shortened, which values
 // the rollback would read differently from what the fix wrote, which is another writer's edit that it would write over,

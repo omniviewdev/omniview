@@ -23,7 +23,7 @@ const (
 	maxVerificationBytes  = 512
 	MaxEvidenceLabelBytes = 128
 	MaxEvidenceValueBytes = 512
-	maxRunNotes           = 4
+	maxRunNotes           = 5
 	MaxRunNoteBytes       = 256
 )
 
@@ -40,7 +40,7 @@ type FixRun struct {
 	// Fence runs after the approval and before the second preview, with no lock held. An error refuses the run.
 	Fence func(context.Context) error
 	// Notes says what the question tells beside the changes of the first preview, which it is given a copy of.
-	Notes func(context.Context, []sdkaction.Change) []access.Note
+	Notes func(ctx context.Context, revision string, changes []sdkaction.Change) []access.Note
 	// Shortened is told, before Notes, that the first preview left changes out for its size: what it lists is not all.
 	Shortened func()
 }
@@ -50,7 +50,7 @@ type fixHooksKey struct{}
 // fixHooks is what an admission calls of a FixRun: the rest of it travels as the origin and the run context do.
 type fixHooks struct {
 	fence     func(context.Context) error
-	notes     func(context.Context, []sdkaction.Change) []access.Note
+	notes     func(context.Context, string, []sdkaction.Change) []access.Note
 	shortened func()
 }
 
@@ -215,7 +215,7 @@ func (h *Hub) prepareFix(ctx context.Context, plugin string, action *preparedAct
 	}
 	var notes []access.Note
 	if err := h.runHook(ctx, action.Request.Action, func(ctx context.Context) error {
-		notes = hooks.notes(ctx, slices.Clone(fix.changes))
+		notes = hooks.notes(ctx, fix.revision, slices.Clone(fix.changes))
 		return nil
 	}); err != nil {
 		return nil, err
