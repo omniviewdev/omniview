@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -83,6 +84,11 @@ func mayReadSecret(reads eval.ParamReads, facts checks.FactReader, body func() (
 	if err != nil {
 		return true, walk.looked
 	}
+	// What a page of the object covers is bound into no param. The marks of the schema are withheld from the body already.
+	covered, err := coveredOf(root, resourcecatalog.WriteOnly{Everything: false, Paths: nil})
+	if err != nil {
+		return true, walk.looked
+	}
 	if facts != nil {
 		if name, found := facts.Lookup("name"); found && name.String != nil {
 			walk.own = *name.String
@@ -90,7 +96,7 @@ func mayReadSecret(reads eval.ParamReads, facts checks.FactReader, body func() (
 	}
 	for _, path := range reads.Body {
 		named := func(segment string) bool { return segment != eval.EveryElement && agentout.CredentialKey(segment) }
-		if slices.ContainsFunc(path, named) || walk.secretOn(root, path, walk.ownName(root, path)) {
+		if slices.ContainsFunc(path, named) || touches(covered, path) || walk.secretOn(root, path, walk.ownName(root, path)) {
 			return true, walk.looked
 		}
 	}
@@ -194,8 +200,11 @@ func (w *readWalk) secretOn(value resourcev2.Value, path []string, own string) b
 	if segment != eval.EveryElement {
 		member, held := value.Map[segment]
 		if !held {
-			// A list that is read at an index is told as every element of it.
-			return false
+			index, err := strconv.Atoi(segment)
+			if err != nil || index < 0 || index >= len(value.List) {
+				return false
+			}
+			return w.secretOn(value.List[index], rest, "")
 		}
 		if own != "" && segment == "metadata" {
 			return w.secretInMetadata(member, rest, own)

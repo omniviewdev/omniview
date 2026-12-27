@@ -48,7 +48,7 @@ const (
 )
 
 // refusal is an error as a window is told it: a code and the host's own sentence, and nothing of what was asked.
-func refusal(code, sentence string) error {
+func refusal(code, sentence string) *apperror.AppError {
 	out := apperror.ForResource(resourcev2.NewError(code, ""), "")
 	out.Detail = sentence
 	return out
@@ -61,28 +61,31 @@ func errNotFound() error { return refusal(codeNotFound, "The finding was not fou
 // request is one decoded request, which says whether it is within its bounds.
 type request interface{ check() error }
 
-// admit refuses a call that no window made, and then reads its request strictly.
-func (s *Service) admit(ctx context.Context, encoded string, out request) error {
-	if _, _, err := s.config.Windows.AdmitCaller(ctx); err != nil {
+// admit refuses a call that no window made, and then reads its request strictly. It returns the context of the window
+// that made the call.
+func (s *Service) admit(ctx context.Context, encoded string, out request) (context.Context, error) {
+	_, scope, err := s.config.Windows.AdmitCaller(ctx)
+	if err != nil {
 		switch {
 		case errors.Is(err, invocation.ErrBrowserWindowPending):
-			return refusal(codeUnavailable, "The window is not ready.")
+			return ctx, refusal(codeUnavailable, "The window is not ready.")
 		case errors.Is(err, invocation.ErrWindowLimit):
-			return refusal(codeLimit, "There are too many windows.")
+			return ctx, refusal(codeLimit, "There are too many windows.")
 		}
-		return refusal(codeForbidden, "The call is not allowed.")
+		return ctx, refusal(codeForbidden, "The call is not allowed.")
 	}
+	ctx = scope.Context(ctx)
 	if len(encoded) > maxRequestBytes {
-		return errTooLarge()
+		return ctx, errTooLarge()
 	}
 	if err := transportjson.Decode(encoded, out); err != nil {
 		var refused *apperror.AppError
 		if errors.As(err, &refused) && refused.Code == codeLimit {
-			return errTooLarge()
+			return ctx, errTooLarge()
 		}
-		return errInvalid()
+		return ctx, errInvalid()
 	}
-	return out.check()
+	return ctx, out.check()
 }
 
 type connectionRequest struct {

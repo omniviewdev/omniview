@@ -73,4 +73,22 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
+
+  /* A row of its own under both columns. */
+  .last {
+    flex: 1 0 100%;
+    min-width: 0;
+  }
+
+  /* What an Overview draws beside its own sections (lateSections.tsx): while the page waits it takes no room and draws nothing, and is laid out at its width. */
+  [data-late] {
+    display: contents;
+  }
+
+  [data-waiting] [data-late] {
+    display: block;
+    block-size: 0;
+    overflow: clip;
+    visibility: hidden;
+  }
 }

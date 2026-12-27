@@ -26,6 +26,9 @@ type Finding struct {
 	// Message and the values of the evidence are text of the subject: draw them as text.
 	Message string `json:"message"`
 	State   string `json:"state"`
+	// Fixes are the ids of the fixes that the check declares, and FixState where the last run of one stands.
+	Fixes    []string `json:"fixes,omitempty"`
+	FixState string   `json:"fixState,omitempty"`
 	// StaleCause says why a live finding is not confirmed.
 	StaleCause   string     `json:"staleCause,omitempty"`
 	StaleAt      *time.Time `json:"staleAt,omitempty"`

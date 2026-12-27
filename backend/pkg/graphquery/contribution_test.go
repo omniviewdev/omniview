@@ -443,6 +443,15 @@ func TestAContributorsTypeIsNotRefusedWhileTheCatalogueIsNotWhole(t *testing.T) 
 	assert.Empty(t, got.Asks[0].Refused, "the type is waited for")
 
 	w = shared(t, 1, 0, false)
+	for i := range w.src.bearing {
+		if w.src.bearing[i].Plugin == "aws" {
+			w.src.bearing[i].LeftOut = []string{"volumes"}
+		}
+	}
+	got = w.asked(t, "aws", "kubernetes/ingresses/web", ask)
+	assert.Empty(t, got.Asks[0].Refused, "a type that the plan left out is a type of the plugin")
+
+	w = shared(t, 1, 0, false)
 	w.src.unplanned = map[access.Key]bool{{Plugin: "aws", Connection: w.target(w.byID("aws/certificates/z000")).Route.Connection}: true}
 	got = w.asked(t, "aws", "kubernetes/ingresses/web", ask)
 	assert.Empty(t, got.Asks[0].Refused, "a connection that is not planned yet may have it")

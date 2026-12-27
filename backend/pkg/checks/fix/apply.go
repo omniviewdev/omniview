@@ -37,9 +37,7 @@ func (c *Coordinator) ApplyFix(ctx context.Context, f Finding, fixID, offerHash 
 	handed := false
 	defer func() {
 		if !handed {
-			c.mu.Lock()
-			defer c.mu.Unlock()
-			c.ledger.forget(run)
+			c.drop(run)
 		}
 	}()
 	judged, listed, err := c.look(ctx, f)
@@ -67,12 +65,27 @@ func (c *Coordinator) ApplyFix(ctx context.Context, f Finding, fixID, offerHash 
 		},
 		Context: explain(judged),
 		Fence:   c.fence(run, offerHash, judged, made),
-		Notes: func(_ context.Context, changes []sdkaction.Change) []access.Note {
+		Shortened: func() {
 			c.mu.Lock()
 			if run.undo != nil {
-				run.undo.wrote = written(changes)
+				run.undo.short = true
 			}
 			c.mu.Unlock()
+		},
+		Notes: func(_ context.Context, revision string, changes []sdkaction.Change) []access.Note {
+			c.mu.Lock()
+			run.revision = revision
+			// A preview that changes nothing found nothing to mend: the undo, made from what the host holds, would put there what never was.
+			// Not where changes were left out of it: what is not known to be nothing is not nothing.
+			if run.undo != nil && !run.undo.short && changesNothing(changes) {
+				run.undo = nil
+			} else if run.undo != nil {
+				run.undo.was, run.undo.wrote = found(changes), written(changes)
+			}
+			defer c.mu.Unlock()
+			if c.ledger.mayArrive(run) {
+				return append(slices.Clip(made.notes), access.Note{Text: arrivesNote, Source: access.NoteFromHost})
+			}
 			return made.notes
 		},
 	}, func(snapshot actions.ActionSnapshot) { c.ran(run, snapshot) })
@@ -91,7 +104,27 @@ func (c *Coordinator) reserve(f Finding, fixID string) (*entry, error) {
 	if c.closed {
 		return nil, resourcev2.NewError("UNAVAILABLE", "Fixes are not applied while the host closes.")
 	}
-	return c.ledger.reserve(f, fixID)
+	run, err := c.ledger.reserve(f, fixID)
+	if err == nil {
+		c.asked(run)
+	}
+	return run, err
+}
+
+// asked marks a run that was reserved and tells of it, so that no other window offers to apply it. Coordinator.mu is
+// held.
+func (c *Coordinator) asked(run *entry) {
+	run.started, c.changed = c.clock.Now(), true
+	c.wake()
+}
+
+// drop forgets a run that left nothing behind, and tells of it.
+func (c *Coordinator) drop(run *entry) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ledger.forget(run)
+	c.changed = true
+	c.wake()
 }
 
 // fence judges the finding again after the person approved, and refuses the run unless it offers what was approved. It
