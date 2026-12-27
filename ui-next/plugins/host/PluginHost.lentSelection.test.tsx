@@ -275,7 +275,7 @@ afterEach(() => {
 });
 
 const PROTECT = 'Protect · cogs';
-const NOT_KNOWN = 'Not known for every selected Item: it could not be read.';
+const NOT_READ = 'Not every selected Item could be read.';
 const DOES_NOT_APPLY = 'It does not apply to every selected Item.';
 
 describe('an action of another plugin that accepts several objects, in the selection bar', () => {
@@ -397,7 +397,7 @@ describe('an action of another plugin that accepts several objects, in the selec
     await read('row-0');
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select all loaded rows' }));
     await waitFor(() => {
-      expect(why(PROTECT)).toBe(NOT_KNOWN);
+      expect(why(PROTECT)).toBe(NOT_READ);
     });
   });
 

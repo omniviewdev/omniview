@@ -199,7 +199,7 @@ export function useLentSelectionActions<TRow>({ host, plugins, definition, readI
     }
 
     const { one, other } = definition.nouns;
-    const failed = `Not known for every selected ${one}: it could not be read.`;
+    const failed = `Not every selected ${one} could be read.`;
     let replaced = false;
     let unread = false;
     let unchecked = false;
