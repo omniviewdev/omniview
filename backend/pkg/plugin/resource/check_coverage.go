@@ -9,6 +9,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/typeselect"
 )
 
 // CheckCoverageReason says why a type that checks read is not fully read.
@@ -56,6 +57,12 @@ type CheckTypeSkip struct {
 	Checks []string
 }
 
+// CheckTypeDimensions is how the objects of a type are scoped.
+type CheckTypeDimensions struct {
+	Type  string
+	Names []string
+}
+
 // CheckConnectionCoverage is what the checks of a connection covered. A type is covered only when the connection is
 // neither off nor unread and Types does not name it.
 //
@@ -80,6 +87,11 @@ type CheckConnectionCoverage struct {
 	Sources []CheckSourceCoverage
 	// Engine is what the engine counted: nothing for a connection it does not watch.
 	Engine checks.Coverage
+	// Absent are the types that checks name and the connection does not have, ordered by name: its catalog lists neither them nor, in Unread, a selector that would hold them. That is known, where every other gap is not. Only while the catalog is
+	// read. Types names them too, as unsupported.
+	Absent []string
+	// Dimensions say how the objects of each type that the catalog lists and a check that is on reads are scoped, in the catalog's order.
+	Dimensions []CheckTypeDimensions
 }
 
 // CheckWatched is a connection whose findings are served, and the id the engine knows it by.
@@ -310,6 +322,10 @@ func (h *CheckHost) Coverage(pluginID, connection string) CheckConnectionCoverag
 		nameWanted(types, held.catalog, targets)
 		coverage.TurnedOff = turnedOff(held.catalog, targets, off)
 		coverage.Skipped = checkSkips(held.catalog, held.followers, targets)
+		coverage.Dimensions = typeDimensions(held.catalog, targets)
+		if coverage.Unread == "" {
+			coverage.Absent = absentTypes(held.catalog, targets, off)
+		}
 	}
 	// What the engine counted stands only beside the table it was counted under.
 	if held.applied && held.observed != nil {
@@ -429,6 +445,45 @@ func turnedOff(catalog *resourcev2.Catalog, on, off []checks.Target) []string {
 	}
 	slices.Sort(types)
 	return types
+}
+
+// typeDimensions says how the objects of each type of a catalog that a check that is on reads are scoped.
+func typeDimensions(catalog *resourcev2.Catalog, on []checks.Target) []CheckTypeDimensions {
+	var types []CheckTypeDimensions
+	for i := range catalog.Types {
+		descriptor := &catalog.Types[i]
+		if !slices.ContainsFunc(on, func(target checks.Target) bool { return checkPatternMatches(target.Type, descriptor.Type) }) {
+			continue
+		}
+		names := make([]string, len(descriptor.IdentityDimensions))
+		for j, dimension := range descriptor.IdentityDimensions {
+			names[j] = dimension.Name
+		}
+		types = append(types, CheckTypeDimensions{Type: descriptor.Type, Names: names})
+	}
+	return types
+}
+
+// absentTypes names the types that checks name and a catalog says are not there: it lists neither them nor, in Unread, a selector that would hold them.
+func absentTypes(catalog *resourcev2.Catalog, lists ...[]checks.Target) []string {
+	var types []string
+	for _, targets := range lists {
+		for i := range targets {
+			typ := targets[i].Type
+			if strings.Contains(typ, "*") || slices.ContainsFunc(catalog.Unread, func(selector string) bool { return typeselect.Matches(selector, typ) }) {
+				continue
+			}
+			listed := false
+			for j := 0; j < len(catalog.Types) && !listed; j++ {
+				listed = catalog.Types[j].Type == typ
+			}
+			if !listed {
+				types = append(types, typ)
+			}
+		}
+	}
+	slices.Sort(types)
+	return slices.Compact(types)
 }
 
 // checkSkips names, for each sensitive type that is read, the checks that reach it without naming it.

@@ -80,8 +80,8 @@ type Source struct {
 	dirty  map[connection]bool
 	timer  *time.Timer
 	closed bool
-	// rebuilding is set while a rebuild runs, and followers are told when it has ended.
-	rebuilding bool
+	// rebuilding are the connections of the rebuild that runs, nil while none does, and followers are told when it has ended.
+	rebuilding map[connection]bool
 	// withheld are the connections whose last rebuild left a finding out for a while.
 	withheld  map[connection]bool
 	followers []*func()
@@ -133,12 +133,16 @@ func (s *Source) Follow(rebuilt func()) func() {
 	}
 }
 
-// Behind says that a change waits for a rebuild, that one runs, or that the last one of a connection held a finding
-// back: the list may lack what the checks say now.
-func (s *Source) Behind() bool {
+// Behind says that a change of a connection waits for a rebuild, that one runs, or that the last one held a finding
+// back: the list may lack what the checks say of it now. With no connection it is a change of any.
+func (s *Source) Behind(pluginID, connectionID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.timer != nil || s.rebuilding || len(s.withheld) > 0
+	if connectionID == "" {
+		return s.timer != nil || s.rebuilding != nil || len(s.withheld) > 0
+	}
+	of := connection{plugin: pluginID, id: connectionID}
+	return s.dirty[of] || s.rebuilding[of] || s.withheld[of]
 }
 
 func (s *Source) withhold(of connection, held bool) {
@@ -174,11 +178,13 @@ func (s *Source) flush() {
 	dirty := s.dirty
 	s.dirty, s.timer = map[connection]bool{}, nil
 	closed := s.closed
-	s.rebuilding = !closed
-	s.mu.Unlock()
 	if closed {
+		s.mu.Unlock()
 		return
 	}
+	// Read by Behind from here, and written by nothing.
+	s.rebuilding = dirty
+	s.mu.Unlock()
 	var loaded map[string]checks.LoadedCheck
 	check := func(pluginID, id string) checks.LoadedCheck {
 		if loaded == nil {
@@ -193,7 +199,7 @@ func (s *Source) flush() {
 		s.rebuild(of, check)
 	}
 	s.mu.Lock()
-	s.rebuilding = false
+	s.rebuilding = nil
 	followers := slices.Clone(s.followers)
 	s.mu.Unlock()
 	for _, rebuilt := range followers {

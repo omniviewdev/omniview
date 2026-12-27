@@ -375,12 +375,12 @@ func TestAListThatHoldsAProblemBackIsBehind(t *testing.T) {
 		r.graph.wait = make(chan struct{})
 		r.down("c1", "m1")
 		wait(time.Second)
-		require.False(t, r.source.Behind())
+		require.False(t, r.source.Behind(plugin, "c1"))
 		r.stuck("c1", "j1", "m1")
 		wait(time.Second)
-		assert.True(t, r.source.Behind())
+		assert.True(t, r.source.Behind(plugin, "c1"))
 		wait(2 * time.Second)
-		assert.False(t, r.source.Behind())
+		assert.False(t, r.source.Behind(plugin, "c1"))
 	})
 }
 
