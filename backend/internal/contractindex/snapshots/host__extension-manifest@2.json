@@ -1,12 +1,12 @@
 {
   "id": "host/extension-manifest@2",
   "native": "extensions.v2.json",
-  "revision": 4,
+  "revision": 5,
   "kind": [
     "schema"
   ],
   "direction": "produced",
-  "digest": "sha256:0d0be49821dde761ff684f95999a7c1597eeb79c3b5d2eb7143cf91fc977b540",
+  "digest": "sha256:9f9aa7d42246df0ffe80f4c4bae5e32c3c0f178ced3ad9c93564ba0ac4ebd987",
   "items": [
     {
       "key": "key:bindings",
@@ -279,6 +279,10 @@
     {
       "key": "key:schemaVersion",
       "since": 0
+    },
+    {
+      "key": "negotiated:additions",
+      "since": 5
     }
   ]
 }

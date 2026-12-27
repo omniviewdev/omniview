@@ -1,5 +1,5 @@
 import { Activity, use, useCallback, useEffect, useMemo, useReducer, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { SignInContext } from '../../page';
+import { ConnectedContext, SignInContext } from '../../page';
 import { PageSurfaceContext, useSuspendedModals } from '../../shell/tabs/modals';
 import type { HostConnections } from './connections';
 import { CONNECTING, LOGGING_IN, loginActOf } from './connections/words';
@@ -61,7 +61,7 @@ export function HeldPage({ connections, plugin, connection, header, children }: 
   }, []);
   return (
     <>
-      <Activity mode={held === undefined ? 'visible' : 'hidden'}><SignInContext value={signIn}>{children}</SignInContext></Activity>
+      <Activity mode={held === undefined ? 'visible' : 'hidden'}><ConnectedContext value={entry?.state === 'connected'}><SignInContext value={signIn}>{children}</SignInContext></ConnectedContext></Activity>
       {held === undefined || Held === undefined ? null : <Held entry={held} store={connections?.store} header={header} />}
     </>
   );

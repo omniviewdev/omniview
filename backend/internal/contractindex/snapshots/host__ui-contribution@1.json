@@ -1,12 +1,12 @@
 {
   "id": "host/ui-contribution@1",
   "native": "@omniviewdev/runtime/ui/pages/v1",
-  "revision": 21,
+  "revision": 22,
   "kind": [
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:eaa4015a1d9a621b601d94aeffdb35f507bc030bf8b2bb6d7983af15cdfbde1b",
+  "digest": "sha256:eb14d1cec1c8a2b04e69103b3373c35a1e0129daf91181c3681606c4e00f9441",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -2765,6 +2765,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailState.reread",
+      "since": 22
+    },
+    {
       "key": "member:DetailState.retry",
       "since": 0
     },
@@ -2795,6 +2799,10 @@
     {
       "key": "member:DetailState[kind=failed].message",
       "since": 0
+    },
+    {
+      "key": "member:DetailState[kind=failed].reread",
+      "since": 22
     },
     {
       "key": "member:DetailState[kind=failed].retry",
@@ -4189,6 +4197,10 @@
       "since": 0
     },
     {
+      "key": "member:ListSourceState.reread",
+      "since": 22
+    },
+    {
       "key": "member:ListSourceState.retry",
       "since": 0
     },
@@ -4203,6 +4215,10 @@
     {
       "key": "member:ListSourceState[kind=failed].message",
       "since": 0
+    },
+    {
+      "key": "member:ListSourceState[kind=failed].reread",
+      "since": 22
     },
     {
       "key": "member:ListSourceState[kind=failed].retry",

@@ -119,6 +119,7 @@ func (pm *pluginManager) inspectLocalPlugin(path string, dev bool) (*localPlugin
 		return nil, err
 	}
 	selection := &localPluginSelection{token: uuid.NewString(), path: canonical, meta: nil, folder: nil, digest: "", expires: time.Time{}}
+	var unfit *plugintypes.Unfit
 	switch {
 	case dev && stat.IsDir():
 		selection.folder = stat
@@ -127,6 +128,7 @@ func (pm *pluginManager) inspectLocalPlugin(path string, dev bool) (*localPlugin
 		var archive localArchive
 		archive, err = readLocalArchive(canonical)
 		selection.meta, selection.digest, selection.rosetta = archive.meta, archive.digest, archive.rosetta
+		unfit = archive.unfit
 	default:
 		return nil, errors.New("select a development directory or a regular package archive")
 	}
@@ -137,6 +139,10 @@ func (pm *pluginManager) inspectLocalPlugin(path string, dev bool) (*localPlugin
 	if !filepath.IsLocal(id) || id == "." || strings.ContainsAny(id, `/\:`) {
 		return nil, errors.New("plugin metadata does not name a valid plugin ID")
 	}
+	// Before anything is asked about a package that could not be installed.
+	if unfit != nil {
+		return nil, pm.fitRefusal(selection.meta, *unfit)
+	}
 	return selection, nil
 }
 
@@ -145,6 +151,8 @@ type localArchive struct {
 	meta    *config.PluginMeta
 	digest  string
 	rosetta bool
+	// unfit is why the package's contract.json says that it does not fit this build, if it does.
+	unfit *plugintypes.Unfit
 }
 
 func inspectLocalArchive(path string) (*config.PluginMeta, string, error) {
@@ -190,7 +198,12 @@ func readLocalArchive(path string) (localArchive, error) {
 	if bounded.N == 0 {
 		return none, errors.New("plugin archive is too large")
 	}
-	return localArchive{meta: metadata, digest: hex.EncodeToString(digest.Sum(nil)), rosetta: rosetta}, nil
+	archive := localArchive{meta: metadata, digest: hex.EncodeToString(digest.Sum(nil)), rosetta: rosetta, unfit: nil}
+	// A member that another disk would write over contract.json or plugin.yaml leaves it to the file that is unpacked.
+	if _, aliased := programs[aliasedMember]; !aliased {
+		archive.unfit = unfitPackage(metadata, programs[archiveFactsFile], programs[pluginMetaFile])
+	}
+	return archive, nil
 }
 
 func (selection *localPluginSelection) matches(path string, metadata *config.PluginMeta) bool {

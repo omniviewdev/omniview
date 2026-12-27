@@ -1,13 +1,13 @@
 {
   "id": "host/ui-extensions@2",
   "native": "@omniviewdev/runtime/ui/extensions/v2",
-  "revision": 11,
+  "revision": 12,
   "kind": [
     "ts",
     "protocol"
   ],
   "direction": "provided",
-  "digest": "sha256:eb8a2fd64d109252d40f9ed45dada10fc59530cb309070a3c92ce0a52a0fcf62",
+  "digest": "sha256:580f45613960a2c9b34ca6ba274d97a89525b395cd2b5f035f812f90b9093541",
   "items": [
     {
       "key": "export:CellWhenV1",
@@ -8172,6 +8172,10 @@
     {
       "key": "member:tabOutlet.published",
       "since": 5
+    },
+    {
+      "key": "negotiated:additions",
+      "since": 12
     }
   ]
 }
