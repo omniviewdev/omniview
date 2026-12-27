@@ -16,6 +16,8 @@ type windowEntry struct {
 	// hidden windows are never drag targets: hidden, minimised, or on macOS also covered or on another Space, which the
 	// platform says as it says hidden.
 	hidden bool
+	// shut is a window the person closed that is kept, hidden: the main window and the Settings window.
+	shut bool
 	// away says that the person hid or minimised the window, which is what page context asks: a window that is only
 	// covered is still the one they have open.
 	away bool
@@ -39,6 +41,7 @@ func newWindowEntry(name string, kind Kind, native nativeWindow, bounds *Bounds,
 		viewportHeight: 0,
 		hasViewport:    false,
 		hidden:         false,
+		shut:           false,
 		away:           false,
 		bounds:         bounds,
 		states:         cloneStates(states),

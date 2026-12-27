@@ -437,7 +437,7 @@ func (c *controller) CountSessions(pluginID, connectionID string) int {
 		if kept := c.held[id]; kept != nil && kept.ended {
 			continue
 		}
-		if session.pluginID == pluginID && session.connectionID == connectionID {
+		if pluginID == "" && connectionID == "" || session.pluginID == pluginID && session.connectionID == connectionID {
 			count++
 		}
 	}

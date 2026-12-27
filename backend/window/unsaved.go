@@ -120,12 +120,12 @@ func (s *Service) unsaved() []UnsavedTab {
 	return tabs
 }
 
-// keeps says whether a close of the window would be held. It asks nothing.
+// keeps says whether a close of the window would be held, for a question of its own or as a quit that can be taken back. It asks nothing.
 func (s *Service) keeps(name string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	entry, ok := s.registry.get(name)
-	return ok && s.keptLocked(entry)
+	return ok && (s.keptLocked(entry) || s.quitsLocked(name))
 }
 
 func (s *Service) keptLocked(entry *windowEntry) bool {
@@ -140,6 +140,7 @@ func (s *Service) holdClose(name string) bool {
 	if !ok || !s.keptLocked(entry) {
 		return false
 	}
+	entry.shut = false // It stays.
 	ask, native := s.askDiscard, entry.native
 	read := func() []UnsavedTab {
 		s.mu.Lock()

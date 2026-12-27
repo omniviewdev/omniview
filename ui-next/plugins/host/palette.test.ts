@@ -168,6 +168,7 @@ type Setup = {
   readonly platform?: 'mac' | 'other';
   readonly panel?: PanelStore;
   readonly onCloseWindow?: () => void;
+  readonly onQuit?: () => void;
   /** Where each plugin was last shown, as the host remembers it: what a page of a plugin that is not on screen opens at. */
   readonly remembered?: (plugin: string) => Route | undefined;
   /** Replaces what the palette is given as the tab store: a test that needs an answer the real one cannot give. */
@@ -240,7 +241,7 @@ function build(setup: Setup = {}): World {
     },
   });
   const watched = watching(setup.tabs === undefined ? tabs : setup.tabs(tabs));
-  const palette = createHostPalette({ tabs: watched.store, plugins, contributions, nodes, frames, names: setup.names, panel: setup.panel, platform: setup.platform ?? 'mac', onCloseWindow: setup.onCloseWindow, remembered: setup.remembered, report: setup.report, panelHosts: setup.panelHosts, terminalScreenReader: setup.terminalScreenReader, terminalAccessibleView: setup.terminalAccessibleView, terminalPanes: setup.terminalPanes, pageLayouts: setup.pageLayouts, openSettings: setup.openSettings, updates: setup.updates, openReport: setup.openReport, filterButton: setup.filterButton, newTerminal: setup.newTerminal, slots: setup.slots, actions: setup.actions, bindings: setup.bindings });
+  const palette = createHostPalette({ tabs: watched.store, plugins, contributions, nodes, frames, names: setup.names, panel: setup.panel, platform: setup.platform ?? 'mac', onCloseWindow: setup.onCloseWindow, onQuit: setup.onQuit, remembered: setup.remembered, report: setup.report, panelHosts: setup.panelHosts, terminalScreenReader: setup.terminalScreenReader, terminalAccessibleView: setup.terminalAccessibleView, terminalPanes: setup.terminalPanes, pageLayouts: setup.pageLayouts, openSettings: setup.openSettings, updates: setup.updates, openReport: setup.openReport, filterButton: setup.filterButton, newTerminal: setup.newTerminal, slots: setup.slots, actions: setup.actions, bindings: setup.bindings });
   return {
     palette,
     store: palette.store,
@@ -1730,6 +1731,28 @@ describe('the commands', () => {
       ['Close tab', 'Ctrl+W'],
       ['Toggle panel', 'Ctrl+J'],
     ]);
+  });
+
+  it('offers Quit where there is no application menu: the app\'s own window on Windows and Linux, not a Mac', () => {
+    const quit = vi.fn();
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32');
+    const windows = build({ platform: 'other', onCloseWindow: vi.fn(), onQuit: quit });
+    windows.store.open({ kind: 'commands' });
+    windows.store.setQuery('quit');
+    expect(rowsOf(windows, 'commands').map((row) => [row.title.text, row.shortcut])).toEqual([['Quit', undefined]]);
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Linux x86_64');
+    const w = build({ platform: 'other', onCloseWindow: vi.fn(), onQuit: quit });
+    w.store.open({ kind: 'commands' });
+    w.store.setQuery('quit');
+    expect(rowsOf(w, 'commands').map((row) => [row.title.text, row.shortcut])).toEqual([['Quit', 'Ctrl+Q']]);
+    expect(titlesOf(w, 'commands')).toEqual(['Quit']);
+    expect(w.store.activate(rowsOf(w, 'commands')[0].id)).toMatchObject({ status: 'ran', outcome: 'done' });
+    expect(quit).toHaveBeenCalledOnce();
+
+    const mac = build({ platform: 'mac', onCloseWindow: vi.fn(), onQuit: quit });
+    mac.store.open({ kind: 'commands' });
+    mac.store.setQuery('quit');
+    expectNoResults(mac, 'quit');
   });
 
   it('says the chords the shell binds with Control Option where the window is a browser tab and not the app\'s own, because a browser keeps Command and Control W and J for itself', () => {
