@@ -36,6 +36,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	"github.com/omniviewdev/omniview/internal/devsession"
@@ -112,6 +113,8 @@ type Options struct {
 	RefusedPluginIDs func() ([]string, error)
 	// QuarantineSettled tells the application that the grants that these refused ids could have owned are quarantined in the saved document, so that it may forget the ids once their plugins are gone. nil: nobody is told.
 	QuarantineSettled func(ids []string)
+	// NotRunning are the plugins that are turned on and that the host holds back for this build of the app, with why. The list of connections names those that an agent may hear of. nil: none.
+	NotRunning func() map[string]plugintypes.Incompatibility
 	// Names says a plugin's name as a person reads it, for the tools the host builds over its resources; nil or "": its ID.
 	Names func(pluginID string) string
 	// Resources and Prompts are the providers of the resources and prompts the host serves to agents (providers.go). The
@@ -172,6 +175,7 @@ type Relay struct {
 	watchBorrowedRoute   func(context.Context, string, string, string) context.Context
 	hostTools            []toolcatalog.HostTools
 	names                func(pluginID string) string
+	notRunning           func() map[string]plugintypes.Incompatibility
 	installed            func(pluginID string) bool
 	refusedPluginIDs     func() ([]string, error)
 	quarantineSettled    func(ids []string)
@@ -281,6 +285,7 @@ func New(o Options) *Relay {
 	r.names = o.Names
 	r.refusedPluginIDs, r.installed = o.RefusedPluginIDs, o.Installed
 	r.quarantineSettled = o.QuarantineSettled
+	r.notRunning = o.NotRunning
 	r.access = o.Access
 	r.contextWants = o.ContextWants
 	r.resourceProviders = o.Resources
