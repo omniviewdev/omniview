@@ -137,8 +137,8 @@ type typeState struct {
 	// relisting says the source lost its place and the next Snapshot is the full pass that confirms the findings.
 	relisting bool
 	// heldUntil is set where the machine slept: what the table holds is from before, and no check judges its age until a list of the type comes, or, while the source
-	// does not say that it lost its place, until this time (see Engine.sleptThrough).
-	heldUntil time.Time
+	// does not say that it lost its place, until this time (see Engine.sleptThrough). listedAt is when the latest list came.
+	heldUntil, listedAt time.Time
 	// env is what the CEL declarations of the type are made of, and envErr says why there is none. envRead says it was asked
 	// for.
 	env     eval.Env

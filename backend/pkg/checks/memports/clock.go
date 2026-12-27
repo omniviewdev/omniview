@@ -68,22 +68,22 @@ func (c *Clock) Advance(delay time.Duration) {
 	for len(c.timers) > 0 && !c.timers[0].at.After(target) {
 		due := c.timers[0]
 		c.timers = slices.Delete(c.timers, 0, 1)
-		c.now = due.at
-		due.fire <- due.at
+		// Never back: a timer that a sleep made late fires at the time it is.
+		if due.at.After(c.now) {
+			c.now = due.at
+		}
+		due.fire <- c.now
 	}
-	c.now = target
+	if target.After(c.now) {
+		c.now = target
+	}
 }
 
-// Sleep moves the time of day forward as a machine that slept finds it: nothing fired on the way, and a timer whose time has passed fires now, late.
+// Sleep moves the time of day forward as a machine that slept finds it at waking: nothing has fired yet. A timer whose time has passed fires late, at the next Advance.
 func (c *Clock) Sleep(delay time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.now = c.now.Add(delay)
-	for len(c.timers) > 0 && !c.timers[0].at.After(c.now) {
-		due := c.timers[0]
-		c.timers = slices.Delete(c.timers, 0, 1)
-		due.fire <- c.now
-	}
 }
 
 // Timers returns how many timers are armed: those After made that have not fired.
