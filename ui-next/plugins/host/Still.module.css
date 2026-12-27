@@ -1,0 +1,36 @@
+/* Nothing of its own while there is no picture: what is in the place lays out as if this were not there. */
+.through {
+  display: contents;
+}
+
+/* The picture lies on what is live, in the same space, so that the place keeps the larger of the two sizes and moves nothing. */
+.resting {
+  display: grid;
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+
+.resting > * {
+  grid-area: 1 / 1;
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+
+/* Not `visibility: hidden`: focus that the view held goes to its region, which has to be able to take it. */
+.under {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Dimmed only where the plugin takes long: an update of a moment is not seen at all. */
+.picture {
+  animation: dim 0s linear 1s forwards;
+}
+
+@keyframes dim {
+  to {
+    opacity: 0.55;
+  }
+}

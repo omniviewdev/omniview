@@ -3207,7 +3207,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
       return;
     }
 
-    const extension = pane === undefined ? mount.group?.leaves.find(leaf => leaf.node.id === id) : undefined;
+    const extension = pane === undefined ? mount.listed?.leaves.find(leaf => leaf.node.id === id) : undefined;
     if (extension) {
       const { placement, scope } = mount;
       if (!authority || !placement || scope === undefined || shown?.phase !== 'ready' || !sidebarLocation) {
@@ -3258,7 +3258,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   // are intents of their own, so that the pointer that leaves does not end the one of the focus that stays. An entry of a view of an extension, a connection or a group opens no page of the plugin.
   const onSidebarIntent = (id: string, phase: 'on' | 'off', source: 'pointer' | 'focus', pane?: string): void => {
     let route: Route | undefined;
-    if (phase === 'on' && railPlugin !== undefined && (pane !== undefined || !mount.group?.leaves.some((leaf) => leaf.node.id === id))) {
+    if (phase === 'on' && railPlugin !== undefined && (pane !== undefined || !mount.listed?.leaves.some((leaf) => leaf.node.id === id))) {
       const target = targetOf(id, pane);
       route = target?.kind === 'page' ? pageRouteOf(railPlugin, target) : undefined;
     }
@@ -3533,7 +3533,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   const sidebarLayouts = shown === undefined ? undefined : layouts?.sidebarOf(shown.id);
   const { panes, order: treeOrder, views: treeViews, source: panesSource } = useSidebarPanes(host.panes, verifiedTree ? contributed : undefined, { plugin: railPlugin ?? '', connection: bare ? undefined : railConnection, bare, bound }, sidebarLayouts, paneHooks);
   const sidebar = shown?.phase === 'ready' ? shown.contribution.sidebar : undefined;
-  const registration = registrationOf({ entries, coming, waiting, held, route, lane, inspector, frame, rail, failed, hidden, railPlugin, opened: mainNodes, bare, panes, order: treeOrder, views: treeViews, onPaneAction, group: mount.group, badges: railBadges });
+  const registration = registrationOf({ entries, coming, waiting, held, route, lane, inspector, frame, rail, failed, hidden, railPlugin, opened: mainNodes, bare, panes, order: treeOrder, views: treeViews, onPaneAction, group: mount.listed, badges: railBadges });
   // The palette has a command for each pane that is on screen.
   useEffect(() => {
     host.palette.showPanes(railPlugin, registration.sidebar);

@@ -541,6 +541,7 @@ const EXTENSIONS_CONTROLS = {
   'update-fence': /after the update the old generation's module is refused and the new one's is read/,
   'update-swaps': /the update swapped the contributions in place/,
   'reload-fence': /after the reload the tab that was mounted stays chosen and is drawn anew/,
+  'reload-still': /in every frame of a reload of the contributor the page has the same tabs, cards and sidebar groups/,
   'uninstall-withdraws': /after the uninstall the page draws none of the contributions/,
   'no-grant-files': /the host wrote no grant, policy or receipt file/,
   'owner-off': /with the owner turned off the window draws none of the contributions/,
@@ -15894,6 +15895,56 @@ async function checkExtensions(browser, engine, binary, work) {
       unplant,
       async () => assert.deepEqual([await edgesBody().count(), await strip.getByRole('tab', { name: 'Edges' }).getAttribute('aria-selected'), await readable(second), await readable(third)], [1, 'true', false, true], `${engine}: after the reload the tab that was mounted stays chosen and is drawn anew, and the second generation's module is refused and the third's is read`),
     );
+
+    // 3a. NOTHING FLICKERS: a reload of the contributor on the Overview, watched at every frame. The page's tabs, its cards with their words and the sidebar's groups are the same in each, the old build's picture standing where the new one has yet to draw.
+    await strip.getByRole('tab', { name: 'Overview' }).click();
+    await reaches(shown('two'), 'the Overview to be drawn under the third generation');
+    await page.evaluate(() => {
+      // What is seen of a card: where a picture lies on a place, the picture.
+      const under = (card) => {
+        for (let at = card; at; at = at.parentElement) if (at.nextElementSibling?.hasAttribute('data-still')) return true;
+        return false;
+      };
+      const words = (card) => {
+        const copy = card.cloneNode(true);
+        for (const picture of copy.querySelectorAll('[data-still]')) picture.previousElementSibling?.remove();
+        return copy.textContent;
+      };
+      const read = () => JSON.stringify({
+        tabs: [...document.querySelectorAll('[role="tablist"][aria-label="Thing sections"] [role="tab"]')].map((tab) => tab.textContent),
+        cards: [...document.querySelectorAll('main [data-ov-part="section-card"]')].filter((card) => card.getClientRects().length > 0 && !under(card)).map(words),
+        sidebar: [...document.querySelectorAll('nav[aria-label="Seam Extension Owner navigation"] [role="treeitem"]')].map((row) => row.textContent),
+      });
+      const frames = [read()];
+      let pictured = false;
+      let stopped = false;
+      const sample = () => {
+        const seen = read();
+        if (!frames.includes(seen)) frames.push(seen);
+        pictured ||= document.querySelector('[data-still]') !== null;
+        if (!stopped) requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+      Reflect.set(window, '__still', () => {
+        stopped = true;
+        return { frames, pictured };
+      });
+    });
+    await callBound(host.base, PLUGIN_SERVICE, 'ReloadPlugin', PEER);
+    const again = await issue(PEER, 'the reload watched frame by frame');
+    await waitUntil('the reload watched frame by frame to reach the window and its pictures to be put away', async () => (await readable(third)) === false && (await page.locator('[data-still]').count()) === 0, 30_000);
+    await reaches(shown('two'), 'the Overview to be drawn again under the fourth generation');
+    const still = await page.evaluate(() => Reflect.get(window, '__still')());
+    await asserting(
+      'reload-still',
+      async () => {
+        still.frames.push('a frame without a card');
+      },
+      async () => {
+        still.frames.pop();
+      },
+      async () => assert.equal(still.frames.length, 1, `${engine}: in every frame of a reload of the contributor the page has the same tabs, cards and sidebar groups, with the same words: ${still.frames.join(' THEN ')}`),
+    );
     await strip.getByRole('tab', { name: 'Overview' }).click();
     await reaches(shown('two'), 'the window to draw the contributions again under the new generation');
     await drawnAs('two', "the contributor reloaded is drawn at the owner's points");
@@ -15908,7 +15959,7 @@ async function checkExtensions(browser, engine, binary, work) {
         await headerDecoy.perturb();
       },
       headerDecoy.undo,
-      async () => assert.deepEqual([await headerMenu(), await drawn(), (await listed(PEER)) === undefined, await readable(third)], [OWN_MENU, BASELINE, true, false], `${engine}: after the uninstall the page draws none of the contributions, its header menu has only the owner's own items, the host lists no contributor and reads no module of its last generation`),
+      async () => assert.deepEqual([await headerMenu(), await drawn(), (await listed(PEER)) === undefined, await readable(again)], [OWN_MENU, BASELINE, true, false], `${engine}: after the uninstall the page draws none of the contributions, its header menu has only the owner's own items, the host lists no contributor and reads no module of its last generation`),
     );
     await install(pair.archives.first, 'the first archive again');
     const fourth = await issue(PEER, 'the same archive installed again');

@@ -1,0 +1,108 @@
+import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import type { ExtensionAuthority } from './extensionAuthority';
+import styles from './Still.module.css';
+
+// Nothing flickers while a plugin is updated. What a place of its drew stands there as a picture, which does nothing, from the moment the build that drew it is taken from the window until the next one has drawn the place, or the plugin is known to have nothing there.
+// What is mounted in the place goes and comes under the picture as it always does. A plugin that crashed is not pictured: its place says that it is starting again.
+
+/** How long a plugin that is back may take to draw its place before the place is shown as it is. */
+const DRAWN_WITHIN_MS = 2_000;
+
+type Picture = { readonly of: string; readonly nodes: readonly Element[]; readonly scrolled: ReadonlyArray<readonly [element: Element, left: number, top: number]> };
+
+/** A place is drawn once something stands in it and nothing of that says it is still on its way. */
+const drawn = (place: Element) => place.childElementCount > 0 && place.querySelector('[aria-busy="true"]') === null;
+
+/** What stands in `place` now, as elements of nobody's: what is scrolled stays scrolled, and a canvas keeps what is on it. */
+function pictured(of: string, place: Element): Picture {
+  const scrolled: Array<readonly [Element, number, number]> = [];
+  const nodes = [...place.children].map((child) => {
+    const made = child.cloneNode(true) as Element;
+    const from = [child, ...child.querySelectorAll('*')];
+    const to = [made, ...made.querySelectorAll('*')];
+    from.forEach((element, at) => {
+      if (element.scrollLeft !== 0 || element.scrollTop !== 0) {
+        scrolled.push([to[at], element.scrollLeft, element.scrollTop]);
+      }
+
+      if (element instanceof HTMLCanvasElement && element.width > 0 && element.height > 0) {
+        (to[at] as HTMLCanvasElement).getContext('2d')?.drawImage(element, 0, 0);
+      }
+
+      // What names an element of the live page stays its alone. A drawing names its own parts by these.
+      if (!(element instanceof SVGElement)) {
+        to[at].removeAttribute('id');
+      }
+    });
+    return made;
+  });
+  return { of, nodes, scrolled };
+}
+
+/** Puts a picture in its place, scrolled as what it is of was. */
+function shown(place: Element, { nodes, scrolled }: Picture): void {
+  place.replaceChildren(...nodes);
+  for (const [element, left, top] of scrolled) {
+    element.scrollLeft = left;
+    element.scrollTop = top;
+  }
+}
+
+/** The place of a plugin's content on a page: `plugin` is whose it is now, nothing where it is nobody's. */
+export function Still({ authority, plugin, children }: { readonly authority: ExtensionAuthority | undefined; readonly plugin: string | undefined; readonly children: ReactNode }) {
+  const live = useRef<HTMLDivElement>(null);
+  const held = useRef<HTMLDivElement>(null);
+  const [picture, setPicture] = useState<Picture>();
+  const resting = picture !== undefined && picture.of === plugin;
+  const taken = useRef(false);
+  useLayoutEffect(() => {
+    taken.current = resting;
+    if (resting && held.current) {
+      shown(held.current, picture);
+    }
+  }, [picture, resting]);
+  // Told before anything of the build is taken away, while it is all still drawn.
+  useLayoutEffect(() => (plugin === undefined ? undefined : authority?.subscribeLeaving((id) => {
+    if (id === plugin && !taken.current && live.current && drawn(live.current)) {
+      taken.current = true;
+      setPicture(pictured(id, live.current));
+    }
+  })), [authority, plugin]);
+  const subscribe = useCallback((notify: () => void) => authority?.subscribeCatalogue(notify) ?? (() => undefined), [authority]);
+  // Nothing where the plugin is one the host starts again after it stopped by itself: that is said after it went.
+  const standing = useSyncExternalStore(subscribe, () => (resting && authority && !authority.restarting(picture.of) ? authority.standing(picture.of) : undefined));
+  // Off, not started, crashed or gone: there is nothing to wait for. Nor is a picture kept for a place that has passed to another.
+  if (picture && standing !== 'starting' && standing !== 'ready') {
+    setPicture(undefined);
+  }
+
+  useLayoutEffect(() => {
+    const place = live.current;
+    if (standing !== 'ready' || !place) {
+      return undefined;
+    }
+
+    const look = () => {
+      if (drawn(place)) {
+        setPicture(undefined);
+      }
+    };
+
+    const observer = new MutationObserver(look);
+    observer.observe(place, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-busy'] });
+    // Not in this turn: a view that mounts says it has none until it has asked for itself.
+    queueMicrotask(look);
+    // One that drops the place in its new build, or never stops saying that it is busy, is shown as it is.
+    const limit = setTimeout(setPicture, DRAWN_WITHIN_MS, undefined);
+    return () => {
+      observer.disconnect();
+      clearTimeout(limit);
+    };
+  }, [picture, standing]);
+  return (
+    <div className={resting ? styles.resting : styles.through}>
+      <div ref={live} className={resting ? styles.under : styles.through}>{children}</div>
+      {resting ? <div ref={held} className={styles.picture} data-still="" inert aria-hidden="true" /> : null}
+    </div>
+  );
+}

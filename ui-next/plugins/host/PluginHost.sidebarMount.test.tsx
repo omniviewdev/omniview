@@ -1239,6 +1239,21 @@ describe('a sidebar entry that asks what its connection serves', () => {
     expect(await screen.findByText(managerBody)).toBeVisible();
   });
 
+  it('lists the same rows of the sidebar in every frame of an update', async () => {
+    const { authority } = await serving();
+    expect(await screen.findByText(managerBody)).toBeVisible();
+    const read = () => screen.queryAllByRole('treeitem').map(row => row.textContent).join('|');
+    const frames = new Set([read()]);
+    const observer = new MutationObserver(() => {
+      frames.add(read());
+    });
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+    await update(authority, 'peer-updated');
+    expect(await screen.findByText(managerBody)).toBeVisible();
+    observer.disconnect();
+    expect([...frames]).toHaveLength(1);
+  });
+
   /** A build of the contributor whose view throws while it draws, and the next read answers it. */
   const failing = () => {
     readRole.mockReturnValueOnce(Object.assign(Promise.resolve(capableModule.replace('ex(\'manager\',function Manager(props){', 'ex(\'manager\',function Manager(props){throw new Error(\'broken build\');')), { cancel: async () => undefined }));

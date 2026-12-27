@@ -832,6 +832,39 @@ it('notifies an open menu of actual detail membership changes and retires the ol
   unsubscribe();
 });
 
+it('draws the owner\'s outlet card with its words in every frame of the contributor\'s update', async () => {
+  const { authority } = await mount(view('first', scope, true));
+  await screen.findByText('0/3');
+  // Where a picture lies on a place, the picture is what is seen of it.
+  const read = () => {
+    const seen = document.body.cloneNode(true) as Element;
+    for (const picture of seen.querySelectorAll('[data-still]')) {
+      picture.previousElementSibling?.remove();
+    }
+
+    return [...seen.querySelectorAll('[data-ov-part="section-card"]')].map((card) => card.textContent).join(' / ');
+  };
+
+  const frames = new Set([read()]);
+  const observer = new MutationObserver(() => {
+    frames.add(read());
+  });
+  observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+  await act(async () => {
+    authority.setUpdating('peer', true);
+    await authority.replaceSources([owner]);
+  });
+  await act(async () => {
+    await authority.replaceSources([{ ...peer, generation: 'peer-updated' }, owner]);
+    authority.setUpdating('peer', false);
+  });
+  await waitFor(() => {
+    expect(document.querySelector('[data-still]')).toBeNull();
+  });
+  observer.disconnect();
+  expect([...frames]).toHaveLength(1);
+});
+
 it('keeps a contributed tab chosen over an update of its plugin, and draws the new build in it by itself', async () => {
   const { authority } = await mount();
   fireEvent.click(tab('Peer panel (peer/inspect)'));
@@ -841,7 +874,9 @@ it('keeps a contributed tab chosen over an update of its plugin, and draws the n
     authority.retireSource('peer');
   });
   expect(tab('Peer panel (peer/inspect)')).toHaveAttribute('aria-selected', 'true');
-  expect(screen.queryByText(/^Inspect /)).toBeNull();
+  // The old build's view is gone, and what it drew stands as a picture that does nothing.
+  expect(screen.queryByRole('button', { name: /^Inspect / })).toBeNull();
+  expect(screen.getByText(/^Inspect /).closest('[data-still]')).not.toBeNull();
   expect(screen.queryByText('View unavailable')).toBeNull();
   await act(async () => authority.replaceSources([{ ...peer, generation: 'peer-updated' }, owner]));
   act(() => {

@@ -1,5 +1,5 @@
 import type { TabsItem } from '@omniviewdev/kit';
-import { useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { Description, TabsStore } from '../../shell';
 import type { ExtensionViewRoute, TabRoute } from '../../shell/core/tabs';
 import type { ContributionV1, ShellTreeNode, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
@@ -87,7 +87,10 @@ export type SidebarGroup = {
   readonly theirs: ReadonlyMap<string, { readonly note: string; readonly mark?: TabsItem['mark'] }>;
 };
 export type SidebarMount = {
+  /** The rows there are to open. */
   readonly group: SidebarGroup | undefined;
+  /** The rows the sidebar lists: those, and in their places the rows of a plugin that is on its way. */
+  readonly listed: SidebarGroup | undefined;
   readonly scope: string | null | undefined;
   readonly placement: ExtensionPlacement | undefined;
   /** The owner has a hook for the facts of its point that has not answered yet: an entry with a condition is neither listed nor refused until it does. */
@@ -170,6 +173,29 @@ export function sidebarGroup(authority: ExtensionAuthority | null, entry: Ready,
 
   return { leaves, theirs, node: { id: groupId, label: info.declaration.label, icon: 'layers', children: leaves.map(leaf => leaf.node) } };
 }
+
+/** The group as the sidebar lists it: the one there is, and in their places the rows of a plugin that is on its way (`staying`, their ids a line each), as they were listed. */
+function standingGroup(group: SidebarGroup | undefined, drawn: SidebarGroup | undefined, staying: string): SidebarGroup | undefined {
+  const ids = staying === '' ? [] : staying.split('\n');
+  const kept = drawn?.leaves.flatMap((leaf, at) => (ids.includes(leaf.node.id) && !group?.leaves.some(one => one.node.id === leaf.node.id) ? [[leaf, at] as const] : [])) ?? [];
+  if (!drawn || kept.length === 0) {
+    return group;
+  }
+
+  const leaves = [...group?.leaves ?? []];
+  const theirs = new Map(group?.theirs);
+  for (const [leaf, at] of kept) {
+    leaves.splice(at, 0, leaf);
+    const of = drawn.theirs.get(leaf.node.id);
+    if (of) {
+      theirs.set(leaf.node.id, of);
+    }
+  }
+
+  return { leaves, theirs, node: { ...(group ?? drawn).node, children: leaves.map(leaf => leaf.node) } };
+}
+
+const rowsOf = (group: SidebarGroup | undefined) => group?.leaves.map(leaf => `${leaf.node.id}\t${leaf.node.label}`).join('\n') ?? '';
 
 export function leafRoute(entry: Ready, leaf: SidebarLeaf, scope: string | null): ExtensionViewRoute {
   return { kind: 'extension-view', plugin: entry.id, point: entry.contribution.sidebar.outlet!, offer: leaf.binding.offer,
@@ -295,9 +321,19 @@ export function useSidebarMount(authority: ExtensionAuthority | null, entry: Plu
   const observation = useMemo(() => observeSidebar(authority, owner, scope), [authority, owner, scope]);
   useLayoutEffect(() => observation.attach(visit), [observation, visit]);
   const { bindings, placement, pending } = useSyncExternalStore(observation.subscribe, observation.snapshot);
-  const group = useMemo(() => owner && bindings.length ? sidebarGroup(authority, owner, dynamic, bindings) : undefined, [authority, owner, bindings, dynamic]);
+  const eligible = useMemo(() => owner && bindings.length ? sidebarGroup(authority, owner, dynamic, bindings) : undefined, [authority, owner, bindings, dynamic]);
+  // A plugin that is updated or started again keeps its rows where they were until its new build lists them: the list is not drawn without them and then with them.
+  const [drawn, setDrawn] = useState<{ readonly of: unknown; readonly group: SidebarGroup | undefined }>();
+  const before = drawn?.of === observation ? drawn.group : undefined;
+  const subscribe = useCallback((notify: () => void) => authority?.subscribeCatalogue(notify) ?? (() => undefined), [authority]);
+  const staying = useSyncExternalStore(subscribe, () => before?.leaves.filter(leaf => authority?.standing(pluginOf(leaf.binding.offer)) === 'starting').map(leaf => leaf.node.id).join('\n') ?? '');
+  const group = standingGroup(eligible, before, staying);
+  if (drawn?.of !== observation || rowsOf(group) !== rowsOf(before)) {
+    setDrawn({ of: observation, group });
+  }
+
   // Metadata may survive a visit change; dispatch still needs the lease for this exact visit.
-  return { group, scope, placement, pending, provide: observation.provide, clear: observation.clear };
+  return { group: eligible, listed: group, scope, placement, pending, provide: observation.provide, clear: observation.clear };
 }
 
 /** The strip shows faces for background tabs, but subscribes only to the points it actually names. Never create a background placement. */

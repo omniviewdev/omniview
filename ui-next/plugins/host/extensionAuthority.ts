@@ -355,6 +355,8 @@ export class ExtensionAuthority {
   readonly #readings = new Map<string, ShownReading | null>();
   /** By wanted resource, the facts that the host was asked for when it last answered. */
   readonly #askedFacts = new Map<string, ReadonlySet<string>>();
+  /** Told before what a plugin had is taken from the window, while it is all still drawn (`Still`). */
+  readonly #leaving = new Set<(plugin: string) => void>();
   /** The wanted resources whose last read failed, and how often in a row: what the host holds of one is not known, which is not that it holds none of it. */
   readonly #failedReads = new Map<string, number>();
   #selectedView?: Demand;
@@ -955,6 +957,13 @@ export class ExtensionAuthority {
     this.#slotWatchers.add(listener);
     return () => {
       this.#slotWatchers.delete(listener);
+    };
+  }
+
+  subscribeLeaving(listener: (plugin: string) => void): () => void {
+    this.#leaving.add(listener);
+    return () => {
+      this.#leaving.delete(listener);
     };
   }
 
@@ -1650,6 +1659,10 @@ export class ExtensionAuthority {
   }
 
   #withdraw(source: Source, dirty: Set<string>): void {
+    for (const leaving of this.#leaving) {
+      leaving(source.row.id);
+    }
+
     this.#ending.push(source.life);
 
     if (!source.prepared) {
