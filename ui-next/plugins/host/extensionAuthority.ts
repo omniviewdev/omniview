@@ -2418,7 +2418,7 @@ export class ExtensionAuthority {
         // An owner that is here and read, and declares no such point, promises none: a point that was removed does not come back with a wait.
         if (owner?.prepared !== undefined && !lost) {
           waiting.push(this.#entry(point, name, peer, 'waiting', `${who} was built for ${local}, which ${ownerName} does not declare.`,
-            { problem: `The owner does not declare ${local}.`, remedy: 'Rebuild it for a point the owner declares.' }));
+            { problem: `The owner does not declare ${local}.`, remedy: 'Update the owner or the extension: they were made for different versions.' }));
           continue;
         }
 

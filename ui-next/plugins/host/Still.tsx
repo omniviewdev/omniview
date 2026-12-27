@@ -62,6 +62,13 @@ function pictured(of: string, plugin: string, place: Element): Picture {
     quieted(made);
     return made;
   });
+  // What is around the place too: whatever measures the window between the build that goes and its picture finds the page short, and its scroll is cut.
+  for (let at = place.parentElement; at; at = at.parentElement) {
+    if (at.scrollLeft !== 0 || at.scrollTop !== 0) {
+      scrolled.push([at, at.scrollLeft, at.scrollTop]);
+    }
+  }
+
   return { of, plugin, nodes, scrolled };
 }
 
@@ -77,10 +84,11 @@ function shown(place: Element, { nodes, scrolled }: Picture): void {
   nodes.forEach(cameIn);
 }
 
-/** What is drawn anew of what was seen before does not come in again: its animations are at their end, and not taken away, which would undo what they left. One without an end goes on. */
+/** What is drawn anew of what was seen before does not come in again: its animations are at their end, and not taken away, which would undo what they left. One without an end goes on, and so does one that scrolling drives, which an end would pin. */
 export function cameIn(node: Element): void {
   for (const animation of node.getAnimations({ subtree: true })) {
-    if (animation.effect?.getComputedTiming().endTime !== Infinity) {
+    const byTime = !animation.timeline || animation.timeline === node.ownerDocument.timeline;
+    if (byTime && animation.effect?.getComputedTiming().endTime !== Infinity) {
       animation.finish();
     }
   }

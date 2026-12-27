@@ -1123,6 +1123,33 @@ describe('a row menu that opens before the host has answered', () => {
 });
 
 describe('a row menu that the host is slow or unable to fill', () => {
+  it('has all of the page’s own at once, and asks nothing, for a row that nothing offered could hold for', async () => {
+    host.actions = ACTIONS;
+    const elsewhere = contributor('wheels', [{ id: 'spin', label: 'Spin wheel', kind: 'menu', protocol: 'host/resource-item@1', requests: [], action: { kind: 'info' } }],
+      [{ target: 'host/resource-item', offer: 'spin', when: [{ type: [{ provider: 'acme', type: 'wheels' }] }] }]);
+    await mount('list', [elsewhere]);
+    const asked = host.asks.length;
+    openRow('row-3');
+    expect(menuNames()).toEqual(['Restart', 'Drain']);
+    expect(host.asks).toHaveLength(asked);
+  });
+
+  it('gives what destroys after a second without an answer, and takes a later answer into the next opening only', async () => {
+    host.actions = ACTIONS;
+    const answer = holdAnswers();
+    await mount('list');
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    openRow('row-3');
+    expect(menuNames()).toEqual(['Restart', 'Reading…']);
+    await act(async () => {
+      vi.advanceTimersByTime(1100);
+    });
+    expect(menuNames()).toEqual(['Restart', 'Drain']);
+    vi.useRealTimers();
+    await answer();
+    expect(menuNames()).toEqual(['Restart', 'Drain']);
+  });
+
   it('has the contributed items where they will stand from the first opening, before what destroys, which comes with them', async () => {
     host.actions = ACTIONS;
     const answer = holdAnswers();
@@ -2503,6 +2530,52 @@ describe('a reload of the page’s own plugin', () => {
     expect(chosen()).toBe(before);
     // A frame with the window's tab alone is one with no strip yet.
     expect([...frames].filter(tabs => tabs.includes(',') && tabs !== before)).toEqual([]);
+  });
+});
+
+describe('a reload of the page’s own plugin whose tab does not come back', () => {
+  const reload = async (mounted: Awaited<ReturnType<typeof mount>>, sources: readonly ExtensionSource[], meanwhile: () => void) => {
+    const { authority, plugins } = mounted;
+    const [entry] = plugins.getSnapshot();
+    await act(async () => {
+      plugins.set([{ id: 'owner', name: 'Owner', phase: 'loading' }]);
+      await authority.replaceSources(sources);
+    });
+    meanwhile();
+    await act(async () => {
+      await authority.replaceSources([...sources, { ...owner, generation: 'owner-next' }]);
+      plugins.set([{ ...entry, generation: 'owner-next' }]);
+    });
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 200)));
+  };
+
+  const choose = async () => {
+    const gears = everywhere();
+    const mounted = await mount('detail', [gears], { overview: true });
+    await screen.findByText('Wheel');
+    await userEvent.click(await screen.findByRole('tab', { name: 'Gear face' }));
+    await waitFor(() => {
+      expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+    });
+    return { gears, mounted };
+  };
+
+  it('shows what the page says where its read fails, and no tab that loads for good', async () => {
+    const { gears, mounted } = await choose();
+    await reload(mounted, [gears], () => {
+      mounted.say({ state: { kind: 'failed', message: 'Refused by the test.' } });
+    });
+    expect(screen.getByText(/Refused by the test/)).toBeVisible();
+  });
+
+  it('gives the page its first tab where the plugin of the chosen one is turned off', async () => {
+    const { gears, mounted } = await choose();
+    await reload(mounted, [gears], () => {
+      mounted.authority.setSwitches({ enabled: true, disabled: new Set(['gears/face', 'gears/other']) });
+    });
+    expect(screen.queryByRole('tab', { name: 'Gear face' })).toBeNull();
+    expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeVisible();
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
   });
 });
 

@@ -123,7 +123,7 @@ describe('the catalogue', () => {
     // The owner is here and has no such point: nothing says that one is coming.
     const d = new ExtensionAuthority();
     await d.replaceSources([source('owner', [], [], [], { name: 'owner' }), peer]);
-    expect(d.catalogue().waiting[0]).toMatchObject({ sentence: 'Peer › Detail was built for tabs, which owner does not declare.', brief: { problem: 'The owner does not declare tabs.', remedy: 'Rebuild it for a point the owner declares.' } });
+    expect(d.catalogue().waiting[0]).toMatchObject({ sentence: 'Peer › Detail was built for tabs, which owner does not declare.', brief: { problem: 'The owner does not declare tabs.', remedy: 'Update the owner or the extension: they were made for different versions.' } });
     d.dispose();
   });
 

@@ -124,8 +124,8 @@ type Lane = readonly [scope: DetailScope | undefined, point: DetailPoint | undef
 type Stood = { readonly tab: TabsItem; readonly at: number; readonly scope: DetailScope; readonly point: string; readonly offer: string };
 
 /**
- * The tab of another's that a person chose, for the page's own plugin being loaded again: that draws the page anew, and nothing of the page survives it. It is kept by window and tab, with the route it was chosen on and the owner's build that drew it: only a
- * page of the same route that a later build draws takes it back, so a person who went elsewhere and returned chooses anew, as before.
+ * The tab of another's that a person chose, for the page's own plugin being loaded again: that draws the page anew, and nothing of the page survives it. It is kept by window and tab, with the route it was chosen on and the owner's build that drew it: a page of
+ * the same route that a later build draws takes it back.
  */
 type Chosen = { readonly route: DetailHost['route']; readonly generation: string | undefined; readonly point: string; readonly offer: string; readonly tab: TabsItem; readonly at: number };
 const chosenTabs = new WeakMap<DetailHost['tabs'], Map<DetailHost['tabId'], Chosen>>();
@@ -392,11 +392,13 @@ function DetailOutlets({ strip, generation, entries, owner, hosted, awaited, fil
     return kept && kept.route === host.route && kept.generation !== generation ? kept : undefined;
   });
   const back = returning && faces.find(face => face.binding.point === returning.point && face.binding.offer === returning.offer);
-  // The page has read all it reads and the points are of what is there now: an offer that is not among them is not coming.
-  const settled = returning !== undefined && !back && !pending && !awaited && host.source.state.kind !== 'loading' && !host.source.refreshing &&
-    (hosted?.scope === undefined || (hosted.revision === authority?.revision() && authority?.awaits(returning.point, returning.offer, hosted.scope, hosted.pending) !== true)) &&
-    lanes.some(([, point]) => point?.placement.point === returning.point);
-  if (returning && (back !== undefined || settled || choice !== undefined)) {
+  // It is given up where the page says why it has nothing to show (failed, denied, gone, with its Retry), which stands where the tab would; and once the page has read all it reads, the points are of what is there now and its plugin is not on its way: an
+  // offer that is not among them is not coming, whether or not anything else is offered at its point.
+  const { kind } = host.source.state;
+  const given = returning !== undefined && (kind === 'failed' || kind === 'denied' || kind === 'not-found' || (snapshot() === displayed && !pending && !awaited && kind !== 'loading' && !host.source.refreshing &&
+    authority?.standing(pluginOf(returning.offer)) !== 'starting' &&
+    (hosted?.scope === undefined || (hosted.revision === authority?.revision() && authority?.awaits(returning.point, returning.offer, hosted.scope, hosted.pending) !== true))));
+  if (returning && (back !== undefined || given || choice !== undefined)) {
     setReturning(undefined);
     if (back && !choice) {
       choose({ scope: back.scope, point: returning.point, offer: returning.offer, focusPanel: false });
