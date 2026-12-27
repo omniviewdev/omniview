@@ -29,6 +29,12 @@ type mortal struct {
 
 	mu     sync.Mutex
 	listed []string
+	// signIns is what the plugin says of the sign-in of each connection.
+	signIns map[string]string
+	// reread is what a later read of the list says of the sign-ins, targets what it says each reaches.
+	reread, targets map[string]string
+	// checks is what a check of a connection that is up answers, where it is not that it is connected.
+	checks map[string]types.ConnectionStatusCode
 	up     map[string]bool
 	starts []string
 	// start is what a start answers, beside its default.
@@ -63,8 +69,12 @@ func (m *mortal) load() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		var out []types.Connection
+		signIns := m.signIns
+		if m.reread != nil {
+			signIns = m.reread
+		}
 		for _, id := range m.listed {
-			out = append(out, types.Connection{ID: id, Name: id})
+			out = append(out, types.Connection{ID: id, Name: id, UnpromptedSignIn: signIns[id], Target: m.targets[id]})
 		}
 		return out, nil
 	}
@@ -89,7 +99,7 @@ func (m *mortal) load() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		m.up[id] = true
-		return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &types.Connection{ID: id, Name: id}}, nil
+		return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &types.Connection{ID: id, Name: id, UnpromptedSignIn: m.signIns[id], Target: m.targets[id]}}, nil
 	}
 	base.StopConnectionFunc = func(_ context.Context, id string) (types.Connection, error) {
 		m.stops.Add(1)
@@ -101,6 +111,9 @@ func (m *mortal) load() {
 	says := func(_ context.Context, id string) (types.ConnectionStatus, error) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
+		if code, said := m.checks[id]; said {
+			return types.ConnectionStatus{Status: code}, nil
+		}
 		if m.up[id] {
 			return types.ConnectionStatus{Status: types.ConnectionStatusConnected}, nil
 		}

@@ -489,6 +489,7 @@ export class Connection {
     "name": string;
     "target"?: string;
     "uid": string;
+    "unpromptedSignIn"?: string;
 }
 
 // @public
