@@ -55,7 +55,7 @@ export function createProblemsList(host: HostProblems): Problems {
     const connection = several && key !== '' ? host.nameOfConnection(plugin, key) : undefined;
     const opened = level < 2 && row.group !== undefined && open.has(row.group);
     const said = JSON.stringify([
-      row.severity, row.label, row.title, name, row.targetName, row.state, row.stale, row.subject, row.source, row.key, row.group, row.members, row.typeName, row.labels?.owner, opened, connection, row.fixable, row.under, row.underWorst, row.cause, row.thing,
+      row.severity, row.label, row.title, name, row.targetName, row.state, row.stale, row.subject, row.source, row.key, row.group, row.members, row.typeName, row.labels?.owner, opened, connection, row.fixable, row.under, row.underWorst, row.cause, row.thing, opened && !members.has(row.group ?? ''),
     ]);
     const fixes = row.source === 'alerts' && row.key.startsWith('alert:') ? host.offered().get(row.key.slice('alert:'.length)) : undefined;
     const id = member ? `member:${row.id}` : row.id;
@@ -65,7 +65,8 @@ export function createProblemsList(host: HostProblems): Problems {
       return held.condition;
     }
 
-    const one = conditionOfRow(row, name, fixes, opened, connection);
+    const fresh = conditionOfRow(row, name, fixes, opened, connection);
+    const one = opened && fresh.group !== undefined && !members.has(fresh.group.id) ? { ...fresh, group: { ...fresh.group, loading: true } } : fresh;
     const condition = member ? { ...one, member, ...(level > 1 ? { deep: true } : {}) } : one;
     next.set(id, { said, fixes, condition });
     return condition;
@@ -98,6 +99,8 @@ export function createProblemsList(host: HostProblems): Problems {
     }
 
     const several = known.size > 1;
+    // A folded row carries the id of one of its members: it is no row of that problem.
+    const rowsOfTheirOwn = new Set((answer?.rows ?? []).flatMap((row) => (row.members === undefined ? [row.id] : [])));
     const rows: Condition[] = [];
     const unsure: Condition[] = [];
     for (const row of answer?.rows ?? []) {
@@ -115,7 +118,8 @@ export function createProblemsList(host: HostProblems): Problems {
       }
 
       for (const one of members.get(of.group.id) ?? []) {
-        if (isUnsure(one) === doubted) {
+        // Under a cause all stand where the head counts them, those that are not confirmed too. A problem that is still a row of its own is not listed again.
+        if ((of.group.under === true || isUnsure(one) === doubted) && !rowsOfTheirOwn.has(one.id)) {
           const member = conditionOf(one, next, several, level);
           into.push(member);
           list(member, into, doubted, level + 1);
@@ -270,7 +274,6 @@ export function createProblemsList(host: HostProblems): Problems {
         open.add(group);
       }
 
-      renew();
       show();
       void read();
     },

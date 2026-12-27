@@ -43,7 +43,7 @@ export function ConditionCell({ condition }: { readonly condition: Condition }) 
   );
   // What stands beside the word is never cut: the word gives way to it.
   const count = condition.group?.under === true && resolved === undefined ? (
-    <span className={styles.count} data-severity={condition.group.worst ?? condition.severity} {...tip(underIt(condition.group.count))}>{`+${String(condition.group.count)}`}</span>
+    <span className={styles.count} data-severity={condition.group.worst ?? condition.severity} {...tip(underIt(condition.group.count))}>{`${String(condition.group.count)} under it`}</span>
   ) : null;
   const cause = condition.cause !== undefined && condition.member !== true && resolved === undefined ? (
     <span className={styles.cause} {...tip(causeLabel(condition.cause))}>{`\u21b3 ${condition.cause.name}`}</span>

@@ -1,5 +1,5 @@
 import { type IconName, Button, Chip, DataView, IconButton, MissingValue, SearchField, menuTrigger, tip, useMenu, type DataTableColumn, type MenuSource } from '@omniviewdev/kit';
-import { createContext, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type FocusEvent, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent, type ReactElement, type ReactNode } from 'react';
 import { HOST_SCOPES, useHostColumns } from '../../../page/columnLayout';
 import { PanelEmpty } from '../PanelEmpty';
 import type { OpenSubject } from '../subject';
@@ -100,14 +100,19 @@ function FirstButton({ condition }: { readonly condition: Condition }) {
   return condition.group === undefined ? <OpenButton condition={condition} /> : <GroupButton condition={condition} group={condition.group} />;
 }
 
+/** The button of a row of the table: it opens the subject. What is under a row is opened by the row's own arrow, so a folded row, which has no page, has no button. */
+function PageButton({ condition }: { readonly condition: Condition }) {
+  return condition.group !== undefined && condition.subject === undefined ? null : <OpenButton condition={condition} />;
+}
+
 function ProblemCommands({ condition }: { readonly condition: Condition }) {
   const menu = useContext(FixMenuContext);
   const { fixes } = condition;
   const fix = fixes?.[0];
   if (fix === undefined) {
-    return condition.finding === undefined ? <FirstButton condition={condition} /> : (
+    return condition.finding === undefined ? <PageButton condition={condition} /> : (
       <div className={styles.actions}>
-        <FirstButton condition={condition} />
+        <PageButton condition={condition} />
         <DetailsButton condition={condition} />
       </div>
     );
@@ -255,7 +260,7 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = linesAside([
     width: 200,
     cell: (row) => (row.target === undefined ? <MissingValue name={NO_TARGET} /> : <TargetCell name={row.target} subject={row.subject} />),
   },
-  { id: 'open', header: 'Actions', hideHeader: true, fit: 'fixed', width: 48, cell: (row) => <FirstButton condition={row} /> },
+  { id: 'open', header: 'Actions', hideHeader: true, fit: 'fixed', width: 48, cell: (row) => <PageButton condition={row} /> },
 ]);
 
 const COMMAND_COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = [
@@ -309,6 +314,52 @@ function refocus(body: HTMLElement | null, { command, key, index }: RowFocus): v
   (button ?? body.querySelector<HTMLElement>('[data-shell-part="problemsSearch"] input'))?.focus();
 }
 
+/** The listed rows as the table's tree: a member stands under the row that opened it. Without a row that opens, the table is flat. */
+function treeOf(listed: readonly Condition[]) {
+  const roots: Condition[] = [];
+  const under = new Map<string, Condition[]>();
+  const open = new Set<string>();
+  const path: Condition[] = [];
+  let opens = false;
+  for (const row of listed) {
+    let level = 0;
+    if (row.member === true) {
+      level = row.deep === true ? 2 : 1;
+    }
+
+    const parent = level === 0 ? undefined : path[level - 1];
+    if (parent?.group === undefined) {
+      roots.push(row);
+    } else {
+      const siblings = under.get(parent.key);
+      if (siblings === undefined) {
+        under.set(parent.key, [row]);
+      } else {
+        siblings.push(row);
+      }
+    }
+
+    path[level] = row;
+    if (row.group !== undefined) {
+      opens = true;
+      if (row.group.open) {
+        open.add(row.key);
+      }
+    }
+  }
+
+  // A closed row's members are not read: they are on their way once it opens.
+  const children = (row: Condition): readonly Condition[] | 'loading' | undefined => {
+    if (row.group === undefined) {
+      return undefined;
+    }
+
+    return !row.group.open || row.group.loading === true ? 'loading' : under.get(row.key);
+  };
+
+  return { roots, children, open: opens ? open : undefined };
+}
+
 type ProblemsBodyProps = {
   /** What is wrong now. */
   readonly problems: Problems;
@@ -339,6 +390,7 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
   const commands = rows.some((row) => (row.fixes?.length ?? 0) > 0 || row.finding !== undefined);
   const shown = named ? under : under.map((row) => (row.connection === undefined || row.resolved === undefined ? row : { ...row, more: [row.more, row.connection].filter(Boolean).join(' \u00b7 ') }));
   const listed = under.length === 0 ? rows : [...rows, ...shown];
+  const tree = useMemo(() => treeOf(listed), [listed]);
   // The chooser knows the column of connections whether or not a row names one now.
   const columns = useHostColumns(HOST_SCOPES.problems, NAMED_COLUMNS, 'tools');
   const fixMenu = useMenu((key): MenuSource | undefined => {
@@ -385,15 +437,6 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
     focused.current = problemCommand === undefined || problem === undefined ? null : focusOf(problemCommand, problem, event.target);
   };
 
-  // Right opens the row of a group's button and Left closes it.
-  const onKeyDown = (event: KeyboardEvent): void => {
-    const button = event.target as HTMLElement;
-    if (button.dataset.problemCommand === 'group' && (event.key === 'ArrowRight' || event.key === 'ArrowLeft') && (button.getAttribute('aria-pressed') === 'true') === (event.key === 'ArrowLeft')) {
-      event.preventDefault();
-      button.click();
-    }
-  };
-
   useLayoutEffect(() => {
     const held = focused.current;
     if (held !== null && held.element?.isConnected === false) {
@@ -425,7 +468,7 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
 
   // The tool's body: its column of tools where the window keeps choices of columns, and what the state of the tool draws beside it.
   const frame = (content: ReactNode): ReactElement => (
-    <div ref={body} className={styles.problems} data-shell-part="problemsBody" onFocus={onFocus} onKeyDown={onKeyDown}>
+    <div ref={body} className={styles.problems} data-shell-part="problemsBody" onFocus={onFocus}>
       {columns.chooser === undefined ? null : <ToolColumn label={TOOLS_LABEL}>{columns.chooser}</ToolColumn>}
       {content}
     </div>
@@ -457,6 +500,8 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
   const nouns = notesFound === 0 ? PROBLEM_NOUNS : notesFound === found ? NOTE_NOUNS : MIXED_NOUNS;
 
   const beneath = underHeads === 0 ? '' : ` \u00b7 ${String(underHeads)} under them`;
+
+  const held = problemCount(rows) > among;
 
   // Nothing is said before the first answer.
   if (!loaded && !failed) {
@@ -537,7 +582,18 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
                     <DataView<Condition>
                       label={PROBLEMS_LABEL}
                       table={{
-                        rows: listed,
+                        rows: tree.roots,
+                        nest: tree.open === undefined ? undefined : {
+                          children: tree.children,
+                          open: tree.open,
+                          onOpenChange: (next) => {
+                            for (const row of listed) {
+                              if (row.group !== undefined && next.has(row.key) !== row.group.open) {
+                                problems.toggle(row.group.id);
+                              }
+                            }
+                          },
+                        },
                         getRowKey: keyOf,
                         columns: commands ? (named ? NAMED_COMMAND_COLUMNS : COMMAND_COLUMNS) : (named ? NAMED_COLUMNS : COLUMNS),
                         layout: columns.layout,
@@ -546,7 +602,10 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
                         rowsAreImmutable: true,
                         onRowActivate: activate,
                       }}
-                      footer={{ shown: problemCount(rows), total: { kind: 'exact', value: among }, noun: `${nouns.one}${beneath}`, plural: `${nouns.other}${beneath}` }}
+                      footer={held
+                        // Rows that a late cause took under its head stay where they are: the host's counts are of the list folded, which is not this one.
+                        ? { shown: problemCount(rows), total: { kind: 'exact', value: problemCount(rows) }, noun: nouns.one, plural: nouns.other }
+                        : { shown: problemCount(rows), total: { kind: 'exact', value: among }, noun: `${nouns.one}${beneath}`, plural: `${nouns.other}${beneath}` }}
                     />
                   )}
                   <Unsure rows={unsure} total={unsureTotal} notRead={snapshot.notRead} />

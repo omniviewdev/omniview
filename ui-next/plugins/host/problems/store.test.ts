@@ -677,7 +677,7 @@ describe('a row whose check has a fix', () => {
 describe('causes in the list', () => {
   const head = (over: Partial<Row> = {}): Row => row('node', { targetName: 'node-7', under: 2, group: 'under:node', underWorst: 'fatal', ...over });
 
-  it('asks for causes, keeps a row’s place under its head by asking as of the first answer, and folds again when a head is pressed', async () => {
+  it('asks for causes, keeps a row’s place under its head by asking as of the first answer, and folds anew when the search changes, not when a head is pressed', async () => {
     const of = host();
     const store = problems(of);
     store.attach();
@@ -690,8 +690,9 @@ describe('causes in the list', () => {
     expect(store.getSnapshot().rows[0].cause).toMatchObject({ name: 'node-7' });
     expect(store.getSnapshot().under).toBe(2);
 
+    // A head that is pressed folds nothing anew: no row moves from under the pointer.
     store.toggle('under:node');
-    expect(of.asked[2]).toMatchObject({ causes: true, asOf: undefined });
+    expect(of.asked[2]).toMatchObject({ causes: true, asOf: 7 });
     await of.asked[2].reply(answer([head()], { revision: 9 }));
     expect(of.asked[3]).toMatchObject({ group: 'under:node', fold: true, causes: true });
     await of.asked[3].reply(answer([row('c')]));
@@ -699,6 +700,21 @@ describe('causes in the list', () => {
     expect(rows.map((one) => [one.key, one.member ?? false])).toEqual([['node', false], ['c', true]]);
     expect(rows[0].group).toMatchObject({ id: 'under:node', count: 2, under: true, open: true, worst: 'fatal' });
     expect(rows[0].severity).toBe('error');
+
+    store.search('severity:error');
+    await of.asked[3].reply(answer([row('c')]));
+    expect(of.asked.at(-1)).toMatchObject({ query: 'severity:error', asOf: undefined });
+  });
+
+  it('lists under a head its unconfirmed members too, and none that is still a row of its own', async () => {
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    store.toggle('under:node');
+    await of.asked[0].reply(answer([head(), row('a')], { revision: 1 }));
+    await of.asked[1].reply(answer([row('a'), row('u', { unknown: true })]));
+
+    expect(store.getSnapshot().rows.map((one) => one.key)).toEqual(['node', 'u', 'a']);
   });
 
   it('says how many problems it is not known of whether they have a cause', async () => {

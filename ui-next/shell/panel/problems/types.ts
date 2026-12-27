@@ -35,7 +35,7 @@ export type Condition = {
   readonly fixable?: boolean | undefined;
   /** A row that stands for what one check says of the things of one owner: how many of what, and whether they are listed under it. */
   /** With `under`, the head of the problems that are because of it: the count is of those, and `worst` is the worst severity among them where that is worse than its own. */
-  readonly group?: { readonly id: string; readonly count: number; readonly owner: string; readonly things: string; readonly open: boolean; readonly under?: boolean | undefined; readonly worst?: Severity | undefined } | undefined;
+  readonly group?: { readonly id: string; readonly count: number; readonly owner: string; readonly things: string; readonly open: boolean; readonly under?: boolean | undefined; readonly worst?: Severity | undefined; readonly loading?: boolean | undefined } | undefined;
   /** What the problem is because of, or with `part` what it is part of. Said of a row that does not stand under it. `id` is of a cause that is a problem. */
   readonly cause?: { readonly id?: string | undefined; readonly name: string; readonly label?: string | undefined; readonly probable: boolean; readonly part: boolean; readonly reason?: string | undefined } | undefined;
   /** A row listed two steps in: under a folded row that is itself under a head. */

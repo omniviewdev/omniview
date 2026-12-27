@@ -251,11 +251,6 @@ describe('a problem of one of several connections', () => {
     mount([condition('c', { target: 'north', connection: 'north' })]);
     expect(screen.getByRole('button', { name: 'Open north' })).toBeInTheDocument();
   });
-
-  it('names it for a folded row\'s button too', () => {
-    mount([condition('g', { target: 'web \u00b7 2 Widgets', connection: 'staging', group: { id: 'g1', count: 2, owner: 'web', things: 'Widgets', open: false } })]);
-    expect(screen.getByRole('button', { name: 'List the 2 Widgets of web (staging)' })).toBeInTheDocument();
-  });
 });
 
 describe('with no condition', () => {
@@ -822,16 +817,17 @@ describe('a row that stands for the problems of one owner', () => {
     label: 'Cannot start', target: 'web · 3 Widgets', subject: undefined, group: { id: 'g1', count: 3, owner: 'web', things: 'Widgets', open: false },
   });
 
-  it('is opened by its button and by its row, and by the keyboard, and counts as its problems', async () => {
+  it('is opened by its arrow and by its row, and by the keyboard, and counts as its problems', async () => {
     const { user, problems, view } = mount([FOLDED, ERROR]);
-    const button = screen.getByRole('button', { name: 'List the 3 Widgets of web' });
-    expect(button.getAttribute('aria-pressed')).toBe('false');
+    const row = screen.getByText('web \u00b7 3 Widgets').closest('tr')!;
+    expect(row.getAttribute('aria-expanded')).toBe('false');
+    expect(row.getAttribute('aria-level')).toBe('1');
     expect(footer(view.container)).toContain('4 problems');
 
-    button.focus();
-    await user.keyboard('{Enter}');
-    await user.click(screen.getByText('web · 3 Widgets'));
-    expect(problems.toggled).toEqual(['g1', 'g1']);
+    await user.click(row.querySelector('[data-ov-toggle]')!);
+    await user.click(screen.getByText('web \u00b7 3 Widgets'));
+    fireEvent.keyDown(row, { key: 'ArrowRight' });
+    expect(problems.toggled).toEqual(['g1', 'g1', 'g1']);
   });
 });
 
@@ -934,20 +930,29 @@ describe('causes', () => {
   const LATE = condition('late', { label: 'Pod restarts', target: 'billing-1', cause: { name: 'node-9', probable: false, part: false } });
   const OWNED = condition('owned', { label: 'Unavailable', target: 'web', cause: { name: 'web', probable: false, part: true } });
 
-  it('counts what is under a head beside its own severity, marks a cause that came late, and opens and closes a head from the keyboard', () => {
+  it('counts what is under a head beside its own severity, marks a cause that came late, and opens a head with its page one press away', () => {
     const { problems } = mount([HEAD, LATE, OWNED]);
 
-    const count = screen.getByText('+100');
+    const count = screen.getByText('100 under it');
     expect(count).toHaveAttribute('data-ov-tip', '100 problems under it');
     expect(count).toHaveAttribute('data-severity', 'fatal');
     expect(screen.getByText('↳ node-9')).toHaveAttribute('data-ov-tip', 'Caused by node-9');
     expect(screen.getByText('↳ web')).toHaveAttribute('data-ov-tip', 'Part of web');
 
-    const button = screen.getByRole('button', { name: '100 problems under Node is not ready (node-7)' });
-    fireEvent.keyDown(button, { key: 'ArrowRight' });
+    const row = count.closest('tr')!;
+    expect(within(row).getByRole('button', { name: 'Open node-7' })).toBeInTheDocument();
+    fireEvent.keyDown(row, { key: 'ArrowRight' });
     expect(problems.toggled).toEqual(['under:node']);
-    fireEvent.keyDown(button, { key: 'ArrowLeft' });
-    expect(problems.toggled).toEqual(['under:node']);
+  });
+
+  it('draws no "of" while rows that a late cause took under its head are held where they are', () => {
+    const { problems, view } = mount([HEAD, LATE, OWNED]);
+    act(() => {
+      problems.answer({ total: 1, under: 2 });
+    });
+
+    expect(footer(view.container)).not.toContain(' of ');
+    expect(footer(view.container)).not.toContain('under them');
   });
 
   it('says at the foot how many problems are under the ones listed', () => {
