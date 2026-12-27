@@ -1,7 +1,7 @@
 import type * as Runtime from '@omniviewdev/runtime/ui/v2';
 import { createContext, useContext, useState } from 'react';
 
-/** What the host lends the view drawn under it, of its own plugin's views. The functions are the same for as long as the view is, and do nothing once it is gone or is not the one on screen. */
+/** What the host lends the view drawn under it, of its own plugin's views. The functions are those of one showing of the view: they do nothing once it is over (the view's tab went behind, the view was withdrawn or is gone). */
 export type OwnView = {
   /** What the tab's address holds of the view, as written by anyone; none for a view that is not one of a sidebar, and where the address holds none. */
   readonly params: Readonly<Record<string, string>> | undefined;

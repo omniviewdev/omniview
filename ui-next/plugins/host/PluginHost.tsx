@@ -2959,7 +2959,9 @@ function useSidebarMenuNavigation(
           return;
         }
 
-        const disposition = how.newTab === true ? 'new' : dispositionOf(how.event, { platform: platformOf(navigator), plain: 'here' });
+        const asKeys = how.newTab === true ? 'new' : dispositionOf(how.event, { platform: platformOf(navigator), plain: 'here' });
+        // A window that the app cannot open would be a press that does nothing: a new tab then.
+        const disposition = asKeys === 'window' && tabs.windows === undefined ? 'new' : asKeys;
         const from = navigationOrigin(tabs.getSnapshot());
         // A link to the place the tab is at changes nothing, as a link of a page does: `openView` would take it for a person asking for the view anew.
         if (disposition === 'here' && from.location && sameRoute(from.location.route, asked.route)) {

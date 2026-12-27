@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type * as RuntimeApi from '@omniviewdev/runtime/api';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { forgetTabs } from '../../shell/core/keptDrafts';
 import { STATE_VERSION, type ExtensionViewRoute, type PersistedTab, type TabRoute, type TabsStore } from '../../shell/core/tabs';
 import { installPopover, teardown } from '../../shell/notices/testing';
 import { installDialog } from '../../shell/palette/testing';
@@ -86,7 +87,11 @@ beforeEach(() => {
   press.active = true;
   readRole.mockReset().mockReturnValue(Object.assign(Promise.resolve(moduleText), { cancel: async () => undefined }));
 });
-afterEach(cleanup);
+// What is typed is kept by the window for its tabs, and every test's tab is `T`.
+afterEach(() => {
+  cleanup();
+  forgetTabs([]);
+});
 
 const shells: readonly never[] = [];
 
@@ -218,6 +223,24 @@ describe('the parameters of a contributed view of the sidebar', () => {
     expect(tabs.getSnapshot().active).toBe('other');
   });
 
+  it('comes back from behind another tab as it was drawn, and its calls work again', async () => {
+    const { tabs, of } = await workspace(view({ at: 'first' }));
+    await screen.findByText('Manager at first');
+    fireEvent.change(kept(), { target: { value: 'typed' } });
+    act(() => {
+      tabs.activate('other');
+    });
+    act(() => {
+      tabs.activate('T');
+    });
+    await screen.findByRole('button', { name: 'Choose one' });
+    expect(kept().value).toBe('typed');
+    press.count++;
+    fireEvent.click(screen.getByRole('button', { name: 'Choose one' }));
+    await screen.findByText('Manager at one');
+    expect(of().location.route).toEqual(view({ at: 'one' }));
+  });
+
   it('changes nothing from a call that ends after the view was withdrawn', async () => {
     const { authority, of } = await workspace();
     await screen.findByText('Manager at nothing');
@@ -255,6 +278,13 @@ describe('the parameters of a contributed view of the sidebar', () => {
     expect(of().location.route).toEqual(view({ at: 'web' }, 'audit'));
     fireEvent.click(navigation('Back'));
     await screen.findByText('Manager at nothing');
+  });
+
+  it('opens a new tab for a press that asks for a window where the app has none', async () => {
+    const { tabs } = await workspace();
+    fireEvent.click(await screen.findByRole('link', { name: 'Show in audit' }), { shiftKey: true });
+    await screen.findByText('Audit at web');
+    expect(tabs.getSnapshot().order).toHaveLength(3);
   });
 
   it('opens one new tab for one press, and none without one', async () => {
