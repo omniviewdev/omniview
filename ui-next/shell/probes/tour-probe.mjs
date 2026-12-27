@@ -285,7 +285,7 @@ async function titles(browser, engine, viewportName, viewport, origin) {
       if (!tab.kind.whole) fail(where, `the kind of ${subject} is drawn in part: it is whole or not there`);
       if (tab.kind.tail.includes('·') || !pages[index].title.split(' · ')[0].endsWith(tab.kind.tail) || !tab.kind.tailWhole) fail(where, `the end of ${subject} that is kept is not the whole end of its name: ${JSON.stringify(tab.kind)}`);
     });
-    if (id === GENERATED.id && got[0].kind?.tail !== '-x2kqp') fail(where, `a generated name in a title that says its kind keeps ${JSON.stringify(got[0].kind?.tail)}, wanted "-x2kqp"`);
+    if (id === GENERATED.id && got[0].kind?.tail !== '2kqp') fail(where, `a generated name in a title that says its kind keeps ${JSON.stringify(got[0].kind?.tail)}, wanted "2kqp"`);
     if (id === SHORT_TWINS.id) {
       for (const tab of got.slice(0, 2)) {
         if (tab.headCut || tab.title[0] + tab.title[2] > tab.content[0] + tab.content[2] + 0.5) fail(where, `a twin's short name is cut: ${JSON.stringify({ title: tab.title, content: tab.content })}`);

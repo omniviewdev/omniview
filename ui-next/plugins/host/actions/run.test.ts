@@ -72,7 +72,7 @@ function setup(app = false, runs?: Runs, unheard?: (title: string) => void) {
   const listeners = new Set<() => void>();
   const current = vi.fn(() => true);
   const store: ActionStore = {
-    current, retain: vi.fn(), invalidate: vi.fn(), refreshAfterReset: vi.fn(), retryFailedDiscovery: vi.fn(), catalogToken: () => undefined,
+    current, retain: vi.fn(), invalidate: vi.fn(), reread: () => undefined, refreshAfterReset: vi.fn(), retryFailedDiscovery: vi.fn(), catalogToken: () => undefined,
     items: vi.fn(), snapshot: vi.fn(), dispose: vi.fn(),
     instanceDescriptors: () => [], typeCatalog: () => ({ state: 'unread', declared: new Map() }), typeLoad: () => undefined, registerBuiltinDelete: () => undefined, readHost: () => undefined, retryHost: () => undefined, hostState: () => 'ready', hostItems: () => [], hostEntry: () => undefined,
     requestAccess: () => () => undefined,

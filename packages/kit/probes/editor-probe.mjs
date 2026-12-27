@@ -34,6 +34,9 @@ const controls = {
 const control = process.env.NEGATIVE_CONTROL;
 if (control && !Object.hasOwn(controls, control)) throw new Error(`Unknown negative control: ${control}`);
 
+/** The command key the editor listens for: it reads the user agent, and Playwright's WebKit says Macintosh on Linux too, where `ControlOrMeta` presses Control. */
+const commandKey = (page) => page.evaluate(() => (navigator.userAgent.includes('Macintosh') ? 'Meta' : 'Control'));
+
 const frames = (page, count) => page.evaluate((n) => new Promise((resolve) => {
   const tick = () => (--n ? requestAnimationFrame(tick) : resolve());
   requestAnimationFrame(tick);
@@ -338,8 +341,9 @@ async function exerciseUpdates(browser, engine, url, verify) {
       clipboardData.setData('text/plain', 'PASTED');
       area.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
     })) === '[false]' && (await value(page)).includes('PASTED'));
-    verify('Undo is history', await step(() => page.keyboard.press('ControlOrMeta+z')) === '[true]' && !(await value(page)).includes('PASTED'));
-    verify('Redo is history', await step(() => page.keyboard.press('ControlOrMeta+Shift+z')) === '[true]' && (await value(page)).includes('PASTED'));
+    const command = await commandKey(page);
+    verify('Undo is history', await step(() => page.keyboard.press(`${command}+z`)) === '[true]' && !(await value(page)).includes('PASTED'));
+    verify('Redo is history', await step(() => page.keyboard.press(`${command}+Shift+z`)) === '[true]' && (await value(page)).includes('PASTED'));
     verify('a text that arrives is not told', await step(async () => set(page, (await value(page)).replace('phase: Pending', 'phase: Running'))) === '[]');
     await page.context().close();
   }
@@ -459,10 +463,11 @@ async function exerciseStored(browser, url, verify) {
   await editor.locator('.view-line').filter({ hasText: /image:/ }).first().click();
   await page.keyboard.press('End');
   await page.keyboard.type('Z');
-  for (let press = 0; press < 6; press++) await page.keyboard.press('ControlOrMeta+z');
+  const command = await commandKey(page);
+  for (let press = 0; press < 6; press++) await page.keyboard.press(`${command}+z`);
   await frames(page, 3);
   verify('undo goes no further back than the stored text', await value() === next);
-  for (let press = 0; press < 6; press++) await page.keyboard.press('ControlOrMeta+Shift+z');
+  for (let press = 0; press < 6; press++) await page.keyboard.press(`${command}+Shift+z`);
   await frames(page, 3);
   verify('redo brings back what was typed', (await value()).includes('example.test/api:1Z'));
   await page.context().close();

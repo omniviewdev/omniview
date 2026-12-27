@@ -95,7 +95,7 @@ function ownDataLength(entries: readonly unknown[]): number {
  * subscription of the slot (an arrangement the authority already holds is nothing to it). No other surface names a place. A panel keeps its place among the panels until it can be moved.
  */
 function arrangementOf(scope: DetailScope, surface: Placement): { readonly place: string; readonly stop: () => void } | undefined {
-  const panels = surface === 'resource-panel';
+  const panels = surface === 'resource-panel' || surface === 'connection-panel';
   if ((surface !== 'detail-tab' && surface !== 'resource-tab' && !panels) || !scope.layout) {
     return undefined;
   }

@@ -1053,8 +1053,10 @@ describe('an open that failed for want of its server', () => {
     await vi.advanceTimersByTimeAsync(20);
   });
   const unanswered = { type: 'omniview:resource/unavailable', code: 'UNAVAILABLE', title: 'Unavailable', status: 503, detail: 'The source is unavailable.' };
-  const silent = () => connection({ status: 'FAILED', error: unanswered, since: '2026-12-16T01:05:15Z' });
-  const back = () => connection({ status: 'CONNECTED' });
+  // A window asks a silent server again by itself: it answers it as the host says it is.
+  const answers = (status: string) => { mocks.check.mockResolvedValue({ status, connection: { id: 'c' }, error: '', details: '' }); };
+  const silent = () => { answers('UNAVAILABLE'); return connection({ status: 'FAILED', error: unanswered, since: '2026-12-16T01:05:15Z' }); };
+  const back = () => { answers('CONNECTED'); return connection({ status: 'CONNECTED' }); };
   const served = { viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target };
   const keys = (result: BindingResult<unknown>) => (result.data as HostRecord[]).map((record) => record.key);
   const page = JSON.stringify({ plugin: 'plugin', connection: 'c', reference: object.subject.reference });

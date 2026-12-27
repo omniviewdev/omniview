@@ -1847,7 +1847,12 @@ function OverviewContribution({ entry, route, page: pageId, frames, names, tabs,
     frames.publish(routeKey(route), { tab: { title: face.title, icon: definition.tile.icon }, path, scope });
   }, [frames, route, face, definition.tile.icon, path, scope, generation]);
 
-  return <DetailPage definition={detail} params={params} source={source} memory={memory} guardedCommands={guardedCommands} renderStrip={outlets.renderStrip} extendMenu={outlets.extendMenu} layout={layout} />;
+  return (
+    <>
+      {outlets.follower}
+      <DetailPage definition={detail} params={params} source={source} memory={memory} guardedCommands={guardedCommands} renderStrip={outlets.renderStrip} extendMenu={outlets.extendMenu} layout={layout} />
+    </>
+  );
 }
 
 type ConnectionFaceProps = {
