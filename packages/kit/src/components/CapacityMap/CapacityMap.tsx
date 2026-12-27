@@ -235,7 +235,7 @@ export function CapacityMap({ label, groups, step, form = 'tiles', selectedId, o
       <div key={group.id} role="group" className={styles.group} aria-label={group.label} data-ov-part="group">
         <span className={styles.head}>
           {group.hue === undefined ? null : <span className={styles.swatch} data-ov-hue={group.hue} aria-hidden="true" />}
-          <span className={styles.label} data-ov-clip="">{group.to === undefined ? group.label : <Link to={group.to}>{group.label}</Link>}</span>
+          <span className={styles.label} data-ov-clip="">{group.to === undefined ? group.label : <Link to={group.to} data-ov-clip="">{group.label}</Link>}</span>
           <Count value={group.units.length} />
           {group.note === undefined ? null : <span className={styles.note}>{group.note}</span>}
           {group.aside === undefined ? null : <span className={styles.aside}>{group.aside}</span>}

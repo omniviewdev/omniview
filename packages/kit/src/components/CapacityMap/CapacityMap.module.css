@@ -56,6 +56,13 @@
     white-space: nowrap;
   }
 
+  /* A name that is a link is cut itself, so that its focus ring goes round what is seen of it. */
+  .label > [data-ov-part='link'] {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .note {
     flex: none;
     color: var(--ov-fg-muted);
