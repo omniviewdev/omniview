@@ -434,13 +434,19 @@ describe('ListPage: selection and row actions', () => {
     expect(captureRow.mock.calls[0][0].current()).toEqual([ITEMS[0]]);
 
     rerender(scopedPage(selection, { access }));
-    expect(screen.queryByRole('menu')).toBeNull();
     if (access === 'stale') {
+      // The menu stays with the host's item unavailable, and one opened now has it so too.
+      expect(screen.getByRole('menuitem', { name: 'Open alpha' })).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+      fireEvent.contextMenu(rowOf('alpha'), { button: 2, clientX: 40, clientY: 60 });
+      expect(screen.getByRole('menuitem', { name: 'Open alpha' })).toHaveAttribute('aria-disabled', 'true');
+      expect(captureRow.mock.lastCall![0].current()).toBeUndefined();
       // The rows stay with their column and what was selected, all unavailable.
       expect(checkbox('alpha')).toHaveAttribute('aria-disabled', 'true');
       expect(checkbox('alpha')).toBeChecked();
       expect(inspectButton()).toHaveAttribute('aria-disabled', 'true');
     } else {
+      expect(screen.queryByRole('menu')).toBeNull();
       expect(screen.queryByRole('button', { name: 'Inspect selected' })).toBeNull();
     }
 

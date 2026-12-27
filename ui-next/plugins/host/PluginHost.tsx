@@ -1552,14 +1552,14 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   // The list a person's filter is of: the plugin's page in this connection (`ui-next/page/ListPage.tsx`).
   const listConnection = 'params' in route ? route.params.connection : undefined;
   const ownerKey = useMemo(() => page.kind === 'filter-list' ? JSON.stringify([entry.id, pageId, listConnection]) : undefined, [entry.id, pageId, page.kind, listConnection]);
-  const withMenus: NonNullable<ListPageProps<TRow>['withMenus']> = (rows, draw, scope, visibleRows, verifyFilter) => (
+  const withMenus: NonNullable<ListPageProps<TRow>['withMenus']> = (rows, draw, scope, visibleRows, verifyFilter, held) => (
     <>
       {actionPage.bind === undefined ? null : <ListActionPublication bind={actionPage.bind} clear={actionPage.clear} rows={visibleRows} scope={scope} verifyFilter={verifyFilter} />}
       {deletion === undefined || rows === undefined || (scope === undefined && state.kind !== 'ready') ? null : (
         <ListDeleteBinding rows={visibleRows} chosen={chosen} scope={scope}
           bind={bindDelete} clear={clearDelete} verifyFilter={verifyFilter} />
       )}
-      <ListWithMenus definition={page.definition} rows={rows} visibleRows={visibleRows} readIn={readIn} menuScope={scope} host={host} entries={entries} view={view} drawn={drawn}
+      <ListWithMenus definition={page.definition} rows={rows} held={held} visibleRows={visibleRows} readIn={readIn} menuScope={scope} host={host} entries={entries} view={view} drawn={drawn}
         plugins={plugins} context={context} verifyFilter={verifyFilter}>
         {menus => (
           <ListActionHeader own={menus.commands} target={actionPage.header?.target} capture={actionPage.header?.capture ?? ABSENT.getSnapshot}>

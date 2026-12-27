@@ -71,6 +71,8 @@ const RowPlaces = lazy(async () => import('./resourcePlaces').then(module => ({ 
 type Props<TRow> = {
   readonly definition: ListPageDefinition<TRow>;
   readonly rows: readonly TRow[] | undefined;
+  /** The rows on screen that may be out of date, while `rows` is absent. */
+  readonly held?: readonly TRow[] | undefined;
   /** The rows the list vouches for after filtering. Absent during refresh or loss of read authority. */
   readonly visibleRows?: readonly TRow[] | undefined;
   readonly readIn?: string | undefined;
@@ -137,10 +139,24 @@ const NOTHING_TO_HEAR = () => () => undefined;
  * Keep the list frame mounted while authorization changes. Menu hooks read window navigation here,
  * below the plugin's data hook. Outlets see no rows or header view while blocked.
  */
-export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, menuScope, host, plugins, context, verifyFilter, entries, view, drawn, children }: Props<TRow>) {
+export function ListWithMenus<TRow>({ definition, rows: current, held, visibleRows: shownRows, readIn, menuScope, host, plugins, context, verifyFilter, entries, view, drawn, children }: Props<TRow>) {
+  // What a row's menu is made of: the rows that may be acted on, else the rows kept that may be out of date, whose menus keep their items and where nothing is done. The header's commands are of the former alone.
+  const rows = current ?? held;
+  const visibleRows = shownRows ?? held;
+  const outOfDate = current === undefined && held !== undefined;
   const { entry, route, tabs, tabId, connections } = host;
   const actions = useActionHost();
-  const { record: recordOf, typeTarget, source } = view;
+  const { record: recordOf, typeTarget: named, source } = view;
+  // A list whose rows may be out of date names no type to act on. Its menus are of the type it last named, whose actions are held on to for them.
+  const namedKey = named === undefined ? undefined : JSON.stringify(named);
+  const [kept, keep] = useState<{ readonly key: string; readonly target: NonNullable<typeof named> }>();
+  if (named !== undefined && namedKey !== kept?.key) {
+    keep({ key: namedKey!, target: named });
+  }
+
+  const typeTarget = named ?? (outOfDate ? kept?.target : undefined);
+  useLayoutEffect(() => !actions || readIn === undefined || kept === undefined ? undefined : actions.store.retain({ pluginID: entry.id, route: { connection: readIn }, typeTarget: kept.target }),
+    [actions, readIn, kept, entry.id]);
   const complete = source.state.kind === 'ready' && source.complete && !source.refreshing;
   const readable = rows !== undefined;
   const actionReady = visibleRows !== undefined && recordOf !== undefined && typeTarget !== undefined;
@@ -157,11 +173,15 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
     readonly rows: typeof rows;
     /** Whether `rows` is all there is to list. */
     readonly complete: boolean;
+    /** `rows` may be out of date: the menus are drawn of them, and nothing is done. */
+    readonly outOfDate: boolean;
   };
   const [committed] = useState(createMenuBinding<Binding>);
   useLayoutEffect(() => {
-    committed.publish(scope === undefined ? undefined : { scope, verifyFilter, actionScope, recordOf, typeTarget, visibleRows, rows, complete });
-  }, [committed, scope, verifyFilter, actionScope, recordOf, typeTarget, visibleRows, rows, complete]);
+    committed.publish(scope === undefined ? undefined : {
+      scope, verifyFilter, actionScope, recordOf, typeTarget, visibleRows, rows, complete, outOfDate,
+    });
+  }, [committed, scope, verifyFilter, actionScope, recordOf, typeTarget, visibleRows, rows, complete, outOfDate]);
   useLayoutEffect(() => () => {
     committed.publish(undefined);
   }, [committed]);
@@ -179,7 +199,7 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
         && plugins.getSnapshot().includes(entry) && latest.verifyFilter?.() !== false;
     };
   }, [committed, scope, entry, route, tabs, tabId, connections, plugins]);
-  const commands = useGuardedHeader(readable ? definition.commands : undefined, entry.id, capture);
+  const commands = useGuardedHeader(current === undefined ? undefined : definition.commands, entry.id, capture);
   const notices = useMaybeNotices();
   const announcer = notices?.announcer.polite;
   // A copy that worked is only said. One that did not, and a menu that closed under the person, are notices: they see why nothing happened.
@@ -231,7 +251,7 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
     /** The row's object as the list has it now, whatever its version; nothing when it is gone or replaced, or when nothing may be done here. */
     const follow = () => {
       const latest = committed.read();
-      if (latest?.actionScope !== actionScope || latest.verifyFilter?.() === false || !samePlace()) {
+      if (latest?.actionScope !== actionScope || latest.outOfDate || latest.verifyFilter?.() === false || !samePlace()) {
         return undefined;
       }
 
@@ -265,13 +285,13 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
     // A chosen action is of the object: its form and its call hold to the place, and follow the object through its versions and rows.
     const here = () => {
       const latest = committed.read();
-      return latest !== undefined && latest.scope === scope && latest.verifyFilter?.() !== false && samePlace();
+      return latest !== undefined && latest.scope === scope && !latest.outOfDate && latest.verifyFilter?.() !== false && samePlace();
     };
 
     /** The action on the newest version the list's source has of the row's object, filtered out of sight or not. */
     const newestOf = (chosen: TRow, id: string) => (): Followed | undefined => {
       const latest = committed.read();
-      if (latest === undefined || latest.scope !== scope || latest.rows === undefined || latest.recordOf === undefined) {
+      if (latest === undefined || latest.scope !== scope || latest.outOfDate || latest.rows === undefined || latest.recordOf === undefined) {
         return undefined;
       }
 
@@ -378,6 +398,11 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
 
         // The menu stays while the row is the same object. A newer version of it is what its items are now about.
         const check = () => {
+          // Rows that may be out of date take nothing out of the menu: it stays, unavailable, until they are current again.
+          if (committed.read()?.outOfDate) {
+            return;
+          }
+
           const now = follow();
           if (now === undefined) {
             update(null);
@@ -396,7 +421,10 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
         const stopRow = watch(check);
         const stopCatalog = store.subscribe(() => {
           if (!store.current(items[0])) {
-            update(null);
+            if (!committed.read()?.outOfDate) {
+              update(null);
+            }
+
             return;
           }
 
@@ -436,7 +464,7 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
   useLayoutEffect(() => places.stand((item) => {
     const latest = committed.read();
     const { reference } = item.ref.target;
-    if (reference === undefined || latest?.actionScope === undefined || tabs.getSnapshot().active !== tabId) {
+    if (reference === undefined || latest?.actionScope === undefined || latest.outOfDate || tabs.getSnapshot().active !== tabId) {
       return undefined;
     }
 
@@ -477,7 +505,7 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
     () => hosted === undefined ? listed : (row, own) => hosted.extend(row, listed?.(row, own) ?? own),
     [hosted, listed],
   );
-  const extendMenu = useListHeaderMenu(host, entries, rows === undefined ? undefined : view, definition.title, menuScope);
+  const extendMenu = useListHeaderMenu(host, entries, current === undefined ? undefined : view, definition.title, menuScope);
   // The backend actions a person can add as row buttons: those the page's catalogue of the type declares, once it has answered.
   const type = actionScope === undefined ? undefined : typeTarget?.type;
   const declared = useSyncExternalStore(actions?.store.subscribe ?? NOTHING_TO_HEAR, () => (type === undefined ? undefined : actions?.store.typeCatalog(entry.id, readIn!, type).declared));
@@ -505,6 +533,6 @@ export function ListWithMenus<TRow>({ definition, rows, visibleRows, readIn, men
   const tableData = owned === undefined && hosted === undefined ? undefined : { 'data-extension-slot': [owned && entry.id, hosted && 'host/resource-item'].filter(Boolean).join(' ') };
   return <>
     {children({ commands, extendRowMenu, offeredRowButtons, extendMenu, tableData, onCopyValue: copyValue, onRowMenuNotice: rowMenuNotice })}
-    {wanted ? <Suspense fallback={null}><RowPlaces host={host} entries={entries} definition={definition} rows={rows} recordOf={recordOf} menuScope={menuScope} publish={setPlaced} drawn={drawn} /></Suspense> : null}
+    {wanted ? <Suspense fallback={null}><RowPlaces host={host} entries={entries} definition={definition} rows={current} recordOf={recordOf} menuScope={menuScope} publish={setPlaced} drawn={drawn} /></Suspense> : null}
   </>;
 }

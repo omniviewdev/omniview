@@ -1,4 +1,4 @@
-import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, focusEntry, followedMenu, latestMenuItems, resolveColumns, useMenu, withheldMenuItems, usePendingVisible, PENDING_DELAY_MS, PENDING_FADE_MS, type CollectionFooterProps, type DataTableColumn, type DataTableLayout, type DataTableRowButtons, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
+import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, focusEntry, followedMenu, latestMenuItems, resolveColumns, useMenu, usePendingVisible, PENDING_DELAY_MS, PENDING_FADE_MS, type CollectionFooterProps, type DataTableColumn, type DataTableLayout, type DataTableRowButtons, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode, type RefObject, lazy, Suspense } from 'react';
 import { cleanText } from '../shell/core/fields/text';
 import { fitsUtf8, isPlainObject } from '../shell/core/tabs/json';
@@ -15,6 +15,7 @@ import { FailureTrace } from './FailureTrace';
 import { SignInContext, useReadAfterLogin, withSignIn } from './signIn';
 import styles from './ListPage.module.css';
 import type { RowButtonsSeatProps } from './RowButtonsSeat';
+import { createHeld, heldMenu, onlyShows } from './heldMenu';
 import { pageButtons } from './pageButtons';
 import type { OfferedRowButton } from './rowButtons';
 import { unplaced } from './unplaced';
@@ -92,8 +93,15 @@ type ListShellProps<TRow> = ListMenus<TRow> & {
     scope: string | undefined,
     visibleRows: readonly TRow[] | undefined,
     verifyFilter: (() => boolean) | undefined,
+    /** The rows on screen that may be out of date (`rows` is then absent): their menus keep their items, and nothing is done to them. */
+    held: readonly TRow[] | undefined,
   ) => ReactElement) | undefined;
 };
+
+/** The batch of a row that may be out of date: it names the row, and nothing comes of it. */
+const unusable = <TRow,>(row: TRow, key: string): ListSelectionBatch<TRow> => ({
+  rows: [row], rowKeys: [key], current: () => undefined, watch: () => () => undefined, witnessFor: () => undefined, capturedFor: () => undefined, clear: () => undefined,
+});
 
 function rowName<TRow>(rowLabel: ListPageDefinition<TRow>['rowLabel'], row: TRow): string | undefined {
   try {
@@ -704,7 +712,9 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
     memory?.write(keepSort(memory.read(), next));
   };
 
-  const menuScope = actionRows === undefined ? undefined : scope;
+  // Rows that are on screen and may be out of date are still handed to what makes their menus, which keep their items; nothing is done to them.
+  const held = actionRows === undefined && kept ? collection.rows : undefined;
+  const menuScope = actionRows === undefined && held === undefined ? undefined : scope;
   const visibleRows = actionRows !== undefined && source.state.kind === 'ready' && !source.refreshing ? collection.rows : undefined;
   const draw = (menus?: ListMenus<TRow> & { readonly commands?: ListPageDefinition<TRow>['commands'] }) => (
     <ListCollection
@@ -736,7 +746,7 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
   return (
     <ColumnsSeatContext.Provider value={seat}>
       <div className={styles.page} ref={page} onScrollCapture={availability === 'suspended' ? undefined : scroll.onScrollCapture} onPointerDownCapture={scroll.flush} onKeyDownCapture={scroll.flush}>
-        {withMenus === undefined ? draw() : withMenus(actionRows, draw, menuScope, visibleRows, verifyFilter)}
+        {withMenus === undefined ? draw() : withMenus(actionRows, draw, menuScope, visibleRows, verifyFilter, held)}
         {linked?.follower}
         {/* Always mounted so assistive technology announces refresh updates, and the stale mark that appears. */}
         <span className={styles.live} role="status">
@@ -753,7 +763,7 @@ function ListCollection<TRow>({
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
   const signIn = useContext(SignInContext);
-  const menuScope = actionRows === undefined ? undefined : scope;
+  const menuScope = actionRows === undefined && stale === undefined ? undefined : scope;
   const hasOptions = options !== undefined && actionRows !== undefined;
   const enabled = hasOptions && options.actions.length !== 0;
   // Rows that stay on screen because they may be out of date have no authority: nothing may be done to them, and nothing drawn for them leaves, so that the page does not move when authority goes and comes back. What the person could do stays
@@ -917,45 +927,24 @@ function ListCollection<TRow>({
     /** Says what a newer version of the row's object allows of the page's own items. */
     readonly redraw: (row: TRow) => void;
   } | undefined>(undefined);
-  // Check identity only while a menu is open. An immutable row can survive a watch patch or sort by reference.
-  useLayoutEffect(() => {
-    const target = opening.current;
-    if (target === undefined) {
-      return;
-    }
-
-    if (actionRows === undefined) {
-      if (target.bound) {
-        target.dismiss();
-      }
-
-      return;
-    }
-
-    // A newer version of the object keeps the menu: its items act on the row as it is when they are chosen.
-    const now = actionRows.includes(target.row) ? target.row : actionRows.find(row => getRowKey(row) === target.key);
-    if (now === undefined || objectOf(now) !== target.object) {
-      onRowMenuNotice?.(`${rowName(definition.rowLabel, target.row) ?? identityName(nameColumn, target.row) ?? definition.nouns.one} is no longer in the list`);
-      target.dismiss();
-    } else if (target.selectionScope !== undefined && (!ready || rowItems === undefined || target.selectionScope !== selectionScope
-      || (actionRows !== rows && !rows.some(row => getRowKey(row) === target.key)))) {
-      target.dismiss();
-    } else if (now !== target.row) {
-      target.row = now;
-      target.redraw(now);
-    }
-  }, [actionRows, definition, getRowKey, nameColumn, objectOf, onRowMenuNotice, ready, rowItems, rows, selectionScope]);
-  useLayoutEffect(() => () => opening.current?.dismiss(), []);
-
   // Copying reads what is on screen, so rows that nothing may be done to offer it too.
   const copying = (row: TRow, key: string, trigger: Element) => onCopyValue === undefined ? NO_ITEMS
     : rowCopyItems(trigger, selectedNames(key), onCopyValue, id => {
       const text = columns.find(column => column.id === id)?.text?.(row);
       return typeof text === 'string' ? text : text?.map(run => run.text).join('\n');
-    });
+    }).map(onlyShows);
 
+  const [holds] = useState(createHeld);
+  // What an item chosen later acts on: the list and its items as they are then. Told before the open menu is checked against the rows, so that one made again is what is checked.
+  const latest = useRef<{ readonly rows: readonly TRow[] | undefined; readonly itemsOf: typeof itemsOf; readonly menuFor: (key: string, trigger: Element) => readonly MenuItem[] | MenuSource | null }>(undefined);
   /** The page's own, Copy's and the host's items of a row that may be acted on; nothing where the host may not be asked now. */
   const itemsOf = (row: TRow, key: string, trigger: Element) => {
+    // The host's items of a row that may be out of date are made to be shown, of a batch that nothing comes of.
+    if (heldReason !== undefined) {
+      const shown = rowItems?.(row, unusable(row, key)) ?? NO_ITEMS;
+      return { items: [...ownItems(definition, row), ...copying(row, key, trigger), ...shown], hosted: false };
+    }
+
     const rowAction = ready && rowItems !== undefined && (actionRows === rows || rows.includes(row)) ? rowItems : undefined;
     if (rowAction === undefined ? verifyFilter?.() === false : !canSelect()) {
       return undefined;
@@ -968,26 +957,9 @@ function ListCollection<TRow>({
     return { items, hosted: added !== undefined && added.length !== 0 };
   };
 
-  // What an item chosen later acts on: the list and its items as they are then.
-  const latest = useRef<{ readonly rows: readonly TRow[] | undefined; readonly itemsOf: typeof itemsOf }>(undefined);
-  useLayoutEffect(() => {
-    latest.current = { rows: actionRows, itemsOf };
-  });
-
-  const menuOf = (key: string | undefined, trigger: Element) => {
-    if (heldReason !== undefined || actionRows === undefined) {
-      const held = key === undefined ? undefined : rows.find((candidate) => getRowKey(candidate) === key);
-      if (key === undefined || held === undefined) {
-        return null;
-      }
-
-      const own = heldReason === undefined ? NO_ITEMS : withheldMenuItems(ownItems(definition, held), heldReason);
-      const items = [...own, ...copying(held, key, trigger)];
-      return items.length === 0 ? null : items;
-    }
-
-    const row = key === undefined ? undefined : actionRows.find((candidate) => getRowKey(candidate) === key);
-    if (key === undefined || row === undefined) {
+  const menuFor = (key: string, trigger: Element): readonly MenuItem[] | MenuSource | null => {
+    const row = (heldReason === undefined ? actionRows : rows)?.find((candidate) => getRowKey(candidate) === key);
+    if (row === undefined) {
       return null;
     }
 
@@ -1020,6 +992,47 @@ function ListCollection<TRow>({
         }
       };
     }, unplaced);
+  };
+
+  useLayoutEffect(() => {
+    latest.current = { rows: actionRows, itemsOf, menuFor };
+    holds.publish(heldReason);
+  });
+
+  // Check identity only while a menu is open. An immutable row can survive a watch patch or sort by reference.
+  useLayoutEffect(() => {
+    const target = opening.current;
+    if (target === undefined) {
+      return;
+    }
+
+    if (actionRows === undefined) {
+      // A menu of rows that are kept stays, with what acts unavailable (`heldMenu`).
+      if (target.bound && heldReason === undefined) {
+        target.dismiss();
+      }
+
+      return;
+    }
+
+    // A newer version of the object keeps the menu: its items act on the row as it is when they are chosen.
+    const now = actionRows.includes(target.row) ? target.row : actionRows.find(row => getRowKey(row) === target.key);
+    if (now === undefined || objectOf(now) !== target.object) {
+      onRowMenuNotice?.(`${rowName(definition.rowLabel, target.row) ?? identityName(nameColumn, target.row) ?? definition.nouns.one} is no longer in the list`);
+      target.dismiss();
+    } else if (target.selectionScope !== undefined && (!ready || rowItems === undefined || target.selectionScope !== selectionScope
+      || (actionRows !== rows && !rows.some(row => getRowKey(row) === target.key)))) {
+      target.dismiss();
+    } else if (now !== target.row) {
+      target.row = now;
+      target.redraw(now);
+    }
+  }, [actionRows, heldReason, definition, getRowKey, nameColumn, objectOf, onRowMenuNotice, ready, rowItems, rows, selectionScope]);
+  useLayoutEffect(() => () => opening.current?.dismiss(), []);
+
+  const menuOf = (key: string | undefined, trigger: Element) => {
+    const menu = key === undefined ? null : menuFor(key, trigger);
+    return menu === null || (!('subscribe' in menu) && menu.length === 0) ? null : heldMenu(menu, holds, () => latest.current?.menuFor(key!, trigger));
   };
 
   const rowMenu = useMenu(menuOf, rowMenuRevision);
@@ -1077,7 +1090,7 @@ function ListCollection<TRow>({
         // With Copy there is a menu whatever the rows may be used for, so that its column stays.
         rowMenu: onCopyValue !== undefined || (heldReason === undefined
           ? actionRows !== undefined && (definition.rowMenu !== undefined || extendRowMenu !== undefined || (ready && rowItems !== undefined))
-          : definition.rowMenu !== undefined) ? rowMenu : undefined,
+          : definition.rowMenu !== undefined || extendRowMenu !== undefined || rowItems !== undefined) ? rowMenu : undefined,
         rowMenuLabel,
         rowButtons: chosen === undefined ? undefined : rowButtons,
       }}

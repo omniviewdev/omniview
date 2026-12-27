@@ -91,6 +91,13 @@ func (c *controller) admit(ctx context.Context, operation string, target invocat
 type actionHost struct{ ctrl *controller }
 
 func (h actionHost) Admit(ctx context.Context, operation string, target invocation.Target) (context.Context, error) {
+	// While its server does not answer, what a caller holds of a resource is what was last read of it: nothing is done to it. What only reads goes on, and so does what is asked of the connection itself.
+	switch operation {
+	case "resource.Action", "resource.StreamAction", "resource.Mutate":
+		if target.Object != "" && h.ctrl.unanswered(target.Provider, target.Connection) {
+			return ctx, apperror.ForResource(sdkresource.NewError(sourceReadUnavailableCode, "The source is unavailable, so nothing was done."), "")
+		}
+	}
 	return h.ctrl.admit(ctx, operation, target)
 }
 

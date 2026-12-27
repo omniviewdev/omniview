@@ -479,12 +479,19 @@ async function mount(kind: 'list' | 'board' | 'landing' | 'item', { rows: initia
     },
     usePage,
   } satisfies ListPageV1<Row>;
+  // Whether the filtering source may be acted on: a list that may be out of date names no type to act on, as a plugin's does.
+  let access: 'readable' | 'stale' = 'readable';
+  const reach = (next: typeof access) => {
+    access = next;
+    set([...rows]);
+  };
+
   const filtered: FilterListPageV1<Row> = {
     kind: 'filter-list',
     definition: { ...list.definition, filters: { fields: [{ id: 'tag', label: 'Tag', kind: 'string', suggest: 'observed', read: (row) => row.tag }] } },
     usePage: () => {
       const view = usePage();
-      return { ...view, source: { ...view.source, filtering: { contextKey: 'west', access: 'readable', received: 'snapshot', enumeration: 'exhausted' } } };
+      return { ...view, ...(access === 'stale' ? { typeTarget: undefined } : {}), source: { ...view.source, filtering: { contextKey: 'west', access, received: 'snapshot', enumeration: 'exhausted' } } };
     },
   };
   const board: CustomPageV1 = eager ? { ...boardPage, Body: EagerBoard } : boardPage;
@@ -598,7 +605,7 @@ async function mount(kind: 'list' | 'board' | 'landing' | 'item', { rows: initia
     baseline.windowCommits += 1;
   }}>{root}</Profiler>);
   await (kind === 'list' ? screen.findByRole('button', { name: 'alpha' }) : screen.findByRole('button', { name: kind === 'item' ? 'Attach' : 'Card a' }));
-  return { authority, set, relist, relisted, hold, moveConnection, restart, ready, join, connectionReads: () => reads, tabs: () => store!, notices: () => notices ?? probe.notices! };
+  return { authority, set, reach, relist, relisted, hold, moveConnection, restart, ready, join, connectionReads: () => reads, tabs: () => store!, notices: () => notices ?? probe.notices! };
 }
 
 // A menu loads this file when a submenu opens. Its first load, on a busy machine, takes longer than a waitFor waits.
@@ -824,6 +831,82 @@ it('combines local and contributed items with ordered row actions, and keeps des
     request: expect.objectContaining({ action: 'check', route: { connection: 'west' },
       reference: expect.objectContaining({ incarnation: 'observed-a', address: expect.objectContaining({ id: 'alpha' }) }) }),
   }));
+});
+
+// The rows of a list that may be out of date are what was last read: their menu keeps every item, and nothing that acts may be chosen.
+const dimmed = (name: string) => screen.getByRole('menuitem', { name }).getAttribute('aria-disabled') === 'true';
+const ACTING = ['Copy name', 'Check item', 'Inspect item', 'Share item', 'Remove item'];
+const SHOWING = ['Always item'];
+
+async function mountStaleable(contributing?: ExtensionSource) {
+  serveRowActions(rowActions);
+  const mounted = await mount('list', { rows: ROWS.map(row => observedRow(row)), record: row => row.record, filterList: true, ...(contributing ? { contributing } : {}) });
+  await act(async () => undefined);
+  return mounted;
+}
+
+it('builds the same row menu on a list that may be out of date, with what acts dimmed for the list\'s mark and what only shows usable', async () => {
+  const { reach } = await mountStaleable();
+  openRow('alpha');
+  const live = drawn();
+  dismissMenu();
+
+  reach('stale');
+  openRow('alpha');
+  expect(drawn()).toEqual(live);
+  for (const name of ACTING) {
+    expect(dimmed(name)).toBe(true);
+    expect(screen.getByRole('menuitem', { name })).toHaveAttribute('aria-description', expect.stringMatching(/out of date/i));
+  }
+
+  for (const name of [...SHOWING, 'Copy']) {
+    expect(dimmed(name)).toBe(false);
+  }
+});
+
+it('dims an open row menu when the list goes out of date, runs nothing then, and gives it back when the list is current', async () => {
+  const { reach } = await mountStaleable();
+  nativeActions.startResourceAction.mockReturnValue(Object.assign(new Promise<never>(() => undefined), { cancel: vi.fn() }));
+  openRow('alpha');
+  const live = drawn();
+
+  reach('stale');
+  expect(drawn()).toEqual(live);
+  for (const name of ACTING) {
+    expect(dimmed(name)).toBe(true);
+  }
+
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Remove item' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Inspect item' }));
+  expect(nativeActions.callHostAction).not.toHaveBeenCalled();
+  expect(nativeActions.startResourceAction).not.toHaveBeenCalled();
+  expect(screen.queryByRole('dialog')).toBeNull();
+
+  reach('readable');
+  expect(drawn()).toEqual(live);
+  expect(dimmed('Inspect item')).toBe(false);
+  await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Check item' }));
+  expect(await screen.findByRole('dialog', { name: /Check/ })).toBeVisible();
+});
+
+it('gives back a row menu that was opened on an out-of-date list, with what the current rows allow', async () => {
+  const { reach } = await mountStaleable();
+  reach('stale');
+  openRow('alpha');
+  expect(dimmed('Check item')).toBe(true);
+
+  reach('readable');
+  await act(async () => undefined);
+  expect(dimmed('Check item')).toBe(false);
+  await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Check item' }));
+  expect(await screen.findByRole('dialog', { name: /Check/ })).toBeVisible();
+});
+
+it('dims a contributor\'s command on a list that may be out of date', async () => {
+  const { reach } = await mountStaleable(commander);
+  reach('stale');
+  openRow('alpha');
+  expect(dimmed('Run it')).toBe(true);
 });
 
 const armedActions = [
