@@ -5,10 +5,11 @@ import { LoadingRegion } from '../LoadingRegion';
 import { MissingValue } from '../MissingValue';
 import styles from './PanelBody.module.css';
 
+// Both are registered, so that what reads data without the kit's code (the runtime's `readField`) says them too.
 /** Proven not there: what `select` answers where the data says so. */
-export const absent: unique symbol = Symbol('absent');
+export const absent: unique symbol = Symbol.for('omniview.absent');
 /** Cannot be said: a value that is left out, or could not be told. */
-export const notKnown: unique symbol = Symbol('notKnown');
+export const notKnown: unique symbol = Symbol.for('omniview.notKnown');
 /** What `select` answers: the value, or why there is none. `undefined` is `notKnown`. */
 export type Selected<Value> = Value | typeof absent | typeof notKnown | undefined;
 

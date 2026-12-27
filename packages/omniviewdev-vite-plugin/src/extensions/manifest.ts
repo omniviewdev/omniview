@@ -248,9 +248,10 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
   const manifest = decodeExtensionManifest(installedId, json, outlet);
   asked(manifest, requires, outlet);
   for (const offer of offers) {
-    // A heading is pressed where no resource is chosen: a tab of a resource cannot be opened from it.
-    if (typeof offer.opens === 'string' && !placed.get(offer.opens)?.has('sidebar')) {
-      fail(`opens of offer "${text(offer.id, 'offer.id')}": expected a view offer of this plugin at a sidebar`);
+    // A heading opens a view that needs no resource, one at a sidebar; one on the page of a resource may also open the tab the plugin adds to that page.
+    const tab = typeof offer.opens === 'string' && placed.get(text(offer.id, 'offer.id'))?.has('resource-panel') === true && placed.get(offer.opens)?.has('resource-tab') === true;
+    if (typeof offer.opens === 'string' && !tab && !placed.get(offer.opens)?.has('sidebar')) {
+      fail(`opens of offer "${text(offer.id, 'offer.id')}": expected a view offer of this plugin at a sidebar, or its tab of a resource for a panel of one`);
     }
   }
 

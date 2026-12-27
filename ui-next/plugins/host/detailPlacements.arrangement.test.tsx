@@ -60,7 +60,7 @@ async function subject(initial?: unknown): Promise<Subject> {
 const ids = (displayed: readonly DetailPoint[]): string[] => displayed[0]?.bindings.map(binding => binding.offer) ?? [];
 const arranged = (store: DetailLayoutStore, order: readonly string[], hidden: readonly string[] = []): void => {
   act(() => {
-    store.writer(SCOPE)({ tabs: [...new Set([...order, ...hidden])].map(id => ({ id, ...hidden.includes(id) ? { hidden: true } : {} })), sections: [] });
+    store.writer(SCOPE)({ tabs: [...new Set([...order, ...hidden])].map(id => ({ id, ...hidden.includes(id) ? { hidden: true } : {} })), sections: [], panels: [] });
   });
 };
 
@@ -144,8 +144,8 @@ describe('the tabs a person arranged', () => {
     expect(told).toHaveBeenCalledTimes(1);
     arranged(live.store, ['bbb/y0']);
     act(() => {
-      live!.store.writer(SCOPE)({ tabs: [{ id: 'bbb/y0' }], sections: [{ id: 'info' }] });
-      live!.store.writer('type:owner/other')({ tabs: [{ id: 'aaa/x3' }], sections: [] });
+      live!.store.writer(SCOPE)({ tabs: [{ id: 'bbb/y0' }], sections: [{ id: 'info' }], panels: [] });
+      live!.store.writer('type:owner/other')({ tabs: [{ id: 'aaa/x3' }], sections: [], panels: [] });
     });
     expect(told).toHaveBeenCalledTimes(1);
   });

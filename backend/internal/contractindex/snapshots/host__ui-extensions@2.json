@@ -1,13 +1,13 @@
 {
   "id": "host/ui-extensions@2",
   "native": "@omniviewdev/runtime/ui/extensions/v2",
-  "revision": 13,
+  "revision": 14,
   "kind": [
     "ts",
     "protocol"
   ],
   "direction": "provided",
-  "digest": "sha256:5bf6b6a4d4c44600845bd712a79fff39329f378f008ff8f592271ec77e985413",
+  "digest": "sha256:1e89c2167e9b9cc5b1e7789b6dde3f52a54db0789c95b36b24809e0356eba68e",
   "items": [
     {
       "key": "export:CellWhenV1",
@@ -92,6 +92,10 @@
     {
       "key": "export:OfferResult",
       "since": 0
+    },
+    {
+      "key": "export:PanelProps",
+      "since": 14
     },
     {
       "key": "export:PanelSizeV1",
@@ -6902,6 +6906,22 @@
       "since": 13
     },
     {
+      "key": "member:PanelProps.anchor",
+      "since": 14
+    },
+    {
+      "key": "member:PanelProps.graph",
+      "since": 14
+    },
+    {
+      "key": "member:PanelProps.input",
+      "since": 14
+    },
+    {
+      "key": "member:PanelProps.refreshes",
+      "since": 14
+    },
+    {
       "key": "member:Placements.cell",
       "since": 11
     },
@@ -7008,6 +7028,70 @@
     {
       "key": "member:PluginOffers.opens",
       "since": 13
+    },
+    {
+      "key": "member:PluginOffers.opens.fields",
+      "since": 14
+    },
+    {
+      "key": "member:PluginOffers.opens.fields.connection",
+      "since": 14
+    },
+    {
+      "key": "member:PluginOffers.opens.fields.id",
+      "since": 14
+    },
+    {
+      "key": "member:PluginOffers.opens.fields.name",
+      "since": 14
+    },
+    {
+      "key": "member:PluginOffers.opens.fields.plugin",
+      "since": 14
+    },
+    {
+      "key": "member:PluginOffers.opens.fields.provider",
+      "since": 14
+    },
+    {
+      "key": "member:PluginOffers.opens.fields.resourceKey",
+      "since": 14
+    },
+    {
+      "key": "member:PluginOffers.opens.fields.resourceType",
+      "since": 14
+    },
+    {
+      "key": "member:PluginOffers.opens.fields.scope",
+      "since": 14
+    },
+    {
+      "key": "member:PluginOffers.opens.fields.type",
+      "since": 14
+    },
+    {
+      "key": "member:PluginOffers.opens.fields.version",
+      "since": 14
+    },
+    {
+      "key": "member:PluginOffers.opens.id",
+      "since": 14
+    },
+    {
+      "key": "member:PluginOffers.opens.kind",
+      "since": 14
+    },
+    {
+      "key": "member:PluginOffers.opens.optional",
+      "since": 14
+    },
+    {
+      "key": "member:PluginOffers.opens.published",
+      "since": 14
+    },
+    {
+      "key": "member:PluginOffers.opens.schema",
+      "since": 14
     },
     {
       "key": "member:PluginOffers.optional",
