@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   checkInvariants, createTabsStore, LIMITS, navigationOrigin, normaliseExtensionView, normaliseRoute, normaliseTabRoute,
-  restoreTabs, sameRoute, STATE_VERSION, type Contributions, type Description, type ExtensionViewRoute, type Route, type TabsStore,
+  restoreTabs, sameRoute, serialise, STATE_VERSION, type Contributions, type Description, type ExtensionViewRoute, type Route, type TabsStore,
 } from './index';
 import { doneId } from './testing';
 
@@ -51,13 +51,72 @@ describe('the host-only mounted location', () => {
     expect(unscoped).toEqual({ kind: 'extension-view', plugin: 'owner', point: 'tools', offer: 'peer/manager' });
     expect(Object.isFrozen(unscoped)).toBe(true);
     for (const bad of [
-      { ...view, kind: 'page', contribution: 'home' }, { ...view, params: {} }, { ...view, sessionOrigin: 'leak' },
+      { ...view, kind: 'page', contribution: 'home' }, { ...view, sessionOrigin: 'leak' },
       { ...view, plugin: 'visuals' }, { ...view, point: 'n'.repeat(129) }, { ...view, offer: 'host/manager' },
       { ...view, offer: 'peer/constructor' }, { ...view, offer: 'peer/a/b' }, { ...view, offer: 'manager' },
       { ...view, connection: null }, { ...view, connection: '' }, { ...view, connection: '\ud800' }, { ...view, connection: 'é'.repeat(1025) },
     ]) {
       expect(normaliseTabRoute(bad)).toBeUndefined();
     }
+  });
+
+  it('keeps the view’s own parameters in the location, in the order of their names, and says nothing with none', () => {
+    const route = normaliseExtensionView({ ...view, params: { b: '2', a: '1', empty: '' } });
+    expect(route).toEqual({ ...view, params: { a: '1', b: '2' } });
+    expect(Object.keys(route?.params ?? {})).toEqual(['a', 'b']);
+    expect(Object.isFrozen(route?.params)).toBe(true);
+    expect(normaliseExtensionView({ ...view, params: {} })).toEqual(view);
+    expect(sameRoute(route!, view)).toBe(false);
+    expect(sameRoute(route!, { ...view, params: { a: '1', b: '2' } })).toBe(true);
+  });
+
+  it.each<[string, unknown]>([
+    ['not an object', 'at=web'], ['a list', ['web']], ['a value that is no text', { at: 1 }], ['the connection', { connection: 'east' }],
+    ['a name that reaches a prototype', JSON.parse('{"__proto__":"x"}')], ['a control character', { at: 'a\u0000b' }], ['a line break in a name', { 'a\nb': 'x' }],
+    ['a lone surrogate', { at: '\ud800' }], ['17 parameters', Object.fromEntries(Array.from({ length: 17 }, (_, n) => [`p${String(n)}`, 'x']))],
+    ['a long value', { at: 'x'.repeat(1025) }], ['a long name', { ['x'.repeat(1025)]: 'x' }],
+    ['an address over 8 KiB', Object.fromEntries(Array.from({ length: 3 }, (_, n) => [`p${String(n)}`, 'é'.repeat(1024)]))],
+  ])('reads parameters with %s as none, and keeps the location: nothing of them is cut', (_what, params) => {
+    expect(normaliseExtensionView({ ...view, params })).toEqual(view);
+  });
+
+  it('replaces its parameters in place, and takes no other place so', () => {
+    const { tabs } = fixture();
+    const id = doneId(tabs.open({ route: view }));
+    const key = tab(tabs, id).location.key;
+    expect(tabs.replace(id, { ...view, params: { at: 'web' } })).toEqual({ status: 'done', id });
+    expect(tab(tabs, id).location).toMatchObject({ key, route: { params: { at: 'web' } } });
+    expect(tab(tabs, id).history.entries).toHaveLength(1);
+    expect(tabs.replace(id, { ...view, offer: 'peer/other' })).toMatchObject({ status: 'refused' });
+    expect(tabs.replace(id, { ...view, connection: 'east' })).toMatchObject({ status: 'refused' });
+    expect(tabs.replace(id, list)).toMatchObject({ status: 'refused' });
+  });
+
+  it('steps back and forward through parameters it pushed, keeps them in a copy of the tab and over a restart', () => {
+    const { tabs, contributions } = fixture();
+    const id = doneId(tabs.open({ route: { ...view, params: { at: 'one' } } }));
+    const key = tab(tabs, id).location.key;
+    tabs.navigate(id, { route: { ...view, params: { at: 'two' } } }, { history: 'push', byPage: true });
+    expect(tab(tabs, id).location.key).toBe(key);
+    tabs.back(id);
+    expect(tab(tabs, id).location.route).toMatchObject({ params: { at: 'one' } });
+    tabs.forward(id);
+    expect(tab(tabs, id).location.route).toMatchObject({ params: { at: 'two' } });
+    const copy = doneId(tabs.duplicate(id));
+    expect(tab(tabs, copy).location.route).toEqual(tab(tabs, id).location.route);
+    const again = restored(JSON.parse(JSON.stringify(serialise(tabs.getSnapshot()))), contributions).state;
+    expect(again.tabs[id]?.location.route).toMatchObject({ params: { at: 'two' } });
+    expect(again.tabs[id]?.history.entries[0]).toMatchObject({ params: { at: 'one' } });
+  });
+
+  it('opens a saved location whose parameters are damaged without them, and keeps the tab', () => {
+    const { tabs, contributions } = fixture();
+    const id = doneId(tabs.open({ route: view }));
+    const saved = JSON.parse(JSON.stringify(serialise(tabs.getSnapshot()))) as { tabs: Array<{ route: object; history: { entries: object[] } }> };
+    const damaged = { ...view, params: { at: 'web', connection: 'east' } };
+    saved.tabs[0]!.route = damaged;
+    saved.tabs[0]!.history.entries = [damaged];
+    expect(restored(saved, contributions).state.tabs[id]?.location.route).toEqual(view);
   });
 
   it('keys every part of the tagged tuple separately from ordinary pages, regardless of description', () => {
