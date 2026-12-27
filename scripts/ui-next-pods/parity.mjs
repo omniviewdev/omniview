@@ -11,7 +11,8 @@ import { openState, stateTrigger } from './filter-picker.mjs';
 import { compareLanding, LANDING_TAB, LANDING_TABLE, listedProblems, readLanding } from './landing.mjs';
 import { busyPod, busyRate, busyReplayed, compareEnded, compareLogs, compareRate, compareRepress, compareTabName, expectedLogs, LOGS_BUSY, LOGS_JOB, LOGS_RUNNING, readStrip, READY_SECONDS, TELLING_SAMPLES, waitProcessMs, withOwnedPod } from './logs.mjs';
 import { diffNames, fixtureGaps, ParityError, parseKubectlTable } from './oracle.mjs';
-import { compareOverview, expectedOverview, frameProblems, isSettled, loadingFrames, readOverview, shortVersion } from './overview.mjs';
+import { compareAttention, compareOverview, expectedOverview, frameProblems, isSettled, loadingFrames, readOverview, shortVersion } from './overview.mjs';
+import { compareProblems, LONGEST_WAIT_MS, readProblemsDom } from './problems.mjs';
 import { compareSorted, deploymentsByAge, directionOf, opposite, podsByRestarts, sortCanBeTold } from './sort.mjs';
 import { APISERVICE, AVAILABLE_JSONPATH, compareAvailability, compareFacts, refusedRequests } from './unavailable.mjs';
 
@@ -404,7 +405,7 @@ async function oracleFacts(kubeconfig) {
 async function oracleOverview(kubeconfig) {
   const [pods, workloads, cluster] = await Promise.all([
     oracleRows(kubeconfig),
-    kubectl(kubeconfig, ['get', 'deployments,statefulsets,daemonsets,jobs,cronjobs,persistentvolumeclaims', '-A', '-o', 'json']),
+    kubectl(kubeconfig, ['get', 'deployments,statefulsets,daemonsets,jobs,cronjobs', '-A', '-o', 'json']),
     kubectl(kubeconfig, ['get', 'nodes,namespaces', '-o', 'json']),
   ]);
   return { pods, objects: [...JSON.parse(workloads).items, ...JSON.parse(cluster).items] };
@@ -419,9 +420,60 @@ async function connectionIdentity({ baseURL, kubeconfig }) {
   }
 }
 
+// What the Problems tool and the Overview's Needs attention say of the cluster (C6): `expected`, the faults written in problems.mjs, each once, and nothing else; none on a new cluster. With faults expected the cluster must hold the fixture,
+// and it is read only once the longest wait of the checks has passed since its Pods were made, so that a fault too many has had its time to show. Both are read twice, a moment apart, and both readings have to agree with the list.
+// Throws ParityError('FIXTURE_MISSING') as the Overview check does, and ParityError('PROBLEMS_MISMATCH') with what `compareProblems` and `compareAttention` found.
+export async function checkProblems({ browser, baseURL, kubeconfig, expected, timeoutMs = 90_000 }) {
+  if (expected.length > 0) {
+    const gaps = fixtureGaps((await oracleRows(kubeconfig)).map((row) => row.name));
+    if (gaps.length > 0) {
+      throw new ParityError('FIXTURE_MISSING', `the cluster lacks the fixture: ${gaps.join('; ')}`, { gaps });
+    }
+
+    const made = Date.parse((await kubectl(kubeconfig, ['get', 'pod', 'unschedulable', '-n', 'checkout', '-o', 'jsonpath={.metadata.creationTimestamp}'])).trim());
+    await new Promise((resolve) => setTimeout(resolve, Math.max(0, made + LONGEST_WAIT_MS - Date.now())));
+  }
+
+  const page = await openWindow(browser, baseURL);
+  try {
+    await openConnection(page, kubeconfig);
+    const tools = page.getByRole('tablist', { name: 'Panel tools' });
+    if (!(await tools.isVisible())) {
+      await page.getByRole('button', { name: 'Panel', exact: true }).click();
+    }
+
+    await tools.locator('[data-tab-id="problems"]').click();
+    // The recorder only arms on a click, and none follows: it gives the reading of the Overview.
+    await page.evaluate(installOverviewRecorder, OVERVIEW_SAMPLE_MS);
+    const look = async () => {
+      const read = await page.evaluate(readProblemsDom);
+      const overview = readOverview(await page.evaluate(() => window.__overview.read()));
+      return { read, overview, problems: read === null ? ['problems: the tool is not drawn'] : [...compareProblems(read, expected), ...compareAttention(overview.attention, expected)] };
+    };
+    const deadline = Date.now() + timeoutMs;
+    let agreed = 0;
+    let result;
+    while (agreed < 2) {
+      result = await look();
+      agreed = result.problems.length === 0 ? agreed + 1 : 0;
+      if (agreed === 0 && Date.now() >= deadline) {
+        throw new ParityError('PROBLEMS_MISMATCH', result.problems.join('; '), result);
+      }
+
+      if (agreed < 2) {
+        await page.waitForTimeout(5_000);
+      }
+    }
+
+    return result;
+  } finally {
+    await page.close();
+  }
+}
+
 // The Overview a press on the connection in the plugin's landing opens says what kubectl says (overview.mjs): the window opened as the native app opens it, the plugin pressed and then its connection, one tab, the Overview, one heading that is
-// the connection's NAME (never its ID), the sidebar's Overview entry current, Needs attention naming what fails (the count of the section and of its rows, and every name a row shows, held to kubectl's failing objects), the Workloads table's Totals and
-// Failing counts and the Cluster rows equal to kubectl's, and no fake zero while it loads: the page is sampled from the press until it has settled, and every frame is held to the rules of a page that has not finished
+// the connection's NAME (never its ID), the sidebar's Overview entry current, the Workloads table's Totals and
+// Failing counts and the Cluster rows equal to kubectl's (Needs attention is what the checks find, some of it only after minutes: `checkProblems`), and no fake zero while it loads: the page is sampled from the press until it has settled, and every frame is held to the rules of a page that has not finished
 // (a row that says Loading shows no None failing, a Cluster row that says Loading shows no number). kubectl is read before and after every reading of the
 // page, and a reading whose cluster moved is read again (the fixture's crash-looping Pod flips between words). Once the Overview agrees, the landing is read again after Back, which is the one assertion about it (landing.mjs): the connection of the current context is listed,
 // Connected, with the version `kubectl version` reports for the server.
@@ -455,10 +507,9 @@ export async function checkOverview({ browser, baseURL, kubeconfig, timeoutMs = 
     const readDom = () => page.evaluate(() => window.__overview.read());
     // One comparison: kubectl, the page, kubectl again. A reading whose cluster moved in between says so and is read again.
     const compared = async () => {
-      const now = Date.now();
-      const before = expectedOverview({ ...(await oracleOverview(kubeconfig)), ...facts, now });
+      const before = expectedOverview({ ...(await oracleOverview(kubeconfig)), ...facts });
       const reading = readOverview(await readDom());
-      const after = expectedOverview({ ...(await oracleOverview(kubeconfig)), ...facts, now });
+      const after = expectedOverview({ ...(await oracleOverview(kubeconfig)), ...facts });
       return { read: reading, expected: after, problems: JSON.stringify(before) === JSON.stringify(after) ? compareOverview(reading, after, identity) : ['the cluster changed while the page was read'] };
     };
     let attempts = 0;

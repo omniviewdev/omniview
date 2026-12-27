@@ -25,3 +25,12 @@ export function niceTicks(from: number, to: number, max = 5): number[] {
     }
   }
 }
+
+/** The most ticks that a caller's own distance may give. */
+const MOST = 7;
+
+/** Ticks at the distance the caller gives, from the start on. Nothing where it gives none, or more than a narrow axis can label. */
+export function evenTicks(from: number, to: number, every: number | undefined): number[] | undefined {
+  const count = every !== undefined && every > 0 ? Math.floor((to - from) / every + 1e-9) + 1 : Number.NaN;
+  return count >= 1 && count <= MOST ? Array.from({ length: count }, (_, index) => from + index * every!) : undefined;
+}

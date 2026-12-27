@@ -24,11 +24,8 @@ func Spelled(value string) string {
 	runes := []rune(value)
 	for i, r := range runes {
 		folded := r == ' ' && (i == 0 || i == len(runes)-1 || runes[i-1] == ' ')
-		// Printable to Go, and drawn as nothing: joiners, fillers, the selectors of a variant and the Braille pattern of
-		// no dots.
-		inkless := r == '\u2800' || unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
 		switch {
-		case !folded && !inkless && unicode.IsPrint(r):
+		case !folded && !inkless(r) && unicode.IsPrint(r):
 			out.WriteRune(r)
 		case r > '\uffff':
 			// As JSON writes it, in the two halves of its pair.
@@ -39,6 +36,12 @@ func Spelled(value string) string {
 		}
 	}
 	return out.String()
+}
+
+// inkless says that r is printable to Go and drawn as nothing: joiners, fillers, the selectors of a variant and the
+// Braille pattern of no dots.
+func inkless(r rune) bool {
+	return r == '\u2800' || unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
 }
 
 // SpelledName is [Spelled] of a name, in which a backslash is doubled: a name that holds what reads as a code is not

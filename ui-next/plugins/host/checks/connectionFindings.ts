@@ -1,6 +1,6 @@
-import type { ConnectionFindingsOfV1, ConnectionFindingsV1, ConnectionFindingV1, NotCheckedV1 } from '@omniviewdev/runtime/ui/v2';
+import type { ConnectionFindingsOfV1, ConnectionFindingsV1, ConnectionFindingV1, MutedTargetV1, NotCheckedV1 } from '@omniviewdev/runtime/ui/v2';
 import type { Check, CoverageAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
-import type { Row } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
+import type { Row, SearchAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import type { HostProblems } from '../problems/store';
 import type { FindingApi } from './api';
 import { judges, readOfConnection } from './objectFindings';
@@ -11,20 +11,51 @@ import { FINDING_KEY } from './words';
 
 const LOADING: ConnectionFindingsV1 = Object.freeze({ state: 'loading' });
 const UNAVAILABLE: ConnectionFindingsV1 = Object.freeze({ state: 'unavailable' });
-const BAD_SCOPE: ConnectionFindingsV1 = Object.freeze({ state: 'ready', checked: false, why: 'bad-scope', notChecked: Object.freeze([]), total: 0, muted: 0, findings: Object.freeze([]) });
+const BAD_SCOPE: ConnectionFindingsV1 = Object.freeze({ state: 'ready', checked: false, why: 'bad-scope', notChecked: Object.freeze([]), total: 0, muted: 0, mutedTargets: Object.freeze([]), findings: Object.freeze([]) });
 
 /** The findings above notes, what is only not known left out: the open ones, and those that somebody put away. */
 const FINDINGS = 'severity:>=warning -is:unknown';
 const OPEN = `is:open ${FINDINGS}`;
 const MUTED = `is:snoozed is:suppressed ${FINDINGS}`;
 const ROWS = 200;
+/** The muted findings are read for their objects alone: as many to a search as it gives, and at most so many searches. */
+const MUTED_PAGE = 500;
+const MUTED_PAGES = 10;
 /** As many values of a dimension as the host's search takes. */
 const SCOPE_VALUES = 64;
 
 const badScope = ({ scope }: ConnectionFindingsOfV1): boolean => scope !== undefined && (scope.dimension === '' || scope.values.length === 0 || scope.values.length > SCOPE_VALUES);
 
+function targetOf({ subject: { plugin, connection, reference } }: Row): ConnectionFindingV1['target'] {
+  return plugin !== undefined && connection !== undefined && reference
+    ? Object.freeze({ pluginID: plugin, route: Object.freeze({ connection }), reference }) as ConnectionFindingV1['target']
+    : undefined;
+}
+
+/** The objects of `rows`, each with how many of the rows are on it; a row of nothing that can be named is of none. */
+function mutedTargetsOf(rows: readonly Row[]): readonly MutedTargetV1[] {
+  const on = new Map<string, { readonly target: MutedTargetV1['target']; count: number }>();
+  for (const row of rows) {
+    const target = targetOf(row);
+    if (target === undefined) {
+      continue;
+    }
+
+    const { provider, authority, type, scope, id } = target.reference.address;
+    const key = JSON.stringify([provider, authority, type, scope, id]);
+    const held = on.get(key);
+    if (held === undefined) {
+      on.set(key, { target, count: 1 });
+    } else {
+      held.count += 1;
+    }
+  }
+
+  return Object.freeze([...on.values()].map((one) => Object.freeze(one)));
+}
+
 const findingOf = (row: Row): ConnectionFindingV1 => {
-  const { plugin, connection, reference } = row.subject;
+  const target = targetOf(row);
   const members = row.members ?? 1;
   return Object.freeze({
     // Those of one owner that are not confirmed make a row of their own, beside the one of the confirmed.
@@ -34,7 +65,7 @@ const findingOf = (row: Row): ConnectionFindingV1 => {
     severity: row.severity as ConnectionFindingV1['severity'],
     sentence: row.title,
     name: (members > 1 ? row.labels?.owner : undefined) ?? row.targetName ?? '',
-    ...(plugin !== undefined && connection !== undefined && reference ? { target: Object.freeze({ pluginID: plugin, route: Object.freeze({ connection }), reference }) as ConnectionFindingV1['target'] } : {}),
+    ...(target === undefined ? {} : { target }),
     members,
     stale: row.stale === true,
   });
@@ -110,15 +141,36 @@ function notCheckedOf(coverage: CoverageAnswer, checks: readonly Check[], dimens
 async function readConnection(api: FindingApi, plugin: string, { connection, scope }: ConnectionFindingsOfV1): Promise<ConnectionFindingsV1> {
   // The coverage first: a list read before it could lack what the checks have found by the time they say they have checked.
   const [coverage, listed] = await readOfConnection(api, plugin, connection)();
-  const search = async (asked: { readonly query: string; readonly limit: number; readonly fold?: boolean }) =>
+  const search = async (asked: { readonly query: string; readonly limit: number; readonly fold?: boolean; readonly cursor?: string }) =>
     api.search(JSON.stringify({ cursor: '', ...asked, checksOf: { plugin, connection }, ...(scope ? { scope } : {}) }));
-  // The second is for its total alone: the list counts nothing that a search does not list.
-  const [answer, muted] = await Promise.all([search({ query: OPEN, limit: ROWS, fold: true }), search({ query: MUTED, limit: 1 })]);
+  // Unfolded, so that each muted finding names its own object. Its total counts past the rows that are read.
+  const searchMuted = async (): Promise<SearchAnswer | null> => {
+    const first = await search({ query: MUTED, limit: MUTED_PAGE });
+    if (first === null) {
+      return null;
+    }
+
+    const rows = [...first.rows];
+    let { cursor } = first;
+    for (let page = 1; cursor !== '' && page < MUTED_PAGES; page++) {
+      const next = await search({ query: MUTED, limit: MUTED_PAGE, cursor });
+      if (next === null) {
+        return null;
+      }
+
+      rows.push(...next.rows);
+      cursor = next.cursor;
+    }
+
+    return { ...first, rows };
+  };
+
+  const [answer, muted] = await Promise.all([search({ query: OPEN, limit: ROWS, fold: true }), searchMuted()]);
   if (answer === null || muted === null || coverage === null || listed === null) {
     throw new Error('The host did not answer.');
   }
 
-  const found = { total: answer.total, muted: muted.total, findings: Object.freeze(answer.rows.map(findingOf)) };
+  const found = { total: answer.total, muted: muted.total, mutedTargets: mutedTargetsOf(muted.rows), findings: Object.freeze(answer.rows.map(findingOf)) };
   const checks = listed.checks.filter((check) => !check.refusals?.includes('provider'));
   const { off, unread = '' } = coverage;
   // What keeps the types from being read leaves none to name.
