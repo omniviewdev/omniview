@@ -122,6 +122,15 @@ function reactSurface(name: string, file: string): Surface {
   return { id, ...servedAs(id), direction: 'provided', items: react(file) };
 }
 
+/**
+ * Marks a surface of which this build leaves out what it does not know: the check takes a plugin that needs a later
+ * revision of it, or an item it lacks, with a warning (docs/contract/extensions.md, "The gates of the contract").
+ */
+const leftOut = (items: Surface['items']): Surface['items'] => (from) => {
+  const { keys, required } = items(from);
+  return { keys: new Set([...keys, 'negotiated:additions']), required };
+};
+
 export const surfaces: readonly Surface[] = [
   {
     id: 'host/ui-runtime@2', ...servedAs('host/ui-runtime@2', 'ts'), direction: 'provided',
@@ -143,7 +152,7 @@ export const surfaces: readonly Surface[] = [
   },
   {
     id: 'host/ui-extensions@2', native: '@omniviewdev/runtime/ui/extensions/v2', kind: ['ts', 'protocol'], direction: 'provided',
-    items: report(runtimeReport('ui-extensions-v2')),
+    items: leftOut(report(runtimeReport('ui-extensions-v2'))),
   },
   {
     id: 'host/kit@0', ...servedAs('host/kit@0', 'ts'), direction: 'provided',
@@ -159,7 +168,7 @@ export const surfaces: readonly Surface[] = [
   reactSurface('react-compiler-runtime', 'react-compiler-runtime'),
   {
     id: 'host/extension-manifest@2', native: 'extensions.v2.json', kind: ['schema'], direction: 'produced',
-    items: (from) => schemaItems(source(from, 'packages/omniviewdev-runtime/src/ui/extensions/extensions.v2.schema.json')),
+    items: leftOut((from) => schemaItems(source(from, 'packages/omniviewdev-runtime/src/ui/extensions/extensions.v2.schema.json'))),
   },
   {
     id: 'host/css-tokens@1', native: '--ov-* custom properties', kind: ['css'], direction: 'provided',

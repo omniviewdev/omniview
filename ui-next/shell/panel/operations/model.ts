@@ -230,8 +230,11 @@ function rowOf(id: string, record: TaskRecord, pending: Pending, retry: Operatio
   const actorLabel = actor?.kind === 'agent' ? (actor.sessionLabel ? `Agent · Session ${actor.sessionLabel}` : 'Agent')
     : actor?.kind === 'automation' ? (actor.sessionLabel ? `Automation · Grant ${actor.sessionLabel}` : 'Automation')
       : actor?.kind === 'you' ? 'You' : undefined;
+  const origin = record.origin === undefined || plugin === undefined || connection === undefined ? undefined
+    : { kind: record.origin.kind, finding: { plugin, connection, id: record.origin.findingID } };
   return {
     id,
+    ...(origin === undefined ? {} : { origin }),
     ...(record.attempt === undefined ? {} : { attempt: { id: record.id, number: record.attempt } }),
     ...(batch === undefined ? {} : { batch }),
     ...(address === undefined ? {} : { object: cleanText(address.id, LINE) }),

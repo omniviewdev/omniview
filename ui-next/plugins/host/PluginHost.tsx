@@ -84,7 +84,7 @@ import { followPresses, type PressedRuns } from '../../shell/activity/pressed';
 import { mutedOf } from '../../shell/activity/unseen';
 import { followRunNames, OPERATIONS_PAGE } from '../../shell/activity/page/route';
 import { isInSight } from '../../shell/activity/useSeen';
-import { createOperations, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, OPERATIONS_WORDS, type Operations } from '../../shell/panel/operations';
+import { createOperations, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, OPERATIONS_WORDS, type DrawFinding, type Operations } from '../../shell/panel/operations';
 import { PROBLEMS_TOOL, PROBLEMS_TOOL_ID } from '../../shell/panel/problems/tool';
 import type { ProblemsApi } from './problems/api';
 import { createHostProblems, type HostProblems } from './problems/store';
@@ -195,6 +195,7 @@ import { askedRecord } from './inspectRecord';
 import { Inspectors } from './inspectors';
 import { useLinkedColumns } from './linkedColumns';
 import { useContributedColumns } from './useContributedColumns';
+import { createDrawnRows } from '../../page/drawnRows';
 import { ListWithMenus } from './ListWithMenus';
 import { useListSelectionCommands } from './listSelectionCommands';
 import { useCustomMenus } from './pageMenus';
@@ -431,7 +432,7 @@ type Host = {
   readonly operations: Operations;
   readonly runs: RunTeller;
   /** What the host's page of the operations is given: one object for the window. */
-  readonly operationsPage: { readonly model: Operations; readonly open: OpenSubject; readonly leftOpen?: LeftOpen | undefined };
+  readonly operationsPage: { readonly model: Operations; readonly open: OpenSubject; readonly finding: DrawFinding; readonly leftOpen?: LeftOpen | undefined };
   /** What the status bar reads of them, and what its rows open. */
   readonly activity: ActivityBinding;
   readonly toolBadges: ToolBadges;
@@ -988,10 +989,20 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     runs,
     activity: { operations, open: subjectOpener(opening(), 'activity'), clearFailed },
     // The host answers its own windows alone: a page in a browser is refused, so it keeps no list and asks for none.
-    operationsPage: { model: operations, open: subjectOpener(opening(), 'operations'), leftOpen: leftOpenApi === undefined || !isNativeWindow() ? undefined : createLeftOpen({ api: leftOpenApi, actions, fail: (entry, error) => {
-      console.error(`[left-open] ${entry.id} was not dismissed`, error);
-      notices.store.notify({ severity: 'error', title: `Couldn't dismiss ${entry.object.name}`, initiator: 'user' });
-    } }) },
+    operationsPage: {
+      model: operations,
+      open: subjectOpener(opening(), 'operations'),
+      // The sheet of the finding that a fix run was for, fetched when one is first opened.
+      finding: (finding, close) => (
+        <Suspense fallback={null}>
+          <FindingSheet host={problems} finding={finding} open={openers.operations} close={close} />
+        </Suspense>
+      ),
+      leftOpen: leftOpenApi === undefined || !isNativeWindow() ? undefined : createLeftOpen({ api: leftOpenApi, actions, fail: (entry, error) => {
+        console.error(`[left-open] ${entry.id} was not dismissed`, error);
+        notices.store.notify({ severity: 'error', title: `Couldn't dismiss ${entry.object.name}`, initiator: 'user' });
+      } }),
+    },
     toolBadges: badgesOf(problems, operations),
     railBadges: railBadgesOf({ connections }),
     feed,
@@ -1409,10 +1420,15 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   );
   // A list opens with the columns the person chose, or, if the host is slow to say what they are, with the declared ones after a moment (`FIRST_READ_MS`): until then the page before it stays, as it does for a plugin that loads.
   const choosing = useColumnLayoutWait(columnLayout);
+  // Which rows of the list are on screen: what is read of those alone, for menus and columns, asks here.
+  const [drawn] = useState(() => createDrawnRows(page.definition.getRowKey));
+  useLayoutEffect(() => {
+    drawn.list(source.rows, view.record);
+  }, [drawn, source.rows, view.record]);
   // The columns that count what each row is linked to, where the window reads the graph and the page vouches for its rows.
-  const linked = useLinkedColumns(graphs.window, entry.id, readIn, view.record, source.rows);
+  const linked = useLinkedColumns(graphs.window, entry.id, readIn, view.record, source.rows, drawn);
   // The columns that other plugins add to lists of this type, after the linked ones.
-  const contributed = useContributedColumns({ window: graphs.window, entries, pluginID: entry.id, readIn, resourceType: page.resourceType, recordOf: view.record, rows: source.rows, columnLayout, memory, linked });
+  const contributed = useContributedColumns({ window: graphs.window, entries, pluginID: entry.id, readIn, resourceType: page.resourceType, recordOf: view.record, rows: source.rows, columnLayout, memory, linked, drawn });
   const waiting = choosing || contributed.waiting;
   // The tab shows this page in place of the one before it when it draws more than its skeleton (`useReportSettled`), and not before.
   useReportSettled(!waiting && listSettled(source, page.kind === 'filter-list'));
@@ -1534,7 +1550,7 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
         <ListDeleteBinding rows={visibleRows} chosen={chosen} scope={scope}
           bind={bindDelete} clear={clearDelete} verifyFilter={verifyFilter} />
       )}
-      <ListWithMenus definition={page.definition} rows={rows} visibleRows={visibleRows} readIn={readIn} menuScope={scope} host={host} entries={entries} view={view}
+      <ListWithMenus definition={page.definition} rows={rows} visibleRows={visibleRows} readIn={readIn} menuScope={scope} host={host} entries={entries} view={view} drawn={drawn}
         plugins={plugins} context={context} verifyFilter={verifyFilter}>
         {menus => (
           <ListActionHeader own={menus.commands} target={actionPage.header?.target} capture={actionPage.header?.capture ?? ABSENT.getSnapshot}>
@@ -1566,10 +1582,10 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
 
     return <ListPage kind="filter-list" definition={page.definition} source={source} memory={memory} ownerKey={ownerKey} selectionHint={selectionHint} legacyFilterScope={memory.legacyFilterScope}
       asked={'params' in route && typeof route.params.filter === 'string' ? route.params.filter : undefined}
-      selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} onSelected={onSelected} linked={contributed.columns} columnLayout={columnLayout} summary={view.summary} />;
+      selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} onSelected={onSelected} linked={contributed.columns} columnLayout={columnLayout} summary={view.summary} onDrawnRows={drawn.report} />;
   }
 
-  return <ListPage definition={page.definition} source={source} memory={memory} selectionHint={selectionHint} selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} onSelected={onSelected} linked={contributed.columns} columnLayout={columnLayout} summary={view.summary} />;
+  return <ListPage definition={page.definition} source={source} memory={memory} selectionHint={selectionHint} selection={selectionOptions} withMenus={withMenus} onRowFocus={actionPage.onRowFocus} onSelected={onSelected} linked={contributed.columns} columnLayout={columnLayout} summary={view.summary} onDrawnRows={drawn.report} />;
 }
 
 /** A readable scope gets its own evidence identity, even if it returns after being withdrawn. */
@@ -2101,7 +2117,7 @@ type HostPageProps = {
   readonly actions: WindowActionHost;
   readonly activity: ActivityFeed;
   /** The window's operations, for the host's page of them. */
-  readonly operations: { readonly model: Operations; readonly open: OpenSubject; readonly leftOpen?: LeftOpen | undefined };
+  readonly operations: { readonly model: Operations; readonly open: OpenSubject; readonly finding: DrawFinding; readonly leftOpen?: LeftOpen | undefined };
   /** Whoever holds `key` is about to open `route` (`createWarmup`): the pointer resting on a link of a page says so, and what the link opens is read ahead. */
   readonly intent: Warmup['intent'];
   /** What the host's own Findings section of a detail page reads the list of problems with, and how what it lists is opened. */
@@ -2498,6 +2514,9 @@ const PageSharing = lazy(async () => import('./context/PageSharing'));
 /** The body of the Problems tool and the list it draws: fetched when the tool is first drawn. */
 const ProblemsTool = lazy(async () => import('./problems/ProblemsTool'));
 const NothingChosen = lazy(async () => import('./NothingChosen'));
+
+/** The sheet of one finding, as the Operations tool and its page open it. */
+const FindingSheet = lazy(async () => ({ default: (await import('./checks/FindingDetail')).FindingDetail }));
 
 /** The same for the Operations tool. */
 const OperationsTool = lazy(async () => ({ default: (await import('../../shell/panel/operations/OperationsBody')).OperationsBody }));
@@ -3363,7 +3382,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         return toolId === OPERATIONS_TOOL_ID ? (
           <PlacementBoundary placement="operations tool" fallback={(retry) => <ErrorBody title={`Couldn't show ${OPERATIONS_WORDS.name}`} onRetry={retry} />}>
             <Suspense fallback={null}>
-              <OperationsTool operations={host.operations} open={host.openers.operations} leftOpen={host.operationsPage.leftOpen} />
+              <OperationsTool operations={host.operations} open={host.openers.operations} finding={host.operationsPage.finding} leftOpen={host.operationsPage.leftOpen} />
             </Suspense>
           </PlacementBoundary>
         ) : undefined;

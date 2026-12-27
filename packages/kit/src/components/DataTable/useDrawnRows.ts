@@ -23,6 +23,9 @@ function told<TRow>(last: readonly string[], rows: ReadonlyArray<SortedRow<TRow>
   return at === last.length;
 }
 
+/** By the one who is told, the table that told it last: a table that goes says nothing after the one that replaced it has spoken. */
+const latest = new WeakMap<(keys: readonly string[]) => void, { readonly current: readonly string[] }>();
+
 /** Says which rows the table has mounted (`DataTableProps.onDrawnRows`), once for each change of them. A table that nobody asks does nothing. */
 export function useDrawnRows<TRow>(
   onDrawnRows: ((keys: readonly string[]) => void) | undefined,
@@ -31,6 +34,20 @@ export function useDrawnRows<TRow>(
   nest: ReadonlyArray<NestEntry<TRow>> | undefined,
 ) {
   const lastRef = useRef<readonly string[]>([]);
+  // A table that goes draws no row: who holds something for the rows it drew is told so, once it is known to have gone and not only to have had its effects run again.
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      queueMicrotask(() => {
+        if (!mountedRef.current && lastRef.current.length > 0 && onDrawnRows !== undefined && latest.get(onDrawnRows) === lastRef) {
+          lastRef.current = [];
+          onDrawnRows([]);
+        }
+      });
+    };
+  }, [onDrawnRows]);
   useEffect(() => {
     if (onDrawnRows === undefined || told(lastRef.current, rows, items, nest)) {
       return;
@@ -47,6 +64,7 @@ export function useDrawnRows<TRow>(
     }
 
     lastRef.current = keys;
+    latest.set(onDrawnRows, lastRef);
     onDrawnRows(keys);
   }, [onDrawnRows, rows, items, nest]);
 }

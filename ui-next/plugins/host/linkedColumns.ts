@@ -1,14 +1,15 @@
 import type { ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { DrawnRows } from '../../page/drawnRows';
 import type { LinkedColumns } from '../../page/linkedColumns';
 import type { WindowGraph } from './graphHost';
 
 /**
- * The linked columns of a list whose rows the page vouches for with a record, in a window that reads the graph. They, their cells and their reads are made in one module (`linkedCells.tsx`) that comes with the first such list: the entry of
+ * The linked columns of a list whose rows the page vouches for with a record, in a window that reads the graph. They, their cells and their reads are made in one module (`rowReads.tsx`) that comes with the first such list: the entry of
  * the window holds this alone.
  */
 export function useLinkedColumns<TRow>(
-  window: WindowGraph | undefined, pluginID: string, readIn: string | undefined, recordOf: ListPageViewV1<TRow>['record'], rows: readonly TRow[] | undefined,
+  window: WindowGraph | undefined, pluginID: string, readIn: string | undefined, recordOf: ListPageViewV1<TRow>['record'], rows: readonly TRow[] | undefined, drawn: DrawnRows<TRow>,
 ): LinkedColumns<TRow> | undefined {
   // A page may give a new function on every render: what follows the list reads the latest.
   const latest = useRef(recordOf);
@@ -24,9 +25,9 @@ export function useLinkedColumns<TRow>(
 
     let live = true;
     let stop: (() => void) | undefined;
-    void import('./linkedCells').then(({ followLinked }) => {
+    void import('./rowReads').then(({ followLinked }) => {
       if (live) {
-        stop = followLinked(window, pluginID, latest, rows[0], (columns) => {
+        stop = followLinked(window, pluginID, latest, rows[0], drawn, (columns) => {
           setHeld({ readIn, columns });
         });
       }

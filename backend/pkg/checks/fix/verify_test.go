@@ -553,3 +553,21 @@ func TestTheOldestFinishedRunGivesWayToAnAdmittedOneAlone(t *testing.T) {
 		assert.Equal(t, 1, kept(257))
 	})
 }
+
+// A list asks it of every finding: it reads the ledger and judges nothing.
+func TestUnderWayNamesTheRunThatIsUnderWayAndNoEndedOne(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := running(t)
+		state, err := v.c.UnderWay(window(t), finding)
+		require.NoError(t, err)
+		assert.Equal(t, fix.StateRunning, state)
+
+		v.end(sdkaction.EventError)
+		judged := v.judges
+		state, err = v.c.UnderWay(window(t), finding)
+
+		require.NoError(t, err)
+		assert.Empty(t, state)
+		assert.Equal(t, judged, v.judges)
+	})
+}
