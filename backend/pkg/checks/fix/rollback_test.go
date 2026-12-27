@@ -383,7 +383,7 @@ func TestTheQuestionSaysWhatChangedSinceTheFix(t *testing.T) {
 // compared is the notes without the one of what a rollback shows no change back at, which has tests of its own.
 func compared(notes []access.Note) []access.Note {
 	return slices.DeleteFunc(notes, func(note access.Note) bool {
-		return strings.HasPrefix(note.Text, "The preview of the rollback shows no change back at: ")
+		return strings.HasPrefix(note.Text, "Not shown as put back by this rollback: ")
 	})
 }
 
@@ -674,12 +674,15 @@ func TestARollbackThatCoversLessThanTheFixSaysWhatStays(t *testing.T) {
 		undo   []sdkaction.Change
 		stayed []string
 	}{
-		"all of it":              {[]sdkaction.Change{change("/spec/a", "2", "1"), change("/spec/b", "4", "3")}, nil},
-		"by the group above":     {[]sdkaction.Change{change("/spec", `{"a":2,"b":4}`, `{"a":1,"b":3}`)}, nil},
-		"a part":                 {[]sdkaction.Change{change("/spec/a", "2", "1")}, []string{"/spec/b"}},
-		"nothing":                {nil, []string{"/spec/a", "/spec/b"}},
-		"one that changes none":  {[]sdkaction.Change{change("/spec/a", "2", "1"), change("/spec/b", "4", "4")}, []string{"/spec/b"}},
-		"beneath what was wrote": {[]sdkaction.Change{change("/spec/a", "2", "1"), change("/spec/b/of", "4", "3")}, []string{"/spec/b"}},
+		"all of it":                {[]sdkaction.Change{change("/spec/a", "2", "1"), change("/spec/b", "4", "3")}, nil},
+		"by the group above":       {[]sdkaction.Change{change("/spec", `{"a":2,"b":4}`, `{"a":1,"b":3}`)}, nil},
+		"a part":                   {[]sdkaction.Change{change("/spec/a", "2", "1")}, []string{"/spec/b"}},
+		"nothing":                  {nil, []string{"/spec/a", "/spec/b"}},
+		"one that changes none":    {[]sdkaction.Change{change("/spec/a", "2", "1"), change("/spec/b", "4", "4")}, []string{"/spec/b"}},
+		"beneath what was wrote":   {[]sdkaction.Change{change("/spec/a", "2", "1"), change("/spec/b/of", "4", "3")}, []string{"/spec/b"}},
+		"another value":            {[]sdkaction.Change{change("/spec/a", "2", "9"), change("/spec/b", "4", "3")}, []string{"/spec/a"}},
+		"a group that keeps one":   {[]sdkaction.Change{change("/spec", `{"a":2,"b":4}`, `{"b":4,"a":1}`)}, []string{"/spec/b"}},
+		"a value that is not told": {[]sdkaction.Change{change("/spec/a", "", ""), change("/spec/b", "4", "3")}, []string{"/spec/a"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -699,7 +702,7 @@ func TestARollbackThatCoversLessThanTheFixSaysWhatStays(t *testing.T) {
 				assert.Equal(t, tc.stayed, rolled.Stayed)
 				var said []string
 				for _, note := range notes {
-					if rest, found := strings.CutPrefix(note.Text, "The preview of the rollback shows no change back at: "); found {
+					if rest, found := strings.CutPrefix(note.Text, "Not shown as put back by this rollback: "); found {
 						said = strings.Split(rest, ", ")
 					}
 				}
@@ -734,14 +737,14 @@ func TestAnOfferPromisesNoRollbackWhoseParamsTheActionDoesNotTake(t *testing.T) 
 // of the finding, and ends once it has another or a write held to it was refused by it.
 func TestTheNoteOfAnUnansweredWriteStaysWhileTheRevisionDoes(t *testing.T) {
 	for name, tc := range map[string]struct {
-		ended                    sdkaction.EventType
-		revision                 string
-		byRevision, clears, says bool
+		ended        sdkaction.EventType
+		revision     string
+		clears, says bool
 	}{
-		"a newer run cleared at the same revision": {sdkaction.EventComplete, "r1", false, true, true},
-		"the object has another revision":          {sdkaction.EventError, "r2", false, false, false},
-		"the revision refused the newer write":     {sdkaction.EventError, "r1", true, false, false},
-		"the newer write was refused":              {sdkaction.EventError, "r1", false, false, true},
+		"a newer run cleared at the same revision": {sdkaction.EventComplete, "r1", true, true},
+		"the object has another revision":          {sdkaction.EventError, "r2", false, false},
+		"a newer write was refused at it":          {sdkaction.EventError, "r1", false, true},
+		"the newer write was refused":              {sdkaction.EventError, "r1", false, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -765,7 +768,6 @@ func TestTheNoteOfAnUnansweredWriteStaysWhileTheRevisionDoes(t *testing.T) {
 					v.set(clearedOnAChangedObject)
 				}
 				newer := ended(tc.ended)
-				newer.Event.RevisionRefused = tc.byRevision
 				v.observer(newer)
 				deadline()
 				v.set(func(r *rig) { r.judged.State, r.judged.Version = checks.JudgeFires, 5 })

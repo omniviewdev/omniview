@@ -26,6 +26,13 @@ type previewRPCProvider struct {
 	rejected atomic.Bool
 }
 
+// Features states that a dry run names the revision it was made of, which the host is told of no other provider.
+func (p *previewRPCProvider) Features(ctx context.Context) (sdkresource.FeatureSet, error) {
+	features, err := sdkresource.DetectFeatures(ctx, p.mockProvider)
+	features.Traits = append(features.Traits, sdkresource.FeatureActionPreview, sdkresource.FeatureActionRevision)
+	return features, err
+}
+
 func (p *previewRPCProvider) PreviewAction(context.Context, sdkresource.ActionRequest) (sdkaction.Preview, error) {
 	p.previews.Add(1)
 	if p.rejected.Load() {
@@ -33,6 +40,8 @@ func (p *previewRPCProvider) PreviewAction(context.Context, sdkresource.ActionRe
 	}
 	return sdkaction.Preview{
 		Changes: []sdkaction.Change{{Path: "/limit", Op: sdkaction.ChangeReplace, Before: "1", After: "2"}},
+		// The version of the object that the dry run was made of, which a read of it says.
+		Revision: "r1",
 	}, nil
 }
 
@@ -65,7 +74,8 @@ func newPreviewRPCFixture(ctx context.Context, tb testing.TB, trait, declared bo
 	// The object that a dry run is of, which the host reads to judge the values of the dry run.
 	p.GetFunc = func(_ context.Context, request sdkresource.GetRequest) (sdkresource.Record, error) {
 		record := canonicalTestRecord(request.Reference.Address.Provider, request.Reference.Address.Authority, request.Reference.Address.Type, request.Reference.Address.ID)
-		record.Reference, record.Body = request.Reference, sdkresource.Value{Kind: "map", Map: map[string]sdkresource.Value{"limit": {Kind: "int64", Int: "1"}}}
+		record.Reference, record.SourceRevision = request.Reference, new("r1")
+		record.Body = sdkresource.Value{Kind: "map", Map: map[string]sdkresource.Value{"limit": {Kind: "int64", Int: "1"}}}
 		return record, nil
 	}
 	p.ActionFunc = func(context.Context, sdkresource.ActionRequest) (sdkresource.Value, error) {

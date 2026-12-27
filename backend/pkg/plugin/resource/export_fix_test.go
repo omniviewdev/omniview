@@ -26,6 +26,8 @@ type repairingProvider struct {
 	blockers []string
 	writes   atomic.Int64
 	fails    []error
+	// revision is that of the object, which a dry run is made of and a read of it says.
+	revision string
 }
 
 func (p *repairingProvider) Features(ctx context.Context) (resourcev2.FeatureSet, error) {
@@ -36,7 +38,7 @@ func (p *repairingProvider) Features(ctx context.Context) (resourcev2.FeatureSet
 }
 
 func (p *repairingProvider) PreviewActionPrepared(context.Context, resourcev2.ActionRequest, resourcev2.ResourceType) (sdkaction.Preview, error) {
-	return sdkaction.Preview{Changes: p.changes, Blockers: p.blockers, Revision: "r1"}, nil
+	return sdkaction.Preview{Changes: p.changes, Blockers: p.blockers, Revision: p.revision}, nil
 }
 
 func (p *repairingProvider) ActionPrepared(context.Context, resourcev2.ActionRequest, resourcev2.ResourceType) (resourcev2.Value, error) {
@@ -92,7 +94,7 @@ func NewRepairRig(t *testing.T, changes ...sdkaction.Change) *RepairRig {
 	t.Helper()
 	rig := newCheckRig(t)
 	schemaOf(rig.provider, checkBodySchema)
-	r := &RepairRig{Host: rig.host, rig: rig, provider: &repairingProvider{ingestProvider: rig.provider, changes: changes}}
+	r := &RepairRig{Host: rig.host, rig: rig, provider: &repairingProvider{ingestProvider: rig.provider, changes: changes, revision: "r1"}}
 	rig.provider.GetActionsFunc = advertiseTestActions(sdkaction.Descriptor{
 		ID: "repair", Label: "Repair", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite, Preview: sdkaction.PreviewDryRun,
 		ParamsSchema: &sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{"mode": {Type: sdkaction.SchemaString}}},
@@ -100,7 +102,7 @@ func NewRepairRig(t *testing.T, changes ...sdkaction.Change) *RepairRig {
 	r.object = checkBody("broken")
 	rig.provider.GetFunc = func(_ context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
 		record := canonicalTestRecord(request.Reference.Address.Provider, request.Reference.Address.Authority, request.Reference.Address.Type, request.Reference.Address.ID)
-		record.Reference, record.SourceRevision = request.Reference, new("r1")
+		record.Reference, record.SourceRevision = request.Reference, new(r.provider.revision)
 		record.Body = resourcev2.Value{Kind: "map", Map: r.object}
 		return record, nil
 	}
@@ -146,6 +148,19 @@ func (r *RepairRig) Block(blocker string) { r.provider.blockers = []string{block
 
 // Fail has the next writes answer with these errors, in turn.
 func (r *RepairRig) Fail(errs ...error) { r.provider.fails = errs }
+
+// Moves gives the object a new revision.
+func (r *RepairRig) Moves(revision string) { r.provider.revision = revision }
+
+// ReadsAs has a read of the object say another revision than the one that a dry run is made of.
+func (r *RepairRig) ReadsAs(revision string) {
+	r.rig.provider.GetFunc = func(_ context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
+		record := canonicalTestRecord(request.Reference.Address.Provider, request.Reference.Address.Authority, request.Reference.Address.Type, request.Reference.Address.ID)
+		record.Reference, record.SourceRevision = request.Reference, &revision
+		record.Body = resourcev2.Value{Kind: "map", Map: r.object}
+		return record, nil
+	}
+}
 
 // Holds is what a read of the object answers from now on.
 func (r *RepairRig) Holds(body map[string]resourcev2.Value) { r.object = body }

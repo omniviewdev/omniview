@@ -37,7 +37,7 @@ const (
 	notAsNote     = "Not as it was before the fix: "
 	unsureNote    = "It cannot be told whether this changed since the fix: "
 	shortNote     = "Preview of the fix: Some changes were omitted."
-	stayedNote    = "The preview of the rollback shows no change back at: "
+	stayedNote    = "Not shown as put back by this rollback: "
 	noSuchRun     = "No rollback is offered for this run."
 	objectChanged = "The object is not the one that the fix wrote."
 	objectUnread  = "The object cannot be read now."
@@ -189,14 +189,16 @@ type seen struct {
 // see reads one side of a change. has says the operation leaves a value on that side: one that is not there then was
 // left out, being too long or not to be shown, and a value that holds a mark of what was taken out tells no more.
 func see(value string, has bool) seen {
-	var decoded any
-	switch {
-	case !has:
+	if !has {
 		return seen{} //nolint:exhaustruct // Nothing is there.
-	case value == "" || json.Unmarshal([]byte(value), &decoded) != nil || marked(decoded):
+	}
+	decoded, read := decodedValue(value)
+	// However it is written, one value has one text.
+	text, err := json.Marshal(decoded)
+	if !read || err != nil || marked(decoded) {
 		return seen{unknown: true} //nolint:exhaustruct // Not told.
 	}
-	return seen{unknown: false, present: true, digest: sha256.Sum256([]byte(value))}
+	return seen{unknown: false, present: true, digest: sha256.Sum256(text)}
 }
 
 // written is what a preview says would be at each path that it would change.
@@ -229,23 +231,76 @@ func changesNothing(changes []sdkaction.Change) bool {
 // under says one JSON Pointer is of a value inside the value of the other.
 func under(path, other string) bool { return strings.HasPrefix(path, other+"/") }
 
-// stayed is the paths that the fix changed and of which the preview of its rollback shows no change back, at the path or
-// in a value above it.
+// stayed is the paths that the fix changed and that the preview of its rollback does not show put back as they were.
 func stayed(of *undo, changes []sdkaction.Change) []string {
 	var left []string
 	for path, wrote := range of.wrote {
-		if was, read := of.was[path]; read && !was.unknown && was == wrote {
+		was := of.was[path]
+		if !was.unknown && was == wrote {
 			continue // The fix left it as it was.
 		}
-		back := func(change sdkaction.Change) bool {
-			return (change.Path == path || under(path, change.Path)) && !changesNothing([]sdkaction.Change{change})
-		}
-		if !slices.ContainsFunc(changes, back) {
+		if now, reached := leftBy(changes, path); !reached || was.unknown || now.unknown || now != was {
 			left = append(left, path)
 		}
 	}
 	slices.Sort(left)
 	return left
+}
+
+// leftBy is what the preview of a rollback shows at a path once it has run, by a change at the path or of a value above
+// it, and whether it has one.
+func leftBy(changes []sdkaction.Change, path string) (seen, bool) {
+	for _, change := range changes {
+		has := change.Op != sdkaction.ChangeRemove
+		switch {
+		case change.Path == path:
+			return see(change.After, has), true
+		case under(path, change.Path) && !has:
+			return seen{}, true //nolint:exhaustruct // Nothing is there.
+		case under(path, change.Path):
+			return within(change.After, path[len(change.Path):]), true
+		}
+	}
+	return seen{}, false //nolint:exhaustruct // Nothing is known of it.
+}
+
+// within is what a value of a preview holds at a JSON Pointer inside it.
+func within(value, pointer string) seen {
+	decoded, read := decodedValue(value)
+	if !read {
+		return seen{unknown: true} //nolint:exhaustruct // Not told.
+	}
+	for step := range strings.SplitSeq(strings.TrimPrefix(pointer, "/"), "/") {
+		step = strings.ReplaceAll(strings.ReplaceAll(step, "~1", "/"), "~0", "~")
+		var held bool
+		switch holder := decoded.(type) {
+		case map[string]any:
+			decoded, held = holder[step]
+		case []any:
+			if i, err := strconv.Atoi(step); err == nil && i >= 0 && i < len(holder) {
+				decoded, held = holder[i], true
+			}
+		}
+		if !held {
+			return seen{} //nolint:exhaustruct // Nothing is there.
+		}
+	}
+	inner, err := json.Marshal(decoded)
+	if err != nil {
+		return seen{unknown: true} //nolint:exhaustruct // Not told.
+	}
+	return see(string(inner), true)
+}
+
+// decodedValue is the JSON value of a text of a preview, with its numbers as they are written.
+func decodedValue(text string) (any, bool) {
+	if !json.Valid([]byte(text)) {
+		return nil, false
+	}
+	decoder := json.NewDecoder(strings.NewReader(text))
+	decoder.UseNumber()
+	var decoded any
+	return decoded, decoder.Decode(&decoded) == nil
 }
 
 // sinceTheFix is what the question of a rollback says of the object: whether the preview of the fix was shortened, which values

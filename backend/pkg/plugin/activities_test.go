@@ -143,7 +143,7 @@ func (h wiredActivityHost) Finish(ctx context.Context, err *error) {
 
 func (h wiredActivityHost) Log(context.Context, logging.Level, string, ...logging.Field) {}
 
-func (h wiredActivityHost) PreviewWithholds(context.Context, string, resourcev2.ActionRequest, resourcev2.ResourceType) (func([]sdkaction.Change) []bool, error) {
+func (h wiredActivityHost) PreviewWithholds(context.Context, string, resourcev2.ActionRequest, resourcev2.ResourceType) (func(sdkaction.Preview) []bool, error) {
 	return nil, nil
 }
 
