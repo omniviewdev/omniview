@@ -65,8 +65,8 @@ func runningPair(t *testing.T, guest, owner config.PluginMeta) *pluginManager {
 	return pm
 }
 
-func objectOf(typ string) v2.ResourceAddress {
-	return v2.ResourceAddress{Provider: "owner", Authority: "a", Type: typ, ID: "x"}
+func chosenOf(typ string) *v2.ResourceReference {
+	return &v2.ResourceReference{Address: v2.ResourceAddress{Provider: "owner", Authority: "a", Type: typ, ID: "x"}}
 }
 
 func TestABorrowedActionChangesNoTypeThatWasAskedForReadingAlone(t *testing.T) {
@@ -74,25 +74,21 @@ func TestABorrowedActionChangesNoTypeThatWasAskedForReadingAlone(t *testing.T) {
 	writes := sdkaction.Descriptor{ID: "mark", Effect: sdkaction.EffectWrite, ConnectionOwner: "owner"}
 	reads := sdkaction.Descriptor{ID: "peek", Effect: sdkaction.EffectRead, ConnectionOwner: "owner"}
 
-	loan, err := pm.Borrow(t.Context(), "guest", writes, "cluster")
+	loan, err := pm.Borrow(t.Context(), "guest", writes, "cluster", nil)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"acme/claims", "acme/nodes"}, loan.Reach, "the question names what can be changed")
 
-	loan, err = pm.Borrow(t.Context(), "guest", reads, "cluster")
+	loan, err = pm.Borrow(t.Context(), "guest", reads, "cluster", nil)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"acme/claims", "acme/nodes", "acme/pools"}, loan.Reach)
 
-	writing, err := pm.Borrow(t.Context(), "guest", writes, "cluster")
+	_, err = pm.Borrow(t.Context(), "guest", writes, "cluster", chosenOf("acme/pools"))
+	require.Equal(t, "GRANT_DENIED", v2.ErrorCode(err), "a chosen object of a type that is read alone")
+	_, err = pm.Borrow(t.Context(), "guest", reads, "cluster", chosenOf("acme/pools"))
 	require.NoError(t, err)
-	_, err = writing.Object(objectOf("acme/pools"))
-	require.Equal(t, "GRANT_DENIED", v2.ErrorCode(err), "an object of a type that is read alone")
-	_, err = loan.Object(objectOf("acme/pools"))
+	loan, err = pm.Borrow(t.Context(), "guest", writes, "cluster", chosenOf("acme/nodes"))
 	require.NoError(t, err)
-	kind, err := writing.Object(objectOf("acme/nodes"))
-	require.NoError(t, err)
-	require.NotEmpty(t, kind)
-	require.NoError(t, writing.Check())
-	loan = writing
+	require.NoError(t, loan.Check())
 
 	// The owner stops exporting a required type while the question is up: the loan is over.
 	pm.records["owner"].Metadata = exportingAll("acme/nodes", "acme/claims")
@@ -106,7 +102,7 @@ func TestAWriteWithNothingToChangeIsNotAsked(t *testing.T) {
 	pm := runningPair(t, guestAsking(requirement), owner)
 
 	_, err := pm.Borrow(t.Context(), "guest",
-		sdkaction.Descriptor{ID: "mark", Effect: sdkaction.EffectWrite, ConnectionOwner: "owner"}, "cluster")
+		sdkaction.Descriptor{ID: "mark", Effect: sdkaction.EffectWrite, ConnectionOwner: "owner"}, "cluster", nil)
 
 	require.Equal(t, "GRANT_DENIED", v2.ErrorCode(err))
 }
@@ -226,7 +222,7 @@ func TestWhatIsShownIsWhatIsGranted(t *testing.T) {
 				changed = append(changed, pair.Type)
 			}
 		}
-		loan, err := pm.Borrow(t.Context(), "guest", writes, "cluster")
+		loan, err := pm.Borrow(t.Context(), "guest", writes, "cluster", nil)
 		if len(changed) == 0 {
 			require.Equal(t, "GRANT_DENIED", v2.ErrorCode(err), name)
 			require.Error(t, pm.MayBorrow("guest", writes), name)

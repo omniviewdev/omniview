@@ -763,6 +763,10 @@ func (h *Hub) actionQuestion(ctx context.Context, plugin string, action *prepare
 			}
 		}
 		confirmation.Parameters = nil
+		if chosen := chosenOf(ctx); chosen != nil {
+			confirmation.Borrowed.Object = chosen.object(lent.kind)
+			markFilled(confirmation.Borrowed.Given, chosen.Fill)
+		}
 	}
 	if fix != nil {
 		confirmation.Origin = new(*originOf(ctx))

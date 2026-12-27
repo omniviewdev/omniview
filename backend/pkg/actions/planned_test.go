@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -297,6 +298,7 @@ func TestAPlanThatMayNotBeWrittenIsRefusedBeforeTheQuestion(t *testing.T) {
 		"all of metadata":        {"INVALID_REQUEST", change("/metadata", resourcev2.PlanRemove)},
 		"status":                 {"INVALID_REQUEST", change("/status/phase", resourcev2.PlanAdd)},
 		"through a list":         {"INVALID_REQUEST", change("/spec/taints/0", resourcev2.PlanRemove)},
+		"a letter like another":  {"INVALID_REQUEST", change("/spec/r\u0435plicas", resourcev2.PlanAdd)},
 		"add where there is one": {"INVALID_REQUEST", change("/spec/unschedulable", resourcev2.PlanAdd)},
 		"replace nothing":        {"INVALID_REQUEST", change("/spec/missing", resourcev2.PlanReplace)},
 		"remove nothing":         {"INVALID_REQUEST", change("/spec/missing", resourcev2.PlanRemove)},
@@ -544,4 +546,22 @@ func TestARevisionThatAloneMovedIsPlannedAgain(t *testing.T) {
 	require.Len(t, writes, 2)
 	require.NotEqual(t, *writes[0].ExpectedRevision, *writes[1].ExpectedRevision)
 	require.True(t, r.store.objects["a"].body.Map["spec"].Map["unschedulable"].Bool)
+}
+
+func TestTheRecordOfALostWriteSaysWhatWasTried(t *testing.T) {
+	r := newPlannedRig(t, sdkaction.SelectOne, "a")
+	service := newRecorderTestService(t)
+	r.hub.SetRecorder(NewRecorder(service, nil, nil))
+	r.store.fail["a"] = MarkOutcomeUnknown(resourcev2.NewError("UNAVAILABLE", "gone"))
+	done := r.choose(t, "a")
+	r.asks(t, done)
+	r.person.answer <- true
+	require.NoError(t, (<-done).err)
+	said := false
+	for _, item := range service.Snapshot().Records {
+		if item.Record.Task != nil {
+			said = said || strings.Contains(item.Record.Presentation.Details, "/spec/unschedulable: false -> true")
+		}
+	}
+	require.True(t, said, "no record says what was tried: %+v", service.Snapshot().Records)
 }

@@ -42,7 +42,7 @@ func TestAWindowBorrowsOnlyWhatTheGrantAllowsOfAStartedConnection(t *testing.T) 
 	reads := sdkaction.Descriptor{ID: "peek", Effect: sdkaction.EffectRead, ConnectionOwner: "owner"}
 	writes := sdkaction.Descriptor{ID: "mark", Effect: sdkaction.EffectWrite, ConnectionOwner: "owner"}
 
-	loan, err := pm.Borrow(t.Context(), "guest", reads, "cluster")
+	loan, err := pm.Borrow(t.Context(), "guest", reads, "cluster", nil)
 	require.NoError(t, err)
 	require.Equal(t, "Acme", loan.PluginName)
 	require.Equal(t, "Widgets", loan.OwnerName)
@@ -52,7 +52,7 @@ func TestAWindowBorrowsOnlyWhatTheGrantAllowsOfAStartedConnection(t *testing.T) 
 
 	refused := func(code string, consumer string, descriptor sdkaction.Descriptor, connection string) {
 		t.Helper()
-		_, refusal := pm.Borrow(t.Context(), consumer, descriptor, connection)
+		_, refusal := pm.Borrow(t.Context(), consumer, descriptor, connection, nil)
 		require.Equal(t, code, v2.ErrorCode(refusal))
 	}
 	refused("GRANT_DENIED", "guest", writes, "cluster")
@@ -74,7 +74,7 @@ func TestAWindowBorrowsOnlyWhatTheGrantAllowsOfAStartedConnection(t *testing.T) 
 
 	guest.Requires.Connections[0].Operations = []string{"catalog", "update"}
 	running(guest)
-	loan, err = pm.Borrow(t.Context(), "guest", writes, "cluster")
+	loan, err = pm.Borrow(t.Context(), "guest", writes, "cluster", nil)
 	require.NoError(t, err)
 
 	// The grant ends: the owner no longer exports the type. The loan says so as the call's grant would be made.

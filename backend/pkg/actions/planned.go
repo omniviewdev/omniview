@@ -645,6 +645,12 @@ func (h *Hub) writePlanned(
 				event = nativeActionFailureEvent(err, caller.ID(), true)
 			}
 		}
+		// The record of a failed write says its error in place of its details: what was tried stands after it.
+		if event.Error != nil {
+			problem := *event.Error
+			problem.Detail = strings.TrimSpace(problem.Detail + "\n" + lines)
+			event.Error = &problem
+		}
 		ended := ActionSnapshot{Sequence: 1, Event: event, Terminal: true, ResultUnavailable: false}
 		if err != nil && !sent {
 			presentation := child.Current().Presentation
@@ -678,8 +684,6 @@ func (h *Hub) writePlanned(
 	return written
 }
 
-// writeTarget sends the one write of a target, having asked again everything the yes rests on. sent says whether the
-// write may have reached the owner: then only the owner's own words say how it ended, and it is never sent again.
 // plannedLines are the question's lines of one target as its record keeps them.
 func plannedLines(rows []access.Change) string {
 	var lines strings.Builder
@@ -744,6 +748,8 @@ func sameTarget(a, b *plannedTarget) bool {
 		reflect.DeepEqual(a.before, b.before) && reflect.DeepEqual(a.shown.Changes, b.shown.Changes)
 }
 
+// writeTarget sends the one write of a target, having asked again everything the yes rests on. sent says whether the
+// write may have reached the owner: then only the owner's own words say how it ended, and it is never sent again.
 func (h *Hub) writeTarget(
 	ctx context.Context, run *plannedRun, approval *batchApproval, target *plannedTarget, child Recording,
 ) (bool, error) {

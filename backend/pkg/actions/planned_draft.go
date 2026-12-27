@@ -55,6 +55,10 @@ func planDraft(stored resourcev2.Value, changes []resourcev2.PlanChange, readOnl
 	for i := range changes {
 		change := &changes[i]
 		steps := planSteps(change.Path)
+		// A letter that looks like another would name another field on the question than the one that is written.
+		if slices.ContainsFunc(steps, func(step string) bool { return !plainKey(step) }) {
+			return resourcev2.Value{}, nil, planRefusal("The plan changes " + visibleText(change.Path) + ", a field whose name the question cannot show as it is.")
+		}
 		if refusedPlanPath(steps, readOnly) {
 			return resourcev2.Value{}, nil, planRefusal("The plan changes " + visibleText(change.Path) + ", which no plan may: the object's identity and what only the server writes.")
 		}
