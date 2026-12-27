@@ -115,7 +115,7 @@ func (s sourceSet) replacesHost(dir string) bool {
 // A root with its own copy of host packages sets autoInstallPeers: false and lists the runtime's unused peers (the old UI library, the router) as missing
 // on purpose, so that its own standalone install stays quiet about that runtime. The feature installs those packages from the workspace
 // instead, so for that root the two settings have nothing left to do, and they are not carried into the feature: pnpm applies them to every
-// importer, and autoInstallPeers: false changes the host's own tree (monaco-editor-nginx loses the peers that are installed for it).
+// importer, and autoInstallPeers: false changes the host's own tree (a host package can lose the peers that are installed for it).
 // Any other shape (allowAny, allowedVersions, a pattern, another value) goes to the policy checks, which refuse it as before.
 func (s sourceSet) settledByWorkspace(dir, key string, value any) bool {
 	if !s.replacesHost(dir) {

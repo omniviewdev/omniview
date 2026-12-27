@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-
-	"github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
 // The keymap.bindings setting holds what a person chose as one JSON document. Version 2 (the one written now):
@@ -18,13 +16,11 @@ import (
 //	                 "actions": [ …the accepted plugin action chords… ] } ] }
 //
 // "active" is a built-in scheme or one of "schemes"; a scheme derives from a built-in one or from another of "schemes". An entry of "bindings" with no chords leaves its command
-// unbound. Version 1, which a build before schemes wrote, held `bindings: [{ kind: "command", command, chord }, { kind: "action", … }]` for the root scheme.
+// unbound.
 
 const (
 	// DocumentVersion is the version of the document that a person's choices are written in.
 	DocumentVersion = 2
-	// LegacyDocumentVersion is the version that DocumentVersion replaced; ParseSelection still reads it.
-	LegacyDocumentVersion = 1
 
 	maxSchemeID = 64
 )
@@ -146,12 +142,6 @@ func newSelection(scheme string, bound Bound, contexts map[string][]string) Sele
 // rootSelection is the root scheme with no choices.
 func rootSelection() Selection { return newSelection(RootScheme, nil, nil) }
 
-type commandEntry struct {
-	Kind    string  `json:"kind"`
-	Command string  `json:"command"`
-	Chord   *string `json:"chord"`
-}
-
 type userEntry struct {
 	Command  string   `json:"command"`
 	Chords   []string `json:"chords"`
@@ -162,42 +152,11 @@ type userEntry struct {
 // and the ones that bind actions, are not its to use. A command that the active scheme leaves without chords is nil in Bound; one with chords is the first of them, which is
 // the one a native menu can show.
 func ParseSelection(text string) Selection {
-	var head struct {
-		Version int `json:"version"`
-	}
-	if json.Unmarshal([]byte(text), &head) != nil {
+	document, err := ParseDocument(text)
+	if err != nil {
 		return rootSelection()
 	}
-	switch head.Version {
-	case LegacyDocumentVersion:
-		return parseLegacy(text)
-	case DocumentVersion:
-		document, err := ParseDocument(text)
-		if err != nil {
-			return rootSelection()
-		}
-		return document.selection()
-	}
-	return rootSelection()
-}
-
-func parseLegacy(text string) Selection {
-	var parsed struct {
-		Bindings []json.RawMessage `json:"bindings"`
-	}
-	selection := rootSelection()
-	if json.Unmarshal([]byte(text), &parsed) != nil {
-		return selection
-	}
-	selection.Bound = make(Bound)
-	for _, raw := range parsed.Bindings {
-		var one commandEntry
-		if json.Unmarshal(raw, &one) != nil || one.Kind != "command" || one.Command == "" {
-			continue
-		}
-		selection.Bound[one.Command] = one.Chord
-	}
-	return selection
+	return document.selection()
 }
 
 func (d Document) selection() Selection {
@@ -230,13 +189,4 @@ func (d Document) selection() Selection {
 		}
 	}
 	return selection
-}
-
-// ChordParses reports whether a chord is written in the SDK's canonical notation. Whether the host keeps it is not asked: a person may have chosen one the host reserves.
-func ChordParses(chord string) bool {
-	if chord == "" {
-		return false
-	}
-	err := action.Validate(action.Descriptor{ID: "chord", Label: "Chord", Scope: action.ScopeInstance, Effect: action.EffectWrite, Streaming: true, Keybinding: chord})
-	return err == nil || strings.Contains(err.Error(), "reserved by the host")
 }

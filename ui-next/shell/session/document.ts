@@ -8,13 +8,8 @@ import { SESSION_VERSION, type PersistedSession } from './types';
 
 export { SESSION_VERSION };
 
-/**
- * The steps from every older version of the wrapper, keyed by the version they start from. Version 1 was the first release and had no screen reader choice for the Terminal tool: the step to version 2 adds it, off,
- * which is what a window that never chose has.
- */
-export const MIGRATIONS: Readonly<Record<number, Migration>> = Object.freeze({
-  1: (value) => ({ ...value, version: 2, terminalScreenReader: false }),
-});
+/** The steps from older versions of the wrapper, keyed by the version they start from. No release wrote one before the current version. */
+export const MIGRATIONS: Readonly<Record<number, Migration>> = Object.freeze({});
 
 export type SessionParts = {
   readonly tabs: TabsState;

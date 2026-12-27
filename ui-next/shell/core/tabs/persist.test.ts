@@ -142,8 +142,8 @@ describe('a store that cannot be used falls back (the shell opens the home page,
     expect(reasons({ nope: 1 })).toBe('unreadable');
     expect(reasons({ version: 9, active: null, tabs: [] })).toBe('foreign-version');
     expect(reasons(doc([]))).toBe('empty');
-    expect(reasons({ version: 1, tabs: 'x' })).toBe('unreadable');
-    expect(reasons({ version: 1, active: null })).toBe('unreadable');
+    expect(reasons({ version: STATE_VERSION, tabs: 'x' })).toBe('unreadable');
+    expect(reasons({ version: STATE_VERSION, active: null })).toBe('unreadable');
     expect(reasons(doc([{ id: 't1', route: 5 }]))).toBe('empty');
     expect(reasons(doc([saved('t1', 'instances')], 't1'))).toBe('ok');
   });

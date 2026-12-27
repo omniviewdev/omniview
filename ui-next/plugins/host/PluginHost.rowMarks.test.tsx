@@ -129,7 +129,7 @@ function mount(ticked: boolean, seen: readonly string[] = ['name', 'zone', 'mark
   backend.answer();
   const text = JSON.stringify({
     version: SESSION_VERSION,
-    tabs: { version: 1, active: 't1', tabs: [{ id: 't1', route: { plugin: 'acme', contribution: 'widgets', params: { connection: 'north' } }, key: 'acme:widgets:', pinned: false, preview: false }] },
+    tabs: { version: 2, active: 't1', tabs: [{ id: 't1', route: { plugin: 'acme', contribution: 'widgets', params: { connection: 'north' } }, key: 'acme:widgets:', pinned: false, preview: false }] },
     rail: null, panel: { version: 1 },
   });
   const session = openSession({ read: async () => text, write: async () => undefined, keep: async () => undefined }, text);

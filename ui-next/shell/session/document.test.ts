@@ -3,7 +3,7 @@ import { createPanelStore } from '../core/panel';
 import { boot as bootPanel, session as panelSession, tool } from '../core/panel/testing';
 import { STATE_VERSION as TABS_VERSION } from '../core/tabs';
 import { boot as bootTabs, cloudPage, stackPage } from '../core/tabs/testing';
-import { MIGRATIONS, readSession, serialiseSession, SESSION_VERSION } from './document';
+import { readSession, serialiseSession, SESSION_VERSION } from './document';
 
 // The saved session as a document: what is written, and how a text is read back into one. The tab model and the panel model each own their part (their own version, `migrate` and repairs);
 // this document wraps the two with the rail's choice and the Terminal tool's screen reader choice, and has a version of its own, so a change of the wrapper is migrated here and a change of a part is migrated in the part.
@@ -76,12 +76,12 @@ describe('what the session writes', () => {
 });
 
 describe('a text that is read', () => {
-  const document = (extra: Record<string, unknown> = {}) => JSON.stringify({ version: SESSION_VERSION, tabs: { version: 1, active: null, tabs: [] }, rail: 'cloud', panel: { version: 1 }, terminalScreenReader: true, ...extra });
+  const document = (extra: Record<string, unknown> = {}) => JSON.stringify({ version: SESSION_VERSION, tabs: { version: TABS_VERSION, active: null, tabs: [] }, rail: 'cloud', panel: { version: 1 }, terminalScreenReader: true, ...extra });
 
   it('is nothing when nothing was saved, and a document when it is one: its parts still as saved, for their own models to read', () => {
     expect(readSession(undefined)).toEqual({ kind: 'none' });
     expect(readSession('null')).toEqual({ kind: 'none' });
-    expect(readSession(document())).toEqual({ kind: 'saved', tabs: { version: 1, active: null, tabs: [] }, panel: { version: 1 }, rail: 'cloud', terminalScreenReader: true });
+    expect(readSession(document())).toEqual({ kind: 'saved', tabs: { version: TABS_VERSION, active: null, tabs: [] }, panel: { version: 1 }, rail: 'cloud', terminalScreenReader: true });
   });
 
   it('has no rail choice when the saved one is not an id, and parts that are absent are absent', () => {
@@ -128,8 +128,8 @@ describe('a text that is read', () => {
         return { ...value, version: 3, panel: typeof panel === 'object' && panel !== null && 'v' in panel ? panel.v : panel };
       },
     };
-    const old = JSON.stringify({ version: 1, tabs: { version: 1, active: null, tabs: [] }, railPlugin: 'cloud', panel: { v: { version: 1, open: true } } });
-    expect(readSession(old, { current: 3, steps })).toEqual({ kind: 'saved', tabs: { version: 1, active: null, tabs: [] }, rail: 'cloud', panel: { version: 1, open: true }, terminalScreenReader: false });
+    const old = JSON.stringify({ version: 1, tabs: { version: TABS_VERSION, active: null, tabs: [] }, railPlugin: 'cloud', panel: { v: { version: 1, open: true } } });
+    expect(readSession(old, { current: 3, steps })).toEqual({ kind: 'saved', tabs: { version: TABS_VERSION, active: null, tabs: [] }, rail: 'cloud', panel: { version: 1, open: true }, terminalScreenReader: false });
 
     expect(readSession(old, { current: 3, steps: { 1: steps[1] } })).toMatchObject({ kind: 'unusable', reason: 'foreign-version', detail: expect.stringContaining('no migration from version 2') as string });
     const broken = { 1: () => {
@@ -138,16 +138,5 @@ describe('a text that is read', () => {
     expect(readSession(old, { current: 3, steps: broken })).toMatchObject({ kind: 'unusable', reason: 'unreadable', detail: expect.stringContaining('boom') as string });
     const forgetful = { 1: (value: Record<string, unknown>) => value, 2: steps[2] };
     expect(readSession(old, { current: 3, steps: forgetful })).toMatchObject({ kind: 'unusable', reason: 'unreadable' });
-  });
-
-  it('has one migration, from version 1 (the first release) to version 2, which adds the Terminal\'s screen reader choice, off', () => {
-    expect(SESSION_VERSION).toBe(2);
-    expect(Object.keys(MIGRATIONS)).toEqual(['1']);
-    expect(MIGRATIONS[1]?.({ version: 1, tabs: { version: 1 }, rail: 'cloud', panel: { version: 1 } })).toEqual({ version: 2, tabs: { version: 1 }, rail: 'cloud', panel: { version: 1 }, terminalScreenReader: false });
-  });
-
-  it('reads a document of version 1, which has no screen reader choice, as a session with it off, and its other parts as they were saved', () => {
-    const old = JSON.stringify({ version: 1, tabs: { version: 1, active: null, tabs: [] }, rail: 'cloud', panel: { version: 1, open: true } });
-    expect(readSession(old)).toEqual({ kind: 'saved', tabs: { version: 1, active: null, tabs: [] }, panel: { version: 1, open: true }, rail: 'cloud', terminalScreenReader: false });
   });
 });
