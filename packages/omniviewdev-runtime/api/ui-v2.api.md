@@ -4031,7 +4031,7 @@ export interface UseMetricObservationOptions {
 }
 
 // @public
-export function useObject(row: ObjectRow | undefined, projection?: BindingProjection): BindingResult<HostRecord | undefined>;
+export function useObject(row: ObjectRow | null | undefined, projection?: BindingProjection): BindingResult<HostRecord | undefined>;
 
 // Warning: (ae-forgotten-export) The symbol "Readable" needs to be exported by the entry point v2.d.ts
 //

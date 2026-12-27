@@ -54,7 +54,7 @@ export type ViewAnswers = {
 };
 
 /** What the double gives a view itself, so that a test does not. */
-type Given = 'graph' | 'linked' | 'refreshes' | 'anchor';
+type Given = 'graph' | 'linked' | 'refreshes';
 
 export type ViewDouble = {
   /** What was read, each once: `object`, `row <name> (<type>)`, `objects <type>`, with the scope of a narrowed list. */

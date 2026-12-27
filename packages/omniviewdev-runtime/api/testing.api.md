@@ -120,13 +120,23 @@ export function createGraphDouble(show?: (request: GraphShowRequestV1) => GraphS
 export function createViewDouble(initial?: ViewAnswers): ViewDouble;
 
 // @public
+type DataCoverage = 'complete' | 'partial' | 'unknown';
+
+// @public
 type DataPhase = 'idle' | 'loading' | 'ready' | 'failed' | 'denied' | 'unavailable' | 'not-found' | 'replaced';
+
+// @public
+type DataTruncation = 'limit' | 'budget' | 'reach' | 'time';
 
 // @public
 export type DoubledAnswer<Data> = Data | Exclude<DoubledState, 'stale'> | {
     readonly state: DoubledState;
     readonly data?: Data;
     readonly covered?: readonly string[];
+    readonly reason?: DoubledReason;
+    readonly asOf?: string;
+    readonly coverage?: DataCoverage;
+    readonly truncated?: DataTruncation;
 };
 
 // Warning: (ae-forgotten-export) The symbol "HostRecord" needs to be exported by the entry point testing.d.ts
@@ -136,6 +146,9 @@ export type DoubledObject = HostRecord | {
     readonly [member: string]: unknown;
 };
 
+// @public
+type DoubledReason = 'not_lent' | 'not_running' | 'read_limit';
+
 // Warning: (ae-forgotten-export) The symbol "DataPhase" needs to be exported by the entry point testing.d.ts
 //
 // @public
@@ -143,6 +156,9 @@ export type DoubledState = Exclude<DataPhase, 'idle'> | 'stale';
 
 // @public
 export function expectNoProse(root: Element, options?: ProseOptions): void;
+
+// @public
+type Given = 'graph' | 'linked' | 'refreshes';
 
 // @public
 type GraphActionRun = {
@@ -1405,17 +1421,19 @@ type Value = ActionScalar | {
 
 // @public (undocumented)
 export type ViewAnswers = {
+    readonly page?: string;
     readonly object?: DoubledAnswer<DoubledObject>;
     readonly objects?: ReadonlyArray<readonly [TypeValue, DoubledAnswer<readonly DoubledObject[]>]>;
     readonly rows?: ReadonlyArray<readonly [ObjectRow, DoubledAnswer<DoubledObject>?]>;
     readonly linked?: readonly LinkedRowV2[] | Exclude<LinkedV2['state'], 'ready'> | LinkedV2;
+    readonly refreshes?: number;
 };
 
 // @public (undocumented)
 export type ViewDouble = {
-    readonly linked: LinkedV2;
     readonly reads: readonly string[];
-    draw(view: React_2.ReactElement): React_2.ReactElement;
+    readonly graph: GraphDouble;
+    draw<Props extends object>(view: React_2.ComponentType<Props>, props: Omit<Props, Given> & Partial<Pick<Props, Extract<keyof Props, Given>>>): React_2.ReactElement;
     answer(more: ViewAnswers): void;
 };
 
@@ -1555,9 +1573,13 @@ export function wordsOf(text: string, names?: readonly string[]): readonly strin
 // dist/ui-v2/ui/graphHost.d.ts:104:5 - (ae-forgotten-export) The symbol "GraphCatalogResult" needs to be exported by the entry point testing.d.ts
 // dist/ui-v2/ui/graphHost.d.ts:106:5 - (ae-forgotten-export) The symbol "GraphPageActionRunsRequest" needs to be exported by the entry point testing.d.ts
 // dist/ui-v2/ui/graphHost.d.ts:106:5 - (ae-forgotten-export) The symbol "GraphPageActionRunsResult" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/viewdata/viewDouble.d.ts:22:5 - (ae-forgotten-export) The symbol "TypeValue" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/viewdata/viewDouble.d.ts:24:5 - (ae-forgotten-export) The symbol "ObjectRow" needs to be exported by the entry point testing.d.ts
-// dist/ui-v2/viewdata/viewDouble.d.ts:26:5 - (ae-forgotten-export) The symbol "LinkedV2" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/viewdata/viewDouble.d.ts:22:5 - (ae-forgotten-export) The symbol "DoubledReason" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/viewdata/viewDouble.d.ts:26:5 - (ae-forgotten-export) The symbol "DataCoverage" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/viewdata/viewDouble.d.ts:27:5 - (ae-forgotten-export) The symbol "DataTruncation" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/viewdata/viewDouble.d.ts:35:5 - (ae-forgotten-export) The symbol "TypeValue" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/viewdata/viewDouble.d.ts:37:5 - (ae-forgotten-export) The symbol "ObjectRow" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/viewdata/viewDouble.d.ts:39:5 - (ae-forgotten-export) The symbol "LinkedV2" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/viewdata/viewDouble.d.ts:51:5 - (ae-forgotten-export) The symbol "Given" needs to be exported by the entry point testing.d.ts
 // dist/ui-v2/visuals/types.d.ts:26:5 - (ae-forgotten-export) The symbol "GraphChipFormat" needs to be exported by the entry point testing.d.ts
 // dist/ui-v2/visuals/types.d.ts:34:5 - (ae-forgotten-export) The symbol "GraphSelector" needs to be exported by the entry point testing.d.ts
 // dist/ui-v2/visuals/types.d.ts:43:5 - (ae-forgotten-export) The symbol "GraphChipHint" needs to be exported by the entry point testing.d.ts
