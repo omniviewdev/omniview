@@ -56,6 +56,7 @@ export interface ConnectionReadiness {
   /**
    * What a person's press of Retry does: it starts a connection that is not there, where `retry` only checks. A page gives it as the `retry` of
    * its source, and a read without a press as `reread`. Absent on a host that calls the Retry of a page by itself: a plugin tests for it.
+   * Call it from a press alone: it begins a login again that was refused or not finished, and the host does not check that somebody pressed.
    */
   retryByPress?: () => Promise<void>;
 }
