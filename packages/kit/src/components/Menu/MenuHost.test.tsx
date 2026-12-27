@@ -818,16 +818,22 @@ describe('delegated MenuHost', () => {
     expect(panel()).not.toBeNull();
   });
 
-  it.each([
-    ['a dimmed row, which takes the highlight', 'drain', 'Drain'],
-    ['another row that is available, which does not', 'copy', undefined],
-  ])('takes the highlight off a row that a live menu moved away from the resting pointer, onto %s', (_, under, expected) => {
+  /** What the hit test of a browser answers at the pointer's place: the row of that name, or nothing. */
+  const under = (name: string) => {
+    document.elementFromPoint = () => screen.queryByRole('menuitem', { name });
+  };
+
+  const rest = (name: string) => {
+    under(name);
+    fireEvent.pointerMove(item(name), { pointerType: 'mouse', clientX: 10, clientY: 10 });
+  };
+
+  /** A menu of rows that change while it is open. */
+  function live(items: (run: () => void) => readonly MenuItem[]) {
     const run = vi.fn();
-    let publish: (items: readonly MenuItem[]) => void = () => undefined;
-    const drain = { ...action('drain', 'Drain', run), disabled: 'Already drained' };
-    const first = [action('delete', 'Delete', run), drain];
+    let publish: (next: readonly MenuItem[]) => void = () => undefined;
     const source: MenuSource = {
-      items: first,
+      items: items(run),
       subscribe: (update) => {
         publish = update;
         return () => undefined;
@@ -835,15 +841,83 @@ describe('delegated MenuHost', () => {
     };
     render(<MenuHost menus={{ actions: () => source }}><button {...menuTrigger('actions')}>Actions</button></MenuHost>);
     fireEvent.keyDown(screen.getByRole('button', { name: 'Actions' }), { key: 'ArrowDown' });
-    fireEvent.pointerMove(item('Delete'), { pointerType: 'mouse', clientX: 10, clientY: 10 });
-    document.elementFromPoint = () => document.querySelector(`[role="menuitem"][aria-label="${under === 'drain' ? 'Drain' : 'Copy'}"]`);
-    act(() => {
-      publish(under === 'drain' ? [drain, action('delete', 'Delete', run)] : [action('copy', 'Copy', run), ...first]);
+    return { run, publish: (next: readonly MenuItem[]) => {
+      act(() => {
+        publish(next);
+      });
+    } };
+  }
+
+  const dimmed = (id: string, label: string) => ({ ...action(id, label), disabled: 'Being read' });
+
+  describe('Enter on a row the pointer highlighted', () => {
+    afterEach(() => {
+      Reflect.deleteProperty(document, 'elementFromPoint');
     });
-    expect(document.activeElement).toBe(expected === undefined ? panel() : item(expected));
-    key('Enter');
-    expect(run).not.toHaveBeenCalled();
-    Reflect.deleteProperty(document, 'elementFromPoint');
+
+    it.each(['Enter', ' '])('runs it with %j where it is still under the pointer', (press) => {
+      const { run } = live((run) => [action('delete', 'Delete', run)]);
+      rest('Delete');
+      key(press);
+      expect(run).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ['a dimmed row', 'Drain'],
+      ['another available row', 'Copy'],
+    ])('runs nothing where the menu scrolled %s under the pointer, and highlights that one', (_, other) => {
+      const { run } = live((run) => [action('delete', 'Delete', run), dimmed('drain', 'Drain'), action('copy', 'Copy', run)]);
+      rest('Delete');
+      under(other);
+      key('Enter');
+      expect(run).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(item(other));
+    });
+
+    it('runs nothing after a live menu put another row under the pointer', () => {
+      const { run, publish } = live((run) => [action('delete', 'Delete', run), dimmed('drain', 'Drain')]);
+      rest('Delete');
+      publish([dimmed('drain', 'Drain'), action('delete', 'Delete', run)]);
+      under('Drain');
+      key('Enter');
+      expect(run).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(item('Drain'));
+    });
+
+    it('runs nothing where the pointer has left the menu', () => {
+      const { run } = live((run) => [action('delete', 'Delete', run)]);
+      rest('Delete');
+      fireEvent.pointerLeave(panel());
+      under('Gone');
+      key('Enter');
+      expect(run).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(panel());
+    });
+
+    it('runs a row a key moved to, wherever the pointer rests', () => {
+      const { run } = live((run) => [action('delete', 'Delete'), action('copy', 'Copy', run)]);
+      rest('Delete');
+      key('ArrowDown');
+      key('Enter');
+      expect(run).toHaveBeenCalledOnce();
+    });
+
+    it.each(['Open', 'File'])('runs nothing where a row was inserted under the pointer while the delay of the way to %s ran', (kept) => {
+      vi.useFakeTimers();
+      const file = (run: () => void): MenuItem => ({ kind: 'submenu', id: 'file', label: 'File', items: [action('edit', 'Edit', run)] });
+      let rows: readonly MenuItem[] = [];
+      const { run, publish } = live((run) => rows = [file(run), action('open', 'Open', run)]);
+      rest(kept);
+      publish(kept === 'Open' ? [rows[0]!, dimmed('new', 'New'), rows[1]!] : [dimmed('new', 'New'), ...rows]);
+      under('New');
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      key('Enter');
+      expect(run).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(item('New'));
+      expect(screen.getAllByRole('menu')).toHaveLength(1);
+    });
   });
 
   it('asks for the tips of its rows beside it, on the side with the room', () => {
