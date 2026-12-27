@@ -455,7 +455,15 @@ func TestAQuestionSpellsEveryCharacterThatIsNotSeen(t *testing.T) {
 		"a control":                   {"a\u0007b", `a\u0007b`},
 		"a terminal escape":           {"a\u001b[31mb", `a\u001b[31mb`},
 		"a tag beyond the plane":      {"a\U000e0041b", `a\udb40\udc41b`},
-		"a variation selector":        {"a\u2764\ufe0fb", "a\u2764\\ufe0fb"},
+		"an emoji and its selector":   {"team \u2764\ufe0f", "team \u2764\ufe0f"},
+		"a family of emoji":           {"\U0001f468\u200d\U0001f469\u200d\U0001f467", "\U0001f468\u200d\U0001f469\u200d\U0001f467"},
+		"a trade with a skin tone":    {"\U0001f469\U0001f3fd\u200d\U0001f4bb", "\U0001f469\U0001f3fd\u200d\U0001f4bb"},
+		"a flag of two emoji":         {"\U0001f3f3\ufe0f\u200d\U0001f308", "\U0001f3f3\ufe0f\u200d\U0001f308"},
+		"a key with a number":         {"1\ufe0f\u20e3", "1\ufe0f\u20e3"},
+		"a selector after a letter":   {"a\ufe0fb", `a\ufe0fb`},
+		"a joiner between letters":    {"a\u200db", `a\u200db`},
+		"a joiner before a letter":    {"\u2764\u200db", "\u2764\\u200db"},
+		"a joiner after a letter":     {"a\u200d\U0001f680", "a\\u200d\U0001f680"},
 		"a selector beyond the plane": {"a\U000e0100b", `a\udb40\udd00b`},
 		"a grapheme joiner":           {"a\u034fb", `a\u034fb`},
 		"a Hangul filler":             {"a\u3164b", `a\u3164b`},
@@ -483,6 +491,8 @@ func TestAQuestionDoublesTheBackslashOfAName(t *testing.T) {
 	require.NotEqual(t, consentPath("/spec/a\u200bb", limit), consentPath(`/spec/a\u200bb`, limit))
 	require.Equal(t, `a\\u200bb`, apperror.SpelledDisplayText(`a\u200bb`))
 	require.Equal(t, `"a\\u200bb"`, consentValue(`"a\\u200bb"`, limit))
+	const family = "team \u2764\ufe0f \U0001f468\u200d\U0001f469"
+	require.Equal(t, family, apperror.SpelledDisplayText(family))
 }
 
 // Two values that differ never read as the same in a question, also where they differ in what was cut off.

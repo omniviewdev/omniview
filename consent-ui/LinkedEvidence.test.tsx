@@ -3,6 +3,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ActionConfirm } from '../ui-next/consent/ActionConfirm';
+import { drawnText } from '../ui-next/consent/words';
 import { visibleText } from './ConsentDetails';
 import { ConsentPage, type ActionConfirmProps } from './ConsentPage';
 
@@ -232,4 +233,16 @@ describe('a batch that names linked resources', () => {
 
     expect(await front()).toHaveTextContent(/^1$/);
   });
+});
+
+it('draws an emoji of several runes as one, and marks a joiner or a selector that is none\'s', () => {
+  const emoji = 'team \u2764\ufe0f \u{1f468}\u200d\u{1f469} \u{1f469}\u{1f3fd}\u200d\u{1f4bb} \u{1f3f3}\ufe0f\u200d\u{1f308} 1\ufe0f\u20e3';
+
+  for (const draw of [visibleText, drawnText]) {
+    expect(draw(emoji)).toBe(emoji);
+    expect(draw('a\u200db')).toBe('a⟦U+200D⟧b');
+    expect(draw('a\u200d\u{1f680}')).toBe('a⟦U+200D⟧\u{1f680}');
+  }
+
+  expect(visibleText('a\ufe0f')).toBe('a⟦U+FE0F⟧');
 });

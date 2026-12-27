@@ -220,13 +220,14 @@ func consentName(value string, limit int) string {
 // consentSpelled shows spelled unless value may be a credential. Nothing of one with no letter or digit, as {} or "",
 // can be one.
 func consentSpelled(value, spelled string, limit int) string {
-	if !strings.ContainsFunc(value, isLetterOrDigit) {
-		return apperror.CleanDisplayText(spelled)
-	}
-	if consentText(value, limit) == "[REDACTED]" {
+	if strings.ContainsFunc(value, isLetterOrDigit) && consentText(value, limit) == "[REDACTED]" {
 		return "[REDACTED]"
 	}
-	return consentText(spelled, limit)
+	shown := apperror.CleanSpelled(spelled)
+	if runes := []rune(shown); len(runes) > limit {
+		return string(runes[:limit-1]) + "…"
+	}
+	return shown
 }
 
 // differsUnshown is said of the new value of a change where it reads as the old one does and is not it, for what was cut
