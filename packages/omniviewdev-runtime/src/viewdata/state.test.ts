@@ -64,6 +64,20 @@ describe('the states the runtime makes itself', () => {
     expect(ownState('loading', { ...failure('failed'), truncated: 'limit' })).toEqual({ phase: 'loading', freshness: 'stale', coverage: 'unknown', asOf: held.asOf, source: held.source });
   });
 
+  it('say beside that time how much of the answer there was, where it was known, and nothing of rows that were never confirmed', () => {
+    const part: DataState = { ...held, coverage: 'partial' };
+    for (const state of [ownState('loading', held), ownState('idle', held), failedState('UNAVAILABLE', held), ownState('loading', failedState('UNAVAILABLE', held))]) {
+      expect(state.heldCoverage, state.phase).toBe('complete');
+    }
+
+    expect(ownState('loading', part).heldCoverage).toBe('partial');
+    expect(ownState('loading', { ...held, coverage: 'unknown' }).heldCoverage).toBeUndefined();
+    expect(failedState('FORBIDDEN', held).heldCoverage).toBeUndefined();
+    // The rows of a first read are part of a list, and no time dates them.
+    const { asOf: _, ...first } = part;
+    expect(ownState('loading', first).heldCoverage).toBeUndefined();
+  });
+
   it('say what the host says for the codes that it maps to a denial and to an owner that cannot be reached, and call every other code a failure', () => {
     for (const code of ['FORBIDDEN', 'PERMISSION_DENIED', 'UNAUTHORIZED', 'GRANT_DENIED', 'DELEGATION_NOT_ACTIVE']) {
       expect(failedState(code), code).toMatchObject({ phase: 'denied', error: { code, message: 'Access to this data was refused.' } });

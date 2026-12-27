@@ -445,7 +445,7 @@ func (v *sourceView) withState(event *viewdata.Event) int {
 	state := viewdata.StateOfSession(v.viewKey, *event.Status, v.session.confirmedAt())
 	if sourceStatusDenied(event.Status) {
 		// A denial outlives its view, and tells the reader nothing of what the others read: no time of the rows that it is not told.
-		state.AsOf = time.Time{}
+		state.AsOf, state.HeldCoverage = time.Time{}, ""
 	}
 	if event.Kind == sourceEventSnapshot {
 		state.Coverage = viewdata.CoveragePartial // Rows of a session that is still read (loadingRows).
@@ -1124,6 +1124,8 @@ func (v *sourceView) failSnapshotLocked(message string) {
 			Error:      &resourcev2.ResourceOperationError{Err: nil, Code: scopeCodeResourceLimit, Title: "", Message: message, Suggestions: nil},
 			Degraded:   false,
 			Answers:    v.refreshes,
+			// The view holds no answer once it failed to make one.
+			HeldEnumeration: "",
 		},
 		state:        nil,
 		bytes:        viewdata.ControlBytes,

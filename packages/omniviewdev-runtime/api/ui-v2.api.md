@@ -727,6 +727,7 @@ export interface DataState {
     };
     // (undocumented)
     readonly freshness: DataFreshness;
+    readonly heldCoverage?: DataCoverage;
     // (undocumented)
     readonly phase: DataPhase;
     readonly source: {

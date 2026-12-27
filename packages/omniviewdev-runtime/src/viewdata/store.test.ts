@@ -1863,7 +1863,7 @@ describe('the state of the binding a source view reads', () => {
     event('one', '1', 'snapshot', { records: [record('a')] });
     event('one', '2', 'snapshotEnd', { status, state: { ...live, truncated: 'limit' } });
     event('one', '9', 'changes', { upserts: [record('lost')] });
-    expect(view.getSnapshot().state).toEqual({ phase: 'loading', freshness: 'stale', coverage: 'unknown', asOf: live.asOf, source: live.source });
+    expect(view.getSnapshot().state).toEqual({ phase: 'loading', freshness: 'stale', coverage: 'unknown', asOf: live.asOf, heldCoverage: 'complete', source: live.source });
     event('one', '1', 'reset', { reset: { reason: 'resync', message: 'The host asks for a new snapshot.' } });
     expect(view.getSnapshot().state.phase).toBe('loading');
     event('two', '1', 'snapshot', { records: [record('b')] });
@@ -1881,6 +1881,18 @@ describe('the state of the binding a source view reads', () => {
       phase: 'denied', freshness: 'stale', coverage: 'unknown', source: live.source, error: { code: 'FORBIDDEN', class: 'denied', message: 'Access to this data was refused.' },
     });
     expect(view.recordCount()).toBe(0);
+    view.close();
+  });
+
+  it('says nothing of how much there was once a failed sync let the rows go', async () => {
+    const view = await openSourceView('plugin', request);
+    event('one', '1', 'snapshot', { records: [record('a')] });
+    event('one', '2', 'snapshotEnd', { status, state: live });
+    event('one', '1', 'reset', { reset: { reason: 'resync', message: 'The host asks for a new snapshot.' } });
+    event('two', '1', 'snapshotEnd', { status: { ...status, state: 'failed', error: { code: 'sourceViewSyncFailed', title: '', message: 'private text' } }, viewSyncFailed: true } as Partial<ViewDataEvent>);
+    expect(view.recordCount()).toBe(0);
+    expect(view.getSnapshot().state.phase).toBe('failed');
+    expect(view.getSnapshot().state.heldCoverage).toBeUndefined();
     view.close();
   });
 

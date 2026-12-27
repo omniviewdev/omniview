@@ -27,6 +27,11 @@ export interface DataState {
   readonly truncated?: DataTruncation;
   /** When the owner last confirmed the data (RFC 3339). Left out when the owner never has. */
   readonly asOf?: string;
+  /**
+   * How much of the answer that `asOf` dates there was when the owner confirmed it, told where `coverage` no longer says it: by a state that holds the answer over while it is read again, cannot be
+   * reached or is hidden. `complete` or `partial`; left out where that was not known. It says nothing of what the answer would hold if it were read now.
+   */
+  readonly heldCoverage?: DataCoverage;
   /** The owner that answers the binding and the key of its upstream, for a provenance line: the key names the audience and a digest, and nothing of the binding. */
   readonly source: { readonly owner: string; readonly key: string };
   /** The code and the host's own sentence of a failure. Text that a plugin wrote never reaches a page through it. */
@@ -46,12 +51,16 @@ const NONE = Object.freeze({ owner: 'sessions', key: '' });
 
 /**
  * A state that the runtime says in its own words, where the host's last word is not the current one: nothing is kept current and nothing is known of the coverage. `held` is the last state the host told: its owner and
- * key stay, and so does the time it last confirmed the data, except for a denial, which tells nothing of what it withheld. What the host said before (a bound that cut the data short, a failure) is not said again.
+ * key stay, and so does the time it last confirmed the data with how much of it there then was, except for a denial, which tells nothing of what it withheld. What the host said before (a bound that cut the data
+ * short, a failure) is not said again.
  */
 export function ownState(phase: DataPhase, held?: DataState, error?: DataState['error']): DataState {
+  const dated = phase === 'denied' || held?.asOf === undefined ? undefined : held;
+  const heldCoverage = dated?.coverage === 'unknown' ? dated.heldCoverage : dated?.coverage;
   return {
     phase, freshness: 'stale', coverage: 'unknown',
-    ...(held?.asOf !== undefined && phase !== 'denied' ? { asOf: held.asOf } : {}),
+    ...(dated ? { asOf: dated.asOf! } : {}),
+    ...(heldCoverage && heldCoverage !== 'unknown' ? { heldCoverage } : {}),
     source: held?.source ?? NONE,
     ...(error ? { error } : {}),
   };
