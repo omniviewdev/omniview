@@ -13,6 +13,9 @@ type farKind struct {
 // ShareFarEnds keeps the steps to `room` of the resources at their far ends, shared between the types of those. The steps are in the order of the far ends, and all the steps to one that is kept are.
 // Steps to no more far ends than that are returned as they are.
 func ShareFarEnds[T any](steps []T, room int, far func(T) Ref) []T {
+	if len(steps) <= room {
+		return steps
+	}
 	var ends []Ref
 	for _, step := range steps {
 		if ref := far(step); len(ends) == 0 || ends[len(ends)-1] != ref {
