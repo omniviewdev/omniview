@@ -50,8 +50,11 @@ export function Pull(ids: string[], since: { [_ in string]?: string }): $Cancell
 
 /**
  * Refresh reads the upstream of one of the window's views again. Every reader of the upstream is told the new snapshot: one read serves them all.
+ * 
+ * It answers when the host has taken the request. The read goes on, and what the view told of the read before may still reach the window: where the answer is above zero, the verdict
+ * that answers this request is the first status of the view that carries it, or a later mark (HostSourceStatus.Answers). Zero is an arm that marks no answer.
  */
-export function Refresh(id: string): $CancellablePromise<void> {
+export function Refresh(id: string): $CancellablePromise<number> {
     return $Call.ByID(1842359312, id);
 }
 
