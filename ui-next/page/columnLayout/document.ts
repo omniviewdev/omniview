@@ -1,4 +1,5 @@
 import type { DataTableLayout } from '@omniviewdev/kit';
+import { cleanText } from '../../shell/core/fields/text';
 import { fitsUtf8, isPlainObject } from '../../shell/core/tabs/json';
 
 // What the host keeps of the arrangements a person chose: ONE document for the whole window, the host's settings category `layout` (`internal/settings/layout.go` guards its envelope; this file is the only code that reads or writes what is
@@ -115,7 +116,7 @@ function readItems(entries: readonly unknown[], sized: boolean): { readonly item
 
     seen.add(entry.id);
     const width = sized ? widthOf(entry.width) : undefined;
-    const name = sized && typeof entry.name === 'string' && entry.name.length <= MAX_ID ? entry.name : undefined;
+    const name = sized && typeof entry.name === 'string' && entry.name.length <= MAX_ID ? cleanText(entry.name, MAX_ID) : undefined;
     items.push({ id: entry.id, ...(entry.hidden === true ? { hidden: true as const } : {}), ...(width === undefined ? {} : { width }), ...(name ? { name } : {}) });
   }
 
@@ -257,7 +258,7 @@ export function namesOf(list: StoredEntry | undefined): Readonly<Record<string, 
 export function namedList(list: StoredList | undefined, before: StoredEntry | undefined, names: ReadonlyMap<string, string> = new Map()): StoredList | undefined {
   const kept = namesOf(before);
   return list && { ...list, columns: list.columns.map((column) => {
-    const name = names.get(column.id) ?? kept?.[column.id];
+    const name = names.get(column.id) ?? (kept && Object.hasOwn(kept, column.id) ? kept[column.id] : undefined);
     return name ? { ...column, name } : column;
   }) };
 }

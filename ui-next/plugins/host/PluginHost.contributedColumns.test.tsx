@@ -39,6 +39,7 @@ const wire = vi.hoisted(() => ({
   linked: 'gadget-1',
   /** The next read of links is thrown away as one that changes overtook. */
   overtaken: false,
+  again: () => undefined as void,
 }));
 
 vi.mock('./contributedColumns', async (original) => {
@@ -51,6 +52,11 @@ vi.mock('@omniviewdev/runtime/api', async (original) => ({
   GraphQueryClient: { Catalog: vi.fn(async () => ({})) },
   useGraphBinding: (binding: { readonly read: string; readonly request: GraphLinkedRequest } | undefined) => {
     const [, again] = useState(0);
+    if (binding?.read === 'linked') {
+      wire.again = () => {
+        again((n) => n + 1);
+      };
+    }
     if (binding?.read === 'linked' && wire.overtaken) {
       return {
         data: undefined, state: { phase: 'unavailable', error: { reason: 'population_changed', message: 'Resources changed while the graph was being read.' } },
@@ -730,4 +736,20 @@ describe('with the module of the columns', () => {
     expect(await screen.findByRole('checkbox', { name: 'Pool, from Gears' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'old, from gone' })).toBeChecked();
   }, 15_000);
+
+  it('says an old "none" of links as old, not as none', async () => {
+    await mount({ ticked: ['offer:gears/claim@linked'], source: gears([column('claim', 'Claim', { linked: { kind: 'gadgets' } })]) });
+    await screen.findByRole('columnheader', { name: 'Claim, from Gears' }, { timeout: 8000 });
+    await waitFor(() => {
+      expect(within(cellOf('beta')).getByRole('img')).toHaveAccessibleName('No Claim');
+    });
+
+    wire.overtaken = true;
+    await act(async () => {
+      wire.again();
+    });
+
+    expect(within(cellOf('beta')).queryByRole('img')).toBeNull();
+    expect(within(cellOf('beta')).getByText('—').getAttribute('data-ov-tip')).toMatch(/^Read \d/);
+  });
 });

@@ -82,7 +82,7 @@ export function ColumnsSeat() {
           layout={seat.layout}
           onLayoutChange={seat.onLayoutChange ?? NOTHING}
           available={seat.available}
-          missing={(id) => seat.names?.[id] ?? goneColumn(id)}
+          missing={(id) => (seat.names && Object.hasOwn(seat.names, id) ? seat.names[id] : goneColumn(id))}
           disabledReason={seat.reason}
           below={offered.length === 0 && (seat.layout?.rowButtons?.length ?? 0) === 0 ? undefined : <RowButtons seat={seat} offered={offered} />}
         />

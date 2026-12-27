@@ -1,4 +1,4 @@
-import { MiddleEllipsis, MissingValue, type DataTableColumn } from '@omniviewdev/kit';
+import { MiddleEllipsis, MissingValue, type DataTableColumn, Text } from '@omniviewdev/kit';
 import { GraphQueryClient, useGraphBinding } from '@omniviewdev/runtime/api';
 import type { ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { AccessRoute, DataState, GraphLinked, ResourceReference } from '@omniviewdev/runtime/ui/v2';
@@ -13,6 +13,9 @@ import type { WindowGraph } from './graphHost';
 
 /** A row as its page vouches for it: what a read of its links is made with. */
 export type LinkedSubject = { readonly route: AccessRoute; readonly reference: ResourceReference };
+
+/** The time of day, as a cell says when an old value was read. */
+export const clock = (at: number): string => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 /** How long after a read that changes overtook it is made again, and the longest it waits as that goes on. */
 const REREAD_MS = 2000;
@@ -226,8 +229,12 @@ function LinkedRead({ rows, refreshes, pluginID, weak, batch }: ReadProps) {
     let timer: ReturnType<typeof setTimeout>;
     const later = () => {
       timer = setTimeout(() => {
-        wait = Math.min(2 * wait, REREAD_MOST_MS);
-        void refresh();
+        // A window that nobody sees asks nothing. A refresh that fails says so in the read's state.
+        if (!document.hidden) {
+          wait = Math.min(2 * wait, REREAD_MOST_MS);
+          refresh().catch(() => undefined);
+        }
+
         later();
       }, wait);
     };
@@ -270,6 +277,9 @@ function LinkedCell({ rows, subject, type, header }: { readonly rows: Rows; read
     return '…';
   }
 
+  // What was read before changes overtook the next read is shown as old.
+  const old = 'stale' in answer && answer.stale ? `Read ${clock(answer.readAt)}` : undefined;
+
   if (!('missing' in answer) && answer.n === 0) {
     // Zero is told only where the read says that there is none: a lower bound of nothing is no count.
     if (answer.indexing) {
@@ -277,7 +287,7 @@ function LinkedCell({ rows, subject, type, header }: { readonly rows: Rows; read
     }
 
     if (!answer.atLeast) {
-      return '0';
+      return old === undefined ? '0' : <Text tone="muted" data-ov-tip={old}>0</Text>;
     }
   }
 
@@ -288,7 +298,7 @@ function LinkedCell({ rows, subject, type, header }: { readonly rows: Rows; read
 
   const count = `${String(answer.n)}${answer.atLeast || answer.indexing ? '+' : ''}`;
   const text = answer.first === undefined ? count : `${count} · ${answer.first}`;
-  return <MiddleEllipsis data-ov-tip={text}>{text}</MiddleEllipsis>;
+  return old === undefined ? <MiddleEllipsis data-ov-tip={text}>{text}</MiddleEllipsis> : <Text tone="muted" data-ov-tip={old}>{text}</Text>;
 }
 
 export function subjectOf<TRow>(recordOf: ListPageViewV1<TRow>['record'], row: TRow): LinkedSubject | undefined {

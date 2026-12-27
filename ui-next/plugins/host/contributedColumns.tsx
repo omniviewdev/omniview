@@ -7,7 +7,7 @@ import { FIRST_READ_MS } from '../../page/columnLayout/store';
 import { OFFERED_COLUMN, type LinkedColumns } from '../../page/linkedColumns';
 import { cleanText } from '../../shell/core/fields/text';
 import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
-import { LinkedReads, linkedRows, signal, subjectOf, useLinked, type LinkedRows, type LinkedSubject } from './linkedCells';
+import { clock, LinkedReads, linkedRows, signal, subjectOf, useLinked, type LinkedRows, type LinkedSubject } from './linkedCells';
 import { contributorMark, contributorName } from './notices';
 import type { ContributedList } from './useContributedColumns';
 
@@ -94,6 +94,10 @@ function LinkedNames({ rows, subject, type, header }: { readonly rows: LinkedRow
     return <Missing header={header} state={answer.missing === 'Not permitted.' ? 'refused' : 'unknown'} why={answer.missing} />;
   }
 
+  if (answer.n === 0 && answer.stale && !answer.indexing && !answer.atLeast) {
+    return <Text tone="muted" data-ov-tip={`Read ${clock(answer.readAt)}`}>—</Text>;
+  }
+
   if (answer.n === 0 || answer.first === undefined) {
     if (answer.indexing) {
       return <Missing header={header} state="unknown" why="Still listing." />;
@@ -109,8 +113,6 @@ function LinkedNames({ rows, subject, type, header }: { readonly rows: LinkedRow
     ? <Text tone="muted" data-ov-tip={`Read ${clock(answer.readAt)}`}>{text}</Text>
     : <MiddleEllipsis data-ov-tip={text}>{text}</MiddleEllipsis>;
 }
-
-const clock = (at: number): string => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 type Store<TRow> = {
   readonly subscribe: (listener: () => void) => () => void;
@@ -482,8 +484,10 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
       const first = taken.get(name.key);
       if (first !== undefined) {
         // Another object under one record is not the one that is read.
-        if (first !== name.incarnation) {
+        if (first !== name.incarnation && !others.has(row as WeakKey)) {
           others.add(row as WeakKey);
+          // Its cell waits for no read: it is told now.
+          told.tell();
         }
 
         continue;
