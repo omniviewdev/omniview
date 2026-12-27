@@ -1,6 +1,7 @@
 import type { GraphChip } from '@omniviewdev/kit';
 import type { MetricsObservationSnapshot, MetricsObservationSpec, ResourceMetricsCatalog, ResourceMetricsCatalogRequest } from '@omniviewdev/runtime/models';
-import { addressKey, type GraphSignalSubject } from '@omniviewdev/runtime/ui/v2';
+import type { GraphSignalSubject } from '@omniviewdev/runtime/api';
+import { addressKey } from '@omniviewdev/runtime/ui/v2';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';

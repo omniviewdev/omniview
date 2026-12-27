@@ -11,14 +11,13 @@ const OWNER = 'workspace';
 const WITHDRAWN = 'Its load was withdrawn, so it can read nothing more.';
 
 /** Every function of the entry that reads or opens something of a plugin. */
-const BOUND = ['useConnectionReadiness', 'useConnectionMetadata', 'useConnections', 'useResourceTypes', 'useResolvedResourceTarget', 'useBinding', 'useMetricCatalog', 'useMetricObservation',
-  'useTableMetricObservation', 'openLogSession', 'openSignalLogs', 'listConnections', 'useSignalCatalog', 'useSignalQuery', 'useTableSignalDemand', 'useSignalEvents'];
+const BOUND = ['useConnectionReadiness', 'useConnectionMetadata', 'useConnections', 'useResourceTypes', 'useResolvedResourceTarget', 'useBinding', 'openLogSession', 'openSignalLogs', 'listConnections', 'useSignalCatalog', 'useSignalQuery', 'useTableSignalDemand', 'useSignalEvents'];
 const PASSED = ['addressKey', 'connectionVisualKey', 'coverageUnitsOf', 'describedVisualKey', 'detailStateOf', 'exactAt', 'exactBody', 'folderVisualKey', 'isCancelledError', 'jsonToValue', 'linkedRead', 'listSourceStateOf', 'parseAppError', 'populationOf', 'readField', 'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'typeVisualKey', 'unobservedSet', 'valueToJSON'];
 /** The window's visuals, as they are: the host resolves them for the window, not for a plugin. */
 const WINDOW = ['useVisual', 'useWatchedVisual', 'visualSource'];
 /** The copy shares the entry's graph helpers, immutable presets and access-free demand hook. */
 const GRAPH = ['axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'graphAttributes', 'graphHintAttributes', 'graphLensChoices', 'graphLenses', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions',
-  'membersOf', 'notedGroups', 'offeredGraphLenses', 'projectGraph', 'recordedOfVersion', 'roleOf', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'useGraphSignalDemand', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost'];
+  'membersOf', 'notedGroups', 'offeredGraphLenses', 'projectGraph', 'recordedOfVersion', 'roleOf', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost'];
 /** What the copy holds in the window for the contributor: it reads nothing, so it is neither counted nor refused. */
 const HELD = ['useDraft', 'useUnsaved'];
 /** Owner-page capabilities that never reach a contribution. */
@@ -139,14 +138,6 @@ describe('the curated entry as a contributor sees it', () => {
     expect(source).toHaveBeenCalledOnce();
     expect(calls).toMatchObject({ calls: 3, failed: 3 });
     expect(spies.useBinding).not.toHaveBeenCalled();
-  });
-
-  it('names the contributor as the owner of every metric it asks for, whatever the caller names', () => {
-    const { copy: seen, spies } = copy();
-    for (const name of ['useMetricCatalog', 'useMetricObservation', 'useTableMetricObservation']) {
-      seen[name]({ ownerPluginID: OWNER, ownerConnectionID: 'c', resourceKey: 'thing' });
-      expect(spies[name], name).toHaveBeenCalledWith({ ownerPluginID: CONTRIBUTOR, ownerConnectionID: 'c', resourceKey: 'thing' });
-    }
   });
 
   it('reads signals as the plugin of the page or the contributor, whatever a subject names, and ends a contributor’s with its load', () => {

@@ -1,4 +1,5 @@
-import type { GraphSignalSubject, NamedResource, ReadResource } from '@omniviewdev/runtime/ui/v2';
+import type { GraphSignalSubject } from '@omniviewdev/runtime/api';
+import type { NamedResource, ReadResource } from '@omniviewdev/runtime/ui/v2';
 import { expect, it } from 'vitest';
 
 import { subjectFromJSON, type SubjectV1 } from '../../../../packages/omniviewdev-runtime/src/resource/v2/subject';
