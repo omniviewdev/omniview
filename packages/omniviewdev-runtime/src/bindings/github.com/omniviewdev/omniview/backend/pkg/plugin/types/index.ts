@@ -9,6 +9,7 @@ export {
     Incompatibility,
     InterruptedProcess,
     KeptPluginFiles,
+    Lack,
     PluginInfo,
     ProtocolRange,
     RefusedRequirement

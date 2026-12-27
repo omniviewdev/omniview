@@ -161,7 +161,8 @@ func pluginUpdateMessage(err error) string {
 		return "It was in use each time. The next start tries again."
 	case errors.As(err, &problem):
 		// The host's own words; the title says which release is needed.
-		if problem.Type == apperror.TypePluginNeedsNewerOmniview {
+		unfit, _ := plugintypes.IncompatibilityOf(err)
+		if problem.Type == apperror.TypePluginNeedsNewerOmniview || unfit.Fit != "" {
 			return problem.Title + ". " + problem.Detail
 		}
 		if problem.Type == apperror.TypePluginThemeConsentMismatch || problem.Type == apperror.TypePluginVerificationFailed ||

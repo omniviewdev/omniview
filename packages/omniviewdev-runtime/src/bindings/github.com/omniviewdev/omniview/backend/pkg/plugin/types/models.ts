@@ -157,6 +157,18 @@ export class Incompatibility {
      */
     "minOmniview"?: HostVersion | null;
 
+    /**
+     * Fit is which way the plugin's contract.json does not fit this build (contract.Fit: too-new, too-old, missing), and
+     * empty for a refusal of another kind.
+     */
+    "fit"?: string;
+
+    /**
+     * Lacks are the first of what this build does not offer, and More the number of the rest.
+     */
+    "lacks"?: Lack[];
+    "more"?: number;
+
     /** Creates a new Incompatibility instance. */
     constructor($$source: Partial<Incompatibility> = {}) {
         if (!("pluginProtocol" in $$source)) {
@@ -175,12 +187,16 @@ export class Incompatibility {
     static createFrom($$source: any = {}): Incompatibility {
         const $$createField1_0 = $$createType0;
         const $$createField4_0 = $$createType2;
+        const $$createField6_0 = $$createType4;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("accepted" in $$parsedSource) {
             $$parsedSource["accepted"] = $$createField1_0($$parsedSource["accepted"]);
         }
         if ("minOmniview" in $$parsedSource) {
             $$parsedSource["minOmniview"] = $$createField4_0($$parsedSource["minOmniview"]);
+        }
+        if ("lacks" in $$parsedSource) {
+            $$parsedSource["lacks"] = $$createField6_0($$parsedSource["lacks"]);
         }
         return new Incompatibility($$parsedSource as Partial<Incompatibility>);
     }
@@ -241,8 +257,8 @@ export class KeptPluginFiles {
      * Creates a new KeptPluginFiles instance from a string or object.
      */
     static createFrom($$source: any = {}): KeptPluginFiles {
-        const $$createField2_0 = $$createType3;
-        const $$createField3_0 = $$createType3;
+        const $$createField2_0 = $$createType5;
+        const $$createField3_0 = $$createType5;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("folders" in $$parsedSource) {
             $$parsedSource["folders"] = $$createField2_0($$parsedSource["folders"]);
@@ -251,6 +267,34 @@ export class KeptPluginFiles {
             $$parsedSource["stays"] = $$createField3_0($$parsedSource["stays"]);
         }
         return new KeptPluginFiles($$parsedSource as Partial<KeptPluginFiles>);
+    }
+}
+
+/**
+ * Lack is one thing a plugin uses that this build does not offer: a surface, or an item of one. Needs and Has are the
+ * revisions where the plugin needs a later one. The names are of the format of facts, which holds no free text.
+ */
+export class Lack {
+    "surface": string;
+    "item"?: string;
+    "needs"?: number;
+    "has"?: number;
+
+    /** Creates a new Lack instance. */
+    constructor($$source: Partial<Lack> = {}) {
+        if (!("surface" in $$source)) {
+            this["surface"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Lack instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Lack {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Lack($$parsedSource as Partial<Lack>);
     }
 }
 
@@ -371,15 +415,15 @@ export class PluginInfo {
      * Creates a new PluginInfo instance from a string or object.
      */
     static createFrom($$source: any = {}): PluginInfo {
-        const $$createField1_0 = $$createType4;
-        const $$createField6_0 = $$createType5;
-        const $$createField13_0 = $$createType6;
-        const $$createField17_0 = $$createType8;
-        const $$createField18_0 = $$createType10;
-        const $$createField19_0 = $$createType5;
-        const $$createField20_0 = $$createType12;
-        const $$createField21_0 = $$createType14;
-        const $$createField23_0 = $$createType16;
+        const $$createField1_0 = $$createType6;
+        const $$createField6_0 = $$createType7;
+        const $$createField13_0 = $$createType8;
+        const $$createField17_0 = $$createType10;
+        const $$createField18_0 = $$createType12;
+        const $$createField19_0 = $$createType7;
+        const $$createField20_0 = $$createType14;
+        const $$createField21_0 = $$createType16;
+        const $$createField23_0 = $$createType18;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("metadata" in $$parsedSource) {
             $$parsedSource["metadata"] = $$createField1_0($$parsedSource["metadata"]);
@@ -472,17 +516,19 @@ export class RefusedRequirement {
 const $$createType0 = ProtocolRange.createFrom;
 const $$createType1 = HostVersion.createFrom;
 const $$createType2 = $Create.Nullable($$createType1);
-const $$createType3 = $Create.Array($Create.Any);
-const $$createType4 = config$0.PluginMeta.createFrom;
+const $$createType3 = Lack.createFrom;
+const $$createType4 = $Create.Array($$createType3);
 const $$createType5 = $Create.Array($Create.Any);
-const $$createType6 = ArchiveProvenance.createFrom;
-const $$createType7 = ExtensionSource.createFrom;
-const $$createType8 = $Create.Nullable($$createType7);
-const $$createType9 = Incompatibility.createFrom;
+const $$createType6 = config$0.PluginMeta.createFrom;
+const $$createType7 = $Create.Array($Create.Any);
+const $$createType8 = ArchiveProvenance.createFrom;
+const $$createType9 = ExtensionSource.createFrom;
 const $$createType10 = $Create.Nullable($$createType9);
-const $$createType11 = RefusedRequirement.createFrom;
-const $$createType12 = $Create.Array($$createType11);
-const $$createType13 = IDRefusal.createFrom;
-const $$createType14 = $Create.Nullable($$createType13);
-const $$createType15 = InterruptedProcess.createFrom;
+const $$createType11 = Incompatibility.createFrom;
+const $$createType12 = $Create.Nullable($$createType11);
+const $$createType13 = RefusedRequirement.createFrom;
+const $$createType14 = $Create.Array($$createType13);
+const $$createType15 = IDRefusal.createFrom;
 const $$createType16 = $Create.Nullable($$createType15);
+const $$createType17 = InterruptedProcess.createFrom;
+const $$createType18 = $Create.Nullable($$createType17);

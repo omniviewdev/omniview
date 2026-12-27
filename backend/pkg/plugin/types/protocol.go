@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 )
 
 // The plugin protocols this host runs, declared once. Everything that depends on the answer is derived from these two numbers and never repeated: the protocols the loader offers go-plugin and the clients it
@@ -58,6 +60,21 @@ type Incompatibility struct {
 	WaitsFor string `json:"waitsFor,omitempty"`
 	// MinOmniview is the oldest Omniview that runs the plugin, or the one it waits for, where this one is older (its manifest's min_ide_version). The protocol numbers then say nothing.
 	MinOmniview *HostVersion `json:"minOmniview,omitempty"`
+	// Fit is which way the plugin's contract.json does not fit this build (contract.Fit: too-new, too-old, missing), and
+	// empty for a refusal of another kind.
+	Fit string `json:"fit,omitempty"`
+	// Lacks are the first of what this build does not offer, and More the number of the rest.
+	Lacks []Lack `json:"lacks,omitempty"`
+	More  int    `json:"more,omitempty"`
+}
+
+// Lack is one thing a plugin uses that this build does not offer: a surface, or an item of one. Needs and Has are the
+// revisions where the plugin needs a later one. The names are of the format of facts, which holds no free text.
+type Lack struct {
+	Surface string `json:"surface"`
+	Item    string `json:"item,omitempty"`
+	Needs   int    `json:"needs,omitempty"`
+	Has     int    `json:"has,omitempty"`
 }
 
 // HostVersion is a release of Omniview as three numbers, so that no word of a plugin's travels in it.
@@ -82,6 +99,9 @@ func (i Incompatibility) String() string {
 			return "Waits for " + i.WaitsFor + ", which needs a newer Omniview."
 		}
 		return "Waits for " + i.WaitsFor + ", which needs an update."
+	}
+	if words := contract.Fit(i.Fit).Words(); words != "" && i.MinOmniview == nil {
+		return "This plugin " + words + "."
 	}
 	if i.MinOmniview != nil {
 		return "Needs Omniview " + i.MinOmniview.String() + " or newer. Update Omniview, or install an earlier version of this plugin."

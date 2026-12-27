@@ -1,15 +1,19 @@
 package plugin
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/internal/contractindex"
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
@@ -193,4 +197,91 @@ func TestARefusedUpdateLeavesTheProcessRunning(t *testing.T) {
 	assert.Equal(t, before, started)
 	assert.Empty(t, toldUnloaded(t, recorder.getEvents()))
 	assert.Equal(t, "1.0.0", listedPlugin(t, pm, themeOwner).Metadata.Version)
+}
+
+// fitUIArchive is a plugin with no process whose archive may hold a member twice.
+func fitUIArchive(t *testing.T, extra ...tarEntry) string {
+	t.Helper()
+	return writeTestTarball(t, append([]tarEntry{
+		{name: "plugin.yaml", mode: 0o644, body: fitUIManifest},
+		{name: "assets/", mode: 0o755, dir: true},
+		{name: "assets/entry.js", mode: 0o644, body: "export default {}"},
+	}, extra...))
+}
+
+const fitUIManifest = "id: arctic\nname: Arctic\nversion: 1.0.0\ncapabilities: [ui]\n"
+
+// The file that is judged is the one that would be on disk: the last of two members, and whatever a disk that ignores
+// case left there. So no answer before unpacking may differ from the one after it.
+func TestTheContractFileOnDiskIsTheOneJudged(t *testing.T) {
+	fits := kitFacts(t, "1.0.0", fitUIManifest, 0, nil)
+	newer := kitFacts(t, "1.0.0", fitUIManifest, 1, nil)
+	as := func(name string, entry tarEntry) tarEntry {
+		entry.name = name
+		return entry
+	}
+	for name, c := range map[string]struct {
+		members []tarEntry
+		refused bool
+	}{
+		"twice, the last is too new": {[]tarEntry{fits, newer}, true},
+		"twice, the last fits":       {[]tarEntry{newer, fits}, false},
+		"under another spelling":     {[]tarEntry{fits, as("./contract.json", newer)}, true},
+		"another case, last":         {[]tarEntry{newer, as("Contract.json", fits)}, false},
+		"another case, first":        {[]tarEntry{as("Contract.json", newer), fits}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pm := newTestManager(t)
+			path := fitUIArchive(t, c.members...)
+			refused := c.refused
+			if strings.HasPrefix(name, "another case") {
+				// What the disk holds under contract.json depends on whether it ignores case.
+				refused = onDiskRefuses(t, c.members)
+				assert.False(t, c.refused)
+			}
+			_, err := pm.InstallPluginFromPath(path)
+			if refused {
+				var problem *apperror.AppError
+				require.ErrorAs(t, err, &problem)
+				assert.Equal(t, apperror.TypePluginNeedsNewerOmniview, problem.Type)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}
+
+// onDiskRefuses says whether this disk, after writing the members in turn, holds under contract.json the newer facts.
+func onDiskRefuses(t *testing.T, members []tarEntry) bool {
+	t.Helper()
+	dir := t.TempDir()
+	for _, member := range members {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, member.name), []byte(member.body), 0o600))
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "contract.json"))
+	require.NoError(t, err)
+	facts, err := contract.ParseFacts(data)
+	require.NoError(t, err)
+	index, err := contractindex.Index()
+	require.NoError(t, err)
+	return contract.Check(facts, index).Fit.Refuses()
+}
+
+// What was asked about is what installs: a file that is swapped for one that does not fit while the question stands.
+func TestAFileSwappedDuringTheQuestionInstallsNothing(t *testing.T) {
+	pm := newTestManager(t)
+	path := fitUIArchive(t, kitFacts(t, "1.0.0", fitUIManifest, 0, nil))
+	other := fitUIArchive(t, kitFacts(t, "1.0.0", fitUIManifest, 1, nil))
+
+	_, err := pm.installPickedFile(t.Context(), path, func(context.Context, access.Confirmation) (bool, string) {
+		data, read := os.ReadFile(other)
+		require.NoError(t, read)
+		require.NoError(t, os.WriteFile(path, data, 0o600))
+		return true, ""
+	})
+
+	var problem *apperror.AppError
+	require.ErrorAs(t, err, &problem)
+	assert.Equal(t, apperror.TypePluginSelectionChanged, problem.Type)
+	assert.Empty(t, pm.ListPlugins())
 }

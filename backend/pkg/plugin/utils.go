@@ -19,6 +19,7 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/themepack"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 )
 
 // pluginMetaFile is the name of a plugin's metadata file.
@@ -95,9 +96,13 @@ func inspectTarball(compressed io.Reader, binaryName string, requireExecutable b
 			hasBinPlugin = true
 			notExecutable = requireExecutable && header.FileInfo().Mode()&0111 == 0
 		case pluginMetaFile:
-			metadata, err = decodeArchiveMetadata(tarReader, header.Size)
+			var manifest []byte
+			metadata, manifest, err = readArchiveMetadata(tarReader, header.Size)
 			if err != nil {
 				return nil, err
+			}
+			if programs != nil {
+				programs[pluginMetaFile] = manifest
 			}
 		}
 	}
@@ -105,12 +110,26 @@ func inspectTarball(compressed io.Reader, binaryName string, requireExecutable b
 	return metadata, checkPackaged(metadata, binaryName, hasBinPlugin, notExecutable)
 }
 
-// keepProgramHead reads into programs the first bytes of an entry that is a program of the package.
+// aliasedMember stands in programs for a member that differs from contract.json or plugin.yaml in case only.
+const aliasedMember = "\x00aliased"
+
+// keepProgramHead reads into programs the first bytes of an entry that is a program of the package, and contract.json.
 func keepProgramHead(programs map[string][]byte, name string, entry io.Reader) error {
-	if programs == nil || (name != "bin/plugin" && name != "bin/plugin.exe") {
+	if programs == nil {
 		return nil
 	}
-	head, err := io.ReadAll(io.LimitReader(entry, binaryHeaderSize))
+	limit := int64(binaryHeaderSize)
+	switch rooted := strings.TrimPrefix(name, "/"); {
+	case rooted == archiveFactsFile:
+		// One byte over the limit is kept, so that a file that is too large is seen to be.
+		name, limit = archiveFactsFile, contract.MaxIndexBytes+1
+	case strings.EqualFold(rooted, archiveFactsFile), rooted != pluginMetaFile && strings.EqualFold(rooted, pluginMetaFile):
+		programs[aliasedMember] = nil
+		return nil
+	case name != "bin/plugin" && name != "bin/plugin.exe":
+		return nil
+	}
+	head, err := io.ReadAll(io.LimitReader(entry, limit))
 	programs[name] = head
 	return err
 }
@@ -132,16 +151,23 @@ func checkPackaged(metadata *config.PluginMeta, binaryName string, hasBinary, no
 }
 
 func decodeArchiveMetadata(reader io.Reader, size int64) (*config.PluginMeta, error) {
+	metadata, _, err := readArchiveMetadata(reader, size)
+	return metadata, err
+}
+
+// readArchiveMetadata is decodeArchiveMetadata that answers the bytes it read, too.
+func readArchiveMetadata(reader io.Reader, size int64) (*config.PluginMeta, []byte, error) {
 	if size > maxPluginMetadataSize {
-		return nil, errors.New("plugin.yaml is too large")
+		return nil, nil, errors.New("plugin.yaml is too large")
 	}
 	// Read before decoding: the YAML decoder flattens read errors into syntax
 	// errors, and a damaged archive must not pass for an invalid manifest.
 	manifest, err := io.ReadAll(io.LimitReader(reader, maxPluginMetadataSize+1))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return decodePluginManifest(manifest)
+	metadata, err := decodePluginManifest(manifest)
+	return metadata, manifest, err
 }
 
 func decodePluginManifest(manifest []byte) (*config.PluginMeta, error) {
