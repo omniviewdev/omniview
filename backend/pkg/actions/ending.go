@@ -651,7 +651,7 @@ func listedNames(drafts []Draft) []string {
 	names := make([]string, listed, listed+1)
 	for i := range names {
 		if names[i] = consentText(drafts[i].Title, pluginNameRunes); names[i] == "" {
-			names[i] = "A tab with no title"
+			names[i] = "A place with no title"
 		}
 	}
 	if more := len(drafts) - listed; more > 0 {

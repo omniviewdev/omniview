@@ -45,7 +45,7 @@ export type TabsStoreOptions = {
   readonly keepAlive?: Partial<KeepAlive> | undefined;
   /** The settings that change where a search result opens; read at each open. Default: smart, with a preview tab. */
   readonly preferences?: (() => Preferences) | undefined;
-  /** Which moves keep the page that is drawn (`Context.keepsPage`). Default: none. */
+  /** Which moves keep the page that is drawn, and so the mark of its forms (`Context.keepsPage`). Default: none. */
   readonly keepsPage?: Context['keepsPage'];
   /** Makes a tab id. Default: a random UUID. */
   readonly newId?: (() => TabId) | undefined;

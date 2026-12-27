@@ -16,8 +16,11 @@ export type Context = {
 
 export type Resolved = { readonly route: TabRoute; readonly face: Face; readonly key: string };
 
-/** Whether moving the tab's page to `to` asks first (ch16 S27): for what the page says of itself always, for the typed text of its forms where the page goes. */
-export const losesDraft = (ctx: Context, tab: Tab, to: Resolved): boolean => tab.flags.reported || (tab.flags.holding && ctx.keepsPage?.(tab.location, to) !== true);
+/**
+ * Whether a move of the tab asks first (ch16 S27): for what the page says of itself always, and for the typed text of its forms but where the move is the page's own (`byPage`): its `setParams`, or a step between entries it pushed. A move by a link, the
+ * sidebar or `open` may draw the page anew also where it is the same page, for a plugin can key what it draws by its parameters.
+ */
+export const losesDraft = (tab: Tab, byPage: boolean): boolean => tab.flags.reported || (tab.flags.holding && !byPage);
 
 /** The flags of a tab that moved to `to`: the page starts clean, but for the text of its forms where the page stays. */
 export const movedFlags = (ctx: Context, tab: Tab, to: Resolved) => flagsOf({ ...tab.flags, preview: false, reported: false, holding: tab.flags.holding && ctx.keepsPage?.(tab.location, to) === true });
@@ -102,6 +105,8 @@ export function seeded(state: Json): Json {
 
 /** What each entry's page kept when it was left, one for each entry: `null` where nothing was (`History.states`, which is absent while nothing was kept). */
 const statesOf = (history: History): Json[] => history.entries.map((_entry, i) => history.states?.[i] ?? null);
+/** `History.own`, one for each entry. */
+const ownOf = (history: History): boolean[] => history.entries.map((_entry, i) => history.own?.[i] === true);
 
 /**
  * A tab's place at one more step (ch16 S60): the entry after the current one, the entries ahead of it dropped with what their pages kept, at most 50 kept, the oldest and what its page kept going first.
@@ -109,11 +114,12 @@ const statesOf = (history: History): Json[] => history.entries.map((_entry, i) =
  * holds this very route, the page starts with what the NEWEST such entry kept, except where it was scrolled (the mock keeps a list's state per tab while the list is the same, the mock's list module, docs/ui-next/status/H7.md).
  * An entry the cap drops with this very step is not held, and does not give its state.
  */
-export function pushed(history: History, route: TabRoute, left: Json): Moved {
+export function pushed(history: History, route: TabRoute, left: Json, byPage = false): Moved {
   const upto = history.index + 1;
   const from = Math.max(0, upto - (LIMITS.history - 1));
   const entries = history.entries.slice(from, upto);
   const states = statesOf(history).slice(from, upto);
+  const own = ownOf(history).slice(from, upto);
   states[states.length - 1] = left;
   let pageState: Json = null;
   for (let i = entries.length - 2; i >= 0; i -= 1) {
@@ -124,7 +130,7 @@ export function pushed(history: History, route: TabRoute, left: Json): Moved {
     }
   }
 
-  return { history: historyOf([...entries, route], entries.length, [...states, null]), pageState };
+  return { history: historyOf([...entries, route], entries.length, [...states, null], [...own, byPage]), pageState };
 }
 
 /** A step to the entry at `to` (ch16 S50): the entry the tab leaves keeps `left`, and the page of the entry it goes to is given what that entry kept, which it no longer holds: the page on screen keeps its own. */
@@ -133,11 +139,14 @@ export function stepped(history: History, to: number, left: Json): Moved {
   const pageState = states[to] ?? null;
   states[history.index] = left;
   states[to] = null;
-  return { history: historyOf(history.entries, to, states), pageState };
+  return { history: historyOf(history.entries, to, states, history.own), pageState };
 }
 
-/** The current entry is another route (a change inside the page, or of its scope): what the other entries' pages kept stays with them. */
-export const replaced = (history: History, route: TabRoute): History => historyOf(history.entries.map((entry, i) => (i === history.index ? route : entry)), history.index, history.states);
+/**
+ * The current entry is another route (a change inside the page, or of its scope): what the other entries' pages kept stays with them. A change that is not the page's own (`byPage`) puts another page between its neighbours.
+ */
+export const replaced = (history: History, route: TabRoute, byPage: boolean): History => historyOf(history.entries.map((entry, i) => (i === history.index ? route : entry)), history.index, history.states,
+  byPage ? history.own : history.own?.map((linked, i) => linked && i !== history.index && i !== history.index + 1));
 
 const historyStart = (index: number, count: number, limit: number): number => Math.min(Math.max(index - Math.floor(limit / 2), 0), Math.max(0, count - limit));
 

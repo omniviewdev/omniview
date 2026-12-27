@@ -195,7 +195,8 @@ export function step(state: TabsState, ctx: Context, id: TabId | null, direction
   }
 
   const to: Resolved = { route, face: looked.face, key: looked.key };
-  if (losesDraft(ctx, tab, to) && guard.confirmed !== true) {
+  // The link between the two entries: the later one says who made it.
+  if (losesDraft(tab, tab.history.own?.[Math.max(index, tab.history.index)] === true) && guard.confirmed !== true) {
     return { state, result: { status: 'confirm', action: 'navigate', tabs: [id] } };
   }
 
@@ -271,7 +272,7 @@ export function refresh(state: TabsState, ctx: Context, plugin?: string): TabsSt
 
     changed = true;
     tabs[id] = rerouted
-      ? changeTab(tab, { location: Object.freeze({ route, key: looked.key, generation: tab.location.generation }), face, history: replaced(tab.history, route), pageState: null })
+      ? changeTab(tab, { location: Object.freeze({ route, key: looked.key, generation: tab.location.generation }), face, history: replaced(tab.history, route, true), pageState: null })
       : changeTab(tab, { location: looked.key === tab.location.key ? tab.location : Object.freeze({ ...tab.location, key: looked.key }), face });
   }
 

@@ -779,7 +779,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   const restored = session?.restore({ contributions });
   const store = panel ?? createPanelStore({ initial: restored?.panel });
   const logs = createLogStreams(store, { keep: { ...sessionLogKeep(window), open: openLogSession } });
-  // A move that leaves the drawn page drawn keeps what is typed in its forms.
+  // A move that leaves the drawn page drawn leaves its tab marked, also once a person has agreed to it: a form that survives it still holds its text.
   const keepsPage = (from: PageTab['location'], to: { readonly route: TabRoute; readonly key: string }) =>
     pageKeyOf(plugins.getSnapshot(), { location: from }) === pageKeyOf(plugins.getSnapshot(), { location: { ...from, route: to.route, key: to.key } });
   const tabs = withWindows(createTabsStore({ contributions, initial: restored?.tabs, keepsPage }), store, windows);
@@ -2023,7 +2023,7 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
       }
 
       if (options?.history === 'push') {
-        tabs.navigate(tabId, { route: asked.route }, { history: 'push', source: 'page' });
+        tabs.navigate(tabId, { route: asked.route }, { history: 'push', source: 'page', byPage: true });
       } else {
         tabs.replace(tabId, asked.route);
       }

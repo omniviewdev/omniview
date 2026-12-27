@@ -222,7 +222,11 @@ export type PersistedHistory = { readonly entries: readonly TabRoute[]; readonly
  * lives. The member is absent while no page has left anything (a history that saved nothing is the history it always was), and when present it is as long as `entries` and the oldest entry and its
  * state go together at the cap. Each state is at most `LIMITS.pageStateBytes`, so a tab holds at most `LIMITS.history + 1` of them. A closed tab and a saved session hold none: they are for the window's life.
  */
-export type History = PersistedHistory & { readonly states?: readonly Json[] | undefined };
+export type History = PersistedHistory & {
+  readonly states?: readonly Json[] | undefined;
+  /** `own[i]`: the page of `entries[i - 1]` pushed `entries[i]` itself (`NavigateOptions.byPage`), so a step between the two keeps what is typed in its forms. Absent while no entry is so, and for the window's life alone. */
+  readonly own?: readonly boolean[] | undefined;
+};
 
 export type Attention = false | 'warning' | 'error';
 
@@ -234,7 +238,7 @@ export type Flags = {
   readonly unsaved: boolean;
   /** What `setUnsaved` said of the page. */
   readonly reported: boolean;
-  /** What `setHolding` said of the forms in the page. Their text stays where the page does, so a move within the page asks nothing of them (`TabsStoreOptions.keepsPage`). */
+  /** What `setHolding` said of the forms in the page. A move that the page makes itself asks nothing of them (`NavigateOptions.byPage`). */
   readonly holding: boolean;
   /** An operation started here ended badly while the tab was not on screen (ch16 S22). Cleared when the tab is shown. */
   readonly attention: Attention;
@@ -452,6 +456,8 @@ export type NavigateOptions = NavigationGuard & {
   /** `push` (the default) adds an entry to the tab's history; `replace` swaps the current one, as a change of scope does (ch16 S60). */
   readonly history?: 'push' | 'replace' | undefined;
   readonly source?: string | undefined;
+  /** The page asks for itself, for a change of its own parameters (`setParams`): it stays drawn and knows what it keeps, so the typed text of its forms is not asked about (`Flags.holding`). */
+  readonly byPage?: boolean | undefined;
   /**
    * A place is one tab (ch16 S26: `{plugin}:{scope}:{page}`): `open` shows the tab that already shows a key instead of opening a second one, but a navigation moves THIS tab, so two tabs may come to show one place, as `new` and Duplicate let them. With `reuse`, a destination that another tab already
    * shows is that tab's: it is shown, and this tab stays where it is with its route and its history, as it does for a singleton page. A change of scope asks it (the connection of a tab chosen while an overview or a list of that connection is open in another tab: N4 of the review of HM3b).
