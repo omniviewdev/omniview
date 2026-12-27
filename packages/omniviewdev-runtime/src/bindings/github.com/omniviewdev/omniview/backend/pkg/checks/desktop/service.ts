@@ -87,11 +87,20 @@ export function ListChecks(request: string): $CancellablePromise<$models.ChecksA
 }
 
 /**
+ * Marks answers what the checks say of rows of a list. No sentence of a finding is in it.
+ */
+export function Marks(request: string): $CancellablePromise<$models.MarksAnswer | null> {
+    return $Call.ByID(908518538, request).then(($result: any) => {
+        return $$createType17($result);
+    });
+}
+
+/**
  * Offers answers what the fixes of a finding are now.
  */
 export function Offers(request: string): $CancellablePromise<$models.OffersAnswer | null> {
     return $Call.ByID(1657441283, request).then(($result: any) => {
-        return $$createType17($result);
+        return $$createType19($result);
     });
 }
 
@@ -100,7 +109,7 @@ export function Offers(request: string): $CancellablePromise<$models.OffersAnswe
  */
 export function PreviewFix(request: string): $CancellablePromise<$models.PreviewAnswer | null> {
     return $Call.ByID(2884968283, request).then(($result: any) => {
-        return $$createType19($result);
+        return $$createType21($result);
     });
 }
 
@@ -118,7 +127,7 @@ export function Rollback(request: string): $CancellablePromise<$models.ApplyAnsw
  */
 export function Suppressions(request: string): $CancellablePromise<$models.SuppressionsAnswer | null> {
     return $Call.ByID(1807395792, request).then(($result: any) => {
-        return $$createType21($result);
+        return $$createType23($result);
     });
 }
 
@@ -139,9 +148,11 @@ const $$createType12 = $models.ListAnswer.createFrom;
 const $$createType13 = $Create.Nullable($$createType12);
 const $$createType14 = $models.ChecksAnswer.createFrom;
 const $$createType15 = $Create.Nullable($$createType14);
-const $$createType16 = $models.OffersAnswer.createFrom;
+const $$createType16 = $models.MarksAnswer.createFrom;
 const $$createType17 = $Create.Nullable($$createType16);
-const $$createType18 = $models.PreviewAnswer.createFrom;
+const $$createType18 = $models.OffersAnswer.createFrom;
 const $$createType19 = $Create.Nullable($$createType18);
-const $$createType20 = $models.SuppressionsAnswer.createFrom;
+const $$createType20 = $models.PreviewAnswer.createFrom;
 const $$createType21 = $Create.Nullable($$createType20);
+const $$createType22 = $models.SuppressionsAnswer.createFrom;
+const $$createType23 = $Create.Nullable($$createType22);

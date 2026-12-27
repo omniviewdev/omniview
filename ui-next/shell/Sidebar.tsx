@@ -231,7 +231,7 @@ function Column({ sidebar, revision, onChoose, onOpen, onIntent, toggle }: Colum
       choose(chosen, ...of);
     }, (entry, phase, how) => {
       latest.current.onIntent?.(entry, phase, how, ...of);
-    });
+    }, pane === undefined ? sidebar?.auxiliary?.theirs : undefined);
     const { say } = pane ?? {};
     return [{ kind: 'group', id: 'heading', label: group.label, items: [
       ...entries,

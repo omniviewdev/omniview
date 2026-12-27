@@ -2,7 +2,7 @@ import { normaliseContext } from './context';
 import { isObject } from './json';
 import { normaliseRoute, paramsText } from './route';
 import { normaliseSubject } from './subject';
-import { LIMITS, type Crumb, type CrumbInput, type Description, type Face, type Route, type Scope, type TabRoute } from './types';
+import { LIMITS, type Crumb, type CrumbInput, type Description, type Face, type Route, type Scope, type TabMark, type TabRoute } from './types';
 
 // What a plugin says about a route, made into what a tab keeps: every field present, text trimmed, the scope label short (ch16 S10, S17, DM1).
 
@@ -42,6 +42,15 @@ function crumbOf(input: unknown): Crumb | undefined {
   return Object.freeze(route ? { label, route } : { label });
 }
 
+function markOf(value: unknown): TabMark | undefined {
+  if (!isObject(value)) {
+    return undefined;
+  }
+
+  const image = text(value.image), brand = text(value.brand);
+  return image === '' && brand === '' ? undefined : Object.freeze({ ...(image === '' ? {} : { image }), ...(brand === '' ? {} : { brand }) });
+}
+
 /** The face of a route from its plugin's description; `undefined` for the description when the plugin said nothing. */
 export function faceOf(route: TabRoute, description: Description | undefined): Face {
   const source: Partial<Record<keyof Description, unknown>> = isObject(description) ? description : {};
@@ -51,9 +60,11 @@ export function faceOf(route: TabRoute, description: Description | undefined): F
   const pluginName = text(source.pluginName);
   const subject = normaliseSubject(source.subject);
   const context = normaliseContext(source.context);
+  const mark = route.kind === 'extension-view' ? markOf(source.mark) : undefined;
   return Object.freeze({
     title: text(source.title) || titleOf(route),
     icon: text(source.icon),
+    ...(mark === undefined ? {} : { mark }),
     ...(scope ? { scope } : {}),
     path: Object.freeze(path),
     facets: Object.freeze(facets),

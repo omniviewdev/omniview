@@ -185,10 +185,12 @@ func (c *call) keepVisible(out *graphhistory.NeighbourhoodResult, request *Neigh
 	})
 	out.Truncation = graphhistory.Cut()
 	if request.MaxNodes > 0 && len(kept) > request.MaxNodes {
-		for i := request.MaxNodes; i < len(kept); i++ {
-			delete(walk, kept[i].Ref)
+		cut := make(visibleWalk, request.MaxNodes)
+		kept = graphhistory.ShareNodes(kept, request.MaxNodes, func(node graphhistory.Node) (graphhistory.Ref, int) { return node.Ref, node.Depth })
+		for i := range kept {
+			cut[kept[i].Ref] = walk[kept[i].Ref]
 		}
-		kept = kept[:request.MaxNodes]
+		walk = cut
 		out.Truncation = graphhistory.Cut(graphhistory.CauseNodes)
 	}
 	out.Nodes = kept

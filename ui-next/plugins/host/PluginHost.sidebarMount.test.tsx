@@ -124,11 +124,11 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-type Options = { owner?: ContributionV1; documents?: readonly PersistedTab[]; active?: string | null; link?: PluginHostProps['link']; roles?: readonly Offer[]; routeLess?: boolean; noConnections?: boolean; windows?: WindowService; peerPending?: boolean; west?: 'DISCONNECTED' | 'PENDING'; menu?: 'sidebar' | 'detail-tab'; capable?: boolean; contributor?: ExtensionSource; item?: true };
+type Options = { owner?: ContributionV1; documents?: readonly PersistedTab[]; active?: string | null; link?: PluginHostProps['link']; roles?: readonly Offer[]; routeLess?: boolean; noConnections?: boolean; windows?: WindowService; peerPending?: boolean; west?: 'DISCONNECTED' | 'PENDING'; menu?: 'sidebar' | 'detail-tab'; capable?: boolean; contributor?: ExtensionSource; item?: true; mark?: ExtensionSource['mark'] };
 async function workspace(options: Options = {}) {
   const authority = new ExtensionAuthority();
   const roles = options.roles ?? offers;
-  const contributor = peerWith(roles);
+  const contributor = { ...peerWith(roles), ...(options.mark ? { mark: options.mark } : {}) };
   const menuTarget = `${owner}/${menuPoint.id}`;
   if (options.menu) {
     const menu = { id: 'open-admin', label: 'Open administration', protocol: menuPoint.protocol, kind: 'menu', fields: {}, requests: [],
@@ -560,6 +560,23 @@ describe('the owner-hosted sidebar location', () => {
     expect(screen.queryByText(managerBody)).toBeNull();
     fireEvent.click(await expand());
     expect(await screen.findByText(managerBody)).toBeVisible();
+  });
+
+  it('draws a contributor’s own mark on its entries and their tabs, and keeps the glyph for one that has no picture', async () => {
+    const image = `/_/plugins/${peer}/icon?v=1`;
+    const marked = await workspace({ mark: { image }, documents: [saved('T', [view()])] });
+    expect((await marked.expand()).querySelector('img')).toHaveAttribute('src', image);
+    expect(item('Deployments').querySelector('img')).toBeNull();
+    // Whose the entry is, for one that does not see the mark and one that does: a mark is no proof of who made it.
+    expect(item('Tool Manager')).toHaveAttribute('aria-description', `From ${peer}`);
+    expect(item('Tool Manager')).toHaveAttribute('data-ov-tip', `From ${peer}`);
+    expect(item('Deployments')).not.toHaveAttribute('aria-description');
+    expect(screen.getByRole('tab', { name: /^Tool Manager/ }).querySelector('img')).toHaveAttribute('src', image);
+    marked.page.unmount();
+    const bare = await (await workspace({ documents: [saved('T', [view()])] })).expand();
+    expect(bare.querySelector('img')).toBeNull();
+    expect(bare.querySelector('[data-ov-glyph="box"]')).not.toBeNull();
+    expect(screen.getByRole('tab', { name: /^Tool Manager/ }).querySelector('img')).toBeNull();
   });
 
   it('preserves owner rows, limits a contributor to eight offers in ASCII ID order, distinguishes equal labels and reserves nested owner IDs', async () => {

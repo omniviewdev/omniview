@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 58,
+  "revision": 59,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:6152f6a52f5096f800f885da8fd5fcef28e9ba307d14e4204651a740d07d17ce",
+  "digest": "sha256:c0f9ca754a62784445f2a16d990aafe62f032380e76f020f0fae473c62d14018",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -872,6 +872,10 @@
     {
       "key": "export:MetricTargetReference",
       "since": 0
+    },
+    {
+      "key": "export:MutedTargetV1",
+      "since": 59
     },
     {
       "key": "export:NamedResource",
@@ -2632,6 +2636,10 @@
     {
       "key": "member:ConnectionFindingsV1.muted",
       "since": 57
+    },
+    {
+      "key": "member:ConnectionFindingsV1.mutedTargets",
+      "since": 59
     },
     {
       "key": "member:ConnectionFindingsV1.notChecked",
@@ -6916,6 +6924,14 @@
     {
       "key": "member:MetricTargetReference.incarnation",
       "since": 0
+    },
+    {
+      "key": "member:MutedTargetV1.count",
+      "since": 59
+    },
+    {
+      "key": "member:MutedTargetV1.target",
+      "since": 59
     },
     {
       "key": "member:NamedResource.addressKey",

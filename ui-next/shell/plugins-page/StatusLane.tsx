@@ -1,4 +1,5 @@
 import { Button, Icon, type IconName } from '@omniviewdev/kit';
+import type { ReactNode } from 'react';
 import type { State } from './core/types';
 import styles from './StatusLane.module.css';
 
@@ -8,10 +9,12 @@ import styles from './StatusLane.module.css';
 // running with errors, one that is off or stopped, or in a state this version does not know. The lane is a polite status: the page announces nothing by itself beyond it. Nothing a plugin wrote is in it: the model gives only the host's
 // own words.
 
-export function StatusLane({ state, working, update }: {
+export function StatusLane({ state, working, update, actions }: {
   readonly state: State;
   readonly working: boolean;
   readonly update?: { readonly label: string; readonly show: () => void } | undefined;
+  /** What can be done about it, under the sentence, in the room the box has anyway. */
+  readonly actions?: ReactNode;
 }) {
   const quiet = state.kind === 'running' || state.busy || working;
   // A fault and a warning have a glyph of their own; every other notice is information.
@@ -30,10 +33,13 @@ export function StatusLane({ state, working, update }: {
       ) : (
         <>
           <Icon name={glyph} />
-          <p className={styles.text}>
-            <strong className={styles.title}>{state.title}</strong>
-            {state.sentence}
-          </p>
+          <div className={styles.text}>
+            <p className={styles.words}>
+              <strong className={styles.title}>{state.title}</strong>
+              {state.sentence}
+            </p>
+            {actions}
+          </div>
         </>
       )}
     </div>

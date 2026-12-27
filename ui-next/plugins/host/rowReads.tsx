@@ -1,10 +1,11 @@
-import { MiddleEllipsis, MissingValue, PendingValue, type DataTableColumn, Text } from '@omniviewdev/kit';
+import { Link, type LinkedResource, MiddleEllipsis, MissingValue, PendingValue, ResourceGlyph, Stack, type DataTableColumn, Text } from '@omniviewdev/kit';
 import { GraphQueryClient, useGraphBinding } from '@omniviewdev/runtime/api';
 import type { ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import type { AccessRoute, DataState, GraphLinked, ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import { typeVisualKey, type AccessRoute, type DataState, type GraphLinked, type GraphNode, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { createKindsPort } from '../../graph/kinds';
 import type { DrawnRows } from '../../page/drawnRows';
+import { cleanText } from '../../shell/core/fields/text';
 import { LINKED_COLUMN, type LinkedColumns } from '../../page/linkedColumns';
 import type { WindowGraph } from './graphHost';
 
@@ -25,7 +26,10 @@ export function OldValue({ text, said = text, readAt }: { readonly text: string;
 const REREAD_MS = 2000;
 const REREAD_MOST_MS = 30_000;
 
-type Count = { readonly n: number; readonly atLeast: boolean; readonly first: string | undefined; readonly indexing: boolean; readonly readAt: number; readonly stale?: true };
+/** The first resource a row is linked to: its name, the mark of its type and how it is reached. */
+export type Linked = { readonly name: string; readonly type: string; readonly target: LinkedResource };
+
+type Count = { readonly n: number; readonly atLeast: boolean; readonly first: Linked | 'withheld' | undefined; readonly indexing: boolean; readonly readAt: number; readonly stale?: true };
 /** What a cell says of its row: a count, that the history has no such row, or why nothing is known. */
 type Answer = Count | { readonly missing: string };
 type Shown = { readonly key: string; readonly subject: LinkedSubject };
@@ -58,6 +62,25 @@ function missingBy({ phase, error }: DataState): { readonly missing: string; rea
   return { missing: error?.message ?? 'The read failed.', final: false };
 }
 
+/** Nothing of a resource that the person may not read: the host is told its plugin and its type, and there is nothing to name or to open. */
+function linkedOf(node: GraphNode | undefined): Linked | 'withheld' | undefined {
+  if (node?.stub !== undefined) {
+    return 'withheld';
+  }
+
+  const reference = node?.resource.reference;
+  if (node === undefined || reference === undefined) {
+    return undefined;
+  }
+
+  const { address, incarnation } = reference;
+  return {
+    name: cleanText(address.id, 256),
+    type: typeVisualKey(address.provider, address.type),
+    target: { plugin: node.resource.pluginID, connection: node.resource.route.connection, reference: { address, incarnation } },
+  };
+}
+
 function countOf(answered: GraphLinked, index: number, type: string): Answer {
   const root = answered.roots[index];
   if (root === undefined || !root.found) {
@@ -65,7 +88,7 @@ function countOf(answered: GraphLinked, index: number, type: string): Answer {
   }
 
   return {
-    n: root.count.n, readAt: Date.now(), atLeast: root.count.atLeast, first: root.nodes[0]?.resource.reference.address.id,
+    n: root.count.n, readAt: Date.now(), atLeast: root.count.atLeast, first: linkedOf(root.nodes[0]),
     // A type that is polled is known as of its last listing; the others named are not known yet.
     indexing: answered.coverage.indexing?.some((one) => one.type === type && one.state !== 'indexed') === true,
   };
@@ -308,8 +331,30 @@ function LinkedCell({ rows, subject, type, header }: { readonly rows: Rows; read
   }
 
   const count = `${String(answer.n)}${answer.atLeast || answer.indexing ? '+' : ''}`;
-  const text = answer.first === undefined ? count : `${count} · ${answer.first}`;
-  return oldSince === undefined ? <MiddleEllipsis data-ov-tip={text}>{text}</MiddleEllipsis> : <OldValue text={text} readAt={oldSince} />;
+  // What may not be named is counted and no more.
+  const first = answer.first === 'withheld' ? undefined : answer.first;
+  if (oldSince !== undefined) {
+    return <OldValue text={first === undefined ? count : `${count} · ${first.name}`} readAt={oldSince} />;
+  }
+
+  return first === undefined ? <MiddleEllipsis data-ov-tip={count}>{count}</MiddleEllipsis> : <LinkedName first={first} before={`${count} · `} />;
+}
+
+/** The first a row is linked to: the mark of its type and its name, which opens it where a page shows it, with what is said of the others before or after. */
+export function LinkedName({ first, before = '', after = '' }: { readonly first: Linked; readonly before?: string; readonly after?: string }) {
+  return (
+    // What Copy reads of the cell (`rowCells`): one line, as it is drawn, where its parts would come apart.
+    <Stack direction="row" gap={4} align="center" data-ov-words={`${before}${first.name}${after}`}>
+      {before !== '' && <span>{before}</span>}
+      <ResourceGlyph type={first.type} fallback="box" size={16} label={first.name} />
+      <Stack>
+        <Link to={{ resource: first.target }}>
+          <MiddleEllipsis tail={6}>{first.name}</MiddleEllipsis>
+        </Link>
+      </Stack>
+      {after !== '' && <Text tone="muted">{after}</Text>}
+    </Stack>
+  );
 }
 
 export function subjectOf<TRow>(recordOf: ListPageViewV1<TRow>['record'], row: TRow): LinkedSubject | undefined {

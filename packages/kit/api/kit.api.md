@@ -3559,6 +3559,7 @@ export type MenuEntry = {
     readonly icon?: IconName | undefined;
     readonly visual?: VisualRef | undefined;
     readonly brand?: string | undefined;
+    readonly mark?: Exclude<FacetVisual, StatusIndicator> | undefined;
     readonly shortcut?: string | undefined;
     readonly metadata?: string | MenuMetadata | undefined;
     readonly count?: number | undefined;
@@ -6522,6 +6523,8 @@ export type TreeNode = {
     readonly children?: readonly TreeNode[];
     readonly expanded?: boolean | undefined;
     readonly visual?: VisualRef | undefined;
+    readonly mark?: Exclude<FacetVisual, StatusIndicator> | undefined;
+    readonly note?: string | undefined;
     readonly emphasis?: 'strong' | undefined;
     readonly detail?: string | undefined;
     readonly count?: number | null | undefined;

@@ -530,6 +530,7 @@ export type ConnectionFindingsV1 = {
     readonly checked: true;
     readonly total: number;
     readonly muted: number;
+    readonly mutedTargets?: readonly MutedTargetV1[] | undefined;
     readonly findings: readonly ConnectionFindingV1[];
 } | {
     readonly state: 'ready';
@@ -538,6 +539,7 @@ export type ConnectionFindingsV1 = {
     readonly notChecked: readonly NotCheckedV1[];
     readonly total: number;
     readonly muted: number;
+    readonly mutedTargets?: readonly MutedTargetV1[] | undefined;
     readonly findings: readonly ConnectionFindingV1[];
 };
 
@@ -2641,6 +2643,12 @@ export interface MetricTargetReference {
     // (undocumented)
     readonly incarnation?: string | null;
 }
+
+// @public
+export type MutedTargetV1 = {
+    readonly target: GraphResourceTarget;
+    readonly count: number;
+};
 
 // @public
 export type NamedResource<Resource extends ReadResource> = Resource & {

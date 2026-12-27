@@ -262,7 +262,7 @@ func (r *Reference) membersLocked(request *changesRequest, start int64) (map[gra
 		spec := &walkSpec{
 			root: request.root, at: at, up: request.up, down: request.down, relationships: request.relationships,
 			links: request.links && !r.is(mutChangesLinksIgnored), beyond: false, cache: request.cache, report: request.report, capNodes: graphhistory.MaxNeighbourhoodNodes,
-			allow: request.allow, peek: false,
+			allow: request.allow, peek: false, window: true,
 		}
 		found := r.walkLocked(spec)
 		refs, _, cut := found.finish(request.root, spec.capNodes)

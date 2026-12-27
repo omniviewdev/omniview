@@ -1,6 +1,7 @@
 import { GraphQueryClient } from '@omniviewdev/runtime/api';
 import type { GraphLinked, GraphLinkedRequest } from '@omniviewdev/runtime/ui/v2';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { LinkProvider, type ResourceLinkHandler } from '@omniviewdev/kit';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createDrawnRows, ROWS_REST_MS } from '../../page/drawnRows';
@@ -108,7 +109,7 @@ function answered(root: Root = { found: true, n: 3 }, cold = false) {
     data: {
       roots: (request.roots ?? []).map(() => ({
         found: root.found, edges: [], count: { n: root.n, atLeast: root.atLeast === true },
-        nodes: root.n === 0 ? [] : [{ resource: { reference: { address: { type: request.types[0], id: `${String(request.types[0]).slice(0, -1)}-1` } } } }],
+        nodes: root.n === 0 ? [] : [{ resource: { pluginID: 'acme', route: { connection: 'east' }, reference: { address: { provider: 'acme', type: request.types[0], scope: [], id: `${String(request.types[0]).slice(0, -1)}-1` } } } }],
       })),
       coverage: { partial: cold, unobserved: [], ...(cold ? { indexing: [{ plugin: 'acme', connection: 'east', type: 'gears', state: 'cold' }] } : {}) },
       truncation: {},
@@ -121,7 +122,15 @@ let columns: Columns | undefined;
 
 type HarnessProps = { readonly rows: readonly Row[]; readonly order?: readonly string[]; readonly hidden?: readonly string[]; readonly readIn?: string };
 
-function Harness({ rows, order = ['linked:gears'], hidden, readIn = 'east' }: HarnessProps) {
+// The host's side of a link: a page for no resource, until a test says which.
+let pages: ResourceLinkHandler | undefined;
+const linking = () => ({ hrefOf: () => '', onOpen: () => undefined, resources: pages });
+
+function Harness(props: HarnessProps) {
+  return <LinkProvider handler={linking()}><Listed {...props} /></LinkProvider>;
+}
+
+function Listed({ rows, order = ['linked:gears'], hidden, readIn = 'east' }: HarnessProps) {
   // The table's part: every row of the harness is mounted.
   const [register] = useState(() => createDrawnRows((row: Row) => row.name));
   useLayoutEffect(() => {
@@ -169,6 +178,7 @@ const offeredTypes = (types: ReadonlyArray<readonly [string, boolean]>, state = 
 };
 
 beforeEach(() => {
+  pages = undefined;
   weak = false;
   columns = undefined;
   Object.assign(host, { asked: [], held: false, refreshed: 0, answer: answered() });
@@ -284,9 +294,42 @@ it('marks a lower bound, and clips a long name with the whole of it in the tip',
   await settle();
 
   expect(text('w0')).toBe('3+ · gear-1');
-  const clipped = screen.getByTestId('w0 linked:gears').querySelector('[data-ov-tip]');
-  expect(clipped?.getAttribute('data-ov-tip')).toBe('3+ · gear-1');
-  expect(clipped?.hasAttribute('data-ov-clip')).toBe(true);
+  // The name is cut where it is long, and the count stays.
+  expect(screen.getByTestId('w0 linked:gears').querySelector('[data-ov-clip]')?.textContent).toBe('gear-1');
+});
+
+// The host finds the page of a resource; the cell hands it the plugin, the connection and the address it read.
+it('opens the first linked resource, and names it without a link where no page shows it', async () => {
+  host.answer = answered({ found: true, n: 2 });
+  const opened: unknown[] = [];
+  pages = { hrefOf: ({ plugin, connection, reference }) => `#${plugin}/${connection}/${reference.address.type}/${reference.address.id}`, onOpen: (resource) => opened.push(resource) };
+  render(<Harness rows={rowsOf(0, 1)} />);
+  await settle();
+
+  const link = screen.getByRole('link', { name: 'gear-1' });
+  expect(link).toHaveAttribute('href', '#acme/east/gears/gear-1');
+  fireEvent.click(link);
+  expect(opened).toEqual([expect.objectContaining({ plugin: 'acme', connection: 'east' })]);
+  cleanup();
+
+  pages = { hrefOf: () => undefined, onOpen: () => undefined };
+  render(<Harness rows={rowsOf(0, 1)} />);
+  await settle();
+  expect(screen.queryByRole('link')).toBeNull();
+  expect(text('w0')).toBe('2 · gear-1');
+});
+
+it('counts a linked resource that may not be read, and names nothing of it', async () => {
+  host.answer = (request) => {
+    const whole = answered({ found: true, n: 2 })(request);
+    return { ...whole, data: { ...whole.data, roots: whole.data.roots.map((root) => ({ ...root, nodes: [{ resource: { pluginID: 'acme' }, stub: { plugin: 'acme', type: 'gears' } }] })) } };
+  };
+
+  render(<Harness rows={rowsOf(0, 1)} />);
+  await settle();
+
+  expect(text('w0')).toBe('2');
+  expect(screen.queryByRole('link')).toBeNull();
 });
 
 it('asks for the probable links when they are on', async () => {

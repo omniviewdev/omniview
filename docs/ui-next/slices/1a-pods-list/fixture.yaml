@@ -1,6 +1,6 @@
 # Pod fixture for slice 1a (docs/ui-next/slices/1a-pods-list.md, "What ran"): the states a Pods list must show, on one kind node.
 # Applied to an empty kind cluster it gives, besides kube-system: Running (1/1 and 2/2), Completed, Error (Failed phase),
-# ErrImagePull, Pending (unschedulable) and a crash-looping Pod with restarts. Images: busybox:1.37.0 from Docker Hub.
+# ErrImagePull, Pending (unschedulable) and a crash-looping Pod with restarts, and a claim that waits for its first Pod, which is no problem. Images: busybox:1.37.0 from Docker Hub.
 apiVersion: v1
 kind: Namespace
 metadata: {name: checkout}
@@ -125,3 +125,11 @@ metadata: {name: crashloop, namespace: checkout}
 spec:
   containers:
     - {name: app, image: busybox:1.37.0, command: [sh, -c, "exit 2"]}
+---
+# No Pod uses it: kind's default StorageClass binds on the first one (WaitForFirstConsumer), so it stays Pending and nothing is wrong with it.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: waits-for-a-pod, namespace: batch}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 1Gi}}
