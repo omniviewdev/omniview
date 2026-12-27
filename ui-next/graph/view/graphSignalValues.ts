@@ -1,8 +1,8 @@
 import { formatUnit, UNITS, type GraphChip, type UnitId } from '@omniviewdev/kit';
-import {
-  addressKey, type GraphChipHint, type GraphSignalSubject, type MetricCatalog, type MetricObservation, type MetricSource,
-  type MetricTarget, type PreparedMetricUnit, type UseMetricCatalogOptions,
-} from '@omniviewdev/runtime/ui/v2';
+import type {
+  GraphSignalSubject, MetricCatalog, MetricObservation, MetricSource, MetricTarget, PreparedMetricUnit, UseMetricCatalogOptions,
+} from '@omniviewdev/runtime/api';
+import { addressKey, type GraphChipHint } from '@omniviewdev/runtime/ui/v2';
 
 export type GraphSignalChoice = { readonly id: string; readonly name: string };
 export type GraphSignalValues = ReadonlyMap<string, readonly GraphChip[]>;

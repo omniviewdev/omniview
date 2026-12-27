@@ -1113,11 +1113,6 @@ export enum Feature {
     FeatureSourceSessions = "sourceSessions",
 
     /**
-     * featureLegacyBestEffortUpdates is accepted for old providers but grants no transport.
-     */
-    featureLegacyBestEffortUpdates = "bestEffortUpdates",
-
-    /**
      * FeatureDerivedFacts is announced by a host that reads derived facts:
      * ResourceType.Facts and Links, Record.Derived and SourceObservation.Derived.
      * A plugin sends them only on calls that announce it, so a host that predates

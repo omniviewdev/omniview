@@ -17,6 +17,7 @@ export { MAX_LIST_ITEM, MAX_LIST_ITEMS } from './json.js';
 
 // The placement catalogue the decoder checks a point against is the one the host's authority reads its caps from, and the one it declares its own points and publishes its protocols from.
 export { SETTINGS_EDITOR_V2_POINT_ID, SETTINGS_PAGE_V1_POINT_ID } from './settingsViews.js';
+export { MAX_PARAM, MAX_PARAMS, readViewParams, VIEW_ADDRESS_BYTES, type ViewParams } from './viewParams.js';
 export { HOST_GENERATION, HOST_OWNER, HOST_POINTS, hostPointOf, isPlacementOf, isReservedOwner, OFFER_ORDER, PLACEMENTS, PLACEMENTS_BY_KIND, placementTakes, PUBLISHED_PROTOCOLS, publishedProtocol } from './placements.js';
 export type { ActionKind, HostPoint, Placement, PlacementKind, PlacementOf, PublishedProtocol } from './placements.js';
 
@@ -323,18 +324,9 @@ function action(value: unknown, at: string, offerId: string): asserts value is A
       if (value.confirm !== undefined) confirmation(value.confirm, offerId);
       break;
     case 'action':
-      record(value, at, ['kind', 'id', 'fill']);
+      record(value, at, ['kind', 'id']);
       // The resource SDK accepts nonempty UTF-8 action tokens. The JSON reader already checks Unicode.
       if (typeof value.id !== 'string' || value.id.length === 0) fail(`${at}.id`, 'a nonempty SDK action ID');
-      // The facts an action's parameters are filled with: a closed list, and at most 8 parameters.
-      if (value.fill !== undefined) {
-        const member = `${at}.fill`;
-        record(value.fill, member);
-        const entries = Object.entries(value.fill);
-        // A name that could be a member of every object never gets this far: the JSON reader refuses it.
-        if (!entries.length || entries.length > BOUNDS.action.fill || !entries.every(([name, fact]) => name && name.length <= BOUNDS.action.fillName
-          && typeof fact === 'string' && /^(id|key|incarnation|scope\..{1,128})$/.test(fact))) fail(member, 'facts');
-      }
       break;
     default:
       fail(`${at}.kind`, 'info, openView, openLinked, command or action');

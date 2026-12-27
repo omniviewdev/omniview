@@ -340,9 +340,7 @@ export type Binding = ResourcesBinding | ObjectBinding | HandleBinding | SchemaB
 // Warning: (ae-forgotten-export) The symbol "GraphFeed" needs to be exported by the entry point v2.d.ts
 //
 // @public
-export type BindingData<B extends Binding | LentBinding | PluginGraphBinding | undefined> = B extends LentBinding ? B extends {
-    readonly source: 'resources';
-} ? readonly HostRecord[] : HostRecord | undefined : B extends PluginGraphBinding ? {
+export type BindingData<B extends Binding | PluginGraphBinding | undefined> = B extends PluginGraphBinding ? {
     readonly [Read in PluginGraphRead]: Read extends GraphFeedRead ? GraphFeed<Read> : GraphAnswers[Read];
 }[B['read']] | undefined : B extends ResourcesBinding ? readonly HostRecord[] : B extends ObjectBinding | HandleBinding ? HostRecord | undefined : B extends SchemaBinding ? SchemaAnswer | undefined : B extends CountsBinding ? CountsAnswer | undefined : B extends ProblemsBinding ? ProblemsAnswer | undefined : B extends ReadBinding ? Value | undefined : undefined;
 
@@ -1931,18 +1929,6 @@ export type GraphShowResultV1 = {
 };
 
 // @public
-export type GraphSignalDemand = {
-    readonly subjects: readonly GraphSignalSubject[];
-    readonly measures: readonly string[];
-};
-
-// @public
-export type GraphSignalSubject = {
-    readonly id: string;
-    readonly resource: NamedResource<ReadResource>;
-};
-
-// @public
 type GraphSkipped = {
     readonly plugin: string;
     readonly connection: string;
@@ -2238,19 +2224,6 @@ interface LastSignal {
     // (undocumented)
     readonly result: SignalResult;
 }
-
-// @public
-export type LentBinding = {
-    readonly of: string;
-    readonly source: 'object';
-    readonly handle?: string;
-} | {
-    readonly of: string;
-    readonly source: 'resources';
-    readonly type: string;
-    readonly scope?: QueryScope;
-    readonly updates?: 'ifSupported' | 'none';
-};
 
 declare namespace link$0 {
     export {
@@ -2612,93 +2585,6 @@ export interface LogStreamStats {
 export const membersOf: (read: ReadNeighbourhood) => string;
 
 // @public
-export interface MetricCatalog {
-    // (undocumented)
-    readonly max_sample_age: number;
-    // (undocumented)
-    readonly max_targets: number;
-    // (undocumented)
-    readonly metrics: readonly MetricDescriptor[];
-    // (undocumented)
-    readonly source: MetricSource;
-}
-
-// @public
-export interface MetricDescriptor {
-    // (undocumented)
-    readonly description: string;
-    // (undocumented)
-    readonly id: string;
-    // (undocumented)
-    readonly name: string;
-    // (undocumented)
-    readonly range_reuse?: boolean;
-    // (undocumented)
-    readonly range_to_current?: boolean;
-    // (undocumented)
-    readonly resource_key: string;
-    // (undocumented)
-    readonly shapes: readonly string[];
-    // (undocumented)
-    readonly source?: MetricSource | null;
-    // (undocumented)
-    readonly unit: string;
-}
-
-// @public
-export interface MetricObservation {
-    // (undocumented)
-    readonly catalog: MetricCatalog | null;
-    readonly domain: {
-        readonly startMs: number | null;
-        readonly endMs: number | null;
-    } | null;
-    // (undocumented)
-    readonly error: Error | null;
-    // (undocumented)
-    readonly isFetching: boolean;
-    // (undocumented)
-    readonly isLoading: boolean;
-    readonly isPartial: boolean;
-    readonly refresh: () => Promise<void>;
-    readonly results: readonly PreparedMetricResult[];
-    // (undocumented)
-    readonly stepMs: number | null;
-}
-
-// @public
-export interface MetricSource {
-    // (undocumented)
-    readonly connection_id: string;
-    // (undocumented)
-    readonly datasource_kind: string;
-    // (undocumented)
-    readonly datasource_uid: string;
-    // (undocumented)
-    readonly native?: boolean;
-    // (undocumented)
-    readonly plugin_id: string;
-}
-
-// @public
-export interface MetricTarget {
-    // (undocumented)
-    readonly reference: MetricTargetReference;
-    // (undocumented)
-    readonly route: AccessRoute;
-    // (undocumented)
-    readonly token: string;
-}
-
-// @public
-export interface MetricTargetReference {
-    // (undocumented)
-    readonly address: ResourceAddress;
-    // (undocumented)
-    readonly incarnation?: string | null;
-}
-
-// @public
 export type MutedTargetV1 = {
     readonly target: GraphResourceTarget;
     readonly count: number;
@@ -2753,6 +2639,15 @@ export interface ObjectBinding {
         readonly reference: ResourceReference;
     };
 }
+
+// @public
+export type ObjectRow = LinkedRowV2 | HostRecord;
+
+// @public
+export type ObjectsOptions = BindingProjection & {
+    readonly scope?: QueryScope;
+    readonly updates?: 'ifSupported' | 'none';
+};
 
 // @public
 export function offeredGraphLenses(choices: readonly GraphLens[], roles: readonly GraphEdgeRole[] | undefined, active?: GraphLens): readonly GraphLens[];
@@ -2896,86 +2791,6 @@ export type PluginTelemetryValue = string | number | boolean;
 export const populationOf: (address: ResourceAddress) => string;
 
 // @public
-export interface PreparedMetricPoint {
-    // (undocumented)
-    readonly timeMs: number;
-    // (undocumented)
-    readonly value: number | null;
-}
-
-// @public
-export interface PreparedMetricReference {
-    // (undocumented)
-    readonly address: {
-        readonly provider: string;
-        readonly authority: string;
-        readonly type: string;
-        readonly id: string;
-        readonly scope: ReadonlyArray<{
-            readonly dimension: string;
-            readonly value: string;
-        }>;
-    };
-    // (undocumented)
-    readonly incarnation?: string | undefined;
-}
-
-// @public (undocumented)
-export interface PreparedMetricResult {
-    // (undocumented)
-    readonly dimensions: Readonly<Record<string, string>>;
-    // (undocumented)
-    readonly freshness: 'fresh' | 'delayed' | 'unknown';
-    // (undocumented)
-    readonly freshUntilMs: number | null;
-    // (undocumented)
-    readonly id: string;
-    readonly identityScope: string;
-    // (undocumented)
-    readonly message: string;
-    // (undocumented)
-    readonly metricID: string;
-    // (undocumented)
-    readonly observedAt: number | null;
-    // (undocumented)
-    readonly points: readonly PreparedMetricPoint[];
-    // (undocumented)
-    readonly resourceIdentity: string;
-    readonly resourceReference: PreparedMetricReference;
-    // (undocumented)
-    readonly resourceRoute: Readonly<AccessRoute>;
-    // (undocumented)
-    readonly resourceToken: string;
-    // (undocumented)
-    readonly source: MetricSource | null;
-    // (undocumented)
-    readonly status: string;
-    // (undocumented)
-    readonly unit: PreparedMetricUnit | null;
-    // (undocumented)
-    readonly value: number | null;
-    // (undocumented)
-    readonly windowMs: number;
-}
-
-// @public
-export type PreparedMetricUnit = {
-    readonly kind: 'cpu';
-    readonly base: 'cores' | 'millicores';
-} | {
-    readonly kind: 'bytes';
-    readonly display: 'binary' | 'decimal';
-} | {
-    readonly kind: 'duration';
-    readonly base: 'seconds' | 'milliseconds';
-} | {
-    readonly kind: 'ratio' | 'percent' | 'count' | 'number';
-} | {
-    readonly kind: 'rate';
-    readonly numerator: 'count' | 'bytes';
-};
-
-// @public
 export interface ProblemRow {
     // (undocumented)
     readonly category?: string;
@@ -3057,6 +2872,9 @@ export function projectGraph(nodes: readonly SceneNode[], edges: readonly GraphP
 
 // @public (undocumented)
 export type QueryScope = readonly ScopeConstraint[];
+
+// @public (undocumented)
+type Readable<Operation extends string> = Requires extends Record<Operation, infer T> ? T : never;
 
 // @public
 export interface ReadActionTarget {
@@ -3290,6 +3108,10 @@ export interface Representation {
     id: string;
     // (undocumented)
     revision: string;
+}
+
+// @public
+export interface Requires {
 }
 
 // @public (undocumented)
@@ -3936,22 +3758,6 @@ export interface StatusCondition {
 }
 
 // @public (undocumented)
-export interface TableMetricObservation {
-    // (undocumented)
-    error: unknown;
-    // (undocumented)
-    isFetching: boolean;
-    isLoading: boolean;
-    isLoadingFor: (body: object, metricID: string) => boolean;
-    // (undocumented)
-    metrics: ReadonlyMap<string, ReadonlyMap<string, PreparedMetricResult>>;
-    // (undocumented)
-    refresh: () => Promise<void>;
-    register: (body: object) => () => void;
-    tokenFor: (body: object) => string | undefined;
-}
-
-// @public (undocumented)
 export interface TableSignalDemand {
     // (undocumented)
     readonly error: unknown;
@@ -4035,6 +3841,13 @@ export interface TypePresentation {
 }
 
 // @public
+export type TypeValue = {
+    readonly owner: string;
+    readonly provider: string;
+    readonly type: string;
+};
+
+// @public
 export function typeVisualKey(provider: string, type: string): VisualKey;
 
 // @public
@@ -4047,7 +3860,7 @@ export type UnobservedPopulations = {
 export function unobservedSet(populations: readonly GraphPopulation[]): UnobservedPopulations;
 
 // @public
-export function useBinding<B extends Binding | LentBinding | PluginGraphBinding | undefined>(binding: B, projection?: BindingProjection): BindingResult<BindingData<B>>;
+export function useBinding<B extends Binding | PluginGraphBinding | undefined>(binding: B, projection?: BindingProjection): BindingResult<BindingData<B>>;
 
 // @public
 export function useConnectionFindings(host: FindingsHostV1 | undefined, of: ConnectionFindingsOfV1 | undefined): ConnectionFindingsV1;
@@ -4095,48 +3908,20 @@ export function useDraft<T>(title: string, initial: T, options?: DraftOptions<T>
 export function useFindings(host: FindingsHostV1 | undefined, target: GraphResourceTarget | undefined): FindingsV1;
 
 // @public
-export function useGraphSignalDemand(subjects: readonly GraphSignalSubject[], measures: readonly string[] | 'catalog', enabled?: boolean): GraphSignalDemand;
+export function useObject(row: ObjectRow | null | undefined, projection?: BindingProjection): BindingResult<HostRecord | undefined>;
 
+// Warning: (ae-forgotten-export) The symbol "Readable" needs to be exported by the entry point v2.d.ts
+//
 // @public
-export function useMetricCatalog(options: UseMetricCatalogOptions): UseQueryResult<MetricCatalog | null>;
-
-// @public
-export type UseMetricCatalogOptions = Pick<UseMetricObservationOptions, 'ownerPluginID' | 'ownerConnectionID' | 'resourceKey' | 'bindingID' | 'source' | 'enabled'>;
-
-// @public
-export function useMetricObservation(options: UseMetricObservationOptions): MetricObservation;
-
-// @public
-export interface UseMetricObservationOptions {
-    bindingID?: string;
-    durationMs?: number;
-    // (undocumented)
-    enabled?: boolean;
-    // (undocumented)
-    endTime?: string;
-    intervalMs?: number;
-    // (undocumented)
-    metricIDs: readonly string[];
-    // (undocumented)
-    ownerConnectionID: string;
-    // (undocumented)
-    ownerPluginID: string;
-    // (undocumented)
-    resourceKey: string;
-    // (undocumented)
-    shape?: 'current' | 'range';
-    // (undocumented)
-    source?: MetricSource | null;
-    // (undocumented)
-    startTime?: string;
-    // (undocumented)
-    stepMs?: number;
-    // (undocumented)
-    targets: readonly MetricTarget[];
-}
+export function useObjects<const T extends TypeValue>(type: T & (T extends Readable<'enumerate'> ? unknown : 'requires of plugin.yaml asks no enumerate for this type') & (T extends {
+    readonly type: `${string}*${string}`;
+} ? never : unknown), options?: ObjectsOptions): BindingResult<readonly HostRecord[]>;
 
 // @public
 export function useOpenPage(): (target: OpenPageTargetV1, options?: OpenPageOptionsV1) => void;
+
+// @public
+export function usePageObject(projection?: BindingProjection): BindingResult<HostRecord | undefined>;
 
 // @public
 export function useResolvedResourceTarget(input: ResolveTargetRequest & {
@@ -4317,21 +4102,6 @@ export function useSignalEvents(options: SignalEventsOptions): SignalEvents;
 
 // @public
 export function useSignalQuery(options: SignalQueryOptions): SignalQuery;
-
-// @public
-export function useTableMetricObservation(options: UseTableMetricObservationOptions): TableMetricObservation;
-
-// @public (undocumented)
-export interface UseTableMetricObservationOptions extends Pick<UseMetricObservationOptions, 'ownerPluginID' | 'ownerConnectionID' | 'resourceKey' | 'bindingID' | 'source' | 'metricIDs' | 'intervalMs' | 'enabled'> {
-    // (undocumented)
-    durationMs?: number;
-    error?: unknown;
-    loading?: boolean;
-    recordsByBody: WeakMap<object, HostRecord>;
-    shape?: 'current' | 'range';
-    // (undocumented)
-    stepMs?: number;
-}
 
 // @public (undocumented)
 export function useTableSignalDemand(options: UseTableSignalDemandOptions): TableSignalDemand;

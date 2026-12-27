@@ -30,6 +30,33 @@ A new entry for an SDK surface (`sdk/*`) goes in the [SDK's log](https://github.
 
 ## Entries
 
+### `host/ui-extensions@2`, `host/ui-runtime@2`, `host/extension-manifest@2`: the old author forms (host v0.37.0, in place)
+
+**What broke.** The four builders, `targets`, `when` as a list, `useBinding({ of })` and `fill` on a menu action are gone. The majors stay: the owner approved the removal before the first stable release of these surfaces.
+
+**Why.** One form says each thing, and the types of another plugin come from `plugin.yaml`.
+
+| Before | After |
+|---|---|
+| `defineViewOffer`, `defineMenuOffer`, `defineItemOffer`, `defineCellOffer`, `defineOffer(point.protocol, …)` | `defineOffer(point, { … })` |
+| `targets: [point]` | the first argument; an offer on two points is two offers |
+| `targets: [{ point, when }]` | `defineOffer(point, { when })` |
+| `when: [{ type }, { serves }]` | `when: { type, serves }` |
+| `when: [{ field: 'kind', equals: 'Thing' }, { field: 'tags', includes: 'on' }]` | `when: { facts: { kind: 'Thing', tags: { includes: 'on' } } }` |
+| `when: [{ label: 'tier' }]`, `[{ label: 'tier', equals: 'web' }]` | `when: { labels: { tier: { exists: true } } }`, `{ labels: { tier: 'web' } }` |
+| `when: [{ linked: 'gadgets' }]`, `[{ linked, of }]` | `when: { linked: 'gadgets' }`, `{ linked: types({ owner, provider, type }) }` |
+| `action: { kind: 'openView', point, offer: 'tools' }` to a view of your own | `opens: 'tools'` |
+| `linked: { kinds: ['gadgets'] }` | `linked: ['gadgets']` |
+| `linked: { of, kinds }`; a column's `value: { linked: { of, kind } }` | `linked: [kubernetes.nodes]`; `value: { linked: kubernetes.nodes }` |
+| `useBinding({ of, source: 'object' })` | `usePageObject()` |
+| `useBinding({ of, source: 'object', handle: row.handle })` | `useObject(row)` |
+| `useBinding({ of, source: 'resources', type })` | `useObjects(kubernetes.nodes)` |
+| `action: { kind: 'action', id, fill: { node: 'id' } }` | `action: { kind: 'action', id }`; the action declares `Accepts` and plans its changes ([actions](../actions/AUTHORING.md#act-on-what-a-person-chose-on-the-lent-connection)) |
+
+**Plugin changes.** Raise the runtime, kit and vite plugin together. Run `omniview-requires` in the UI project and commit `ui/src/requires.gen.ts`, which names each type that `requires` of `plugin.yaml` asks for. Rewrite `ui/src/extension.ts` and the views by the table. A packed `extensions.v2.json` without `fill` means the same as before. An item that has `fill` is left out.
+
+**First-party plugins.** Karpenter, AWS, GitHub Actions, the SDK's UI template and the four test contributors of Kubernetes.
+
 ### Packaging (K4): plugin archives (host unreleased / SDK unreleased)
 
 **What broke.** Nothing: no surface changes its major. A release archive is now made by `ov plugin pack`, which adds `contract.json`, what the plugin uses, at its root.

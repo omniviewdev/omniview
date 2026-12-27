@@ -39,7 +39,7 @@ type Target = Readonly<Record<typeof targetFields[number], string>> & {
 type JsonObject = Readonly<Record<string, unknown>>;
 
 /** One parameter as the question says it. `default` marks a value nothing was sent for, which the action's schema states. */
-export type Given = { readonly name: string; readonly value: string; readonly filled?: true; readonly default?: true; readonly label?: string; /** Nothing was sent and no default is stated: there is no value. */ readonly unset?: true };
+export type Given = { readonly name: string; readonly value: string; readonly default?: true; readonly label?: string; /** Nothing was sent and no default is stated: there is no value. */ readonly unset?: true };
 
 /** One row of a question of the host's: the label is the host's own word, and each value may be anyone's text. */
 export type Fact = { readonly label: string; readonly values: ReadonlyArray<{ readonly text: string; readonly was?: string; readonly note?: string; readonly help?: string; readonly warn?: string; readonly address?: true }> };
@@ -145,9 +145,7 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
   readonly detail?: string;
   /** The action runs on a connection of another plugin than its own: the host names the two, each by its manifest's name, which may be empty, and apart from it by its id. Only a window's question has one. */
   readonly borrowed?: Readonly<Record<typeof borrowedFields[number], string>> & {
-    /** The object the host filled parameters from, as it holds it on the lent connection. */
-    readonly object?: { readonly kind: string; readonly id: string; readonly scope?: readonly string[] };
-    /** Everything the action was given, one entry for each parameter. `filled` marks one the host took from `object`. */
+    /** Everything the action was given, one entry for each parameter. */
     readonly given?: readonly Given[];
     /** The types the grant lets the action change on that connection, or read where it only reads, each by the owner's name or its key. Absent: not known. */
     readonly reach?: readonly string[];
@@ -284,18 +282,12 @@ function decodeEvidence(value: unknown): readonly EvidenceRow[] | undefined {
 }
 
 function isGiven(value: unknown): boolean {
-  return isJsonObject(value) && hasOnly(value, ['name', 'value', 'filled', 'default', 'label', 'unset']) && isText(value.name) && isText(value.value) && isOptionalText(value.label)
-    && [value.filled, value.default, value.unset].every(mark => mark === undefined || mark === true);
-}
-
-function isBorrowedObject(value: unknown): boolean {
-  return isJsonObject(value) && hasOnly(value, ['kind', 'id', 'scope']) && isText(value.kind) && isText(value.id) && value.id !== ''
-    && (value.scope === undefined || Array.isArray(value.scope) && value.scope.every(isText));
+  return isJsonObject(value) && hasOnly(value, ['name', 'value', 'default', 'label', 'unset']) && isText(value.name) && isText(value.value) && isOptionalText(value.label)
+    && [value.default, value.unset].every(mark => mark === undefined || mark === true);
 }
 
 function isBorrowed(value: unknown): boolean {
-  return isJsonObject(value) && hasOnly(value, [...borrowedFields, 'object', 'given', 'reach']) && borrowedFields.every(field => isText(value[field])) && value.asksID !== '' && value.ownerID !== ''
-    && (value.object === undefined || isBorrowedObject(value.object))
+  return isJsonObject(value) && hasOnly(value, [...borrowedFields, 'given', 'reach']) && borrowedFields.every(field => isText(value[field])) && value.asksID !== '' && value.ownerID !== ''
     && (value.reach === undefined || Array.isArray(value.reach) && value.reach.every(name => isText(name) && name !== ''))
     && (value.given === undefined || Array.isArray(value.given) && value.given.every(isGiven));
 }

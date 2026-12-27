@@ -561,15 +561,6 @@ export function ConsentDetails({ request, plan = true }: Pick<ActionConfirmProps
             <dd>Unknown: Omniview checks neither which nor how many</dd>
           </>}
         </>}
-        {request.borrowed?.object !== undefined && <>
-          <dt>Object</dt>
-          <dd>
-            <bdi>{visibleText(request.borrowed.object.kind)}</bdi> <code><bdi>{visibleText(request.borrowed.object.id)}</bdi></code>
-            {request.borrowed.object.scope?.map(entry => <Fragment key={entry}>, <code><bdi>{visibleText(entry)}</bdi></code></Fragment>)}
-          </dd>
-          <dt>Taken by Omniview from the object</dt>
-          <dd>{request.borrowed.given?.filter(parameter => parameter.filled).map(({ name }, index) => <Fragment key={name}>{index > 0 && ', '}<code><bdi>{visibleText(name)}</bdi></code></Fragment>)}</dd>
-        </>}
         <dt>Actor</dt>
         <dd>{isAgent ? 'External agent' : 'You (IDE window, including its plugins)'}</dd>
         <dt>Session</dt>

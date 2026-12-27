@@ -1,5 +1,6 @@
 import { facetsOf, nameOf, titleOf } from '../../page';
 import type { IconName } from '@omniviewdev/kit';
+import { MAX_PARAM, MAX_PARAMS } from '@omniviewdev/runtime/internal/extensions-v2';
 import { readTarget } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
 import { LIMITS, type Contributions, type Description, type Route, type RouteInput } from '../../shell';
 import type { TabRoute } from '../../shell/core/tabs';
@@ -11,7 +12,6 @@ import { skeletonOf } from '../../../packages/omniviewdev-runtime/src/ui/contrac
 import { failureWords } from '../loader/failure';
 import { ConnectionNames, laneNameOf, pathSaid, restoredContext, restoredFace } from './connectionName';
 import { HOME_ROUTE, hostPageOf } from './hostPages';
-import { MAX_PARAM, MAX_PARAMS } from '../../shell/core/tabs';
 import type { PluginEntry } from './pluginStore';
 import type { Published } from './published';
 import { isSchemaPage } from './schemaPages/routes';

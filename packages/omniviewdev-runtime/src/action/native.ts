@@ -1,9 +1,9 @@
 import { Events } from '@wailsio/runtime';
 import type { AccessRoute, ActionRequest, ResourceReference } from '../resource/v2/domain';
 import { observeResourceCall } from '../resource/v2/observeCall';
-import { encodeActionEnvelopeJSON, encodeActionRequestJSON, encodeRequestJSON, encodeResourceActionRequestJSON } from '../resource/v2/requestJSON';
+import { encodeActionRequestJSON, encodeRequestJSON, encodeResourceActionRequestJSON } from '../resource/v2/requestJSON';
 import { decodeActionCatalog, decodeActionDescriptor } from './catalogJSON';
-import type { Approval, ChosenObject, HostActionRequest } from './hostTypes';
+import type { Approval, HostActionRequest } from './hostTypes';
 import { invokeAction, runAction } from './service';
 
 export const GetActions = (pluginID: string, route: AccessRoute, type: string) =>
@@ -27,12 +27,10 @@ function encodeAction(pluginID: string, lane: 'unary' | 'stream' | 'read' | 'run
  */
 export type ActionLane = 'unary' | 'read' | 'run' | 'front';
 
-export const AnsweredAction = (pluginID: string, request: HostActionRequest, resourceOnly: boolean, beforeSend?: () => void, lane: ActionLane = 'unary', chosen?: ChosenObject, approval?: Approval) => {
-  // A window's run with a chosen object has a lane of its own: the request and the object beside it.
-  const { encoded, resourceType }: { encoded: string; resourceType?: string | undefined } = !chosen ? encodeAction(pluginID, lane, request, resourceOnly)
-    : { encoded: encodeActionEnvelopeJSON({ request, ...{ chosen } }, [pluginID, 'chosen']) };
+export const AnsweredAction = (pluginID: string, request: HostActionRequest, resourceOnly: boolean, beforeSend?: () => void, lane: ActionLane = 'unary', approval?: Approval) => {
+  const { encoded, resourceType } = encodeAction(pluginID, lane, request, resourceOnly);
   beforeSend?.();
-  return observeResourceCall('action', pluginID, runAction(pluginID, chosen ? 'chosen' : lane, encoded, approval), resourceType);
+  return observeResourceCall('action', pluginID, runAction(pluginID, lane, encoded, approval), resourceType);
 };
 
 /** What a run on chosen objects takes: the owner's connection, the action as it was offered with its input, and what was chosen. */

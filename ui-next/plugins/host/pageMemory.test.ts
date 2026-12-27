@@ -2,12 +2,13 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createElement, useLayoutEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FrameV1, ListPageDefinition } from '@omniviewdev/runtime/ui/pages/v1';
+import type { PageMemory } from '../../page';
 import { ListPage } from '../../page/ListPage';
 import { SCROLL_SETTLE_MS } from '../../page/useScrollMemory';
 import { createTabsStore, Shell, type TabId, type TabsStore } from '../../shell';
 import { acme } from '../testing';
 import { createContributions, type PluginSource } from './contributions';
-import { pageMemoryOf, usePageMemory, type TabPageMemory } from './pageMemory';
+import { pageMemoryOf, usePageMemory } from './pageMemory';
 import type { PluginEntry } from './pluginStore';
 import { Published } from './published';
 
@@ -88,112 +89,6 @@ describe('pageMemoryOf: the tab\'s page state as a page\'s memory', () => {
     expect(pageMemoryOf(tabs, id, ALWAYS).read()).toEqual(SORT);
   });
 
-  it('keeps a legacy scope across sort, Back, and a new visit without recording a migration', () => {
-    const { tabs, open } = world();
-    const id = open('widgets');
-    const memory = pageMemoryOf(tabs, id, ALWAYS);
-    const legacy = { search: 'private', scroll: { top: 40, left: 0 } };
-    memory.write(legacy);
-    const heard = vi.fn();
-    tabs.subscribe(heard);
-    memory.legacyFilterScope(memory.read())!.bind('east');
-    expect(memory.boundLegacyFilterScope(memory.read())).toBe('east');
-    expect(heard).not.toHaveBeenCalled();
-
-    memory.write({ ...legacy, ...SORT });
-    const go = (contribution: string) => tabs.open({ route: { plugin: 'acme', contribution, params: {} } }, { how: 'here', source: 'test' });
-    go('gadgets');
-    tabs.back(id);
-    expect(pageMemoryOf(tabs, id, ALWAYS).boundLegacyFilterScope(memory.read())).toBe('east');
-    tabs.forward(id);
-    go('widgets');
-    expect(memory.read()).toEqual({ search: 'private', ...SORT });
-    expect(pageMemoryOf(tabs, id, ALWAYS).boundLegacyFilterScope(memory.read())).toBe('east');
-
-    memory.write(SORT);
-    expect(memory.boundLegacyFilterScope(memory.read())).toBeUndefined();
-    expect(memory.read()).toEqual(SORT);
-    // Re-entering the same text is a new legacy choice, not an inherited view from the older visit.
-    memory.write({ search: 'private', ...SORT });
-    expect(memory.boundLegacyFilterScope(memory.read())).toBeUndefined();
-  });
-
-  it.each([
-    {
-      name: 'a scrolled visit with a quick filter',
-      legacy: { search: 'private', filter: 'needs-attention' },
-      scroll: { scroll: { top: 40, left: 0 } },
-      equivalent: { search: 'private', filter: 'needs-attention' },
-    },
-    {
-      name: 'an unscrolled visit with All selected',
-      legacy: { search: ' Private ', filter: null },
-      scroll: {},
-      equivalent: { search: 'private' },
-    },
-  ])('keeps older history scope-bound after sorting $name before binding', ({ legacy, scroll, equivalent }) => {
-    const { tabs, open } = world();
-    const id = open('widgets');
-    const memory = pageMemoryOf(tabs, id, ALWAYS);
-    const go = (contribution: string) => tabs.open({ route: { plugin: 'acme', contribution, params: {} } }, { how: 'here', source: 'test' });
-    memory.write({ ...legacy, ...scroll });
-    go('gadgets');
-    go('widgets');
-    expect(memory.read()).toEqual(legacy);
-
-    memory.write({ ...legacy, ...SORT });
-    memory.write({ ...equivalent, ...SORT, scroll: { top: 80, left: 0 } });
-    memory.legacyFilterScope(memory.read())!.bind('east');
-
-    tabs.back(id);
-    tabs.back(id);
-    expect(memory.read()).toEqual({ ...legacy, ...scroll });
-    expect(memory.boundLegacyFilterScope(memory.read())).toBe('east');
-    memory.legacyFilterScope(memory.read())!.bind('west');
-    expect(memory.boundLegacyFilterScope(memory.read())).toBe('east');
-  });
-
-  it.each([
-    { name: 'a changed search term', criteria: { search: 'other', filter: 'needs-attention' } },
-    { name: 'All instead of the old preset', criteria: { search: 'private' } },
-  ])('binds $name independently from older history', ({ criteria }) => {
-    const { tabs, open } = world();
-    const id = open('widgets');
-    const memory = pageMemoryOf(tabs, id, ALWAYS);
-    const go = (contribution: string) => tabs.open({ route: { plugin: 'acme', contribution, params: {} } }, { how: 'here', source: 'test' });
-    memory.write({ search: 'private', filter: 'needs-attention' });
-    go('gadgets');
-    go('widgets');
-    memory.write(criteria);
-    memory.legacyFilterScope(memory.read())!.bind('east');
-
-    tabs.back(id);
-    tabs.back(id);
-    expect(memory.boundLegacyFilterScope(memory.read())).toBeUndefined();
-    memory.legacyFilterScope(memory.read())!.bind('west');
-    tabs.forward(id);
-    tabs.forward(id);
-    expect(memory.boundLegacyFilterScope(memory.read())).toBe('east');
-  });
-
-  it.each([
-    { name: 'scoped filters', replacement: { listFilters: { version: 1, text: 'private', clauses: [], contextKey: 'west' } } },
-    { name: 'a corrupt scoped filter record', replacement: { listFilters: null } },
-    { name: 'a corrupt quick filter', replacement: { filter: {} } },
-  ])('does not carry legacy scope through $name', ({ replacement }) => {
-    const { tabs, open } = world();
-    const memory = pageMemoryOf(tabs, open('widgets'), ALWAYS);
-    const legacy = { search: 'private', filter: 'needs-attention' };
-    memory.write(legacy);
-    memory.legacyFilterScope(memory.read())!.bind('east');
-
-    memory.write({ ...legacy, ...replacement });
-    expect(memory.boundLegacyFilterScope(memory.read())).toBeUndefined();
-    expect(memory.legacyFilterScope(memory.read())).toBeUndefined();
-    memory.write(legacy);
-    expect(memory.boundLegacyFilterScope(memory.read())).toBeUndefined();
-  });
-
   it('comes back with the tab when the tab is closed and reopened', () => {
     const { tabs, open } = world();
     const id = open('widgets');
@@ -238,7 +133,7 @@ describe('usePageMemory: the memory of a page the window draws', () => {
   });
 
   // A page that leaves its memory where the test reaches it, by the page it is drawn for: what it reads and writes is what a list's search, sort and scroll read and write.
-  function Kept({ tabs, id, name, memories }: { readonly tabs: TabsStore; readonly id: TabId; readonly name: string; readonly memories: Map<string, TabPageMemory> }) {
+  function Kept({ tabs, id, name, memories }: { readonly tabs: TabsStore; readonly id: TabId; readonly name: string; readonly memories: Map<string, PageMemory> }) {
     const memory = usePageMemory(tabs, id);
     useLayoutEffect(() => {
       memories.set(name, memory);
@@ -250,7 +145,7 @@ describe('usePageMemory: the memory of a page the window draws', () => {
     vi.useFakeTimers();
     const { tabs, open } = world();
     const id = open('widgets');
-    const memories = new Map<string, TabPageMemory>();
+    const memories = new Map<string, PageMemory>();
     render(createElement(Shell, {
       registration: { plugin: { name: 'Acme plugin' } },
       tabs,

@@ -1,4 +1,4 @@
-import { commandExportOf, placementTakes } from '@omniviewdev/runtime/internal/extensions-v2';
+import { commandExportOf, placementTakes, MAX_PARAM, MAX_PARAMS } from '@omniviewdev/runtime/internal/extensions-v2';
 import { onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import type { CommandContextV1, CommandResultV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 import { confirmExtensionCommand } from '../../../packages/omniviewdev-runtime/src/action/host';
@@ -10,7 +10,6 @@ import { commandActionOf } from './extensionDeclarations';
 import { messageOf } from './extensionDiagnostics';
 import { plainAnswer } from './extensionFeature';
 import { loadExtensionFeature, type Feature } from './extensionRoleLoader';
-import { MAX_PARAM, MAX_PARAMS } from '../../shell/core/tabs';
 
 // The run of a chosen command: the question, the contributor's code and what is told of it (`extensionCommand.ts`, which loads this with the first command a person chooses).
 

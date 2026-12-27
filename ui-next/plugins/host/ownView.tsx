@@ -1,5 +1,6 @@
 import { useMemo, type ReactNode } from 'react';
-import { MAX_PARAMS, normaliseExtensionView, readViewParams, VIEW_ADDRESS_BYTES, type ExtensionViewRoute, type ViewParams } from '../../shell/core/tabs';
+import { MAX_PARAMS, readViewParams, VIEW_ADDRESS_BYTES, type ViewParams } from '@omniviewdev/runtime/internal/extensions-v2';
+import { normaliseExtensionView, type ExtensionViewRoute } from '../../shell/core/tabs';
 import { OwnViewContext, type OwnView } from '../viewParamsHook';
 
 /**

@@ -1,4 +1,5 @@
-import { addressKey, type GraphChipHint, type GraphSignalSubject, type MetricCatalog, type MetricDescriptor, type PreparedMetricResult } from '@omniviewdev/runtime/ui/v2';
+import type { GraphSignalSubject, MetricCatalog, PreparedMetricResult } from '@omniviewdev/runtime/api';
+import { addressKey, type GraphChipHint } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it } from 'vitest';
 import { graphSignalGroups, graphSignalPlan, graphSignalValues, visibleSignalSubjects, type GraphSignalThresholds } from './graphSignalValues';
 
@@ -12,8 +13,8 @@ function subject(id: string, owner = 'acme', connection = 'north', type = 'widge
 
 const native = { plugin_id: 'acme', connection_id: 'north', datasource_uid: '', datasource_kind: '', native: true };
 const external = { plugin_id: 'meters', connection_id: 'readings', datasource_uid: '1', datasource_kind: 'series' };
-const size: MetricDescriptor = { id: 'size', name: 'Size', unit: 'bytes', resource_key: 'widgets', description: '', shapes: ['current', 'range'] };
-const rate: MetricDescriptor = { ...size, id: 'rate', name: 'Rate', unit: 'count_per_second', source: external };
+const size: MetricCatalog['metrics'][number] = { id: 'size', name: 'Size', unit: 'bytes', resource_key: 'widgets', description: '', shapes: ['current', 'range'] };
+const rate: MetricCatalog['metrics'][number] = { ...size, id: 'rate', name: 'Rate', unit: 'count_per_second', source: external };
 const catalog: MetricCatalog = { source: native, metrics: [size, rate], max_targets: 2, max_sample_age: 60_000_000_000 };
 const first = subject('one');
 const second = subject('two');

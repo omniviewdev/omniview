@@ -199,8 +199,7 @@ func TestAStreamedActionOfAnotherProcessTellsHowItsRunStands(t *testing.T) {
 
 	brokered, ok := ctrl.(interface{ SetBroker(*actions.Broker) })
 	require.True(t, ok)
-	var meanwhile func()
-	brokered.SetBroker(actions.NewBroker(borrowedRunApprover{asked: make(chan access.Confirmation, 1), meanwhile: &meanwhile}))
+	brokered.SetBroker(actions.NewBroker(borrowedRunApprover{asked: make(chan access.Confirmation, 1)}))
 
 	child := startActivityBrokerChild(t, drainingChildMode)
 	meta := config.PluginMeta{ID: "nodes", Name: "Nodes"}

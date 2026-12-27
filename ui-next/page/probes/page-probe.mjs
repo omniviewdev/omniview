@@ -12,7 +12,7 @@
 //
 // The font is normalized as the mock's reference was (normalizeFont: Helvetica for the UI stack on both sides).
 // Stages, in the order of the brief:
-//   chrome   (a) the rectangles of the data view, the page header and its title, the command lane, the quick filters and each chip, the toolbar and the search
+//   chrome   (a) the rectangles of the data view, the page header and its title, the command lane, the toolbar and the search
 //            field, the table header, the first row and the footer with its count, against the mock's components in the compact layout; also check wrapping in a narrow pane
 //   shift    (b) layout shift: a frame sampler around the page's own Refresh (idle, Refreshing…, Updated, cleared) and around every state of an operation in a
 //            header on its own (with and without an identity line); no part may move by 0.001 px at any frame; the slot at rest is 0 px wide and 28 px high.
@@ -26,7 +26,7 @@ import { ENGINES, VIEWPORTS } from '../../../packages/kit/probes/probe-lib.mjs';
 import { Report, buildFixture, diffRect, frameAdditions, openCase, readRects, reference, round2, serve, showKeys, sleep } from './lib.mjs';
 import { EPS, HEADER_PARTS, LIST_PARTS, OPERATIONS, frames, installSampler } from './shift.mjs';
 import { SORT_VIEWPORTS, perfStage, sortStage } from './sort.mjs';
-import { ABSENT, CHIP_NAMES, CHROME, compactList, COUNT_BOX, GAPS, MOCK_RAIL, PAGE_RISE } from './targets.mjs';
+import { ABSENT, CHROME, compactList, GAPS, MOCK_RAIL, PAGE_RISE } from './targets.mjs';
 
 const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).split(',');
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(VIEWPORTS).join(',')).split(',');
@@ -63,11 +63,10 @@ async function chrome(browser, engine, viewportName, viewport, origin) {
   const read = await readRects(page, [
     ...specsOf(CHROME),
     ...ABSENT.map((item) => ({ name: `absent ${item.name}`, sel: item.sel, kind: 'count' })),
-    ...CHIP_NAMES.map((name) => ({ name: `text ${name}`, sel: CHROME.find((t) => t.name === name).sel, nth: CHROME.find((t) => t.name === name).nth, kind: 'text' })),
     { name: 'slot', sel: '[data-ov-slot]' },
   ]);
   const rects = Object.fromEntries(CHROME.map((target) => [target.name, target.kind === 'text' ? read[target.name]?.rect : read[target.name]]));
-  const { rail, lane, gap: lineGap } = await page.evaluate(frameAdditions, MOCK_RAIL);
+  const { rail, lane } = await page.evaluate(frameAdditions, MOCK_RAIL);
   for (const error of errors) report.fail(`${engine} ${viewportName}`, `page error: ${error}`);
 
   for (const section of ['list', 'listNarrow']) {
@@ -86,29 +85,15 @@ async function chrome(browser, engine, viewportName, viewport, origin) {
         continue;
       }
 
-      // The chips before this one, and this one, are wider by their count boxes.
-      const chip = CHIP_NAMES.indexOf(target.name);
-      const boxes = (names) => names.reduce((sum, name) => sum + COUNT_BOX[record[name].x.split(' ').at(-1).length], 0);
       const known = { ...target.adjust };
       const add = (key, value) => { if (value !== 0) known[key] = round2((known[key] ?? 0) + value); };
       if (target.rail !== undefined) add('x', rail);
       if (target.rail === 'shrinks') add('w', -rail);
       if (target.lane) add('w', -lane);
-      if (chip >= 0) { add('x', boxes(CHIP_NAMES.slice(0, chip))); add('w', boxes([target.name])); }
-      if (target.name === 'quick') add('w', boxes(CHIP_NAMES));
-      // The toolbar keeps its 280 px at the row's end until the filters, the header's column gap after them, reach that far: then it starts there.
-      const pushed = Math.max(0, rects.quick[0] + rects.quick[2] + lineGap - refOf(record, 'toolbar')[0]);
-      if (['toolbar', 'search', 'searchIcon'].includes(target.name)) add('x', pushed);
-      if (['toolbar', 'search'].includes(target.name)) add('w', -pushed);
       const result = diffRect(want, got, { ...target, adjust: known });
       const adjusted = Object.keys(known).length === 0 ? '' : `by construction ${JSON.stringify(known)}`;
       report.line(where, target.name, showKeys(result.keys, 0), showKeys(result.keys, 1), result.delta, result.ok ? 'ok' : 'FAIL', adjusted);
     }
-
-    // The chips' words: the counts are the mock's (All 89, Running 78, Pending 0, Failed 2, Completed 9).
-    const wantWords = CHIP_NAMES.map((name) => record[name]?.x).join(' | ');
-    const gotWords = CHIP_NAMES.map((name) => read[`text ${name}`]?.text).join(' | ');
-    report.line(where, 'chip words', wantWords, gotWords, wantWords === gotWords ? 0 : 'differ', wantWords === gotWords ? 'ok' : 'FAIL');
 
     for (const gap of GAPS) {
       const between = (side) => {
@@ -140,15 +125,13 @@ async function chrome(browser, engine, viewportName, viewport, origin) {
   const slotMock = reference('slot', undefined, viewportName, engine).rest.slot.r;
   const slotOk = slot !== null && slot[2] === 0 && slot[3] === 28;
   report.line(`slot ${viewportName} ${engine}`, 'slot at rest', `w${slotMock[2]} h${slotMock[3]}`, slot === null ? 'none' : `w${slot[2]} h${slot[3]}`, slot === null ? 'none' : round2(Math.abs(slot[2] - slotMock[2]) + Math.abs(slot[3] - slotMock[3])), slotOk ? 'ok' : 'FAIL');
-  // The two supported widths fit one line. Also force a split-pane width where even the chips need to wrap.
+  // The two supported widths fit one line. Also force a split-pane width.
   await page.setViewportSize({ width: Math.round(viewport.width - rects.dvHeader[2] + 360), height: viewport.height });
-  const narrow = await readRects(page, specsOf(CHROME.filter(({ name }) => ['dvHeader', 'quick', 'chipAll', 'chipCompleted', 'toolbar', 'search', 'thead'].includes(name))));
+  const narrow = await readRects(page, specsOf(CHROME.filter(({ name }) => ['dvHeader', 'toolbar', 'search', 'thead'].includes(name))));
   const [x, , width] = narrow.dvHeader;
   const bottom = (rect) => rect[1] + rect[3];
-  if (narrow.chipCompleted[1] < bottom(narrow.chipAll)) report.fail(where, 'chips did not wrap at narrow width');
-  if (Math.abs(narrow.toolbar[1] - bottom(narrow.quick) - 8) > 1) report.fail(where, 'toolbar did not wrap below the filters');
-  if (Math.abs(narrow.thead[1] - bottom(narrow.toolbar) - 8) > 1) report.fail(where, 'table did not follow the wrapped toolbar');
-  for (const name of ['quick', 'toolbar', 'search']) {
+  if (Math.abs(narrow.thead[1] - bottom(narrow.toolbar) - 8) > 1) report.fail(where, 'table did not follow the toolbar');
+  for (const name of ['toolbar', 'search']) {
     const [left, , w] = narrow[name];
     if (left < x - 1 || left + w > x + width + 1) report.fail(where, `${name} overflowed the narrow pane`);
   }
