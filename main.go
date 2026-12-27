@@ -78,6 +78,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/backend/pkg/views"
 	"github.com/omniviewdev/omniview/backend/pkg/visualassets"
 	"github.com/omniviewdev/omniview/backend/window"
 	"github.com/omniviewdev/omniview/internal/appstate"
@@ -224,6 +225,7 @@ func boundServiceTypes() []any {
 		(*checksdesktop.Service)(nil),
 		(*problemsdesktop.Service)(nil),
 		(*leftopendesktop.Service)(nil),
+		(*views.Service)(nil),
 		(*problemshistory.Service)(nil),
 		(*resource.ObservedResourceSearch)(nil),
 		(*resource.EstateInventoryBinding)(nil),
@@ -1432,6 +1434,10 @@ func main() {
 		checkHost.PacksChanged(pluginID)
 		runs.Changed()
 	})
+	viewStore := new(views.Store)
+	pluginManager.SetViewFiles(viewStore, func(revision uint64) {
+		app.Event.Emit(views.ChangedEvent, map[string]uint64{"revision": revision})
+	})
 	// The credential store opens with the key custody of this instance, and an uninstall erases the plugin's records
 	// from it as one of its last steps. A store that cannot be opened, or is locked, does not stop the host.
 	wireCredentialStore(context.Background(), pluginManager, profile.Descriptor, stateDir.RootDir(), log)
@@ -1946,6 +1952,7 @@ func main() {
 		application.NewService(checkService),
 		application.NewService(problemService),
 		application.NewService(leftOpenService),
+		application.NewService(views.NewService(viewStore, authenticatedWindows)),
 		application.NewService(problemshistory.New(problemList, authenticatedWindows, checkHost)),
 		application.NewService(resource.NewObservedResourceSearch(resourceController, authenticatedWindows)),
 		application.NewService(inventoryBinding),

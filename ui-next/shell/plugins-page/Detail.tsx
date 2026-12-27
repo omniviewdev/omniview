@@ -3,6 +3,7 @@ import { UpdatesContext } from '../updates/context';
 import { Button, EmptyBody, ErrorBody, LoadingBody, TabPanel, Tabs, Text } from '@omniviewdev/kit';
 import { lazy, Suspense, useId, useMemo, useContext, useState, type ComponentProps, type ReactNode } from 'react';
 import type { EventSource } from '../../plugins/host/lifecycle';
+import type { ViewFiles } from '../../plugins/host/viewFiles';
 import { waitsSentence, waitsUnavailableSentence } from '../../plugins/loader/failure';
 import { blockedRelease, availableRelease, channelOf, isPortableTheme, registryInstallation, otherRegistry, unverifiedInstallation, recommendedRelease, releaseChangeBlocked, releaseVerb, type CatalogPlugin, type RegistryClient, type Release, type Source } from './core/catalog';
 import type { PluginsModel, RowView } from './core/model';
@@ -18,6 +19,7 @@ import { useOfferedRelease, useRecommendation, useReleaseHistory, type Catalog, 
 import { ChannelVersions, Changelog, InstalledReadme, MoreReleases, PackageReadme, Permissions, Reviews, VersionChooser, Versions } from './ReleasePanels';
 import type OutdatedLaneView from './OutdatedLane';
 import { StatusLane } from './StatusLane';
+import { ViewFilesCard } from './ViewFilesCard';
 import type { ThemeRegistryGallery as GalleryView } from './ThemeRegistryGallery';
 
 const SECTIONS = [
@@ -66,6 +68,7 @@ export type DetailProps = {
   readonly onOpenPlugin?: (() => void) | undefined;
   readonly onOpenSettings?: (() => void) | undefined;
   readonly development?: DevelopmentClient | undefined;
+  readonly viewFiles?: (() => ViewFiles) | undefined;
   readonly readInstalledReadme?: ((id: string, revision: string) => Promise<string>) | undefined;
   readonly onOpenLink?: ((url: string) => void) | undefined;
   readonly events?: EventSource | undefined;
@@ -75,7 +78,7 @@ export type DetailProps = {
 
 type PaneProps = DetailProps & { readonly id: string; readonly row: RowView | undefined };
 
-function DetailPane({ id, source, row, model, onUninstall, published, registryMissing, offered, themePreview, working, ownerWorking, releaseBusy, failure, onOpenPlugin, onOpenSettings, development, readInstalledReadme, onOpenLink, events, sharedNotice }: PaneProps) {
+function DetailPane({ id, source, row, model, onUninstall, published, registryMissing, offered, themePreview, working, ownerWorking, releaseBusy, failure, onOpenPlugin, onOpenSettings, development, viewFiles, readInstalledReadme, onOpenLink, events, sharedNotice }: PaneProps) {
   const tabId = useId();
   const [tab, setTab] = useState<string>('overview');
   const appUpdates = useContext(UpdatesContext)?.updates;
@@ -267,6 +270,7 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
           </div>
           <aside className={styles.overviewSide} aria-label={`${name} details`}>
             <DetailsCard plugin={plugin} release={currentRelease} update={browse ? undefined : update} onOpenSettings={openSettings} />
+            {browse || row === undefined || viewFiles === undefined ? null : <ViewFilesCard files={viewFiles} id={row.id} />}
             {browse || row === undefined ? null : <ExtensionsCard id={row.id} />}
           </aside>
         </div>

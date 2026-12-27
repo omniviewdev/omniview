@@ -41,6 +41,7 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	hostsettings "github.com/omniviewdev/omniview/backend/pkg/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/views"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/releasechannel"
@@ -197,6 +198,8 @@ type Manager interface {
 	// SetCheckPacks loads running plugins' declared checks into the checks engine, and tells changed of each plugin whose
 	// checks were loaded or unloaded. Native composition only.
 	SetCheckPacks(engine *checks.Engine, changed func(pluginID string))
+	// SetViewFiles loads the view files of running plugins into store, and tells changed of each revision of it.
+	SetViewFiles(store *views.Store, changed func(revision uint64))
 	// CheckPackReport answers why checks of a plugin were not loaded and the documents of the ones that were.
 	CheckPackReport(id string) CheckPackReport
 	// SetCredentialRecords wires the registry of every bind to the credentials that users enter by hand, which are kept in
@@ -404,6 +407,7 @@ type pluginManager struct {
 	packs              packQueue
 	visualPacks        *visualPacks
 	checkPacks         *checkPacks
+	viewFiles          *viewFiles
 	phases             phaseWatch // who is told when the phase of a plugin changed (phase_watch.go); its own lock
 
 	// pluginOpsMu serializes load/reload/unload operations per plugin to
@@ -728,7 +732,7 @@ func (pm *pluginManager) retireSignalsProvider(pluginID string) {
 // lifecycle transitions for diagnostics and frontend events. Call once per runtime.
 // Phase subscribers may read the committed record and the state machine.
 func (pm *pluginManager) registerStateObserver(pluginID string, sm *lifecycle.PluginStateMachine) {
-	pm.retireCheckPacks(pluginID, nil)
+	pm.retireDeclared(pluginID, nil)
 	pm.recordPluginActivation(pluginID)
 	sm.AddObserver(func(pluginID string, t lifecycle.Transition) {
 		pm.recordPluginTransition(pluginID, t)

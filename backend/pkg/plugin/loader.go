@@ -1404,7 +1404,7 @@ func (pm *pluginManager) stopPlugin(record *plugintypes.PluginRecord) error {
 
 	ctx := context.Background()
 	pluginID := record.ID
-	pm.retireCheckPacks(pluginID, record.StateMachine)
+	pm.retireDeclared(pluginID, record.StateMachine)
 	pm.retireExtension(pluginID)
 	pm.retireThemeFamilies(pluginID)
 	pm.retireConnectionSharing(pluginID)
@@ -1447,7 +1447,7 @@ func (pm *pluginManager) shutdownPlugin(pluginID string, record *plugintypes.Plu
 	if record == nil {
 		return errors.New("record is nil")
 	}
-	pm.retireCheckPacks(pluginID, record.StateMachine)
+	pm.retireDeclared(pluginID, record.StateMachine)
 	pm.retireExtension(pluginID)
 	pm.retireThemeFamilies(pluginID)
 	// Revoke each generation now, but join the callback servers only after
