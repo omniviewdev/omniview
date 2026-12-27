@@ -111,8 +111,22 @@ const RUN_STATES = {
   unproven: 'It can\'t be told whether the finding cleared', 'rolled-back': 'Rolled back', 'run-failed': 'The run failed or was canceled',
 };
 const UNANSWERED = 'It is not known whether this was done.';
-/** A write that got no answer is told as such until the finding cleared or the object went: what the check says does not say the run left it so. */
-export const runWords = (state: string, unanswered = false): string => (unanswered && state !== 'cleared' && state !== 'gone' ? UNANSWERED : said(RUN_STATES, state));
+/** A rollback that left some of what the fix wrote says where, naming the first paths and counting the others. */
+const stayedWords = (paths: readonly string[]): string => {
+  const more = paths.length - 3;
+  return `Not rolled back as a whole: no change back at ${paths.slice(0, 3).join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}.`;
+};
+
+/**
+ * Where a run stands. A write that got no answer is told as such until the finding cleared or the object went: what the check says does not say the run left it so.
+ */
+export const runWords = ({ state, unanswered, stayed }: { readonly state: string; readonly unanswered?: boolean; readonly stayed?: readonly string[] | null }): string => {
+  if (unanswered === true && state !== 'cleared' && state !== 'gone') {
+    return UNANSWERED;
+  }
+
+  return stayed === undefined || stayed === null || stayed.length === 0 ? said(RUN_STATES, state) : stayedWords(stayed);
+};
 
 export const FIXES_FORBIDDEN = 'Fixes can\'t be applied from this window.';
 /** The host asked nothing, after a no of a moment ago. */

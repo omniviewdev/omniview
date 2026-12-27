@@ -744,10 +744,10 @@ export class FixRun {
      * Creates a new FixRun instance from a string or object.
      */
     static createFrom($$source: any = {}): FixRun {
-        const $$createField6_0 = $$createType2;
+        const $$createField7_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("stayed" in $$parsedSource) {
-            $$parsedSource["stayed"] = $$createField6_0($$parsedSource["stayed"]);
+            $$parsedSource["stayed"] = $$createField7_0($$parsedSource["stayed"]);
         }
         return new FixRun($$parsedSource as Partial<FixRun>);
     }

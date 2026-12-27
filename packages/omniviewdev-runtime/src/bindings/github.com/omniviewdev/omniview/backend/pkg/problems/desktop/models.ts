@@ -276,8 +276,8 @@ export class Row {
     static createFrom($$source: any = {}): Row {
         const $$createField3_0 = $$createType2;
         const $$createField12_0 = $$createType3;
-        const $$createField24_0 = $$createType5;
-        const $$createField26_0 = $$createType7;
+        const $$createField25_0 = $$createType5;
+        const $$createField27_0 = $$createType7;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("subject" in $$parsedSource) {
             $$parsedSource["subject"] = $$createField3_0($$parsedSource["subject"]);
@@ -286,10 +286,10 @@ export class Row {
             $$parsedSource["labels"] = $$createField12_0($$parsedSource["labels"]);
         }
         if ("cause" in $$parsedSource) {
-            $$parsedSource["cause"] = $$createField24_0($$parsedSource["cause"]);
+            $$parsedSource["cause"] = $$createField25_0($$parsedSource["cause"]);
         }
         if ("thing" in $$parsedSource) {
-            $$parsedSource["thing"] = $$createField26_0($$parsedSource["thing"]);
+            $$parsedSource["thing"] = $$createField27_0($$parsedSource["thing"]);
         }
         return new Row($$parsedSource as Partial<Row>);
     }

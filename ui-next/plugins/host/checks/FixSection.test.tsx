@@ -206,6 +206,24 @@ describe('a preview and its apply', () => {
     expect(inSheet(/^Apply/)).toBeNull();
   });
 
+  it('reads the offers again where a preview answers another offer than is listed, and then offers Apply', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.previews({ fix: offerOf({ offer: 'hash-2' }), changes: [], warnings: [], blockers: [] });
+    const { user } = mount(findings);
+    findingsCalls = findings.calls;
+    const press = await screen.findByRole('button', { name: 'Preview Set one replica' });
+    // What undoes the fix changed, which changes nothing that the host says of the finding.
+    findings.offers({ state: 'fires', fixes: [offerOf({ offer: 'hash-2' })] });
+
+    await user.click(press);
+    await waitFor(() => {
+      expect(inSheet('Apply Set one replica')).toBeInTheDocument();
+    });
+    await user.click(inSheet('Apply Set one replica')!);
+
+    expect(named('applyFix')).toEqual([{ ...WHERE, fix: 'scale', offer: 'hash-2' }]);
+  });
+
   it('offers no Apply where the preview says that the write cannot be held', async () => {
     const findings = fakeFindingService(fixed());
     findings.previews({ fix: offerOf({ offer: '', reason: 'unpinned' }), changes: [], warnings: [], blockers: [] });
@@ -322,6 +340,16 @@ describe('a run whose write got no answer', () => {
 
     expect(runs).toHaveTextContent('It is not known whether this was done.');
     expect(runs).not.toHaveTextContent('The check still fires');
+    expect(runs).not.toHaveTextContent('can\'t be told');
+  });
+
+  it('says where a rollback left what the fix wrote', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.ran([run({ state: 'unproven', stayed: ['/spec/a', '/spec/b', '/spec/c', '/spec/d'], canRollBack: false })]);
+    mount(findings);
+    const runs = await screen.findByRole('list', { name: 'Runs' });
+
+    expect(runs).toHaveTextContent('Not rolled back as a whole: no change back at /spec/a, /spec/b, /spec/c and 1 more.');
     expect(runs).not.toHaveTextContent('can\'t be told');
   });
 

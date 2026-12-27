@@ -326,6 +326,13 @@ export function createFindingView(host: HostProblems, finding: FindingRef, opene
 
       if (mine === previews) {
         publish({ preview });
+        // An offer can change with nothing to say so, as where only what undoes the fix did: the offers are read again,
+        // so that the preview and the list are of one offer.
+        const seen = preview.offer?.offer ?? '';
+        const listed = snapshot.fixes?.offers?.fixes.find((one) => one.id === fix)?.offer ?? '';
+        if (seen !== '' && listed !== '' && seen !== listed) {
+          void read();
+        }
       }
     },
     apply: async (fix, offer) => change(`apply:${fix}`, async (from) => {
