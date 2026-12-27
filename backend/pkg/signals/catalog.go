@@ -741,22 +741,28 @@ func (h *Hub) joinCatalogs(r *reader) error {
 			return NewError(ClassTooLarge)
 		}
 	}
-	for key := range r.catalogs {
-		d := h.catalogs[key]
-		if d == nil || (!d.expires.IsZero() && !now.Before(d.expires)) {
-			fresh := new(description)
-			fresh.key, fresh.queued, fresh.done = key, now, make(chan struct{})
-			fresh.order, fresh.provider = h.sequenceLocked(), r.serving[key]
-			fresh.generation = fresh.order
-			if d != nil {
-				fresh.catalog, fresh.generation = d.catalog, d.generation
+	// Starts are apart, in the order that they are queued in: the connection's own sources are queued before any lender.
+	for _, lent := range [...]bool{false, true} {
+		for key := range r.catalogs {
+			if r.lent[key] != lent {
+				continue
 			}
-			d = fresh
-			h.catalogs[key] = d
+			d := h.catalogs[key]
+			if d == nil || (!d.expires.IsZero() && !now.Before(d.expires)) {
+				fresh := new(description)
+				fresh.key, fresh.queued, fresh.done = key, now, make(chan struct{})
+				fresh.order, fresh.provider = h.sequenceLocked(), r.serving[key]
+				fresh.generation = fresh.order
+				if d != nil {
+					fresh.catalog, fresh.generation = d.catalog, d.generation
+				}
+				d = fresh
+				h.catalogs[key] = d
+			}
+			d.used = h.sequenceLocked()
+			d.refs++
+			r.catalogs[key] = d
 		}
-		d.used = h.sequenceLocked()
-		d.refs++
-		r.catalogs[key] = d
 	}
 	h.scheduleLocked()
 	return nil

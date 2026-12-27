@@ -191,6 +191,8 @@ func TestTwoPluginsWithOneLocalIDAreTwoSignals(t *testing.T) {
 			second: lends(lentDescriptor(second, "delta.cpu")),
 		})
 
+		// The first list may give up on the second lender, whose start is as late as its patience; the next has both.
+		warm(t, h)
 		require.Equal(t, []string{"cpu ", "delta.cpu delta", "gamma.cpu gamma"}, listed(warm(t, h)))
 		mustQuery(t, h, current("a", "cpu", "gamma.cpu", "delta.cpu"))
 
@@ -685,4 +687,74 @@ func TestALenderStopsWhileReadsJoinIt(t *testing.T) {
 		require.NoError(t, interest.Err())
 		interest.Close()
 	}
+}
+
+// restartingLender is the host's providers, with a lender that restarts while it is looked up.
+type restartingLender struct {
+	hubtest.Providers
+	looked func()
+}
+
+func (r restartingLender) Provider(plugin string) (signals.Provider, bool) {
+	provider, found := r.Providers.Provider(plugin)
+	if plugin == lender {
+		r.looked()
+	}
+	return provider, found
+}
+
+// The key is held before the provider is looked up, so that a retirement in between is seen.
+func TestALenderThatRestartsWhileItIsLookedUpIsNotAskedAsItWas(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		other := evaluating()
+		numbered(t, other, nil)
+		config := withSources(plain(ownCPU()), other)
+		providers, ok := config.Providers.(hubtest.Providers)
+		require.True(t, ok)
+		providers[lender] = lends(lentDescriptor(lender, "gamma.cpu"))
+		var h *hub.Hub
+		var once sync.Once
+		config.Providers = restartingLender{Providers: providers, looked: func() {
+			once.Do(func() {
+				after := hubtest.NewFake()
+				after.SetCatalog(secondDefinition())
+				providers[lender] = after
+				h.Retire(lender, "")
+			})
+		}}
+		config.Lending = granted(lender)
+		h = configured(t, config)
+		_, answers := mixed(t, h, nil, nil)
+
+		advance(5 * time.Second)
+
+		require.Len(t, answers, 1)
+		require.InDelta(t, 2, valueOf(t, <-answers, "gamma.cpu"), 0)
+	})
+}
+
+// Starts are apart for the whole hub: a lender that were asked first would delay the list by its place.
+func TestTheConnectionsOwnSourcesAreAskedBeforeAnyLender(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var all []string
+		for _, plugin := range []string{"b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8"} {
+			all = append(all, "lender-"+plugin)
+		}
+		own, other := plain(ownCPU()), evaluating()
+		config := withSources(own, other)
+		providers, ok := config.Providers.(hubtest.Providers)
+		require.True(t, ok)
+		for _, plugin := range all {
+			providers[plugin] = lends()
+		}
+		config.Lending = granted(all...)
+		h := configured(t, config)
+
+		done := discover(t.Context(), h, connection)
+		advance(hub.CoalesceDelay + hub.DispatchInterval)
+
+		require.Len(t, own.Describes(), 1)
+		require.Len(t, other.Describes(), 1)
+		require.NoError(t, (<-done).err)
+	})
 }

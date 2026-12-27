@@ -101,16 +101,21 @@ func (h *Hub) reserveLender(r *reader, plugin string) (bool, error) {
 	if r.lent[key] {
 		return true, nil
 	}
-	provider, found := h.providers.Provider(plugin)
-	if !found || provider == nil {
-		return false, nil
-	}
+	// Held before the lookup, as for a source (providerFor), so that a retirement in between is seen.
 	if err := h.reserveLent(r, key); err != nil {
 		// Room for the connection's own sources is never given up for another plugin's definitions.
 		if ClassOf(err) == ClassTooLarge || ClassOf(err) == ClassInvalid {
 			return false, nil
 		}
 		return false, err
+	}
+	provider, found := h.providers.Provider(plugin)
+	if !found || provider == nil {
+		h.mu.Lock()
+		delete(r.catalogs, key)
+		delete(r.lent, key)
+		h.mu.Unlock()
+		return false, nil
 	}
 	r.serving[key] = provider
 	return true, nil
@@ -131,8 +136,8 @@ func (h *Hub) reserveLent(r *reader, key access.Key) error {
 }
 
 // outlivesLocked says whether a reader goes on although the description that it holds under key is retired or replaced:
-// a watch does where that is a lender's, so that what it shows of the connection's own signals stands. Nothing that a
-// cycle under way has made with the old definition is delivered: the cycle is put down and made again at once.
+// a watch does where that is a lender's, so that what it shows of the connection's own signals stands. A cycle under way
+// is put down and made again at once, and its answer is not delivered unless the sink has it already.
 func (h *Hub) outlivesLocked(r *reader, key access.Key) bool {
 	p := h.pollers[r]
 	if p == nil || !r.lent[key] {
