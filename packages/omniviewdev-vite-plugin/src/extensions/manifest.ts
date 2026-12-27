@@ -53,6 +53,9 @@ function comparable(p: DataObject): DataObject {
   return Array.isArray(p.optional) ? { ...p, optional: [...p.optional].sort() } : p;
 }
 
+/** An offer's own members in the order the manifest writes them; `action` and what its protocol says follow. */
+const MEMBERS = ['label', 'requests', 'linked', 'value', 'width', 'align', 'size', 'opens', 'order'] as const;
+
 /** The builder of the offers of each kind of protocol. */
 const BUILDERS: Readonly<Record<string, string | undefined>> = { section: 'defineOffer', view: 'defineViewOffer', menu: 'defineMenuOffer', item: 'defineItemOffer', cell: 'defineCellOffer' };
 
@@ -198,7 +201,8 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
     }
 
     closed(offer, 'offer', ['protocol', 'targets', 'label', 'requests', 'linked', 'action', 'value', 'width', 'align', 'order', 'size', 'opens']);
-    const wire: DataObject = { id, ...options, ...shape };
+    // The members of an offer stand in one order, whatever order its author or a builder wrote them in: two descriptors that say the same pack to the same bytes.
+    const wire: DataObject = { id, ...Object.fromEntries(MEMBERS.filter(member => Object.hasOwn(options, member)).map(member => [member, (options as DataObject)[member]!])), ...shape };
     if (action !== undefined) {
       const a = object(action, 'offer.action');
       if (a.kind === 'openView') {
