@@ -13,6 +13,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
@@ -222,20 +223,35 @@ func TestTheRecordOfARunThePersonStoppedWhileWritingSaysCancelled(t *testing.T) 
 	require.Equal(t, "1 succeeded, 2 skipped.", parents[0].Presentation.Message)
 }
 
-// The window that pressed is told of each write as it begins.
+// The window that pressed is told that the person is asked, and then of each write as it begins.
 func TestTheWindowThatPressedIsToldHowFarTheWritesAre(t *testing.T) {
 	r, token := newStopRig(t, "a", "b", "c"), uuid.NewString()
 	done := r.call(r.windows.caller(1), t, token, "a", "b", "c")
 	reached(t, r.person.asked, done)
-	require.Empty(t, r.windows.opened[1].said(), "told before the yes")
+	require.Equal(t, []any{PlanProgress{Token: token, Writing: 0, Of: 0}}, r.windows.opened[1].said())
 	r.person.answer <- true
 	require.NoError(t, r.answered(t, done).err)
-	want := make([]any, 3)
-	for i := range want {
-		want[i] = PlanProgress{Token: token, Writing: i + 1, Of: 3}
+	want := []any{PlanProgress{Token: token, Writing: 0, Of: 0}}
+	for i := range 3 {
+		want = append(want, PlanProgress{Token: token, Writing: i + 1, Of: 3})
 	}
 	require.Equal(t, want, r.windows.opened[1].said())
 	require.Empty(t, r.windows.opened[2].said())
+}
+
+// A field that the plugin refuses reaches the window by its place, for the form that asked for it.
+func TestAFieldThatThePlannerRefusesReachesTheForm(t *testing.T) {
+	r, token := newStopRig(t, "a"), uuid.NewString()
+	r.planner.answer = func(int, resourcev2.ActionRequest) (resourcev2.ActionPlan, error) {
+		return resourcev2.ActionPlan{}, &resourcev2.ResourceOperationError{
+			Code: "INVALID_REQUEST", Title: "Refused", Message: "A limit cannot be read.", Fields: map[string]string{"/cpu": "Write a number."},
+		}
+	}
+	end := r.answered(t, r.call(r.windows.caller(1), t, token, "a"))
+	var problem *apperror.AppError
+	require.ErrorAs(t, end.err, &problem)
+	require.Equal(t, map[string]string{"/cpu": "Write a number."}, problem.Fields)
+	require.Empty(t, r.store.writes())
 }
 
 func TestAStopSaysAWriteWhoseAnswerWasLostAsNotKnown(t *testing.T) {

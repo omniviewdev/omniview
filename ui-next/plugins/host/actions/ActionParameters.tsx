@@ -146,7 +146,7 @@ function typedInto(value: unknown, schema: SchemaProperty | undefined, fill: Rea
 /** What a press of Continue or Preview asks of the one draft the form reports. */
 type Intent = 'continue' | 'preview';
 
-export function ActionParameters({ item, subject, targets = 1, items = [item], names, pluginName, blocked, validateInput, preview, autoPreview = false, refused, sending = false, failure, again, typed, state, keep, onEdit, onSubmit, onCancel }: {
+export function ActionParameters({ item, subject, targets = 1, items = [item], names, pluginName, blocked, validateInput, preview, autoPreview = false, refused, sending = false, stops = false, failure, again, typed, state, keep, onEdit, onSubmit, onCancel }: {
   readonly item: ActionItemV1;
   /** Names what the action runs on, when the form is opened away from the resource's own page. */
   readonly subject?: string | undefined;
@@ -168,6 +168,8 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
   readonly refused?: Refused | undefined;
   /** The form was sent and waits for the first answer: its command is busy, nothing is sent twice, and Close leaves the run alone. */
   readonly sending?: boolean | undefined;
+  /** While sending, the way out stops the run rather than leaving it to go on. */
+  readonly stops?: boolean | undefined;
   /** Why the server refused what was sent last. */
   readonly failure?: string | undefined;
   /** In place of the submit of a form that can no longer be sent: opens it anew with what was typed. `null`: not yet. */
@@ -308,6 +310,15 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
 
     return opening !== undefined && 'problem' in opening ? opening.problem : undefined;
   });
+  // A refusal that arrives while the form stands, which kept what was typed, is marked as one it opens with.
+  const [told, setTold] = useState(refused);
+  if (told !== refused) {
+    setTold(refused);
+    if (refused !== undefined) {
+      setProblem(refusalOf(refused.fields, refused.draft));
+    }
+  }
+
   const [step, setStep] = useState<PreviewStep>(opening !== undefined && 'input' in opening ? { status: 'loading' } : { status: 'idle' });
   const [previewable, setPreviewable] = useState(preview !== undefined);
   // The schema needs a form that the form itself refused to draw (too large, or a shape it does not accept): nothing it could report is what a person saw.
@@ -517,7 +528,7 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
           )}
           <FormActions
             tone={descriptor.effect === 'destructive' ? 'danger' : undefined}
-            cancel={{ label: sending ? 'Close' : 'Cancel', onSelect: onCancel }}
+            cancel={{ label: sending && !stops ? 'Close' : 'Cancel', onSelect: onCancel }}
             secondary={again === undefined && previewable && step.status !== 'unknown' ? [{
               label: 'Preview',
               onSelect: () => {

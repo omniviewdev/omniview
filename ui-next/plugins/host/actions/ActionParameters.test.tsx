@@ -45,6 +45,18 @@ const select = (root: HTMLElement, name: string, option: string) => {
 
 const click = (name: string, scope: Pick<typeof screen, 'getByRole'> = screen) => fireEvent.click(scope.getByRole('button', { name }));
 
+it('marks a field that is refused while the form waits for its answer, keeps what was typed, and offers to cancel the run it waits for', () => {
+  const action = item({ type: 'object', properties: { mode: { type: 'string', title: 'Mode' } } });
+  const form = (sent: Partial<Parameters<typeof ActionParameters>[0]>) => <ActionParameters item={action} onSubmit={vi.fn()} onCancel={vi.fn()} {...sent} />;
+  const view = render(form({}));
+  text('Mode', 'lots');
+  view.rerender(form({ sending: true, stops: true }));
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
+  view.rerender(form({ refused: { draft: { mode: 'lots' }, fields: { '/mode': 'Write a number.' } } }));
+  expect(typed('Mode')).toHaveValue('lots');
+  expect(typed('Mode')).toHaveAccessibleDescription(expect.stringContaining('test says: “Write a number.”'));
+});
+
 it('distinguishes undeclared, closed empty, and open empty schemas', () => {
   expect(needsParameters(descriptor)).toBe(false);
   expect(emptyParameters(descriptor)).toEqual({ kind: 'null' });

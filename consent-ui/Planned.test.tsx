@@ -60,6 +60,17 @@ describe('a question about a plan', () => {
     expect(screen.queryByText(/checks neither which nor how many/)).toBeNull();
   });
 
+  it('says first that it takes the place of a question whose plan no longer held, and nothing of that on the first', async () => {
+    const line = 'The plan changed while you were asked. Nothing was written from the one before. This is the new one.';
+    ask({ planned: { ...planned, again: true } });
+    const changes = await screen.findByRole('region', { name: 'What changes' });
+    expect(changes.firstElementChild).toHaveTextContent(line);
+    cleanup();
+    ask();
+    await screen.findByRole('region', { name: 'What changes' });
+    expect(screen.queryByText(line)).toBeNull();
+  });
+
   it.each([
     ['a plan with no object', { planned: { targets: [] } }],
     ['a member the page does not know', { planned: { ...planned, extra: true } }],

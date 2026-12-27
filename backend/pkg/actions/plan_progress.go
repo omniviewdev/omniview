@@ -13,8 +13,8 @@ import (
 // planProgressEvent is what the window that pressed is told under.
 const planProgressEvent = "action/plan-progress"
 
-// PlanProgress is the write of a press that begins: Writing of Of, counted from 1. Both are zero where the person is asked
-// again, about what is left. Token is the press's own name, which only its window knows.
+// PlanProgress is the write of a press that begins: Writing of Of, counted from 1. Both are zero where the person is
+// asked. Token is the press's own name, which only its window knows.
 type PlanProgress struct {
 	Token   string `json:"token"`
 	Writing int    `json:"writing"`
@@ -30,13 +30,8 @@ func (s *Service) withPlanProgress(ctx context.Context, caller invocation.Princi
 		if !s.windows.CallerCurrent(ctx, caller) {
 			return
 		}
-		said := PlanProgress{Token: token, Writing: writing, Of: of}
-		// A page of a browser is told by broadcast: the token matches the one that pressed.
-		if invocation.IsBrowserPage(window) {
-			window.EmitEvent(planProgressEvent, said)
-		} else {
-			window.DispatchWailsEvent(&application.CustomEvent{Name: planProgressEvent, Data: said, Sender: ""})
-		}
+		// Only a window of the host's presses ([Service.requireHostWindow]): no page of a browser hears the token.
+		window.DispatchWailsEvent(&application.CustomEvent{Name: planProgressEvent, Data: PlanProgress{Token: token, Writing: writing, Of: of}, Sender: ""})
 	})
 }
 

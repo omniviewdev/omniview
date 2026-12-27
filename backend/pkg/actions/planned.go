@@ -29,7 +29,8 @@ import (
 type PreparePlanned func(ctx context.Context, owner string, request resourcev2.MutationRequest) (ApplyPlan, error)
 
 const (
-	// maxPlanRounds is how many questions one press asks at most: the plan, and the plans of what is left after writing.
+	// maxPlanRounds is how many questions one press asks at most: the plan, the plans that took its place because it
+	// changed while the person was asked, and the plans of what is left after writing.
 	maxPlanRounds = 3
 	// maxPlanAttempts is how often an object may move on under a plan, or under its write, before the run gives it up.
 	maxPlanAttempts = 3
@@ -95,6 +96,8 @@ type plannedPass struct {
 	targets []plannedTarget
 	left    []access.PlannedLeft
 	dangers []string
+	// again says that the person was asked about a plan before, which no longer held at the yes.
+	again bool
 }
 
 func (p *plannedPass) release() {
@@ -207,11 +210,13 @@ func (h *Hub) planRounds(ctx context.Context, run *plannedRun) (PlannedOutcome, 
 	asking, left := context.WithCancel(ctx)
 	defer left()
 	defer context.AfterFunc(windowOf(ctx), left)()
+	// wrote says that the press has written something, and moved that the plan asked about last no longer held at its yes.
+	wrote, moved := false, false
 	for round := range maxPlanRounds {
 		pass, err := h.planPass(asking, run)
 		if err != nil {
 			// What was written stands, and a later plan that cannot be used says nothing against it.
-			if round != 0 {
+			if wrote {
 				outcome.Message = planMoreToDo
 				return outcome, nil
 			}
@@ -219,23 +224,28 @@ func (h *Hub) planRounds(ctx context.Context, run *plannedRun) (PlannedOutcome, 
 		}
 		if !pass.writes() {
 			pass.release()
-			if round == 0 {
+			if !wrote {
 				outcome.Message = nothingToWrite(run.lent.plugins.Asks, pass.plan, pass.left)
 			}
 			return outcome, nil
 		}
-		// The person is asked again: the window stops saying how far the writes before were.
-		if round != 0 {
-			planProgress(ctx, 0, 0)
-		}
-		record, written, sent, err := h.askAndWrite(ctx, asking, run, pass)
+		// The window stops saying what it said of the run before: a question of the host's is open.
+		planProgress(ctx, 0, 0)
+		pass.again = moved
+		another := round != maxPlanRounds-1
+		record, written, sent, err := h.askAndWrite(ctx, asking, run, pass, another)
 		pass.release()
 		if record != nil {
 			outcome.Record = record
 		}
 		outcome.Sent = append(outcome.Sent, sent...)
+		wrote = wrote || written > 0 || len(sent) > 0
+		moved = errors.Is(err, errPlanMoved)
 		switch {
-		case err != nil && round != 0:
+		// The yes was to another plan than the one that holds now: nothing of it was written, and that one is asked about.
+		case moved && another && windowOf(ctx).Err() == nil:
+			continue
+		case err != nil && wrote:
 			return outcome, nil
 		case err != nil:
 			return outcome, err
@@ -278,7 +288,7 @@ func (h *Hub) planOnce(ctx context.Context, run *plannedRun) (*plannedPass, erro
 			Suggestions: blockers, Err: nil, Fields: nil,
 		}
 	}
-	pass := &plannedPass{plan: plan, targets: nil, left: nil, dangers: nil}
+	pass := &plannedPass{plan: plan, targets: nil, left: nil, dangers: nil, again: false}
 	if err = h.holdPlan(ctx, run, pass, kinds); err != nil {
 		pass.release()
 		return nil, err
@@ -411,8 +421,7 @@ func (h *Hub) readPlanned(
 	apply, err := run.prepare(admitted, owner, request)
 	if err != nil {
 		if code := resourcev2.ErrorCode(err); code == "NOT_FOUND" || code == "RESET_REQUIRED" {
-			err = resourcev2.NewError("CONFLICT",
-				plannedObject(consentText(kind, subjectLabelRunes), reference.Address.ID, plannedScope(reference.Address))+" is gone, or another one is in its place. Choose it again.")
+			err = resourcev2.NewError("CONFLICT", goneSays(run, kind, reference.Address))
 		}
 		return request, none, err
 	}
@@ -558,9 +567,11 @@ func plannedEvent(kind sdkaction.EventType) ActionEventDTO {
 }
 
 // askAndWrite asks the person about one plan and writes it. asking ends what is done before the writes; ctx is the run's,
-// and the writes go on from it. written counts the targets that are now as the plan said; sent says what became of those
+// and the writes go on from it. more says that another question may follow this one. written counts the targets that are now as the plan said; sent says what became of those
 // a write was sent for.
-func (h *Hub) askAndWrite(ctx, asking context.Context, run *plannedRun, pass *plannedPass) (*sdkactivity.Record, int, []string, error) {
+func (h *Hub) askAndWrite(
+	ctx, asking context.Context, run *plannedRun, pass *plannedPass, more bool,
+) (*sdkactivity.Record, int, []string, error) {
 	action := run.action
 	stamp, err := sourceStamp(asking, action.source)
 	if err != nil {
@@ -594,7 +605,12 @@ func (h *Hub) askAndWrite(ctx, asking context.Context, run *plannedRun, pass *pl
 	}
 	if err != nil {
 		now.release()
-		finishBatchRefusal(approval.ctx, parent, children, err)
+		ended := err
+		// A question about the plan that holds now follows: the run of this one ends with nothing said against it.
+		if more && errors.Is(err, errPlanMoved) {
+			ended = context.Canceled
+		}
+		finishBatchRefusal(approval.ctx, parent, children, ended)
 		return record(), 0, nil, err
 	}
 	defer now.release()
@@ -622,6 +638,7 @@ func (h *Hub) plannedQuestion(
 	planned := &access.Planned{
 		Dangers: pass.dangers, Targets: nil, Left: pass.left,
 		Stops: descriptor.Accepts.Selection == sdkaction.SelectOne, Warnings: pass.plan.Warnings, OwnAccess: run.ownAccess,
+		Again: pass.again,
 	}
 	requests := make([]resourcev2.ActionRequest, len(pass.targets))
 	for i := range pass.targets {
@@ -741,6 +758,19 @@ func sentLines(target *plannedTarget, ended sdkaction.EventType) []string {
 	return []string{object + ": not written."}
 }
 
+// goneSays is the sentence for an object that is not the one that was named. One that the person did not choose is the
+// plan's, and its name is the plugin's own text.
+func goneSays(run *plannedRun, kind string, address resourcev2.ResourceAddress) string {
+	chosen := slices.ContainsFunc(run.chosen, func(reference resourcev2.ResourceReference) bool {
+		return reflect.DeepEqual(reference.Address, address)
+	})
+	if !chosen {
+		return "An object that the plan changes is gone, or another one is in its place."
+	}
+	return plannedObject(consentText(kind, subjectLabelRunes), address.ID, plannedScope(address)) +
+		" is gone, or another one is in its place. Choose it again."
+}
+
 // plannedObject names one object of a plan in a sentence of the host's.
 func plannedObject(kind, id string, scope []string) string {
 	object := kind + " " + visibleText(id)
@@ -803,7 +833,8 @@ func planFailed(plugin string, err error) error {
 	}
 	return &resourcev2.ResourceOperationError{
 		Code: own.Code, Title: "It could not be planned", Message: pluginSaid(plugin, own.Message),
-		Suggestions: suggestions, Err: own, Fields: nil,
+		// What it refused of the input, by its place: shown at the form's own fields, under the plugin's name.
+		Suggestions: suggestions, Err: own, Fields: own.Fields,
 	}
 }
 

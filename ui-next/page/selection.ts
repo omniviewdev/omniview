@@ -182,9 +182,10 @@ function lackedBy<TRow>(live: LiveRows<TRow>, pins: ReadonlyMap<string, Pin<TRow
   const left = new Set(pins.keys());
   const nameOf = keyOf(live);
   for (let at = 0; left.size !== 0 && at < live.all.length; at++) {
+    // The row's own pin first: of two rows that name one object, the one that is there keeps its own.
     const name = nameOf(live.all[at]);
-    if (!left.delete(name)) {
-      left.delete(twin(name, live.getRowKey(live.all[at])));
+    if (!left.delete(twin(name, live.getRowKey(live.all[at])))) {
+      left.delete(name);
     }
   }
 

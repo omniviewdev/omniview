@@ -720,7 +720,7 @@ func (s *Service) runPlanned(ctx context.Context, caller invocation.Principal, p
 		if len(outcome.Sent) == 0 && errors.Is(context.Cause(windowOf(run)), errPlanStopped) {
 			return RunResult{Value: nil, Handle: "", Record: nil, Delete: nil, ActivityID: "", Question: nil, Message: "", Sent: nil}, nil
 		}
-		return RunResult{}, err
+		return RunResult{}, withPluginFields(request.Action, err)
 	}
 	var result RunResult
 	if outcome.Record != nil {

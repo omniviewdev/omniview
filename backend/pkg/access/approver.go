@@ -376,6 +376,8 @@ type Planned struct {
 	Warnings []string `json:"warnings,omitempty"`
 	// OwnAccess says that the plugin that acts serves connections of its own: what it does there is not in this list.
 	OwnAccess bool `json:"ownAccess,omitempty"`
+	// Again says that the question takes the place of one whose yes came after the plan had changed.
+	Again bool `json:"again,omitempty"`
 }
 
 // PlannedTarget is one object of a plan.

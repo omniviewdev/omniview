@@ -448,9 +448,10 @@ const objectOf = ({ kind, id, scope = [] }: { readonly kind: string; readonly id
 const valueOf = (value: string | undefined) => value === undefined || value === '' ? <em>not shown</em> : <code><bdi>{visibleText(value)}</bdi></code>;
 
 /** Every object that a plan writes, with every line of what changes there, what is left, and what the plugin warns of. Nothing of it is cut or folded away. */
-export function PlannedChanges({ planned: { targets, left = [], dangers = [], stops, warnings = [], ownAccess }, plugin }: { readonly planned: Planned; readonly plugin: string }) {
+export function PlannedChanges({ planned: { targets, left = [], dangers = [], stops, warnings = [], ownAccess, again }, plugin }: { readonly planned: Planned; readonly plugin: string }) {
   return (
     <section aria-label="What changes">
+      {again === true && <p><strong>The plan changed while you were asked. Nothing was written from the one before. This is the new one.</strong></p>}
       {dangers.length > 0 && <ul aria-label="Dangers">{dangers.map(line => <li key={line}><strong><bdi>{visibleText(line)}</bdi></strong></li>)}</ul>}
       <p>
         {targets.length === 1 ? '1 object' : `${String(targets.length)} objects`}
