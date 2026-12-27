@@ -372,6 +372,10 @@ type Borrowed struct {
 	// Given is everything the action was given, a parameter for each, in the order of their names. Its descriptor names no
 	// object, so this and Object are all that the host can say of what the run is about.
 	Given []Given `json:"given,omitempty"`
+	// Reach is the types that the grant lets the action change on the connection, or read where it only reads: by the owner's
+	// name for each, or its key where the host has none. It is read from the grant and the owner's catalog, never from the
+	// action's words. Which objects of them a run touches, and how many, nothing bounds. Empty: not known.
+	Reach []string `json:"reach,omitempty"`
 }
 
 // BorrowedObject is the object of a borrowed run as the host holds it on the lent connection.

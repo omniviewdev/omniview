@@ -2155,6 +2155,9 @@ func main() {
 		}
 	}, menus.AppMenuOptions{
 		Reload: profile.Descriptor.Kind == "development",
+		OwnWindowMenus: func(add func() (*application.Menu, func())) {
+			window.SetWindowMenus(windowService, add)
+		},
 		ReportProblem: func(category string) {
 			if _, openErr := windowService.OpenReport(window.ReportLaunch{RequestID: 0, Category: category, Plugin: "", CrashID: ""}); openErr != nil {
 				telemetryutil.LogError(context.Background(), log, logging.LevelError, "failed to open the report window", openErr)
