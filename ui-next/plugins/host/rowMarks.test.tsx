@@ -60,6 +60,7 @@ const draw = async (next: readonly string[]) => {
 
   await settle();
 };
+
 const hear = async (heard: ReadonlySet<() => void>) => {
   for (const one of heard) {
     one();

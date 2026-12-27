@@ -39,8 +39,6 @@ export function useRowMarks<TRow>(list: MarkedList<TRow>): LinkedColumns<TRow> |
   });
   const [asked, setAsked] = useState(false);
   const [follower, setFollower] = useState<{ readonly of: string; readonly follower: MarksFollower<TRow> }>();
-  // What the module answered last changed: the columns are others then.
-  const [told, setTold] = useState(0);
   const load = active && (ticked || asked);
   const of = `${pluginID}\n${readIn ?? ''}\n${resourceType ?? ''}`;
 
@@ -57,8 +55,9 @@ export function useRowMarks<TRow>(list: MarkedList<TRow>): LinkedColumns<TRow> |
     let live = true;
     void import('./rowMarks').then(({ followMarks }) => {
       if (live) {
-        const made = followMarks<TRow>(latest, () => {
-          setTold(told => told + 1);
+        // A new holder each time what the module answered last changes: the columns are others then.
+        const made: MarksFollower<TRow> = followMarks<TRow>(latest, () => {
+          setFollower({ of, follower: made });
         });
         stop = made.stop;
         setFollower({ of, follower: made });
@@ -73,8 +72,8 @@ export function useRowMarks<TRow>(list: MarkedList<TRow>): LinkedColumns<TRow> |
     };
   }, [load, of]);
 
-  const here = follower?.of === of ? follower.follower : undefined;
   return useMemo(() => {
+    const here = follower?.of === of ? follower.follower : undefined;
     if (!active) {
       return linked;
     }
@@ -97,5 +96,5 @@ export function useRowMarks<TRow>(list: MarkedList<TRow>): LinkedColumns<TRow> |
         };
       },
     };
-  }, [active, ticked, here, told, linked, drawn]);
+  }, [active, ticked, follower, of, linked, drawn]);
 }
