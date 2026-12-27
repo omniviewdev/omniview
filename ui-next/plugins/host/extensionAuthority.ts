@@ -149,6 +149,8 @@ export type CatalogueEntry = {
   readonly when?: string;
   /** The types that each `type` and `serves` test of its condition names: a test holds for any of its own. Absent where there is no such test. */
   readonly selectors?: ReadonlyArray<readonly Selector[]>;
+  /** The label keys that its condition asks of the object in view. Absent where it asks none. */
+  readonly labels?: readonly string[];
 };
 export type CataloguePoint = {
   readonly point: string;
@@ -1947,7 +1949,8 @@ export class ExtensionAuthority {
     // What decides whether it applies: its own condition and, where its contributor's limit can leave it out, that fewer than the limit of the offers before it hold.
     const when = [peer.edge.when, limited ?? ''].filter(part => part !== '').join(' and ');
     const selectors = (peer.edge.edge.when ?? []).flatMap(test => [test.type ?? test.serves ?? []]).filter(named => named.length > 0);
-    return { point, offer, label: said(declared.label), ...(version ? { version } : {}), ...(action ? { action } : {}), state, sentence, ...(brief === undefined ? {} : { brief }), ...(when === '' ? {} : { when }), ...(selectors.length === 0 ? {} : { selectors }) };
+    const labels = (peer.edge.edge.when ?? []).flatMap(test => test.label ?? []);
+    return { point, offer, label: said(declared.label), ...(version ? { version } : {}), ...(action ? { action } : {}), state, sentence, ...(brief === undefined ? {} : { brief }), ...(when === '' ? {} : { when }), ...(selectors.length === 0 ? {} : { selectors }), ...(labels.length === 0 ? {} : { labels }) };
   }
 
   /** Why an offer is not considered: a person turned it off, or all of them. Nothing for one that is on, and for every one while the switches are not known: no row is made then, and the catalogue lists none. */

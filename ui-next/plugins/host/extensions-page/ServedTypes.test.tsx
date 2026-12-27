@@ -11,7 +11,8 @@ import './ServedTypes';
 
 // What the page says to the author of a linked plugin of the types that its conditions name, on the real authority and store. Only the read of a catalog is a stand-in.
 
-const host = vi.hoisted((): { reads: string[]; coverage: string; catalogs: Record<string, readonly string[] | 'failed' | undefined> } => ({ reads: [], coverage: 'complete', catalogs: {} }));
+const host = vi.hoisted((): { counts: Array<{ seen: number; with: number }>; reads: string[]; coverage: string; catalogs: Record<string, readonly string[] | 'failed' | undefined> } => ({ counts: [], reads: [], coverage: 'complete', catalogs: {} }));
+vi.mock('../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/derived/resourcevisuals', () => ({ LabelUse: async () => Promise.resolve(host.counts) }));
 vi.mock('../../../../packages/omniviewdev-runtime/src/hooks/resource/useResourceCatalog', async () => {
   const { useMemo } = await import('react');
   return {
@@ -33,6 +34,7 @@ Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true
 } });
 
 beforeEach(() => {
+  host.counts = [];
   host.reads.length = 0;
   host.coverage = 'complete';
   host.catalogs = { a: ['acme:cogs/cogs'], b: [] };
@@ -41,9 +43,9 @@ beforeEach(() => {
 const offer = { id: 'gears', label: 'Gears', kind: 'view', protocol: 'host/resource-tab@1', requests: [] } as const;
 const typed: ExtensionEdge = { offer: 'gears', target: 'host/resource-tab', when: [{ type: [{ provider: 'acme', type: 'acme:cogs/cog' }] }] };
 
-async function drawn(dev: boolean, states: Readonly<Record<string, ConnectionState>> = { a: 'connected', b: 'connected' }) {
+async function drawn(dev: boolean, states: Readonly<Record<string, ConnectionState>> = { a: 'connected', b: 'connected' }, edge: ExtensionEdge = typed) {
   const authority = new ExtensionAuthority();
-  await authority.replaceSources([{ id: 'peer', name: 'Peer', generation: 'g1', ordinaryReady: false, dev, manifest: JSON.stringify({ schemaVersion: 2, id: 'peer', points: [], offers: [offer], bindings: [typed] }) }]);
+  await authority.replaceSources([{ id: 'peer', name: 'Peer', generation: 'g1', ordinaryReady: false, dev, manifest: JSON.stringify({ schemaVersion: 2, id: 'peer', points: [], offers: [offer], bindings: [edge] }) }]);
   const list = (of: typeof states) => ({ loaded: true, failed: false, connections: Object.entries(of).map(([key, state]) => ({ plugin: 'acme', key, name: key, state, reason: undefined })) });
   let state: unknown = list(states);
   const listeners = new Set<() => void>();
@@ -69,6 +71,21 @@ async function drawn(dev: boolean, states: Readonly<Record<string, ConnectionSta
     });
   };
 }
+
+const labelled: ExtensionEdge = { offer: 'gears', target: 'host/resource-tab', when: [{ type: [{ provider: 'acme', type: 'acme:cogs/cogs' }] }, { label: 'acme.io/tema' }] };
+
+it('names a label key that no object seen has, and says nothing of one where none was seen', async () => {
+  host.counts = [{ seen: 37, with: 0 }];
+  await drawn(true, undefined, labelled);
+  expect(await screen.findByText('No label on 37 objects seen: acme.io/tema')).toBeInTheDocument();
+});
+
+it('keeps a label key not known while no object was seen', async () => {
+  host.counts = [{ seen: 0, with: 0 }];
+  await drawn(true, undefined, labelled);
+  await act(async () => new Promise(resolve => setTimeout(resolve, 0)));
+  expect(screen.queryByText(/^No label on/u)).not.toBeInTheDocument();
+});
 
 it('says of a linked plugin that no open connection serves its type, above when it shows', async () => {
   await drawn(true);

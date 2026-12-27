@@ -176,7 +176,7 @@ const NEVER = (): (() => void) => () => undefined;
 const NOT_SHOWING = (): boolean => false;
 
 function ExtensionsView({ store, overlay, columns, connections }: { readonly connections: ConnectionsStore | undefined; readonly store: ExtensionsStore; readonly overlay: SlotSwitch | null; readonly columns: HostColumns }) {
-  const { view, filter, enabled, startupOff, switchable, feedback, asks } = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const { view, filter, enabled, startupOff, switchable, feedback, asks, labelAsks } = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const showing = useSyncExternalStore(overlay?.subscribe ?? NEVER, overlay?.getSnapshot ?? NOT_SHOWING);
   const root = useRef<HTMLDivElement>(null);
   useKeepFocus(root, view.rows);
@@ -185,7 +185,7 @@ function ExtensionsView({ store, overlay, columns, connections }: { readonly con
 
   return (
     <StoreContext value={store}>
-      {connections === undefined || asks.length === 0 ? null : <Suspense><ServedTypes store={store} connections={connections} /></Suspense>}
+      {connections === undefined || asks.length + labelAsks.length === 0 ? null : <Suspense><ServedTypes store={store} connections={connections} /></Suspense>}
       <div className={styles.page} data-ext-page="" ref={root}>
         <DataView<ExtensionsRow>
           label="Extensions"

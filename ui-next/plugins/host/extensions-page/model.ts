@@ -20,6 +20,27 @@ export type ServedTypes = ReadonlyMap<string, { readonly none: boolean; readonly
 
 export const selectorKey = ({ provider, type }: Selector): string => JSON.stringify([provider, type]);
 
+/** A label key that a condition asks, of the objects of the types that it names, or of any where it names none. */
+export type LabelAsk = { readonly label: string; readonly types: readonly Selector[] };
+
+export const labelKey = ({ label, types }: LabelAsk): string => JSON.stringify([label, types.map(selectorKey)]);
+
+const labelsOf = ({ labels = [], selectors = [] }: Pick<CatalogueEntry, 'labels' | 'selectors'>): LabelAsk[] => labels.map(label => ({ label, types: selectors.flat() }));
+
+/** The label keys that the plugins in development name in their conditions, each once: what the page asks the host about. */
+export function developedLabels(catalogue: ExtensionCatalogue, source: (plugin: string) => SourceInfo | undefined): readonly LabelAsk[] {
+  const named = new Map<string, LabelAsk>();
+  for (const entry of [...catalogue.points.flatMap(point => point.entries), ...catalogue.waiting]) {
+    if (source(pluginOf(entry.offer))?.dev === true) {
+      for (const ask of labelsOf(entry)) {
+        named.set(labelKey(ask), ask);
+      }
+    }
+  }
+
+  return [...named.values()];
+}
+
 /** The types that the plugins in development name in their conditions, each once: what the page asks the open connections about. */
 export function developed(catalogue: ExtensionCatalogue, source: (plugin: string) => SourceInfo | undefined): readonly Selector[] {
   const named = new Map<string, Selector>();
@@ -191,7 +212,9 @@ function whyOf(entry: CatalogueEntry, { record, calls, source, served }: Facts):
   const details = [failure, ran, load].filter((part) => part !== '').join(' · ');
   const when = entry.when === undefined || entry.state === 'over' ? '' : `Shows when ${entry.when}`;
   // Told of a plugin in development alone: of an installed one, a type that no connection serves is nothing a person can mend.
-  const tests = source?.dev === true ? (entry.selectors ?? []).map(test => test.flatMap(selector => served?.get(selectorKey(selector)) ?? [])) : [];
+  // A label key is a test of its own.
+  const keys = source?.dev === true ? [...(entry.selectors ?? []).map(test => test.map(selectorKey)), ...labelsOf(entry).map(ask => [labelKey(ask)])] : [];
+  const tests = keys.map(test => test.flatMap(key => served?.get(key) ?? []));
   const types = [...new Set(tests.flat())];
   // A test holds for any of its types: one that is served somewhere is no reason why the extension does not show.
   const missing = [...new Set(tests.filter(test => test.every(({ none }) => none)).flat())];
