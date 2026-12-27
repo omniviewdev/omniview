@@ -397,10 +397,7 @@ func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action
 		defer stop()
 	}
 
-	value, dispatched, replyErr := h.callUnary(send, pluginID, action, prepared, func() {
-		markDispatched(recording)
-		fixDispatched(ctx)
-	})
+	value, dispatched, replyErr := h.callUnary(send, pluginID, action, prepared, func() { markDispatched(recording) })
 	if again, moved := h.toSendAgain(send, pluginID, action, replyErr); moved {
 		action = again
 		send = catalogContext(send, action.Request.Route, action.observation.key.stamp.Revision)

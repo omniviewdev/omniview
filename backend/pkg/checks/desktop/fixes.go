@@ -73,6 +73,8 @@ type FixRun struct {
 	// OfRun is the record of the fix that this run undoes.
 	OfRun       string `json:"ofRun,omitempty"`
 	CanRollBack bool   `json:"canRollBack"`
+	// Unanswered says that no answer came to the write of the run, which may still be made.
+	Unanswered bool `json:"unanswered,omitempty"`
 	// StartedAt is when the run was asked for, and EndedAt when it ended.
 	StartedAt *time.Time `json:"startedAt,omitempty"`
 	EndedAt   *time.Time `json:"endedAt,omitempty"`
@@ -200,7 +202,7 @@ func (s *Service) Fixes(ctx context.Context, request string) (*FixesAnswer, erro
 	answer := &FixesAnswer{Runs: make([]FixRun, len(runs))}
 	for i, run := range runs {
 		answer.Runs[i] = FixRun{
-			Fix: run.FixID, Record: run.Record, State: string(run.State), OfRun: run.OfRun, CanRollBack: run.CanRollBack,
+			Fix: run.FixID, Record: run.Record, State: string(run.State), OfRun: run.OfRun, CanRollBack: run.CanRollBack, Unanswered: run.Unanswered,
 			StartedAt: timeOf(run.Started), EndedAt: timeOf(run.Ended),
 		}
 	}

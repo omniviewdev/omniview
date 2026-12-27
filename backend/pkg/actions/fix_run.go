@@ -41,17 +41,17 @@ type FixRun struct {
 	Fence func(context.Context) error
 	// Notes says what the question tells beside the changes of the first preview, which it is given a copy of.
 	Notes func(context.Context, []sdkaction.Change) []access.Note
-	// Dispatched is told that the write is about to be handed to the plugin. A run that ends without it sent nothing.
-	Dispatched func()
+	// Shortened is told, before Notes, that the first preview left changes out for its size: what it lists is not all.
+	Shortened func()
 }
 
 type fixHooksKey struct{}
 
 // fixHooks is what an admission calls of a FixRun: the rest of it travels as the origin and the run context do.
 type fixHooks struct {
-	fence      func(context.Context) error
-	notes      func(context.Context, []sdkaction.Change) []access.Note
-	dispatched func()
+	fence     func(context.Context) error
+	notes     func(context.Context, []sdkaction.Change) []access.Note
+	shortened func()
 }
 
 // RunFix runs a fix or a rollback on the tracked lane and returns its activity record, also of a run that was refused once it had one.
@@ -68,7 +68,7 @@ func (h *Hub) RunFix(ctx context.Context, plugin string, request resourcev2.Acti
 		return "", resourcev2.NewError("INVALID_REQUEST", "Only a finite change of one resource, with a dry run and a fence, runs as a fix.")
 	}
 	ctx = WithRunContext(WithOrigin(ctx, run.Origin), run.Context)
-	ctx = context.WithValue(ctx, fixHooksKey{}, fixHooks{fence: run.Fence, notes: run.Notes, dispatched: run.Dispatched})
+	ctx = context.WithValue(ctx, fixHooksKey{}, fixHooks{fence: run.Fence, notes: run.Notes, shortened: run.Shortened})
 	// No yes that a call carries is one to this run: it is asked whatever the context says.
 	ctx = context.WithValue(ctx, approvedKey{}, false)
 	ctx, ask, err := h.askingFix(ctx, plugin, request)
@@ -100,13 +100,6 @@ func (h *Hub) askingFix(ctx context.Context, plugin string, request resourcev2.A
 		return ctx, nil, err
 	}
 	return context.WithValue(ctx, pageAskKey{}, ask), ask, nil
-}
-
-// fixDispatched tells the fix of a run, if it is one, that its write is about to be handed to the plugin.
-func fixDispatched(ctx context.Context) {
-	if hooks, _ := ctx.Value(fixHooksKey{}).(fixHooks); hooks.dispatched != nil {
-		hooks.dispatched()
-	}
 }
 
 // fixable says whether the request is a finite change of one instance whose action has a dry run.
@@ -208,6 +201,14 @@ func (h *Hub) prepareFix(ctx context.Context, plugin string, action *preparedAct
 	}
 	if err := h.showFixPreview(ctx, plugin, action, fix); err != nil {
 		return nil, err
+	}
+	if action.shortened && hooks.shortened != nil {
+		if err := h.runHook(ctx, action.Request.Action, func(context.Context) error {
+			hooks.shortened()
+			return nil
+		}); err != nil {
+			return nil, err
+		}
 	}
 	if hooks.notes == nil {
 		return fix, nil

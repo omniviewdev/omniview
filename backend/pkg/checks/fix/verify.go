@@ -22,6 +22,8 @@ type Run struct {
 	OfRun string
 	// Started is when the run was asked for, and Ended when it ended, zero while it has not.
 	Started, Ended time.Time
+	// Unanswered says that no answer came to the write of the run, which may still be made.
+	Unanswered bool
 	// CanRollBack says Rollback takes the record of this run. It does not say the rollback will be asked: the ledger
 	// does not know whether the finding is still held, and Rollback refuses one that is not.
 	CanRollBack bool
@@ -38,7 +40,7 @@ func (c *Coordinator) Runs(ctx context.Context, f Finding) ([]Run, error) {
 	for _, e := range c.ledger {
 		if e.finding == f {
 			runs = append(runs, Run{
-				FixID: e.fixID, Record: e.record, State: e.state, OfRun: e.of, CanRollBack: e.undoable(),
+				FixID: e.fixID, Record: e.record, State: e.state, OfRun: e.of, Unanswered: e.unanswered, CanRollBack: e.undoable(),
 				Started: e.started, Ended: e.ended,
 			})
 		}
@@ -127,13 +129,13 @@ func (c *Coordinator) ran(e *entry, snapshot actions.ActionSnapshot) {
 			c.wake()
 			return
 		}
-		// Nothing was handed to the plugin, so nothing of it is there to undo.
-		if !e.sent {
-			e.undo = nil
-		}
+		// A failure or a cancel is the plugin's answer that it did not write, or an end before the write: nothing of the
+		// run is there to undo. What nobody knows of ends as unknown.
+		e.undo = nil
 		c.decideLocked(e, StateRunFailed)
 		return
 	}
+	e.unanswered = snapshot.Event.Type == sdkaction.EventUnknown
 	// A rollback that completed has written, also when its source was lost meanwhile: nothing of it is verified.
 	if e.of != "" {
 		c.rolledBack(e, snapshot.Event.Type)
@@ -293,7 +295,8 @@ func outcome(judged checks.Judgement, e *entry, atDeadline bool) State {
 		return StateCleared
 	case !atDeadline:
 		return StateVerifying
-	case judged.State == checks.JudgeFires && !old(judged, e):
+	// A write that got no answer may still land: that the check fires does not say the run left it so.
+	case judged.State == checks.JudgeFires && !old(judged, e) && !e.unanswered:
 		return StateNotCleared
 	}
 	return StateUnproven

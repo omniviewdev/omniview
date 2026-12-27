@@ -80,8 +80,9 @@ func (c *Coordinator) PreviewFix(ctx context.Context, f Finding, fixID string) (
 	if err != nil {
 		return Previewed{}, err
 	}
-	// Without a revision the write could land on another object than the one that was previewed.
-	if preview.Revision == "" {
+	// Without a revision the write could land on another object than the one that was previewed. A preview that is blocked
+	// is shown all the same: nothing is applied from it, and its blockers say why, as of a right that is missing.
+	if preview.Revision == "" && len(preview.Blockers) == 0 {
 		offer.Hash, offer.Reason = "", ReasonUnpinned
 		return Previewed{Offer: offer}, nil //nolint:exhaustruct // What was previewed is not shown.
 	}
@@ -208,7 +209,7 @@ func build(f Finding, judged checks.Judgement, declared *check.Fix, listed listi
 	}
 	var undone *undo
 	if undoParams != nil {
-		undone = &undo{action: undoes, params: undoParams, hash: offer.Hash, wrote: nil, failed: false}
+		undone = &undo{action: undoes, params: undoParams, hash: offer.Hash, was: nil, wrote: nil, short: false, unanswered: false}
 	}
 	return offer, &call{
 		listed: listing{actions: used, failed: false},

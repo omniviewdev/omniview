@@ -747,3 +747,16 @@ func TestOnlyTheWindowServiceAppliesAFix(t *testing.T) {
 		return nil
 	}))
 }
+
+// A preview that the plugin blocks is shown with its blockers, whether or not it pins a revision: they say why.
+func TestABlockedPreviewShowsItsBlockers(t *testing.T) {
+	r := newRig(t)
+	r.preview = sdkaction.Preview{Blockers: []string{"You may not change widgets."}}
+	c := r.coordinator()
+
+	got, err := c.PreviewFix(window(t), finding, "resume")
+
+	require.NoError(t, err)
+	assert.Empty(t, got.Offer.Reason)
+	assert.Equal(t, []string{"You may not change widgets."}, got.Preview.Blockers)
+}

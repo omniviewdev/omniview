@@ -702,6 +702,11 @@ export class FixRun {
     "canRollBack": boolean;
 
     /**
+     * Unanswered says that no answer came to the write of the run, which may still be made.
+     */
+    "unanswered"?: boolean;
+
+    /**
      * StartedAt is when the run was asked for, and EndedAt when it ended.
      */
     "startedAt"?: string | null;
