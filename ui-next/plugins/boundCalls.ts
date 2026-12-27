@@ -54,10 +54,6 @@ export function boundCalls(plugin: string, runtime: typeof Runtime, named: (said
     useResolvedResourceTarget: options => target({ ...hearing(options, 'pluginID'), pluginID: plugin }),
     // The plugin of a binding is the bound one, whatever the binding names: `useBinding` writes it.
     useBinding: ((asked, projection) => binding(hearing(asked, 'plugin'), projection)) as typeof Runtime.useBinding,
-    // The measurements of the plugin's own resources: the owner a metric hook names is the plugin whose resources are measured.
-    useMetricCatalog: options => runtime.useMetricCatalog({ ...hearing(options, 'ownerPluginID'), ownerPluginID: plugin }),
-    useMetricObservation: options => runtime.useMetricObservation({ ...hearing(options, 'ownerPluginID'), ownerPluginID: plugin }),
-    useTableMetricObservation: options => runtime.useTableMetricObservation({ ...hearing(options, 'ownerPluginID'), ownerPluginID: plugin }),
     useTableSignalDemand: options => signalDemand({ ...hearing(options, 'ownerPluginID'), ownerPluginID: plugin }),
     useSignalEvents: options => {
       named(ownData(ownData(options, 'subject'), 'pluginId'));

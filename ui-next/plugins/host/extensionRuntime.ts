@@ -36,9 +36,9 @@ export type RuntimeScope = {
 /** Pure helpers, and the window's visuals (the host resolves them for the window, not for a plugin): they take no plugin ID, so the contributor gets the entry's own. */
 type Passed = 'addressKey' | 'connectionVisualKey' | 'coverageUnitsOf' | 'describedVisualKey' | 'detailStateOf' | 'exactAt' | 'exactBody' | 'folderVisualKey' | 'isCancelledError' | 'jsonToValue' | 'linkedRead' | 'listSourceStateOf' | 'readField' | 'parseAppError' | 'populationOf' | 'resourceVisualKey' | 'scopeKeyOf' | 'sortedScope'
   | 'typeVisualKey' | 'unobservedSet' | 'useVisual' | 'useWatchedVisual' | 'valueToJSON' | 'visualSource';
-/** Graph helpers and deeply frozen presets grant no graph access. The demand hook schedules caller-supplied inputs only; metric reads stay bound below. */
+/** Graph helpers and deeply frozen presets grant no graph access. */
 const GRAPH = ['axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'graphAttributes', 'graphHintAttributes', 'graphLensChoices', 'graphLenses', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions',
-  'membersOf', 'notedGroups', 'offeredGraphLenses', 'projectGraph', 'recordedOfVersion', 'roleOf', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'useGraphSignalDemand', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost'] as const satisfies ReadonlyArray<keyof typeof Runtime>;
+  'membersOf', 'notedGroups', 'offeredGraphLenses', 'projectGraph', 'recordedOfVersion', 'roleOf', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost'] as const satisfies ReadonlyArray<keyof typeof Runtime>;
 type PassedGraph = (typeof GRAPH)[number];
 /** Given as a frozen copy: the entry's own object is shared by every plugin and by the host. */
 type Copied = 'ErrorTypes';
@@ -189,18 +189,6 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
     useSignalEvents: options => {
       ready('useSignalEvents');
       return fence(endingWith(scope.signal, () => own.useSignalEvents(options)), 'useSignalEvents');
-    },
-    useMetricCatalog: options => {
-      ready('useMetricCatalog');
-      return fence(own.useMetricCatalog(options), 'useMetricCatalog');
-    },
-    useMetricObservation: options => {
-      ready('useMetricObservation');
-      return fence(own.useMetricObservation(options), 'useMetricObservation');
-    },
-    useTableMetricObservation: options => {
-      ready('useTableMetricObservation');
-      return fence(own.useTableMetricObservation(options), 'useTableMetricObservation');
     },
     // The imperative twin of `useConnections`, for a command: asked once, as the contributor's plugin, and refused once its load is withdrawn. The copy is fenced per LOAD and not per run of a command, because it cannot tell which run a call comes from: after a command's deadline, its offer turned off
     // or the connection to the host lost its `signal` aborts and `openPage` and `copyText` refuse, but a call that its code goes on to make here is refused only when the contributor's load is withdrawn (`extension-api-v1.md`, "Commands", "Your backend").
