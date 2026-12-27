@@ -1,3 +1,5 @@
+import { pluginConditions } from './conditions';
+import { describePlugins } from './inventory';
 import { describe, expect, it, vi } from 'vitest';
 import { BundleTimeoutError } from '../loader/failure';
 import { CONTRIBUTION_EXPORT_V1 } from '@omniviewdev/runtime/ui/testing';
@@ -638,5 +640,43 @@ describe('arrange', () => {
     store.unload('a', 'crashed');
     expect(sameLoad(entry(store, 'a'), held)).toBe(false);
     expect(sameLoad(undefined, held)).toBe(false);
+  });
+});
+
+describe('the inventory while a plugin that crashed is not served', () => {
+  // What `ListPlugins` says of a package with extension files: a generation only while its process runs.
+  const listed = (phase: string, generation?: string) => describePlugins([{ id: 'acme', origin: '', enabled: true, phase, hasPage: true, ...(generation === undefined ? {} : { extension: { generation } }), metadata: { name: 'Acme' } }])[0];
+
+  it.each(['before', 'after'])('loads nothing and keeps the plugin stopped, so that its row stands once until it really runs, where the list is read %s the word of the crash', async (order) => {
+    const loader = deps(async () => good());
+    const imports = vi.spyOn(loader, 'importBundle');
+    const store = new PluginStore(loader);
+    await store.load(listed('Running', 'g1'));
+    const rows: string[] = [];
+    let held: ReturnType<typeof pluginConditions> = [];
+    store.subscribe(() => {
+      held = pluginConditions(store.getSnapshot(), held);
+      const said = held.map((row) => row.label).join();
+      if (rows.at(-1) !== said) {
+        rows.push(said);
+      }
+    });
+
+    if (order === 'before') {
+      await store.load(listed('Running'));
+    }
+
+    store.unload('acme', 'crashed');
+    await store.load(listed('Recovering'));
+    await store.load(listed('Failed'));
+    await store.load(listed('Stopped'));
+    expect(imports).toHaveBeenCalledTimes(1);
+    expect(store.getSnapshot()[0]).toMatchObject({ phase: 'failed', failure: { kind: 'unloaded', cause: 'crashed' } });
+    expect(rows.at(-1), 'the row stands while the process is gone').toBe('Stopped');
+    store.unload('acme', 'reloaded');
+    await store.load(listed('Running', 'g2'));
+
+    expect(store.getSnapshot()[0].phase).toBe('ready');
+    expect(rows).toEqual(['Stopped', '']);
   });
 });

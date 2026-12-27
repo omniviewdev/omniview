@@ -47,6 +47,8 @@ export type PluginDescriptor = {
    * (it loads, under its generation) or that there is none (`retract`). A tab restored from the window's session for such a plugin waits for it, where a tab of a plugin the store does not know says that it is not installed.
    */
   readonly pending?: boolean | undefined;
+  /** The host serves no load of the plugin's extension files now (`inventory.ts`): its process does not run. A plugin the window already holds stays as it is until the host does. */
+  readonly unserved?: boolean | undefined;
 };
 
 /** What an entry says of the plugin it is for: the identity of its descriptor and no more. */
@@ -253,6 +255,11 @@ export class PluginStore {
   async load(descriptor: PluginDescriptor): Promise<void> {
     const held = this.entries.get(descriptor.id);
     if (held) {
+      // No generation because nothing is served is no other generation: a plugin that crashed is not read while its process is gone, which would draw it as running. One the host now holds as failed, or refused, is still taken as that.
+      if (descriptor.unserved === true && descriptor.incompatible === undefined && (descriptor.failed !== true || held.phase === 'failed')) {
+        return;
+      }
+
       // A plugin that waits for its dev server keeps waiting: asking again changes nothing.
       if (held.generation === descriptor.generation && (descriptor.pending !== true || held.phase === 'loading')) {
         // Metadata can change without reloading the bundle, including the capability reported by a backend that just started.

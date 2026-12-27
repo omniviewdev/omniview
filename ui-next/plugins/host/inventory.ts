@@ -119,6 +119,7 @@ export function describePlugins(plugins: readonly InstalledPlugin[]): readonly P
           ...(categoryGlyph === undefined ? {} : { categoryGlyph }),
           ...(plugin.devMode === true ? { dev: true } : {}),
           ...(waitingForItsDevServer(plugin) ? { pending: true } : {}),
+          ...(plugin.hasPage === true && !plugin.extension ? { unserved: true } : {}),
           ...(FAILED_PHASES.has(plugin.phase) ? { failed: true } : {}),
           ...(incompatible === undefined ? {} : { incompatible }),
         };
