@@ -97,6 +97,7 @@
 
   /* The glyph is 16 px, in the middle of a line that is taller (a larger text size), and the row keeps its height. */
   .cell[data-ov-clip] > [data-ov-role] > svg {
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- half of what the line is taller than the glyph, a distance of the line and no step of the spacing scale */
     margin-block: max(0px, calc((var(--ov-lh-16) - 16px) / 2));
     margin-inline-end: var(--ov-spacing-4);
     vertical-align: top;
