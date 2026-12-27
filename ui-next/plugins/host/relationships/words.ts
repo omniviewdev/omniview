@@ -104,8 +104,8 @@ export const LEFT_OUT = {
   title: 'Not all shown',
   of: ({ total, atLeast, shown }: { readonly total: number; readonly atLeast: boolean; readonly shown: number }): string => `${String(total)}${atLeast ? '+' : ''} in all, ${shown === 0 ? 'none' : String(shown)} shown`,
   unknown: 'How many there are is not known.',
-  /** The host stopped counting: a kind can be missing here. */
-  more: 'The count stopped at a limit, so there can be more.',
+  /** The host could not count everything: a kind can be missing here. */
+  more: 'The count is not complete, so there can be more.',
 } as const;
 
 /** The state of a resource that a relationship names, as a mark on its row. */
