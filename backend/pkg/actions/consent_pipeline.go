@@ -436,7 +436,11 @@ func (h *Hub) cleanSubject(confirmation *access.Confirmation) error {
 		return resourcev2.NewError("INVALID_REQUEST", "The confirmation target cannot be displayed safely.")
 	}
 	subject.Kind = consentName(subject.Kind, maxIdentityBytes)
-	subject.Meta = apperror.SpelledDisplayText(subject.Meta)
+	meta := apperror.SpelledDisplayText(subject.Meta)
+	if meta == "" && subject.Meta != "" {
+		return resourcev2.NewError("INVALID_REQUEST", "The confirmation target cannot be displayed safely.")
+	}
+	subject.Meta = meta
 	// A command's connection is not the asking plugin's: its subject names it already, where it has one.
 	if confirmation.ConnectionID == "" || confirmation.Stage == "command" {
 		return nil
