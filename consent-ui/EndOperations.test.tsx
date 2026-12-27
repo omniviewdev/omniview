@@ -91,8 +91,8 @@ describe.each([['current', CurrentConfirm], ['next', NextConfirm]] as const)('th
   });
 
   it('lists the tabs whose changes would be lost, each on a line of its own', async () => {
-    ask(Confirm, { ...question, title: 'Quit, stop 2 running operations and discard the changes in 2 tabs?', unsaved: true, discards: ['web', 'ap\u202ei'] });
-    expect(await screen.findByRole('heading', { name: 'Quit, stop 2 running operations and discard the changes in 2 tabs?' })).toBeVisible();
+    ask(Confirm, { ...question, title: 'Quit, stop 2 running operations and discard the changes in 2 places?', unsaved: true, discards: ['web', 'ap\u202ei'] });
+    expect(await screen.findByRole('heading', { name: 'Quit, stop 2 running operations and discard the changes in 2 places?' })).toBeVisible();
     expect(screen.getByText('web')).toBeVisible();
     expect(screen.getByText('ap⟦U+202E⟧i')).toBeVisible();
   });

@@ -25,7 +25,7 @@ import { bindingOf, readersOf, type UsedByActions } from './parts/UsedBy';
 import { createReader } from './reader';
 import { onAsk, takeAsk } from './needs/ask';
 import { DATA_SOURCES_PAGE } from './route';
-import { createPageStore, forgetSecrets, NEW_DRAFT, typedIn, type PageStore, type Tab } from './state';
+import { createPageStore, forgetSecrets, NEW_DRAFT, startOfDraft, typedIn, type Draft, type PageStore, type Tab } from './state';
 import type { Datasource, DatasourcesClient, Form, Target } from './types';
 import { sentenceOf } from './words';
 
@@ -59,7 +59,10 @@ type TabsStore = HostPageProps['tabs'];
 
 /** The steps that add a source, started for a connection that will read it: whatever is drafted is kept. */
 function startFor(store: PageStore, about: Target): void {
-  store.set(({ draft }) => ({ tab: 'sources', view: { kind: 'wizard' }, draft: { ...(draft ?? NEW_DRAFT), share: new Set([...draft?.share ?? [], keyOf(about)]), ticked: true } }));
+  store.set(({ draft }) => {
+    const asked: Draft = { ...(draft ?? NEW_DRAFT), share: new Set([...draft?.share ?? [], keyOf(about)]), ticked: true };
+    return { tab: 'sources', view: { kind: 'wizard' }, draft: draft === undefined ? startOfDraft(asked) : asked };
+  });
 }
 
 const LAYOUT_OPTIONS = DATA_SOURCES_LAYOUTS.layouts.map(({ id, label, icon }) => ({ value: id, label, icon }));
@@ -229,7 +232,7 @@ function DataSourcesView({ deps, store, way, kept: said, watch, connections, plu
       ...draft, from: `From ${wholeOf(each.where)} in ${each.called}`, values: url === undefined || each.address === '' ? new Map() : new Map([[url.name, each.address]]),
       share: new Set([keyOf({ plugin: each.about.plugin, connection: each.about.key })]), ticked: true,
     };
-    store.set(() => ({ view: { kind: 'wizard' }, draft: { ...made, filled: typedIn(made) } }));
+    store.set(() => ({ view: { kind: 'wizard' }, draft: startOfDraft(made) }));
   };
 
   const boundAt = (of: Source): string => (of.keeper.fixed ? of.datasource.id : of.keeper.target.connection);

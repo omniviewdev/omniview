@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ThemePreview } from '../../../appearance';
 import { installDialog } from '../../palette/testing';
+import { heldDrafts } from '../../core/drafts';
 import { CustomizeThemes } from './CustomizeThemes';
 import type { UserTheme } from './themeDraft';
 
@@ -113,6 +114,23 @@ describe('Customize theme', () => {
       name: 'One of my themes', palette: { gleam: '#355677' },
       variants: [{ extends: `theme:${installedID}`, colors: { 'hover-row': '{palette.gleam}', 'hover-toolbar': '{palette.gleam}' } }],
     });
+  });
+
+  // A theme that is edited and not saved is asked about before its window goes.
+  it('holds an edited theme as a draft, and not one that is as it was opened', async () => {
+    const catalog = detachedCatalog();
+    catalog.replace('demo', [installed]);
+    await customize(catalog, installedID);
+    const held = () => heldDrafts().map((draft) => draft.title);
+    expect(held()).toEqual([]);
+    const opened = screen.getByRole<HTMLInputElement>('textbox', { name: 'Theme name' }).value;
+    input('Theme name', 'Evening');
+    expect(held()).toEqual(['Theme Evening']);
+    input('Theme name', opened);
+    expect(held()).toEqual([]);
+    input('Theme name', 'Evening');
+    cleanup();
+    expect(held()).toEqual([]);
   });
 
   it('saves and resets a color under its current role name', async () => {

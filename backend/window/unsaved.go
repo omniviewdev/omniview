@@ -6,8 +6,9 @@ import (
 	"strings"
 )
 
-// A window says which of its tabs hold unsaved changes. A close of a window that holds some is held until the person has said yes to losing
-// them, and the end of the host asks about those of every window.
+// A window says what it holds unsaved: its tabs with unsaved changes, and beside them what is typed in a dialog or a form on no tab, each under an
+// id of its own. A close of a window that holds some is held until the person has said yes to losing them, and the end of the host asks about
+// those of every window.
 
 // UnsavedTab is a tab of a window that holds unsaved changes: the id the window knows it by, and its title.
 type UnsavedTab struct {
