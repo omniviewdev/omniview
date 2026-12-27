@@ -751,7 +751,7 @@ describe('a member at another depth', () => {
     const of = host();
     const store = problems(of);
     const head = row('node', { under: 1, group: 'under:node' });
-    const fold = row('fold', { group: 'under:node|split', members: 3, typeName: 'Pod' });
+    const fold = row('fold', { group: 'under:node|split', members: 3, typeName: 'Worker' });
     const depth = () => store.getSnapshot().rows.find((one) => one.key === 'p')?.deep ?? false;
     store.attach();
     store.toggle('under:node|split');

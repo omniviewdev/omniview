@@ -927,7 +927,7 @@ describe('the notes', () => {
 
 describe('causes', () => {
   const HEAD = condition('node', { label: 'Node is not ready', target: 'node-7', group: { id: 'under:node', count: 100, owner: '', things: '', open: false, under: true, worst: 'fatal' } });
-  const LATE = condition('late', { label: 'Pod restarts', target: 'billing-1', cause: { name: 'node-9', probable: false, part: false } });
+  const LATE = condition('late', { label: 'Worker restarts', target: 'billing-1', cause: { name: 'node-9', probable: false, part: false } });
   const OWNED = condition('owned', { label: 'Unavailable', target: 'web', cause: { name: 'web', probable: false, part: true } });
 
   it('counts what is under a head beside its own severity, marks a cause that came late, and opens a head with its page one press away', () => {
