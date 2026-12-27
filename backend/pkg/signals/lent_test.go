@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -436,4 +437,252 @@ func TestALentSignalIsOneWordAfterItsPluginsID(t *testing.T) {
 		h, _ := contributed(t, owned(), granted(lender), map[string]*hubtest.Fake{lender: lends(lentDescriptor(lender, "gamma.a.cpu"))})
 		require.Empty(t, warm(t, h).Descriptors)
 	})
+}
+
+// A description that nobody waits for any longer and that has not started is found by no dispatch: were it kept, the
+// hub would arm its timer for a past instant again and again.
+func TestAListThatIsLeftBeforeItsDescriptionsStartLeavesNoTimer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, _ := contributed(t, ownCPU(), granted(lender), map[string]*hubtest.Fake{lender: hangingLender()})
+		ctx, cancel := context.WithCancel(t.Context())
+		done := discover(ctx, h, connection)
+		synctest.Wait()
+
+		cancel()
+		require.ErrorIs(t, (<-done).err, context.Canceled)
+
+		require.Zero(t, h.Diagnostics().NextWake)
+		require.Zero(t, h.Diagnostics().QueuedJobs)
+	})
+}
+
+func TestALenderThatAListStopsWaitingForBeforeItIsAskedIsForgotten(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		all := []string{lender, second, "epsilon", "zeta"}
+		lenders := map[string]*hubtest.Fake{}
+		for _, plugin := range all {
+			lenders[plugin] = lends(lentDescriptor(plugin, plugin+".cpu"))
+		}
+		h, _ := contributed(t, ownCPU(), granted(all...), lenders)
+
+		// Starts are a dispatch interval apart, so that some lenders are not asked when the list is answered.
+		_, err := h.Catalog(t.Context(), host(), catalogRequest(connection))
+		require.NoError(t, err)
+
+		require.Zero(t, h.Diagnostics().QueuedJobs)
+		advance(time.Second)
+		require.Zero(t, h.Diagnostics().NextWake)
+	})
+}
+
+// mixed watches the subject's own signal beside a lender's, and answers what is delivered.
+func mixed(t *testing.T, h *hub.Hub, still func() error, sink func(hub.Answer)) (*hub.Interest, <-chan hub.Answer) {
+	t.Helper()
+	answers := make(chan hub.Answer, 64)
+	request := hub.ObserveRequest{QueryRequest: current("a", "cpu", "gamma.cpu"), Interval: time.Minute}
+	request.Current = still
+	interest, err := h.Observe(host(), request, func(_ context.Context, answer hub.Answer) {
+		if sink != nil {
+			sink(answer)
+		}
+		answers <- answer
+	})
+	require.NoError(t, err)
+	t.Cleanup(interest.Close)
+	return interest, answers
+}
+
+// valueOf is the value of a signal in an answer, which must have been read.
+func valueOf(t *testing.T, answer hub.Answer, signal string) float64 {
+	t.Helper()
+	for _, frame := range answer.Frames {
+		for _, field := range frame.Fields {
+			if field.Name == signal {
+				require.Equal(t, signals.StatusOK, frame.Meta.Status)
+				return field.Numbers[0]
+			}
+		}
+	}
+	require.Fail(t, "no frame of the signal", "%s in %+v", signal, answer)
+	return 0
+}
+
+func TestALenderThatCrashesInALoopNeverEndsAMixedWatch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		from := lends()
+		from.OnDescribe(func(context.Context, signals.DescribeRequest) (signals.Catalog, error) {
+			time.Sleep(300 * time.Millisecond)
+			return owned(lentDescriptor(lender, "gamma.cpu")), nil
+		})
+		h, other := contributed(t, ownCPU(), granted(lender), map[string]*hubtest.Fake{lender: from})
+		other.OnQuery(func(_ context.Context, q signals.QueryRequest) (signals.QueryResponse, error) {
+			time.Sleep(time.Second)
+			var response signals.QueryResponse
+			for _, id := range q.Signals {
+				response.Frames = append(response.Frames, numeric(evaluated(), id, q.Subjects, time.Now().UnixMicro()))
+			}
+			return response, nil
+		})
+		interest, answers := mixed(t, h, nil, nil)
+
+		// The lender stops at every point of a cycle: while it is described, while the samples are read and between.
+		delivered := 0
+		for range 600 {
+			advance(700 * time.Millisecond)
+			h.Retire(lender, "")
+			for len(answers) != 0 {
+				valueOf(t, <-answers, "cpu")
+				delivered++
+			}
+		}
+
+		require.NoError(t, interest.Err())
+		require.GreaterOrEqual(t, delivered, 6, "seven minutes of a watch of each minute")
+	})
+}
+
+// numbered answers 1 for the lender's first definition and 2 for its second.
+func numbered(t *testing.T, other *hubtest.Fake, hold <-chan struct{}) {
+	t.Helper()
+	other.OnQuery(func(_ context.Context, q signals.QueryRequest) (signals.QueryResponse, error) {
+		if q.Recipes[0].Expression == "of-gamma" && hold != nil {
+			<-hold
+		}
+		value := 1.0
+		if q.Recipes[0].Expression == "of-gamma-2" {
+			value = 2
+		}
+		var response signals.QueryResponse
+		for _, id := range q.Signals {
+			response.Frames = append(response.Frames,
+				hubtest.NumericFrame(evaluated(), id, q.Subjects, []float64{value}, time.Now().UnixMicro()))
+		}
+		return response, nil
+	})
+}
+
+func secondDefinition() signals.Catalog {
+	d := lentDescriptor(lender, "gamma.cpu")
+	d.Recipe.Expression = "of-gamma-2"
+	return signals.Catalog{Descriptors: []signals.Descriptor{d}, Epoch: "2"}
+}
+
+func TestACycleUnderWayWhenALenderStopsIsReadAgainAtOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		from := lends(lentDescriptor(lender, "gamma.cpu"))
+		h, other := contributed(t, ownCPU(), granted(lender), map[string]*hubtest.Fake{lender: from})
+		hold := make(chan struct{})
+		numbered(t, other, hold)
+		_, answers := mixed(t, h, nil, nil)
+		advance(5 * time.Second)
+		require.Empty(t, answers, "the lender's samples are on the way")
+
+		from.SetCatalog(secondDefinition())
+		h.Retire(lender, "")
+		close(hold)
+		advance(5 * time.Second)
+
+		require.Len(t, answers, 1)
+		answer := <-answers
+		valueOf(t, answer, "cpu")
+		require.InDelta(t, 2, valueOf(t, answer, "gamma.cpu"), 0)
+	})
+}
+
+// The host asks whether a read is current while it plans it: a lender that stops there stops in the middle of the work.
+func TestALenderThatStopsWhileACycleIsPlannedIsReadAgainAtOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		from := lends(lentDescriptor(lender, "gamma.cpu"))
+		h, other := contributed(t, ownCPU(), granted(lender), map[string]*hubtest.Fake{lender: from})
+		numbered(t, other, nil)
+		var stopped atomic.Bool
+		interest, answers := mixed(t, h, func() error {
+			if stopped.CompareAndSwap(false, true) {
+				from.SetCatalog(secondDefinition())
+				h.Retire(lender, "")
+			}
+			return nil
+		}, nil)
+
+		advance(5 * time.Second)
+
+		require.NoError(t, interest.Err())
+		require.Len(t, answers, 1)
+		answer := <-answers
+		valueOf(t, answer, "cpu")
+		require.InDelta(t, 2, valueOf(t, answer, "gamma.cpu"), 0)
+	})
+}
+
+func TestALenderThatStopsDuringADeliveryLeavesTheWatch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, _ := contributed(t, ownCPU(), granted(lender), map[string]*hubtest.Fake{lender: lends(lentDescriptor(lender, "gamma.cpu"))})
+		interest, answers := mixed(t, h, nil, func(hub.Answer) { h.Retire(lender, "") })
+
+		advance(3 * time.Minute)
+
+		require.NoError(t, interest.Err())
+		require.GreaterOrEqual(t, len(answers), 3)
+		for len(answers) != 0 {
+			valueOf(t, <-answers, "cpu")
+		}
+	})
+}
+
+// A lender that is described anew with another catalog ends no watch that holds the older one.
+func TestALendersNewCatalogDoesNotEndAWatchThatHoldsTheOlder(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		from := lends(lentDescriptor(lender, "gamma.cpu"))
+		h, other := contributed(t, ownCPU(), granted(lender), map[string]*hubtest.Fake{lender: from})
+		hold := make(chan struct{})
+		numbered(t, other, hold)
+		warm(t, h)
+		advance(hub.CatalogTTL - 3*time.Second)
+		interest, answers := mixed(t, h, nil, nil)
+		advance(5 * time.Second)
+		require.Empty(t, answers, "the samples are on the way, and the description that was read has expired")
+
+		from.SetCatalog(secondDefinition())
+		warm(t, h)
+		advance(time.Second)
+		close(hold)
+		advance(5 * time.Second)
+
+		require.NoError(t, interest.Err())
+		require.Len(t, answers, 1)
+		answer := <-answers
+		valueOf(t, answer, "cpu")
+		require.InDelta(t, 2, valueOf(t, answer, "gamma.cpu"), 0)
+	})
+}
+
+// Under -race: a lender that stops while reads and watches join it.
+func TestALenderStopsWhileReadsJoinIt(t *testing.T) {
+	h, _ := contributed(t, ownCPU(), granted(lender), map[string]*hubtest.Fake{lender: lends(lentDescriptor(lender, "gamma.cpu"))})
+	stop := make(chan struct{})
+	var stopping sync.WaitGroup
+	stopping.Go(func() {
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(time.Millisecond):
+				h.Retire(lender, "")
+			}
+		}
+	})
+	var watches []*hub.Interest
+	for range 20 {
+		interest, err := h.Observe(host(), hub.ObserveRequest{QueryRequest: current("a", "cpu", "gamma.cpu")}, func(context.Context, hub.Answer) {})
+		require.NoError(t, err)
+		watches = append(watches, interest)
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(time.Second)
+	close(stop)
+	stopping.Wait()
+	for _, interest := range watches {
+		require.NoError(t, interest.Err())
+		interest.Close()
+	}
 }

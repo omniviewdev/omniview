@@ -105,11 +105,15 @@ type poll struct {
 	stage    pollStage
 	order    uint64
 	skipped  bool
-	due      time.Time
-	last     time.Time
-	elapsed  int64
-	query    QueryRequest
-	interval time.Duration
+	// restart says that a lender of what the cycle under way reads stopped, and discarded counts the cycles that were
+	// put down for that since the last delivery.
+	restart   bool
+	discarded int
+	due       time.Time
+	last      time.Time
+	elapsed   int64
+	query     QueryRequest
+	interval  time.Duration
 }
 
 // Observe reserves the same reader and pair quota as Query and schedules an immediate first
@@ -260,20 +264,14 @@ func (h *Hub) runPoll(r *reader, p *poll, stage pollStage) {
 	if err != nil {
 		h.abortLocked(r, err)
 	} else if h.readers[r] {
+		if p.restart {
+			p.restart, stage = false, pollDue
+			p.discarded++
+		}
 		p.stage = stage
 		p.previous = p.previous[:0]
 		if stage == pollDue || stage == pollDelivering {
-			h.leaveCatalogsLocked(r)
-			// Keep only the keys for Retire until the next reach. Do not pin an old epoch.
-			for key := range r.catalogs {
-				r.catalogs[key] = nil
-			}
-			r.pairs, r.ready, r.points, r.bytes = nil, nil, 0, 0
-			clear(r.serving)
-			for key, route := range r.routes {
-				route.chosen = nil
-				r.routes[key] = route
-			}
+			h.quietPollLocked(r)
 		}
 	}
 	h.scheduleLocked()
@@ -285,16 +283,41 @@ func (h *Hub) runPoll(r *reader, p *poll, stage pollStage) {
 	}
 }
 
+// quietPollLocked puts down what a cycle holds: its descriptions, its demands and what it made of them.
+func (h *Hub) quietPollLocked(r *reader) {
+	h.leaveCatalogsLocked(r)
+	for i := range r.pairs {
+		for d := range r.pairs[i].demands {
+			h.dropLocked(r, d)
+		}
+	}
+	// Keep only the keys for Retire until the next reach. Do not pin an old epoch.
+	for key := range r.catalogs {
+		r.catalogs[key] = nil
+	}
+	r.pairs, r.ready, r.missing, r.points, r.bytes = nil, nil, 0, 0, 0
+	clear(r.serving)
+	for key, route := range r.routes {
+		route.chosen = nil
+		r.routes[key] = route
+	}
+}
+
 func (h *Hub) beginPoll(r *reader, p *poll) error {
 	h.mu.Lock()
 	for key := range r.catalogs {
-		p.previous = append(p.previous, key)
+		// A lender's retirement ends no watch.
+		if !r.lent[key] {
+			p.previous = append(p.previous, key)
+		}
 	}
 	clear(r.catalogs)
+	clear(r.lent)
+	// A lender that stops faster than a cycle is made would keep the watch from ever answering.
+	r.alone = p.discarded > 1
 	h.mu.Unlock()
 	clear(r.serving)
 	clear(r.routes)
-	clear(r.lent)
 	if err := h.subjects(r, p.request.Subjects); err != nil {
 		return err
 	}
@@ -377,6 +400,16 @@ func (h *Hub) deliverPoll(r *reader, p *poll, answer Answer) {
 			meta.Truncated = signals.Cut(append(meta.Truncated.Causes, signals.CauseBudget)...)
 		}
 	}
+	h.mu.Lock()
+	if p.restart {
+		// A lender stopped since the answer was made: it is not delivered, and is made again.
+		p.restart, p.stage = false, pollDue
+		p.discarded++
+		h.scheduleLocked()
+		h.mu.Unlock()
+		return
+	}
+	h.mu.Unlock()
 	p.elapsed = p.offset()
 	p.last = time.Now()
 	p.due = p.last.Add(p.interval)
@@ -392,7 +425,7 @@ func (h *Hub) deliverPoll(r *reader, p *poll, answer Answer) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.readers[r] {
-		p.stage = pollDue
+		p.stage, p.restart, p.discarded = pollDue, false, 0
 		h.scheduleLocked()
 	}
 }

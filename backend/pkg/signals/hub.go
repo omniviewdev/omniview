@@ -314,7 +314,7 @@ func (h *Hub) retireLocked(plugin, connection string, cause EndCause, writing *c
 			continue
 		}
 		for key := range r.catalogs {
-			if matches(key) {
+			if matches(key) && !h.outlivesLocked(r, key) {
 				h.retireReaderLocked(r, cause)
 				break
 			}
@@ -341,7 +341,7 @@ func (h *Hub) retireLocked(plugin, connection string, cause EndCause, writing *c
 // an old completion cannot publish into a replacement, and no map of abandoned connections is needed.
 func (h *Hub) invalidateLocked(key access.Key, keep *description) {
 	for r := range h.readers {
-		if d := r.catalogs[key]; d != nil && d != keep {
+		if d := r.catalogs[key]; d != nil && d != keep && !h.outlivesLocked(r, key) {
 			h.retireReaderLocked(r, EndReconfigured)
 		}
 	}

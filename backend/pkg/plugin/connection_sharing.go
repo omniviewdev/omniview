@@ -314,25 +314,35 @@ func LendingOf(manager Manager, consumer, owner string) resource.PluginLending {
 	if !ok {
 		return lending
 	}
-	pm.recordsMu.RLock()
-	borrower, lender := pm.records[consumer], pm.records[owner]
-	if borrower == nil || lender == nil || borrower.Phase != lifecycle.PhaseRunning || lender.Phase != lifecycle.PhaseRunning {
-		pm.recordsMu.RUnlock()
+	borrowing, pair := pm.runningPair(consumer, owner)
+	if pair == nil {
 		return lending
 	}
-	borrowing, lends := borrower.Metadata, lender.Metadata
-	of := lentOf{borrower: borrower, lender: lender, requires: borrowing.Requires, exports: lends.Exports}
-	pm.recordsMu.RUnlock()
 	lending.Running = true
 	lending.Requirement, _ = requirementOf(borrowing, owner)
 	// A grant that cannot be made is the empty one, which allows nothing: the window is told that the type is not shared.
-	pair := pm.lentBetween(of, borrowing, lends)
 	lending.Offered, lending.Grant = pair.offered, pair.grant
 	return lending
 }
 
-// BorrowersOf are the running plugins that are granted an operation on a type of owner's connections that their manifests
-// ask for, in the order of their ids.
+// runningPair is what the manifests of two plugins give the one of the other, with the manifest of the consumer, and no
+// pair unless both run.
+func (pm *pluginManager) runningPair(consumer, owner string) (config.PluginMeta, *lentPair) {
+	var none config.PluginMeta
+	pm.recordsMu.RLock()
+	borrower, lender := pm.records[consumer], pm.records[owner]
+	if borrower == nil || lender == nil || borrower.Phase != lifecycle.PhaseRunning || lender.Phase != lifecycle.PhaseRunning {
+		pm.recordsMu.RUnlock()
+		return none, nil
+	}
+	borrowing, lends := borrower.Metadata, lender.Metadata
+	of := lentOf{borrower: borrower, lender: lender, requires: borrowing.Requires, exports: lends.Exports}
+	pm.recordsMu.RUnlock()
+	return borrowing, pm.lentBetween(of, borrowing, lends)
+}
+
+// BorrowersOf are the running plugins that are granted something of what their manifests ask of owner's connections, in
+// the order of their ids.
 func BorrowersOf(manager Manager, owner string) []string {
 	pm, ok := manager.(*pluginManager)
 	if !ok {
@@ -348,10 +358,9 @@ func BorrowersOf(manager Manager, owner string) []string {
 	pm.recordsMu.RUnlock()
 	slices.Sort(asking)
 	return slices.DeleteFunc(asking, func(id string) bool {
-		lending := LendingOf(manager, id, owner)
-		return !slices.ContainsFunc(lending.Requirement.ResourceTypes, func(typ string) bool {
-			return slices.ContainsFunc(lending.Requirement.Operations, func(operation string) bool { return lending.Grant.Allows(operation, typ) })
-		})
+		// A grant of nothing is refused. What is asked may be a group of types, which no grant can be asked about.
+		_, pair := pm.runningPair(id, owner)
+		return pair == nil || pair.err != nil
 	})
 }
 

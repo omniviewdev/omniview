@@ -425,6 +425,8 @@ type reader struct {
 	ids   []string
 	// every says that the read is of a whole connection, and so of every type of it.
 	every bool
+	// alone says that the read takes nothing from lenders.
+	alone bool
 	// preferences are those of this read, taken once.
 	preferences Preferences
 	serving     map[access.Key]signals.Provider
@@ -541,6 +543,10 @@ type share struct {
 func (h *Hub) reserve(r *reader, key access.Key) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	return h.reserveLocked(r, key)
+}
+
+func (h *Hub) reserveLocked(r *reader, key access.Key) error {
 	if err := r.ctx.Err(); err != nil {
 		return err
 	}
@@ -937,20 +943,25 @@ func (h *Hub) detachLocked(r *reader) {
 
 func (h *Hub) leaveCatalogsLocked(r *reader) {
 	for key, d := range r.catalogs {
-		if d == nil {
-			continue // Still resolving sources.
+		if d != nil { // Nil while sources are resolved.
+			h.leaveLocked(key, d)
 		}
-		d.refs--
-		if d.refs != 0 || h.catalogs[key] != d || !d.expires.IsZero() {
-			continue
-		}
-		// What a lender has not said yet is heard out, though nobody waits, so that the next read has it.
-		if d.key.Connection == LentConnection {
-			continue
-		}
-		if d.job != nil {
-			d.job.retire()
-		}
-		delete(h.catalogs, key)
 	}
+}
+
+// leaveLocked gives up one reader's hold of a description.
+func (h *Hub) leaveLocked(key access.Key, d *description) {
+	d.refs--
+	if d.refs != 0 || h.catalogs[key] != d || !d.expires.IsZero() {
+		return
+	}
+	if d.job != nil {
+		// What a lender has been asked and has not said yet is heard out, so that the next read has it.
+		if key.Connection == LentConnection {
+			return
+		}
+		d.job.retire()
+	}
+	// One that has not started goes with its last reader: only a reader's can be started.
+	delete(h.catalogs, key)
 }

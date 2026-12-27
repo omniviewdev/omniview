@@ -68,7 +68,7 @@ func lendable(plugin string, desc *signals.Descriptor) bool {
 // joinLenders adds the plugins whose recipes a read of an owner's connection may take: those that are lent one of the
 // types that the read is about, or all that borrow from the plugin where the read is of the whole connection.
 func (h *Hub) joinLenders(r *reader, owner access.Key, route routes) error {
-	if h.lending == nil || !r.every && len(route.types) == 0 {
+	if h.lending == nil || r.alone || !r.every && len(route.types) == 0 {
 		return nil
 	}
 	for _, plugin := range h.lending.Borrowers(owner.Plugin) {
@@ -105,7 +105,7 @@ func (h *Hub) reserveLender(r *reader, plugin string) (bool, error) {
 	if !found || provider == nil {
 		return false, nil
 	}
-	if err := h.reserve(r, key); err != nil {
+	if err := h.reserveLent(r, key); err != nil {
 		// Room for the connection's own sources is never given up for another plugin's definitions.
 		if ClassOf(err) == ClassTooLarge || ClassOf(err) == ClassInvalid {
 			return false, nil
@@ -113,11 +113,41 @@ func (h *Hub) reserveLender(r *reader, plugin string) (bool, error) {
 		return false, err
 	}
 	r.serving[key] = provider
+	return true, nil
+}
+
+// reserveLent is reserve for a lender's key, which is marked as one before a retirement can see it.
+func (h *Hub) reserveLent(r *reader, key access.Key) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if err := h.reserveLocked(r, key); err != nil {
+		return err
+	}
 	if r.lent == nil {
 		r.lent = make(map[access.Key]bool)
 	}
 	r.lent[key] = true
-	return true, nil
+	return nil
+}
+
+// outlivesLocked says whether a reader goes on although the description that it holds under key is retired or replaced:
+// a watch does where that is a lender's, so that what it shows of the connection's own signals stands. Nothing that a
+// cycle under way has made with the old definition is delivered: the cycle is put down and made again at once.
+func (h *Hub) outlivesLocked(r *reader, key access.Key) bool {
+	p := h.pollers[r]
+	if p == nil || !r.lent[key] {
+		return false
+	}
+	switch p.stage {
+	case pollCatalog, pollSamples:
+		h.quietPollLocked(r)
+		p.stage = pollDue
+		p.discarded++
+	case pollBusy, pollDelivering:
+		p.restart = true
+	case pollDue:
+	}
+	return true
 }
 
 // mayRead says whether plugin is lent the objects of a type of owner's connection, asked once for a read.
@@ -287,8 +317,13 @@ func (h *Hub) boundLenders(r *reader) error {
 		default:
 		}
 		h.mu.Lock()
-		d.refs--
+		// A read that was ended just now has given up all that it held.
+		if h.readers[r] {
+			h.leaveLocked(key, d)
+			h.scheduleLocked()
+		}
 		delete(r.catalogs, key)
+		delete(r.serving, key)
 		delete(r.lent, key)
 		h.mu.Unlock()
 	}

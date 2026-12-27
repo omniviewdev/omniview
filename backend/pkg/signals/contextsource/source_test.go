@@ -126,11 +126,11 @@ func newGate() agentGate {
 	return agentGate{principal: invocation.ForAgent("session").Principal(), untold: map[access.Key]bool{}, pluginNo: map[access.Key]bool{}}
 }
 
-func (g agentGate) Principal() invocation.Principal { return g.principal }
-func (agentGate) Sharing() agentcontext.Sharing     { return agentcontext.SharingPage }
-func (g agentGate) PluginOn(plugin string) bool     { return !g.pluginNo[access.Key{Plugin: plugin}] }
+func (g agentGate) Principal() invocation.Principal  { return g.principal }
+func (agentGate) Sharing() agentcontext.Sharing      { return agentcontext.SharingPage }
+func (g agentGate) PluginOn(plugin string) bool      { return !g.pluginNo[access.Key{Plugin: plugin}] }
 func (g agentGate) PluginContent(plugin string) bool { return plugin != g.silent }
-func (agentGate) Sees(string, string) bool          { return true }
+func (agentGate) Sees(string, string) bool           { return true }
 func (agentGate) ReadsResources(string, string) bool {
 	return true
 }
@@ -171,11 +171,11 @@ type fixture struct {
 	// gamma defines signals for the types that lenders says are lent to it.
 	gamma   *hubtest.Fake
 	lenders *lentTo
-	hub         *hub.Hub
-	view        *agentcontext.View
-	page        *desktop.Service
-	windows     *accesstest.Windows
-	source      *contextsource.Source
+	hub     *hub.Hub
+	view    *agentcontext.View
+	page    *desktop.Service
+	windows *accesstest.Windows
+	source  *contextsource.Source
 }
 
 // lentTo lends every type of alpha to its plugins.

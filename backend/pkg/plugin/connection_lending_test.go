@@ -127,6 +127,32 @@ func TestALendingIsOfTwoPluginsThatRun(t *testing.T) {
 	require.False(t, LendingOf(pm, "absent", "owner").Running)
 }
 
+// A plugin that is lent types by grants, or by a group of them, borrows: the pattern it asks is no type that a grant
+// could be asked about.
+func TestAPluginThatAsksByGrantsOrByAGroupBorrows(t *testing.T) {
+	pm := newTestManager(t)
+	running := func(id string, meta config.PluginMeta) {
+		record := newLoadRecord(id, meta, nil)
+		record.Phase, record.StateMachine = lifecycle.PhaseRunning, nil
+		pm.records[id] = record
+	}
+	asking := func(id string, requirement config.ConnectionRequirement) {
+		running(id, config.PluginMeta{ID: id, Capabilities: []string{"ui"}, Requires: &config.RequiresSpec{
+			Connections: []config.ConnectionRequirement{requirement},
+		}})
+	}
+	running("owner", connectionMeta("owner", []string{"core::v1::Pod", "k8s:flux.example.io/*", "k8s:other.example.io/v1/Thing"}))
+	asking("grants", config.ConnectionRequirement{Plugin: "owner", Grants: []config.RequirementGrant{
+		{Operations: []string{"catalog"}, ResourceTypes: []string{"core::v1::Pod"}},
+	}})
+	asking("group", catalogOf("owner", false, "k8s:flux.example.io/*"))
+	// Of a group that is optional, what the owner does not export whole is given as far as it does.
+	asking("part", catalogOf("owner", true, "k8s:other.example.io/*"))
+	asking("unexported", catalogOf("owner", true, "core::v1::Secret"))
+
+	require.Equal(t, []string{"grants", "group", "part"}, BorrowersOf(pm, "owner"))
+}
+
 // Two plugins that borrow from each other may both run, started by the person one after the other: each borrows, and the page says nothing of a cycle.
 func TestACycleIsSaidOnlyWhileTheOwnerDoesNotRun(t *testing.T) {
 	pm := ringOf(t, map[string]bool{"one": true, "two": true}, "one", "two")
