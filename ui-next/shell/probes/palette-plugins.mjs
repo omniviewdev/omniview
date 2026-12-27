@@ -3,14 +3,13 @@
 // that answer on demand: `quick` at once, `slow` after 300 ms, `big` with five thousand rows), a plugin source the page changes, and the tab model. What is judged is what does not depend on how fast the machine is: the ORDER
 // things happen in and what each costs relative to what it must not wait for. The times themselves are recorded in the report and never judged.
 //
-//   timeline   Local-only commands draw complete frames as the input changes. With async providers present, a burst retains the old rows, footer and status band across every paint opportunity,
-//              including after the fast providers answer and during a long wait. Enter and a real click cannot use the retained rows. One replacement shows the complete answer (at most
-//              twenty of the 5,000 bulk rows, with the status band saying so). Clearing the input establishes a new baseline that holds through the next query and a superseded answer.
+//   timeline   Local-only commands draw complete frames as the input changes. With slow providers, one line under the list says so until their rows come below what is shown, and no paint opportunity shows a row that moved
+//              or went, a row that came above one, a changed active row or a row of an earlier query. A query typed after clearing is as strict.
 //   typing     a key is pressed while the slow provider is working: it costs the page what a key costs (under 100 ms from the keydown to the end of its input event, and the text in the input before anything else), and the
 //              slow provider is told to stop. A provider that holds the thread (the fixture's `spin`) is a plugin that makes the palette wait: that is what the negative control `slow-blocks` does, and it must be seen.
 //   focus      when Retry adds rows to the same query, the result the user moved to stays active and the rows above it stay in place.
 //   retry      a Retry button stays put across failures; pointer and Space releases begun in an old frame cannot retry the new query, but a fresh key press can.
-//   commits    (development build) a character, a Backspace and an ArrowDown cost one React commit each at most; all answers to a query share one result commit.
+//   commits    (development build) a character, a Backspace and an ArrowDown cost one React commit each at most; each answer adds to the list in one commit at most.
 //   shift      the sampler watches the window's regions and the Search control at every frame while the palette is used with the providers answering late: nothing outside the palette moves, and the engine's layout-shift
 //              observer reads 0 (null where it has none: WebKit).
 //   closed     a closed palette does no provider work: nothing is asked before it was opened, however the plugin comes and goes while it is closed; and after it was used and closed no request is in flight, none is
@@ -99,15 +98,18 @@ function paintTrace() {
     if (dialog === null) return { input: null, paint: null };
     const part = (name) => dialog.querySelector(`[data-palette-part="${name}"]`);
     const text = (node) => visible(node) ? node.innerText : '';
+    const results = part('results');
     const rows = [...dialog.querySelectorAll('[data-palette-row]')].filter(visible).map((row) => {
       const style = getComputedStyle(row);
-      return [row.dataset.paletteRow, row.innerText, [...row.querySelectorAll('b')].map((run) => run.innerText), style.backgroundColor, style.color];
+      // Where the row stands in the list, whatever the list is scrolled to.
+      const top = Math.round(row.getBoundingClientRect().top - results.getBoundingClientRect().top + results.scrollTop);
+      return [row.dataset.paletteRow, row.innerText, [...row.querySelectorAll('b')].map((run) => run.innerText), style.backgroundColor, style.color, top, row.hasAttribute('data-stale')];
     });
     const headings = [...dialog.querySelectorAll('[data-palette-part="label"]')].map(text);
     return {
       input: part('input').value,
       busy: dialog.querySelector('[role=listbox]').getAttribute('aria-busy') === 'true',
-      paint: { rows, headings, note: text(part('note')), foot: text(part('foot')), band: text(part('band')), scroll: part('results').scrollTop },
+      paint: { rows, headings, waiting: text(part('waiting') ?? null), active: dialog.querySelector('[role=option][aria-selected="true"]')?.dataset.paletteRow ?? null, note: text(part('note')), foot: text(part('foot')), band: text(part('band')), scroll: results.scrollTop },
     };
   };
   let frames = [];
@@ -136,8 +138,26 @@ function paintTrace() {
   };
 }
 
-const signature = (paint) => JSON.stringify(paint);
-const paintChanges = (frames) => frames.map(({ paint }) => signature(paint)).filter((paint, index, all) => index === 0 || paint !== all[index - 1]);
+/**
+ * What a frame-by-frame record must never show while one text is in the input: a row that can be used and moves or goes, a row that comes above one, or an active row that changes. The greyed rows of the query before are replaced.
+ */
+function jumps(frames) {
+  const found = [];
+  let held;
+  for (const { input, paint } of frames) {
+    if (paint === null) continue;
+    if (held?.input !== input) held = { input, tops: new Map(), active: null };
+    const tops = new Map(paint.rows.filter((row) => !row[6]).map(([id, , , , , top]) => [id, top]));
+    for (const [id, top] of held.tops) if (tops.get(id) !== top) found.push(`"${input}": ${id} stood at ${top}, then ${tops.get(id) ?? 'gone'}`);
+    const lowest = Math.max(-1, ...held.tops.values());
+    for (const [id, top] of tops) if (!held.tops.has(id) && top < lowest) found.push(`"${input}": ${id} came above a shown row`);
+    if (held.active !== null && paint.active !== held.active) found.push(`"${input}": the active row was ${held.active}, then ${paint.active}`);
+    held.tops = tops;
+    held.active = paint.active ?? held.active;
+  }
+
+  return found;
+}
 const paintOf = (page) => page.evaluate(() => window.__paint.read().paint);
 const startPaint = (page) => page.evaluate(() => window.__paint.start());
 const stopPaint = (page) => page.evaluate(() => window.__paint.stop());
@@ -250,50 +270,25 @@ export async function plugins({ browser, engine, viewportName, viewport, product
       fail(where, 'plugins timeline: the local command list and its footer did not paint together');
     }
 
-    // Seed a frame whose command footer and failed-source cue differ from the resource response which will replace it.
-    await page.evaluate(() => {
-      const fixture = window.__fixturePalette;
-      Object.assign(fixture.quick, { fail: 'reject' });
-      Object.assign(fixture.slow, { delay: 0 });
-      Object.assign(fixture.big, { size: 0 });
-    });
+    // The searched sources are slow: what they find comes below, one line holding the place of each until it does, and nothing that is shown moves.
     await kind('All');
     await input.focus();
-    await page.waitForFunction(() => document.querySelector('[data-palette-part="band"]').innerText.includes('Items: Unavailable'), null, { timeout: WAIT });
-    await page.mouse.move(1, 1);
+    await replace('ord');
+    await page.waitForFunction(() => window.__palette.getSnapshot().searching === false, null, { timeout: WAIT });
+    // The input is cleared first: the clock must not take a row of `ord` for one of `orders`.
+    await page.keyboard.press(`${mod}+a`);
+    await page.keyboard.press('Backspace');
     await nextPaint(page);
-    const previous = await paintOf(page);
-    const beforeShot = await shot('before');
-    const tabs = () => page.evaluate(() => {
-      const state = window.__tabs.getSnapshot();
-      return { order: state.order, active: state.active };
-    });
-    const beforeTabs = await tabs();
-    const selected = page.locator('[data-palette-part="row"][aria-selected="true"]');
-    const retainedId = await selected.getAttribute('data-palette-row');
-    const row = await selected.boundingBox();
-    const center = { x: row.x + row.width / 2, y: row.y + row.height / 2 };
     await page.evaluate((delay) => {
       const fixture = window.__fixturePalette;
       fixture.stats = {};
-      Object.assign(fixture.quick, { fail: '' });
       Object.assign(fixture.slow, { delay });
       Object.assign(fixture.big, { size: 5000 });
       window.__tlArm('orders');
     }, LONG_ANSWER);
-    if (control === 'quick-late') {
-      // Make only the fast section miss a paint, even though React committed all the rows together.
-      await page.evaluate(() => {
-        const style = document.createElement('style');
-        style.textContent = '[data-palette-row^="fixture-a-ok:quick|"] { visibility: hidden !important; }';
-        document.head.append(style);
-        const observer = new MutationObserver(() => {
-          if (document.querySelector('[data-palette-row^="fixture-a-ok:slow|"]') === null) return;
-          observer.disconnect();
-          setTimeout(() => style.remove(), 90);
-        });
-        observer.observe(document.querySelector('[role=listbox]'), { childList: true, subtree: true });
-      });
+    if (control === 'late-above') {
+      // The perturbation: the group of the slow source is drawn above the others once it has rows.
+      await page.addStyleTag({ content: '[role="listbox"] { display: flex; flex-direction: column; } [data-palette-part="group"]:has([data-palette-row^="fixture-a-ok:slow|"]) { order: -1; }' });
     }
 
     await startPaint(page);
@@ -302,42 +297,25 @@ export async function plugins({ browser, engine, viewportName, viewport, product
       const stats = window.__fixturePalette.stats;
       return stats['Seam Fixture/quick']?.answered === 1 && stats['Seam Fixture/big']?.answered === 1 && stats['Seam Fixture/slow']?.active === 1;
     }, null, { timeout: WAIT });
-    const staleTarget = await page.evaluate(({ x, y, id }) => {
-      const hit = document.elementFromPoint(x, y)?.closest('[data-palette-row]');
-      return hit?.dataset.paletteRow === id && hit.getAttribute('aria-disabled') === 'true' && !document.querySelector('[role=combobox]').hasAttribute('aria-activedescendant');
-    }, { ...center, id: retainedId });
-    if (!staleTarget) fail(where, 'plugins timeline: the retained row was not a disabled pointer target while the draft was pending');
-    await page.keyboard.press('Enter');
-    await page.mouse.click(center.x, center.y);
-    await page.mouse.click(center.x, center.y, { button: 'middle' });
-    await page.mouse.move(1, 1);
-    const blocked = !(await page.evaluate(noDialog)) && signature(await tabs()) === signature(beforeTabs);
-    if (!blocked) {
-      fail(where, 'plugins timeline: Enter or a pointer click acted on the retained frame');
-      return;
-    }
-
-    await sleep(1050);
-    const waitingShot = await shot('waiting');
-    const samePixels = waitingShot.equals(beforeShot);
-    if (!samePixels) fail(where, 'plugins timeline: the waiting screenshot differs from the retained rows, footer or status band');
+    await nextPaint(page);
+    const waiting = await paintOf(page);
+    await shot('waiting');
+    if (!/^Searching /.test(waiting.waiting) || waiting.headings.some((heading) => heading.includes('Slow')) || waiting.rows.some(([id]) => id.startsWith(SECTION.slow))) fail(where, `plugins timeline: what is still searched is not one line under the list: ${JSON.stringify([waiting.waiting, waiting.headings])}`);
+    if (waiting.rows.length === 0 || waiting.active !== waiting.rows[0][0]) fail(where, `plugins timeline: the first row that came is not the active one (${waiting.active})`);
 
     await untilMarked(page, marked('typed', 'quick', 'slow', 'big'));
-    // Include the final paint and, for the control, the visible gap between slow and quick.
-    if (control === 'quick-late') await sleep(120);
     await nextPaint(page);
     const frames = await stopPaint(page);
     const finalPaint = await paintOf(page);
-    const finalShot = await shot('settled');
-    if (finalShot.equals(waitingShot)) fail(where, 'plugins timeline: the settled result did not replace the retained frame');
-    const paints = paintChanges(frames);
-    const pending = frames.filter((frame) => frame.input === 'orders' && frame.fast > 0 && frame.slow === 0);
-    if (paints.length !== 2 || paints[0] !== signature(previous) || paints[1] !== signature(finalPaint) || pending.some(({ paint }) => signature(paint) !== paints[0])) {
-      fail(where, `plugins timeline: results, footer and status did not paint atomically (${paints.length} paint runs, expected two)`);
-    }
-
-    if (samplesOf(pending) < 2 || !frames.some((frame) => frame.input === 'ord')) {
-      fail(where, 'plugins timeline: did not sample intermediate burst keys and the gap between the fast and slow answers');
+    await shot('settled');
+    const jumped = jumps(frames);
+    if (jumped.length > 0) fail(where, `plugins timeline: a shown row moved or the active row changed (${jumped.length}): ${jumped.slice(0, 3).join('; ')}`);
+    const answered = frames.filter((frame) => frame.input === 'orders');
+    const foreign = answered.flatMap(({ paint }) => paint?.rows ?? []).filter(([id, text, , , , , stale]) => !stale && id.startsWith(SECTION.big) && !id.endsWith('|more') && !text.startsWith('orders'));
+    if (foreign.length > 0) fail(where, `plugins timeline: a row of an earlier query was drawn: ${JSON.stringify(foreign.slice(0, 3))}`);
+    if (finalPaint.waiting !== '') fail(where, `plugins timeline: a line still says it is searching: ${JSON.stringify(finalPaint.waiting)}`);
+    if (samplesOf(answered) < 2 || !frames.some((frame) => frame.input === 'ord')) {
+      fail(where, 'plugins timeline: did not sample intermediate keys and the wait for the slow source');
     }
     const { marks, keys } = await page.evaluate(() => ({ marks: { ...window.__tl.marks }, keys: window.__tl.keys.map((key) => ({ ...key })) }));
     const stats = await statsOf(page);
@@ -360,12 +338,9 @@ export async function plugins({ browser, engine, viewportName, viewport, product
       stats,
       total: snapshot.total,
       frameSamples: samplesOf(frames),
-      draftSamplesAfterFast: samplesOf(pending),
-      distinctPaints: paints.length,
       localSamples: samplesOf(local),
-      sameWaitingPixels: samePixels,
-      staleActivationBlocked: blocked,
-      measure: 'input event timings plus animation-frame samples of the rendered results, footer and band; Playwright screenshots of the retained and settled frames',
+      jumps: jumped.length,
+      measure: 'input event timings plus animation-frame samples of the rendered rows (their place and which is active), footer and band',
     };
     if (edits.length !== 6) fail(where, 'plugins timeline: did not record all six input events');
     for (const name of ['typed', 'quick', 'slow', 'big']) if (marks[name] === undefined) fail(where, `plugins timeline: the page never showed ${name}`);
@@ -402,17 +377,17 @@ export async function plugins({ browser, engine, viewportName, viewport, product
     await page.keyboard.type('alpha', { delay: 40 });
     await page.waitForFunction((before) => {
       const bulk = window.__fixturePalette.stats['Seam Fixture/big'];
-      return bulk.answered === before + 2 && bulk.active === 0 && document.querySelector('[data-palette-row^="fixture-a-ok:big|"]')?.innerText.startsWith('alpha');
+      return bulk.answered === before + 2 && bulk.active === 0 && window.__palette.getSnapshot().searching === false && document.querySelector('[data-palette-row^="fixture-a-ok:big|"]')?.innerText.startsWith('alpha');
     }, answeredBefore, { timeout: WAIT });
     await nextPaint(page);
     const clearFrames = await stopPaint(page);
-    const newest = await paintOf(page);
-    const afterClear = paintChanges(clearFrames);
     await shot('after-clear');
-    if (afterClear.length !== 2 || afterClear[0] !== signature(clearPaint) || afterClear[1] !== signature(newest)) {
-      fail(where, 'plugins timeline: an intermediate or superseded result painted after clearing the query');
+    const superseded = clearFrames.flatMap(({ input: text, paint }) => (paint?.rows ?? []).filter(([id, row, , , , , stale]) => !stale && id.startsWith(SECTION.big) && !id.endsWith('|more') && !row.startsWith(text)));
+    const moved = jumps(clearFrames);
+    if (superseded.length > 0 || moved.length > 0) {
+      fail(where, `plugins timeline: a superseded result painted, or a row jumped, after clearing the query: ${JSON.stringify([...superseded.slice(0, 2), ...moved.slice(0, 2)])}`);
     }
-    result.timeline.afterClear = { frameSamples: samplesOf(clearFrames), distinctPaints: afterClear.length };
+    result.timeline.afterClear = { frameSamples: samplesOf(clearFrames), jumps: moved.length };
     await page.getByRole('option', { name: /^Resource: alpha 0000,/ }).click();
     await page.waitForFunction(noDialog, null, { timeout: WAIT });
     const opened = await page.evaluate(() => {
@@ -480,25 +455,25 @@ export async function plugins({ browser, engine, viewportName, viewport, product
     await page.evaluate(() => Object.assign(window.__fixturePalette.quick, { fail: 'reject' }));
     await openPalette(page);
     const retry = page.getByRole('button', { name: /^Retry .*Items$/ });
-    const ready = () => page.locator('dialog [role="listbox"][aria-busy="false"]').waitFor({ timeout: WAIT });
+    const ready = async () => {
+      await page.waitForFunction(() => window.__palette.getSnapshot().searching === false, null, { timeout: WAIT });
+      await retry.waitFor({ timeout: WAIT });
+    };
     const calls = async () => (await statsOf(page))['Seam Fixture/quick'].calls;
     await page.keyboard.type('alpha', { delay: 35 });
     await ready();
     const before = await calls();
     const box = await retry.boundingBox();
 
-    await page.keyboard.press('x');
-    if (await retry.getAttribute('aria-disabled') !== 'true') {
-      fail(where, 'plugins retry: the Retry button was not retained and unavailable during the draft');
-    }
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
+    await page.evaluate(() => window.__palette.setQuery('alphax'));
     await ready();
     await page.mouse.up();
     await nextPaint(page);
     const afterPointer = await calls();
     if (afterPointer !== before + 1) {
-      fail(where, 'plugins retry: a pointer press from the previous frame retried the replacement query');
+      fail(where, 'plugins retry: a pointer press from the previous query retried the replacement query');
     }
 
     await retry.focus();
@@ -509,7 +484,7 @@ export async function plugins({ browser, engine, viewportName, viewport, product
     await nextPaint(page);
     const afterSpace = await calls();
     if (afterSpace !== afterPointer + 1) {
-      fail(where, 'plugins retry: a held Space from the previous frame retried the replacement query');
+      fail(where, 'plugins retry: a held Space from the previous query retried the replacement query');
     }
 
     await retry.press('Space');
@@ -577,7 +552,7 @@ export async function plugins({ browser, engine, viewportName, viewport, product
         else if (label !== 'ArrowDown' && commits !== 1) fail(where, `plugins commits: ${label} made ${commits} commits, wanted 1`);
       }
 
-      // All answers to one query publish in one commit, plus the live region's settled sentence.
+      // The key publishes what is in memory; each answer then adds to it in at most one commit, plus one for the live region's settled sentence.
       await page.evaluate(() => window.__palette.setQuery(''));
       await sleep(200);
       const before = await count();
@@ -587,9 +562,9 @@ export async function plugins({ browser, engine, viewportName, viewport, product
       const answers = await page.evaluate(() => Object.values(window.__fixturePalette.stats).filter((stat) => stat.answered > 0).length);
       const settled = (await count()) - typed;
       result.commits = { perKey: Math.max(...presses.map((entry) => entry.commits)), keys: presses.length, typingCommits: typed - before, afterTheLastKey: settled, answers };
-      // Three providers answered together; the sentence is announced once.
+      // Three providers answered; the sentence is announced once.
       if (answers !== 3) fail(where, `plugins commits: ${answers} providers answered, wanted 3`);
-      else if (settled < 1 || settled > 2) fail(where, `plugins commits: ${settled} commits after the last key for one result frame and one announcement`);
+      else if (settled < 1 || settled > answers + 1) fail(where, `plugins commits: ${settled} commits after the last key for ${answers} answers and one announcement`);
     });
   }
 
@@ -723,7 +698,7 @@ export async function plugins({ browser, engine, viewportName, viewport, product
       await sleep(250);
     };
 
-    // A typed All query shows results from every provider together, without source headings.
+    // A typed All query shows what is searched below what is in memory, each source under its name.
     await openPalette(page);
     await typeAndWait(page, 'orders', marked('slow'));
     await sleep(500);
@@ -731,7 +706,8 @@ export async function plugins({ browser, engine, viewportName, viewport, product
     for (const provider of [SECTION.quick, SECTION.slow, SECTION.big]) {
       if (!ranked.ids.some((id) => id?.startsWith(provider) && !id.endsWith('|more'))) fail(where, `plugins states: ${provider} has no result in the ranked list: ${JSON.stringify(ranked.ids)}`);
     }
-    if (await page.locator('dialog [data-palette-part="label"]').count() !== 0) fail(where, 'plugins states: typed All results draw section headings');
+    const headings = await page.locator('dialog [data-palette-part="label"]').allTextContents();
+    if (headings.length !== 3 || !headings.every((heading) => heading.startsWith('Seam Fixture'))) fail(where, `plugins states: the searched sources are not each under their name, and only they: ${JSON.stringify(headings)}`);
     found.ranked = ranked.ids;
     await check('results');
     await shot('results');
@@ -801,7 +777,7 @@ export async function plugins({ browser, engine, viewportName, viewport, product
     }
 
     await sleep(1400);
-    const stale = await page.evaluate(() => [...document.querySelectorAll('dialog [role=option]')].map((option) => option.getAttribute('aria-label')).filter((name) => /Resource: alpha \d/.test(name ?? '')));
+    const stale = await page.evaluate(() => [...document.querySelectorAll('dialog [role=option]:not([data-stale])')].map((option) => option.getAttribute('aria-label')).filter((name) => /Resource: alpha \d/.test(name ?? '')));
     const deaf = (await statsOf(page))['Seam Fixture/big'];
     found.stale = { rowsOfTheOldQuery: stale.length, big: deaf };
     if (deaf === undefined || deaf.aborted < 1 || deaf.answered < 2) fail(where, `plugins states: the deaf provider was not told to stop, or its first answer never came (${JSON.stringify(deaf)}): the check did not make an answer after a stop`);
@@ -821,7 +797,7 @@ export async function plugins({ browser, engine, viewportName, viewport, product
 
     // A plugin that leaves while the palette is open takes its sections away at once, and its request with them; one that comes back brings its sections back without a key.
     await reset();
-    await typeAndWait(page, 'orders', marked('quick'));
+    await typeAndWait(page, 'orders', marked('slow'));
     const previouslyActive = (await statsOf(page))['Seam Fixture/slow'].active;
     await page.evaluate(() => Object.assign(window.__fixturePalette.slow, { delay: 900 }));
     await page.keyboard.press('Backspace');
