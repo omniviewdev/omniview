@@ -56,15 +56,17 @@ func (c *catalog) TypeNamed(_, _, name string) string {
 type named struct {
 	t     *testing.T
 	store *checks.Store
-	list  *problems.Registry
-	host  *catalog
-	src   *problemsource.Source
+	// severity is that of the findings that are made next.
+	severity severity.Severity
+	list     *problems.Registry
+	host     *catalog
+	src      *problemsource.Source
 }
 
 func newNamed(t *testing.T) *named {
 	t.Helper()
 	store := checks.NewStore(t.Context(), checks.SystemClock(), nil)
-	n := &named{t: t, store: store, list: problems.New(nil), src: nil, host: &catalog{
+	n := &named{t: t, store: store, severity: severity.Error, list: problems.New(nil), src: nil, host: &catalog{
 		Host: nil, store: store, types: map[string][]string{"Secret": {"secret"}, "Pod": {"pod"}, "Deployment": {"deployment"}},
 	}}
 	n.src = problemsource.New(problemsource.Config{
@@ -91,7 +93,7 @@ func (n *named) finds(typ, scope, name string, evidence ...string) {
 		Subject: &checks.Subject{
 			Connection: connection, Provider: plugin, Type: typ, Key: scope + "/" + typ + "/" + name, Durable: true, Reference: ref,
 		},
-		Check: checks.FindingCheck{Plugin: plugin, ID: checkID, Version: "1.0.0", Major: 1, Severity: severity.Error, Declared: ""},
+		Check: checks.FindingCheck{Plugin: plugin, ID: checkID, Version: "1.0.0", Major: 1, Severity: n.severity, Declared: ""},
 		Evaluations: []eval.Evaluation{{Check: checkID, Part: nil, Result: check.Result{
 			Outcome: check.OutcomeFire, Message: name, Evidence: items,
 		}}},
@@ -203,6 +205,41 @@ func TestAHeadGoesWithTheLastButOneOfItsRows(t *testing.T) {
 		require.Len(t, n.heads(), 1)
 		// The object says it no longer.
 		n.finds("pod", "shop", "b")
+		settle()
+		assert.Empty(t, n.heads())
+	})
+}
+
+// A note on the owner, such as that somebody paused it, is no problem of the owner for errors to go under.
+func TestAnOwnersNoteHeadsNothing(t *testing.T) {
+	listed(t, func(n *named) {
+		n.severity = severity.Info
+		n.finds("deployment", "shop", "web")
+		n.severity = severity.Error
+		n.finds("pod", "shop", "web-1", owned("web")...)
+		settle()
+		assert.Empty(t, n.heads())
+	})
+}
+
+func TestAThingThatOneCallsMissingIsMissing(t *testing.T) {
+	for _, states := range [][2]string{{"missing", "incomplete"}, {"incomplete", "missing"}} {
+		listed(t, func(n *named) {
+			n.finds("pod", "shop", "a", "causeType", "secret", "causeName", "db", "causeState", states[0])
+			n.finds("pod", "shop", "b", "causeType", "secret", "causeName", "db", "causeState", states[1])
+			settle()
+			groups := problems.Arrange(n.list.Snapshot(), func(*problems.Record) bool { return true }, 0).Groups
+			require.Len(t, groups, 1)
+			assert.Equal(t, "missing", groups[0].Thing.State, "%v", states)
+		})
+	}
+}
+
+// A name that is not as it was written is another object's.
+func TestANameWithWhatIsNotDrawnNamesNothing(t *testing.T) {
+	listed(t, func(n *named) {
+		n.finds("pod", "shop", "a", missing("db\u200bpassword")...)
+		n.finds("pod", "shop", "b", missing("db\u200bpassword")...)
 		settle()
 		assert.Empty(t, n.heads())
 	})

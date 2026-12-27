@@ -86,6 +86,7 @@ A check that explains others, or that can be explained, gives the time its fault
 A check can say, in its evidence, what its finding hangs on. The list then draws those problems under it, with no read of the graph.
 
 - `causeType`, `causeName` and `causeState` name a thing that the subject names and that is not there: a type of the plugin, a name of at most 253 bytes, and `missing` or `incomplete`. The thing is in the scope of the subject. It becomes a head where two rows or more name it, and is named by the type's display name.
-- `ownerKind` and `ownerName` name what owns the subject. Where the owner has a problem of its own, the finding is under it. The owner is matched by scope, display name of the type and name: where two types of the connection have the display name, nothing is linked.
+- One thing that subjects in several scopes name is one thing in each scope.
+- `ownerKind` and `ownerName` name what owns the subject. Where the owner has a problem of its own, above `info`, the finding is under it. The owner is matched by scope, display name of the type and name: where two types of the connection have the display name, nothing is linked.
 
 A value that the host withholds names nothing.

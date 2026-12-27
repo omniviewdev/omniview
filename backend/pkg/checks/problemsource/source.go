@@ -539,12 +539,17 @@ func uncertain(title, reason string) problems.Record {
 // finding is the record of a finding.
 // evidenceText is the text that the evidence of a name holds, or "" where it holds none.
 func evidenceText(items []check.EvidenceItem, name string) string {
+	return clean(evidenceRaw(items, name))
+}
+
+// evidenceRaw is the text as the evidence holds it.
+func evidenceRaw(items []check.EvidenceItem, name string) string {
 	at := slices.IndexFunc(items, func(item check.EvidenceItem) bool { return item.Name == name })
 	var text string
 	if at < 0 || json.Unmarshal(items[at].Value, &text) != nil {
 		return ""
 	}
-	return clean(text)
+	return text
 }
 
 func (s *Source) finding(of connection, f *checks.Finding, loaded checks.LoadedCheck) problems.Record {
