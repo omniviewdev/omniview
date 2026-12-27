@@ -145,6 +145,8 @@ type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> &
     readonly object?: { readonly kind: string; readonly id: string; readonly scope?: readonly string[] };
     /** Everything the action was given, one entry for each parameter. `filled` marks one the host took from `object`. */
     readonly given?: readonly Given[];
+    /** The types the grant lets the action change on that connection, or read where it only reads, each by the owner's name or its key. Absent: not known. */
+    readonly reach?: readonly string[];
   };
   /** Everything an action uses where its schema fills in some of what was not sent: access.Confirmation.Parameters. */
   readonly parameters?: readonly Given[];
@@ -269,8 +271,9 @@ function isBorrowedObject(value: unknown): boolean {
 }
 
 function isBorrowed(value: unknown): boolean {
-  return isJsonObject(value) && hasOnly(value, [...borrowedFields, 'object', 'given']) && borrowedFields.every(field => isText(value[field])) && value.asksID !== '' && value.ownerID !== ''
+  return isJsonObject(value) && hasOnly(value, [...borrowedFields, 'object', 'given', 'reach']) && borrowedFields.every(field => isText(value[field])) && value.asksID !== '' && value.ownerID !== ''
     && (value.object === undefined || isBorrowedObject(value.object))
+    && (value.reach === undefined || Array.isArray(value.reach) && value.reach.every(name => isText(name) && name !== ''))
     && (value.given === undefined || Array.isArray(value.given) && value.given.every(isGiven));
 }
 
