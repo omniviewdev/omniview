@@ -362,6 +362,25 @@ describe('a connection that is asked again while its server does not answer', ()
     expect(transport.check).toHaveBeenCalledTimes(2);
   });
 
+  it('holds no connection back for the long wait of another, and asks one shown again at once', async () => {
+    const show = (connectionID: string) => renderHook(() => useConnectionReadiness({ pluginID: 'kubernetes', connectionID }));
+    show('old');
+    const page = show('new');
+    await advance(20);
+    transport.check.mockReset().mockResolvedValue(answer('UNAVAILABLE'));
+    emit({ ...lost(new Date(Date.now() - 600_000)), connectionID: 'old' });
+    emit({ ...lost(new Date()), connectionID: 'new' });
+    await advance(5100);
+    expect(transport.check.mock.calls).toEqual([['kubernetes', 'new']]);
+
+    page.unmount();
+    await advance(1000);
+    transport.check.mockClear();
+    show('new');
+    await advance(600);
+    expect(transport.check.mock.calls).toEqual([['kubernetes', 'new']]);
+  });
+
   it('asks many silent connections one after another, half a second apart', async () => {
     const ids = Array.from({ length: 100 }, (_, at) => `c${at}`);
     renderHook(() => ids.map((connectionID) => useConnectionReadiness({ pluginID: 'kubernetes', connectionID })));

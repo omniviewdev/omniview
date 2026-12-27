@@ -104,7 +104,7 @@ let idleEntries = 0;
 let resets = 0;
 let cancelEvents: (() => void)[] = [];
 let generation = 0;
-/** When the last check of a silent server that a wait was started for is due. */
+/** The last turn that a check of a silent server took. */
 let probeTurn = 0;
 let eventsLink: EventsLink = 'unknown';
 let actionEventsEpoch = 0;
@@ -173,13 +173,17 @@ function probeLater(entry: Entry, now = false) {
   if (entry.probe !== undefined || !probed(entry)) return;
   const at = Date.now();
   const wait = now ? 0 : (at - entry.silentSince! < PROBE_SOON_FOR_MS ? PROBE_MS : PROBE_SLOW_MS) * (1 + Math.random() / 5);
-  probeTurn = Math.max(at + wait, probeTurn + PROBE_SPACING_MS);
-  entry.probe = setTimeout(() => {
+  const ask = () => {
     entry.probe = undefined;
     if (entries.get(entry.key) !== entry || !probed(entry)) return;
     // The next wait is from the answer of this one.
     void run(entry, 'check', 'resume').catch(() => {}).finally(() => { probeLater(entry); });
-  }, probeTurn - at);
+  };
+  entry.probe = setTimeout(() => {
+    // Its turn is taken once it is due, so that the long wait of one connection holds back no other.
+    probeTurn = Math.max(Date.now(), probeTurn + PROBE_SPACING_MS);
+    entry.probe = setTimeout(ask, probeTurn - Date.now());
+  }, wait);
 }
 
 function invalidate(entry: Entry, snapshot: Snapshot, preserveOperation = false) {
