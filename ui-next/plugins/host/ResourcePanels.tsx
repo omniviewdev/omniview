@@ -1,4 +1,4 @@
-import { IconButton, LoadingRegion, menuTrigger, MissingValue, SectionCard, SectionPart, tip, useMenu } from '@omniviewdev/kit';
+import { IconButton, LoadingRegion, menuTrigger, MissingValue, SectionCard, SectionPart, tip, useMenu, type MenuItem } from '@omniviewdev/kit';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, Fragment, type ReactNode } from 'react';
 import { useDetailLayout, type ArrangedItem, type DetailLayoutBinding } from '../../page/columnLayout';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
@@ -138,8 +138,7 @@ export function ResourcePanels({ visit, scope, context, subject, layout, entries
     visit.crowd(crowded);
   }, [visit, crowded]);
 
-  const change = (id: string, patch: Pick<ArrangedItem, 'open' | 'hidden'>) => {
-    const next = items.some(item => item.id === id) ? items.map(item => (item.id === id ? { ...item, ...patch } : item)) : [...items, { id, ...patch }];
+  const write = (next: readonly ArrangedItem[]) => {
     if (onArrangementChange) {
       onArrangementChange({ tabs: arrangement.tabs, sections: arrangement.sections, panels: next });
     } else {
@@ -162,6 +161,83 @@ export function ResourcePanels({ visit, scope, context, subject, layout, entries
     };
   }, [settled, page, stored]);
 
+  // The position of a panel among those the document lists is where a person has it; what it does not list comes after, as the page first drew it.
+  const blocks = ordered(page, headings.map(heading => heading.offer), items);
+  const drawnNow = blocks.flatMap(block => block.panels);
+  // What is kept is every panel on the page in the order it is drawn, so that writing one moves none; an id that nothing draws keeps its place.
+  const listed = () => [...items, ...drawnNow.filter(offer => !items.some(item => item.id === offer)).map(id => ({ id }))];
+  const change = (id: string, patch: Pick<ArrangedItem, 'open' | 'hidden'>) => {
+    const all = listed();
+    const next = all.some(item => item.id === id) ? all.map(item => (item.id === id ? { ...item, ...patch } : item)) : [...all, { id, ...patch }];
+    // One that is hidden gives up its place: it comes back at the end, and pushes nothing down.
+    write(patch.hidden ? [...next.filter(item => item.id !== id), ...next.filter(item => item.id === id)] : next);
+  };
+
+  // The panels drawn in `order`, in the places of the document that the panels drawn now hold.
+  const arrange = (order: readonly string[]) => {
+    const all = listed();
+    const taken = order.map(offer => all.find(item => item.id === offer)!);
+    let next = 0;
+    write(all.map(item => (order.includes(item.id) ? taken[next++] : item)));
+  };
+
+  // What moved stays where the person's eye and focus are: the page scrolls by as much as its menu's button went, and the button has the focus.
+  const moved = useRef<{ readonly button: string; readonly top: number }>(undefined);
+  const buttonOf = (button: string) => document.querySelector<HTMLElement>(`[data-panel-more="${CSS.escape(button)}"]`);
+  useLayoutEffect(() => {
+    const from = moved.current;
+    const button = from && buttonOf(from.button);
+    if (!from || !button) {
+      return undefined;
+    }
+
+    moved.current = undefined;
+    let box = button.parentElement;
+    while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) {
+      box = box.parentElement;
+    }
+
+    box?.scrollBy(0, button.getBoundingClientRect().top - from.top);
+    // The menu gives focus back to its button as it closes, which may be before the button is in its new place.
+    const focus = setTimeout(() => {
+      buttonOf(from.button)?.focus({ preventScroll: true });
+      buttonOf(from.button)?.scrollIntoView({ block: 'nearest' });
+    }, 0);
+    return () => {
+      clearTimeout(focus);
+    };
+  }, [items]);
+  const keep = (button: string) => {
+    moved.current = { button, top: buttonOf(button)?.getBoundingClientRect().top ?? 0 };
+  };
+
+  const movable = blocks.filter(block => block.panels.length > 0);
+  const swapped = <T,>(list: readonly T[], from: number, to: number) => list.map((one, index) => (index === from ? list[to] : index === to ? list[from] : one));
+  const movesOf = (key: string): Moves | undefined => {
+    const from = movable.findIndex(block => block.key === key);
+    if (!onArrangementChange || from < 0) {
+      return undefined;
+    }
+
+    const to = (other: number) => (other < 0 || other >= movable.length ? undefined : () => {
+      keep(key);
+      arrange(swapped(movable, from, other).flatMap(block => block.panels));
+    });
+    return { up: to(from - 1), down: to(from + 1) };
+  };
+
+  // A panel among those of its plugin's frame, whose menu has the focus after.
+  const movesWithin = (key: string, offer: string): Moves => {
+    const among = movable.find(block => block.key === key)?.panels ?? NONE_OF;
+    const from = among.indexOf(offer);
+    const to = (other: number) => (!onArrangementChange || from < 0 || other < 0 || other >= among.length ? undefined : () => {
+      keep(key);
+      const next = swapped(among, from, other);
+      arrange(movable.flatMap(block => (block.key === key ? next : block.panels)));
+    });
+    return { up: to(from - 1), down: to(from + 1) };
+  };
+
   const panels: readonly PanelBlock[] = headings.map(heading => {
     const binding = bindings.find(candidate => candidate.offer === heading.offer);
     const plugin = pluginOf(heading.offer);
@@ -173,6 +249,7 @@ export function ResourcePanels({ visit, scope, context, subject, layout, entries
       key,
       binding,
       node: <Panel scope={scope} heading={heading} entries={entries} subject={subject} refreshes={strip.refreshes} graphOf={graphOf} part={page.stands.some(stand => stand.framed.length > 0 && stand.first.includes(key))}
+        moves={movesOf(key)}
         placement={placement} binding={binding} open={items.some(item => item.id === heading.offer && item.open === true)}
         onOpenChange={open => {
           change(heading.offer, { open });
@@ -185,19 +262,58 @@ export function ResourcePanels({ visit, scope, context, subject, layout, entries
   const onHideOffer = onArrangementChange && ((offer: string) => {
     change(offer, { hidden: true });
   });
+  const framed = new Set(page.stands.filter(stand => stand.framed.length > 0).map(stand => `plugin:${stand.plugin}`));
   return <>
-    {page.order.map(place => {
-      const stand = page.stands.find(one => `plugin:${one.plugin}` === place);
+    {blocks.map(block => {
+      const stand = framed.has(block.key) ? page.stands.find(one => `plugin:${one.plugin}` === block.key) : undefined;
       if (stand) {
-        return <ViewStays key={place} authority={scope.authority}><PluginBlock authority={scope.authority} by={contributorSignature(entries, scope.authority, stand.plugin)} stand={stand} cards={cards} panels={panels} onHide={onHideOffer} /></ViewStays>;
+        return <ViewStays key={block.key} authority={scope.authority}>
+          <PluginBlock authority={scope.authority} by={contributorSignature(entries, scope.authority, stand.plugin)} stand={stand} cards={cards} panels={block.panels.map(offer => panels.find(one => one.offer === offer)!)} onHide={onHideOffer}
+            button={block.key} moves={movesOf(block.key)} within={offer => movesWithin(block.key, offer)} />
+        </ViewStays>;
       }
 
-      // What came late keeps its place also while it is gone: what it throws as it goes is caught there.
-      const panel = panels.find(one => one.key === place);
-      const card = cards.find(one => `card:${one.offer}` === place);
-      return <ViewStays key={place} authority={scope.authority} binding={panel?.binding}>{panel ? panel.node : card ? <Fragment key={card.key}>{card.draw()}</Fragment> : null}</ViewStays>;
+      // What has its own frame keeps its place also while it is gone: what it throws as it goes is caught there.
+      const panel = panels.find(one => one.key === block.key);
+      const card = cards.find(one => `card:${one.offer}` === block.key);
+      return <ViewStays key={block.key} authority={scope.authority} binding={panel?.binding}>{panel ? panel.node : card ? <Fragment key={card.key}>{card.draw()}</Fragment> : null}</ViewStays>;
     })}
   </>;
+}
+
+/** Where a block or a panel can go: nothing for a way it cannot. */
+type Moves = { readonly up: (() => void) | undefined; readonly down: (() => void) | undefined };
+const NONE_OF: readonly string[] = [];
+
+const moveItems = (moves: Moves): MenuItem[] => [
+  { kind: 'action', id: 'up', label: 'Move up', disabled: moves.up ? false : 'No panel above it.', onSelect: () => moves.up?.() },
+  { kind: 'action', id: 'down', label: 'Move down', disabled: moves.down ? false : 'No panel below it.', onSelect: () => moves.down?.() },
+];
+
+/** What stands on the page as one: a plugin's frame of its card and panels, or a card or a panel in its own frame. `panels` are those drawn in it. */
+type Drawn = { readonly key: string; readonly panels: readonly string[] };
+
+/**
+ * The blocks of the page in the order it draws them: as each came, and those that hold panels in the order the document has them, in the places such blocks hold. A frame's panels are in that order too.
+ */
+function ordered(page: Page, offers: readonly string[], items: readonly ArrangedItem[]): readonly Drawn[] {
+  const rank = (offer: string) => {
+    const at = items.findIndex(item => item.id === offer);
+    return at < 0 ? items.length : at;
+  };
+
+  const drawn = (keys: readonly string[]) => keys.filter(key => key.startsWith('panel:')).map(key => key.slice('panel:'.length)).filter(offer => offers.includes(offer)).sort((a, b) => rank(a) - rank(b));
+  const blocks = page.order.flatMap((place): Drawn[] => {
+    const stand = page.stands.find(one => `plugin:${one.plugin}` === place);
+    if (stand && stand.framed.length > 0) {
+      return [{ key: place, panels: drawn(stand.first) }];
+    }
+
+    return (stand ? stand.first : [place]).map(key => ({ key, panels: drawn([key]) }));
+  });
+  const holding = blocks.filter(block => block.panels.length > 0).sort((a, b) => rank(a.panels[0]) - rank(b.panels[0]));
+  let next = 0;
+  return blocks.map(block => (block.panels.length > 0 ? holding[next++] : block));
 }
 
 /** `page` with what has come since: the same object where nothing has. `offers` are the panels' headings. */
@@ -222,22 +338,22 @@ function standing(page: Page, cards: readonly Card[], offers: readonly string[])
 }
 
 /** What one plugin had as it was first drawn: its one frame of cards and panels, where it had both, or else each in its own frame. */
-function PluginBlock({ authority, by, stand, cards, panels, onHide }: {
+function PluginBlock({ authority, by, stand, cards, panels: theirs, onHide, button, moves, within }: {
   readonly authority: DetailScope['authority']; readonly by: string; readonly stand: Stand; readonly cards: readonly Card[]; readonly panels: readonly PanelBlock[]; readonly onHide: ((offer: string) => void) | undefined;
+  /** What its menu's button is found by once the block has moved, where it can go, and where each of its panels can. */
+  readonly button: string; readonly moves: Moves | undefined; readonly within: (offer: string) => Moves;
 }) {
   const standing = useStanding(authority, stand.plugin);
-  const framed = stand.framed.length > 0;
-  const theirs = panels.filter(panel => stand.first.includes(panel.key));
-  const hide = framed && theirs.length > 0 ? onHide : undefined;
-  const menu = useMenu(() => (hide ? theirs.map(panel => ({ kind: 'action' as const, id: panel.offer, label: `Hide ${panel.label}`, onSelect: () => {
-    hide(panel.offer);
-  } })) : null), hide);
+  const hide = theirs.length > 0 ? onHide : undefined;
+  const menu = useMenu(() => (hide ? [
+    ...(moves ? [...moveItems(moves), { kind: 'separator' as const, id: 'moved' }] : []),
+    ...(theirs.length > 1 ? theirs.map((panel): MenuItem => ({ kind: 'submenu', id: `move:${panel.offer}`, label: `Move ${panel.label}`, items: moveItems(within(panel.offer)) })) : []),
+    ...theirs.map((panel): MenuItem => ({ kind: 'action', id: panel.offer, label: `Hide ${panel.label}`, onSelect: () => {
+      hide(panel.offer);
+    } })),
+  ] : null), hide);
   // Each panel and card leaves through a boundary of its own: its siblings are not drawn anew for what its view throws.
   const around = (content: ReactNode, block: { readonly binding?: ExtensionBinding | undefined } | undefined) => <ViewStays authority={authority} binding={block?.binding}>{content}</ViewStays>;
-  if (!framed) {
-    const own = cards.filter(card => stand.first.includes(`card:${card.offer}`)).map(card => ({ key: card.key, node: card.draw(), binding: undefined }));
-    return <Staying items={[...own, ...theirs]} around={around} />;
-  }
 
   const [head, ...more] = stand.framed;
   const facts = (first: Card, line: boolean) => {
@@ -248,7 +364,7 @@ function PluginBlock({ authority, by, stand, cards, panels, onHide }: {
   };
 
   const standingCard = cards.find(candidate => candidate.offer === head.offer) ?? head;
-  return <SectionCard title={standingCard.title} meta={standingCard.meta} mark={standingCard.mark} actions={hide ? <IconButton icon="ellipsis" label={`More for ${by}`} variant="ghost" size="row" {...menuTrigger(menu)} /> : undefined}>
+  return <SectionCard title={standingCard.title} meta={standingCard.meta} mark={standingCard.mark} actions={hide ? <IconButton icon="ellipsis" label={`More for ${by}`} variant="ghost" size="row" data-panel-more={button} {...menuTrigger(menu)} /> : undefined}>
     {facts(head, theirs.length > 0)}
     {more.map(card => <SectionPart key={card.offer} title={card.title}>{facts(card, theirs.length > 0)}</SectionPart>)}
     <Staying items={theirs} around={around} />
@@ -270,13 +386,14 @@ type PanelProps = {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onHide: (() => void) | undefined;
+  readonly moves: Moves | undefined;
 };
 
-function Panel({ scope, heading, entries, subject, refreshes, graphOf, placement, binding, open, onOpenChange, onHide, part }: PanelProps) {
+function Panel({ scope, heading, entries, subject, refreshes, graphOf, placement, binding, open, onOpenChange, onHide, part, moves }: PanelProps) {
   const plugin = pluginOf(heading.offer);
   const by = contributorSignature(entries, scope.authority, plugin);
   const opening = useOpening(scope, heading.opens === undefined ? undefined : `${plugin}/${heading.opens}`);
-  const menu = useMenu(() => (onHide ? [{ kind: 'action', id: 'hide', label: 'Hide', onSelect: onHide }] : null), onHide);
+  const menu = useMenu(() => (onHide ? [...(moves ? [...moveItems(moves), { kind: 'separator' as const, id: 'moved' }] : []), { kind: 'action', id: 'hide', label: 'Hide', onSelect: onHide }] : null), onHide);
   // Closed while its last start never finished, until the person opens it.
   const [held, setHeld] = useState(() => stuck(heading.offer));
   const shown = open && !held;
@@ -300,7 +417,7 @@ function Panel({ scope, heading, entries, subject, refreshes, graphOf, placement
   return <SectionCard title={heading.label} meta={besides(heading.label, by)} mark={contributorMark(entries, scope.authority, plugin)} rows={framed ? heading.rows : undefined} collapse={collapse}
     actions={<>
       {opens}
-      {onHide && <IconButton icon="ellipsis" label={`More for ${heading.label}`} variant="ghost" size="row" {...menuTrigger(menu)} />}
+      {onHide && <IconButton icon="ellipsis" label={`More for ${heading.label}`} variant="ghost" size="row" data-panel-more={`panel:${heading.offer}`} {...menuTrigger(menu)} />}
     </>}>
     {body}
   </SectionCard>;

@@ -2176,3 +2176,66 @@ describe('the host\'s panels on the page of a connection', () => {
     expect(screen.queryByText('pools shows')).not.toBeInTheDocument();
   });
 });
+
+describe('moving the host\'s panels', () => {
+  const choose = async (of: string, ...items: readonly string[]) => {
+    await userEvent.click(screen.getByRole('button', { name: `More for ${of}` }));
+    for (const name of items) {
+      await userEvent.click(await screen.findByRole('menuitem', { name }));
+    }
+  };
+
+  it('moves a panel up without starting its view again, keeps the order for the page, and gives the focus back', async () => {
+    const layouts = stored();
+    await mount('detail', [paneled('a', ['typed']), paneled('b')], { overview: true, layouts });
+    await shownCards('a typed', 'b shows');
+    await open('a typed', 'a');
+    const note = await screen.findByRole('textbox', { name: 'Note' });
+    await userEvent.type(note, 'kept');
+    await choose('b shows', 'Move up');
+    await shownCards('b shows', 'a typed');
+    expect(screen.getByRole('textbox', { name: 'Note' })).toHaveValue('kept');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'More for b shows' })).toHaveFocus();
+    });
+    cleanup();
+    await mount('detail', [paneled('a', ['typed']), paneled('b')], { overview: true, layouts });
+    await shownCards('b shows', 'a typed');
+  });
+
+  it('moves a plugin\'s frame as one, and its panels among themselves', async () => {
+    const layouts = stored();
+    const [card, panel] = [carded('gears'), paneled('gears', ['shows', 'more'])].map((source) => JSON.parse(source.manifest) as { offers: unknown[]; bindings: unknown[] });
+    const both = { ...carded('gears'), manifest: JSON.stringify({ ...card, offers: [...card.offers, ...panel.offers], bindings: [...card.bindings, ...panel.bindings] }) };
+    await mount('detail', [both, paneled('pools')], { overview: true, layouts });
+    await waitFor(() => {
+      expect(headings().filter(title => title === 'gears card' || title === 'pools shows')).toEqual(['gears card', 'pools shows']);
+    });
+    const titles = () => [...cardOf('gears card').querySelectorAll('[data-ov-part="section-part"] [data-ov-part="heading"]')].map(node => node.textContent);
+    expect(titles()).toEqual(['gears more', 'gears shows']);
+    await userEvent.click(screen.getByRole('button', { name: 'More for gears' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Move gears shows' }));
+    await waitFor(() => {
+      expect(screen.getAllByRole('menuitem', { name: 'Move up' })).toHaveLength(2);
+    });
+    await userEvent.click(screen.getAllByRole('menuitem', { name: 'Move up' })[1]);
+    await waitFor(() => {
+      expect(titles()).toEqual(['gears shows', 'gears more']);
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'More for gears' })).toHaveFocus();
+    });
+    await choose('gears', 'Move down');
+    await waitFor(() => {
+      expect(headings().filter(title => title === 'gears card' || title === 'pools shows')).toEqual(['pools shows', 'gears card']);
+    });
+  });
+
+  it('does not move the first up or the last down', async () => {
+    await mount('detail', [paneled('a'), paneled('b')], { overview: true, layouts: stored() });
+    await shownCards('a shows', 'b shows');
+    await userEvent.click(screen.getByRole('button', { name: 'More for a shows' }));
+    expect(screen.getByRole('menuitem', { name: 'Move up' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('menuitem', { name: 'Move down' })).not.toHaveAttribute('aria-disabled');
+  });
+});
