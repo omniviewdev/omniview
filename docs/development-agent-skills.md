@@ -49,7 +49,7 @@ A useful request is: “Use omniview-workspaces. Collection ROOT, feature NAME; 
 
 - No context-file changes or global skill installation are necessary.
 - Real owned browser launch, concurrent native A/B/production-tagged windows, warm restart and canonical feature retirement have been exercised for earlier companion sources. This does not establish every consumer-refresh, platform or source-ref combination; consult retained integration evidence rather than treating help output or command examples as exercised successes.
-- Fresh-context model decision evaluations and their provenance are versioned under `.agents/skills/evals/` (additional handoff artifacts under `.superpowers/sdd/2026-10-17-agentic-workspaces/a18-*`). The 21/21 result applies to the recorded text-model scenarios, not executed CLI, filesystem, browser, screenshot, cluster, or native tests. Subsequent bounded reference alignment is documented separately and has not been re-evaluated.
+- Fresh-context model decision evaluations and their provenance are versioned under `.agents/skills/evals/`. The 21/21 result applies to the recorded text-model scenarios, not executed CLI, filesystem, browser, screenshot, cluster, or native tests. Subsequent bounded reference alignment is documented separately and has not been re-evaluated.
 - Missing/ambiguous workspace context, wrong UUID/generation, occupied ports, failed builds, and missing link/trust evidence fail closed. A healthy listener is not an owned instance.
 - Baseline seeding is explicit and offline; never copy a running profile's database/tree or connect to a real cluster automatically. Removal preserves state and branches by default and refuses dirty/user work rather than forcing cleanup.
 
