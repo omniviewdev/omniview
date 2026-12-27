@@ -945,7 +945,7 @@ describe('ColumnChooser examples', () => {
   }
 });
 
-describe("the heading of another owner's columns", () => {
+describe('the heading of another owner\'s columns', () => {
   const mark = { icon: 'circle-dot', image: '/plugins/acme/icon.svg' } as const;
   const listed: readonly ColumnChooserColumn[] = [
     { id: 'name', header: 'Name', fit: 'id' },
@@ -958,7 +958,7 @@ describe("the heading of another owner's columns", () => {
     fireEvent.click(screen.getByRole('button', { name: 'Columns' }));
   };
 
-  it("draws the owner's mark once before the heading of its group, and none before another", () => {
+  it('draws the owner\'s mark once before the heading of its group, and none before another', () => {
     open();
     const group = screen.getByRole('group', { name: 'Acme' });
     const legend = group.querySelector('legend')!;
