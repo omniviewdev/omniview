@@ -5,7 +5,7 @@ import { useResourceCatalog } from '../../../packages/omniviewdev-runtime/src/ho
 import type { Catalog } from '../../../packages/omniviewdev-runtime/src/resource/v2/domain';
 import { askShown, releaseShown } from '../../../packages/omniviewdev-runtime/src/resource/v2/shown';
 import type { ExtensionAuthority } from './extensionAuthority';
-import { servedNeeds, setReading, setServed } from './servedNeeds';
+import { failuresOf, servedNeeds, setFailed, setReading, setServed } from './servedNeeds';
 
 // What `serves` and `label` conditions ask about, and what the host reads of the resources its own points are at. The catalogs that `serves` conditions ask about: one reader for each connection that a placement needs, over the query that every screen of the window shares, so that it is read once, again when the host tells another revision
 // (`presentationSignal.ts`), and never for a connection that is not open. What a connection says goes to the authority; a connection that ends, and a placement that no longer asks, takes it back.
@@ -56,8 +56,10 @@ function Held({ authority, need }: { readonly authority: ExtensionAuthority; rea
  * What is asked of one resource, in one call, which the host answers again each time it says that changed: its labels, and where the resource is wanted (`wanted`) its own reading of it. It is asked while the connection is open and no more: neither is a reason to connect. A resource is
  * asked at most 64 tests, as many as the host takes; what is past them is answered as not known. The host reads what may be said of a label from the connection's catalog, so another revision of it asks again.
  */
-function FollowResource({ authority, resource, lines, wanted }: { readonly authority: ExtensionAuthority; readonly resource: string; readonly lines: string; readonly wanted: boolean }) {
+function FollowResource({ authority, resource, lines, wanted, retries }: { readonly authority: ExtensionAuthority; readonly resource: string; readonly lines: string; readonly wanted: boolean; readonly retries: number }) {
   const [plugin, connection, key] = JSON.parse(resource) as [string, string, string];
+  // Asks again what failed, when a person asked to have it read.
+  const again = useRef<() => void>(undefined);
   const { phase } = useConnectionReadiness({ pluginID: plugin, connectionID: connection, enabled: true });
   const open = phase === 'connected';
   const { data: revision, isPending } = useResourceCatalog({ pluginID: plugin, route: { connection }, enabled: true, refresh: 'whenStale', select: revisionOf });
@@ -119,12 +121,18 @@ function FollowResource({ authority, resource, lines, wanted }: { readonly autho
           }
 
           if (wanted) {
-            setReading(authority, resource, null);
+            setFailed(authority, resource);
           }
         } else {
           ask(true);
         }
       });
+    };
+
+    again.current = () => {
+      if (failuresOf(authority, resource) > 0) {
+        ask();
+      }
     };
 
     // A page of a browser is told no names, and asks of every resource it shows again.
@@ -137,10 +145,18 @@ function FollowResource({ authority, resource, lines, wanted }: { readonly autho
     ask();
     return () => {
       live = false;
+      again.current = undefined;
       stop();
       releaseShown(plugin, connection, key, asked).catch(() => undefined);
     };
   }, [authority, resource, plugin, connection, key, lines, wanted, open, revision, isPending]);
+  const tried = useRef(retries);
+  useEffect(() => {
+    if (tried.current !== retries) {
+      tried.current = retries;
+      again.current?.();
+    }
+  }, [retries]);
   // Apart from the labels: another label asked of a resource does not forget its reading for a moment.
   useEffect(() => () => {
     setReading(authority, resource, undefined);
@@ -174,6 +190,6 @@ export default function ServesFollowers({ authority }: { readonly authority: Ext
 
   return <>
     {catalogs.map(need => <Follow key={need} authority={authority} need={need} retries={retries} />)}
-    {[...resources].map(([resource, { labels, wanted }]) => <FollowResource key={resource} authority={authority} resource={resource} lines={labels.join('\n')} wanted={wanted} />)}
+    {[...resources].map(([resource, { labels, wanted }]) => <FollowResource key={resource} authority={authority} resource={resource} lines={labels.join('\n')} wanted={wanted} retries={retries} />)}
   </>;
 }

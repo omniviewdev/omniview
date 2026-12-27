@@ -117,6 +117,13 @@ func errShownLimit() error {
 	return resourcev2.NewError("RESOURCE_LIMIT", "Too many label tests were asked at once.")
 }
 
+// ShownAsk is one resource a window asks about: the count of the ask in the life of its page, and the label tests.
+type ShownAsk struct {
+	Key    string      `json:"key"`
+	Number int         `json:"number"`
+	Tests  []LabelTest `json:"tests"`
+}
+
 // labelAnswers answers each test from what the host holds of the resource now.
 func (c *controller) shownAnswers(ask *shownAsk) ShownAnswers {
 	answers := make([]LabelAnswer, len(ask.tests))
@@ -146,33 +153,49 @@ func (c *controller) shownAnswers(ask *shownAsk) ShownAnswers {
 	return ShownAnswers{Labels: answers, Resource: shown}
 }
 
-// shownFor answers the tests of the window that ctx is of, and remembers them so that it is told of a change.
+// shownFor answers what the window that ctx is of asks of the resources of one connection, and remembers each ask so that
+// the window is told of a change. The resources are answered from the catalog the host holds of the connection: the
+// plugin is asked for it only where none is held. A resource past what the window may ask about is answered with nil.
 //
 //nolint:nonamedreturns // Deferred finishResource classifies the returned error.
 func (c *controller) shownFor(
-	ctx context.Context, pluginID, connection, key, page string, number int, tests []LabelTest,
-) (_ ShownAnswers, retErr error) {
-	var none ShownAnswers
-	if len(page) > maxShownPageBytes || !shownBounds(key, tests) {
-		return none, errShownLimit()
+	ctx context.Context, pluginID, connection, page string, asks []ShownAsk,
+) (_ []*ShownAnswers, retErr error) {
+	if len(page) > maxShownPageBytes || len(asks) > maxShownResources ||
+		slices.ContainsFunc(asks, func(ask ShownAsk) bool { return !shownBounds(ask.Key, ask.Tests) }) {
+		return nil, errShownLimit()
 	}
 	ctx, err := c.admitShown(ctx, pluginID, connection)
 	if err != nil {
-		return none, err
+		return nil, err
 	}
 	defer finishResource(ctx, &retErr)
 	request, _ := invocation.FromContext(ctx)
 	owner := request.Principal().Owner()
 	window, _ := ctx.Value(application.WindowKey).(application.Window)
 	if c.visuals == nil || window == nil || request.Principal().Kind() != invocation.KindWindow {
-		return none, resourcev2.NewError("UNSUPPORTED", "Labels are answered to a window of the host.")
+		return nil, resourcev2.NewError("UNSUPPORTED", "Labels are answered to a window of the host.")
 	}
-	ask, catalog, err := c.newShownAsk(ctx, pluginID, connection, key, tests)
-	if err != nil {
-		return none, err
+	catalog, held := c.heldCatalog(pluginID, connection)
+	if !held {
+		if catalog, err = c.shownCatalog(ctx, pluginID, connection); err != nil {
+			return nil, err
+		}
 	}
-	ask.page, ask.number, ask.window = page, number, window
-	return c.keepShownAsk(owner, ask, &catalog)
+	authorities := c.shownAuthorities(pluginID)
+	answers := make([]*ShownAnswers, len(asks))
+	for i, asked := range asks {
+		ask := newShownAsk(pluginID, connection, asked.Key, asked.Tests, &catalog, authorities)
+		ask.page, ask.number, ask.window = page, asked.Number, window
+		kept, keepErr := c.keepShownAsk(owner, ask, &catalog)
+		switch {
+		case keepErr == nil:
+			answers[i] = &kept
+		case resourcev2.ErrorCode(keepErr) != scopeCodeResourceLimit:
+			return nil, keepErr
+		}
+	}
+	return answers, nil
 }
 
 // ReadShown answers as ShownResource does for the host's own checks, and keeps nothing: what a command of a resource's
@@ -192,10 +215,11 @@ func (c *controller) ReadShown(ctx context.Context, pluginID, connection, key st
 	if c.visuals == nil {
 		return none, resourcev2.NewError("UNSUPPORTED", "Labels are not answered here.")
 	}
-	ask, catalog, err := c.newShownAsk(ctx, pluginID, connection, key, tests)
+	catalog, err := c.shownCatalog(ctx, pluginID, connection)
 	if err != nil {
 		return none, err
 	}
+	ask := newShownAsk(pluginID, connection, key, tests, &catalog, c.shownAuthorities(pluginID))
 	held, _ := c.visuals.Held(key)
 	ask.typed(&catalog, held.Type)
 	return c.shownAnswers(ask), nil
@@ -237,22 +261,24 @@ func (c *controller) admitShown(ctx context.Context, pluginID, connection string
 	})
 }
 
-// newShownAsk makes an ask of a resource with what it is answered from: the catalog of the admitted connection and the
-// authorities of its types.
-func (c *controller) newShownAsk(ctx context.Context, pluginID, connection, key string, tests []LabelTest) (*shownAsk, resourcev2.Catalog, error) {
-	catalog, err := c.Catalog(ctx, pluginID, resourcev2.CatalogRequest{Route: resourcev2.AccessRoute{Connection: connection}, Refresh: false})
-	if err != nil {
-		var none resourcev2.Catalog
-		return nil, none, err
-	}
-	ask := &shownAsk{
-		change: ShownChange{PluginID: pluginID, ConnectionID: connection, Key: key}, tests: slices.Clone(tests), page: "", number: 0,
-		provider: catalog.Provider, history: nil, dimensions: nil, typ: "", authorities: nil, last: ShownAnswers{Labels: nil, Resource: nil}, window: nil, release: nil,
-	}
+// shownCatalog asks the plugin for the catalog of the admitted connection.
+func (c *controller) shownCatalog(ctx context.Context, pluginID, connection string) (resourcev2.Catalog, error) {
+	return c.Catalog(ctx, pluginID, resourcev2.CatalogRequest{Route: resourcev2.AccessRoute{Connection: connection}, Refresh: false})
+}
+
+func (c *controller) shownAuthorities(pluginID string) *AuthorityResolver {
 	c.finite.mu.Lock()
-	ask.authorities = c.catalogAuthorityResolverLocked(pluginID)
-	c.finite.mu.Unlock()
-	return ask, catalog, nil
+	defer c.finite.mu.Unlock()
+	return c.catalogAuthorityResolverLocked(pluginID)
+}
+
+// newShownAsk makes an ask of a resource with what it is answered from: the catalog of its connection and the
+// authorities of its types.
+func newShownAsk(pluginID, connection, key string, tests []LabelTest, catalog *resourcev2.Catalog, authorities *AuthorityResolver) *shownAsk {
+	return &shownAsk{
+		change: ShownChange{PluginID: pluginID, ConnectionID: connection, Key: key}, tests: slices.Clone(tests), page: "", number: 0,
+		provider: catalog.Provider, history: nil, dimensions: nil, typ: "", authorities: authorities, last: ShownAnswers{Labels: nil, Resource: nil}, window: nil, release: nil,
+	}
 }
 
 // typed gives an ask what the catalog says of the type of the held resource: the type says what of a label may be
@@ -341,30 +367,36 @@ func (c *controller) releaseShown(owner string, match func(*shownAsk) bool) {
 	}
 }
 
-// ShownResource answers about a resource a window shows: its own reading of it, and of each test whether the resource has
-// the label: yes, no, or not known. The window is told when an answer changes (EventShownChanged), until it releases the
-// resource or goes.
+// ShownResource answers about resources a window shows, one answer for each ask and in their order: its own reading of
+// the resource, and of each test whether the resource has the label: yes, no, or not known. An answer is nil where the
+// window already asks about as many resources as it may. The window is told when an answer changes
+// (EventShownChanged), until it releases the resource or goes.
 func (s *ServiceWrapper) ShownResource(
-	ctx context.Context, pluginID, connectionID, key, page string, number int, tests []LabelTest,
-) (ShownAnswers, error) {
+	ctx context.Context, pluginID, connectionID, page string, asks []ShownAsk,
+) ([]*ShownAnswers, error) {
 	ctx = s.realmContext(ctx)
 	ctrl, ok := s.Ctrl.(*controller)
 	if !ok {
-		var none ShownAnswers
-		return none, resourcev2.NewError("UNSUPPORTED", "Labels are not answered here.")
+		return nil, resourcev2.NewError("UNSUPPORTED", "Labels are not answered here.")
 	}
-	return ctrl.shownFor(ctx, pluginID, connectionID, key, page, number, tests)
+	return ctrl.shownFor(ctx, pluginID, connectionID, page, asks)
 }
 
-// ShownRelease ends the ask of that number of a page about a resource; a later ask of it stands.
-func (s *ServiceWrapper) ShownRelease(ctx context.Context, pluginID, connectionID, key, page string, number int) error {
+// ShownRelease ends the asks of those numbers of a page about resources of a connection; a later ask of one stands.
+func (s *ServiceWrapper) ShownRelease(ctx context.Context, pluginID, connectionID, page string, asks []ShownAsk) error {
 	ctx = s.realmContext(ctx)
 	ctrl, ok := s.Ctrl.(*controller)
 	// A release admits nothing: it ends only what the caller itself asked.
 	principal, known := invocation.PrincipalOf(ctx)
 	if ok && known {
-		asked := ShownChange{PluginID: pluginID, ConnectionID: connectionID, Key: key}
-		ctrl.releaseShown(principal.Owner(), func(ask *shownAsk) bool { return ask.change == asked && ask.page == page && ask.number == number })
+		ended := make(map[string]int, len(asks))
+		for _, asked := range asks {
+			ended[asked.Key] = asked.Number
+		}
+		ctrl.releaseShown(principal.Owner(), func(ask *shownAsk) bool {
+			number, listed := ended[ask.change.Key]
+			return listed && ask.number == number && ask.page == page && ask.change.PluginID == pluginID && ask.change.ConnectionID == connectionID
+		})
 	}
 	return nil
 }

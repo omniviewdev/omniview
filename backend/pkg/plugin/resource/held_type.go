@@ -22,6 +22,43 @@ func (c *controller) HeldType(pluginID, connection, typ string) (resourcev2.Reso
 	return declared, listed
 }
 
+// heldCatalog is the catalog that the host holds for a plugin's connection now (see [controller.HeldType]), which asks
+// no plugin. It is the host's own copy and must not be changed.
+func (c *controller) heldCatalog(pluginID, connection string) (resourcev2.Catalog, bool) {
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	c.presentationMu.Lock()
+	defer c.presentationMu.Unlock()
+	record, _ := c.heldRecordLocked(pluginID, connection)
+	if record == nil {
+		var none resourcev2.Catalog
+		return none, false
+	}
+	return record.catalog, true
+}
+
+// heldRecordLocked is the record of a connection whose catalog is the one the connection is bound to now, or nil; its
+// second answer says whether the connection could have one. pluginsMu and presentationMu are held.
+func (c *controller) heldRecordLocked(pluginID, connection string) (*routeHints, bool) {
+	generation := c.plugins[pluginID]
+	if generation == nil || generation.provider == nil || generation.ctx.Err() != nil || generation.sourceTransitioning(connection) {
+		return nil, false
+	}
+	// What the connection's catalog reads have committed. A read can commit a catalog that no record holds.
+	bound, ok := generation.catalogBindings[connection]
+	if !ok {
+		return nil, true
+	}
+	current := resourcecatalog.ConnectionKey{
+		PluginID: pluginID, Generation: generation.generationID, Connection: connection, Epoch: generation.sourceEpoch[connection],
+	}
+	record := c.hintRoutes[schemaRoute{pluginID: pluginID, connection: connection}]
+	if record == nil || record.connection != current || record.catalog.Revision != bound.revision {
+		return nil, true
+	}
+	return record, true
+}
+
 // heldRevision is the revision of the last catalog that was read of a connection, and false while none is held.
 func (c *controller) heldRevision(pluginID, connection string) (string, bool) {
 	c.presentationMu.Lock()
@@ -43,27 +80,10 @@ func (c *controller) heldDeclaration(pluginID, connection, typ string, await boo
 	// presentationMu is taken after pluginsMu. Both are held until a catalog that is found missing is noted, so that no commit of it comes between.
 	c.presentationMu.Lock()
 	defer c.presentationMu.Unlock()
-	generation := c.plugins[pluginID]
-	if generation == nil || generation.provider == nil || generation.ctx.Err() != nil || generation.sourceTransitioning(connection) {
-		return none, false, false
-	}
-	at := schemaRoute{pluginID: pluginID, connection: connection}
-	// What the connection's catalog reads have committed. A read can commit a catalog that no record holds.
-	bound, ok := generation.catalogBindings[connection]
-	if !ok {
-		if await {
-			c.hintRouteLocked(at).awaited = true
-		}
-		return none, false, false
-	}
-	current := resourcecatalog.ConnectionKey{
-		PluginID: pluginID, Generation: generation.generationID, Connection: connection, Epoch: generation.sourceEpoch[connection],
-	}
-
-	record := c.hintRoutes[at]
-	if record == nil || record.connection != current || record.catalog.Revision != bound.revision {
-		if await {
-			c.hintRouteLocked(at).awaited = true
+	record, live := c.heldRecordLocked(pluginID, connection)
+	if record == nil {
+		if live && await {
+			c.hintRouteLocked(schemaRoute{pluginID: pluginID, connection: connection}).awaited = true
 		}
 		return none, false, false
 	}

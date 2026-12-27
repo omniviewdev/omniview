@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
@@ -750,4 +751,61 @@ func TestUnavailableAgentRecorderRejectsChangeBeforeConsent(t *testing.T) {
 	require.Equal(t, "could not record the agent operation", text)
 	require.Empty(t, h.presenter.shown)
 	require.Zero(t, h.hub.callCount())
+}
+
+// "Ask me" that is saved while a change waits for the plugin's answer about access ends it, as nothing of it was sent and
+// nobody said yes to it. One whose write began goes on.
+func TestAskMeSavedBeforeAndAfterAWriteBegins(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		whileItIsAsked bool
+	}{
+		{name: "while the access is checked", whileItIsAsked: true},
+		{name: "while the action runs", whileItIsAsked: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			descriptor := groupChangeDescriptor()
+			descriptor.Scope = sdkaction.ScopeInstance
+			// A change that runs without a question where the person waived it.
+			descriptor.Effect, descriptor.Confirmation = sdkaction.EffectWrite, nil
+			descriptor.Availability = &sdkaction.Availability{Reason: "Declared.", Provider: &sdkaction.ProviderAccess{Operations: []string{"items:clean"}}}
+			var save func()
+			var armed *armedProvider
+			h, provider, _ := newNativeRelayHarnessWith(t, &generatedNativeSource{actions: true, actionDescriptors: []sdkaction.Descriptor{descriptor}}, nil,
+				func(p *lazyCatalogProvider) any {
+					armed = &armedProvider{lazyCatalogProvider: p, answer: func(resourcev2.ActionAccessRequest) resourcev2.ActionAccess {
+						if tc.whileItIsAsked {
+							save()
+						}
+						return resourcev2.ActionAccess{State: resourcev2.AccessAllowed}
+					}}
+					return armed
+				})
+			require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, groupActionName, ToolOverride{Enabled: new(true), Confirm: new(false)}))
+			save = func() {
+				assert.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, groupActionName, ToolOverride{Enabled: new(true), Confirm: new(true)}))
+			}
+			var runs atomic.Int32
+			provider.actionHook = func(context.Context, resourcev2.ActionRequest) error {
+				runs.Add(1)
+				if !tc.whileItIsAsked {
+					save()
+				}
+				return nil
+			}
+			incarnation := "uid"
+			call, _ := groupInstanceActionCall(t, h, &incarnation)
+			reply := receiveRelay(t, asyncRelayTool(t.Context(), h.connect(t, nil), call))
+			text, failed := toolText(t, reply.result, reply.err)
+			require.Equal(t, tc.whileItIsAsked, failed, text)
+			require.Empty(t, h.presenter.shown)
+			if tc.whileItIsAsked {
+				require.Equal(t, toolAuthorizationExpired, text)
+				require.Zero(t, runs.Load(), "nothing was sent")
+				return
+			}
+			require.EqualValues(t, 1, runs.Load())
+			requireAgentActivity(t, h, sdkaction.OutcomeSucceeded)
+		})
+	}
 }

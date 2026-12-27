@@ -75,6 +75,7 @@ export {
     SchemaFieldsResult,
     ScopeValuesChangedPayload,
     ShownAnswers,
+    ShownAsk,
     ShownChange,
     ShownResource,
     SourcePageMetadata,

@@ -136,7 +136,7 @@ const answer = (method: string, args: readonly unknown[]): unknown => {
       return Promise.resolve(wire.covered()).then((covered) => ({ covered, declared: wire.declared(body) }));
     }
 
-    case 'ShownResource': return { labels: (args[5] as unknown[]).map(() => 'yes'), resource: wire.shown.get(args[2] as string) ?? null };
+    case 'ShownResource': return (args[3] as ReadonlyArray<{ readonly key: string; readonly tests: unknown[] }>).map(({ key, tests }) => ({ labels: tests.map(() => 'yes'), resource: wire.shown.get(key) ?? null }));
     default: return {};
   }
 };
