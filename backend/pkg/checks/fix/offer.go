@@ -87,7 +87,7 @@ func (c *Coordinator) PreviewFix(ctx context.Context, f Finding, fixID string) (
 		return Previewed{Offer: offer}, nil //nolint:exhaustruct // What was previewed is not shown.
 	}
 	preview.Revision = ""
-	return Previewed{Offer: offer, Preview: preview}, nil
+	return Previewed{Offer: offer, Preview: preview, Projection: c.project(ctx, f, preview)}, nil
 }
 
 func (c *Coordinator) underWay(f Finding) bool {

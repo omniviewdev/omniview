@@ -62,7 +62,7 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
   const opened: string[] = [];
   const asked: string[] = [];
   let offers: OffersAnswer | Error = { state: 'fires', fixes: [offerOf()] };
-  let preview: PreviewAnswer | Error = { fix: offerOf(), changes: [{ op: ChangeOp.ChangeReplace, path: '/spec/replicas', before: '0', after: '1' }], warnings: [], blockers: [] };
+  let preview: PreviewAnswer | Error = { fix: offerOf(), changes: [{ op: ChangeOp.ChangeReplace, path: '/spec/replicas', before: '0', after: '1' }], warnings: [], blockers: [], opens: [] };
   let applied: ApplyAnswer | Error = { record: 'run-1' };
   let fixRuns: readonly FixRun[] = [];
   /** Each call of the fix methods, by its name, with what it sent. */

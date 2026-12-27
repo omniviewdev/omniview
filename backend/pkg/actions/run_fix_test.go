@@ -46,8 +46,8 @@ func (r *runFixRig) fix() FixRun {
 }
 
 // hostNotes answers the notes of a run, in the host's words.
-func hostNotes(texts ...string) func(context.Context, string, []sdkaction.Change) []access.Note {
-	return func(context.Context, string, []sdkaction.Change) []access.Note {
+func hostNotes(texts ...string) func(context.Context, sdkaction.Preview) []access.Note {
+	return func(context.Context, sdkaction.Preview) []access.Note {
 		notes := make([]access.Note, len(texts))
 		for i, text := range texts {
 			notes[i] = access.Note{Text: text, Source: access.NoteFromHost}
@@ -130,7 +130,8 @@ func TestRunFixAsksWithItsNotesAndTellsTheObserverHowItEnded(t *testing.T) {
 				run := r.fix()
 				run.Context.Notes = []access.Note{{Text: "a caller's own note is not taken", Source: access.NoteFromHost}}
 				run.Context.Warnings = []string{"nor its own warning"}
-				run.Notes = func(_ context.Context, _ string, changes []sdkaction.Change) []access.Note {
+				run.Notes = func(_ context.Context, preview sdkaction.Preview) []access.Note {
+					changes := preview.Changes
 					require.Len(t, changes, 1)
 					changes[0].After = "overwritten"
 					return []access.Note{{Text: "No rollback: it cannot be undone.", Source: access.NoteFromCheck}}
@@ -249,11 +250,11 @@ func TestRunFixAHookThatPanicsOrBlocksRefusesTheRun(t *testing.T) {
 	}
 	for name, arrange := range map[string]func(*FixRun){
 		"notes that panic": func(run *FixRun) {
-			run.Notes = func(context.Context, string, []sdkaction.Change) []access.Note { panic("private-detail") }
+			run.Notes = func(context.Context, sdkaction.Preview) []access.Note { panic("private-detail") }
 		},
 		"a fence that panics": func(run *FixRun) { run.Fence = func(context.Context) error { panic("private-detail") } },
 		"notes that block": func(run *FixRun) {
-			run.Notes = func(ctx context.Context, _ string, _ []sdkaction.Change) []access.Note {
+			run.Notes = func(ctx context.Context, _ sdkaction.Preview) []access.Note {
 				_ = blocked(ctx)
 				return nil
 			}
@@ -329,11 +330,11 @@ func TestRunFixAsksWithTheDryRunsWarnings(t *testing.T) {
 }
 
 func TestRunFixRefusesNotesOverTheirBoundsBeforeAsking(t *testing.T) {
-	for name, say := range map[string]func(context.Context, string, []sdkaction.Change) []access.Note{
+	for name, say := range map[string]func(context.Context, sdkaction.Preview) []access.Note{
 		"six notes":  hostNotes("a", "b", "c", "d", "e", "f"),
 		"a long one": hostNotes(strings.Repeat("n", 257)),
 		"no text":    hostNotes("\xff"),
-		"no source": func(context.Context, string, []sdkaction.Change) []access.Note {
+		"no source": func(context.Context, sdkaction.Preview) []access.Note {
 			return []access.Note{{Text: "a", Source: ""}}
 		},
 	} {
@@ -382,7 +383,8 @@ func TestRunFixSaysWhenItsPreviewWasShortened(t *testing.T) {
 		told, listed := 0, 0
 		run := r.fix()
 		run.Shortened = func() { told++ }
-		run.Notes = func(_ context.Context, _ string, changes []sdkaction.Change) []access.Note {
+		run.Notes = func(_ context.Context, preview sdkaction.Preview) []access.Note {
+			changes := preview.Changes
 			require.Equal(t, 1, told, "before the notes")
 			listed = len(changes)
 			return nil

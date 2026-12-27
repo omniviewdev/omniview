@@ -154,7 +154,7 @@ async function previewed(findings = fakeFindingService(fixed())) {
 describe('a preview and its apply', () => {
   it('shows the changes, warnings and blockers as text, and applies nothing that is blocked', async () => {
     const findings = fakeFindingService(fixed());
-    findings.previews({ fix: offerOf(), changes: [{ op: ChangeOp.ChangeAdd, path: '/a', after: '<b>x</b>' }], warnings: ['Rolls <i>all</i>'], blockers: ['Quota'] });
+    findings.previews({ fix: offerOf(), changes: [{ op: ChangeOp.ChangeAdd, path: '/a', after: '<b>x</b>' }], warnings: ['Rolls <i>all</i>'], blockers: ['Quota'], opens: [] });
     const { user } = await previewed(findings);
     const result = screen.getByRole('region', { name: 'Preview' });
 
@@ -165,6 +165,32 @@ describe('a preview and its apply', () => {
     expect(inSheet('Apply Set one replica')).toHaveAttribute('aria-disabled', 'true');
     await user.click(inSheet('Apply Set one replica')!);
     expect(named('applyFix')).toEqual([]);
+  });
+
+  it('says what the host projects of the change, and nothing where it projects nothing', async () => {
+    const answered = { fix: offerOf(), changes: [], warnings: [], blockers: [] };
+    const findings = fakeFindingService(fixed());
+    findings.previews({ ...answered, projected: 'clears', opens: ['Too <b>few</b>', 'Too many'] });
+    const { user } = await previewed(findings);
+    const fixes = await section();
+
+    expect(fixes).toHaveTextContent('Projected to clear');
+    expect(fixes).toHaveTextContent('Would open: Too <b>few</b>, Too many');
+    expect(fixes.querySelector('b')).toBeNull();
+
+    findings.previews({ ...answered, projected: 'still-fires', opens: [] });
+    await user.click(inSheet('Preview Set one replica')!);
+    await waitFor(() => {
+      expect(fixes).toHaveTextContent('Projected to still fire');
+    });
+    expect(fixes).not.toHaveTextContent('Would open');
+
+    findings.previews({ ...answered, projected: 'not-projected', opens: [] });
+    await user.click(inSheet('Preview Set one replica')!);
+    await waitFor(() => {
+      expect(fixes).not.toHaveTextContent('Projected');
+    });
+    expect(fixes).not.toHaveTextContent('Would open');
   });
 
   it('sends the ids and the offer\'s hash, and nothing of what was read', async () => {
@@ -208,7 +234,7 @@ describe('a preview and its apply', () => {
 
   it('reads the offers again where a preview answers another offer than is listed, and then offers Apply', async () => {
     const findings = fakeFindingService(fixed());
-    findings.previews({ fix: offerOf({ offer: 'hash-2' }), changes: [], warnings: [], blockers: [] });
+    findings.previews({ fix: offerOf({ offer: 'hash-2' }), changes: [], warnings: [], blockers: [], opens: [] });
     const { user } = mount(findings);
     findingsCalls = findings.calls;
     const press = await screen.findByRole('button', { name: 'Preview Set one replica' });
@@ -226,7 +252,7 @@ describe('a preview and its apply', () => {
 
   it('offers no Apply where the preview says that the write cannot be held', async () => {
     const findings = fakeFindingService(fixed());
-    findings.previews({ fix: offerOf({ offer: '', reason: 'unpinned' }), changes: [], warnings: [], blockers: [] });
+    findings.previews({ fix: offerOf({ offer: '', reason: 'unpinned' }), changes: [], warnings: [], blockers: [], opens: [] });
     const mounted = mount(findings);
 
     await mounted.user.click(await screen.findByRole('button', { name: 'Preview Set one replica' }));
@@ -244,7 +270,7 @@ describe('a preview and its apply', () => {
     expect(await screen.findByText('The cluster did not answer in time.')).toBeInTheDocument();
     expect(inSheet(/^Apply/)).toBeNull();
 
-    findings.previews({ fix: offerOf(), changes: [], warnings: [], blockers: [] });
+    findings.previews({ fix: offerOf(), changes: [], warnings: [], blockers: [], opens: [] });
     findings.applies(hostError('DECLINED', 'Nobody answered the question in time, so nothing was run.'));
     await user.click(inSheet('Preview Set one replica')!);
     await user.click(await screen.findByRole('button', { name: 'Apply Set one replica' }));
@@ -260,7 +286,7 @@ describe('a preview and its apply', () => {
     await screen.findByRole('button', { name: 'Preview Set one replica' });
     const done = findings.waits();
     await user.click(inSheet('Preview Set one replica')!);
-    findings.previews({ fix: restart, changes: [], warnings: [], blockers: [] });
+    findings.previews({ fix: restart, changes: [], warnings: [], blockers: [], opens: [] });
     await user.click(inSheet('Preview Restart the widget')!);
     await screen.findByRole('button', { name: 'Apply Restart the widget' });
 
@@ -290,7 +316,7 @@ describe('a preview and its apply', () => {
 
   it('shows a value of a preview only as the host sent it: in text, in no attribute and in no store of the window', async () => {
     const findings = fakeFindingService(fixed());
-    findings.previews({ fix: offerOf(), changes: [{ op: ChangeOp.ChangeReplace, path: '/spec/token', before: '[REDACTED]', after: 'canary-7f3a' }], warnings: [], blockers: [] });
+    findings.previews({ fix: offerOf(), changes: [{ op: ChangeOp.ChangeReplace, path: '/spec/token', before: '[REDACTED]', after: 'canary-7f3a' }], warnings: [], blockers: [], opens: [] });
     const stored = vi.spyOn(Storage.prototype, 'setItem');
     await previewed(findings);
 
