@@ -13,11 +13,11 @@ Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: tru
 
 afterEach(cleanup);
 
-function draw(states: ReadonlyArray<readonly [string, ConnectionState]>, over: Partial<ConnectionsState> = {}) {
+function draw(states: ReadonlyArray<readonly [string, ConnectionState]>, over: Partial<ConnectionsState> = {}, waiting: readonly string[] = []) {
   const service = fakeProblemsService();
   const host = createHostProblems(service.api, (plugin) => plugin, () => undefined);
   host.attach();
-  const state: ConnectionsState = { loaded: true, failed: false, connections: states.map(([name, at]): HostConnection => ({ plugin: 'alpha', key: name, name, state: at, reason: undefined })), ...over };
+  const state: ConnectionsState = { loaded: true, failed: false, connections: states.map(([name, at]): HostConnection => ({ plugin: 'alpha', key: name, name, state: at, reason: undefined, ...(waiting.includes(name) ? { loggingIn: true } : {}) })), ...over };
   const connect = vi.fn(async () => ({ status: 'connected' as const }));
   const startOver = vi.fn(async () => ({ status: 'connected' as const }));
   const connections = { store: { subscribe: () => () => undefined, getSnapshot: () => state, connect, startOver } } as unknown as HostConnections;
@@ -81,5 +81,26 @@ describe('the empty list of problems', () => {
     service.checksOff([{ plugin: 'alpha', connection: 'b' }]);
     await user.click(await screen.findByRole('button', { name: '1 of 2 connections read' }));
     expect((await screen.findByRole('menuitem', { name: 'b', hidden: true })).getAttribute('aria-description')).toContain('Checks off');
+  });
+
+  it('counts a connection that waits for its login as not read, and offers to start over', async () => {
+    const user = userEvent.setup();
+    const { startOver } = draw([['a', 'connected'], ['waits', 'connected']], {}, ['waits']);
+    await user.click(await screen.findByRole('button', { name: '1 of 2 connections read' }));
+    await user.click(await screen.findByRole('menuitem', { name: /Start over waits/, hidden: true }));
+    expect(startOver).toHaveBeenCalledWith('alpha', 'waits');
+  });
+
+  it('claims nothing where the list of connections failed, also with some held as connected', async () => {
+    draw([['a', 'connected']], { failed: true });
+    expect(await screen.findByText('Nothing is read')).toBeDefined();
+  });
+
+  it('says of a search with no match how many connections were read', async () => {
+    const user = userEvent.setup();
+    draw([['a', 'connected'], ['b', 'disconnected']]);
+    await user.type(await screen.findByRole('searchbox'), 'zz');
+    expect(await screen.findByText('No problem matches')).toBeDefined();
+    expect(screen.getByRole('button', { name: '1 of 2 connections read' })).toBeDefined();
   });
 });

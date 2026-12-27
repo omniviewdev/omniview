@@ -4,7 +4,7 @@ import { ProblemsBody } from '../../../shell/panel/problems/ProblemsBody';
 import type { Coverage, Problems, Resolved } from '../../../shell/panel/problems/types';
 import type { OpenSubject } from '../../../shell/panel/subject';
 import type { ConnectionsState, HostConnections } from '../connections';
-import { faceOf } from '../connections/words';
+import { faceOf, loginActOf } from '../connections/words';
 import { createProblemsList } from './list';
 import type { HostProblems } from './store';
 
@@ -23,18 +23,19 @@ function coverageOf(connections: HostConnections, state: ConnectionsState | unde
 
   const unchecked = new Set(off);
   const isOff = (one: ConnectionsState['connections'][number]): boolean => one.state === 'connected' && unchecked.has(`${one.plugin}\n${one.key}`);
-  const unread = state.connections.filter((one) => one.state !== 'connected' || isOff(one)).map((one) => {
+  // One that waits for its login reads nothing yet, whatever its state says.
+  const unread = state.connections.filter((one) => one.state !== 'connected' || one.loggingIn === true || isOff(one)).map((one) => {
     const { plugin, key, name } = one;
-    const signIn = one.state === 'unauthorized';
+    const act = loginActOf(one);
     if (isOff(one)) {
       return { id: JSON.stringify([plugin, key]), label: name, state: 'Checks off', run: undefined };
     }
 
     const run = one.state === 'connecting' ? undefined : () => {
-      void (signIn ? connections.store.startOver(plugin, key) : connections.store.connect(plugin, key));
+      void (act === undefined ? connections.store.connect(plugin, key) : connections.store.startOver(plugin, key));
     };
 
-    return { id: JSON.stringify([plugin, key]), label: `${signIn ? 'Sign in to' : 'Connect'} ${name}`, state: faceOf(one).word, run };
+    return { id: JSON.stringify([plugin, key]), label: `${act === 'Sign in' ? 'Sign in to' : (act ?? 'Connect')} ${name}`, state: faceOf(one).word, run };
   });
   return { total: state.connections.length, read: state.connections.length - unread.length, unread, failed: state.failed, pending: false };
 }

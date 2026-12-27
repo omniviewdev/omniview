@@ -123,6 +123,8 @@ type Manager interface {
 	SetPluginEnabled(id string, enabled bool) (plugintypes.PluginInfo, error)
 
 	GetPlugin(id string) (plugintypes.PluginInfo, error)
+	// PluginEnabled says whether the plugin is turned on, and whether it is installed. It reads no file.
+	PluginEnabled(id string) (bool, bool)
 	ListPlugins() []plugintypes.PluginInfo
 	ListThemeFamilies() ThemeFamiliesSnapshot
 	PreviewRegistryTheme(ctx context.Context, pluginID string, selection RegistryThemeSelection) ([]json.RawMessage, error)
@@ -1252,6 +1254,13 @@ func (pm *pluginManager) startDevServers(devPlugins []devPluginEntry) {
 }
 
 // GetPlugin returns the plugin with the given ID.
+func (pm *pluginManager) PluginEnabled(id string) (bool, bool) {
+	pm.recordsMu.RLock()
+	defer pm.recordsMu.RUnlock()
+	record, ok := pm.records[id]
+	return ok && record.Enabled, ok
+}
+
 func (pm *pluginManager) GetPlugin(id string) (plugintypes.PluginInfo, error) {
 	pm.recordsMu.RLock()
 	record, ok := pm.records[id]

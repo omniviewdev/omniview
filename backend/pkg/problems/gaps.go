@@ -17,7 +17,12 @@ const (
 	NotReadable  Why = "not readable"
 	// LeftOff is of a connection that a person disconnected: the host holds it until they connect it.
 	LeftOff Why = "left off"
+	// PluginOff is of a connection whose plugin the person turned off.
+	PluginOff Why = "turned off"
 )
+
+// chosen says that a time in which a connection is not read is the person's own choice.
+func (w Why) chosen() bool { return w == LeftOff || w == PluginOff }
 
 // Connection names one connection of a plugin.
 type Connection struct{ Plugin, ID string }
@@ -56,14 +61,22 @@ func (w *watch) open() bool { return w != nil && len(w.gaps) != 0 && w.gaps[len(
 func (w *watch) lose(why Why, now time.Time) bool {
 	if w.open() {
 		// What was lost and is then disconnected is left off, the whole of it.
-		if last := &w.gaps[len(w.gaps)-1]; why == LeftOff && last.Why != LeftOff && last.Why != NotStarted {
-			last.Why = LeftOff
+		last := &w.gaps[len(w.gaps)-1]
+		switch {
+		case why.chosen() && !last.Why.chosen() && last.Why != NotStarted:
+			last.Why = why
+			return true
+		// Connected again by a press that came to nothing: what was left off is over, and this is a loss.
+		case why == NotConnected && last.Why == LeftOff:
+			last.To = now
+			w.gaps = append(w.gaps, Gap{From: now, To: time.Time{}, Why: why})
+			w.trim(now)
 			return true
 		}
 		return false
 	}
 	// A gap that a person chose is not taken up again by a loss that follows it, nor a loss that is over by their choice.
-	if n := len(w.gaps); n != 0 && why != LeftOff && w.gaps[n-1].Why != NotStarted && w.gaps[n-1].Why != LeftOff && now.Sub(w.gaps[n-1].To) <= adjacentGap {
+	if n := len(w.gaps); n != 0 && !why.chosen() && w.gaps[n-1].Why != NotStarted && !w.gaps[n-1].Why.chosen() && now.Sub(w.gaps[n-1].To) <= adjacentGap {
 		w.gaps[n-1].To = time.Time{}
 		return true
 	}
@@ -243,7 +256,7 @@ func (r *Registry) Lines(since time.Time) map[Connection][]Gap {
 		}
 	}
 	for of, gaps := range out {
-		gaps = slices.DeleteFunc(gaps, func(g Gap) bool { return g.Why == NotStarted || g.Why == LeftOff })
+		gaps = slices.DeleteFunc(gaps, func(g Gap) bool { return g.Why == NotStarted || g.Why.chosen() })
 		if len(gaps) == 0 {
 			delete(out, of)
 		} else {

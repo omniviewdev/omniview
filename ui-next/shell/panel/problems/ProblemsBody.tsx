@@ -442,8 +442,11 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
       return null;
     }
 
+    const partly = coverage && coverage.read < coverage.total
+      ? <Button size="compact" variant="ghost" {...menuTrigger(unreadMenu)}>{connectionsRead(coverage.read, coverage.total)}</Button>
+      : undefined;
     if (query !== '') {
-      return say(PROBLEMS_EMPTY_ICON, NO_MATCH);
+      return say(PROBLEMS_EMPTY_ICON, NO_MATCH, partly);
     }
 
     if (failed) {
@@ -455,13 +458,10 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
       return null;
     }
 
-    if (coverage?.read === 0 && (coverage.total > 0 || coverage.failed)) {
+    if (coverage !== undefined && (coverage.failed || (coverage.read === 0 && coverage.total > 0))) {
       return say(PROBLEMS_EMPTY_ICON, NOTHING_READ);
     }
 
-    const partly = coverage && coverage.read < coverage.total
-      ? <Button size="compact" variant="ghost" {...menuTrigger(unreadMenu)}>{connectionsRead(coverage.read, coverage.total)}</Button>
-      : undefined;
     return say(PROBLEMS_EMPTY_ICON, PROBLEMS_EMPTY, partly);
   };
 

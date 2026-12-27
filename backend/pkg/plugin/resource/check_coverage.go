@@ -135,7 +135,7 @@ func (h *CheckHost) Reads() []CheckRead {
 	for _, key := range live {
 		coverage := h.Coverage(key.pluginID, key.connection)
 		// Checks that are turned off for a connection whose plugin has some: nobody looks there, and that is said.
-		if coverage.Off && len(h.engine.Targets(key.pluginID)) != 0 {
+		if h.noCheckIsOn(key, &coverage) {
 			reads = append(reads, CheckRead{PluginID: key.pluginID, Connection: key.connection, Answered: true, Off: true})
 		}
 		if coverage.Off || len(coverage.Reads) == 0 {
@@ -144,6 +144,19 @@ func (h *CheckHost) Reads() []CheckRead {
 		reads = append(reads, CheckRead{PluginID: key.pluginID, Connection: key.connection, Answered: h.answered(key, &coverage), Off: false})
 	}
 	return reads
+}
+
+// noCheckIsOn says that the plugin of a connection has checks and none of them is on for it: the one switch of the
+// connection is off, or each check is.
+func (h *CheckHost) noCheckIsOn(key ingestConnectionKey, coverage *CheckConnectionCoverage) bool {
+	if coverage.Off {
+		return len(h.engine.Targets(key.pluginID)) != 0
+	}
+	if len(coverage.Reads) != 0 {
+		return false
+	}
+	_, off := h.targets(key, h.tableOf(key).observed)
+	return len(off) != 0
 }
 
 func (h *CheckHost) answered(key ingestConnectionKey, coverage *CheckConnectionCoverage) bool {

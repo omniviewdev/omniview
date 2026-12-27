@@ -1219,9 +1219,9 @@ func main() {
 	var alertProblems atomic.Pointer[problemsources.Alerts]
 	connectionProblems := problemsources.NewConnections(problemsources.ConnectionsConfig{
 		Registry: problemList, PluginName: problemPlugin,
-		TurnedOff: func(id string) bool {
-			info, getErr := pluginManager.GetPlugin(id)
-			return getErr == nil && !info.Enabled
+		TurnedOff: func(id string) (bool, bool) {
+			enabled, installed := pluginManager.PluginEnabled(id)
+			return installed && !enabled, !installed
 		},
 		Listed: func() map[string][]string { return resource.ListedConnections(resourceController) },
 		States: func(ctx context.Context, plugin string) ([]resource.ConnectionState, error) {
@@ -1234,6 +1234,8 @@ func main() {
 		},
 	})
 	defer connectionProblems.Close()
+	// A plugin that had stopped by itself changes no connection when it is turned off.
+	app.Event.On("plugin/enablement_changed", func(*application.CustomEvent) { connectionProblems.Changed() })
 	if observeErr := resource.OnConnectionsChange(resourceController, func() {
 		connectionProblems.Changed()
 		pageView.Changed()
