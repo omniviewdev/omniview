@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -33,35 +34,78 @@ func TestGraphHistoryAConnectionWhoseCatalogChangedReadsNothingUntilItIsPlannedA
 	})
 }
 
-// A plan is made from a catalog that is read first, and the plugin is asked for more after that. A change seen meanwhile is not in it.
-func TestGraphHistoryAPlanMadeFromTheCatalogBeforeAChangeDoesNotOpenTheReadsAgain(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		rig := newReachRig(t, resourcev2.QueryScope{})
-		var hold atomic.Pointer[chan struct{}]
-		relationships := rig.provider.GetRelationshipsFunc
-		rig.provider.GetRelationshipsFunc = func(ctx context.Context, route resourcev2.AccessRoute, typ string) ([]resourcev2.RelationshipDescriptor, error) {
-			if held := hold.Load(); held != nil {
-				<-*held
-			}
-			return relationships(ctx, route, typ)
-		}
-		rig.recordFull(t)
-		rig.observes(t, reachFull, "pods")
-		synctest.Wait()
+// A plan is made from a catalog that is read first, and the plugin is asked for more after that. What sessions read meanwhile says whether the plan is current.
+func TestGraphHistoryAPlanOpensTheReadsOnlyWhenItIsOfTheCatalogThatSessionsReadWhileItWasMade(t *testing.T) {
+	for name, test := range map[string]struct {
+		planned string
+		read    []string
+		open    bool
+	}{
+		"the catalog changed after the plan read it":                {planned: "r1", read: []string{"r2"}},
+		"the catalog went back to the one of the plan before":       {planned: "r2", read: []string{"r1"}},
+		"the plan had read the new catalog already":                 {planned: "r2", read: []string{"r2"}, open: true},
+		"sessions read both, and which is the newer one is unknown": {planned: "r2", read: []string{"r1", "r2"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rig := newReachRig(t, resourcev2.QueryScope{})
+				var hold atomic.Pointer[chan struct{}]
+				relationships := rig.provider.GetRelationshipsFunc
+				rig.provider.GetRelationshipsFunc = func(ctx context.Context, route resourcev2.AccessRoute, typ string) ([]resourcev2.RelationshipDescriptor, error) {
+					// The last type of the catalog.
+					if held := hold.Load(); held != nil && typ == "nodes" {
+						select {
+						case <-*held:
+						case <-ctx.Done():
+						}
+					}
+					return relationships(ctx, route, typ)
+				}
+				rig.recordFull(t)
+				rig.observes(t, reachFull, "pods")
+				synctest.Wait()
 
-		release := make(chan struct{})
-		hold.Store(&release)
-		rig.ingest.SettingsChanged()
-		synctest.Wait()
-		rig.catalogChanged(t)
-		close(release)
-		synctest.Wait()
-		assert.Equal(t, "UNAVAILABLE", codeOf(t, rig.findPods()), "the plan that took the place of the outdated one was made from the catalog before the change")
+				first, second := make(chan struct{}), make(chan struct{})
+				hold.Store(&first)
+				rig.provider.revise(test.planned)
+				rig.ingest.SettingsChanged()
+				synctest.Wait()
+				for _, revision := range test.read {
+					rig.provider.revise(revision)
+					rig.sessionReadsCatalog(t)
+				}
+				hold.Store(&second)
+				close(first)
+				synctest.Wait()
+				if err := rig.findPods(); test.open {
+					assert.NoError(t, err)
+				} else {
+					assert.Equal(t, "UNAVAILABLE", codeOf(t, err), "the plan is not known to be of the catalog in force")
+				}
 
-		rig.ingest.SettingsChanged()
-		synctest.Wait()
-		require.NoError(t, rig.findPods())
-	})
+				// Nothing but the reading of the catalogs has asked for the next plan.
+				close(second)
+				synctest.Wait()
+				require.NoError(t, rig.findPods())
+			})
+		})
+	}
+}
+
+// sessionReadsCatalog says that a session of the full connection read the catalog that the plugin answers now. The read itself asks for no plan.
+func (r *reachRig) sessionReadsCatalog(t *testing.T) {
+	t.Helper()
+	route := resourcev2.AccessRoute{Connection: reachFull}
+	_, catalog, err := r.ctrl.routeCatalog(context.WithValue(invocation.HostContext(context.Background()), planningReadKey{}, true), "p1", route)
+	require.NoError(t, err)
+	r.ingest.catalogObserved("p1", route, catalog.Revision)
+}
+
+// revise has the plugin answer the same catalog under another revision.
+func (p *ingestProvider) revise(revision string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.revision = revision
 }
 
 // catalogChanged says that a session of the full connection read a catalog of another revision, and asks for no new plan.
