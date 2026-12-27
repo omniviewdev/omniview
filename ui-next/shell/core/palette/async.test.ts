@@ -104,7 +104,8 @@ describe('settled result frames', () => {
     await f.clock.advance(TIMING.debounce + 20);
     expect(state(f)).toBe(retained);
     expect(publications).toEqual([retained]);
-    expect(matches).toBe(1);
+    // The sources in memory were asked once for what is typed: whether the frame on screen still answers it.
+    expect(matches).toBe(2);
     await f.clock.advance(280);
     const settled = state(f);
     expect(publications).toEqual([retained, settled]);
@@ -126,6 +127,95 @@ describe('settled result frames', () => {
     expect(f.palette.focus(prior.active, settled.frameRevision)).toBe(true);
     expect(f.palette.key({ key: 'Enter', frameRevision: settled.frameRevision }).result).toMatchObject({ status: 'ran' });
     expect(f.ran.map(({ id }) => id)).toEqual(['install']);
+  });
+
+  /** Home, a second command that says home, and objects that take 300 ms: what a person sees after `hom`, and then types one letter more. */
+  async function homePending(): Promise<Fixture> {
+    const f = makePalette();
+    f.palette.registerProvider({ id: 'host:commands', plugin: 'host', section: 'commands', match: () => [command('home', 'Home'), command('homes', 'Show homes'), command('homily', 'Homily')] });
+    f.palette.registerProvider(resources(f, { rowsOf: (query) => [resource(query, query)] }));
+    f.palette.open({ query: 'hom' });
+    await f.clock.advance(300);
+    f.palette.focus(rows(f).at(-1)!.id);
+    f.palette.setQuery('home');
+    return f;
+  }
+
+  it('goes on with the first row when it answers the longer word too: it is active while the sources are asked, and Enter runs it', async () => {
+    const f = makePalette();
+    f.palette.registerProvider({ id: 'host:commands', plugin: 'host', section: 'commands', match: () => [command('home', 'Home')] });
+    f.palette.registerProvider(resources(f, { rowsOf: () => [] }));
+    f.palette.open({ query: 'hom' });
+    await f.clock.advance(300);
+    f.palette.setQuery('home');
+
+    const home = rows(f)[0];
+    expect(state(f)).toMatchObject({ frameQuery: 'hom', frameCurrent: false, searching: true, active: home.id, activeIndex: 0, focused: false });
+    expect(f.palette.key({ key: 'Enter', frameRevision: state(f).frameRevision }).result).toMatchObject({ status: 'ran' });
+    expect(f.ran.map(({ id }) => id)).toEqual(['home']);
+  });
+
+  it('runs nothing on Enter while the first row stands for an earlier query, then or later', async () => {
+    const f = await homePending();
+
+    // The object that `hom` found leads, and nobody knows yet whether it answers `home`.
+    expect(rows(f)[0].kind).toBe('resource');
+    expect(f.palette.key({ key: 'Enter' }).result).toMatchObject({ status: 'refused' });
+    await f.clock.advance(450);
+    expect(state(f)).toMatchObject({ frameQuery: 'home', frameCurrent: true, activeIndex: 0, focused: false });
+    expect(f.ran).toEqual([]);
+    expect(f.tabs.ids()).toEqual([]);
+  });
+
+  it.each([
+    ['of a rendering before it', { frame: -1 }],
+    ['while the IME is composing', { composing: true }],
+    ['on a command that has to be chosen again', { guarded: true }],
+  ])('runs nothing on Enter in a retained frame %s', async (_name, { frame = 0, composing = false, guarded = false }: { readonly frame?: number; readonly composing?: boolean; readonly guarded?: boolean }) => {
+    const f = makePalette();
+    f.palette.registerProvider({ id: 'host:commands', plugin: 'host', section: 'commands', match: () => [command('home', 'Home', { command: { id: 'home', requireReselection: guarded } })] });
+    f.palette.registerProvider(resources(f, { rowsOf: () => [] }));
+    f.palette.open({ query: 'hom' });
+    await f.clock.advance(300);
+    if (composing) {
+      f.palette.compositionStart();
+    }
+
+    f.palette.setQuery('home');
+    expect(state(f)).toMatchObject({ frameCurrent: false, activeIndex: 0 });
+    f.palette.key({ key: 'Enter', frameRevision: state(f).frameRevision + frame });
+    if (frame === 0) {
+      expect(state(f).still.size).toBe(0);
+    }
+
+    expect(f.ran).toEqual([]);
+  });
+
+  it('is at the first row again after typing, moves among the rows that still answer, and stays on the item when a late answer comes above it', async () => {
+    const f = makePalette();
+    f.palette.registerProvider({ id: 'host:commands', plugin: 'host', section: 'commands', match: () => [command('home', 'Home'), command('homily', 'Homily'), command('homes', 'Show homes')] });
+    f.palette.registerProvider(resources(f, { rowsOf: (query) => (query === 'home' ? [resource('home', 'home')] : []) }));
+    f.palette.open({ query: 'hom' });
+    await f.clock.advance(300);
+    expect(titles(f)).toEqual(['Home', 'Homily', 'Show homes']);
+    f.palette.move(1);
+    f.palette.setQuery('home');
+    expect(state(f)).toMatchObject({ activeIndex: 0, focused: false });
+
+    // Homily does not answer `home`.
+    expect(f.palette.focus(rows(f)[1].id)).toBe(false);
+    expect(f.palette.move(1)).toBe(true);
+    expect(rows(f)[state(f).activeIndex].title.text).toBe('Show homes');
+    f.palette.move(1);
+    expect(state(f).activeIndex).toBe(0);
+    f.palette.move(-1);
+    expect(rows(f)[state(f).activeIndex].title.text).toBe('Show homes');
+    await f.clock.advance(450);
+
+    expect(titles(f)).toEqual(['home', 'Home', 'Show homes']);
+    expect(state(f)).toMatchObject({ frameCurrent: true, activeIndex: 2, focused: true });
+    expect(f.palette.key({ key: 'Enter' }).result).toMatchObject({ status: 'ran' });
+    expect(f.ran.map(({ id }) => id)).toEqual(['homes']);
   });
 
   it('opens the leading resource on Enter rather than a weaker row behind an unavailable exact match', async () => {
