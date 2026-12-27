@@ -57,6 +57,7 @@ vi.mock('../connection/useConnectionReadiness', () => ({
   useConnectionReadiness: () => ({ phase: native.phase }),
 }));
 vi.mock('../../connection/connectionReadiness', () => ({
+  isConnectionSilent: () => false,
   requireConnectionReady: native.requireReady,
   getConnectionReadinessGeneration: (_plugin: string, connection: string) =>
     native.generations.get(connection) ?? native.generation,

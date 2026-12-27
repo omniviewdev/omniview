@@ -13,6 +13,7 @@ vi.mock('../../resource/v2/sourceView', () => ({ openSourceView: native.open }))
 vi.mock('../useResolvedPluginId', () => ({ useResolvedPluginId: (id?: string) => id ?? 'provider' }));
 vi.mock('../connection/useConnectionReadiness', () => ({ useConnectionReadiness: () => ({ phase: 'connected' }) }));
 vi.mock('../../connection/connectionReadiness', () => ({
+  isConnectionSilent: () => false,
   getConnectionReadinessGeneration: () => 1,
   isConnectionReadinessCurrent: (_plugin: string, _connection: string, generation: number) => generation === 1,
   connectionReadinessStore: () => ({ subscribe: () => () => {} }),

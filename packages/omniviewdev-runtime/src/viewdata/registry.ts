@@ -1,13 +1,14 @@
 import React from 'react';
 import { CancelledError, type QueryClient } from '@tanstack/react-query';
-import { isConnectionReadinessCurrent } from '../connection/connectionReadiness';
-import { connectionReturns, onConnectionReturned } from '../connection/returned';
+import { isConnectionReadinessCurrent, isConnectionSilent } from '../connection/connectionReadiness';
+import { onConnectionReturned } from '../connection/returned';
+import { classOf } from '../errors/failureClass';
 import { parseAppError } from '../errors/parseAppError';
 import { usePanelVisible } from '../context/visibility/PanelVisibilityContext';
 import type { Binding } from './binding';
 import { openSourceDenial } from './failure';
 import { MAX_LINGERING_RECORDS, MAX_LINGERING_VIEWS, PREFETCH_VIEW_LINGER_MS, VIEW_LINGER_MS } from './limits';
-import { openWhenFree } from './retry';
+import { lostOpens, openWhenFree } from './retry';
 import type { SourceViewClient } from './store';
 
 /**
@@ -15,9 +16,14 @@ import type { SourceViewClient } from './store';
  * open that the host has not answered is cancelled. A `read` view never lingers: it holds a
  * slot of the window at the host and may keep running an action, so it closes as soon as its last observer leaves.
  *
- * A view that is read and has failed is asked for once more after its connection's server answers again, with nobody doing anything, whether it failed before that or only after: what was asked then may have failed for want of
- * the server. A view that opened is read again and keeps its rows, and one that did not is opened again. A refusal stands.
+ * An open that is refused for a reason that can pass leaves the host nothing to try again, so it is asked for again here, for as long as a reader that is shown waits for it. A source that opened and failed is the host's to
+ * open again.
  */
+
+/** The waits before such an open, each up to a quarter longer at random: the host's own for a source that it opens again. */
+const ASK_AGAIN_MS = [5000, 10_000, 20_000, 40_000, 60_000];
+/** The first wait once the server answers again, up to as long again at random: the views of a window do not all ask at once. */
+const ASK_RETURNED_MS = 1000;
 
 /** What a hook asks the registry to hold a view for: where the view reads, which tells when it is never to be asked for again, and how it is opened. */
 export interface ViewSpec {
@@ -38,8 +44,8 @@ export type ViewAttempt = {
   stop: AbortController;
   state: 'pending' | 'opened' | 'failed';
   view?: SourceViewClient;
-  /** The host refused the open: asking again is for the person. */
-  refused?: boolean;
+  /** Why the open was refused. */
+  error?: unknown;
 };
 export type ViewEntry = {
   refs: number;
@@ -58,8 +64,11 @@ export type ViewEntry = {
   connectionID: string;
   generation: number;
   open: ViewSpec['open'];
-  /** `connectionReturns` when the host was last asked for the view. */
-  asked: number;
+  /** The wait that runs before a refused open is asked for again, and how many came before it. */
+  askTimer?: ReturnType<typeof setTimeout>;
+  asks: number;
+  /** Set when that wait ended while no panel that reads the view was shown. */
+  owed?: () => void;
   /** Closes the view if nobody has acquired it again by then. */
   lingerTimer?: ReturnType<typeof setTimeout>;
   stopLingerWatch?: () => void;
@@ -100,8 +109,10 @@ export function registryFor(client: QueryClient): ViewRegistry {
   if (!registry) {
     const made: ViewRegistry = registry = { views: new Map(), lingering: new Map(), carried: new Map(), readers: new Map() };
     registries.set(client, made);
-    onConnectionReturned(() => {
-      for (const [key, entry] of made.views) askAgain(made, key, entry);
+    onConnectionReturned((pluginID, connectionID) => {
+      for (const [key, entry] of made.views) {
+        if (entry.pluginID === pluginID && entry.connectionID === connectionID) askLater(made, key, entry, true);
+      }
     });
   }
   return registry;
@@ -119,18 +130,19 @@ function openViewAttempt(registry: ViewRegistry, key: string, open: ViewSpec['op
     const held = registry.views.get(key);
     if (held?.attempt !== attempt) return;
     syncShown(held);
-    // A view can fail long after it opened. Closing it lets go of this.
-    const check = () => {
+    // A view can be lost long after it opened. Closing it lets go of this.
+    client.subscribe(() => {
       const entry = registry.views.get(key);
-      if (entry?.attempt === attempt) askAgain(registry, key, entry);
-    };
-    client.subscribe(check);
-    check();
+      if (entry?.attempt !== attempt) return;
+      if (lostOpens.has(client)) askLater(registry, key, entry);
+      // The next loss waits from the start again.
+      else if (entry.asks && client.getSnapshot().state.phase === 'ready') entry.asks = 0;
+    });
   }, (error: unknown) => {
     attempt.state = 'failed';
-    attempt.refused = openSourceDenial(error) !== undefined || parseAppError(error).class === 'denied';
+    attempt.error = error;
     const entry = registry.views.get(key);
-    if (entry?.attempt === attempt) askAgain(registry, key, entry);
+    if (entry?.attempt === attempt) askLater(registry, key, entry);
   });
   return attempt;
 }
@@ -142,21 +154,47 @@ function openAgain(registry: ViewRegistry, key: string, entry: ViewEntry): ViewA
   return attempt;
 }
 
-/** Asks for a failed view that is read, if the host was last asked for it before the server answered again. */
-function askAgain(registry: ViewRegistry, key: string, entry: ViewEntry) {
-  const returns = connectionReturns(entry.pluginID, entry.connectionID);
-  if (entry.asked === returns || entry.refs === 0 || !isConnectionReadinessCurrent(entry.pluginID, entry.connectionID, entry.generation)) return;
+/**
+ * Whether the view waits for an open that was refused and may be answered later: a reader reads it, its connection is the one it was opened on and answers, and the refusal is of a class that the host opens a source again
+ * for, or `busy` once `openWhenFree` has given up. A denial and a request that can never be answered stand.
+ */
+function awaitsOpen(registry: ViewRegistry, key: string, entry: ViewEntry): boolean {
   const { attempt } = entry;
-  if (attempt.state === 'failed' ? attempt.refused : !attempt.view || !hasFailed(attempt.view)) return;
-  entry.asked = returns;
-  if (attempt.state === 'failed') openAgain(registry, key, entry);
-  else void attempt.view!.refresh().catch(() => undefined);
+  const error = attempt.state === 'failed' ? attempt.error : attempt.view && lostOpens.get(attempt.view);
+  if (error === undefined || registry.views.get(key) !== entry || entry.refs === 0 || openSourceDenial(error)
+    || !isConnectionReadinessCurrent(entry.pluginID, entry.connectionID, entry.generation) || isConnectionSilent(entry.pluginID, entry.connectionID)) return false;
+  const problem = parseAppError(error);
+  const kind = problem.class ?? classOf(problem.code ?? '');
+  return kind === 'offline' || kind === 'retrying' || kind === 'internal' || kind === 'busy';
 }
 
-function hasFailed(view: SourceViewClient): boolean {
-  const { status, state } = view.getSnapshot();
-  if (state.phase === 'denied') return false;
-  return state.phase === 'failed' || (status ? status.state === 'failed' : state.phase === 'unavailable');
+/** Starts the wait before such an open. `returned`: the server has just answered again, which starts the waits over. */
+function askLater(registry: ViewRegistry, key: string, entry: ViewEntry, returned = false) {
+  if (returned) {
+    clearTimeout(entry.askTimer);
+    entry.askTimer = undefined;
+    entry.owed = undefined;
+    entry.asks = 0;
+  }
+  if (entry.askTimer !== undefined || !awaitsOpen(registry, key, entry)) return;
+  const wait = returned ? ASK_RETURNED_MS * (1 + Math.random()) : ASK_AGAIN_MS[Math.min(entry.asks, ASK_AGAIN_MS.length - 1)]! * (1 + Math.random() / 4);
+  entry.askTimer = setTimeout(() => {
+    entry.askTimer = undefined;
+    askNow(registry, key, entry);
+  }, wait);
+}
+
+function askNow(registry: ViewRegistry, key: string, entry: ViewEntry) {
+  entry.owed = undefined;
+  if (!awaitsOpen(registry, key, entry)) return;
+  if (entry.hiddenRefs === entry.refs) {
+    entry.owed = () => { askNow(registry, key, entry); };
+    return;
+  }
+  entry.asks++;
+  if (entry.attempt.state === 'failed') openAgain(registry, key, entry);
+  // A view that opened is asked through itself. It tells its readers what comes of it.
+  else void entry.attempt.view!.refresh().catch(() => undefined);
 }
 
 interface ViewObserver {
@@ -191,8 +229,7 @@ export function acquireView(registry: ViewRegistry, key: string, spec: ViewSpec,
     const carried = spec.bindingKey === undefined ? undefined : registry.carried.get(spec.bindingKey);
     if (spec.bindingKey !== undefined) registry.carried.delete(spec.bindingKey);
     entry = {
-      refs: 0, hiddenRefs: 0, attempt: openViewAttempt(registry, key, spec.open), listeners: new Set(),
-      open: spec.open, asked: connectionReturns(spec.pluginID, spec.connectionID),
+      refs: 0, hiddenRefs: 0, attempt: openViewAttempt(registry, key, spec.open), listeners: new Set(), open: spec.open, asks: 0,
       base: carried ?? 0, bindingKey: spec.bindingKey,
       pluginID: spec.pluginID, connectionID: spec.connectionID, generation, speculative,
     };
@@ -208,6 +245,7 @@ export function acquireView(registry: ViewRegistry, key: string, spec: ViewSpec,
 
 /** Apply the final count after all releases and acquisitions in this commit. A same-commit handoff never starts or interrupts the host's pause. */
 function syncShown(entry: ViewEntry) {
+  if (entry.owed && entry.refs > entry.hiddenRefs) entry.owed();
   if (!entry.attempt.view || entry.syncQueued || (entry.refs > entry.hiddenRefs) === (entry.hiddenAt === undefined)) return;
   entry.syncQueued = true;
   queueMicrotask(() => {
@@ -231,6 +269,7 @@ function stopLingering(registry: ViewRegistry, key: string, entry: ViewEntry) {
 /** Retire a view nobody observes. An open that the host has not answered is cancelled, and one that it has answered closes its view, exactly once. */
 function closeView(registry: ViewRegistry, key: string, entry: ViewEntry) {
   entry.syncQueued = false;
+  clearTimeout(entry.askTimer);
   stopLingering(registry, key, entry);
   if (registry.views.get(key) === entry) registry.views.delete(key);
   // The view of a binding whose connection was replaced is followed by that of the new generation, and its readers' count goes on from this one's.

@@ -26,6 +26,7 @@ vi.mock('../connection/useConnectionReadiness', () => ({
   useConnectionReadiness: () => ({ phase: 'connected' }),
 }));
 vi.mock('../../connection/connectionReadiness', () => ({
+  isConnectionSilent: () => false,
   getConnectionReadinessGeneration: () => 1,
   isConnectionReadinessCurrent: (_plugin: string, _connection: string, generation: number) => generation === 1,
   connectionReadinessStore: () => ({ subscribe: () => () => {} }),
