@@ -542,6 +542,6 @@ export function ListWithMenus<TRow>({ definition, rows: current, held, visibleRo
   const tableData = owned === undefined && hosted === undefined ? undefined : { 'data-extension-slot': [owned && entry.id, hosted && 'host/resource-item'].filter(Boolean).join(' ') };
   return <>
     {children({ commands, extendRowMenu, offeredRowButtons, extendMenu, tableData, onCopyValue: copyValue, onRowMenuNotice: rowMenuNotice, rowIncarnation })}
-    {wanted ? <Suspense fallback={null}><RowPlaces host={host} entries={entries} definition={definition} rows={current} recordOf={recordOf} menuScope={menuScope} publish={setPlaced} drawn={drawn} /></Suspense> : null}
+    {wanted ? <Suspense fallback={null}><RowPlaces host={host} entries={entries} definition={definition} rows={current} outOfDate={outOfDate} recordOf={recordOf} menuScope={menuScope} publish={setPlaced} drawn={drawn} /></Suspense> : null}
   </>;
 }

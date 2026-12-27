@@ -105,6 +105,9 @@ const unusable = <TRow,>(row: TRow, key: string): ListSelectionBatch<TRow> => ({
   rows: [row], rowKeys: [key], current: () => undefined, watch: () => () => undefined, witnessFor: () => undefined, capturedFor: () => undefined, clear: () => undefined,
 });
 
+/** Whether two identities are of different objects: one that is missing says nothing. */
+const differ = (was: unknown, is: unknown) => was !== undefined && is !== undefined && was !== is;
+
 function rowName<TRow>(rowLabel: ListPageDefinition<TRow>['rowLabel'], row: TRow): string | undefined {
   try {
     const label = rowLabel?.(row);
@@ -1037,7 +1040,8 @@ function ListCollection<TRow>({
 
     // A newer version of the object keeps the menu: its items act on the row as it is when they are chosen.
     const now = actionRows.includes(target.row) ? target.row : actionRows.find(row => getRowKey(row) === target.key);
-    if (now === undefined || objectOf(now) !== target.object || madeAgain(target.incarnation, now)) {
+    // While rows come back from being out of date a list may not name its identities yet: then only two that differ say that the object is another.
+    if (now === undefined || (holds.now() === undefined ? objectOf(now) !== target.object : differ(target.object, objectOf(now))) || madeAgain(target.incarnation, now)) {
       onRowMenuNotice?.(`${rowName(definition.rowLabel, target.row) ?? identityName(nameColumn, target.row) ?? definition.nouns.one} is no longer in the list`);
       target.dismiss();
     } else if (holds.now() !== undefined) {
@@ -1064,7 +1068,7 @@ function ListCollection<TRow>({
     const object = objectOf(row!);
     return heldMenu(menu, holds, () => {
       const now = latest.current?.rows?.find((candidate) => getRowKey(candidate) === key);
-      if (now === undefined || objectOf(now) !== object) {
+      if (now === undefined || differ(object, objectOf(now))) {
         onRowMenuNotice?.(`${rowName(definition.rowLabel, row!) ?? identityName(nameColumn, row!) ?? definition.nouns.one} is no longer in the list`);
         return null;
       }

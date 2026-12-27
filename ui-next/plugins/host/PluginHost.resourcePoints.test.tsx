@@ -791,6 +791,37 @@ describe('the host\'s points on the rows of a list', () => {
     });
   });
 
+  it.each(['open', 'opened'] as const)('keeps the plugins\' items in a row\'s menu while the list is out of date, what acts dimmed (%s)', async (when) => {
+    const { sayList } = await mount('list');
+    await read('row-3');
+    const failed = () => {
+      sayList({ kind: 'failed', message: 'Items did not load.' }); 
+    };
+
+    const dimmed = (name: string) => screen.getByRole('menuitem', { name }).getAttribute('aria-disabled') === 'true';
+    if (when === 'opened') {
+      failed();
+      await act(async () => undefined);
+    }
+
+    openRow('row-3');
+    const live = ['Describe bolt', 'Show cog face', 'Purge cog', 'Describe cog'];
+    expect(menuNames()).toEqual(live);
+    if (when === 'open') {
+      failed();
+      await act(async () => undefined);
+    }
+
+    expect(menuNames()).toEqual(live);
+    expect(dimmed('Purge cog')).toBe(true);
+    expect(dimmed('Describe cog')).toBe(false);
+
+    sayList({ kind: 'ready' });
+    await act(async () => undefined);
+    expect(menuNames()).toEqual(live);
+    expect(dimmed('Purge cog')).toBe(false);
+  });
+
   it('tells a contributor\'s item the row it was chosen on', async () => {
     const { notices } = await mount('list');
     await read('row-7');
