@@ -51,6 +51,8 @@ export type Operation = {
   readonly note?: string;
   /** A person stopped watching it, and its work goes on. */
   readonly unfollowed?: boolean;
+  /** The person's stop is not known to have reached the plugin. */
+  readonly stopPending?: boolean;
   /** A stop ends only the watching of what it has begun, which goes on. */
   readonly leavesWork?: boolean;
   /** It is what a plugin, or Omniview, told, and not a run: how bad it says it is, and how often it was told. Its `state` is `failed` for an error and `unknown` for a warning, as what needs a look. */
@@ -168,6 +170,9 @@ export type OperationsDeps = {
   readonly unanswerable?: ((title: string, another?: AnotherQuestion) => void) | undefined;
 };
 
+/** The run as the host has it after a stop, or why there is none: the person said no in a window of the host's, or it could not be asked. */
+export type StopOutcome = ActivityRecordLike | 'declined' | 'failed';
+
 export type Operations = {
   /** The same object until a row, the counts or the badge change. */
   readonly getSnapshot: () => OperationsSnapshot;
@@ -179,7 +184,7 @@ export type Operations = {
   /** Has the host ready its question for a stop, whose yes is `cancel`. `true`: nothing is drawn here, as a window of the host's asks it or there is nothing to ask. Never rejects. */
   readonly askStop: (id: string, attemptId?: string) => Promise<boolean>;
   /** Asks the host to stop this attempt. Never rejects: a failure goes to `fail`, with a way to ask again. */
-  readonly cancel: (id: string, attemptId?: string) => Promise<void>;
+  readonly cancel: (id: string, attemptId?: string) => Promise<StopOutcome>;
   /** Brings the question the operation waits for to the front. Never rejects: what could not be shown goes to `unanswerable`. */
   readonly answer: (id: string) => Promise<void>;
   /** Opens a fresh launch for the specified attempt, only while it remains the latest eligible attempt. */

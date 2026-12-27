@@ -292,6 +292,8 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 // Asking the person for a folder is minor, on the terms of the open verbs (LH1): a custom page's `settings` gains ONE NEW optional member that the HOST fills in, `pickFolder`. (1) Nothing that exists is removed, renamed or given another meaning. (2) Every bundle written before it is admitted and drawn as before. (3) A host that predates it leaves
 // the member absent, which a plugin that uses it tests for. It names a setting of the page's own plugin and of no other, and it answers what came of it, never a path.
 //
+// Stopping a run is minor, on the same terms: a custom page's context gains ONE NEW optional member that the HOST fills in, `stopRun`. It names a run of the page's own plugin, in the page's connection, on one object or, by its id, on one type, and it stops nothing that the person cannot stop in Activity: the host asks its question first, as it does there.
+//
 // `reread` of a failed source (`ListSourceState`, `DetailState`) is minor: an optional member that an older host ignores. A host that has it never calls the `retry` of a source that gives `reread` by itself, which the runtime tells a plugin by
 // `useConnectionReadiness().retryByPress`: where that is absent, a page's `retry` must not start a connection, for the host calls it when a login ends.
 //
@@ -824,11 +826,39 @@ export type ColumnLayoutsHostV1 = {
 };
 
 /**
+ * The run to stop, as the action that started it named what it runs on: an object (`reference`), where `activityId` (`ActionOutcome.activityId`) names one of several, or a type (`typeTarget`), as an install does, where `activityId` is needed: a type alone names no run.
+ */
+export type StopRunTargetV1 =
+  | { readonly reference: ResourceReference; readonly activityId?: string | undefined; readonly typeTarget?: undefined }
+  | { readonly typeTarget: TypeActionTarget; readonly activityId: string; readonly reference?: undefined };
+
+/**
+ * What is known of a stop. None of these says that the work has stopped, which the plugin says in the run itself.
+ *
+ * - `reached`: the plugin has it.
+ * - `asked`: it is not known to have reached the plugin. The host gives it again while the run lives. The plugin can still refuse it, and the run goes on then.
+ * - `ended`: the run is over, however it ended.
+ * - `unfollowed`: a stop of this run ends only the watching. The work goes on, so do not offer to start it again.
+ * - `cancelled`: the person said no.
+ * - `several`: there is more than one run on the object, and the call named none. A page that knows no id tells the person to stop it in Activity.
+ * - `none`: the host has no run there that the person may stop: there is none, or it cannot be stopped, or it is one of a batch, or the target is not the one it was started with. A page may use its own way then, and where that is refused too, tells the person to look in Activity.
+ * - `failed`: it could not be asked, or was refused, or there was no press for it: none yet, or one that has asked already.
+ *
+ * A later host may answer another word: a page treats one that it does not know as `failed`.
+ */
+export type StopRunResultV1 = 'reached' | 'asked' | 'ended' | 'unfollowed' | 'cancelled' | 'several' | 'none' | 'failed';
+
+/**
  * What a custom page's Body is told: the context every hook of the plugin gets, and the plugin's connections. The route names a page, its parameters (`route.params`: the route's, as text; empty when it names none) and, for a page of scope `connection`, the connection; for a page of scope `plugin`, `route.connection` is
  * `undefined`. A change of the parameters alone keeps the Body (KL7): the place a tab is at is still its page and its parameters (it is saved with the tab, and a tab that shows it is shown), but the page host draws a custom page again from scratch only when its page, its connection or the tab's generation changes,
  * and otherwise gives the same Body the new `context`. Two tabs of one page with different parameters are two pages: each keeps its own.
  */
 export type CustomPageContextV1 = ContextV1 & {
+  /**
+   * Stops a run that an action of THIS plugin started on an object or a type of this page's connection, for a person's action, as Stop in Activity does: it asks the person first, once for a press, and it reaches the plugin also while the connection does not answer. The host binds the plugin and the connection. It never rejects. Absent on a host that
+   * predates it and on a page that is read in no connection: a plugin tests for it, and has its own way for `none`.
+   */
+  readonly stopRun?: ((target: StopRunTargetV1) => Promise<StopRunResultV1>) | undefined;
   readonly connections: ConnectionsHostV1;
   /**
    * Changes this page's own route parameters (KL7), where a link to the same page with other ones would do the same but would draw nothing in place: the tab's route changes (the sidebar's current entry follows it, a saved window comes back at it, and Back and Forward step through it by the tab's own
