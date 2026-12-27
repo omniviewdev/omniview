@@ -157,7 +157,7 @@ export type PageHeaderProps = {
    */
   readonly unread?: boolean | 'loading' | undefined;
   /**
-   * Set while what the page shows may be out of date: the page keeps showing its rows and says so with `StaleIndicator`, the warning glyph alone, first in the lane, so that its coming moves no command; Refresh is how the person asks again. The mark appears once `stale` has stayed set for `graceMs`
+   * Set while what the page shows may be out of date: the page keeps showing its rows and says so with `StaleIndicator`, the warning glyph alone, first in the lane (last in one that has dropped under the title), so that its coming moves no command; Refresh is how the person asks again. The mark appears once `stale` has stayed set for `graceMs`
    * (`STALE_GRACE_MS` when absent) and goes with it, so a change that is current again within the grace is never seen. `label` is its accessible name and its tip: what may be out of date and what to do about it.
    * The lane's mode is decided without the mark, in its grace and after it, so that it does not change when the mark comes and goes (a Refresh would move the header at every narrow width): where the lane is full, the mark takes its 28 px from the title, which clips. From the moment `stale` is
    * set the labelled commands and the overflow entries are unavailable for `label`: they act on what may be out of date, and they keep their place and their face, so nothing moves when they go or come back. That reason is the mark's to say, so it is not written in the identity line,
@@ -508,7 +508,7 @@ export function PageHeader({ title, subtitle, level = 1, path, tile: named, qual
           <div className={styles.commands} role="group" aria-label={label ?? `${title} commands`}>
             {/* First in a lane that lies at the trailing edge: its coming and its words move no command. */}
             {readAt === undefined ? null : <ReadMark at={readAt} />}
-            {stale === undefined ? null : <StaleIndicator label={stale.label} graceMs={stale.graceMs} />}
+            {stale === undefined ? null : <StaleIndicator label={stale.label} graceMs={stale.graceMs} data-ov-part="stale" />}
             {primary === undefined ? null : <Labelled command={holding(primary)} variant="primary" menuRevision={menuRevision} onRefused={onMenuRefused} />}
             {drawn.map((command) => (
               <Labelled key={command.id} command={holding(command)} variant="secondary" menuRevision={menuRevision} onRefused={onMenuRefused} />
