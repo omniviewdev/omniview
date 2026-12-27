@@ -131,7 +131,7 @@ export interface TypePresentation {
   columns?: readonly ColumnHint[];
   createdField?: FieldPath;
   statusField?: FieldPath;
-  /** Where the time is at which the object was asked to go. While a record has a value there, the host says Deleting for its status. */
+  /** Where the time is at which the object was asked to go. While a record has an RFC 3339 time there, the host says Deleting for its status. */
   leavingField?: FieldPath;
   /** A status word's role. A word that is not named has none. */
   statusRoles?: { readonly [word: string]: 'healthy' | 'running' | 'progress' | 'attention' | 'error' | 'stopped' | 'info' };

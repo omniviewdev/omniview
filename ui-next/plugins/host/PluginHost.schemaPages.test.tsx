@@ -494,6 +494,57 @@ describe('the schema list of a type no page claims', () => {
     expect(within(region).getByText(/^Deleting since /)).toBeInTheDocument();
   });
 
+  // What a clock is at these tests; an object asked to go four minutes before it has a minute left to be neutral.
+  const NOW = Date.parse('2026-12-21T12:00:00Z');
+  const ago = (seconds: number) => new Date(NOW - seconds * 1000).toISOString();
+  const roleOf = (element: HTMLElement) => element.closest('[data-ov-role]')?.getAttribute('data-ov-role');
+
+  it('turns into a warning on screen five minutes after it was asked to go, with nothing new read', async () => {
+    vi.useFakeTimers({ now: NOW, shouldAdvanceTime: true });
+    try {
+      wire.types = [typed('cogs', 'Cog', { leavingField: ['gone'], statusField: ['phase'] }), ...TYPES.slice(2)];
+      show(at('cogs'));
+      await rows([record('cogs', 'beta', map({ gone: text(ago(240)), phase: text('Spinning') }))]);
+      const region = await table('Cog');
+      expect(roleOf(within(region).getByText('Deleting'))).toBe('info');
+      await act(async () => vi.advanceTimersByTimeAsync(60_000));
+      expect(roleOf(within(region).getByText('Deleting'))).toBe('attention');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('takes no time of day without a zone, and not the empty time of Go, for a time of leaving', async () => {
+    wire.types = [typed('cogs', 'Cog', { leavingField: ['gone'], statusField: ['phase'] }), ...TYPES.slice(2)];
+    show(at('cogs'));
+    await rows([record('cogs', 'beta', map({ gone: text('2000-01-01T00:00:00'), phase: text('Spinning') })), record('cogs', 'gamma', map({ gone: text('0001-01-01T00:00:00Z'), phase: text('Turning') }))]);
+    const region = await table('Cog');
+    expect(within(region).getByText('Spinning')).toBeInTheDocument();
+    expect(within(region).getByText('Turning')).toBeInTheDocument();
+    expect(within(region).queryByText('Deleting')).toBeNull();
+  });
+
+  it('finds an object that is leaving by the word in a list of a type that says no status', async () => {
+    wire.types = [typed('cogs', 'Cog', { leavingField: ['gone'] }), ...TYPES.slice(2)];
+    show(at('cogs'));
+    await rows([record('cogs', 'beta', map({ gone: text('2000-01-01T00:00:00Z') })), record('cogs', 'gamma', map({}))]);
+    await userEvent.setup().type(screen.getByRole('searchbox', { name: /^Search/ }), 'deleting{Enter}');
+    await waitFor(() => {
+      expect(within(screen.getByRole('region', { name: 'Cog' })).queryByText('gamma')).toBeNull();
+    }, LONG);
+    expect(within(screen.getByRole('region', { name: 'Cog' })).getByText('beta')).toBeInTheDocument();
+  });
+
+  it('keeps the title of the column that is the status, and says Deleting in it', async () => {
+    wire.types = [typed('cogs', 'Cog', { leavingField: ['gone'], statusField: ['health'], columns: [{ id: 'health', title: 'Health Status', path: ['health'], cell: 'status', priority: 0 }] }), ...TYPES.slice(2)];
+    show(at('cogs'));
+    await rows([record('cogs', 'beta', map({ gone: text('2000-01-01T00:00:00Z'), health: text('Healthy') })), record('cogs', 'gamma', map({ health: text('Degraded') }))]);
+    const region = await table('Cog');
+    expect(headers(region)).toEqual(['Name', 'Bay', 'Health Status']);
+    expect(cellsOf(region, 'beta').join('|')).toContain('Deleting');
+    expect(cellsOf(region, 'gamma').join('|')).toContain('Degraded');
+  });
+
   it('takes back the rows it was told of a list that is still read, when the host does', async () => {
     show(at('cogs'));
     await waitFor(() => {
@@ -693,6 +744,39 @@ describe('the schema page of one object', () => {
     }, LONG);
     expect(pair('Status').querySelector('[data-ov-role]')).toHaveAttribute('data-ov-role', 'attention');
     expect(screen.getByText(/^Deleting for \d+/)).toBeVisible();
+  });
+
+  const leavingPump = (gone: string) => {
+    wire.types = [addressed('pumps', 'Pump', { presentation: { ...TYPES.find(({ type }) => type === 'pumps')!.presentation, leavingField: ['gone'] } }), ...TYPES.filter(({ type }) => type !== 'pumps')];
+    show(objectAt('pumps'), undefined, related().sources);
+    return object(whole('pumps', 'alpha', map({ ...(PUMP as { readonly value: Record<string, Value> }).value, gone: text(gone) })));
+  };
+
+  it('turns the Status row and the header into a warning five minutes on, with nothing new read', async () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-21T12:00:00Z'), shouldAdvanceTime: true });
+    try {
+      await leavingPump('2026-12-21T11:56:00Z');
+      await waitFor(() => {
+        expect(pair('Status')).toHaveTextContent('Deleting');
+      }, LONG);
+      expect(pair('Status').querySelector('[data-ov-role]')).toHaveAttribute('data-ov-role', 'info');
+      await act(async () => vi.advanceTimersByTimeAsync(60_000));
+      expect(pair('Status').querySelector('[data-ov-role]')).toHaveAttribute('data-ov-role', 'attention');
+      expect(screen.getByText('Deleting for 5m').closest('[data-ov-role]')).toHaveAttribute('data-ov-role', 'attention');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says only Deleting of a time the clock of this computer has not reached, and keeps the status the object reports in its trees', async () => {
+    await leavingPump('2999-01-01T00:00:00Z');
+    await waitFor(() => {
+      expect(pair('Status')).toHaveTextContent('Deleting');
+    }, LONG);
+    expect(screen.queryByText(/^Deleting for/)).toBeNull();
+    expect(screen.getAllByText('Deleting').length).toBeGreaterThan(1);
+    // A person looks at what the object last reported when its delete hangs.
+    expect(screen.getByText('Spinning')).toBeInTheDocument();
   });
 
   it('lists the findings of the object it read, after its values', async () => {
