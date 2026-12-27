@@ -45,6 +45,7 @@ export function createProblemsList(host: HostProblems): Problems {
     }, FOLDS_FOR_MS);
   }
   /** What each row was made from and as, by its id, and by its place under a group. */
+
   let made = new Map<string, { readonly said: string; readonly fixes: Fixes | undefined; readonly condition: Condition }>();
 
   function conditionOf(row: Row, next: typeof made, several: boolean, level = 0): Condition {

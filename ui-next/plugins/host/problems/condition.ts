@@ -76,6 +76,7 @@ export function conditionOfRow(row: Row, sourceName: string, fixes: Fixes | unde
     return { ...shared, key: row.id, title: row.title === '' ? shared.label : row.title, target: row.targetName, ...(connection === undefined ? {} : { connection }), subject: undefined, group: head };
   }
   // A row of several has no page, sheet or fix of its own: each of its members has.
+
   if (row.group !== undefined && row.members !== undefined) {
     const owner = row.labels?.owner ?? '';
     const things = manyOf(row.typeName ?? '');
