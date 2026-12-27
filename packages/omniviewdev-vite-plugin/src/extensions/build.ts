@@ -48,7 +48,7 @@ export async function prepareExtensions(root: string, descriptor: string, develo
 
   const config = authorConfig(root, descriptor, seen);
   const graph = new StaticGraph(root, config.options, seen);
-  const { json, roles } = compileManifest(plugin.id, graph.descriptor(descriptor), graph, await loadOutletTests());
+  const { json, roles } = compileManifest(plugin.id, graph.descriptor(descriptor), graph, await loadOutletTests(), plugin.requires);
   for (const role of roles) {
     if (!existsSync(path.join(root, 'src', role.source))) {
       fail(`expected src/${role.source} for its declared offers`);

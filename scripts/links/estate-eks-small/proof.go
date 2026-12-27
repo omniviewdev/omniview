@@ -20,7 +20,8 @@ import (
 
 // The capture of the connection proof. It is what two plugins said of one cluster, written to files that a host test reads:
 //
-//   - cloud-connections.json: the connections that the AWS plugin lists (id, name, labels and the keys it lists with each) before anything connects.
+//   - cloud-connections.json: the connections that the AWS plugin lists (id, name, labels and the keys it lists with each) before anything connects. A key of a profile is made of the path of its file, which is
+//     in a new directory on every run, so it is written as the key of the same profile in [capturedProfileFile].
 //   - cloud-catalog.json: what its catalog declares of keys once the connection is connected: the kinds, the keys of each type that declares any, and the keys that the connection holds.
 //   - cloud-cluster.json: the EKS cluster that it lists, as the goldens hold a listing.
 //   - cluster-connection-keys.json: the Kubernetes plugin's golden file of the keys of the estate's kubeconfig, copied as it is.
@@ -34,6 +35,31 @@ const clusterTypeID = "eks::v1::Cluster"
 // ssoProfile is the profile that the proof adds to the sandbox beside the one the plugin connects: a sign-in profile that says its account, to show that the plugin lists the account as text of the
 // profile and as no key of the connection.
 const ssoProfile = "estate-sso"
+
+// proofKubernetesKeys is the file of the capture that the Kubernetes plugin makes.
+const proofKubernetesKeys = "cluster-connection-keys.json"
+
+// capturedProfileFile stands in the capture for the configuration file of the sandbox.
+const capturedProfileFile = "/estate/.aws/config"
+
+// stableProfileKeys are the keys of a connection with the key of its profile written for [capturedProfileFile]. It fails unless that key is the one of the profile in the file of the sandbox, so that a plugin
+// that states another profile or another file fails the capture.
+func stableProfileKeys(connection string, keys []link.ConnectionKey, sandboxFile string) ([]link.ConnectionKey, error) {
+	stable := slices.Clone(keys)
+	for i, key := range stable {
+		if key.Kind != link.KindAWSProfile {
+			continue
+		}
+		made, ok := link.ProfileValue(connection, sandboxFile)
+		if !ok || key.Value != made {
+			return nil, fmt.Errorf("the profile key that the plugin lists with %q is not the key of that profile in the sandbox's file", connection)
+		}
+		if stable[i].Value, ok = link.ProfileValue(connection, capturedProfileFile); !ok {
+			return nil, fmt.Errorf("no profile key can be written for %q in %s", connection, capturedProfileFile)
+		}
+	}
+	return stable, nil
+}
 
 // proofProfile is the text of the profile that the capture adds to the configuration of the sandbox: it says the account of the estate, as an SSO profile does.
 func proofProfile(m manifest) string {
@@ -165,11 +191,11 @@ func runProof(ctx context.Context, o options, run proofRun, output, diagnostics 
 	if unmatched := run.replayed.unmatched; len(unmatched) > 0 {
 		return fmt.Errorf("the plugin made %d requests that no recorded exchange answers:\n  %s", len(unmatched), strings.Join(unmatched, "\n  "))
 	}
-	if err = describeProof(ctx, o, files); err != nil {
-		return err
-	}
 	switch {
 	case o.update:
+		if err = describeProof(ctx, o, files); err != nil {
+			return err
+		}
 		if err = os.MkdirAll(o.proofDir, 0o755); err != nil {
 			return err
 		}
@@ -181,21 +207,11 @@ func runProof(ctx context.Context, o options, run proofRun, output, diagnostics 
 		fmt.Fprintf(output, "wrote %d files of the connection proof to %s\n", len(files), o.proofDir)
 		return nil
 	default:
-		var differ []string
-		for _, name := range slices.Sorted(maps.Keys(files)) {
-			held, readErr := os.ReadFile(filepath.Join(o.proofDir, name))
-			switch {
-			case errors.Is(readErr, os.ErrNotExist):
-				differ = append(differ, name+": no file")
-			case readErr != nil:
-				return readErr
-			case !bytes.Equal(held, files[name]):
-				differ = append(differ, name+": "+firstDifference(string(held), string(files[name])))
-			}
+		if err = reportRevisions(ctx, o, output); err != nil {
+			return err
 		}
-		if len(differ) > 0 {
-			fmt.Fprintln(diagnostics, "the plugins say something other than the capture holds; run with -proof -update to rewrite it")
-			return errors.New(strings.Join(differ, "\n"))
+		if err = checkCaptures(o.proofDir, files, "-proof -update", diagnostics); err != nil {
+			return err
 		}
 		fmt.Fprintf(output, "the connection proof's %d files are what the plugins say\n", len(files))
 		return nil
@@ -246,8 +262,13 @@ func captureProof(ctx context.Context, o options, run proofRun, output io.Writer
 		return nil, fmt.Errorf("load the connections: %w", err)
 	}
 	listed := make([]capturedConnection, 0, len(connections))
+	sandboxFile := filepath.Join(run.work, "home", ".aws", "config")
 	for _, connection := range connections {
-		listed = append(listed, capturedConnection{ID: connection.ID, Name: connection.Name, Labels: connection.Labels, Keys: connection.Keys})
+		keys, keysErr := stableProfileKeys(connection.ID, connection.Keys, sandboxFile)
+		if keysErr != nil {
+			return nil, keysErr
+		}
+		listed = append(listed, capturedConnection{ID: connection.ID, Name: connection.Name, Labels: connection.Labels, Keys: keys})
 	}
 	slices.SortFunc(listed, func(a, b capturedConnection) int { return strings.Compare(a.ID, b.ID) })
 	if !slices.ContainsFunc(listed, func(c capturedConnection) bool { return c.ID == profile }) || !slices.ContainsFunc(listed, func(c capturedConnection) bool { return c.ID == ssoProfile }) {
@@ -303,11 +324,14 @@ func captureProof(ctx context.Context, o options, run proofRun, output io.Writer
 		return nil, err
 	}
 
+	if o.kubernetesPlugin == "" {
+		return files, nil
+	}
 	golden, err := copiedKubernetesKeys(ctx, o.fixture, o.kubernetesPlugin)
 	if err != nil {
 		return nil, err
 	}
-	files["cluster-connection-keys.json"] = golden
+	files[proofKubernetesKeys] = golden
 	return files, nil
 }
 

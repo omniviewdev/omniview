@@ -27,7 +27,7 @@ const (
 )
 
 // Estate is the golden estate `estate-eks-small` of the links plan: one EKS cluster, seen by the Kubernetes plugin through its objects and its
-// connection, and by the real AWS plugin through the responses that it was recorded to give. The Ingress half is the fixture of the Ingress
+// two connections, and by the real AWS plugin through its connection and the responses that it was recorded to give. The Ingress half is the fixture of the Ingress
 // proof (see [NewIngressFixture]) with the type ids of the real plugins, and a test keeps the two from drifting apart.
 //
 // Its resources have the shape of those of the Ingress fixture. The Kubernetes bodies are decoded objects; the AWS bodies are the goldens, which
@@ -38,8 +38,9 @@ type Estate struct {
 	Account, Region, Namespace string
 	// Resources lists those of the Kubernetes plugin, then those of the AWS plugin, each by its type and name.
 	Resources []IngressResource
-	// Connection is the connection of the Kubernetes plugin to the cluster, as its kubeconfig has it.
-	Connection EstateConnection
+	// Connection is the connection of the Kubernetes plugin to the cluster, as its kubeconfig has it. SecondConnection is another context of that
+	// kubeconfig on the same cluster entry, with another user, and CloudConnection is the connection of the AWS plugin to the account.
+	Connection, SecondConnection, CloudConnection EstateConnection
 	// Links are the links that the estate must make once keys are declared and joined.
 	Links []EstateLink
 	// Unmatched are the references that nothing in the estate holds, and Undecided the links that the plan names no key for.
@@ -53,18 +54,23 @@ type Estate struct {
 	byID map[string]int
 }
 
-// EstateConnection is the connection record of the Kubernetes plugin. Its server and certificate authority are the endpoint and the
-// certificate authority of the EKS cluster that the AWS side lists.
+// EstateConnection is the connection record of a plugin. That of the Kubernetes plugin holds a kubeconfig whose server and certificate
+// authority are the endpoint and the certificate authority of the EKS cluster that the AWS side lists; that of the AWS plugin holds the account.
 type EstateConnection struct {
-	ID, Name string
-	// Body is the record, with the kubeconfig that holds the server, the authority and the exec block.
+	Plugin, ID, Name string
+	// Body is the record: for the Kubernetes plugin with the kubeconfig that holds the server, the authority and the exec block.
 	Body json.RawMessage
 }
 
 // ResourceID is the identifier of the node that the host writes for the connection, in the form of [IngressResource.ID]: the host environment,
 // the type of a connection, and the plugin with the connection id.
 func (c EstateConnection) ResourceID() string {
-	return estateHostPlugin + "/" + estateConnectionType + "/" + pluginKubernetes + "/" + c.ID
+	return estateHostPlugin + "/" + estateConnectionType + "/" + c.Plugin + "/" + c.ID
+}
+
+// Connections lists the connections of the estate: the two of the cluster, then that of the account.
+func (e *Estate) Connections() []EstateConnection {
+	return []EstateConnection{e.Connection, e.SecondConnection, e.CloudConnection}
 }
 
 // EstateLink is a link of the estate: the resource that refers, the resource that holds, the kinds of key that make it (one, or two when a rule
@@ -144,7 +150,7 @@ func LoadEstate() (*Estate, error) {
 	}
 	estate := &Estate{
 		Account: manifest.Identity.Account, Region: manifest.Identity.Region, Namespace: manifest.Identity.Namespace,
-		Resources: nil, Connection: EstateConnection{ID: "", Name: "", Body: nil}, Links: nil, Unmatched: nil, Undecided: nil,
+		Resources: nil, Links: nil, Unmatched: nil, Undecided: nil,
 		Relationships: EstateRelationships{Resources: nil, Modes: nil},
 		AWSTypes:      manifest.AWS.Types, byID: make(map[string]int),
 	}
@@ -177,28 +183,37 @@ func LoadEstate() (*Estate, error) {
 		}
 	}
 
-	var connection struct {
-		ID, Name string
+	for _, record := range []struct {
+		into         *EstateConnection
+		plugin, file string
+	}{
+		{&estate.Connection, pluginKubernetes, "kubernetes/connection.json"},
+		{&estate.SecondConnection, pluginKubernetes, "kubernetes/connection-second-context.json"},
+		{&estate.CloudConnection, pluginAWS, "aws/connection.json"},
+	} {
+		var identified struct {
+			ID, Name string
+		}
+		if err := read(record.file, &identified); err != nil {
+			return nil, err
+		}
+		body, err := fs.ReadFile(estateFiles, path.Join(estateRoot, record.file))
+		if err != nil {
+			return nil, err
+		}
+		*record.into = EstateConnection{Plugin: record.plugin, ID: identified.ID, Name: identified.Name, Body: body}
 	}
-	if err := read("kubernetes/connection.json", &connection); err != nil {
-		return nil, err
-	}
-	body, err := fs.ReadFile(estateFiles, path.Join(estateRoot, "kubernetes/connection.json"))
-	if err != nil {
-		return nil, err
-	}
-	estate.Connection = EstateConnection{ID: connection.ID, Name: connection.Name, Body: body}
 
 	var links struct {
 		Links     []EstateLink
 		Unmatched []EstateReference
 		Undecided []EstateUndecided
 	}
-	if err = read("links.json", &links); err != nil {
+	if err := read("links.json", &links); err != nil {
 		return nil, err
 	}
 	estate.Links, estate.Unmatched, estate.Undecided = links.Links, links.Unmatched, links.Undecided
-	if err = read("relationships.json", &estate.Relationships); err != nil {
+	if err := read("relationships.json", &estate.Relationships); err != nil {
 		return nil, err
 	}
 	return estate, nil
@@ -209,17 +224,19 @@ func (e *Estate) add(resource IngressResource) {
 	e.Resources = append(e.Resources, resource)
 }
 
-// Resource returns the resource of the estate with an identifier: one that a plugin lists, or the node of the connection. It reports false for
+// Resource returns the resource of the estate with an identifier: one that a plugin lists, or the node of a connection. It reports false for
 // any other.
 func (e *Estate) Resource(id string) (IngressResource, bool) {
 	if at, found := e.byID[id]; found {
 		return e.Resources[at], true
 	}
-	if id == e.Connection.ResourceID() {
-		return IngressResource{
-			Plugin: estateHostPlugin, Type: estateConnectionType, Scope: estateScope(map[string]string{"plugin": pluginKubernetes}), Name: pluginKubernetes + "/" + e.Connection.ID,
-			Labels: nil, Body: e.Connection.Body,
-		}, true
+	for _, connection := range e.Connections() {
+		if id == connection.ResourceID() {
+			return IngressResource{
+				Plugin: estateHostPlugin, Type: estateConnectionType, Scope: estateScope(map[string]string{"plugin": connection.Plugin}), Name: connection.Plugin + "/" + connection.ID,
+				Labels: nil, Body: connection.Body,
+			}, true
+		}
 	}
 	return IngressResource{Plugin: "", Type: "", Scope: "", Name: "", Labels: nil, Body: nil}, false
 }

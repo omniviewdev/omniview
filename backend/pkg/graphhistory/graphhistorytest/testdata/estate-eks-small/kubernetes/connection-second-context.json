@@ -1,0 +1,50 @@
+{
+  "id": "estate-admin@estate-eks-small",
+  "name": "estate-eks-small (admin)",
+  "note": "A second connection of the Kubernetes plugin to the same cluster: another context of the same kubeconfig, with the same cluster entry as connection.json and another user. Made up for the estate.",
+  "kubeconfig": {
+    "current-context": "estate-admin@estate-eks-small",
+    "clusters": [
+      {
+        "name": "arn:aws:eks:eu-west-1:111122223333:cluster/estate-eks-small",
+        "cluster": {
+          "server": "https://0A1B2C3D4E5F60718293A4B5C6D7E8F9.gr7.eu-west-1.eks.amazonaws.com",
+          "certificate-authority-data": "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUJnVENDQVNhZ0F3SUJBZ0lVTG9RcEY3SWpuYVRiWUZmZ2pSMG5nSjBsc213d0NnWUlLb1pJemowRUF3SXcKSGpFY01Cb0dBMVVFQXd3VFpYTjBZWFJsTFdWcmN5MXpiV0ZzYkMxallUQWVGdzB5TmpFeU1UUXlNekV3TlRGYQpGdzB6TmpFeU1URXlNekV3TlRGYU1CNHhIREFhQmdOVkJBTU1FMlZ6ZEdGMFpTMWxhM010YzIxaGJHd3RZMkV3CldUQVRCZ2NxaGtqT1BRSUJCZ2dxaGtqT1BRTUJCd05DQUFRcUozZFMrT3Z3R2RadzNMVlllMThPOTFONmdpb2kKTGI0VW5sWXZIaDIzWU5HcUpOcEtVMXRXaDc2QUw5UEVYVEtiVGFCQWI0RDZSR2FBZ1h6c1JBSi9vMEl3UURBZApCZ05WSFE0RUZnUVVhRU1adUJGZ2NpN0Jqbng2N0xRZlpuL1dac1l3RHdZRFZSMFRBUUgvQkFVd0F3RUIvekFPCkJnTlZIUThCQWY4RUJBTUNBUVl3Q2dZSUtvWkl6ajBFQXdJRFNRQXdSZ0loQUl0Z2JOZWN4TDBBUjFJaC9OelMKUXdpS25iWUxMYXI2bWQwbTMzM1RaQ2R6QWlFQTA5a2tNbG80Wi8zUkp1YzJrZURxWUFSVnhPeWZ0SVYzeUxUbgpEMWc0WWhZPQotLS0tLUVORCBDRVJUSUZJQ0FURS0tLS0tCg=="
+        }
+      }
+    ],
+    "users": [
+      {
+        "name": "estate-admin",
+        "user": {
+          "exec": {
+            "apiVersion": "client.authentication.k8s.io/v1beta1",
+            "command": "aws",
+            "args": [
+              "--region",
+              "eu-west-1",
+              "--profile",
+              "estate-admin",
+              "eks",
+              "get-token",
+              "--cluster-name",
+              "estate-eks-small",
+              "--output",
+              "json"
+            ],
+            "interactiveMode": "IfAvailable"
+          }
+        }
+      }
+    ],
+    "contexts": [
+      {
+        "name": "estate-admin@estate-eks-small",
+        "context": {
+          "cluster": "arn:aws:eks:eu-west-1:111122223333:cluster/estate-eks-small",
+          "user": "estate-admin"
+        }
+      }
+    ]
+  }
+}
