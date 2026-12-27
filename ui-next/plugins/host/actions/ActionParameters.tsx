@@ -433,7 +433,7 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
 
   const block = previewBlock(step);
   // What was sent waits for its answer; what was typed and not sent is asked about before the window goes.
-  useHeldDraft(!sending && typedInto(draft, schema, fill) ? actionTitle(item, targets, subject) : undefined);
+  useHeldDraft(!sending && typedInto(draft, schema, fill) ? actionTitle(items[0], targets, subject) : undefined);
 
   /** Act on the draft the form reported, and on no other: what is read here is what is previewed or dispatched. */
   const act = (mode: Intent, value: SchemaFormObject) => {
@@ -507,7 +507,7 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
   const revisionError = problem?.kind === 'refused' ? problem.revision : errors?.[pointerOf([EXPECTED_SOURCE_REVISION])];
   return (
     <ActionSheet
-      title={actionTitle(item, targets, subject)}
+      title={actionTitle(items[0], targets, subject)}
       items={items}
       names={names}
       meta={autoPreview ? 'Preview' : undefined}
@@ -537,7 +537,7 @@ export function ActionParameters({ item, subject, targets = 1, items = [item], n
               disabledReason: sending ? AWAITED : blocked ?? (undrawn ? UNDRAWN : undefined),
             }] : undefined}
             primary={again === undefined ? {
-              label: actionVerb(item, targets, subject),
+              label: actionVerb(items[0], targets, subject),
               onSelect: () => {
                 request('continue');
               },

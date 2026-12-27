@@ -1378,6 +1378,13 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
       return true;
     };
 
+    const planned = options?.planned;
+    // What every dialog of the run is about. A run on chosen objects is about them, each on the connection the action runs on, and not about the action alone.
+    const about: About = {
+      items: planned === undefined ? [item]
+        : planned.map(reference => ({ ...item, ref: { ...item.ref, target: { ...item.ref.target, reference } } })) as [ActionItemV1, ...ActionItemV1[]],
+      subject: planned === undefined || planned.length === 1 ? options?.subject : undefined,
+    };
     return invoke(available, options, async intent => {
       const { ref: { action, target: { pluginID } } } = item;
       const { id, signal, check, current, sent } = intent;
@@ -1484,10 +1491,6 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
         active?.changed();
       };
 
-      const planned = options?.planned;
-      // What a dialog of the run is about. Several chosen objects are named by how many, and each is on the connection the action runs on.
-      const about: About = planned === undefined || planned.length === 1 ? { items: [item], subject: options?.subject }
-        : { items: planned.map(reference => ({ ...item, ref: { ...item.ref, target: { ...item.ref.target, reference } } })) as [ActionItemV1, ...ActionItemV1[]], subject: undefined };
       let failure: string | undefined;
       // What was typed for a run that comes back to its form after the status of it took the form's place.
       let kept: Refused['draft'] | undefined;
@@ -1709,7 +1712,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
       }
     }, {
       catalogItem: item,
-      about: { items: [item], subject: options?.subject },
+      about,
       revise: follow === undefined ? undefined : revise,
       interrupted: keptForm,
       currentBeforeSend: options?.retryOf === undefined ? undefined : options.retryCurrent,

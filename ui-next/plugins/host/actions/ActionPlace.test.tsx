@@ -53,3 +53,12 @@ it('counts the values of a scope that a batch spreads over, with all of them on 
   expect(screen.getByText('Connection not known')).toBeVisible();
   expect(screen.queryByText('north-1f2e', { exact: false })).toBeNull();
 });
+
+it('says which objects a run on chosen ones is about: one by its kind and name, several as their number with the names on it', () => {
+  const chosen = (id: string): ActionItemV1 => ({ ...item('east', id), descriptor: { ...item('east', id).descriptor, accepts: { types: ['gadgets'], selection: 'many' }, connectionOwner: 'acme' } });
+  show(<ActionPlace items={[chosen('a')]} names={named()} />);
+  expect(chips()).toEqual(['North lab', 'Gadget a', 'east']);
+  cleanup();
+  show(<ActionPlace items={[chosen('a'), chosen('b')]} names={named()} />);
+  expect(screen.getByRole('button', { name: '2 Gadgets: a, b' })).toHaveAttribute('data-ov-tip', 'a\nb');
+});

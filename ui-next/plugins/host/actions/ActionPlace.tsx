@@ -2,7 +2,7 @@ import { Chip, Sheet, Stack, tip, type SheetProps } from '@omniviewdev/kit';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useId, useSyncExternalStore } from 'react';
 import { catalogQueryKey } from '../../../../packages/omniviewdev-runtime/src/hooks/resource/useResourceCatalog';
-import type { Catalog } from '../../../../packages/omniviewdev-runtime/src/resource/v2/domain';
+import type { Catalog, ResourceAddress } from '../../../../packages/omniviewdev-runtime/src/resource/v2/domain';
 import { connectionNameOf, type ConnectionNames } from '../connectionName';
 import { drawnText } from '../../../consent/words';
 import type { ActionItemV1 } from './types';
@@ -55,6 +55,25 @@ function counted(dimension: string, count: number): string {
 /** A name that is cut in its middle where the line is too short, so that the end that tells it from its siblings is kept. */
 const chip = (key: string, text: string, said: string = text) => <Chip key={key} size="small" tone="neutral" cut="middle" tip={said}>{text}</Chip>;
 
+/** What a person chose: one object by its kind and name, several as their number with the list of them. */
+function Chosen({ chosen, kinds }: { readonly chosen: readonly ResourceAddress[]; readonly kinds: ReadonlyMap<string, string> }) {
+  const [first, second] = chosen;
+  const mixed = chosen.some(({ type }) => type !== first.type);
+  const named = ({ type, id }: ResourceAddress, kind: boolean) => `${kind && kinds.get(type) ? `${drawnText(kinds.get(type)!)} ` : ''}${drawnText(id)}`;
+  if (second === undefined) {
+    return chip('chosen', named(first, true));
+  }
+
+  const listed = [...chosen.slice(0, LISTED).map((one) => named(one, mixed)), ...(chosen.length > LISTED ? [`and ${String(chosen.length - LISTED)} more`] : [])];
+  const kind = mixed ? '' : kinds.get(first.type) ?? '';
+  const count = counted(kind === '' ? 'object' : kind, chosen.length);
+  return (
+    <button type="button" tabIndex={0} className={styles.count} aria-label={`${count}: ${listed.join(', ')}`} {...tip(listed.join('\n'))}>
+      <Chip size="small" tone="neutral">{count}</Chip>
+    </button>
+  );
+}
+
 /**
  * Where an action runs, as chips: first the connection, which is said by its name and never by its key (`../connectionName.ts`), then the type of its target and the parts of its scope. All are shown. The items are one action's
  * targets: several for a batch, where a part with several values is their number and the list of them.
@@ -67,10 +86,15 @@ export function ActionPlace({ id, items, names }: { readonly id?: string | undef
   const subscribe = useCallback((changed: () => void) => names.onListed(changed), [names]);
   const name = useSyncExternalStore(subscribe, () => (connection === '' ? undefined : connectionNameOf(undefined, names, owner, connection)));
   const type = useHeldType(owner, target.route, reference?.address.type)?.displayName;
+  const kinds = useHeldKinds(owner, target.route);
+  // A run on chosen objects says which they are, in every one of its dialogs: the connection alone would not.
+  const chosen = descriptor.accepts === undefined ? [] : items.flatMap((one) => one.ref.target.reference?.address ?? []);
   return (
     <div id={id} className={styles.place} data-ov-action-place="">
       {connection === '' ? null : chip('connection', name === undefined ? 'Connection not known' : drawnText(name))}
-      {type === undefined || type === '' ? null : chip('type', drawnText(type))}
+      {chosen.length === 0
+        ? type === undefined || type === '' ? null : chip('type', drawnText(type))
+        : <Chosen chosen={chosen} kinds={kinds} />}
       {scopesOf(items).map(([dimension, values]) => {
         const [first, second] = values;
         if (second === undefined) {

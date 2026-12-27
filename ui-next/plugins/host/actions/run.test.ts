@@ -2276,8 +2276,8 @@ describe('a Cancel of a run on chosen objects', () => {
         throw new Error('no form');
       }
 
-      // The title says how many, as the status of the run does.
-      expect(form.about.items).toHaveLength(2);
+      // The form is about the chosen objects, as the status of the run is.
+      expect(form.about.items.map(one => one.ref.target.reference?.address.id)).toEqual(['item', 'other']);
       form.keep(typed);
       form.submit({ kind: 'map', value: { mode: { kind: 'string', value: 'lots' } } });
     };
@@ -2347,6 +2347,29 @@ describe('a Cancel of a run on chosen objects', () => {
     calls[1].resolve({});
     await run;
     expect(runner.getSnapshot()).toBeNull();
+    runner.dispose();
+  });
+
+  it('is about the one chosen object in every one of its dialogs, not about the action alone', async () => {
+    const limit = item({ ...replace.descriptor, paramsSchema: { type: 'object', properties: { mode: { type: 'string' } } } });
+    native.PlanAction.mockReturnValue(Object.assign(Promise.withResolvers<Answer>().promise, { cancel: vi.fn() }));
+    const { runner } = setup(true);
+    const bare = { ...limit, ref: { ...limit.ref, target: { ...limit.ref.target, reference: undefined } } };
+    void runner.runAction(bare, { planned: [reference], current: () => true }).catch(() => undefined);
+    const about = () => runner.getSnapshot()?.about.items.map(one => one.ref.target.reference);
+    await vi.waitFor(() => {
+      expect(runner.getSnapshot()).toMatchObject({ kind: 'parameters' });
+    });
+    expect(about()).toEqual([reference]);
+    const form = runner.getSnapshot();
+    if (form?.kind === 'parameters') {
+      form.submit({ kind: 'map', value: {} });
+    }
+
+    await vi.waitFor(() => {
+      expect(native.PlanAction).toHaveBeenCalledOnce();
+    });
+    expect(about()).toEqual([reference]);
     runner.dispose();
   });
 
