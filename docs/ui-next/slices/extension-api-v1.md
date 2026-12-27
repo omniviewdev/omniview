@@ -558,7 +558,7 @@ export function Map() {
 
 Two tabs of one view differ by their parameters alone, and the person sees two tabs of one name: give each a title of its own with `useViewTitle`.
 
-A test draws such a view with [`createViewDouble`](#testing-a-view): `params` is what the address holds, `view.params` what the view has written there, and `view.opened` what it asked to open.
+A test draws such a view with [`createViewDouble`](#testing-a-view): `params` is what the address holds, `view.params` what the view has written there, and `view.opened` what it asked to open. The double drops empty values and checks none of the limits above: a write that the app ignores whole still shows in `view.params`.
 
 A host that predates this has no `useViewParams` and no `useOpenPage`: test for them.
 
