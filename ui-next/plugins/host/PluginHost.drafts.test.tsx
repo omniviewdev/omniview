@@ -24,6 +24,9 @@ const BUNDLE = `System.register(["react", "react/jsx-runtime", "@omniviewdev/run
         shown[0] ? jsx('input', { 'aria-label': 'Name', value: name[0], onChange: function (event) { name[1](event.target.value); } }) : null,
         jsx('button', { type: 'button', onClick: function () { name[1]('x'.repeat(1048576)); }, children: 'Paste a book' }),
         jsx('button', { type: 'button', onClick: name[2], children: 'Clear' }),
+        jsx('button', { type: 'button', onClick: function () { props.context.setParams(Object.assign({}, props.context.route.params, { step: '2' })); }, children: 'Narrow' }),
+        jsx('button', { type: 'button', onClick: function () { props.context.setParams(Object.assign({}, props.context.route.params, { step: '3' }), { history: 'push' }); }, children: 'Next step' }),
+        jsx('h2', { children: 'step ' + (props.context.route.params.step || '1') }),
         jsx('button', { type: 'button', onClick: function () { props.context.openPage({ page: 'form', params: chart === 'a' ? { chart: 'b' } : {} }); }, children: 'Other chart' }),
         jsx('h1', { children: 'chart ' + chart }),
         jsx('button', { type: 'button', onClick: function () { props.context.openPage({ page: 'other' }); }, children: 'Leave' })
@@ -85,6 +88,21 @@ describe('a draft that the window keeps', () => {
 
     await press(user, 'Return');
     expect(await screen.findByRole('textbox', { name: 'Name' })).toHaveValue('north');
+  });
+
+  it('is of the same place after the page changed its own parameters, and back again', async () => {
+    const { user } = await mount();
+    await user.type(field(), 'north');
+    await press(user, 'Narrow');
+    await screen.findByRole('heading', { name: 'step 2' });
+    expect(field()).toHaveValue('north');
+    await press(user, 'Next step');
+    await screen.findByRole('heading', { name: 'step 3' });
+    expect(field()).toHaveValue('north');
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await screen.findByRole('heading', { name: 'step 2' });
+    expect(field()).toHaveValue('north');
+    expect(heldDrafts()).toHaveLength(1);
   });
 
   it('is of its place: another object of the page has its own', async () => {

@@ -46,7 +46,7 @@ export type Draft<T> = readonly [value: T, set: (next: T | ((previous: T) => T))
 /**
  * State for what a person types in a form, which the host keeps: it is there again when the form is drawn again, after another section or tab was shown, the tab was hidden or the window minimized, a view was drawn anew, and the plugin was updated,
  * reloaded, saved in development or stopped. It is kept for this window's tab, this plugin, this place (the page and its object, and the contribution for a contributed view) and `title`: `title` is fixed text that names the form, never built from
- * what is typed, and two forms of one place with one title share one value.
+ * what is typed, and two forms of one place with one title share one value. A page keeps its place while it changes its own parameters (`setParams`), so one that shows one thing after another that way says which in the title.
  *
  * `initial` is what the form opens with, read once, as by `useState`. While the value differs from it the host keeps it and the tab is marked unsaved, whether the form is drawn or not; set back to it, or `clear`, ends that. It asks before the tab or its
  * window is closed, naming the form and the object, and before the plugin is disabled or uninstalled. It does not ask for a move within the tab, an update or a reload, and an automatic update does not wait. A removed connection takes what was typed for it.

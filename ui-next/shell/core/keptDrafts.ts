@@ -28,6 +28,35 @@ export type Kept = KeptAt & {
 const kept = new Map<string, Kept & { readonly id: string; readonly release: () => void }>();
 const listeners = new Set<() => void>();
 
+// A page that changes its own parameters (`setParams`: a step, a sheet, a filter) is the same place for what is typed on it: by tab and page key, the key it was gone to with.
+const places = new Map<string, Map<string, string>>();
+
+/** Where a text typed in `tab` on the page of `key` is kept. */
+export const placeIn = (tab: string, key: string): string => places.get(tab)?.get(key) ?? key;
+
+/** The page of `tab` moved itself from the key `from` to `to`. */
+export function samePlace(tab: string, from: string, to: string): void {
+  if (from !== to) {
+    let own = places.get(tab);
+    if (own === undefined) {
+      places.set(tab, own = new Map());
+    }
+
+    own.set(to, placeIn(tab, from));
+  }
+}
+
+/** Lets go of what was kept for the tabs that are no longer open. */
+export function forgetTabs(open: readonly string[]): void {
+  for (const tab of places.keys()) {
+    if (!open.includes(tab)) {
+      places.delete(tab);
+    }
+  }
+
+  dropDrafts((draft) => draft.tab !== undefined && !open.includes(draft.tab));
+}
+
 export function watchKept(listener: () => void): () => void {
   listeners.add(listener);
   return () => {

@@ -77,8 +77,8 @@ import {
 import type { ExtensionViewRoute, Face, History, NavigationOrigin, TabRoute } from '../../shell/core/tabs';
 import { activePageIn, activePlaceIn, createTabContextStore, type TabContextStore } from '../../shell/core/context';
 import { draftLost, outlivesPlugin, tabsKeeping, tabsWithForms, takeAgreed, watchDrafts, watchLostDrafts } from '../../shell/core/drafts';
-import { dropConnectionDrafts, dropDrafts } from '../../shell/core/keptDrafts';
-import { DraftPlace } from '../draftPlace';
+import { dropConnectionDrafts, forgetTabs, placeIn, samePlace } from '../../shell/core/keptDrafts';
+import { DraftPlace, type DraftPlaceValue } from '../draftPlace';
 import type { PaletteState } from '../../shell/core/palette';
 import { createActivityFeed, type ActivityFeed, type SourceResolver } from '../../shell/panel/activity';
 import type { ToolBadges } from '../../shell/panel/badge';
@@ -236,6 +236,7 @@ import { graphPage } from '../../graph';
 import { SlotOverlayGate } from './SlotOverlayGate';
 import { createSlotSwitch, type SlotSwitch } from './slotSwitch';
 import { useSlotsChord } from './useSlotsChord';
+import { detailResourceParams } from './detailScope';
 
 const FirstStart = lazy(async () => import('./FirstStart').catch(() => ({ default: ({ fallback }: { readonly fallback: ReactNode }): ReactNode => fallback })));
 
@@ -1722,7 +1723,7 @@ function watchForms(tabs: TabsStore): () => void {
     const before = order;
     order = tabs.getSnapshot().order;
     if (before !== order && before.some((id) => !order.includes(id))) {
-      dropDrafts((draft) => draft.tab !== undefined && !order.includes(draft.tab));
+      forgetTabs(order);
     }
   });
   // A draft is held while React commits, where no store is written.
@@ -1736,6 +1737,24 @@ function watchForms(tabs: TabsStore): () => void {
     stopTabs();
     stopDrafts();
   };
+}
+
+/** What a kept draft of a tab's page is about: the object of a detail page and the connection of an overview, whatever section they show, and for any other page its key, which its own changes of parameters keep (`setParams`). Read from the route alone, which does not change as the window reads its connections. */
+function draftPageOf(entries: readonly PluginEntry[], tab: PageTab): string {
+  const { route, key } = tab.location;
+  if (route.kind !== 'extension-view') {
+    const entry = entries.find((each) => each.id === route.plugin);
+    const page = entry?.phase === 'ready' ? entry.contribution.pages[pageOf(entry.contribution, route)] : undefined;
+    if (page?.kind === 'detail' && page.definition.identity) {
+      return JSON.stringify([route.contribution, connectionOf(route), detailResourceParams(page.definition.identity, route.params) ?? route.params]);
+    }
+
+    if (page?.kind === 'overview') {
+      return JSON.stringify([route.contribution, connectionOf(route)]);
+    }
+  }
+
+  return placeIn(tab.id, key);
 }
 
 /** A connection that another window removed is gone from the list here, read, while others of its plugin are in it. A removal in this window drops what was typed for it where it is made (`verbs.ts`), as a move does (`moves.tsx`). */
@@ -2065,10 +2084,16 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
         return;
       }
 
+      const before = tabs.getSnapshot().tabs[tabId]?.location.key;
       if (options?.history === 'push') {
         tabs.navigate(tabId, { route: asked.route }, { history: 'push', source: 'page', byPage: true });
       } else {
         tabs.replace(tabId, asked.route);
+      }
+
+      const after = tabs.getSnapshot().tabs[tabId]?.location.key;
+      if (before !== undefined && after !== undefined) {
+        samePlace(tabId, before, after);
       }
     },
     [tabs, tabId, entry.id, pageId, standing],
@@ -3585,6 +3610,14 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   const reviewPlugin = useCallback(({ pluginID, version, channel }: PluginUpdate) => {
     userTabs.open({ route: { ...PLUGINS_ROUTE, params: { plugin: pluginID, version, channel } } }, { how: 'smart', source: 'notification' });
   }, [userTabs]);
+  const draftPlaceOf = (tab: PageTab): DraftPlaceValue => ({
+    tab: tab.id,
+    page: draftPageOf(entries, tab),
+    owner: tab.location.route.plugin,
+    offer: undefined,
+    connection: panelConnectionOf(tab.location.route, choiceOf(host.connections, tab.location.route.plugin)),
+    where: () => tabs.getSnapshot().tabs[tab.id]?.face.title,
+  });
   return (
     <ContributorLinksContext value={resourceLinks}><UpdatesContext value={updatesShell}>
       <WindowProviders actions={host.actions} pageContext={host.pageContext} commands={host.palette.commands} navigation={menuNavigation}>
@@ -3612,14 +3645,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
           around={around}
           pageKey={(tab: PageTab) => pageKeyOf(entries, tab)}
           renderPage={(tab: PageTab) => (
-            <DraftPlace value={{
-              tab: tab.id,
-              page: tab.location.key,
-              owner: tab.location.route.plugin,
-              offer: undefined,
-              connection: panelConnectionOf(tab.location.route, choiceOf(host.connections, tab.location.route.plugin)),
-              where: () => tabs.getSnapshot().tabs[tab.id]?.face.title,
-            }}>
+            <DraftPlace value={draftPlaceOf(tab)}>
               <RouteTile store={host.connections?.store} frames={frames} route={tab.location.route} entries={entries} plugin={tab.location.route.plugin} face={tabs.selectors.location(tabs.getSnapshot(), tab.id) === tab.location ? tabs.selectors.face(tabs.getSnapshot(), tab.id) : undefined}>
                 {tab.location.route.kind === 'extension-view'
                   ? tab.id === activeId ? <MountedLocation key={`${activeVisit}:${selection}`} route={tab.location.route} entry={entries.find(entry => entry.id === tab.location.route.plugin)} tabId={tab.id} host={host}
