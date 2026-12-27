@@ -32,6 +32,9 @@ type mortal struct {
 	starts []string
 	// start is what a start answers, beside its default.
 	start func(ctx context.Context, id string) error
+	// alive ends with the process, and every call of the plugin with it.
+	alive context.Context //nolint:containedctx // It is the life of the process.
+	ends  context.CancelFunc
 	// asking is how many starts run now, and most the most that did.
 	asking, most atomic.Int32
 }
@@ -41,6 +44,7 @@ func newMortal(t *testing.T, listed ...string) *mortal {
 	ctrl, told := newTestControllerWithEmitter(t)
 	m := &mortal{t: t, ctrl: ctrl, wrap: &ServiceWrapper{Ctrl: ctrl}, told: told, listed: listed}
 	m.load()
+	t.Cleanup(func() { m.ends() })
 	return m
 }
 
@@ -48,6 +52,8 @@ func (m *mortal) load() {
 	m.t.Helper()
 	m.mu.Lock()
 	m.up = make(map[string]bool)
+	m.alive, m.ends = context.WithCancel(context.Background())
+	alive := m.alive
 	m.mu.Unlock()
 	base := connectionOverlayTestProvider()
 	base.setCatalog(lifecycleTestCatalog("objects"))
@@ -68,7 +74,13 @@ func (m *mortal) load() {
 		m.starts = append(m.starts, id)
 		m.mu.Unlock()
 		if start != nil {
-			if err := start(ctx, id); err != nil {
+			call, cancel := context.WithCancel(ctx)
+			defer cancel()
+			defer context.AfterFunc(alive, cancel)()
+			if err := start(call, id); err != nil {
+				if alive.Err() != nil {
+					err = resourcev2.NewError("UNAVAILABLE", "")
+				}
 				return types.ConnectionStatus{}, err
 			}
 		}
@@ -102,6 +114,7 @@ func (m *mortal) load() {
 func (m *mortal) dies() {
 	m.t.Helper()
 	m.ctrl.PluginGone(comebackPlugin, true)
+	m.ends()
 	require.NoError(m.t, m.ctrl.OnPluginStop(comebackPlugin, defaultMeta()))
 	m.load()
 }

@@ -106,11 +106,11 @@ func (c *controller) PluginTurnedOff(pluginID string) {
 	c.endExpected(pluginID)
 }
 
-// endExpected ends what is said of starts that follow: the plugin ends before them.
+// endExpected ends what is said of starts of the host that follow: the plugin ends before them. A person's own is theirs to end.
 func (c *controller) endExpected(pluginID string) {
-	c.expected.Range(func(key, _ any) bool {
-		if of, ok := key.(connectionCallKey); ok && of.plugin == pluginID {
-			c.expected.Delete(key)
+	c.expected.Range(func(key, value any) bool {
+		if of, ok := value.(*expectedStart); ok && of.key.plugin == pluginID && !of.pressed {
+			c.expected.CompareAndDelete(key, value)
 		}
 		return true
 	})

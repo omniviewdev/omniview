@@ -91,7 +91,7 @@ func (r *Relay) connect(
 	if err != nil {
 		return "", "" // The person's choice moved.
 	}
-	// As long as a direct call may take: a login that is left open ends with it.
+	// As long as a direct call may take. The start goes on after it, and the next call joins it.
 	limited, end := context.WithTimeout(bound, toolCallTimeout)
 	defer end()
 	status, err := r.connections.StartConnection(limited, plugin, connection)

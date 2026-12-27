@@ -352,6 +352,8 @@ type controller struct {
 	refusedLogins map[string]map[string]keptRefusal
 	// startPauses are how long no start is made by itself of a connection whose last one failed. Guarded by connsMu.
 	startPauses map[healthKey]startPause
+	// agentStarts are the starts that run for agents (startForAgent).
+	agentStarts agentStarts
 	// comebacks are the connections that are started again with their plugin (connection_comeback.go).
 	comebacks comebacks
 
@@ -935,13 +937,6 @@ func (c *controller) VisitConnections(visit func(pluginID string, connection *ty
 	}
 }
 
-// isAgents says that no person makes the call, but an agent or an automation.
-func isAgents(ctx context.Context) bool {
-	request, _ := invocation.FromContext(ctx)
-	kind := request.Principal().Kind()
-	return kind == invocation.KindAgent || kind == invocation.KindAutomation
-}
-
 func (c *controller) StartConnection(ctx context.Context, pluginID, connectionID string) (types.ConnectionStatus, error) {
 	return c.startConnection(ctx, pluginID, connectionID, nil)
 }
@@ -959,6 +954,9 @@ func (c *controller) startConnection(
 		return _result, admissionErr
 	}
 	defer finishResource(ctx, &retErr)
+	if isAgentCall(ctx) && insideConnectionCall(ctx) == nil {
+		return c.startForAgent(ctx, pluginID, connectionID)
+	}
 	// An agent does not sign in for a person: each try can run a login program.
 	if isAgents(ctx) {
 		if refusal := c.LoginRefused(pluginID, connectionID); refusal != nil && !c.loginGoodAgain(ctx, pluginID, connectionID) {
@@ -1123,11 +1121,6 @@ func (c *controller) startConnection(
 		// cannot help. The start fails as an error of the host's class does, which sends them to the credential. The class of the plugin's
 		// own failure stays what the steps below read: that the plugin has no sources is what it said.
 		err = resource.NewError(apperror.CodeCredentialUnusable, "")
-	}
-	if err != nil && ctx.Err() != nil && isAgents(ctx) {
-		// The time of its call is over, or it was called off. A server that is silent answers sooner: what waited is a login, which ended with it.
-		c.publishStartFailure(context.WithoutCancel(ctx), pluginID, connectionID, startGeneration, startEpoch,
-			resource.NewError(applyConflictCode, "The login was not finished."))
 	}
 	if err != nil {
 		c.dropBelievedCredentialSources(credentials, believed, startGeneration, pluginID, connectionID, code)

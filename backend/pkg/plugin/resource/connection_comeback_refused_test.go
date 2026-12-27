@@ -263,7 +263,6 @@ func TestAnAgentOpensNoLoginAfterOneThatCameToNothing(t *testing.T) {
 	}{
 		"refused":         {refusesLogin, 1},
 		"not done":        {func(context.Context, string) error { return resourcev2.NewError(applyConflictCode, "") }, 1},
-		"given up":        {func(ctx context.Context, _ string) error { <-ctx.Done(); return ctx.Err() }, 1},
 		"a silent server": {func(context.Context, string) error { return resourcev2.NewError("UNAVAILABLE", "") }, 6},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -289,4 +288,97 @@ func TestAnAgentOpensNoLoginAfterOneThatCameToNothing(t *testing.T) {
 			})
 		})
 	}
+}
+
+// takes is a start that is done after a while.
+func takes(while time.Duration) func(context.Context, string) error {
+	return func(ctx context.Context, _ string) error {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(while):
+			return nil
+		}
+	}
+}
+
+func (m *mortal) toldNoFailure() {
+	m.t.Helper()
+	for _, event := range m.told.EventsWithKey(EventConnectionStatus) {
+		said, ok := event.Data[0].(ConnectionStatusPayload)
+		require.True(m.t, ok)
+		require.NotEqual(m.t, string(types.ConnectionStatusFailed), said.Status)
+	}
+}
+
+// agents lets the agents of a test call.
+func (m *mortal) agents() {
+	m.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil }))
+}
+
+// The end of an agent's call says nothing of the connection: the start goes on by itself, and the next call joins it.
+func TestTheEndOfAnAgentsCallEndsNoStartAndFailsNoConnection(t *testing.T) {
+	for name, test := range map[string]struct {
+		up    bool
+		takes time.Duration
+	}{
+		"a connection that is up":            {up: true, takes: 3 * time.Second},
+		"one that is off":                    {up: false, takes: 3 * time.Second},
+		"a login that waits for a long time": {up: false, takes: 9 * time.Minute},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				m := newMortal(t, "on")
+				m.agents()
+				if test.up {
+					m.connect("on")
+				}
+				m.answers(takes(test.takes))
+				for range 2 {
+					call, over := context.WithTimeout(invocation.ForAgent("session").Context(context.Background()), time.Second)
+					_, err := m.ctrl.StartConnection(call, comebackPlugin, "on")
+					over()
+					require.Equal(t, "TIMEOUT", apperror.ForResource(err, "").Code)
+				}
+				require.Equal(t, []string{"on"}, m.took(), "the second call joined the first")
+				if test.up {
+					require.Equal(t, types.ConnectionStatusConnected, m.state("on").Readiness)
+					require.NotNil(t, m.ctrl.healthEntryOf(comebackPlugin, "on"), "it is watched still")
+				} else {
+					require.Equal(t, types.ConnectionStatusPending, m.state("on").Readiness, "every window sees that it is started")
+				}
+				time.Sleep(test.takes)
+				synctest.Wait()
+
+				m.toldNoFailure()
+				require.Equal(t, types.ConnectionStatusConnected, m.state("on").Readiness)
+				require.NoError(t, m.ctrl.onlyByPerson(comebackPlugin, "on"))
+				require.Empty(t, m.took())
+			})
+		})
+	}
+}
+
+// A person takes back what an agent started. A press of theirs that waits as the plugin ends is told as under way still.
+func TestAPersonEndsAnAgentsStartAndKeepsTheirOwn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := newMortal(t, "on")
+		m.agents()
+		m.answers(func(ctx context.Context, _ string) error { <-ctx.Done(); return ctx.Err() })
+		go func() {
+			_, _ = m.ctrl.StartConnection(invocation.ForAgent("session").Context(context.Background()), comebackPlugin, "on")
+		}()
+		synctest.Wait()
+		require.NoError(t, m.wrap.CancelConnection(testInvocationContext(), comebackPlugin, "on"))
+		synctest.Wait()
+		require.True(t, m.state("on").Held)
+		require.False(t, m.ctrl.StartRuns(comebackPlugin, "on"))
+
+		m.ctrl.ReleaseConnection(comebackPlugin, "on")
+		done := m.ctrl.ExpectStart(comebackPlugin, "on")
+		m.ctrl.PluginGone(comebackPlugin, true)
+		require.True(t, m.ctrl.FirstStartRuns(comebackPlugin, "on"))
+		done()
+		require.False(t, m.ctrl.FirstStartRuns(comebackPlugin, "on"))
+	})
 }
