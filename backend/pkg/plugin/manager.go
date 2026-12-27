@@ -1361,7 +1361,8 @@ func (pm *pluginManager) ListPluginMetas() []config.PluginMeta {
 // GetPluginVersions fetches version info for a registry plugin.
 func (pm *pluginManager) GetPluginVersions(pluginID string) ([]registry.VersionInfo, error) {
 	pm.syncRegistryURL()
-	return pm.registryClient.GetPluginVersions(context.Background(), pluginID, pm.effectiveReleaseChannel(pluginID))
+	versions, err := pm.registryClient.GetPluginVersions(context.Background(), pluginID, pm.effectiveReleaseChannel(pluginID))
+	return pm.markUnfit(pluginID, versions), err
 }
 
 // syncRegistryURL checks if registry URL or public key settings have changed.
@@ -1423,7 +1424,8 @@ func (pm *pluginManager) GetPluginDownloadStats(pluginID string) (*registry.Down
 // GetPluginReleaseHistory fetches version history for a registry plugin.
 func (pm *pluginManager) GetPluginReleaseHistory(pluginID string) ([]registry.VersionInfo, error) {
 	pm.syncRegistryURL()
-	return pm.registryClient.GetPluginVersions(context.Background(), pluginID, pm.effectiveReleaseChannel(pluginID))
+	versions, err := pm.registryClient.GetPluginVersions(context.Background(), pluginID, pm.effectiveReleaseChannel(pluginID))
+	return pm.markUnfit(pluginID, versions), err
 }
 
 // RegistryReleaseHistory keeps effective selection policy independent of channel discovery.
@@ -1456,5 +1458,5 @@ func (pm *pluginManager) registryReleaseHistory(ctx context.Context, client *reg
 		return RegistryReleaseHistory{}, errors.New("invalid registry release channel")
 	}
 	versions, more, err := client.GetPluginVersionsPage(ctx, pluginID, channel, page)
-	return RegistryReleaseHistory{Versions: versions, EffectiveChannel: effective, ShowFeatureChannels: showFeatures, More: more}, err
+	return RegistryReleaseHistory{Versions: pm.markUnfit(pluginID, versions), EffectiveChannel: effective, ShowFeatureChannels: showFeatures, More: more}, err
 }

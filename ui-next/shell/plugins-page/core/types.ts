@@ -1,4 +1,4 @@
-import type { Incompatibility } from '../../../plugins/loader/failure';
+import type { Fit, Incompatibility } from '../../../plugins/loader/failure';
 // What the Plugins page knows of an installed plugin, and where each fact comes from. The page draws state the host says and nothing it guesses (decision: a fact the host or the page would have to guess is a gap in
 // what the producer says, and is catalogued in docs/ui-next/status/PL1.md, never worked around): the manifest facts and the phase come from the host's inventory (`PluginManager.ListPlugins`), the interface half from the
 // window's plugin store (the same entries the rail reads), the moves between phases from the host's events, and the work in flight from this page's own calls.
@@ -170,6 +170,8 @@ export type State = {
   readonly waitsFor?: string | undefined;
   /** The host refused it because it needs a newer Omniview: no update of the plugin is offered for that. */
   readonly needsOmniview?: true | undefined;
+  /** Which way its own `contract.json` does not fit: what the box and its buttons both go by. */
+  readonly fit?: Fit | undefined;
   /** The one it waits for uses something this Omniview does not have. */
   readonly ownerLacks?: true | undefined;
   /** The status lane's sentence, in the host's words. For a failure it is the sentence the rail's tip says. */
