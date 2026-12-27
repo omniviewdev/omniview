@@ -41,6 +41,8 @@ type Host interface {
 	Findings(pluginID, connection string, query checks.Query) checks.Snapshot
 	Coverage(pluginID, connection string) resource.CheckConnectionCoverage
 	TypeNames(pluginID, connection, typ string) [3]string
+	// TypeNamed is the one type of a connected connection that has a display name, or "".
+	TypeNamed(pluginID, connection, name string) string
 }
 
 // Registry is the list the source publishes into.
@@ -48,6 +50,7 @@ type Registry interface {
 	Publish(source problems.Source, records []problems.Record, gone []string)
 	Keys(source problems.Source) []string
 	Proofs(source problems.Source, proofs map[string]problems.Proof)
+	Link(source problems.Source, links []problems.Link, unread map[string]int)
 }
 
 // Config is what the source stands on. Every member is required.
@@ -67,10 +70,11 @@ type Config struct {
 
 type connection struct{ plugin, id string }
 
-// held is what was last said of one key. finding is nil for what is not a finding.
+// held is what was last said of one key. finding is nil for what is not a finding, and cause the thing its evidence names.
 type held struct {
 	finding *checks.Finding
 	record  problems.Record
+	cause   cause
 }
 
 // Source publishes what the checks say.
@@ -83,6 +87,8 @@ type Source struct {
 	closed bool
 	// rebuilding are the connections of the rebuild that runs, nil while none does, and followers are told when it has ended.
 	rebuilding map[connection]bool
+	// linked says of which connections something was linked. flushing is held.
+	linked map[connection]bool
 	// withheld are the connections whose last rebuild left a finding out for a while.
 	withheld  map[connection]bool
 	followers []*func()
@@ -242,6 +248,10 @@ func (s *Source) rebuild(of connection, check func(pluginID, id string) checks.L
 		s.config.Registry.Publish(source, records, gone)
 	}
 	s.prove(of, source, next, kept, cleared, resolved)
+	// The links are of the findings: with each what it was, they are what they were.
+	if !maps.EqualFunc(before, next, func(a, b held) bool { return a.finding == b.finding }) {
+		s.link(of, source, next)
+	}
 }
 
 // prove tells the list what the clears stand on: those of now, and those before that nothing was read for.
@@ -365,7 +375,7 @@ func (s *Source) connectionRows(of connection, before, next map[string]held, che
 			s.withhold(of, true)
 			continue
 		}
-		next[key] = held{finding: f, record: s.finding(of, f, check(f.Plugin, f.Check))}
+		next[key] = held{finding: f, record: s.finding(of, f, check(f.Plugin, f.Check)), cause: causeOf(f)}
 	}
 	s.gaps(of, coverage, unsure, check, next)
 	return true
@@ -516,7 +526,7 @@ func cut(name string) string {
 
 func say(next map[string]held, key string, record problems.Record) {
 	record.Key = key
-	next[key] = held{finding: nil, record: record}
+	next[key] = held{finding: nil, record: record, cause: cause{}} //nolint:exhaustruct // Nothing is named.
 }
 
 // uncertain is a record that says what was not checked: it never counts as healthy, and never raises the badge.
@@ -529,12 +539,17 @@ func uncertain(title, reason string) problems.Record {
 // finding is the record of a finding.
 // evidenceText is the text that the evidence of a name holds, or "" where it holds none.
 func evidenceText(items []check.EvidenceItem, name string) string {
+	return clean(evidenceRaw(items, name))
+}
+
+// evidenceRaw is the text as the evidence holds it.
+func evidenceRaw(items []check.EvidenceItem, name string) string {
 	at := slices.IndexFunc(items, func(item check.EvidenceItem) bool { return item.Name == name })
 	var text string
 	if at < 0 || json.Unmarshal(items[at].Value, &text) != nil {
 		return ""
 	}
-	return clean(text)
+	return text
 }
 
 func (s *Source) finding(of connection, f *checks.Finding, loaded checks.LoadedCheck) problems.Record {
