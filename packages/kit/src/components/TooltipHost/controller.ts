@@ -65,6 +65,24 @@ type Described = {
 /** Where a trigger is, in the window: what `getBoundingClientRect` says. */
 type Where = Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom' | 'width' | 'height'>;
 
+/**
+ * What a tip is placed around: the trigger, and for a row of a menu as wide as all the open menus together, so that a tip beside a submenu does not lie over the menu it came from.
+ */
+function anchorOf(owner: Element, box: Where): Where {
+  if (owner.closest('[data-ov-menu-popup]') === null) {
+    return box;
+  }
+
+  let { left, right } = box;
+  for (const menu of owner.ownerDocument.querySelectorAll('[data-ov-menu-popup]')) {
+    const edges = menu.getBoundingClientRect();
+    left = Math.min(left, edges.left);
+    right = Math.max(right, edges.right);
+  }
+
+  return { left, right, top: box.top, bottom: box.bottom, width: right - left, height: box.height };
+}
+
 /** Whether a trigger is somewhere other than `was`, by more than the rounding of a layout. */
 function moved(was: Where, now: Where): boolean {
   return Math.abs(now.left - was.left) > MOVED_PX || Math.abs(now.top - was.top) > MOVED_PX || Math.abs(now.width - was.width) > MOVED_PX || Math.abs(now.height - was.height) > MOVED_PX;
@@ -272,7 +290,7 @@ export function attachTooltips(host: HTMLElement): () => void {
     host.style.left = '0px';
     host.style.top = '0px';
     const viewport = { width: doc.documentElement.clientWidth, height: doc.documentElement.clientHeight };
-    const where = place(box, { width: host.offsetWidth, height: host.offsetHeight }, viewport, preferredSide(owner, box, viewport.width));
+    const where = place(anchorOf(owner, box), { width: host.offsetWidth, height: host.offsetHeight }, viewport, preferredSide(owner, box, viewport.width));
     host.style.left = `${where.left}px`;
     host.style.top = `${where.top}px`;
     host.setAttribute('data-placement', where.side);

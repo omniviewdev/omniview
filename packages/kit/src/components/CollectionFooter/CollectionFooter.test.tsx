@@ -351,22 +351,76 @@ describe('CollectionFooter', () => {
         expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Search' }));
       });
 
-      it('cannot run a command from an open menu once the command is unavailable', () => {
+      it('keeps an open menu open while its commands dim, wake and change words, and runs only what is available then', () => {
         laneWidth.current = 400;
+        const stale = vi.fn();
         const onSelect = vi.fn();
-        const actions = (disabledReason?: string) => [
-          { id: 'copy', label: 'Copy names', disabledReason, onSelect },
+        const actions = (label: string, disabledReason?: string, run = stale) => [
+          { id: 'copy', label, disabledReason, onSelect: run },
           { id: 'delete', label: 'Delete selected', onSelect: () => undefined },
         ];
-        const view = (disabledReason?: string) => <MenuHost menus={{}}>{footer({ selection: { count: 2, onClear: () => undefined, actions: actions(disabledReason) } })}</MenuHost>;
-        const { rerender } = render(view());
-        fireEvent.keyDown(screen.getByRole('button', { name: 'Actions' }), { key: 'ArrowDown' });
-        expect(screen.getAllByRole('menuitem')).toHaveLength(2);
-        rerender(view('Select rows again.'));
-        expect(screen.queryAllByRole('menuitem')).toHaveLength(0);
-        expect(onSelect).not.toHaveBeenCalled();
-        fireEvent.keyDown(screen.getByRole('button', { name: 'Actions' }), { key: 'ArrowDown' });
-        expect(screen.getAllByRole('menuitem')[0]?.getAttribute('aria-disabled')).toBe('true');
+        const view = (next: ReturnType<typeof actions>) => <MenuHost menus={{}}>{footer({ selection: { count: 2, onClear: () => undefined, actions: next } })}</MenuHost>;
+        const { rerender } = render(view(actions('Copy names')));
+        const trigger = screen.getByRole('button', { name: 'Actions' });
+        fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+        const menu = screen.getByRole('menu');
+
+        rerender(view(actions('Copy names', 'Select rows again.')));
+        expect(screen.getByRole('menu')).toBe(menu);
+        const dimmed = screen.getByRole('menuitem', { name: 'Copy names' });
+        expect(dimmed.getAttribute('aria-disabled')).toBe('true');
+        fireEvent.click(dimmed);
+        expect(stale).not.toHaveBeenCalled();
+
+        rerender(view(actions('Copy 2 names', undefined, onSelect)));
+        expect(screen.getByRole('menu')).toBe(menu);
+        expect(screen.getByRole('button', { name: 'Actions' })).toBe(trigger);
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Copy 2 names' }));
+        expect(onSelect).toHaveBeenCalledOnce();
+        expect(stale).not.toHaveBeenCalled();
+        expect(screen.queryByRole('menu')).toBeNull();
+      });
+
+      it.each([
+        ['the selection ends', { count: 0 }, 1],
+        ['only the commands end', { count: 2 }, 0],
+      ])('gives the focus of an open menu on when %s', (_, next, lost) => {
+        laneWidth.current = 400;
+        const onFocusLost = vi.fn();
+        const base = { count: 2, onClear: () => undefined, onFocusLost, actions: many(2) };
+        const view = (selection: CollectionFooterProps['selection']) => <MenuHost menus={{}}>{footer({ selection })}</MenuHost>;
+        const { rerender } = render(view(base));
+        screen.getByRole('button', { name: 'Actions' }).focus();
+        fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+        expect(document.activeElement).toBe(screen.getAllByRole('menuitem')[0]);
+        rerender(view({ ...base, ...next, actions: lost === 1 ? base.actions : [] }));
+        expect(screen.queryByRole('menu')).toBeNull();
+        expect(onFocusLost).toHaveBeenCalledTimes(lost);
+        if (lost === 0) {
+          expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Clear selection' }));
+        }
+      });
+
+      it('closes an open menu when the lane takes another width, which would leave it standing away from its button', () => {
+        const watchers = new Set<() => void>();
+        vi.stubGlobal('ResizeObserver', vi.fn(function observer(callback: () => void) {
+          return { observe: () => watchers.add(callback), unobserve: () => undefined, disconnect: () => watchers.delete(callback) };
+        }));
+        try {
+          laneWidth.current = 400;
+          render(lane(3));
+          fireEvent.keyDown(screen.getByRole('button', { name: 'Actions' }), { key: 'ArrowDown' });
+          act(() => {
+            laneWidth.current = 1000;
+            for (const watcher of watchers) {
+              watcher();
+            }
+          });
+          expect(screen.queryByRole('menu')).toBeNull();
+          expect(screen.getByRole('button', { name: 'Command 0' })).toBeTruthy();
+        } finally {
+          vi.unstubAllGlobals();
+        }
       });
 
       it('are measured again when the commands change: three more need more room', () => {
