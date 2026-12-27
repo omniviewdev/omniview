@@ -362,6 +362,7 @@ func (w *liveWalk) linkedAnswer(ctx context.Context, roots []resourcev2.Resource
 		if len(uncounted) > 0 {
 			rest = append(rest, graphquery.LiveRest{Node: i, AddressKeys: uncounted})
 		}
+		count.AtLeast = count.AtLeast || w.keyless[root]
 		slot.Count = count
 		cuts |= listCuts(count, len(slot.Nodes))
 	}
