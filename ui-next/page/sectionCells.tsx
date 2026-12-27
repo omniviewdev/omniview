@@ -1,4 +1,4 @@
-import { CellView, Link, MiddleEllipsis, MissingValue, formatUnit, type Cell, type CellTag, type DataTableAlign, type DataTableColumn, type KeyValueRow, type LinkTarget, type ListRow, type TextRun } from '@omniviewdev/kit';
+import { ageTip, CellView, Link, MiddleEllipsis, MissingValue, formatUnit, type Cell, type CellTag, type DataTableAlign, type DataTableColumn, type KeyValueRow, type LinkTarget, type ListRow, type TextRun } from '@omniviewdev/kit';
 import { lazy, Suspense, type ReactNode } from 'react';
 import { admitCell, admitLinkTarget, CELL_LIMITS, type CellRefusal } from '../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { clipCell, clipText, isRecord } from './sectionClip';
@@ -378,12 +378,14 @@ export function listRows(rows: readonly unknown[]): readonly ListRow[] {
       tip: optionalText(own(row, 'tip'), CELL_LIMITS.tip, 'list'),
       removed: own(row, 'removed') === true ? true : undefined,
     };
+    const meta = own(row, 'meta') === undefined ? undefined : admitted(own(row, 'meta'), 'list');
     if (to !== undefined) {
-      return { ...cells, to };
+      // The link lies over the value at the row's end, whose own tip the pointer cannot reach: the row's tip says when it was.
+      const at = meta?.kind === 'age' ? ageTip(new Date(meta.at), Date.now()) : undefined;
+      return { ...cells, tip: cells.tip === undefined || at === undefined ? cells.tip ?? at : `${cells.tip}\n${at}`, to };
     }
 
     const note = optionalText(own(row, 'note'), SECTION_LIMITS.note, 'list');
-    const meta = own(row, 'meta') === undefined ? undefined : admitted(own(row, 'meta'), 'list');
     // A state that has a time and nothing else to say has a card too: its exact time is read there, from the keyboard as well.
     if (note === undefined && (state === undefined || meta?.kind !== 'age')) {
       return cells;

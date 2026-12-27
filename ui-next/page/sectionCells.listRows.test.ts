@@ -1,3 +1,4 @@
+import { ageTip } from '@omniviewdev/kit';
 import { describe, expect, it } from 'vitest';
 
 import { keyValueRows, listRows, tableColumns } from './sectionCells';
@@ -25,6 +26,26 @@ describe('a list row with a state and a time', () => {
     for (const row of listRows([{ id: 'a', lead: state, title }, { id: 'b', title, meta: at }])) {
       expect(row).not.toHaveProperty('panel');
     }
+  });
+});
+
+describe('a list row that is a link and has a time', () => {
+  const at = Date.parse('2026-12-25T01:00:00Z');
+  const row = { id: 'a', title: { kind: 'text', text: 'Back-off' }, meta: { kind: 'age', at }, to: { page: 'things' } };
+  const tipOf = (more: Record<string, unknown> = {}): string | undefined => listRows([{ ...row, ...more }])[0]?.tip;
+
+  // The link lies over the time, whose own tip the pointer then never reaches.
+  it('says when it was in the tip of the row, under what the row says of its own', () => {
+    const when = ageTip(new Date(at), Date.now());
+    expect(when).toMatch(/2026|Dec/);
+    expect(tipOf()).toBe(when);
+    expect(tipOf({ tip: 'The whole message' })).toBe(`The whole message\n${when}`);
+  });
+
+  it('leaves the tip alone where there is no time, or no link over it', () => {
+    expect(tipOf({ meta: { kind: 'text', text: '3' }, tip: 'The whole message' })).toBe('The whole message');
+    expect(tipOf({ to: undefined, tip: 'The whole message' })).toBe('The whole message');
+    expect(tipOf({ to: undefined })).toBeUndefined();
   });
 });
 
