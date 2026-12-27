@@ -255,7 +255,8 @@ describe('Agent access', () => {
     expect(made.client.setPluginEnabled).toHaveBeenCalledWith('acme', false);
     await made.change([agentRow({ pluginOff: true, effectiveAccess: false, reach: 'never' })]);
     expect(screen.getByRole('switch', { name: 'Acme for agents' })).not.toBeChecked();
-    expect(screen.getByText('Off for agents')).toBeInTheDocument();
+    // On the group's own line, so that no row moves.
+    expect(screen.getByText('Off for agents').closest('[data-ov-part="aside"]')).toContainElement(screen.getByRole('switch', { name: 'Acme for agents' }));
     await act(async () => {
       fireEvent.click(screen.getByRole('switch', { name: 'Acme for agents' }));
     });
@@ -276,7 +277,9 @@ describe('Agent access', () => {
   it('says on a lent connection that the plugin that lends it is off for agents', async () => {
     await page([agentRow({ ownerID: 'widgets', ownerName: 'Widgets', ownerOff: true, effectiveAccess: false, reach: 'never' })]);
 
-    expect(rowOf('East (lent by Widgets)').textContent).toContain('Widgets is off for agents');
+    // The reason and Keep are one piece: they wrap together, and only where there is no room.
+    const reason = within(rowOf('East (lent by Widgets)')).getByText('Widgets is off for agents');
+    expect(reason.closest('[data-held]')).toContainElement(screen.getByRole('button', { name: 'Keep' }));
   });
 
   it('reads again when the host says its policy changed, and stops listening when it goes', async () => {

@@ -128,18 +128,24 @@ function Connection({ row, title, twin, waiting, failure, onChoose }: {
           <ReachControl label={named} value={row.reach} busy={waiting} onChange={(reach) => {
             onChoose({ reach });
           }} />
-          {row.tools.length === 0 ? null : (
+          {/* A loan that its lender closed has no tool on, and its row says why instead. */}
+          {row.tools.length === 0 || row.ownerOff ? null : (
             <Button size="row" variant="ghost" icon={open ? 'chevron-down' : 'chevron-right'} aria-expanded={open} description={named} onClick={() => {
               setOpen(!open);
             }}>{`${String(row.tools.filter(({ reach }) => reach !== 'never').length)} of ${String(row.tools.length)} tools`}</Button>
           )}
           {changing === undefined ? null : <Status role="attention">{changing}</Status>}
-          {row.ownerOff ? <Status role="stopped">{`${row.ownerName} is off for agents`}</Status> : null}
           {rules.map(({ id, word }) => <span key={id} className={styles.rule} data-rule=""><Icon name="shield-alert" /><span>Earlier id <code className={styles.id}>{id}</code>: {word}</span></span>)}
-          {canKeepOut(row) ? (
-            <Button size="row" variant="ghost" icon="lock" description={named} disabledReason={waiting ? WAITING : undefined} onClick={() => {
-              onChoose({ reach: 'never' });
-            }}>Keep</Button>
+          {/* Why a loan is closed and Keep are one piece: it takes a line of its own only where the row has no room, and the switch of the lender moves nothing. */}
+          {row.ownerOff || canKeepOut(row) ? (
+            <span className={styles.held} data-held="">
+              {row.ownerOff ? <Status role="stopped">{`${row.ownerName} is off for agents`}</Status> : null}
+              {canKeepOut(row) ? (
+                <Button size="row" variant="ghost" icon="lock" description={named} disabledReason={waiting ? WAITING : undefined} onClick={() => {
+                  onChoose({ reach: 'never' });
+                }}>Keep</Button>
+              ) : null}
+            </span>
           ) : null}
           {open ? <Tools row={row} /> : null}
         </div>
@@ -312,13 +318,16 @@ function Editor({ level, client }: Required<AgentAccessSettingsProps>) {
           const off = rows.some((row) => row.pluginID === pluginID && row.pluginOff);
           const failure = failures.get(pluginID);
           return (
+            // All that the switch says stands on the group's own line, so that no row below it moves.
             <GroupHeader key={pluginID} title={pluginName} level={heading} aside={
-              <Toggle label={`${pluginName} for agents`} checked={!off} disabledReason={waiting.has(pluginID) ? WAITING : undefined} onCheckedChange={(on) => {
-                void change(pluginID, async () => client.setPluginEnabled(pluginID, on), 'Couldn’t change access');
-              }} />
+              <>
+                <Toggle label={`${pluginName} for agents`} checked={!off} disabledReason={waiting.has(pluginID) ? WAITING : undefined} onCheckedChange={(on) => {
+                  void change(pluginID, async () => client.setPluginEnabled(pluginID, on), 'Couldn’t change access');
+                }} />
+                {off ? <Status role="stopped">Off for agents</Status> : null}
+                {failure === undefined ? null : <span role="alert" className={styles.note}>{failure}</span>}
+              </>
             }>
-              {off ? <Status role="stopped">Off for agents</Status> : null}
-              {failure === undefined ? null : <span role="alert" className={styles.note}>{failure}</span>}
               <ul className={styles.list}>{rows.filter((row) => row.pluginID === pluginID).map((row) => connection(row, titleOf(row)))}</ul>
             </GroupHeader>
           );
