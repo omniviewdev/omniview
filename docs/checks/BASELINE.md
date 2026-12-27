@@ -293,7 +293,7 @@ Local approximation on Apple arm64 (macOS, 18 cores, a loaded machine), 20 itera
 | Path | Bound | Benchmark or test | Measured |
 | --- | --- | --- | --- |
 | Registry: apply one source's change, 20,000 records | allocates for changed records only | `BenchmarkPublishOneChange` (`backend/pkg/problems`) | 14 allocations, 1,192 B |
-| Registry memory, 20,000 open records | under 32 MiB, no evidence | `BenchmarkRegistryMemory` (`backend/pkg/problems`) | **39.1 MiB, 2,049 B a record: over the bound**, with records that hold little more than their names |
+| Registry memory, 20,000 open records | under 32 MiB, no evidence | `BenchmarkRegistryMemory` and `TestTwentyThousandOpenRecordsAreHeldWithinTheBound` (`backend/pkg/problems`) | Records that hold little more than their names: 27.5 MiB, 1,441 B a record (39.1 MiB, 2,049 B while a shown record was held twice). **Records like a check's finding, with labels and a reference: 45.3 MiB, 2,377 B a record (56.9 MiB before): over the bound. The bound holds for the bare records only** |
 | Search, 20,000 records, none matching, with facets | one pass; no allocation for a record that does not match | `BenchmarkSearchNoMatch` (`backend/pkg/problems/query`) | 5 allocations, 2,096 B |
 | Rebuild of one connection, 20,000 findings, one change | reuses the records that did not change | `BenchmarkRebuildOneChange` (`backend/pkg/checks/problemsource`); the reuse is held by `TestAFindingIsARecordThatStaysWhileItSaysTheSame` | 40,227 allocations, 29.4 MB a rebuild: records are reused, and each row is still listed and compared |
 | `problems:changes` | at most 10 a second | `TestManyChangesAreAtMostTenEventsASecondAndCarryNoRow` (`backend/pkg/problems/desktop`) | held by test |

@@ -327,7 +327,7 @@ func (r *Registry) sees(id identity, record *Record) bool {
 // gapsOf are the gaps that hide when a record resolved. The states of a connection are read while it is not
 // connected: only a sleep hides them. mu is held.
 func (r *Registry) gapsOf(id identity, it *item) []Gap {
-	w := r.watchOf(id, &it.said)
+	w := r.watchOf(id, it.said)
 	if w == nil || id.source.Name == connectionsName {
 		w = r.watches[Connection{}] //nolint:exhaustruct // Of no connection.
 	}
@@ -384,7 +384,7 @@ func later(a, b time.Time) time.Time {
 // blocked says that the clear of a record proves nothing yet: its connection is not read, or it is a check's and its
 // objects were not read anew after the last gap. mu is held.
 func (r *Registry) blocked(id identity, it *item) bool {
-	w := r.watchOf(id, &it.said)
+	w := r.watchOf(id, it.said)
 	if r.asleep || w != nil && (w.unread || id.source.Name != connectionsName && w.open()) {
 		return true
 	}
