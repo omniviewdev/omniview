@@ -30,7 +30,6 @@ func isDocument(text string) bool {
 
 // redactDocument is [Redact] for a document. It reads the result again until it holds nothing more, as [redactMisread] does.
 func redactDocument(text string) string {
-	text = hideNamed(text)
 	for range rounds {
 		spans, _, complete := Spans(text, readLimit(text))
 		if !complete {
@@ -43,39 +42,6 @@ func redactDocument(text string) string {
 		text = next
 	}
 	return redactedValue
-}
-
-// hideNamed is the document with each list and object under the name of a credential replaced: no pattern knows what is in
-// them. An empty one holds nothing and stays.
-func hideNamed(text string) string {
-	var out strings.Builder
-	done := 0
-	for i := 0; i < len(text); {
-		key := partAt(text, i)
-		i = key.end
-		if !key.isString {
-			continue
-		}
-		colon := skipSpace(text, i)
-		if colon == len(text) || text[colon] != ':' {
-			continue
-		}
-		value := skipSpace(text, colon+1)
-		if value == len(text) || text[value] != '{' && text[value] != '[' || !SensitiveKey(text[key.from:key.to]) {
-			continue
-		}
-		if i = closing(text, value); skipSpace(text, value+1) == i-1 {
-			continue
-		}
-		out.WriteString(text[done:value])
-		out.WriteString(redactedValue)
-		done = i
-	}
-	if done == 0 {
-		return text
-	}
-	out.WriteString(text[done:])
-	return out.String()
 }
 
 // closing is where the list or the object of the document that opens at i ends.
