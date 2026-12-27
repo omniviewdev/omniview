@@ -270,8 +270,12 @@ export function createLeftOpen({ api, actions, fail }: LeftOpenDeps) {
         }
       };
     },
-    dismiss: (entry: LeftOpenEntry): void => {
-      void api.dismiss(entry.id).then(read, async (error: unknown) => {
+    /** Answers whether the entry is gone. */
+    dismiss: async (entry: LeftOpenEntry): Promise<boolean> =>
+      api.dismiss(entry.id).then(() => {
+        read();
+        return true;
+      }, async (error: unknown) => {
         // Another window may have dismissed it first: it is a failure only while the host still lists it.
         const held = await api.list().then((next) => next.entries.some(({ id }) => id === entry.id), () => true);
         if (held) {
@@ -279,8 +283,9 @@ export function createLeftOpen({ api, actions, fail }: LeftOpenDeps) {
         } else {
           read();
         }
-      });
-    },
+
+        return !held;
+      }),
   };
 }
 

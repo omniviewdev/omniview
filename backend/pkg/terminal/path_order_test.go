@@ -10,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/internal/testexec"
 )
 
 // On macOS the login profile runs path_helper, which moves the user's directories behind the system's. The shell
@@ -24,7 +26,7 @@ func fakeSystem(t *testing.T) string {
 	realPath := os.Getenv("PATH")
 	write := func(rel, text string) {
 		require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(root, rel)), 0o700))
-		require.NoError(t, os.WriteFile(filepath.Join(root, rel), []byte(text), 0o700))
+		require.NoError(t, testexec.WriteFile(filepath.Join(root, rel), []byte(text), 0o700))
 	}
 	// The directories of the real PATH are "system" ones, so that only the fake ones are the user's.
 	write("etc/paths", "/sys/bin\n"+strings.ReplaceAll(realPath, ":", "\n")+"\n")

@@ -430,11 +430,17 @@ func (s *Source) gaps(
 
 // The bounds of what a record names of what was not checked: how many names of types and of checks, how many bytes of
 // each list, so that the sentence of a record holds both, and how long one name is. A row draws the start of the
-// sentence, and holds the whole of it where a reader opens it.
+// sentence, and holds the whole of it where a reader opens it. The names of the security checks may take more than a
+// list does: all that the sentence of a record holds, which the list bounds to titleBytes, the types giving way.
 const (
 	maxNamed     = 100
 	maxListBytes = 320
 	maxNameRunes = 48
+	titleBytes   = 768
+	// The room of the words around the lists, and of how many more there are.
+	aroundBytes = 120
+	// Of that, what follows the names of the checks.
+	suffixBytes = 60
 )
 
 // notChecked words the types of a connection that are not read for one reason, with the checks that read them, the
@@ -470,11 +476,16 @@ func (s *Source) notChecked(
 		return cmp.Or(cmp.Compare(security(a), security(b)), cmp.Compare(read[b].Rank(), read[a].Rank()))
 	})
 	var titles []string
+	// The first secure titles are of security, and securityBytes is the room that they take together.
+	secure, securityBytes := 0, 0
 	seen := map[string]bool{}
 	for _, id := range first {
 		if one := cut(clean(cmp.Or(loaded(of.plugin, id).Data.Title, id))); !seen[one] {
 			seen[one] = true
 			titles = append(titles, one)
+			if security(id) == 0 {
+				secure, securityBytes = secure+1, securityBytes+len(one)+len(", ")
+			}
 		}
 	}
 	noun := "types"
@@ -482,7 +493,7 @@ func (s *Source) notChecked(
 		noun = "type"
 	}
 	// A name is looked up in the catalog only where it is shown.
-	names := listed(len(types), func(i int) string {
+	names := listed(len(types), 0, min(maxListBytes, titleBytes-aroundBytes-securityBytes), 0, func(i int) string {
 		return cut(clean(cmp.Or(s.config.Host.TypeNames(of.plugin, of.id, types[i])[0], types[i])))
 	})
 	title := fmt.Sprintf("Not checked: %d %s (%s): %s.", len(types), noun, reason, names)
@@ -491,18 +502,28 @@ func (s *Source) notChecked(
 		title = fmt.Sprintf("Only partly checked: %d %s: %s.", len(types), noun, names)
 	}
 	if len(titles) != 0 {
-		title += " Checks: " + listed(len(titles), func(i int) string { return titles[i] }) + "."
+		room := titleBytes - len(title) - suffixBytes
+		title += " Checks: " + listed(len(titles), secure, min(maxListBytes, room), room, func(i int) string { return titles[i] }) + "."
 	}
 	return title, strings.Join(types, "\x00") + "\x01" + strings.Join(ids, "\x00"), notes
 }
 
-// listed is the first of count names, as many as the bounds hold, and how many more there are.
-func listed(count int, name func(int) string) string {
+// listed is the first of count names, as many as the bounds hold, and how many more there are. The first secure of them
+// are of security: each may go up to securityBound, the others to bound, and those of security that are left out are
+// counted apart. The first name is always given.
+func listed(count, secure, bound, securityBound int, name func(int) string) string {
 	var out strings.Builder
 	for i := range count {
 		one := name(i)
-		if i == maxNamed || i != 0 && out.Len()+len(", ")+len(one) > maxListBytes {
+		limit := bound
+		if i < secure {
+			limit = securityBound
+		}
+		if i == maxNamed || i != 0 && out.Len()+len(", ")+len(one) > limit {
 			fmt.Fprintf(&out, " and %d more", count-i)
+			if hidden := secure - i; hidden > 0 {
+				fmt.Fprintf(&out, ", %d of security", hidden)
+			}
 			break
 		}
 		if i != 0 {

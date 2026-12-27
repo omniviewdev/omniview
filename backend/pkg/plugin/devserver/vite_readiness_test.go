@@ -17,10 +17,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/internal/testexec"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsession"
 	logging "github.com/omniviewdev/plugin-sdk/log"
-	"github.com/stretchr/testify/require"
 )
 
 // TestViteHTTPChildFixture is a real isolated child endpoint, not a fake ready
@@ -65,7 +67,7 @@ func startViteHTTPFixture(t *testing.T, advertiseOnly bool, parent context.Conte
 	directory := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(directory, "ui", "node_modules"), 0700))
 	pnpm := filepath.Join(directory, "pnpm-fixture")
-	require.NoError(t, os.WriteFile(pnpm, []byte("#!/bin/sh\nif [ \"$OMNIVIEW_FIXTURE_TREE\" = 1 ]; then\n  \"$OMNIVIEW_FIXTURE_EXEC\" -test.run=^TestViteHTTPChildFixture$ &\n  wait \"$!\"\nelse\n  exec \"$OMNIVIEW_FIXTURE_EXEC\" -test.run=^TestViteHTTPChildFixture$\nfi\n"), 0700))
+	require.NoError(t, testexec.WriteFile(pnpm, []byte("#!/bin/sh\nif [ \"$OMNIVIEW_FIXTURE_TREE\" = 1 ]; then\n  \"$OMNIVIEW_FIXTURE_EXEC\" -test.run=^TestViteHTTPChildFixture$ &\n  wait \"$!\"\nelse\n  exec \"$OMNIVIEW_FIXTURE_EXEC\" -test.run=^TestViteHTTPChildFixture$\nfi\n"), 0700))
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	require.NoError(t, err)
 	port := listener.Addr().(*net.TCPAddr).Port
@@ -171,7 +173,7 @@ func TestViteExpectedExecutableResolvesNodeShebangShim(t *testing.T) {
 	require.NoError(t, err)
 	dir := t.TempDir()
 	shim := filepath.Join(dir, "node-shim")
-	require.NoError(t, os.WriteFile(shim, []byte("#!/bin/sh\nexec \"$NODE_REAL\" \"$@\"\n"), 0700))
+	require.NoError(t, testexec.WriteFile(shim, []byte("#!/bin/sh\nexec \"$NODE_REAL\" \"$@\"\n"), 0700))
 	command := exec.Command(shim)
 	command.Dir = dir
 	command.Env = append(os.Environ(), "NODE_REAL="+actual)

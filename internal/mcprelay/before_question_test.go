@@ -8,10 +8,13 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 // groupedCall is the arguments of a call of the action group, with the members of the call and what it sends to the action.
@@ -161,4 +164,61 @@ func TestAPluginsToolIsCheckedAsTheHubDoes(t *testing.T) {
 	for _, number := range []string{"18446744073709551616", "1e400"} {
 		require.EqualError(t, pluginToolCannotRun(tool, []byte(`{"count":`+number+`}`)), toolShapeRefused)
 	}
+}
+
+// A yes to a call can do nothing where its connection needs a person first: nobody is asked, and the agent hears why.
+func TestNobodyIsAskedAboutACallWhoseConnectionNeedsAPerson(t *testing.T) {
+	login := func(code string) func(*testing.T, *harness, *oneObject) {
+		return func(t *testing.T, h *harness, o *oneObject) {
+			t.Helper()
+			controller, ok := h.relay.connections.(resource.Controller)
+			require.True(t, ok)
+			host := invocation.HostContext(t.Context())
+			_, err := controller.StopConnection(host, "alpha", "route-a")
+			require.NoError(t, err)
+			o.login.Store(code)
+			_, err = controller.StartConnection(host, "alpha", "route-a")
+			require.Error(t, err)
+		}
+	}
+	for name, tc := range map[string]struct {
+		before func(*testing.T, *harness, *oneObject)
+		words  string
+	}{
+		"its login is refused":      {login("UNAUTHORIZED"), loginEnded},
+		"its login is not finished": {login("CONFLICT"), loginEnded},
+		"a person disconnected it": {func(t *testing.T, h *harness, _ *oneObject) {
+			t.Helper()
+			controller, ok := h.relay.connections.(resource.Controller)
+			require.True(t, ok)
+			_, err := (&resource.ServiceWrapper{Ctrl: controller}).DisconnectConnection(invocation.HostContext(t.Context()), "alpha", "route-a", false)
+			require.NoError(t, err)
+		}, resource.ConnectionDisconnectedSentence},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, object, write := newPinnedHarness(t)
+			tc.before(t, h, object)
+			asked := object.asked.Load()
+			done := write("delete", map[string]any{})
+			select {
+			case reply := <-done:
+				require.Contains(t, refused(t, object, reply), tc.words)
+			case shown := <-h.presenter.shown:
+				shown.decide <- false
+				t.Fatalf("the person was asked: %s", shown.request.Stage)
+			}
+			require.Equal(t, asked, object.asked.Load(), "nothing is started")
+		})
+	}
+}
+
+func TestAnAgentHearsThatAPluginKeepsStopping(t *testing.T) {
+	result, err := toolResponse(t.Context(), ToolInfo{}, nil, nil, apperror.ForResource(resource.ErrPluginKeepsStopping, ""))
+	require.NoError(t, err)
+	said, failed := toolText(t, result, nil)
+	require.True(t, failed)
+	require.Contains(t, said, "keeps stopping")
+	require.Contains(t, said, "press Connect")
+	require.Equal(t, resource.PluginKeepsStoppingSentence, notUp(sdktypes.ConnectionStatus{}, resource.ErrPluginKeepsStopping))
+	require.Equal(t, resource.ConnectionDisconnectedSentence, notUp(sdktypes.ConnectionStatus{}, resource.ErrConnectionDisconnected))
 }
