@@ -223,7 +223,7 @@ export type GraphModelDeps = {
   /** The names of the kinds of a connection: its plugin's catalog. */
   readonly kinds: KindsPort;
   /** The window's connections. Absent: a window with no connection API, which offers none. */
-  readonly connections: Pick<ConnectionsStore, 'getSnapshot' | 'subscribe' | 'connect'> | undefined;
+  readonly connections: Pick<ConnectionsStore, 'getSnapshot' | 'subscribe' | 'connect' | 'startUnasked'> | undefined;
   readonly recorded: Pick<RecordedStore, 'getSnapshot' | 'subscribe' | 'record'>;
   /** Writes what the person changed into the tab's route: `replace` keeps the history entry, `push` makes a new one. */
   readonly writeRoute: (params: Record<string, Json>, how: 'replace' | 'push') => void;
@@ -2530,8 +2530,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   /** The connection the page has had its turn with. */
   let tried = '';
   /**
-   * A stopped connection is started once, when the page first sees it listed, as a plugin's pages start theirs: a tab restored from a session, or moved to a window of its own, has nobody else to ask. One a person disconnected (`held`) is theirs to start, and so is
-   * one that stops later, or whose start failed.
+   * A stopped connection is started once, when the page first sees it listed, as a plugin's pages start theirs: a tab restored from a session, or moved to a window of its own, has nobody else to ask. Nobody pressed, so it is the plain start, which signs nothing in
+   * and ends no disconnect (`startUnasked`). One a person disconnected (`held`) is theirs to start, and so is one that stops later, or whose start failed.
    */
   const startOnce = (view: ConnectionsView): void => {
     const current = view.kind === 'ready' ? view.current : undefined;
@@ -2541,17 +2541,20 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     tried = connectionKey(request);
     if (current.stopped && current.recorded && recorded.getSnapshot().on) {
-      void connect();
+      void start('startUnasked');
     }
   };
 
-  /** The host's store starts it as every other window part does (one start for overlapping calls, the sign-in the plugin asks for, the list read again), and says how it came to: the list the page reads. Asked again once it is over, whatever came of it. */
-  const connect = async (): Promise<void> => {
+  /**
+   * The host's store starts it as every other window part does (one start for overlapping calls, the list read again; for a press, the sign-in the plugin asks for too), and says how it came to: the list the page reads. Asked again once it is over, whatever came
+   * of it.
+   */
+  const start = async (how: 'connect' | 'startUnasked'): Promise<void> => {
     if (connections === undefined || request.connection === '') {
       return;
     }
 
-    await connections.connect(request.plugin, request.connection);
+    await connections[how](request.plugin, request.connection);
     retries.access += 1;
     sync();
     emit();
@@ -3983,7 +3986,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       sync();
       emit();
     },
-    connect,
+    connect: async () => start('connect'),
     turnOn: async () => {
       if (request.connection === '' || turningOn.busy || !recorded.getSnapshot().on) {
         return;

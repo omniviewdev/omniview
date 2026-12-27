@@ -53,6 +53,10 @@ export type ConnectionsStore = {
    * the list says, and the store keeps nothing of a failed start of its own. Calls for the same connection that overlap share one start. A connection that a verb holds is not started: the answer is a failure that says so. Never rejects.
    */
   readonly connect: (plugin: string, key: string) => Promise<ConnectOutcome>;
+  /**
+   * `connect` for a start that no person pressed for: the plain start, which the host refuses while a person's disconnect holds, and no sign-in after it, so that nothing opens by itself. A press that comes while it runs starts after it.
+   */
+  readonly startUnasked: (plugin: string, key: string) => Promise<ConnectOutcome>;
   /** `connect`, for a press that says so: a connection whose login is not done yet is started anew too. The host ends that login first. */
   readonly startOver: (plugin: string, key: string) => Promise<ConnectOutcome>;
   /** Takes back a start under way. The host ends one that runs, in every window, and holds the connection as a disconnect does. One that goes on says why as its `reason`. */
@@ -156,6 +160,11 @@ const later = (run: () => void, ms: number): (() => void) => {
 /** A read that is in flight, and the version of the host it began at. */
 type Read = { readonly version: number; readonly done: Promise<void> };
 
+/** Who asks for a start: a person's press (`over` where it says to start a login anew), or the window itself. */
+type How = 'press' | 'over' | 'unasked';
+
+const NOT_UNASKED = 'This window starts no connection on its own.';
+
 /** What `attach` keeps for as long as the window lives. */
 type Session = {
   /** Follows the sync of the plugins that are listed now, and of no others. */
@@ -175,6 +184,8 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
   // What this window does to the connections the host lists: the starts that are running (shown as connecting), and the promise each running start answers by.
   const marks = new Set<string>();
   const attempts = new Map<string, Promise<ConnectOutcome>>();
+  /** The running starts that no person pressed for. */
+  const unasked = new Set<string>();
   // The verbs that hold a connection while they run (`hold`), by connection: what each is doing to it. A start is not one of them: it is a mark and an attempt.
   /** Why a start that a person cancelled goes on, for as long as it does. */
   const kept = new Map<string, string>();
@@ -440,9 +451,9 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
   const rowOf = (plugin: string, key: string) => snapshot.connections.find((candidate) => candidate.plugin === plugin && candidate.key === key);
 
   /** Runs the start that `connect` marked, and settles what the window knows once it ended: the list is read again, and only then does the mark go. The outcome is the start's own, whichever way it ended, or the one after a sign-in (`signedIn`). */
-  const finish = async (plugin: string, key: string, id: string, over: boolean): Promise<ConnectOutcome> => {
-    const first = await ended(plugin, key, over ? api.startOver : undefined);
-    const outcome = first.status === 'failed' && first.state === 'unauthorized' ? await signedIn(plugin, key, first) : first;
+  const finish = async (plugin: string, key: string, id: string, how: How): Promise<ConnectOutcome> => {
+    const first = await ended(plugin, key, how === 'unasked' ? api.startUnasked : how === 'over' ? api.startOver : undefined);
+    const outcome = how !== 'unasked' && first.status === 'failed' && first.state === 'unauthorized' ? await signedIn(plugin, key, first) : first;
     // The host is not what a read in flight has seen: the start has changed it, so the read below is a new one.
     version += 1;
     await refresh();
@@ -457,13 +468,17 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     return row?.reason === undefined ? outcome : { status: 'failed', state: row.state as Exclude<typeof row.state, 'connected' | 'connecting' | 'disconnected'>, reason: row.reason };
   };
 
-  const connect = async (plugin: string, key: string): Promise<ConnectOutcome> => begin(plugin, key, false);
+  const connect = async (plugin: string, key: string): Promise<ConnectOutcome> => begin(plugin, key, 'press');
 
-  const begin = async (plugin: string, key: string, over: boolean): Promise<ConnectOutcome> => {
+  const startUnasked = async (plugin: string, key: string): Promise<ConnectOutcome> =>
+    (api.startUnasked === undefined ? { status: 'failed', state: 'failed', reason: NOT_UNASKED } : begin(plugin, key, 'unasked'));
+
+  const begin = async (plugin: string, key: string, how: How): Promise<ConnectOutcome> => {
     const id = idOf(plugin, key);
     const running = attempts.get(id);
     if (running !== undefined) {
-      return running;
+      // A press that finds the window's own start under way goes on after it: that one signs nothing in.
+      return how !== 'unasked' && unasked.has(id) ? running.then(async () => begin(plugin, key, how)) : running;
     }
 
     // A connection that a verb holds is not started: a start while it is being stopped or removed would undo what the person asked for.
@@ -479,19 +494,24 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
       return unseen;
     }
 
-    if (entry?.state === 'connected' && !(over && entry.loggingIn === true)) {
+    if (entry?.state === 'connected' && !(how === 'over' && entry.loggingIn === true)) {
       return CONNECTED;
     }
 
     // Marked, started and registered before anything is told to anyone, so that nobody who hears the mark can start it twice.
     marks.add(id);
-    const attempt = finish(plugin, key, id, over && entry !== undefined && loginActOf(entry) === 'Start over');
+    const attempt = finish(plugin, key, id, how === 'over' && (entry === undefined || loginActOf(entry) !== 'Start over') ? 'press' : how);
     attempts.set(id, attempt);
+    if (how === 'unasked') {
+      unasked.add(id);
+    }
+
     publish();
     try {
       return await attempt;
     } finally {
       attempts.delete(id);
+      unasked.delete(id);
     }
   };
 
@@ -573,7 +593,8 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     refresh,
     changed,
     connect,
-    startOver: async (plugin, key) => begin(plugin, key, true),
+    startUnasked,
+    startOver: async (plugin, key) => begin(plugin, key, 'over'),
     cancel: async (plugin, key) => {
       // The start ends with it, and says so itself: what the connection is then is what the list says.
       const id = idOf(plugin, key);

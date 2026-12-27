@@ -182,21 +182,23 @@ describe('the access to a connection’s history', () => {
     expect(away.model.getSnapshot().access.kind).toBe('ready');
   });
 
-  it('starts a stopped connection once when the page is opened on it, as a tab restored or moved to a window of its own is', async () => {
+  it('starts a stopped connection once when the page is opened on it, as a tab restored or moved to a window of its own is, and not as a press does', async () => {
     const made = world({ connections: [connection('north', 'disconnected')] });
     made.connections.set({ loaded: false });
     made.attach();
-    expect(made.connections.starts, 'the list is not read yet').toHaveLength(0);
+    expect(made.connections.unasked, 'the list is not read yet').toHaveLength(0);
 
     made.connections.set({ loaded: true });
-    expect(made.connections.starts.map(({ plugin, key }) => ({ plugin, key }))).toEqual([{ plugin: PLUGIN, key: 'north' }]);
+    expect(made.connections.unasked.map(({ plugin, key }) => ({ plugin, key }))).toEqual([{ plugin: PLUGIN, key: 'north' }]);
+    expect(made.connections.starts, 'a press signs in and ends a hold: nobody pressed').toHaveLength(0);
 
     // A start that fails, and a connection that stops again, are left to the person.
-    made.connections.starts[0]?.end({ status: 'failed', state: 'failed', reason: 'No.' });
+    made.connections.unasked[0]?.end({ status: 'failed', state: 'failed', reason: 'No.' });
     await settle();
     made.connections.set({ connections: [connection('north', 'connected')] });
     made.connections.set({ connections: [connection('north', 'disconnected')] });
-    expect(made.connections.starts).toHaveLength(1);
+    expect(made.connections.unasked).toHaveLength(1);
+    expect(made.connections.starts).toHaveLength(0);
   });
 
   it('starts nothing that a person disconnected, that runs, or that the host does not record', () => {
@@ -209,7 +211,7 @@ describe('the access to a connection’s history', () => {
     ]) {
       const made = world(given);
       made.attach();
-      expect(made.connections.starts, JSON.stringify(given)).toHaveLength(0);
+      expect([...made.connections.starts, ...made.connections.unasked], JSON.stringify(given)).toHaveLength(0);
     }
   });
 
