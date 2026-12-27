@@ -398,6 +398,36 @@ describe('the order', () => {
   });
 });
 
+describe('a pane that is a row', () => {
+  const press = vi.fn();
+  const panes: readonly PaneStackPane[] = [
+    { id: 'row', title: 'Probe', weight: 1, defaultWeight: 1, collapsed: true, current: true, mark: { icon: 'box' }, onPress: press, children: null },
+    { id: 'pane', title: 'Releases', weight: 1, defaultWeight: 1, collapsed: true, children: null },
+  ];
+
+  it('opens what it is for at a press, and is no disclosure', () => {
+    const onChanged = vi.fn();
+    render(<PaneStack panes={panes} onChange={onChanged} />);
+    const row = screen.getByRole('button', { name: 'Probe' });
+    expect(row.hasAttribute('aria-expanded')).toBe(false);
+    expect(row.getAttribute('aria-current')).toBe('page');
+    expect(row.querySelector('[data-ov-glyph="box"]')).not.toBeNull();
+    expect(row.querySelector('[data-ov-glyph="chevron-right"]')).toBeNull();
+    fireEvent.click(row);
+    fireEvent.keyDown(row, { key: 'ArrowRight' });
+    fireEvent.keyDown(row, { key: 'ArrowLeft' });
+    expect(press).toHaveBeenCalledTimes(1);
+    // The middle button opens it too; the right one, which asks for a menu, opens nothing.
+    fireEvent(row, new MouseEvent('auxclick', { bubbles: true, button: 2 }));
+    expect(press).toHaveBeenCalledTimes(1);
+    fireEvent(row, new MouseEvent('auxclick', { bubbles: true, button: 1 }));
+    expect(press).toHaveBeenCalledTimes(2);
+    expect(onChanged).not.toHaveBeenCalled();
+    // The pane beside it is a disclosure as before.
+    expect(screen.getByRole('button', { name: 'Releases' }).getAttribute('aria-expanded')).toBe('false');
+  });
+});
+
 it('renders every example', () => {
   for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
     const { container, unmount } = render(<Example />);

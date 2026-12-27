@@ -1407,6 +1407,11 @@ export class ExtensionAuthority {
     }
   }
 
+  /** How many offers the manifest of a plugin binds to a point, whatever a person turned off and whatever their conditions say now. */
+  declaredAt(point: string, plugin: string): number {
+    return this.#sources.get(plugin)?.prepared?.edges.filter(({ edge }) => edge.target === point).length ?? 0;
+  }
+
   /** Counts what changed of the sources and what they offer. What was placed at an earlier count may not list what is offered now. */
   revision(): number {
     return this.#revision;
@@ -1980,17 +1985,19 @@ export class ExtensionAuthority {
   }
 
   /**
-   * The rows a placement shows, in the order it takes them (`view`): those whose conditions hold and that the menu's screen allows, at most the placement's `contributor` cap of each contributor and its `surface` cap in all. It stops after `stop` when only its fate is wanted,
+   * The rows a placement shows, in the order it takes them (`view`): those whose conditions hold and that the menu's screen allows, at most the placement's `contributor` cap of each contributor and its `surface` cap in all. A sidebar draws each contributor's rows as a tree of its own, so its
+   * `surface` cap is of contributors and not of rows. It stops after `stop` when only its fate is wanted,
    * and answers nothing once the placement is not current.
    */
   #select(lease: Lease, snapshot: PointSnapshot, menuScreen: MenuScreen | undefined, current: () => boolean, stop?: Row): Row[] | undefined {
     const { caps } = PLACEMENTS[lease.outlet.placement];
+    const grouped = lease.outlet.placement === 'sidebar';
     const shown: Row[] = [];
     const taken = new Map<Source, number>();
     for (const row of this.#view(lease, snapshot)) {
       if (matchesExtension(row.rule, lease.outlet.context, current, this.#holds(lease, row)) && accepted(row.binding, menuScreen)) {
         const count = taken.get(row.peer.source) ?? 0;
-        if (count < caps.contributor) {
+        if (count < caps.contributor && !(grouped && count === 0 && taken.size === caps.surface)) {
           taken.set(row.peer.source, count + 1);
           shown.push(row);
         }
@@ -2000,7 +2007,7 @@ export class ExtensionAuthority {
         return undefined;
       }
 
-      if (shown.length === caps.surface || row === stop) {
+      if ((!grouped && shown.length === caps.surface) || row === stop) {
         break;
       }
     }
@@ -2027,7 +2034,9 @@ export class ExtensionAuthority {
   /** Whether a cap could leave this row out of `view`: as many rows as the surface shows, or as many of its contributor as one contributor may show, come before it. Only then does what the siblings' conditions say matter. */
   #crowdable(lease: Lease, view: readonly Row[], row: Row): boolean {
     const { caps } = PLACEMENTS[lease.outlet.placement];
-    return view.indexOf(row) >= caps.surface || this.#sourceRank(view, row) >= caps.contributor;
+    const before = view.slice(0, view.indexOf(row));
+    const ahead = lease.outlet.placement === 'sidebar' ? new Set(before.map(other => other.peer.source).filter(source => source !== row.peer.source)).size : before.length;
+    return ahead >= caps.surface || this.#sourceRank(view, row) >= caps.contributor;
   }
 
   /**
@@ -2076,7 +2085,8 @@ export class ExtensionAuthority {
   #describe(binding: ExtensionBinding): ExtensionNames | undefined {
     const row = this.#cache.get(binding.point)?.rows.get(binding.offer);
     return row?.binding === binding
-      ? { contributor: nameOf(row.peer.source), offer: said(binding.declaration.label), owner: nameOf(row.owner.source), point: said(row.owner.point.info.declaration.label) }
+      ? { contributor: nameOf(row.peer.source), offer: said(binding.declaration.label), owner: nameOf(row.owner.source), point: said(row.owner.point.info.declaration.label),
+        sidebar: row.owner.point.info.declaration.placement === 'sidebar' }
       : undefined;
   }
 

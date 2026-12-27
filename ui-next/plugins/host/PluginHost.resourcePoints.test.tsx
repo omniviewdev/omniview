@@ -392,7 +392,8 @@ async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly
 const tabNames = () => screen.getAllByRole('tab').filter((tab) => tab.closest('[data-page-slot]') !== null).map((tab) => tab.textContent);
 // Without the host's own Copy, which every row's menu has (`page/ListPage.rowActions.test.tsx`).
 const menuNames = () => within(screen.getByRole('menu')).getAllByRole('menuitem').map((item) => item.getAttribute('aria-label')).filter((label) => label !== 'Copy');
-const openHeader = async () => userEvent.click(await screen.findByRole('button', { name: /^More actions for/ }));
+// The page's own: a sidebar with a tree of another plugin heads the owner's with a menu of its own.
+const openHeader = async () => userEvent.click(await screen.findByRole('button', { name: /^More actions for (?!Owner)/ }));
 const rowOf = (name: string) => screen.getByRole('button', { name }).closest('tr')!;
 const openRow = (name: string) => fireEvent.contextMenu(rowOf(name), { button: 2, clientX: 40, clientY: 60 });
 const told = (store: NoticesStore) => store.selectors.recent().map((record) => [record.source, record.text]);

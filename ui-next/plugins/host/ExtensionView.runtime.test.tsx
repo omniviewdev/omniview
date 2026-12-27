@@ -324,7 +324,7 @@ describe('the runtime entry a contributor’s view imports', () => {
     const h = await host();
     render(h.frame());
     expect(await screen.findByText('View unavailable', { selector: 'strong' })).toBeVisible();
-    expect(recordOf(h.authority, `${point}|peer/panel`)?.failure?.sentence).toBe('peer › Panel failed in workspace › Tools: Its views module is not valid.');
+    expect(recordOf(h.authority, `${point}|peer/panel`)?.failure?.sentence).toBe('peer › Panel failed in workspace: Its views module is not valid.');
     expect(seen).toEqual([]);
   });
 
@@ -342,7 +342,7 @@ describe('the runtime entry a contributor’s view imports', () => {
     wire.read.mockReturnValue(cancellable(draw('rt.useConnections({}); return jsx("p", { children: "read" });')));
     const h = await host(peerSource({ backend: false }));
     render(h.frame(withProviders(new QueryClient())));
-    const sentence = 'peer › Panel failed in workspace › Tools: It has no backend, so it has no data to read.';
+    const sentence = 'peer › Panel failed in workspace: It has no backend, so it has no data to read.';
     expect(await screen.findByText(sentence)).toBeVisible();
     expect(recordOf(h.authority, `${point}|peer/panel`)?.failure?.sentence).toBe(sentence);
     expect(wire.calls).toEqual([]);

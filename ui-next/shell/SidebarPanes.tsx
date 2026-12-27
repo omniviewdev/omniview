@@ -2,7 +2,7 @@ import { Button, IconButton, menuTrigger, PaneStack, tip, useMenu, type MenuItem
 import type { TreeMemory } from '@omniviewdev/kit/tree';
 import type { ShellTreeNode } from '@omniviewdev/runtime/ui/pages/v1';
 import { createRef, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { MAIN_PANE, resetPanes, sidebarPanes, type PanelStore, type SidebarLayout } from './core/panel';
+import { MAIN_PANE, paneKey, resetPanes, sidebarPanes, type PanelStore, type SidebarLayout } from './core/panel';
 import type { ModifierEvent } from './core/tabs';
 import type { ShellSidebar, ShellSidebarPane } from './registration';
 import { focusPane, paneDefaults, paneRegion } from './paneRegions';
@@ -17,6 +17,8 @@ const BUTTONS = 2;
 
 /** A header's own mark for F6 while the tree that would take the focus is not there (`useRegionKeys`). */
 const CLOSED_TITLE = { 'data-shell-focus': '' } as const;
+/** The entry each closed-by-default pane was last opened for, for the window's life: a sidebar that is drawn anew, or whose connection comes back, does not open what the person has closed since. */
+const shownIn = new WeakMap<PanelStore, Map<string, string>>();
 
 type SidebarPanesProps = {
   readonly sidebar: ShellSidebar;
@@ -101,7 +103,7 @@ function PaneActions({ title, actions, menu, id }: { readonly title: string; rea
  */
 export function SidebarPanes({ sidebar, owner = '', layout, store, toggle, memory, treeKey, onChoose, onOpen, onIntent }: SidebarPanesProps) {
   const defaults = paneDefaults(sidebar);
-  const main: Pick<ShellSidebarPane, 'title' | 'note' | 'nodes' | 'source' | 'say' | 'current' | 'status' | 'actions'> = sidebar;
+  const main: Pick<ShellSidebarPane, 'title' | 'note' | 'nodes' | 'source' | 'say' | 'current' | 'status' | 'actions'> & Pick<Partial<ShellSidebarPane>, 'mark' | 'onPress' | 'revealed'> = sidebar;
   const extra = sidebar.panes ?? [];
   const drawn = sidebarPanes(layout, owner, defaults).flatMap((state) => {
     const pane = state.id === MAIN_PANE ? main : extra.find((one) => one.id === state.id);
@@ -127,9 +129,38 @@ export function SidebarPanes({ sidebar, owner = '', layout, store, toggle, memor
     ];
   });
 
+  // A closed pane that is to show what is on screen opens once for each entry of its own that comes to be current: what the person closes after stays closed.
+  const revealing = drawn.filter(({ pane }) => pane.revealed === true && pane.onPress === undefined);
+  const reveal = revealing.map(({ id, pane }) => `${id}\u0000${pane.current ?? ''}`).join('\n');
+  useEffect(() => {
+    if (store === undefined) {
+      return;
+    }
+
+    const seen = shownIn.get(store) ?? new Map<string, string>();
+    shownIn.set(store, seen);
+    const open: string[] = [];
+    for (const { id, pane, collapsed } of revealing) {
+      const key = paneKey(owner, id);
+      if (pane.current === undefined) {
+        seen.delete(key);
+      } else {
+        if (collapsed && seen.get(key) !== pane.current) {
+          open.push(id);
+        }
+
+        seen.set(key, pane.current);
+      }
+    }
+
+    if (open.length > 0) {
+      store.setPanes(owner, defaults, Object.fromEntries(drawn.map(({ id, weight, collapsed }) => [id, { weight, collapsed: collapsed && !open.includes(id) }])));
+    }
+  }, [reveal]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // What the panes' heights are made of: the tree that follows its page looks again when it changes.
   const place = drawn.map(({ id, weight, collapsed }) => `${id} ${String(weight)} ${String(collapsed)}`).join();
-  const treeOf = (id: string, nodes: readonly ShellTreeNode[], title: string, current: string | undefined): ReactNode => {
+  const treeOf = (id: string, nodes: readonly ShellTreeNode[], title: string, current: string | undefined, inset?: boolean): ReactNode => {
     const first = id === MAIN_PANE;
     const key = first ? treeKey : `${owner}\u0000\u0000${id}`;
     return (
@@ -139,10 +170,11 @@ export function SidebarPanes({ sidebar, owner = '', layout, store, toggle, memor
         onOpen={onOpen}
         label={first ? sidebar.label : title}
         nodes={nodes}
-        auxiliary={first ? sidebar.auxiliary : undefined}
+        auxiliary={sidebar.auxiliary}
         open={first ? sidebar.open : undefined}
         current={current}
         accent={sidebar.accent}
+        inset={inset}
         memory={memory}
         memoryKey={key}
         onChoose={onChoose}
@@ -196,18 +228,20 @@ export function SidebarPanes({ sidebar, owner = '', layout, store, toggle, memor
           title: pane.title,
           note: pane.note,
           weight,
-          collapsed,
+          collapsed: collapsed || pane.onPress !== undefined,
           defaultWeight,
           status: pane.status,
           current: pane.current !== undefined,
-          actions: <PaneActions id={id} title={pane.title} actions={pane.actions} menu={menu} />,
+          mark: pane.mark,
+          onPress: pane.onPress,
+          actions: pane.onPress === undefined ? <PaneActions id={id} title={pane.title} actions={pane.actions} menu={menu} /> : undefined,
           end: at === 0 ? toggle : undefined,
           closedTitle: CLOSED_TITLE,
           'data-shell-region': paneRegion(id),
           children: (
             <>
               {pane.source}
-              {pane.nodes.length === 0 ? null : treeOf(id, pane.nodes, pane.title, pane.current)}
+              {pane.nodes.length === 0 ? null : treeOf(id, pane.nodes, pane.title, pane.current, pane.mark !== undefined)}
               {pane.say === undefined ? null : <PaneWords say={pane.say} alone={pane.nodes.length === 0} />}
             </>
           ),
