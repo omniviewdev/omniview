@@ -105,6 +105,25 @@ func TestTheStoreSaysOnlyWhatChanged(t *testing.T) {
 	require.Len(t, store.List().Views, 1)
 }
 
+// A plugin whose files are still to be read is named until they are, also where they give nothing.
+func TestAnAwaitedPluginIsNamedUntilItsSetIsPut(t *testing.T) {
+	store := new(views.Store)
+	require.NotNil(t, store.List().Pending)
+	first, changed := store.Await("zeta")
+	require.True(t, changed)
+	_, changed = store.Await("zeta")
+	require.False(t, changed)
+	_, _ = store.Await("acme")
+	require.Equal(t, []string{"acme", "zeta"}, store.List().Pending)
+
+	next, changed := store.Put("zeta", views.Set{Views: nil, Refused: nil})
+	require.True(t, changed)
+	require.Greater(t, next, first)
+	_, changed = store.Remove("acme")
+	require.True(t, changed)
+	require.Empty(t, store.List().Pending)
+}
+
 // windows admits the calls that a window made, the native one and the page of a browser alike, and no other.
 type windows struct{ made bool }
 

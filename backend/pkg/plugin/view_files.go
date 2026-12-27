@@ -63,10 +63,35 @@ func (v *viewFiles) tell(revision uint64, changed bool) {
 	}
 }
 
-func runningViewSource(record *plugintypes.PluginRecord) bool {
+func declaresViews(record *plugintypes.PluginRecord) bool {
 	return record != nil && record.Enabled && record.Origin != builtinPluginOrigin &&
-		record.Phase == lifecycle.PhaseRunning && record.StateMachine != nil && record.StateMachine.Phase() == lifecycle.PhaseRunning &&
 		record.Metadata.Views != nil && slices.Contains(record.Metadata.Capabilities, capability.Views.String())
+}
+
+func runningViewSource(record *plugintypes.PluginRecord) bool {
+	return declaresViews(record) &&
+		record.Phase == lifecycle.PhaseRunning && record.StateMachine != nil && record.StateMachine.Phase() == lifecycle.PhaseRunning
+}
+
+// awaitViewFiles names a runtime that declares views, from the moment it runs until its files are published or it is
+// retired: the reader takes its turn, and waits for an install that is under way, while a window already hears that the
+// plugin runs.
+func (pm *pluginManager) awaitViewFiles(id string, machine *lifecycle.PluginStateMachine) {
+	if pm.viewFiles == nil {
+		return
+	}
+	pm.recordsMu.Lock()
+	record := pm.records[id]
+	previous := pm.viewFiles.owners[id]
+	if !declaresViews(record) || record.StateMachine != machine || previous != nil && previous.machine == machine {
+		pm.recordsMu.Unlock()
+		return
+	}
+	pm.viewFiles.owners[id] = &viewOwner{machine: machine, watch: nil}
+	revision, changed := pm.viewFiles.store.Await(id)
+	pm.recordsMu.Unlock()
+	previous.close()
+	pm.viewFiles.tell(revision, changed)
 }
 
 // readViewFiles reads the files that the installed declaration names, as readCheckPacks does: a development link reads

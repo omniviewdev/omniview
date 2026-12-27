@@ -62,6 +62,9 @@ func (pm *pluginManager) observePacks(id string, machine *lifecycle.PluginStateM
 	if transition.From == lifecycle.PhaseRunning {
 		pm.retireDeclared(id, machine)
 	}
+	if transition.To == lifecycle.PhaseRunning {
+		pm.awaitViewFiles(id, machine)
+	}
 	if transition.To == lifecycle.PhaseRunning || (transition.From == lifecycle.PhaseRunning && pm.visualPacks != nil) {
 		pm.queuePacks(id)
 	}

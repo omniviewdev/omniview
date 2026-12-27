@@ -10,7 +10,7 @@ const refused = [
   { plugin: 'other', file: 'views/cog.yaml', message: 'The file could not be read.' },
 ];
 const views = [{ plugin: 'acme', provider: 'acme', type: 'pumps', sections: [] }, { plugin: 'acme', provider: 'acme', type: 'cogs', sections: [] }];
-const files = createViewFiles({ list: async () => ({ revision: 1, views, refused }), subscribe: () => undefined });
+const files = createViewFiles({ list: async () => ({ revision: 1, views, refused, pending: [] }), subscribe: () => undefined });
 const entries: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme', phase: 'ready', contribution: acme({ pages: { pump: { kind: 'detail', resourceType: 'type:acme/pumps', definition: { kind: 'Pump', tile: { icon: 'box' }, identity: { name: 'name' }, tabs: [] }, usePage: () => ({ source: { state: { kind: 'loading' }, view: undefined, refreshing: false, refresh: async () => undefined } }) } } }) }];
 const plugins = { getSnapshot: () => entries, subscribe: () => () => undefined };
 
