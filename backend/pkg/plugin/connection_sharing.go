@@ -569,15 +569,9 @@ func lentKind(grant config.ConnectionGrant, catalog v2.Catalog, address v2.Resou
 	return "", false
 }
 
-// lentReach is [access.Borrowed.Reach]: the types that the grant lends to an action of effect on the connection whose catalog this
-// is, by name: the borrower's manifest does not choose which of them a question names first. A read reaches what it may get or enumerate, every other effect what it may update.
-// A type that the catalog does not list stands by its key, as does a group of which it lists none. What the owner does not export (missing) is not named.
-func lentReach(parties loanParties, catalog v2.Catalog, effect sdkaction.Effect) []string {
-	operations := []string{operationUpdate}
-	if effect == sdkaction.EffectRead {
-		operations = []string{"get", "enumerate"}
-	}
-	// The patterns that are asked for one of these operations, and never those of another pair; offered says that the owner exports one of those pairs.
+// askedFor is the patterns that the requirement asks for one of the operations, and never a pattern of another pair, in the order written. offered says of each
+// that the owner exports one of those pairs.
+func (parties loanParties) askedFor(operations []string) ([]string, map[string]bool) {
 	var patterns []string
 	offered := map[string]bool{}
 	for _, pair := range parties.requirement.Pairs() {
@@ -589,6 +583,18 @@ func lentReach(parties loanParties, catalog v2.Catalog, effect sdkaction.Effect)
 		}
 		offered[pair.ResourceType] = offered[pair.ResourceType] || !slices.Contains(parties.missing, pair)
 	}
+	return patterns, offered
+}
+
+// lentReach is [access.Borrowed.Reach]: the types that the grant lends to an action of effect on the connection whose catalog this
+// is, by name: the borrower's manifest does not choose which of them a question names first. A read reaches what it may get or enumerate, every other effect what it may update.
+// A type that the catalog does not list stands by its key, as does a group of which it lists none. What the owner does not export is not named.
+func lentReach(parties loanParties, catalog v2.Catalog, effect sdkaction.Effect) []string {
+	operations := []string{operationUpdate}
+	if effect == sdkaction.EffectRead {
+		operations = []string{"get", "enumerate"}
+	}
+	patterns, offered := parties.askedFor(operations)
 	lends := func(typ string) bool {
 		return slices.ContainsFunc(operations, func(operation string) bool { return parties.grant.Allows(operation, typ) })
 	}
