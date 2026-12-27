@@ -361,14 +361,14 @@ func TestTheWalksOfOneContributionReadTheDeclarationsOnce(t *testing.T) {
 	})
 }
 
-// The person records no resource history at all, or the build has none: what the page's plugin declares is read live, as the Relationships section of the page reads it.
+// The person records no resource history at all, or the host holds no index of keys, as in a build without a history: what the page's plugin declares is read live, as the Relationships section of the page reads it.
 func TestWithoutAResourceHistoryTheDeclaredRowsAreStillRead(t *testing.T) {
 	for name, without := range map[string]func(cluster *declaredCluster){
 		"switched off": func(cluster *declaredCluster) {
 			cluster.rig.settings.inactive.Store(true)
 			cluster.rig.ingest.SettingsChanged()
 		},
-		"not in the build": func(cluster *declaredCluster) { cluster.rig.ingest.keys.feed.Store(nil) },
+		"no index of keys": func(cluster *declaredCluster) { cluster.rig.ingest.keys.feed.Store(nil) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
