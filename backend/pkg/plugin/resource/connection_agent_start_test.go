@@ -10,6 +10,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -255,4 +256,42 @@ func TestAPluginThatDiesDuringALoginLeavesTheConnectionToAPress(t *testing.T) {
 			})
 		}
 	}
+}
+
+// unreaped is a process that is dead and not reaped: a login program that it started holds its output open.
+type unreaped struct {
+	plugintypes.PluginBackend
+	m *mortal
+}
+
+func (unreaped) Exited() bool    { return false }
+func (u unreaped) Healthy() bool { return u.m.alive.Err() == nil }
+
+func TestALoginIsKeptAlsoWhereItHoldsTheDeadPluginsOutput(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := newMortal(t, "on")
+		m.ctrl.pluginsMu.Lock()
+		state := m.ctrl.plugins[comebackPlugin]
+		state.backend = unreaped{state.backend, m}
+		m.ctrl.pluginsMu.Unlock()
+		m.loggingIn.Store(true)
+		m.answers(takes(9 * time.Minute))
+		start := func() error {
+			_, err := m.wrap.StartConnection(testInvocationContext(), comebackPlugin, "on")
+			return err
+		}
+		go func() { _ = start() }()
+		time.Sleep(time.Minute)
+		require.Equal(t, []string{"on"}, m.took())
+
+		m.ends()
+		time.Sleep(10 * time.Second) // The host finds a dead process by its probes, after the start has failed.
+		m.dies()
+		m.loggingIn.Store(false)
+		m.answers(nil)
+		synctest.Wait()
+
+		require.Error(t, start())
+		require.Empty(t, m.took(), "another login was opened")
+	})
 }

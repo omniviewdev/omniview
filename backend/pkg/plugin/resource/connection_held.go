@@ -103,7 +103,8 @@ func (c *controller) watchLogin(ctx context.Context, provider resource.Connectio
 func (s *pluginState) gone() bool {
 	for deadline := time.Now().Add(goneWithin); s.ctx.Err() == nil && (s.backend == nil || !s.backend.Exited()); time.Sleep(goneAskedEvery) {
 		if time.Now().After(deadline) {
-			return false
+			// It can be dead and not reaped yet: a login program that it started holds its output open.
+			return s.backend != nil && !s.backend.Healthy()
 		}
 	}
 	return true
