@@ -9,6 +9,7 @@ package webkitgtk
 void *omniviewWebView(void *window);
 void omniviewWatchWebProcess(void *view, uintptr_t handle);
 void omniviewReloadWebView(void *view);
+void omniviewReloadWebViewBypassingCache(void *view);
 void omniviewWatchShown(void *view, uintptr_t handle);
 int omniviewOnScreen(void *view);
 */
@@ -36,6 +37,9 @@ func OnWebProcessTerminated(view unsafe.Pointer, ended func(Reason)) {
 
 // Reload loads the page of view again, at the address it had, in a new web process if the last one ended.
 func Reload(view unsafe.Pointer) { C.omniviewReloadWebView(view) }
+
+// ReloadBypassingCache is [Reload] with nothing taken from the cache.
+func ReloadBypassingCache(view unsafe.Pointer) { C.omniviewReloadWebViewBypassingCache(view) }
 
 // OnShown calls shown, on GTK's main thread, each time the window of view comes on screen after it was off. Call it once
 // for a view. A minimised window does not leave the screen for this.
