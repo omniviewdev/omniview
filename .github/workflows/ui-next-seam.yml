@@ -34,6 +34,7 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       shards: ${{ steps.plan.outputs.shards }}
+      image: ${{ steps.image.outputs.image }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,6 +50,11 @@ jobs:
           node scripts/ci/seam-shards.mjs check
           node scripts/ci/seam-shards.mjs plan
 
+      # The image the shards run in, by the digest the lock records. No workflow names a digest: the pull request that moves the lock then changes no workflow file, which the token of ci-image.yml may not push.
+      - name: The image of the lock
+        id: image
+        run: echo "image=$(jq -r '.image + "@" + .digest' .github/ci/image.lock)" >> "$GITHUB_OUTPUT"
+
   seam:
     name: Seam ${{ matrix.engine }} shard ${{ matrix.shard }}
     needs: plan
@@ -57,13 +63,13 @@ jobs:
     # fails on its seconds (they only pack the shards). Measured in one job: 17 to 25 minutes, which is what this replaces (the limit was 25). 20 is the one wall, for a shard that hangs or whose units outgrew their seconds.
     timeout-minutes: 20
     # The CI image holds Node, pnpm, Task, Go, the native libraries of the host (GTK 4 and WebKitGTK, which the Wails bindings need to be generated) and the Playwright browsers of the version pnpm-lock.yaml
-    # resolves. It is pinned by DIGEST, the one in .github/ci/image.lock (scripts/ci/check-image.mjs fails when a workflow pins another and when the lock is behind the repository's inputs). The package is private:
+    # resolves. The plan reads its DIGEST from .github/ci/image.lock (scripts/ci/check-image.mjs fails when the lock is behind the repository's inputs). The package is private:
     # the job token reads it (`packages: read`), and the image is pulled with the credentials block, as the other container jobs do.
     permissions:
       contents: read
       packages: read
     container:
-      image: ghcr.io/omniviewdev/omniview-ci@sha256:eadd7208e3da5280deb6f15bcf560017926a6a87ab9fb51951c2030f27bdf1b6
+      image: ${{ needs.plan.outputs.image }}
       options: --init
       credentials:
         username: ${{ github.actor }}

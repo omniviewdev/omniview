@@ -37,6 +37,7 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       shards: ${{ steps.plan.outputs.shards }}
+      image: ${{ steps.image.outputs.image }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,6 +53,11 @@ jobs:
           node scripts/ci/probe-shards.mjs check
           node scripts/ci/probe-shards.mjs plan
 
+      # The image the shards run in, by the digest the lock records. No workflow names a digest: the pull request that moves the lock then changes no workflow file, which the token of ci-image.yml may not push.
+      - name: The image of the lock
+        id: image
+        run: echo "image=$(jq -r '.image + "@" + .digest' .github/ci/image.lock)" >> "$GITHUB_OUTPUT"
+
   shard:
     name: Kit probes shard ${{ matrix.shard }}
     needs: plan
@@ -62,13 +68,13 @@ jobs:
     # the one wall, for a shard that hangs or whose units outgrew their seconds. The 30 it had was for the bounded browser install of #557 (a first attempt killed after 15 minutes, then a second), which the image made unnecessary.
     timeout-minutes: 15
     # The CI image (.github/ci/Dockerfile, built by ci-image.yml) holds Node, pnpm, Task, the Playwright browsers of the version pnpm-lock.yaml resolves and the system libraries of WebKit and Chromium: the job installs none of
-    # them. It is pinned by DIGEST, the one in .github/ci/image.lock (scripts/ci/check-image.mjs fails when a workflow pins another and when the lock is behind the repository's inputs). The package is private: the job token
+    # them. The plan reads its DIGEST from .github/ci/image.lock (scripts/ci/check-image.mjs fails when the lock is behind the repository's inputs). The package is private: the job token
     # reads it (`packages: read`), and the image is pulled with the credentials block, as the other container jobs do. `--init` is theirs too.
     permissions:
       contents: read
       packages: read
     container:
-      image: ghcr.io/omniviewdev/omniview-ci@sha256:eadd7208e3da5280deb6f15bcf560017926a6a87ab9fb51951c2030f27bdf1b6
+      image: ${{ needs.plan.outputs.image }}
       options: --init
       credentials:
         username: ${{ github.actor }}

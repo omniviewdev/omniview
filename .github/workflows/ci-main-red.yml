@@ -15,6 +15,7 @@ on:
       - Nightly Build
       - Main Windows build
       - Nightly validation
+      - Linux CI Image
     types: [completed]
 
 # One update at a time: two workflows ending together must not write the issue over each other. Nothing is cancelled.
