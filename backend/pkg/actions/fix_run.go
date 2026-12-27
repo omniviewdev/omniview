@@ -205,12 +205,13 @@ func consentPath(path string, limit int) string {
 	for i, name := range names {
 		shown[i] = consentName(name, limit)
 	}
+	// The field's name is asked first: cut to fit, it would pass for a whole pointer that fits.
+	last := len(names) - 1
+	if shown[last] != "[REDACTED]" && utf8.RuneCountInString(apperror.SpelledName(names[last])) > limit {
+		return ""
+	}
 	if whole := strings.Join(shown, "/"); utf8.RuneCountInString(whole) <= limit {
 		return whole
-	}
-	last := len(names) - 1
-	if utf8.RuneCountInString(apperror.SpelledName(names[last])) > limit {
-		return ""
 	}
 	// The most of the start that fits beside what is left out and the field.
 	for kept := last - 1; kept > 0; kept-- {

@@ -106,14 +106,19 @@ func cleanText(value string) string {
 	return strings.Join(strings.Fields(b.String()), " ")
 }
 
+// carriesSecretOrHomePath reads a text twice, and either reading tells: as it is, where what is drawn as nothing may
+// part a credential from the word before it, and without those characters, where one may split a credential.
 func carriesSecretOrHomePath(text string) bool {
-	// The rules read a text as a person does: what is drawn as nothing parts nothing of it.
-	text = strings.Map(func(r rune) rune {
+	joined := strings.Map(func(r rune) rune {
 		if inkless(r) {
 			return -1
 		}
 		return r
 	}, text)
+	return secretOrHomePath(text) || joined != text && secretOrHomePath(joined)
+}
+
+func secretOrHomePath(text string) bool {
 	if devdiag.Redact(text) != text {
 		return true
 	}

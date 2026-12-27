@@ -189,4 +189,16 @@ func TestWhatNobodySeesHidesNoSecretFromADisplay(t *testing.T) {
 			assert.False(t, told, "%s with %U: %q", name, []rune(unseen)[0], shown)
 		}
 	}
+	// In front of what is looked for, the character is what parts it from the word before.
+	const token = "ghp_" + "0123456789abcdefghij0123456789abcdef"
+	for _, unseen := range []string{"\ufe0f", "\u034f", "\u3164", "\u2800", "\U000e0100"} {
+		for name, text := range map[string]string{
+			"a token":          "x" + unseen + token,
+			"a named token":    "token" + unseen + token,
+			"a home directory": "x" + unseen + "/home/someone/notes",
+		} {
+			shown, told := PublicText(text, 200)
+			assert.False(t, told, "%s behind %U: %q", name, []rune(unseen)[0], shown)
+		}
+	}
 }

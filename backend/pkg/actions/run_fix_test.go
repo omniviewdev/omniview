@@ -543,6 +543,8 @@ func TestAQuestionKeepsTheFieldOfALongPath(t *testing.T) {
 	require.Equal(t, "/spec/… 160 more characters …/image", consentPath("/spec/"+middle+"/image", limit))
 	require.Equal(t, "/spec/"+middle+"/image", consentPath("/spec/"+middle+"/image", 256))
 	require.Empty(t, consentPath("/spec/"+middle, limit))
+	// The name alone, spelled and cut, would fit beside what stands before it.
+	require.Empty(t, consentPath("/abc"+strings.Repeat(" ", 60)+"image", 256))
 
 	// Spelled, this path is past what a question shows of one, though it is within what a dry run states.
 	r := newRunFixRig(t)
