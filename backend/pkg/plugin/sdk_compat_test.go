@@ -159,7 +159,7 @@ func TestAPackageThatListsToolsIsRefused(t *testing.T) {
 		{name: "bin/" + plugintypes.BinaryName(), mode: 0755, body: "native binary"},
 	})
 	_, err := pm.InstallPluginFromPath(archive)
-	requireIncompatibleManifest(t, err, `unknown capability "tools"`)
+	requireIncompatibleManifest(t, err, `plugin.yaml has "capabilities[tools]", which this Omniview does not know.`)
 }
 
 // requireIncompatibleManifest asserts the host's refusal of a package whose manifest its SDK does not accept, with the

@@ -712,6 +712,11 @@ export class FixOffer {
      */
     "verifySeconds"?: number;
 
+    /**
+     * Steps is the Markdown of what a person does, of a manual fix.
+     */
+    "steps"?: string;
+
     /** Creates a new FixOffer instance. */
     constructor($$source: Partial<FixOffer> = {}) {
         if (!("id" in $$source)) {

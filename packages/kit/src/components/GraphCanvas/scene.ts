@@ -247,7 +247,7 @@ export function repaintNodes(scene: GraphScene, model: GraphModel, shaped?: Shap
     const rollup = paint?.rollups.get(node.id);
     const failures = paint?.failures.get(node.id);
     const statusChanged = !sameStatus(drawn.status, status)
-      || drawn.rollup?.role !== rollup?.role || drawn.rollup?.affected !== rollup?.affected || drawn.rollup?.observed !== rollup?.observed || drawn.rollup?.total !== rollup?.total
+      || drawn.rollup?.role !== rollup?.role || drawn.rollup?.affected !== rollup?.affected || drawn.rollup?.moving !== rollup?.moving || drawn.rollup?.observed !== rollup?.observed || drawn.rollup?.total !== rollup?.total
       || drawn.failures?.role !== failures?.role || drawn.failures?.count !== failures?.count;
     const chipsChanged = !sameChips(drawn.chips, chips);
     const findingsChanged = drawn.findings?.count !== findings?.count || drawn.findings?.severity !== findings?.severity;

@@ -25,5 +25,6 @@ export {
     UIMetricSpec,
     UISpanSpec,
     UITelemetrySpec,
+    ViewsSpec,
     VisualsSpec
 } from "./models.js";

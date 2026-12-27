@@ -141,6 +141,22 @@ export function setServed(authority: ExtensionAuthority, key: string, catalog: A
   reanswer(lease => neededBy(asking, lease.token.point, lease.outlet).some(([, need]) => need === key));
 }
 
+/** A read that a person asked for starts or is over, however it ended. */
+export function setReadingAgain(authority: ExtensionAuthority, resource: string, underWay: boolean): void {
+  const [, , , , , reanswer, , , , , again] = authority.asking();
+  if (again.has(resource) === underWay) {
+    return;
+  }
+
+  if (underWay) {
+    again.add(resource);
+  } else {
+    again.delete(resource);
+  }
+
+  reanswer(() => false);
+}
+
 export function failuresOf(authority: ExtensionAuthority, resource: string): number {
   return authority.asking()[9].get(resource) ?? 0;
 }

@@ -104,6 +104,8 @@ export type TreeProps<Node extends TreeNode = TreeNode> = {
   readonly virtual?: boolean | undefined;
   /** `fill` (default): as tall as its place, scrolling inside. `content`: as tall as its rows. */
   readonly height?: 'fill' | 'content' | undefined;
+  /** The rows stand one indent step in, as the children of a group do: under a header whose words start past a mark. Their levels, as a reader hears them, stay. */
+  readonly inset?: boolean | undefined;
   /** `pane` (default): edge to edge in a pane that owns its edges. `bordered`: a box of its own with an edge and a radius. */
   readonly surface?: 'pane' | 'bordered' | undefined;
   /** Receives the handle that moves the tree from outside. */
@@ -131,6 +133,7 @@ type RowProps = {
   readonly matcher: Matcher | undefined;
   readonly trailing: ((node: TreeNode) => ReactNode) | undefined;
   readonly menu: string;
+  readonly inset: boolean;
 };
 
 /** What a screen reader says of a row: its words, then each fact the row shows. The trailing slot is left out: it is the caller's and may be interactive. */
@@ -144,7 +147,7 @@ function nameOf(node: TreeNode): string {
  * One row. Every prop is a primitive or an object that only changes when the row's own data does, so the row draws again only when it
  * gains or loses the Tab stop or the selection, opens or closes, moves, or is given other data: an arrow key draws two rows.
  */
-const Row = memo(function Row({ node, index, level, expandable, expanded, setSize, position, selectable, selected, stop, glyphs, matcher, trailing, menu }: RowProps): ReactElement {
+const Row = memo(function Row({ node, index, level, expandable, expanded, setSize, position, selectable, selected, stop, glyphs, matcher, trailing, menu, inset }: RowProps): ReactElement {
   const end = trailing?.(node);
   return (
     <div
@@ -168,7 +171,7 @@ const Row = memo(function Row({ node, index, level, expandable, expanded, setSiz
       data-ov-selected={selected ? 'true' : undefined}
       data-ov-emphasis={node.emphasis}
       data-ov-tone={node.tone}
-      style={{ '--_depth': level - 1, '--_row': index }}
+      style={{ '--_depth': inset ? level : level - 1, '--_row': index }}
     >
       <span className={styles.disclosure} data-ov-part="disclosure" aria-hidden="true">
         {expandable ? <Icon name="chevron-right" size={12} /> : null}
@@ -247,6 +250,7 @@ export function Tree<Node extends TreeNode = TreeNode>({
   virtual,
   height = 'fill',
   surface = 'pane',
+  inset = false,
   handle,
   ...rest
 }: TreeProps<Node>): ReactElement {
@@ -606,6 +610,7 @@ export function Tree<Node extends TreeNode = TreeNode>({
             setSize={row.setSize}
             position={row.position}
             selectable={selectable}
+            inset={inset}
             selected={row.id === selected}
             stop={row.id === stop}
             glyphs={glyphs}

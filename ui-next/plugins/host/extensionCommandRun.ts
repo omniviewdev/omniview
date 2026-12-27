@@ -10,7 +10,7 @@ import { commandActionOf } from './extensionDeclarations';
 import { messageOf } from './extensionDiagnostics';
 import { plainAnswer } from './extensionFeature';
 import { loadExtensionFeature, type Feature } from './extensionRoleLoader';
-import { MAX_PARAM, MAX_PARAMS } from './openLimits';
+import { MAX_PARAM, MAX_PARAMS } from '../../shell/core/tabs';
 
 // The run of a chosen command: the question, the contributor's code and what is told of it (`extensionCommand.ts`, which loads this with the first command a person chooses).
 

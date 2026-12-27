@@ -44,6 +44,8 @@ const (
 	// checksSource is the checks' own name, and findingKey begins the key of one of its findings.
 	checksSource = "checks"
 	findingKey   = "f:"
+	// runsSource is the name of what failed or stalled runs say.
+	runsSource = "actions"
 	// windowSource begins the name of what a window says.
 	windowSource = "window:"
 	// reportedByWindow marks a record that a window said, which anything on its page can say.
@@ -414,6 +416,8 @@ type Row struct {
 	Thing *RowThing `json:"thing,omitempty"`
 	// UnderWorst is the worst severity under a cause, where that is worse than the cause's own.
 	UnderWorst string `json:"underWorst,omitempty"`
+	// SnoozedUntil is when a snoozed row shows again, absent for one that does when what it says changes.
+	SnoozedUntil time.Time `json:"snoozedUntil,omitzero"`
 }
 
 // RowCause is the cause that a row names. Every text of it is drawn as text.
@@ -476,6 +480,21 @@ func linkedRows(snapshot problems.Snapshot, access query.Access, records []*prob
 		}
 	}
 	return rows
+}
+
+// untils says of each snoozed row until when it is hidden, and of one that stands for no other how many problems its
+// snooze hides with it: they are under it no more.
+func (s *Service) untils(rows []Row) {
+	for i := range rows {
+		if row := &rows[i]; row.State == string(problems.StateSnoozed) && row.Members == 0 {
+			if source, key, ok := parseID(row.ID); ok {
+				row.SnoozedUntil, _ = s.config.Registry.SnoozeOf(source, key)
+				if row.Under == 0 {
+					row.Under = s.config.Registry.MutedWith(source, key)
+				}
+			}
+		}
+	}
 }
 
 // idOf names one record to a window: its source and key.
@@ -677,6 +696,7 @@ func (s *Service) Search(ctx context.Context, encoded string) (*SearchAnswer, er
 			rows[i].ID, rows[i].Thing = fold.Group, &RowThing{TypeName: thing.TypeName, State: thing.State}
 		}
 	}
+	s.untils(rows)
 	lost, lostConnections := lostOf(s.config.Registry)
 	return &SearchAnswer{
 		UnderTotal: found.UnderTotal, CausesNotRead: notRead(snapshot.Unread(access.Source)), Behind: behind,
@@ -737,7 +757,9 @@ func (s *Service) Get(ctx context.Context, encoded string) (*Row, error) {
 	}
 	access, snapshot := AccessOf(s.config.Host), s.config.Registry.Snapshot()
 	if r := findIn(snapshot, in.ID); r != nil && access.Record(r) {
-		return &linkedRows(snapshot, access, []*problems.Record{r})[0], nil
+		rows := linkedRows(snapshot, access, []*problems.Record{r})
+		s.untils(rows)
+		return &rows[0], nil
 	}
 	return nil, errNotFound()
 }
@@ -790,7 +812,9 @@ func (s *Service) ForSubject(ctx context.Context, encoded string) (*SubjectAnswe
 			records = append(records, r)
 		}
 	}
-	return &SubjectAnswer{Rows: linkedRows(snapshot, access, records)}, nil
+	rows := linkedRows(snapshot, access, records)
+	s.untils(rows)
+	return &SubjectAnswer{Rows: rows}, nil
 }
 
 type publishedSubject struct {

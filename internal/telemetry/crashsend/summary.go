@@ -19,15 +19,15 @@ const SummarySchema = "omniview-crash/v1"
 
 // Limits of the summary (plans/05 section 2.5).
 const (
-	maxFrames  = 32
-	maxOthers  = 20
-	maxMessage = 200
+	maxFrames = 32
+	maxOthers = 20
+	maxSignal = 200
 	// maxVersionLen is the gateway's longest version string.
 	maxVersionLen = 40
 )
 
-// Summary is the payload of one crash upload. It never holds raw crash text: that is the report window's opt-in, not the
-// notice's Send.
+// Summary is the payload of one crash upload. It never holds crash text, the panic message included: a message can
+// name a cluster or a resource. That is the report window's opt-in, not the notice's Send.
 type Summary struct {
 	Schema         string                 `json:"schema"`
 	ReportID       string                 `json:"report_id"`
@@ -50,7 +50,6 @@ type Summary struct {
 	Frames         []crash.Frame          `json:"crashed_frames,omitempty"`
 	GoroutineCount int                    `json:"goroutine_count"`
 	Others         []crash.GoroutineGroup `json:"other_goroutines,omitempty"`
-	Message        string                 `json:"message,omitempty"`
 	Signal         string                 `json:"signal,omitempty"`
 	// Count is the number of crashes with this fingerprint since the last upload of it, this one included.
 	Count int `json:"count"`
@@ -64,8 +63,8 @@ func buildSummary(r *crash.Report, installID, webview string, count int) Summary
 		AppVersion: r.AppVersion, Commit: r.Commit, Channel: r.Channel, OS: r.OS, Arch: r.Arch,
 		CPUClass: r.CPUClass, MemClass: r.MemClass, PerfTier: r.PerfTier, WebView: webview,
 		SessionID: r.SessionID, InstallID: installID, UptimeBucket: uptimeBucket(r.EndTime.Sub(r.StartTime)),
-		Fingerprint: r.Fingerprint, GoroutineCount: r.GoroutineCount, Message: clipRunes(r.Message, maxMessage),
-		Signal: clipRunes(r.Signal, maxMessage), Count: max(count, 1), Frames: nil, Others: nil,
+		Fingerprint: r.Fingerprint, GoroutineCount: r.GoroutineCount,
+		Signal: clipRunes(r.Signal, maxSignal), Count: max(count, 1), Frames: nil, Others: nil,
 	}
 	if r.Crashed != nil {
 		s.Frames = r.Crashed.Frames[:min(len(r.Crashed.Frames), maxFrames)]
@@ -149,7 +148,7 @@ func gatewayKind(kind string) string {
 
 func gatewayChannel(c string) string {
 	switch c {
-	case "stable", "beta", "nightly", "dev":
+	case "stable", "beta", "nightly", "dev", "feature-ui-next":
 		return c
 	default:
 		return "dev"

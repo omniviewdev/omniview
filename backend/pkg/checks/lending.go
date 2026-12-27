@@ -117,6 +117,13 @@ func (e *Engine) Relend(connection string, changed []Relent) {
 			}
 		}
 	}
+	// What judges a type again has judged nothing of it until its pass ends, also where a change of one object reaches it
+	// before the pass begins. A check that has ended its first pass keeps that.
+	for _, ts := range c.typeStates() {
+		for _, run := range again[ts.typ] {
+			e.store.BeginPass(connection, ts.typ, run.fc.ID)
+		}
+	}
 	c.turns.Unlock()
 	if len(again) == 0 {
 		e.changed(connection)

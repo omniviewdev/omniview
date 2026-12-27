@@ -15,6 +15,8 @@ export type SchemaProperty<Numeric extends string | number = string> = {
   title?: string;
   /** What the action uses when the property is not sent, as its JSON text (`false`, `30`, `"fast"`). Absent: none is stated, which is not false or zero. A host shows it and never sends it. */
   default?: string;
+  /** Where in a chosen object the value that this parameter sets stands now: a JSON Pointer. Only a parameter of an action that accepts chosen objects has one. */
+  path?: string;
 } & (
   | Schema<Numeric>
   | { type: 'array'; items?: SchemaProperty<Numeric> }

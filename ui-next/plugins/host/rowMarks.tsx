@@ -3,6 +3,7 @@ import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import { useSyncExternalStore, type RefObject } from 'react';
 import * as checks from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/service';
 import type { DrawnRows } from '../../page/drawnRows';
+import { snoozedWords } from '../../shell/panel/problems/words';
 import { signal } from './rowReads';
 import styles from './rowMarks.module.css';
 import { LANE, type MarkedList } from './useRowMarks';
@@ -42,11 +43,7 @@ const identity = ({ key, incarnation }: Named): string => `${incarnation}\n${key
 
 /** A row whose findings a person put away: not clean, and nothing to look at now. */
 function PutAway({ mark, old, at }: { readonly mark: Mark; readonly old: boolean; readonly at: number }) {
-  let said = mark.snoozed === 0 ? 'Suppressed' : 'Snoozed until it changes';
-  if (mark.snoozed > 0 && mark.snoozedUntil !== '') {
-    said = `Snoozed until ${new Date(mark.snoozedUntil).toLocaleString()}`;
-  }
-
+  let said = mark.snoozed === 0 ? 'Suppressed' : snoozedWords(mark.snoozedUntil);
   if (old) {
     said += `\nNot read since ${new Date(at).toLocaleTimeString()}`;
   }

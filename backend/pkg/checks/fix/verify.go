@@ -46,7 +46,9 @@ func (c *Coordinator) Runs(ctx context.Context, f Finding) ([]Run, error) {
 		return nil, err
 	}
 	for i := range runs {
-		runs[i].CanRollBack = runs[i].CanRollBack && !gone(judged, wrote[i])
+		// What another plugin suggested is offered for undoing only while it may still suggest that.
+		may := wrote[i].lentTo == "" || judged.LentWrites && slices.Contains(judged.LentActions, wrote[i].undo)
+		runs[i].CanRollBack = runs[i].CanRollBack && may && !gone(judged, wrote[i].incarnation)
 	}
 	return runs, nil
 }
@@ -65,12 +67,19 @@ func (c *Coordinator) UnderWay(ctx context.Context, f Finding) (State, error) {
 	return "", nil
 }
 
-// remembered is the runs of a finding as the ledger has them, and the incarnation of the object that each was bound to.
-func (c *Coordinator) remembered(f Finding) ([]Run, []string) {
+// boundRun is what a run was bound to that says whether it can be undone now.
+type boundRun struct {
+	incarnation string
+	// lentTo is the plugin that suggested the run, and undo the action that undoes it, both empty where there is none.
+	lentTo, undo string
+}
+
+// remembered is the runs of a finding as the ledger has them, and what each was bound to.
+func (c *Coordinator) remembered(f Finding) ([]Run, []boundRun) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	var runs []Run
-	var wrote []string
+	var wrote []boundRun
 	for _, e := range c.ledger {
 		if e.finding == f {
 			var left []string
@@ -82,7 +91,11 @@ func (c *Coordinator) remembered(f Finding) ([]Run, []string) {
 				FixID:  e.fixID, Title: e.title, Record: e.record, State: e.state, OfRun: e.of, Unanswered: e.unanswered, CanRollBack: e.undoable(),
 				Started: e.started, Ended: e.ended,
 			})
-			wrote = append(wrote, e.bound.incarnation)
+			was := boundRun{incarnation: e.bound.incarnation, lentTo: e.bound.lentTo, undo: ""}
+			if e.undo != nil {
+				was.undo = e.undo.action
+			}
+			wrote = append(wrote, was)
 		}
 	}
 	return runs, wrote

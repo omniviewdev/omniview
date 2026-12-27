@@ -25,6 +25,9 @@ export const RETRY_LABEL = 'Retry';
 /** What the tool says of the problems that the host's list had no room for. */
 export const leftOutLabel = (count: number): string => `${String(count)} more ${count === 1 ? 'problem is' : 'problems are'} not listed: the list is full.`;
 
+/** Until when a snoozed problem is hidden: the time that the host says, or none for one that shows again when what it says changes. */
+export const snoozedWords = (until: string | undefined): string => (until === undefined || until === '' ? 'Snoozed until it changes' : `Snoozed until ${new Date(until).toLocaleString()}`);
+
 /** What the footer counts: `1 problem`, `8 problems`. The footer prints the nouns as they are written here. */
 export const PROBLEM_NOUNS = { one: 'problem', other: 'problems' } as const;
 /** What the foot counts where a search found notes alone, and where it found both. */

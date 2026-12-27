@@ -3,6 +3,8 @@ import { endingWith } from '../../../packages/omniviewdev-runtime/src/hooks/boun
 import { boundCalls } from '../boundCalls';
 import { draftHook } from '../draftHook';
 import { unsavedHook } from '../unsavedHook';
+import { useOpenPage, viewParamsHook } from '../viewParamsHook';
+import { useViewTitle } from '../viewTitleHook';
 
 // What a contributor's code is given when it imports `@omniviewdev/runtime/ui/v2` (A29): a copy of the curated entry in which every plugin ID is the contributor's, so that a view of a contributor reads the data of the contributor's own backend and of no other plugin's, but for
 // what the plugin of the page it is on lends it (`useBinding` with `of`). The
@@ -40,7 +42,7 @@ const GRAPH = ['axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'g
 type PassedGraph = (typeof GRAPH)[number];
 /** Given as a frozen copy: the entry's own object is shared by every plugin and by the host. */
 type Copied = 'ErrorTypes';
-/** `useFindings` and `useConnectionFindings` (a contributor is given no handle to read through), native roots, owner data and the running of a backend's action (`callAction`, `runAction`) are capabilities of a plugin's own pages, not its contributions: the copy a contributor is given is made for reads, and an action changes or reveals something on a person's press. Opening a resource moves the window to another page, which a person's press does and a contributor's background code does not: a Body draws a link to a row it was given (`to={{ linked: handle }}`), and the host opens what the row names; its other links open nothing. */
+/** `useFindings` and `useConnectionFindings` (a contributor is given no handle to read through), native roots, owner data and the running of a backend's action (`callAction`, `runAction`) are capabilities of a plugin's own pages, not its contributions: the copy a contributor is given is made for reads, and an action changes or reveals something on a person's press. Opening a resource moves the window to another page, which a person's press does and a contributor's background code does not: a Body draws a link to a row it was given (`to={{ linked: handle }}`), and the host opens what the row names, or one to a view of its own plugin (`to={{ page, params }}`, `useOpenPage`); its other links open nothing. */
 type Withheld = 'callAction' | 'extensionRootOf' | 'openResource' | 'pluginData' | 'runAction' | 'telemetry' | 'useConnectionFindings' | 'useFindings';
 /** Every other export reads or opens something of a plugin, so each is bound. A name added to the entry does not build here until it is classified. */
 type Bound = Exclude<keyof typeof Runtime, Passed | PassedGraph | Copied | Withheld>;
@@ -122,6 +124,9 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
   const bound = {
     // It reads nothing of anyone, so it is neither counted nor refused: a form that is drawn once more as its load ends must not throw.
     useUnsaved: unsavedHook(contributor, scope.signal, scope.dev === true, scope.name),
+    useViewTitle,
+    useViewParams: viewParamsHook(contributor, scope.dev === true),
+    useOpenPage,
     useDraft: draftHook(contributor, scope.signal, scope.dev === true, scope.name),
     useConnectionReadiness: options => {
       ready('useConnectionReadiness');

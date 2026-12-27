@@ -164,7 +164,7 @@ function sessionOf(places: readonly Place[]): LoadedSession {
     pinned: false,
     preview: false,
   }));
-  const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: 1, active: tabs[0]?.id, tabs }, rail: null, panel: { version: 1 } });
+  const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: 2, active: tabs[0]?.id, tabs }, rail: null, panel: { version: 1 } });
   return openSession({ read: async () => text, write: async () => undefined, keep: async () => undefined }, text);
 }
 

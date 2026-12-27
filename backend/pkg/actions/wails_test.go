@@ -166,6 +166,10 @@ func (c *wailsLaneController) RunApply(ctx context.Context, pluginID string, inp
 }
 
 // RunPlanned is not on any lane of these tests; planned_test.go drives the hub's.
+func (c *wailsLaneController) PlannedForm(context.Context, string, resourcev2.ActionRequest) (resourcev2.Value, error) {
+	return resourcev2.Value{}, nil
+}
+
 func (c *wailsLaneController) RunPlanned(context.Context, string, resourcev2.ActionRequest) (PlannedOutcome, error) {
 	return PlannedOutcome{}, resourcev2.NewError("UNSUPPORTED", "The fixture plans nothing.")
 }

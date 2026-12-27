@@ -231,6 +231,7 @@ func TestAThingThatOneCallsMissingIsMissing(t *testing.T) {
 			groups := problems.Arrange(n.list.Snapshot(), func(*problems.Record) bool { return true }, 0).Groups
 			require.Len(t, groups, 1)
 			assert.Equal(t, "missing", groups[0].Thing.State, "%v", states)
+			assert.Equal(t, "secret", groups[0].Thing.Type, "who may be told the name is judged by the type")
 		})
 	}
 }
