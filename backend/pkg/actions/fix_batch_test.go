@@ -182,3 +182,23 @@ func TestAnActionThatDoesNotRunOnSeveralObjectsFixesNone(t *testing.T) {
 	require.Error(t, err)
 	assert.Empty(t, r.asked)
 }
+
+// What destroys is asked about one object at a time, with what depends on it.
+func TestAFixThatDestroysIsNotRunOverSeveral(t *testing.T) {
+	r := newBatchFixRig(t, "one", "two")
+	pass := func(ctx context.Context) ([]FixMember, []FixSkipped, error) {
+		members, left, err := r.pass(ctx)
+		for i := range members {
+			descriptor := *members[i].Request.ExpectedDescriptor
+			descriptor.Effect = sdkaction.EffectDestructive
+			descriptor.Confirmation = &sdkaction.Confirmation{Title: "Drop?", Message: "It is gone.", Label: "Drop"}
+			members[i].Request.ExpectedDescriptor = &descriptor
+		}
+		return members, left, err
+	}
+
+	_, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, pass)
+
+	require.ErrorContains(t, err, "one at a time")
+	assert.Empty(t, r.asked)
+}

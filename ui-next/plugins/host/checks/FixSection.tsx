@@ -1,4 +1,4 @@
-import { Button, Notice, Status } from '@omniviewdev/kit';
+import { Button, Markdown, Notice, Status } from '@omniviewdev/kit';
 import { useLayoutEffect, useRef } from 'react';
 import type { FixOffer, FixRun } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import { ActionPreviewResult, previewBlock } from '../actions/ActionPreview';
@@ -63,11 +63,19 @@ function Offer({ offer, snapshot, view }: { readonly offer: FixOffer; readonly s
   const unrunnable = running === undefined && (offer.reason ?? '') !== '';
   const block = shown === undefined ? undefined : previewBlock(shown.step);
   const key = `apply:${offer.id}`;
+  const all = `all:${offer.id}`;
+  // How many findings of the check one question would take, where more than one fires and the action runs on several.
+  const { several = 0, firing = 0 } = offer;
   const effect = effectWords(offer);
   return (
     <li className={styles.fix}>
       <strong>{offer.title}</strong>
-      {manual ? <p>To be done by hand.</p> : <p>{effect.words}{effect.quoted === undefined ? null : <q>{effect.quoted}</q>}</p>}
+      {manual ? (
+        <>
+          <p>To be done by hand.</p>
+          {offer.steps === undefined || offer.steps === '' ? null : <Markdown source={offer.steps} label={`Steps of ${offer.title}`} onOpenLink={view.openLink} />}
+        </>
+      ) : <p>{effect.words}{effect.quoted === undefined ? null : <q>{effect.quoted}</q>}</p>}
       {manual ? null : (offer.reason ?? '') !== '' ? <p>{offerReasonWords(offer.reason ?? '', offer.detail)}</p> : (
         <div>
           <Button size="compact" onClick={() => {
@@ -90,7 +98,18 @@ function Offer({ offer, snapshot, view }: { readonly offer: FixOffer; readonly s
           </Button>
         </div>
       )}
-      {said?.at === key ? <Answer said={said} /> : null}
+      {several < 2 || (offer.reason ?? '') !== '' ? null : (
+        <div>
+          <Button size="compact" {...out(running, all)} onClick={() => {
+            void view.applyAll(offer.id);
+          }}>
+            {running === all && snapshot.writing !== undefined ? `Fixing ${String(snapshot.writing.at)} of ${String(snapshot.writing.of)}`
+              : firing > several ? `Fix ${String(several)} of ${String(firing)}` : `Fix all ${String(several)}`}
+          </Button>
+          {running === all ? <Button size="compact" onClick={view.stopAll}>Stop</Button> : null}
+        </div>
+      )}
+      {said?.at === key || said?.at === all ? <Answer said={said} /> : null}
     </li>
   );
 }
@@ -111,7 +130,7 @@ export function FixSection({ snapshot, view, live, undoable }: { readonly snapsh
       : offers.state === 'clear' ? 'The check does not fire on the object now.' : offers.state === 'gone' ? 'The object is gone.' : 'No fix is offered.';
   const offered = live ? offers?.fixes ?? [] : [];
   // An answer to an apply whose offer is listed no more has no button to stand beside.
-  const unplaced = said !== undefined && said.at.startsWith('apply:') && !offered.some((offer) => said.at === `apply:${offer.id}`) ? said : undefined;
+  const unplaced = said !== undefined && /^(apply|all):/.test(said.at) && !offered.some((offer) => said.at === `apply:${offer.id}` || said.at === `all:${offer.id}`) ? said : undefined;
   if (unread === undefined && judged === undefined && unplaced === undefined && offered.length === 0 && runs.length === 0) {
     return null;
   }

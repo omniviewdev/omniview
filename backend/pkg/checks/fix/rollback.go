@@ -130,7 +130,7 @@ func (c *Coordinator) reserveRollback(plugin, connection, runID string) (*entry,
 		return nil, undo{}, bound{}, resourcev2.NewError("NOT_FOUND", noSuchRun)
 	}
 	of := c.ledger[at]
-	run, err := c.ledger.reserve(of.finding, of.fixID)
+	run, err := c.ledger.reserve(of.finding, of.fixID, maxLivePerConnection)
 	if err != nil {
 		return nil, undo{}, bound{}, err
 	}
@@ -155,12 +155,12 @@ func (c *Coordinator) same(ctx context.Context, f Finding, was bound, action str
 	switch {
 	case judged.State == checks.JudgeGone || read && now.incarnation != "" && now.incarnation != was.incarnation:
 		return checks.Judgement{}, resourcev2.NewError("CONFLICT", objectChanged)
-	case !read || now.incarnation == "":
-		return checks.Judgement{}, resourcev2.NewError("CONFLICT", objectUnread)
 	// What another plugin's check suggested is undone only while the type is lent to it for changes and the action that
 	// undoes it is named for it.
 	case was.lentTo != "" && (!judged.LentWrites || !slices.Contains(judged.LentActions, action)):
 		return checks.Judgement{}, ErrNotLent
+	case !read || now.incarnation == "":
+		return checks.Judgement{}, resourcev2.NewError("CONFLICT", objectUnread)
 	}
 	return judged, nil
 }

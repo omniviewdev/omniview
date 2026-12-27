@@ -166,6 +166,10 @@ func fixRequests(ctx context.Context, members []FixMember) ([]resourcev2.ActionR
 		if err != nil {
 			return nil, err
 		}
+		// What destroys is asked with what depends on its object, which one question over several does not count.
+		if request.ExpectedDescriptor.Effect != sdkaction.EffectWrite {
+			return nil, resourcev2.NewError("UNSUPPORTED", "A fix that destroys something is run one at a time.")
+		}
 		key, err := resourcev2.AddressKey(request.Reference.Address)
 		if err != nil {
 			return nil, err
@@ -292,7 +296,7 @@ func fixQuestion(pass *fixPass, again bool) (access.Confirmation, []resourcev2.A
 	descriptor := first.request.ExpectedDescriptor
 	planned := &access.Planned{
 		Dangers: nil, Targets: make([]access.PlannedTarget, len(pass.targets)), Left: pass.left,
-		Stops: false, Warnings: nil, OwnAccess: false, Again: again,
+		Stops: false, Warnings: nil, OwnAccess: false, Again: again, OfHost: true,
 	}
 	requests := make([]resourcev2.ActionRequest, len(pass.targets))
 	for i := range pass.targets {
@@ -320,13 +324,11 @@ func fixQuestion(pass *fixPass, again bool) (access.Confirmation, []resourcev2.A
 		confirmation.Message = strings.ReplaceAll(text.Message, namePlaceholder, name)
 	}
 	SetPlainTitle(&confirmation, title, descriptor.Label, name)
-	// Many at once take their count, as a batch does.
-	if descriptor.Effect == sdkaction.EffectDestructive && len(requests) > manyTargets {
-		confirmation.TypedName = strconv.Itoa(len(requests))
-	}
 	reason := first.fix.reason
 	confirmation.ArgumentsJSON, confirmation.Parameters, confirmation.Stage = "{}", nil, stageActionPlan
 	confirmation.Planned, confirmation.Origin = planned, nil
+	// What the first object's own question says of it alone is not said of them all.
+	confirmation.Facts, confirmation.DependentCounts, confirmation.LinkedEvidence = nil, nil, nil
 	confirmation.Context = &access.RunContext{CheckID: reason.CheckID, CheckTitle: reason.CheckTitle, SuggestedBy: reason.SuggestedBy}
 	return confirmation, requests
 }

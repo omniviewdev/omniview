@@ -1,0 +1,154 @@
+package fix_test
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/checks"
+	"github.com/omniviewdev/omniview/backend/pkg/checks/fix"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// bulk is a rig whose action runs on several objects, with what each pass of a run of several made.
+type bulk struct {
+	*rig
+	members []actions.FixMember
+	skipped []actions.FixSkipped
+	// yes runs the run of several after its one pass.
+	yes func(members []actions.FixMember)
+}
+
+func newBulk(t *testing.T) *bulk {
+	t.Helper()
+	b := &bulk{rig: newRig(t), yes: func([]actions.FixMember) {}}
+	b.listed[0].Bulk = true
+	b.several = func(ctx context.Context, build actions.FixPass) (actions.FixesOutcome, error) {
+		members, skipped, err := build(ctx)
+		if err != nil {
+			return actions.FixesOutcome{}, err
+		}
+		b.members, b.skipped = members, skipped
+		b.yes(members)
+		return actions.FixesOutcome{Record: "batch-1"}, nil
+	}
+	return b
+}
+
+func chosen(ids ...string) []fix.Chosen {
+	out := make([]fix.Chosen, len(ids))
+	for i, id := range ids {
+		of := finding
+		of.ID = id
+		out[i] = fix.Chosen{Finding: of, Reference: resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{ID: id}}}
+	}
+	return out
+}
+
+func TestEachFindingOfSeveralIsARunOfItsOwn(t *testing.T) {
+	b := newBulk(t)
+	c := b.coordinator()
+	b.yes = func(members []actions.FixMember) {
+		for i, member := range members {
+			member.Began([]string{"record-one", "record-two"}[i])
+			require.NoError(t, member.Run.Fence(t.Context()))
+			member.Observer(actions.ActionSnapshot{Event: actions.ActionEventDTO{Type: sdkaction.EventComplete}, Terminal: true})
+		}
+	}
+
+	several, err := c.ApplyFixes(window(t), chosen("finding-1", "finding-2"), "resume")
+
+	require.NoError(t, err)
+	assert.Equal(t, "batch-1", several.Record)
+	require.Len(t, b.members, 2)
+	assert.Empty(t, b.skipped)
+	assert.Equal(t, "finding-1", b.members[0].Run.Origin.FindingID)
+	assert.Equal(t, "finding-2", b.members[1].Run.Origin.FindingID)
+	for _, one := range chosen("finding-1", "finding-2") {
+		state, err := c.UnderWay(window(t), one.Finding)
+		require.NoError(t, err)
+		assert.Equal(t, fix.StateVerifying, state, one.Finding.ID)
+	}
+}
+
+func TestAFindingOfSeveralThatHasARunUnderWayIsLeftOutAndNamed(t *testing.T) {
+	b := newBulk(t)
+	c := b.coordinator()
+	b.yes = func(members []actions.FixMember) { members[0].Began("record-one") }
+	_, err := c.ApplyFixes(window(t), chosen("finding-1"), "resume")
+	require.NoError(t, err)
+
+	b.yes = func([]actions.FixMember) {}
+	_, err = c.ApplyFixes(window(t), chosen("finding-1", "finding-2"), "resume")
+
+	require.NoError(t, err)
+	require.Len(t, b.members, 1)
+	assert.Equal(t, "finding-2", b.members[0].Run.Origin.FindingID)
+	require.Len(t, b.skipped, 1)
+	assert.Equal(t, "finding-1", b.skipped[0].Reference.Address.ID)
+	assert.Equal(t, "A run of this finding is under way.", b.skipped[0].Reason)
+}
+
+// Nothing is remembered of a finding whose run never got a record: it is offered again.
+func TestAQuestionThatIsRefusedLeavesNoRunOfAnyFinding(t *testing.T) {
+	b := newBulk(t)
+	c := b.coordinator()
+
+	_, err := c.ApplyFixes(window(t), chosen("finding-1", "finding-2"), "resume")
+
+	require.NoError(t, err)
+	for _, one := range chosen("finding-1", "finding-2") {
+		state, err := c.UnderWay(window(t), one.Finding)
+		require.NoError(t, err)
+		assert.Empty(t, state)
+	}
+}
+
+func TestAFindingOfSeveralWhoseFixCannotRunIsLeftOutAndSaysWhy(t *testing.T) {
+	for name, one := range map[string]struct {
+		change func(b *bulk)
+		why    string
+	}{
+		"not of several objects": {func(b *bulk) { b.listed[0].Bulk = false }, "The action does not run on several objects."},
+		"destructive":            {func(b *bulk) { b.listed[0].Effect = sdkaction.EffectDestructive }, "The action does not run on several objects."},
+		"cleared":                {func(b *bulk) { b.judged.State = checks.JudgeClear }, "The check does not fire on it now."},
+		"not lent":               {func(b *bulk) { suggested(b.rig, false) }, "The type is not lent for changes."},
+		"not named for others": {func(b *bulk) {
+			suggested(b.rig, true)
+			b.judged.LentActions = nil
+		}, "The action is not open to the other plugin."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBulk(t)
+			one.change(b)
+
+			_, err := b.coordinator().ApplyFixes(window(t), chosen("finding-1", "finding-2"), "resume")
+
+			require.NoError(t, err)
+			assert.Empty(t, b.members)
+			require.Len(t, b.skipped, 2)
+			assert.Equal(t, one.why, b.skipped[0].Reason)
+		})
+	}
+}
+
+func TestSeveralFindingsAreOfOneConnectionEachOnceAndNoMoreThanAQuestionHolds(t *testing.T) {
+	b := newBulk(t)
+	c := b.coordinator()
+	twice := chosen("finding-1", "finding-1")
+	apart := chosen("finding-1", "finding-2")
+	apart[1].Finding.Connection = "another"
+	many := make([]string, actions.MaxFixes+1)
+	for i := range many {
+		many[i] = "finding-" + string(rune('a'+i%26)) + string(rune('a'+i/26))
+	}
+	for name, of := range map[string][]fix.Chosen{"none": nil, "twice": twice, "two connections": apart, "too many": chosen(many...)} {
+		_, err := c.ApplyFixes(window(t), of, "resume")
+
+		assert.Error(t, err, name)
+	}
+}

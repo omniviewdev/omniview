@@ -151,6 +151,74 @@ async function previewed(findings = fakeFindingService(fixed())) {
   return mounted;
 }
 
+describe('a manual fix', () => {
+  it('shows the steps of its check', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.offers({ state: 'fires', fixes: [offerOf({ id: 'hand', title: 'Add a replica by hand', kind: 'manual', offer: '', steps: '1. Add a replica.' })] });
+    mount(findings);
+
+    const steps = await within(await section()).findByRole('region', { name: 'Steps of Add a replica by hand' });
+    await waitFor(() => {
+      expect(steps).toHaveTextContent('Add a replica.');
+    });
+  });
+});
+
+describe('a fix of every finding of the check', () => {
+  it('is offered where more than one fires, names the ids alone, and says how many one question takes', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.offers({ state: 'fires', fixes: [offerOf({ several: 3, firing: 3 }), offerOf({ id: 'drain', title: 'Drain', several: 64, firing: 80 }), offerOf({ id: 'one', title: 'Only here' })] });
+    const { user } = mount(findings);
+    findingsCalls = findings.calls;
+    await section();
+
+    expect(inSheet('Fix 64 of 80')).toBeInTheDocument();
+    expect(screen.queryAllByRole('button', { name: /^Fix / })).toHaveLength(2);
+    await user.click(inSheet('Fix all 3')!);
+    expect(named('applyFixAll')).toEqual([{ ...WHERE, fix: 'scale', token: expect.any(String) }]);
+  });
+
+  it('says which write is under way, and stops the press by its token', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.offers({ state: 'fires', fixes: [offerOf({ several: 3, firing: 3 })] });
+    const done = findings.holdsAll();
+    const { user } = mount(findings);
+    findingsCalls = findings.calls;
+    await section();
+    await user.click(inSheet('Fix all 3')!);
+    act(() => {
+      findings.writes(2, 3);
+    });
+
+    expect(inSheet('Fixing 2 of 3')).toBeInTheDocument();
+    await user.click(inSheet('Stop')!);
+    const [pressed] = named('applyFixAll') as ReadonlyArray<{ token: string }>;
+    expect(named('stopFixAll')).toEqual([{ plugin: WHERE.plugin, token: pressed.token }]);
+    act(() => {
+      done();
+    });
+    await waitFor(() => {
+      expect(inSheet('Stop')).toBeNull();
+    });
+  });
+
+  it('says why where the host asked nothing, and is not offered for a fix that cannot run', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.offers({ state: 'fires', fixes: [offerOf({ several: 2, firing: 2 })] });
+    findings.appliesAll({ message: 'Nothing can be fixed now.' });
+    const { user } = mount(findings);
+    await section();
+    await user.click(inSheet('Fix all 2')!);
+
+    expect(await within(await section()).findByText('Nothing can be fixed now.')).toBeInTheDocument();
+    findings.offers({ state: 'fires', fixes: [offerOf({ several: 2, firing: 2, offer: '', reason: 'running' })] });
+    findings.says();
+    await waitFor(() => {
+      expect(inSheet('Fix all 2')).toBeNull();
+    });
+  });
+});
+
 describe('a preview and its apply', () => {
   it('shows the changes, warnings and blockers as text, and applies nothing that is blocked', async () => {
     const findings = fakeFindingService(fixed());

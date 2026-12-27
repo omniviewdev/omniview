@@ -388,6 +388,9 @@ type Planned struct {
 	OwnAccess bool `json:"ownAccess,omitempty"`
 	// Again says that the question takes the place of one whose yes came after the plan had changed.
 	Again bool `json:"again,omitempty"`
+	// OfHost says that the host made the plan, from the dry runs of a fix of several findings: the reasons of what is
+	// left are its own words.
+	OfHost bool `json:"ofHost,omitempty"`
 }
 
 // PlannedTarget is one object of a plan.

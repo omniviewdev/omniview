@@ -142,8 +142,9 @@ func (l ledger) mayArrive(next *entry) bool {
 	})
 }
 
-// reserve holds the finding for one run. No run that is remembered gives way yet: what is asked may be declined.
-func (l *ledger) reserve(f Finding, fixID string) (*entry, error) {
+// No run that is remembered gives way to a reserved one yet: what is asked may be declined.
+// reserve holds the finding for one run, where the connection holds fewer than most live ones.
+func (l *ledger) reserve(f Finding, fixID string, most int) (*entry, error) {
 	if l.live(f) != nil {
 		return nil, resourcev2.NewError("CONFLICT", "A run of this finding is under way.")
 	}
@@ -157,7 +158,7 @@ func (l *ledger) reserve(f Finding, fixID string) (*entry, error) {
 			ofConnection++
 		}
 	}
-	if ofConnection >= maxLivePerConnection || live >= maxRuns {
+	if ofConnection >= most || live >= maxRuns {
 		return nil, resourcev2.NewError("RESOURCE_LIMIT", "Too many fixes are under way.")
 	}
 	e := &entry{finding: f, fixID: fixID, state: StateAsking} //nolint:exhaustruct // The rest is set as the run goes on.

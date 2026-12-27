@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/fix"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
@@ -185,4 +186,16 @@ func TestAPluginsOwnFixAsksNoLoanBeforeTheWrite(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Nil(t, r.runs[0].Final)
+}
+
+// A finding that was forgotten with its loan says why it is not undone, not only that it cannot be read.
+func TestARollbackAfterTheFindingWasForgottenSaysThatItMayNotBeSuggested(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		v := fixed(t, func(r *rig) { suggested(r, true) })
+		v.set(func(r *rig) { r.judged = checks.Judgement{State: checks.JudgeUnproven, Reason: checks.JudgeStopped} })
+
+		_, err := v.rollback(t)
+
+		require.ErrorIs(t, err, fix.ErrNotLent)
+	})
 }

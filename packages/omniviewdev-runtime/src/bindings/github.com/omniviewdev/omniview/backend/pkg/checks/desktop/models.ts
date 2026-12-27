@@ -19,6 +19,29 @@ import * as action$0 from "../../../../../plugin-sdk/pkg/action/models.js";
 import * as resourcev2$0 from "../../../../../plugin-sdk/pkg/resource/v2/models.js";
 
 /**
+ * ApplyAllAnswer is what came of a fix of several findings: the activity record of the run, or what the host says where
+ * nothing was asked about.
+ */
+export class ApplyAllAnswer {
+    "record"?: string;
+    "message"?: string;
+
+    /** Creates a new ApplyAllAnswer instance. */
+    constructor($$source: Partial<ApplyAllAnswer> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ApplyAllAnswer instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ApplyAllAnswer {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ApplyAllAnswer($$parsedSource as Partial<ApplyAllAnswer>);
+    }
+}
+
+/**
  * ApplyAnswer is what came of an apply or a rollback: the activity record of the run, or what the finding offers now
  * when the offer that was named is not the one that stands.
  */
@@ -711,6 +734,13 @@ export class FixOffer {
      * VerifySeconds is how long the check has to clear after the fix ran.
      */
     "verifySeconds"?: number;
+
+    /**
+     * Several is how many findings of the check one question would fix, where the action runs on several objects and
+     * more than one fires, and Firing how many fire.
+     */
+    "several"?: number;
+    "firing"?: number;
 
     /** Creates a new FixOffer instance. */
     constructor($$source: Partial<FixOffer> = {}) {

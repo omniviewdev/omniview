@@ -59,13 +59,27 @@ func (c *Coordinator) ApplyFix(ctx context.Context, f Finding, fixID, offerHash 
 	c.mu.Lock()
 	run.title, run.bound, run.verify, run.undo = offer.Title, boundTo(judged), offer.Verify, made.undo
 	c.mu.Unlock()
-	record, err := c.actions.RunFix(ctx, f.Plugin, made.request, actions.FixRun{
+	told := c.fixRun(run, f, judged, offerHash, made)
+	told.Fence = c.fence(run, offerHash, judged, made)
+	record, err := c.actions.RunFix(ctx, f.Plugin, made.request, told, func(snapshot actions.ActionSnapshot) { c.ran(run, snapshot) })
+	if handed = record != ""; handed {
+		c.mu.Lock()
+		run.record, c.changed = record, true
+		c.wake()
+		c.mu.Unlock()
+	}
+	return Applied{Record: record, Fresh: nil}, err
+}
+
+// fixRun is what the hub is told of one run of a fix, but for its fence.
+func (c *Coordinator) fixRun(run *entry, f Finding, judged checks.Judgement, offerHash string, made *call) actions.FixRun {
+	return actions.FixRun{
 		Origin: access.Origin{
-			Kind: "fix", CheckID: judged.Check, CheckVersion: judged.CheckVersion, FindingID: f.ID, FixID: fixID,
+			Kind: "fix", CheckID: judged.Check, CheckVersion: judged.CheckVersion, FindingID: f.ID, FixID: run.fixID,
 			EvidenceHash: offerHash, OfRun: "",
 		},
 		Context: c.explained(judged),
-		Fence:   c.fence(run, offerHash, judged, made),
+		Fence:   nil,
 		Final:   c.stillOpen(f, judged.LentTo, made.request.Action),
 		Shortened: func() {
 			c.mu.Lock()
@@ -93,14 +107,7 @@ func (c *Coordinator) ApplyFix(ctx context.Context, f Finding, fixID, offerHash 
 			}
 			return notes
 		},
-	}, func(snapshot actions.ActionSnapshot) { c.ran(run, snapshot) })
-	if handed = record != ""; handed {
-		c.mu.Lock()
-		run.record, c.changed = record, true
-		c.wake()
-		c.mu.Unlock()
 	}
-	return Applied{Record: record, Fresh: nil}, err
 }
 
 func (c *Coordinator) reserve(f Finding, fixID string) (*entry, error) {
@@ -109,7 +116,7 @@ func (c *Coordinator) reserve(f Finding, fixID string) (*entry, error) {
 	if c.closed {
 		return nil, resourcev2.NewError("UNAVAILABLE", "Fixes are not applied while the host closes.")
 	}
-	run, err := c.ledger.reserve(f, fixID)
+	run, err := c.ledger.reserve(f, fixID, maxLivePerConnection)
 	if err == nil {
 		c.asked(run)
 	}

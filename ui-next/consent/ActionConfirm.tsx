@@ -187,7 +187,7 @@ function ChangeItem({ change: { path, op, before, after }, words }: { readonly c
 // Why a fix or a rollback runs, and what it will change. It is a named section of its own, so that what else a question has to say beside this has a place next to it. The changes come first: they are
 // the host's own preview, and they are what the check's sentences, which follow, must not push out of the window. Every string of the check is quoted, never the page's own words, and each long
 // one scrolls in a box of its own. A mark says whether the changes were previewed, and the words of the page do not say it again.
-function Why({ context }: { readonly context: RunContext }) {
+function Why({ context, planned }: { readonly context: RunContext; /** A plan lists each object's changes itself. */ readonly planned: boolean }) {
   const { checkID, checkTitle, message, verification, evidence = [], changes = [], omittedChanges = 0, previewedAt, unchecked, serverChanges = [], omittedServerChanges = 0, notes = [], warnings = [] } = context;
   const hasTitle = checkTitle !== undefined && checkTitle !== '';
   const hasID = checkID !== '';
@@ -196,7 +196,7 @@ function Why({ context }: { readonly context: RunContext }) {
   return (
     <section className={styles.why} aria-label={hasReason ? 'Why' : 'Changes'}>
       {hasReason && <Text as="h2" variant="title">Why</Text>}
-      <div className={styles.changes}>
+      {!planned && <div className={styles.changes}>
         <div className={styles.changesHead}>
           <Text as="h3" variant="title">{previewedAt === undefined ? 'Changes' : `Changes (${String(changes.length + omittedChanges)})`}</Text>
           {previewedAt === undefined ? <Status role="attention">No preview</Status> : (
@@ -210,7 +210,7 @@ function Why({ context }: { readonly context: RunContext }) {
           {changes.map((change, index) => <ChangeItem key={index} change={change} words={sentWords} />)}
         </ol>}
         {omittedChanges > 0 && <Text variant="caption" tone="muted">{`+${String(omittedChanges)} more not shown`}</Text>}
-      </div>
+      </div>}
       {serverChanges.length + omittedServerChanges > 0 && <div className={styles.changes}>
         <Text as="h3" variant="title">{`${SERVER_CHANGES} (${String(serverChanges.length + omittedServerChanges)})`}</Text>
         {serverChanges.length > 0 && <ol className={styles.changeList} aria-label={SERVER_CHANGES}>
@@ -673,7 +673,7 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
         </dl>}
         {/* A value that another plugin's check made is shown whole: it is what the person says yes to. */}
         {parameters !== undefined && parameters.length > 0 && <Given parameters={parameters} lent={borrowed !== undefined} whole={context?.suggestedBy !== undefined} />}
-        {context !== undefined && <Why context={context} />}
+        {context !== undefined && <Why context={context} planned={request.stage === 'action-plan'} />}
         {request.stage === 'action-plan' && <div className={styles.planned}><PlannedChanges planned={request.planned} plugin={[borrowed?.asks, borrowed?.asksID].find(Boolean) ?? ''} /></div>}
         <Disclosure title="Details" open={open} onOpenChange={setOpen}>
           <div className={styles.details}>

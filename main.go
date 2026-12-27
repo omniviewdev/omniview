@@ -1353,9 +1353,14 @@ func main() {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", problemServiceErr)
 		os.Exit(1)
 	}
+	// The service of actions is made below, and no press reaches the checks' before the application runs.
+	var actionService *actions.Service
 	checkService, checkServiceErr := checksdesktop.New(checksdesktop.Config{
 		Engine: checkHost.Engine(), Host: checkHost, Windows: authenticatedWindows, Events: checkEvents,
 		Settings: checkStore, Packs: checkPackReports{manager: &pluginManager}, Fixes: checkFixes, Health: pageHealth,
+		Press: func(ctx context.Context, pluginID, token string) (context.Context, func(), error) {
+			return actions.FollowPress(actionService, ctx, pluginID, token)
+		},
 	})
 	if checkServiceErr != nil {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", checkServiceErr)
@@ -1897,7 +1902,7 @@ func main() {
 	// Controllers must be initialized (receive ctx + app) BEFORE the bootstrap
 	// service, because bootstrap calls pluginManager.Initialize() which triggers
 	// OnPluginStart on all controllers — they need ctx for gRPC streams.
-	actionService := actions.NewService(resourceController, authenticatedWindows, pluginManager, hostCatalog)
+	actionService = actions.NewService(resourceController, authenticatedWindows, pluginManager, hostCatalog)
 	// Turning the background checks off narrows what is checked: the person is asked, as for every other narrowing.
 	appearanceService.Before = hostactions.AskBeforeBackgroundOff(checkBackground, checksInBackground, func(ctx context.Context) error {
 		_, runErr := actionService.Run(ctx, ident.HostPlugin, "host", `{"action":"`+hostactions.BackgroundOffID+`","input":{}}`)

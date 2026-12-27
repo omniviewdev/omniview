@@ -113,6 +113,7 @@ func newRig(t *testing.T, refuse error) *rig {
 	service, err := desktop.New(desktop.Config{
 		Engine: r.engine, Host: r.host, Windows: r.windows, Events: r.events, Settings: r.kept, Packs: r.kept,
 		Fixes: r.fixes,
+		Press: press,
 	})
 	require.NoError(t, err)
 	r.service = service

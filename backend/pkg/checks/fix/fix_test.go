@@ -63,6 +63,8 @@ type rig struct {
 	refusal error
 	// during runs inside RunFix, before it returns.
 	during func()
+	// several answers RunFixes, given the pass that makes its members.
+	several func(context.Context, actions.FixPass) (actions.FixesOutcome, error)
 }
 
 func newRig(t *testing.T) *rig {
@@ -132,6 +134,10 @@ func (r *rig) RunFix(_ context.Context, _ string, request resourcev2.ActionReque
 		r.during()
 	}
 	return r.record, r.refusal
+}
+
+func (r *rig) RunFixes(ctx context.Context, _ string, build actions.FixPass) (actions.FixesOutcome, error) {
+	return r.several(ctx, build)
 }
 
 func (r *rig) coordinator() *fix.Coordinator { return r.verifying(checks.SystemClock(), nil) }

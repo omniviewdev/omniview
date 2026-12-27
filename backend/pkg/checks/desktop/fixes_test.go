@@ -52,6 +52,15 @@ func (f *fixer) PreviewFix(ctx context.Context, of fix.Finding, fixID string) (f
 	return f.preview, f.err
 }
 
+func (f *fixer) ApplyFixes(ctx context.Context, chosen []fix.Chosen, fixID string) (fix.Several, error) {
+	ids := make([]string, len(chosen))
+	for i, one := range chosen {
+		ids[i] = one.Finding.ID
+	}
+	f.note(ctx, append([]string{"applyAll", fixID}, ids...)...)
+	return fix.Several{Record: f.applied.Record, Message: ""}, f.err
+}
+
 func (f *fixer) ApplyFix(ctx context.Context, of fix.Finding, fixID, offerHash string) (fix.Applied, error) {
 	f.note(ctx, "apply", of.ID, fixID, offerHash)
 	return f.applied, f.err
@@ -367,4 +376,37 @@ func TestAListOfFindingsJudgesNoneToNameItsRun(t *testing.T) {
 		assert.NotEmpty(t, listed.Findings[0].Fixes)
 		assert.Zero(t, r.fixes.runsRead)
 	})
+}
+
+func TestAFixOfEveryFindingOfACheckTakesTheFiringOnes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, nil)
+		r.fixes.offers = fix.Answer{State: checks.JudgeFires, Offers: []fix.Offer{{ID: "restart", Kind: fix.KindAction, Hash: "abc", Bulk: true}}}
+		r.fixes.applied = fix.Applied{Record: "batch-1"}
+		r.connect(t, "one", 3)
+		listed := r.list(t, nil)
+		require.Len(t, listed.Findings, 3)
+		id := listed.Findings[1].ID
+		of := `{"plugin":"` + plugin + `","connection":"one","id":"` + id + `"`
+
+		offers, err := r.service.Offers(context.Background(), of+`}`)
+
+		require.NoError(t, err)
+		require.Len(t, offers.Fixes, 1)
+		assert.Equal(t, 3, offers.Fixes[0].Several)
+		assert.Equal(t, 3, offers.Fixes[0].Firing)
+
+		answer, err := r.service.ApplyFixAll(context.Background(), of+`,"fix":"restart","token":"press-1"}`)
+
+		require.NoError(t, err)
+		assert.Equal(t, "batch-1", answer.Record)
+		last := strings.Fields(r.fixes.asked[len(r.fixes.asked)-1])
+		require.Len(t, last, 6, "the method, the fix, three findings and who asks")
+		assert.Equal(t, []string{"applyAll", "restart", id}, last[:3], "the finding that was looked at comes first")
+	})
+}
+
+// press follows nothing: no window of a test is told how far a press is.
+func press(ctx context.Context, _, _ string) (context.Context, func(), error) {
+	return ctx, func() {}, nil
 }

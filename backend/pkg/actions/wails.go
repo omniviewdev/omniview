@@ -699,22 +699,16 @@ func (s *Service) runPlanned(ctx context.Context, caller invocation.Principal, p
 	}); err != nil {
 		return RunResult{}, classifyRunError(err, true)
 	}
-	key, err := planStopKeyOf(caller, pluginID, token)
+	run, done, err := s.followPress(ctx, caller, pluginID, token)
 	if err != nil {
 		return RunResult{}, classifyRunError(apperror.ForResource(err, uuid.NewString()), true)
 	}
-	run, stop, done := stoppable(ctx)
 	defer done()
-	release, err := s.planStops.begin(key, stop)
-	if err != nil {
-		return RunResult{}, classifyRunError(apperror.ForResource(err, uuid.NewString()), true)
-	}
-	defer release()
 	// A stop that came before its press: nobody is asked anything, not even the plugin.
 	if errors.Is(context.Cause(windowOf(run)), errPlanStopped) {
 		return RunResult{Value: nil, Handle: "", Record: nil, Delete: nil, ActivityID: "", Question: nil, Message: "", Sent: nil}, nil
 	}
-	outcome, err := s.controller.RunPlanned(s.withPlanProgress(run, caller, token), pluginID, request)
+	outcome, err := s.controller.RunPlanned(run, pluginID, request)
 	if err != nil {
 		// A press that its person stopped and that sent nothing is over: there is no failure to tell of.
 		if len(outcome.Sent) == 0 && errors.Is(context.Cause(windowOf(run)), errPlanStopped) {
@@ -730,6 +724,37 @@ func (s *Service) runPlanned(ctx context.Context, caller invocation.Principal, p
 	}
 	result.Message, result.Sent = outcome.Message, outcome.Sent
 	return result, nil
+}
+
+// followPress is the context of a press that writes several objects: [Service.StopPlan] stops it by the plugin and the
+// token, and its window is told under the token how far it is. The caller calls the function once the press is over.
+func (s *Service) followPress(ctx context.Context, caller invocation.Principal, pluginID, token string) (context.Context, func(), error) {
+	key, err := planStopKeyOf(caller, pluginID, token)
+	if err != nil {
+		return nil, nil, err
+	}
+	run, stop, done := stoppable(ctx)
+	release, err := s.planStops.begin(key, stop)
+	if err != nil {
+		done()
+		return nil, nil, err
+	}
+	return s.withPlanProgress(run, caller, token), func() { release(); done() }, nil
+}
+
+// FollowPress is [Service.followPress] for a press that reaches the host by another service, which has admitted a window
+// of the host's.
+func FollowPress(s *Service, ctx context.Context, pluginID, token string) (context.Context, func(), error) {
+	caller, ok := invocation.PrincipalOf(ctx)
+	if !ok {
+		return nil, nil, resourcev2.NewError(actionForbiddenCode, applyWindowOnly)
+	}
+	return s.followPress(ctx, caller, pluginID, token)
+}
+
+// PressStopped says that a person stopped the press of ctx.
+func PressStopped(ctx context.Context) bool {
+	return errors.Is(context.Cause(windowOf(ctx)), errPlanStopped)
 }
 
 // stopPlanned stops a press of the calling window, which is answered in its own call.

@@ -62,6 +62,8 @@ type Config struct {
 	Events *Events
 	// Fixes offers and runs the fixes of findings.
 	Fixes Fixes
+	// Press follows a press that fixes several findings: its window is told how far it is, and may stop it.
+	Press func(ctx context.Context, pluginID, token string) (context.Context, func(), error)
 	// Health says what the checks say of the rows of a list. Without it [Service.Marks] answers nothing.
 	Health Health
 }
@@ -75,7 +77,7 @@ const maxNotRun = 1024
 
 func New(config Config) (*Service, error) {
 	if config.Engine == nil || config.Host == nil || config.Settings == nil || config.Packs == nil || config.Windows == nil ||
-		config.Events == nil || config.Fixes == nil {
+		config.Events == nil || config.Fixes == nil || config.Press == nil {
 		return nil, errors.New("checks: the window service needs an engine, its host, settings, packs, windows, fixes and what sends an event")
 	}
 	return &Service{config: config}, nil

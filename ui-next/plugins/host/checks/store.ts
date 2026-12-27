@@ -62,6 +62,8 @@ export type FindingSnapshot = {
   readonly preview: FixPreview | undefined;
   /** An action is out: its question, and then its change. */
   readonly running: string | undefined;
+  /** How far a fix of several findings is with its writes, while it writes them. */
+  readonly writing?: { readonly at: number; readonly of: number };
   /** Why the last action changed nothing, or what the host does not know of it. */
   readonly said: Said | undefined;
 };
@@ -82,6 +84,10 @@ export type FindingView = {
   readonly preview: (fix: string) => Promise<void>;
   /** Runs the offer that was previewed, named by its hash alone. */
   readonly apply: (fix: string, offer: string) => Promise<boolean>;
+  /** Runs one fix on every finding of the check that it can, after one question that lists them. */
+  readonly applyAll: (fix: string) => Promise<boolean>;
+  /** Stops the fix of several findings that is under way. */
+  readonly stopAll: () => void;
   /** Undoes a run, by its record. */
   readonly rollback: (run: string) => Promise<boolean>;
 };
@@ -165,6 +171,8 @@ export function createFindingView(host: HostProblems, finding: FindingRef, opene
   const listeners = new Set<() => void>();
   const names = () => ({ pluginName: host.nameOfPlugin(finding.plugin), connectionName: host.nameOfConnection(finding.plugin, finding.connection) ?? finding.connection });
   let row = opened;
+  /** Stops the press that fixes several findings, while one is out. */
+  let stopPress: (() => PromiseLike<unknown>) | undefined;
   /** The latest preview that was asked for: an answer to an older one is not shown. */
   let previews = 0;
   let snapshot: FindingSnapshot = { ...NOTHING, ...names() };
@@ -248,7 +256,7 @@ export function createFindingView(host: HostProblems, finding: FindingRef, opene
       const { code, detail, retryAfterSeconds } = parseAppError(error);
       // A press that asked nothing looks dead, so the pause is said. The host refuses with a conflict only before it writes; any other failure of an apply may have written.
       const paused = code === 'DECLINED' && retryAfterSeconds !== undefined ? pausedWords(retryAfterSeconds) : undefined;
-      publish({ running: undefined, said: code === silent && paused === undefined ? undefined : { at: key, tone: 'error', words: paused ?? detail, notRun: (code === 'CONFLICT' || paused !== undefined) && key.startsWith('apply:') } });
+      publish({ running: undefined, said: code === silent && paused === undefined ? undefined : { at: key, tone: 'error', words: paused ?? detail, notRun: (code === 'CONFLICT' || paused !== undefined) && (key.startsWith('apply:') || key.startsWith('all:')) } });
       return false;
     }
 
@@ -347,6 +355,29 @@ export function createFindingView(host: HostProblems, finding: FindingRef, opene
     apply: async (fix, offer) => change(`apply:${fix}`, async (from) => {
       ran(`apply:${fix}`, await from.applyFix(JSON.stringify({ plugin: finding.plugin, connection: finding.connection, id: finding.id, fix, offer })));
     }),
+    applyAll: async (fix) => change(`all:${fix}`, async (from) => {
+      const token = crypto.randomUUID();
+      const deaf = from.onFixProgress(token, (at, of) => {
+        publish({ writing: of === 0 ? undefined : { at, of } });
+      });
+      stopPress = () => from.stopFixAll(finding.plugin, token);
+      let answer;
+      try {
+        answer = await from.applyFixAll(JSON.stringify({ plugin: finding.plugin, connection: finding.connection, id: finding.id, fix, token }));
+      } finally {
+        stopPress = undefined;
+        deaf();
+        publish({ writing: undefined });
+      }
+      // Where nothing was asked about, the host says why.
+      const words = answer?.message ?? '';
+      publish({ preview: undefined, said: words === '' ? undefined : { at: `all:${fix}`, tone: 'warning', words, notRun: true } });
+    }),
+    stopAll: () => {
+      void Promise.resolve(stopPress?.()).catch(() => {
+        publish({ said: { at: 'link', tone: 'error', words: 'The host did not hear the stop.' } });
+      });
+    },
     rollback: async (run) => change(`rollback:${run}`, async (from) => {
       ran(`rollback:${run}`, await from.rollback(JSON.stringify({ plugin: finding.plugin, connection: finding.connection, run })));
     }),

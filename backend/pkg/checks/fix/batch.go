@@ -1,0 +1,181 @@
+package fix
+
+import (
+	"context"
+	"slices"
+
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/plugin-sdk/pkg/check"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// Chosen is one of the findings of a fix of several, and the object that it is of.
+type Chosen struct {
+	Finding   Finding
+	Reference resourcev2.ResourceReference
+}
+
+// Several is what came of a fix of several findings: the record of the run, or what the host says where nothing was asked.
+type Several struct {
+	Record  string
+	Message string
+}
+
+// Why a finding of several is left out, in the host's words. The question names it beside them.
+const (
+	skippedRunning   = "A run of this finding is under way."
+	skippedSingle    = "The action does not run on several objects."
+	skippedNoFix     = "It offers no such fix now."
+	skippedNotFiring = "The check does not fire on it now."
+	skippedUnproven  = "Nothing can be said of it now."
+	skippedNotLent   = "The type is not lent for changes."
+	skippedNotOpened = "The action is not open to the other plugin."
+	skippedPreview   = "What it would change cannot be previewed."
+)
+
+var skippedFor = map[Reason]string{
+	ReasonNotFiring: skippedNotFiring, ReasonUnproven: skippedUnproven, ReasonNotLent: skippedNotLent,
+	ReasonNotOpened: skippedNotOpened, ReasonNoPreview: skippedPreview,
+}
+
+// held is one finding of a fix of several that the ledger holds a run for.
+type held struct {
+	run    *entry
+	chosen Chosen
+	// began says that the run has a record, and is remembered.
+	began bool
+}
+
+// ApplyFixes applies one fix of several findings of one check on one connection with one question. Each finding is
+// judged and its offer made as an apply makes it, before the question and again after the yes; one whose fix cannot run
+// is left out and named. Each runs, is remembered, verified and rolled back as a fix of its own.
+func (c *Coordinator) ApplyFixes(ctx context.Context, chosen []Chosen, fixID string) (Several, error) {
+	if len(chosen) == 0 || len(chosen) > actions.MaxFixes {
+		return Several{}, resourcev2.NewError("INVALID_REQUEST", "A fix of several names from 1 to 64 findings.")
+	}
+	seen := map[Finding]bool{}
+	for _, one := range chosen {
+		if err := admit(ctx, one.Finding, fixID); err != nil {
+			return Several{}, err
+		}
+		of := chosen[0].Finding
+		if seen[one.Finding] || one.Finding.Plugin != of.Plugin || one.Finding.Connection != of.Connection {
+			return Several{}, resourcev2.NewError("INVALID_REQUEST", "A fix of several names findings of one connection, each once.")
+		}
+		seen[one.Finding] = true
+	}
+	runs, busy, err := c.reserveSeveral(chosen, fixID)
+	if err != nil {
+		return Several{}, err
+	}
+	// A run that has a record is remembered; anything else leaves nothing behind.
+	defer func() {
+		for _, one := range runs {
+			c.mu.Lock()
+			began := one.began
+			c.mu.Unlock()
+			if !began {
+				c.drop(one.run)
+			}
+		}
+	}()
+	outcome, err := c.actions.RunFixes(ctx, chosen[0].Finding.Plugin, func(ctx context.Context) ([]actions.FixMember, []actions.FixSkipped, error) {
+		return c.members(ctx, runs, busy)
+	})
+	return Several{Record: outcome.Record, Message: outcome.Message}, err
+}
+
+// reserveSeveral holds each finding for a run. A finding that has one under way is left out.
+func (c *Coordinator) reserveSeveral(chosen []Chosen, fixID string) ([]*held, []actions.FixSkipped, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return nil, nil, resourcev2.NewError("UNAVAILABLE", "Fixes are not applied while the host closes.")
+	}
+	var runs []*held
+	var busy []actions.FixSkipped
+	for _, one := range chosen {
+		if c.ledger.live(one.Finding) != nil {
+			busy = append(busy, actions.FixSkipped{Reference: one.Reference, Reason: skippedRunning})
+			continue
+		}
+		// One question may hold as many of a connection as it can ask about.
+		run, err := c.ledger.reserve(one.Finding, fixID, actions.MaxFixes)
+		if err != nil {
+			for _, taken := range runs {
+				c.ledger.forget(taken.run)
+			}
+			return nil, nil, err
+		}
+		c.asked(run)
+		runs = append(runs, &held{run: run, chosen: one, began: false})
+	}
+	return runs, busy, nil
+}
+
+// members makes the run of each finding as it is now.
+func (c *Coordinator) members(ctx context.Context, runs []*held, busy []actions.FixSkipped) ([]actions.FixMember, []actions.FixSkipped, error) {
+	var members []actions.FixMember
+	skipped := append([]actions.FixSkipped(nil), busy...)
+	for _, one := range runs {
+		member, why := c.member(ctx, one)
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		if why != "" {
+			skipped = append(skipped, actions.FixSkipped{Reference: one.chosen.Reference, Reason: why})
+			continue
+		}
+		members = append(members, member)
+	}
+	return members, skipped, nil
+}
+
+// member is the run of one finding, or why it has none.
+func (c *Coordinator) member(ctx context.Context, one *held) (actions.FixMember, string) {
+	var none actions.FixMember
+	run, f := one.run, one.chosen.Finding
+	judged, listed, err := c.look(ctx, f)
+	if err != nil {
+		return none, apperror.ForResource(err, "").Detail
+	}
+	at := slices.IndexFunc(judged.Declared, func(declared check.Fix) bool { return declared.ID == run.fixID })
+	if at < 0 {
+		return none, skippedNoFix
+	}
+	offer, made := build(f, judged, &judged.Declared[at], listed)
+	switch {
+	case made == nil:
+		if offer.Detail != "" {
+			return none, offer.Detail
+		}
+		if why, known := skippedFor[offer.Reason]; known {
+			return none, why
+		}
+		return none, skippedNoFix
+	case !offer.Bulk:
+		return none, skippedSingle
+	}
+	c.mu.Lock()
+	run.title, run.bound, run.verify, run.undo = offer.Title, boundTo(judged), offer.Verify, made.undo
+	c.mu.Unlock()
+	told := c.fixRun(run, f, judged, offer.Hash, made)
+	// The finding was judged again after the yes: what is left is that the run is still held.
+	told.Fence = func(context.Context) error {
+		if !c.approve(run, judged) {
+			return resourcev2.NewError("CONFLICT", "It changed while you were asked.")
+		}
+		return nil
+	}
+	return actions.FixMember{
+		Request: made.request, Run: told,
+		Began: func(record string) {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			one.began, run.record, c.changed = true, record, true
+			c.wake()
+		},
+		Observer: func(snapshot actions.ActionSnapshot) { c.ran(run, snapshot) },
+	}, ""
+}
