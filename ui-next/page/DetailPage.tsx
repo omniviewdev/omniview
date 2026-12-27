@@ -600,7 +600,7 @@ export function DetailPage({ definition, params, source: given, memory, renderSt
         state={model.loading && loadingWord ? LOADING_STATE : model.state}
         facts={model.facts}
         commands={commands}
-        stale={said === undefined ? undefined : { label: `${said.replace(/\.$/u, '')}. Refresh to try again.` }}
+        stale={said === undefined ? undefined : { label: `${said.replace(/\.$/u, '')}. Refresh to try again.`, graceMs: 0 }}
         readAt={model.shown ? source.readAt : undefined}
         unread={model.body.kind === 'loading' ? 'loading' : model.body.kind !== 'tab'}
         menuRevision={menuRevision}
