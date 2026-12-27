@@ -3,7 +3,7 @@ import { equalJson, lenientJson } from './json';
 import { normaliseKeepAlive } from './keepAlive';
 import { ensureHome, findByKey } from './open';
 import { losesDraft, movedFlags, replaced, stepped, type Context, type Resolved } from './resolve';
-import { sameRoute, sameView } from './route';
+import { sameMount, sameRoute, sameView } from './route';
 import { applyKeepAlive, changeTab, fits, flagsOf, patch, pinnedCount, refuse, show, staleOrigin, unchanged, withTab, type Step } from './state';
 import { LIMITS, type Attention, type HistoryDirection, type HistoryItem, type KeepAlive, type ExtensionViewRoute, type NavigationGuard, type Tab, type TabId, type TabResult, type TabsState, type ViewWords } from './types';
 
@@ -188,7 +188,8 @@ export function step(state: TabsState, ctx: Context, id: TabId | null, direction
   }
 
   // A singleton page is one tab in the whole app (ch16 S26): the entry that is that page shows the tab that holds it, and this tab stays where it is.
-  const looked = ctx.plugins.look(route);
+  // What a view said of itself stands over a step between its own parameters: it is still drawn, and says nothing again of words that did not change.
+  const looked = ctx.plugins.look(route, sameMount(tab.location.route, route) ? tab.said : undefined);
   const elsewhere = looked.face.singleton ? findByKey(state, looked.key, route.kind) : undefined;
   if (elsewhere && elsewhere.id !== id) {
     return done(show(state, elsewhere.id), elsewhere.id);

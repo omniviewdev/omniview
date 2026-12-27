@@ -14,7 +14,7 @@ import { SettingsProvider } from '../../shell/settings/context';
 import { TabsProvider } from '../../shell/tabs/context';
 import { EXTENSION_INPUT_CHANGED, type ExtensionAuthority, type ExtensionBinding, type ExtensionDemand, type ExtensionPlacement } from './extensionAuthority';
 import { ContributorLinksContext, ExtensionAuthorityContext, type ContributorLinks } from './extensionAuthorityContext';
-import { ExtensionMenuNavigationContext, type ExtensionMenuNavigation, type OwnPageHow } from './extensionMenuNavigation';
+import { ExtensionMenuNavigationContext, type ExtensionMenuNavigation, type OwnPageHow, type OwnViews } from './extensionMenuNavigation';
 import { LentOwnView, type OwnViewCalls } from './ownView';
 import type { ViewParams } from '../../shell/core/tabs';
 import { recordKey } from './extensionDiagnostics';
@@ -56,6 +56,8 @@ type Props = {
   readonly params?: ViewParams | undefined;
   /** The view asks for other parameters; `push` for a step that Back leaves. Only a view of a sidebar is given it: no other has parameters. Asked only of the view that stands. */
   readonly onParams?: ((next: unknown, push: boolean) => void) | undefined;
+  /** The views of the sidebar that the view stands in, found by its own lease: a view of a sidebar is given it. Absent: they are those of the sidebar of the page the view is on. */
+  readonly ownViews?: OwnViews | undefined;
 } & ({ readonly surface: 'sidebar'; readonly onBack?: (() => void) | undefined; readonly by?: never; readonly refreshes?: never }
   | { readonly surface?: 'detail-tab' | 'resource-tab' | undefined; readonly onBack?: never; readonly by?: never; readonly refreshes?: never }
   /** A panel on a page: `by` is its plugin's name, which what it says of itself names, and `refreshes` the page's count of the person's Refresh, which its view is given. */
@@ -100,9 +102,6 @@ type State = { readonly mount: Mount | null };
 
 // A view can use kit presentation, not the surrounding page's link handler. Even a copied href has no owner locator.
 const isolatedLinks: LinkHandler = { hrefOf: () => '#', onOpen: () => { /* No page navigation from a Body. */ } };
-
-/** The connection a view stands on, from what it reads with `of` (`Props.page`, a `LentPage` as text). */
-const connectionOfPage = (page: string | undefined): string | undefined => (page === undefined ? undefined : (JSON.parse(page) as LentPage).connection);
 
 const memberOf = (value: unknown, name: string): unknown => (typeof value === 'object' && value !== null ? Reflect.get(value, name) : undefined);
 
@@ -656,8 +655,10 @@ class ExtensionViewRegion extends Component<Props & { readonly navigation: Exten
   private lend(demand: ExtensionDemand): Pick<Visit, 'calls' | 'links'> {
     const standing = () => this.current(demand);
     const open = (target: unknown, how: OwnPageHow) => {
-      if (standing()) {
-        this.props.navigation?.openOwnPage(pluginOf(demand.binding.offer), connectionOfPage(this.props.page), target, how, standing);
+      const { navigation, ownViews, page } = this.props;
+      if (standing() && navigation) {
+        const at = page === undefined ? undefined : JSON.parse(page) as LentPage;
+        navigation.openOwnPage(pluginOf(demand.binding.offer), ownViews ?? (at && navigation.viewsAt(at.plugin, at.connection)), target, how, standing);
       }
     };
 

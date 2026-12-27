@@ -67,8 +67,8 @@ export function TabStrip({ prefix, panelId, onNewTab }: TabStripProps) {
 
     const commands = tabCommands({ tabs: store, platform: platformOf(navigator), native: isNativeWindow(), onNewTab }, key);
     const groups = store.windows === undefined ? TAB_MENU_GROUPS.filter((group) => group !== WINDOW_GROUP) : TAB_MENU_GROUPS;
-    // A link that the view draws does not say where it goes (its plugin is not told the connection), so the window hands out the address itself.
-    const address = addressOfTab?.(tab.location.route);
+    // A link that the view draws does not say where it goes (its plugin is not told the connection), so the window hands out the address itself. Not in the app's own window, where nothing can open one.
+    const address = isNativeWindow() ? undefined : addressOfTab?.(tab.location.route);
     const copy: MenuItem[] = address === undefined ? [] : [{ kind: 'action', id: 'copy-link', label: 'Copy link', onSelect: () => {
       void copyToClipboard(new URL(address, window.location.href).href).then((copied) => {
         say?.(copied ? 'Link copied' : 'The link could not be copied');

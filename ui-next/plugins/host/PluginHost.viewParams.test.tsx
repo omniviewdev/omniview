@@ -12,6 +12,7 @@ import { memoryStorage } from '../../shell/session/testing';
 import { acme } from '../testing';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
+import type { StateRecord } from './connections/api';
 import { pluginSource, unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
@@ -68,6 +69,12 @@ const nodes = [{ id: 'widgets', label: 'Widgets', icon: 'box' }] as const;
 const entry: PluginEntry = { id: owner, name: 'Inventory', generation: ownerSource.generation, phase: 'ready',
   contribution: acme({ plugin: { name: 'Inventory' }, home: 'widgets', pages: { widgets: acme().pages.widgets },
     sidebar: { label: 'Inventory navigation', title: 'Resources', outlet: point, nodes, useNodes: () => nodes } }) };
+/** A second plugin of the rail, which a person may look at while the view stays in the tab. */
+const beside: PluginEntry = { id: 'beside', name: 'Beside', generation: 'beside-generation', phase: 'ready',
+  contribution: acme({ plugin: { name: 'Beside' }, home: 'widgets', pages: { widgets: acme().pages.widgets },
+    sidebar: { label: 'Beside navigation', title: 'Beside', nodes, useNodes: () => nodes } }) };
+const west = { connection: { id: 'west', name: 'West cluster', labels: { server: 'one' } }, readiness: 'CONNECTED' };
+const east = { connection: { id: 'east', name: 'East cluster', labels: { server: 'two' } }, readiness: 'CONNECTED' };
 const saved = (id: string, entries: TabRoute[]): PersistedTab => ({ id, route: entries.at(-1)!, pinned: false, preview: false, history: { entries, index: entries.length - 1 } });
 const navigation = (name: 'Back' | 'Forward') => within(screen.getByRole('group', { name: 'Navigation' })).getByRole('button', { name });
 const kept = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Kept' });
@@ -95,29 +102,46 @@ afterEach(() => {
 
 const shells: readonly never[] = [];
 
-async function workspace(route: TabRoute = view()) {
+async function workspace(route: TabRoute = view(), entries: TabRoute[] = [route]) {
   const authority = new ExtensionAuthority();
   await authority.replaceSources([ownerSource, peerSource]);
   const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: STATE_VERSION, active: 'T',
-    tabs: [saved('T', [route]), saved('other', [{ plugin: owner, contribution: 'widgets', params: { connection: 'west' } }])] } });
+    tabs: [saved('T', entries), saved('other', [{ plugin: owner, contribution: 'widgets', params: { connection: 'west' } }])] } });
   const session = openSession(memoryStorage(text).storage, text);
   let tabs!: TabsStore;
   const capture: LoadedSession = { ...session, attach: (parts) => {
     tabs = parts.tabs as TabsStore; return session.attach(parts);
   } };
   let uninstall!: (id: string) => void;
-  const plugins = { ...pluginSource([entry]), onUninstalled: (listener: (id: string) => void) => {
+  let record: StateRecord = west;
+  const heard = new Set<() => void>();
+  const plugins = { ...pluginSource([entry, beside]), onUninstalled: (listener: (id: string) => void) => {
     uninstall = listener;
     return () => undefined;
   } };
   const props: PluginHostProps = { plugins, session: capture, inventory: 'ready', link: NO_ROUTE, userActivation: () => press.active, onRetry: vi.fn(), onRetryInventory: vi.fn(),
     terminals: { shells: { getSnapshot: () => shells, subscribe: () => () => undefined } },
-    connections: { ...unusedVerbs, states: async () => ({ [owner]: [{ connection: { id: 'west', name: 'West cluster' }, readiness: 'CONNECTED' }] }),
-      start: async () => ({ status: 'CONNECTED' }), onSync: () => () => undefined, onStatus: () => () => undefined } };
+    connections: { ...unusedVerbs, states: async () => ({ [owner]: [record, east] }),
+      start: async () => ({ status: 'CONNECTED' }), onSync: () => () => undefined, onStatus: (listener) => {
+        heard.add(listener);
+        return () => {
+          heard.delete(listener);
+        };
+      } } };
   render(<QueryClientProvider client={new QueryClient()}><ExtensionAuthorityContext.Provider value={authority}><PluginHost {...props} /></ExtensionAuthorityContext.Provider></QueryClientProvider>, { wrapper: MenuHost });
   await act(async () => Promise.resolve());
   const of = (id = 'T') => tabs.getSnapshot().tabs[id];
-  return { authority, tabs, of, uninstall: (id: string) => {
+  /** The connection `west` turns out to be another target than the one the window knew. */
+  const move = () => {
+    act(() => {
+      record = { connection: { ...west.connection, labels: { server: 'elsewhere' } }, readiness: 'DISCONNECTED', moved: true, moveID: 'move-1' };
+      for (const listener of heard) {
+        listener();
+      }
+    });
+  };
+
+  return { authority, tabs, of, move, uninstall: (id: string) => {
     uninstall(id);
   } };
 }
@@ -333,6 +357,57 @@ describe('the parameters of a contributed view of the sidebar', () => {
     });
     expect(of().location.route).toEqual(view());
     warn.mockRestore();
+  });
+
+  it('opens its plugin’s view while the person looks at another plugin in the rail', async () => {
+    const { of } = await workspace();
+    await screen.findByText('Manager at nothing');
+    fireEvent.click(screen.getByRole('button', { name: 'Beside' }));
+    await screen.findByRole('navigation', { name: 'Beside navigation' });
+    fireEvent.click(screen.getByRole('link', { name: 'Show in audit' }));
+    await screen.findByText('Audit at web');
+    expect(of().location.route).toEqual(view({ at: 'web' }, 'audit'));
+  });
+
+  it('switches connection without its parameters, and the entries of the connection it leaves keep theirs', async () => {
+    const sheet = document.createElement('style');
+    sheet.textContent = '[popover] { display: block !important; }';
+    document.head.append(sheet);
+    try {
+      const { of } = await workspace(view({ at: 'web' }), [view({ at: 'old' }), view({ at: 'web' })]);
+      await screen.findByText('Manager at web');
+      fireEvent.click(screen.getByRole('button', { name: 'Connection: West cluster' }));
+      fireEvent.click(await screen.findByRole('option', { name: /East cluster/ }));
+      await waitFor(() => {
+        expect(of().location.route).toEqual({ ...view(), connection: 'east' });
+      });
+      expect(of().history.entries).toEqual([view({ at: 'old' }), { ...view(), connection: 'east' }]);
+    } finally {
+      sheet.remove();
+    }
+  });
+
+  it('drops the parameters everywhere when their connection is now another target', async () => {
+    const { of, move } = await workspace(view({ at: 'web' }), [view({ at: 'old' }), view({ at: 'web' })]);
+    await screen.findByText('Manager at web');
+    move();
+    await waitFor(() => {
+      expect(of().location.route).toEqual(view());
+    });
+    expect(of().history.entries).toEqual([view(), view()]);
+  });
+
+  it('offers no Copy link in the app’s own window, which nothing can open one in', async () => {
+    await workspace(view({ at: 'saved' }));
+    await screen.findByText('Manager at saved');
+    Object.defineProperty(window, 'webkit', { configurable: true, value: { messageHandlers: { external: { postMessage: () => undefined } } } });
+    try {
+      fireEvent.contextMenu(screen.getAllByRole('tab')[0], { button: 2 });
+      await screen.findByRole('menuitem', { name: 'Duplicate tab' });
+      expect(screen.queryByRole('menuitem', { name: 'Copy link' })).toBeNull();
+    } finally {
+      Reflect.deleteProperty(window, 'webkit');
+    }
   });
 
   it('copies the tab’s real address from the tab menu', async () => {

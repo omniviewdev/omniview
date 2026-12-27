@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   checkInvariants, createTabsStore, LIMITS, navigationOrigin, normaliseExtensionView, normaliseRoute, normaliseTabRoute,
-  restoreTabs, sameRoute, serialise, STATE_VERSION, type Contributions, type Description, type ExtensionViewRoute, type Route, type TabsStore,
+  restoreTabs, sameRoute, serialise, STATE_VERSION, type Contributions, type Description, type ExtensionViewRoute, type PersistedTabs, type Route, type TabsStore,
 } from './index';
 import { doneId } from './testing';
 
@@ -117,6 +117,31 @@ describe('the host-only mounted location', () => {
     saved.tabs[0].route = damaged;
     saved.tabs[0].history.entries = [damaged];
     expect(restored(saved, contributions).state.tabs[id]?.location.route).toEqual(view);
+  });
+
+  it('saves the parameters beside the bare location, so that an app that knows none keeps the tab', () => {
+    const { tabs, contributions } = fixture();
+    const id = doneId(tabs.open({ route: { ...view, params: { at: 'one' } } }));
+    tabs.navigate(id, { route: { ...view, params: { at: 'two' } } }, { history: 'push' });
+    const written = JSON.parse(JSON.stringify(tabs.serialise())) as PersistedTabs;
+    const saved = written.tabs.find((one) => one.id === id);
+    expect(saved?.route).toEqual(view);
+    expect(saved?.params).toEqual({ at: 'two' });
+    expect(saved?.history.entries).toEqual([view, view]);
+    expect(saved?.history.params).toEqual([{ at: 'one' }, { at: 'two' }]);
+    expect(restored(written, contributions).state.tabs[id]?.history.entries).toEqual([{ ...view, params: { at: 'one' } }, { ...view, params: { at: 'two' } }]);
+  });
+
+  it('keeps what a person started while the view replaces its own parameters, and not over a step of the history', () => {
+    const { tabs } = fixture();
+    const id = doneId(tabs.open({ route: view }));
+    const origin = navigationOrigin(tabs.getSnapshot());
+    tabs.replace(id, { ...view, params: { at: 'one' } });
+    tabs.replace(id, { ...view, params: { at: 'two' } });
+    expect(tabs.navigate(id, { route: { ...view, connection: 'east' } }, { history: 'replace', origin })).toMatchObject({ status: 'done' });
+    const before = navigationOrigin(tabs.getSnapshot());
+    tabs.navigate(id, { route: { ...view, connection: 'east', params: { at: 'three' } } }, { history: 'push' });
+    expect(tabs.navigate(id, { route: list }, { origin: before })).toMatchObject({ status: 'refused', reason: 'stale' });
   });
 
   it('keys every part of the tagged tuple separately from ordinary pages, regardless of description', () => {
@@ -372,6 +397,24 @@ describe('what a view said its tab shows', () => {
     expect(tabs.setViewTitle(id, view, { name: 'late' })).toBe(false);
     expect(tabs.serialise().tabs.find((saved) => saved.id === id)?.said).toBeUndefined();
     expect(checkInvariants(tabs.getSnapshot())).toEqual([]);
+  });
+
+  it('stays while the view moves by its own parameters: replaced, described again, pushed, stepped back and restored', () => {
+    const { tabs, id, contributions } = said();
+    const titled = () => tab(tabs, id).face.title;
+    tabs.setViewTitle(id, view, { name: 'gateway' });
+    tabs.replace(id, { ...view, params: { tab: 'logs' } });
+    expect(titled()).toBe('gateway');
+    tabs.refresh();
+    expect(titled()).toBe('gateway');
+    tabs.navigate(id, { route: { ...view, params: { tab: 'events' } } }, { history: 'push', byPage: true });
+    expect(titled()).toBe('gateway');
+    tabs.back(id);
+    expect(titled()).toBe('gateway');
+    tabs.refresh();
+    expect(titled()).toBe('gateway');
+    const again = restored(JSON.parse(JSON.stringify(tabs.serialise())), contributions).state;
+    expect(again.tabs[id]?.face.title).toBe('gateway');
   });
 
   it('is saved with its tab and said again when the session is restored, cut to a title’s length, and nothing else of what was saved is', () => {

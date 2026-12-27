@@ -1,6 +1,6 @@
 import { jsonBytes } from './json';
 import { enforce } from './keepAlive';
-import { sameRoute } from './route';
+import { sameMount, sameRoute } from './route';
 import {
   LIMITS,
   STATE_VERSION,
@@ -111,7 +111,7 @@ export function makeTab(input: TabInput): Tab {
 export function changeTab(tab: Tab, changes: Partial<Omit<Tab, 'id'>>): Tab {
   const { reveal, ...rest } = { ...tab, ...changes };
   // What a view said of itself is of the place it was said at: a tab that moves says none of it, whichever way it moved.
-  const next = changes.location === undefined || sameRoute(changes.location.route, tab.location.route) ? rest : { ...rest, said: undefined };
+  const next = changes.location === undefined || sameMount(tab.location.route, changes.location.route) ? rest : { ...rest, said: undefined };
   return Object.freeze(reveal ? { ...next, reveal } : next);
 }
 
@@ -147,7 +147,16 @@ export const navigationOrigin = (state: TabsState): NavigationOrigin => ({ id: s
 
 /** Reference equality also detects a reload or a traversal away and back to an equal route. */
 export function staleOrigin(state: TabsState, origin: NavigationOrigin | undefined, target = state.active): boolean {
-  return origin !== undefined && (state.activeVisit !== origin.visit || state.active !== origin.id || target !== origin.id || activeTab(state)?.location !== origin.location);
+  return origin !== undefined && (state.activeVisit !== origin.visit || state.active !== origin.id || target !== origin.id || firstOf(activeTab(state)?.location) !== firstOf(origin.location));
+}
+
+// The location that a chain of replaced view parameters began at (`stayed`). Every other move is another location, also back to an equal route.
+const firsts = new WeakMap<Location, Location>();
+const firstOf = (at: Location | undefined): Location | undefined => at && (firsts.get(at) ?? at);
+
+/** `next` is `from` with other parameters of its view: nobody moved, and what holds an origin at one holds it at the other. */
+export function stayed(from: Location, next: Location): void {
+  firsts.set(next, firsts.get(from) ?? from);
 }
 
 /** The state with `id` on screen: it leads the mounted pages, attention is read, and the cap evicts from the other end. The same state when it already is. */

@@ -118,6 +118,9 @@ export function viewAddress(route: ExtensionViewRoute): string {
 export const sameView = (a: ExtensionViewRoute, b: ExtensionViewRoute): boolean =>
   a.plugin === b.plugin && a.point === b.point && a.offer === b.offer && a.connection === b.connection;
 
+/** Whether two routes are of one place: a view whatever its parameters, a page by the whole of its route. What a tab holds of its place (what its view said of itself, what was started from it) stays between two such. */
+export const sameMount = (a: TabRoute, b: TabRoute): boolean => (a.kind === 'extension-view' ? b.kind === 'extension-view' && sameView(a, b) : sameRoute(a, b));
+
 /**
  * The closed locator accepted in history, saved tabs, transfers and hashes. Never carry arbitrary props across this boundary. Parameters that are not taken (`readViewParams`, or an address over `VIEW_ADDRESS_BYTES`) are left out and
  * the location stands: a damaged link or a damaged saved tab opens the view at its start.

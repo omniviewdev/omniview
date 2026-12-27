@@ -141,7 +141,7 @@ describe('selected owner sidebar Body', () => {
       'System.register([],function(ex){return {execute:function(){ex({panel:__scopeProbe,sibling:__scopeProbe});}};});',
     )));
     const menu = { canOpenSidebar: () => false, openSidebar: () => false, canOpenOwnView: () => false, openOwnView: () => false, canOpenDetail: () => false,
-      openDetail: () => false, onDetailReady: () => undefined, openPage: () => false, openOwnPage: () => undefined };
+      openDetail: () => false, onDetailReady: () => undefined, openPage: () => false, openOwnPage: () => undefined, viewsAt: () => () => undefined };
     render(<QueryClientProvider client={new QueryClient()}>
       <PanelProvider panel={staticPanel()}>
         <ExtensionAuthorityContext.Provider value={h.authority}>

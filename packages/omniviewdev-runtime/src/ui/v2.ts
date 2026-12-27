@@ -61,7 +61,7 @@ export function useViewTitle(title: ViewTitle | null | undefined): void {
 const nothing = (): void => undefined;
 
 /**
- * The parameters of a view that your plugin adds to a sidebar: what the view shows of itself, kept in its tab's address, so that Back and Forward, a restart, Duplicate tab and a copied link (the tab's menu, Copy link) bring it back.
+ * The parameters of a view that your plugin adds to a sidebar: what the view shows of itself, kept in its tab's address, so that Back and Forward, a restart, Duplicate tab and a copied link (the tab's menu in a browser, Copy link) bring it back.
  * They are what `context.route.params` and `context.setParams` are to a custom page: short texts by name, and the connection is never one of them.
  *
  * `params` is what `parse` makes of them. The address holds whatever a plugin once wrote there, or a person typed into a link, so `parse` is handed `unknown`, as `useDraft`'s is: check what you read and answer `undefined` for what you
@@ -70,7 +70,7 @@ const nothing = (): void => undefined;
  *
  * `setParams(next, options)` takes the whole set, with the rules of a page's: an empty value names nothing, and `history` is `replace` (the default) or `push`, a new entry that Back leaves. `push` is for a person's press (without one it replaces).
  * The view stays drawn, with what it keeps in state, and nothing is asked about typed text. A call that holds anything but at most 16 texts of at most 1,024 characters each, without control characters, whose address is at most 8 KiB, is ignored
- * whole, with a line in the console: nothing is cut. A call from a view that is no longer the one on screen does nothing: `setParams` is one function while the view is on screen, and another after its tab was behind.
+ * whole, with a line in the console: nothing is cut. A call from a view that is no longer the one on screen does nothing: `setParams` is one function while the view is on screen, and another after its tab or its window was hidden.
  *
  * A view anywhere but in a sidebar (a tab of a page, a panel) has no parameters. A host that predates it has an entry without the name, so a plugin tests for it. A MINOR addition, on the terms of rule 4.
  *

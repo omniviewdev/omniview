@@ -159,7 +159,7 @@ import { couldNotRead, doesNotServe, PLUGIN_FAILED, PLUGIN_OFF } from './extensi
 import { pluginOf } from './extensionDeclarations';
 import { ViewTitles } from './ViewTitles';
 import { spaced, viewWords } from './viewTitle';
-import { ExtensionMenuNavigationContext, menuDestination, useDetailMenuNavigation, type ExtensionMenuNavigation } from './extensionMenuNavigation';
+import { ExtensionMenuNavigationContext, menuDestination, useDetailMenuNavigation, type ExtensionMenuNavigation, type OwnViews } from './extensionMenuNavigation';
 import { createTabNavigation, useViewNavigation, type AskDiscard, type OpenView, type TabNavigation } from './useViewNavigation';
 import { homePage, type HomeProblems } from './homePage';
 import { sourceGapOf } from './sourceGap';
@@ -2371,6 +2371,21 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
   const move = useCallback((params: unknown, push: boolean) => {
     host.moveView(tabId, view, params, push);
   }, [host, tabId, view]);
+  // Another view of this sidebar is found by this view's own lease, whichever plugin's sidebar the rail shows meanwhile.
+  const ownViews: OwnViews = (other) => {
+    if (!authority || !placement || !owner || scope === undefined) {
+      return undefined;
+    }
+
+    const listed = () => {
+      const leaf = group?.leaves.find(each => each.binding.offer === other);
+      const route = leaf && leafRoute(owner, leaf, scope);
+      return leaf && route && viewLeaf(authority, owner, route, nodes.get(owner.id), authority.eligible(placement))?.binding === leaf.binding ? { binding: leaf.binding, route } : undefined;
+    };
+
+    const found = listed();
+    return found && { route: found.route, stands: () => listed()?.binding === found.binding };
+  };
 
   const viewDrawn = (): void => {
     setFailed(undefined);
@@ -2452,7 +2467,7 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
           {/* An update of the view's plugin shows what the view drew until the new build has drawn. */}
           <Still authority={authority ?? undefined} plugin={pluginOf(route.offer)}>
             {/* One view for as long as the place is: on its way, out of sight and drawn (`ExtensionView`). While it is on its way its tab keeps the title it had. */}
-            <ViewTitles say={speaker.say} away={loading}>{(drawn) => <ExtensionView pending={loading ? (restarting ? <Restarting /> : <Coming label={label ?? 'view'} />) : undefined} surface="sidebar" params={route.params} onParams={move} placement={placement} binding={binding} why={why} unserved={!binding && unshown === 'unserved'} onReread={unread ? () => {
+            <ViewTitles say={speaker.say} away={loading}>{(drawn) => <ExtensionView pending={loading ? (restarting ? <Restarting /> : <Coming label={label ?? 'view'} />) : undefined} surface="sidebar" params={route.params} onParams={move} ownViews={ownViews} placement={placement} binding={binding} why={why} unserved={!binding && unshown === 'unserved'} onReread={unread ? () => {
               authority?.retryServed();
             } : undefined} reads={binding && { graph: host.graphs.page(pluginOf(binding.offer)) }} page={route.connection === undefined ? undefined : JSON.stringify({ plugin: route.plugin, connection: route.connection })} onBack={tabs.canBack(tabId) ? () => {
               tabs.back(tabId, { origin: { id: tabId, location, visit: focus } });
@@ -2929,7 +2944,24 @@ function useSidebarMenuNavigation(
         openView(found.target, 'here', 'sidebar', () => current() && destination(menu, connection)?.binding === found.binding, origin);
         return true;
       },
-      openOwnPage(contributor, connection, target, how, current) {
+      viewsAt: (owner, connection) => offer => {
+        if (mounted(connection)?.shown.id === owner) {
+          const listed = ownView(offer, connection);
+          return listed && { route: listed.target, stands: () => ownView(offer, connection)?.binding === listed.binding };
+        }
+
+        // The rail shows another plugin's sidebar: the owner's is not mounted, and its conditions are not judged here.
+        const entry = plugins.getSnapshot().find(candidate => candidate.id === owner);
+        if (!authority || entry?.phase !== 'ready' || entry.contribution.sidebar.outlet === undefined) {
+          return undefined;
+        }
+
+        const route: ExtensionViewRoute = { kind: 'extension-view', plugin: owner, point: entry.contribution.sidebar.outlet, offer, ...(connection === undefined ? {} : { connection }) };
+        const stands = () => sidebarScope(entry, route, hostConnections?.store.getSnapshot()) !== undefined &&
+          viewLeaf(authority, entry, route, (connection === undefined ? host.pluginScopeNodes : host.nodes).get(owner)) !== undefined;
+        return stands() ? { route, stands } : undefined;
+      },
+      openOwnPage(contributor, views, target, how, current) {
         const ignored = (why: string) => {
           console.warn(`[plugins] ${contributor}: openPage was ignored: ${why}`);
         };
@@ -2946,8 +2978,8 @@ function useSidebarMenuNavigation(
         const page = memberOf(target, 'page');
         // The id of the offer alone, and the plugin is the calling view's: no view of another plugin can be named.
         const offer = typeof page === 'string' && isExtensionIdSegment(page) ? `${contributor}/${page}` : undefined;
-        const found = offer === undefined ? undefined : ownView(offer, connection);
-        const asked = found && askedViewParams(found.target, memberOf(target, 'params'));
+        const found = offer === undefined ? undefined : views?.(offer);
+        const asked = found && askedViewParams(found.route, memberOf(target, 'params'));
         if (offer === undefined || !found || !asked || 'problem' in asked) {
           if (offer === undefined) {
             ignored('the target names no view: `page` is the id of one of the plugin\'s own view offers');
@@ -2968,7 +3000,7 @@ function useSidebarMenuNavigation(
           return;
         }
 
-        openView(asked.route, disposition, 'link', () => current() && ownView(offer, connection)?.binding === found.binding, from);
+        openView(asked.route, disposition, 'link', () => current() && found.stands(), from);
       },
       canOpenOwnView: (offer, connection) => ownView(offer, connection) !== undefined,
       openOwnView(offer, connection, current) {
