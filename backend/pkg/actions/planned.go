@@ -2,6 +2,8 @@ package actions
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"reflect"
 	"slices"
 	"strconv"
@@ -28,8 +30,12 @@ type PreparePlanned func(ctx context.Context, owner string, request resourcev2.M
 const (
 	// maxPlanRounds is how many questions one press asks at most: the plan, and the plans of what is left after writing.
 	maxPlanRounds = 3
-	planDeadline  = 30 * time.Second
-	planOperation = "resource.Action"
+	// maxPlanAttempts is how often an object may move on under a plan, or under its write, before the run gives it up.
+	maxPlanAttempts = 3
+	planDeadline    = 30 * time.Second
+	// maxRecordDetails is the most of its lines that a target's record keeps.
+	maxRecordDetails = 16 << 10
+	planOperation    = "resource.Action"
 	// stageActionPlan is the question about a plan's objects and changes.
 	stageActionPlan = "action-plan"
 
@@ -37,7 +43,10 @@ const (
 	planMoreToDo  = "There is more to do. Choose it again to see what."
 )
 
-var errPlanMoved = resourcev2.NewError("CONFLICT", "It changed while you were asked. Nothing was written. Choose it again.")
+var (
+	errPlanMoved  = resourcev2.NewError("CONFLICT", "It changed while you were asked. Nothing was written. Choose it again.")
+	errPlanBehind = resourcev2.NewError("CONFLICT", "An object changed while it was planned. Choose it again.")
+)
 
 type plannedKey struct{}
 
@@ -60,6 +69,8 @@ type plannedRun struct {
 	chosen   []resourcev2.ResourceReference
 	prepare  PreparePlanned
 	lent     *lentRun
+	// ownAccess says that the plugin serves connections of its own, which the list of a plan does not cover.
+	ownAccess bool
 }
 
 type plannedTarget struct {
@@ -103,9 +114,7 @@ func samePass(first, now *plannedPass) bool {
 		return false
 	}
 	for i := range first.targets {
-		a, b := &first.targets[i], &now.targets[i]
-		if !reflect.DeepEqual(a.target.Reference, b.target.Reference) || !reflect.DeepEqual(a.target.Changes, b.target.Changes) ||
-			!reflect.DeepEqual(a.before, b.before) || !reflect.DeepEqual(a.shown.Changes, b.shown.Changes) {
+		if !sameTarget(&first.targets[i], &now.targets[i]) {
 			return false
 		}
 	}
@@ -142,7 +151,9 @@ func (h *Hub) RunPlanned(
 	if err = h.runs.refuses(consumer, "", input.Route.Connection); err != nil {
 		return outcome, err
 	}
-	ctx = context.WithValue(WithBorrowedRoute(ctx), plannedKey{}, true)
+	// No yes comes with a call that plans: what a form's button or a window's dialog said yes to is not the list that the
+	// host is about to write, which nobody has seen yet. Every round is asked.
+	ctx = context.WithValue(context.WithValue(WithBorrowedRoute(ctx), plannedKey{}, true), approvedKey{}, false)
 	action, cleanup, err := h.resolve(ctx, consumer, input, new(false))
 	if err != nil {
 		return outcome, err
@@ -158,6 +169,10 @@ func (h *Hub) RunPlanned(
 
 // plannedRunOf is what every round of a press holds to: the resolved action, its loan and what was chosen.
 func (h *Hub) plannedRunOf(consumer string, action *preparedAction, prepare PreparePlanned) (*plannedRun, error) {
+	features, err := resourcev2.DetectFeatures(action.Context, action.source.Provider.(resourcev2.Provider))
+	if err != nil {
+		return nil, err
+	}
 	lent := loanOf(action.Context)
 	if lent == nil || lent.object == nil || h.planDelegator == nil || h.recorder == nil {
 		return nil, resourcev2.DelegationNotActive()
@@ -168,7 +183,10 @@ func (h *Hub) plannedRunOf(consumer string, action *preparedAction, prepare Prep
 	if err := h.checkStart(action.Context, consumer, *action); err != nil {
 		return nil, err
 	}
-	return &plannedRun{consumer: consumer, action: action, chosen: action.Request.Chosen, prepare: prepare, lent: lent}, nil
+	return &plannedRun{
+		consumer: consumer, action: action, chosen: action.Request.Chosen, prepare: prepare, lent: lent,
+		ownAccess: features.Has(resourcev2.FeatureConnections),
+	}, nil
 }
 
 // planRounds plans, asks and writes, and plans again for what is left. sent says whether anything was written.
@@ -211,8 +229,18 @@ func (h *Hub) planRounds(ctx context.Context, run *plannedRun) (PlannedOutcome, 
 	return outcome, sent, nil
 }
 
-// planPass asks the plugin for its plan and holds it to what the host itself reads.
+// planPass asks the plugin for its plan and holds it to what the host itself reads. An object that moved on between the
+// plugin's read and the host's has it planned again.
 func (h *Hub) planPass(ctx context.Context, run *plannedRun) (*plannedPass, error) {
+	for attempt := 1; ; attempt++ {
+		pass, err := h.planOnce(ctx, run)
+		if !errors.Is(err, errPlanBehind) || attempt == maxPlanAttempts {
+			return pass, err
+		}
+	}
+}
+
+func (h *Hub) planOnce(ctx context.Context, run *plannedRun) (*plannedPass, error) {
 	kinds, err := h.readChosen(ctx, run)
 	if err != nil {
 		return nil, err
@@ -392,7 +420,7 @@ func (h *Hub) planTarget(ctx context.Context, run *plannedRun, pass *plannedPass
 		}
 	}()
 	if apply.StoredRevision != target.Revision {
-		return none, resourcev2.NewError("CONFLICT", "An object changed while it was planned. Choose it again.")
+		return none, errPlanBehind
 	}
 	// The plugin was given the object without its write-only values, as every borrower is: it writes none of its type.
 	if apply.WriteOnly.Everything || len(apply.WriteOnly.Paths) != 0 {
@@ -404,15 +432,54 @@ func (h *Hub) planTarget(ctx context.Context, run *plannedRun, pass *plannedPass
 	}
 	request.Input, request.ExpectedRevision = draft, &apply.StoredRevision
 	write := applyWriteOf(apply, request)
-	diff := write.diff(apply)
-	if diff.unlisted() != 0 {
-		return none, planRefusal("The plan changes more than the question can show.")
+	rows, err := plannedRows(apply, draft, target.Changes, before)
+	if err != nil {
+		return none, err
 	}
 	kind := consentText(apply.DisplayName, subjectLabelRunes)
 	// The question's page shows what is hidden in a text of a plugin or an object, so each is handed over as it is.
-	shown := access.PlannedTarget{Kind: kind, ID: address.ID, Scope: plannedScope(address), Chosen: false, Changes: applyRows(diff.changes)}
-	pass.dangers = planDangers(pass.dangers, address, kind, shown.Changes, target.Changes)
+	shown := access.PlannedTarget{Kind: kind, ID: address.ID, Scope: plannedScope(address), Chosen: false, Changes: rows}
+	pass.dangers = planDangers(pass.dangers, address, kind, rows, target.Changes)
 	return plannedTarget{target: *target, request: request, write: write, apply: apply, before: before, shown: shown}, nil
+}
+
+// plannedRows are the question's lines of one target, from the plan itself. The new value is the plugin's own text and
+// is always shown whole. The old one is the object's, and is withheld where the host would withhold it from an apply.
+// A replace with what the object holds is no line.
+func plannedRows(apply ApplyPlan, draft resourcev2.Value, changes []resourcev2.PlanChange, before []resourcev2.Value) ([]access.Change, error) {
+	var rows []access.Change
+	scope, sensitive := apply.scope(apply.Stored, draft)
+	old := applyDiff{sensitive: sensitive}
+	for i := range changes {
+		change := &changes[i]
+		if change.Op == resourcev2.PlanReplace && sameValue(before[i], *change.Value) {
+			continue
+		}
+		row := access.Change{Path: change.Path, Op: string(change.Op), Before: "", After: ""}
+		if change.Op != resourcev2.PlanAdd {
+			at, hidden := scope, false
+			for _, step := range planSteps(change.Path) {
+				at = old.memberScope(at, step)
+				hidden = hidden || at != nil && at.Hidden()
+			}
+			if !hidden {
+				row.Before = old.shown(at, before[i])
+			}
+		}
+		if change.Op != resourcev2.PlanRemove {
+			native, err := resourcev2.NativeFromValue(*change.Value)
+			if err != nil {
+				return nil, planRefusal("The plan writes a value that the question cannot show.")
+			}
+			encoded, err := json.Marshal(native)
+			if err != nil {
+				return nil, planRefusal("The plan writes a value that the question cannot show.")
+			}
+			row.After = escapedText(encoded)
+		}
+		rows = append(rows, row)
+	}
+	return rows, nil
 }
 
 func plannedScope(address resourcev2.ResourceAddress) []string {
@@ -438,11 +505,9 @@ func planDangers(dangers []string, address resourcev2.ResourceAddress, kind stri
 			dangers = append(dangers, line)
 		}
 	}
-	// A side that the change has and the row does not show is withheld: a secret, or what the host cannot tell from one.
-	if slices.ContainsFunc(rows, func(row access.Change) bool {
-		return row.Before == "" && row.Op != string(resourcev2.PlanAdd) || row.After == "" && row.Op != string(resourcev2.PlanRemove)
-	}) {
-		add("Values of " + named + " are not shown: they may be secret")
+	// An old value that the change has and the row does not show is withheld: a secret, or what cannot be told from one.
+	if slices.ContainsFunc(rows, func(row access.Change) bool { return row.Before == "" && row.Op != string(resourcev2.PlanAdd) }) {
+		add("Old values of " + named + " are not shown: they may be secret")
 	}
 	if strings.Contains(address.Type, "rbac.authorization.k8s.io") {
 		add("Changes a right of access: " + named)
@@ -525,7 +590,7 @@ func (h *Hub) plannedQuestion(
 	descriptor := run.action.Request.ExpectedDescriptor
 	planned := &access.Planned{
 		Dangers: pass.dangers, Targets: nil, Left: pass.left,
-		Stops: descriptor.Accepts.Selection == sdkaction.SelectOne, Warnings: pass.plan.Warnings,
+		Stops: descriptor.Accepts.Selection == sdkaction.SelectOne, Warnings: pass.plan.Warnings, OwnAccess: run.ownAccess,
 	}
 	requests := make([]resourcev2.ActionRequest, len(pass.targets))
 	for i := range pass.targets {
@@ -571,7 +636,8 @@ func (h *Hub) writePlanned(
 			continue
 		}
 		target := &now.targets[i]
-		sent, err := h.writeTarget(ctx, run, approval, target, child)
+		lines := plannedLines(target.shown.Changes)
+		sent, err := h.writeUnmoved(ctx, run, approval, now.plan.Warnings, target, child)
 		event := plannedEvent(sdkaction.EventComplete)
 		if err != nil {
 			caller, _ := invocation.FromContext(ctx)
@@ -582,18 +648,20 @@ func (h *Hub) writePlanned(
 		ended := ActionSnapshot{Sequence: 1, Event: event, Terminal: true, ResultUnavailable: false}
 		if err != nil && !sent {
 			presentation := child.Current().Presentation
-			presentation.Message = "Not written: " + apperror.ForResource(err, "").Detail
+			presentation.Message, presentation.Details = "Not written: "+apperror.ForResource(err, "").Detail, lines
 			skipBatchRecording(child, presentation)
 			tally.failed++
 			reasons.add(target.shown.ID, apperror.ForResource(err, "").Detail)
 			stop = one
 			continue
 		}
+		// The record of each object says what the question said would change there, however its write ended.
+		presentation := child.Current().Presentation
+		presentation.Details = lines
 		if len(target.shown.Changes) == 0 {
-			presentation := child.Current().Presentation
 			presentation.Message = planAlreadySo
-			event.Activity = &presentation
 		}
+		event.Activity = &presentation
 		ended.Event = event
 		recordActionSnapshot(child, ended)
 		tally.add(snapshotOutcome(ended))
@@ -612,6 +680,70 @@ func (h *Hub) writePlanned(
 
 // writeTarget sends the one write of a target, having asked again everything the yes rests on. sent says whether the
 // write may have reached the owner: then only the owner's own words say how it ended, and it is never sent again.
+// plannedLines are the question's lines of one target as its record keeps them.
+func plannedLines(rows []access.Change) string {
+	var lines strings.Builder
+	for _, row := range rows {
+		before, after := row.Before, row.After
+		switch resourcev2.PlanOp(row.Op) {
+		case resourcev2.PlanAdd:
+			before = "nothing"
+		case resourcev2.PlanRemove:
+			after = "removed"
+		case resourcev2.PlanReplace:
+		}
+		if before == "" {
+			before = "not shown"
+		}
+		lines.WriteString(visibleText(row.Path) + ": " + before + " -> " + after + "\n")
+	}
+	// The record's own redaction takes out what looks secret, as of every run's words.
+	text := lines.String()
+	if len(text) > maxRecordDetails {
+		text = strings.ToValidUTF8(text[:maxRecordDetails], "") + "…"
+	}
+	return text
+}
+
+// writeUnmoved writes a target, and where its object's revision alone moved before the write, plans again and writes
+// under the new one: only where the plan still says the same of the same values, with the same warnings.
+func (h *Hub) writeUnmoved(
+	ctx context.Context, run *plannedRun, approval *batchApproval, warnings []string, target *plannedTarget, child Recording,
+) (bool, error) {
+	for attempt := 1; ; attempt++ {
+		sent, err := h.writeTarget(ctx, run, approval, target, child)
+		if resourcev2.ErrorCode(err) != applyConflictCode || attempt == maxPlanAttempts {
+			return sent, err
+		}
+		// A conflict is the owner's refusal: nothing was written.
+		again, planErr := h.planPass(ctx, run)
+		if planErr != nil {
+			return sent, err
+		}
+		defer again.release()
+		fresh := again.target(target.target.Reference.Address)
+		if fresh == nil || !slices.Equal(warnings, again.plan.Warnings) || !sameTarget(target, fresh) {
+			return sent, err
+		}
+		target = fresh
+	}
+}
+
+func (p *plannedPass) target(address resourcev2.ResourceAddress) *plannedTarget {
+	for i := range p.targets {
+		if reflect.DeepEqual(p.targets[i].target.Reference.Address, address) {
+			return &p.targets[i]
+		}
+	}
+	return nil
+}
+
+// sameTarget says whether a yes to a holds for b: the same object, the same changes to the same old values.
+func sameTarget(a, b *plannedTarget) bool {
+	return reflect.DeepEqual(a.target.Reference, b.target.Reference) && reflect.DeepEqual(a.target.Changes, b.target.Changes) &&
+		reflect.DeepEqual(a.before, b.before) && reflect.DeepEqual(a.shown.Changes, b.shown.Changes)
+}
+
 func (h *Hub) writeTarget(
 	ctx context.Context, run *plannedRun, approval *batchApproval, target *plannedTarget, child Recording,
 ) (bool, error) {

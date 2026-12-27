@@ -448,7 +448,7 @@ const objectOf = ({ kind, id, scope = [] }: { readonly kind: string; readonly id
 const valueOf = (value: string | undefined) => value === undefined || value === '' ? <em>not shown</em> : <code><bdi>{visibleText(value)}</bdi></code>;
 
 /** Every object that a plan writes, with every line of what changes there, what is left, and what the plugin warns of. Nothing of it is cut or folded away. */
-export function PlannedChanges({ planned: { targets, left = [], dangers = [], stops, warnings = [] } }: { readonly planned: Planned }) {
+export function PlannedChanges({ planned: { targets, left = [], dangers = [], stops, warnings = [], ownAccess }, plugin }: { readonly planned: Planned; readonly plugin: string }) {
   return (
     <section aria-label="What changes">
       {dangers.length > 0 && <ul aria-label="Dangers">{dangers.map(line => <li key={line}><strong><bdi>{visibleText(line)}</bdi></strong></li>)}</ul>}
@@ -480,6 +480,7 @@ export function PlannedChanges({ planned: { targets, left = [], dangers = [], st
           {left.map((object, at) => <li key={at}>{objectOf(object)}{' · '}{object.reason === undefined ? 'The plugin said nothing of it' : <>The plugin says: <bdi>{visibleText(object.reason)}</bdi></>}</li>)}
         </ul>
       </>}
+      {ownAccess === true && <p><bdi>{visibleText(plugin)}</bdi> also has access of its own, which this list does not cover.</p>}
       {warnings.length > 0 && <>
         <p>The plugin warns</p>
         <ul aria-label="The plugin warns">{warnings.map((line, at) => <li key={at}><bdi>{visibleText(line)}</bdi></li>)}</ul>
@@ -504,7 +505,7 @@ export function ConsentDetails({ request, plan = true }: Pick<ActionConfirmProps
     ? request.details : undefined;
   return (
     <>
-      {plan && request.stage === 'action-plan' && <PlannedChanges planned={request.planned} />}
+      {plan && request.stage === 'action-plan' && <PlannedChanges planned={request.planned} plugin={request.borrowed?.asks || request.borrowed?.asksID || ''} />}
       <dl>
         {request.stoppedAt !== undefined && <>
           <dt>Stopped</dt>

@@ -20,6 +20,7 @@ const planned = {
   left: [{ kind: 'Node', id: 'ip-10-0-1-9' }, { kind: 'Node', id: 'ip-10-0-1-8', reason: 'Already protected' }],
   stops: true,
   warnings: ['Pods stay'],
+  ownAccess: true,
 };
 
 const question = {
@@ -54,6 +55,7 @@ describe('a question about a plan', () => {
     expect(left).toHaveTextContent('ip-10-0-1-9 · The plugin said nothing of it');
     expect(left).toHaveTextContent('ip-10-0-1-8 · The plugin says: Already protected');
     expect(changes.getByRole('list', { name: 'The plugin warns' })).toHaveTextContent('Pods stay');
+    expect(changes.getByText(/also has access of its own, which this list does not cover/)).toBeVisible();
     // The details say nothing about objects that the host does not know.
     expect(screen.queryByText(/checks neither which nor how many/)).toBeNull();
   });

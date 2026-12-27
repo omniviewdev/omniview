@@ -672,7 +672,7 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
         </dl>}
         {parameters !== undefined && parameters.length > 0 && <Given parameters={parameters} lent={borrowed !== undefined} />}
         {context !== undefined && <Why context={context} />}
-        {request.stage === 'action-plan' && <PlannedChanges planned={request.planned} />}
+        {request.stage === 'action-plan' && <PlannedChanges planned={request.planned} plugin={borrowed?.asks || borrowed?.asksID || ''} />}
         <Disclosure title="Details" open={open} onOpenChange={setOpen}>
           <div className={styles.details}>
             <ConsentDetails request={request} plan={false} />

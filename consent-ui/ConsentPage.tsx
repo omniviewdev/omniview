@@ -169,6 +169,8 @@ export type Planned = {
   /** One object that is not written stops the rest. */
   readonly stops?: boolean;
   readonly warnings?: readonly string[];
+  /** The plugin that acts serves connections of its own, which the list does not cover. */
+  readonly ownAccess?: boolean;
 };
 
 type Confirmation = BaseConfirmation & (
@@ -299,8 +301,8 @@ function decodeObject(value: unknown, more: readonly string[]): value is JsonObj
 
 /** A plan that cannot be drawn whole is no question: nothing of it is left out. */
 function decodePlanned(value: unknown): Planned | undefined {
-  if (!isJsonObject(value) || !hasOnly(value, ['targets', 'left', 'dangers', 'stops', 'warnings']) || !Array.isArray(value.targets) || value.targets.length === 0
-    || (value.stops !== undefined && value.stops !== true)
+  if (!isJsonObject(value) || !hasOnly(value, ['targets', 'left', 'dangers', 'stops', 'warnings', 'ownAccess']) || !Array.isArray(value.targets) || value.targets.length === 0
+    || (value.stops !== undefined && value.stops !== true) || (value.ownAccess !== undefined && value.ownAccess !== true)
     || ![value.dangers, value.warnings].every(lines => lines === undefined || Array.isArray(lines) && lines.every(isText))
     || (value.left !== undefined && !(Array.isArray(value.left) && value.left.every(left => decodeObject(left, ['reason']) && (left.reason === undefined || isText(left.reason)))))) {
     return undefined;

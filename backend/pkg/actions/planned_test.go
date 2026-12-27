@@ -41,6 +41,8 @@ type lentStore struct {
 	written   []resourcev2.MutationRequest
 	fail      map[string]error
 	writeOnly bool
+	// beforeWrite runs on the object a write is about to be judged against.
+	beforeWrite func(*heldObject)
 }
 
 func newLentStore(ids ...string) *lentStore {
@@ -101,6 +103,9 @@ func (s *lentStore) prepare(ctx context.Context, owner string, request resourcev
 				return resourcev2.Record{}, err
 			}
 			now := s.objects[id]
+			if s.beforeWrite != nil {
+				s.beforeWrite(now)
+			}
 			if sent.ExpectedRevision == nil || *sent.ExpectedRevision != strconv.Itoa(now.revision) {
 				return resourcev2.Record{}, resourcev2.NewError("CONFLICT", "moved")
 			}
@@ -197,12 +202,16 @@ type pressed struct {
 
 func (r *plannedRig) choose(t *testing.T, ids ...string) <-chan pressed {
 	t.Helper()
+	return r.chooseAs(t, r.windows.caller(1), ids...)
+}
+
+func (r *plannedRig) chooseAs(t *testing.T, ctx context.Context, ids ...string) <-chan pressed {
+	t.Helper()
 	request := r.request("drain", borrowedRoute1)
 	request.ExpectedDescriptor = r.descriptor(t, "drain")
 	for _, id := range ids {
 		request.Chosen = append(request.Chosen, r.store.reference(id))
 	}
-	ctx := r.windows.caller(1)
 	done := make(chan pressed, 1)
 	go func() {
 		outcome, err := r.hub.RunPlanned(ctx, borrowConsumer, request, r.store.prepare)
@@ -470,4 +479,69 @@ func TestOnlyAPlanRunsWhatAcceptsChosenObjectsAndOnlyAWindowPlans(t *testing.T) 
 	list, _, err := r.hub.ObserveAgentActions(invocation.HostContext(t.Context()), borrowConsumer, resourcev2.AccessRoute{Connection: borrowedRoute1})
 	require.NoError(t, err)
 	require.False(t, slices.ContainsFunc(list, func(d sdkaction.Descriptor) bool { return d.ID == "drain" }))
+}
+
+// A yes that came with the call was to a form or a dialog, not to the list the host is about to write: every round asks.
+func TestAYesThatCameWithThePressAsksAllTheSame(t *testing.T) {
+	r := newPlannedRig(t, sdkaction.SelectOne, "a", "late")
+	honest := r.planner.answer
+	r.planner.answer = func(call int, in resourcev2.ActionRequest) (resourcev2.ActionPlan, error) {
+		if len(r.store.writes()) != 0 {
+			in.Chosen = append(slices.Clone(in.Chosen), r.store.reference("late"))
+		}
+		return honest(call, in)
+	}
+	yes := context.WithValue(withApproval(r.windows.caller(1)), approvedDigestKey{}, "made-up")
+	done := r.chooseAs(t, yes, "a")
+	r.asks(t, done)
+	require.Empty(t, r.store.writes(), "written with no question")
+	r.person.answer <- true
+	r.asks(t, done)
+	require.Len(t, r.store.writes(), 1, "the second round wrote with no question")
+	r.person.answer <- false
+	<-done
+	require.Len(t, r.store.writes(), 1)
+}
+
+func TestTheNewValueIsShownWholeEvenWhereItLooksSecret(t *testing.T) {
+	r := newPlannedRig(t, sdkaction.SelectOne, "a")
+	const token = "registry.example/app@token=ghp_0123456789012345678901234567890123456789"
+	r.planner.answer = func(int, resourcev2.ActionRequest) (resourcev2.ActionPlan, error) {
+		return resourcev2.ActionPlan{Targets: []resourcev2.PlanTarget{{
+			Reference: r.store.reference("a"), Revision: "1",
+			Changes: []resourcev2.PlanChange{{Path: "/spec/image", Op: resourcev2.PlanAdd, Value: new(textValue(token))}},
+		}}}, nil
+	}
+	done := r.choose(t, "a")
+	asked := r.asks(t, done)
+	require.Contains(t, asked.Planned.Targets[0].Changes[0].After, "ghp_0123456789012345678901234567890123456789")
+	r.person.answer <- false
+	<-done
+}
+
+func TestARevisionThatAloneMovedIsPlannedAgain(t *testing.T) {
+	r := newPlannedRig(t, sdkaction.SelectOne, "a")
+	// Before the question: the object moves on between the plugin's read and the host's.
+	honest := r.planner.answer
+	r.planner.answer = func(call int, in resourcev2.ActionRequest) (resourcev2.ActionPlan, error) {
+		plan, err := honest(call, in)
+		if call == 1 {
+			r.store.change("a", func(*heldObject) {})
+		}
+		return plan, err
+	}
+	done := r.choose(t, "a")
+	r.asks(t, done)
+	// Between the check and the write: the owner refuses the first write, and the second goes under the new revision.
+	r.store.fail["a"] = nil
+	r.store.beforeWrite = func(o *heldObject) {
+		r.store.beforeWrite = nil
+		o.revision++
+	}
+	r.person.answer <- true
+	require.NoError(t, (<-done).err)
+	writes := r.store.writes()
+	require.Len(t, writes, 2)
+	require.NotEqual(t, *writes[0].ExpectedRevision, *writes[1].ExpectedRevision)
+	require.True(t, r.store.objects["a"].body.Map["spec"].Map["unschedulable"].Bool)
 }
