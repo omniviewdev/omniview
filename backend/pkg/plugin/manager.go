@@ -509,6 +509,34 @@ const crashContextLogLines = 20
 // replaced, or of a plugin that no longer runs, changes nothing. A start that failed with its process is recovered too,
 // unless a recovery already owns the plugin and retries it.
 func (pm *pluginManager) HandlePluginCrash(pluginID string, backend plugintypes.PluginBackend) {
+	pm.takeCrashReport(pluginID, backend, true)
+}
+
+// watchProcessExit hands a running plugin to recovery as soon as its process ends, which ended says: the health probe
+// finds it up to healthCheckInterval later. A start that dies is not its concern: the load says so itself. go-plugin says
+// that a process exited only once its output is closed, so one whose helper holds that output open is still the probe's.
+func (pm *pluginManager) watchProcessExit(pluginID string, backend plugintypes.PluginBackend, ended <-chan struct{}) {
+	done := pm.quit.processContext().Done()
+	for {
+		select {
+		case <-ended:
+		case <-done:
+			return
+		}
+		// go-plugin says that the process exited just before it records it. The plugin's own lines reach the same logger, so
+		// the words alone end nothing: the process is asked.
+		for deadline := time.Now().Add(endedReapBound); !processBackendExited(backend) && time.Now().Before(deadline); {
+			time.Sleep(refusedReapPoll)
+		}
+		if processBackendExited(backend) {
+			pm.takeCrashReport(pluginID, backend, false)
+			return
+		}
+	}
+}
+
+// takeCrashReport is HandlePluginCrash. Only with failedStarts does it take the report of a start that failed.
+func (pm *pluginManager) takeCrashReport(pluginID string, backend plugintypes.PluginBackend, failedStarts bool) {
 	// The recovery of a lost bind may hold the lock for as long as it takes to start a process, and this report is of the
 	// same crash, so it does not wait for it.
 	if pm.recoveringLostBind(pluginID) || (backend != nil && !reflect.TypeOf(backend).Comparable()) {
@@ -526,7 +554,7 @@ func (pm *pluginManager) HandlePluginCrash(pluginID string, backend plugintypes.
 	if record != nil {
 		held = record.Backend
 		running = record.Phase == lifecycle.PhaseRunning && held == backend
-		failedStart = record.Phase == lifecycle.PhaseFailed && backend != nil && record.FailedBackend == backend
+		failedStart = failedStarts && record.Phase == lifecycle.PhaseFailed && backend != nil && record.FailedBackend == backend
 	}
 	pm.recordsMu.RUnlock()
 	if failedStart && pm.healthChecker != nil && pm.healthChecker.recovering(pluginID) {
@@ -606,11 +634,9 @@ func (pm *pluginManager) handlePluginCrash(pluginID string, expected *probedCras
 	if record != nil {
 		source = record.DevPath
 		if record.Backend != nil {
+			// A probe can fail on a live process: how that one ends is not known.
 			if record.Backend.Exited() {
 				exitClass = "exited"
-			} else {
-				// Probe failure on a live process: it is killed on reload.
-				exitClass = "killed"
 			}
 		}
 	}
