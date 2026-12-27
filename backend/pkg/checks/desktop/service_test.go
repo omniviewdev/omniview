@@ -324,6 +324,7 @@ func TestAnAnswerHoldsNoEngineID(t *testing.T) {
 			Off: false, Unread: "", Skipped: nil, Sources: nil,
 			Types:  []resource.CheckTypeCoverage{{Type: "gadget", Reason: resource.CheckCoverageDenied}},
 			Engine: r.engine.Coverage(connectionID("one")),
+			Absent: []string{"gizmo"},
 		}
 		page := r.list(t, map[string]any{"limit": 1})
 		require.NotEmpty(t, page.Next)
@@ -336,6 +337,7 @@ func TestAnAnswerHoldsNoEngineID(t *testing.T) {
 		coverage, err := r.service.Coverage(t.Context(), request(t, of))
 		require.NoError(t, err)
 		require.NotEmpty(t, coverage.Rows)
+		require.Equal(t, []string{"gizmo"}, coverage.Absent)
 		loaded, err := r.service.ListChecks(t.Context(), request(t, of))
 		require.NoError(t, err)
 

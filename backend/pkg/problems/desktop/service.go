@@ -108,6 +108,8 @@ type Config struct {
 	// FollowChecks calls rechecked each time what Checks answers may be another, until the function it answers is
 	// called. The list may not have changed with it.
 	FollowChecks func(rechecked func()) (stop func())
+	// Behind says that the list may lack what the checks of one connection say now. The rechecked of FollowChecks is called once it may no longer.
+	Behind func(plugin, connection string) bool
 	// Emit tells every window of a change. It does not block.
 	Emit func(topic, payload string)
 }
@@ -136,6 +138,8 @@ type Service struct {
 	// they had not all answered.
 	read []Read
 	owed bool
+	// behind are the connections that a window was answered the list was behind the checks of.
+	behind map[checksOfRequest]bool
 }
 
 // saying is one row as a window said it, the latest of which a key shows.
@@ -146,11 +150,11 @@ type saying struct {
 
 // New returns the service over the ports of config.
 func New(config Config) (*Service, error) {
-	if config.Registry == nil || config.Windows == nil || config.Host == nil || config.Checks == nil || config.FollowChecks == nil || config.Emit == nil {
+	if config.Registry == nil || config.Windows == nil || config.Host == nil || config.Checks == nil || config.FollowChecks == nil || config.Behind == nil || config.Emit == nil {
 		return nil, errors.New("problems: the window service needs the list, windows, the check host and what sends an event")
 	}
 	s := &Service{ //nolint:exhaustruct // Nothing has been said or told yet.
-		config: config, started: time.Now(), windows: map[*invocation.Scope]map[string]map[string]saying{},
+		config: config, started: time.Now(), windows: map[*invocation.Scope]map[string]map[string]saying{}, behind: map[checksOfRequest]bool{},
 	}
 	s.leave = config.Registry.Subscribe(s.changed)
 	s.unfollow = config.FollowChecks(s.rechecked)
@@ -184,13 +188,19 @@ func (s *Service) changed(revision uint64) {
 	}
 }
 
-// rechecked tells the windows when the checks read another set of connections, or have answered for those a window was
-// told they had not.
+// rechecked tells the windows when the checks read another set of connections, have answered for those a window was
+// told they had not, or the list has caught up with the checks of one that a window was told it was behind.
 func (s *Service) rechecked() {
 	s.mu.Lock()
 	read, checking := s.config.Checks()
 	told := !checking && s.owed || !slices.Equal(read, s.read)
 	s.read, s.owed = read, checking
+	for of := range s.behind {
+		if !s.config.Behind(of.Plugin, of.Connection) {
+			delete(s.behind, of)
+			told = true
+		}
+	}
 	revision := s.revision
 	s.mu.Unlock()
 	if told {
@@ -205,6 +215,20 @@ func (s *Service) checks() ([]Read, bool) {
 	read, checking := s.config.Checks()
 	s.owed = s.owed || checking
 	return read, checking
+}
+
+// lags says whether the list is behind the checks of the connection that a search is narrowed to. A window that hears so is owed the news.
+func (s *Service) lags(of *checksOfRequest) bool {
+	if of == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.config.Behind(of.Plugin, of.Connection) {
+		return false
+	}
+	s.behind[*of] = true
+	return true
 }
 
 func (s *Service) tell() {
@@ -566,6 +590,8 @@ type SearchAnswer struct {
 	UnderTotal int `json:"underTotal,omitempty"`
 	// CausesNotRead counts, by the reason, the problems of which it is not known whether they have a cause.
 	CausesNotRead []NotRead `json:"causesNotRead,omitempty"`
+	// Behind says, of a search narrowed by ChecksOf, that the list may lack what the checks of that connection say now.
+	Behind bool `json:"behind,omitempty"`
 }
 
 func notRead(unread map[string]int) []NotRead {
@@ -604,6 +630,8 @@ func (s *Service) Search(ctx context.Context, encoded string) (*SearchAnswer, er
 	}
 	// Before the list is read: a list read first could lack rows that the checks have published by the time they say so.
 	reads, checking := s.checks()
+	// After the reads: a connection that has answered has said what it found, which waits for a rebuild while the list does not hold it.
+	behind := s.lags(in.ChecksOf)
 	snapshot, access := s.config.Registry.Snapshot(), AccessOf(s.config.Host)
 	found, err := query.Search(snapshot, access, asked, in.Cursor, in.Limit)
 	if err != nil {
@@ -627,7 +655,7 @@ func (s *Service) Search(ctx context.Context, encoded string) (*SearchAnswer, er
 		}
 	}
 	return &SearchAnswer{
-		UnderTotal: found.UnderTotal, CausesNotRead: notRead(snapshot.Unread(access.Source)),
+		UnderTotal: found.UnderTotal, CausesNotRead: notRead(snapshot.Unread(access.Source)), Behind: behind,
 		Rows: rows, Cursor: found.Cursor, Total: found.Total, Unsure: found.Unsure, PutAway: found.PutAway, Open: found.Open, Worst: string(found.Worst),
 		LeftOut:  found.LeftOut,
 		Revision: found.Revision,

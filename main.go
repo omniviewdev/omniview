@@ -1277,7 +1277,7 @@ func main() {
 		Registry: problemList, Windows: authenticatedWindows, Host: checkHost,
 		Checks: func() ([]problemsdesktop.Read, bool) {
 			// Asked first: what waits for a rebuild of the list is not in it yet.
-			checking := checkProblems.Behind()
+			checking := checkProblems.Behind("", "")
 			reads := checkHost.Reads()
 			read := make([]problemsdesktop.Read, len(reads))
 			for i, one := range reads {
@@ -1288,6 +1288,7 @@ func main() {
 		},
 		// The list's rebuild follows every change of what the checks of a connection hold, one that adds no row among them.
 		FollowChecks: checkProblems.Follow,
+		Behind:       checkProblems.Behind,
 		Emit:         func(topic, payload string) { app.Event.Emit(topic, payload) },
 	})
 	if problemServiceErr != nil {

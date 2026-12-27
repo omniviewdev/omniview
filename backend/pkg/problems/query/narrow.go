@@ -13,7 +13,7 @@ const sourceChecks = "checks"
 // MaxScopeValues is how many values of one dimension [Query.Within] takes: more than a query's text has terms for.
 const MaxScopeValues = 64
 
-// Within narrows the search to the problems whose scope has one of values in dimension, as a scope.<dimension>: term does, whatever the case.
+// Within narrows the search to the problems whose scope has one of values in dimension, as a scope.<dimension>: term does, whatever the case. What has no such dimension is left out, whatever the values.
 func (q *Query) Within(dimension string, values []string) error {
 	if dimension == "" || len(values) == 0 || len(values) > MaxScopeValues {
 		return &ValueError{Key: scopePrefix + dimension}
@@ -21,7 +21,7 @@ func (q *Query) Within(dimension string, values []string) error {
 	label := scopePrefix + dimension
 	q.all = append(q.all, func(r *problems.Record) bool {
 		of := r.Labels[label]
-		return slices.ContainsFunc(values, func(value string) bool { return strings.EqualFold(of, value) })
+		return of != "" && slices.ContainsFunc(values, func(value string) bool { return strings.EqualFold(of, value) })
 	})
 	return nil
 }

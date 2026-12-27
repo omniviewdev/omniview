@@ -34,10 +34,12 @@ type Prepare = (findings: ReturnType<typeof fakeFindingService>) => void;
 const MUTED = 'is:snoozed is:suppressed severity:>=warning -is:unknown';
 
 /**
- * A host whose one check of the plugin targets the type and has judged it, and whose list holds these rows. `list` is what it says beside them: findings that were put away, records its bounds left out, checks of the plugin it refused, that it may
- * lack what the checks first find, and that another connection has not answered yet.
+ * A host whose one check of the plugin targets the type and has judged it, and whose list holds these rows. `list` is what it says beside them: findings that were put away, records its bounds left out, checks of the plugin it refused, that it
+ * lags behind what the checks of the connection say, how the connection stands among those the checks read (`mine`, `null` where they do not read it), and that another one has not answered yet.
  */
-function host(prepare: Prepare = () => undefined, rows: Row[] = [], list: { readonly muted?: number; readonly leftOut?: number; readonly notLoaded?: number; readonly checking?: boolean; readonly slow?: boolean } = {}) {
+function host(prepare: Prepare = () => undefined, rows: Row[] = [], list: {
+  readonly muted?: number; readonly leftOut?: number; readonly notLoaded?: number; readonly behind?: boolean; readonly slow?: boolean; readonly mine?: { readonly answered: boolean; readonly off?: boolean } | null;
+} = {}) {
   const findings = fakeFindingService();
   findings.runsChecks([{ id: 'fixture/check' }]);
   findings.covers({ rows: [judged()] });
@@ -46,8 +48,11 @@ function host(prepare: Prepare = () => undefined, rows: Row[] = [], list: { read
   vi.spyOn(findings.api, 'search').mockImplementation(async (encoded) => {
     const answer = await search(encoded);
     const asked: { query: string } = JSON.parse(encoded);
-    const reads = [{ plugin: 'alpha', connection: 'c-1', answered: true }, { plugin: 'beta', connection: 'c-2', answered: list.slow !== true }];
-    return answer && { ...answer, reads, leftOut: list.leftOut ?? 0, checking: list.checking ?? false, ...(asked.query === MUTED ? { rows: [], total: list.muted ?? 0 } : {}) };
+    const mine = list.mine === null ? [] : [{ plugin: 'alpha', connection: 'c-1', ...(list.mine ?? { answered: true }) }];
+    const reads = [...mine, { plugin: 'beta', connection: 'c-2', answered: list.slow !== true }];
+    // The host says it is checking while it lags behind any connection's checks, or one has not answered.
+    const checking = list.behind === true || reads.some((one) => !one.answered);
+    return answer && { ...answer, reads, checking, behind: list.behind ?? false, leftOut: list.leftOut ?? 0, ...(asked.query === MUTED ? { rows: [], total: list.muted ?? 0 } : {}) };
   });
   vi.spyOn(findings.api, 'checks').mockImplementation(async (encoded) => {
     const answer = await checks(encoded);
@@ -128,12 +133,12 @@ describe('useConnectionFindings', () => {
   });
 
   it.each([
-    ['there is a finding', [row()], {}],
-    ['there is a muted one', [], { muted: 1 }],
-    // The list then says it is checking for as long as that one takes, and the coverage says of this one what it lacks.
+    ['there is a finding, though the list lags', [row()], { behind: true }],
+    ['there is a muted one, though the list lags', [], { muted: 1, behind: true }],
+    // The list says it is checking for as long as that one takes, which says nothing of this one.
     ['it is another connection that has not answered', [], { slow: true }],
-  ])('stays checked while the list may lack what the checks first find, where %s', async (_, rows, list) => {
-    const { handle } = host(undefined, rows, { ...list, checking: true });
+  ])('stays checked where %s', async (_, rows, list) => {
+    const { handle } = host(undefined, rows, list);
     const { answer } = await reading(handle);
 
     expect(ready(answer()).checked).toBe(true);
@@ -142,7 +147,11 @@ describe('useConnectionFindings', () => {
   it.each([
     ['the list left findings out at its bounds', { leftOut: 1 }, 'left-out'],
     ['a check of the plugin was not loaded', { notLoaded: 1 }, 'not-loaded'],
-    ['an empty list may lack what the checks first find', { checking: true }, 'not-yet'],
+    ['an empty list lags behind the checks of the connection', { behind: true }, 'not-yet'],
+    ['an empty list lags while another connection has not answered', { behind: true, slow: true }, 'not-yet'],
+    ['the connection has left those the checks read since the coverage was read, while another has not answered', { mine: null, slow: true }, 'not-yet'],
+    ['the checks of the connection were turned off since the coverage was read, while another has not answered', { mine: { answered: true, off: true }, slow: true }, 'not-yet'],
+    ['the connection has not answered again', { mine: { answered: false } }, 'not-yet'],
   ])('is not checked where %s', async (_, list, why) => {
     const { handle } = host(undefined, [], list);
     const { answer } = await reading(handle);
@@ -165,6 +174,40 @@ describe('useConnectionFindings', () => {
     expect(answer()).toEqual({ state: 'ready', checked: false, why: undefined, notChecked: [{ type: TYPE, why }], total: 0, muted: 0, findings: [] });
   });
 
+  it('does not count a type that the connection does not have, which holds nothing', async () => {
+    const { handle } = host((findings) => {
+      findings.covers({ types: [{ type: TYPE, reason: 'unsupported' }], rows: [], absent: [TYPE] });
+    });
+    const { answer } = await reading(handle);
+
+    expect(answer()).toEqual({ state: 'ready', checked: true, total: 0, muted: 0, findings: [] });
+  });
+
+  it('names the types in the order of their ids', async () => {
+    const { handle } = host((findings) => {
+      findings.runsChecks([{ id: 'fixture/check', type: '*' }]);
+      findings.covers({ types: ['group::v1::Sprocket', 'group::v1::Gadget'].map((type) => ({ type, reason: 'denied' })), rows: [] });
+    });
+    const { answer } = await reading(handle);
+
+    expect(answer()).toMatchObject({ notChecked: [{ type: 'group::v1::Gadget', why: 'denied' }, { type: 'group::v1::Sprocket', why: 'denied' }] });
+  });
+
+  it.each([
+    ['the only check of a type refuses it', [{ id: 'fixture/check' }], { rows: [judged({ cleared: 0, first: true, refused: ['phase'] })] }, 'could-not-judge'],
+    ['one of two checks was stopped', [{ id: 'fixture/check' }, { id: 'fixture/other' }], { rows: [judged(), judged({ check: 'fixture/other', quarantined: true })] }, 'quarantined'],
+    ['one of two checks is stopped and has no row', [{ id: 'fixture/check' }, { id: 'fixture/other' }],
+      { rows: [judged()], quarantines: [{ check: 'fixture/other', cause: 'over-budget', at: '' }] }, 'quarantined'],
+  ])('names why where %s', async (_, checks, coverage, why) => {
+    const { handle } = host((findings) => {
+      findings.runsChecks(checks);
+      findings.covers(coverage);
+    });
+    const { answer } = await reading(handle);
+
+    expect(answer()).toMatchObject({ checked: false, notChecked: [{ type: TYPE, why }] });
+  });
+
   it.each([
     ['no value', []],
     ['65 values', Array.from({ length: 65 }, (_, at) => `area-${String(at)}`)],
@@ -178,6 +221,7 @@ describe('useConnectionFindings', () => {
 
   it.each([
     ['a type that may not be listed', { types: [{ type: TYPE, reason: 'denied' }], rows: [] }, 'denied'],
+    ['a type that the host does not follow', { types: [{ type: TYPE, reason: 'unsupported' }], rows: [] }, 'unsupported'],
     ['a check that ran out of budget after it judged some', { rows: [judged({ cleared: 500, skipped: 500 })] }, 'undecided'],
     ['a type whose checks are all turned off', { turnedOff: [TYPE], rows: [] }, 'turned-off'],
     ['a type that no check has judged yet', { rows: [] }, 'not-yet'],

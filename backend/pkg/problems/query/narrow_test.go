@@ -38,6 +38,8 @@ func TestSearchNarrowedToScopeValues(t *testing.T) {
 	}
 	assert.ElementsMatch(t, []string{"crash", "disk"}, keys(within("zone", many...)))
 	assert.Empty(t, keys(within("other", "a")))
+	// What has no such dimension is left out, also where the empty text is asked for.
+	assert.Empty(t, keys(within("other", "")))
 
 	q := Query{}
 	require.Error(t, q.Within("", []string{"a"}))

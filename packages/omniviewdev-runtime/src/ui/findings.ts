@@ -85,9 +85,10 @@ export type NotCheckedV1 = { readonly type: string; readonly why: string };
  * What is known of the open findings of the plugin's own checks on a connection. Notes (`info` and below), snoozed and suppressed findings are not among them.
  *
  * - `loading`, `unavailable`: as in `FindingsV1`.
- * - `ready` with `checked: true`: everything was checked, so with no finding and `muted` at 0 nothing is wrong.
+ * - `ready` with `checked: true`: every check of the plugin that is on judged all it was to, so with no finding and `muted` at 0 nothing is wrong. What a person switched off is not a gap, and a type the connection does not have holds nothing; a type
+ *   with every check of it off is named (`turned-off`).
  * - `ready` with `checked: false`: it was not all checked. `why` says why of the whole connection (`off`, `no-check`, `not-loaded` for a check of the plugin that was refused, `left-out` for findings past the bounds of the host's list,
- *   `bad-scope`, `not-yet` where there is nothing to show and the host's list is still being built from what the checks hold, or the word for why it is not read), and `notChecked` names the types.
+ *   `bad-scope`, `not-yet` where there is nothing to show and the host cannot yet say that its list holds what the checks of this connection say, or the word for why it is not read), and `notChecked` names the types.
  *
  * `findings` are at most 200 rows, and `total` counts the findings, those of rows that are left out among them. `muted` counts the findings that somebody snoozed or suppressed: they are in neither, and with any, an empty list is not "nothing is
  * wrong".

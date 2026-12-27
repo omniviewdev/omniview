@@ -434,6 +434,25 @@ func TestManyChangesAreOneRebuildInAWhileAndAnIdleSourceDoesNothing(t *testing.T
 	})
 }
 
+// Whether the list lags is of one connection: what waits for a rebuild of another says nothing of this one.
+func TestTheListIsBehindTheConnectionsThatWaitForARebuild(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.source.Changed(plugin, connection)
+
+		require.True(t, r.source.Behind(plugin, connection))
+		require.False(t, r.source.Behind(plugin, "another"))
+		require.False(t, r.source.Behind("another", connection))
+		require.True(t, r.source.Behind("", ""), "of any")
+
+		time.Sleep(time.Second)
+		synctest.Wait()
+
+		require.False(t, r.source.Behind(plugin, connection))
+		require.False(t, r.source.Behind("", ""))
+	})
+}
+
 func TestAConnectionThatStopsLeavesNothing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t)

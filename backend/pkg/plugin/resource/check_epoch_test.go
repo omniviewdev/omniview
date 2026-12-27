@@ -800,6 +800,35 @@ func TestAnEndedFollowerHoldsNothing(t *testing.T) {
 	})
 }
 
+// A type that a check names and the connection does not have is known to hold nothing, which every other gap is not: one that the plugin could not ask about, and one that the catalog lists, whatever keeps it from being read.
+func TestATypeTheConnectionDoesNotHaveIsSaidAsAbsent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCheckRig(t)
+		read := rig.provider.currentCatalog()
+		rig.provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			catalog, err := read(ctx, request)
+			catalog.Unread = []string{"gadgets"}
+			return catalog, err
+		})
+		named := func(id, typ string) check.Check {
+			return check.Check{
+				ID: "p1/" + id, Version: "1.0.0", Title: "Running resource", Category: check.CategoryReliability,
+				Severity: severity.Warning, Maturity: check.MaturityStable, Target: check.Target{Provider: "p1", Type: typ},
+				When: `self.facts.phase == "Running"`, Message: "Resource is running",
+			}
+		}
+		require.Empty(t, rig.host.Engine().LoadPacks("p1", []check.Pack{{Schema: check.PackSchema, Checks: []check.Check{
+			named("present", "pods"), named("unasked", "gadgets"), named("gone", "widgets"), named("off", "cogs"), named("any", "*"),
+		}}}))
+		off := false
+		require.NoError(t, rig.host.store.SetCheck("p1", checkRigConnection, "p1/off", settings.Check{Enabled: &off}))
+		rig.start(t, "p1", checkRigConnection)
+		synctest.Wait()
+
+		require.Equal(t, []string{"cogs", "widgets"}, rig.host.Coverage("p1", checkRigConnection).Absent)
+	})
+}
+
 func TestATypeEveryCheckOfWhichIsTurnedOffIsSaid(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newCheckRig(t)

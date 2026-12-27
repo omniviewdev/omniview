@@ -188,7 +188,9 @@ type CoverageAnswer struct {
 	Types   []TypeCoverage `json:"types"`
 	Skipped []SkippedType  `json:"skipped"`
 	// TurnedOff are the types that checks target and every one of those checks is off.
-	TurnedOff   []string      `json:"turnedOff"`
+	TurnedOff []string `json:"turnedOff"`
+	// Absent are the types that checks name and the connection does not have. Types names them too, as unsupported.
+	Absent      []string      `json:"absent"`
 	Passes      uint64        `json:"passes"`
 	Stale       bool          `json:"stale"`
 	Rows        []CoverageRow `json:"rows"`

@@ -198,6 +198,11 @@ export class CoverageAnswer {
      * TurnedOff are the types that checks target and every one of those checks is off.
      */
     "turnedOff": string[];
+
+    /**
+     * Absent are the types that checks name and the connection does not have. Types names them too, as unsupported.
+     */
+    "absent": string[];
     "passes": number;
     "stale": boolean;
     "rows": CoverageRow[];
@@ -221,6 +226,9 @@ export class CoverageAnswer {
         }
         if (!("turnedOff" in $$source)) {
             this["turnedOff"] = [];
+        }
+        if (!("absent" in $$source)) {
+            this["absent"] = [];
         }
         if (!("passes" in $$source)) {
             this["passes"] = 0;
@@ -248,9 +256,10 @@ export class CoverageAnswer {
         const $$createField2_0 = $$createType7;
         const $$createField3_0 = $$createType9;
         const $$createField4_0 = $$createType0;
-        const $$createField7_0 = $$createType11;
-        const $$createField8_0 = $$createType13;
-        const $$createField9_0 = $$createType15;
+        const $$createField5_0 = $$createType0;
+        const $$createField8_0 = $$createType11;
+        const $$createField9_0 = $$createType13;
+        const $$createField10_0 = $$createType15;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("types" in $$parsedSource) {
             $$parsedSource["types"] = $$createField2_0($$parsedSource["types"]);
@@ -261,14 +270,17 @@ export class CoverageAnswer {
         if ("turnedOff" in $$parsedSource) {
             $$parsedSource["turnedOff"] = $$createField4_0($$parsedSource["turnedOff"]);
         }
+        if ("absent" in $$parsedSource) {
+            $$parsedSource["absent"] = $$createField5_0($$parsedSource["absent"]);
+        }
         if ("rows" in $$parsedSource) {
-            $$parsedSource["rows"] = $$createField7_0($$parsedSource["rows"]);
+            $$parsedSource["rows"] = $$createField8_0($$parsedSource["rows"]);
         }
         if ("quarantines" in $$parsedSource) {
-            $$parsedSource["quarantines"] = $$createField8_0($$parsedSource["quarantines"]);
+            $$parsedSource["quarantines"] = $$createField9_0($$parsedSource["quarantines"]);
         }
         if ("sources" in $$parsedSource) {
-            $$parsedSource["sources"] = $$createField9_0($$parsedSource["sources"]);
+            $$parsedSource["sources"] = $$createField10_0($$parsedSource["sources"]);
         }
         return new CoverageAnswer($$parsedSource as Partial<CoverageAnswer>);
     }

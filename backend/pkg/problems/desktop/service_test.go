@@ -80,8 +80,22 @@ type reading struct {
 	mu       sync.Mutex
 	read     []desktop.Read
 	checking bool
+	// lagging is the connection whose checks the list is behind, as "plugin/connection".
+	lagging string
 	// rechecked is what the service asked to be called with.
 	rechecked func()
+}
+
+func (r *reading) lags(of string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.lagging = of
+}
+
+func (r *reading) behind(plugin, connection string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.lagging == plugin+"/"+connection
 }
 
 func (r *reading) follow(rechecked func()) func() {
@@ -115,7 +129,7 @@ func newRig(t *testing.T) *rig {
 	t.Helper()
 	r := &rig{checks: &reading{}, registry: problems.New(nil), windows: newWindows(), host: &host{connected: true, serving: true}}
 	service, err := desktop.New(desktop.Config{
-		Registry: r.registry, Windows: r.windows, Host: r.host, Checks: r.checks.now, FollowChecks: r.checks.follow,
+		Registry: r.registry, Windows: r.windows, Host: r.host, Checks: r.checks.now, FollowChecks: r.checks.follow, Behind: r.checks.behind,
 		Emit: func(topic, payload string) {
 			r.mu.Lock()
 			defer r.mu.Unlock()
@@ -228,6 +242,37 @@ func TestAFoldedSearchSaysWhatARowStandsForAndListsItsMembers(t *testing.T) {
 	plain, err := r.service.Search(t.Context(), `{}`)
 	require.NoError(t, err)
 	require.Len(t, plain.Rows, 2)
+}
+
+// A plugin's page must not read an empty list as clean while the list lacks what the checks of its connection say, and is told to read again once it no longer does, though another connection still keeps the checks from having answered.
+func TestASearchForAConnectionSaysThatTheListIsBehindItsChecks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		one := desktop.Read{Plugin: "p", Connection: "c", Answered: true}
+		r.checks.say(true, one, desktop.Read{Plugin: "q", Connection: "d"})
+		r.checks.lags("p/c")
+		behind := func(query string) bool {
+			answer, err := r.service.Search(t.Context(), query)
+			require.NoError(t, err)
+			return answer.Behind
+		}
+		settle := func() int {
+			r.checks.rechecked()
+			time.Sleep(time.Second)
+			synctest.Wait()
+			return r.sent()
+		}
+
+		require.True(t, behind(`{"checksOf":{"plugin":"p","connection":"c"}}`))
+		require.False(t, behind(`{"checksOf":{"plugin":"q","connection":"d"}}`), "of the connection asked alone")
+		require.False(t, behind(`{}`))
+		told := settle()
+		require.Equal(t, told, settle(), "nothing is told while the list is still behind")
+
+		r.checks.lags("")
+		require.Equal(t, told+1, settle(), "that it has caught up is told")
+		require.Equal(t, told+1, settle(), "once")
+	})
 }
 
 // A plugin's page asks for what its own checks found in some of a connection's scopes: not what a person's check found there, nor another plugin's.

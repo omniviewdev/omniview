@@ -93,7 +93,9 @@ function notCheckedOf(coverage: CoverageAnswer, checks: readonly Check[]): reado
     ...checks.map((check) => check.type).filter((type) => !type.includes('*')),
     ...[coverage.types, coverage.rows, coverage.skipped].flatMap((list) => list.map((one) => one.type)).concat(coverage.turnedOff).filter((type) => checks.some((check) => judges(check.type, type))),
   ]);
-  return Object.freeze([...types].sort().flatMap((type) => {
+  // What the connection does not have holds nothing: that is known.
+  const absent = new Set(coverage.absent);
+  return Object.freeze([...types].filter((type) => !absent.has(type)).sort().flatMap((type) => {
     const why = whyOf(coverage, on.filter((check) => judges(check.type, type)), type);
     return why === undefined ? [] : [Object.freeze({ type, why })];
   }));
@@ -116,10 +118,11 @@ async function readConnection(api: FindingApi, plugin: string, { connection, sco
   // What keeps the types from being read leaves none to name.
   const unreadWhy = off ? 'off' : unread !== '' ? unread : undefined;
   const notChecked = unreadWhy === undefined && checks.length > 0 ? notCheckedOf(coverage, checks) : [];
-  // Checking with every connection answered: what the checks hold waits for the list to be built again. While a connection has not answered it says nothing of this one, whose coverage says what it lacks, and another may never answer. Only an empty
-  // answer is held back, so that rows do not come and go.
-  const behind = answer.checking && answer.reads.every((one) => one.answered) && answer.total === 0 && muted.total === 0;
-  const why = unreadWhy ?? (listed.notLoaded.length > 0 ? 'not-loaded' : checks.length === 0 ? 'no-check' : answer.leftOut > 0 ? 'left-out' : behind ? 'not-yet' : undefined);
+  // An empty answer reads as clean only where the list holds what the checks of this connection say now: it may have left those they read since the coverage was read, not have answered again, or wait for a rebuild. The next read says which. Another
+  // connection says nothing of this one, and may never answer.
+  const mine = answer.reads.find((one) => one.plugin === plugin && one.connection === connection);
+  const unsure = notChecked.length === 0 && answer.total === 0 && muted.total === 0 && !(mine?.answered === true && !mine.off && !answer.behind);
+  const why = unreadWhy ?? (listed.notLoaded.length > 0 ? 'not-loaded' : checks.length === 0 ? 'no-check' : answer.leftOut > 0 ? 'left-out' : unsure ? 'not-yet' : undefined);
   return Object.freeze(why === undefined && notChecked.length === 0
     ? { state: 'ready', checked: true, ...found }
     : { state: 'ready', checked: false, why, notChecked, ...found });
