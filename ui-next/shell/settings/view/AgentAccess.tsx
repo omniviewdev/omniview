@@ -158,8 +158,9 @@ function GoneRules({ level, rules, waiting, failures, onRemove }: {
     <GroupHeader title="Removed connections" level={level}>
       <ul className={styles.list}>
         {rules.map((rule) => {
-          const name = `${rule.pluginName} · ${rule.connectionName}`;
-          const shownName = <>{rule.pluginName} · <code className={styles.id}>{rule.connectionName}</code></>;
+          // A plugin that is gone has a rule for its tools that run on no connection too.
+          const name = `${rule.pluginName} · ${rule.connectionID === '' ? titleOf(rule) : rule.connectionName}`;
+          const shownName = rule.connectionID === '' ? name : <>{rule.pluginName} · <code className={styles.id}>{rule.connectionName}</code></>;
           const saved = rule.access === 'blocked' || rule.preset === 'none' ? 'Never' : rule.preset === 'read-only' ? 'Read' : rule.preset === 'all' ? 'Change' : rule.access === 'allowed' ? 'Allowed' : 'Default';
           const changing = changingText(rule.changingTools);
           const failure = failures.get(keyOf(rule));

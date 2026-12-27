@@ -105,6 +105,9 @@ type Options struct {
 	WatchBorrowedRoute func(context.Context, string, string, string) context.Context
 	// HostTools are the families of tools the host serves itself beside the plugins' (host_tools.go, toolcatalog.HostTools).
 	HostTools []toolcatalog.HostTools
+	// Installed says whether a plugin is installed, whether or not it runs: the saved rules of one that is not are shown as
+	// rules of a plugin that is gone. A nil func holds every plugin to be installed.
+	Installed func(pluginID string) bool
 	// RefusedPluginIDs are the ids of the installed plugins that the host refuses for their id (ident.CheckPluginID). A saved grant that one of them could have owned is quarantined (Config.quarantine). nil: none.
 	RefusedPluginIDs func() ([]string, error)
 	// QuarantineSettled tells the application that the grants that these refused ids could have owned are quarantined in the saved document, so that it may forget the ids once their plugins are gone. nil: nobody is told.
@@ -167,10 +170,10 @@ type Relay struct {
 	watchBorrowedRoute   func(context.Context, string, string, string) context.Context
 	hostTools            []toolcatalog.HostTools
 	names                func(pluginID string) string
+	installed            func(pluginID string) bool
 	refusedPluginIDs     func() ([]string, error)
 	quarantineSettled    func(ids []string)
 	quarantineUnsaved    bool // the saved document does not yet hold a quarantine that is in effect in memory
-	viewUnsaved          bool // nor the rows kept for connections (takeView)
 	access               *access.Policy
 	contextWants         func(agentcontext.Sharing) // see Options.ContextWants
 	resourceProviders    []ResourceProvider
@@ -273,7 +276,7 @@ func New(o Options) *Relay {
 	r.watchBorrowedRoute = o.WatchBorrowedRoute
 	r.hostTools = o.HostTools
 	r.names = o.Names
-	r.refusedPluginIDs = o.RefusedPluginIDs
+	r.refusedPluginIDs, r.installed = o.RefusedPluginIDs, o.Installed
 	r.quarantineSettled = o.QuarantineSettled
 	r.access = o.Access
 	r.contextWants = o.ContextWants
@@ -349,6 +352,12 @@ func (r *Relay) ServiceShutdown() error {
 	r.lifecycleCancel()
 	r.mu.Lock()
 	r.stopped = true
+	if r.unsaved {
+		// The last chance to save what is in force: a restart would undo it.
+		if err := r.save(r.cfg); err != nil {
+			r.log.Errorw(context.Background(), "mcp relay: a change that takes access away could not be saved", errorLogFields(err)...)
+		}
+	}
 	r.authority.Retire()
 	r.reconcileHoldLocked()
 	stopCopied, removeCopied := r.stopCopied, r.removeCopied
@@ -411,6 +420,7 @@ func (r *Relay) loadConfig() error {
 	// Saved at once, so that the next start finds it taken over. A save that fails leaves it in effect, to be taken again.
 	if earlierSaved {
 		if err := r.save(cfg); err != nil {
+			r.unsaved = true
 			r.log.Warnw(context.Background(), "mcp relay: could not save what was taken over from an earlier version", "errorClass", telemetryutil.ErrorClass(err))
 		}
 	}
@@ -455,6 +465,7 @@ func (r *Relay) save(cfg Config) error {
 	if err := r.store.SaveMCPRelayConfig(cfg, cfg.earlierView()); err != nil {
 		return fmt.Errorf("mcp relay: save config: %w", err)
 	}
+	r.unsaved = false // the document holds all that is in force
 	return nil
 }
 

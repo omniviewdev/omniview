@@ -242,6 +242,17 @@ describe('Agent access', () => {
     expect(document.activeElement).not.toBe(document.body);
   });
 
+  it('names the rule of a plugin that is gone for the tools that run on no connection', async () => {
+    const gone = agentRow({ pluginID: 'widgets', pluginName: 'widgets', connectionID: '', connectionName: '', access: 'blocked', effectiveAccess: false, gone: true });
+    const made = await page([agentRow(), gone]);
+
+    expect(screen.getByRole('button', { name: 'Remove the rule of widgets · No connection' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the rule of widgets · No connection' }));
+    await waitFor(() => {
+      expect(made.client.remove).toHaveBeenCalledWith(gone);
+    });
+  });
+
   it('reads again when the host says its policy changed, and stops listening when it goes', async () => {
     const made = await page([agentRow()]);
 

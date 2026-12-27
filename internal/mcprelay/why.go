@@ -183,15 +183,27 @@ func (c *Config) anyTool(scope Scope, catalog []ToolInfo) bool {
 	})
 }
 
-// goneRules are the plugins' own saved rows that restrict something and whose connection is gone.
-func (c *Config) goneRules() []Scope {
+// goneRules are the saved rules that restrict something and that nothing listed answers for: the plugins' own rows whose
+// connection is gone, and, of a plugin that is not installed, every row and its rule for the tools that run on no connection.
+func (c *Config) goneRules(installed func(pluginID string) bool) []Scope {
 	var out []Scope
 	for pluginID, rows := range c.Connections {
+		uninstalled := !installed(pluginID)
 		for id, row := range rows {
 			saved := row.Access != actions.AccessInherit || row.Preset != "" || len(row.ToolOverrides) > 0
-			if saved && c.ids.gone(pluginID, id) {
+			if saved && (uninstalled || c.ids.gone(pluginID, id)) {
 				out = append(out, Scope{PluginID: pluginID, OwnerID: "", ConnectionID: id})
 			}
+		}
+	}
+	for pluginID := range c.PluginReach {
+		if !installed(pluginID) {
+			out = append(out, Scope{PluginID: pluginID, OwnerID: "", ConnectionID: ""})
+		}
+	}
+	for pluginID := range c.PluginEnabled {
+		if _, chosen := c.PluginReach[pluginID]; !chosen && !c.PluginOn(pluginID) && !installed(pluginID) {
+			out = append(out, Scope{PluginID: pluginID, OwnerID: "", ConnectionID: ""})
 		}
 	}
 	return out
@@ -285,16 +297,26 @@ func (s *ServiceWrapper) RemoveConnectionRule(ctx context.Context, pluginID, con
 		return err
 	}
 	r := s.Relay
+	if scope.pluginWide() {
+		label = r.shownPluginName(pluginID) + " · No connection"
+	}
 	// The connection can be listed again while the person decides: its rule is then kept.
 	ctx = context.WithValue(ctx, settingsLockedRecheckKey{}, func() error {
-		if !r.cfg.ids.gone(pluginID, connectionID) {
+		if !slices.Contains(r.cfg.goneRules(r.isInstalled), scope) {
 			return errRuleInUse
 		}
 		return nil
 	})
 	err = s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
-		if !before.ids.gone(pluginID, connectionID) || !before.hasRow(scope) {
+		if !slices.Contains(before.goneRules(r.isInstalled), scope) {
 			return settingsWithoutConfirmation(errRuleInUse)
+		}
+		if scope.pluginWide() {
+			delete(next.PluginReach, pluginID)
+			delete(next.PluginEnabled, pluginID)
+			return settingsConfirmation("connection-rule-remove", "Remove a saved plugin rule",
+				"Removes the saved rule of a plugin that is not installed. If it is installed again, it starts at the default.",
+				"Remove rule", scope, map[string]string{settingsScopeKey: label}), nil
 		}
 		rule := before.scopedPolicy(scope)
 		delete(next.Connections[pluginID], connectionID)
