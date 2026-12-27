@@ -203,10 +203,10 @@ type pressed struct {
 
 func (r *plannedRig) choose(t *testing.T, ids ...string) <-chan pressed {
 	t.Helper()
-	return r.chooseAs(t, r.windows.caller(1), ids...)
+	return r.chooseAs(r.windows.caller(1), t, ids...)
 }
 
-func (r *plannedRig) chooseAs(t *testing.T, ctx context.Context, ids ...string) <-chan pressed {
+func (r *plannedRig) chooseAs(ctx context.Context, t *testing.T, ids ...string) <-chan pressed {
 	t.Helper()
 	request := r.request("drain", borrowedRoute1)
 	request.ExpectedDescriptor = r.descriptor(t, "drain")
@@ -494,7 +494,7 @@ func TestAYesThatCameWithThePressAsksAllTheSame(t *testing.T) {
 		return honest(call, in)
 	}
 	yes := context.WithValue(withApproval(r.windows.caller(1)), approvedDigestKey{}, "made-up")
-	done := r.chooseAs(t, yes, "a")
+	done := r.chooseAs(yes, t, "a")
 	r.asks(t, done)
 	require.Empty(t, r.store.writes(), "written with no question")
 	r.person.answer <- true
@@ -559,8 +559,8 @@ func TestTheRecordOfALostWriteSaysWhatWasTried(t *testing.T) {
 	require.NoError(t, (<-done).err)
 	said := false
 	for _, item := range service.Snapshot().Records {
-		if item.Record.Task != nil {
-			said = said || strings.Contains(item.Record.Presentation.Details, "/spec/unschedulable: false -> true")
+		if item.Task != nil {
+			said = said || strings.Contains(item.Presentation.Details, "/spec/unschedulable: false -> true")
 		}
 	}
 	require.True(t, said, "no record says what was tried: %+v", service.Snapshot().Records)

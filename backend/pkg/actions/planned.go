@@ -169,7 +169,11 @@ func (h *Hub) RunPlanned(
 
 // plannedRunOf is what every round of a press holds to: the resolved action, its loan and what was chosen.
 func (h *Hub) plannedRunOf(consumer string, action *preparedAction, prepare PreparePlanned) (*plannedRun, error) {
-	features, err := resourcev2.DetectFeatures(action.Context, action.source.Provider.(resourcev2.Provider))
+	provider, ok := action.source.Provider.(resourcev2.Provider)
+	if !ok {
+		return nil, resourcev2.DelegationNotActive()
+	}
+	features, err := resourcev2.DetectFeatures(action.Context, provider)
 	if err != nil {
 		return nil, err
 	}
@@ -177,10 +181,10 @@ func (h *Hub) plannedRunOf(consumer string, action *preparedAction, prepare Prep
 	if lent == nil || lent.object == nil || h.planDelegator == nil || h.recorder == nil {
 		return nil, resourcev2.DelegationNotActive()
 	}
-	if err := resourcev2.CheckActionChosen(action.Request, action.Request.ExpectedDescriptor); err != nil {
+	if err = resourcev2.CheckActionChosen(action.Request, action.Request.ExpectedDescriptor); err != nil {
 		return nil, err
 	}
-	if err := h.checkStart(action.Context, consumer, *action); err != nil {
+	if err = h.checkStart(action.Context, consumer, *action); err != nil {
 		return nil, err
 	}
 	return &plannedRun{
@@ -449,7 +453,7 @@ func (h *Hub) planTarget(ctx context.Context, run *plannedRun, pass *plannedPass
 func plannedRows(apply ApplyPlan, draft resourcev2.Value, changes []resourcev2.PlanChange, before []resourcev2.Value) ([]access.Change, error) {
 	var rows []access.Change
 	scope, sensitive := apply.scope(apply.Stored, draft)
-	old := applyDiff{sensitive: sensitive}
+	old := applyDiff{sensitive: sensitive} //nolint:exhaustruct // Only what says a value of the object.
 	for i := range changes {
 		change := &changes[i]
 		if change.Op == resourcev2.PlanReplace && sameValue(before[i], *change.Value) {
@@ -467,19 +471,27 @@ func plannedRows(apply ApplyPlan, draft resourcev2.Value, changes []resourcev2.P
 			}
 		}
 		if change.Op != resourcev2.PlanRemove {
-			native, err := resourcev2.NativeFromValue(*change.Value)
+			shown, err := plannedValue(*change.Value)
 			if err != nil {
-				return nil, planRefusal("The plan writes a value that the question cannot show.")
+				return nil, err
 			}
-			encoded, err := json.Marshal(native)
-			if err != nil {
-				return nil, planRefusal("The plan writes a value that the question cannot show.")
-			}
-			row.After = escapedText(encoded)
+			row.After = shown
 		}
 		rows = append(rows, row)
 	}
 	return rows, nil
+}
+
+// plannedValue is a new value in whole, as the question shows it.
+func plannedValue(value resourcev2.Value) (string, error) {
+	native, err := resourcev2.NativeFromValue(value)
+	if err == nil {
+		var encoded []byte
+		if encoded, err = json.Marshal(native); err == nil {
+			return escapedText(encoded), nil
+		}
+	}
+	return "", planRefusal("The plan writes a value that the question cannot show.")
 }
 
 func plannedScope(address resourcev2.ResourceAddress) []string {
