@@ -8,6 +8,8 @@
 
   /* A card's answer in a frame of its plugin: on the inset that the body of a card has. */
   .facts {
+    display: flex;
+    flex-direction: column;
     padding: var(--ov-spacing-12);
   }
 
@@ -23,9 +25,14 @@
     white-space: nowrap;
   }
 
+  /* The answer takes the line; what is said of a card that is gone stands beside its mark. */
   .answerLine > * {
-    flex: 1;
+    flex: 0 1 auto;
     min-inline-size: 0;
+  }
+
+  .answerLine > .result {
+    flex: 1;
   }
 
   .answerLine .result {

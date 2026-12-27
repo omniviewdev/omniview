@@ -161,7 +161,7 @@ type CardsProps = {
  * The cards and panels of other plugins in the Overview of a resource, each with the name of its plugin: the cards in the order the authority gives them (the host's, and one that comes to apply later after those on screen), each plugin's panels
  * in its card. Once a panel was offered its heading's place stays, so that the heading of a plugin that is turned off stands until the page is left.
  */
-function ResourceBlocks(props: ResourcePanelsProps) {
+function ResourceBlocks(props: ResourcePanelsProps & { readonly settled: boolean }) {
   const { scope, context, entries, strip } = props;
   const requests = useMemo(() => [{ surface: 'resource-section' as const, point: 'host/resource-section', context }], [context]);
   const { displayed } = useDetailPoints(scope, requests);
@@ -267,8 +267,8 @@ export function DetailPlaces({ host, entries, at, recorded, answers, layout, rel
   }, [object]); // eslint-disable-line react-hooks/exhaustive-deps
   // Of one object: nothing of the last one is drawn for the next.
   const cards = useMemo(() => made && subjectText !== undefined ? (strip: CardsProps['strip'], graphOf: Graphs['page']) => (
-    <ResourceBlocks key={made.scope.extensionScopeKey} visit={visit} scope={made.scope} context={made.facts} subject={subjectText} layout={layout} entries={entries} strip={strip} graphOf={graphOf} />
-  ) : undefined, [made, subjectText, layout, entries, visit]);
+    <ResourceBlocks key={made.scope.extensionScopeKey} visit={visit} scope={made.scope} context={made.facts} subject={subjectText} layout={layout} entries={entries} strip={strip} graphOf={graphOf} settled={tested} />
+  ) : undefined, [made, subjectText, layout, entries, visit, tested]);
   const panels = usePanelsMenu(authority, layout, visit);
   const latest = useRef(header);
   useLayoutEffect(() => {

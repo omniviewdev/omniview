@@ -1889,6 +1889,14 @@ describe('the host\'s panels on the page of a resource', () => {
     await shownCards('gears typed');
   });
 
+  it('gives one frame also where the panel holds by a label that the host answers later than the type', async () => {
+    const [card, panel] = [carded('gears'), paneled('gears', ['shows'], [{ type: ITEMS }, { label: 'app' }])].map((source) => JSON.parse(source.manifest) as { offers: unknown[]; bindings: unknown[] });
+    const both = { ...carded('gears'), manifest: JSON.stringify({ ...card, offers: [...card.offers, ...panel.offers], bindings: [...card.bindings, ...panel.bindings] }) };
+    await mount('detail', [both], { overview: true });
+    await shownCards('gears card', 'gears shows');
+    expect(within(cardOf('gears card')).getByRole('heading', { name: 'gears shows', level: 3 })).toBeVisible();
+  });
+
   it('keeps the heading of a plugin that is turned off while its panel is open, and nothing of it runs', async () => {
     const { authority } = await mount('detail', [paneled('pools')], { overview: true });
     await shownCards('pools shows');

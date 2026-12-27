@@ -96,7 +96,7 @@ type PanelBlock = StayingPart & { readonly plugin: string; readonly offer: strin
 const NO_REQUESTS: readonly never[] = Object.freeze([]);
 
 /** The cards of others and their panels, in the order the page draws them. Nothing is asked of panels before one is `offered`. */
-export function ResourcePanels({ visit, scope, context, subject, layout, entries, strip, graphOf, offered, cards }: ResourcePanelsProps & { readonly offered: boolean; readonly cards: readonly Card[] }) {
+export function ResourcePanels({ visit, scope, context, subject, layout, entries, strip, graphOf, offered, cards, settled }: ResourcePanelsProps & { readonly offered: boolean; readonly cards: readonly Card[]; readonly settled: boolean }) {
   const requests = useMemo(() => offered ? [{ surface: 'resource-panel' as const, point: 'host/resource-panel', context }] : NO_REQUESTS, [offered, context]);
   const { displayed } = useDetailPoints(scope, requests);
   const point = displayed[0];
@@ -142,9 +142,17 @@ export function ResourcePanels({ visit, scope, context, subject, layout, entries
   // What stands, decided as each plugin and each of its frames first comes: the plugins in the cards' order, then those that have panels alone, and after them whatever comes later.
   const [stands, setStands] = useState<readonly Stand[]>([]);
   const stood = standing(stands, cards, headings.map(heading => heading.offer));
-  if (stood !== stands) {
-    setStands(stood);
-  }
+  // Kept once every condition is answered and a turn has passed with nothing new, as the points tell of what an answer lets in just after it: before that an offer may only be late, and what is drawn then is made again.
+  useEffect(() => {
+    if (!settled || stood === stands) {
+      return undefined;
+    }
+
+    const kept = setTimeout(setStands, 0, stood);
+    return () => {
+      clearTimeout(kept);
+    };
+  }, [settled, stood, stands]);
 
   const panels: readonly PanelBlock[] = headings.map(heading => {
     const binding = bindings.find(candidate => candidate.offer === heading.offer);
