@@ -39,6 +39,15 @@ export const entries = {
       'Use ProgressBar for one measured share, and StackBar for amounts with a legend.',
     ],
   },
+  PanelBody: {
+    summary: 'The body of a panel over data that is read late: the content, or one picture of why there is none.',
+    guidance: [
+      'Put it in a SectionCard with rows, and pass it what useBinding returned as read. It draws loading, not shared, not known, failed with Retry, and the content; the card keeps its height through all of them.',
+      'Let select answer the value, absent where the data says the thing is not there, or notKnown. Do not write `?? absent` for a value you could not see: none is believed only in a read that is all there, and a record with a value left out proves nothing.',
+      'Give empty as what there is none of, such as “No limits”. children draws a value; returning nothing draws not known.',
+      'When the data was read, Partial and Retry stand under the content, so nothing above them moves.',
+    ],
+  },
   LoadingRegion: {
     summary: 'The placeholder of a region whose content waits for data and has no table: static bars after 250 ms.',
     guidance: [
@@ -95,6 +104,7 @@ export const entries = {
     guidance: [
       'Give the timeline a label, the domain of its axis, a format that writes the number of a tick and the unit once. Each timeline has its own axis, with three to five ticks on 1, 2 and 5 times a power of ten and the unit after the last.',
       'A row has a label, an optional code chip in meta, spans, a cadence, marks and a value at its end. A span is a bar for work, hatch for a wait or bracket for a window; set open on a span that is still going on. A window is a line through the middle of the row with a wall at each end, so it is on the line of the ticks it counts and of the marks of its row; a mark that stands at its end caps it, and the line ends in the glyph, which stays at its place. A cadence is one box that repeats a tick up to the end of the axis, however small its step (ticks closer than 4 px are thinned to every k-th check), so never build a node for each tick.',
+      'For an axis that is not decimal, such as the hours of a day, give the distance of the ticks in tickEvery. Write a short word or number in a span with text, such as the count that a window allows: the span is then as high as a line. It is for the eye, so its label says the same.',
       'Give the timeline a caption to name a group of rows in the empty cell of the axis row, left of the ticks and on their line (“Start”, “Run”, “Stop”): it is for the eye and is not read, so give the label the same words. Stack timelines with a gap of 16 px, so that each axis is nearer its own rows than the rows above it.',
       'Give every span, mark and cadence words: they name the row with its label. A row is an image unless you pass onSelect, when each becomes a button. Use selectedId for the chosen row. The now line has its own label.',
       'Use visual and depth to locate a row, value and status for its verdict, and duration for elapsed time. Set live for a current observation: only one open progress glyph turns. Keep unchanged rows stable and advance now without rescaling on every update.',
@@ -147,6 +157,17 @@ export const entries = {
       'By default the parts fill the track in their proportions. Pass max for a scale of your own, such as the desired count, and the rest of the track stays empty. A part of zero has no segment and keeps its item in the key.',
       'The bar is one image named by its label and each part’s words, figure and share, which add up to 100; each segment’s tip says the same. Ask for the key with legend: row under a card’s bar, column for one item a row with its figure at the end.',
       'Use size micro, without a key, in a table cell. It draws on the track of Meter; for an amount against a bound use Meter.',
+    ],
+  },
+  CapacityMap: {
+    summary: 'Things by what they hold and what takes it: disks with their volumes, hosts with what runs on them.',
+    guidance: [
+      'Give the map a label, its groups in a steady order, and a step: the size of one column, a constant of the domain such as 2 cores or 4 TB. A tile is as wide as its size, so it keeps its width while others come and go. Choose a step by which the largest unit fits; one that is wider than the map is cut and writes its amounts at its end.',
+      'Give a unit its size, the amounts in your words in valueText, and its parts or the amount that is used. Parts are packed by what they take, and used without a part for all of it fills the rest plainly. Leave both out when nobody knows: the unit is hatched, never empty. More than its size is marked at its end.',
+      'Give a state only to a unit that is not as usual: a label, a tone and an icon, since the colour of an edge alone is not seen by everybody. Set passing on what comes or goes. The state is part of the name of the unit.',
+      'Use the form strip for some hundred units, or for a row of a list with a Meter in aside. Use dim for the units a search or a filter does not mean, and marked or faint on a part. Put a Legend under a map that uses more than one hue.',
+      'Pass onSelect to make each unit a button. The map is one Tab stop: Left and Right go to the next unit, Up and Down to the row above or below. Pass cardOf for a card on rest or on keyboard focus, and show the same facts where a chosen unit is described. Keep both functions stable.',
+      'For the parts of one whole use StackBar, for one amount against a bound use Meter, and for two dimensions of the same measure use Heatmap.',
     ],
   },
   Donut: {

@@ -678,6 +678,9 @@ func (c *Config) earlierView() Config {
 				}
 				row.narrow(c.Connections[ownerID][id], view.Global.Preset)
 				row.narrow(loan, view.Global.Preset)
+				if !c.PluginOn(ownerID) {
+					row.Access = actions.AccessBlocked
+				}
 				if loan.Preset == actions.PresetReadOnly && cmp.Or(row.Preset, view.Global.Preset) != actions.PresetNone {
 					row.Preset = actions.PresetReadOnly
 				}
@@ -761,11 +764,18 @@ func (c *Config) hasRow(scope Scope) bool {
 }
 
 // BorrowAllowed reports whether an agent may use connection id of owner through consumer, a plugin that borrows it. The person
-// must expose the connection for the consumer under that owner, and must not have blocked it as the owner's own connection: the
-// owner's block wins over anything set for the borrower. The manifest grant and the person's sharing grant, which
+// must expose the connection for the consumer under that owner, and agents must not be kept out of it on the owner
+// (ownerClosed): that wins over anything set for the borrower. The manifest grant and the person's sharing grant, which
 // BorrowedConnections answers, come before this.
 func (c *Config) BorrowAllowed(consumer, owner, id string) bool {
-	return c.scopeAccess(Scope{PluginID: consumer, OwnerID: owner, ConnectionID: id}) && c.ConnectionAccess(owner, id)
+	scope := Scope{PluginID: consumer, OwnerID: owner, ConnectionID: id}
+	return c.scopeAccess(scope) && !c.ownerClosed(scope)
+}
+
+// ownerClosed says that the scope is a loan of a connection that agents are kept out of on the plugin that lends it: the
+// connection is closed to them there, or that plugin is off for agents.
+func (c *Config) ownerClosed(scope Scope) bool {
+	return scope.OwnerID != "" && (!c.PluginOn(scope.OwnerID) || !c.ConnectionAccess(scope.OwnerID, scope.ConnectionID))
 }
 
 // connectionAllowed is the access of a connection in a scope, with the owner's own block for a borrowed one.

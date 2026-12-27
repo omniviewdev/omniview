@@ -101,6 +101,15 @@ func (r *Registry) snoozeIf(id identity, until time.Time, tied bool, asked func(
 	return err
 }
 
+// SnoozeOf is until when the record of source and key is snoozed: the zero time for one that ends when the record says
+// something else.
+func (r *Registry) SnoozeOf(source Source, key string) (time.Time, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	held, ok := r.snoozes[identity{source, key}]
+	return held.until, ok
+}
+
 // trim drops the oldest snoozes past the bound. mu is held.
 func (r *Registry) trim() {
 	over := len(r.snoozes) - r.kept

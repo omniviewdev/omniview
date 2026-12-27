@@ -9,8 +9,8 @@ import { ConditionCell, LineContext } from './ConditionCell';
 import { NOTES, sameFixes, UNSEARCHED } from './model';
 import styles from './Problems.module.css';
 import { NOTHING_READ, PROBLEMS_EMPTY, connectionsLost, connectionsRead, PROBLEMS_EMPTY_ICON, OPEN_ICON } from './tool';
-import type { Condition, FacetCount, FindingRef, Problems, ProblemsSnapshot, Resolved, Coverage } from './types';
-import { DETAILS_ICON, detailsLabel, leftOutLabel, membersLabel, NO_CONNECTION, NO_MATCH, NO_PAGE, NO_TARGET, openLabel, MIXED_NOUNS, NOTE_NOUNS, NOTES_CHIP, problemCount, PROBLEM_NOUNS, PROBLEMS_LABEL, READ_FAILED, RETRY_LABEL, SEARCH_LABEL, UNSURE_LABEL } from './words';
+import type { Condition, Coverage, FacetCount, FindingRef, Problems, ProblemsSnapshot, Resolved } from './types';
+import { DETAILS_ICON, detailsLabel, FIX_ICON, fixLabel, leftOutLabel, membersLabel, MIXED_NOUNS, NO_CONNECTION, NO_MATCH, NO_PAGE, NO_TARGET, NOTE_NOUNS, NOTES_CHIP, openLabel, problemCount, PROBLEM_NOUNS, PROBLEMS_LABEL, READ_FAILED, RETRY_LABEL, SEARCH_LABEL, UNSURE_LABEL } from './words';
 
 // The body of the Problems tool (ch16 S121; the mock's shell-panel.js 2211-2238): the problems of now as one table, the Condition (a status of the severity, with the source's own word), the Source (the plugin),
 // the Target (what it is about, with the connection's glyph where it is about one), and its commands: Open and any available fixes. Above it, the search (the host's query language, sent as it is typed and judged by the
@@ -71,7 +71,11 @@ function DetailsButton({ condition }: { readonly condition: Condition }) {
     return null;
   }
 
-  return <IconButton icon={DETAILS_ICON} label={detailsLabel(condition)} variant="ghost" size="row" data-problem-command="details" data-problem={condition.key} onClick={() => details?.(condition)} />;
+  // A finding with a fix has one button all the same, which says that there is one.
+  const label = condition.fixable === true ? fixLabel(condition) : detailsLabel(condition);
+  return (
+    <IconButton icon={condition.fixable === true ? FIX_ICON : DETAILS_ICON} label={label} variant="ghost" size="row" data-problem-command="details" data-problem={condition.key} {...tip(label)} onClick={() => details?.(condition)} />
+  );
 }
 
 /** The button of a folded row, in the place of the Open of a row of one. */

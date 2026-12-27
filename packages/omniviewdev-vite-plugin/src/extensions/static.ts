@@ -371,7 +371,8 @@ class DataModule {
       // An offer at a point of the host names the point, which gives it its binding: its options say `when` and not `targets`.
       const atHostPoint = builder !== 'defineItemOffer' && builder !== 'defineCellOffer' && Object.values(sdk.hostPoints).some(point => equal(args[0], sdkData(point)));
       closed(object(args[args.length - 1], builder), builder,
-        atHostPoint ? ['label', 'requests', 'when', 'order', builder === 'defineMenuOffer' ? 'action' : 'linked'] : optionKeys[builder]);
+        // A view at a point of the host may be a panel, which says its size and what its heading opens; the decoder refuses both anywhere else.
+        atHostPoint ? ['label', 'requests', 'when', 'order', ...(builder === 'defineMenuOffer' ? ['action'] : ['linked']), ...(builder === 'defineViewOffer' ? ['size', 'opens'] : [])] : optionKeys[builder]);
       // Only the packager's trusted SDK builders execute, on data constructed above.
       const value = (builders[builder] as unknown as (...args: Data[]) => DataObject)(...args);
       this.graph.built.set(value, builder);

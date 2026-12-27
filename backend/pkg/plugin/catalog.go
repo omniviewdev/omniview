@@ -293,7 +293,7 @@ func (pm *pluginManager) storeRefusedRecord(id string, record *plugintypes.Plugi
 	pm.recordsMu.Lock()
 	record.Phase = lifecycle.PhaseFailed
 	record.LastError = idRefusedSentence + refusal.Rule
-	record.Incompatible = nil
+	record.Incompatible, record.Unfit = nil, nil
 	record.IDRefused = refusal
 	record.Durable = durable
 	if durable != nil {

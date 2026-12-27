@@ -31,6 +31,8 @@ export type Condition = {
   readonly fixes?: Fixes | undefined;
   /** The finding the row is of, where it is one: it has a sheet. */
   readonly finding?: FindingRef | undefined;
+  /** The finding's check declares a fix that runs: its sheet says what it offers. */
+  readonly fixable?: boolean | undefined;
   /** A row that stands for what one check says of the things of one owner: how many of what, and whether they are listed under it. */
   readonly group?: { readonly id: string; readonly count: number; readonly owner: string; readonly things: string; readonly open: boolean } | undefined;
   /** A row listed under its group. */

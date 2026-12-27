@@ -99,7 +99,9 @@ type edge struct {
 	record, thing int
 	since         uint64
 	part, weak    bool
-	reason        string
+	// shared is as [heldLink.shared].
+	shared bool
+	reason string
 }
 
 // Linked says that a link stands between records of the snapshot, or to a thing: only then can one row stand for
@@ -172,7 +174,7 @@ func (g *graph) causeEdges(numbers map[identity]int, links int) []nodeEdge {
 			if under < 0 {
 				continue
 			}
-			e := edge{record: -1, thing: -1, since: link.since, part: link.part, weak: link.weak, reason: link.reason}
+			e := edge{record: -1, thing: -1, since: link.since, part: link.part, weak: link.weak, shared: link.shared, reason: link.reason}
 			if link.from.isThing() {
 				thing := *link.from.thing
 				key := [3]string{thing.Plugin, thing.Connection, thing.Key}
@@ -231,7 +233,9 @@ type arranging struct {
 	// stand are the records that stand for the things, nil for one that no caller's problem is under, or that the
 	// caller does not see.
 	stand []*Record
-	top   []int
+	// lasting says of each thing that two rows named it and that all that name it now cool down: it keeps its head.
+	lasting []bool
+	top     []int
 	// past arranges what there was at asOf, and was is what each node was under in that, or noTop: a problem that was
 	// in the list by then stays there.
 	past bool
@@ -309,16 +313,21 @@ func (a *arranging) things() {
 		a.stand[i] = standIn(&g.things[i], g.from[i])
 	}
 	named := newRows(len(g.things))
+	shared, open := make([]bool, len(g.things)), make([]bool, len(g.things))
 	for node := range g.nodes {
 		for _, e := range g.of(node) {
 			if e.thing >= 0 && a.folds(node, &e) {
 				member := g.nodes[node]
+				shared[e.thing] = shared[e.thing] || e.shared
+				open[e.thing] = open[e.thing] || member.State != StateResolving
 				take(a.stand[e.thing], member, named.add(e.thing, member))
 			}
 		}
 	}
+	a.lasting = make([]bool, len(g.things))
 	for i, stand := range a.stand {
-		if !named.several[i] {
+		a.lasting[i] = shared[i] && !open[i]
+		if !named.several[i] && (!a.lasting[i] || named.first[i] == "") {
 			a.stand[i] = nil
 			continue
 		}
@@ -739,7 +748,7 @@ func (a *arranging) dropLonely() bool {
 	}
 	dropped := false
 	for n, first := range under.first {
-		if first != "" && !under.several[n] {
+		if first != "" && !under.several[n] && !a.lasting[n] {
 			a.stand[n], dropped = nil, true
 		}
 	}
@@ -761,6 +770,10 @@ func (a *arranging) groups() Arrangement {
 		if group.Thing != nil {
 			group.Place += "\x00" + group.ID
 			group.Head.Order, group.Head.Stale = group.Place, group.Unsure
+			// A search has the head of the whole list, which says this of all that is under it.
+			if !a.searching() {
+				group.Head.State = stateOf(group.Members)
+			}
 			out.heads[group.Head] = group
 		}
 	}
@@ -773,6 +786,14 @@ func (a *arranging) groups() Arrangement {
 	a.alone(&out)
 	slices.SortFunc(out.Groups, func(x, y *Group) int { return strings.Compare(x.Place, y.Place) })
 	return out
+}
+
+// stateOf is that of a thing: what is under it cools down when the thing is there again.
+func stateOf(members []*Record) State {
+	if slices.ContainsFunc(members, func(r *Record) bool { return r.State != StateResolving }) {
+		return StateOpen
+	}
+	return StateResolving
 }
 
 // standing is where a group stands and whether it is unsure.
@@ -929,12 +950,17 @@ func (c *Causes) cause(e *edge) Cause {
 }
 
 // Of is the cause that is named for a record: a sure one before a probable one, then as the list draws it.
-func (c *Causes) Of(r *Record) (Cause, bool) {
+func (c *Causes) Of(r *Record) (Cause, bool) { return c.named(r, true) }
+
+// Because is [Causes.Of] without the owners: what the record is because of, not what it is part of.
+func (c *Causes) Because(r *Record) (Cause, bool) { return c.named(r, false) }
+
+func (c *Causes) named(r *Record, owners bool) (Cause, bool) {
 	var best *edge
 	edges := c.edgesOf(r)
 	for i := range edges {
 		e := &edges[i]
-		if c.sees(e) && (best == nil || best.weak && !e.weak || best.weak == e.weak && c.a.better(e, best)) {
+		if (owners || !e.part) && c.sees(e) && (best == nil || best.weak && !e.weak || best.weak == e.weak && c.a.better(e, best)) {
 			best = e
 		}
 	}

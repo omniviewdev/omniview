@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -33,9 +34,36 @@ const (
 	iconRoutePrefix = "/_/" + iconAssetPrefix
 	// webpHeaderLength is how many bytes of a WebP file say what it is: "RIFF", the size, "WEBP".
 	webpHeaderLength = 12
+	// svgType is the type of the one icon format that has text to answer a colour scheme with.
+	svgType = "image/svg+xml"
 )
 
 var errIconUnavailable = errors.New("plugin icon unavailable")
+
+// schemeFeature is the media feature by which an SVG has other colours for a dark scheme or a light one.
+var schemeFeature = regexp.MustCompile(`(?i)\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\)`)
+
+// An image of an SVG answers `prefers-color-scheme` with the system's scheme (WebKit does, whatever the element says), and the app's theme may be the
+// other one. The address of such an icon ends `scheme=auto`; the window asks for `scheme=light` or `scheme=dark` in its place, and is answered with the
+// file in which the feature is true or false by the scheme asked for. A window keeps an answer for good, and the version names the bytes of the file and not
+// what is made of them: `r` numbers the rewrite, and is raised when IconForScheme answers otherwise for the same bytes.
+const schemeAuto = "&r=1&scheme=auto"
+
+// IconForScheme is the icon as a window with a light or a dark theme draws it. An icon that asks nothing of the scheme, and a scheme that is neither, are the bytes of the file.
+func IconForScheme(icon IconImage, scheme string) []byte {
+	if icon.ContentType != svgType || (scheme != "light" && scheme != "dark") {
+		return icon.Data
+	}
+
+	return schemeFeature.ReplaceAllFunc(icon.Data, func(feature []byte) []byte {
+		// A width is at least 0 and more than 0 where an image is drawn: the first holds always, the second never. Both stand wherever a feature does.
+		if strings.EqualFold(string(schemeFeature.FindSubmatch(feature)[1]), scheme) {
+			return []byte("(min-width:0px)")
+		}
+
+		return []byte("(max-width:0px)")
+	})
+}
 
 // IconImage is a plugin's icon as the asset handler serves it.
 type IconImage struct {
@@ -46,8 +74,9 @@ type IconImage struct {
 	Version string
 }
 
-// IconAddress is where the host serves a plugin's icon, on its own origin: what `PluginInfo.IconURL` holds. The version is the one of the bytes the
-// address was made for, so a changed file is a new address and an unchanged one may be cached for good.
+// IconAddress is where the host serves a plugin's icon, on its own origin: what `PluginInfo.IconURL` holds (followed by `scheme=auto` for an icon with
+// colours for both schemes). The version is the one of the bytes the address was made for, so a changed file is a new address and an unchanged one may
+// be cached for good.
 func IconAddress(id, version string) string {
 	return iconRoutePrefix + url.PathEscape(id) + iconRouteSuffix + "?v=" + version
 }
@@ -66,7 +95,7 @@ func IconRoute(assetPath string) (string, bool) {
 func iconType(name string) string {
 	switch strings.ToLower(path.Ext(name)) {
 	case ".svg":
-		return "image/svg+xml"
+		return svgType
 	case ".png":
 		return "image/png"
 	case ".webp":
@@ -93,6 +122,28 @@ func iconPath(declared string) (string, string, bool) {
 	return clean, contentType, contentType != ""
 }
 
+// doctypeEnd is where the doctype that data begins with closes: the index of the first `>` outside a quoted literal. It is -1 for one that does not close, and
+// for one with an internal subset (a `[` outside a literal), which may define entities.
+func doctypeEnd(data []byte) int {
+	var quote byte
+	for at, c := range data {
+		switch {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case c == '[':
+			return -1
+		case c == '>':
+			return at
+		}
+	}
+
+	return -1
+}
+
 // svgDocument reports whether data begins as an SVG document: an optional byte order mark, an XML declaration, comments and a doctype with no
 // internal subset, then the `svg` element. A page that is not that is not an icon, whatever its file is called.
 func svgDocument(data []byte) bool {
@@ -106,8 +157,8 @@ func svgDocument(data []byte) bool {
 		case bytes.HasPrefix(rest, []byte("<!--")):
 			end = "-->"
 		case bytes.HasPrefix(rest, []byte("<!DOCTYPE")):
-			closing := bytes.IndexByte(rest, '>')
-			if closing < 0 || bytes.IndexByte(rest[:closing], '[') >= 0 {
+			closing := doctypeEnd(rest)
+			if closing < 0 {
 				return false
 			}
 			rest = rest[closing+1:]
@@ -127,7 +178,7 @@ func svgDocument(data []byte) bool {
 // iconMatches reports whether the bytes are of the type the file name declared.
 func iconMatches(contentType string, data []byte) bool {
 	switch contentType {
-	case "image/svg+xml":
+	case svgType:
 		return svgDocument(data)
 	case "image/png":
 		return bytes.HasPrefix(data, []byte("\x89PNG\r\n\x1a\n"))
@@ -161,6 +212,8 @@ type iconRef struct {
 	size        int64
 	modified    int64
 	version     string
+	// schemed: the image has colours of its own for a dark scheme or a light one (IconForScheme).
+	schemed bool
 }
 
 // iconCache is the icons the host has described. Nothing is held for a plugin that declares none.
@@ -233,13 +286,17 @@ func (pm *pluginManager) readIcon(src iconSource, name, contentType string) *ico
 	if err != nil || !iconMatches(contentType, data) {
 		return nil
 	}
-	return &iconRef{source: src, contentType: contentType, size: before.Size(), modified: before.ModTime().UnixNano(), version: iconVersion(data)}
+	return &iconRef{source: src, contentType: contentType, size: before.Size(), modified: before.ModTime().UnixNano(), version: iconVersion(data),
+		schemed: contentType == svgType && schemeFeature.Match(data)}
 }
 
 // addIcon gives a descriptor the address of its plugin's icon. It reads the file system, so it runs where addExtensionManifest does: off the records' lock.
 func (pm *pluginManager) addIcon(info *plugintypes.PluginInfo) {
 	if ref := pm.describeIcon(iconSource{id: info.ID, devPath: info.DevPath, declared: info.Metadata.IconURL}); ref != nil {
 		info.IconURL = IconAddress(info.ID, ref.version)
+		if ref.schemed {
+			info.IconURL += schemeAuto
+		}
 	}
 }
 

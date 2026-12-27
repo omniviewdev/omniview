@@ -266,3 +266,15 @@ describe('a start that the host tells', () => {
     expect(result.current.phase).toBe('connected');
   });
 });
+
+it('starts the connection at a press of Retry, where asking again only checks it', async () => {
+  transport.check.mockResolvedValue(answer('DISCONNECTED'));
+  transport.start.mockReset().mockResolvedValue(answer('CONNECTED'));
+  const { result } = renderHook(() => useConnectionReadiness(options));
+  await waitFor(() => expect(result.current.phase).toBe('disconnected'));
+  await act(() => result.current.retry());
+  expect(transport.start).not.toHaveBeenCalled();
+  await act(() => result.current.retryByPress!());
+  expect(transport.start).toHaveBeenCalledTimes(1);
+  expect(result.current.phase).toBe('connected');
+});

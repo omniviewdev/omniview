@@ -69,6 +69,7 @@ export const synonyms: Readonly<Record<string, readonly string[]>> = {
   replay: ['Pipeline', 'Timeline', 'TimeAxis'],
   dependencies: ['Pipeline', 'GraphCanvas'],
   waterfall: ['Timeline'],
+  treemap: ['CapacityMap'],
   // Charts and numbers.
   graph: ['LineChart', 'GraphCanvas', 'Sparkline'],
   diagram: ['GraphCanvas'],

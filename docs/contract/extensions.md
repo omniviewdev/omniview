@@ -44,4 +44,4 @@ The modules hold the code of every offer, also of the ones an older host leaves 
 
 ## The gates of the contract
 
-The install and load gates (`README.md`, K5 to K10) must not refuse a plugin because it needs a later revision of `host/extension-manifest@2`: the host leaves out the parts it does not know, as above.
+The install and load gates (`README.md`, K5 to K10) must not refuse a plugin because it needs a later revision of `host/extension-manifest@2`: the host leaves out the parts it does not know, as above. The same holds for `host/ui-extensions@2`, whose items are built into the plugin: an older host leaves its offers out. The index says so with the item `negotiated:additions` on both surfaces, and the check takes a later revision or a missing item of such a surface as a warning. Put it on a surface only where the host really leaves out what it does not know.

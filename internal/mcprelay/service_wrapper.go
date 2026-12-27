@@ -220,6 +220,8 @@ type ConnectionPolicyView struct {
 	// ServerOff and PluginOff say that no agent reaches any connection now: the server is off, or the plugin for agents.
 	ServerOff bool `json:"serverOff"`
 	PluginOff bool `json:"pluginOff"`
+	// OwnerOff says that the plugin that lends the connection is off for agents, which closes the loan.
+	OwnerOff bool `json:"ownerOff"`
 	// TakenFromEarlier says that this start took over a change that a person made in v0.36.0, which turned the server off or
 	// restricted something.
 	TakenFromEarlier bool `json:"takenFromEarlier"`
@@ -598,6 +600,10 @@ func (s *ServiceWrapper) SetBlockConnectionsByDefault(ctx context.Context, block
 	if err := s.admitPerson(ctx, "connection-default", ""); err != nil {
 		return err
 	}
+	var lent []Scope
+	if !block {
+		lent = s.Relay.lentScopes(ctx)
+	}
 	err := s.updateSettings(revoking(ctx, block), func(before, next *Config) (access.Confirmation, error) {
 		if before.BlockConnectionsByDefault == block {
 			return settingsWithoutConfirmation(errSettingsUnchanged)
@@ -607,7 +613,8 @@ func (s *ServiceWrapper) SetBlockConnectionsByDefault(ctx context.Context, block
 			return settingsWithoutConfirmation(nil)
 		}
 		return settingsConfirmation("connection-default", "Allow connections by default",
-			"Clients may use current and future connections that inherit the default."+explains+"Explicitly blocked connections stay blocked.",
+			withOpenedLoans("Clients may use current and future connections that inherit the default."+explains+"Explicitly blocked connections stay blocked.",
+				before.opensLent(next, lent, s.Relay.catalog)),
 			"Allow by default", globalPolicyScope(), map[string]string{
 				settingsScopeKey: "All connections that inherit access", settingsBeforeKey: actions.AccessBlocked, settingsAfterKey: actions.AccessAllowed,
 			}), nil
@@ -628,6 +635,11 @@ func (s *ServiceWrapper) SetPluginEnabled(ctx context.Context, pluginID string, 
 	if pluginID == "" {
 		return errors.New("pluginID is required")
 	}
+	var lent []Scope
+	var own []Scope
+	if enabled {
+		lent, own = s.Relay.lentScopes(ctx), s.Relay.ownScopes(ctx, pluginID)
+	}
 	err := s.updateSettings(revoking(ctx, !enabled), func(before, next *Config) (access.Confirmation, error) {
 		if before.PluginOn(pluginID) == enabled {
 			return settingsWithoutConfirmation(errSettingsUnchanged)
@@ -645,11 +657,19 @@ func (s *ServiceWrapper) SetPluginEnabled(ctx context.Context, pluginID string, 
 			title, label = "Enable plugin tools and agent content for MCP", "Enable tools and content"
 			message = "Clients may use this plugin's tools and agent content as allowed by your policy."
 		}
+		// The page showed Never while it was off: what comes back is said here.
+		message = next.withOwnReach(message, pluginID, own, s.Relay.catalog)
+		// What it lends opens with it, which the line about its own tools does not say.
+		message = withOpenedLoans(message, before.opensLent(next, lent, s.Relay.catalog))
 		return settingsConfirmation("plugin", title, message, label, Scope{PluginID: pluginID, ConnectionID: ""},
 			map[string]string{"agent content": onOff(content)}), nil
 	})
 	if errors.Is(err, errSettingsUnchanged) {
 		return nil
+	}
+	// A plugin that borrows from it has the tools of a loan read only while the loan is allowed: what opens again is read anew.
+	if err == nil && slices.ContainsFunc(lent, func(loan Scope) bool { return loan.OwnerID == pluginID }) {
+		s.Relay.builder.Request()
 	}
 	return err
 }
@@ -763,7 +783,7 @@ func (s *ServiceWrapper) SetToolOverride(ctx context.Context, scope Scope, mcpNa
 	if err != nil {
 		return err
 	}
-	return s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
+	return s.Relay.namedRefusal(s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
 		// A global override is keyed by the tool's name alone: it records which plugin owns that name now, so that no other plugin can inherit it.
 		if scope.global() {
 			if override.Enabled != nil && *override.Enabled && before.keepsOff(mcpName, s.Relay.catalog) {
@@ -777,6 +797,10 @@ func (s *ServiceWrapper) SetToolOverride(ctx context.Context, scope Scope, mcpNa
 		old := scopedToolOverride(before.grantsInForce(), scope, mcpName)
 		if !overrideWidens(old.Enabled, override.Enabled, true) && !overrideWidens(old.Confirm, override.Confirm, false) {
 			return settingsWithoutConfirmation(nil)
+		}
+		// A question about a closed loan would ask for what does not open. What only takes away goes through.
+		if refused := before.loanRefusal(scope); refused != nil {
+			return settingsWithoutConfirmation(refused)
 		}
 		details := map[string]string{
 			settingsScopeKey: label, "tool": mcpName,
@@ -811,7 +835,7 @@ func (s *ServiceWrapper) SetToolOverride(ctx context.Context, scope Scope, mcpNa
 		return settingsConfirmation("tool-override", "Change agent tool permissions",
 			strings.Join(takes, "\n")+explains+"Mandatory confirmations still apply.",
 			"Allow override", scope, details), nil
-	})
+	}), scope)
 }
 
 // ClearQuarantine deletes the saved grants that are kept and applied to nothing (ConfigView.Quarantined). It deletes nothing that is in force: a denial or a required confirmation that was saved for the same tool stays.
@@ -831,7 +855,7 @@ func (s *ServiceWrapper) ApplyPreset(ctx context.Context, scope Scope, name stri
 	if err != nil {
 		return err
 	}
-	return s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
+	return s.Relay.namedRefusal(s.updateSettings(ctx, func(before, next *Config) (access.Confirmation, error) {
 		if err := next.ApplyPreset(scope, name); err != nil {
 			return settingsWithoutConfirmation(err)
 		}
@@ -842,6 +866,9 @@ func (s *ServiceWrapper) ApplyPreset(ctx context.Context, scope Scope, name stri
 		if !presetWidens(before.grantsInForce(), next.grantsInForce(), scope) && !inheritanceRemovesRestriction(before, scope, name) {
 			return settingsWithoutConfirmation(nil)
 		}
+		if refused := before.loanRefusal(scope); refused != nil {
+			return settingsWithoutConfirmation(refused)
+		}
 		details := map[string]string{
 			settingsScopeKey: label, settingsBeforeKey: currentPreset(before, scope), settingsAfterKey: currentPreset(next, scope),
 		}
@@ -851,7 +878,7 @@ func (s *ServiceWrapper) ApplyPreset(ctx context.Context, scope Scope, name stri
 		return settingsConfirmation("apply-preset", "Change agent tool preset",
 			"This preset can allow more tools now or through later global changes. Applying it clears enabled and disabled overrides in this scope.",
 			"Apply preset", scope, details), nil
-	})
+	}), scope)
 }
 
 // LiftInheritedNone takes away the preset none that a connection inherits from an earlier id, or that the app saved on it
@@ -1022,7 +1049,19 @@ func (s *ServiceWrapper) SetConnectionAccess(ctx context.Context, pluginID, owne
 	if err != nil {
 		return err
 	}
+	if level == actions.AccessAllowed {
+		ctx = s.Relay.withLoanRecheck(ctx, scope)
+	}
+	var lent []Scope
+	if level != actions.AccessBlocked && ownerID == "" {
+		lent = s.Relay.lentScopes(ctx)
+	}
 	err = s.updateSettings(revoking(ctx, level == actions.AccessBlocked), func(before, next *Config) (access.Confirmation, error) {
+		if level == actions.AccessAllowed {
+			if refused := before.loanRefusal(scope); refused != nil {
+				return settingsWithoutConfirmation(refused)
+			}
+		}
 		if setErr := next.SetConnectionAccess(scope, level); setErr != nil {
 			return settingsWithoutConfirmation(setErr)
 		}
@@ -1033,7 +1072,9 @@ func (s *ServiceWrapper) SetConnectionAccess(ctx context.Context, pluginID, owne
 			// Saved, it would change no answer, and the control would seem to do nothing.
 			return settingsWithoutConfirmation(errDefaultKeepsBlock)
 		}
-		unblock := old == actions.AccessBlocked && level == actions.AccessInherit || !before.scopeAccess(scope) && next.scopeAccess(scope)
+		// A loan with no choice of its own lends nothing: taking its choice away only takes away.
+		unblock := scope.OwnerID == "" && old == actions.AccessBlocked && level == actions.AccessInherit ||
+			!before.scopeAccess(scope) && next.scopeAccess(scope)
 		if !grant && !unblock {
 			return settingsWithoutConfirmation(nil)
 		}
@@ -1041,13 +1082,13 @@ func (s *ServiceWrapper) SetConnectionAccess(ctx context.Context, pluginID, owne
 			settingsBeforeKey: describeAccess(before, scope), settingsAfterKey: describeAccess(next, scope), settingsScopeKey: label,
 		}
 		return settingsConfirmation("connection-access", "Allow agent connection access",
-			"Clients may use tools permitted by your policy on this connection.",
+			withOpenedLoans("Clients may use tools permitted by your policy on this connection.", before.opensLent(next, lent, s.Relay.catalog)),
 			"Allow access", scope, details), nil
 	})
 	if err == nil || errors.Is(err, errNotSaved) {
 		s.Relay.builder.Request()
 	}
-	return err
+	return s.Relay.namedRefusal(err, scope)
 }
 
 // ListPresets is the presets, to the person's own window.
@@ -1275,7 +1316,7 @@ func toolView(cfg *Config, scope Scope, t ToolInfo) ToolView {
 		view.EnabledSource = "graph-reads-off"
 	case !scope.global() && !cfg.connectionAllowed(scope):
 		view.EnabledSource = "connection-blocked"
-		if scope.OwnerID != "" && cfg.scopedPolicy(scope).Access == actions.AccessInherit && cfg.ConnectionAccess(scope.OwnerID, scope.ConnectionID) {
+		if scope.OwnerID != "" && cfg.scopedPolicy(scope).Access == actions.AccessInherit && !cfg.ownerClosed(scope) {
 			view.EnabledSource = "connection-not-allowed"
 		}
 	case view.OverrideEnabled != nil:
@@ -1317,6 +1358,15 @@ func toolView(cfg *Config, scope Scope, t ToolInfo) ToolView {
 		view.ConfirmSource = "default"
 	}
 	return view
+}
+
+// inForceWhileOff says of the row of a plugin that is off for agents what holds now: nothing is on. What was chosen for it
+// stays on the row and holds again when the plugin is turned on.
+func (v *ConnectionPolicyView) inForceWhileOff() {
+	v.Reach, v.ChangingTools, v.EffectiveAccess = ReachNever, 0, false
+	for i := range v.Tools {
+		v.Tools[i].Reach = ReachNever
+	}
 }
 
 // ListConnectionPolicies joins every known connection with its policy: the plugins' own connections, and every connection that a
@@ -1402,8 +1452,11 @@ func (s *ServiceWrapper) ListConnectionPolicies(ctx context.Context) ([]Connecti
 		}
 		add(Scope{PluginID: loan.consumer, OwnerID: loan.owner, ConnectionID: loan.connection.ID}, shown, false)
 	}
-	if !ready {
-		for i := range out {
+	for i := range out {
+		if out[i].PluginOff && !out[i].Gone {
+			out[i].inForceWhileOff()
+		}
+		if !ready {
 			out[i].ChangingTools = 0 // as for the default (configView)
 		}
 	}

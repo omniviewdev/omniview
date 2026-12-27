@@ -333,6 +333,15 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 		refusal := newerHostNeeded(needed)
 		return plugintypes.PluginInfo{}, incompatibleLoad(refusal, refusal.Incompatibility, id)
 	}
+	// A development link has no contract.json of its own build. What a rollback puts back ran until now.
+	if !isDevMode && !workspaceManaged && (opts == nil || !opts.archiveRestore) {
+		unfit, fits := pm.judgeFolder(pm.lifecycleCtx(id), id, &metadata)
+		if unfit != nil {
+			refusal := unfitRefusal(unfit, "")
+			return plugintypes.PluginInfo{}, incompatibleLoad(refusal, refusal.Incompatibility, id)
+		}
+		record.Fits = fits
+	}
 	// Archive candidates were validated in staging. Development links keep
 	// declared family files in the source, not beside their metadata copy.
 	var themes themepack.Pack
@@ -624,8 +633,13 @@ func validateForLoad(id string, metadata config.PluginMeta, location string, isD
 
 // incompatibleLoad is the error of a load that met a plugin built for another version of Omniview. Nothing is broken, and the detail is the host's own sentence and nothing of the way to the refusal.
 func incompatibleLoad(cause error, facts plugintypes.Incompatibility, id string) error {
+	detail := facts.String()
+	var refused *plugintypes.IncompatibleError
+	if errors.As(cause, &refused) {
+		detail = refused.Error()
+	}
 	return apperror.WrapWithDetail(
-		cause, apperror.TypePluginLoadFailed, http.StatusUnprocessableEntity, "Plugin is not compatible with this version of Omniview", facts.String(),
+		cause, apperror.TypePluginLoadFailed, http.StatusUnprocessableEntity, "Plugin is not compatible with this version of Omniview", detail,
 	).WithInstance(id)
 }
 
@@ -635,10 +649,12 @@ func (pm *pluginManager) storeFailedRecord(id string, record *plugintypes.Plugin
 	pm.recordsMu.Lock()
 	record.LastError = cause.Error()
 	record.Phase = lifecycle.PhaseFailed
-	record.Incompatible = nil
-	if facts, refused := plugintypes.IncompatibilityOf(cause); refused {
-		record.Incompatible = &facts
-		record.LastError = facts.String()
+	record.Incompatible, record.Unfit = nil, nil
+	var refused *plugintypes.IncompatibleError
+	if errors.As(cause, &refused) {
+		facts := refused.Incompatibility
+		record.Incompatible, record.Unfit = &facts, refused.Unfit
+		record.LastError = refused.Error()
 		// The owner can have come to run, and have been looked after, between its refusal and this record: the release of this load's lock looks again.
 		if pm.runsLocked(facts.WaitsFor) {
 			pm.ownersToStartFor = append(pm.ownersToStartFor, facts.WaitsFor)

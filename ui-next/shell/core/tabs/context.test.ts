@@ -112,6 +112,14 @@ describe('connectionGroup', () => {
   });
 });
 
+describe('a face with a mark', () => {
+  it('takes it for an extension view, which the host describes, and for no page, which a plugin does', () => {
+    const description = { title: 'worker', mark: { image: '/_/plugins/peer/icon?v=1' } };
+    expect(faceOf({ kind: 'extension-view', plugin: 'acme', point: 'tools', offer: 'peer/manager' }, description).mark).toEqual(description.mark);
+    expect(faceOf(ROUTE, description)).not.toHaveProperty('mark');
+  });
+});
+
 describe('a face with a context', () => {
   it('carries what the host said the page belongs to, and none when it said nothing or said it badly', () => {
     expect(faceOf(ROUTE, { title: 'worker', icon: 'box', context: FULL }).context).toEqual(FULL);

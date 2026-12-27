@@ -1263,6 +1263,18 @@ describe('the Menu stylesheet', () => {
   });
 });
 
+describe('an item that carries its owner\'s mark', () => {
+  it('draws the mark in place of its icon', () => {
+    render(
+      <MenuHost menus={{ root: [{ kind: 'action', id: 'one', label: 'One', icon: 'box', mark: { icon: 'box', image: '/_/plugins/acme/icon?v=1' }, onSelect: () => undefined }] }}>
+        <button {...menuTrigger('root')}>Actions</button>
+      </MenuHost>,
+    );
+    fireEvent.keyDown(screen.getByRole('button'), { key: 'ArrowDown' });
+    expect(screen.getByRole('menuitem', { name: 'One' }).querySelector('[data-ov-menu-icon] img')?.getAttribute('src')).toBe('/_/plugins/acme/icon?v=1');
+  });
+});
+
 describe('an item that names a brand', () => {
   it('draws the brand\'s mark in place of its icon, and its icon for a brand the kit has no mark for', () => {
     const items: MenuItem[] = [

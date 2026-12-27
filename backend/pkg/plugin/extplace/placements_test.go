@@ -39,6 +39,10 @@ type documentEntry struct {
 		Sources []string `json:"sources"`
 		Widths  []string `json:"widths"`
 	} `json:"cell"`
+	Panel *struct {
+		Label int      `json:"label"`
+		Sizes []string `json:"sizes"`
+	} `json:"panel"`
 	Actions []string `json:"actions"`
 	Linked  *bool    `json:"linked"`
 	Scoped  *bool    `json:"scoped"`
@@ -121,7 +125,13 @@ func requireHostMembers(t *testing.T, want documentEntry, got Entry) {
 		require.Nil(t, got.Optional, want.Placement)
 		require.Nil(t, got.Result, want.Placement)
 		require.Nil(t, got.Cell, want.Placement)
+		require.Nil(t, got.Panel, want.Placement)
 		return
+	}
+	if want.Panel == nil {
+		require.Nil(t, got.Panel, want.Placement)
+	} else {
+		require.Equal(t, &Panel{Label: want.Panel.Label, Sizes: want.Panel.Sizes}, got.Panel, want.Placement)
 	}
 	require.NotNil(t, got.HostPoint, want.Placement)
 	require.Equal(t, HostPoint{ID: want.HostPoint.ID, Protocol: want.HostPoint.Protocol}, *got.HostPoint, want.Placement)
@@ -233,6 +243,12 @@ func TestChangingWhatAnEntryHoldsDoesNotChangeTheCatalogue(t *testing.T) {
 		if entry.HostPoint != nil {
 			entry.HostPoint.ID = "changed"
 			entry.HostPoint.Protocol = "changed"
+		}
+		if entry.Panel != nil {
+			entry.Panel.Label++
+			for i := range entry.Panel.Sizes {
+				entry.Panel.Sizes[i] = "changed"
+			}
 		}
 		if entry.Cell != nil {
 			entry.Cell.Label++

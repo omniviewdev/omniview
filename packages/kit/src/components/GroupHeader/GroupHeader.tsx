@@ -3,6 +3,7 @@ import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes
 import { Count } from '../Count';
 import { useExpanded, type ExpandState } from '../Disclosure/useExpanded';
 import { Icon } from '../Icon';
+import { MiddleEllipsis } from '../MiddleEllipsis';
 import styles from './GroupHeader.module.css';
 
 export type GroupHeaderProps = {
@@ -27,7 +28,7 @@ export type GroupHeaderProps = {
 const drawn = (node: ReactNode) => node !== undefined && node !== null && node !== false && node !== '';
 
 /**
- * A titled separator: a heading (optionally the trigger that folds the group, with its chevron in the disclosure slot) and a one-pixel line that runs from the title
+ * A titled separator: a heading (one line, cut in its middle where the lane has no room, so that what follows it stays; optionally the trigger that folds the group, with its chevron in the disclosure slot) and a one-pixel line that runs from the title
  * to the edge of the pane, over the rows of the group. Rows start at the title's text (one indentation step); a group nested in the body therefore has its chevron under its parent's title. Controlled
  * (`open` and `onOpenChange`) or uncontrolled (`defaultOpen`; a collapsible group starts folded unless told). The container pads its content by `--ov-page-pad`, which the
  * line cancels. Props are closed: no `className`, no `style`; `data-*` passes through.
@@ -68,11 +69,11 @@ export function GroupHeader({
               <span className={styles.slot} data-ov-part="slot">
                 <Icon name="chevron-right" size={12} />
               </span>
-              <span className={styles.title}>{title}</span>
+              <span className={styles.title}><MiddleEllipsis>{title}</MiddleEllipsis></span>
             </button>
           ) : (
             <span id={titleId} className={styles.label}>
-              {title}
+              <MiddleEllipsis>{title}</MiddleEllipsis>
             </span>
           )}
         </Heading>

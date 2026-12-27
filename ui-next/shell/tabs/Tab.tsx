@@ -1,7 +1,7 @@
-import { Icon, Text, hoverCard, hoverCardAnchor, isIconName, menuTrigger, tip } from '@omniviewdev/kit';
+import { Icon, PluginIcon, Text, hoverCard, hoverCardAnchor, isIconName, menuTrigger, tip } from '@omniviewdev/kit';
 import { platformOf } from '../core/chords';
 import { splitName, splitTitle } from '../core/title';
-import type { TabId, VisualSubject } from '../core/tabs';
+import type { TabId, TabMark, VisualSubject } from '../core/tabs';
 import { useTabLabels } from '../labels';
 import { SubjectGlyph } from '../SubjectGlyph';
 import { useTabs } from './context';
@@ -25,9 +25,13 @@ type TabProps = {
 /** A plugin's glyph name is data from outside: a name the kit does not have draws the generic one rather than throwing in the strip. */
 const FALLBACK_GLYPH = 'box';
 
-/** The glyph of a tab's face, and of its row in the list of all tabs: what the tab is about, else its page's. */
-export function TabGlyph({ item }: { readonly item: { readonly icon: string; readonly subject?: VisualSubject | undefined } }) {
+/** The glyph of a tab's face, its card and its row in the list of all tabs: the mark of the plugin that added the view, else what the tab is about, else its page's. */
+export function TabGlyph({ item }: { readonly item: { readonly icon: string; readonly subject?: VisualSubject | undefined; readonly mark?: TabMark | undefined } }) {
   const glyph = isIconName(item.icon) ? item.icon : FALLBACK_GLYPH;
+  if (item.mark !== undefined) {
+    return <PluginIcon src={item.mark.image} brand={item.mark.brand} fallback={glyph} tone="inherit" size={16} />;
+  }
+
   return item.subject === undefined ? <Icon name={glyph} /> : <SubjectGlyph icon={glyph} subject={item.subject} />;
 }
 

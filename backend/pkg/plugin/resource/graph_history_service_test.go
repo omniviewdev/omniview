@@ -495,6 +495,8 @@ func TestGraphQueryRefusesTwoConnectionsBeforeAdmissionWithoutLinks(t *testing.T
 
 type historyLinkRules struct{ graphquery.LinkSource }
 
+func (historyLinkRules) Follows() bool { return true }
+
 func (historyLinkRules) Rules() []graphhistory.KeyLinkRule {
 	return []graphhistory.KeyLinkRule{{Name: "uses", Relationship: "uses", Strength: graphhistory.KeyStrong}}
 }

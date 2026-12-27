@@ -469,6 +469,7 @@ func (r *Relay) save(cfg Config) error {
 		return fmt.Errorf("mcp relay: save config: %w", err)
 	}
 	r.unsaved = false // the document holds all that is in force
+	clear(r.owedUninstalls)
 	return nil
 }
 

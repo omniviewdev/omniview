@@ -16,6 +16,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/hostgraph"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/links"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -311,6 +312,9 @@ func newConnectionNodeWorld(t *testing.T, connectionKeys []link.ConnectionKey) *
 		func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil }, windows.WindowRealm, boundary, rig.settings, rig.ingest, logging.NewNop(),
 	)
 	address := resourcev2.ResourceAddress{Provider: "widgets", Authority: "authority-of-z", Type: "clusters", Scope: nil, ID: "edge-cluster"}
+	index := links.New(links.DefaultLimits())
+	t.Cleanup(index.Close)
+	rig.ingest.SetLinks(index)
 	return &connectionNodeWorld{
 		hub:    NewGraphHub(rig.sink, admission, policy, nil),
 		target: graphquery.Target{PluginID: "widgets", Route: resourcev2.AccessRoute{Connection: "z"}, Reference: &resourcev2.ResourceReference{Address: address, Incarnation: nil}},

@@ -5,16 +5,15 @@ import { useResourceCatalog } from '../../../packages/omniviewdev-runtime/src/ho
 import type { Catalog } from '../../../packages/omniviewdev-runtime/src/resource/v2/domain';
 import { askShown, releaseShown } from '../../../packages/omniviewdev-runtime/src/resource/v2/shown';
 import type { ExtensionAuthority } from './extensionAuthority';
+import { servedOf } from './servedCatalog';
 import { failuresOf, servedNeeds, setFailed, setReading, setServed } from './servedNeeds';
 
 // What `serves` and `label` conditions ask about, and what the host reads of the resources its own points are at. The catalogs that `serves` conditions ask about: one reader for each connection that a placement needs, over the query that every screen of the window shares, so that it is read once, again when the host tells another revision
 // (`presentationSignal.ts`), and never for a connection that is not open. What a connection says goes to the authority; a connection that ends, and a placement that no longer asks, takes it back.
 
-const served = (catalog: Catalog) => ({ provider: catalog.provider, types: catalog.types.map(type => type.type), unread: catalog.unread ?? [] });
-
 function Follow({ authority, need, retries }: { readonly authority: ExtensionAuthority; readonly need: string; readonly retries: number }) {
   const [plugin, connection] = JSON.parse(need) as [string, string];
-  const { data, isError, isFetching, refetch } = useResourceCatalog({ pluginID: plugin, route: { connection }, enabled: true, refresh: 'whenStale', select: served });
+  const { data, isError, isFetching, refetch } = useResourceCatalog({ pluginID: plugin, route: { connection }, enabled: true, refresh: 'whenStale', select: servedOf });
   // A read that failed is passed on as such (`null`), not as one that is on its way.
   const said = data ?? (isError && !isFetching ? null : undefined);
   useEffect(() => {

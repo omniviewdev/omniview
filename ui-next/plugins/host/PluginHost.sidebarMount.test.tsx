@@ -24,6 +24,8 @@ import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
 import { NO_ROUTE, parseRoute } from './route';
 import type { WindowService } from './windows';
+import { lentLoaded } from '../../../packages/omniviewdev-runtime/src/viewdata/lentReader';
+import { failedState } from '../../../packages/omniviewdev-runtime/src/viewdata/state';
 
 // Only the native role read is replaced. Admission, System.register linking, host page rendering and tab history are real.
 const readRole = vi.hoisted(() => vi.fn());
@@ -122,11 +124,11 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-type Options = { owner?: ContributionV1; documents?: readonly PersistedTab[]; active?: string | null; link?: PluginHostProps['link']; roles?: readonly Offer[]; routeLess?: boolean; noConnections?: boolean; windows?: WindowService; peerPending?: boolean; west?: 'DISCONNECTED' | 'PENDING'; menu?: 'sidebar' | 'detail-tab'; capable?: boolean; contributor?: ExtensionSource; item?: true };
+type Options = { owner?: ContributionV1; documents?: readonly PersistedTab[]; active?: string | null; link?: PluginHostProps['link']; roles?: readonly Offer[]; routeLess?: boolean; noConnections?: boolean; windows?: WindowService; peerPending?: boolean; west?: 'DISCONNECTED' | 'PENDING'; menu?: 'sidebar' | 'detail-tab'; capable?: boolean; contributor?: ExtensionSource; item?: true; mark?: ExtensionSource['mark'] };
 async function workspace(options: Options = {}) {
   const authority = new ExtensionAuthority();
   const roles = options.roles ?? offers;
-  const contributor = peerWith(roles);
+  const contributor = { ...peerWith(roles), ...(options.mark ? { mark: options.mark } : {}) };
   const menuTarget = `${owner}/${menuPoint.id}`;
   if (options.menu) {
     const menu = { id: 'open-admin', label: 'Open administration', protocol: menuPoint.protocol, kind: 'menu', fields: {}, requests: [],
@@ -560,6 +562,23 @@ describe('the owner-hosted sidebar location', () => {
     expect(await screen.findByText(managerBody)).toBeVisible();
   });
 
+  it('draws a contributor’s own mark on its entries and their tabs, and keeps the glyph for one that has no picture', async () => {
+    const image = `/_/plugins/${peer}/icon?v=1`;
+    const marked = await workspace({ mark: { image }, documents: [saved('T', [view()])] });
+    expect((await marked.expand()).querySelector('img')).toHaveAttribute('src', image);
+    expect(item('Deployments').querySelector('img')).toBeNull();
+    // Whose the entry is, for one that does not see the mark and one that does: a mark is no proof of who made it.
+    expect(item('Tool Manager')).toHaveAttribute('aria-description', `From ${peer}`);
+    expect(item('Tool Manager')).toHaveAttribute('data-ov-tip', `From ${peer}`);
+    expect(item('Deployments')).not.toHaveAttribute('aria-description');
+    expect(screen.getByRole('tab', { name: /^Tool Manager/ }).querySelector('img')).toHaveAttribute('src', image);
+    marked.page.unmount();
+    const bare = await (await workspace({ documents: [saved('T', [view()])] })).expand();
+    expect(bare.querySelector('img')).toBeNull();
+    expect(bare.querySelector('[data-ov-glyph="box"]')).not.toBeNull();
+    expect(screen.getByRole('tab', { name: /^Tool Manager/ }).querySelector('img')).toBeNull();
+  });
+
   it('preserves owner rows, limits a contributor to eight offers in ASCII ID order, distinguishes equal labels and reserves nested owner IDs', async () => {
     const roles = Array.from({ length: 18 }, (_, i) => ({ id: `row${String(i).padStart(2, '0')}`, label: i < 2 ? 'Twin' : `Item ${i}` })).reverse();
     const group = `~view/${target}`;
@@ -660,6 +679,32 @@ describe('the owner-hosted sidebar location', () => {
     expect(screen.getByText('Choose cluster standalone')).toBeVisible();
     expect(screen.queryByRole('treeitem', { name: 'Extensions' })).toBeNull();
     expect(readRole).not.toHaveBeenCalled();
+  });
+});
+
+describe('what a view of the sidebar reads with `of`', () => {
+  const reading = `System.register(['react/jsx-runtime','@omniviewdev/runtime/ui/v2'],function(ex){var jsx,rt;return {setters:[function(m){jsx=m.jsx;},function(m){rt=m;}],execute:function(){
+    function Reads(){return jsx('p',{children:'Read is '+rt.useBinding({of:'inventory',source:'resources',type:'acme:cogs/Cog'}).state.phase});}
+    ex('manager',Reads); ex('audit',Reads);
+  }};});`;
+  const asked = async (connection: string | null, owned: ContributionV1 = contribution) => {
+    await import('../../../packages/omniviewdev-runtime/src/viewdata/lent');
+    const select = vi.spyOn(lentLoaded, 'select').mockReturnValue({ refused: failedState('UNSUPPORTED') });
+    readRole.mockReturnValue(Object.assign(Promise.resolve(reading), { cancel: async () => undefined }));
+    await workspace({ routeLess: true, noConnections: connection === null, owner: owned, documents: [saved('T', [view('manager', connection)])] });
+    await screen.findByText('Read is failed');
+    const readers = select.mock.calls.map(([, reader]) => ({ contributor: reader.contributor, page: reader.page === undefined ? undefined : JSON.parse(reader.page) as unknown }));
+    select.mockRestore();
+    return readers.at(-1);
+  };
+
+  it('is of the connection that the tab is in, and of no resource', async () => {
+    expect(await asked('east')).toEqual({ contributor: peer, page: { plugin: owner, connection: 'east' } });
+  });
+
+  it('is of nothing where the workspace has no connection', async () => {
+    const unscoped = acme({ ...contribution, home: 'help', pages: { help: custom('Help', 'plugin') }, sidebar: { label: 'Guide', title: 'Guide', nodes: [], outlet: point } });
+    expect(await asked(null, unscoped)).toEqual({ contributor: peer, page: undefined });
   });
 });
 

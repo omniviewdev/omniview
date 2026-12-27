@@ -3,15 +3,18 @@ package actions
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -446,17 +449,22 @@ func TestRunFixSpellsTheSpaceThatAQuestionWouldDrop(t *testing.T) {
 func TestAQuestionSpellsEveryCharacterThatIsNotSeen(t *testing.T) {
 	const limit = 256
 	for name, tc := range map[string]struct{ text, want string }{
-		"a zero-width space":        {"a\u200bb", `a\u200bb`},
-		"a right-to-left override":  {"a\u202eb", `a\u202eb`},
-		"a left-to-right override":  {"a\u202db", `a\u202db`},
-		"a byte order mark":         {"a\ufeffb", `a\ufeffb`},
-		"a control":                 {"a\u0007b", `a\u0007b`},
-		"a terminal escape":         {"a\u001b[31mb", `a\u001b[31mb`},
-		"a tag beyond the plane":    {"a\U000e0041b", `a\udb40\udc41b`},
-		"a variation selector":      {"a\u2764\ufe0fb", "a\u2764\ufe0fb"},
-		"a combining mark":          {"cafe\u0301", "cafe\u0301"},
-		"an emoji":                  {"a \U0001f680 b", "a \U0001f680 b"},
-		"Chinese and Japanese text": {"\u8a2d\u5b9a\u30e2\u30fc\u30c9", "\u8a2d\u5b9a\u30e2\u30fc\u30c9"},
+		"a zero-width space":          {"a\u200bb", `a\u200bb`},
+		"a right-to-left override":    {"a\u202eb", `a\u202eb`},
+		"a left-to-right override":    {"a\u202db", `a\u202db`},
+		"a byte order mark":           {"a\ufeffb", `a\ufeffb`},
+		"a control":                   {"a\u0007b", `a\u0007b`},
+		"a terminal escape":           {"a\u001b[31mb", `a\u001b[31mb`},
+		"a tag beyond the plane":      {"a\U000e0041b", `a\udb40\udc41b`},
+		"a selector after an emoji":   {"team \u2764\ufe0f", "team \u2764\\ufe0f"},
+		"a joiner between emoji":      {"\U0001f680\u200d\U0001f680", "\U0001f680\\u200d\U0001f680"},
+		"a blank Braille pattern":     {"prod\u2800", `prod\u2800`},
+		"a selector beyond the plane": {"a\U000e0100b", `a\udb40\udd00b`},
+		"a grapheme joiner":           {"a\u034fb", `a\u034fb`},
+		"a Hangul filler":             {"a\u3164b", `a\u3164b`},
+		"a combining mark":            {"cafe\u0301", "cafe\u0301"},
+		"an emoji":                    {"a \U0001f680 b", "a \U0001f680 b"},
+		"Chinese and Japanese text":   {"\u8a2d\u5b9a\u30e2\u30fc\u30c9", "\u8a2d\u5b9a\u30e2\u30fc\u30c9"},
 	} {
 		require.Equal(t, `"`+tc.want+`"`, consentValue(`"`+tc.text+`"`, limit), name)
 		require.Equal(t, "/spec/"+tc.want, consentPath("/spec/"+tc.text, limit), name)
@@ -468,4 +476,86 @@ func TestAQuestionSpellsEveryCharacterThatIsNotSeen(t *testing.T) {
 	}
 	require.Equal(t, `""`, consentValue(`""`, limit))
 	require.Equal(t, "{}", consentValue("{}", limit))
+}
+
+// A name that holds what reads as a spelled character is not one that holds the character: its backslash is doubled. A
+// value is JSON, which has doubled its own.
+func TestAQuestionDoublesTheBackslashOfAName(t *testing.T) {
+	const limit = 256
+	require.Equal(t, `/spec/a\\u200bb`, consentPath(`/spec/a\u200bb`, limit))
+	require.NotEqual(t, consentPath("/spec/a\u200bb", limit), consentPath(`/spec/a\u200bb`, limit))
+	require.Equal(t, `a\\u200bb`, apperror.SpelledDisplayText(`a\u200bb`))
+	require.Equal(t, `"a\\u200bb"`, consentValue(`"a\\u200bb"`, limit))
+}
+
+// Two values that differ never read as the same in a question, also where they differ in what was cut off.
+func TestAQuestionNeverShowsTwoValuesAsOne(t *testing.T) {
+	long := `"a` + strings.Repeat("  ", 200)
+	r := newRunFixRig(t)
+	r.provider.preview = func(context.Context, resourcev2.ActionRequest) (sdkaction.Preview, error) {
+		return sdkaction.Preview{Revision: "r1", Changes: []sdkaction.Change{
+			{Path: "/spec/long", Op: sdkaction.ChangeReplace, Before: long + `x"`, After: long + `y"`},
+			{Path: "/spec/same", Op: sdkaction.ChangeReplace, Before: long + `x"`, After: long + `x"`},
+		}}, nil
+	}
+
+	_, err := r.hub.RunFix(r.window, pipelineGuardPlugin, r.request, r.fix(), nil)
+
+	require.NoError(t, err)
+	require.Len(t, r.asked, 1)
+	told := r.asked[0].Context.Changes
+	require.NotEqual(t, told[0].Before, told[0].After)
+	require.True(t, strings.HasSuffix(told[0].After, " (differs in a part that is not shown)"), told[0].After)
+	require.LessOrEqual(t, utf8.RuneCountInString(told[0].After), sdkaction.MaxPreviewValueBytes)
+	require.Equal(t, told[1].Before, told[1].After, "what does not differ is not said to")
+}
+
+// A name too long to be asked about whole is not asked about in part: the question is refused. What a long value leaves
+// out is counted.
+func TestAQuestionLeavesNoPartOfANameOutUnsaid(t *testing.T) {
+	// Spelled, the first part is past what a text may be, and the last is not.
+	name := "prod/customers" + strings.Repeat(" ", 700) + "\U0001f680\u200d\U0001f680 old-logs"
+	require.Empty(t, apperror.SpelledDisplayText(name))
+	r := newRunFixRig(t)
+	r.request.Reference.Address.ID = name
+
+	_, err := r.hub.RunFix(r.window, pipelineGuardPlugin, r.request, r.fix(), nil)
+
+	requirePipelineCode(t, classifyRunError(err, false), "INVALID_REQUEST")
+	require.Empty(t, r.asked)
+
+	const limit = 100
+	padded := `"safe` + strings.Repeat(" ", 400) + `rm"`
+	shown := consentValue(padded, limit)
+	require.LessOrEqual(t, utf8.RuneCountInString(shown), limit)
+	kept, count, found := strings.Cut(shown, "… ")
+	require.True(t, found, shown)
+	hidden, err := strconv.Atoi(strings.TrimSuffix(count, " more characters"))
+	require.NoError(t, err, shown)
+	require.Equal(t, apperror.Spelled(string([]rune(padded)[:len([]rune(padded))-hidden])), kept, "as many as are not shown")
+}
+
+// A path too long to be shown whole keeps the field that changes and says how much is left out between; where the name
+// of the field does not fit, nothing says which field changes, and the question is refused.
+func TestAQuestionKeepsTheFieldOfALongPath(t *testing.T) {
+	const limit = 100
+	middle := strings.Repeat("abc-", 40)
+	require.Equal(t, "/spec/… 160 more characters …/image", consentPath("/spec/"+middle+"/image", limit))
+	require.Equal(t, "/spec/"+middle+"/image", consentPath("/spec/"+middle+"/image", 256))
+	require.Empty(t, consentPath("/spec/"+middle, limit))
+	// The name alone, spelled and cut, would fit beside what stands before it.
+	require.Empty(t, consentPath("/abc"+strings.Repeat(" ", 60)+"image", 256))
+
+	// Spelled, this path is past what a question shows of one, though it is within what a dry run states.
+	r := newRunFixRig(t)
+	r.provider.preview = func(context.Context, resourcev2.ActionRequest) (sdkaction.Preview, error) {
+		return sdkaction.Preview{Revision: "r1", Changes: []sdkaction.Change{
+			{Path: "/spec/a" + strings.Repeat(" ", 60) + "image", Op: sdkaction.ChangeReplace, Before: "1", After: "2"},
+		}}, nil
+	}
+
+	_, err := r.hub.RunFix(r.window, pipelineGuardPlugin, r.request, r.fix(), nil)
+
+	requirePipelineCode(t, classifyRunError(err, false), "UNSUPPORTED")
+	require.Empty(t, r.asked)
 }

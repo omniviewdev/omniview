@@ -1,5 +1,8 @@
 @layer ov.shell {
   .list {
+    /* A row of a lent connection says beside its tools why it is closed: a wider control column than a field of the settings has. */
+    --_settings-control-max: 36rem;
+
     display: flex;
     flex-direction: column;
     gap: var(--ov-spacing-12);
@@ -23,6 +26,23 @@
 
   .control {
     display: inline-flex;
+  }
+
+  /* A long lender name takes a second line, and Keep one of its own: neither leaves a narrow window. */
+  .held {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* A status of the kit is a column of one line; here it is a sentence. */
+  .held > [data-ov-role] {
+    flex-shrink: 1;
+    overflow-wrap: anywhere;
+    white-space: normal;
   }
 
   .rule {
