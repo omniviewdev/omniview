@@ -300,9 +300,10 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 				fmt.Sprintf("Plugin '%s' is missing its metadata file (plugin.yaml).", id)).
 				WithInstance(id)
 		}
-		// A development link is its author's to correct, and is told the line and the key.
+		// A development link is its author's to correct, and is told the line and the key: unless it says itself that it
+		// needs a later release.
 		linked := opts != nil && (opts.DevMode || (opts.ExistingState != nil && opts.ExistingState.DevMode))
-		if refusal := pm.laterManifest(id); refusal != nil && !linked {
+		if refusal := pm.laterManifest(id); refusal != nil && (!linked || refusal.MinOmniview != nil) {
 			return plugintypes.PluginInfo{}, incompatibleLoad(refusal, refusal.Incompatibility, id)
 		}
 		return plugintypes.PluginInfo{}, apperror.Wrap(err, apperror.TypePluginLoadFailed, http.StatusInternalServerError,

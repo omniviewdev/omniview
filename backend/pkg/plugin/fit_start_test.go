@@ -250,3 +250,52 @@ func TestAnInstallNamesAnUnknownKeyOnce(t *testing.T) {
 	require.ErrorAs(t, err, &problem)
 	assert.Equal(t, `plugin.yaml line 5 has "sparkles", which this Omniview does not know.`, problem.Detail)
 }
+
+// A plugin made for a later app may name a capability that no manifest reader of this one takes, so nothing but its
+// min_ide_version can be read of it: that still says which release it needs, installed, linked or being installed.
+const laterCapability = "id: " + themeOwner + "\nname: Arctic\nversion: 1.0.0\ncapabilities: [ui, hologram]\nmin_ide_version: 999.0.0\n"
+
+func TestALaterCapabilityNamesTheReleaseOfAnInstalledAndALinkedPlugin(t *testing.T) {
+	for name, linked := range map[string]bool{"installed": false, "linked": true} {
+		pm := newTestManager(t)
+		installWithFacts(t, pm, laterCapability)
+		_, err := pm.LoadPlugin(themeOwner, &LoadPluginOptions{ExistingState: &plugintypes.PluginStateRecord{
+			ID: themeOwner, Enabled: true, DevMode: linked,
+			Metadata: config.PluginMeta{ID: themeOwner, Name: "Arctic", Version: "1.0.0"},
+		}})
+		require.Error(t, err, name)
+
+		info := listedPlugin(t, pm, themeOwner)
+		require.NotNil(t, info.Incompatible, name)
+		assert.Equal(t, &plugintypes.HostVersion{Major: 999}, info.Incompatible.MinOmniview, name)
+	}
+}
+
+func TestALaterCapabilityNamesTheReleaseAtInstall(t *testing.T) {
+	_, err := newTestManager(t).InstallPluginFromPath(writeTestTarball(t, []tarEntry{
+		{name: "plugin.yaml", mode: 0o644, body: laterCapability},
+		{name: "assets/", mode: 0o755, dir: true},
+		{name: "assets/entry.js", mode: 0o644, body: "export default {}"},
+	}))
+
+	var problem *apperror.AppError
+	require.ErrorAs(t, err, &problem)
+	assert.Equal(t, "Arctic needs Omniview 999.0 or newer", problem.Title)
+}
+
+// The manifest of a later app is not validated: only an id that a plugin may have is said of it, and else nothing of it.
+func TestALaterManifestsBadIDIsNotSaid(t *testing.T) {
+	for manifest, title := range map[string]string{
+		"id: ../Run this now\nmin_ide_version: 999.0.0\n": "This plugin needs Omniview 999.0 or newer",
+		"min_ide_version: 999.0.0\n":                      "This plugin needs Omniview 999.0 or newer",
+		"id: arctic\nmin_ide_version: 999.0.0\n":          "arctic needs Omniview 999.0 or newer",
+	} {
+		_, err := decodePluginManifest([]byte(manifest + "capabilities: [hologram]\n"))
+
+		var problem *apperror.AppError
+		require.ErrorAs(t, err, &problem, manifest)
+		assert.Equal(t, title, problem.Title, manifest)
+		assert.NotContains(t, problem.Detail, "Run this", manifest)
+		assert.NotContains(t, problem.Detail, "of This", manifest)
+	}
+}
