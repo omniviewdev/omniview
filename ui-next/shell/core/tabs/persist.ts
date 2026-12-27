@@ -1,11 +1,11 @@
 import { isPlainObject } from './json';
-import { savedFace, keepSaid, keyOf } from './face';
+import { clip, savedFace, keepSaid, keyOf } from './face';
 import { normaliseKeepAlive } from './keepAlive';
 import { guardContributions, logError, type ErrorHook, type Plugins } from './plugins';
 import { repairHistory, windowHistory } from './resolve';
 import { normaliseTabRoute, sameRoute } from './route';
 import { changeTab, flagsOf, makeTab } from './state';
-import { LIMITS, STATE_VERSION, type Contributions, type KeepAlive, type PersistedTab, type PersistedTabs, type Tab, type TabId, type TabsState } from './types';
+import { LIMITS, STATE_VERSION, type Contributions, type KeepAlive, type PersistedTab, type PersistedTabs, type Tab, type TabId, type TabsState, type ViewWords } from './types';
 
 // The saved session (ch16 S32, S150). The document carries its version, `migrate` brings an older one up to the current, and what is read back is repaired rather than
 // discarded: a damaged tab is dropped alone and the rest of the session is kept. The old app has 36 stores that were never versioned; this is not the 37th.
@@ -77,7 +77,7 @@ export function serialise(state: TabsState): PersistedTabs {
     const tab = state.tabs[id];
     if (tab) {
       const route = tab.location.route;
-      const presentation = route.kind === 'extension-view' ? {} : { key: tab.location.key, face: tab.face };
+      const presentation = route.kind === 'extension-view' ? (tab.said === undefined ? {} : { said: tab.said }) : { key: tab.location.key, face: tab.face };
       tabs.push({ id, route, ...presentation, pinned: tab.flags.pinned, preview: tab.flags.preview, history: windowHistory(tab.history) });
     }
   }
@@ -216,7 +216,8 @@ export function readTab(entry: unknown, plugins: Plugins, note: (why: string) =>
   const same = sameRoute(route, saved);
   // The face the tab was saved with, as the host lets it stand (and what the host learns from it) before the plugin is asked: the plugin's description then has what the window learned.
   const kept = same && route.kind === undefined ? plugins.restoreFace(savedFace(entry.face, route), route) : undefined;
-  const looked = plugins.look(route);
+  const words = route.kind === 'extension-view' && same ? savedWords(entry.said) : undefined;
+  const looked = plugins.look(route, words);
   const face = kept === undefined ? looked.face : looked.described ? keepSaid(looked.face, kept) : kept;
   const key = looked.described || kept === undefined ? looked.key : text(entry.key) || keyOf(route, undefined, face);
   const history = repairHistory(entry.history, route, (other) => plugins.restore(other), LIMITS.persistedHistory);
@@ -224,7 +225,16 @@ export function readTab(entry: unknown, plugins: Plugins, note: (why: string) =>
     note('had a history that was repaired');
   }
 
-  return makeTab({ id, route, key, face, history, flags: { pinned: entry.pinned === true, preview: entry.preview === true } });
+  return makeTab({ id, route, key, face, history, said: words, flags: { pinned: entry.pinned === true, preview: entry.preview === true } });
+}
+
+/** What a view had said when its tab was saved: a text of a title's length, and nothing else of what was saved. What is drawn of it is made one clean line where it is drawn, as what a view says now is (`viewFace`). */
+function savedWords(value: unknown): ViewWords | undefined {
+  if (!isPlainObject(value) || typeof value.name !== 'string' || value.name === '') {
+    return undefined;
+  }
+
+  return { name: clip(value.name, LIMITS.viewTitle), ...(typeof value.kind === 'string' && value.kind !== '' ? { kind: clip(value.kind, LIMITS.viewTitle) } : {}) };
 }
 
 /** True when the repaired history is the saved one: every entry kept, at the same place. */
