@@ -318,7 +318,8 @@ function DetailPane({ id, source, row, model, onUninstall, published, registryMi
 }
 
 const lackLine = ({ surface, item, needs, has }: Lack): string =>
-  `${item === undefined ? surface : `${item} in ${surface}`}: ${needs === undefined ? 'not here' : `needs ${String(needs)}, has ${String(has ?? 0)}`}`;
+  // A manifest's key is in the file: it is this Omniview that does not know it.
+  surface === 'plugin.yaml' && item !== undefined ? `"${item.replace(/^key:/, '')}" in plugin.yaml: not known here` : `${item === undefined ? surface : `${item} in ${surface}`}: ${needs === undefined ? 'not here' : `needs ${String(needs)}, has ${String(has ?? 0)}`}`;
 
 /** What this Omniview lacks of what the plugin uses, in the technical names: the Status tab only. */
 function Lacks({ unfit }: { readonly unfit: Unfit }) {

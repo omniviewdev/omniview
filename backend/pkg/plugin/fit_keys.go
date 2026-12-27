@@ -2,20 +2,76 @@ package plugin
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"regexp"
 	"strings"
 
+	"golang.org/x/mod/semver"
+	"gopkg.in/yaml.v3"
+
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/internal/devsdk"
 	"github.com/omniviewdev/omniview/internal/themepack"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 )
 
-// maxKeyName bounds a key of a manifest as a refusal names it.
-const maxKeyName = 64
+// A plugin.yaml with a key this host does not know is not thereby of a later Omniview: a release up to 0.36 read any
+// key, typos too. It is called newer only with proof: its min_ide_version, or a contract.json of this very manifest
+// that needs a newer app or was packed with a newer SDK (whose packager refuses a key that it does not know).
 
-// laterManifest is why an installed plugin.yaml that cannot be read is one of a later Omniview: it reads but for keys
-// this host does not know, which it names. nil for every other fault, a key of an earlier format included.
-func (pm *pluginManager) laterManifest(id string) *plugintypes.Unfit {
+// plainKey is a key that a refusal repeats: it is the plugin's text.
+var plainKey = regexp.MustCompile(`^[A-Za-z0-9_.\[\]-]{1,64}$`)
+
+// minimumForm is a min_ide_version that neededHost reads.
+var minimumForm = regexp.MustCompile(`^\d{1,6}\.\d{1,6}\.\d{1,6}$`)
+
+// unknownKeys is what an otherwise readable plugin.yaml holds that this host does not know: nothing for any other
+// fault, a key of an earlier format included.
+type unknownKeys struct {
+	meta config.PluginMeta
+	// lacks are the keys that can be repeated, maxLacks at most, and more the number of the rest.
+	lacks []plugintypes.Lack
+	more  int
+	// needed is the release that min_ide_version names, where this one is older.
+	needed *plugintypes.HostVersion
+}
+
+func unknownKeysOf(raw []byte) (unknownKeys, bool) {
+	var found unknownKeys
+	ignored, err := found.meta.LoadRunning(bytes.NewReader(raw))
+	if err != nil {
+		return unknownKeys{}, false
+	}
+	for _, path := range ignored {
+		top, _, _ := strings.Cut(path, ".")
+		if _, retired := config.RetiredKey(top); retired {
+			return unknownKeys{}, false
+		}
+		switch {
+		case path == "min_ide_version":
+		case !plainKey.MatchString(path) || len(found.lacks) == maxLacks:
+			found.more++
+		default:
+			found.lacks = append(found.lacks, plugintypes.Lack{Surface: "plugin.yaml", Item: "key:" + path, Needs: 0, Has: 0})
+		}
+	}
+	if len(found.lacks) == 0 && found.more == 0 {
+		return unknownKeys{}, false
+	}
+	var typed struct {
+		Minimum string `yaml:"min_ide_version"`
+	}
+	if yaml.Unmarshal(raw, &typed) == nil && minimumForm.MatchString(typed.Minimum) {
+		found.needed = neededHost(typed.Minimum)
+	}
+	return found, true
+}
+
+// laterManifest is the refusal of the start of an installed plugin whose plugin.yaml cannot be read for keys that this
+// host does not know, or nil.
+func (pm *pluginManager) laterManifest(id string) *plugintypes.IncompatibleError {
 	root, err := pm.openPluginBundleRoot(id, "", false)
 	if err != nil {
 		return nil
@@ -25,29 +81,45 @@ func (pm *pluginManager) laterManifest(id string) *plugintypes.Unfit {
 	if err != nil {
 		return nil
 	}
-	var meta config.PluginMeta
-	ignored, err := meta.LoadRunning(bytes.NewReader(raw))
-	if err != nil {
+	found, ok := unknownKeysOf(raw)
+	if !ok {
 		return nil
 	}
-	unfit := &plugintypes.Unfit{Fit: string(contract.FitTooNew), Lacks: nil, More: 0}
-	for _, path := range ignored {
-		top, _, _ := strings.Cut(path, ".")
-		if _, retired := config.RetiredKey(top); retired {
-			return nil
-		}
-		// The key is the plugin's text: only a plain name is repeated.
-		plain := len(path) <= maxKeyName && strings.IndexFunc(path, func(r rune) bool { return r <= ' ' || r > '~' }) < 0
-		switch {
-		case path == "min_ide_version" || !plain:
-		case len(unfit.Lacks) == maxLacks:
-			unfit.More++
-		default:
-			unfit.Lacks = append(unfit.Lacks, plugintypes.Lack{Surface: "plugin.yaml", Item: "key:" + path, Needs: 0, Has: 0})
-		}
+	if found.needed != nil {
+		return newerHostNeeded(found.needed)
 	}
-	if len(unfit.Lacks) == 0 {
-		return nil
+	fit := contract.FitMissing
+	if pm.packedForLater(id, found.meta, raw) {
+		fit = contract.FitTooNew
 	}
-	return unfit
+	return unfitRefusal(&plugintypes.Unfit{Fit: string(fit), Lacks: found.lacks, More: found.more}, "")
 }
+
+// packedForLater says that the contract.json beside this manifest is its own and shows a later Omniview.
+func (pm *pluginManager) packedForLater(id string, meta config.PluginMeta, manifest []byte) bool {
+	document, err := pm.readPackaged(id, archiveFactsFile, contract.MaxIndexBytes)
+	if err != nil || document == nil {
+		return false
+	}
+	facts, err := contract.ParseFacts(document)
+	sum := sha256.Sum256(manifest)
+	if err != nil || facts.Plugin.ID != meta.ID || facts.Plugin.Version != meta.Version ||
+		facts.ManifestDigest != "sha256:"+hex.EncodeToString(sum[:]) {
+		return false
+	}
+	if facts.Built != nil && semver.IsValid(facts.Built.SDK) && semver.Compare(facts.Built.SDK, devsdk.FloorVersion) > 0 {
+		return true
+	}
+	unfit, _ := unfitPackage(&meta, document, manifest)
+	return unfit != nil && unfit.Fit == string(contract.FitTooNew)
+}
+
+// unknownKeyError is the fault of a manifest that has a key this host does not know, with the first such key.
+type unknownKeyError struct {
+	cause error
+	key   string
+}
+
+func (e *unknownKeyError) Error() string { return e.cause.Error() }
+
+func (e *unknownKeyError) Unwrap() error { return e.cause }

@@ -196,19 +196,41 @@ func TestARollbackPutsBackWhatRanWithoutJudgingIt(t *testing.T) {
 	assert.Equal(t, string(lifecycle.PhaseRunning), info.Phase)
 }
 
-// An installed manifest with a key this host does not know was written for a later one: the start says which key.
-func TestAStartNamesTheManifestKeyItDoesNotKnow(t *testing.T) {
+// startWithKey starts an installed plugin whose manifest has a key this host does not know, with what else is given.
+func startWithKey(t *testing.T, manifest string, facts ...tarEntry) plugintypes.PluginInfo {
+	t.Helper()
 	pm := newTestManager(t)
-	installWithFacts(t, pm, startManifest+"sparkles: true\n")
-	held := &LoadPluginOptions{ExistingState: &plugintypes.PluginStateRecord{
+	installWithFacts(t, pm, manifest, facts...)
+	_, err := pm.LoadPlugin(themeOwner, &LoadPluginOptions{ExistingState: &plugintypes.PluginStateRecord{
 		ID: themeOwner, Enabled: true, Metadata: config.PluginMeta{ID: themeOwner, Name: "Arctic", Version: "1.0.0"},
-	}}
-
-	_, err := pm.LoadPlugin(themeOwner, held)
-
+	}})
 	require.Error(t, err)
-	info := listedPlugin(t, pm, themeOwner)
+	return listedPlugin(t, pm, themeOwner)
+}
+
+// A key alone is no proof of a later Omniview: an old release took any key, typos too.
+func TestAnUnknownKeyWithoutEvidenceIsNotCalledNewer(t *testing.T) {
+	info := startWithKey(t, startManifest+"sparkles: true\nspar kles: 1\n")
+
+	require.NotNil(t, info.Unfit)
+	assert.Equal(t, string(contract.FitMissing), info.Unfit.Fit)
+	assert.Equal(t, []plugintypes.Lack{{Surface: "plugin.yaml", Item: "key:sparkles"}}, info.Unfit.Lacks)
+	assert.Equal(t, 1, info.Unfit.More, "a key that is not repeated is counted")
+}
+
+func TestAnUnknownKeyBesideANewerMinimumNamesTheRelease(t *testing.T) {
+	info := startWithKey(t, startManifest+"sparkles: true\nmin_ide_version: 999.0.0\n")
+
+	require.NotNil(t, info.Incompatible)
+	assert.Equal(t, &plugintypes.HostVersion{Major: 999}, info.Incompatible.MinOmniview)
+}
+
+func TestAnUnknownKeyOfAPackagerWithANewerSDKIsNewer(t *testing.T) {
+	manifest := startManifest + "sparkles: true\n"
+	info := startWithKey(t, manifest, kitFacts(t, "1.0.0", manifest, 0, func(f *contract.Facts) {
+		f.Built = &contract.Built{SDK: "v999.0.0"}
+	}))
+
 	require.NotNil(t, info.Unfit)
 	assert.Equal(t, string(contract.FitTooNew), info.Unfit.Fit)
-	assert.Equal(t, []plugintypes.Lack{{Surface: "plugin.yaml", Item: "key:sparkles"}}, info.Unfit.Lacks)
 }

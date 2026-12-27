@@ -300,8 +300,9 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 				fmt.Sprintf("Plugin '%s' is missing its metadata file (plugin.yaml).", id)).
 				WithInstance(id)
 		}
-		if unfit := pm.laterManifest(id); unfit != nil {
-			refusal := unfitRefusal(unfit, "")
+		// A development link is its author's to correct, and is told the line and the key.
+		linked := opts != nil && (opts.DevMode || (opts.ExistingState != nil && opts.ExistingState.DevMode))
+		if refusal := pm.laterManifest(id); refusal != nil && !linked {
 			return plugintypes.PluginInfo{}, incompatibleLoad(refusal, refusal.Incompatibility, id)
 		}
 		return plugintypes.PluginInfo{}, apperror.Wrap(err, apperror.TypePluginLoadFailed, http.StatusInternalServerError,

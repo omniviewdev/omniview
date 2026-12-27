@@ -59,7 +59,7 @@ const FIT_SENTENCES: Readonly<Record<Fit, string>> = {
 /** A manifest of a later Omniview is said with its first key, which is what its author would ask about. */
 function fitSentence(fit: Fit, unfit: Unfit | undefined): string {
   const lack = unfit?.lacks[0];
-  if (fit !== 'too-new' || lack?.surface !== 'plugin.yaml' || lack.item === undefined) {
+  if (fit === 'too-old' || lack?.surface !== 'plugin.yaml' || lack.item === undefined) {
     return FIT_SENTENCES[fit];
   }
 
