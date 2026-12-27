@@ -643,6 +643,7 @@ export interface ConnectionReadiness {
     phase: ConnectionReadinessPhase;
     // (undocumented)
     retry: () => Promise<void>;
+    retryByPress?: () => Promise<void>;
 }
 
 // @public (undocumented)
