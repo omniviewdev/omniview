@@ -42,7 +42,9 @@ const (
 	planAlreadySo = "Already so. Nothing was changed."
 	// maxSaidLeft is the most objects left out of a plan that writes nothing that are named one by one.
 	maxSaidLeft = 8
-	planMoreToDo  = "There is more to do. Choose it again to see what."
+	// maxQuoted is the most of a plugin's sentence that a refusal quotes, in runes.
+	maxQuoted    = 300
+	planMoreToDo = "There is more to do. Choose it again to see what."
 )
 
 var (
@@ -229,7 +231,7 @@ func (h *Hub) planRounds(ctx context.Context, run *plannedRun) (PlannedOutcome, 
 			return outcome, sent, err
 		// A person who cancelled is asked nothing more.
 		case written < len(pass.targets), windowOf(ctx).Err() != nil:
-			return outcome, sent, nil
+			return outcome, sent, nil //nolint:nilerr // A call that ended is no failure of what was written.
 		}
 	}
 	outcome.Message = planMoreToDo
@@ -259,7 +261,7 @@ func (h *Hub) planOnce(ctx context.Context, run *plannedRun) (*plannedPass, erro
 	if len(plan.Blockers) != 0 {
 		blockers := make([]string, len(plan.Blockers))
 		for i, blocker := range plan.Blockers {
-			blockers[i] = visibleText(blocker)
+			blockers[i] = pluginSaid(run.lent.plugins.Asks, blocker)
 		}
 		return nil, &resourcev2.ResourceOperationError{
 			Code: applyConflictCode, Title: "It cannot run", Message: run.lent.plugins.Asks + " says it cannot run now.",
@@ -362,7 +364,7 @@ func (h *Hub) askPlan(ctx context.Context, run *plannedRun) (resourcev2.ActionPl
 	plan, err := planner.PlanAction(ctx, request)
 	retire()
 	if err != nil {
-		return none, err
+		return none, planFailed(run.lent.plugins.Asks, err)
 	}
 	// A provider that runs in this process is held to what one over the wire is.
 	if err = resourcev2.ValidateActionPlan(plan); err != nil {
@@ -653,7 +655,7 @@ func (h *Hub) writePlanned(
 		}
 		target := &now.targets[i]
 		lines := plannedLines(target.shown.Changes)
-		sent, err := h.writeUnmoved(ctx, run, approval, now.plan.Warnings, target, child)
+		sent, err := h.writeUnmoved(ctx, window, run, approval, now.plan.Warnings, target, child)
 		event := plannedEvent(sdkaction.EventComplete)
 		if err != nil {
 			caller, _ := invocation.FromContext(ctx)
@@ -669,21 +671,18 @@ func (h *Hub) writePlanned(
 		}
 		ended := ActionSnapshot{Sequence: 1, Event: event, Terminal: true, ResultUnavailable: false}
 		if err != nil && !sent {
-			presentation := child.Current().Presentation
-			presentation.Message, presentation.Details = "Not written: "+apperror.ForResource(err, "").Detail, lines
-			skipBatchRecording(child, presentation)
-			tally.failed++
-			reasons.add(target.shown.ID, apperror.ForResource(err, "").Detail)
+			// A run that was cancelled before this object was sent skips it, as it does the ones after it.
+			if window.Err() != nil {
+				markBatchSkipped(child)
+				tally.skipped++
+				continue
+			}
+			notWritten(child, target, lines, err, &tally, &reasons)
 			stop = one
 			continue
 		}
 		// The record of each object says what the question said would change there, however its write ended.
-		presentation := child.Current().Presentation
-		presentation.Details = lines
-		if len(target.shown.Changes) == 0 {
-			presentation.Message = planAlreadySo
-		}
-		event.Activity = &presentation
+		event.Activity = writtenPresentation(child, target, lines)
 		ended.Event = event
 		recordActionSnapshot(child, ended)
 		tally.add(snapshotOutcome(ended))
@@ -717,9 +716,56 @@ func nothingToWrite(plugin string, left []access.PlannedLeft) string {
 			said = append(said, object+" is not in the plan.")
 			continue
 		}
-		said = append(said, object+": "+plugin+" says: “"+strings.NewReplacer("“", `"`, "”", `"`).Replace(visibleText(left[i].Reason))+"”")
+		said = append(said, object+": "+pluginSaid(plugin, left[i].Reason))
 	}
 	return strings.Join(said, " ")
+}
+
+// pluginSaid quotes a plugin's words as the plugin's: its quotation marks cannot end the quote, and it is cut so that a
+// sentence of the host's with it stays one that is shown.
+func pluginSaid(plugin, words string) string {
+	words = strings.NewReplacer("“", `"`, "”", `"`).Replace(visibleText(words))
+	if cut := []rune(words); len(cut) > maxQuoted {
+		words = string(cut[:maxQuoted]) + "…"
+	}
+	return plugin + " says: “" + words + "”"
+}
+
+// planFailed is a planner's own error with the host's title, its sentence quoted as the plugin's. Any other error says
+// the host's words already.
+func planFailed(plugin string, err error) error {
+	var own *resourcev2.ResourceOperationError
+	if !errors.As(err, &own) || own.Message == "" {
+		return err
+	}
+	suggestions := make([]string, len(own.Suggestions))
+	for i, suggestion := range own.Suggestions {
+		suggestions[i] = pluginSaid(plugin, suggestion)
+	}
+	return &resourcev2.ResourceOperationError{
+		Code: own.Code, Title: "It could not be planned", Message: pluginSaid(plugin, own.Message),
+		Suggestions: suggestions, Err: own, Fields: nil,
+	}
+}
+
+// writtenPresentation is how a record of a sent write, or of an object that needed none, is shown.
+func writtenPresentation(child Recording, target *plannedTarget, lines string) *resourcev2.ActivityPresentation {
+	presentation := child.Current().Presentation
+	presentation.Details = lines
+	if len(target.shown.Changes) == 0 {
+		presentation.Message = planAlreadySo
+	}
+	return &presentation
+}
+
+// notWritten records an object that the host did not send a write for, and why.
+func notWritten(child Recording, target *plannedTarget, lines string, err error, tally *batchTally, reasons *batchReasons) {
+	why := apperror.ForResource(err, "").Detail
+	presentation := child.Current().Presentation
+	presentation.Message, presentation.Details = "Not written: "+why, lines
+	skipBatchRecording(child, presentation)
+	tally.failed++
+	reasons.add(target.shown.ID, why)
 }
 
 // plannedLines are the question's lines of one target as its record keeps them.
@@ -750,10 +796,10 @@ func plannedLines(rows []access.Change) string {
 // writeUnmoved writes a target, and where its object's revision alone moved before the write, plans again and writes
 // under the new one: only where the plan still says the same of the same values, with the same warnings.
 func (h *Hub) writeUnmoved(
-	ctx context.Context, run *plannedRun, approval *batchApproval, warnings []string, target *plannedTarget, child Recording,
+	ctx, window context.Context, run *plannedRun, approval *batchApproval, warnings []string, target *plannedTarget, child Recording,
 ) (bool, error) {
 	for attempt := 1; ; attempt++ {
-		sent, err := h.writeTarget(ctx, run, approval, target, child)
+		sent, err := h.writeTarget(ctx, window, run, approval, target, child)
 		if resourcev2.ErrorCode(err) != applyConflictCode || attempt == maxPlanAttempts {
 			return sent, err
 		}
@@ -789,7 +835,7 @@ func sameTarget(a, b *plannedTarget) bool {
 // writeTarget sends the one write of a target, having asked again everything the yes rests on. sent says whether the
 // write may have reached the owner: then only the owner's own words say how it ended, and it is never sent again.
 func (h *Hub) writeTarget(
-	ctx context.Context, run *plannedRun, approval *batchApproval, target *plannedTarget, child Recording,
+	ctx, window context.Context, run *plannedRun, approval *batchApproval, target *plannedTarget, child Recording,
 ) (bool, error) {
 	if err := approval.check(ctx); err != nil {
 		return false, err
@@ -820,6 +866,10 @@ func (h *Hub) writeTarget(
 	}
 	if err = target.apply.Recheck(ctx, target.write.sent); err != nil {
 		return false, err
+	}
+	// The last look before the send: planning again and the checks above may have outlasted the person's patience.
+	if window.Err() != nil {
+		return false, resourcev2.NewError("CANCELLED", "Cancelled before it was written.")
 	}
 	markDispatched(child)
 	if _, err = target.apply.Dispatch(ctx, target.write.sent); err != nil {

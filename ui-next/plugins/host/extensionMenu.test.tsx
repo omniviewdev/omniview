@@ -631,8 +631,8 @@ describe('a named backend action', () => {
     };
 
     const conflict = { type: ErrorTypes.RESOURCE_CONFLICT, status: 409, code: 'CONFLICT', recovery: 'none', notDispatched: true };
-    await refuse({ ...conflict, title: 'It cannot run', detail: 'alpha says it cannot run now.', suggestions: ['The pool is paused.'] },
-      'It cannot run: alpha says it cannot run now. alpha says: \u201cThe pool is paused.\u201d');
+    await refuse({ ...conflict, title: 'It cannot run', detail: 'alpha says it cannot run now.', suggestions: ['Alpha says: \u201cThe pool is paused.\u201d'] },
+      'It cannot run: alpha says it cannot run now. Alpha says: \u201cThe pool is paused.\u201d');
     await refuse({ ...conflict, title: 'It changed', detail: 'It changed while you were asked. Nothing was written.' },
       'It changed: It changed while you were asked. Nothing was written.');
 

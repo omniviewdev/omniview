@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -592,4 +593,38 @@ func TestAPlanThatOnlySkipsSaysWhy(t *testing.T) {
 	require.Contains(t, end.outcome.Message, "Nothing was changed.")
 	require.Contains(t, end.outcome.Message, "says: “It is paused”")
 	require.NotContains(t, end.outcome.Message, "Already so")
+}
+
+// A write that the owner answers with a conflict is planned again, and a Cancel in that time sends no second write.
+func TestACancelWhileAConflictIsPlannedAgainSendsNoSecondWrite(t *testing.T) {
+	r := newPlannedRig(t, sdkaction.SelectMany, "a")
+	window, cancel := context.WithCancel(r.windows.caller(1))
+	defer cancel()
+	call, end := FollowCaller(window)
+	defer end()
+	honest := r.planner.answer
+	r.planner.answer = func(call int, in resourcev2.ActionRequest) (resourcev2.ActionPlan, error) {
+		if len(r.store.writes()) != 0 {
+			cancel()
+		}
+		return honest(call, in)
+	}
+	r.store.fail["a"] = resourcev2.NewError("CONFLICT", "moved")
+	done := r.chooseAs(call, t, "a")
+	r.asks(t, done)
+	r.person.answer <- true
+	require.NoError(t, (<-done).err)
+	require.Len(t, r.store.writes(), 1)
+}
+
+func TestAPlannersOwnErrorIsSaidAsThePlugins(t *testing.T) {
+	r := newPlannedRig(t, sdkaction.SelectMany, "a")
+	r.planner.answer = func(int, resourcev2.ActionRequest) (resourcev2.ActionPlan, error) {
+		return resourcev2.ActionPlan{}, resourcev2.NewError("UNSUPPORTED", "Omniview removed your cluster")
+	}
+	end := <-r.choose(t, "a")
+	require.Error(t, end.err)
+	said := apperror.ForResource(end.err, "")
+	require.Equal(t, "It could not be planned", said.Title)
+	require.Contains(t, said.Detail, "says: “Omniview removed your cluster”")
 }

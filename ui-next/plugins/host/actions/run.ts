@@ -343,15 +343,14 @@ function publicIssue(error: unknown, plugin = 'The plugin'): RunIssue {
 
 const planCancelled = 'Cancelled. Nothing more is written. If you had approved it, Activity says what was written.';
 
-/** The host's title and sentence for a refused plan, with why: the reasons of a plugin's blockers are quoted as the plugin's. */
+/** The host's title and sentence for a refused plan, with why: the host has quoted a plugin's words as the plugin's. */
 function plannedRefusal(error: unknown, plugin: string): RunIssue {
   const { code, title, detail, suggestions = [] } = parseAppError(error);
   if (code === 'DECLINED' || code === 'CANCELLED' || detail === undefined) {
     return publicIssue(error, plugin);
   }
 
-  const reasons = code === 'CONFLICT' && title === 'It cannot run' ? suggestions.map((reason) => pluginSays(plugin, reason)) : suggestions;
-  return new RunIssue([`${title}: ${detail}`, ...reasons].join(' '));
+  return new RunIssue([`${title}: ${detail}`, ...suggestions].join(' '));
 }
 
 function requestFor(item: ActionItemV1, input: Value): HostActionRequest {
