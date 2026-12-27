@@ -900,8 +900,8 @@ func (j *joiner) disagree(self, far links.Resource, rule *graphhistory.KeyLinkRu
 	if rule.Join != graphhistory.JoinHolders || len(rule.Agree) == 0 {
 		return false
 	}
-	own, _ := j.keysHeld(self, nil)
-	other, _ := j.keysHeld(far, nil)
+	own := j.keysHeld(self, nil)
+	other := j.keysHeld(far, nil)
 	for _, kind := range rule.Agree {
 		if holdsKind(own, kind) && holdsKind(other, kind) && !sharesHeld(own, other, kind) {
 			return true
