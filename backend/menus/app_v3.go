@@ -72,8 +72,8 @@ type commandTarget interface {
 	DispatchWailsEvent(event *application.CustomEvent)
 }
 
-// commandBus is where the command items send: front is the window in front, the one whose menu is used, or nil when
-// none is.
+// commandBus is where the command items send: front is the window whose menu or key was used, or nil when there is
+// none, or a dialog is in front.
 type commandBus interface {
 	emitter
 	front() commandTarget
@@ -82,32 +82,17 @@ type commandBus interface {
 // appCommands is the bus of the running application.
 type appCommands struct {
 	emitter
-	current func() application.Window
+	app *application.App
 }
 
 func (a appCommands) front() commandTarget {
 	// A click runs on a goroutine of its own, and which window is in front is the system's to say on the main thread.
 	return application.InvokeSyncWithResult(func() commandTarget {
-		if window := a.current(); window != nil {
-			return inFront(window, runtime.GOOS)
+		if window := windowInFront(a.app); window != nil {
+			return window
 		}
 		return nil
 	})
-}
-
-// focusable is a window that says whether it is the active one.
-type focusable interface {
-	commandTarget
-	IsFocused() bool
-}
-
-// inFront is window, which Wails names as the current one, if it is in front: on Linux it names the first window where
-// none, or one it does not know, is active.
-func inFront(window focusable, goos string) commandTarget {
-	if goos == linux && !window.IsFocused() {
-		return nil
-	}
-	return window
 }
 
 // commandRow is an item that runs a command of the new shell. It says the label and the command and nothing of the
@@ -485,7 +470,7 @@ func buildAppMenu(
 		}
 		return mainWindow
 	}
-	bus := appCommands{emitter: app.Event, current: app.Window.Current}
+	bus := appCommands{emitter: app.Event, app: app}
 
 	// macOS-specific role menus
 	if runtime.GOOS == darwin {
