@@ -264,6 +264,33 @@ func TestAHintThatNamesASecretOrNoFieldOfTheSchemaIsDropped(t *testing.T) {
 	assert.Equal(t, 1, after.Dropped.Presentation, "one partly dropped block is counted once")
 }
 
+// The leaving field names a value a page draws from, so it is judged as every other hint that does. It is judged also where
+// it is the one thing wrong with a block, or the only member that names a value.
+func TestALeavingFieldIsServedOnlyWhereItNamesADeclaredValueThatIsNoSecret(t *testing.T) {
+	leaving := func(path ...string) *resource.TypePresentation {
+		return &resource.TypePresentation{LeavingField: path}
+	}
+	for name, tc := range map[string]struct {
+		marked bool
+		path   []string
+		want   []string
+	}{
+		"a declared time": {false, []string{"metadata", "madeAt"}, []string{"metadata", "madeAt"}},
+		"a secret's name": {false, []string{"spec", "apiToken"}, nil},
+		"a marked value":  {true, []string{"spec", "pin"}, nil},
+		"no field":        {false, []string{"metadata", "ghost"}, nil},
+		"a whole object":  {false, []string{"metadata"}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newPresentationFixture(t, map[string]string{"widgets": presentationSchema(tc.marked)}, presentedType("widgets", leaving(tc.path...)))
+			assert.Empty(t, presentationOf(t, f.catalog(t), "widgets").LeavingField, "before the schema is read nothing names a value")
+			f.readSchema(t, "widgets")
+
+			assert.Equal(t, resource.FieldPath(tc.want), presentationOf(t, f.catalog(t), "widgets").LeavingField)
+		})
+	}
+}
+
 func TestConditionsWithoutTheirTypeOrStatusAreDroppedWhole(t *testing.T) {
 	declared := declaredPresentation(column("size", "spec", "size"))
 	declared.ConditionsField.Status = "ghost"

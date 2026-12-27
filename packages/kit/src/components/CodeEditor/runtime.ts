@@ -63,6 +63,38 @@ function bindRegionKeys(container: HTMLElement) {
   };
 }
 
+/** Escape, and Tab as the next key, leaves the editor, where Tab alone writes. The engine never sees that Tab, so the browser moves the focus by it. An Escape that closes a list or the search is for that. */
+function bindWayOut(container: HTMLElement) {
+  let leaving = false;
+  const stay = () => {
+    leaving = false;
+  };
+
+  const keydown = (event: KeyboardEvent) => {
+    if (event.key === 'Shift') {
+      return;
+    }
+
+    const plain = !event.altKey && !event.ctrlKey && !event.metaKey && !event.isComposing;
+    if (event.key === 'Tab' && plain && leaving) {
+      event.stopPropagation();
+    }
+
+    // A comparison is two editors, and each closes its own alone.
+    const own = event.target instanceof Element ? event.target.closest('.monaco-editor') : null;
+    leaving = event.key === 'Escape' && plain && !event.shiftKey && !own?.querySelector('.suggest-widget.visible, .parameter-hints-widget.visible, .find-widget.visible');
+  };
+
+  container.addEventListener('keydown', keydown, true);
+  container.addEventListener('pointerdown', stay, true);
+  container.addEventListener('focusout', stay);
+  return () => {
+    container.removeEventListener('keydown', keydown, true);
+    container.removeEventListener('pointerdown', stay, true);
+    container.removeEventListener('focusout', stay);
+  };
+}
+
 /** Writes a text that changed outside the view, and leaves the caret, each end of a selection and the first line in view on the line they were on. */
 function keepingPlace(widget: editor.ICodeEditor, model: editor.ITextModel, write: () => void) {
   const selections = widget.getSelections() ?? [];
@@ -136,6 +168,7 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
     widget.updateOptions(font); 
   });
   const disposeKeys = bindRegionKeys(container);
+  const disposeWayOut = bindWayOut(container);
   let input: CodeEditorProps | undefined;
   let active = false;
   let lease: ModelLease | undefined;
@@ -542,6 +575,7 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
       end.dispose();
       moved.dispose();
       disposeKeys();
+      disposeWayOut();
       disposeAppearance();
       detach();
       widget.dispose();
@@ -577,6 +611,7 @@ export function createDiff(container: HTMLElement, scope: EditorScope, onControl
     widget.updateOptions(font); 
   });
   const disposeKeys = bindRegionKeys(container);
+  const disposeWayOut = bindWayOut(container);
   let input: DiffEditorProps | undefined;
   let original: ModelLease | undefined;
   let modified: ModelLease | undefined;
@@ -782,6 +817,7 @@ export function createDiff(container: HTMLElement, scope: EditorScope, onControl
       end.dispose();
       diffChanges.dispose();
       disposeKeys();
+      disposeWayOut();
       originalLabel.dispose();
       modifiedLabel.dispose();
       disposeAppearance();

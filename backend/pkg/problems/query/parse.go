@@ -75,6 +75,9 @@ type Query struct {
 	// Causes counts the problems under a cause with it. A window that does not ask for this has every problem as a
 	// row of its own.
 	Causes bool
+	// Shown is what the list that is asked for again has had as rows, which stay rows. It is filled as it is read, and
+	// is nil where nothing is remembered.
+	Shown *Shown
 
 	all, none []pred
 	groups    map[string][]pred

@@ -300,6 +300,11 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 				fmt.Sprintf("Plugin '%s' is missing its metadata file (plugin.yaml).", id)).
 				WithInstance(id)
 		}
+		// A development link is its author's to correct, and is told the line and the key.
+		linked := opts != nil && (opts.DevMode || (opts.ExistingState != nil && opts.ExistingState.DevMode))
+		if refusal := pm.laterManifest(id); refusal != nil && !linked {
+			return plugintypes.PluginInfo{}, incompatibleLoad(refusal, refusal.Incompatibility, id)
+		}
 		return plugintypes.PluginInfo{}, apperror.Wrap(err, apperror.TypePluginLoadFailed, http.StatusInternalServerError,
 			fmt.Sprintf("Failed to load metadata for plugin '%s'", id)).
 			WithInstance(id)
@@ -428,6 +433,9 @@ func newLoadRecord(id string, metadata config.PluginMeta, opts *LoadPluginOption
 		record.InstalledAt = opts.ExistingState.InstalledAt
 		record.ReleaseChannel = opts.ExistingState.ReleaseChannel
 		record.ArchiveProvenance = opts.ExistingState.ArchiveProvenance
+		if opts.archive == nil || opts.archiveRestore {
+			record.UnfitReleases = opts.ExistingState.UnfitReleases
+		}
 	}
 	if opts != nil && opts.archive != nil && opts.archive.Previous != nil && !opts.archiveRestore {
 		// Replacing package bytes does not change the user's enablement choice.

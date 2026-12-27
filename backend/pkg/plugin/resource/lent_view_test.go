@@ -146,21 +146,25 @@ func TestALentViewReadsTheOwnersSessionAndIsToldNothingThatItMarks(t *testing.T)
 	})
 }
 
+// One code for what is not lent, and two sentences: what the owner does not offer, and what this plugin was not allowed.
 func TestALentViewIsRefusedInOneWordForWhatIsNotLent(t *testing.T) {
-	for name, change := range map[string]func(*lentManifests){
-		"not exported": func(m *lentManifests) { m.exports("native::Node") },
-		"not asked":    func(m *lentManifests) { m.asks([]string{"get", "enumerate"}, "native::Node") },
-		"get alone":    func(m *lentManifests) { m.asks([]string{"get"}, "native::Pod") },
+	for name, c := range map[string]struct {
+		change func(*lentManifests)
+		says   string
+	}{
+		"not exported": {func(m *lentManifests) { m.exports("native::Node") }, lentNotOffered},
+		"not asked":    {func(m *lentManifests) { m.asks([]string{"get", "enumerate"}, "native::Node") }, lentNotLent},
+		"get alone":    {func(m *lentManifests) { m.asks([]string{"get"}, "native::Pod") }, lentNotLent},
 	} {
 		t.Run(name, func(t *testing.T) {
 			rig := newLentViewRig(t)
-			change(rig.manifests)
+			c.change(rig.manifests)
 
 			opened, err := rig.ctrl.ViewArm().Open(rig.ctx, resourcesBindingOf(rig.target), viewdata.Reader{Contributor: "p2"})
 
 			require.Zero(t, opened)
 			require.Equal(t, "GRANT_DENIED", refusalCode(t, err))
-			assert.Contains(t, err.Error(), lentNotLent)
+			assert.Contains(t, err.Error(), c.says)
 			assert.Empty(t, rig.provider.opens, "nothing is listed for what is refused")
 		})
 	}
@@ -207,7 +211,7 @@ func TestASensitiveTypeIsNotLentToAViewByNameOrByReference(t *testing.T) {
 		for _, binding := range []viewdata.Binding{resourcesBindingOf(rig.target), object} {
 			_, err = rig.ctrl.ViewArm().Open(rig.ctx, binding, viewdata.Reader{Contributor: "p2"})
 			require.Equal(t, "GRANT_DENIED", refusalCode(t, err))
-			assert.Contains(t, err.Error(), lentNotLent, "the words of what is not exported")
+			assert.Contains(t, err.Error(), lentNotOffered, "the words of what is not exported")
 		}
 	})
 }

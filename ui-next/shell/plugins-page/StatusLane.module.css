@@ -29,6 +29,11 @@
     line-height: var(--ov-lh-16);
   }
 
+  /* With a button under its sentence the box is 86 px, and without one too: an answer that arrives moves nothing. */
+  .lane[data-pl-refused='true'] {
+    min-block-size: 86px;
+  }
+
   .lane[data-pl-silent='true'] {
     position: absolute;
     overflow: hidden;

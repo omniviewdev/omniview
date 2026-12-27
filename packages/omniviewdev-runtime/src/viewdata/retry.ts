@@ -1,5 +1,8 @@
 import { parseAppError } from '../errors/parseAppError';
 
+/** The views whose own open again was given up, with why: the registry asks for them later. An open that was never answered is its attempt's. */
+export const lostOpens = new WeakMap<object, unknown>();
+
 const WAITS = [100, 200, 400, 800, 1600, 3200, 5000, 5000];
 /** A source that cannot be reached is asked for about 3 s, and a host that is busy for about 16 s: a place comes free by itself. */
 const UNREACHED = 5;

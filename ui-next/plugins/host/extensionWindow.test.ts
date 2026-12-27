@@ -49,6 +49,25 @@ describe('window admission', () => {
     }
   });
 
+  it('says of a plugin that runs and publishes nothing that there is nothing to wait for, and of one on its way that it is starting', async () => {
+    const authority = new ExtensionAuthority();
+    const bridge = new ExtensionWindow(authority, new PluginStore());
+    const stop = bridge.listen({ On: () => vi.fn() }, vi.fn(), fn => {
+      fn(true);
+      return vi.fn();
+    });
+    try {
+      const [owner, peer] = pair();
+      const silent = { ...peer, id: 'silent', extension: { generation: 'one' } };
+      const none = { ...peer, id: 'none', extension: undefined };
+      const starting = { ...peer, id: 'starting', phase: 'Starting' };
+      await bridge.inventory(async () => [owner, silent, none, starting]);
+      expect(['silent', 'none', 'starting', 'absent'].map(id => authority.standing(id))).toEqual([undefined, undefined, 'starting', 'off']);
+    } finally {
+      stop();
+    }
+  });
+
   it('gives the authority the name and the version a plugin reports, and its id when it reports no name', async () => {
     const authority = new ExtensionAuthority();
     const replace = vi.spyOn(authority, 'replaceSources');

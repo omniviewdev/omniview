@@ -47,6 +47,8 @@ const (
 	// The reasons of a state that a lent read alone has.
 	lentReasonNotLent    = "not_lent"
 	lentReasonNotRunning = "not_running"
+	// lentReasonNotOffered ends a view of a type that the owner stopped offering. The window is told lentReasonNotLent, with the sentence of its own.
+	lentReasonNotOffered = "not_offered"
 
 	codeGrantDenied      = "GRANT_DENIED"
 	codeOwnerUnavailable = "OWNER_UNAVAILABLE"
@@ -57,6 +59,7 @@ const (
 	lentGrowth = 3
 
 	lentNotLent      = "This is not shared with this plugin."
+	lentNotOffered   = "The owner of this does not offer it to other plugins."
 	lentNotRunning   = "The plugin that serves this is not running."
 	lentNotRead      = "What this type holds is not read yet. Try again."
 	lentSourceFailed = "The source could not read this data."
@@ -106,7 +109,12 @@ func lentAdmission(lending access.Lending) error {
 	case lending.Reason == access.LendingNotRunning:
 		return lentRefusal(codeOwnerUnavailable)
 	}
-	return lentRefusal(codeGrantDenied)
+	refusal := lentRefusal(codeGrantDenied)
+	// What the owner does not offer is said apart from what this plugin was not allowed.
+	if lending.Reason == access.LendingNotLent {
+		refusal.Detail = lentNotOffered
+	}
+	return refusal
 }
 
 // lentError is a failure of a lent read without the words of the owner's plugin, which may hold what is not lent: the class's own words for its code.
@@ -120,7 +128,12 @@ func lentError(err error) error {
 	}
 	var refusal *apperror.AppError
 	if errors.As(err, &refusal) && (refusal.Code == codeGrantDenied || refusal.Code == codeOwnerUnavailable) {
-		return lentRefusal(refusal.Code)
+		rebuilt := lentRefusal(refusal.Code)
+		// The host has two sentences for what is not lent, and both are its own.
+		if refusal.Detail == lentNotOffered {
+			rebuilt.Detail = lentNotOffered
+		}
+		return rebuilt
 	}
 	return apperror.ForResource(resourcev2.NewError(apperror.ForResource(err, "").Code, ""), "")
 }
@@ -264,6 +277,8 @@ func (l *lentRead) still() string {
 		return ""
 	case lending.Reason == access.LendingNotRunning:
 		return lentReasonNotRunning
+	case lending.Reason == access.LendingNotLent:
+		return lentReasonNotOffered
 	}
 	return lentReasonNotLent
 }
@@ -289,8 +304,11 @@ func (c *controller) revokeLent(l *lentRead, reason string) {
 	}
 	v := l.view
 	phase, code, message := viewdata.PhaseDenied, codeGrantDenied, lentNotLent
-	if reason == lentReasonNotRunning {
+	switch reason {
+	case lentReasonNotRunning:
 		phase, code, message = viewdata.PhaseUnavailable, codeOwnerUnavailable, lentNotRunning
+	case lentReasonNotOffered:
+		reason, message = lentReasonNotLent, lentNotOffered
 	}
 	v.mu.Lock()
 	if v.generation == "" {

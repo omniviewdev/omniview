@@ -1180,6 +1180,17 @@ export function watchTips(root: Element, options?: Pick<ProseOptions, 'ignore' |
 // @public
 export function wordsOf(text: string, names?: readonly string[]): readonly string[];
 
+// @public
+export type WordyLabel = {
+    readonly at: string;
+    readonly text: string;
+    readonly words: number;
+    readonly limit: number;
+};
+
+// @public
+export function wordyLabels(contribution: unknown, options?: Pick<ProseOptions, 'names'>): readonly WordyLabel[];
+
 // Warnings were encountered during analysis:
 //
 // dist/ui-v2/resource/v2/graph-history.d.ts:41:5 - (ae-forgotten-export) The symbol "GraphHistoryReason" needs to be exported by the entry point testing.d.ts

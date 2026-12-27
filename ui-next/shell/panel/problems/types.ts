@@ -34,7 +34,12 @@ export type Condition = {
   /** The finding's check declares a fix that runs: its sheet says what it offers. */
   readonly fixable?: boolean | undefined;
   /** A row that stands for what one check says of the things of one owner: how many of what, and whether they are listed under it. */
-  readonly group?: { readonly id: string; readonly count: number; readonly owner: string; readonly things: string; readonly open: boolean } | undefined;
+  /** With `under`, the head of the problems that are because of it: the count is of those, and `worst` is the worst severity among them where that is worse than its own. */
+  readonly group?: { readonly id: string; readonly count: number; readonly owner: string; readonly things: string; readonly open: boolean; readonly under?: boolean | undefined; readonly worst?: Severity | undefined; readonly loading?: boolean | undefined } | undefined;
+  /** What the problem is because of, or with `part` what it is part of. Said of a row that does not stand under it. `id` is of a cause that is a problem. */
+  readonly cause?: { readonly id?: string | undefined; readonly name: string; readonly label?: string | undefined; readonly probable: boolean; readonly part: boolean; readonly reason?: string | undefined } | undefined;
+  /** A row listed two steps in: under a folded row that is itself under a head. */
+  readonly deep?: boolean | undefined;
   /** A row listed under its group. */
   readonly member?: boolean | undefined;
   /** Of one that resolved: when, as the row says it in the place of its state; then how often, and its connection where no column says it. */
@@ -64,6 +69,10 @@ export type ProblemsSnapshot = {
   readonly total: number;
   /** The ones of `total` that the host could not evaluate or cannot confirm. */
   readonly unsureTotal: number;
+  /** How many matching problems are under a head, which `total` does not count. */
+  readonly under: number;
+  /** What the host could not read of causes, a line for each reason. */
+  readonly notRead: readonly string[];
   /** How many of `total` somebody snoozed or suppressed, the ones that could not be evaluated left out: they are none of `open`. */
   readonly putAway: number;
   /** How many problems the host left out, its list being full. */
@@ -86,6 +95,8 @@ export type ProblemsSnapshot = {
   readonly off: readonly string[];
   /** How many problems are open, whatever is searched for: the number on the tool's tab. */
   readonly open: number;
+  /** The open ones that are under a head, which `open` does not count: a search can list them as rows of their own. */
+  readonly openUnder: number;
   /** How many rows the search of the notes lists, the stale ones among them, whatever is searched for. A note says what may break later or is weakly secured: it is no problem and is none of `open`. */
   readonly notes: number;
 };

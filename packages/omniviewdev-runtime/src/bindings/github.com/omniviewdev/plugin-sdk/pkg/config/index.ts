@@ -13,6 +13,7 @@ export {
     PluginRole,
     PluginTheme,
     PluginThemeColors,
+    RequirementGrant,
     RequiresSpec,
     StateIsolationProvenance,
     TelemetrySpec,

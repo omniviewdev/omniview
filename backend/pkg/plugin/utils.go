@@ -183,6 +183,14 @@ func decodePluginManifest(manifest []byte) (*config.PluginMeta, error) {
 		if refusedForRetiredKey(manifest, err) {
 			return nil, fmt.Errorf("%w: %w: %w", errInvalidPluginManifest, errBuiltForOlderOmniview, err)
 		}
+		if found, ok := unknownKeysOf(manifest); ok {
+			if found.needed != nil {
+				return nil, newerHostRefusal(shownName(found.meta.Name, found.meta.ID), found.needed)
+			}
+			if len(found.lacks) > 0 {
+				err = &unknownKeyError{cause: err, key: strings.TrimPrefix(found.lacks[0].Item, "key:")}
+			}
+		}
 		return nil, fmt.Errorf("%w: %w", errInvalidPluginManifest, err)
 	}
 	if needed := neededHost(decoded.MinIDEVersion); needed != nil {

@@ -123,6 +123,8 @@ type Service struct {
 	// publishing is held while what the windows say is put together and published, so that it reaches the list in the
 	// order it was taken. It guards windows and said.
 	publishing sync.Mutex
+	// open are the lists that windows have open.
+	open lists
 	// windows hold what each open window said last, by source and key.
 	windows map[*invocation.Scope]map[string]map[string]saying
 	said    uint64
@@ -246,6 +248,7 @@ func (s *Service) retired(_ invocation.WindowIdentity, scope *invocation.Scope) 
 	s.publishing.Lock()
 	defer s.publishing.Unlock()
 	s.drop(scope)
+	s.open.drop(scope)
 }
 
 // drop takes a window out: what only it said leaves at once. publishing is held.
@@ -421,8 +424,12 @@ type RowCause struct {
 	Label string `json:"label,omitempty"`
 	// Probable is of a cause that is not sure, under which nothing is counted.
 	Probable bool `json:"probable,omitempty"`
+	// Part says the row is part of it, its owner, and not because of it.
+	Part bool `json:"part,omitempty"`
 	// Reason says why the link holds, as whoever declared it worded it.
 	Reason string `json:"reason,omitempty"`
+	// State is that of a cause that is no problem: the word of the host for what it is in.
+	State string `json:"state,omitempty"`
 }
 
 // RowThing is what a cause that is no problem is: its type, and a word of the host for what it is in.
@@ -438,9 +445,11 @@ type NotRead struct {
 }
 
 func causeOf(cause *problems.Cause) *RowCause {
-	out := &RowCause{ID: "", Name: cause.Head.TargetName, Label: cause.Head.Label, Probable: cause.Weak, Reason: cause.Reason}
+	out := &RowCause{ID: "", Name: cause.Head.TargetName, Label: cause.Head.Label, Probable: cause.Weak, Part: cause.Part, Reason: cause.Reason, State: ""}
 	if cause.Thing == nil {
 		out.ID = idOf(cause.Head)
+	} else {
+		out.State = cause.Thing.State
 	}
 	if out.Name == "" {
 		out.Name = cause.Head.Title
@@ -576,6 +585,8 @@ type SearchAnswer struct {
 	PutAway int `json:"putAway"`
 	// Open counts the open problems of the whole list, whatever was asked for: what the tool's tab says.
 	Open int `json:"open"`
+	// OpenUnder counts those of the whole list that are under a cause, which Open does not.
+	OpenUnder int `json:"openUnder,omitempty"`
 	// Worst is the worst severity of the open ones, and is empty when there is none.
 	Worst string `json:"worst"`
 	// Notes counts the rows that a search of the notes lists, the stale ones among them.
@@ -621,7 +632,8 @@ func counts(of []query.Count) []Count {
 // Search answers one page of the problems that the query asks for.
 func (s *Service) Search(ctx context.Context, encoded string) (*SearchAnswer, error) {
 	var in searchRequest
-	if _, err := s.admit(ctx, encoded, maxRequestBytes, &in); err != nil {
+	scope, err := s.admit(ctx, encoded, maxRequestBytes, &in)
+	if err != nil {
 		return nil, err
 	}
 	asked, err := query.Parse(in.Query, time.Now(), time.Local)
@@ -633,6 +645,9 @@ func (s *Service) Search(ctx context.Context, encoded string) (*SearchAnswer, er
 	asked.Fold, asked.Group, asked.AsOf = in.Fold && (in.Group == "" || problems.IsGroup(in.Group)), in.Group, in.AsOf
 	// What is under a cause is asked for only by who draws causes.
 	asked.Causes = in.Causes || problems.IsGroup(in.Group)
+	if asked.Causes {
+		asked.Shown = s.open.of(scope, &in)
+	}
 	if err = in.narrow(&asked); err != nil {
 		return nil, errInvalid()
 	}
@@ -665,7 +680,7 @@ func (s *Service) Search(ctx context.Context, encoded string) (*SearchAnswer, er
 	lost, lostConnections := lostOf(s.config.Registry)
 	return &SearchAnswer{
 		UnderTotal: found.UnderTotal, CausesNotRead: notRead(snapshot.Unread(access.Source)), Behind: behind,
-		Rows: rows, Cursor: found.Cursor, Total: found.Total, Unsure: found.Unsure, PutAway: found.PutAway, Open: found.Open, Worst: string(found.Worst),
+		Rows: rows, Cursor: found.Cursor, Total: found.Total, Unsure: found.Unsure, PutAway: found.PutAway, Open: found.Open, OpenUnder: found.OpenUnder, Worst: string(found.Worst),
 		Notes:    found.Notes,
 		LeftOut:  found.LeftOut,
 		Revision: found.Revision,

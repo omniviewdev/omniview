@@ -781,3 +781,23 @@ describe('a sheet that stays open', () => {
     expect(document.activeElement).not.toBe(document.body);
   });
 });
+
+describe('the causes of a finding', () => {
+  it('says what it is because of and how many problems are under it', async () => {
+    const { user, findings } = mount();
+    findings.lists({ cause: { id: 'r-9', name: 'node-7', label: 'Node is not ready', reason: 'it runs on it' }, under: 100, group: 'under:r-1' });
+    const sheet = await openSheet(user);
+
+    expect(within(sheet).getByText('Caused by')).toBeInTheDocument();
+    expect(within(sheet).getByRole('button', { name: 'node-7 · Node is not ready' })).toHaveAttribute('data-ov-tip', 'it runs on it');
+    expect(within(sheet).getByRole('button', { name: '100' })).toBeInTheDocument();
+  });
+
+  it('says that a finding is part of its owner', async () => {
+    const { user, findings } = mount();
+    findings.lists({ cause: { name: 'web', part: true } });
+    const sheet = await openSheet(user);
+
+    expect(within(sheet).getByText('Part of')).toBeInTheDocument();
+  });
+});

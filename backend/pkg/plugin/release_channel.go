@@ -64,7 +64,8 @@ func (pm *pluginManager) GetPluginChannelVersions(pluginID, channel string) ([]r
 		return nil, errors.New("invalid channel")
 	}
 	pm.syncRegistryURL()
-	return pm.registryClient.GetPluginVersions(context.Background(), pluginID, channel)
+	versions, err := pm.registryClient.GetPluginVersions(context.Background(), pluginID, channel)
+	return pm.markUnfit(pluginID, versions), err
 }
 
 func validChannelVersion(channel, version string) bool {
@@ -195,6 +196,10 @@ func (pm *pluginManager) installHostChannelRelease(ctx context.Context, plugin h
 	if !pm.installsUpdatesAutomatically() {
 		return nil
 	}
+	// Refused before by this build of the app: not one byte is asked for again.
+	if pm.unfitReason(plugin.id, version.Version, version.ArtifactChecksum) != "" {
+		return nil
+	}
 
 	pm.recordsMu.RLock()
 	selection, eligible := plugin.selection(pm.records[plugin.id], version)
@@ -223,7 +228,12 @@ func (pm *pluginManager) recordHostChannelInstall(plugin hostChannelCandidate, v
 	case applied:
 		pm.syncResults.recordApplied(PluginAutoUpdate{PluginID: plugin.id, Name: name, FromVersion: plugin.version, Version: version})
 	case err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, errPluginInUse):
-		pm.syncResults.recordFailed(PluginUpdateFailure{PluginID: plugin.id, Name: name, Message: pluginUpdateMessage(err)})
+		failure := PluginUpdateFailure{PluginID: plugin.id, Name: name, Message: pluginUpdateMessage(err), refused: ""}
+		var unfit *plugintypes.IncompatibleError
+		if errors.As(err, &unfit) && unfit.Unfit != nil && unfit.WaitsFor == "" {
+			failure.refused = version
+		}
+		pm.syncResults.recordFailed(failure)
 	}
 }
 

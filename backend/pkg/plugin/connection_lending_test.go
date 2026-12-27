@@ -80,7 +80,9 @@ func TestWhyAnOptionalRequirementGivesNothingIsReadWithThePlugin(t *testing.T) {
 	require.Equal(t, because("OWNER_UNAVAILABLE"), refused())
 
 	installManifest(t, pm, "owner", "id: owner\ncapabilities: [resource]\n")
-	require.Equal(t, because("GRANT_DENIED"), refused())
+	nothing := because("GRANT_DENIED")
+	nothing[0].Missing = []plugintypes.AccessPair{{Operation: "catalog", Type: "widgets"}}
+	require.Equal(t, nothing, refused(), "an owner that exports nothing")
 
 	installManifest(t, pm, "owner", "id: owner\ncapabilities: [resource]\nexports:\n  connections:\n    operations: [catalog]\n    resource_types: [widgets]\n")
 	require.Equal(t, because("OWNER_UNAVAILABLE"), refused(), "installed and not running")
@@ -129,7 +131,9 @@ func TestACycleIsSaidOnlyWhileTheOwnerDoesNotRun(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []plugintypes.RefusedRequirement{{Plugin: "two", Code: codeDependencyCycle}}, pm.refusedRequirements(meta))
 
-	owner := newLoadRecord("two", meta, nil)
+	two, err := pm.ownerManifest("two")
+	require.NoError(t, err)
+	owner := newLoadRecord("two", two, nil)
 	owner.Phase, owner.StateMachine = lifecycle.PhaseRunning, nil
 	pm.records["two"] = owner
 

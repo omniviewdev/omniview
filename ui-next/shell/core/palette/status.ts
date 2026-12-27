@@ -24,6 +24,18 @@ export function sentenceOf(total: number, failed: number): string {
   return [total > 0 ? plural(total, 'result') : 'No results', failed > 0 ? `${plural(failed, 'source')} didn't answer` : ''].filter((part) => part !== '').join('. ');
 }
 
+/** What is still searched and has shown nothing, in one line: the plugins by their number, one of them or a source of the host's by its name. */
+export function waitingOf(out: readonly Answer[]): string {
+  const plugins = new Map(out.filter(({ source }) => source.provider.plugin !== 'host').map(({ source }) => [source.provider.plugin, source.pluginName]));
+  if (plugins.size > 1) {
+    return `Searching ${String(plugins.size)} plugins…`;
+  }
+
+  const [plugin] = plugins.values();
+  const name = plugin ?? out[0]?.source.title;
+  return name === undefined ? '' : `Searching ${name}…`;
+}
+
 /** The sources, for the Sources list and the diagnostics: every asynchronous one asked, and the synchronous ones that failed, were cut or gave something unusable. */
 export function sourcesOf(named: ReadonlyMap<string, Named>, answers: readonly Answer[], reports: ReadonlyMap<string, SyncReport>): Source[] {
   const out: Source[] = [];

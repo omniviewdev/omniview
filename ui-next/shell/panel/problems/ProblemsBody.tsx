@@ -10,7 +10,7 @@ import { NOTES, sameFixes, UNSEARCHED } from './model';
 import styles from './Problems.module.css';
 import { NOTHING_READ, PROBLEMS_EMPTY, connectionsLost, connectionsRead, PROBLEMS_EMPTY_ICON, OPEN_ICON } from './tool';
 import type { Condition, Coverage, FacetCount, FindingRef, Problems, ProblemsSnapshot, Resolved } from './types';
-import { DETAILS_ICON, detailsLabel, FIX_ICON, fixLabel, leftOutLabel, membersLabel, MIXED_NOUNS, NO_CONNECTION, NO_MATCH, NO_PAGE, NO_TARGET, NOTE_NOUNS, NOTES_CHIP, openLabel, problemCount, PROBLEM_NOUNS, PROBLEMS_LABEL, READ_FAILED, RETRY_LABEL, SEARCH_LABEL, UNSURE_LABEL } from './words';
+import { DETAILS_ICON, detailsLabel, FIX_ICON, fixLabel, leftOutLabel, headLabel, membersLabel, MIXED_NOUNS, NO_CONNECTION, NO_MATCH, NO_PAGE, NO_TARGET, NOTE_NOUNS, NOTES_CHIP, openLabel, problemCount, PROBLEM_NOUNS, PROBLEMS_LABEL, READ_FAILED, RETRY_LABEL, SEARCH_LABEL, UNSURE_LABEL } from './words';
 
 // The body of the Problems tool (ch16 S121; the mock's shell-panel.js 2211-2238): the problems of now as one table, the Condition (a status of the severity, with the source's own word), the Source (the plugin),
 // the Target (what it is about, with the connection's glyph where it is about one), and its commands: Open and any available fixes. Above it, the search (the host's query language, sent as it is typed and judged by the
@@ -84,7 +84,7 @@ function GroupButton({ condition, group }: { readonly condition: Condition; read
   return (
     <IconButton
       icon={group.open ? 'chevron-down' : 'chevron-right'}
-      label={membersLabel(group, condition.connection)}
+      label={group.under === true ? headLabel(condition, group.count) : membersLabel(group, condition.connection)}
       variant="ghost"
       size="row"
       pressed={group.open}
@@ -100,14 +100,19 @@ function FirstButton({ condition }: { readonly condition: Condition }) {
   return condition.group === undefined ? <OpenButton condition={condition} /> : <GroupButton condition={condition} group={condition.group} />;
 }
 
+/** The button of a row of the table: it opens the subject. What is under a row is opened by the row's own arrow, so a folded row, which has no page, has no button. */
+function PageButton({ condition }: { readonly condition: Condition }) {
+  return condition.group !== undefined && condition.subject === undefined ? null : <OpenButton condition={condition} />;
+}
+
 function ProblemCommands({ condition }: { readonly condition: Condition }) {
   const menu = useContext(FixMenuContext);
   const { fixes } = condition;
   const fix = fixes?.[0];
   if (fix === undefined) {
-    return condition.finding === undefined ? <FirstButton condition={condition} /> : (
+    return condition.finding === undefined ? <PageButton condition={condition} /> : (
       <div className={styles.actions}>
-        <OpenButton condition={condition} />
+        <PageButton condition={condition} />
         <DetailsButton condition={condition} />
       </div>
     );
@@ -206,16 +211,17 @@ function Search({ problems, snapshot }: { readonly problems: Problems; readonly 
 }
 
 /** What the host could not evaluate or cannot confirm: listed apart and quietly, with the same way to each row's page. */
-function Unsure({ rows, total }: { readonly rows: readonly Condition[]; readonly total: number }) {
-  if (total === 0) {
+function Unsure({ rows, total, notRead }: { readonly rows: readonly Condition[]; readonly total: number; readonly notRead: readonly string[] }) {
+  if (total === 0 && notRead.length === 0) {
     return null;
   }
 
   const listed = problemCount(rows);
   return (
     <details className={styles.unsure}>
-      <summary>{`${UNSURE_LABEL} (${listed < total ? `${String(listed)} of ${String(total)}` : String(total)})`}</summary>
+      <summary>{`${UNSURE_LABEL} (${listed < total ? `${String(listed)} of ${String(total)}` : String(total + notRead.length)})`}</summary>
       <ul aria-label={UNSURE_LABEL}>
+        {notRead.map((line) => <li key={line}><span>{line}</span></li>)}
         {rows.map((row) => (
           <li key={row.key}>
             <span className={row.member === true ? styles.member : undefined}>{row.connection === undefined ? row.title : `${row.title} (${row.connection})`}</span>
@@ -254,7 +260,7 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = linesAside([
     width: 200,
     cell: (row) => (row.target === undefined ? <MissingValue name={NO_TARGET} /> : <TargetCell name={row.target} subject={row.subject} />),
   },
-  { id: 'open', header: 'Actions', hideHeader: true, fit: 'fixed', width: 48, cell: (row) => <FirstButton condition={row} /> },
+  { id: 'open', header: 'Actions', hideHeader: true, fit: 'fixed', width: 48, cell: (row) => <PageButton condition={row} /> },
 ]);
 
 const COMMAND_COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = [
@@ -308,13 +314,59 @@ function refocus(body: HTMLElement | null, { command, key, index }: RowFocus): v
   (button ?? body.querySelector<HTMLElement>('[data-shell-part="problemsSearch"] input'))?.focus();
 }
 
+/** The listed rows as the table's tree: a member stands under the row that opened it. Without a row that opens, the table is flat. */
+function treeOf(listed: readonly Condition[]) {
+  const roots: Condition[] = [];
+  const under = new Map<string, Condition[]>();
+  const open = new Set<string>();
+  const path: Condition[] = [];
+  let opens = false;
+  for (const row of listed) {
+    let level = 0;
+    if (row.member === true) {
+      level = row.deep === true ? 2 : 1;
+    }
+
+    const parent = level === 0 ? undefined : path[level - 1];
+    if (parent?.group === undefined) {
+      roots.push(row);
+    } else {
+      const siblings = under.get(parent.key);
+      if (siblings === undefined) {
+        under.set(parent.key, [row]);
+      } else {
+        siblings.push(row);
+      }
+    }
+
+    path[level] = row;
+    if (row.group !== undefined) {
+      opens = true;
+      if (row.group.open) {
+        open.add(row.key);
+      }
+    }
+  }
+
+  // A closed row's members are not read: they are on their way once it opens.
+  const children = (row: Condition): readonly Condition[] | 'loading' | undefined => {
+    if (row.group === undefined) {
+      return undefined;
+    }
+
+    return !row.group.open || row.group.loading === true ? 'loading' : under.get(row.key);
+  };
+
+  return { roots, children, open: opens ? open : undefined };
+}
+
 type ProblemsBodyProps = {
   /** What is wrong now. */
   readonly problems: Problems;
   /** Opens a row's subject: the host's, by the open model's rules (the click's modifiers pick the disposition). */
   readonly open: OpenSubject;
   /** Draws the sheet of a row's finding: mounting is opening, and `close` takes it away. */
-  readonly details: (condition: Condition, finding: FindingRef, close: () => void) => ReactNode;
+  readonly details: (condition: Condition, finding: FindingRef, close: () => void, showUnder: (group: string) => void) => ReactNode;
   /** What resolved. Absent: no group is drawn. */
   readonly resolved?: Resolved | undefined;
   /** How much is looked at. Absent: the window has no connections. */
@@ -330,7 +382,7 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
   const unreadMenu = useMenu(() => itemsOf(coverage?.unread));
   const lostMenu = useMenu(() => itemsOf(coverage?.lost));
   const snapshot = useSyncExternalStore(problems.subscribe, problems.getSnapshot);
-  const { rows, unsure, total, unsureTotal, putAway, open: openTotal, severities, leftOut, query, answered, failed, loaded, checking } = snapshot;
+  const { rows, unsure, total, unsureTotal, putAway, under: underHeads, open: openTotal, openUnder, severities, leftOut, query, answered, failed, loaded, checking } = snapshot;
   const gone = useSyncExternalStore(resolved?.subscribe ?? NOTHING_RESOLVED.subscribe, resolved?.getSnapshot ?? NOTHING_RESOLVED.getSnapshot);
   // What resolved is listed under the open ones, in the same table and the same scroll: of the whole list, so not beside a search.
   // One that is open again, while what resolved was read before that, stands once: as open.
@@ -342,6 +394,8 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
   const commands = rows.some((row) => (row.fixes?.length ?? 0) > 0 || row.finding !== undefined);
   const shown = named ? under : under.map((row) => (row.connection === undefined || row.resolved === undefined ? row : { ...row, more: [row.more, row.connection].filter(Boolean).join(' \u00b7 ') }));
   const listed = under.length === 0 ? rows : [...rows, ...shown];
+  // The compiler keeps `listed` while it says the same, and the tree with it.
+  const tree = treeOf(listed);
   // The chooser knows the column of connections whether or not a row names one now.
   const columns = useHostColumns(HOST_SCOPES.problems, NAMED_COLUMNS, 'tools');
   const fixMenu = useMenu((key): MenuSource | undefined => {
@@ -447,8 +501,15 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
   const found = total - unsureTotal;
   // Of the evaluated matches, those of severity `info` are the notes.
   const notesFound = severities.find((facet) => facet.value === 'info')?.count ?? 0;
-  const among = putAway > 0 || notesFound > 0 ? found : openTotal;
+  // A search lists a symptom whose cause it does not match as a row of its own, so its rows are counted out of all the problems, those under a head too.
+  const among = putAway > 0 || notesFound > 0 ? found : openTotal + (query === '' ? 0 : openUnder);
   const nouns = notesFound === 0 ? PROBLEM_NOUNS : notesFound === found ? NOTE_NOUNS : MIXED_NOUNS;
+
+  const beneath = underHeads === 0 ? '' : ` \u00b7 ${String(underHeads)} under them`;
+
+  // Rows that a late cause took under its head stay where they are: the host's total does not count them, so neither does the foot.
+  const held = problemCount(rows) > among;
+  const counted = held ? problemCount(rows.filter((row) => row.member === true || row.cause === undefined || row.cause.probable)) : problemCount(rows);
 
   // Nothing is said before the first answer.
   if (!loaded && !failed) {
@@ -474,7 +535,7 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
     return <Button size="compact" variant="ghost" {...menuTrigger(lostMenu)}>{connectionsLost(lost)}</Button>;
   };
 
-  const beneath = rows.length === 0 && unsureTotal === 0 ? null : belowRows();
+  const lostLine = rows.length === 0 && unsureTotal === 0 ? null : belowRows();
 
   // What an empty table stands for: said only of an answer to the search that is shown now.
   const nothing = (): ReactNode => {
@@ -523,7 +584,7 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
       if (row.line.open !== undefined) {
         resolved?.toggle(row.key);
       }
-    } else if (row.group !== undefined) {
+    } else if (row.group !== undefined && (row.group.under !== true || row.finding === undefined)) {
       problems.toggle(row.group.id);
     } else if (row.finding !== undefined) {
       showDetails(row);
@@ -547,7 +608,18 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
                     <DataView<Condition>
                       label={PROBLEMS_LABEL}
                       table={{
-                        rows: listed,
+                        rows: tree.roots,
+                        nest: tree.open === undefined ? undefined : {
+                          children: tree.children,
+                          open: tree.open,
+                          onOpenChange: (next) => {
+                            for (const row of listed) {
+                              if (row.group !== undefined && next.has(row.key) !== row.group.open) {
+                                problems.toggle(row.group.id);
+                              }
+                            }
+                          },
+                        },
                         getRowKey: keyOf,
                         columns: commands ? (named ? NAMED_COMMAND_COLUMNS : COMMAND_COLUMNS) : (named ? NAMED_COLUMNS : COLUMNS),
                         layout: columns.layout,
@@ -556,11 +628,13 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
                         rowsAreImmutable: true,
                         onRowActivate: activate,
                       }}
-                      footer={{ shown: problemCount(rows), total: { kind: 'exact', value: among }, noun: nouns.one, plural: nouns.other }}
+                      footer={held
+                        ? { shown: counted, total: { kind: 'exact', value: counted }, noun: nouns.one, plural: nouns.other }
+                        : { shown: problemCount(rows), total: { kind: 'exact', value: among }, noun: `${nouns.one}${beneath}`, plural: `${nouns.other}${beneath}` }}
                     />
                   )}
-                  {beneath === null ? null : <p className={styles.unread}>{beneath}</p>}
-                  <Unsure rows={unsure} total={unsureTotal} />
+                  {lostLine === null ? null : <p className={styles.unread}>{lostLine}</p>}
+                  <Unsure rows={unsure} total={unsureTotal} notRead={snapshot.notRead} />
                   {leftOut > 0 ? <p className={styles.leftOut}>{leftOutLabel(leftOut)}</p> : null}
                 </div>,
               )}
@@ -568,6 +642,11 @@ export function ProblemsBody({ problems, open, details, resolved, coverage }: Pr
           </ToggleContext>
           {opened?.finding === undefined ? null : details(opened, opened.finding, () => {
             setOpened(null);
+          }, (group) => {
+            setOpened(null);
+            if (rows.find((row) => row.group?.id === group)?.group?.open !== true) {
+              problems.toggle(group);
+            }
           })}
         </DetailsContext>
       </FixMenuContext>

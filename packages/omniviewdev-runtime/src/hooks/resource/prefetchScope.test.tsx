@@ -15,7 +15,7 @@ vi.mock('../connection/useConnectionReadiness', () => ({ useConnectionReadiness:
 vi.mock('../../connection/connectionReadiness', () => ({
   getConnectionReadinessGeneration: () => 1,
   isConnectionReadinessCurrent: (_plugin: string, _connection: string, generation: number) => generation === 1,
-  connectionReadinessStore: () => ({ subscribe: () => () => {} }),
+  connectionReadinessStore: () => ({ subscribe: () => () => {}, getSnapshot: () => ({}) }),
 }));
 
 const request: HostEnumerateRequest = {

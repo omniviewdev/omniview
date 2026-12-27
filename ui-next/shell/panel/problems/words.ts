@@ -57,8 +57,13 @@ const within = (connection: string | undefined): string => (connection === undef
 /** The name of the button of a folded row, which is pressed while its members are listed. */
 export const membersLabel = (group: NonNullable<Condition['group']>, connection?: string): string => `List the ${String(group.count)} ${group.things} of ${group.owner}${within(connection)}`;
 
+export const underIt = (count: number): string => `${String(count)} ${count === 1 ? 'problem' : 'problems'} under it`;
+export const headLabel = (condition: Condition, count: number): string =>
+  `${String(count)} ${count === 1 ? 'problem' : 'problems'} under ${condition.label}${condition.target === undefined ? '' : ` (${condition.target})`}${within(condition.connection)}`;
+export const causeLabel = (cause: NonNullable<Condition['cause']>): string => `${cause.part ? 'Part of' : cause.probable ? 'Probably caused by' : 'Caused by'} ${cause.name}`;
+
 /** How many problems rows stand for: a folded row for all of its members, which are not counted again where they are listed. */
-export const problemCount = (rows: readonly Condition[]): number => rows.reduce((count, row) => (row.member === true ? count : count + (row.group?.count ?? 1)), 0);
+export const problemCount = (rows: readonly Condition[]): number => rows.reduce((count, row) => (row.member === true ? count : count + (row.group === undefined || row.group.under === true ? 1 : row.group.count)), 0);
 
 export const DETAILS_ICON = 'info';
 

@@ -22,7 +22,7 @@ export function StatusLane({ state, working, update, actions }: {
   // A quiet lane with nothing to press only repeats the header's chip and progress: it is announced and not drawn.
   const silent = quiet && update === undefined;
   return (
-    <div className={styles.lane} role="status" data-pl-part="lane" data-pl-tone={state.tone} data-pl-quiet={quiet ? 'true' : undefined} data-pl-silent={silent ? 'true' : undefined}>
+    <div className={styles.lane} role="status" data-pl-part="lane" data-pl-tone={state.tone} data-pl-refused={state.kind === 'incompatible' ? 'true' : undefined} data-pl-quiet={quiet ? 'true' : undefined} data-pl-silent={silent ? 'true' : undefined}>
       {quiet ? (
         <>
           <p className={styles.line}>

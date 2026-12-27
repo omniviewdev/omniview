@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 59,
+      "revision": 61,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:c0f9ca754a62784445f2a16d990aafe62f032380e76f020f0fae473c62d14018",
+      "digest": "sha256:bd77c76130080653c873c3d74a5ffb0d76b5bc8bfd6763ad71a83a2654843a52",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -703,6 +703,14 @@
         {
           "key": "export:LentBinding",
           "since": 56
+        },
+        {
+          "key": "export:LinkedRowV2",
+          "since": 61
+        },
+        {
+          "key": "export:LinkedV2",
+          "since": 61
         },
         {
           "key": "export:ListConnectionsOptions",
@@ -1501,6 +1509,10 @@
           "since": 0
         },
         {
+          "key": "export:linkedRead",
+          "since": 61
+        },
+        {
           "key": "export:listConnections",
           "since": 0
         },
@@ -1547,6 +1559,10 @@
         {
           "key": "export:projectGraph",
           "since": 4
+        },
+        {
+          "key": "export:readField",
+          "since": 61
         },
         {
           "key": "export:recordedOfVersion",
@@ -2325,13 +2341,13 @@
     {
       "id": "host/ui-extensions@2",
       "native": "@omniviewdev/runtime/ui/extensions/v2",
-      "revision": 13,
+      "revision": 14,
       "kind": [
         "ts",
         "protocol"
       ],
       "direction": "provided",
-      "digest": "sha256:5bf6b6a4d4c44600845bd712a79fff39329f378f008ff8f592271ec77e985413",
+      "digest": "sha256:1e89c2167e9b9cc5b1e7789b6dde3f52a54db0789c95b36b24809e0356eba68e",
       "items": [
         {
           "key": "export:CellWhenV1",
@@ -2416,6 +2432,10 @@
         {
           "key": "export:OfferResult",
           "since": 0
+        },
+        {
+          "key": "export:PanelProps",
+          "since": 14
         },
         {
           "key": "export:PanelSizeV1",
@@ -2562,13 +2582,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 63,
+      "revision": 64,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:f347d80c4e15ce203d176f62f17abd9e589196eeab9fc2dc59171a2a1c05eef0",
+      "digest": "sha256:74ccb305fffad89f3785b506cb60c5ba547a32247e12e3ab9c30881c7b5c22f6",
       "items": [
         {
           "key": "export:AccessChip",
@@ -5269,6 +5289,14 @@
         {
           "key": "export:SectionGridSection",
           "since": 0
+        },
+        {
+          "key": "export:SectionPart",
+          "since": 64
+        },
+        {
+          "key": "export:SectionPartProps",
+          "since": 64
         },
         {
           "key": "export:SegmentedControl",

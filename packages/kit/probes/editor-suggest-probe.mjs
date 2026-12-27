@@ -12,6 +12,8 @@ const row = `${list} .monaco-list-row`;
 const open = { open: true };
 const click = { click: true };
 const noGroup = { noGroup: true };
+// The keys are no longer in the editor.
+const left = { left: true };
 // A key that marks a row, and Enter, in the frame in which the engine has a list and does not show it yet.
 const early = (key, code, held = {}) => ({ early: { key, code, held } });
 
@@ -46,6 +48,9 @@ const chosen = [
   ['yaml', 'typed at speed', ['user: an', '<Enter>', 'enabled: true', '<Enter>'], 'user: an\nenabled: true\n', undefined],
   ['yaml', 'asked for, and Enter', ['<Control+Space>', open, '<Enter>'], '\n', undefined],
   ['yaml', 'Tab with no row marked', ['pa', open, '<Tab>'], 'pa  ', undefined],
+  ['yaml', 'Escape, then Tab leaves', ['user: b', '<Escape>', '<Escape>', '<Tab>', left], 'user: b', false],
+  ['yaml', 'Escape, then Shift and Tab leaves', ['user: b', '<Escape>', '<Escape>', '<Shift+Tab>', left], 'user: b', false],
+  ['yaml', 'Escape closes the list, and Tab writes', ['pa', open, '<Escape>', '<Tab>'], 'pa  ', false],
   ['words', 'Enter takes no word', ['ad', open, '<Enter>'], 'ad\n', undefined],
   ['words', 'arrow, then Enter', ['a', open, '<ArrowDown>', '<ArrowDown>', '<Enter>'], 'another', undefined],
 ];
@@ -101,6 +106,8 @@ try {
                   look();
                 }), step.early);
                 if (shown) throw new Error('The list was shown already');
+              } else if (step === left) {
+                await page.waitForFunction(() => !document.activeElement?.closest('.monaco-editor'), undefined, { timeout: 2000 });
               } else if (step === noGroup) {
                 if (await page.locator(row).filter({ hasText: /^object/u }).count()) throw new Error('A row writes a whole group');
               } else if (step === click) await page.locator(row).first().click();

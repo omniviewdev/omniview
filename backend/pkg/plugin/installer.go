@@ -622,6 +622,7 @@ func (pm *pluginManager) installPluginVersionLocked(
 	pm.installLogger().Debugw(ctx, "installing plugin from downloaded archive", "pluginID", pluginID, "version", version)
 	meta, err = pm.installPluginArchive(ctx, tmpPath, pluginID, version, channel, verification, check)
 	if err != nil {
+		pm.rememberRefusal(ctx, pluginID, version, verification.digest, err)
 		pm.emitter.Emit(EventUpdateError, UpdateErrorPayload{PluginID: pluginID, Error: err.Error()})
 		return meta, err
 	}
@@ -646,6 +647,7 @@ func (pm *pluginManager) installAutomaticUpdate(ctx context.Context, pluginID, v
 		return meta, err
 	}
 	update.drop()
+	pm.rememberRefusal(ctx, pluginID, version, update.verification.digest, err)
 	if errors.Is(err, errPluginInUse) {
 		err = errPluginNeverIdle
 	}
@@ -781,6 +783,10 @@ func (pm *pluginManager) installPluginArchive(
 func incompatibleManifestError(err error) error {
 	refusal := folderManifestError(err)
 	var problem *apperror.AppError
+	var unknown *unknownKeyError
+	if errors.As(err, &unknown) && errors.As(refusal, &problem) {
+		problem.Detail = unknown.sentence()
+	}
 	if errors.Is(err, errBuiltForOlderOmniview) && errors.As(refusal, &problem) {
 		problem.Code, problem.Title = "PLUGIN_BUILT_FOR_OLDER_OMNIVIEW", registry.NoVersionYet
 	}

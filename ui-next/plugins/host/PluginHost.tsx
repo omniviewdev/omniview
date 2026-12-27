@@ -1,4 +1,4 @@
-import { ErrorBody, LinkProvider, LoadingRegion, PageTileProvider, ViewFrame, isIconName } from '@omniviewdev/kit';
+import { EmptyState, ErrorBody, LinkProvider, LoadingRegion, PageTileProvider, ViewFrame, isIconName } from '@omniviewdev/kit';
 import { ResourcePrefetchScope } from '@omniviewdev/runtime';
 import { provideResourceOpener, SaveFileDialog, useGraphBinding, WriteFileContent } from '@omniviewdev/runtime/api';
 import { addressKey, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
@@ -9,6 +9,7 @@ import { useTabLabelsSetting, useThemePreview, type ThemePreview } from '../../a
 import { TEXT_SIZE_UNSAVED, TextSizeFailures } from '../../textSizeFailures';
 import { PageLiveMetrics } from '../../shell/live-metrics/LiveMetrics';
 import { DetailPage, headingOf, ListPage, PageLayer, PlacementBoundary, recallOffered, rememberOffered, type ListPageProps, type PageMemory } from '../../page';
+import { SignInContext } from '../../page/signIn';
 import { checkListFilterMemory, clearListFilterMemory } from '../../page/listFilters';
 import { ColumnLayoutsContext, layoutScope, useColumnLayoutWait, type ColumnLayoutBinding, type ColumnLayoutStore, type DetailLayoutBinding, type PageLayoutStore } from '../../page/columnLayout';
 import { ListStatusPage } from '../../page/ListPage';
@@ -140,7 +141,9 @@ import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority'
 import { ContributorLinksContext, ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { connectionComing, leafRoute, sidebarScope, useSidebarMount, VIEW_NODE_PREFIX, viewFace, viewLeaf, watchViewFaces, type SidebarGroup, type SidebarMount } from './sidebarMount';
 import { ExtensionView } from './ExtensionView';
-import { couldNotRead, doesNotServe, isNotConnected } from './extensionWords';
+import { ViewStays } from './ViewStays';
+import { readPanelStarts } from './panelStarts';
+import { couldNotRead, doesNotServe, PLUGIN_FAILED, PLUGIN_OFF } from './extensionWords';
 import { pluginOf } from './extensionDeclarations';
 import { ExtensionMenuNavigationContext, menuDestination, useDetailMenuNavigation, type ExtensionMenuNavigation } from './extensionMenuNavigation';
 import { createTabNavigation, useViewNavigation, type AskDiscard, type OpenView, type TabNavigation } from './useViewNavigation';
@@ -2203,29 +2206,45 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
   const row = known?.connections.find(c => c.plugin === route.plugin && c.key === route.connection);
   const closed = owner !== undefined && scope === undefined && row !== undefined && row.state !== 'connected' && row.state !== 'connecting';
   const opening = owner !== undefined && scope === undefined && connectionComing(route, known);
+  // Where the view's plugin and its owner stand in this window: on its way is loading, never a failure, and off or not installed has nothing for a Connect to draw.
+  const subscribeStanding = useCallback((notify: () => void) => authority?.subscribeCatalogue(notify) ?? (() => undefined), [authority]);
+  const standing = useSyncExternalStore(subscribeStanding, () => authority?.standing(pluginOf(route.offer)));
+  const ownerStanding = useSyncExternalStore(subscribeStanding, () => authority?.standing(route.plugin));
+  const off = standing === 'off' || standing === 'failed';
+  const coming = standing === 'starting' || ownerStanding === 'starting';
   // A restored view is neither listed nor refused while an answer is on its way, of its connection or of its owner's hook: that is loading, not unavailable. A read that failed, or that did not say whether the type is there, is not on its way.
   const unread = !binding && !closed && unshown?.startsWith('!') === true;
-  const loading = !binding && !unread && (opening || unshown?.startsWith('[') === true || (pending && unshown !== 'unserved'));
-  const why = binding !== undefined || row === undefined ? undefined : closed ? isNotConnected(row.name) : unread ? couldNotRead(row.name) : unshown === 'unserved' ? doesNotServe(row.name) : undefined;
+  const loading = !binding && !unread && !off && (opening || coming || unshown?.startsWith('[') === true || (pending && unshown !== 'unserved'));
+  const why = binding !== undefined ? undefined : off ? (standing === 'failed' ? PLUGIN_FAILED : PLUGIN_OFF) : row === undefined ? undefined : unread ? couldNotRead(row.name) : unshown === 'unserved' ? doesNotServe(row.name) : undefined;
   const label = loading && owner ? viewLeaf(authority, owner, route, published)?.node.label : undefined;
   return <>
     {owner && scope !== undefined && pageRoute && useFacts ? (
       <SidebarFacts plugin={owner.id} generation={owner.generation} visit={visit} route={pageRoute} useOutletContext={useFacts} open={host.sidebarOpen}
         panelHost={host.panelHosts(owner.id, route.connection === undefined ? undefined : panelConnection, owner)} graph={host.graphs.page(owner.id)} connections={host.connectionsHosts(owner.id)} selection={host.scopes?.selection} dimensions={owner.contribution.scopes} readIn={route.connection === undefined ? undefined : panelConnection} provide={provide} clear={clear} />
     ) : null}
-    <ViewFrame label="View content">
-      <div hidden={entry?.phase !== 'ready'}>
-        {loading ? <LoadingRegion label={label ?? 'view'} /> : (
-          <ExtensionView surface="sidebar" placement={placement} binding={binding} why={why} unserved={!binding && unshown === 'unserved'} onReread={unread ? () => {
-            authority?.retryServed();
-          } : undefined} reads={binding && { graph: host.graphs.page(pluginOf(binding.offer)) }} page={route.connection === undefined ? undefined : JSON.stringify({ plugin: route.plugin, connection: route.connection })} onBack={tabs.canBack(tabId) ? () => {
-            tabs.back(tabId, { origin: visit });
-          } : undefined} />
-        )}
-      </div>
-      {entry?.phase === 'ready' ? null : <UnavailableOwner entry={entry} plugin={route.plugin} pluginName={pluginName} inventory={inventory} onRetry={onRetry} onRetryInventory={onRetryInventory} />}
-    </ViewFrame>
+    {/* A contributed view starts no connection: where its own is not connected the host says so in its place, as on the owner's pages, and the view draws once it is up. */}
+    <HeldPage connections={host.connections} plugin={route.plugin} connection={owner && !off ? route.connection : undefined} unstarted={closed}>
+      <ViewFrame label="View content">
+        <div hidden={entry?.phase !== 'ready'}>
+          {loading ? <Coming label={label ?? 'view'} /> : (
+            <ExtensionView surface="sidebar" placement={placement} binding={binding} why={why} unserved={!binding && unshown === 'unserved'} onReread={unread ? () => {
+              authority?.retryServed();
+            } : undefined} reads={binding && { graph: host.graphs.page(pluginOf(binding.offer)) }} page={route.connection === undefined ? undefined : JSON.stringify({ plugin: route.plugin, connection: route.connection })} onBack={tabs.canBack(tabId) ? () => {
+              tabs.back(tabId, { origin: visit });
+            } : undefined} />
+          )}
+        </div>
+        {entry?.phase === 'ready' ? null : <UnavailableOwner entry={entry} plugin={route.plugin} pluginName={pluginName} inventory={inventory} onRetry={onRetry} onRetryInventory={onRetryInventory} />}
+      </ViewFrame>
+    </HeldPage>
   </>;
+}
+
+/** A view on its way. While its connection's start takes long, or waits for a login, that is said with what a person can do about it, as the owner's pages say it (`SignInContext`). */
+function Coming({ label }: { readonly label: string }) {
+  const signIn = useContext(SignInContext);
+  return signIn?.title === undefined ? <LoadingRegion label={label} />
+    : <EmptyState icon="unplug" title={signIn.title} hint={signIn.hint} action={{ label: signIn.label, onSelect: signIn.onSelect }} />;
 }
 
 /** While this window has to tell that the page's connection points at another cluster, `moves.tsx` draws that in its place: the page would read, and act on, the objects of the same names there. */
@@ -2420,7 +2439,7 @@ function UnavailableOwner({ entry, plugin, pluginName, inventory, onRetry, onRet
       return <StatePage title={title} state={{ kind: 'failed', message: 'The list of installed plugins could not be read.', retry: onRetryInventory }} />;
     }
 
-    return <StatePage title={title} state={{ kind: 'failed', message: 'This plugin is not installed, or is turned off.' }} />;
+    return <StatePage title={title} state={{ kind: 'failed', message: PLUGIN_OFF }} />;
   }
 
   if (entry.phase === 'loading') {
@@ -2625,24 +2644,40 @@ function useSidebarMenuNavigation(
   const { connections: hostConnections, tabs } = host;
   const detailNavigation = useDetailMenuNavigation(tabs, authority, openView, host.notices.store);
   return useMemo<ExtensionMenuNavigation>(() => {
-    function destination(menu: ExtensionBinding, connection: string | undefined) {
+    /** The sidebar that is mounted for `connection`, where the window has it. */
+    function mounted(connection: string | undefined) {
       if (!authority || !sidebarPlacement || mountedScopeKey === undefined || (connection ?? null) !== mountedScopeKey ||
-          shown?.phase !== 'ready' || !sidebarLocation || !authority.point(menu.point).includes(menu) ||
-          plugins.getSnapshot().find(entry => entry.id === shown.id) !== shown ||
+          shown?.phase !== 'ready' || !sidebarLocation || plugins.getSnapshot().find(entry => entry.id === shown.id) !== shown ||
           sidebarScope(shown, sidebarLocation, hostConnections?.store.getSnapshot()) !== mountedScopeKey) {
         return undefined;
       }
 
-      // An item of a bar and an item of the host's menu of a resource are the host's, and open a view of the plugin whose sidebar is mounted: the shown plugin's.
-      const eligible = authority.eligible(sidebarPlacement);
-      const binding = menuDestination(menu, eligible, 'sidebar', menu.declaration.kind === 'item' || menu.placement === 'resource-item' ? shown.id : undefined);
+      return { authority, shown, connection: mountedScopeKey, eligible: authority.eligible(sidebarPlacement) };
+    }
+
+    function leafOf({ authority, shown, connection, eligible }: NonNullable<ReturnType<typeof mounted>>, binding: ExtensionBinding | undefined) {
       const leaf = group?.leaves.find(candidate => candidate.binding === binding);
       if (!binding || !leaf) {
         return undefined;
       }
 
-      const target = leafRoute(shown, leaf, mountedScopeKey);
+      const target = leafRoute(shown, leaf, connection);
       return viewLeaf(authority, shown, target, sidebarNodes.get(shown.id), eligible)?.binding === binding ? { binding, target } : undefined;
+    }
+
+    function destination(menu: ExtensionBinding, connection: string | undefined) {
+      const at = mounted(connection);
+      if (!at || !at.authority.point(menu.point).includes(menu)) {
+        return undefined;
+      }
+
+      // An item of a bar and an item of the host's menu of a resource are the host's, and open a view of the plugin whose sidebar is mounted: the shown plugin's.
+      return leafOf(at, menuDestination(menu, at.eligible, 'sidebar', menu.declaration.kind === 'item' || menu.placement === 'resource-item' ? at.shown.id : undefined));
+    }
+
+    function ownView(offer: string, connection: string | undefined) {
+      const at = mounted(connection);
+      return at && leafOf(at, at.eligible.find(binding => binding.offer === offer));
     }
 
     return {
@@ -2656,6 +2691,16 @@ function useSidebarMenuNavigation(
         }
 
         openView(found.target, 'here', 'sidebar', () => current() && destination(menu, connection)?.binding === found.binding, origin);
+        return true;
+      },
+      canOpenOwnView: (offer, connection) => ownView(offer, connection) !== undefined,
+      openOwnView(offer, connection, current) {
+        const found = current() ? ownView(offer, connection) : undefined;
+        if (!found) {
+          return false;
+        }
+
+        openView(found.target, 'here', 'sidebar', () => current() && ownView(offer, connection)?.binding === found.binding, origin);
         return true;
       },
       tells: host.runs.tells,
@@ -2704,6 +2749,10 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   const tabLabels = useTabLabelsSetting();
   const themePreview = useThemePreview();
   const authority = useContext(ExtensionAuthorityContext);
+  // As the window starts: the panels whose last start held it (`panelStarts`).
+  useState(readPanelStarts);
+  // A view that throws as it is taken away, with its page or its tab, takes nothing of the window.
+  const around = useMemo(() => authority ? (pages: ReactNode) => <ViewStays authority={authority}>{pages}</ViewStays> : undefined, [authority]);
   // The window's keymap is its person's bindings from the moment the window starts until it is gone: the Keyboard page and the hooks only read them.
   const keymapBindings = useInstalledKeymap();
   // Linux and Windows have no application menu to quit from: the palette and Control Q do.
@@ -3457,6 +3506,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         <Shell
           registration={registration}
           tabs={userTabs}
+          around={around}
           pageKey={(tab: PageTab) => pageKeyOf(entries, tab)}
           renderPage={(tab: PageTab) => (
             <RouteTile store={host.connections?.store} frames={frames} route={tab.location.route} entries={entries} plugin={tab.location.route.plugin} face={tabs.selectors.location(tabs.getSnapshot(), tab.id) === tab.location ? tabs.selectors.face(tabs.getSnapshot(), tab.id) : undefined}>
