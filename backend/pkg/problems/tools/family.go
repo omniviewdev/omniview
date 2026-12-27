@@ -204,12 +204,34 @@ type view struct {
 	quiet map[*problems.Record]bool
 	// owners are the plugins of the loaded checks, by their ids, read when first asked for.
 	owners map[string]string
+	// texts are what was shown of each text of the list: most repeat, and redacting one costs.
+	texts map[limited]string
+}
+
+// limited is a text and the most bytes of it that are shown.
+type limited struct {
+	text  string
+	limit int
+}
+
+// show is [shown], read once for a text that many rows say.
+func (v *view) show(value string, limit int) string {
+	if value == "" {
+		return ""
+	}
+	of := limited{value, limit}
+	out, known := v.texts[of]
+	if !known {
+		out = shown(value, limit)
+		v.texts[of] = out
+	}
+	return out
 }
 
 func (f *Family) view(ctx context.Context, gate agentcontext.Gate) *view {
 	v := &view{ //nolint:exhaustruct // The list is cleared below.
 		f: f, gate: gate, served: desktop.AccessOf(f.config.Host), room: agentout.BodyBytesFrom(ctx),
-		told: map[[2]string]bool{}, quiet: map[*problems.Record]bool{},
+		told: map[[2]string]bool{}, quiet: map[*problems.Record]bool{}, texts: map[limited]string{},
 	}
 	v.snapshot = f.config.Registry.Snapshot().Cleared(v.clear, v.thing)
 	v.access = query.Access{
@@ -318,24 +340,24 @@ func (v *view) clear(r *problems.Record) bool {
 	if connection != "" {
 		name, _ = v.f.config.Connections.Name(plugin, connection)
 	}
-	r.ConnectionName = shown(name, maxName)
-	r.SourceName, r.TargetName = shown(r.SourceName, maxName), shown(r.TargetName, maxName)
+	r.ConnectionName = v.show(name, maxName)
+	r.SourceName, r.TargetName = v.show(r.SourceName, maxName), v.show(r.TargetName, maxName)
 	labels := map[string]string{}
 	if worded {
-		r.Label, r.Title = shown(r.Label, maxLabel), shown(r.Title, maxTitle)
-		r.Class, r.Category = shown(r.Class, maxLabel), shown(r.Category, maxLabel)
+		r.Label, r.Title = v.show(r.Label, maxLabel), v.show(r.Title, maxTitle)
+		r.Class, r.Category = v.show(r.Class, maxLabel), v.show(r.Category, maxLabel)
 		for i := range r.TypeNames {
-			r.TypeNames[i] = shown(r.TypeNames[i], maxLabel)
+			r.TypeNames[i] = v.show(r.TypeNames[i], maxLabel)
 		}
 		for key, value := range r.Labels {
-			labels[key] = shown(value, maxName)
+			labels[key] = v.show(value, maxName)
 		}
 	} else {
 		v.quiet[r] = true
 		r.Label, r.Title, r.Class, r.Category, r.TypeNames = "", "", "", "", [3]string{}
 		// The owner's name is that of an object, and says what a row of its members is about.
 		if owner := r.Labels["owner"]; owner != "" {
-			labels["owner"] = shown(owner, maxName)
+			labels["owner"] = v.show(owner, maxName)
 		}
 	}
 	r.Labels = labels
@@ -358,9 +380,9 @@ func (v *view) thing(from problems.Source, thing *problems.Thing) bool {
 		!v.reads(thing.Plugin, thing.Connection, thing.Type) {
 		return false
 	}
-	thing.Name = shown(thing.Name, maxName)
+	thing.Name = v.show(thing.Name, maxName)
 	if v.gate.PluginContent(thing.Plugin) {
-		thing.TypeName = shown(thing.TypeName, maxLabel)
+		thing.TypeName = v.show(thing.TypeName, maxLabel)
 	} else {
 		thing.TypeName = ""
 	}
@@ -424,7 +446,7 @@ type row struct {
 // idOf is the id of one problem as an agent names it.
 func idOf(r *problems.Record) string { return problems.CauseID(r) }
 
-func (v *view) causeOf(of *problems.Cause) *cause {
+func (v *view) causeOf(of *problems.Cause, problem *problems.Record) *cause {
 	head := of.Head
 	// The texts of the cleared list are those that are shown.
 	out := &cause{ID: idOf(head), Name: cut(cmp.Or(head.TargetName, head.Title), maxName), Check: "", Why: "", Probable: of.Weak, PartOf: of.Part}
@@ -432,7 +454,11 @@ func (v *view) causeOf(of *problems.Cause) *cause {
 		out.ID = ""
 	}
 	if v.content(head) {
-		out.Check, out.Why = head.Label, shown(of.Reason, maxReason)
+		out.Check = head.Label
+		// Why is the sentence of whoever linked the two, which is as a rule who worded the problem.
+		if v.content(problem) {
+			out.Why = shown(of.Reason, maxReason)
+		}
 	}
 	return out
 }
@@ -460,7 +486,7 @@ func (v *view) rowOf(r *problems.Record, causes *problems.Causes) row {
 		}
 	}
 	if found, ok := causes.Of(r); ok {
-		out.Cause = v.causeOf(&found)
+		out.Cause = v.causeOf(&found, r)
 	}
 	return out
 }
@@ -702,7 +728,7 @@ func (v *view) opened(id string) (*row, []*cause, []*problems.Record, *problems.
 		one.Cause = nil
 		var why []*cause
 		for _, found := range causes.All(record) {
-			why = append(why, v.causeOf(&found))
+			why = append(why, v.causeOf(&found, record))
 		}
 		// What is under it is what the list counts under it.
 		var under []*problems.Record

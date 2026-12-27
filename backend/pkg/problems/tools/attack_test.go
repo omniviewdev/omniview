@@ -212,3 +212,40 @@ func TestAGroupIsOpenedAsTheListCountsIt(t *testing.T) {
 	group, _ := w.call(t, gate{}, getTool, `{"id":"`+word(t, rows(t, found)[0]["id"])+`"}`)
 	assert.EqualValues(t, 2, group["under"])
 }
+
+// While all under a thing cools down it keeps its head for what was named twice: of the cleared list, nothing was.
+func TestACauseDoesNotStandForARowThatWasTakenOut(t *testing.T) {
+	w := newWorld(t)
+	records := []problems.Record{finding(open, "a", "Pod", "api-0"), finding(open, "b", "Node", "node-1")}
+	w.registry.Publish(source(open), records, nil)
+	thing := &problems.Thing{Key: "t", TypeName: "Secret", Name: "payroll-db", State: "missing", Plugin: plugin, Connection: open, Type: "Secret"}
+	w.registry.Link(source(open), []problems.Link{
+		{To: problems.Ref{Source: source(open), Key: "f:a"}, Thing: thing, Kind: problems.LinkCauses},
+		{To: problems.Ref{Source: source(open), Key: "f:b"}, Thing: thing, Kind: problems.LinkCauses},
+	}, nil)
+	rules := gate{withheld: map[string]bool{"Node": true}}
+	assert.Equal(t, []string{"api-0 0"}, func() []string {
+		found, _ := w.call(t, rules, searchTool, `{}`)
+		return targets(t, found)
+	}())
+	w.registry.Publish(source(open), nil, nil)
+
+	found, body := w.call(t, rules, searchTool, `{}`)
+	assert.Equal(t, []string{"api-0 0"}, targets(t, found))
+	assert.NotContains(t, body, "payroll")
+}
+
+func TestWhyIsNotSaidOfAProblemWhoseWordsAreHidden(t *testing.T) {
+	w := newWorld(t)
+	w.lost(open, 1)
+	pod := finding(open, "p0", "Pod", open+"-pod-0")
+	// A check that is not loaded has no known owner: nothing that it words is shown.
+	pod.Labels = map[string]string{"check": "gone/check"}
+	w.registry.Publish(source(open), []problems.Record{finding(open, "node", "Node", open+"-node"), pod}, nil)
+
+	found, _ := w.call(t, gate{}, searchTool, `{}`)
+	require.Len(t, rows(t, found), 1)
+	under, body := w.call(t, gate{}, getTool, `{"id":"`+word(t, rows(t, found)[0]["id"])+`"}`)
+	require.Len(t, rows(t, under), 1)
+	assert.NotContains(t, body, "it runs on it")
+}

@@ -48,6 +48,8 @@ func (s *linkSet) clearedThings(thing func(from Source, thing *Thing) bool) *lin
 			if link.from = asked[link.from]; link.from == nil {
 				continue
 			}
+			// That two rows or more named it was said of the whole list, and may tell of one that was taken out.
+			link.shared = false
 		}
 		out.links = append(out.links, link)
 	}
