@@ -155,7 +155,7 @@ type Manager interface {
 	// SettleRefusedIDs is the MCP relay saying that the grants these refused IDs could have owned are quarantined in its saved document; never a Wails method.
 	SettleRefusedIDs(ids []string)
 	// NotRunning are the plugins that are turned on and held back because they do not fit this build, or wait for one that does not, for the MCP relay; never a Wails method.
-	NotRunning() map[string]plugintypes.Incompatibility
+	NotRunning() map[string]plugintypes.Held
 	ListPluginMetas() []config.PluginMeta
 	GetPluginProfilingStatuses() []PluginProfilingStatus
 	// PluginProfilingURL returns the base URL of one running plugin's profiler, or an error that
@@ -1304,13 +1304,15 @@ func (pm *pluginManager) Installed(id string) bool {
 }
 
 // NotRunning are the plugins that are turned on and that the host holds back for this build of the app, with why.
-func (pm *pluginManager) NotRunning() map[string]plugintypes.Incompatibility {
+func (pm *pluginManager) NotRunning() map[string]plugintypes.Held {
 	pm.recordsMu.RLock()
 	defer pm.recordsMu.RUnlock()
-	held := map[string]plugintypes.Incompatibility{}
+	held := map[string]plugintypes.Held{}
 	for id, record := range pm.records {
 		if record.Enabled && record.Phase == lifecycle.PhaseFailed && record.Incompatible != nil {
-			held[id] = *record.Incompatible
+			held[id] = plugintypes.Held{
+				Why: *record.Incompatible, Connections: slices.Contains(record.Metadata.Capabilities, string(capability.Resource)),
+			}
 		}
 	}
 	return held

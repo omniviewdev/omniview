@@ -114,7 +114,7 @@ type Options struct {
 	// QuarantineSettled tells the application that the grants that these refused ids could have owned are quarantined in the saved document, so that it may forget the ids once their plugins are gone. nil: nobody is told.
 	QuarantineSettled func(ids []string)
 	// NotRunning are the plugins that are turned on and that the host holds back for this build of the app, with why. The list of connections names those that an agent may hear of. nil: none.
-	NotRunning func() map[string]plugintypes.Incompatibility
+	NotRunning func() map[string]plugintypes.Held
 	// Names says a plugin's name as a person reads it, for the tools the host builds over its resources; nil or "": its ID.
 	Names func(pluginID string) string
 	// Resources and Prompts are the providers of the resources and prompts the host serves to agents (providers.go). The
@@ -175,7 +175,7 @@ type Relay struct {
 	watchBorrowedRoute   func(context.Context, string, string, string) context.Context
 	hostTools            []toolcatalog.HostTools
 	names                func(pluginID string) string
-	notRunning           func() map[string]plugintypes.Incompatibility
+	notRunning           func() map[string]plugintypes.Held
 	installed            func(pluginID string) bool
 	refusedPluginIDs     func() ([]string, error)
 	quarantineSettled    func(ids []string)

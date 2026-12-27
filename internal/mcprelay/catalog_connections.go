@@ -76,8 +76,10 @@ type shortConnection struct {
 
 type catalogConnectionsDoc struct {
 	Connections []json.RawMessage `json:"connections"`
-	// NotRunning are the plugins that would have connections here and are held back, at most [maxNotRunning] of them.
-	NotRunning []notRunningPlugin `json:"notRunning,omitempty"`
+	// NotRunning are plugins that are held back and would have connections here, at most [maxNotRunning] of them, and
+	// NotRunningOmitted how many more of them there are.
+	NotRunning        []notRunningPlugin `json:"notRunning,omitempty"`
+	NotRunningOmitted int                `json:"notRunningOmitted,omitempty"`
 	// Complete is false where a list could not be read: what is not listed then is not said to be absent.
 	Complete bool       `json:"complete"`
 	Note     string     `json:"note,omitempty"`
@@ -101,14 +103,23 @@ const (
 	whyLacking      = "uses something this Omniview does not have"
 	whyDoesNotFit   = "does not fit this Omniview"
 	whyWaitsForThat = "waits for another plugin that does not fit this Omniview"
+	whyCannotStart  = "cannot start in this Omniview"
 )
 
-// whyNotRunning is the refusal in one of the host's sentences. It names no other plugin: the one that is waited for may be
-// one that the agent is not to hear of.
-func whyNotRunning(refusal plugintypes.Incompatibility) string {
+// stoppedList is what a list of connections says of the plugins that are held back.
+type stoppedList struct {
+	said    []notRunningPlugin
+	omitted int
+}
+
+// whyNotRunning is the refusal in one of the host's sentences. It names no other plugin. That one is waited for is said only
+// where the agent may hear of that one: otherwise the sentence would say that it is there.
+func whyNotRunning(refusal plugintypes.Incompatibility, mayHearOfWaitedFor bool) string {
 	switch {
-	case refusal.WaitsFor != "":
+	case refusal.WaitsFor != "" && mayHearOfWaitedFor:
 		return whyWaitsForThat
+	case refusal.WaitsFor != "":
+		return whyCannotStart
 	case refusal.MinOmniview != nil || contract.Fit(refusal.Fit) == contract.FitTooNew:
 		return whyNeedsNewer
 	case contract.Fit(refusal.Fit) == contract.FitTooOld:
@@ -125,27 +136,33 @@ func whyNotRunning(refusal plugintypes.Incompatibility) string {
 	return whyDoesNotFit
 }
 
-// stoppedPlugins are the plugins of refused that the agent may be told of, those of only where it names one, by id.
-func (a *catalogAccess) stoppedPlugins(refused map[string]plugintypes.Incompatibility, only string) []notRunningPlugin {
-	var said []notRunningPlugin
-	for _, plugin := range slices.Sorted(maps.Keys(refused)) {
-		if only != "" && plugin != only || !a.mayHearOfStopped(plugin) {
+// stoppedPlugins are the plugins of held that the agent may be told of, those of only where it names one, by id.
+func (a *catalogAccess) stoppedPlugins(held map[string]plugintypes.Held, only string) stoppedList {
+	var list stoppedList
+	for _, plugin := range slices.Sorted(maps.Keys(held)) {
+		if only != "" && plugin != only || !a.mayHearOfStopped(plugin, held[plugin].Connections) {
 			continue
 		}
-		said = append(said, notRunningPlugin{Plugin: plugin, Why: whyNotRunning(refused[plugin])})
-		if len(said) == maxNotRunning {
-			break
+		if len(list.said) == maxNotRunning {
+			list.omitted++
+			continue
 		}
+		why := held[plugin].Why
+		waited, found := held[why.WaitsFor]
+		list.said = append(list.said, notRunningPlugin{
+			Plugin: plugin, Why: whyNotRunning(why, found && a.mayHearOfStopped(why.WaitsFor, waited.Connections)),
+		})
 	}
-	return said
+	return list
 }
 
 // mayHearOfStopped says whether the agent may be told that plugin, which does not run, is there. It has no published tools
 // to judge it by, so the person's policy is asked what it would say of its list: the list of its connections is offered,
 // and without a question first (none is asked about a plugin that does not run), and agents may reach a connection: one of
-// its own that the person has decided on, or one that it was lent to them. Where none of its own is decided, the default
-// may allow them.
-func (a *catalogAccess) mayHearOfStopped(plugin string) bool {
+// its own that the person has decided on, or one that it was lent to them. Where nothing is decided, the default may allow
+// them, for a plugin that has connections of its own: one that never had any, such as a page or a theme pack, is not made
+// known by ceasing to fit.
+func (a *catalogAccess) mayHearOfStopped(plugin string, hasConnections bool) bool {
 	if ident.CheckPluginID(plugin) != nil {
 		return false
 	}
@@ -166,7 +183,7 @@ func (a *catalogAccess) mayHearOfStopped(plugin string) bool {
 			}
 		}
 	}
-	return len(decided) == 0 && !a.cfg.BlockConnectionsByDefault
+	return len(decided) == 0 && len(a.cfg.BorrowedConnections[plugin]) == 0 && hasConnections && !a.cfg.BlockConnectionsByDefault
 }
 
 // connectionTools are the published tools of one plugin that run on a connection of one owner, "" for its own.
@@ -332,8 +349,9 @@ func (r *Relay) lentOrOwn(ctx context.Context, route connectionTools) ([]sdktype
 }
 
 // connectionsReply is the list within the size of frame. One that does not fit keeps every connection by id and name,
-// because a call needs the id, and as many in full as the size holds.
-func connectionsReply(frame replyFrame, rows []catalogConnection, stopped []notRunningPlugin, notOffered int, note string) (*mcp.CallToolResult, error) {
+// because a call needs the id, and as many in full as the size holds. What is said of stopped plugins takes none of that:
+// it is added where the connections are answered as they would be without it, else only how many they are, else nothing.
+func connectionsReply(frame replyFrame, rows []catalogConnection, stopped stoppedList, notOffered int, note string) (*mcp.CallToolResult, error) {
 	short := make([]json.RawMessage, len(rows))
 	for i := range rows {
 		row := &rows[i]
@@ -346,15 +364,32 @@ func connectionsReply(frame replyFrame, rows []catalogConnection, stopped []notR
 		}
 	}
 	prepare := func(row *catalogConnection) any { return identified{value: row, identifies: frame.identifies} }
-	plan := listPlan(rows, false, askConnectionsCut, prepare, func(kept []json.RawMessage, cut *cutNotice) any {
-		return catalogConnectionsDoc{
-			Connections: append(kept[:len(kept):len(kept)], short[len(kept):]...), NotRunning: stopped, Complete: note == "", Note: note, Cut: cut,
-			NotOffered: notOffered,
+	with := func(said []notRunningPlugin, omitted int) (fitted, error) {
+		plan := listPlan(rows, false, askConnectionsCut, prepare, func(kept []json.RawMessage, cut *cutNotice) any {
+			return catalogConnectionsDoc{
+				Connections: append(kept[:len(kept):len(kept)], short[len(kept):]...), NotRunning: said, NotRunningOmitted: omitted,
+				Complete: note == "", Note: note, Cut: cut, NotOffered: notOffered,
+			}
+		})
+		plan.partial, plan.refuse = true, askRaiseSize
+		return fitPlan(frame, plan)
+	}
+	alone, err := with(nil, 0)
+	if err != nil {
+		return nil, err
+	}
+	if total := len(stopped.said) + stopped.omitted; total > 0 && !alone.refused {
+		for _, list := range [...]stoppedList{stopped, {said: nil, omitted: total}} {
+			added, addErr := with(list.said, list.omitted)
+			if addErr != nil {
+				return nil, addErr
+			}
+			if !added.refused && added.kept >= alone.kept {
+				return added.result, nil
+			}
 		}
-	})
-	plan.partial, plan.refuse = true, askRaiseSize
-	answer, err := fitPlan(frame, plan)
-	return answer.result, err
+	}
+	return alone.result, nil
 }
 
 const askConnectionsCut = "What each connection allows was left out of some to fit the size; every connection that allows something is listed by id and name. Name a plugin to see what."
@@ -384,7 +419,7 @@ func (r *Relay) listCatalogConnections(request context.Context, req *mcp.CallToo
 			refused = !r.ask(request, req, view, sayGate{plugin: plugin, connection: ""}) || refused
 		}
 		rows, notOffered, complete := r.catalogConnections(session, view, r.builder.Snapshot().Inventory.Connected, args.Plugin)
-		var stopped []notRunningPlugin
+		var stopped stoppedList
 		if r.notRunning != nil {
 			stopped = view.stoppedPlugins(r.notRunning(), args.Plugin)
 		}

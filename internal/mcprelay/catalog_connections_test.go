@@ -242,7 +242,7 @@ func TestAListOverTheReplySizeKeepsEveryID(t *testing.T) {
 	}
 	frame := newReplyFrame(context.Background(), "omniview", kindConnections, "")
 	frame.size, frame.identifies, frame.textOnly = 3*agentout.MinPersonBytes/2, connectionIdentifier, true
-	result, err := connectionsReply(frame, rows, nil, 0, "")
+	result, err := connectionsReply(frame, rows, stoppedList{}, 0, "")
 	require.NoError(t, err)
 	assert.LessOrEqual(t, len(wireTextOf(t, result)), frame.size)
 	text := body(t, blockText(t, result.Content[0]))
