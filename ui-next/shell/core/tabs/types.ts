@@ -107,11 +107,16 @@ export type TabContext = {
   readonly resourceKey?: string | undefined;
 };
 
+/** The picture of the plugin that added a view to another's sidebar: its image on the window's own origin, else its brand's mark. */
+export type TabMark = { readonly image?: string | undefined; readonly brand?: string | undefined };
+
 /** What a plugin says about a route (ch16 DM1: the closed set `describe(route)` returns). The host reads nothing else. */
 export type Description = {
   /** The page's own name: `{name} · {Kind}` for an object (TI1), at most three words for a page (S17). */
   readonly title: string;
   readonly icon?: string | undefined;
+  /** The host's word on an extension view (`describeView`), read for no other route: the tab draws it in place of `icon`, which stays its fallback. */
+  readonly mark?: TabMark | undefined;
   /** What the page is about, for the glyph of its tab (`VisualSubject`). Absent: the tab draws its `icon`. */
   readonly subject?: VisualSubject | undefined;
   /** Where the page belongs, for the tab's tooltip and its short label (`TabContext`). Absent: the host says none. */
@@ -192,6 +197,8 @@ export type Face = {
   readonly subject?: VisualSubject | undefined;
   /** Where the tab belongs (`TabContext`). */
   readonly context?: TabContext | undefined;
+  /** Whose the view is, where another plugin added it (`Description.mark`). */
+  readonly mark?: TabMark | undefined;
 };
 
 /** Where the page on screen is: all a page host needs to draw a tab's page. It changes when the route does, not when a title does. */
@@ -494,6 +501,7 @@ export type StripItem = {
   readonly identity: Identity;
   readonly icon: string;
   readonly subject?: VisualSubject | undefined;
+  readonly mark?: TabMark | undefined;
   /** Where the tab belongs: always an object, empty for a tab the host says nothing of. */
   readonly context: TabContext;
   /** The scope's label, for the face's muted text. */
