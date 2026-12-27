@@ -42,12 +42,12 @@ const APART_MS = 250;
 
 /** Passes on what a view says at once and then no more often than every `APART_MS`, the last of what it said meanwhile. `stop` drops what waits. */
 export function spaced(apply: (title: unknown) => void): { readonly say: (title: unknown) => void; readonly stop: () => void } {
-  let last = 0;
+  let last = -APART_MS;
   let next: unknown;
   let waiting: ReturnType<typeof setTimeout> | undefined;
   const pass = (): void => {
     waiting = undefined;
-    last = Date.now();
+    last = performance.now();
     apply(next);
   };
 
@@ -58,7 +58,8 @@ export function spaced(apply: (title: unknown) => void): { readonly say: (title:
         return;
       }
 
-      const wait = last + APART_MS - Date.now();
+      // Not the clock of the day, which a person can set back.
+      const wait = last + APART_MS - performance.now();
       if (wait <= 0) {
         pass();
       } else {

@@ -48,7 +48,7 @@ export type ViewTitle = { readonly resource: LinkedResource } | { readonly words
 
 /**
  * Says what the tab of the view that calls it shows, as a person moves within the view. A title names a place, never a state or a count: it changes when the person moves, not when what is there changes. One line, which the window cleans and cuts. The tab keeps it, and
- * says it again when the window opens again, before the view is drawn. `null`: the view shows its own page, whose label the tab has without the call. `undefined`: nothing to say yet (the object is not read), and the tab keeps what it says. It does nothing anywhere but
+ * says it again when the window opens again, before the view is drawn. `null`: the view shows its own page, whose label the tab has without the call. `undefined`: nothing to say yet (the object is not read), and the tab keeps what it says. Call it where the place is drawn: a part of the view that goes takes its words with it, `null` elsewhere never takes their place, and a view in which nothing calls is called by its entry's label once it is drawn. It does nothing anywhere but
  * in a view of a sidebar that is a tab of its own, and an object that the window shows no page of, or one of another connection, leaves the title as it was.
  * A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the name, so a plugin tests for it.
  */

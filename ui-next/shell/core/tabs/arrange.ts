@@ -305,5 +305,6 @@ export function setViewTitle(state: TabsState, ctx: Context, id: TabId, view: Ex
   }
 
   const looked = ctx.plugins.look(view, said);
-  return { state: withTab(state, changeTab(tab, { said, face: equalFace(looked.face, tab.face) ? tab.face : looked.face })), result: true };
+  // A plugin that is away says nothing of the place now: the tab keeps its face, and is described again when the plugin is back.
+  return { state: withTab(state, changeTab(tab, { said, face: !looked.described || equalFace(looked.face, tab.face) ? tab.face : looked.face })), result: true };
 }

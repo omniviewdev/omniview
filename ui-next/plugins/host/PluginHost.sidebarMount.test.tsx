@@ -1516,6 +1516,16 @@ describe('what a view says its tab shows (`useViewTitle`)', () => {
     });
     ex('audit',function Audit(){return jsx('p',{children:'Audit Body'});});
   }};});`;
+  // A view that says nothing of its own at home, and has a part with a title of its own.
+  const parted = `System.register(['react/jsx-runtime','react','@omniviewdev/runtime/ui/v2'],function(ex){var jsx,jsxs,React,runtime;return {setters:[function(m){jsx=m.jsx;jsxs=m.jsxs;},function(m){React=m;},function(m){runtime=m;}],execute:function(){
+    function Part(){runtime.useViewTitle({words:'Part'});return jsx('p',{children:'the part'});}
+    ex('manager',function Manager(){
+      var held=React.useState(false);
+      runtime.useViewTitle(null);
+      return jsxs('div',{children:[jsx('button',{onClick:function(){held[1](true);},children:'open'}),jsx('button',{onClick:function(){held[1](false);},children:'close'}),held[0]?jsx(Part,{}):null]});
+    });
+    ex('audit',function Audit(){return jsx('p',{children:'Audit Body'});});
+  }};});`;
   const mapped = { ...contribution, palette: { resourceTarget: (address: { id: string }) => ({ page: 'deployment', params: { name: address.id } }) } };
   const title = (tabs: TabsStore) => tabs.getSnapshot().tabs.T?.face.title;
 
@@ -1550,14 +1560,47 @@ describe('what a view says its tab shows (`useViewTitle`)', () => {
   });
 
   it('says it again before the view is drawn when the window opens again, and nothing of it on the next page', async () => {
+    readRole.mockReturnValue(Object.assign(Promise.resolve(titled), { cancel: async () => undefined }));
     const kept: PersistedTab = { ...saved('T', [list, view()]), said: { name: '\u202eSpot\n' } };
     const { tabs } = await workspace({ documents: [kept] });
-    await screen.findByText(managerBody);
+    await screen.findByRole('button', { name: 'words' });
     expect(title(tabs)).toBe(`Spot · ${peer}`);
     act(() => {
       tabs.back('T');
     });
     expect(title(tabs)).not.toContain('Spot');
+  });
+
+  it('gives up what a part of the view said when the part goes, and what was said before the view was drawn when nothing in it calls', async () => {
+    readRole.mockReturnValue(Object.assign(Promise.resolve(parted), { cancel: async () => undefined }));
+    const { tabs, authority } = await workspace({ documents: [saved('T', [list, view()])] });
+    const press = async (name: string) => {
+      fireEvent.click(await screen.findByRole('button', { name }));
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
+    };
+
+    await press('open');
+    expect(title(tabs)).toBe(`Part · ${peer}`);
+    await press('close');
+    expect(title(tabs)).toBe(`Tool Manager · ${peer}`);
+    await press('open');
+    // An update that starts at a home where nothing calls.
+    readRole.mockReturnValue(Object.assign(Promise.resolve(moduleText), { cancel: async () => undefined }));
+    act(() => {
+      authority.setUpdating(peer, true);
+      authority.retireSource(peer);
+      authority.setListed([owner]);
+    });
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
+    expect(title(tabs)).toBe(`Part · ${peer}`);
+    await act(async () => authority.replaceSources([ownerSource, { ...peerSource, generation: 'peer-updated' }]));
+    act(() => {
+      authority.setUpdating(peer, false);
+    });
+    await screen.findByText(managerBody);
+    await waitFor(() => {
+      expect(title(tabs)).toBe(`Tool Manager · ${peer}`);
+    });
   });
 
   it('keeps its title and mark while its plugin is updated, and gives them up where the plugin does not come back', async () => {
