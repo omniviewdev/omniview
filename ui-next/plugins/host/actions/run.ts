@@ -341,6 +341,17 @@ function publicIssue(error: unknown, plugin = 'The plugin'): RunIssue {
   return code === 'RESET_REQUIRED' ? new CatalogResetIssue() : new RunIssue(failed);
 }
 
+/** The host's title and sentence for a refused plan, with why: the reasons of a plugin's blockers are quoted as the plugin's. */
+function plannedRefusal(error: unknown, plugin: string): RunIssue {
+  const { code, title, detail, suggestions = [] } = parseAppError(error);
+  if (code === 'DECLINED' || code === 'CANCELLED' || detail === undefined) {
+    return publicIssue(error, plugin);
+  }
+
+  const reasons = code === 'CONFLICT' && title === 'It cannot run' ? suggestions.map((reason) => pluginSays(plugin, reason)) : suggestions;
+  return new RunIssue([`${title}: ${detail}`, ...reasons].join(' '));
+}
+
 function requestFor(item: ActionItemV1, input: Value): HostActionRequest {
   const { action, target } = item.ref;
   const base = { route: target.route, action, input, expectedDescriptor: item.descriptor };
@@ -1493,7 +1504,8 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
             show(null);
           } });
           setPending(new Set([actionPendingKey(item)]));
-          sent(pluginID, shown.ref.target.route, undefined, readyIn);
+          // The host may write once the person has said yes in its window: a withdrawal after that says to check Activity.
+          sent(pluginID, shown.ref.target.route, { asked: true }, readyIn);
           const call = PlanAction(pluginID, { route: shown.ref.target.route, action, input, expectedDescriptor: shown.descriptor, chosen: [planned] });
           const stop = () => {
             stopNative(call);
@@ -1503,11 +1515,13 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
           let answer: { readonly message?: string };
           try {
             answer = await call;
+          } catch (error) {
+            throw signal.aborted ? error : plannedRefusal(error, pluginID);
           } finally {
             signal.removeEventListener('abort', stop);
           }
 
-          check();
+          // Nothing is checked again here: what was written is written, wherever the person stands now.
           // Where nothing was written, or there is more to do, the host says it; else the run's record does.
           show(answer.message === undefined || answer.message === '' ? null : { id, about, kind: 'result', message: answer.message, text: undefined, dismiss: () => {
             dismiss(id);

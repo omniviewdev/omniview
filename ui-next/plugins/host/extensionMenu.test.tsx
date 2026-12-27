@@ -1,6 +1,6 @@
 import { MenuHost, menuTrigger, PageHeader, useMenu, type MenuItem } from '@omniviewdev/kit';
 import { provideResourceOpener } from '@omniviewdev/runtime/api';
-import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
+import { ErrorTypes, type ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -580,15 +580,26 @@ describe('a named backend action', () => {
     await Promise.resolve();
     planAction.mockReturnValue(Object.assign(Promise.resolve({ message: 'Nothing would change.' }), { cancel: vi.fn() }));
     const standing = surface();
-    const on = async (type: string) => {
-      const reference = { address: { provider: 'p', authority: 'a', type, scope: [], id: 'ip-10-0-1-7' } };
+    const on = async (type: string, { operations = ['catalog', 'get', 'update'], incarnation = 'uid-1' as string | undefined } = {}) => {
+      const address = { provider: 'p', authority: 'a', type, scope: [], id: 'ip-10-0-1-7' };
+      // A page's reference may hold more than the host reads: only its known members are sent.
+      const reference = { address, ...(incarnation === undefined ? {} : { incarnation }), title: 'the page\'s own' };
+      const sent = { address, incarnation };
       const shown = await trigger(
-        [contributor('alpha', [{ id: 'replace', label: 'Replace this', action: 'replace' }], { connections: [{ plugin: 'owner', operations: ['catalog', 'get', 'update'], resource_types: ['nodes', 'pods'] }] })],
+        [contributor('alpha', [{ id: 'replace', label: 'Replace this', action: 'replace' }], { connections: [{ plugin: 'owner', operations, resource_types: ['nodes', 'pods'] }] })],
         authority => ({ ...sidebarActs(authority, { ...standing.acts, connection: 'west' }, null, makeNotices().store, standing.acts.name, { store, runner }), linked: { plugin: 'owner', connection: 'west', reference: () => reference } }),
       );
       await shown.show();
-      return { ...shown, reference };
+      return { ...shown, sent };
     };
+
+    // The host takes no reference without an incarnation, and lends no change where the plugin does not ask for it.
+    for (const refused of [{ incarnation: undefined }, { operations: ['catalog', 'get'] }]) {
+      const none = await on('nodes', 'incarnation' in refused ? { incarnation: '' } : refused);
+      expect(screen.queryByRole('menu') === null ? [] : drawn()).toEqual(['Copy name', 'Describe']);
+      await none.user.keyboard('{Escape}');
+      cleanup();
+    }
 
     const other = await on('pods');
     expect(screen.queryByRole('menu') === null ? [] : drawn()).toEqual(['Copy name', 'Describe']);
@@ -601,9 +612,29 @@ describe('a named backend action', () => {
     await waitFor(() => {
       expect(runner.getSnapshot()?.kind).toBe('result');
     });
-    expect(planAction.mock.calls).toEqual([['alpha', { route: { connection: 'west' }, action: 'replace', input: { kind: 'null' }, expectedDescriptor: borrowed, chosen: [onNode.reference] }]]);
+    expect(planAction.mock.calls).toEqual([['alpha', { route: { connection: 'west' }, action: 'replace', input: { kind: 'null' }, expectedDescriptor: borrowed, chosen: [onNode.sent] }]]);
     expect(startResourceAction).not.toHaveBeenCalled();
     cleanup();
+
+    // A refusal is said in the host's words, and a plugin's reasons as the plugin's.
+    const refuse = async (error: Record<string, unknown>, said: string) => {
+      planAction.mockReturnValue(Object.assign(Promise.reject(new Error(JSON.stringify(error))), { cancel: vi.fn() }));
+      const at = await on('nodes');
+      await at.user.click(screen.getByRole('menuitem', { name: 'Replace this' }));
+      await waitFor(() => {
+        expect(runner.getSnapshot()).toMatchObject({ kind: 'failure', message: said });
+      });
+      act(() => {
+        runner.getSnapshot()?.dismiss();
+      });
+      cleanup();
+    };
+
+    const conflict = { type: ErrorTypes.RESOURCE_CONFLICT, status: 409, code: 'CONFLICT', recovery: 'none', notDispatched: true };
+    await refuse({ ...conflict, title: 'It cannot run', detail: 'alpha says it cannot run now.', suggestions: ['The pool is paused.'] },
+      'It cannot run: alpha says it cannot run now. alpha says: \u201cThe pool is paused.\u201d');
+    await refuse({ ...conflict, title: 'It changed', detail: 'It changed while you were asked. Nothing was written.' },
+      'It changed: It changed while you were asked. Nothing was written.');
 
     // Closing the wait withdraws the call, and with it the question the host would ask.
     const cancel = vi.fn();

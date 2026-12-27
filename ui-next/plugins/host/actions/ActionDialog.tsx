@@ -55,7 +55,7 @@ function Planning({ dialog, names }: { readonly dialog: Extract<Dialog, { readon
   return (
     <ActionSheet title={actionTitle(about.items[0], about.items.length, about.subject)} items={about.items} names={names} describedBy={messageId} onClose={dialog.dismiss}
       footer={<FormActions cancel={{ label: 'Cancel', onSelect: dialog.dismiss }} autoFocus="cancel" />}>
-      <div id={messageId}><Text>Working out what would change. Omniview asks in its own window before anything is changed.</Text></div>
+      <div id={messageId}><Text>Working out what would change. Omniview asks in its own window before it writes. Cancel stops what is not yet written; see Activity.</Text></div>
     </ActionSheet>
   );
 }
