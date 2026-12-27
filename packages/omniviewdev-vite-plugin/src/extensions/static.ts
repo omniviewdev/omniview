@@ -3,7 +3,7 @@ import path from 'node:path';
 import { parseAst } from 'rollup/parseAst';
 import ts from 'typescript';
 import * as sdk from '@omniviewdev/runtime/ui/extensions/v2';
-import { closed, equal, fail, list, object, sdkData, SDK, type Data, type DataObject, type LiteralExport, type Locator, type Watch } from './data';
+import { closed, fail, list, object, sdkData, SDK, type Data, type DataObject, type LiteralExport, type Locator, type Watch } from './data';
 import { contractPackage, localFile, packageName, publishedTypes, type ContractPackage } from './resolve';
 
 const builders = { defineProtocol: sdk.defineProtocol, definePoint: sdk.definePoint,
