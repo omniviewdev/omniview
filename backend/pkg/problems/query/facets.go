@@ -196,21 +196,6 @@ func (s *search) arrange() {
 		return
 	}
 	s.heads = s.view.Groups
-	if s.asOf == s.snapshot.Revision {
-		return
-	}
-	// A cause that is no record and that was linked since is a new row, with what it has under it now.
-	listed := make(map[string]bool, len(s.heads))
-	for _, group := range s.heads {
-		listed[group.ID] = true
-	}
-	s.heads = slices.Clone(s.heads)
-	for _, group := range s.now.Groups {
-		if group.Thing != nil && !listed[group.ID] {
-			s.heads = append(s.heads, group)
-		}
-	}
-	slices.SortFunc(s.heads, func(a, b *problems.Group) int { return strings.Compare(a.Place, b.Place) })
 }
 
 // read takes one record, which follows in the order every one taken before.
@@ -357,8 +342,7 @@ func (s *search) add(record *problems.Record, alone bool, row Fold) {
 func (s *search) place(unsure bool, order string, record *problems.Record, alone bool, row Fold) {
 	part := partOf(unsure)
 	folded := s.q.Fold && !alone && record.Group != ""
-	// Also past every member of the folded row that the page before ended with, those that join later among them.
-	if !s.from.isBefore(part, order) || folded && part == s.from.part && record.Group == s.from.group {
+	if !s.from.isBefore(part, order) {
 		return
 	}
 	// Nor is one that was listed as a cause on a page before listed again, as a cause no more or as one again.

@@ -656,3 +656,54 @@ func TestAMissedCauseAtTheEndOfAPageRepeatsNothing(t *testing.T) {
 		}
 	}
 }
+
+func TestAThingThatIsNewToTheListOnScreenIsARowOfIt(t *testing.T) {
+	a, b := worker("w-a", "web"), worker("w-b", "api")
+	r := listed(t, a, b)
+	before := asked(t, r, all(), standing, nil)
+	r.Link(connection(), thing(under(a, a, b)), nil)
+	assert.Contains(t, drawn(asked(t, r, all(), standing, asOf(before.Revision))), "db-password +2")
+}
+
+func TestAMemberThatJoinsAGivenOwnerRowIsNotGivenAgain(t *testing.T) {
+	a, b, z := worker("w-a", "web"), worker("w-b", "web"), worker("z", "zz")
+	r := listed(t, a, b, z)
+	got := everyPage(t, r, 1, func() {
+		r.Publish(connection(), []problems.Record{a, b, worker("w-c", "web"), z}, nil)
+	})
+	assert.Equal(t, []string{"w-a x2", "z"}, got)
+}
+
+func TestAnOwnerRowDoesNotOpenThePartThatHeadsACause(t *testing.T) {
+	a, b, x := worker("w-a", "web"), worker("w-b", "web"), worker("x", "api")
+	r := listed(t, a, b, x)
+	r.Link(connection(), under(a, x), nil)
+	group := ""
+	for _, record := range r.Snapshot().Records {
+		if record.Key == a.Key {
+			group = record.Group
+		}
+	}
+	opened := asked(t, r, all(), standing, func(q *Query) { q.Group, q.Fold = group, false })
+	assert.Equal(t, []string{"w-b"}, drawn(opened))
+}
+
+func TestAThingWithNothingEvaluatedUnderItCountsAsUnsure(t *testing.T) {
+	a, b := worker("w-a", "web"), worker("w-b", "api")
+	a.Stale, b.Stale = true, true
+	r := listed(t, a, b)
+	r.Link(connection(), thing(under(a, a, b)), nil)
+	answer := asked(t, r, all(), standing, nil)
+	assert.Equal(t, [2]int{1, 1}, [2]int{answer.Total, answer.Unsure}, "%v", drawn(answer))
+}
+
+func TestALinkThatBecomesSureMovesNoRow(t *testing.T) {
+	head, a := machine("node-7"), worker("a", "")
+	r := listed(t, head, a)
+	links := under(head, a)
+	links[0].Weak = true
+	r.Link(connection(), links, nil)
+	before := asked(t, r, all(), standing, nil)
+	r.Link(connection(), under(head, a), nil)
+	assert.Contains(t, drawn(asked(t, r, all(), standing, asOf(before.Revision))), "a ^node-7")
+}
