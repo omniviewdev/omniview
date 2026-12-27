@@ -537,7 +537,7 @@ func TestTheStartKeepsTheRecordsOfAnInterruptedInstallationWhenTheInventoryCanno
 	h := newRollbackHost(t)
 	h.useFake()
 	archive := h.archive("1.0.0")
-	h.pm.emitter = killOn{EventStateChange}
+	h.pm.emitter = newKillOn(EventStateChange)
 	stage := h.holdLoad("start", nil)
 	killed := h.installingUntilKilled(archive)
 	receive(t, stage.entered, "the plugin is loading, with its bind in place")
@@ -557,7 +557,7 @@ func TestTheStartKeepsTheRecordsOfAnInterruptedInstallationWhenTheInventoryCanno
 func TestTheStartSettlesAnInterruptedInstallationWithinABudget(t *testing.T) {
 	h := newRollbackHost(t)
 	h.useFake()
-	h.pm.emitter = killOn{EventStateChange}
+	h.pm.emitter = newKillOn(EventStateChange)
 	stage := h.holdLoad("start", nil)
 	killed := h.installingUntilKilled(h.archive("1.0.0"))
 	receive(t, stage.entered, "the plugin is loading, with its bind in place")
