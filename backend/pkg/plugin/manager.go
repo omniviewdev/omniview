@@ -330,6 +330,8 @@ type DevServerChecker interface {
 
 // pluginManager is the concrete implementation.
 type pluginManager struct {
+	// lent holds the grants between running plugins (lentBetween), by the ids of the borrower and the owner.
+	lent      sync.Map
 	ctx       context.Context
 	logger    logging.Logger
 	stateRoot *appstate.ScopedRoot // scoped to ~/.omniview (for state files)
@@ -1277,7 +1279,7 @@ func (pm *pluginManager) GetPlugin(id string) (plugintypes.PluginInfo, error) {
 	pm.recordsMu.RUnlock()
 	pm.addExtensionManifest(&info, install)
 	pm.addIcon(&info)
-	info.RefusedRequirements = pm.refusedRequirements(info.Metadata)
+	info.RefusedRequirements, info.ConnectionAccess = pm.refusedRequirements(info.Metadata), pm.connectionAccess(info.Metadata)
 	return info, nil
 }
 
@@ -1314,7 +1316,7 @@ func (pm *pluginManager) ListPlugins() []plugintypes.PluginInfo {
 	for i, install := range installs {
 		pm.addExtensionManifest(&plugins[i], install)
 		pm.addIcon(&plugins[i])
-		plugins[i].RefusedRequirements = pm.refusedRequirements(plugins[i].Metadata)
+		plugins[i].RefusedRequirements, plugins[i].ConnectionAccess = pm.refusedRequirements(plugins[i].Metadata), pm.connectionAccess(plugins[i].Metadata)
 	}
 	return plugins
 }
