@@ -33,8 +33,7 @@ uncaught exception, or console error fails acceptance.
 
 The Wails backend is a deterministic in-page fixture. This is not proof of native
 WKWebView behavior, real Kubernetes/backend lifecycle, archive installation, or
-every lazy screen's behavior. Keep the real application E2E suite as a separate
-gate. Add workload-specific tests when changing resource views or connections.
+every lazy screen's behavior. Add workload-specific tests when changing resource views or connections.
 
 `.github/workflows/plugin-archive-smoke.yml` is a reusable workflow only. Plugin
 release callers must supply `archive-artifact`, naming an artifact from the same
@@ -52,19 +51,6 @@ cohort, then runs the archive export/browser checks and installed-plugin chunk
 retirement test. Merge this reusable workflow into host `main` before merging a
 plugin release caller.
 
-Host PR acceptance instead uses the existing owned source E2E composition. It
-builds the selected host and Kubernetes sources once, runs full application
-acceptance, and reuses the completed plugin artifact and composed host outputs
-for export/browser and chunk-retirement contracts before retirement. This path
-does not wait for a plugin or npm release. Cache-only preparation never runs
-application acceptance or these contract assertions.
-
-Kubernetes PRs call the same cached runner with `kubernetes-checks: true`, selecting
-the PR repository and revision while using host trunk. Locally, run
-`SDK_SOURCE=/path/to/sdk KUBERNETES_SOURCE=/path/to/kubernetes node e2e/scripts/run.mjs --full --kubernetes-checks`.
-This also runs the plugin's lint, native TypeScript check, behavior suite and
-New York age-clock tests within the owned source composition.
-
 ### Release publication order
 
 Stable publication starts only from a pushed `v*` tag, which supplies the npm
@@ -75,12 +61,9 @@ but runs only from `main`, with the same platform/Homebrew → npm → rolling
 desktop order.
 
 There is no npm-only bootstrap dispatch, bootstrap publication branch, or
-published-plugin smoke prerequisite for host publication. Source E2E owns those
-compatibility contracts; release jobs do not repeat its full source build.
-Published package versions, plugin archives, and release tags remain immutable.
+published-plugin smoke prerequisite for host publication. Published package versions, plugin archives, and release tags remain immutable.
 Before desktop publication, verify that compatible plugins are approved for the
 new host version and that old hosts cannot acquire incompatible releases.
-Source acceptance does not replace marketplace compatibility enforcement.
 
 ### Upgrade-state regression
 
