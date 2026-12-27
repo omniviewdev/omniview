@@ -86,13 +86,10 @@ type appCommands struct {
 }
 
 func (a appCommands) front() commandTarget {
-	// A click runs on a goroutine of its own, and which window is in front is the system's to say on the main thread.
-	return application.InvokeSyncWithResult(func() commandTarget {
-		if window := windowInFront(a.app); window != nil {
-			return window
-		}
-		return nil
-	})
+	if window := windowservice.InFront(a.app); window != nil {
+		return window
+	}
+	return nil
 }
 
 // commandRow is an item that runs a command of the new shell. It says the label and the command and nothing of the
@@ -465,7 +462,7 @@ func buildAppMenu(
 ) *application.Menu {
 	menu := app.NewMenu()
 	focusedWindow := func() application.Window {
-		if current := app.Window.Current(); current != nil {
+		if current := windowservice.InFront(app); current != nil {
 			return current
 		}
 		return mainWindow
