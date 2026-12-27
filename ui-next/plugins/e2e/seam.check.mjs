@@ -6500,14 +6500,14 @@ async function checkSession(browser, getHost, restart, engine) {
   // A tab of a plugin that is not installed: it stays, in its place and on screen, and its page says why. (Written through the service the shell uses, as a run with the plugin removed would have left it.)
   const route = (plugin, contribution) => ({ plugin, contribution, params: {} });
   const tab = (id, plugin, contribution, title) => ({ id, route: route(plugin, contribution), key: `${plugin}:${contribution}`, face: { title, icon: 'box', path: [], facets: [], pluginName: 'Gone Plugin', singleton: false, identity: 'key' }, pinned: false, preview: false, history: { entries: [route(plugin, contribution)], index: 0 } });
-  const document = (version, tabs, active) => JSON.stringify({ version, tabs: { version: 1, active, tabs }, rail: null, panel: { version: 1 } });
+  const document = (version, tabs, active) => JSON.stringify({ version, tabs: { version: 2, active, tabs }, rail: null, panel: { version: 1 } });
   // A slot holds JSON: the session is the text of its document.
   // The page that is open saves its own window a quiet moment after it changes (a plugin that registers describes its tabs again): that lands first, or it would replace what is written here.
   const write = async (text) => {
     await new Promise((resolve) => setTimeout(resolve, 1200));
     return callHost(getHost().base, 'SaveState', 'main', 'session', text);
   };
-  await write(document(1, [tab('a', 'fixture-z-gone', 'items', 'Gone page'), tab('b', OK, 'items', 'Items')], 'a'));
+  await write(document(2, [tab('a', 'fixture-z-gone', 'items', 'Gone page'), tab('b', OK, 'items', 'Items')], 'a'));
   await again.reload({ waitUntil: 'load' });
   await strip(again).getByRole('tab').first().waitFor({ timeout: 30_000 });
   await again.getByRole('alert').waitFor();
