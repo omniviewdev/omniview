@@ -239,6 +239,9 @@ type pluginState struct {
 	// clientConfigs is, by connection, what the plugin answered when it was last taken to have made a client
 	// (clientReplaced). Guarded by pluginsMu.
 	clientConfigs map[string]types.Connection
+	// clientIDs is, by connection, the ID of the client that the last start to succeed answered for. It is empty for a
+	// plugin that names none (saysNothingOfTheClient). Guarded by pluginsMu.
+	clientIDs map[string]string
 	// refused is, by connection, when what it refused was last asked (askRefused). Guarded by pluginsMu.
 	refused                  map[string]refusedAsking
 	catalogBindings          map[string]catalogBindingState
@@ -1032,7 +1035,22 @@ func (c *controller) startConnection(
 	}
 	believed := attachment == CredentialAttachmentCurrent
 
+	// held is the client that the start is to join, where the plugin names its clients.
+	held := ""
+	if joins {
+		held = c.heldClient(pluginID, connectionID)
+	}
 	conn, err := provider.StartConnection(ctx, connectionID)
+	if held != "" && ctx.Err() == nil && saysNothingOfTheClient(held, conn, err) {
+		// Nothing is ended for an answer that may be older than the client that runs, or that never arrived: the plugin says
+		// which client it has. An answer of that very client stands.
+		if running, ok := runningClient(ctx, provider, connectionID); ok && (err != nil || running.ClientID != conn.ClientID) {
+			conn, err = running, nil
+		}
+	}
+	if held != "" && conn.ClientID != "" && conn.ClientID != held {
+		endJoin()
+	}
 	code := answeredFailureCode(conn.Status)
 	if err != nil {
 		code = resource.ErrorCode(err)
@@ -1079,7 +1097,9 @@ func (c *controller) startConnection(
 	if conn.Status == types.ConnectionStatusConnected && conn.Connection != nil {
 		// Asked before the answer is written anywhere. A plugin that changes a connection by itself ends its client and says
 		// nothing, so the client that the start was to join may be gone and this one new.
-		if conn.Connection.ID == connectionID && c.clientReplaced(pluginID, connectionID, *conn.Connection, joins) {
+		if conn.Connection.ID == connectionID && c.clientReplaced(pluginID, connectionID, *conn.Connection, joins) &&
+			(held == "" || conn.ClientID != held) {
+			// The same ID is the same client, whatever it answers as its configuration.
 			endJoin()
 		}
 		// A start that attached the credential sources of the connection, or found them current, says what the plugin holds
@@ -1108,6 +1128,7 @@ func (c *controller) startConnection(
 			if err := c.commitBorrowableStart(ctx, pluginID, connectionID, startGeneration, startEpoch); err != nil {
 				return types.ConnectionStatus{}, err
 			}
+			c.holdClient(pluginID, connectionID, conn.ClientID)
 		}
 	}
 	// Required admission can retire persisted authority and advance its epoch.
@@ -1180,6 +1201,55 @@ func (c *controller) clientReplaced(pluginID, connectionID string, answered type
 		state.clientConfigs[connectionID] = resource.CloneConnection(answered)
 	}
 	return replaced
+}
+
+// saysNothingOfTheClient says that what a start answered is no word about held, the client that it was to join: no answer
+// of the plugin arrived, the plugin says that the start was overtaken, or the answer names another client. A failure that
+// the plugin answers for the client that runs, as a refused login, is a word about it, and so is all that a plugin that
+// names no client says.
+func saysNothingOfTheClient(held string, answer types.ConnectionStatus, startErr error) bool {
+	if startErr == nil {
+		return answer.ClientID != "" && answer.ClientID != held
+	}
+	var answered *resource.ResourceOperationError
+	return !errors.As(startErr, &answered) || answered.Code == hostGraphCancelledCode
+}
+
+// runningClient is the state of a connection whose client the plugin names as running.
+func runningClient(ctx context.Context, provider resource.ConnectionLifecycle, connectionID string) (types.ConnectionStatus, bool) {
+	var none types.ConnectionStatus
+	readiness, ok := provider.(resource.ConnectionReadinessProvider)
+	if !ok {
+		return none, false
+	}
+	running, err := readiness.GetConnectionStatus(ctx, connectionID)
+	if err != nil || running.Status != types.ConnectionStatusConnected || running.ClientID == "" {
+		return none, false
+	}
+	return running, true
+}
+
+// heldClient is the ID of the client that the host takes to run for a connection, empty where the plugin named none.
+func (c *controller) heldClient(pluginID, connectionID string) string {
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	if state := c.plugins[pluginID]; state != nil {
+		return state.clientIDs[connectionID]
+	}
+	return ""
+}
+
+func (c *controller) holdClient(pluginID, connectionID, clientID string) {
+	c.pluginsMu.Lock()
+	defer c.pluginsMu.Unlock()
+	state := c.plugins[pluginID]
+	if state == nil {
+		return
+	}
+	if state.clientIDs == nil {
+		state.clientIDs = make(map[string]string)
+	}
+	state.clientIDs[connectionID] = clientID
 }
 
 // forgetRunningClient takes a connection out of those the host takes to have a client that runs: the next start makes one.

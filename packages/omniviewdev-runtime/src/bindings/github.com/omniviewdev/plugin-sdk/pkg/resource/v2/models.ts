@@ -1399,6 +1399,13 @@ export enum Feature {
     FeatureConnectionWait = "connectionWait",
 
     /**
+     * FeatureConnectionClientID is announced by a host that reads types.ConnectionStatus.ClientID. A plugin sends it
+     * only on calls that announce it: a host from before it refuses a status that carries one, so it is sent the
+     * status without it.
+     */
+    FeatureConnectionClientID = "connectionClientId",
+
+    /**
      * FeatureAgentValues is announced by a host that reads
      * ResourceType.AgentValues. A plugin sends the member only on calls that
      * announce it, so a host that predates it never receives a field its strict
