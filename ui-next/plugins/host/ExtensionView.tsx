@@ -1,6 +1,6 @@
 import { EmptyState, Button, LinkProvider, LoadingRegion, MissingValue, Notice, PENDING_DELAY_MS, SLOW_PENDING_MS, usePendingVisible, type LinkHandler } from '@omniviewdev/kit';
 import { PluginContext, type NotificationOptions } from '@omniviewdev/runtime';
-import type { PlacementOf } from '@omniviewdev/runtime/internal/extensions-v2';
+import type { PlacementOf, ViewParams } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { OfferLinkedV2, ViewGraphV2 } from '@omniviewdev/runtime/ui/extensions/v2';
 // The runtime's own context object, by the path the build resolves `@omniviewdev/runtime` to (`vite.config.ts`, `resolve.alias`): the package's entry does not export it, and the hooks of the curated entry read this one.
 import { ActivityActionsContext } from '../../../packages/omniviewdev-runtime/src/activity/context';
@@ -16,7 +16,6 @@ import { EXTENSION_INPUT_CHANGED, type ExtensionAuthority, type ExtensionBinding
 import { ContributorLinksContext, ExtensionAuthorityContext, type ContributorLinks } from './extensionAuthorityContext';
 import { ExtensionMenuNavigationContext, type ExtensionMenuNavigation, type OwnPageHow, type OwnViews } from './extensionMenuNavigation';
 import { LentOwnView, type OwnViewCalls } from './ownView';
-import type { ViewParams } from '../../shell/core/tabs';
 import { recordKey } from './extensionDiagnostics';
 import { linkedOfferOf, pluginOf } from './extensionDeclarations';
 import { LentReaderContext, type LentPage, type LentRow } from '../../../packages/omniviewdev-runtime/src/viewdata/lentReader';

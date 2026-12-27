@@ -5,7 +5,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Link } from '@omniviewdev/kit';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HostRecord } from '../resource/v2/host';
 import type { GraphHostV1 } from '../ui/graphHost';
 import type { LinkedRowV2, LinkedV2 } from '../ui/extensions/v2';
@@ -139,6 +139,7 @@ describe('a view with parameters in the double', () => {
         <output>{item ?? 'none'}</output>
         <button type="button" onClick={() => { setParams({ item: 'south' }); }}>Choose</button>
         <button type="button" onClick={() => { open({ page: 'map', params: { item: 'east' } }, { newTab: true }); }}>Open apart</button>
+        <button type="button" onClick={() => { setParams({ connection: 'c' }); setParams({ item: 'x'.repeat(1025) }); }}>Write what the app refuses</button>
         <Link to={{ page: 'map', params: { item: 'west' } }}>Show on the map</Link>
       </>
     );
@@ -157,6 +158,12 @@ describe('a view with parameters in the double', () => {
     act(() => { drawn.getByText('Show on the map').click(); });
     act(() => { drawn.getByText('Open apart').click(); });
     expect(view.opened).toEqual([{ page: 'map', params: { item: 'west' } }, { page: 'map', params: { item: 'east' }, newTab: true }]);
+
+    const said = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    act(() => { drawn.getByText('Write what the app refuses').click(); });
+    expect(view.params).toEqual({ item: 'south' });
+    expect(said.mock.calls.map(([line]) => line)).toEqual([expect.stringContaining('setParams was ignored: the parameters hold "connection"'), expect.stringContaining('setParams was ignored: the parameter "item" is longer than 1024')]);
+    said.mockRestore();
 
     act(() => { view.answer({ params: { item: '' } }); });
     expect(shown()).toBe('none');

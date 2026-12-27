@@ -1,5 +1,5 @@
-import { isExtensionIdSegment, isExtensionOwnerId } from '@omniviewdev/runtime/internal/extensions-v2';
-import { equalJson, fitsUtf8, FORBIDDEN, isPlainObject, stableJson, strictJson } from './json';
+import { isExtensionIdSegment, isExtensionOwnerId, readViewParams, VIEW_ADDRESS_BYTES, type ViewParams } from '@omniviewdev/runtime/internal/extensions-v2';
+import { equalJson, fitsUtf8, isPlainObject, stableJson, strictJson } from './json';
 import type { ExtensionViewRoute, Json, Params, Route, TabRoute } from './types';
 
 // A route is a plugin, one of the pages it offers, and that page's parameters: the plugin-agnostic key of a tab. It is canonical (keys in order, a member
@@ -49,62 +49,6 @@ function pageRoute(input: Record<string, unknown>): Route | undefined {
 
 const VIEW_MEMBERS: Record<keyof ExtensionViewRoute, true> = { kind: true, plugin: true, point: true, offer: true, connection: true, params: true };
 const CONNECTION_BYTES = 2 * 1024;
-
-/** What a plugin may hand over as the parameters of what it opens: how many, and how long each name and each value is. */
-export const MAX_PARAMS = 16;
-export const MAX_PARAM = 1024;
-/** The most that the address of a view may be, encoded, parameters and all. */
-export const VIEW_ADDRESS_BYTES = 8 * 1024;
-
-// Control characters, and a surrogate that stands alone, which no address can carry.
-const UNFIT = /[\p{Cc}\p{Cs}]/u;
-
-export type ViewParams = Readonly<Record<string, string>>;
-
-/**
- * The parameters of a view as they are kept (own keys, text, in the order of their names, the empty values left out), or why they are not taken. Plugin data and data from outside the window, read as such: nothing is cut and nothing is mended,
- * since a value cut short can name another object. One entry that does not fit refuses them all.
- */
-export function readViewParams(input: unknown): { readonly params: ViewParams } | { readonly problem: string } {
-  if (!isPlainObject(input)) {
-    return { problem: 'the parameters are not an object of text values' };
-  }
-
-  const entries = Object.entries(input);
-  if (entries.length > MAX_PARAMS) {
-    return { problem: `the parameters are more than ${String(MAX_PARAMS)}` };
-  }
-
-  const kept: Array<readonly [string, string]> = [];
-  for (const [name, value] of entries.sort(([a], [b]) => (a < b ? -1 : 1))) {
-    const named = JSON.stringify(name.slice(0, 64));
-    if (name === 'connection') {
-      return { problem: 'the parameters hold "connection", which is not a parameter: it is the connection the view is read in, and a call never changes it' };
-    }
-
-    if (name === '' || FORBIDDEN.has(name) || UNFIT.test(name)) {
-      return { problem: `${named} cannot name a parameter` };
-    }
-
-    if (typeof value !== 'string') {
-      return { problem: `the parameter ${named} is not text` };
-    }
-
-    if (name.length > MAX_PARAM || value.length > MAX_PARAM) {
-      return { problem: `the parameter ${named} is longer than ${String(MAX_PARAM)} characters` };
-    }
-
-    if (UNFIT.test(value)) {
-      return { problem: `the parameter ${named} holds a control character or half of a character` };
-    }
-
-    if (value !== '') {
-      kept.push([name, value]);
-    }
-  }
-
-  return { params: Object.freeze(Object.fromEntries(kept)) };
-}
 
 /** The address of a view: the hash that opens it, its connection and its parameters in the query. Of a location that `normaliseExtensionView` has taken. */
 export function viewAddress(route: ExtensionViewRoute): string {
