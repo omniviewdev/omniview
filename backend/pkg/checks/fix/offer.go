@@ -201,6 +201,9 @@ func build(f Finding, judged checks.Judgement, declared *check.Fix, listed listi
 			undoParams, cannot = nil, "does not take what the check gives it"
 		}
 	}
+	if cannot != "" {
+		offer.Rollback, offer.RollbackReason = RollbackUnavailable, noRunNote+cannot+"."
+	}
 	used := []sdkaction.Descriptor{*descriptor}
 	undoes := ""
 	if undoParams != nil {

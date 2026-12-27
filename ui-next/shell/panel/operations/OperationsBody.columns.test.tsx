@@ -78,7 +78,7 @@ function mount(feed: readonly ActivityRecordLike[], { document, answered = true,
         commits.push(phase);
       }}
     >
-      <OperationsBody operations={operations} open={open} />
+      <OperationsBody finding={() => null} operations={operations} open={open} />
     </Profiler>
   );
   const view = render(provided ? <ColumnLayoutsContext.Provider value={layouts}>{body}</ColumnLayoutsContext.Provider> : body);

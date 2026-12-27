@@ -236,6 +236,30 @@ func (h *CheckHost) TypeNames(pluginID, connection, typ string) [3]string {
 	return names
 }
 
+// TypeNamed is the one type of a connected connection that has a display name, or "" where none or several have it.
+func (h *CheckHost) TypeNamed(pluginID, connection, name string) string {
+	var catalog *resourcev2.Catalog
+	h.mu.Lock()
+	if c := h.liveLocked(ingestConnectionKey{pluginID: pluginID, connection: connection}); c != nil {
+		// A catalog that is held is never written to.
+		catalog = c.state.catalog
+	}
+	h.mu.Unlock()
+	if catalog == nil || name == "" {
+		return ""
+	}
+	found := ""
+	for i := range catalog.Types {
+		if descriptor := &catalog.Types[i]; descriptor.DisplayName == name {
+			if found != "" && found != descriptor.Type {
+				return ""
+			}
+			found = descriptor.Type
+		}
+	}
+	return found
+}
+
 // CheckSettings is what holds of each of the checks on a connection. While checks do not read the connection none is
 // enabled, and each keeps the severity and the parameters a person set.
 func (h *CheckHost) CheckSettings(pluginID, connection string, infos []checks.CheckInfo) []checks.CheckSettings {

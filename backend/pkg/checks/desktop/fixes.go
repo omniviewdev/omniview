@@ -24,6 +24,7 @@ type Fixes interface {
 	ApplyFix(ctx context.Context, f fix.Finding, fixID, offerHash string) (fix.Applied, error)
 	Rollback(ctx context.Context, plugin, connection, runID string) (fix.Applied, error)
 	Runs(ctx context.Context, f fix.Finding) ([]fix.Run, error)
+	UnderWay(ctx context.Context, f fix.Finding) (fix.State, error)
 }
 
 // FixOffer is one fix of a finding as a window is told it. It holds no param: a window names the fix and the offer.
@@ -33,7 +34,7 @@ type FixOffer struct {
 	// Kind is "action" or "manual".
 	Kind   string `json:"kind"`
 	Effect string `json:"effect,omitempty"`
-	// Rollback is "bound" or "none".
+	// Rollback is "bound", "none" where the check says why in RollbackReason, or "unavailable" where the host does.
 	Rollback       string `json:"rollback,omitempty"`
 	RollbackReason string `json:"rollbackReason,omitempty"`
 	// Offer names what is offered, for an apply. It is empty when the fix cannot be applied, and Reason says why.
@@ -69,7 +70,9 @@ type ApplyAnswer struct {
 
 // FixRun is one run of a fix of a finding, and where it stands.
 type FixRun struct {
-	Fix    string `json:"fix"`
+	Fix string `json:"fix"`
+	// Title is what the check calls the fix, empty until the run has read it and for a fix that has none.
+	Title  string `json:"title,omitempty"`
 	Record string `json:"record"`
 	State  string `json:"state"`
 	// OfRun is the record of the fix that this run undoes.
@@ -206,7 +209,8 @@ func (s *Service) Fixes(ctx context.Context, request string) (*FixesAnswer, erro
 	answer := &FixesAnswer{Runs: make([]FixRun, len(runs))}
 	for i, run := range runs {
 		answer.Runs[i] = FixRun{
-			Fix: run.FixID, Record: run.Record, State: string(run.State), OfRun: run.OfRun, CanRollBack: run.CanRollBack, Unanswered: run.Unanswered, Stayed: redacted(run.Stayed),
+			Fix: run.FixID, Title: run.Title, Record: run.Record, State: string(run.State), OfRun: run.OfRun, CanRollBack: run.CanRollBack,
+			Unanswered: run.Unanswered, Stayed: redacted(run.Stayed),
 			StartedAt: timeOf(run.Started), EndedAt: timeOf(run.Ended),
 		}
 	}
@@ -249,14 +253,8 @@ func (s *Service) nameFixes(ctx context.Context, loaded []checks.LoadedCheck, fi
 			continue
 		}
 		// One that may not be told of the runs is told of none.
-		runs, err := s.config.Fixes.Runs(ctx, fix.Finding{Plugin: f.Plugin, Connection: f.Connection, ID: f.ID})
-		if err != nil || len(runs) == 0 {
-			continue
-		}
-		switch last := runs[len(runs)-1].State; last {
-		case fix.StateAsking, fix.StateRunning, fix.StateVerifying:
-			f.FixState = string(last)
-		case fix.StateCleared, fix.StateNotCleared, fix.StateGone, fix.StateUnproven, fix.StateRunFailed, fix.StateRolledBack:
+		if state, err := s.config.Fixes.UnderWay(ctx, fix.Finding{Plugin: f.Plugin, Connection: f.Connection, ID: f.ID}); err == nil {
+			f.FixState = string(state)
 		}
 	}
 }
