@@ -2054,7 +2054,13 @@ export class ExtensionAuthority {
       return { ...offer, ownerName: where.owner, pointLabel: where.point };
     });
     const { version } = source.row;
-    const words = (protocol: string, of: string, fields: Iterable<string>) => said(`${protocol.slice(protocol.indexOf('/') + 1)}${of} (${[...fields].sort().join(', ')})`);
+    // A set that is read for its types alone names no field.
+    const words = (protocol: string, of: string, fields: Iterable<string>) => {
+      const named = [...fields].sort().join(', ');
+
+      return said(`${protocol.slice(protocol.indexOf('/') + 1)}${of}${named ? ` (${named})` : ''}`);
+    };
+
     const shared = [...prepared.facts.values()].map(set => words(set.protocol, '', Object.keys(set.fields)));
     const requested = new Map<string, Set<string>>();
     for (const { offer } of prepared.edges) {

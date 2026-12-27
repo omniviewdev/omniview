@@ -51,7 +51,8 @@ func factSetRefusal(set *extmanifest.FactSet, owner string) string {
 	if why := selectorsRefusal(set.Types); why != "" {
 		return "types: " + why
 	}
-	bad := len(set.Fields) == 0
+	// An offer has the fields it requests, which may be none. What is published has one at least.
+	bad := set.Fields == nil || owner != "" && len(set.Fields) == 0
 	for field, tag := range set.Fields {
 		// What is published may hold a kind that a later version knows: no offer of this one asks it.
 		bad = bad || !factName.MatchString(field) || hostFact(field) || owner == "" && !factTag(tag)

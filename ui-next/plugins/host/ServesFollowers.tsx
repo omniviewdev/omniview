@@ -7,7 +7,7 @@ import { askShown, releaseShown } from '../../../packages/omniviewdev-runtime/sr
 import type { ExtensionAuthority } from './extensionAuthority';
 import { servedOf } from './servedCatalog';
 import { setDisagreements, type DeclaringType } from './setDisagreements';
-import { factsAsked, failuresOf, isServed, readingHeld, servedNeeds, setFailed, setReading, setServed, setTold } from './servedNeeds';
+import { answered, factsAsked, failuresOf, isServed, readingHeld, servedNeeds, setFailed, setReading, setServed, setTold } from './servedNeeds';
 
 // What `serves` and `label` conditions ask about, and what the host reads of the resources its own points are at. The catalogs that `serves` conditions ask about: one reader for each connection that a placement needs, over the query that every screen of the window shares, so that it is read once, again when the host tells another revision
 // (`presentationSignal.ts`), and never for a connection that is not open. What a connection says goes to the authority; a connection that ends, and a placement that no longer asks, takes it back.
@@ -137,12 +137,10 @@ function FollowResource({ authority, resource, lines, wanted, facts, retries }: 
             }
           });
           // After the labels: whoever takes the reading finds them answered.
-          if (wanted) {
-            setTold(authority, resource, names);
-          }
-
+          // Where the host holds the object no more the reading before stands, and says nothing of a fact it was not asked for.
           if (wanted && (reading !== null || !before)) {
             setReading(authority, resource, reading);
+            setTold(authority, resource, names);
           }
         } else if (!live) {
           releaseShown(plugin, connection, key, turn).catch(() => undefined);
@@ -156,11 +154,12 @@ function FollowResource({ authority, resource, lines, wanted, facts, retries }: 
         // A refused ask is made once more, and else says nothing new.
         if (again) {
           needs.forEach(unsaid);
-          if (wanted) {
+          // A read that failed is no answer: of a reading that stands, a fact it was not asked for stays not known. With nothing held the page goes on with nothing.
+          if (wanted && !readingHeld(authority, resource)) {
             setTold(authority, resource, names);
-            if (!readingHeld(authority, resource)) {
-              setFailed(authority, resource);
-            }
+            setFailed(authority, resource);
+          } else if (wanted && !answered(authority, resource)) {
+            setFailed(authority, resource);
           }
         } else {
           ask(true);

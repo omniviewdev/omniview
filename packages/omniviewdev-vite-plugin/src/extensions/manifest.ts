@@ -78,8 +78,11 @@ function written(test: Data): Data {
   return out;
 }
 
-/** A set of facts of types as the manifest writes it: its id is its protocol, and its types are a list. The decoder holds the rest. */
-function factSet(value: Data): DataObject {
+/**
+ * A set of facts of types as the manifest writes it: its id is its protocol, and its types are a list. The decoder holds the rest. On an offer it has the fields that the offer `requests` and no other (a condition tests a requested one):
+ * what the set holds besides is nothing the offer needs of the owner's.
+ */
+function factSet(value: Data, requests?: readonly Data[]): DataObject {
   const set = object(value, 'facts');
   closed(set, 'facts', ['id', 'kind', 'published', 'types', 'fields']);
   if (set.kind !== 'facts' || set.published !== false) {
@@ -87,7 +90,11 @@ function factSet(value: Data): DataObject {
   }
 
   const { types } = set;
-  return { protocol: set.id, types: Array.isArray(types) ? types : [types], fields: set.fields };
+  const fields = object(set.fields, 'facts.fields');
+  return {
+    protocol: set.id, types: Array.isArray(types) ? types : [types],
+    fields: requests ? Object.fromEntries(Object.entries(fields).filter(([name]) => requests.includes(name))) : fields,
+  };
 }
 
 /** What an author is told of offers that request facts of a set: it builds, and behaves in a way that is easy to miss. */
@@ -236,7 +243,7 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
     }
 
     closed(offer, 'offer', ['protocol', 'targets', 'label', 'requests', 'linked', 'action', 'value', 'facts', 'width', 'align', 'order', 'size', 'opens']);
-    const wire: DataObject = { id, ...options, ...shape, ...(named === undefined ? {} : { facts: factSet(named) }) };
+    const wire: DataObject = { id, ...options, ...shape, ...(named === undefined ? {} : { facts: factSet(named, list(offer.requests, 'offer.requests')) }) };
     if (action !== undefined) {
       const a = object(action, 'offer.action');
       if (a.kind === 'openView') {
@@ -282,7 +289,7 @@ export function compileManifest(installedId: string, descriptor: DataObject, gra
     offers.push(wire);
   }
 
-  const published = Object.hasOwn(descriptor, 'facts') ? list(descriptor.facts, 'facts').map(factSet) : [];
+  const published = Object.hasOwn(descriptor, 'facts') ? list(descriptor.facts, 'facts').map(set => factSet(set)) : [];
   const json = wireJSON({ schemaVersion: 2, id: installedId, points, offers, bindings, ...(published.length > 0 ? { facts: published } : {}) });
   const manifest = decodeExtensionManifest(installedId, json, outlet);
   asked(manifest, requires, outlet);

@@ -287,10 +287,13 @@ export function factSetRefusal(set: unknown, owner?: string): string | undefined
   if (!isExtensionOwnerId(published) || (owner !== undefined && published !== owner)) return `protocol: owner/name@major${owner === undefined ? '' : ' of this plugin'}`;
   const why = selectors(types);
   if (why) return `types: ${why}`;
-  const named = typeof fields === 'object' && fields !== null && !Array.isArray(fields) ? Object.entries(fields) : [];
+  const refused = 'fields named as catalog facts, none a fact of the point, each a string, a number or a list';
+  if (typeof fields !== 'object' || fields === null || Array.isArray(fields)) return refused;
+  const named = Object.entries(fields);
+  // An offer has the fields it requests, which may be none: it names the set for its types. What is published has one at least.
   // What is published may hold a kind that a later version knows: no offer of this one asks it (`factSetFits`), and a set that gains a field loses its readers nothing.
-  return named.length > 0 && named.length <= BOUNDS.factSet.fields && named.every(([name, tag]) => FACT_NAME.test(name) && !HOST_FACTS.has(name) && (tag === 'string' || tag === 'number' || tag === 'list' || (owner !== undefined && typeof tag === 'string')))
-    ? undefined : 'fields named as catalog facts, none a fact of the point, each a string, a number or a list';
+  return (owner === undefined || named.length > 0) && named.length <= BOUNDS.factSet.fields && named.every(([name, tag]) => FACT_NAME.test(name) && !HOST_FACTS.has(name) && (tag === 'string' || tag === 'number' || tag === 'list' || (owner !== undefined && typeof tag === 'string')))
+    ? undefined : refused;
 }
 
 /** A set of facts as the manifest writes it. */

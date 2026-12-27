@@ -817,7 +817,8 @@ test('a set of facts that the owner publishes from its contract package is writt
     export const tab = (props: ViewProps<typeof plugin.offers.tab>) => { const restarts: number | undefined = props.input.restarts; void restarts; return null; };`);
   await compile(peer);
   const manifest = JSON.parse(read(path.join(assets(peer), 'extensions.v2.json')));
-  assert.deepEqual(manifest.offers, [{ id: 'tab', label: 'Tab', requests: ['name', 'restarts'], protocol: 'host/resource-tab@1', kind: 'view', facts: set }]);
+  // The offer has what it requests of the set, so that an owner of an older set that has it gives it.
+  assert.deepEqual(manifest.offers, [{ id: 'tab', label: 'Tab', requests: ['name', 'restarts'], protocol: 'host/resource-tab@1', kind: 'view', facts: { ...set, fields: { restarts: 'number' } } }]);
   assert.deepEqual(manifest.bindings, [{ offer: 'tab', target: 'host/resource-tab', when: [{ field: 'restarts', equals: 0 }] }]);
   assert.equal(Object.hasOwn(manifest, 'facts'), false, 'a plugin that publishes none says nothing of facts');
 });

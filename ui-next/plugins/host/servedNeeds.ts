@@ -148,16 +148,21 @@ export function failuresOf(authority: ExtensionAuthority, resource: string): num
   return failed.get(authority)?.get(resource) ?? 0;
 }
 
-/** A read of a wanted resource that failed. The pages that wait for it go on as with nothing held; a row's menu says that it was not read, and asks again. */
+/** A read of a wanted resource that failed. The pages that wait for it go on as with nothing held; a row's menu says that it was not read, and asks again. What was read before is kept. */
 export function setFailed(authority: ExtensionAuthority, resource: string): void {
   const before = failuresOf(authority, resource);
-  setReading(authority, resource, null);
+  if (!readingHeld(authority, resource)) {
+    setReading(authority, resource, null);
+  }
+
   let resources = failed.get(authority);
   if (!resources) {
     failed.set(authority, resources = new Map());
   }
 
   resources.set(resource, before + 1);
+  // Said also where the reading stands as it was: a menu that waits for more of it hears that the read failed.
+  authority.asking()[5](() => false);
 }
 
 /** What the host read of a wanted resource (`null`: it holds none of it); nothing when it is asked about no longer. */

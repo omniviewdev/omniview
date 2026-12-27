@@ -475,7 +475,17 @@ function awaited(authority: ExtensionAuthority, alone: boolean, answered: () => 
       };
 
       const fill = () => {
-        if (ended || made !== undefined || !answered()) {
+        if (ended || made !== undefined) {
+          return;
+        }
+
+        if (!answered()) {
+          // The read asked for failed, and what is held of the row does not answer.
+          if (failed()) {
+            end();
+            notify(UNREAD);
+          }
+
           return;
         }
 
@@ -627,7 +637,7 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, men
       const contributed = filled ? contribute() : awaited(authority, itemsOf(menu).length === 0, known, () => {
         filled = true;
         return contribute();
-      }, () => failuresOf(authority, need) > 0);
+      }, () => failuresOf(authority, need) > failed);
       if (!contributed) {
         release();
         return menu;

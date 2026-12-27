@@ -2354,6 +2354,20 @@ describe('facts of a type at the host\'s points', () => {
     expect(screen.getByRole('tab', { name: tab, selected: true })).toBeTruthy();
   });
 
+  it('keeps the chosen tab where the read of its fact fails, until one answers', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await updated(gauges, 'Gauge face', () => {
+      host.failing = true;
+    });
+    await act(async () => undefined);
+    expect(screen.getByRole('tab', { name: 'Gauge face', selected: true })).toBeTruthy();
+    host.failing = false;
+    changed();
+    expect(await screen.findByText(/^Face /)).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Gauge face', selected: true })).toBeTruthy();
+    logged.mockRestore();
+  });
+
   it('says that a row is read where its menu opens before the host has answered of a fact', async () => {
     for (const row of ROWS) {
       holdFacts(row.name, { phase: 'Running', turns: 2 });
@@ -2382,6 +2396,35 @@ describe('facts of a type at the host\'s points', () => {
     await waitFor(() => {
       expect(menuNames()).toContain('Describe turns');
     });
+  });
+
+  it('says that a row could not be read where the read of a fact it was read without fails', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { authority } = await mount('list', [bolts], { owned: publisher(WHEEL_FACTS) });
+    await waitFor(() => {
+      expect(host.asks.length).toBeGreaterThan(0);
+    });
+    await act(async () => undefined);
+    let answer!: () => void;
+    host.gate = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    host.failing = true;
+    await act(async () => {
+      await authority.replaceSources([gauges, bolts, publisher(WHEEL_FACTS)]);
+    });
+    openRow('row-1');
+    await waitFor(() => {
+      expect(menuNames()).toContain('Reading\u2026');
+    });
+    host.gate = undefined;
+    await act(async () => {
+      answer();
+    });
+    await waitFor(() => {
+      expect(menuNames()).toContain('Could not be read');
+    });
+    logged.mockRestore();
   });
 
   it('tells the author of a plugin in development where its set says what the catalog does not', async () => {
