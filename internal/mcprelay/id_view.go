@@ -392,7 +392,7 @@ func (a *Authority) narrowedLocked(c *authorityCall, before *Config) bool {
 		return true
 	}
 	// What began, or has a person's yes, goes on also where it now asks, as under a rule that they save (carryLocked).
-	if c.connection == "" || c.confirm || c.begun || c.approved {
+	if c.connection == "" || c.confirm || c.owed || c.begun || c.approved {
 		return false
 	}
 	// A grouped tool asks before some of its operations only: the one that this call resolved decides.

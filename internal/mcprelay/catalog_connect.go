@@ -41,6 +41,10 @@ func notUp(status sdktypes.ConnectionStatus, err error) string {
 		return noteNeedsSignIn
 	case code == codeTimeout || errors.Is(err, context.DeadlineExceeded):
 		return noteStartSlow
+	case errors.Is(err, resource.ErrConnectionDisconnected):
+		return resource.ConnectionDisconnectedSentence
+	case errors.Is(err, resource.ErrPluginKeepsStopping):
+		return resource.PluginKeepsStoppingSentence
 	case err != nil:
 		return noteStartFailed
 	}
