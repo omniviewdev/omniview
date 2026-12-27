@@ -1,5 +1,5 @@
 {
-  "note": "Every link that the estate must produce once keys are declared and joined. from and to name resources as plugin/type/name. A key row says where each end holds the value: the end that refers reads fromPath, the end that holds reads toPath, and split cuts a list in a field. Relationship names are the plan's; graph G5 closes the vocabulary, and G5b renames them here in the same change. phase says which phase makes the link: the Ingress rows are the proof of graph G5b, the others are declared in L3, and the connection is L5.",
+  "note": "Every link that the estate must produce once keys are declared and joined. from and to name resources as plugin/type/name. A key row says where each end holds the value: the end that refers reads fromPath, the end that holds reads toPath, and split cuts a list in a field. Relationship names are the plan's; graph G5 closes the vocabulary, and G5b renames them here in the same change. phase says which phase makes the link: the Ingress rows are the proof of graph G5b, the others are declared in L3, and the connections are L5: a connection is the node that the host writes of it, and it holds the keys that the plugin lists with it and, while it is connected, those of its catalog.",
   "links": [
     {
       "from": "kubernetes/k8s:/nodes/ip-10-0-1-11.eu-west-1.compute.internal",
@@ -544,6 +544,77 @@
           "value": "https://0a1b2c3d4e5f60718293a4b5c6d7e8f9.gr7.eu-west-1.eks.amazonaws.com",
           "fromPath": "kubeconfig.clusters[].cluster.server",
           "toPath": "Endpoint"
+        }
+      ]
+    },
+    {
+      "from": "omniview/omniview/connection/kubernetes/estate-admin@estate-eks-small",
+      "to": "aws/eks::v1::Cluster/estate-eks-small",
+      "via": [
+        "x509.spki",
+        "http.origin"
+      ],
+      "relationship": "same_resource",
+      "strength": "strong",
+      "plan": "Matching rules (same resource, combined); Key kinds (x509.spki, http.origin)",
+      "phase": "L5",
+      "keys": [
+        {
+          "kind": "x509.spki",
+          "value": "720b6ec1599f28db3900db81019618273738224f69ee6885a088746d466a9773",
+          "fromPath": "kubeconfig.clusters[].cluster.certificate-authority-data",
+          "toPath": "CertificateAuthority.Data"
+        },
+        {
+          "kind": "http.origin",
+          "value": "https://0a1b2c3d4e5f60718293a4b5c6d7e8f9.gr7.eu-west-1.eks.amazonaws.com",
+          "fromPath": "kubeconfig.clusters[].cluster.server",
+          "toPath": "Endpoint"
+        }
+      ]
+    },
+    {
+      "from": "omniview/omniview/connection/kubernetes/arn:aws:eks:eu-west-1:111122223333:cluster/estate-eks-small",
+      "to": "omniview/omniview/connection/kubernetes/estate-admin@estate-eks-small",
+      "via": [
+        "x509.spki",
+        "http.origin"
+      ],
+      "relationship": "same_resource",
+      "strength": "strong",
+      "plan": "Matching rules (same resource, combined); Key kinds (x509.spki, http.origin)",
+      "phase": "L5",
+      "keys": [
+        {
+          "kind": "x509.spki",
+          "value": "720b6ec1599f28db3900db81019618273738224f69ee6885a088746d466a9773",
+          "fromPath": "kubeconfig.clusters[].cluster.certificate-authority-data",
+          "toPath": "kubeconfig.clusters[].cluster.certificate-authority-data"
+        },
+        {
+          "kind": "http.origin",
+          "value": "https://0a1b2c3d4e5f60718293a4b5c6d7e8f9.gr7.eu-west-1.eks.amazonaws.com",
+          "fromPath": "kubeconfig.clusters[].cluster.server",
+          "toPath": "kubeconfig.clusters[].cluster.server"
+        }
+      ]
+    },
+    {
+      "from": "aws/eks::v1::Cluster/estate-eks-small",
+      "to": "omniview/omniview/connection/aws/estate",
+      "via": [
+        "aws.account"
+      ],
+      "relationship": "member_of",
+      "strength": "strong",
+      "plan": "What links up (AWS connection to AWS account): a cluster is under the account of its own ARN, and the connection of that account holds it",
+      "phase": "L5",
+      "keys": [
+        {
+          "kind": "aws.account",
+          "value": "111122223333",
+          "fromPath": "Arn",
+          "toPath": "account"
         }
       ]
     }
