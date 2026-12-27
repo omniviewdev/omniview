@@ -215,7 +215,7 @@ func defaultRepresentation(descriptor *resourcev2.ResourceType) (resourcev2.Repr
 
 // namesValues says that a block has a member that names a value of a record.
 func namesValues(p *resourcev2.TypePresentation) bool {
-	return p != nil && (len(p.Columns) > 0 || len(p.CreatedField) > 0 || len(p.StatusField) > 0 || p.ConditionsField != nil)
+	return p != nil && (len(p.Columns) > 0 || len(p.CreatedField) > 0 || len(p.StatusField) > 0 || len(p.LeavingField) > 0 || p.ConditionsField != nil)
 }
 
 // noticeDroppedPresentations tells a developer that blocks were dropped, once for each change of the revision or the
@@ -333,13 +333,14 @@ func admitPresentation(ctx context.Context, declared *resourcev2.TypePresentatio
 	}
 	out.CreatedField = hints.optional(ctx, declared.CreatedField)
 	out.StatusField = hints.optional(ctx, declared.StatusField)
+	out.LeavingField = hints.optional(ctx, declared.LeavingField)
 	out.ConditionsField = hints.conditions(ctx, declared.ConditionsField)
 	// The words are read from the conditions, so they never travel without them.
 	if out.ConditionsField == nil || out.ConditionsField.WithoutStatus {
 		out.StatusConditions = nil
 	}
 	if len(out.Columns) == len(declared.Columns) && len(out.CreatedField) == len(declared.CreatedField) &&
-		len(out.StatusField) == len(declared.StatusField) && sameConditions(out.ConditionsField, declared.ConditionsField) &&
+		len(out.StatusField) == len(declared.StatusField) && len(out.LeavingField) == len(declared.LeavingField) && sameConditions(out.ConditionsField, declared.ConditionsField) &&
 		len(out.StatusConditions) == len(declared.StatusConditions) {
 		return declared, false
 	}

@@ -130,8 +130,27 @@ export function conditionRole(presentation: TypePresentation, type: string, stat
   return typeof role === 'string' && isStatusRole(role) ? role : 'info';
 }
 
-/** The status of a record: the word of a condition, or of the status field. */
-export function statusCell(read: ReadAt, presentation: TypePresentation | undefined): Cell | undefined {
+/** How long an object may take to go before the word for it is a warning: the host's, for every type alike. */
+export const STUCK_LEAVING_MS = 5 * 60_000;
+
+/** When the record says its object was asked to go: the time at the type's leaving field. */
+export function leavingSince(read: ReadAt, presentation: TypePresentation | undefined): number | undefined {
+  const path = presentation?.leavingField;
+  const cell = path === undefined ? undefined : cellAt(read(path), 'time');
+  return cell?.kind === 'time' ? cell.at : undefined;
+}
+
+export const leavingWords = (since: number): string => `Deleting since ${new Date(since).toLocaleString()}`;
+
+/**
+ * The status of a record: Deleting while its object is leaving, and else the word of a condition, or of the status field. An object that is leaving still reports how it stood, which says nothing of one that is going.
+ */
+export function statusCell(read: ReadAt, presentation: TypePresentation | undefined, now: number = Date.now()): Cell | undefined {
+  const since = leavingSince(read, presentation);
+  if (since !== undefined) {
+    return { kind: 'status', label: 'Deleting', role: now - since > STUCK_LEAVING_MS ? 'attention' : 'info', tip: leavingWords(since) };
+  }
+
   const roles = presentation?.statusRoles;
   const word = conditionWord(read, presentation);
   if (word !== undefined) {

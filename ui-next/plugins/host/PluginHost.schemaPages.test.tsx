@@ -473,6 +473,27 @@ describe('the schema list of a type no page claims', () => {
     expect(await screen.findByRole('img', { name: 'Hidden: may be secret' }, LONG)).toBeVisible();
   });
 
+  // A time long past and one not yet reached, so that no run of the test stands anywhere near the time the warning starts.
+  it.each([['2000-01-01T00:00:00Z', 'attention'], ['2999-01-01T00:00:00Z', 'info']])('says Deleting over the condition of an object that was asked to go at %s', async (asked, role) => {
+    wire.types = [typed('cogs', 'Cog', { leavingField: ['gone'], conditionsField: { path: ['checks'], type: 'name', status: 'ok' }, statusConditions: [{ type: 'Ready', true: 'Ready' }], statusRoles: { Ready: 'healthy' } }), ...TYPES.slice(2)];
+    show(at('cogs'));
+    await rows([record('cogs', 'beta', map({ gone: text(asked), checks: list([map({ name: text('Ready'), ok: text('True') })]) }))]);
+    const region = await table('Cog');
+    expect(cellsOf(region, 'beta').join('|')).toContain('Deleting');
+    expect(within(region).getByText('Deleting').closest('[data-ov-role]')).toHaveAttribute('data-ov-role', role);
+    expect(within(region).queryByText('Ready')).toBeNull();
+    expect(opens()[0]?.projection).toMatchObject({ fields: expect.arrayContaining(['/gone']) });
+  });
+
+  it('marks the name of an object that is leaving in a list of a type that says no status', async () => {
+    wire.types = [typed('cogs', 'Cog', { leavingField: ['gone'] }), ...TYPES.slice(2)];
+    show(at('cogs'));
+    await rows([record('cogs', 'beta', map({ gone: text('2000-01-01T00:00:00Z') }))]);
+    const region = await table('Cog');
+    expect(headers(region)).toEqual(['Name', 'Bay']);
+    expect(within(region).getByText(/^Deleting since /)).toBeInTheDocument();
+  });
+
   it('takes back the rows it was told of a list that is still read, when the host does', async () => {
     show(at('cogs'));
     await waitFor(() => {
@@ -660,6 +681,18 @@ describe('the schema page of one object', () => {
       subject: { route: { connection: 'north' }, reference: { address: { provider: 'acme', authority: 'a1', type: 'pumps', scope: [{ dimension: 'bay', value: 'east' }], id: 'alpha' } } },
     })]);
     expect(reads()).toEqual([]);
+  });
+
+  it('says Deleting in the header and the Status row of an object that is leaving, with since when', async () => {
+    wire.types = [addressed('pumps', 'Pump', { presentation: { ...TYPES.find(({ type }) => type === 'pumps')!.presentation, leavingField: ['gone'] } }), ...TYPES.filter(({ type }) => type !== 'pumps')];
+    show(objectAt('pumps'), undefined, related().sources);
+    await object(whole('pumps', 'alpha', map({ ...(PUMP as { readonly value: Record<string, Value> }).value, gone: text('2000-01-01T00:00:00Z') })));
+
+    await waitFor(() => {
+      expect(pair('Status')).toHaveTextContent('Deleting');
+    }, LONG);
+    expect(pair('Status').querySelector('[data-ov-role]')).toHaveAttribute('data-ov-role', 'attention');
+    expect(screen.getByText(/^Deleting for \d+/)).toBeVisible();
   });
 
   it('lists the findings of the object it read, after its values', async () => {

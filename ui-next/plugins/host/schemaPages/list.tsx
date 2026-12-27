@@ -8,7 +8,7 @@ import { useMemo, useState, type ReactElement } from 'react';
 import { CELL_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { clipText } from '../../../page/sectionClip';
 import { fitsUtf8 } from '../../../shell/core/tabs/json';
-import { cellAt, hasStatus, readWhole, statusCell } from './cells';
+import { cellAt, hasStatus, leavingSince, leavingWords, readWhole, statusCell } from './cells';
 import { claimsDetail, listedByHost } from './claims';
 import { schemaObjectTarget } from './routes';
 import { nameWords } from './words';
@@ -71,10 +71,16 @@ const scopeOf = (row: HostRecord, dimension: string): string | undefined => {
 
 const recordOfRow = (row: HostRecord): HostRecord => row;
 
-function nameColumn(plugin: string, connection: string): DataTableColumn<HostRecord> {
+/** `leaving` is given for a type that says no status: a list of it has no column to say Deleting in, and marks the name. */
+function nameColumn(plugin: string, connection: string, leaving: FieldPath | undefined): DataTableColumn<HostRecord> {
+  const marks = (row: HostRecord) => {
+    const since = leaving === undefined || !readWhole(row) ? undefined : leavingSince((path) => exactAt(row.record, path), { leavingField: leaving });
+    return since === undefined ? undefined : [{ icon: 'trash' as const, label: leavingWords(since) }];
+  };
+
   return {
-    id: 'name', header: 'Name', fit: 'id', text: nameOf, sortKey: nameOf,
-    cell: (row) => <IdentityCell name={nameOf(row)} to={{ resource: { plugin, connection, reference: row.record.reference } }} />,
+    id: 'name', header: 'Name', fit: 'id', text: nameOf, sortKey: nameOf, ...(leaving === undefined ? {} : { trail: 16 }),
+    cell: (row) => <IdentityCell name={nameOf(row)} to={{ resource: { plugin, connection, reference: row.record.reference } }} marks={marks(row)} />,
   };
 }
 
@@ -118,20 +124,21 @@ function valueColumn({ id, title, cell, read }: ValueColumn, defaultHidden: bool
 }
 
 /** How a visit reads the status of a record. */
-type Status = Pick<TypePresentation, 'statusField' | 'statusConditions' | 'conditionsField'>;
+type Status = Pick<TypePresentation, 'statusField' | 'statusConditions' | 'conditionsField' | 'leavingField'>;
 
 /** The hints the page draws: those the catalog has of the type now. */
 type Visit = {
   readonly hints: readonly ColumnHint[];
   readonly status: Status | undefined;
   readonly created: FieldPath | undefined;
+  readonly leaving: FieldPath | undefined;
   readonly wide: boolean;
 };
 
 const samePath = (a: FieldPath, b: FieldPath): boolean => a.length === b.length && a.every((name, at) => name === b[at]);
 
 const statusOf = (presentation: TypePresentation | undefined): Status | undefined => (hasStatus(presentation)
-  ? { statusField: presentation?.statusField, statusConditions: presentation?.statusConditions, conditionsField: presentation?.statusConditions === undefined ? undefined : presentation.conditionsField }
+  ? { statusField: presentation?.statusField, statusConditions: presentation?.statusConditions, conditionsField: presentation?.statusConditions === undefined ? undefined : presentation.conditionsField, leavingField: presentation?.leavingField }
   : undefined);
 
 function visitOf({ presentation }: ResourceType, wide: boolean): Visit {
@@ -142,7 +149,10 @@ function visitOf({ presentation }: ResourceType, wide: boolean): Visit {
   const status = statusOf(presentation);
   const field = status?.conditionsField === undefined ? status?.statusField : undefined;
   const drawn = field !== undefined && hints.some((hint) => hint.cell === 'status' && samePath(hint.path, field));
-  return { hints, status: drawn ? undefined : status, created: hinted ? undefined : created, wide };
+  const leaving = presentation?.leavingField;
+  // A column reads its own path, which says nothing of an object that is leaving: where the type has a leaving field, the status column stands in place of that hint.
+  const shown = drawn && leaving !== undefined ? hints.filter((hint) => !(hint.cell === 'status' && samePath(hint.path, field))) : hints;
+  return { hints: shown, status: drawn && leaving === undefined ? undefined : status, created: hinted ? undefined : created, leaving, wide };
 }
 
 const pointerOf = (path: FieldPath): string => path.map((name) => `/${name.replaceAll('~', '~0').replaceAll('/', '~1')}`).join('');
@@ -156,10 +166,10 @@ function hiddenStatus(row: HostRecord, { statusField, conditionsField }: Status)
 }
 
 /** What the view takes of each record: the name, and of the body the pointers to what the columns draw, or none of it. A path the host would refuse is left out, and its column shows dashes. */
-function projectionOf({ hints, status, created }: Visit): BindingProjection {
+function projectionOf({ hints, status, created, leaving }: Visit): BindingProjection {
   const fields = new Set<string>();
   let bytes = 0;
-  const identifying = [status?.statusField, status?.conditionsField?.path, created].filter((path) => path !== undefined);
+  const identifying = [status?.statusField, status?.conditionsField?.path, created, leaving].filter((path) => path !== undefined);
   for (const path of [...identifying, ...hints.map((hint) => hint.path)]) {
     const pointer = pointerOf(path);
     const size = JSON.stringify(pointer).length;
@@ -249,7 +259,7 @@ function SchemaListPage({ plugin, contribution, connection, connectionName, type
   const title = clipText(type.displayName || type.type, CELL_LIMITS.word);
   const roles = type.presentation?.statusRoles;
   const definition = useMemo<ListPageV1<HostRecord>['definition']>(() => {
-    const { status, created } = visit;
+    const { status, created, leaving } = visit;
     const identifying: readonly ValueColumn[] = [
       ...(status === undefined ? [] : [{ id: 'status', title: 'Status', cell: 'status', read: (row: HostRecord) => (readWhole(row) ? statusCell((path) => exactAt(row.record, path), { ...status, statusRoles: roles }) ?? hiddenStatus(row, status) : undefined) } as const]),
       ...(created === undefined ? [] : [{ id: 'age', title: 'Age', cell: 'age', read: (row: HostRecord) => cellAt(exactAt(row.record, created), 'age', roles) } as const]),
@@ -275,7 +285,7 @@ function SchemaListPage({ plugin, contribution, connection, connectionName, type
       nouns: { one: title, other: `× ${title}` },
       tile: { icon: 'box', type: typeVisualKey(target.provider, type.type) },
       columns: [
-        nameColumn(plugin, connection),
+        nameColumn(plugin, connection, status === undefined ? leaving : undefined),
         ...type.identityDimensions.map(({ name }) => scopeColumn(name)),
         ...identifying.map((column) => valueColumn(column, false)),
         ...hinted.map((column) => valueColumn(column, column.hidden)),
