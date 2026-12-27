@@ -453,6 +453,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   3553420195: '_plugin_themeservice.ListThemeFamilies',
   3569043698: '_plugin_credentialservice.CancelSignIn',
   3578989126: '_desktop_service.Close',
+  3592757806: '_networker_servicewrapper.RunningPortForwardSessions',
   3612068844: 'PluginManager.SetRailEntryHidden',
   3618704113: '_resource_observedresourcesearch.ResolveObservedResource',
   3624690437: '_networker_servicewrapper.HasPlugin',

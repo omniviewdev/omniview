@@ -217,7 +217,7 @@ function current(node: Node | undefined): node is Node {
 function inkChanged(old: Node, next: Node): boolean {
   return current(old) && current(next) && (
     !sameStatus(old.status, next.status) || old.members?.length !== next.members?.length
-    || old.rollup?.role !== next.rollup?.role || old.rollup?.affected !== next.rollup?.affected || old.rollup?.total !== next.rollup?.total
+    || old.rollup?.role !== next.rollup?.role || old.rollup?.affected !== next.rollup?.affected || old.rollup?.moving !== next.rollup?.moving || old.rollup?.total !== next.rollup?.total
     || old.failures?.role !== next.failures?.role || old.failures?.count !== next.failures?.count
   );
 }
