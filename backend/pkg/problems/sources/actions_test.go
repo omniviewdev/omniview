@@ -43,8 +43,10 @@ func rigOf(t *testing.T) *runsRig {
 		ConnectionName: func(_, connection string) (string, bool) {
 			return "Shelf " + connection, connection == "c1"
 		},
-		TypeNames:  func(string, string, string) [3]string { return [3]string{"Widget"} },
-		CheckTitle: func(check string) string { return map[string]string{"fixture-plugin/widget.paused": "Paused widget"}[check] },
+		TypeNames: func(string, string, string) [3]string { return [3]string{"Widget"} },
+		CheckTitle: func(check string) string {
+			return map[string]string{"fixture-plugin/widget.paused": "Paused widget"}[check]
+		},
 	})
 	service.OnTroubleChange(source.Changed)
 	t.Cleanup(func() {
@@ -69,13 +71,23 @@ func widget(id string) *resourcev2.ResourceNavigationIntent {
 
 func (r *runsRig) begin(title, object string, origin *access.Origin) sdk.Record {
 	r.t.Helper()
+	return r.attempt("restart", title, object, origin)
+}
+
+func (r *runsRig) beginAction(id, title, object string) sdk.Record {
+	r.t.Helper()
+	return r.attempt(id, title, object, nil)
+}
+
+func (r *runsRig) attempt(id, title, object string, origin *access.Origin) sdk.Record {
+	r.t.Helper()
 	// Runs of one object are told apart by when they began.
 	time.Sleep(time.Millisecond)
 	spec := sdk.Spec{
 		Presentation: resourcev2.ActivityPresentation{Title: title},
 		Source:       &sdk.Source{PluginID: "fixture-plugin", ConnectionID: "c1", Resource: widget(object)},
 	}
-	pin := sdk.ActionPin{ID: "restart", Label: title, Effect: sdkaction.EffectWrite, Scope: string(sdkaction.ScopeInstance), Digest: strings.Repeat("a", 64)}
+	pin := sdk.ActionPin{ID: id, Label: title, Effect: sdkaction.EffectWrite, Scope: string(sdkaction.ScopeInstance), Digest: strings.Repeat("a", 64)}
 	record, err := r.service.BeginUserActionAttempt(runsOwner, spec, pin, "", origin)
 	require.NoError(r.t, err)
 	return record
@@ -256,19 +268,104 @@ func TestAStalledRunThatIsStoppedLeavesAtOnce(t *testing.T) {
 	})
 }
 
-func TestALaterSuccessOnTheObjectRepairsTheFailure(t *testing.T) {
+// resolved are the keys of the rows that are listed as resolved, once their cooldown has passed.
+func (r *runsRig) resolved() []string {
+	time.Sleep(2 * time.Minute)
+	synctest.Wait()
+	entries, _ := r.list.Resolved(time.Time{})
+	out := []string{}
+	for _, entry := range entries {
+		out = append(out, entry.Record.Key)
+	}
+	return out
+}
+
+func TestALaterSuccessOfTheSameActionOnTheObjectResolvesTheFailure(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := rigOf(t)
 		failed := r.begin("Restart", "w1", nil)
 		r.end(failed, "failed", "no")
-		other := r.begin("Restart", "w2", nil)
-		r.end(other, "succeeded", "")
+		r.end(r.begin("Restart", "w2", nil), "succeeded", "")
 		require.Len(t, r.open(), 1, "another object repairs nothing")
 
-		again := r.begin("Restart", "w1", nil)
-		r.end(again, "succeeded", "")
+		r.end(r.begin("Restart", "w1", nil), "succeeded", "")
 
 		assert.Empty(t, r.open())
+		assert.Equal(t, []string{"run:" + failed.ID}, r.resolved())
+	})
+}
+
+func TestASuccessOfAnotherActionTakesTheRowAndResolvesNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := rigOf(t)
+		r.end(r.begin("Delete", "w1", nil), "failed", "no")
+
+		r.end(r.beginAction("scale", "Scale", "w1"), "succeeded", "")
+
+		assert.Empty(t, r.list.Snapshot().Records)
+		assert.Empty(t, r.resolved())
+	})
+}
+
+func TestARunThatFailsAfterASuccessThatBeganBeforeItEndedStays(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := rigOf(t)
+		slow := r.begin("Restart", "w1", nil)
+		r.report(slow, resourcev2.ActivityBlocked, "Stalled", "")
+		r.end(r.beginAction("label", "Label", "w1"), "succeeded", "")
+		require.Len(t, r.open(), 1, "the run is still stalled")
+
+		r.end(slow, "failed", "It did not come up.")
+
+		require.Len(t, r.open(), 1)
+		assert.Equal(t, "action.failed", r.open()[0].Class)
+	})
+}
+
+// A run that names no object, as an agent's and an automation's, repairs none and is repaired by none: two of one title
+// may be on two objects.
+func TestARunWithNoObjectIsNotRepairedByOneOfTheSameTitle(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := rigOf(t)
+		source := sdk.Source{PluginID: "fixture-plugin", ConnectionID: "c1"}
+		agent := func() sdk.Record {
+			time.Sleep(time.Millisecond)
+			record, err := r.service.BeginAgentTask(runsOwner, source, "Restart", "11111111-1111-4111-8111-111111111111", nil)
+			require.NoError(t, err)
+			return record
+		}
+		automation := func() sdk.Record {
+			time.Sleep(time.Millisecond)
+			record, err := r.service.BeginAutomationTask(runsOwner, sdk.Spec{
+				Presentation: resourcev2.ActivityPresentation{Title: "Restart"}, Source: &source,
+			}, "22222222-2222-4222-8222-222222222222", nil)
+			require.NoError(t, err)
+			return record
+		}
+
+		for _, begin := range []func() sdk.Record{agent, automation} {
+			lost := begin()
+			r.end(lost, "unknown", "")
+			r.end(begin(), "succeeded", "")
+		}
+
+		assert.Len(t, r.open(), 2)
+		assert.Empty(t, r.resolved())
+	})
+}
+
+func TestTheHostsUpkeepIsNoAction(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := rigOf(t)
+		record, err := r.service.BeginOwnedTask(activity.GraphHistoryOwner, sdk.Spec{
+			Presentation: resourcev2.ActivityPresentation{Title: "Compact history"},
+		}, nil)
+		require.NoError(t, err)
+		_, err = r.service.FinishOwnedTask(activity.GraphHistoryOwner, sdk.FinishTaskRequest{ID: record.ID, State: "failed"})
+		require.NoError(t, err)
+		settle()
+
+		assert.Empty(t, r.list.Snapshot().Records)
 	})
 }
 
@@ -357,29 +454,81 @@ func TestARetryTakesTheRowOfTheRunItReplaces(t *testing.T) {
 	})
 }
 
-func TestAFailedMemberOfABatchIsItsRowAndTheBatchIsNone(t *testing.T) {
+// batchOf begins a batch of restarts of the objects.
+func (r *runsRig) batchOf(objects ...string) (sdk.Record, []sdk.Record) {
+	r.t.Helper()
+	time.Sleep(time.Millisecond)
+	specs := make([]sdk.Spec, len(objects))
+	for i, object := range objects {
+		specs[i] = sdk.Spec{
+			Presentation: resourcev2.ActivityPresentation{Title: "Restart"},
+			Source:       &sdk.Source{PluginID: "fixture-plugin", ConnectionID: "c1", Resource: widget(object)},
+		}
+	}
+	parent := sdk.Spec{
+		Presentation: resourcev2.ActivityPresentation{Title: "Restart widgets"},
+		Source:       &sdk.Source{PluginID: "fixture-plugin", ConnectionID: "c1"},
+	}
+	batch, members, err := r.service.BeginUserActionBatch(runsOwner, parent, specs, func() error { return nil })
+	require.NoError(r.t, err)
+	return batch, members
+}
+
+func TestTheFailedMembersOfABatchAreOneRowWithTheirCounts(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := rigOf(t)
-		spec := func(object string) sdk.Spec {
-			return sdk.Spec{
-				Presentation: resourcev2.ActivityPresentation{Title: "Restart"},
-				Source:       &sdk.Source{PluginID: "fixture-plugin", ConnectionID: "c1", Resource: widget(object)},
-			}
-		}
-		parent := sdk.Spec{Presentation: resourcev2.ActivityPresentation{Title: "Restart 2"}, Source: &sdk.Source{PluginID: "fixture-plugin", ConnectionID: "c1"}}
-		batch, members, err := r.service.BeginUserActionBatch(runsOwner, parent, []sdk.Spec{spec("w1"), spec("w2")}, func() error { return nil })
-		require.NoError(t, err)
+		batch, members := r.batchOf("w1", "w2", "w3", "w4")
 		r.end(members[0], "failed", "no")
-		r.end(members[1], "failed", "no")
+		r.end(members[1], "failed", "another reason")
+		r.end(members[2], "unknown", "")
+		r.end(members[3], "succeeded", "")
 		r.end(batch, "failed", "")
-		require.Len(t, r.open(), 2)
-		for _, record := range r.open() {
-			assert.NotEqual(t, "run:"+batch.ID, record.Key)
-		}
+
+		got := r.only()
+		assert.Equal(t, "run:"+batch.ID, got.Key)
+		assert.Equal(t, "Restart widgets. 2 failed, 1 outcome unknown", got.Title)
+		assert.Equal(t, "action.failed", got.Class)
+		assert.Equal(t, problems.SubjectConnection, got.Subject.Kind)
 
 		r.dismiss(batch)
 
 		assert.Empty(t, r.list.Snapshot().Records, "a batch that was cleared was cleared with its members")
+		assert.Empty(t, r.resolved())
+	})
+}
+
+func TestTheOneFailedMemberOfABatchIsSaidOfItsObject(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := rigOf(t)
+		batch, members := r.batchOf("w1", "w2")
+		r.end(members[0], "failed", "no")
+		r.end(members[1], "succeeded", "")
+		r.end(batch, "failed", "")
+
+		got := r.only()
+		assert.Equal(t, "run:"+batch.ID, got.Key)
+		assert.Equal(t, "Restart. no", got.Title)
+		assert.Equal(t, "w1", got.TargetName)
+		assert.Equal(t, problems.SubjectResource, got.Subject.Kind)
+
+		r.end(r.begin("Restart", "w1", nil), "succeeded", "")
+
+		assert.Empty(t, r.open())
+		assert.Equal(t, []string{"run:" + batch.ID}, r.resolved())
+	})
+}
+
+func TestAnUnknownMemberKeepsItsBatchFromBeingSaidAsFailed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := rigOf(t)
+		batch, members := r.batchOf("w1", "w2")
+		r.end(members[0], "unknown", "")
+		r.end(members[1], "unknown", "")
+		r.end(batch, "unknown", "")
+
+		got := r.only()
+		assert.Equal(t, "Outcome unknown", got.Label)
+		assert.Equal(t, "Restart widgets. 2 outcome unknown", got.Title)
 	})
 }
 

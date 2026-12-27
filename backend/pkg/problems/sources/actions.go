@@ -2,6 +2,7 @@ package sources
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,7 +22,7 @@ const runPrefix = "run:"
 type ActionsConfig struct {
 	Registry Registry
 	// Runs is [activity.Service.TroubledRuns].
-	Runs           func(held []string) (troubled []activity.Record, mended []string)
+	Runs           func(held []string) (troubled []activity.Troubled, mended []string)
 	PluginName     func(plugin string) string
 	ConnectionName func(plugin, connection string) (string, bool)
 	TypeNames      func(plugin, connection, typ string) [3]string
@@ -29,8 +30,8 @@ type ActionsConfig struct {
 	CheckTitle func(check string) string
 }
 
-// Actions is the source of the runs of actions that failed, whose outcome is not known or that are stalled. It holds
-// nothing of them: each read says what the activity service holds then.
+// Actions is the source of the runs of actions that failed, whose outcome is not known or that are stalled: a row for a
+// run, and one for a batch. It holds nothing of them: each read says what the activity service holds then.
 type Actions struct {
 	config ActionsConfig
 	run    *runner
@@ -69,12 +70,23 @@ func (a *Actions) read(context.Context) {
 	a.run.publish(a.config.Registry, source, records, func(key string) (bool, bool) { return well[key], true })
 }
 
-// row says a run in the words that its record shows.
-func (a *Actions) row(run *activity.Record) problems.Record {
+// row says a run, or a batch, in the words that its record shows.
+func (a *Actions) row(troubled *activity.Troubled) problems.Record {
+	run := &troubled.Record
 	out := problems.Record{ //nolint:exhaustruct // The registry sets the rest.
-		Key: runPrefix + run.ID, SourceName: hostName, Category: "",
+		Key: runPrefix + troubled.Key, SourceName: hostName, Category: "",
 	}
-	switch run.Task.State {
+	// Of the members of a batch the worst names the row: a failure before an outcome nobody knows, before a stall.
+	state := run.Task.State
+	switch {
+	case troubled.Failed > 0:
+		state = "failed"
+	case troubled.Unknown > 0:
+		state = "unknown"
+	case troubled.Stalled > 0:
+		state = "running"
+	}
+	switch state {
 	case "failed":
 		out.Severity, out.Class, out.Label = severity.Error, "action.failed", "Failed"
 	case "unknown":
@@ -88,14 +100,10 @@ func (a *Actions) row(run *activity.Record) problems.Record {
 		out.FirstSeen, out.LastSeen = finished, finished
 	}
 
-	title := clean(run.Presentation.Title)
-	for _, said := range [...]string{run.Presentation.Message, run.Presentation.Details} {
-		if said != "" && !activity.SaidYes(said) {
-			title += ". " + clean(said)
-			break
-		}
+	out.Title = clean(run.Presentation.Title)
+	if said := a.said(troubled); said != "" {
+		out.Title += ". " + said
 	}
-	out.Title = title
 
 	labels := map[string]string{}
 	if origin := run.Origin; origin != nil {
@@ -114,6 +122,29 @@ func (a *Actions) row(run *activity.Record) problems.Record {
 	a.about(&out, run, labels)
 	out.Labels = labels
 	return out
+}
+
+// said is what follows the name of the work: how many of a batch are each, or for one run the sentence that its record
+// shows of it.
+func (*Actions) said(troubled *activity.Troubled) string {
+	if troubled.Failed+troubled.Unknown+troubled.Stalled > 1 {
+		var counts []string
+		for _, one := range [...]struct {
+			count int
+			word  string
+		}{{troubled.Failed, "failed"}, {troubled.Unknown, "outcome unknown"}, {troubled.Stalled, "stalled"}} {
+			if one.count > 0 {
+				counts = append(counts, strconv.Itoa(one.count)+" "+one.word)
+			}
+		}
+		return strings.Join(counts, ", ")
+	}
+	for _, said := range [...]string{troubled.Record.Presentation.Message, troubled.Record.Presentation.Details} {
+		if said != "" && !activity.SaidYes(said) {
+			return clean(said)
+		}
+	}
+	return ""
 }
 
 // about says what the row is of: the object of the run where its connection is listed, else the connection or the

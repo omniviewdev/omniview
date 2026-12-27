@@ -96,7 +96,9 @@ func failedConnection(r *problems.Record) bool {
 
 // stalledRun says a row is of a run that is stalled: what it says of its progress moves, and a snooze of it is held to
 // that it is stalled.
-func stalledRun(r *problems.Record) bool { return r.Source.Name == "actions" && r.Class == "action.stuck" }
+func stalledRun(r *problems.Record) bool {
+	return r.Source.Name == "actions" && r.Class == "action.stuck"
+}
 
 // ends says in the question what ends the snooze: what the list compares it with, its time, or both.
 func ends(r *problems.Record, until time.Time, tied bool) string {

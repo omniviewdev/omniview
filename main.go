@@ -1312,7 +1312,10 @@ func main() {
 	// A row names its plugin as the manager knows it, and a plugin that is not loaded is named by its id: what was read meanwhile is worded again once it runs, and once
 	// its load has failed, which sends no state change.
 	for _, event := range []string{plugin.EventStateChange, plugin.EventUnloaded} {
-		app.Event.On(event, func(*application.CustomEvent) { alerts.Changed() })
+		app.Event.On(event, func(*application.CustomEvent) {
+			alerts.Changed()
+			runs.Changed()
+		})
 	}
 	problemService, problemServiceErr := problemsdesktop.New(problemsdesktop.Config{
 		Registry: problemList, Windows: authenticatedWindows, Host: checkHost,
@@ -1421,7 +1424,11 @@ func main() {
 	// After a crash loop the person may have asked for one launch with no plugins (plans/05 section 2.5).
 	plugin.SetSafeStart(pluginManager, crashsend.ConsumeSafeStart(stateDir.RootDir().ResolvePath("telemetry")))
 	pluginManager.SetVisualPacks(visualEngine)
-	pluginManager.SetCheckPacks(checkHost.Engine(), checkHost.PacksChanged)
+	// A run of a fix names its check by the title that its pack gives it.
+	pluginManager.SetCheckPacks(checkHost.Engine(), func(pluginID string) {
+		checkHost.PacksChanged(pluginID)
+		runs.Changed()
+	})
 	// The credential store opens with the key custody of this instance, and an uninstall erases the plugin's records
 	// from it as one of its last steps. A store that cannot be opened, or is locked, does not stop the host.
 	wireCredentialStore(context.Background(), pluginManager, profile.Descriptor, stateDir.RootDir(), log)

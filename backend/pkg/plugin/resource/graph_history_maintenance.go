@@ -39,8 +39,6 @@ const (
 	// graphHistoryCompactionRoom is how many times the size of the file the free disk space is that compacting may need, as
 	// [graphhistory.Maintenance.Compact] says.
 	graphHistoryCompactionRoom = 2
-	// graphHistoryActivityOwner owns the activities of the history in the host's activity list.
-	graphHistoryActivityOwner = "native:graph-history"
 	// graphHistoryTaskSucceeded and graphHistoryTaskFailed are the states that end an activity.
 	graphHistoryTaskSucceeded = "succeeded"
 	graphHistoryTaskFailed    = "failed"
@@ -72,7 +70,7 @@ func NewGraphHistoryActivity(service *hostactivity.Service) GraphHistoryActivity
 }
 
 func (a graphHistoryActivity) Begin(title string) func(bool) {
-	record, err := a.service.BeginOwnedTask(graphHistoryActivityOwner, sdkactivity.Spec{
+	record, err := a.service.BeginOwnedTask(hostactivity.GraphHistoryOwner, sdkactivity.Spec{
 		Presentation: resourcev2.ActivityPresentation{
 			Title: title, Message: "", Details: "", Progress: &resourcev2.ActivityProgress{Kind: "indeterminate", Message: "", Current: "", Total: "", Unit: "", Label: ""},
 			Metrics: nil, Actions: nil,
@@ -88,7 +86,7 @@ func (a graphHistoryActivity) Begin(title string) func(bool) {
 		if succeeded {
 			state = graphHistoryTaskSucceeded
 		}
-		_, _ = a.service.FinishOwnedTask(graphHistoryActivityOwner, sdkactivity.FinishTaskRequest{ID: record.ID, State: state, Presentation: nil})
+		_, _ = a.service.FinishOwnedTask(hostactivity.GraphHistoryOwner, sdkactivity.FinishTaskRequest{ID: record.ID, State: state, Presentation: nil})
 	}
 }
 
