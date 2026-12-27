@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 64,
+      "revision": 63,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:5a6c76f4a470c88739ed939337ea81f7d4f7737cff3e21735e1e59331435ee5e",
+      "digest": "sha256:ea47a76f9c697f268722c0210d1ed97f6211c18c81ac791f5be7ec333eb895b3",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -263,14 +263,6 @@
         {
           "key": "export:Dimension",
           "since": 0
-        },
-        {
-          "key": "export:Draft",
-          "since": 64
-        },
-        {
-          "key": "export:DraftOptions",
-          "since": 64
         },
         {
           "key": "export:EditorSchemaDocument",
@@ -1655,10 +1647,6 @@
         {
           "key": "export:useConnections",
           "since": 0
-        },
-        {
-          "key": "export:useDraft",
-          "since": 64
         },
         {
           "key": "export:useFindings",

@@ -316,21 +316,54 @@ func LendingOf(manager Manager, consumer, owner string) resource.PluginLending {
 	if !ok {
 		return lending
 	}
+	borrowing, pair := pm.runningPair(consumer, owner)
+	if pair == nil {
+		return lending
+	}
+	lending.Running = true
+	lending.Requirement, _ = requirementOf(borrowing, owner)
+	// A grant that cannot be made is the empty one, which allows nothing: the window is told that the type is not shared.
+	lending.Offered, lending.Grant = pair.offered, pair.grant
+	return lending
+}
+
+// runningPair is what the manifests of two plugins give the one of the other, with the manifest of the consumer, and no
+// pair unless both run.
+func (pm *pluginManager) runningPair(consumer, owner string) (config.PluginMeta, *lentPair) {
+	var none config.PluginMeta
 	pm.recordsMu.RLock()
 	borrower, lender := pm.records[consumer], pm.records[owner]
 	if borrower == nil || lender == nil || borrower.Phase != lifecycle.PhaseRunning || lender.Phase != lifecycle.PhaseRunning {
 		pm.recordsMu.RUnlock()
-		return lending
+		return none, nil
 	}
 	borrowing, lends := borrower.Metadata, lender.Metadata
 	of := lentOf{borrower: borrower, lender: lender, requires: borrowing.Requires, exports: lends.Exports}
 	pm.recordsMu.RUnlock()
-	lending.Running = true
-	lending.Requirement, _ = requirementOf(borrowing, owner)
-	// A grant that cannot be made is the empty one, which allows nothing: the window is told that the type is not shared.
-	pair := pm.lentBetween(of, borrowing, lends)
-	lending.Offered, lending.Grant = pair.offered, pair.grant
-	return lending
+	return borrowing, pm.lentBetween(of, borrowing, lends)
+}
+
+// BorrowersOf are the running plugins that are granted something of what their manifests ask of owner's connections, in
+// the order of their ids.
+func BorrowersOf(manager Manager, owner string) []string {
+	pm, ok := manager.(*pluginManager)
+	if !ok {
+		return nil
+	}
+	pm.recordsMu.RLock()
+	var asking []string
+	for id, record := range pm.records {
+		if _, asks := requirementOf(record.Metadata, owner); asks && record.Phase == lifecycle.PhaseRunning {
+			asking = append(asking, id)
+		}
+	}
+	pm.recordsMu.RUnlock()
+	slices.Sort(asking)
+	return slices.DeleteFunc(asking, func(id string) bool {
+		// A grant of nothing is refused. What is asked may be a group of types, which no grant can be asked about.
+		_, pair := pm.runningPair(id, owner)
+		return pair == nil || pair.err != nil
+	})
 }
 
 // validateDependencies detects cycles before starting any owner. It never starts a connection. An optional requirement

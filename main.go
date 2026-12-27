@@ -1136,7 +1136,9 @@ func main() {
 	var checkHost *resource.CheckHost
 	connected := func(key access.Key) bool { return checkHost.Connected(key.Plugin, key.Connection) }
 	sourceQuestions := configApproverFor(approver, broker, func(open bool) { app.Event.Emit(askingTopic, strconv.FormatBool(open)) })
-	signals, err := newHostSignals(log, graphAccess, connected, authenticatedWindows,
+	signals, err := newHostSignals(log, graphAccess, signalLending{Policy: graphAccess, borrowers: func(owner string) []string {
+		return plugin.BorrowersOf(pluginManager, owner)
+	}}, connected, authenticatedWindows,
 		uiReferenceAdmitter(resourceController, resourceUIRealm), resourceController.ReferenceCurrent,
 		// Every window and socket is sent every event: a session's topic says which session a payload is of.
 		func(topic, payload string) { app.Event.Emit(topic, payload) }, scopeRetirements(resourceUIRealm), sourceQuestions, settingsStore, names, pluginName, formPress(resourceController.FormStands))

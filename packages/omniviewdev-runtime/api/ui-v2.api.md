@@ -3813,6 +3813,7 @@ export interface SignalSeries {
 
 // @public
 export interface SignalSourceClaim {
+    readonly by?: string;
     // (undocumented)
     readonly dimensions: readonly {
         readonly key: string;
