@@ -1208,7 +1208,13 @@ func main() {
 	}
 	// Fixes judge with the checks and run through the hub, which asks a person before each. Only the window service asks
 	// for one.
-	checkFixes := checkfix.New(checkHost, checkHost.Actions(), checkfix.Options{Clock: checks.SystemClock(), Published: checkEvents.Changed})
+	checkFixes := checkfix.New(checkHost, checkHost.Actions(), checkfix.Options{
+		Clock: checks.SystemClock(), Published: checkEvents.Changed,
+		PluginName: func(id string) string {
+			name, _ := pluginName(id)
+			return name
+		},
+	})
 	checkHost.SetFixes(checkFixes)
 	app.OnShutdown(checkFixes.Close)
 	// Links findings to their causes, which the source of the checks waits for a moment.

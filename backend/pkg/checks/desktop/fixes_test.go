@@ -326,6 +326,19 @@ func TestAListedFindingNamesItsFixesAndWhereTheyStand(t *testing.T) {
 	})
 }
 
+// Why a suggested change is refused is said, and not only that something conflicts.
+func TestAChangeThatMayNoMoreBeSuggestedSaysSo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, nil)
+		r.fixes.err = fix.ErrNotLent
+
+		_, err := r.service.ApplyFix(context.Background(), `{`+findingText+`,"fix":"restart","offer":"abc"}`)
+
+		refused := requireCode(t, err, "CONFLICT")
+		assert.Contains(t, refused.Detail, "may not suggest this change")
+	})
+}
+
 // A plugin that answers a dry run as it answers a run may have written: the words do not say that nothing was done.
 func TestARunWhoseOutcomeWasLostSaysSo(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

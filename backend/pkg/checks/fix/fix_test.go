@@ -138,7 +138,9 @@ func (r *rig) coordinator() *fix.Coordinator { return r.verifying(checks.SystemC
 
 // verifying is a coordinator that the test stops.
 func (r *rig) verifying(clock checks.Clock, published func()) *fix.Coordinator {
-	c := fix.New(r, r, fix.Options{Clock: clock, Published: published})
+	c := fix.New(r, r, fix.Options{Clock: clock, Published: published, PluginName: func(plugin string) string {
+		return map[string]string{"acme": "Acme tools"}[plugin]
+	}})
 	r.cleanup(c.Close)
 	return c
 }

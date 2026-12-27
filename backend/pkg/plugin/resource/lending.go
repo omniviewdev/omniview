@@ -30,6 +30,8 @@ type PluginLending struct {
 	Offered config.ConnectionGrant
 	// Grant is what the two give: a required connection whole or nothing, an optional one what is offered.
 	Grant config.ConnectionGrant
+	// Actions are the owner's actions that its exports name for others' fixes.
+	Actions []string
 }
 
 type windowLenders struct {

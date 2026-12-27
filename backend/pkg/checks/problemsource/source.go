@@ -43,6 +43,8 @@ type Host interface {
 	TypeNames(pluginID, connection, typ string) [3]string
 	// TypeNamed is the one type of a connected connection that has a display name, or "".
 	TypeNamed(pluginID, connection, name string) string
+	// Suggestible are the actions of a connection's plugin that a check of borrower may suggest on a type of it.
+	Suggestible(pluginID, connection, borrower, typ string) []string
 }
 
 // Registry is the list the source publishes into.
@@ -719,6 +721,12 @@ func (s *Source) finding(of connection, f *checks.Finding, loaded checks.LoadedC
 		sum := sha256.Sum256(encoded)
 		digest = hex.EncodeToString(sum[:16])
 	}
+	// Another plugin's fix is offered only where the connection's plugin names its action for it.
+	suggested := sourceOf(of.plugin, f.Plugin) != of.plugin
+	var open []string
+	if suggested {
+		open = s.config.Host.Suggestible(of.plugin, of.id, f.Plugin, f.Type)
+	}
 	return problems.Record{ //nolint:exhaustruct // The registry sets the rest.
 		Key: FindingKey + f.ID,
 		Subject: problems.Subject{ //nolint:exhaustruct // Of a resource.
@@ -729,7 +737,9 @@ func (s *Source) finding(of connection, f *checks.Finding, loaded checks.LoadedC
 		SourceName: sourceOf(of.plugin, f.Plugin), TargetName: clean(f.Reference.Address.ID), ConnectionName: of.id,
 		TypeNames: s.config.Host.TypeNames(of.plugin, of.id, f.Type), Labels: labels, EvidenceDigest: digest,
 		FirstSeen: f.FirstSeen, LastSeen: f.LastSeen, Count: int(f.Count), State: state, Stale: f.Stale != nil,
-		Fixable: slices.ContainsFunc(loaded.Data.Fixes, func(one check.Fix) bool { return one.Action != nil }),
+		Fixable: slices.ContainsFunc(loaded.Data.Fixes, func(one check.Fix) bool {
+			return one.Action != nil && (!suggested || slices.Contains(open, one.Action.ID))
+		}),
 	}
 }
 
