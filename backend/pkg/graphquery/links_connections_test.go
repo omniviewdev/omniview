@@ -172,15 +172,6 @@ func isConnection(id string) bool {
 	return strings.HasPrefix(id, access.HostPlugin+"/"+hostgraph.ConnectionType+"/")
 }
 
-// betweenHostAndLive says that a link joins a node of the host's own environment with a resource that is live only. Neither join makes it today: the history does not hold the resource, and the live key index holds
-// no key of the host's own nodes (see TestEstateProducesEveryExpectedLinkThroughBothJoins). The estate's links of that kind are asserted absent, so that the change that makes them is seen here.
-func betweenHostAndLive(world []linktest.Resource, from, to string) bool {
-	live := func(id string) bool {
-		return slices.ContainsFunc(world, func(r linktest.Resource) bool { return r.ID == id && r.Live })
-	}
-	return isConnection(from) && live(to) || isConnection(to) && live(from)
-}
-
 // rows are the links that the estate says the connections make and the hub joins today, among the resources of a world, while the connection of the account is or is not connected.
 func (p connectionProof) rows(world []linktest.Resource, cloudConnected bool) []graphhistorytest.EstateLink {
 	held := make(map[string]bool, len(world))
@@ -189,7 +180,7 @@ func (p connectionProof) rows(world []linktest.Resource, cloudConnected bool) []
 	}
 	var rows []graphhistorytest.EstateLink
 	for _, row := range p.estate.Links {
-		if row.Phase != "L5" || !held[row.From] || !held[row.To] || betweenHostAndLive(world, row.From, row.To) {
+		if row.Phase != "L5" || !held[row.From] || !held[row.To] {
 			continue
 		}
 		if !cloudConnected && slices.Contains(row.Via, sdklink.KindAWSAccount) {
@@ -266,7 +257,7 @@ func (p connectionProof) clusterOf(t *testing.T) string {
 }
 
 // The connections make the links that the estate says, and no other, with the cluster's connections connected or closed. The account is held only by a connected connection of the account, and only where that
-// connection is recorded: where it is not, a live read of the cluster counts its account reference as one that nothing holds, and the two connections are linked to each other and to nothing else.
+// connection is recorded: where it is not, a live read of the cluster counts its account reference as one that nothing holds.
 func TestTheConnectionsOfTheEstateMakeTheLinksOfTheirKeys(t *testing.T) {
 	proof := loadConnectionProof(t)
 	states := map[string]connectionState{
@@ -291,13 +282,10 @@ func (p connectionProof) requireLinksIn(t *testing.T, mode graphhistorytest.Esta
 	rows := p.rows(resources, state.cloudConnected)
 	accountRecorded := slices.Contains(mode.Recorded, p.estate.CloudConnection.Plugin)
 	joined := accountRecorded && state.cloudConnected
-	// The two connections are one target and each is the cluster; the cluster is under its account where the account's connection holds it. A cluster that is live only is joined to neither connection today.
-	want := 1
-	switch {
-	case joined:
+	// The two connections are one target and each is the cluster, recorded or live only; the cluster is under its account where the account's connection holds it.
+	want := 3
+	if joined {
 		want = 4
-	case accountRecorded:
-		want = 3
 	}
 	require.Len(t, rows, want)
 
@@ -376,11 +364,12 @@ func TestALinkOfAConnectionIsGoneWhenOneOfItsKeysChangesAtOneEnd(t *testing.T) {
 		{cluster, sdklink.KindAWSAccount}, {account, sdklink.KindAWSAccount},
 	}
 	for _, mode := range proof.estate.Relationships.Modes {
-		// Where the cluster is live only, no link of a connection rests on the cluster or on the account.
-		if !slices.Contains(mode.Recorded, proof.estate.CloudConnection.Plugin) {
-			continue
-		}
+		accountRecorded := slices.Contains(mode.Recorded, proof.estate.CloudConnection.Plugin)
 		for _, change := range changes {
+			// The connection of an account that is not recorded has no node: no link rests on the account.
+			if !accountRecorded && change.kind == sdklink.KindAWSAccount {
+				continue
+			}
 			t.Run(mode.Name+"/"+change.kind+" of "+change.end, func(t *testing.T) {
 				proof.requireOnlyTheOtherLinks(t, mode, change.end, change.kind, other[change.kind])
 			})
@@ -415,4 +404,44 @@ func (p connectionProof) requireOnlyTheOtherLinks(t *testing.T, mode graphhistor
 	require.Less(t, len(left), len(rows), "the change is of a key that a link of the estate rests on")
 
 	assert.Equal(t, p.written(t, left), connectionLinks(t, w))
+}
+
+// The host lists its nodes to the hub whoever asks, so the hub decides: a node that the caller does not read is no link and no stub, and nothing says that it was left out.
+func TestANodeOfTheHostIsJoinedToALiveResourceOnlyForACallerThatReadsIt(t *testing.T) {
+	proof := loadConnectionProof(t)
+	mode := proof.estate.Relationships.Modes[slices.IndexFunc(proof.estate.Relationships.Modes, func(mode graphhistorytest.EstateMode) bool {
+		return !slices.Contains(mode.Recorded, proof.estate.CloudConnection.Plugin)
+	})]
+	cluster, connection := proof.clusterOf(t), proof.estate.Connection.ResourceID()
+	world := func(t *testing.T, change func(node *linktest.Resource)) *hubWorld {
+		t.Helper()
+		nodes := proof.nodes(t, mode.Recorded, proof.keysIn(connectionState{}))
+		for i := range nodes {
+			change(&nodes[i])
+		}
+		return newHubWorld(t, proof.rules, nil, append(proof.inMode(t, mode.Name), nodes...), 1)
+	}
+	kept := func(*linktest.Resource) {}
+	read := func(t *testing.T, w *hubWorld, at Instant) Neighbourhood {
+		t.Helper()
+		hood, err := w.read(invocation.NewScope(invocation.KindWindow), cluster, NeighbourhoodRequest{At: at, Up: 1, Down: 1, Links: LinksAll}, WithStubs())
+		require.NoError(t, err)
+		return hood
+	}
+	require.Contains(t, nodeIDs(world(t, kept), read(t, world(t, kept), "")), connection)
+	without := world(t, kept)
+	without.src.hosted = nil
+	want := jsonOf(t, read(t, without, ""))
+
+	t.Run("the admission of the host refuses it", func(t *testing.T) {
+		w := world(t, func(node *linktest.Resource) { node.Outside = true })
+		assert.Equal(t, want, jsonOf(t, read(t, w, "")))
+	})
+	t.Run("the reach does not hold its type", func(t *testing.T) {
+		w := world(t, kept)
+		for i := range w.src.hosted {
+			w.src.hosted[i].Type = hostgraph.Prefix + "unread"
+		}
+		assert.Equal(t, want, jsonOf(t, read(t, w, "")))
+	})
 }

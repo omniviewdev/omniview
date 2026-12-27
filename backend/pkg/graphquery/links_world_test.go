@@ -16,6 +16,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory/graphhistorytest"
+	"github.com/omniviewdev/omniview/backend/pkg/hostgraph"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/links"
 	"github.com/omniviewdev/plugin-sdk/pkg/link/linktest"
@@ -86,6 +87,8 @@ type worldSource struct {
 	// bearing are the connections of the world with the types of them that have a resource that holds a key, and unplanned the connections the host has not made a plan of.
 	bearing   []KeyBearing
 	unplanned map[access.Key]bool
+	// hosted are the nodes that the host records of itself.
+	hosted []hostgraph.Node
 	// holds says of each question, in order, whether the history has accepted the rules in force; past its end it has.
 	holds []bool
 }
@@ -98,6 +101,8 @@ func (s *worldSource) HistoryHolds([]graphhistory.KeyLinkRule) bool {
 	s.holds = s.holds[1:]
 	return held
 }
+
+func (s *worldSource) HostNodes() []hostgraph.Node { return s.hosted }
 
 func (s *worldSource) Bearing() []KeyBearing {
 	out := slices.Clone(s.bearing)
@@ -404,6 +409,7 @@ func (w *hubWorld) record() map[access.Key]accesstest.Connection {
 				w.hostTypes = append(w.hostTypes, r.Type)
 			}
 			upserts[population{r.Environment, r.Type}] = append(upserts[population{r.Environment, r.Type}], graphhistory.Upsert{Scope: scopeKeyOf(r.Scope), Name: r.Name, Keys: w.keysOf(r)})
+			w.src.hosted = append(w.src.hosted, hostgraph.Node{Type: r.Type, Scope: scopeKeyOf(r.Scope), Name: r.Name, Keys: w.keysOf(r)})
 			continue
 		}
 		w.gate.recorded[key] = true

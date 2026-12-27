@@ -348,6 +348,17 @@ func (h *Host) Marks() Marks {
 	return total
 }
 
+// Keyed returns the nodes that carry keys, as the writers listed them last.
+func (h *Host) Keyed() []Node {
+	var nodes []Node
+	for _, w := range h.writers {
+		if keyed, ok := w.(Keyed); ok {
+			nodes = append(nodes, keyed.Keyed()...)
+		}
+	}
+	return nodes
+}
+
 // Stop ends what the host writes into the environment and returns when it has: the populations it wrote are reset as stopped, and no frame of the host is in the sink
 // after it returns. It is what a clearing of the history of the environment asks before it takes its cutoff. It writes nothing of its own: the host lists again when it
 // is woken, and not while [Gate.Clearing] says the history is being cleared. An environment that is not the host's is none of its business. It returns when ctx ends, or
