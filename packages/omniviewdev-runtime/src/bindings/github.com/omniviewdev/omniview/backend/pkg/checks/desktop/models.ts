@@ -1097,6 +1097,13 @@ export class PreviewAnswer {
     "warnings": string[];
     "blockers": string[];
 
+    /**
+     * Projected says what the finding's check would say after the changes, clears, still-fires or not-projected, and is
+     * empty where nothing was previewed. Opens are the titles of the checks that would come to fire.
+     */
+    "projected"?: string;
+    "opens": string[];
+
     /** Creates a new PreviewAnswer instance. */
     constructor($$source: Partial<PreviewAnswer> = {}) {
         if (!("fix" in $$source)) {
@@ -1111,6 +1118,9 @@ export class PreviewAnswer {
         if (!("blockers" in $$source)) {
             this["blockers"] = [];
         }
+        if (!("opens" in $$source)) {
+            this["opens"] = [];
+        }
 
         Object.assign(this, $$source);
     }
@@ -1123,6 +1133,7 @@ export class PreviewAnswer {
         const $$createField1_0 = $$createType43;
         const $$createField2_0 = $$createType2;
         const $$createField3_0 = $$createType2;
+        const $$createField5_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("fix" in $$parsedSource) {
             $$parsedSource["fix"] = $$createField0_0($$parsedSource["fix"]);
@@ -1135,6 +1146,9 @@ export class PreviewAnswer {
         }
         if ("blockers" in $$parsedSource) {
             $$parsedSource["blockers"] = $$createField3_0($$parsedSource["blockers"]);
+        }
+        if ("opens" in $$parsedSource) {
+            $$parsedSource["opens"] = $$createField5_0($$parsedSource["opens"]);
         }
         return new PreviewAnswer($$parsedSource as Partial<PreviewAnswer>);
     }
