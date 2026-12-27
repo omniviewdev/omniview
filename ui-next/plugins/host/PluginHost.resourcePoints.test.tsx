@@ -764,6 +764,16 @@ const ACTIONS = [{ id: 'restart', label: 'Restart', description: '', icon: '', s
 const GUARDED = [{ ...ACTIONS[0], availability: { provider: { operation: 'restart', resource: 'items' } } }];
 
 describe('a tab from another plugin', () => {
+  it('shows whose it is by the plugin\'s mark, the image it declares also where it has no page; the page\'s own tabs have none', async () => {
+    await mount('detail', [cogs, { ...bolts, mark: { image: '/assets/bolts/icon.svg' } }], { others: [{ id: 'cogs', phase: 'ready', name: 'Cog Works', contribution: acme({ rail: { label: 'Cog Works', icon: 'server' } }), generation: 'cogs-life' }] });
+    const mark = (name: string) => screen.getByRole('tab', { name }).querySelector('[data-ov-size="16"]');
+    await screen.findByRole('tab', { name: 'Bolt face' });
+    expect(mark('Bolt face')?.querySelector('img')?.getAttribute('src')).toBe('/assets/bolts/icon.svg');
+    // Cog Works is listed in the rail: its mark is the rail's.
+    expect(mark('Cog face')?.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('server');
+    expect(screen.getByRole('tab', { name: 'Overview' }).querySelector('[data-ov-size]')).toBeNull();
+  });
+
   it('says whose it is, by the name the window has for the plugin, in its tip and its description; the page\'s own tabs say nothing', async () => {
     await mount('detail', [cogs, bolts], { others: [{ id: 'cogs', phase: 'ready', name: 'Cog Works', contribution: acme({ plugin: { ...acme().plugin, name: 'Signed as another' } }), generation: 'cogs-life' }] });
     const tab = await screen.findByRole('tab', { name: 'Cog face' });

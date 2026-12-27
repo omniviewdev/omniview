@@ -1,10 +1,12 @@
 import { isCancelledError, parseAppError } from '@omniviewdev/runtime/ui/v2';
+import type { TabsItem } from '@omniviewdev/kit';
 import { createCentre, createNoticesAnnouncer, createNoticesStore, type Contributions, type LoadedNotices, type NoticesBindings, type NoticesStore, type Route, type TabsStore } from '../../shell';
 import { activePageIn } from '../../shell/core/context';
 import { line } from '../../shell/core/notices/text';
 import type { TabRoute } from '../../shell/core/tabs';
 import { routeKey, type PluginSource } from './contributions';
 import type { PluginEntry } from './pluginStore';
+import { DEFAULT_RAIL_ICON, railOf } from './rail';
 import type { ExtensionAuthority } from './extensionAuthority';
 import { createHostValue, type HostValue } from '../../shell/settings/hostValue';
 import type { HostCategory, SettingsClient } from '../../shell/settings/model/types';
@@ -106,6 +108,17 @@ const SIGNATURE_LIMIT = 80;
 /** Whose a card or a tab is: the inventory's name of the plugin and not the one its code gives itself, so that nothing of one signs itself as another. */
 export function contributorSignature(entries: readonly PluginEntry[], authority: Pick<ExtensionAuthority, 'sourceName'>, id: string): string {
   return line(entries.find((entry) => entry.id === id)?.name ?? authority.sourceName(id) ?? id, SIGNATURE_LIMIT);
+}
+
+/** What a contributor's own tab is marked with: what the rail draws for a plugin it lists, else what the manifest declares (a plugin with no page). */
+export function contributorMark(entries: readonly PluginEntry[], authority: Pick<ExtensionAuthority, 'sourceMark'>, id: string): NonNullable<TabsItem['mark']> {
+  const listed = railOf(entries).find((entry) => entry.id === id);
+  if (listed !== undefined) {
+    return { icon: listed.icon, tone: listed.accent ?? 'neutral', image: listed.image, brand: listed.brand };
+  }
+
+  const declared = authority.sourceMark(id);
+  return { icon: declared?.glyph ?? DEFAULT_RAIL_ICON, image: declared?.image, brand: declared?.brand };
 }
 
 export function createHostNotices(deps: HostNoticesDeps): HostNotices {

@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 56,
+  "revision": 57,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:2d50f404b13a060b77e3cb3f5c2e04b2537723bd75a44cb679578d04fe1d4bcc",
+  "digest": "sha256:929e7d3787041a531d1d023a5f3e3248dec2571aaa7c4736a1b90cbc12c2461f",
   "items": [
     {
       "key": "export:AccessChip",
@@ -15500,6 +15500,10 @@
     {
       "key": "member:TabsItem.label",
       "since": 0
+    },
+    {
+      "key": "member:TabsItem.mark",
+      "since": 57
     },
     {
       "key": "member:TabsItem.note",

@@ -17,7 +17,7 @@ import type { LinkedWant } from './extensionLinked';
 import { contributedMenu, lentTo, menuScreen, sidebarActs, supersedeOthers, type Contributed, type LinkedObject, type MenuActs } from './extensionMenu';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { ExtensionMenuNavigationContext, menuDestination, tabPlacementOf } from './extensionMenuNavigation';
-import { contributorName, contributorSignature } from './notices';
+import { contributorMark, contributorName, contributorSignature } from './notices';
 import type { PluginEntry } from './pluginStore';
 import { ANCHOR, type Graphs } from './graphHost';
 import type { DetailPlacesProps } from './resourcePlaces';
@@ -118,8 +118,8 @@ function tabFaces(owner: readonly TabsItem[], lanes: readonly Lane[], page: stri
     }
 
     const plugin = pluginOf(binding.offer);
-    const note = plugin === page ? undefined : `From ${contributorSignature(entries, scope.authority, plugin)}`;
-    return { binding, scope, point, subject, id, label: bindingLabel(binding, all, labels), note };
+    const theirs = plugin === page ? undefined : { note: `From ${contributorSignature(entries, scope.authority, plugin)}`, mark: contributorMark(entries, scope.authority, plugin) };
+    return { binding, scope, point, subject, id, label: bindingLabel(binding, all, labels), ...theirs };
   }));
 }
 
