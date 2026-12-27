@@ -2,13 +2,10 @@ import React from 'react';
 import { CancelledError, type QueryClient } from '@tanstack/react-query';
 import { connectionReadinessStore, isConnectionReadinessCurrent } from '../connection/connectionReadiness';
 import { onConnectionReturned } from '../connection/returned';
-import { parseAppError } from '../errors/parseAppError';
 import { usePanelVisible } from '../context/visibility/PanelVisibilityContext';
 import type { Binding } from './binding';
-import { openSourceDenial } from './failure';
 import { MAX_LINGERING_RECORDS, MAX_LINGERING_VIEWS, PREFETCH_VIEW_LINGER_MS, VIEW_LINGER_MS } from './limits';
-import { lostOpens, openWhenFree } from './retry';
-import { refusedState } from './state';
+import { askWait, lostOpens, mayAnswerLater, openWhenFree } from './retry';
 import type { SourceViewClient } from './store';
 
 /**
@@ -154,17 +151,11 @@ function awaitsOpen(entry: ViewEntry): boolean {
   const { attempt, pluginID, connectionID } = entry;
   // A first open that was refused says why on its attempt; one that was given up after it, by its view.
   const error = attempt.error || lostOpens.get(attempt.view!);
-  if (!error || !entry.refs
-    || !isConnectionReadinessCurrent(pluginID, connectionID, entry.generation) || connectionReadinessStore(pluginID, connectionID).getSnapshot().silent) return false;
-  // The class that the reader is told: a refusal that names none has that of its code.
-  const kind = refusedState(parseAppError(error), openSourceDenial(error)).error!.class;
-  return kind !== 'denied' && kind !== 'invalid';
+  return !!error && entry.refs > 0 && isConnectionReadinessCurrent(pluginID, connectionID, entry.generation)
+    && !connectionReadinessStore(pluginID, connectionID).getSnapshot().silent && mayAnswerLater(error);
 }
 
-/**
- * Starts the wait before such an open: 5, 10, 20, 40 and then 60 s, each up to a quarter longer at random, which are the host's own for a source that it opens again. `returned`: the server has just answered again, which
- * starts the waits over, the first of them 1 to 2 s, so that the views of a window do not all ask at once.
- */
+/** Starts the wait before such an open (`askWait`). `returned`: the server has just answered again, which starts the waits over. */
 function askLater(registry: ViewRegistry, key: string, entry: ViewEntry, returned?: boolean) {
   if (returned) {
     clearTimeout(entry.timer);
@@ -186,8 +177,7 @@ function askLater(registry: ViewRegistry, key: string, entry: ViewEntry, returne
     if (entry.attempt.view) void entry.attempt.view.refresh().catch(() => undefined);
     else openAgain(registry, key, entry);
   };
-  // A returned server's ask is 1 to 2 s away.
-  entry.timer = setTimeout(ask, Math.min(returned ? 1000 : 5000 * 2 ** entry.asks, 60_000) * (1 + Math.random() / (returned ? 1 : 4)));
+  entry.timer = setTimeout(ask, askWait(entry.asks, returned));
 }
 
 interface ViewObserver {

@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 64,
+  "revision": 65,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:74ccb305fffad89f3785b506cb60c5ba547a32247e12e3ab9c30881c7b5c22f6",
+  "digest": "sha256:9c3459d2259f0297c31249266447c1e3f5c22c76514a749576065c871b3dba18",
   "items": [
     {
       "key": "export:AccessChip",
@@ -5788,6 +5788,10 @@
     {
       "key": "member:DataTableColumn.fit",
       "since": 0
+    },
+    {
+      "key": "member:DataTableColumn.givesWay",
+      "since": 65
     },
     {
       "key": "member:DataTableColumn.head",
