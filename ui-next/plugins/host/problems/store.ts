@@ -24,7 +24,10 @@ export type Published = {
 };
 
 /** What each answer of the host says of its whole list. */
-export type Counted = Pick<SearchAnswer, 'open' | 'worst' | 'resolved' | 'unread'>;
+export type Counted = Pick<SearchAnswer, 'open' | 'worst' | 'resolved' | 'unread' | 'lost'>;
+
+/** How long a connection is lost before the tab says so: a short restart does not flash. */
+const LOST_AFTER_MS = 5000;
 
 export type HostProblems = {
   /** What the tool's tab carries, and whether something resolved and whether something was not read; the same object until it says another thing. */
@@ -100,8 +103,29 @@ export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (
   let attached = false;
   let offered: ReadonlyMap<string, Fixes> = new Map();
 
+  /** The latest answer, and the one timer that says its loss on the tab when that has lasted. */
+  let answered: Counted | undefined;
+  let lasting: ReturnType<typeof setTimeout> | undefined;
+
   function counted(found: Counted): void {
-    const after = { badge: badgeOf(found.open, found.worst), resolved: found.resolved, unread: found.unread };
+    answered = found;
+    say();
+  }
+
+  function say(): void {
+    const found = answered;
+    if (found === undefined) {
+      return;
+    }
+
+    // From the beginning that the host tells: a window that was loaded again does not begin anew.
+    const wait = found.lost ? Math.min(Date.parse(found.lost) + LOST_AFTER_MS - Date.now(), LOST_AFTER_MS) : undefined;
+    clearTimeout(lasting);
+    if (wait !== undefined && wait > 0 && attached) {
+      lasting = setTimeout(say, wait);
+    }
+
+    const after = { badge: badgeOf(found.open, found.worst, wait !== undefined && wait <= 0), resolved: found.resolved, unread: found.unread };
     if (JSON.stringify(after) === JSON.stringify(snapshot)) {
       return;
     }
@@ -194,6 +218,7 @@ export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (
       changed();
       return () => {
         attached = false;
+        clearTimeout(lasting);
         stop?.();
       };
     },

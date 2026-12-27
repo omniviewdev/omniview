@@ -37,6 +37,17 @@
     pointer-events: none;
   }
 
+  .dot[data-tone='quiet'] {
+    background-color: var(--ov-fg-muted);
+  }
+
+  /* Beside a number it stands after it, so that neither covers the other. */
+  .count + .dot {
+    position: static;
+    flex: 0 0 auto;
+    align-self: center;
+  }
+
   .dot[data-tone='error'] {
     background-color: var(--ov-error-fg);
   }

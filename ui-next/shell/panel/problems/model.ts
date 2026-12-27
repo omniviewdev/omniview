@@ -32,12 +32,13 @@ export function sameFixes(a: Fixes | undefined, b: Fixes | undefined): boolean {
 }
 
 /** What the tool's tab carries: how many problems are open, which is what the foot of the tool says, in the tone of the worst. The words say the worst too: a colour alone tells nobody who does not see it. */
-export function badgeOf(open: number, worst: string): ToolBadge | undefined {
+export function badgeOf(open: number, worst: string, lost = false): ToolBadge | undefined {
   if (open === 0) {
-    return undefined;
+    return lost ? { kind: 'dot', tone: 'quiet', label: 'not everything read' } : undefined;
   }
 
   const count = `${String(open)} ${open === 1 ? PROBLEM_NOUNS.one : PROBLEM_NOUNS.other}`;
   const tone = worst === 'fatal' || worst === 'error' ? 'error' : worst === 'warning' ? 'warning' : undefined;
-  return { kind: 'count', count: open, tone, label: tone === undefined ? count : `${count}, worst: ${tone}` };
+  const said = tone === undefined ? count : `${count}, worst: ${tone}`;
+  return lost ? { kind: 'count', count: open, tone, quiet: true, label: `${said}, not everything read` } : { kind: 'count', count: open, tone, label: said };
 }

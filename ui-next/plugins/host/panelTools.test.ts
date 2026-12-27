@@ -889,3 +889,26 @@ describe('choosing a row', () => {
     });
   });
 });
+
+describe('a plugin that is being started again', () => {
+  it('keeps its row until it really runs, so that it resolves once', () => {
+    const loading: PluginEntry = { id: 'alpha', name: 'Alpha Cloud', phase: 'loading' };
+    const panel = mount([ready('alpha', 'Alpha Cloud')]);
+    const listed: string[] = [];
+    // Stopped, Retry, the start fails, Retry, and it runs.
+    for (const entry of [failed('alpha', 'Alpha Cloud'), failed('alpha', 'Alpha Cloud', 'reloaded'), loading, failed('alpha', 'Alpha Cloud'), failed('alpha', 'Alpha Cloud', 'reloaded'), loading, ready('alpha', 'Alpha Cloud')]) {
+      panel.plugins.set([entry]);
+      listed.push(panel.rows().map((row) => row.key).join());
+    }
+
+    expect(listed).toEqual([...Array.from({ length: 6 }, () => 'plugin:alpha'), '']);
+    panel.stop();
+  });
+
+  it('makes no row for one that was not listed', () => {
+    const panel = mount([ready('alpha', 'Alpha Cloud')]);
+    panel.plugins.set([failed('alpha', 'Alpha Cloud', 'reloaded')]);
+    expect(panel.rows()).toEqual([]);
+    panel.stop();
+  });
+});

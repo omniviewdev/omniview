@@ -231,6 +231,26 @@ describe('the list the host keeps', () => {
 });
 
 describe('what the list says of itself', () => {
+  it('says on the tab that not everything is read once a loss has lasted 5 seconds from its beginning, and no longer once all is read', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-27T10:00:00Z') });
+    const of = host();
+    const store = problems(of);
+    store.attach();
+    // Lost 3 seconds before this window came: 2 are left.
+    await of.asked[0].reply(answer([], { open: 0, lost: '2026-12-27T09:59:57Z' }));
+    expect(store.badge()).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(store.badge()).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(store.badge()).toEqual({ kind: 'dot', tone: 'quiet', label: 'not everything read' });
+    of.change();
+    await of.asked[1].reply(answer([row('a')], { open: 1, worst: 'error', lost: '2026-12-27T09:59:57Z' }));
+    expect(store.badge()).toEqual({ kind: 'count', count: 1, tone: 'error', quiet: true, label: '1 problem, worst: error, not everything read' });
+    of.change();
+    await of.asked[2].reply(answer([row('a')], { open: 1, worst: 'error' }));
+    expect(store.badge()).toEqual({ kind: 'count', count: 1, tone: 'error', label: '1 problem, worst: error' });
+  });
+
   it('counts the notes apart from the number of the tab', async () => {
     const of = host();
     const store = problems(of);

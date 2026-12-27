@@ -588,6 +588,9 @@ type SearchAnswer struct {
 	Resolved bool `json:"resolved,omitempty"`
 	// Unread says that a connection was not read for a time: Problems says that beside what resolved, Home does not.
 	Unread bool `json:"unread,omitempty"`
+	// Lost is when the oldest loss began that lasts now, and is empty while everything is read that nobody switched
+	// off.
+	Lost string `json:"lost,omitempty"`
 	// UnderTotal counts the matching problems that are under a cause, which Total does not.
 	UnderTotal int `json:"underTotal,omitempty"`
 	// CausesNotRead counts, by the reason, the problems of which it is not known whether they have a cause.
@@ -666,11 +669,29 @@ func (s *Service) Search(ctx context.Context, encoded string) (*SearchAnswer, er
 		Checking: checking,
 		Resolved: s.config.Registry.HasResolved(s.started, AccessOf(s.config.Host).Record),
 		Unread:   s.config.Registry.HasGaps(s.started),
+		Lost:     lostSince(s.config.Registry.Lines(s.started)),
 		Facets: Facets{
 			Severity: counts(found.Facets.Severity), Category: counts(found.Facets.Category),
 			Connection: counts(found.Facets.Connection), Class: counts(found.Facets.Class), Scope: counts(found.Facets.Scope),
 		},
 	}, nil
+}
+
+// lostSince is the beginning of the oldest of the gaps that last, or "" where none does.
+func lostSince(lines map[problems.Connection][]problems.Gap) string {
+	var since time.Time
+	lasts := false
+	for _, gaps := range lines {
+		for _, gap := range gaps {
+			if gap.To.IsZero() && (!lasts || gap.From.Before(since)) {
+				since, lasts = gap.From, true
+			}
+		}
+	}
+	if !lasts {
+		return ""
+	}
+	return since.UTC().Format(time.RFC3339Nano)
 }
 
 type getRequest struct {

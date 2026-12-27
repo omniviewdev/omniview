@@ -412,6 +412,12 @@ export class SearchAnswer {
     "unread"?: boolean;
 
     /**
+     * Lost is when the oldest loss began that lasts now, and is empty while everything is read that nobody switched
+     * off.
+     */
+    "lost"?: string;
+
+    /**
      * UnderTotal counts the matching problems that are under a cause, which Total does not.
      */
     "underTotal"?: number;
@@ -478,7 +484,7 @@ export class SearchAnswer {
         const $$createField0_0 = $$createType9;
         const $$createField2_0 = $$createType10;
         const $$createField11_0 = $$createType12;
-        const $$createField16_0 = $$createType14;
+        const $$createField17_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("rows" in $$parsedSource) {
             $$parsedSource["rows"] = $$createField0_0($$parsedSource["rows"]);
@@ -490,7 +496,7 @@ export class SearchAnswer {
             $$parsedSource["reads"] = $$createField11_0($$parsedSource["reads"]);
         }
         if ("causesNotRead" in $$parsedSource) {
-            $$parsedSource["causesNotRead"] = $$createField16_0($$parsedSource["causesNotRead"]);
+            $$parsedSource["causesNotRead"] = $$createField17_0($$parsedSource["causesNotRead"]);
         }
         return new SearchAnswer($$parsedSource as Partial<SearchAnswer>);
     }

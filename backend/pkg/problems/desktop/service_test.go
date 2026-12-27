@@ -497,3 +497,36 @@ func TestAWindowIsToldWhenTheChecksHaveFirstAnswered(t *testing.T) {
 		require.Equal(t, told+2, r.sent(), "another connection that is read is told")
 	})
 }
+
+// The answer says since when a loss lasts, and none for what a person switched off.
+func TestTheAnswerSaysSinceWhenALossLasts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		lost := func() string {
+			answer, err := r.service.Search(t.Context(), `{"query":""}`)
+			require.NoError(t, err)
+			return answer.Lost
+		}
+		read := func(connection string, missing problems.Why) {
+			time.Sleep(time.Minute * 2)
+			r.registry.Watching("demo", connection, missing, time.Now())
+		}
+		read("c1", problems.Watched)
+		read("c2", problems.Watched)
+		require.Empty(t, lost())
+
+		read("c1", problems.NotReadable)
+		since := time.Now().UTC().Format(time.RFC3339Nano)
+		read("c2", problems.NotConnected)
+		require.Equal(t, since, lost(), "the beginning of the loss that lasts longest")
+
+		read("c1", problems.LeftOff)
+		read("c2", problems.PluginOff)
+		require.Empty(t, lost())
+		read("c2", problems.Watched)
+		read("c2", problems.NotConnected)
+		require.NotEmpty(t, lost())
+		read("c2", problems.Watched)
+		require.Empty(t, lost())
+	})
+}
