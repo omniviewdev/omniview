@@ -34,7 +34,6 @@ const (
 	PlacementResourceItem    = "resource-item"
 	PlacementResourceSection = "resource-section"
 	PlacementListColumn      = "list-column"
-	PlacementResourceMark    = "resource-mark"
 )
 
 // The kinds of action an offer may carry.
@@ -57,7 +56,7 @@ const (
 const HostOwner = "host"
 
 // HostGeneration names this build of the catalogue: the generation of the host's own source in the window (HOST_GENERATION of placements.ts), which the window gives as the generation of the owner of a point the host declares.
-const HostGeneration = "36ae33eca93e327d"
+const HostGeneration = "f4ddf1faf5b4fa09"
 
 // The range of an offer's order hint at a host point, and what an offer that gives none has.
 const (
@@ -172,8 +171,7 @@ var catalogue = []Entry{
 	{Placement: "resource-tab", Kind: "view", HostPoint: &HostPoint{ID: "resource-tab", Protocol: "host/resource-tab@1"}, Facts: map[string]string{"plugin": "string", "connection": "string", "resourceType": "string", "resourceKey": "string", "provider": "string", "type": "string", "id": "string", "name": "string", "scope": "list", "version": "string"}, Optional: []string{"resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"}, Actions: []string{}, Linked: true, Scoped: true, Names: "resource", Connection: true, Caps: Caps{Surface: 4, Contributor: 3, EdgeWindow: 32}, Load: "visible", Orderable: true, Hideable: true},
 	{Placement: "resource-item", Kind: "menu", HostPoint: &HostPoint{ID: "resource-item", Protocol: "host/resource-item@1"}, Facts: map[string]string{"plugin": "string", "connection": "string", "resourceType": "string", "resourceKey": "string", "provider": "string", "type": "string", "id": "string", "name": "string", "scope": "list", "version": "string"}, Optional: []string{"resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"}, Actions: []string{"info", "openView", "openLinked", "command", "action"}, Linked: false, Scoped: true, Names: "resource", Connection: true, Caps: Caps{Surface: 12, Contributor: 3, EdgeWindow: 32}, Load: "chosen", Orderable: false, Hideable: false},
 	{Placement: "resource-section", Kind: "section", HostPoint: &HostPoint{ID: "resource-section", Protocol: "host/resource-section@1"}, Facts: map[string]string{"plugin": "string", "connection": "string", "resourceType": "string", "resourceKey": "string", "provider": "string", "type": "string", "id": "string", "name": "string", "scope": "list", "version": "string"}, Optional: []string{"resourceType", "resourceKey", "provider", "type", "id", "name", "scope", "version"}, Actions: []string{}, Linked: true, Scoped: true, Names: "resource", Connection: true, Caps: Caps{Surface: 6, Contributor: 2, EdgeWindow: 32}, Load: "visible", Orderable: false, Hideable: false},
-	{Placement: "list-column", Kind: "cell", HostPoint: &HostPoint{ID: "list-column", Protocol: "host/column@1"}, Facts: map[string]string{}, Optional: []string{}, Cell: &Cell{Label: 24, Sources: []string{"label", "linked", "read"}, Widths: []string{"narrow", "normal", "wide"}}, Actions: []string{}, Linked: false, Scoped: false, Names: "resource", Connection: true, Caps: Caps{Surface: 24, Contributor: 8, EdgeWindow: 128}, Load: "chosen", Orderable: false, Hideable: false},
-	{Placement: "resource-mark", Kind: "cell", HostPoint: &HostPoint{ID: "resource-mark", Protocol: "host/resource-mark@1"}, Facts: map[string]string{}, Optional: []string{}, Cell: &Cell{Label: 24, Sources: []string{"read"}, Widths: []string{}}, Actions: []string{}, Linked: false, Scoped: false, Names: "resource", Connection: true, Caps: Caps{Surface: 24, Contributor: 4, EdgeWindow: 64}, Load: "chosen", Orderable: false, Hideable: false},
+	{Placement: "list-column", Kind: "cell", HostPoint: &HostPoint{ID: "list-column", Protocol: "host/column@1"}, Facts: map[string]string{}, Optional: []string{}, Cell: &Cell{Label: 24, Sources: []string{"label", "linked"}, Widths: []string{"narrow", "normal", "wide"}}, Actions: []string{}, Linked: false, Scoped: false, Names: "resource", Connection: true, Caps: Caps{Surface: 24, Contributor: 8, EdgeWindow: 128}, Load: "chosen", Orderable: false, Hideable: false},
 }
 
 // All returns every placement, in the order of the catalogue. Nothing the caller changes in it changes the catalogue.

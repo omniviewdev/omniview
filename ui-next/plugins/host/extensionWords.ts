@@ -19,7 +19,6 @@ export const PLACEMENT_WORD: Readonly<Record<PointPlacement, string>> = {
   'resource-item': 'Resource menu item',
   'resource-section': 'Resource card',
   'list-column': 'List column',
-  'resource-mark': 'Status mark',
 };
 
 /** What a point accepts: the host's closed set of kinds. */
@@ -28,7 +27,7 @@ export const KIND_WORD: Readonly<Record<PointKind, string>> = {
   view: 'View',
   menu: 'Menu item',
   item: 'Item',
-  cell: 'Column or mark',
+  cell: 'Column',
 };
 
 /** The state of an extension, in a word. */

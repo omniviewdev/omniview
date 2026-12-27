@@ -31,14 +31,29 @@ describe('@omniviewdev/runtime/ui/extensions/v2', () => {
         protocol: { id: 'host/top-item@1', published: true, kind: 'item', fields: { plugin: 'string', connection: 'string', resourceType: 'string', resourceKey: 'string' }, optional: ['plugin', 'connection', 'resourceType', 'resourceKey'] },
       },
       listColumn: { owner: 'host', id: 'list-column', label: 'List column', placement: 'list-column', protocol: { id: 'host/column@1', published: true, kind: 'cell', fields: {}, optional: [] } },
-      resourceMark: { owner: 'host', id: 'resource-mark', label: 'Resource mark', placement: 'resource-mark', protocol: { id: 'host/resource-mark@1', published: true, kind: 'cell', fields: {}, optional: [] } },
     });
     for (const point of Object.values(sdk.hostPoints)) {
       expect([point, point.protocol, point.protocol.fields, point.protocol.optional].every(Object.isFrozen)).toBe(true);
     }
   });
 
-  it('binds a column or a mark to its host point alone, and asks it for no fact', () => {
+  it('has no type for a column of two sources, of two tests of the type, of five tests or of a value the backend reads', () => {
+    const type = { type: { provider: 'acme', type: 'widgets:/cogs' } } as const;
+    const serves = { serves: { provider: 'acme', type: 'widgets:acme.io/*' } } as const;
+    const refused = () => [
+      // @ts-expect-error a value has one source
+      sdk.defineCellOffer(sdk.hostPoints.listColumn, { label: 'Pool', value: { label: 'tier', linked: { kind: 'pools' } }, when: [type] }),
+      // @ts-expect-error the type is tested once
+      sdk.defineCellOffer(sdk.hostPoints.listColumn, { label: 'Pool', value: { label: 'tier' }, when: [type, type] }),
+      // @ts-expect-error at most four tests
+      sdk.defineCellOffer(sdk.hostPoints.listColumn, { label: 'Pool', value: { label: 'tier' }, when: [type, serves, serves, serves, serves] }),
+      // @ts-expect-error no read of the backend is offered
+      sdk.defineCellOffer(sdk.hostPoints.listColumn, { label: 'Pool', value: { read: 'claims', member: 'age' }, when: [type] }),
+    ];
+    expect(refused).toBeTypeOf('function');
+  });
+
+  it('binds a column to its host point alone, and asks it for no fact', () => {
     const when = [{ type: { provider: 'acme', type: 'widgets:/cogs' } }] as const;
     const column = sdk.defineCellOffer(sdk.hostPoints.listColumn, { label: 'Pool', value: { label: 'acme.io/pool' }, width: 'wide', when });
     expect(column).toEqual({ protocol: sdk.hostPoints.listColumn.protocol, targets: [{ point: sdk.hostPoints.listColumn, when }], label: 'Pool', value: { label: 'acme.io/pool' }, width: 'wide', requests: [] });

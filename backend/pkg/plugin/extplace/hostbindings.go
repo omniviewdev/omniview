@@ -37,6 +37,8 @@ type declared struct {
 	id    string
 	kind  string
 	point *Entry
+	// lender is the plugin whose types a column of what is linked reads, when they are another's.
+	lender string
 }
 
 // segment reports whether an id is one that the decoder takes as a segment, and so one that a sentence may print as it was written.
@@ -162,7 +164,10 @@ func knownAction(name string, action *extmanifest.Action) error {
 
 // checkOffer applies the rules of one offer of the plugin source, and answers the host point it is published for when its protocol is one of the catalogue's.
 func checkOffer(source, name string, offer *extmanifest.Offer) (declared, error) {
-	found := declared{name: name, id: offer.ID, kind: offer.Kind, point: nil}
+	found := declared{name: name, id: offer.ID, kind: offer.Kind, point: nil, lender: ""}
+	if value := offer.Value; value != nil && value.Linked != nil && value.Linked.Of != nil {
+		found.lender = *value.Linked.Of
+	}
 	entry, published := LookupProtocol(offer.Protocol)
 	switch {
 	case published:
@@ -258,7 +263,7 @@ func checkBinding(source string, offer declared, binding *extmanifest.Binding, p
 		return err
 	}
 	if offer.point != nil && offer.point.Cell != nil {
-		return checkCellBinding(offer.name, binding.When)
+		return checkCellBinding(offer.name, offer.lender, binding.When)
 	}
 	return nil
 }

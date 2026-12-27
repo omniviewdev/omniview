@@ -316,10 +316,11 @@ describe('the generator', () => {
   it.each([
     ['an action of a kind with no action', { actions: ['info'] }, 'actions', 'an empty list: an offer of kind cell has no action'],
     ['a result, which only an item answers', { result: { name: 'AddedV1', members: { text: { type: 'text', max: 8 } } } }, 'result', 'no such member'],
-    ['no header bound', { cell: { label: 0, sources: ['read'], widths: [] } }, 'cell.label', 'a whole number of at least 1'],
-    ['no source', { cell: { label: 8, sources: [], widths: [] } }, 'cell.sources', 'a non-empty list of distinct sources'],
-    ['a source there is not', { cell: { label: 8, sources: ['field'], widths: [] } }, 'cell.sources', 'a non-empty list of distinct sources'],
-    ['widths that are no list of words', { cell: { label: 8, sources: ['read'], widths: [88] } }, 'cell.widths', 'a list of distinct widths'],
+    ['no header bound', { cell: { label: 0, sources: ['label'], widths: ['wide'] } }, 'cell.label', 'a whole number of at least 1'],
+    ['no source', { cell: { label: 8, sources: [], widths: ['wide'] } }, 'cell.sources', 'a non-empty list of distinct sources'],
+    ['a source there is not', { cell: { label: 8, sources: ['field'], widths: ['wide'] } }, 'cell.sources', 'a non-empty list of distinct sources'],
+    ['widths that are no list of words', { cell: { label: 8, sources: ['label'], widths: [88] } }, 'cell.widths', 'a list of distinct widths'],
+    ['no width', { cell: { label: 8, sources: ['label'], widths: [] } }, 'cell.widths', 'a non-empty list of widths'],
   ])('refuses a cell with %s', (_what, change, member, expected) => {
     expect(readCatalogue(cellAdded({})).placements).toHaveLength(catalogue.placements.length + 1);
     expect(() => readCatalogue(cellAdded(change))).toThrow(`placements.v2.json placements[${String(catalogue.placements.length)}].${member}: expected ${expected}`);

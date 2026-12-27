@@ -87,8 +87,6 @@ type Linked struct {
 type ValueSource struct {
 	Label  *string    `json:"label"`
 	Linked *ValueLink `json:"linked"`
-	Read   *string    `json:"read"`
-	Member *string    `json:"member"`
 }
 
 // ValueLink is a valueLink of a manifest.
@@ -197,8 +195,6 @@ var linkedShape = objectShape(map[string]*shape{
 var valueSourceShape = objectShape(map[string]*shape{
 	"label":  stringShape(kindString, 317),
 	"linked": valueLinkShape,
-	"read":   stringShape(kindString, 128),
-	"member": stringShape(kindString, 64),
 })
 
 var valueLinkShape = objectShape(map[string]*shape{

@@ -419,9 +419,9 @@ describe('offers at the points the host declares', () => {
   const hostEntries = Object.values(PLACEMENTS).filter((entry) => 'hostPoint' in entry);
   type HostEntry = (typeof hostEntries)[number];
   const targetOf = (entry: HostEntry) => `host/${entry.hostPoint.id}`;
-  // A menu item says what it does, a column or a mark where its value comes from and the types it is for, and no other offer must.
+  // A menu item says what it does, a column where its value comes from and the types it is for, and no other offer must.
   const offerAt = (entry: HostEntry, changes: Record<string, unknown> = {}) => ({ id: 'cost', label: 'Cost', kind: entry.kind, protocol: entry.hostPoint.protocol, requests: Object.keys(entry.facts),
-    ...(entry.kind === 'menu' ? { action: { kind: 'info' } } : {}), ...(entry.kind === 'cell' ? { value: { read: 'rows', member: 'state' } } : {}), ...changes });
+    ...(entry.kind === 'menu' ? { action: { kind: 'info' } } : {}), ...(entry.kind === 'cell' ? { value: { label: 'tier' } } : {}), ...changes });
   const typed = { type: [{ provider: 'acme', type: 'widgets:/cogs' }] };
   const bindAt = (entry: HostEntry, offer: object, edge: Record<string, unknown> = {}) => ({ id: 'peer', offers: [offer], bindings: [{ offer: 'cost', target: targetOf(entry), ...(entry.kind === 'cell' ? { when: [typed] } : {}), ...edge }] });
   const decodePeer = (changes: Record<string, unknown>) => decode(changes, 'peer');
@@ -716,7 +716,7 @@ describe('the tests of an outlet that each placement of the catalogue takes, by 
     const { kind, hostPoint } = entry;
     const definition = hostPoint ? { protocol: hostPoint.protocol } : { protocol: 'owner/p@1', fields: {}, ...(kind === 'section' ? { schema: { label: 'string', value: 'string' } } : {}) };
     // A cell says where its value comes from, and names a type whatever else it tests.
-    const cell = kind === 'cell' ? { value: { read: 'rows', member: 'state' } } : {};
+    const cell = kind === 'cell' ? { value: { label: 'tier' } } : {};
     const typed = kind === 'cell' && !('type' in (when as object)) ? [TESTS.type] : [];
     const offer = { id: 'x', label: 'X', kind, ...definition, requests: [], ...cell, ...(kind === 'menu' ? { action: { kind: 'info' } } : {}) };
     return JSON.stringify({ schemaVersion: 2, id: 'peer', points: [], offers: [offer], bindings: [{ offer: 'x', target: hostPoint ? `host/${hostPoint.id}` : 'owner/p', when: [when, ...typed] }] });

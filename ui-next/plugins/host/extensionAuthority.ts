@@ -1985,10 +1985,8 @@ export class ExtensionAuthority {
         } else if (sentence !== '') {
           state = 'refused';
         } else if (declaration.kind === 'cell') {
-          // Nothing draws a column or a mark yet.
           state = 'waiting';
-          sentence = `${who} is waiting: this Omniview does not draw columns or status marks of other plugins yet.`;
-          brief = { problem: 'This Omniview does not draw it yet.' };
+          sentence = `${who} is waiting: Omniview does not draw it yet.`;
         } else if (!snapshot.owner) {
           state = 'waiting';
           sentence = `${who} is waiting for ${owner} to finish loading its pages.`;

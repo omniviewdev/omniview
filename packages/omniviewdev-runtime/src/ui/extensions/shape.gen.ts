@@ -85,8 +85,6 @@ const valueSourceShape: Shape = {
   members: {
     label: { kind: 'string', max: 317 },
     linked: valueLinkShape,
-    read: { kind: 'string', max: 128 },
-    member: { kind: 'string', max: 64 },
   },
 };
 

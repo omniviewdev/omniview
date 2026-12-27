@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import shared from './newer.cases.json';
+import * as rules from './outletTests.js';
 import { readExtensionManifest } from './newer.js';
 import { decodeExtensionManifest } from './wire.js';
 
@@ -10,9 +11,9 @@ describe('a manifest from a later Omniview, by the cases the host reads too', ()
     expect({ points: read.manifest.points.map(point => point.id), offers: read.manifest.offers.map(offer => offer.id), bindings: read.manifest.bindings.length }).toEqual(kept);
   });
 
-  // The packager's decoder keeps all or refuses, a total as any other part.
+  // The packager's decoder keeps all or refuses, a total as any other part. It reads with the rules of the outlet tests, as the packager does.
   it.each(shared.cases.filter(one => one.name.includes('over the total')))('is refused by the strict decoder: $name', ({ manifest }) => {
-    expect(() => decodeExtensionManifest('acme', JSON.stringify(manifest))).toThrow(/at most (64 types|32 selections) over all offers and conditions/);
+    expect(() => decodeExtensionManifest('acme', JSON.stringify(manifest), rules)).toThrow(/at most (64 types|32 selections) over all offers and conditions/);
   });
 
   it.each(shared.refused)('refuses the whole manifest for $name', ({ manifest }) => {

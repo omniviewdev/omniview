@@ -30,8 +30,8 @@ const KINDS = ['section', 'menu', 'view', 'item', 'cell'];
 /** The kinds only a host point takes: an owner keeps `section`, `menu` and `view` for the points it declares, and a host point takes those too. An offer of an item answers the `result` of its point; a card's answer is a label and a value, a view and a menu have none, and a cell
  * answers nothing: it names where its value comes from (`cell` of its entry), and the host reads it. */
 const HOST_KINDS = ['item', 'cell'];
-/** Where the value of a cell can come from: a label of the row's resource, the names of what the row is linked to, or a read action of the contributor's own backend. */
-const SOURCES = ['label', 'linked', 'read'];
+/** Where the value of a cell can come from: a label of the row's resource, or the names of what the row is linked to. */
+const SOURCES = ['label', 'linked'];
 const CELL_MEMBERS = ['label', 'sources', 'widths'];
 const LOADS = ['idle-after-paint', 'visible', 'chosen'];
 /** The kinds an offer's `action` can have, and the kinds of offer that have an `action`. */
@@ -131,7 +131,7 @@ function readResult(result, at) {
   }
 }
 
-/** The rules of the offers of a cell: the longest header, the sources a value may come from, and the widths an offer may ask for; none where the point draws one fixed width. */
+/** The rules of the offers of a cell: the longest header, the sources a value may come from, and the widths an offer may ask for. */
 function readCell(cell, at) {
   closed(cell, at, CELL_MEMBERS);
   if (!whole(cell.label, 1)) {
@@ -143,6 +143,9 @@ function readCell(cell, at) {
   }
 
   distinctWords(cell.widths, `${at}.widths`, 'widths');
+  if (cell.widths.length === 0) {
+    fail(`${at}.widths`, 'a non-empty list of widths');
+  }
 }
 
 function readHostPoint(entry, at, hosts) {
@@ -394,7 +397,7 @@ export function renderTypeScript(catalogue) {
   };
   const table = entries.map((entry) => {
     const host = isHost(entry)
-      ? `{ hostPoint: ${frozen(entry.hostPoint, 1)}, facts: ${share('FACTS', entry.facts)}, optional: ${share('OPTIONAL', entry.optional)}${entry.result === undefined ? '' : `, result: ${frozen(entry.result, 1)}`}${entry.cell === undefined ? '' : `, cell: ${frozen(entry.cell, 1)}`} }`
+      ? `{ hostPoint: ${frozen(entry.hostPoint, 1)}, facts: ${share('FACTS', entry.facts)}, optional: ${share('OPTIONAL', entry.optional)}${entry.result === undefined ? '' : `, result: ${frozen(entry.result, 1)}`} }`
       : '{}';
     return `  '${entry.placement}': placed('${entry.placement}', '${entry.kind}', [${strings(entry.actions)}], ${entry.linked}, ${entry.scoped}, ${entry.caps.surface}, ${entry.caps.contributor}, ${entry.caps.edgeWindow}, '${entry.load}', ${entry.orderable}, ${entry.hideable}, ${host}),`;
   }).join('\n');
@@ -522,6 +525,7 @@ const renderOutlets = ({ placements: entries }) => {
   const naming = strings(named.map((entry) => `${HOST_OWNER}/${entry.hostPoint.id}`));
   const namingIds = named.map((entry) => strings([entry.hostPoint.id])).join(' | ');
   const connected = strings(entries.filter((entry) => entry.connection !== undefined).map((entry) => entry.placement));
+  const cells = entries.filter((entry) => entry.cell !== undefined).map((entry) => `  '${entry.hostPoint.protocol}': ${frozen(entry.cell, 1)},`).join('\n');
   return `// ${HEADER}
 
 import type { Placement } from './placements.js';
@@ -534,6 +538,11 @@ export type NamingPointId = ${namingIds};
 
 /** The placements whose outlet is read in a connection: what a \`serves\` test asks of. */
 export const IN_CONNECTION: ReadonlySet<Placement> = new Set([${connected}] as const);
+
+/** What an offer of a cell may be, by the protocol of its point: the longest header, where its value may come from and the widths it may ask for (\`cell\` of the catalogue). */
+export const CELLS = Object.freeze({
+${cells}
+} as const);
 `;
 };
 

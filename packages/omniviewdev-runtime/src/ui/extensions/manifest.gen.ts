@@ -12,7 +12,7 @@ export const MEMBERS = {
   selector: ['provider', 'type'],
   contract: ['package', 'version', 'export'],
   linked: ['of', 'kinds', 'relationships', 'includeWeak'],
-  valueSource: ['label', 'linked', 'read', 'member'],
+  valueSource: ['label', 'linked'],
   valueLink: ['of', 'kind'],
   schema: ['label', 'value'],
   action: ['kind', 'point', 'offer', 'id', 'confirm', 'fill'],
@@ -29,7 +29,7 @@ export const BOUNDS = {
   selector: { provider: 64, type: 256 },
   contract: { package: 214, version: 128, export: 128 },
   linked: { of: 128, kinds: 16, kindsItem: 256, relationships: 16, relationshipsItem: 128 },
-  valueSource: { label: 317, read: 128, member: 64 },
+  valueSource: { label: 317 },
   valueLink: { of: 128, kind: 256 },
   schema: { label: 32, value: 32 },
   action: { kind: 32, point: 257, offer: 128, fill: 8, fillItem: 134, fillName: 128 },
@@ -106,8 +106,6 @@ export type RawLinked = {
 export type RawValueSource = {
   readonly label?: string;
   readonly linked?: RawValueLink;
-  readonly read?: string;
-  readonly member?: string;
 };
 
 export type RawValueLink = {

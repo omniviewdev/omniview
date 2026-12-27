@@ -78,13 +78,11 @@ function written(test: Data): Data {
   return out;
 }
 
-/** Lower only proven point references. The canonical decoder validates external point definitions too:
- * their placement and authority never come from a contributor's guess about a qualified ID. */
 /** `requires` of `plugin.yaml`: a column of the names of what a row is linked to, of a type of another plugin, is of a type that this plugin asks `get` for. */
 function asked(manifest: ReturnType<typeof decodeExtensionManifest>, requires: unknown, outlet: OutletTests): void {
   const connections = (requires as { connections?: ReadonlyArray<{ plugin?: unknown; operations?: unknown; resource_types?: unknown }> } | null | undefined)?.connections;
   for (const offer of manifest.offers) {
-    if (offer.kind !== 'cell' || !('linked' in offer.value)) {
+    if (offer.kind !== 'cell' || !offer.value.linked) {
       continue;
     }
 
@@ -101,6 +99,8 @@ function asked(manifest: ReturnType<typeof decodeExtensionManifest>, requires: u
   }
 }
 
+/** Lower only proven point references. The canonical decoder validates external point definitions too:
+ * their placement and authority never come from a contributor's guess about a qualified ID. */
 export function compileManifest(installedId: string, descriptor: DataObject, graph: StaticGraph, outlet: OutletTests, requires?: unknown): { json: string; roles: Role[] } {
   closed(descriptor, 'plugin', ['id', 'points', 'offers']);
   if (descriptor.id !== installedId) {

@@ -404,7 +404,7 @@ test('an item offer is bound to the SDK\'s own point of the host with its own bu
   await compile(root);
 });
 
-test('a column or a mark is data alone: it is lowered with no role module, and a type of another plugin that it names is one that requires asks get for', async () => {
+test('a column is data alone: it is lowered with no role module, and a type of another plugin that it names is one that requires asks get for', async () => {
   const root = peerProject(base), src = path.join(root, 'src'), descriptor = path.join(src, 'extension.ts'), yaml = path.join(root, '../plugin.yaml');
   const type = `{type:{provider:'${OWNER}',type:'widgets:/cogs'}}`;
   const column = (value: string, more = '') => `defineCellOffer(hostPoints.listColumn,{label:'Pool',value:${value},when:[${type}]${more}})`;
@@ -412,8 +412,7 @@ test('a column or a mark is data alone: it is lowered with no role module, and a
     export default definePlugin({id:'${PEER}', offers:{ ${offers.join(', ')} }});`;
   const asks = (operations: string, types: string) => `id: ${PEER}\nname: Fixture\nrequires:\n  connections:\n    - {plugin: ${OWNER}, operations: [${operations}], resource_types: ['${types}']}\n`;
   const offers = [`pool: ${column("{label:'acme.io/pool'}", ",width:'wide',align:'end',order:5")}`, `claim: ${column(`{linked:{of:'${OWNER}',kind:'widgets:acme.io/claims'}}`)}`,
-    `own: ${column("{linked:{kind:'pools'}}")}`, `age: ${column("{read:'claims',member:'age'}")}`,
-    `state: defineCellOffer(hostPoints.resourceMark,{label:'Claim',value:{read:'claims',member:'state'},when:[${type},{serves:{provider:'${OWNER}',type:'widgets:acme.io/*'}}]})`];
+    `own: ${column("{linked:{kind:'pools'}}")}`];
   write(path.join(src, 'features.ts'), 'export {};');
   write(path.join(src, 'views.tsx'), 'export {};');
   write(yaml, asks('get', 'widgets:acme.io/*'));
@@ -422,15 +421,13 @@ test('a column or a mark is data alone: it is lowered with no role module, and a
   assert.deepEqual(files(root), ['extensions.v2.json']);
   const written = JSON.parse(read(path.join(assets(root), 'extensions.v2.json')));
   assert.deepEqual(written.offers[0], { id:'pool', label:'Pool', value:{label:'acme.io/pool'}, width:'wide', align:'end', order:5, requests:[], protocol:'host/column@1', kind:'cell' });
-  assert.deepEqual(written.offers[4], { id:'state', label:'Claim', value:{read:'claims',member:'state'}, requests:[], protocol:'host/resource-mark@1', kind:'cell' });
   assert.deepEqual(written.bindings[0], { offer:'pool', target:'host/list-column', when:[{type:[{provider:OWNER,type:'widgets:/cogs'}]}] });
-  assert.deepEqual(written.bindings[4].target, 'host/resource-mark');
   for (const [requires, change, reason] of [
     [asks('enumerate', 'widgets:acme.io/*'), items(...offers), /value\.linked of offer "claim": expected a type that requires of plugin\.yaml asks get for/],
     [asks('get', 'widgets:/cogs'), items(...offers), /value\.linked of offer "claim"/],
     [`id: ${PEER}\nname: Fixture\n`, items(...offers), /value\.linked of offer "claim"/],
     [asks('get', 'widgets:acme.io/*'), items(`pool: ${column("{label:'tier',linked:{kind:'pools'}}")}`), /value of offer "pool": expected one source/],
-    [asks('get', 'widgets:acme.io/*'), items(`pool: ${column("{read:'other/claims',member:'age'}")}`), /value of offer "pool": expected the id of a read action of the plugin's own/],
+    [asks('get', 'widgets:acme.io/*'), items(`pool: ${column("{read:'claims',member:'age'}")}`), /value\.read|value of offer "pool"/],
     [asks('get', 'widgets:acme.io/*'), items(`pool: ${column("{label:'tier'}").replace(type, "{label:'tier'}")}`), /conditions of offer "pool": expected a test of the type/],
     [asks('get', 'widgets:acme.io/*'), items(`pool: ${column("{label:'tier'}", ',requests:[]')}`), /defineCellOffer: unexpected member/],
   ] as const) {

@@ -22,7 +22,7 @@ The window decides what loads (`packages/omniviewdev-runtime/src/ui/extensions/n
 
 - A member of a point, an offer or a binding, or of anything inside one.
 - A word of a closed set: a kind, a placement, a kind of action, a fact tag, a protocol of the host or a major of one, a test of a condition, a width or an alignment of a column.
-- A source of a column's value (`value.fact`): a new member of `value`, so an older host leaves that column out and keeps the rest.
+- A source of a column's value (a new member of `value`), and a new point of the host: an older host leaves that offer out and keeps the rest.
 - A higher bound on something inside one point, offer or binding (a longer label, more tests in a condition, more selectors).
 - A member of the manifest itself **only if it adds**. 0.37 ignores it and keeps everything else, so a member that takes away or narrows what another part does cannot be written there: it belongs in the part it changes.
 

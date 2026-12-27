@@ -150,29 +150,26 @@ export { Detail as detail };
 | `view` | `detail-tab` or `sidebar` | A Body | Only a `detail-tab` view or an `overview-section` offer may declare `linked`. |
 | `item` | `status-bar` or `top-bar`, the points the host declares (`hostPoints.statusBar`, `hostPoints.topBar`) | A feature that watches and emits `ItemV1` (status bar) or `TopItemV1` (top bar), built with `defineItemOffer`; its action is `info`, `command` (a command is a second export, `<id>Command`: see [A command on an item](#a-command-on-an-item)) or `openView` (see [A view from an item](#a-view-from-an-item)) | Only the host declares these points, and the protocol of each is published by the placement catalogue: an offer names it and defines nothing, and a plugin declares no point and no protocol under `host`. |
 | `view`, `menu`, `section` | `resource-tab`, `resource-item`, `resource-section`, the host's points of a resource (`hostPoints.resourceTab`, `.resourceItem`, `.resourceSection`) | A Body, an action, or a feature returning `{ label, value }`, built with `defineViewOffer`, `defineMenuOffer` or `defineOffer` at the point | See [The host's points of a resource](#the-hosts-points-of-a-resource). |
-| `cell` | `list-column` or `resource-mark`, the host's points of a list (`hostPoints.listColumn`, `hostPoints.resourceMark`) | Data alone, built with `defineCellOffer`: no code of yours | See [Columns and status marks](#columns-and-status-marks). Not drawn yet. |
+| `cell` | `list-column`, the host's point of a list (`hostPoints.listColumn`) | Data alone, built with `defineCellOffer`: no code of yours | See [Columns on another plugin's lists](#columns-on-another-plugins-lists). Not drawn yet. |
 
-### Columns and status marks
+### Columns on another plugin's lists
 
-A column, or a small status mark, on the list of a type that need not be yours. **Omniview does not draw them yet:** the manifest is taken, and the Extensions page lists each offer as waiting.
+A column on the list of a type that need not be yours. **Omniview does not draw them yet:** the manifest is taken, and the Extensions page lists each offer as waiting.
 
 ```ts
 const when = [{ type: types({ provider: 'acme', type: 'widgets:/cogs' }) }] as const;
 const pool = defineCellOffer(hostPoints.listColumn, { label: 'Pool', value: { label: 'acme.io/pool' }, when });
-const claim = defineCellOffer(hostPoints.listColumn, { label: 'Claim', width: 'wide', when, value: { linked: { of: 'owner', kind: 'widgets:acme.io/claims' } } });
-const age = defineCellOffer(hostPoints.listColumn, { label: 'Claim age', width: 'narrow', when, value: { read: 'claims', member: 'age' } });
-const state = defineCellOffer(hostPoints.resourceMark, { label: 'Claim', when, value: { read: 'claims', member: 'state' } });
+const claim = defineCellOffer(hostPoints.listColumn, { label: 'Claim', width: 'wide', when, value: { linked: { of: 'acme', kind: 'widgets:acme.io/claims' } } });
 ```
 
-An offer names where its value comes from and the host reads it. It has no export, takes no `requests`, and no module of yours is loaded for it.
+An offer names where its value comes from. It has no export, takes no `requests`, and no module of yours is loaded for it. A value that only your own backend could work out is not offered.
 
 | Value | What it is | Rules |
 |---|---|---|
-| `{ label }` | A label of the row's own resource | Columns only. |
-| `{ linked: { of?, kind } }` | The names of what the row is linked to | Columns only. `kind` is a type of your own plugin, or, with `of`, of that plugin, and then `requires` in `plugin.yaml` asks `get` for it: the build refuses the offer otherwise. |
-| `{ read, member }` | What a read action of your own backend answers for the drawn rows | `read` is the action's id, with no `/`; `member` is the member of each row's answer. The only source of a mark. |
+| `{ label }` | A label of the row's own resource | A label key: no space. |
+| `{ linked: { of?, kind } }` | The names of what the row is linked to | `kind` is one type, not a pattern, of your own plugin, or, with `of`, of the plugin whose lists the column is on: then every `type` selector names that plugin, and `requires` in `plugin.yaml` asks `get` for `kind` (the build refuses the offer otherwise). It counts among the 64 types your plugin reads links of. |
 
-`label` is the header, 1 to 24 UTF-16 units. `when` must test the `type`; it may test a `label` of the row and what the connection `serves`, up to four tests, and nothing of what a row is linked to. A column takes `width` (`narrow` 88 px, `normal` 144, `wide` 200; `normal` where there is none), `align: 'end'` and `order` (0 to 100). A mark takes `order` alone. A person ticks a column or a mark before it shows. One plugin has at most 8 columns and 4 marks on a type, and a list shows at most 24.
+`label` is the header, 1 to 24 UTF-16 units, with no control or format character. `when` must test the `type`; it may test a `label` of the row and what the connection `serves`, up to four tests, and nothing of what a row is linked to. `width` is `narrow` (88 px), `normal` (144) or `wide` (200), `normal` where there is none; `align: 'end'` and `order` (0 to 100) are the rest. A person ticks a column before it shows. One plugin has at most 8 columns on a type, and a list shows at most 24. **The offer's id is what a person's saved columns keep:** an offer under another id is another column.
 
 ### The host's points of a resource
 

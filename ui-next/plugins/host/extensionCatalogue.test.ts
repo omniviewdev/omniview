@@ -1,6 +1,8 @@
 import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExtensionAuthority, type CatalogueEntry, type ExtensionOutlet, type ExtensionSource } from './extensionAuthority';
+// The reader of a manifest with a condition comes in a chunk of its own: its load is no part of a test's time.
+import '../../../packages/omniviewdev-runtime/src/ui/extensions/newer';
 
 const point = 'owner/tabs';
 const locator = { package: '@unit/points', version: '1.2.0', export: 'tabs' };
@@ -42,7 +44,7 @@ describe('the catalogue', () => {
     expect(own.map((candidate) => [candidate.point, candidate.label, candidate.placement, candidate.protocol, candidate.entries.length])).toEqual([
       ['host/list-column', 'List column', 'list-column', 'host/column@1', 0],
       ['host/resource-item', 'Resource item', 'resource-item', 'host/resource-item@1', 0],
-      ['host/resource-mark', 'Resource mark', 'resource-mark', 'host/resource-mark@1', 0], ['host/resource-section', 'Resource section', 'resource-section', 'host/resource-section@1', 0],
+['host/resource-section', 'Resource section', 'resource-section', 'host/resource-section@1', 0],
       ['host/resource-tab', 'Resource tab', 'resource-tab', 'host/resource-tab@1', 0],
       ['host/status-bar', 'Status bar', 'status-bar', 'host/status-item@1', 0], ['host/top-bar', 'Top bar', 'top-bar', 'host/top-item@1', 0],
     ]);
@@ -78,18 +80,12 @@ describe('the catalogue', () => {
     a.dispose();
   });
 
-  it('lists a column and a status mark as waiting, since nothing draws them yet', async () => {
-    const offers = [
-      { id: 'pool', label: 'Pool', kind: 'cell', protocol: 'host/column@1', requests: [], value: { label: 'acme.io/pool' } },
-      { id: 'claim', label: 'Claim', kind: 'cell', protocol: 'host/resource-mark@1', requests: [], value: { read: 'claims', member: 'state' } },
-    ] as const satisfies readonly ExtensionOffer[];
+  it('lists a column as waiting, since nothing draws it yet', async () => {
+    const offers = [{ id: 'pool', label: 'Pool', kind: 'cell', protocol: 'host/column@1', requests: [], value: { label: 'acme.io/pool' } }] as const satisfies readonly ExtensionOffer[];
     const when = [{ type: [{ provider: 'acme', type: 'widgets:/cogs' }] }];
     const a = new ExtensionAuthority();
-    await a.replaceSources([source('peer', [], offers, [{ offer: 'pool', target: 'host/list-column', when }, { offer: 'claim', target: 'host/resource-mark', when }], { name: 'Peer' })]);
-    expect([...entriesOf(a, 'host/list-column'), ...entriesOf(a, 'host/resource-mark')].map(e => [e.offer, e.state, e.sentence])).toEqual([
-      ['peer/pool', 'waiting', 'Peer › Pool is waiting: this Omniview does not draw columns or status marks of other plugins yet.'],
-      ['peer/claim', 'waiting', 'Peer › Claim is waiting: this Omniview does not draw columns or status marks of other plugins yet.'],
-    ]);
+    await a.replaceSources([source('peer', [], offers, [{ offer: 'pool', target: 'host/list-column', when }], { name: 'Peer' })]);
+    expect(entriesOf(a, 'host/list-column').map(e => [e.offer, e.state, e.sentence])).toEqual([['peer/pool', 'waiting', 'Peer › Pool is waiting: Omniview does not draw it yet.']]);
     a.dispose();
   });
 

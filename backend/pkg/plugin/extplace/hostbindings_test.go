@@ -68,11 +68,8 @@ func typeTest() map[string]any {
 	return map[string]any{testType: []any{map[string]any{"provider": "acme", "type": "widgets:/cogs"}}}
 }
 
-// cellValue is a value from the last source the point takes, which every cell point has.
+// cellValue is a value from the first source the point takes, which is a label of the row.
 func cellValue(cell *Cell) map[string]any {
-	if cell.Sources[len(cell.Sources)-1] == sourceRead {
-		return map[string]any{sourceRead: "rows", "member": "state"}
-	}
 	return map[string]any{cell.Sources[0]: "tier"}
 }
 

@@ -112,9 +112,7 @@
       "required": [],
       "properties": {
         "label": { "type": "string", "maxLength": 317 },
-        "linked": { "$ref": "#/$defs/ValueLink" },
-        "read": { "type": "string", "maxLength": 128 },
-        "member": { "type": "string", "maxLength": 64 }
+        "linked": { "$ref": "#/$defs/ValueLink" }
       }
     },
     "ValueLink": {
