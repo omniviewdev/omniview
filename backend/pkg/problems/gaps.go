@@ -15,7 +15,14 @@ const (
 	Asleep       Why = "asleep"
 	NotConnected Why = "not connected"
 	NotReadable  Why = "not readable"
+	// LeftOff is of a connection that a person disconnected: the host holds it until they connect it.
+	LeftOff Why = "left off"
+	// PluginOff is of a connection whose plugin the person turned off.
+	PluginOff Why = "turned off"
 )
+
+// chosen says that a time in which a connection is not read is the person's own choice.
+func (w Why) chosen() bool { return w == LeftOff || w == PluginOff }
 
 // Connection names one connection of a plugin.
 type Connection struct{ Plugin, ID string }
@@ -53,9 +60,23 @@ func (w *watch) open() bool { return w != nil && len(w.gaps) != 0 && w.gaps[len(
 // lose begins a gap, unless one lasts.
 func (w *watch) lose(why Why, now time.Time) bool {
 	if w.open() {
+		// What was lost and is then disconnected is left off, the whole of it.
+		last := &w.gaps[len(w.gaps)-1]
+		switch {
+		case why.chosen() && !last.Why.chosen() && last.Why != NotStarted:
+			last.Why = why
+			return true
+		// Connected again by a press that came to nothing: what was left off is over, and this is a loss.
+		case why == NotConnected && last.Why == LeftOff:
+			last.To = now
+			w.gaps = append(w.gaps, Gap{From: now, To: time.Time{}, Why: why})
+			w.trim(now)
+			return true
+		}
 		return false
 	}
-	if n := len(w.gaps); n != 0 && w.gaps[n-1].Why != NotStarted && now.Sub(w.gaps[n-1].To) <= adjacentGap {
+	// A gap that a person chose is not taken up again by a loss that follows it, nor a loss that is over by their choice.
+	if n := len(w.gaps); n != 0 && !why.chosen() && w.gaps[n-1].Why != NotStarted && !w.gaps[n-1].Why.chosen() && now.Sub(w.gaps[n-1].To) <= adjacentGap {
 		w.gaps[n-1].To = time.Time{}
 		return true
 	}
@@ -213,6 +234,33 @@ func (r *Registry) Gaps(since time.Time) map[Connection][]Gap {
 			if g.To.IsZero() || !g.To.Before(since) && !over(g, now) {
 				out[of] = append(out[of], g)
 			}
+		}
+	}
+	return out
+}
+
+// Lines are the gaps that are said, of the connections that were not read since since against the person's will: not one
+// they left off or that was never read, and none of a connection whose own row says it.
+func (r *Registry) Lines(since time.Time) map[Connection][]Gap {
+	out := r.Gaps(since)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for source, items := range r.sources {
+		if source.Name != connectionsName {
+			continue
+		}
+		for _, it := range items {
+			if it.said.Subject.Kind == SubjectConnection {
+				delete(out, Connection{it.said.Subject.Plugin, it.said.Subject.Connection})
+			}
+		}
+	}
+	for of, gaps := range out {
+		gaps = slices.DeleteFunc(gaps, func(g Gap) bool { return g.Why == NotStarted || g.Why.chosen() })
+		if len(gaps) == 0 {
+			delete(out, of)
+		} else {
+			out[of] = gaps
 		}
 	}
 	return out

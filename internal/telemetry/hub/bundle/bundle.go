@@ -32,6 +32,7 @@ import (
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/log"
 
+	"github.com/omniviewdev/omniview/internal/knownnames"
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/identity"
 	hostregistry "github.com/omniviewdev/omniview/telemetry"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
@@ -260,6 +261,9 @@ type Bundle struct {
 	TraceIDs []string
 	// Capture is the slowness capture the bundle was built with, or nil.
 	Capture *Capture
+	// NamesMayBeLeft says that what the host's connections are known by could not all be had, so that names of them may
+	// stand in the bundle.
+	NamesMayBeLeft bool
 
 	reportFile File
 	// extra is support.json and the screenshots (SetExtra).
@@ -374,7 +378,13 @@ func Build(ctx context.Context, opts Options) (*Bundle, error) {
 	if opts.Identity != nil {
 		ident = *opts.Identity
 	}
-	c := &collector{opts: opts, now: opts.Now().UTC(), redact: newRedactor(ident, hiddenLiterals(ctx, opts)), policy: policy, root: opts.StateDir}
+	// What the host keeps of its connections is hidden also where no plugin runs to say it.
+	known := knownnames.Read(opts.StateDir, opts.Report.Plugin)
+	// What running plugins have seen is hidden by the same rule.
+	if opts.LiteralSource != nil {
+		known.Names = append(known.Names, opts.LiteralSource(ctx)...)
+	}
+	c := &collector{opts: opts, now: opts.Now().UTC(), redact: newRedactor(ident, opts.ExtraLiterals, known), policy: policy, root: opts.StateDir}
 
 	want := opts.Include
 	if want == nil {
@@ -391,6 +401,8 @@ func Build(ctx context.Context, opts Options) (*Bundle, error) {
 		CreatedAt: c.now,
 		redact:    c.redact,
 		Capture:   opts.Capture,
+
+		NamesMayBeLeft: !known.Complete,
 	}
 	b.Report, b.reportFile = c.reportForm(cat, b.ReportID)
 	for _, id := range AllItems() {
@@ -484,12 +496,3 @@ func levelOf(s string) int {
 // severityKeep is the lowest OTLP severity an events and errors item keeps for records that are
 // not declared events.
 const severityKeep = log.SeverityError
-
-// hiddenLiterals joins the texts the person asked to hide with those of the literal source. The
-// result goes to the scrubber only.
-func hiddenLiterals(ctx context.Context, opts Options) []string {
-	if opts.LiteralSource == nil {
-		return opts.ExtraLiterals
-	}
-	return append(slices.Clone(opts.ExtraLiterals), opts.LiteralSource(ctx)...)
-}

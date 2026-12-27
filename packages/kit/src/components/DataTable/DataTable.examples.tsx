@@ -1,4 +1,4 @@
-import { Button, DataTable, Icon, IconButton, Stack, useMenu, type DataTableColumn, type DataTableLayout, type DataTableRowButtons, type DataTableSort } from '@omniviewdev/kit';
+import { Button, DataTable, Icon, IconButton, Stack, Status, useMenu, type DataTableColumn, type DataTableLayout, type DataTableRowButtons, type DataTableSort } from '@omniviewdev/kit';
 import { useEffect, useMemo, useState } from 'react';
 import styles from './DataTable.examples.module.css';
 
@@ -279,6 +279,22 @@ const inReach: ReadonlyArray<DataTableColumn<Job>> = [
 
 /** A table wider than its room, as a page with the quick view beside it is: the identity pinned at the start, and the last column, fixed and with no header word (the row's commands), at the end, with the others passing under them. */
 export const CommandsInReach = () => <DataTable label="Jobs" rows={SMALL} getRowKey={getRowKey} columns={inReach} maxHeight={320} />;
+
+// A column that another than the page adds. Its owner's mark is drawn before the header's word, and its values are cut where they do not fit the width the owner gave.
+const marked: ReadonlyArray<DataTableColumn<Job>> = [
+  layoutColumns[0]!,
+  { id: 'pool', header: 'Pool', mark: { icon: 'circle-dot' }, fit: 'fixed', width: 144, cell: (row) => row.group },
+  { id: 'claim', header: 'Claim', mark: { icon: 'box' }, fit: 'fixed', width: 88, cell: (row) => <Status role="progress">{row.state === 'Running' ? 'Being disrupted' : row.state}</Status> },
+];
+/** `mark` says whose a column is: the owner's mark before the word. A value that is wider than the column is cut with an ellipsis, and whole in the tip. */
+export const MarkedColumns = () => <DataTable label="Jobs" rows={SMALL} getRowKey={getRowKey} columns={marked} maxHeight={240} />;
+
+const noted: ReadonlyArray<DataTableColumn<Job>> = [
+  layoutColumns[0]!,
+  { id: 'pool', header: 'Pool', note: 'from Acme', mark: { icon: 'circle-dot' }, fit: 'fixed', width: 144, sortKey: (row) => row.group, cell: (row) => row.group },
+];
+/** `note` says what the header does not: it is in the tip of the header cell and in its name, and describes its sort button ("Pool, from Acme"). */
+export const ColumnNote = () => <DataTable label="Jobs" rows={SMALL} getRowKey={getRowKey} columns={noted} maxHeight={240} />;
 
 /** The rows are on their way: the header stays as it will be, and eight placeholder rows as tall as rows stand where they will be (after 250 ms). Nothing around the table moves when the rows arrive. */
 export const Pending = () => (

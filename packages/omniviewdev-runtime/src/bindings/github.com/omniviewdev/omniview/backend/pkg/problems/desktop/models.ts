@@ -157,6 +157,11 @@ export class Read {
     "connection": string;
     "answered": boolean;
 
+    /**
+     * Off says that the checks of the connection are turned off.
+     */
+    "off"?: boolean;
+
     /** Creates a new Read instance. */
     constructor($$source: Partial<Read> = {}) {
         if (!("plugin" in $$source)) {
