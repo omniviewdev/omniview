@@ -171,6 +171,9 @@ func TestAPluginDryRunFollowsAPathAsTheObjectHasIt(t *testing.T) {
 		"no JSON":                                {"/option/name", `a`, `"b"`, true},
 	} {
 		change := sdkaction.Change{Path: tc.path, Op: sdkaction.ChangeReplace, Before: tc.before, After: tc.after}
+		if tc.before == "" {
+			change.Op = sdkaction.ChangeAdd
+		}
 
 		assert.Equal(t, []bool{tc.withheld}, withheldChanges(object, places, []sdkaction.Change{change}), name)
 	}
@@ -212,6 +215,11 @@ func TestAPluginDryRunJudgesAValueAsTheObjectWouldBe(t *testing.T) {
 		"a list that loses an item and changes":       {[]sdkaction.Change{remove("/spec/list/0", `"a"`), replace("/spec/list/1", `"b"`, `"d"`)}, []bool{true, true}},
 		"a list that loses one item":                  {[]sdkaction.Change{remove("/spec/list/2", `"c"`)}, []bool{false}},
 		"a before that the object does not hold":      {[]sdkaction.Change{replace("/option/value", `"other"`, `"d"`)}, []bool{true}},
+		"a replace at a place that is not there":      {[]sdkaction.Change{replace("/spec/missing/value", "", `"d"`)}, []bool{true}},
+		"all-digit names of a new group": {[]sdkaction.Change{
+			{Path: "/commits/0084193", Op: sdkaction.ChangeAdd, Before: "", After: `"mend the list"`},
+			{Path: "/reviews/8412345", Op: sdkaction.ChangeAdd, Before: "", After: `"approved"`},
+		}, []bool{false, false}},
 	} {
 		assert.Equal(t, tc.withheld, withheldChanges(object, resourcecatalog.WriteOnly{Everything: false, Paths: nil}, tc.changes), name)
 	}

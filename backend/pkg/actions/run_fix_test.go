@@ -393,3 +393,29 @@ func TestRunFixSaysWhenItsPreviewWasShortened(t *testing.T) {
 		require.Equal(t, 1, told)
 	})
 }
+
+// A JSON Pointer is a list of names: a long one is no opaque run of a credential, in a change or in a note that names
+// it. A name that is shaped as one stays hidden.
+func TestRunFixCleansAPointerNameByName(t *testing.T) {
+	const long = "/spec/template/spec/containers/0/env/1/value"
+	const secret = "0123456789abcdef0123456789abcdef"
+	r := newRunFixRig(t)
+	r.provider.preview = func(context.Context, resourcev2.ActionRequest) (sdkaction.Preview, error) {
+		return sdkaction.Preview{Revision: "r1", Changes: []sdkaction.Change{
+			{Path: long, Op: sdkaction.ChangeReplace, Before: "1", After: "2"},
+			{Path: "/spec/keys/" + secret, Op: sdkaction.ChangeReplace, Before: "1", After: "2"},
+		}}, nil
+	}
+	run := r.fix()
+	run.Notes = hostNotes("Changed since the fix wrote it: "+long+", /spec/keys/"+secret+" and 2 more", "password="+secret)
+
+	_, err := r.hub.RunFix(r.window, pipelineGuardPlugin, r.request, run, nil)
+
+	require.NoError(t, err)
+	require.Len(t, r.asked, 1)
+	told := r.asked[0].Context
+	require.Equal(t, long, told.Changes[0].Path)
+	require.Equal(t, "/spec/keys/[REDACTED]", told.Changes[1].Path)
+	require.Equal(t, "Changed since the fix wrote it: "+long+", /spec/keys/[REDACTED] and 2 more", told.Notes[0].Text)
+	require.NotContains(t, told.Notes[1].Text, secret)
+}

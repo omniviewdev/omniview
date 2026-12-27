@@ -19,20 +19,41 @@ import (
 )
 
 // PreviewWithholds says which changes of a dry run are never told (see [actions.Host]). The object of the dry run is read
-// whole and as the host, when the dry run is at hand, and only to judge it. No value is told where it cannot be read, or
-// is not shown to be the version that the dry run was made of: a read of another says nothing of what stands beside a
-// value.
+// whole and as the host, only to judge the dry run, and while the plugin makes it, so that the read adds no time of its
+// own. No value is told, and the answer is nil, where the object cannot be read, or is not shown to be the version that
+// the dry run was made of: a read of another says nothing of what stands beside a value.
 func (h actionHost) PreviewWithholds(ctx context.Context, pluginID string, request resourcev2.ActionRequest, descriptor resourcev2.ResourceType) (func(sdkaction.Preview) []bool, error) {
 	places, err := h.ctrl.previewPlaces(ctx, pluginID, request, descriptor)
 	if err != nil {
 		return nil, err
 	}
-	return func(preview sdkaction.Preview) []bool {
+	read := func() (resourcev2.Record, string) {
 		record, unread := h.ctrl.previewObject(ctx, pluginID, request, descriptor)
-		if unread != nil || preview.Revision == "" || record.SourceRevision == nil || *record.SourceRevision != preview.Revision {
-			return withholdsAll(preview.Changes)
+		if unread != nil || record.SourceRevision == nil {
+			return record, ""
 		}
-		return withheldChanges(record.Body, places, preview.Changes)
+		return record, *record.SourceRevision
+	}
+	type object struct {
+		record   resourcev2.Record
+		revision string
+	}
+	// Room for the answer of a dry run that fails, which nobody waits for.
+	beside := make(chan object, 1)
+	go func() {
+		record, revision := read()
+		beside <- object{record: record, revision: revision}
+	}()
+	return func(preview sdkaction.Preview) []bool {
+		of := <-beside
+		// The object may have moved between the dry run and the read beside it.
+		if preview.Revision != "" && of.revision != "" && of.revision != preview.Revision {
+			of.record, of.revision = read()
+		}
+		if preview.Revision == "" || of.revision != preview.Revision {
+			return nil
+		}
+		return withheldChanges(of.record.Body, places, preview.Changes)
 	}, nil
 }
 
@@ -76,20 +97,28 @@ func withholdsAll(changes []sdkaction.Change) []bool {
 	return slices.Repeat([]bool{true}, len(changes))
 }
 
+// The sides of an object that a dry run's values are judged in: as it stands, as it says it was, and as it would be.
+const (
+	sideBefore = iota + 1
+	sideAfter
+)
+
 // withheldChanges says which changes of a dry run over object are not told. A value is judged by the two rules that the
 // host has and no third: what a page covers ([coveredOf]) and what the decoding of a fix's params finds a secret in
 // ([readWalk.secretText]). A page's rule is asked of the object as it stands, with the dry run's values in place of what
 // it holds, before and after, and after without what it removes: so what stands beside a value counts, and a segment of a
 // path is the item or the member that the object says it is. A change is not told where the object does not say its
-// place, or does not hold what the change says was there.
+// place, or does not hold what the change says was there, or what it replaces or removes.
 func withheldChanges(object resourcev2.Value, places resourcecatalog.WriteOnly, changes []sdkaction.Change) []bool {
 	withheld := make([]bool, len(changes))
 	// The object as it stands, and as the dry run says it was and would be.
 	sides := [3]resourcev2.Value{object, object, object}
 	at := make([][3][]string, len(changes))
 	for i, change := range changes {
-		at[i], withheld[i] = placeChange(&sides, change)
-		withheld[i] = withheld[i] || change.Before != "" && !saidToHold(object, at[i][0], change.Before)
+		at[i], withheld[i] = placeChange(&sides, change, len(changes))
+		_, there := valueAt(object, at[i][0])
+		withheld[i] = withheld[i] || change.Op != sdkaction.ChangeAdd && !there ||
+			change.Before != "" && !saidToHold(object, at[i][0], change.Before)
 	}
 	// What the object would be without what is removed, which what is left beside it is judged in too.
 	left := sides[2]
@@ -106,8 +135,8 @@ func withheldChanges(object resourcev2.Value, places resourcecatalog.WriteOnly, 
 			return withholdsAll(changes)
 		}
 		for i := range changes {
-			told := side == 1 && changes[i].Before == "" || side >= 2 && changes[i].After == ""
-			withheld[i] = withheld[i] || !told && touches(covered, at[i][min(side, 2)])
+			told := side == sideBefore && changes[i].Before == "" || side >= sideAfter && changes[i].After == ""
+			withheld[i] = withheld[i] || !told && touches(covered, at[i][min(side, sideAfter)])
 		}
 	}
 	return withheld
@@ -116,10 +145,10 @@ func withheldChanges(object resourcev2.Value, places resourcecatalog.WriteOnly, 
 // placeChange places the values of a change in the sides of the object that they are of, before and after, and says
 // where each lies in its side, and whether the change is withheld already: the decoding of a fix's params finds a secret
 // in a value of it, or the object does not say its place.
-func placeChange(sides *[3]resourcev2.Value, change sdkaction.Change) ([3][]string, bool) {
+func placeChange(sides *[3]resourcev2.Value, change sdkaction.Change, changes int) ([3][]string, bool) {
 	path, pointed := pointerSteps(change.Path)
 	at, withheld := [3][]string{path, path, path}, false
-	for side, text := range [3]string{1: change.Before, 2: change.After} {
+	for side, text := range [3]string{sideBefore: change.Before, sideAfter: change.After} {
 		if text == "" {
 			continue
 		}
@@ -127,7 +156,7 @@ func placeChange(sides *[3]resourcev2.Value, change sdkaction.Change) ([3][]stri
 		walk := readWalk{looked: 0, read: 0, own: ""}
 		withheld = withheld || !read || walk.secretString(value)
 		var placedAt []string
-		if placedAt, pointed = put(&sides[side], path, value, pointed && read); pointed {
+		if placedAt, pointed = put(&sides[side], path, value, changes, pointed && read); pointed {
 			at[side] = placedAt
 		}
 		withheld = withheld || !pointed
@@ -276,11 +305,11 @@ func pointerSteps(path string) ([]string, bool) {
 }
 
 // put places a value at the steps of an object, where pointed and the object says what they go through.
-func put(object *resourcev2.Value, steps []string, value resourcev2.Value, pointed bool) ([]string, bool) {
+func put(object *resourcev2.Value, steps []string, value resourcev2.Value, changes int, pointed bool) ([]string, bool) {
 	if !pointed {
 		return nil, false
 	}
-	next, at, ok := placed(*object, steps, value)
+	next, at, ok := placed(*object, steps, value, changes)
 	if ok {
 		*object = next
 	}
@@ -289,7 +318,7 @@ func put(object *resourcev2.Value, steps []string, value resourcev2.Value, point
 
 // placed is object with value at the steps, which shares what lies beside the way to it, and the steps as it has them:
 // "-" is the index that it made. It is false where the object does not say what the steps go through.
-func placed(object resourcev2.Value, steps []string, value resourcev2.Value) (resourcev2.Value, []string, bool) {
+func placed(object resourcev2.Value, steps []string, value resourcev2.Value, changes int) (resourcev2.Value, []string, bool) {
 	var none resourcev2.Value
 	if len(steps) == 0 {
 		return value, []string{}, true
@@ -300,12 +329,12 @@ func placed(object resourcev2.Value, steps []string, value resourcev2.Value) (re
 		member, held := object.Map[step]
 		if !held && len(rest) != 0 {
 			// What is not there yet holds only what the dry run makes: a group, unless the next step may be the item of a list.
-			if isIndex(rest[0]) {
+			if mayBeNewItem(rest[0], changes) {
 				return none, nil, false
 			}
 			member.Kind = packedSourceMapKind
 		}
-		child, at, ok := placed(member, rest, value)
+		child, at, ok := placed(member, rest, value, changes)
 		members := make(map[string]resourcev2.Value, len(object.Map)+1)
 		maps.Copy(members, object.Map)
 		members[step] = child
@@ -323,7 +352,7 @@ func placed(object resourcev2.Value, steps []string, value resourcev2.Value) (re
 		if i == len(items) {
 			items = append(items, none)
 		}
-		child, at, ok := placed(items[i], rest, value)
+		child, at, ok := placed(items[i], rest, value, changes)
 		items[i] = child
 		object.List = items
 		return object, append([]string{strconv.Itoa(i)}, at...), ok
@@ -331,9 +360,11 @@ func placed(object resourcev2.Value, steps []string, value resourcev2.Value) (re
 	return none, nil, false
 }
 
-// isIndex says a segment of a pointer may be an item of a list.
-func isIndex(segment string) bool {
-	return segment == "-" || segment != "" && strings.Trim(segment, "0123456789") == ""
+// mayBeNewItem says that a step under what is not there may be an item of a list that the dry run makes: "-", or an
+// index as one is written, of which a new list has no more than the dry run has changes. Any other is a member's name.
+func mayBeNewItem(step string, changes int) bool {
+	i, err := strconv.Atoi(step)
+	return step == "-" || err == nil && strconv.Itoa(i) == step && i >= 0 && i < changes
 }
 
 // placesKey names the schema of one representation of a type, which its revision changes with.

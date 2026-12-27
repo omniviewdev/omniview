@@ -26,7 +26,8 @@ type Host interface {
 	Acquire(context.Context, string, resourcev2.AccessRoute) (Source, func(), error)
 	Log(context.Context, logging.Level, string, ...logging.Field)
 	// PreviewWithholds says which changes of a dry run of the request are never told: those with a value that may be a
-	// secret, by the object that the dry run was made of. The answer of what it gives is by the index of the change.
+	// secret, by the object that the dry run was made of. It is asked before the dry run. The answer of what it gives is by
+	// the index of the change, and nil where the object could not be read: then no value is told.
 	PreviewWithholds(context.Context, string, resourcev2.ActionRequest, resourcev2.ResourceType) (func(sdkaction.Preview) []bool, error)
 }
 

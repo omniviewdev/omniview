@@ -129,6 +129,13 @@ func (h *Hub) previewResolved(ctx context.Context, pluginID string, action *prep
 	}
 	observation.requestHash = hash
 	sensitive := action.Type.History != nil && action.Type.History.Sensitive
+	// Asked before the dry run, so that what judges it can be read beside it. A sensitive type tells no value anyway.
+	var withholds func(sdkaction.Preview) []bool
+	if !sensitive {
+		if withholds, err = h.host.PreviewWithholds(ctx, pluginID, action.Request, action.Type); err != nil {
+			return sdkaction.Preview{}, ActionObservation{}, err
+		}
+	}
 	// After consent the host may already have allocated the write's cancellation
 	// ID. Neither dry run is that operation; send the very same input both times.
 	input := handedRequest(action.Request)
@@ -151,10 +158,6 @@ func (h *Hub) previewResolved(ctx context.Context, pluginID string, action *prep
 		return sdkaction.Preview{}, ActionObservation{}, err
 	}
 	if err = action.observation.checkAgainst(action.observation, action.Request.Action); err != nil {
-		return sdkaction.Preview{}, ActionObservation{}, err
-	}
-	withholds, err := h.host.PreviewWithholds(ctx, pluginID, action.Request, action.Type)
-	if err != nil {
 		return sdkaction.Preview{}, ActionObservation{}, err
 	}
 	said, listed := preview.Warnings, len(preview.Changes)
@@ -184,7 +187,10 @@ func redactPreview(preview sdkaction.Preview, sensitive bool, withholds func(sdk
 	}
 	// The revision is opaque and the plugin's: a fix run is held to it as it is, and no window is told it.
 	preview.Changes = slices.Clone(preview.Changes)
-	withheld := !sensitive && withholdValues(preview, withholds)
+	notice := ""
+	if !sensitive {
+		notice = withholdValues(preview, withholds)
+	}
 	for i := range preview.Changes {
 		c := &preview.Changes[i]
 		c.Path = agentout.Redact(c.Path)
@@ -205,8 +211,8 @@ func redactPreview(preview sdkaction.Preview, sensitive bool, withholds func(sdk
 	switch {
 	case sensitive:
 		return withSensitiveWarning(preview, "Values are withheld for this sensitive resource type.")
-	case withheld:
-		return withSensitiveWarning(preview, "Values that may be secrets are withheld.")
+	case notice != "":
+		return withSensitiveWarning(preview, notice)
 	}
 	if err := resourcev2.ValidateActionPreview(preview); err != nil {
 		return sdkaction.Preview{}, err
@@ -214,19 +220,29 @@ func redactPreview(preview sdkaction.Preview, sensitive bool, withholds func(sdk
 	return preview, nil
 }
 
-// withholdValues takes both values out of each change that is withheld, and says that it took one.
-func withholdValues(preview sdkaction.Preview, withholds func(sdkaction.Preview) []bool) bool {
+// withholdValues takes both values out of each change that is withheld, and returns what the preview says of it, or
+// nothing where it took none.
+func withholdValues(preview sdkaction.Preview, withholds func(sdkaction.Preview) []bool) string {
 	if withholds == nil || len(preview.Changes) == 0 {
-		return false
+		return ""
+	}
+	withheld := withholds(preview)
+	notice := "Values that may be secrets are withheld."
+	// Without the object nothing was judged: every value is withheld, and no secret is claimed.
+	if withheld == nil {
+		notice = "Values are withheld: the object could not be read as it was previewed."
 	}
 	took := false
-	for i, withheld := range withholds(preview) {
+	for i := range preview.Changes {
 		c := &preview.Changes[i]
-		if withheld && (c.Before != "" || c.After != "") {
+		if (withheld == nil || withheld[i]) && (c.Before != "" || c.After != "") {
 			c.Before, c.After, took = "", "", true
 		}
 	}
-	return took
+	if !took {
+		return ""
+	}
+	return notice
 }
 
 // Keep the host notice inside both SDK budgets. Drop trailing warnings first.

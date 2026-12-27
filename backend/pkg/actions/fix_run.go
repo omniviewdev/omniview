@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
@@ -157,6 +159,15 @@ func explanationText(text *string, limit int) bool {
 	return len(*text) <= limit
 }
 
+// explanationNote is [explanationText] of a note, which may name pointers.
+func explanationNote(text *string, limit int) bool {
+	if len(*text) > limit || !utf8.ValidString(*text) {
+		return false
+	}
+	*text = noteText(agentout.Redact(*text), limit)
+	return len(*text) <= limit
+}
+
 // Only clean the presentation. Never rewrite a typed input, a JSON pointer
 // used for rollback, or the evidence compared across the two observations.
 func consentText(value string, limit int) string {
@@ -167,6 +178,40 @@ func consentText(value string, limit int) string {
 		return text
 	}
 	return "[REDACTED]"
+}
+
+// consentPath cleans a JSON Pointer name by name: the "/" between two is none of either, and a long pointer is no opaque
+// run of a credential. A name that is shaped as one is not shown.
+func consentPath(path string, limit int) string {
+	names := strings.Split(path, "/")
+	for i, name := range names {
+		if strings.ContainsFunc(name, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
+			names[i] = consentText(name, limit)
+		} else {
+			names[i] = apperror.CleanDisplayText(name)
+		}
+	}
+	joined := strings.Join(names, "/")
+	if len(joined) > limit {
+		joined = strings.ToValidUTF8(joined[:limit-len("…")], "") + "…"
+	}
+	return joined
+}
+
+// noteText cleans a note of a question, of which each word that is a JSON Pointer is cleaned as one ([consentPath]). The
+// rules that read a text whole see the names of a pointer apart.
+func noteText(text string, limit int) string {
+	words := strings.Split(text, " ")
+	for i, word := range words {
+		if strings.HasPrefix(word, "/") {
+			words[i] = consentPath(word, limit)
+		}
+	}
+	joined := apperror.CleanDisplayText(strings.Join(words, " "))
+	if _, safe := apperror.PublicText(strings.ReplaceAll(joined, "/", "."), limit); !safe {
+		return "[REDACTED]"
+	}
+	return joined
 }
 
 // Keep the redacted preview separate from the approver's copy. In particular,
@@ -233,7 +278,7 @@ func (f *fixRun) note(notes []access.Note) error {
 	}
 	f.reason.Notes = make([]access.Note, len(notes))
 	for i, note := range notes {
-		if note.Source != access.NoteFromHost && note.Source != access.NoteFromCheck || !explanationText(&note.Text, MaxRunNoteBytes) {
+		if note.Source != access.NoteFromHost && note.Source != access.NoteFromCheck || !explanationNote(&note.Text, MaxRunNoteBytes) {
 			return resourcev2.NewError("INVALID_REQUEST", invalidRunContext)
 		}
 		f.reason.Notes[i] = note
@@ -273,7 +318,7 @@ func (h *Hub) showFixPreview(ctx context.Context, plugin string, action *prepare
 		fix.reason.Changes = make([]access.Change, n)
 		for i, change := range changes[:n] {
 			fix.reason.Changes[i] = access.Change{
-				Path: consentText(change.Path, sdkaction.MaxPreviewPathBytes), Op: string(change.Op),
+				Path: consentPath(change.Path, sdkaction.MaxPreviewPathBytes), Op: string(change.Op),
 				Before: consentText(change.Before, sdkaction.MaxPreviewValueBytes), After: consentText(change.After, sdkaction.MaxPreviewValueBytes),
 			}
 		}

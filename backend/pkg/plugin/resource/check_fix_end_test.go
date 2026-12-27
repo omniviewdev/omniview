@@ -385,12 +385,56 @@ func TestADryRunShowsNoMoreThanAPageOfTheObject(t *testing.T) {
 func TestADryRunOfAnObjectThatMovedTellsNoValue(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRepairWindow(t, ordinaryChange())
-		r.ReadsAs("r2")
+		r.ReadsAs("r2", "r3")
 
 		previewed, err := r.service.PreviewFix(r.Window, "{"+r.of+`,"fix":"repair"}`)
 
 		require.NoError(t, err)
 		require.Len(t, previewed.Changes, 1)
 		assert.Empty(t, previewed.Changes[0].Before+previewed.Changes[0].After)
+	})
+}
+
+// The object may have moved between the dry run and the read of it that ran beside it: it is read once more.
+func TestADryRunReadsTheObjectAgainWhereItHadMoved(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRepairWindow(t, ordinaryChange())
+		r.ReadsAs("r0")
+
+		previewed, err := r.service.PreviewFix(r.Window, "{"+r.of+`,"fix":"repair"}`)
+
+		require.NoError(t, err)
+		require.Len(t, previewed.Changes, 1)
+		assert.Equal(t, `"fine"`, previewed.Changes[0].After)
+	})
+}
+
+// The object is read while the plugin makes the dry run, so that the read adds no time of its own.
+func TestADryRunReadsTheObjectWhileItIsMade(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRepairWindow(t, ordinaryChange())
+		began := r.DryRunAwaitsRead()
+
+		previewed, err := r.service.PreviewFix(r.Window, "{"+r.of+`,"fix":"repair"}`)
+
+		require.NoError(t, err)
+		require.Len(t, previewed.Changes, 1)
+		assert.True(t, began())
+		assert.Equal(t, `"fine"`, previewed.Changes[0].After)
+	})
+}
+
+// A dry run whose object may not be read says that, and not that its values may be secrets.
+func TestADryRunSaysThatItsObjectCouldNotBeRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRepairWindow(t, ordinaryChange())
+		r.ReadFails()
+
+		previewed, err := r.service.PreviewFix(r.Window, "{"+r.of+`,"fix":"repair"}`)
+
+		require.NoError(t, err)
+		require.Len(t, previewed.Changes, 1)
+		assert.Empty(t, previewed.Changes[0].Before+previewed.Changes[0].After)
+		assert.Equal(t, []string{"Values are withheld: the object could not be read as it was previewed."}, previewed.Warnings)
 	})
 }
