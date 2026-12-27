@@ -5,7 +5,7 @@ import { cleanText } from '../../core/fields/text';
 import { OPERATIONS_ICON } from '../../panel/operations/tool';
 import type { Operation } from '../../panel/operations/types';
 import type { Subject } from '../../panel/subject';
-import { ANSWER, OPEN_ICON, OPENING_RETRY, stopCommand, stopHeld } from '../../panel/operations/words';
+import { ANSWER, OPEN_ICON, OPENING_RETRY, ORIGIN_WORDS, stopCommand, stopHeld } from '../../panel/operations/words';
 import { endedWhen, nameOf, reachedOf, trackOf, workedSince } from '../model';
 import { OperationState, stateOf } from '../OperationState';
 import { markOf, SourceName } from '../SourceName';
@@ -24,6 +24,8 @@ export type RunCommands = {
   readonly open: (of: { readonly subject?: Subject | undefined }, event: MouseEvent | undefined) => void;
   /** Opens the run as a page of its own. */
   readonly page: (row: Operation, event: MouseEvent) => void;
+  /** Opens the sheet of the finding that a fix run was for. */
+  readonly finding: (finding: NonNullable<Operation['origin']>['finding']) => void;
   /** Opens a resource that the run names, which is of its plugin and connection. `undefined`: the window has no page for it. */
   readonly link: (row: Operation, resource: ResourceReference) => ((event: MouseEvent) => void) | undefined;
 };
@@ -42,6 +44,16 @@ function Name({ row, title, subject, resource, commands }: { readonly row: Opera
     commands.open({ subject }, event);
   } : resource === undefined ? undefined : commands.link(row, resource);
   return go === undefined ? <span className={styles.name} data-ov-clip="">{title}</span> : <button type="button" tabIndex={0} className={styles.link} data-ov-clip="" onClick={go}>{title}</button>;
+}
+
+/** Says that a fix of a finding made the run, and opens the finding. It takes the focus as it is pressed, so that the sheet gives it back where a press does not focus a button. */
+function OriginLink({ origin: { kind, finding }, name, open }: { readonly origin: NonNullable<Operation['origin']>; readonly name: string; readonly open: RunCommands['finding'] }) {
+  return (
+    <button type="button" tabIndex={0} className={styles.link} aria-label={`${ORIGIN_WORDS[kind]}: ${name}`} onClick={(event) => {
+      event.currentTarget.focus();
+      open(finding);
+    }}>{ORIGIN_WORDS[kind]}</button>
+  );
 }
 
 /** How long a phase took, or takes, beside the time it has. */
@@ -222,6 +234,11 @@ export function RunView({ row, run: told, commands, onClose }: RunViewProps) {
             {facts.map((fact) => <span key={fact} data-ov-clip="">{fact}</span>)}
           </p>
         </header>
+      )}
+      {row.origin === undefined ? null : (
+        <p className={styles.origin}>
+          <OriginLink origin={row.origin} name={name} open={commands.finding} />
+        </p>
       )}
       {row.message === undefined || row.asks ? null : <p className={styles.cause} data-tone={row.state === 'failed' ? 'bad' : undefined} data-ov-clip={row.active ? '' : undefined}>{row.message}</p>}
       {reached === undefined || reached === row.message ? null : <p className={styles.reached}>{reached}</p>}

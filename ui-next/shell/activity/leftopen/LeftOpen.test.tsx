@@ -101,7 +101,7 @@ describe('Left open in Activity', () => {
     operations.attach();
     control.push([]);
     const leftOpen = createLeftOpen({ api: { list: async () => ({ entries, dropped: 0, unsaved: false }), dismiss: async () => undefined, subscribe: () => nothing }, fail: vi.fn() });
-    render(<OperationsBody operations={operations} open={vi.fn()} leftOpen={leftOpen} />);
+    render(<OperationsBody finding={() => null} operations={operations} open={vi.fn()} leftOpen={leftOpen} />);
     return leftOpen;
   };
 
@@ -154,7 +154,7 @@ describe('the cases of the host', () => {
     control.push(records);
     const fail = vi.fn();
     const store = createLeftOpen({ api, actions, fail });
-    render(<OperationsBody operations={operations} open={vi.fn()} leftOpen={store} />);
+    render(<OperationsBody finding={() => null} operations={operations} open={vi.fn()} leftOpen={store} />);
     fireEvent.click(await screen.findByRole('radio', { name: /^Left open/ }));
     return { store, fail };
   };
@@ -282,7 +282,7 @@ describe('the cases of the host', () => {
     const operations = createOperations({ feed: control.feed, resolve: names().resolve });
     operations.attach();
     control.push([], 'Activity is down.');
-    render(<OperationsBody operations={operations} open={vi.fn()} leftOpen={createLeftOpen({ api: host([entry()]), fail: vi.fn() })} />);
+    render(<OperationsBody finding={() => null} operations={operations} open={vi.fn()} leftOpen={createLeftOpen({ api: host([entry()]), fail: vi.fn() })} />);
     await screen.findByRole('radio', { name: /^Left open/ });
     expect(screen.getByRole('alert')).toHaveTextContent('Couldn\'t read activity');
   });
@@ -292,7 +292,7 @@ describe('the cases of the host', () => {
     store.choose(true);
     const control = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined });
     const operations = createOperations({ feed: control.feed, resolve: names().resolve });
-    render(<OperationsBody operations={operations} open={vi.fn()} leftOpen={store} />);
+    render(<OperationsBody finding={() => null} operations={operations} open={vi.fn()} leftOpen={store} />);
     expect(await screen.findByRole('region', { name: 'Left open' })).toBeInTheDocument();
   });
 });

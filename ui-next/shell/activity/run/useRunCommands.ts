@@ -5,9 +5,10 @@ import { OPERATIONS_PAGE } from '../page/route';
 import type { RunCommands } from './RunView';
 
 /** What a run offers, over the window's own ways. `ask` puts the question of Stop. */
-export function useRunCommands(operations: Pick<Operations, 'answer' | 'retry' | 'shows'>, open: OpenSubject, ask: (row: Operation) => void): RunCommands {
+export function useRunCommands(operations: Pick<Operations, 'answer' | 'retry' | 'shows'>, open: OpenSubject, ask: (row: Operation) => void, finding: RunCommands['finding']): RunCommands {
   return useMemo(() => ({
     stop: ask,
+    finding,
     answer: (row) => {
       void operations.answer(row.id);
     },
@@ -33,5 +34,5 @@ export function useRunCommands(operations: Pick<Operations, 'answer' | 'retry' |
         open({ kind: 'resource', plugin, connection, address: { provider, type, id, scope } }, event);
       };
     },
-  }), [operations, open, ask]);
+  }), [operations, open, ask, finding]);
 }
