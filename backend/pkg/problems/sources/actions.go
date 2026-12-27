@@ -3,13 +3,12 @@ package sources
 import (
 	"cmp"
 	"context"
-	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/activity"
+	"github.com/omniviewdev/omniview/backend/pkg/checks/problemsource"
 	"github.com/omniviewdev/omniview/backend/pkg/problems"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/severity"
@@ -22,6 +21,8 @@ const ActionsSource = "actions"
 const runPrefix = "run:"
 
 const (
+	// rollbackKind is the origin of a run that undoes a fix.
+	rollbackKind = "rollback"
 	// actorPerson is the actor of a run that a person started.
 	actorPerson = "you"
 	// objectUnknown is what a row is of where nobody can say.
@@ -45,35 +46,26 @@ type ActionsConfig struct {
 	TypeNames      func(plugin, connection, typ string) [3]string
 	// CheckTitle is the title of a loaded check, or "".
 	CheckTitle func(check string) string
-	// Finding is the row that the list has of a finding of a connection, where the connection is served.
-	Finding func(plugin, connection, finding string) (*problems.Record, bool)
 }
 
 // Actions is the source of the runs of actions that failed, whose outcome is not known or that are stalled: a row for a
-// run, and one for a batch. It holds nothing of them: each read says what the activity service holds then.
+// run, and one for a batch. The row of a run of a fix or a rollback is linked under the row of its finding, so that the
+// two count once while the list has the finding, and it stands by itself when the finding is snoozed or gone. The source
+// holds nothing of the runs: each read says what the activity service holds then.
 type Actions struct {
 	config ActionsConfig
 	run    *runner
-	// fixes says that the last read had a run of a fix or a rollback, whose row follows what the list says of its finding.
-	fixes atomic.Bool
 }
 
 // NewActions reads the runs now and after each Changed.
 func NewActions(config ActionsConfig) *Actions {
-	a := &Actions{config: config, run: newRunner()} //nolint:exhaustruct // No fix was read yet.
+	a := &Actions{config: config, run: newRunner()}
 	a.run.serve(a.read)
 	return a
 }
 
 // Changed says that a run, or a name a row says, may be another. It does not block.
 func (a *Actions) Changed() { a.run.changed() }
-
-// ListChanged says that the list is another, which a row of a fix or a rollback follows. It does not block.
-func (a *Actions) ListChanged() {
-	if a.fixes.Load() {
-		a.run.changed()
-	}
-}
 
 // Close ends the source.
 func (a *Actions) Close() { a.run.close() }
@@ -86,11 +78,13 @@ func (a *Actions) read(context.Context) {
 		held[i] = strings.TrimPrefix(key, runPrefix)
 	}
 	troubled, mended := a.config.Runs(held)
-	// Said before the list is asked for any finding: what changes after that reads again.
-	a.fixes.Store(slices.ContainsFunc(troubled, func(one activity.Troubled) bool { return one.Record.Origin != nil }))
 	records := make([]problems.Record, len(troubled))
+	var links []problems.Link
 	for i := range troubled {
 		records[i] = a.row(&troubled[i])
+		if link, ok := underFinding(&troubled[i].Record, records[i].Key); ok {
+			links = append(links, link)
+		}
 	}
 	well := make(map[string]bool, len(mended))
 	for _, id := range mended {
@@ -98,6 +92,27 @@ func (a *Actions) read(context.Context) {
 	}
 	// One that got well cools down; any other that is said no more was cleared, replaced or forgotten.
 	a.run.publish(a.config.Registry, source, records, func(key string) (bool, bool) { return well[key], true })
+	a.config.Registry.Link(source, links, nil)
+}
+
+// underFinding links the row of a run of a fix or a rollback under the row of its finding.
+func underFinding(run *activity.Record, key string) (problems.Link, bool) {
+	origin := run.Origin
+	if origin == nil {
+		return problems.Link{}, false //nolint:exhaustruct // Of no link.
+	}
+	reason := "Fix run"
+	if origin.Kind == rollbackKind {
+		reason = "Rollback run"
+	}
+	return problems.Link{
+		To: problems.Ref{Source: sourceOf(ActionsSource), Key: key},
+		From: problems.Ref{
+			Source: problems.Source{Name: problemsource.Name, Plugin: run.Source.PluginID, Connection: run.Source.ConnectionID, Window: ""},
+			Key:    problemsource.FindingKey + origin.FindingID,
+		},
+		Thing: nil, Kind: problems.LinkPartOf, Weak: false, Reason: reason,
+	}, true
 }
 
 // row says a run, or a batch, in the words that its record shows.
@@ -138,7 +153,7 @@ func (a *Actions) row(troubled *activity.Troubled) problems.Record {
 	labels := map[string]string{}
 	if origin := run.Origin; origin != nil {
 		word := "Fix "
-		if origin.Kind == "rollback" {
+		if origin.Kind == rollbackKind {
 			word = "Rollback "
 		}
 		out.Label = word + strings.ToLower(out.Label[:1]) + out.Label[1:]
@@ -148,13 +163,6 @@ func (a *Actions) row(troubled *activity.Troubled) problems.Record {
 			check = origin.CheckID
 		}
 		out.Title = check + ": " + out.Title
-		// Its finding is in the badge: the failed run beside it is one trouble with it, and counts no second time.
-		if out.Severity == severity.Error && a.counted(run, origin.FindingID) {
-			out.Severity = severity.Warning
-		}
-		// A snooze is held to what the row says, whichever way its finding goes.
-		held := out.Class + "\x00" + out.Title
-		out.Tie = &problems.Tie{Timed: held, Open: held, Shown: held}
 	}
 	a.about(&out, run, labels)
 	// An agent's and an automation's run keeps no object in its record.
@@ -163,12 +171,6 @@ func (a *Actions) row(troubled *activity.Troubled) problems.Record {
 	}
 	out.Labels = labels
 	return out
-}
-
-// counted says that the badge of the list counts the finding of a run.
-func (a *Actions) counted(run *activity.Record, finding string) bool {
-	record, ok := a.config.Finding(run.Source.PluginID, run.Source.ConnectionID, finding)
-	return ok && record.State == problems.StateOpen && !record.Stale && !record.Unknown && record.Severity.Rank() >= severity.Error.Rank()
 }
 
 // said is what follows the name of the work: how many of a batch are each, or for one run the sentence that its record
