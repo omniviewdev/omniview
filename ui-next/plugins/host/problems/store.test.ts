@@ -20,6 +20,8 @@ function host() {
   const badges: Array<(found: SearchAnswer) => Promise<void>> = [];
   const asked: Array<{ readonly query: string; readonly fold?: boolean; readonly group?: string; readonly causes?: boolean; readonly asOf?: number; done?: boolean; readonly reply: (found: SearchAnswer) => Promise<void>; readonly fail: (error: unknown) => Promise<void> }> = [];
   const published: string[] = [];
+  /** What the tab asked for while the list was not looked at. */
+  const tabReads: Array<{ readonly query: string; readonly causes: boolean | undefined }> = [];
   const refusing = { publications: 0 };
   /** Publications that are out until the test ends them. */
   const out: Array<() => Promise<void>> = [];
@@ -40,6 +42,7 @@ function host() {
 
       const { query, limit, fold, group, causes, asOf } = JSON.parse(encoded) as { query: string; limit: number; fold?: boolean; group?: string; causes?: boolean; asOf?: number };
       if (limit === 1) {
+        tabReads.push({ query, causes });
         badges.push(async (found) => {
           resolve(found);
           await after();
@@ -97,7 +100,7 @@ function host() {
     },
   };
   return {
-    api, asked, badges, published, refusing, out, holding,
+    api, asked, badges, tabReads, published, refusing, out, holding,
     change: () => {
       changed();
     },
@@ -237,6 +240,12 @@ describe('the list the host keeps', () => {
 });
 
 describe('what the list says of itself', () => {
+  it('asks for the number of a tab that is not looked at as the list asks for its rows, with what stands under its cause', () => {
+    const of = host();
+    createHostProblems(of.api, (id) => id, () => undefined).attach();
+    expect(of.tabReads).toEqual([{ query: '-is:snoozed -is:suppressed -is:note', causes: true }]);
+  });
+
   it('names the lost connections for the foot exactly while the tab has its quiet dot', async () => {
     vi.useFakeTimers({ now: new Date('2026-12-27T10:00:00Z') });
     const of = host();

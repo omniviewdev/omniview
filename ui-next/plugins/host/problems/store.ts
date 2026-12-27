@@ -152,7 +152,7 @@ export function createHostProblems(api: ProblemsApi | undefined, nameOfPlugin: (
       return;
     }
 
-    const found = await api.search(JSON.stringify({ query: UNSEARCHED, limit: 1 }));
+    const found = await api.search(JSON.stringify({ query: UNSEARCHED, limit: 1, causes: true }));
     // The list can have answered meanwhile: its answer is the later one.
     if (found !== null && !isCounted()) {
       counted(found);
