@@ -63,10 +63,10 @@ env:
 
 jobs:
   # Signs the credential that this build shows when it registers for telemetry (build/credential). A job of its own, so that
-  # the signing key is never on a machine that runs install scripts. The key is in the environment, which admits only
-  # approved release refs.
+  # the signing key is never on a machine that runs install scripts. The key is in an environment that no other job
+  # uses and that admits only approved release refs.
   build-credential:
-    environment: desktop-history
+    environment: telemetry-build-credential
     runs-on: ubuntu-24.04
     permissions:
       contents: read
