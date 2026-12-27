@@ -898,5 +898,50 @@ func TestProbedCrashFatalDuringBackoffStopsRecovery(t *testing.T) {
 	require.Equal(t, fatalSourceTransportMessage, record.LastError)
 	require.Empty(t, hc.recoveryStates)
 	require.Empty(t, hc.recoveryCancels)
-	require.Empty(t, events.getEvents())
+	recorded := events.getEvents()
+	require.Len(t, recorded, 1)
+	require.Equal(t, EventCrashRecoveryFailed, recorded[0].event)
+}
+
+// A person's reload during the recovery's wait takes its place. When it fails, the recovery that would have said how it
+// ended is gone: the reload says it, once.
+func TestAReloadThatFailsInPlaceOfAWaitingRecoveryTellsThatTheRecoveryFailed(t *testing.T) {
+	starts := 0
+	pm := catalogManager(t, []CatalogEntry{{
+		Metadata: config.PluginMeta{ID: "native", Version: "1.0.0", Capabilities: []string{"resource"}},
+		NewBackend: func(context.Context) (plugintypes.PluginBackend, error) {
+			if starts++; starts > 1 {
+				return nil, errors.New("the new program exits at once")
+			}
+			return plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{}), nil
+		},
+	}})
+	require.NoError(t, pm.Initialize(t.Context()))
+	_, err := pm.LoadPlugin("native", nil)
+	require.NoError(t, err)
+	hc := NewHealthChecker(testLogger(t), pm)
+	pm.healthChecker = hc
+	events := &testRecordingEmitter{}
+	pm.emitter = events
+	record := pm.records["native"]
+	record.Phase = lifecycle.PhaseRecovering
+	hc.recoveryStates["native"] = &CrashRecoveryState{NextBackoff: time.Hour}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		hc.handleCrashWithBackoff("native", &probedCrash{record: record, backend: record.Backend})
+	}()
+	require.Eventually(t, func() bool { return hc.recovering("native") }, time.Second, time.Millisecond)
+
+	_, err = pm.RetryFailedPlugin("native")
+	require.Error(t, err)
+	<-done
+
+	told := 0
+	for _, event := range events.getEvents() {
+		if event.event == EventCrashRecoveryFailed {
+			told++
+		}
+	}
+	require.Equal(t, 1, told)
 }

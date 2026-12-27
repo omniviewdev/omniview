@@ -371,8 +371,8 @@ export class ExtensionAuthority {
 
   /** The installed plugins that could publish extensions and are not running, as the window's inventory says: they are no source, so nothing of theirs is read. */
   #listed: ReadonlyMap<string, boolean> | undefined;
-  /** The plugins the host is replacing with another build: for a while it lists none of them. */
-  readonly #updating = new Set<string>();
+  /** The plugins the host is replacing with another build, or starting again after a crash: for a while it lists none of them as running. */
+  readonly #updating = new Map<string, 'updating' | 'restarting'>();
   #notRunning: readonly NotRunning[] = [];
   readonly #extensions = new Map<string, PluginExtensions | undefined>();
   #extensionsRevision = -1;
@@ -495,19 +495,25 @@ export class ExtensionAuthority {
     this.#clear(false);
   }
 
-  /** The host began to install another build of a plugin, or the window has read the list that says how that ended. */
-  setUpdating(id: string, updating: boolean): void {
-    if (this.#updating.has(id) === updating) {
+  /** The host began to install another build of a plugin or to start a crashed one again, or the window has read the list that says how that ended. */
+  setUpdating(id: string, updating: boolean | 'restarting'): void {
+    const next = updating === false ? undefined : updating === 'restarting' ? updating : 'updating';
+    if (this.#updating.get(id) === next) {
       return;
     }
 
-    if (updating) {
-      this.#updating.add(id);
-    } else {
+    if (next === undefined) {
       this.#updating.delete(id);
+    } else {
+      this.#updating.set(id, next);
     }
 
     this.#changed();
+  }
+
+  /** Whether the host is starting a plugin again that stopped by itself. */
+  restarting(id: string): boolean {
+    return this.#updating.get(id) === 'restarting';
   }
 
   /** An ordinary owner adapter is required for its points, never for a route-less contributor's offers. */

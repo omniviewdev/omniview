@@ -1,4 +1,4 @@
-import { Button, LinkProvider, LoadingRegion, MissingValue, Notice, PENDING_DELAY_MS, SLOW_PENDING_MS, usePendingVisible, type LinkHandler } from '@omniviewdev/kit';
+import { EmptyState, Button, LinkProvider, LoadingRegion, MissingValue, Notice, PENDING_DELAY_MS, SLOW_PENDING_MS, usePendingVisible, type LinkHandler } from '@omniviewdev/kit';
 import { PluginContext, type NotificationOptions } from '@omniviewdev/runtime';
 import type { PlacementOf } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { OfferLinkedV2, ViewGraphV2 } from '@omniviewdev/runtime/ui/extensions/v2';
@@ -18,7 +18,7 @@ import { recordKey } from './extensionDiagnostics';
 import { linkedOfferOf, pluginOf } from './extensionDeclarations';
 import { LentReaderContext, type LentRow } from '../../../packages/omniviewdev-runtime/src/viewdata/lentReader';
 import { linkedFor, linkedTargetOf, type LinkedAnswer } from './extensionLinked';
-import { loadExtensionBody, EXTENSION_DEADLINE_MS, type ExtensionBody } from './extensionRoleLoader';
+import { loadExtensionBody, neverRead, EXTENSION_DEADLINE_MS, type ExtensionBody } from './extensionRoleLoader';
 import styles from './DetailOutlets.module.css';
 import { leaving } from './ViewStays';
 
@@ -227,6 +227,11 @@ function Unavailable({ authority, binding, surface, why, by, onBack, onRetry, re
       {failure ?? why ?? `Choose another ${surface === 'sidebar' ? 'item in the sidebar' : 'detail tab'} or try again when this view is available.`}
     </Notice>
   );
+}
+
+/** What stands in a contributed view's place while the host starts its plugin again after it stopped. */
+export function Restarting() {
+  return <EmptyState icon="unplug" title="Starting again" hint="The plugin stopped. Omniview is starting it again." />;
 }
 
 /**
@@ -459,10 +464,12 @@ export class ExtensionView extends Component<Props, State> {
         visit.bodyAt = performance.now();
         this.setState({ mount: { visit, Body } });
       }
-    }, () => {
+    }, (error: unknown) => {
       if (this.current(demand)) {
         this.withdraw();
-        this.told(demand.binding);
+        if (!neverRead(error)) {
+          this.told(demand.binding);
+        }
       }
     });
   }

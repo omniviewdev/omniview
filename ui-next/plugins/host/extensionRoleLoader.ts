@@ -33,10 +33,13 @@ class Withdrawn extends Unavailable {}
 
 /** A role that did not load because of what the contributor shipped: what to say of it, and what was thrown, if anything. Each demand that waited for the role records it for its own binding. */
 class LoadFailure extends Error {
-  constructor(readonly sentence: string, readonly thrown?: unknown) {
+  constructor(readonly sentence: string, readonly thrown?: unknown, readonly unread = false) {
     super('Extension unavailable');
   }
 }
+
+/** The host did not give the module's file, as it does not once a newer build has arrived: none of the plugin's code ran, so it is not code that failed. */
+export const neverRead = (error: unknown): boolean => error instanceof LoadFailure && error.unread;
 
 const unavailable = () => new Unavailable();
 
@@ -195,7 +198,7 @@ async function readRole(authority: ExtensionAuthority, binding: ExtensionBinding
   try {
     source = await read;
   } catch (error) {
-    throw new LoadFailure(`Its ${role} module could not be read.`, error);
+    throw new LoadFailure(`Its ${role} module could not be read.`, error, true);
   } finally {
     signal.removeEventListener('abort', cancel);
   }
