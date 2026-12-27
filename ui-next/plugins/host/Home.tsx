@@ -1,5 +1,5 @@
 import { BrandMark, Button, Icon, Line, PageHeader, Pending, ResourceGlyph, RovingGroup, SearchField, SectionCard, Stack, Status, Text, ViewFrame, focusEntry, menuTrigger, scoreTextMatch as scoreCandidate, searchWords as wordsOf, type IconName, type KindTileTone, type StatusRole } from '@omniviewdev/kit';
-import { memo, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { memo, useState, type KeyboardEvent, type ReactNode, useLayoutEffect, useRef } from 'react';
 import type { ModifierEvent } from '../../shell';
 import { useLongStart } from './longStart';
 import styles from './Home.module.css';
@@ -108,6 +108,9 @@ export type HomeProps = {
 
 /** With more rows than this, Recent and the connections together, the page has a field to narrow them by name: a short list is read, a long one is searched. */
 const FILTER_ABOVE = 6;
+
+/** From this width of the page it has two columns (`Home.module.css`). */
+const TWO_COLUMNS = 760;
 
 const NO_WORDS: readonly string[] = [];
 /** What a row that is given no menu is made a trigger by: nothing. */
@@ -276,13 +279,15 @@ type SideProps = Pick<HomeProps, 'recent' | 'groups' | 'menu' | 'onRetry' | 'onS
   readonly searchable: boolean;
   readonly state: HomeProps['connections'];
   readonly onOpen: HomeProps['onOpenConnection'];
+  /** The page is in one column. */
+  readonly oneColumn: boolean;
 };
 
 /**
  * The connections' side of the page: the field that narrows both panels by name, when there are many; Recent, the connections used last; and the connections of every plugin, one block for
  * each plugin with the plugin's name over it when the host says to name them. The query is this component's: a character typed re-renders this column and nothing else of the page, and draws only the rows that come or go.
  */
-function Side({ recent, groups, searchable, menu, state, onOpen, onRetry, onSignIn, onCancel, leftOpen, resolved }: SideProps) {
+function Side({ recent, groups, searchable, menu, state, onOpen, onRetry, onSignIn, onCancel, leftOpen, resolved, oneColumn }: SideProps) {
   const [query, setQuery] = useState('');
   // The words of a query that cannot be typed (the field is gone) narrow nothing.
   const words = searchable ? wordsOf(query) : NO_WORDS;
@@ -324,8 +329,8 @@ function Side({ recent, groups, searchable, menu, state, onOpen, onRetry, onSign
           </output>
         </div>
       ) : null}
-      {/* Recent, what was left open and what resolved stand in one place of the grid, one under the other. */}
-      {shownRecent.length === 0 && ((!leftOpen && !resolved) || narrowed) ? null : (
+      {/* In two columns Recent, what was left open and what resolved stand in one place of the grid, one under the other; in one column the last two stand under the connections. */}
+      {shownRecent.length === 0 && (oneColumn || (!leftOpen && !resolved) || narrowed) ? null : (
         <div className={styles.recent}>
           {shownRecent.length === 0 ? null : (
             <section aria-label="Recent">
@@ -334,8 +339,8 @@ function Side({ recent, groups, searchable, menu, state, onOpen, onRetry, onSign
               </SectionCard>
             </section>
           )}
-          {narrowed ? null : leftOpen}
-          {narrowed ? null : resolved}
+          {oneColumn || narrowed ? null : leftOpen}
+          {oneColumn || narrowed ? null : resolved}
         </div>
       )}
       {showConnections ? (
@@ -382,6 +387,12 @@ function Side({ recent, groups, searchable, menu, state, onOpen, onRetry, onSign
           </SectionCard>
         </section>
       ) : null}
+      {oneColumn && !narrowed && [leftOpen, resolved].some(Boolean) ? (
+        <div className={styles.recent}>
+          {leftOpen}
+          {resolved}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -392,6 +403,27 @@ function Side({ recent, groups, searchable, menu, state, onOpen, onRetry, onSign
  */
 export function Home({ entries, recent, groups, connections, empty, menu, announcement, onOpenPlugin, onOpenConnection, onRetry, onSignIn, onCancel, leftOpen, resolved }: HomeProps) {
   const searchable = recent.length + groups.reduce((sum, group) => sum + group.rows.length, 0) > FILTER_ABOVE;
+  // Whether the page is in one column, as its stylesheet judges it: the sections that come late then stand under the connections, so that no connection moves from under the pointer.
+  const gridRef = useRef<HTMLDivElement>(null);
+  const [oneColumn, setOneColumn] = useState(false);
+  const late = [leftOpen, resolved].some(Boolean);
+  useLayoutEffect(() => {
+    const grid = gridRef.current;
+    if (grid === null || !late) {
+      return undefined;
+    }
+
+    const measure = (): void => {
+      setOneColumn(grid.clientWidth > 0 && grid.clientWidth < TWO_COLUMNS);
+    };
+
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
+    observer?.observe(grid);
+    return () => {
+      observer?.disconnect();
+    };
+  }, [late]);
   return (
     <ViewFrame
       label="Home content"
@@ -408,13 +440,13 @@ export function Home({ entries, recent, groups, connections, empty, menu, announ
       )}
     >
       <div className={styles.home}>
-        <div className={styles.grid}>
+        <div ref={gridRef} className={styles.grid}>
           {entries.length === 0 ? null : (
             <div className={styles.main} data-home-part="main">
               <Plugins entries={entries} pageEntry={!searchable && connections !== 'loading'} onOpen={onOpenPlugin} />
             </div>
           )}
-          <Side recent={recent} groups={groups} searchable={searchable} menu={menu} state={connections} onOpen={onOpenConnection} onRetry={onRetry} onSignIn={onSignIn} onCancel={onCancel} leftOpen={leftOpen} resolved={resolved} />
+          <Side oneColumn={oneColumn} recent={recent} groups={groups} searchable={searchable} menu={menu} state={connections} onOpen={onOpenConnection} onRetry={onRetry} onSignIn={onSignIn} onCancel={onCancel} leftOpen={leftOpen} resolved={resolved} />
         </div>
         {/* The page's one live region: there from the first render and empty until something is told (one that appears with its text is not reliably announced). It carries `aria-live` and no role, so that a page that has a status of its own is found by that role; a sentence told twice in a row is two nodes. */}
         <div className={styles.said} aria-live="polite" aria-atomic="true" data-home-part="announcement">

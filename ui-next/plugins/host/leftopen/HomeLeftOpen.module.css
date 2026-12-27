@@ -6,6 +6,14 @@
     container-type: inline-size;
   }
 
+  /* Every row one height, with a button or without; the name has the room first. The widths are of the characters, so that the columns of the rows stand under one another. */
+  @container (inline-size >= 640px) {
+    .rows li > div {
+      grid-template-columns: auto 10ch minmax(0, 3fr) minmax(0, 2fr) 18ch 10ch auto;
+      grid-auto-rows: var(--ov-control-height);
+    }
+  }
+
   /* Home's column is narrower than Activity's list: there the place stands under the name, so that the names are not cut away. Every row is as high as a row
      of what resolved: two lines of 16 px and the row's padding, the controls standing beside both. */
   @container (inline-size < 640px) {

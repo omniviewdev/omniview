@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createLeftOpen, type LeftOpenApi } from '../../../shell/activity/leftopen/model';
 import type { LeftOpenEntry } from '../../../shell/activity/leftopen/types';
 import type { PluginSource } from '../contributions';
+import { Home } from '../Home';
 import { HomeContent } from '../homePage';
 import { createHostProblems } from '../problems/store';
 import { fakeProblemsService } from '../problems/testing';
@@ -132,3 +133,86 @@ describe('what was left open, on Home', () => {
     });
   });
 });
+
+describe('where the keys are when a row goes', () => {
+  const other = (): HTMLInputElement => {
+    const field = document.body.appendChild(document.createElement('input'));
+    field.focus();
+    return field;
+  };
+
+  afterEach(() => {
+    document.body.querySelectorAll(':scope > input').forEach((field) => {
+      field.remove();
+    });
+  });
+
+  it('stays in another field when a dismiss is answered only then', async () => {
+    const user = userEvent.setup();
+    const { list, set } = world([entry('a', 3), entry('b', 2)]);
+    vi.spyOn(list, 'dismiss').mockImplementation(async () => new Promise(() => undefined));
+    (await screen.findByRole('button', { name: 'Dismiss Pause task a' })).focus();
+    await user.keyboard('{Enter}');
+    const field = other();
+    set([entry('b', 2)]);
+    await vi.waitFor(() => {
+      expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    });
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('never goes to another Dismiss after a dismiss that failed', async () => {
+    const user = userEvent.setup();
+    const { list, set } = world([entry('a', 3), entry('b', 2)]);
+    vi.spyOn(list, 'dismiss').mockImplementation(async () => false);
+    (await screen.findByRole('button', { name: 'Dismiss Pause task a' })).focus();
+    await user.keyboard('{Enter}');
+    await settled();
+    set([entry('b', 2)]);
+    await vi.waitFor(() => {
+      expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    });
+    expect(document.activeElement).not.toBe(screen.getByRole('button', { name: 'Dismiss Pause task b' }));
+  });
+
+  it('goes to the next row when the row with the keys goes by itself, as after it was run', async () => {
+    const { set } = world([entry('a', 3), entry('b', 2)]);
+    (await screen.findByRole('button', { name: 'task a' })).focus();
+    set([entry('b', 2)]);
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'task b' }));
+    });
+  });
+
+  it('stays on Home when the last row goes', async () => {
+    const user = userEvent.setup();
+    world([entry('a', 3)]);
+    (await screen.findByRole('button', { name: 'Dismiss Pause task a' })).focus();
+    await user.keyboard('{Enter}');
+    await vi.waitFor(() => {
+      expect(screen.queryByRole('region', { name: 'Left open' })).toBeNull();
+    });
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Home' }));
+  });
+});
+
+describe('where the cards stand', () => {
+  const draw = (width: number) => {
+    const width$ = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(width);
+    render(
+      <MenuHost>
+        <Home entries={[]} recent={[]} groups={[]} connections="failed" empty={false} menu="" onOpenPlugin={vi.fn()} onOpenConnection={vi.fn()} onRetry={vi.fn()}
+          leftOpen={<section aria-label="Left open" />} resolved={<section aria-label="Resolved" />} />
+      </MenuHost>,
+    );
+    width$.mockRestore();
+    return screen.getAllByRole('region').map((one) => one.getAttribute('aria-label')).filter((name) => name === 'Connections' || name === 'Left open' || name === 'Resolved');
+  };
+
+  it('is under the connections in one column, and over them in two', () => {
+    expect(draw(420)).toEqual(['Connections', 'Left open', 'Resolved']);
+    cleanup();
+    expect(draw(1100)).toEqual(['Left open', 'Resolved', 'Connections']);
+  });
+});
+

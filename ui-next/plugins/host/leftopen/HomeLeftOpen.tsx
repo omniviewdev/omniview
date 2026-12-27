@@ -12,8 +12,9 @@ import styles from './HomeLeftOpen.module.css';
 /** The most rows Home lists, those left longest; all of them are in Activity. */
 const ROWS = 5;
 
-type ItemProps = Pick<HomeLeft['list'], 'look' | 'dismiss'> & {
+type ItemProps = Pick<HomeLeft['list'], 'look'> & {
   readonly row: LeftOpenRowData;
+  readonly dismiss: (entry: LeftOpenEntry) => void;
   readonly onOpen: (entry: LeftOpenEntry, event: MouseEvent) => void;
 };
 
@@ -21,36 +22,79 @@ function Item({ row: { entry, offReason, run }, look, dismiss, onOpen }: ItemPro
   // What the person may do is asked for the rows that are drawn alone.
   useLayoutEffect(() => look(entry.id), [look, entry.id]);
   return (
-    <li>
+    <li data-row={entry.id}>
       <LeftOpenRow entry={entry} offReason={offReason} onRun={run} onDismiss={dismiss} onOpen={onOpen} />
     </li>
   );
+}
+
+/** Puts the keys on the heading of the page the node stands in: something that stays when the card goes. */
+function toHeading(from: Element | null): void {
+  let around = from;
+  while (around && !around.querySelector('h1')) {
+    around = around.parentElement;
+  }
+
+  const heading = around?.querySelector('h1');
+  if (heading) {
+    heading.tabIndex = -1;
+    heading.focus();
+  }
 }
 
 export default function HomeLeftOpen({ list, showActivity, open }: HomeLeft & { readonly open: OpenSubject }) {
   const rows = useSyncExternalStore(list.subscribe, list.getSnapshot);
   const oldest = useMemo(() => [...rows].sort((a, b) => Date.parse(a.entry.at) - Date.parse(b.entry.at)).slice(0, ROWS), [rows]);
   const section = useRef<HTMLElement>(null);
-  // The row whose button had the keys when it was dismissed, and the one that stood after it.
-  const leaving = useRef<{ readonly gone: string; readonly next: string | undefined }>(undefined);
+  /** The row that has the keys. */
+  const held = useRef<string>(undefined);
+  /** The row whose dismiss this person asked for, while that has not failed. */
+  const dismissing = useRef<string>(undefined);
+  const drawn = useRef<readonly string[]>([]);
   useLayoutEffect(() => {
-    const pending = leaving.current;
-    if (pending === undefined || oldest.some(({ entry }) => entry.id === pending.gone)) {
+    const before = drawn.current;
+    const now = oldest.map(({ entry }) => entry.id);
+    drawn.current = now;
+    const gone = held.current;
+    if (gone === undefined || now.includes(gone)) {
       return;
     }
 
-    leaving.current = undefined;
-    const buttons = [...section.current?.querySelectorAll<HTMLElement>('[data-dismiss]') ?? []];
-    (buttons.find((button) => button.dataset.dismiss === pending.next) ?? buttons.at(-1))?.focus();
+    held.current = undefined;
+    // Only keys that the row took with it are put somewhere: not those the person has in another place.
+    if (document.activeElement !== document.body) {
+      return;
+    }
+
+    const at = before.indexOf(gone);
+    const next = [...before.slice(at + 1), ...before.slice(0, at).reverse()].find((id) => now.includes(id));
+    const row = [...section.current?.querySelectorAll<HTMLElement>('[data-row]') ?? []].find((one) => one.dataset.row === next);
+    // To a Dismiss only from the Dismiss that was pressed: the next Enter must not end an entry that nobody chose.
+    const target = row?.querySelector<HTMLElement>(dismissing.current === gone ? '[data-dismiss]' : 'button:not([data-dismiss]), [tabindex="0"]');
+    if (target) {
+      target.focus();
+    } else {
+      toHeading(section.current);
+    }
   }, [oldest]);
-  if (rows.length === 0) {
-    return null;
-  }
+  // The card goes with its last row.
+  useLayoutEffect(() => {
+    const card = section.current;
+    return () => {
+      const had = card?.contains(document.activeElement) === true || (held.current !== undefined && document.activeElement === document.body);
+      if (had && list.getSnapshot().length === 0) {
+        toHeading(card?.parentElement ?? null);
+      }
+    };
+  }, [list]);
 
   const dismiss = (entry: LeftOpenEntry): void => {
-    const at = oldest.findIndex((row) => row.entry.id === entry.id);
-    leaving.current = { gone: entry.id, next: (oldest[at + 1] ?? oldest[at - 1])?.entry.id };
-    list.dismiss(entry);
+    dismissing.current = entry.id;
+    void list.dismiss(entry).then((gone) => {
+      if (!gone && dismissing.current === entry.id) {
+        dismissing.current = undefined;
+      }
+    });
   };
 
   const openObject = ({ plugin, target }: LeftOpenEntry, event: MouseEvent): void => {
@@ -61,7 +105,19 @@ export default function HomeLeftOpen({ list, showActivity, open }: HomeLeft & { 
   };
 
   return (
-    <section ref={section} aria-label="Left open">
+    <section
+      ref={section}
+      aria-label="Left open"
+      onFocus={(event) => {
+        held.current = event.target.closest<HTMLElement>('[data-row]')?.dataset.row;
+      }}
+      onBlur={(event) => {
+        // The keys went elsewhere by the person's own doing: a row that goes later moves nothing.
+        if (event.target.isConnected && !(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) {
+          held.current = undefined;
+        }
+      }}
+    >
       <SectionCard
         title="Left open"
         count={rows.length}

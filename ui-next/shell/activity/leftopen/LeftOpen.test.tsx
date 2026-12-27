@@ -200,7 +200,7 @@ describe('the cases of the host', () => {
       expect(other.getSnapshot()).toHaveLength(1);
     });
     await act(async () => {
-      store.dismiss(entry());
+      void store.dismiss(entry());
     });
     expect(fail).not.toHaveBeenCalled();
   });

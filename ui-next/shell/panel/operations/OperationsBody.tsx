@@ -260,7 +260,7 @@ const noneDropped = () => 0;
 const saved = () => false;
 const notChosen = () => false;
 
-type Leaving = { readonly dismiss: LeftOpen['dismiss']; readonly look: LeftOpen['look']; readonly open: OpenSubject };
+type Leaving = { readonly dismiss: (entry: LeftOpenRowData['entry']) => void; readonly look: LeftOpen['look']; readonly open: OpenSubject };
 const LeavingContext = createContext<Leaving | null>(null);
 
 function LeftCell({ row: { entry, offReason, run: onRun } }: { readonly row: LeftOpenRowData }) {
