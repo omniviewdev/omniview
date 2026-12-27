@@ -27,15 +27,17 @@ function accessProblem(code: AccessCode): AppError & { code: AccessCode } {
 
 /** The open command admits a new read. A denial of sync or refresh does not imply this refusal. */
 export class SourceReadAdmissionDenied extends Error {
-  constructor(readonly cause: AppError) {
+  /** `notLent`: the refusal is of the lending between two plugins, and not of the person. */
+  constructor(readonly cause: AppError, readonly notLent = false) {
     super(cause.detail);
   }
 }
 
 export function openSourceDenial(reason: unknown): SourceReadAdmissionDenied | undefined {
+  if (reason instanceof SourceReadAdmissionDenied) return reason;
   const problem = parseAppError(reason);
   const code = accessCode(problem.code) ?? (problem.status === 401 ? 'UNAUTHORIZED' : problem.status === 403 ? 'FORBIDDEN' : undefined);
-  if (code) return new SourceReadAdmissionDenied(accessProblem(code));
+  if (code) return new SourceReadAdmissionDenied(accessProblem(code), problem.code === 'GRANT_DENIED');
 }
 
 export interface SourceMembershipFailure {
