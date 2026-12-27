@@ -201,7 +201,7 @@ func readLocalArchive(path string) (localArchive, error) {
 	archive := localArchive{meta: metadata, digest: hex.EncodeToString(digest.Sum(nil)), rosetta: rosetta, unfit: nil}
 	// A member that another disk would write over contract.json or plugin.yaml leaves it to the file that is unpacked.
 	if _, aliased := programs[aliasedMember]; !aliased {
-		archive.unfit = unfitPackage(metadata, programs[archiveFactsFile], programs[pluginMetaFile])
+		archive.unfit, _ = unfitPackage(metadata, programs[archiveFactsFile], programs[pluginMetaFile])
 	}
 	return archive, nil
 }

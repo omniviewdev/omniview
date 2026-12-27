@@ -42,6 +42,7 @@ export type InstalledPlugin = {
    */
   readonly capabilities?: readonly string[] | null;
   readonly incompatible?: unknown;
+  readonly unfit?: unknown;
   /**
    * Set when the host refused the plugin because its id breaks the plugin id rule (`PluginInfo.idRefused`, backend/pkg/plugin/types/plugin_record.go). Nothing of it is loaded here: the plugins page words the refusal from the same entry, and the window
    * holds no interface for the plugin, so the rail offers no Retry for what the same id would refuse again.
@@ -104,7 +105,7 @@ export function describePlugins(plugins: readonly InstalledPlugin[]): readonly P
       // Product-owned frontends and plugins the user turned off have no bundle to load here.
       .filter((plugin) => plugin.origin !== 'builtin' && plugin.enabled && plugin.idRefused == null && !withoutInterface(plugin) && (plugin.hasPage !== false || waitingForItsDevServer(plugin)))
       .map((plugin): PluginDescriptor => {
-        const incompatible = readIncompatibility(plugin.incompatible);
+        const incompatible = readIncompatibility(plugin.incompatible, plugin.unfit);
         const brand = brandMarkOfIconName(plugin.metadata.icon);
         const categoryGlyph = categoryGlyphOf(plugin.metadata.category);
         const resourceProvider = resourceProviderOf(plugin);

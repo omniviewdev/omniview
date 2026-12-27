@@ -63,6 +63,9 @@ type Incompatibility struct {
 	// Contract marks a refusal by the contract.json of this plugin, or of the one it waits for. Which way it does not
 	// fit, and what it lacks, are on the plugin's inventory entry (PluginInfo.unfit), not here: these facts hold no names.
 	Contract bool `json:"contract,omitempty"`
+	// Fit is which way, one of the check's three words (too-new, too-old, missing), so that the window says the right
+	// thing before it has read the inventory again.
+	Fit string `json:"fit,omitempty"`
 }
 
 // HostVersion is a release of Omniview as three numbers, so that no word of a plugin's travels in it.
