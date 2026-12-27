@@ -7,7 +7,7 @@
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:7db260083dea7dd702c113d3d06fa6cadad2d99148036fd033f3d74e8be0627c",
+  "digest": "sha256:71a303df51b9e4062b64f3bd30e97e4b7b5d6474ac107e979fc7a0859b88ffdd",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -914,6 +914,14 @@
       "since": 0
     },
     {
+      "key": "export:OpenPageOptionsV1",
+      "since": 65
+    },
+    {
+      "key": "export:OpenPageTargetV1",
+      "since": 65
+    },
+    {
       "key": "export:OpenedResource",
       "since": 0
     },
@@ -1224,6 +1232,10 @@
     {
       "key": "export:ScopeEntry",
       "since": 0
+    },
+    {
+      "key": "export:SetParamsOptionsV1",
+      "since": 65
     },
     {
       "key": "export:SignalCatalog",
@@ -1674,6 +1686,10 @@
       "since": 0
     },
     {
+      "key": "export:useOpenPage",
+      "since": 65
+    },
+    {
       "key": "export:useResolvedResourceTarget",
       "since": 0
     },
@@ -1704,6 +1720,10 @@
     {
       "key": "export:useUnsaved",
       "since": 63
+    },
+    {
+      "key": "export:useViewParams",
+      "since": 65
     },
     {
       "key": "export:useViewTitle",
@@ -7202,6 +7222,18 @@
       "since": 19
     },
     {
+      "key": "member:OpenPageOptionsV1.newTab",
+      "since": 65
+    },
+    {
+      "key": "member:OpenPageTargetV1.page",
+      "since": 65
+    },
+    {
+      "key": "member:OpenPageTargetV1.params",
+      "since": 65
+    },
+    {
       "key": "member:PathSegment.Kind",
       "since": 0
     },
@@ -9060,6 +9092,10 @@
     {
       "key": "member:ScopeEntry.value",
       "since": 0
+    },
+    {
+      "key": "member:SetParamsOptionsV1.history",
+      "since": 65
     },
     {
       "key": "member:SignalCatalog.error",
