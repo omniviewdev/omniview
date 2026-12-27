@@ -229,21 +229,24 @@ func TestAStaleCauseKeepsItsPlaceAndItsGroup(t *testing.T) {
 	assert.Equal(t, 1, unsure.Open)
 }
 
-func TestAnOwnerGoesUnderACauseWhenAllItsPartsDo(t *testing.T) {
-	head := machine("node-7")
-	a, b, c := worker("w-a", "web"), worker("w-b", "web"), worker("w-c", "web")
-	r := listed(t, head, a, b, c)
-	r.Link(connection(), under(head, a, b, c), nil)
-	whole := asked(t, r, all(), "", nil)
-	require.Equal(t, []string{"node-7 +3"}, drawn(whole))
-	assert.Equal(t, []string{"w-a x3 ^node-7"}, drawn(asked(t, r, all(), "", within(whole.Folds[0].Group))))
+// An owner with problems under two causes is under both, each with those of its parts, and what has no cause stays.
+func TestAnOwnersRowIsSplitByCause(t *testing.T) {
+	one, two := machine("node-1"), machine("node-2")
+	a, b, c, d, e := worker("w-a", "web"), worker("w-b", "web"), worker("w-c", "web"), worker("w-d", "web"), worker("w-e", "web")
+	r := listed(t, one, two, a, b, c, d, e)
+	r.Link(connection(), append(under(one, a, b), under(two, c, d)...), nil)
 
-	r.Link(connection(), under(head, a, b), nil)
-	part := asked(t, r, all(), "", nil)
-	// One part outside, and the owner stays its own row, which names no cause that not every part has.
-	assert.Equal(t, []string{"node-7", "w-a x3"}, drawn(part))
-	assert.Zero(t, part.UnderTotal)
-	assert.Equal(t, 4, part.Open, "an owner fold with no cause counts as it did")
+	whole := asked(t, r, all(), "", nil)
+	require.Equal(t, []string{"node-1 +2", "node-2 +2", "w-e"}, drawn(whole))
+	assert.Equal(t, 4, whole.UnderTotal)
+	assert.Equal(t, []string{"w-a x2 ^node-1"}, drawn(asked(t, r, all(), "", within(whole.Folds[0].Group))))
+	assert.Equal(t, []string{"w-c x2 ^node-2"}, drawn(asked(t, r, all(), "", within(whole.Folds[1].Group))))
+
+	// The row of what is left opens on that alone.
+	left := r.Snapshot().Records
+	group := left[slices.IndexFunc(left, func(record *problems.Record) bool { return record.Key == e.Key })].Group
+	opened := asked(t, r, all(), standing, func(q *Query) { q.Group, q.Fold = group, false })
+	assert.Equal(t, []string{"w-e"}, drawn(opened))
 }
 
 func TestACauseThatComesLateMovesNoRow(t *testing.T) {
@@ -500,13 +503,12 @@ func TestACauseThatIsNoProblemHeadsTwoRowsOrMore(t *testing.T) {
 	assert.Equal(t, []string{"w-c ^db-password"}, drawn(asked(t, r, all(), "w-c", nil)))
 }
 
-// One part of an owner outside, and the owner is its own row: a thing that is then left with one row is no cause, and
-// what names it goes where its next cause is.
+// A part that goes under a better cause can leave a thing with one row: it is no cause then, and what named it stands
+// where its next cause is, or alone.
 func TestAThingLeftWithOneRowGroupsNothing(t *testing.T) {
 	head, a, b, single := machine("node-7"), worker("w-a", "web"), worker("w-b", "web"), worker("w-c", "api")
 	r := listed(t, head, a, b, single)
 	links := append(thing(under(head, a, single)), under(head, single)...)
-	links[len(links)-1].Kind = problems.LinkPartOf
 	r.Link(connection(), links, nil)
 	assert.Equal(t, []string{"node-7 +1", "w-a x2"}, drawn(asked(t, r, all(), "", nil)))
 }

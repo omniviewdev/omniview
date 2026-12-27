@@ -82,9 +82,8 @@ type graph struct {
 	records []*Record
 	links   []*linkSet
 
-	// nodes are the records that a link is of, in the order of the list, and at is the position of each in records.
+	// nodes are the records that a link is of, in the order of the list.
 	nodes []*Record
-	at    []int
 	node  map[*Record]int
 	// edges are the causes of the node i from first[i] to first[i+1].
 	edges []edge
@@ -143,11 +142,11 @@ func (g *graph) number(links int) map[identity]int {
 			}
 		}
 	}
-	for at, record := range g.records {
+	for _, record := range g.records {
 		id := identity{record.Source, record.Key}
 		if _, ok := numbers[id]; ok {
 			numbers[id] = len(g.nodes)
-			g.nodes, g.at = append(g.nodes, record), append(g.at, at)
+			g.nodes = append(g.nodes, record)
 		}
 	}
 	g.node = make(map[*Record]int, len(g.nodes))
@@ -625,70 +624,6 @@ func (a *arranging) tops() {
 	}
 }
 
-// owners keeps a folded row whole: the problems of one owner go under a cause when all of them that are open are under
-// that one. A part that others are under is a row of its own, so an owner that keeps its parts out can end what made
-// another owner whole: it goes on until nothing changes.
-func (a *arranging) owners() {
-	for a.keepWhole() {
-	}
-}
-
-// keepWhole takes out of its cause every owner that is not whole under it, and says whether there was one.
-func (a *arranging) keepWhole() bool {
-	g := a.g
-	changed := false
-	heads := make([]bool, len(g.nodes))
-	for _, top := range a.top {
-		if top >= 0 {
-			heads[top] = true
-		}
-	}
-	looked := map[string]bool{}
-	for node, top := range a.top {
-		group := g.nodes[node].Group
-		if top == noTop || group == "" || heads[node] || looked[group] {
-			continue
-		}
-		looked[group] = true
-		if parts := g.owned(node); !a.allUnder(parts, top, heads) {
-			for _, part := range parts {
-				// What is pinned was whole when it was folded: what came since is what does not join it.
-				if n, linked := g.node[part]; linked && a.top[n] != noTop && !a.pinned(n) {
-					a.top[n], changed = noTop, true
-				}
-			}
-		}
-	}
-	return changed
-}
-
-// owned are the records of the owner of a node: they stand together in the list.
-func (g *graph) owned(node int) []*Record {
-	group, from := g.nodes[node].Group, g.at[node]
-	to := from + 1
-	for from > 0 && g.records[from-1].Group == group {
-		from--
-	}
-	for to < len(g.records) && g.records[to].Group == group {
-		to++
-	}
-	return g.records[from:to]
-}
-
-// allUnder says that every open part of an owner is under top. A part that others are under is a row of its own.
-func (a *arranging) allUnder(parts []*Record, top int, heads []bool) bool {
-	for _, part := range parts {
-		n, linked := a.g.node[part]
-		if linked && heads[n] || putAway(part) || a.past && !a.there(part) || !a.access(part) {
-			continue
-		}
-		if !linked || a.top[n] != top {
-			return false
-		}
-	}
-	return true
-}
-
 // Arrange says which problem of a snapshot stands under which for a caller: access is what it sees and, for a search,
 // asks for. asOf is the revision of the list that is on screen: a problem that was a row of it stays one, unless its
 // link and the cause it leads to were both there by then. Zero is the list now. Every record that access has is a row
@@ -763,12 +698,11 @@ func (a *arranging) then(asOf uint64) []*Record {
 }
 
 // settle arranges until every thing that is a cause has two rows or more: one that is left with one row, where a
-// folded one could not go under it, is none, and what named it is arranged again without it. Each round drops one or
+// part of it went under another cause, is none, and what named it is arranged again without it. Each round drops one or
 // more.
 func (a *arranging) settle() {
 	for {
 		a.tops()
-		a.owners()
 		if !a.dropLonely() {
 			return
 		}
