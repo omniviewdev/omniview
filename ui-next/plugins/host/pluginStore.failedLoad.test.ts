@@ -399,7 +399,7 @@ describe('a plugin the host holds as failed', () => {
     expect(reading.reads).toBe(2);
   });
 
-  it('is left alone by a later read of the inventory, as any plugin the store has: the host\'s events are the news', async () => {
+  it('ends an announced reload when a later read of the inventory says it failed: the window may have missed the event', async () => {
     const reading = loader();
     const store = new PluginStore(reading, MAX_CONCURRENT_LOADS, async () => true);
     await store.load(descriptor('acme'));
@@ -407,6 +407,6 @@ describe('a plugin the host holds as failed', () => {
 
     await store.load({ id: 'acme', name: 'Plugin acme', failed: true });
 
-    expect(entry(store, 'acme')).toMatchObject({ failure: { cause: 'reloaded' } });
+    expect(entry(store, 'acme')).toMatchObject({ phase: 'failed', failure: { cause: 'failed' } });
   });
 });

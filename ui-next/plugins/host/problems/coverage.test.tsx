@@ -144,6 +144,15 @@ describe('the empty list of problems', () => {
     expect(item.getAttribute('aria-description')).toContain('Not seen');
   });
 
+  it('says under a row only the connections that the host says are lost', async () => {
+    const user = userEvent.setup();
+    const { service } = draw([['a', 'connected'], ['b', 'connected'], ['off', 'disconnected']]);
+    service.loses([{ plugin: 'alpha', connection: 'b' }]);
+    service.holds([{ id: 'r', source: 'checks', key: 'f:1', subject: {}, severity: 'error', title: 'It failed.', state: 'open', firstSeen: '', lastSeen: '', count: 1 }]);
+    await user.click(await screen.findByRole('button', { name: '1 connection not read' }));
+    expect((await screen.findAllByRole('menuitem', { hidden: true })).map((one) => one.textContent)).toEqual([expect.stringContaining('b')]);
+  });
+
   it('claims nothing where the list is empty and a gap lasts', async () => {
     const { service } = draw([]);
     service.resolves({ rows: [], total: 0, gaps: [{ plugin: 'alpha', connection: 'b', gaps: [{ from: new Date().toISOString(), why: 'not readable' }] }] });

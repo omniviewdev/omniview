@@ -67,6 +67,12 @@ const FAILED_PHASES: ReadonlySet<string> = new Set(['Failed', 'BuildFailed']);
 const waitingForItsDevServer = (plugin: InstalledPlugin): boolean => plugin.devMode === true && plugin.hasPage === false && !plugin.extension;
 
 /**
+ * No load of the plugin's extension files is served now: of a package that has them the host says it has a page and gives no source, and of a link whose process does not run it says neither. With the extensions turned off no plugin has a source,
+ * which says nothing of its process.
+ */
+const isUnserved = (plugin: InstalledPlugin): boolean => !plugin.extension && plugin.extensionsOff !== true && (plugin.hasPage === true || (plugin.devMode === true && plugin.phase !== 'Running'));
+
+/**
  * The capabilities the plugin's manifest declares (`metadata.capabilities`), or `undefined` when the inventory says nothing of them: a list that is absent, `null` or empty. This is the one place the window learns what a plugin has to draw: the top-level
  * `capabilities` of an entry is the set its process detected, which never holds `ui` and is empty until the process runs.
  */
@@ -119,6 +125,7 @@ export function describePlugins(plugins: readonly InstalledPlugin[]): readonly P
           ...(categoryGlyph === undefined ? {} : { categoryGlyph }),
           ...(plugin.devMode === true ? { dev: true } : {}),
           ...(waitingForItsDevServer(plugin) ? { pending: true } : {}),
+          ...(isUnserved(plugin) ? { unserved: true } : {}),
           ...(FAILED_PHASES.has(plugin.phase) ? { failed: true } : {}),
           ...(incompatible === undefined ? {} : { incompatible }),
         };

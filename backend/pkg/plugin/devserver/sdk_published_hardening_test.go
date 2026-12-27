@@ -12,6 +12,7 @@ import (
 	"github.com/fsnotify/fsnotify"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/internal/testexec"
 	"github.com/omniviewdev/omniview/internal/devsdk"
 	"github.com/omniviewdev/omniview/internal/devsdk/sdktest"
 	"github.com/omniviewdev/omniview/internal/instance"
@@ -91,7 +92,7 @@ func TestGoRunnerRedactsBeforeTruncating(t *testing.T) {
 	stderr := "https://user:" + password + "@proxy.example/x?access_token=TOPSECRETTOKEN " + strings.Repeat("x", 4090-len("https://user:")-len(password)+30)
 	script := "#!/bin/sh\nprintf '%s' \"$GO_STDERR\" >&2\nexit 1\n"
 	goPath := filepath.Join(sdktest.TempDir(t), "go")
-	require.NoError(t, os.WriteFile(goPath, []byte(script), 0o700))
+	require.NoError(t, testexec.WriteFile(goPath, []byte(script), 0o700))
 	_, err := goRunner(goPath, []string{"GO_STDERR=" + stderr})(context.Background(), sdktest.TempDir(t), nil, "list", "-m")
 	require.Error(t, err)
 	require.LessOrEqual(t, len(err.Error()), goDiagnosticLimit+64)

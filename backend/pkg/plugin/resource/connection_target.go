@@ -292,16 +292,27 @@ const ConnectionDisconnectedSentence = "The connection is disconnected."
 // ErrConnectionDisconnected is what a start of such a connection answers.
 var ErrConnectionDisconnected = resourcev2.NewError("CONNECTION_ERROR", ConnectionDisconnectedSentence)
 
+// PluginKeepsStoppingSentence is what an agent reads of a call on a connection that the host holds, because its plugin kept stopping.
+const PluginKeepsStoppingSentence = "The plugin keeps stopping, so its connection stays off. A person has to press Connect."
+
+// ErrPluginKeepsStopping is what a start of such a connection answers.
+var ErrPluginKeepsStopping = resourcev2.NewError("CONNECTION_ERROR", PluginKeepsStoppingSentence)
+
 // mayStart is the one question of whether a connection may be started, whoever asks: a page, the start on discovery, an agent or the host.
 func (c *controller) mayStart(pluginID, connectionID string) error {
 	// A connection that moved says so also where a person disconnected it: its notice is what they are to answer.
 	if c.targetMoved(pluginID, connectionID) {
 		return connectionMoved()
 	}
-	if c.connectionHeld(pluginID, connectionID) {
-		return ErrConnectionDisconnected
+	if !c.connectionHeld(pluginID, connectionID) {
+		return nil
 	}
-	return nil
+	c.connsMu.RLock()
+	defer c.connsMu.RUnlock()
+	if failure := c.startFailures[pluginID][connectionID]; failure != nil && failure.Detail == pluginKeepsStopping {
+		return ErrPluginKeepsStopping // A person's disconnect leaves no failure.
+	}
+	return ErrConnectionDisconnected
 }
 
 // connectionMove is a move that waits: to what, under the id that its notice says, and what the host knows of it (MoveCause).

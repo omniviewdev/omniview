@@ -1,5 +1,7 @@
 import { useMenu, type MenuItem } from '@omniviewdev/kit';
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import type { LeftOpen } from '../../shell/activity/leftopen/model';
+import { PlacementBoundary } from '../../page/PlacementBoundary';
 import { copyToClipboard, dispositionOf, platformOf, type ModifierEvent } from '../../shell';
 import type { OpenHow } from '../../shell/core/tabs';
 import type { ConnectionsState, HostConnections, RecentConnection } from './connections';
@@ -7,6 +9,7 @@ import type { PluginSource } from './contributions';
 import type { OpenSubject } from '../../shell/panel/subject';
 import { Home, type HomeAnnouncement, type HomeConnectionRow, type HomeProps } from './Home';
 import { homeConnectionsOf, homeEntriesOf } from './homeModel';
+import type HomeLeftOpen from './leftopen/HomeLeftOpen';
 import type HomeResolved from './problems/HomeResolved';
 import type { HostProblems } from './problems/store';
 import { HOME_PAGE_ID, type HostPageDefinition, type HostPageProps } from './hostPages';
@@ -34,9 +37,14 @@ export type HomeProblems = {
   readonly open: OpenSubject;
   /** Shows the Problems tool. */
   readonly showProblems: () => void;
+  /** What the person left open, which stands over what resolved, and the way to Activity for all of it. Absent: the window keeps none. */
+  readonly leftOpen?: HomeLeft | undefined;
 };
 
+export type HomeLeft = { readonly list: LeftOpen; readonly showActivity: () => void };
+
 const unsubscribed = (): (() => void) => () => undefined;
+const noneLeft = (): boolean => false;
 
 const PLATFORM = platformOf(navigator);
 
@@ -86,6 +94,18 @@ export function HomeContent({ plugins, connections, empty, onOpenPlugin, problem
       }).catch(() => undefined);
     }
   }, [some]);
+  // The same for what was left open. The list is read while Home is on screen; with nothing in it no code of the section is asked for.
+  const left = problems?.leftOpen;
+  const anyLeft = useSyncExternalStore(left?.list.subscribe ?? unsubscribed, left === undefined ? noneLeft : () => left.list.getSnapshot().length > 0);
+  const [LeftCard, setLeftCard] = useState<typeof HomeLeftOpen>();
+  useEffect(() => {
+    if (anyLeft) {
+      import('./leftopen/HomeLeftOpen').then((module) => {
+        const { default: card } = module;
+        setLeftCard(() => card);
+      }).catch(() => undefined);
+    }
+  }, [anyLeft]);
   const [said, setSaid] = useState<HomeAnnouncement | undefined>(undefined);
 
   const go = useCallback(
@@ -170,6 +190,11 @@ export function HomeContent({ plugins, connections, empty, onOpenPlugin, problem
       onSignIn={signIn}
       onCancel={cancel}
       onRetry={retry}
+      leftOpen={anyLeft && LeftCard && (
+        <PlacementBoundary placement="Home's left open" fallback={() => null}>
+          <LeftCard {...left!} open={problems!.open} />
+        </PlacementBoundary>
+      )}
       resolved={some && Card && <Card problems={problems!} />}
     />
   );
