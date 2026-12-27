@@ -579,6 +579,7 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
     const now = eligible();
     return ticked.some(id => !decided.has(id) && !now.has(id) && awaited(id) !== undefined);
   };
+
   let holding = false;
   const holds = (shownRows: readonly TRow[] | undefined) => {
     holding = !waited && shownRows !== undefined && shownRows.length > 0 && ((sortsOne && !ready) || unsaid());

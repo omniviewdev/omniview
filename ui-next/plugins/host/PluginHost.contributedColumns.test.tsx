@@ -205,7 +205,8 @@ async function mount({ ticked = [], source = gears(), others = [], list = page, 
   const here = { plugin: 'acme', contribution: 'widgets', params: { connection: 'north' } };
   const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: 1, active: 't1', tabs: [{ id: 't1', route: here, key: 'acme:widgets:', pinned: false, preview: false }] }, rail: null, panel: { version: 1 } });
   const session = openSession({ read: async () => text, write: async () => undefined, keep: async () => undefined }, text);
-  let entries: readonly PluginEntry[] = [list === page ? ready : { ...ready, contribution: acme({ pages: { widgets: list } }) } as PluginEntry];
+  const listing: PluginEntry = { id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme({ pages: { widgets: list } }) };
+  let entries: readonly PluginEntry[] = [listing];
   const entryListeners = new Set<() => void>();
   const plugins = {
     getSnapshot: () => entries,
