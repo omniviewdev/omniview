@@ -2,10 +2,15 @@ package checks_test
 
 import (
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
+	"github.com/omniviewdev/omniview/backend/pkg/checks/memports"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // A source that may list only part of a type gives what it can: that is judged, and nothing is taken to be gone.
@@ -64,6 +69,42 @@ func TestAResetFollowedByAPartConfirmsWhatThePartNames(t *testing.T) {
 		if r.engine.Coverage("conn-a").Stale {
 			t.Fatal("the connection still waits for a list")
 		}
+	})
+}
+
+// Unknown is what a check cannot decide of the objects that are there now, however often each was judged: not what has since got the value it lacked, nor what is gone.
+func TestUnknownCountsTheObjectsThatAreUndecidedNow(t *testing.T) {
+	inBubble(t, checks.Options{}, func(t *testing.T, r *rig) {
+		r.load(t, widgetCheck())
+		r.observe(t, connA())
+		lacking := func(key, note string) memports.Object {
+			o := object(key, "")
+			o.Facts = map[string]resourcev2.FactValue{"note": resourcev2.StringFact(note)}
+			return o
+		}
+		undecided := func() uint64 {
+			r.settle()
+			var sum uint64
+			for _, row := range r.engine.Coverage("conn-a").Rows {
+				for _, count := range row.Unknown {
+					sum += count
+				}
+			}
+			return sum
+		}
+
+		r.inputs.Replace(connA(), widgetType, lacking("w-0", "a"), lacking("w-1", "a"), lacking("w-2", "a"), object("w-3", "ok"))
+		require.Equal(t, uint64(3), undecided())
+		for i := range 5 {
+			r.inputs.Put(connA(), widgetType, lacking("w-0", strconv.Itoa(i)))
+		}
+		require.Equal(t, uint64(3), undecided(), "an object that changes is one object")
+		r.inputs.Put(connA(), widgetType, object("w-0", "ok"))
+		require.Equal(t, uint64(2), undecided(), "it has the value now")
+		r.inputs.Remove(connA(), widgetType, "w-1")
+		require.Equal(t, uint64(1), undecided(), "it is deleted")
+		r.inputs.Replace(connA(), widgetType, object("w-3", "ok"))
+		require.Equal(t, uint64(0), undecided(), "the whole list does not name it")
 	})
 }
 
