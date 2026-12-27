@@ -126,6 +126,9 @@ func Search(snapshot problems.Snapshot, access Access, q Query, cursor string, l
 	}
 	s.evaluated.open(placeEvaluated, from)
 	s.unsure.open(placeUnsure, from)
+	if q.Shown != nil {
+		q.Shown.forget(snapshot.Records)
+	}
 	s.arrange()
 	for _, record := range snapshot.Records {
 		s.read(record)
@@ -200,11 +203,12 @@ func (s *search) arrange() {
 		s.view = s.whole.Search(s.snapshot, asked, s.asOf, kept)
 	}
 	if problems.IsGroup(s.q.Group) {
-		// A cause is opened for what its row counts.
-		under := s.counted(s.q.Group, s.view.Group(s.q.Group))
-		s.opened = make(map[*problems.Record]bool, len(under))
-		for _, record := range under {
-			s.opened[record] = true
+		// A cause is opened for what its row counts: what stands under it in this list.
+		s.opened = map[*problems.Record]bool{}
+		if group := s.view.Group(s.q.Group); group != nil {
+			for _, record := range group.Members {
+				s.opened[record] = true
+			}
 		}
 	}
 	if s.q.Group != "" {
@@ -362,21 +366,19 @@ func (s *search) read(record *problems.Record) {
 		s.facetNote(as, !evaluated)
 		s.count(!evaluated, record)
 	}
-	// Under a cause, or a row of its own where the causes are.
-	if s.view.Under(record) != nil || s.view.Heading(record) != nil {
+	if s.view.Under(record) != nil {
 		return
 	}
+	// One that heads a cause is on screen too: what arrives over it moves it no more than another row.
 	if s.q.Shown != nil && record.ListedAfter(s.asOf) {
 		s.q.Shown.add(record)
 	}
-	s.flush(record.Order)
-	row := Fold{Count: 1, State: record.State} //nolint:exhaustruct // Set below for a cause.
-	alone := heading != nil
-	if alone {
-		// One that became a cause since: a row of its own, where it stood.
-		row.Group, row.Under, row.Worst = heading.ID, len(heading.Members), worstOf(heading)
+	// A cause is listed by flush, where its group stands.
+	if s.view.Heading(record) != nil {
+		return
 	}
-	s.add(record, alone, row)
+	s.flush(record.Order)
+	s.add(record, false, Fold{Count: 1, State: record.State}) //nolint:exhaustruct // It heads nothing here.
 }
 
 // opens says that a record is one of the members that are asked for.
@@ -384,7 +386,7 @@ func (s *search) opens(record *problems.Record) bool {
 	if problems.IsGroup(s.q.Group) {
 		return s.opened[record] && (s.owner == "" || record.Group == s.owner)
 	}
-	return record.Group == s.q.Group && s.now.Heading(record) == nil && s.view.Heading(record) == nil && s.view.Under(record) == nil
+	return record.Group == s.q.Group && s.view.Heading(record) == nil && s.view.Under(record) == nil
 }
 
 // member lists one of the members that are asked for. A folded row of them that is under a cause opens there only.
@@ -427,11 +429,9 @@ func (s *search) flush(order string) {
 		if slices.Contains(s.from.given, causeKey(group.ID)) {
 			continue
 		}
-		counted := *group
-		counted.Members = s.counted(group.ID, group)
 		row := Fold{
-			Count: 1, State: group.Head.State, Cause: nil, Under: len(counted.Members), Group: group.ID, Thing: group.Thing,
-			Worst: worstOf(&counted),
+			Count: 1, State: group.Head.State, Cause: nil, Under: len(group.Members), Group: group.ID, Thing: group.Thing,
+			Worst: worstOf(group),
 		}
 		if s.missed(group) {
 			// It is listed where the page before ended, which moves the cursor nowhere.
@@ -451,26 +451,6 @@ func (s *search) missed(group *problems.Group) bool {
 	}
 	// What a thing stands for is listed as a cause or not at all.
 	return group.Thing != nil || s.from.isBefore(partOf(isUnsure(group.Head)), group.Head.Order)
-}
-
-// counted are the problems that the row of a cause counts and is opened for: what the list on screen has under it, and
-// for one that is new to that list what is under it now too. view is its group in that list, or nil.
-func (s *search) counted(id string, view *problems.Group) []*problems.Record {
-	var out []*problems.Record
-	if view != nil {
-		if !view.Late {
-			return view.Members
-		}
-		out = slices.Clip(view.Members)
-	}
-	if now := s.now.Group(id); now != nil {
-		for _, record := range now.Members {
-			if view == nil || s.view.Under(record) != view {
-				out = append(out, record)
-			}
-		}
-	}
-	return out
 }
 
 // add lists a record in its own place.

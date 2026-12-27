@@ -29,7 +29,7 @@ func TestARowStaysWhenItsCauseAppearsLater(t *testing.T) {
 		before := asked(t, r, all(), standing, nil)
 		r.Publish(connection(), []problems.Record{a, b}, nil)
 		r.Link(connection(), thing(under(a, a, b)), nil)
-		assert.ElementsMatch(t, []string{"w-a ^db-password", "db-password +2"},
+		assert.ElementsMatch(t, []string{"w-a ^db-password", "db-password +1"},
 			drawn(asked(t, r, all(), standing, asOf(before.Revision))))
 	})
 	t.Run("the cause is published after its link", func(t *testing.T) {
@@ -38,7 +38,7 @@ func TestARowStaysWhenItsCauseAppearsLater(t *testing.T) {
 		r.Link(connection(), under(head, a, b), nil)
 		before := asked(t, r, all(), standing, nil)
 		r.Publish(connection(), []problems.Record{head, a, b}, nil)
-		assert.Equal(t, []string{"node-7 +2", "a ^node-7", "b ^node-7"},
+		assert.Equal(t, []string{"node-7", "a ^node-7", "b ^node-7"},
 			drawn(asked(t, r, all(), standing, asOf(before.Revision))))
 	})
 	t.Run("the cause is no longer snoozed", func(t *testing.T) {
@@ -53,15 +53,18 @@ func TestARowStaysWhenItsCauseAppearsLater(t *testing.T) {
 	})
 }
 
+// A cause that is new to the list counts and opens what stands under it there, and nothing that stayed a row.
 func TestACauseThatIsNewOpensWhatItsRowCounts(t *testing.T) {
 	head, a, b := machine("node-7"), worker("a", ""), worker("b", "")
 	r := listed(t, head, a, b)
 	before := asked(t, r, all(), standing, nil)
-	r.Link(connection(), under(head, a, b), nil)
+	born := worker("c", "")
+	r.Publish(connection(), []problems.Record{head, a, b, born}, nil)
+	r.Link(connection(), under(head, a, b, born), nil)
 	late := asked(t, r, all(), standing, asOf(before.Revision))
-	require.Equal(t, 2, late.Folds[0].Under)
+	require.Equal(t, 1, late.Folds[0].Under)
 	inside := asked(t, r, all(), standing, func(q *Query) { q.AsOf, q.Group = before.Revision, late.Folds[0].Group })
-	assert.Len(t, inside.Rows, 2)
+	assert.Equal(t, []string{"c ^node-7"}, drawn(inside))
 }
 
 func everyPage(t *testing.T, r *problems.Registry, limit int, between func()) []string {
@@ -651,7 +654,7 @@ func TestAThingThatIsNewToTheListOnScreenIsARowOfIt(t *testing.T) {
 	r := listed(t, a, b)
 	before := asked(t, r, all(), standing, nil)
 	r.Link(connection(), thing(under(a, a, b)), nil)
-	assert.Contains(t, drawn(asked(t, r, all(), standing, asOf(before.Revision))), "db-password +2")
+	assert.Contains(t, drawn(asked(t, r, all(), standing, asOf(before.Revision))), "db-password")
 }
 
 func TestAMemberThatJoinsAGivenOwnerRowIsNotGivenAgain(t *testing.T) {

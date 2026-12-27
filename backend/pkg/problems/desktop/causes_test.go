@@ -144,11 +144,11 @@ func TestARowThatCameLaterStaysWhenItsCauseArrives(t *testing.T) {
 			return out
 		}
 		r.registry.Link(demo(), under("f:a", "f:b"), nil)
-		assert.Equal(t, []string{"node-7 2", "web-a 0", "web-b 0"}, drawn())
+		assert.Equal(t, []string{"node-7 0", "web-a 0", "web-b 0"}, drawn())
 
 		r.registry.Publish(demo(), append(records, failed("c", "web-c")), nil)
 		r.registry.Link(demo(), under("f:a", "f:b", "f:c"), nil)
-		assert.Equal(t, []string{"node-7 3", "web-a 0", "web-b 0"}, drawn())
+		assert.Equal(t, []string{"node-7 1", "web-a 0", "web-b 0"}, drawn())
 	})
 }
 
@@ -164,5 +164,39 @@ func TestARowSaysThatItIsPartOfItsOwnerAndNotBecauseOfIt(t *testing.T) {
 		require.Len(t, of.Rows, 1)
 		require.NotNil(t, of.Rows[0].Cause)
 		assert.True(t, of.Rows[0].Cause.Part)
+	})
+}
+
+// A row that came later and heads a cause of its own stays too, with what is under it.
+func TestAHeadThatCameLaterStaysWhenItsOwnCauseArrives(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.registry.Publish(demo(), []problems.Record{failed("first", "first")}, nil)
+		first, err := r.service.Search(t.Context(), `{"fold":true,"causes":true}`)
+		require.NoError(t, err)
+		asOf := `{"fold":true,"causes":true,"asOf":` + strconv.FormatUint(first.Revision, 10) + `}`
+		drawn := func() map[string]int {
+			answer, listErr := r.service.Search(t.Context(), asOf)
+			require.NoError(t, listErr)
+			out := map[string]int{}
+			for _, row := range answer.Rows {
+				out[row.TargetName] = row.Under
+			}
+			return out
+		}
+		to := func(key string) problems.Ref { return problems.Ref{Source: demo(), Key: key} }
+		late := []problems.Record{failed("first", "first"), failed("b", "b-late"), failed("u", "under-b")}
+		r.registry.Publish(demo(), late, nil)
+		r.registry.Link(demo(), []problems.Link{{To: to("f:u"), From: to("f:b"), Kind: problems.LinkCauses}}, nil)
+		require.Equal(t, map[string]int{"first": 0, "b-late": 1}, drawn())
+
+		r.registry.Publish(demo(), append(late, failed("z", "z-top")), nil)
+		r.registry.Link(demo(), []problems.Link{
+			{To: to("f:u"), From: to("f:b"), Kind: problems.LinkCauses}, {To: to("f:b"), From: to("f:z"), Kind: problems.LinkCauses},
+		}, nil)
+
+		got := drawn()
+		assert.Equal(t, 1, got["b-late"])
+		assert.Equal(t, 0, got["z-top"])
 	})
 }

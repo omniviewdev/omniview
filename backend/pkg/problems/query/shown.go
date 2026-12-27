@@ -29,6 +29,23 @@ func (s *Shown) has(r *problems.Record) bool {
 	return held
 }
 
+// forget drops the rows of problems that are gone, once there is no room left: they are on no screen.
+func (s *Shown) forget(records []*problems.Record) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.rows) < maxShown {
+		return
+	}
+	held := make(map[shownRow]struct{}, len(s.rows))
+	for _, record := range records {
+		row := shownRow{record.Source, record.Key}
+		if _, ok := s.rows[row]; ok {
+			held[row] = struct{}{}
+		}
+	}
+	s.rows = held
+}
+
 func (s *Shown) add(r *problems.Record) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

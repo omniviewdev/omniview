@@ -261,8 +261,8 @@ func TestACauseThatComesLateMovesNoRow(t *testing.T) {
 	r.Publish(connection(), []problems.Record{head, x, y, other}, nil)
 	r.Link(connection(), under(head, x, y), nil)
 	late := asked(t, r, all(), "", asOf)
-	// The cause is a new row with its count, and no other row moved.
-	require.Equal(t, []string{"node-9 +2", "a-first ^node-9", "m-second ^node-9", "z-last"}, drawn(late))
+	// The cause is a new row, and no other row moved. It counts nothing that stands outside it.
+	require.Equal(t, []string{"node-9", "a-first ^node-9", "m-second ^node-9", "z-last"}, drawn(late))
 	assert.Equal(t, 2, late.Open, "the tab is right at once")
 	assert.Equal(t, 2, late.Total)
 
@@ -270,7 +270,7 @@ func TestACauseThatComesLateMovesNoRow(t *testing.T) {
 	born := worker("b-born", "")
 	r.Publish(connection(), []problems.Record{head, x, y, other, born}, nil)
 	r.Link(connection(), under(head, x, y, born), nil)
-	assert.Equal(t, []string{"node-9 +3", "a-first ^node-9", "m-second ^node-9", "z-last"}, drawn(asked(t, r, all(), "", asOf)))
+	assert.Equal(t, []string{"node-9 +1", "a-first ^node-9", "m-second ^node-9", "z-last"}, drawn(asked(t, r, all(), "", asOf)))
 
 	// An act asks for the list as it is now.
 	assert.Equal(t, []string{"node-9 +3", "z-last"}, drawn(asked(t, r, all(), "", nil)))
@@ -299,7 +299,7 @@ func TestAThingThatBecomesACauseLaterMovesNoRow(t *testing.T) {
 	r.Publish(connection(), []problems.Record{a, b}, nil)
 	r.Link(connection(), thing(under(a, a, b)), nil)
 	late := asked(t, r, all(), "", func(q *Query) { q.AsOf = before.Revision })
-	assert.Equal(t, []string{"w-a ^db-password", "db-password +2"}, drawn(late))
+	assert.Equal(t, []string{"w-a ^db-password", "db-password +1"}, drawn(late))
 	assert.Equal(t, []string{"db-password +2"}, drawn(asked(t, r, all(), "", nil)))
 }
 
@@ -311,7 +311,7 @@ func TestACauseThatAppearsLaterMovesNoRow(t *testing.T) {
 	before := asked(t, r, all(), "", nil)
 	r.Publish(connection(), []problems.Record{head, a}, nil)
 	late := asked(t, r, all(), "", func(q *Query) { q.AsOf = before.Revision })
-	assert.Equal(t, []string{"node-7 +1", "w-a ^node-7"}, drawn(late))
+	assert.Equal(t, []string{"node-7", "w-a ^node-7"}, drawn(late))
 }
 
 // page is one page of a list asked for row by row.

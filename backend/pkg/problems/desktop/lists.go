@@ -26,6 +26,13 @@ type openList struct {
 	shown *query.Shown
 }
 
+// drop forgets the lists of a window that is gone.
+func (l *lists) drop(scope *invocation.Scope) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.held = slices.DeleteFunc(l.held, func(one openList) bool { return one.scope == scope })
+}
+
 // of is the memory of the list that a request is a read of, or nil for a first read, which needs none.
 func (l *lists) of(scope *invocation.Scope, in *searchRequest) *query.Shown {
 	if in.AsOf == 0 {

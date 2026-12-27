@@ -41,8 +41,6 @@ type Group struct {
 	Place string
 	// Unsure says that the head and every member is stale or unknown.
 	Unsure bool
-	// Late says that nothing was under this cause in the list that is on screen: it is new to it.
-	Late bool
 }
 
 // Arrangement says which problem stands under which, for one caller.
@@ -717,7 +715,6 @@ func (a *arranging) groups() Arrangement {
 		}
 	}
 	for top, group := range byTop {
-		group.Late = a.asOf > 0 && !slices.Contains(a.was, top)
 		if top < noTop {
 			out.things[topThing(top)] = group
 		}
@@ -771,7 +768,7 @@ func (a *arranging) gather(out *Arrangement) (map[int]*Group, map[*Group]standin
 // group is that of a top, with no member yet.
 func (a *arranging) group(top int) *Group {
 	head := a.head(top)
-	out := &Group{ID: "", Head: head, Thing: nil, Members: nil, Place: "", Unsure: true, Late: false}
+	out := &Group{ID: "", Head: head, Thing: nil, Members: nil, Place: "", Unsure: true}
 	if top >= 0 {
 		out.ID = CauseID(head)
 		return out
@@ -815,7 +812,7 @@ func (a *arranging) alone(out *Arrangement) {
 		}
 		whole := a.of.things[n]
 		group := &Group{
-			ID: whole.ID, Head: stand, Thing: whole.Thing, Members: nil, Place: whole.Place, Unsure: whole.Unsure, Late: a.asOf > 0,
+			ID: whole.ID, Head: stand, Thing: whole.Thing, Members: nil, Place: whole.Place, Unsure: whole.Unsure,
 		}
 		stand.Order, stand.Stale = group.Place, group.Unsure
 		out.Groups, out.heads[stand], out.things[n] = append(out.Groups, group), group, group

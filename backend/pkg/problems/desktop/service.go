@@ -248,6 +248,7 @@ func (s *Service) retired(_ invocation.WindowIdentity, scope *invocation.Scope) 
 	s.publishing.Lock()
 	defer s.publishing.Unlock()
 	s.drop(scope)
+	s.open.drop(scope)
 }
 
 // drop takes a window out: what only it said leaves at once. publishing is held.
