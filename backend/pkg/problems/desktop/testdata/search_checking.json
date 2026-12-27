@@ -11,7 +11,7 @@
       },
       "severity": "info",
       "category": "coverage",
-      "title": "Not checked: 1 type (denied).",
+      "title": "Not checked: 1 type (denied): secrets.",
       "sourceName": "alpha",
       "connectionName": "c-eu",
       "firstSeen": "0001-01-01T00:00:00Z",
@@ -35,6 +35,7 @@
   "putAway": 0,
   "open": 0,
   "worst": "",
+  "notes": 0,
   "leftOut": 0,
   "revision": 1,
   "reads": [

@@ -5,7 +5,7 @@ its label, sentence, source, target and connection name, whatever its case. `"tw
 
 | Key | Holds a row whose |
 | --- | --- |
-| `is:` | state is `open`, `suppressed`, `snoozed` or `resolving`, or which is `flapping`, `stale` or `unknown`; `symptom` has a cause, and `root` is a cause and has none |
+| `is:` | state is `open`, `suppressed`, `snoozed` or `resolving`, or which is `flapping`, `stale`, `unknown` or a `note`; `symptom` has a cause, and `root` is a cause and has none |
 | `caused-by:` | cause, at any step up its chain, has a name that holds the value |
 | `severity:` | severity is `trace`, `debug`, `info`, `warning`, `error` or `fatal`; also `>=`, `>`, `<=`, `<` |
 | `category:` | category is the value |
@@ -26,7 +26,11 @@ A time is RFC 3339, a date (`2026-03-10`, the whole of that day where you are), 
 
 One key given twice holds either value (`severity:error severity:fatal`). Different keys all hold. Comparisons, `since` and
 `until` each hold by themselves (`severity:>=warning severity:<fatal`). Of `is:`, the states `open`, `suppressed`,
-`resolving` and `snoozed` hold either; `stale`, `unknown`, `flapping`, `root` and `symptom` each hold.
+`resolving` and `snoozed` hold either; `stale`, `unknown`, `flapping`, `root`, `symptom` and `note` each hold.
+
+A note is a row of severity `info` that could be evaluated: what may break later, or what is weakly secured. It is no
+problem. It is not counted, the list leaves it out while nothing is searched, and it is not listed once it resolves. The
+`info` chip of the list shows the notes, and among them what was not checked where only notes would have been said. A search that you type finds them as it finds any row.
 
 ## Causes
 
@@ -39,5 +43,9 @@ its name and its kind. It is a row then also where none of the problems under it
 
 While a list is on screen, nothing in it moves: a problem that was a row stays one, also where a cause for it has
 appeared since. The new cause is a row of its own, which counts and opens what is under it now.
+
+A cause under which only notes stand, and that is a note or no problem of its own, is a note: the chip counts it once. A
+cause that joins a problem and notes is a problem, also where the cause itself is of severity `info`. The notes under it
+are not counted under it while nothing is searched: each is a row of its own behind the `info` chip, which names its cause.
 
 A key that is not in the table is refused. To search for text with a colon in it, quote it: `"main.go:12"`.

@@ -337,3 +337,16 @@ func TestAGapCountsForNoSentence(t *testing.T) {
 		})
 	}
 }
+
+func TestAClearedNoteIsNotListedAsResolved(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := registry(t, nil)
+		note := record("note")
+		note.Severity = severity.Info
+		r.Publish(checks, []Record{note, record("fault")}, nil)
+		time.Sleep(time.Hour)
+		r.Publish(checks, nil, nil)
+		cool()
+		assert.Equal(t, []string{"fault"}, resolvedKeys(r))
+	})
+}

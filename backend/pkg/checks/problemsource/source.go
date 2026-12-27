@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -347,21 +348,20 @@ func (s *Source) gaps(
 	if coverage.Unread != "" {
 		unsure("unread", "Not checked: what the connection holds is not read ("+string(coverage.Unread)+").", string(coverage.Unread))
 	}
-	types := map[resource.CheckCoverageReason]int{} //nolint:exhaustive // Counts the reasons that there are.
+	types := map[resource.CheckCoverageReason][]string{} //nolint:exhaustive // Holds the reasons that there are.
 	for _, one := range coverage.Types {
-		types[one.Reason]++
+		types[one.Reason] = append(types[one.Reason], one.Type)
 	}
-	for reason, count := range types {
-		noun := "types"
-		if count == 1 {
-			noun = "type"
-		}
-		title := fmt.Sprintf("Not checked: %d %s (%s).", count, noun, reason)
-		if reason == resource.CheckCoverageIncomplete {
-			// What such a type listed was checked.
-			title = fmt.Sprintf("Only partly checked: %d %s.", count, noun)
-		}
-		unsure("types:"+string(reason), title, string(reason))
+	for reason, ids := range types {
+		key := "types:" + string(reason)
+		title, held, notes := s.notChecked(of, &coverage, reason, ids, check)
+		unsure(key, title, string(reason))
+		one := next[key]
+		// What only note checks would have said is a note itself, and stands with the notes.
+		one.record.Unknown = !notes
+		// A snooze holds while the same is not checked, however its types and checks come to be called.
+		one.record.Tie = &problems.Tie{Timed: held, Open: held, Shown: held}
+		next[key] = one
 	}
 	stopped := map[string]bool{}
 	for _, one := range coverage.Engine.Quarantines {
@@ -385,6 +385,78 @@ func (s *Source) gaps(
 			next[key] = one
 		}
 	}
+}
+
+// The bounds of what a record names of what was not checked: how many names of types and of checks, and how long each is.
+const (
+	maxNamed     = 3
+	maxNameRunes = 48
+)
+
+// notChecked words the types of a connection that are not read for one reason, with the checks that read them. held is
+// what stays the same while the same is not checked, and notes says that checks are known to read them and that each
+// one is of notes.
+func (s *Source) notChecked(
+	of connection, coverage *resource.CheckConnectionCoverage, reason resource.CheckCoverageReason, types []string,
+	check func(pluginID, id string) checks.LoadedCheck,
+) (string, string, bool) {
+	var names, ids []string
+	read := map[string]severity.Severity{}
+	notes := true
+	for _, typ := range types {
+		names = append(names, cut(clean(cmp.Or(s.config.Host.TypeNames(of.plugin, of.id, typ)[0], typ))))
+		readers := coverage.Readers(typ)
+		// What nobody is known to read is not said to matter to notes alone.
+		notes = notes && len(readers) != 0
+		for i := range readers {
+			id := readers[i].Check.ID
+			step := cmp.Or(readers[i].Severity, check(of.plugin, id).Data.Severity)
+			notes = notes && step == severity.Info
+			read[id] = step
+		}
+	}
+	ids = slices.Sorted(maps.Keys(read))
+	// What is counted is named first.
+	worst := slices.Clone(ids)
+	slices.SortStableFunc(worst, func(a, b string) int { return cmp.Compare(read[b].Rank(), read[a].Rank()) })
+	var titles []string
+	for _, id := range worst {
+		if one := cut(clean(cmp.Or(check(of.plugin, id).Data.Title, id))); !slices.Contains(titles, one) {
+			titles = append(titles, one)
+		}
+	}
+	noun := "types"
+	if len(types) == 1 {
+		noun = "type"
+	}
+	title := fmt.Sprintf("Not checked: %d %s (%s): %s.", len(types), noun, reason, listed(names))
+	if reason == resource.CheckCoverageIncomplete {
+		// What such a type listed was checked.
+		title = fmt.Sprintf("Only partly checked: %d %s: %s.", len(types), noun, listed(names))
+	}
+	if len(titles) != 0 {
+		title += " Checks: " + listed(titles) + "."
+	}
+	return title, strings.Join(types, "\x00") + "\x01" + strings.Join(ids, "\x00"), notes
+}
+
+// listed is the first of some names, and how many more there are.
+func listed(names []string) string {
+	if len(names) <= maxNamed {
+		return strings.Join(names, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(names[:maxNamed], ", "), len(names)-maxNamed)
+}
+
+// cut bounds a name that a plugin gave.
+func cut(name string) string {
+	count := 0
+	for i := range name {
+		if count++; count > maxNameRunes {
+			return name[:i] + "\u2026"
+		}
+	}
+	return name
 }
 
 func say(next map[string]held, key string, record problems.Record) {

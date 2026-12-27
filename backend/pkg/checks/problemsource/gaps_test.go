@@ -1,0 +1,105 @@
+package problemsource_test
+
+import (
+	"strconv"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/checks"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	"github.com/omniviewdev/omniview/backend/pkg/problems"
+	"github.com/omniviewdev/plugin-sdk/pkg/check"
+	"github.com/omniviewdev/plugin-sdk/pkg/severity"
+)
+
+// readers gives the rig a note check and a counted one, and says what each reads.
+func readers(t *testing.T, r *rig) []checks.Target {
+	t.Helper()
+	one := func(id, title string, step severity.Severity) check.Check {
+		return check.Check{
+			ID: id, Version: "1.0.0", Title: title, Category: check.CategorySecurity, Severity: step,
+			Maturity: check.MaturityStable, Target: check.Target{Provider: plugin, Type: "widget"},
+			When: "true", Message: "it is so",
+		}
+	}
+	require.Empty(t, r.engine.LoadPacks(plugin, []check.Pack{{Schema: check.PackSchema, Checks: []check.Check{
+		one("demo/note", "Anybody has rights", severity.Info), one("demo/fault", "Widget has failed", severity.Error),
+	}}}))
+	read := func(id, typ string) checks.Target {
+		return checks.Target{Check: checks.CheckInfo{ID: id}, Type: typ, Provider: plugin}
+	}
+	return []checks.Target{read("demo/note", "binding"), read("demo/note", "shared"), read("demo/fault", "shared")}
+}
+
+func denied(types ...string) []resource.CheckTypeCoverage {
+	out := make([]resource.CheckTypeCoverage, len(types))
+	for i, typ := range types {
+		out[i] = resource.CheckTypeCoverage{Type: typ, Reason: resource.CheckCoverageDenied}
+	}
+	return out
+}
+
+func TestWhatWasNotCheckedIsNamed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		reads := readers(t, r)
+		said := func(types ...string) *problems.Record {
+			r.host.set(func() {
+				r.host.coverage = resource.CheckConnectionCoverage{Types: denied(types...), Reads: reads}
+			})
+			r.changed()
+			row := r.rows()["types:denied"]
+			require.NotNil(t, row)
+			return row
+		}
+
+		// Only note checks read it: it is a note.
+		only := said("binding")
+		assert.Equal(t, "Not checked: 1 type (denied): binding. Checks: Anybody has rights.", only.Title)
+		assert.True(t, only.Note())
+
+		// A counted check reads it too: it stays with what could not be evaluated.
+		both := said("shared")
+		assert.Equal(t, "Not checked: 1 type (denied): shared. Checks: Widget has failed, Anybody has rights.", both.Title)
+		assert.True(t, both.Unknown)
+		assert.False(t, both.Note())
+
+		// A note check that a person raised is counted.
+		reads[0].Severity = severity.Warning
+		assert.True(t, said("binding").Unknown)
+		reads[0].Severity = ""
+
+		ten := make([]string, 10)
+		for i := range ten {
+			ten[i] = "t" + strconv.Itoa(i)
+		}
+		many := said(ten...)
+		assert.Equal(t, "Not checked: 10 types (denied): t0, t1, t2 and 7 more.", many.Title)
+		assert.True(t, many.Unknown, "what nobody is known to read is not called a note")
+	})
+}
+
+func TestASnoozeOfWhatWasNotCheckedHoldsWhileTheSameIsNotChecked(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		reads := readers(t, r)
+		say := func(reads []checks.Target, types ...string) problems.State {
+			r.host.set(func() {
+				r.host.coverage = resource.CheckConnectionCoverage{Types: denied(types...), Reads: reads}
+			})
+			r.changed()
+			return r.rows()["types:denied"].State
+		}
+		say(reads, "binding")
+		source := r.rows()["types:denied"].Source
+		require.NoError(t, r.registry.Snooze(source, "types:denied", time.Time{}))
+		assert.Equal(t, problems.StateSnoozed, say(reads, "binding"))
+		// The words of a plugin may change: what is not checked does not.
+		assert.Equal(t, problems.StateSnoozed, say(reads[:1], "binding"))
+		assert.Equal(t, problems.StateOpen, say(reads, "binding", "shared"))
+	})
+}
