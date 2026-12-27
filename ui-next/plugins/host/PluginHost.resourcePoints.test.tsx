@@ -1721,7 +1721,7 @@ describe('the host\'s panels on the page of a resource', () => {
 
   it('draws a plugin\'s panel directly after its card, and the panels of a plugin with no card after all cards', async () => {
     const [card, panel] = [carded('gears'), paneled('gears')].map((source) => JSON.parse(source.manifest) as { offers: unknown[]; bindings: unknown[] });
-    const both = { ...carded('gears'), manifest: JSON.stringify({ ...card, offers: [...card!.offers, ...panel!.offers], bindings: [...card!.bindings, ...panel!.bindings] }) };
+    const both = { ...carded('gears'), manifest: JSON.stringify({ ...card, offers: [...card.offers, ...panel.offers], bindings: [...card.bindings, ...panel.bindings] }) };
     await mount('detail', [paneled('cogs2'), both, carded('wheels')], { overview: true });
     await shownCards('gears card', 'gears shows', 'wheels card', 'cogs2 shows');
   });

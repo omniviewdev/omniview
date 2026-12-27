@@ -258,9 +258,9 @@ export function DetailPlaces({ host, entries, at, recorded, answers, layout, rel
     };
   }, [object]); // eslint-disable-line react-hooks/exhaustive-deps
   // Of one object: nothing of the last one is drawn for the next.
-  const cards = useMemo(() => made && subjectText !== undefined ? (strip: CardsProps['strip'], graphOf: Graphs['page']) =>
+  const cards = useMemo(() => made && subjectText !== undefined ? (strip: CardsProps['strip'], graphOf: Graphs['page']) => (
     <ResourceBlocks key={made.scope.extensionScopeKey} visit={visit} scope={made.scope} context={made.facts} subject={subjectText} layout={layout} entries={entries} strip={strip} graphOf={graphOf} />
-  : undefined, [made, subjectText, layout, entries, visit]);
+  ) : undefined, [made, subjectText, layout, entries, visit]);
   const panels = usePanelsMenu(authority, layout, visit);
   const latest = useRef(header);
   useLayoutEffect(() => {
