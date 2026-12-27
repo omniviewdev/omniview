@@ -134,15 +134,31 @@ func (p *graphPopulation) consume(ctx context.Context, snapshot *sourceReadSnaps
 	})
 }
 
-func (sc *sourceCoordinator) graphPopulationCurrent(p graphPopulation) error {
+// graphPopulationMoved holds a population that a walk read to the session it was read from, which must still be one the caller may read and the listing that it was. It says whether the
+// members of the listing changed since.
+func (sc *sourceCoordinator) graphPopulationMoved(p graphPopulation) (bool, error) {
 	s := p.interest.session
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := p.interest.readAccessLocked(); err != nil {
-		return err
+		return false, err
 	}
-	if p.watermark != s.readWatermarkLocked() {
-		return graphquery.ReadPopulationChanged.Wrap(resourcev2.NewError("UNAVAILABLE", "Graph extraction watermark is no longer current."))
+	now := s.readWatermarkLocked()
+	if p.watermark.epoch != now.epoch {
+		return true, populationChanged()
 	}
-	return nil
+	return p.watermark != now, nil
+}
+
+// graphPopulationCurrent refuses a population whose members changed since it was read.
+func (sc *sourceCoordinator) graphPopulationCurrent(p graphPopulation) error {
+	moved, err := sc.graphPopulationMoved(p)
+	if err == nil && moved {
+		return populationChanged()
+	}
+	return err
+}
+
+func populationChanged() error {
+	return graphquery.ReadPopulationChanged.Wrap(resourcev2.NewError("UNAVAILABLE", "Graph extraction watermark is no longer current."))
 }
