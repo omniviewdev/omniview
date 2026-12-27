@@ -50,8 +50,8 @@ const (
 )
 
 var (
-	errPlanMoved  = resourcev2.NewError("CONFLICT", "It changed while you were asked. Nothing was written. Choose it again.")
-	errPlanBehind = resourcev2.NewError("CONFLICT", "An object changed while it was planned. Choose it again.")
+	errPlanMoved  = resourcev2.NewError("CONFLICT", "It changed while you were asked. Nothing was written. Try again.")
+	errPlanBehind = resourcev2.NewError("CONFLICT", "An object changed while it was planned. Nothing was written. Try again.")
 )
 
 type plannedKey struct{}

@@ -2396,6 +2396,50 @@ describe('a Cancel of a run on chosen objects', () => {
     runner.dispose();
   });
 
+  it('keeps a run the host holds when its row leaves the list, and says what the host answers; a person who left the page withdraws it', async () => {
+    for (const onPage of [true, false]) {
+      native.PlanAction.mockReset();
+      const call = Promise.withResolvers<Answer>();
+      const cancel = vi.fn(() => {
+        call.reject(new Error('context canceled'));
+      });
+      native.PlanAction.mockReturnValue(Object.assign(call.promise, { cancel }));
+      const { runner } = setup(true);
+      const row = new AbortController();
+      const run = runner.runAction(replace, { planned: [reference], current: () => true, signal: row.signal, onPage: () => onPage }).catch((error: unknown) => error);
+      await vi.waitFor(() => {
+        expect(native.PlanAction).toHaveBeenCalledOnce();
+      });
+      row.abort();
+      expect(cancel).toHaveBeenCalledTimes(onPage ? 0 : 1);
+      if (onPage) {
+        call.reject(new Error(JSON.stringify({ type: ErrorTypes.RESOURCE_NOT_FOUND, status: 404, code: 'NOT_FOUND', title: 'Nothing was written', detail: 'Item item is gone, or another one is in its place. Choose it again.', recovery: 'none', notDispatched: true })));
+      }
+
+      await run;
+      expect(runner.getSnapshot()?.kind).toBe(onPage ? 'failure' : undefined);
+      runner.dispose();
+    }
+  });
+
+  it('says that it waits for the yes once the host asks, apart from working the plan out and from writing', async () => {
+    const { runner, run, call } = await pressed();
+    const tell = (writing: number, of: number) => {
+      for (const told of listening.get('action/plan-progress') ?? []) {
+        told({ data: { token: native.PlanAction.mock.calls[0]?.[2] as string, writing, of } });
+      }
+    };
+
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'planning', asked: false });
+    tell(0, 0);
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'planning', asked: true, writing: undefined });
+    tell(1, 2);
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'planning', asked: false, writing: { at: 1, of: 2 } });
+    call.resolve({});
+    await run;
+    runner.dispose();
+  });
+
   it('takes a second press for the first', async () => {
     const { runner, run, call, dismiss } = await pressed();
     dismiss();
