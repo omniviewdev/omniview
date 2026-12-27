@@ -178,7 +178,7 @@ async function workspace(
   const tabs = staticTabs([{ title: 'Other resource', icon: 'box', path: ['Other'] }, { title: 'Another visit', icon: 'box', path: ['Next'] }]);
   const menu = createTerminalExtensionMenu({ authority, sessions, shells, panel, tabs, actions, name: plugin => `${plugin} plugin`, ...(commanding?.told ? { notices: notices.store } : {}), ...(realFeature ? {} : { evaluate }) });
   const openDetail = vi.fn<ExtensionMenuNavigation['openDetail']>((_row, _origin, allowed) => allowed());
-  const dispatch: ExtensionMenuNavigation = { canOpenDetail: () => navigation, openDetail, canOpenSidebar: () => false, openSidebar: () => false, canOpenOwnView: () => false, openOwnView: () => false, onDetailReady: vi.fn(), openPage: () => false };
+  const dispatch: ExtensionMenuNavigation = { canOpenDetail: () => navigation, openDetail, canOpenSidebar: () => false, openSidebar: () => false, canOpenOwnView: () => false, openOwnView: () => false, onDetailReady: vi.fn(), openPage: () => false, openOwnPage: () => undefined };
   const bindings = {
     ...staticPanel({ store: panel, renderBody: (session, visible) => surface === 'terminal-body' ? terminals.bodyOf(session, visible) : null }),
     terminalMenu: menu.open, terminalMenuContent: <TerminalMenuContent menu={menu} />,

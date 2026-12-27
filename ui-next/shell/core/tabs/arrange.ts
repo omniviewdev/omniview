@@ -296,7 +296,7 @@ export function setKeepAlive(state: TabsState, change: Partial<KeepAlive>): Step
 export function setViewTitle(state: TabsState, ctx: Context, id: TabId, view: ExtensionViewRoute, words: ViewWords | undefined): Step<boolean> {
   const tab = state.tabs[id];
   // The view in this place, whatever parameters it has there: it says its title as it moves by them.
-  if (!tab || tab.location.route.kind !== 'extension-view' || !sameView(tab.location.route, view)) {
+  if (tab?.location.route.kind !== 'extension-view' || !sameView(tab.location.route, view)) {
     return { state, result: false };
   }
 

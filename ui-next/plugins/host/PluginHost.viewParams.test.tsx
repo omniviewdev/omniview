@@ -70,7 +70,7 @@ const entry: PluginEntry = { id: owner, name: 'Inventory', generation: ownerSour
     sidebar: { label: 'Inventory navigation', title: 'Resources', outlet: point, nodes, useNodes: () => nodes } }) };
 const saved = (id: string, entries: TabRoute[]): PersistedTab => ({ id, route: entries.at(-1)!, pinned: false, preview: false, history: { entries, index: entries.length - 1 } });
 const navigation = (name: 'Back' | 'Forward') => within(screen.getByRole('group', { name: 'Navigation' })).getByRole('button', { name });
-const kept = () => screen.getByRole('textbox', { name: 'Kept' }) as HTMLInputElement;
+const kept = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Kept' });
 const count = () => {
   press.count++;
 };
@@ -116,7 +116,7 @@ async function workspace(route: TabRoute = view()) {
       start: async () => ({ status: 'CONNECTED' }), onSync: () => () => undefined, onStatus: () => () => undefined } };
   render(<QueryClientProvider client={new QueryClient()}><ExtensionAuthorityContext.Provider value={authority}><PluginHost {...props} /></ExtensionAuthorityContext.Provider></QueryClientProvider>, { wrapper: MenuHost });
   await act(async () => Promise.resolve());
-  const of = (id = 'T') => tabs.getSnapshot().tabs[id]!;
+  const of = (id = 'T') => tabs.getSnapshot().tabs[id];
   return { authority, tabs, of, uninstall: (id: string) => {
     uninstall(id);
   } };
@@ -340,7 +340,7 @@ describe('the parameters of a contributed view of the sidebar', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: write } });
     await workspace(view({ at: 'saved' }));
     await screen.findByText('Manager at saved');
-    fireEvent.contextMenu(screen.getAllByRole('tab')[0]!, { button: 2 });
+    fireEvent.contextMenu(screen.getAllByRole('tab')[0], { button: 2 });
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy link' }));
     await waitFor(() => {
       expect(write).toHaveBeenCalledWith(new URL('#~view/1/inventory/sidebar-pages/peer-tools/manager?connection=west&at=saved', window.location.href).href);

@@ -112,10 +112,10 @@ describe('the host-only mounted location', () => {
   it('opens a saved location whose parameters are damaged without them, and keeps the tab', () => {
     const { tabs, contributions } = fixture();
     const id = doneId(tabs.open({ route: view }));
-    const saved = JSON.parse(JSON.stringify(serialise(tabs.getSnapshot()))) as { tabs: Array<{ route: object; history: { entries: object[] } }> };
+    const saved = JSON.parse(JSON.stringify(serialise(tabs.getSnapshot()))) as { tabs: Array<{ route: unknown; history: { entries: unknown[] } }> };
     const damaged = { ...view, params: { at: 'web', connection: 'east' } };
-    saved.tabs[0]!.route = damaged;
-    saved.tabs[0]!.history.entries = [damaged];
+    saved.tabs[0].route = damaged;
+    saved.tabs[0].history.entries = [damaged];
     expect(restored(saved, contributions).state.tabs[id]?.location.route).toEqual(view);
   });
 

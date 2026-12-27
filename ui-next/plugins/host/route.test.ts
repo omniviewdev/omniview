@@ -131,7 +131,7 @@ describe('the host-only sidebar view address', () => {
     expect(parseRoute(addressOf({ ...route, params: { pool: 'a' } }))).toEqual({ ...route, params: { pool: 'a' } });
   });
 
-  it.each(['&pool', '&pool=a&pool=b', '&=a', '&pool=%C3%28', '&pool=%', '&', '&pool=a%00b', '&__proto__=a', `&pool=${'a'.repeat(1025)}`, `&ok=1&pool=%`])(
+  it.each(['&pool', '&pool=a&pool=b', '&=a', '&pool=%C3%28', '&pool=%', '&', '&pool=a%00b', '&__proto__=a', `&pool=${'a'.repeat(1025)}`, '&ok=1&pool=%'])(
     'opens the view at its start where a parameter of %s is damaged: all of them go', (bad) => {
       expect(parseRoute(`${base}?connection=west${bad}`)).toEqual({ ...route, connection: 'west' });
     });
