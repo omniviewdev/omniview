@@ -73,8 +73,13 @@ function shown(place: Element, { nodes, scrolled }: Picture): void {
     element.scrollTop = top;
   }
 
-  // What the copy holds has come in already: it does not come in again. At its end, and not taken away, which would undo what an animation left. One without an end goes on.
-  for (const animation of nodes.flatMap((node) => node.getAnimations({ subtree: true }))) {
+  // What the copy holds has come in already.
+  nodes.forEach(cameIn);
+}
+
+/** What is drawn anew of what was seen before does not come in again: its animations are at their end, and not taken away, which would undo what they left. One without an end goes on. */
+export function cameIn(node: Element): void {
+  for (const animation of node.getAnimations({ subtree: true })) {
     if (animation.effect?.getComputedTiming().endTime !== Infinity) {
       animation.finish();
     }

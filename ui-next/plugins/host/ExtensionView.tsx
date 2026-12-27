@@ -23,6 +23,7 @@ import { loadExtensionBody, neverRead, EXTENSION_DEADLINE_MS, type ExtensionBody
 import styles from './DetailOutlets.module.css';
 import { DiscardTyped, DraftOffer } from '../DraftOffer';
 import { leaving } from './ViewStays';
+import { cameIn } from './Still';
 
 type Props = {
   /** The foreground outlet owns both handles. Never derive either from a tab title, route or contributor prop. */
@@ -554,6 +555,11 @@ export class ExtensionView extends Component<Props, State> {
     // Nothing has the keyboard, or only what stands around the view, which a page takes as its tab comes (`usePageEntry`). What a person chose elsewhere keeps it.
     const active = document.activeElement;
     const region = this.region.current;
+    // A browser starts a view's entry animations anew when its box is laid out again.
+    if (region) {
+      cameIn(region);
+    }
+
     if (!active || active === document.body || (region && active.contains(region))) {
       kept.focused?.focus({ preventScroll: true });
     }
