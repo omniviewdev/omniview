@@ -38,5 +38,5 @@ export function StopQuestion({ row, ended, operations, onClose }: { readonly row
   }, [operations, row.id, attempt]);
   const label = stopLabel(row);
   const effect = row.leavesWork === true ? 'What has begun goes on.' : 'What is done stays.';
-  return !isHere ? null : <ConfirmDialog title={`${label} ${nameOf(row)}?`} icon="octagon-x" tone="danger" subject={{ name: row.object ?? row.title, meta: placeOf(row) }} message={ended ? 'It has ended.' : effect} phase={ended ? 'result' : undefined} confirmLabel={label} onCancel={onClose} onConfirm={stop} />;
+  return !isHere ? null : <ConfirmDialog title={`${label} “${nameOf(row)}”?`} icon="octagon-x" tone="danger" subject={{ name: row.object ?? row.title, meta: placeOf(row) }} message={ended ? 'It has ended.' : effect} phase={ended ? 'result' : undefined} confirmLabel={label} onCancel={onClose} onConfirm={stop} />;
 }
