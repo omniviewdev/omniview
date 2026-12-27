@@ -35,264 +35,364 @@ const staticWorld = (f: Fixture): void => {
   f.palette.registerProvider({ id: 'host:commands', plugin: 'host', pluginName: 'Omniview', section: 'commands', title: 'Commands', match: () => [command('install', 'Install chart')] });
 };
 
-describe('settled result frames', () => {
-  it('publishes input immediately, but waits for the async answer before showing even the matching static rows', async () => {
+describe('what is in memory first, what is searched below', () => {
+  const activeTitle = (f: Fixture): string | undefined => rows(f)[state(f).activeIndex]?.title.text;
+
+  it('shows what is in memory with the key, its first row active, and says in one line what is still searched', async () => {
     const f = makePalette();
     staticWorld(f);
     const calls: Call[] = [];
     f.palette.registerProvider(resources(f, { calls }));
     f.palette.open();
-    const prior = state(f);
     f.palette.setQuery('cart');
-    expect(state(f)).toMatchObject({ query: 'cart', frameQuery: '', frameCurrent: false, searching: true });
-    expect(rows(f)).toBe(prior.rows);
-    expect(state(f).note).toBe(prior.note);
+
+    expect(state(f)).toMatchObject({ frameQuery: 'cart', frameCurrent: true, searching: true, note: undefined });
+    expect(titles(f)).toEqual(['Charts', 'Install chart']);
+    expect(activeTitle(f)).toBe('Charts');
+    expect(sections(f)).toEqual(['goto', 'commands']);
+    expect(state(f).waiting).toBe('Searching Stack\u2026');
     expect(calls).toHaveLength(0);
 
-    await f.clock.advance(150);
-    expect(calls[0]).toMatchObject({ query: 'cart', at: 150 });
-    expect(rows(f)).toBe(prior.rows);
-    await f.clock.advance(300);
-    expect(state(f)).toMatchObject({ frameQuery: 'cart', frameCurrent: true, searching: false, focused: false });
-    expect(sections(f)).toEqual(['stack:resources', 'goto', 'commands']);
-    expect(titles(f)).toEqual(['cart-api', 'cart-worker', 'Charts', 'Install chart']);
-    expect(rows(f)[state(f).activeIndex]?.title.text).toBe('cart-api');
+    const before = state(f);
+    await f.clock.advance(450);
+    expect(titles(f)).toEqual(['Charts', 'Install chart', 'cart-api', 'cart-worker']);
+    expect(state(f)).toMatchObject({ searching: false, waiting: '', active: before.active, activeIndex: 0, focused: false, frameRevision: before.frameRevision });
+    expect(sections(f)).toEqual(['goto', 'commands', 'stack:resources']);
   });
 
-  it('swaps rows, selection, source runs and hints in one publication after the slowest source settles', async () => {
+  it('keeps the rows of the query before where they stood, greyed and not to be used, until their source answers', async () => {
     const f = makePalette();
-    let matches = 0;
-    f.palette.registerProvider({
-      id: 'host:commands', plugin: 'host', section: 'commands',
-      match: () => {
-        matches += 1;
-        return [command('install', 'Install chart')];
-      },
-    });
-    f.palette.registerProvider({
-      ...resources(f),
-      search: async (query) => after(f.clock, 20, answer([resource(query, query, { into: { kind: 'resource', id: query, label: query } })],
-        query === 'cart' ? { partial: true, coverage: 'Limited coverage' } : {})),
-    });
-    f.palette.registerProvider(resources(f, { id: 'other:names', ms: 300 }));
+    f.palette.registerProvider({ id: 'host:commands', plugin: 'host', section: 'commands', match: () => [command('tools', 'Cart tools')] });
+    f.palette.registerProvider(resources(f));
+    f.palette.open({ query: 'car' });
+    await f.clock.advance(450);
+    f.palette.setQuery('cart');
+
+    expect(titles(f)).toEqual(['Cart tools', 'car-api', 'car-worker']);
+    expect(rows(f).map((row) => row.stale === true)).toEqual([false, true, true]);
+    expect(state(f)).toMatchObject({ total: 1, waiting: 'Searching Stack\u2026', activeIndex: 0 });
+    // An arrow goes past them, the pointer takes none, and one that is pressed opens nothing.
+    f.palette.move(1);
+    expect(activeTitle(f)).toBe('Cart tools');
+    expect(f.palette.focus(rows(f)[1].id)).toBe(false);
+    expect(f.palette.activate(rows(f)[1].id)).toMatchObject({ status: 'refused' });
+    expect(f.tabs.ids()).toEqual([]);
+
+    await f.clock.advance(450);
+    expect(titles(f)).toEqual(['Cart tools', 'cart-api', 'cart-worker']);
+    expect(rows(f).some((row) => row.stale === true)).toBe(false);
+  });
+
+  it.each([
+    ['another plugin registers', (f: Fixture) => {
+      f.palette.registerProvider(resources(f, { id: 'cloud:names', plugin: 'cloud', rowsOf: () => [] }));
+    }],
+    ['the host drops what may no longer be shown', (f: Fixture) => {
+      f.palette.invalidate();
+    }],
+  ])('keeps a row the person chose chosen while its source is asked again because %s, and Enter waits', async (_name, happens) => {
+    const f = makePalette();
+    f.palette.registerProvider({ id: 'host:commands', plugin: 'host', section: 'commands', match: () => [command('disconnect', 'Disconnect cart')] });
+    f.palette.registerProvider(resources(f));
     f.palette.open({ query: 'cart' });
-    await f.clock.advance(300);
-    const selected = rows(f).find((row) => row.kind === 'command');
-    expect(f.palette.focus(selected?.id ?? '')).toBe(true);
-    const prior = state(f);
-    expect(prior.hints).toEqual([{ keys: 'Enter', label: 'Run' }]);
-    expect(prior.runs[0]?.label).toContain('Limited coverage');
-
-    const publications: PaletteState[] = [];
-    f.palette.subscribe(() => publications.push(state(f)));
-    f.palette.setQuery('chart');
-    const retained = state(f);
-    expect(retained).toMatchObject({
-      query: 'chart', frameQuery: 'cart', frameRevision: prior.frameRevision, frameCurrent: false,
-      active: prior.active, activeIndex: prior.activeIndex, focused: true, searching: true,
-    });
-    expect(retained.rows).toBe(prior.rows);
-    expect(retained.sections).toBe(prior.sections);
-    expect(retained.runs).toBe(prior.runs);
-    expect(retained.hints).toBe(prior.hints);
-    expect(f.palette.focus(prior.rows[0]?.id ?? '', prior.frameRevision)).toBe(false);
-    expect(f.palette.move(1)).toBe(false);
-    expect(f.palette.enter(prior.rows.find((row) => row.into !== undefined)?.id, prior.frameRevision)).toBe(false);
-    expect(f.palette.activate(prior.active, 'background', prior.frameRevision)).toMatchObject({ status: 'refused' });
-    expect(f.palette.key({ key: 'Enter', frameRevision: prior.frameRevision })).toMatchObject({ handled: true, result: { status: 'refused' } });
-
-    await f.clock.advance(TIMING.debounce + 20);
-    expect(state(f)).toBe(retained);
-    expect(publications).toEqual([retained]);
-    // The sources in memory were asked once for what is typed: whether the frame on screen still answers it.
-    expect(matches).toBe(2);
-    await f.clock.advance(280);
-    const settled = state(f);
-    expect(publications).toEqual([retained, settled]);
-    expect(settled).toMatchObject({ frameQuery: 'chart', frameCurrent: true, searching: false, focused: false, runs: [] });
-    expect(settled.frameRevision).toBeGreaterThan(prior.frameRevision);
-    expect(titles(f)).toEqual(['chart', 'chart-api', 'chart-worker', 'Install chart']);
-    expect(settled.hints[0]).toEqual({ keys: 'Enter', label: 'Open' });
-    expect(matches).toBe(2);
-    expect(f.ran).toEqual([]);
-    expect(f.tabs.ids()).toEqual([]);
-
-    // The command kept its ID. A delayed click or key from the previous rendering must still fail.
-    expect(f.palette.activate(prior.active, undefined, prior.frameRevision)).toMatchObject({ status: 'refused' });
-    expect(f.palette.key({ key: 'Enter', frameRevision: prior.frameRevision }).result).toMatchObject({ status: 'refused' });
-    expect(f.ran).toEqual([]);
-    // Holding the original Enter over settlement still cannot act without a new press.
-    expect(f.palette.key({ key: 'Enter', repeat: true, frameRevision: settled.frameRevision })).toEqual({ handled: true });
-    expect(f.tabs.ids()).toEqual([]);
-    expect(f.palette.focus(prior.active, settled.frameRevision)).toBe(true);
-    expect(f.palette.key({ key: 'Enter', frameRevision: settled.frameRevision }).result).toMatchObject({ status: 'ran' });
-    expect(f.ran.map(({ id }) => id)).toEqual(['install']);
-  });
-
-  /** Home, a second command that says home, and objects that take 300 ms: what a person sees after `hom`, and then types one letter more. */
-  async function homePending(): Promise<Fixture> {
-    const f = makePalette();
-    f.palette.registerProvider({ id: 'host:commands', plugin: 'host', section: 'commands', match: () => [command('home', 'Home'), command('homes', 'Show homes'), command('homily', 'Homily')] });
-    f.palette.registerProvider(resources(f, { rowsOf: (query) => [resource(query, query)] }));
-    f.palette.open({ query: 'hom' });
-    await f.clock.advance(300);
-    f.palette.focus(rows(f).at(-1)!.id);
-    f.palette.setQuery('home');
-    return f;
-  }
-
-  it('goes on with the first row when it answers the longer word too: it is active while the sources are asked, and Enter runs it', async () => {
-    const f = makePalette();
-    f.palette.registerProvider({ id: 'host:commands', plugin: 'host', section: 'commands', match: () => [command('home', 'Home')] });
-    f.palette.registerProvider(resources(f, { rowsOf: () => [] }));
-    f.palette.open({ query: 'hom' });
-    await f.clock.advance(300);
-    f.palette.setQuery('home');
-
-    const home = rows(f)[0];
-    expect(state(f)).toMatchObject({ frameQuery: 'hom', frameCurrent: false, searching: true, active: home.id, activeIndex: 0, focused: false });
-    expect(f.palette.key({ key: 'Enter', frameRevision: state(f).frameRevision }).result).toMatchObject({ status: 'ran' });
-    expect(f.ran.map(({ id }) => id)).toEqual(['home']);
-  });
-
-  it('runs nothing on Enter while the first row stands for an earlier query, then or later', async () => {
-    const f = await homePending();
-
-    // The object that `hom` found leads, and nobody knows yet whether it answers `home`.
-    expect(rows(f)[0].kind).toBe('resource');
-    expect(f.palette.key({ key: 'Enter' }).result).toMatchObject({ status: 'refused' });
     await f.clock.advance(450);
-    expect(state(f)).toMatchObject({ frameQuery: 'home', frameCurrent: true, activeIndex: 0, focused: false });
+    f.palette.move(1);
+    expect(activeTitle(f)).toBe('cart-api');
+
+    happens(f);
+    f.palette.key({ key: 'Enter' });
+    expect(f.ran).toEqual([]);
+    expect(f.tabs.ids()).toEqual([]);
+    await f.clock.advance(450);
+    expect(activeTitle(f)).toBe('cart-api');
+    expect(state(f).focused).toBe(true);
+  });
+
+  it('gives way from a first match that cannot be used to one that a source finds and that can', async () => {
+    const f = makePalette();
+    f.palette.registerProvider({ id: 'host:commands', plugin: 'host', section: 'commands', match: () => [command('drain', 'Drain node', { unavailable: 'Not here' })] });
+    f.palette.registerProvider(resources(f, { rowsOf: () => [resource('pool', 'Drain node pool')] }));
+    f.palette.open({ query: 'drain' });
+    await f.clock.advance(450);
+
+    expect(activeTitle(f)).toBe('Drain node pool');
+  });
+
+  it('shows of a searched source that memory leaves no room some rows, and the rest where the person asks for them', async () => {
+    const f = makePalette();
+    const many = (prefix: string, count: number) => Array.from({ length: count }, (_, at) => page(`${prefix}${String(at)}`, `cart ${prefix} ${String(at)}`));
+    f.palette.registerProvider({ id: 'cloud:pages', plugin: 'cloud', section: 'goto', match: () => many('a', 40) });
+    f.palette.registerProvider({ id: 'other:pages', plugin: 'other', section: { id: 'more', title: 'More' }, match: () => many('b', 30) });
+    f.palette.registerProvider(resources(f, { rowsOf: () => Array.from({ length: 12 }, (_, at) => resource(`r${String(at)}`, `cart-r${String(at)}`)) }));
+    f.palette.open({ kind: 'goto', query: 'cart' });
+    await f.clock.advance(450);
+    const below = () => state(f).sections.find((section) => section.below)!.rows;
+    expect(below().map((row) => row.title.text)).toEqual(['cart-r0', 'cart-r1', 'cart-r2', 'cart-r3', 'cart-r4', '7 more in Stack \u00b7 Resources']);
+
+    f.palette.activate(below().at(-1)!.id);
+    expect(below()).toHaveLength(12);
+    expect(activeTitle(f)).toBe('cart-r4');
+    expect(state(f).open).toBe(true);
+  });
+
+  /** Two plugins, the one first in the order of registration (the rail's) slower than the one after it. */
+  const twoPlugins = (f: Fixture): void => {
+    f.palette.registerProvider(resources(f, { id: 'slow:names', plugin: 'slow', ms: 300, rowsOf: (query) => [resource('s', `${query}-slow`)] }));
+    f.palette.registerProvider(resources(f, { id: 'quick:names', plugin: 'quick', ms: 50, rowsOf: (query) => [resource('q', `${query}-quick`)] }));
+    f.palette.open();
+    f.palette.setQuery('cart');
+  };
+
+  it('puts a source that answers after one behind it in the rail below it, where that one is on screen, so that no row moves', async () => {
+    const f = makePalette();
+    twoPlugins(f);
+    expect(rows(f)).toEqual([]);
+    expect(state(f).active).toBe('');
+
+    // Nothing in memory fits: the first row that comes is the one Enter is for, and it stays so when another comes.
+    await f.clock.advance(TIMING.debounce + 50);
+    expect(titles(f)).toEqual(['cart-quick']);
+    expect(activeTitle(f)).toBe('cart-quick');
+    await f.clock.advance(300);
+    expect(titles(f)).toEqual(['cart-quick', 'cart-slow']);
+    expect(activeTitle(f)).toBe('cart-quick');
+  });
+
+  it('puts it in its rail place where the one behind it starts past the rows on screen', async () => {
+    const f = makePalette();
+    staticWorld(f);
+    f.palette.registerProvider(resources(f, { id: 'slow:names', plugin: 'slow', ms: 300, rowsOf: () => [resource('s', 'cart-slow')] }));
+    f.palette.registerProvider(resources(f, { id: 'quick:names', plugin: 'quick', ms: 50, rowsOf: () => [resource('q', 'cart-quick')] }));
+    f.palette.open();
+    f.palette.setQuery('cart');
+    // Both rows of memory fill the list as far as it is seen.
+    f.palette.setShown(() => 2);
+    await f.clock.advance(1000);
+
+    expect(sections(f)).toEqual(['goto', 'commands', 'slow:resources', 'quick:resources']);
+    expect(activeTitle(f)).toBe('Charts');
+  });
+
+  it('says there are no results only when every source has answered', async () => {
+    const f = makePalette();
+    staticWorld(f);
+    f.palette.registerProvider(resources(f, { rowsOf: () => [] }));
+    f.palette.open();
+    f.palette.setQuery('zzz');
+
+    expect(state(f)).toMatchObject({ note: undefined, searching: true, waiting: 'Searching Stack\u2026' });
+    expect(sections(f)).toEqual([]);
+    await f.clock.advance(450);
+    expect(state(f)).toMatchObject({ note: { type: 'no-results', query: 'zzz' }, searching: false, waiting: '' });
+  });
+
+  it('takes a key and a click made before a late answer was drawn, and none made on the query before', async () => {
+    const f = makePalette();
+    staticWorld(f);
+    f.palette.registerProvider(resources(f));
+    f.palette.open();
+    f.palette.setQuery('cha');
+    const drawn = state(f).frameRevision;
+    await f.clock.advance(450);
+    expect(rows(f).length).toBeGreaterThan(2);
+    expect(state(f).frameRevision).toBe(drawn);
+
+    f.palette.setQuery('char');
+    expect(f.palette.key({ key: 'Enter', frameRevision: drawn }).result).toMatchObject({ status: 'refused' });
+    expect(f.palette.activate(state(f).active, undefined, drawn)).toMatchObject({ status: 'refused' });
     expect(f.ran).toEqual([]);
     expect(f.tabs.ids()).toEqual([]);
   });
 
-  it.each([
-    ['the same source', (f: Fixture) => {
-      f.palette.registerProvider({ id: 'host:commands', plugin: 'host', section: 'commands', match: (query) => [command('legacy', 'Disconnect prod-eu-legacy', { order: 1 }), ...(query === 'disc' ? [] : [command('prod', 'Disconnect prod', { order: 2 })])] });
-    }],
-    ['another source', (f: Fixture) => {
-      f.palette.registerProvider({ id: 'host:commands', plugin: 'host', section: 'commands', match: () => [command('legacy', 'Disconnect prod-eu-legacy')] });
-      f.palette.registerProvider({ id: 'cloud:pages', plugin: 'cloud', section: 'goto', match: (query) => (query === 'disc' ? [] : [page('prod', 'Disconnect prod')]) });
-    }],
-  ])('blocks the first row, though it still answers, where %s in memory gives a better one for the longer query', async (_name, register) => {
-    const f = makePalette();
-    register(f);
-    f.palette.registerProvider(resources(f, { rowsOf: () => [] }));
-    f.palette.open({ query: 'disc' });
-    await f.clock.advance(300);
-    expect(titles(f)).toEqual(['Disconnect prod-eu-legacy']);
-    f.palette.setQuery('disconnect prod');
-
-    expect(f.palette.key({ key: 'Enter' }).result).toMatchObject({ status: 'refused' });
-    expect(f.ran).toEqual([]);
-    await f.clock.advance(450);
-    expect(titles(f)[0]).toBe('Disconnect prod');
-  });
-
-  it.each([
-    ['opens it', true, ['Home'], []],
-    ['says why not', false, [], ['This observed resource is no longer available.']],
-  ])('looks up a resource in memory from a retained frame, and %s though the sources are still asked', async (_name, there, opened, said) => {
-    const f: Fixture = makePalette({ openDeferred: async () => (there ? () => f.tabs.store.open({ route: { plugin: 'cloud', contribution: 'instances' } }, { how: 'smart', source: 'search' }) : undefined) });
-    f.palette.registerProvider({ id: 'host:seen', plugin: 'host', section: 'goto', match: () => [{ id: 'home', kind: 'resource', title: 'Home', openRef: 'ref-home' }] });
-    f.palette.registerProvider(resources(f, { rowsOf: () => [] }));
-    f.palette.open({ query: 'hom' });
-    await f.clock.advance(300);
-    f.palette.setQuery('home');
-
-    expect(f.palette.key({ key: 'Enter' }).result).toMatchObject({ status: 'resolving' });
-    await f.clock.flush();
-
-    expect(state(f).open).toBe(!there);
-    expect(f.tabs.ids()).toHaveLength(opened.length);
-    expect(f.announced).toEqual(said);
-    expect(state(f).running).toBe('');
-  });
-
-  it('runs the command whose name was typed to its end, or none, whatever part of it the results on screen are of', async () => {
+  it('runs the command whose name was typed to its end on the first Enter, whatever part of it was on screen', async () => {
     const names = ['Disconnect prod', 'Disconnect prod-eu-legacy', 'Toggle panel', 'Toggle maximized panel', 'Close tab', 'Close window', 'Home', 'Reload window'];
     const wrong: string[] = [];
     let ran = 0;
+    let asked = 0;
     for (const name of names) {
       for (let length = 1; length < name.length; length += 1) {
         const f = makePalette();
         f.palette.registerProvider({ id: 'host:commands', plugin: 'host', section: 'commands', match: () => names.map((each) => command(each, each)) });
-        f.palette.registerProvider(resources(f, { rowsOf: () => [] }));
+        f.palette.registerProvider(resources(f, { rowsOf: (query) => [resource(query, query)] }));
         f.palette.open({ query: name.slice(0, length) });
         await f.clock.advance(300);
         f.palette.setQuery(name);
         f.palette.key({ key: 'Enter' });
+        asked += 1;
         ran += f.ran.length;
         wrong.push(...f.ran.filter(({ id }) => id !== name).map(({ id }) => `${name.slice(0, length)}|${name}: ${id}`));
       }
     }
 
     expect(wrong).toEqual([]);
-    expect(ran).toBeGreaterThan(50);
+    expect(ran).toBe(asked);
   });
 
   it.each([
-    ['of a rendering before it', { frame: -1 }],
-    ['while the IME is composing', { composing: true }],
-    ['on a command that has to be chosen again', { guarded: true }],
-  ])('runs nothing on Enter in a retained frame %s', async (_name, { frame = 0, composing = false, guarded = false }: { readonly frame?: number; readonly composing?: boolean; readonly guarded?: boolean }) => {
-    const f = makePalette();
-    f.palette.registerProvider({ id: 'host:commands', plugin: 'host', section: 'commands', match: () => [command('home', 'Home', { command: { id: 'home', requireReselection: guarded } })] });
-    f.palette.registerProvider(resources(f, { rowsOf: () => [] }));
-    f.palette.open({ query: 'hom' });
-    await f.clock.advance(300);
-    if (composing) {
+    ['composing with an input method', (f: Fixture) => {
       f.palette.compositionStart();
-    }
-
-    f.palette.setQuery('home');
-    expect(state(f)).toMatchObject({ frameCurrent: false, activeIndex: 0 });
-    f.palette.key({ key: 'Enter', frameRevision: state(f).frameRevision + frame });
-    if (frame === 0) {
-      expect(state(f).still.size).toBe(0);
-    }
-
+      f.palette.setQuery('home');
+      return f.palette.key({ key: 'Enter' });
+    }],
+    ['on a drawing before the last key', (f: Fixture) => {
+      const drawn = state(f).frameRevision;
+      f.palette.setQuery('home');
+      return f.palette.key({ key: 'Enter', frameRevision: drawn });
+    }],
+  ])('runs nothing on Enter %s', async (_name, press) => {
+    const f = makePalette();
+    f.palette.registerProvider({ id: 'host:commands', plugin: 'host', section: 'commands', match: () => [command('home', 'Home')] });
+    f.palette.open({ query: 'hom' });
+    press(f);
     expect(f.ran).toEqual([]);
   });
 
-  it('is at the first row again after typing, moves among the rows that still answer, and stays on the item when a late answer comes above it', async () => {
+  it('stays on the row the person moved to when an answer comes below it, and is at the first row again after typing', async () => {
     const f = makePalette();
     f.palette.registerProvider({ id: 'host:commands', plugin: 'host', section: 'commands', match: () => [command('home', 'Home'), command('homily', 'Homily'), command('homes', 'Show homes')] });
-    f.palette.registerProvider(resources(f, { rowsOf: (query) => (query === 'home' ? [resource('home', 'home')] : []) }));
+    f.palette.registerProvider(resources(f, { rowsOf: (query) => [resource(query, query)] }));
     f.palette.open({ query: 'hom' });
-    await f.clock.advance(300);
-    expect(titles(f)).toEqual(['Home', 'Homily', 'Show homes']);
     f.palette.move(1);
+    expect(activeTitle(f)).toBe('Homily');
+    await f.clock.advance(450);
+    expect(titles(f)).toEqual(['Home', 'Homily', 'Show homes', 'hom']);
+    expect(state(f)).toMatchObject({ activeIndex: 1, focused: true });
+
     f.palette.setQuery('home');
     expect(state(f)).toMatchObject({ activeIndex: 0, focused: false });
-
-    // Homily does not answer `home`.
-    expect(f.palette.focus(rows(f)[1].id)).toBe(false);
-    expect(f.palette.move(1)).toBe(true);
-    expect(rows(f)[state(f).activeIndex].title.text).toBe('Show homes');
-    f.palette.move(1);
-    expect(state(f).activeIndex).toBe(0);
-    f.palette.move(-1);
-    expect(rows(f)[state(f).activeIndex].title.text).toBe('Show homes');
-    await f.clock.advance(450);
-
-    expect(titles(f)).toEqual(['home', 'Home', 'Show homes']);
-    expect(state(f)).toMatchObject({ frameCurrent: true, activeIndex: 2, focused: true });
-    expect(f.palette.key({ key: 'Enter' }).result).toMatchObject({ status: 'ran' });
-    expect(f.ran.map(({ id }) => id)).toEqual(['homes']);
   });
 
+  /** The host's own index of observed resources, which answers in `ms`. */
+  const index = (f: Fixture, ms: number, rowsOf: (query: string) => readonly Candidate[]): Provider => ({ ...resources(f, { plugin: 'host', id: 'host:resources', ms, rowsOf }), local: true });
+
+  it('shows the host\'s index ranked with the rest of what is in memory, and does the Enter that was pressed while it was asked', async () => {
+    const f = makePalette();
+    f.palette.registerProvider({ id: 'host:commands', plugin: 'host', section: 'commands', match: () => [command('tools', 'Cart tools')] });
+    f.palette.registerProvider(index(f, 5, (query) => (query === 'cart' ? [resource('cart', 'cart')] : [])));
+    f.palette.open({ query: 'car' });
+    await f.clock.advance(100);
+    f.palette.setQuery('cart');
+    // The list of the query before is still drawn: it is not to be used, and Enter is kept.
+    expect(state(f).frameCurrent).toBe(false);
+    expect(f.palette.key({ key: 'Enter', frameRevision: state(f).frameRevision })).toEqual({ handled: true });
+    expect(f.ran).toEqual([]);
+
+    await f.clock.advance(TIMING.localDebounce + 5);
+    expect(f.tabs.state().tabs[f.tabs.current()]?.location.route).toMatchObject({ plugin: 'stack', params: { name: 'cart' } });
+    expect(f.ran).toEqual([]);
+    expect(state(f).open).toBe(false);
+  });
+
+  it('does the arrows that were pressed while the index was asked, and not the Enter that followed them on a list nobody saw', async () => {
+    const f = makePalette();
+    f.palette.registerProvider({ id: 'host:commands', plugin: 'host', section: 'commands', match: () => [command('tools', 'Cart tools'), command('wheel', 'Cart wheel')] });
+    f.palette.registerProvider(index(f, 5, () => []));
+    f.palette.open();
+    f.palette.setQuery('cart');
+    f.palette.key({ key: 'ArrowDown' });
+    f.palette.key({ key: 'Enter' });
+    await f.clock.advance(TIMING.localDebounce + 5);
+    expect(activeTitle(f)).toBe('Cart wheel');
+    expect(f.ran).toEqual([]);
+  });
+
+  it('does not do a kept Enter on a place that is offered because nothing answers what was typed', async () => {
+    const f = makePalette();
+    f.palette.registerProvider({ id: 'cloud:pages', plugin: 'cloud', section: 'goto', match: () => [page('home', 'Cloud', { kind: 'home' })] });
+    f.palette.registerProvider(index(f, 5, () => []));
+    f.palette.open();
+    f.palette.setQuery('zzz');
+    f.palette.key({ key: 'Enter' });
+    await f.clock.advance(500);
+    expect(state(f).note).toEqual({ type: 'no-results', query: 'zzz' });
+    expect(titles(f)).toEqual(['Cloud']);
+    expect(f.tabs.ids()).toEqual([]);
+  });
+
+  it.each([
+    ['runs a command whose name the text begins', command('x', 'Cart wheel'), ['x']],
+    ['runs no command that the text does not begin, though its words match', command('x', 'Empty the cart', { keywords: 'cart' }), []],
+    ['runs no action on the open object, also one whose name the text begins', command('x', 'Cart drain', { command: { id: 'x', requireReselection: true } }), []],
+  ])('of an Enter that was kept, %s', async (_name, candidate, ran) => {
+    const f = makePalette();
+    f.palette.registerProvider({ id: 'host:commands', plugin: 'host', section: 'commands', match: () => [candidate] });
+    f.palette.registerProvider(index(f, 5, () => []));
+    f.palette.open();
+    f.palette.setQuery('cart');
+    f.palette.key({ key: 'Enter' });
+    await f.clock.advance(TIMING.localDebounce + 5);
+    expect(f.ran.map(({ id }) => id)).toEqual(ran);
+  });
+
+  it.each([
+    ['the typing goes on', (f: Fixture) => {
+      f.palette.setQuery('carts');
+    }],
+    ['the palette is closed and opened again', (f: Fixture) => {
+      f.palette.close();
+      f.palette.open({ query: 'cart' });
+    }],
+    ['the shell goes somewhere else', (f: Fixture) => {
+      f.palette.refresh({ route: undefined });
+    }],
+  ])('forgets an Enter that was kept when %s', async (_name, then) => {
+    const f = makePalette();
+    f.palette.registerProvider({ id: 'host:commands', plugin: 'host', section: 'commands', match: () => [command('tools', 'Cart tools'), command('cartsmith', 'Cartsmith')] });
+    f.palette.registerProvider(index(f, 5, () => []));
+    f.palette.open();
+    f.palette.setQuery('cart');
+    f.palette.key({ key: 'Enter' });
+    then(f);
+    await f.clock.advance(500);
+    expect(f.ran).toEqual([]);
+  });
+
+  it.each([5, 400])('draws none of a source\'s old rows once its results are no longer to be shown, while it is asked again (%i ms)', async (ms) => {
+    const f = makePalette();
+    let access = 'before';
+    f.palette.registerProvider(index(f, ms, () => [resource(access, access)]));
+    f.palette.open({ query: 'e' });
+    await f.clock.advance(1000);
+    expect(titles(f)).toEqual(['before']);
+
+    access = 'after';
+    f.palette.refreshSource('host:resources', true);
+    expect(titles(f)).toEqual([]);
+    await f.clock.advance(TIMING.localWait);
+    expect(titles(f)).not.toContain('before');
+    await f.clock.advance(1000);
+    expect(titles(f)).toEqual(['after']);
+  });
+
+  it('waits no longer than a moment for the index: then memory is shown, and the index\'s rows come below it', async () => {
+    const f = makePalette();
+    f.palette.registerProvider({ id: 'host:commands', plugin: 'host', section: 'commands', match: () => [command('tools', 'Cart tools')] });
+    f.palette.registerProvider(index(f, 400, () => [resource('cart', 'cart')]));
+    f.palette.open();
+    f.palette.setQuery('cart');
+    await f.clock.advance(TIMING.localWait - 1);
+    expect(state(f).frameCurrent).toBe(false);
+    await f.clock.advance(1);
+    expect(state(f).frameCurrent).toBe(true);
+    expect(titles(f)).toEqual(['Cart tools']);
+    expect(state(f)).toMatchObject({ searching: true, waiting: '' });
+
+    await f.clock.advance(400);
+    expect(titles(f)).toEqual(['Cart tools', 'cart']);
+    expect(activeTitle(f)).toBe('Cart tools');
+  });
+});
+
+describe('the order of what is in memory, and what is asked', () => {
   it('opens the leading resource on Enter rather than a weaker row behind an unavailable exact match', async () => {
     const f = makePalette();
     f.palette.registerProvider({
       id: 'cloud:pages', plugin: 'cloud', section: 'goto',
       match: () => [page('offline', 'Cart', { unavailable: 'Connection offline' }), page('history', 'Old cart history')],
     });
-    f.palette.registerProvider(resources(f));
+    f.palette.registerProvider({ ...resources(f, { plugin: 'host', id: 'host:resources', ms: 5 }), local: true });
     f.palette.open();
     f.palette.setQuery('cart');
-    expect(titles(f)).toEqual([]);
 
     await f.clock.advance(450);
     expect(titles(f)).toEqual(['cart-api', 'cart-worker', 'Old cart history', 'Cart']);
@@ -329,7 +429,7 @@ describe('settled result frames', () => {
       return [page('charts', 'Charts')];
     } });
     f.palette.registerProvider({ ...resources(f, {
-      plugin: 'host', id: 'host:resources', calls,
+      plugin: 'host', id: 'host:resources', calls, ms: 10,
       rowsOf: (query) => calls.length === 1 ? [resource('a', `${query}-api`)] : [resource('b', `${query}-worker`), resource('a', `${query}-api`)],
     }), local: true });
     f.palette.open({ query: 'cart' });
@@ -337,8 +437,8 @@ describe('settled result frames', () => {
     expect(f.palette.focus(rows(f)[0]?.id ?? '')).toBe(true);
     const before = state(f);
     expect(f.palette.refreshSource('host:resources')).toBe(true);
-    expect(state(f).rows).toBe(before.rows);
-    expect(state(f).hints).toBe(before.hints);
+    expect(state(f).rows).toEqual(before.rows);
+    expect(state(f).hints).toEqual(before.hints);
     await f.clock.advance(300);
     expect(state(f)).toMatchObject({ active: before.active, activeIndex: before.activeIndex, focused: true });
     expect(titles(f)).toEqual(['cart-api', 'Charts', 'cart-worker']);
@@ -499,14 +599,14 @@ describe('settled result frames', () => {
     f.palette.registerProvider(resources(f, { calls }));
     f.palette.open({ query: 'chart' });
     await f.clock.advance(0);
-    expect(state(f)).toMatchObject({ frameCurrent: false, searching: true });
+    expect(state(f)).toMatchObject({ frameCurrent: true, searching: true });
     f.palette.setKind('commands');
     expect(calls[0]?.signal.aborted).toBe(true);
     expect(state(f)).toMatchObject({ kind: 'commands', frameQuery: 'chart', frameCurrent: true, searching: false });
     expect(titles(f)).toEqual(['Install chart']);
   });
 
-  it('waits for asynchronous command results when the provider belongs to that kind', async () => {
+  it('shows a plugin\'s searched commands below the host\'s, in the kind that holds them', async () => {
     const f = makePalette();
     staticWorld(f);
     f.palette.registerProvider({
@@ -515,13 +615,11 @@ describe('settled result frames', () => {
       search: async () => after(f.clock, 300, [command('chart', 'Chart')]),
     });
     f.palette.open({ kind: 'commands' });
-    const initial = rows(f);
     f.palette.setQuery('chart');
-    expect(state(f)).toMatchObject({ query: 'chart', frameCurrent: false });
-    expect(rows(f)).toBe(initial);
+    expect(state(f)).toMatchObject({ kind: 'commands', frameQuery: 'chart', frameCurrent: true, searching: true });
+    expect(titles(f)).toEqual(['Install chart']);
     await f.clock.advance(450);
-    expect(state(f)).toMatchObject({ kind: 'commands', frameQuery: 'chart', frameCurrent: true });
-    expect(titles(f)).toEqual(['Chart', 'Install chart']);
+    expect(titles(f)).toEqual(['Install chart', 'Chart']);
   });
 
   it('asks only the scoped plugin\'s providers, and not the others\'', async () => {
@@ -551,7 +649,7 @@ describe('a provider that returns five thousand rows, fails or never answers', (
     expect(state(f).sources[0]).toMatchObject({ id: 'stack:names', state: 'limited', rows: LIMITS.rowsPerProvider, limited: 5000 });
     expect(state(f).runs).toEqual([{ id: 'stack:names', name: 'Stack · Resources', label: 'Resources: first 20 of 5000', tone: 'info', retry: false, message: '' }]);
     f.palette.setKind('goto');
-    expect(state(f)).toMatchObject({ frameCurrent: false, searching: true, rows: [] });
+    expect(state(f)).toMatchObject({ frameCurrent: true, searching: true, rows: [] });
     await f.clock.advance(50);
     expect(rows(f).filter((row) => row.section === 'stack:resources')).toHaveLength(20);
   });
@@ -659,20 +757,17 @@ describe('a provider that returns five thousand rows, fails or never answers', (
     expect(state(f).view).toBe('results');
   });
 
-  it('shows the current sources on explicit inspection without replacing the retained results frame', async () => {
+  it('shows the current sources on explicit inspection, and goes back to the results of the search', async () => {
     const f = makePalette();
     f.palette.registerProvider(resources(f));
     f.palette.open({ query: 'cart' });
     await f.clock.advance(300);
-    const prior = state(f);
     f.palette.setQuery('chart');
-    expect(f.palette.showSources(prior.frameRevision)).toBe(true);
+    expect(f.palette.showSources(state(f).frameRevision)).toBe(true);
     expect(state(f)).toMatchObject({ view: 'sources', frameQuery: 'chart', frameCurrent: true, searching: true });
     expect(rows(f)[0]).toMatchObject({ word: 'Searching…', action: { type: 'none' } });
     expect(f.palette.key({ key: 'Escape' })).toMatchObject({ handled: true });
-    expect(state(f)).toMatchObject({ view: 'results', frameQuery: 'cart', frameCurrent: false });
-    expect(state(f).rows).toBe(prior.rows);
-    expect(state(f).hints).toBe(prior.hints);
+    expect(state(f)).toMatchObject({ view: 'results', frameQuery: 'chart', frameCurrent: true, total: 0 });
     await f.clock.advance(450);
     expect(titles(f)).toEqual(['chart-api', 'chart-worker']);
   });
@@ -818,20 +913,15 @@ describe('a plugin that leaves while it is being searched (PO1)', () => {
     expect(titles(f)).toEqual(['chart-api', 'chart-worker']);
   });
 
-  it('clears a retained recent as soon as history is cleared', async () => {
+  it('clears a shown recent as soon as history is cleared', async () => {
     const f = makePalette();
     f.palette.registerProvider(resources(f));
     f.palette.record({ route: { plugin: 'cloud', contribution: 'charts' }, title: 'Saved chart' });
     f.palette.open();
-    const prior = state(f);
-    expect(prior.rows[0]?.section).toBe('recent');
+    expect(rows(f)[0]?.section).toBe('recent');
 
-    f.palette.setQuery('chart');
-    expect(state(f).rows).toBe(prior.rows);
     expect(f.palette.clearRecents()).toBe(true);
-    expect(state(f)).toMatchObject({ rows: [], recents: [], frameCurrent: false, searching: true });
-    await f.clock.advance(450);
-    expect(titles(f)).toEqual(['chart-api', 'chart-worker']);
+    expect(state(f)).toMatchObject({ rows: [], recents: [] });
   });
 
   it('does not retain the old scope after removing its chip while a new source is pending', async () => {
@@ -841,7 +931,7 @@ describe('a plugin that leaves while it is being searched (PO1)', () => {
     await f.clock.advance(300);
     expect(titles(f)).toEqual(['cart-api', 'cart-worker']);
     expect(f.palette.clearChips()).toBe(true);
-    expect(state(f)).toMatchObject({ query: 'cart', rows: [], chips: [], frameCurrent: false, searching: true });
+    expect(state(f)).toMatchObject({ query: 'cart', rows: [], chips: [], frameCurrent: true, searching: true });
     await f.clock.advance(300);
     expect(titles(f)).toEqual(['cart-api', 'cart-worker']);
   });

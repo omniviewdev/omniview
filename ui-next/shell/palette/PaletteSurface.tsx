@@ -51,18 +51,17 @@ type GroupProps = {
   readonly section?: Section;
   readonly active: string;
   readonly selected: string;
-  /** Whether a row can be used now. */
-  readonly usable: (id: string) => boolean;
+  readonly current: boolean;
   readonly prefix: string;
   readonly platform: Platform;
 };
 
 /** Rows in shared columns, with a named group when they belong to one section. */
-function Group({ rows, section, active, selected, usable, prefix, platform }: GroupProps) {
+function Group({ rows, section, active, selected, current, prefix, platform }: GroupProps) {
   const trailing = rows.map((row): Trailing | undefined => trailingOf(row, platform));
   const headingId = section === undefined || section.title === '' ? undefined : domId(prefix, `heading|${section.id}`);
   return (
-    <div className={styles.group} role={section === undefined ? undefined : 'group'} aria-labelledby={headingId} aria-label={section?.title === '' ? 'Actions' : undefined} data-palette-part="group">
+    <div className={styles.group} role={section === undefined ? undefined : 'group'} aria-labelledby={headingId} aria-label={section?.title === '' ? 'Actions' : undefined} data-below={section?.below === true ? '' : undefined} data-palette-part="group">
       {headingId !== undefined ? (
         <div id={headingId} className={styles.label} aria-hidden="true" data-palette-part="label">
           <span className={styles.labelText} dir="auto">
@@ -77,7 +76,7 @@ function Group({ rows, section, active, selected, usable, prefix, platform }: Gr
         data-meta={trailing.some((one) => one !== undefined) ? '' : undefined}
       >
         {rows.map((row, index) => (
-          <PaletteRow key={row.id} row={row} id={domId(prefix, row.id)} active={row.id === active} selected={row.id === selected} current={usable(row.id)} trailing={trailing[index]} />
+          <PaletteRow key={row.id} row={row} id={domId(prefix, row.id)} active={row.id === active} selected={row.id === selected} current={current} trailing={trailing[index]} />
         ))}
       </div>
     </div>
@@ -88,14 +87,13 @@ export function PaletteSurface() {
   const { store } = usePalette();
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const { picker } = state;
-  // A retained frame is not to be used, save the rows of it that answer what is typed now too.
-  const usable = (id: string): boolean => state.frameCurrent || state.still.has(id);
   const [platform] = useState(() => platformOf(navigator));
   const ids = useId();
   const dialog = useModalFocus('[data-palette-part="input"]');
   const input = useRef<HTMLInputElement>(null);
   /** The keyboard moved the active row: it is brought into view once it has been drawn. A move by the pointer is not (the row is already under it). */
   const reveal = useRef(false);
+  const results = useRef<HTMLDivElement>(null);
   const shownPicker = useRef<typeof picker>(undefined);
   /** Where the caret goes once the input has the text the model gave it. */
   const caret = useRef<'start' | 'end' | null>(null);
@@ -108,6 +106,24 @@ export function PaletteSurface() {
     const field = input.current;
     field?.setSelectionRange(field.value.length, field.value.length);
   }, []);
+
+  // How many rows of the list are on screen, from its first: read only when a group that comes late could stand above one that is there.
+  useLayoutEffect(() => store.setShown(() => {
+    const box = results.current;
+    if (box === null) {
+      return Number.POSITIVE_INFINITY;
+    }
+
+    const { bottom } = box.getBoundingClientRect();
+    return [...box.querySelectorAll('[data-palette-row]')].filter((row) => row.getBoundingClientRect().top < bottom).length;
+  }), [store]);
+
+  // The list of another search starts at its top, where its first row is.
+  useLayoutEffect(() => {
+    if (results.current !== null) {
+      results.current.scrollTop = 0;
+    }
+  }, [state.frameQuery]);
 
   // After every draw: a control that held the focus and left with its markup (the `+N` link, a Retry that was answered) gives the keyboard back to the input, and a row the keyboard moved to is
   // brought into view. A focus that is on the document's own body is lost; one in the browser's own chrome is not (the document keeps its active element there).
@@ -133,7 +149,7 @@ export function PaletteSurface() {
     shownPicker.current = picker;
     if (reveal.current || openedPicker) {
       reveal.current = false;
-      if (usable(state.active)) {
+      if (state.frameCurrent) {
         document.getElementById(domId(ids, state.active))?.scrollIntoView({ block: 'nearest' });
       }
     }
@@ -159,7 +175,7 @@ export function PaletteSurface() {
     // Home and End are the caret's while there is somewhere for it to go; where it has none (an empty input, or the caret already at that end) they go on to the first and the last row.
     if (plain && keyed.isComposing !== true && (event.key === 'Home' || event.key === 'End')) {
       const there = event.key === 'Home' ? keyed.caret?.atStart : keyed.caret?.atEnd;
-      if (there === true && usable(state.active) && state.rows.length > 0) {
+      if (there === true && state.frameCurrent && state.rows.length > 0) {
         event.preventDefault();
         reveal.current = store.move(event.key === 'Home' ? -state.rows.length : state.rows.length, { wrap: false, frameRevision: state.frameRevision });
       }
@@ -170,7 +186,7 @@ export function PaletteSurface() {
     const outcome = store.key(keyed);
     if (outcome.handled) {
       event.preventDefault();
-      reveal.current = usable(state.active) && Object.hasOwn(MOVING, event.key) && store.getSnapshot().active !== state.active;
+      reveal.current = state.frameCurrent && Object.hasOwn(MOVING, event.key) && store.getSnapshot().active !== state.active;
     }
 
     if (outcome.focus !== undefined) {
@@ -247,9 +263,16 @@ export function PaletteSurface() {
   const kindBase = domId(ids, 'kinds');
   const sources = state.view === 'sources';
   const ranked = state.total > 0 && state.kind === 'all' && state.frameQuery.trim() !== '';
+  // What is in memory is ranked as one list; the groups of the sources that answer after it stand below, each under its source's name.
+  const below = ranked ? state.sections.filter((section) => section.below) : [];
+  const first = below.length === 0 ? state.rows : state.rows.slice(0, state.rows.length - below.reduce((sum, section) => sum + section.rows.length, 0));
+  // Where rows may be added below, the columns do not follow what is added: nothing that comes moves a cell that is shown.
+  const fixedColumns = picker === undefined && !sources && state.later;
+  const observed = (rows: typeof state.rows): boolean => rows.some((row) => row.resourceContext !== undefined);
+  const aligned = observed(state.sections.filter((section) => section.below !== true).flatMap((section) => section.rows)) ? 'memory' : observed(state.rows) ? '' : undefined;
   const active = state.rows[state.activeIndex];
   // A pending open keeps its selected option named, but never makes a retained search frame interactive.
-  const selected = active !== undefined && (usable(active.id) || (active.action.type === 'resolve' && active.id === state.running)) ? active.id : '';
+  const selected = active !== undefined && (state.frameCurrent || (active.action.type === 'resolve' && active.id === state.running)) ? active.id : '';
   const note = noteText(state.note);
   return (
     <dialog
@@ -348,6 +371,7 @@ export function PaletteSurface() {
           </div>
         ) : null}
         <div
+          ref={results}
           className={styles.results}
           id={panelId}
           role={picker === undefined ? 'tabpanel' : undefined}
@@ -361,16 +385,17 @@ export function PaletteSurface() {
           )}
           <div
             className={styles.list}
-            data-aligned-columns={state.rows.some((row) => row.resourceContext !== undefined) ? '' : undefined}
+            data-aligned-columns={aligned}
+            data-fixed-columns={fixedColumns ? '' : undefined}
             id={listId}
             role="listbox"
             aria-label={sources ? 'Sources' : 'Results'}
-            aria-busy={!state.frameCurrent || state.searching}
+            aria-busy={!state.frameCurrent}
             onClick={onListClick}
             onAuxClick={onListAuxClick}
             onPointerDown={(event) => {
               const id = rowIdOf(event.target);
-              press.current = id === undefined || !usable(id) ? undefined : { id, revision: state.frameRevision };
+              press.current = id === undefined || !state.frameCurrent ? undefined : { id, revision: state.frameRevision };
             }}
             onPointerCancel={() => {
               press.current = undefined;
@@ -381,8 +406,9 @@ export function PaletteSurface() {
             }}
             onPointerMove={onPointerMove}
           >
-            {picker !== undefined || ranked ? <Group rows={state.rows} active={state.active} selected={selected} usable={usable} prefix={ids} platform={platform} /> : state.sections.map((section) => (
-              <Group key={section.id} rows={section.rows} section={section} active={state.active} selected={selected} usable={usable} prefix={ids} platform={platform} />
+            {(picker !== undefined || ranked) && first.length > 0 ? <Group rows={first} active={state.active} selected={selected} current={state.frameCurrent} prefix={ids} platform={platform} /> : null}
+            {(picker !== undefined ? [] : ranked ? below : state.sections).map((section) => (
+              <Group key={section.id} rows={section.rows} section={section} active={state.active} selected={selected} current={state.frameCurrent} prefix={ids} platform={platform} />
             ))}
           </div>
         </div>

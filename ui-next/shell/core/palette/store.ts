@@ -1,11 +1,11 @@
 import { searchWords as wordsOf } from '@omniviewdev/kit';
 import { dispositionOf } from '../tabs/disposition';
 import { isObject } from '../tabs/json';
-import { arrange, canPreselect, composeAsync, composePicker, composeStatic, participates, rankAllRows, TITLES, type Arranged, type ComposeInput, type Entry, type Seam, type StaticResult } from './compose';
+import { arrange, awaitsFirst, canPreselect, composeAsync, composeBelow, composePicker, composeStatic, participates, rankAllRows, TITLES, type Arranged, type ComposeInput, type Entry, type Seam, type StaticResult } from './compose';
 import { record, recentOf, serialiseRecents } from './recents';
 import { AVAILABLE, chipOf, clip, ownRow, sentenceCase } from './results';
-import { createRunner, type Answer, type AsyncSource, type Runner } from './runner';
-import { failedCount, hintsOf, plural, runsOf, sentenceOf, sourcesOf, type SyncReport } from './status';
+import { createRunner, isLocal, type Answer, type AsyncSource, type Runner } from './runner';
+import { failedCount, hintsOf, plural, runsOf, sentenceOf, sourcesOf, waitingOf, type SyncReport } from './status';
 import {
   kindOfPrefix,
   LIMITS,
@@ -99,6 +99,9 @@ export type PaletteStore = {
   readonly showSources: (frameRevision?: number) => boolean;
   readonly showResults: () => boolean;
 
+  /** The view says how many rows of the list are on screen, counted from its first, when the store asks: a group may only be put above another that starts after them. Returns the function that ends it. */
+  readonly setShown: (shown: () => number) => () => void;
+
   /** `→`, or a row's `›`: search inside the row (the active one by default). */
   readonly enter: (id?: string, frameRevision?: number) => boolean;
   /** Accept: runs the accept command of the suggestion a row shows (the active row by default). */
@@ -145,6 +148,8 @@ type Core = {
   guardedFocus: boolean;
   /** An implicit targeted choice stays pinned until the next search or explicit selection. */
   guardedDefault: string;
+  /** The row Enter was for as the search was first shown. It stays so while it is in the list, whatever is shown after it. */
+  led: string;
   current: Route | undefined;
   running: string;
   notice: string;
@@ -152,15 +157,12 @@ type Core = {
 };
 
 type Selection = Pick<Core, 'active' | 'guardedFocus'>;
-type Frame = Pick<PaletteState, 'frameQuery' | 'sections' | 'rows' | 'active' | 'activeIndex' | 'focused' | 'note' | 'total' | 'folded' | 'sources' | 'runs' | 'hints' | 'sentence' | 'notice'>;
+type Frame = Pick<PaletteState, 'frameQuery' | 'sections' | 'rows' | 'active' | 'activeIndex' | 'focused' | 'note' | 'total' | 'folded' | 'sources' | 'runs' | 'hints' | 'sentence' | 'notice' | 'waiting' | 'later'>;
 type Wanted = { readonly list: readonly AsyncSource[]; readonly overflow: number };
 
 const EMPTY = Object.freeze([]);
-const NO_ROWS: ReadonlyMap<string, Row> = new Map();
 
-const sameKeys = (a: ReadonlyMap<string, unknown>, b: ReadonlyMap<string, unknown>): boolean => a === b || (a.size === b.size && [...a.keys()].every((key) => b.has(key)));
-
-const fresh = (recents: readonly Recent[]): Core => ({ open: false, query: '', applied: '', kind: 'all', view: 'results', chips: EMPTY, memo: EMPTY, chip: -1, composing: false, active: '', guardedFocus: false, guardedDefault: '', current: undefined, running: '', notice: '', recents });
+const fresh = (recents: readonly Recent[]): Core => ({ open: false, query: '', applied: '', kind: 'all', view: 'results', chips: EMPTY, memo: EMPTY, chip: -1, composing: false, active: '', guardedFocus: false, guardedDefault: '', led: '', current: undefined, running: '', notice: '', recents });
 
 function guardsCommand(row: Row | undefined): boolean {
   return row?.action.type === 'run' && row.action.command.requireReselection === true;
@@ -173,6 +175,16 @@ function selectionOf(row: Row | undefined): Selection {
 const ASYNC_KINDS: readonly PaletteKind[] = ['all', 'goto', 'commands'];
 const BUILTIN_SECTIONS: readonly string[] = ['tabs', 'goto', 'commands', 'settings'];
 const RECENT_KINDS: readonly string[] = ['page', 'home', 'scope', 'type', 'resource', 'setting'];
+
+/** A row that is still the one it was: what it is called, what it does and whether it can be used. */
+const sameRow = (a: Row, b: Row | undefined): boolean => b !== undefined && a.id === b.id && a.name === b.name && a.inert === b.inert && a.availability.state === b.availability.state
+  && (a.action === b.action || JSON.stringify(a.action) === JSON.stringify(b.action));
+
+/** A group as it is kept while its source is asked about the next query. */
+const staleSection = (section: Section): Section => ({ ...section, rows: Object.freeze(section.rows.map((row) => (row.stale === true ? row : Object.freeze({ ...row, inert: true, stale: true })))) });
+
+/** The keys that are kept while the list of a new search is not shown yet, and done once it is. */
+const MOVES: Readonly<Record<string, true>> = { ArrowDown: true, ArrowUp: true, PageDown: true, PageUp: true };
 
 const platformScheduler: Scheduler = {
   now: () => globalThis.performance.now(),
@@ -188,12 +200,12 @@ const logError: ErrorHook = (error, where) => {
 
 const BLANK_FRAME: Frame = Object.freeze({
   frameQuery: '', sections: EMPTY, rows: EMPTY, active: '', activeIndex: -1, focused: false,
-  note: undefined, total: 0, folded: 0, sources: EMPTY, runs: EMPTY, hints: EMPTY, sentence: '', notice: '',
+  note: undefined, total: 0, folded: 0, sources: EMPTY, runs: EMPTY, hints: EMPTY, sentence: '', notice: '', waiting: '', later: false,
 });
 
 const closedState = (recents: readonly Recent[]): PaletteState => Object.freeze({
   ...BLANK_FRAME, version: PALETTE_VERSION, open: false, query: '', kind: 'all', view: 'results',
-  chips: EMPTY, memo: EMPTY, chip: -1, composing: false, frameRevision: 0, frameCurrent: false, still: NO_ROWS, searching: false, running: '', recents,
+  chips: EMPTY, memo: EMPTY, chip: -1, composing: false, frameRevision: 0, frameCurrent: false, searching: false, running: '', recents,
 });
 
 export type SeedInput = {
@@ -279,7 +291,18 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
   let resultsCurrent = false;
   let resultsDirty = false;
   let detailsDirty = false;
-  let still = NO_ROWS;
+  // The sources of the host's own index, which a search waits a moment for; those of them that were not in time are shown below, with the sources that are not in memory.
+  let awaited: ReadonlySet<string> = new Set();
+  let late: ReadonlySet<string> = new Set();
+  let waiting: unknown;
+  // The sources below that have a group, in the order the groups stand; what each showed of the query before, greyed until it answers; and those whose group the person asked to see whole.
+  let arrived: string[] = [];
+  let old: ReadonlyMap<string, Section> = new Map();
+  let whole: ReadonlySet<string> = new Set();
+  let shownRows: (() => number) | undefined;
+  // Keys pressed while the list of a new search was not shown yet.
+  let held: KeyInput[] = [];
+  let replay: () => void = () => undefined;
   const listeners = new Set<() => void>();
   const entries = new Map<string, Entry>();
   let sequence = 0;
@@ -389,7 +412,9 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     }
 
     let selected: Selection = view === 'results' ? core : detailChoice;
-    if (selected.active !== '' && !selected.guardedFocus && !rows.some((row) => row.id === selected.active)) {
+    // A row whose source is asked again is not gone: the choice stays, and nothing is active until it is back.
+    const asked = (id: string): boolean => view === 'results' && picker === undefined && runner.answers().some((answer) => answer.state === 'pending' && id.startsWith(`${entries.get(answer.id)?.ref.id ?? ''}|`));
+    if (selected.active !== '' && !selected.guardedFocus && !rows.some((row) => row.id === selected.active) && !asked(selected.active)) {
       // The row the person moved to is gone. The row beside it is not their choice: the first one is active again.
       selected = selectionOf(undefined);
       if (view === 'results') {
@@ -400,12 +425,18 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     }
 
     const target = selected.active || (view === 'results' ? core.guardedDefault : '');
-    let index = target === '' ? rows.findIndex(canPreselect) : rows.findIndex((row) => row.id === target);
+    let index = target === '' ? -1 : rows.findIndex((row) => row.id === target);
     if (target === '') {
-      index = index < 0 && rows.length > 0 ? 0 : index;
+      index = view === 'results' && core.led !== '' ? rows.findIndex((row) => row.id === core.led) : -1;
+      if (index < 0) {
+        index = rows.findIndex(canPreselect);
+        index = index < 0 ? rows.findIndex((row) => row.stale !== true) : index;
+      }
+
+      // Only a row that can be used is kept: one that cannot gives way to the first that can.
       const row = rows[index];
-      if (view === 'results' && row !== undefined && guardsCommand(row)) {
-        core = { ...core, guardedDefault: row.id };
+      if (view === 'results' && row !== undefined && canPreselect(row)) {
+        core = { ...core, led: row.id, ...(guardsCommand(row) ? { guardedDefault: row.id } : {}) };
       }
     }
 
@@ -421,7 +452,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
   };
 
   /** The rows of an arrangement in the order the list has them. */
-  const orderOf = (input: ComposeInput, { sections, total }: Pick<Arranged, 'sections' | 'total'>, previous?: readonly Row[]): readonly Row[] => (total > 0 && input.kind === 'all' && input.words.length > 0
+  const orderOf = (input: ComposeInput, { sections, total }: Pick<Arranged, 'sections' | 'total'>, previous: readonly Row[] | undefined): readonly Row[] => (total > 0 && input.kind === 'all' && input.words.length > 0
     ? rankAllRows(input, sections, previous)
     : sections.flatMap((section) => section.rows));
 
@@ -442,19 +473,33 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     const { input, fixed } = fixedOf();
     const answers = runner.answers();
     let sections: readonly Section[];
+    let rows: readonly Row[];
     let note: Note | undefined;
     let total = 0;
-    const pin = core.active !== '' && previous.frameQuery === input.query;
+    let asked = '';
+    let later = false;
     if (view === 'sources') {
-      const rows = sourceRows(answers, fixed.reports);
-      sections = rows.length === 0 ? EMPTY : [{ id: SOURCES, title: 'Sources', rows, more: 0, to: undefined, source: undefined }];
+      const listed = sourceRows(answers, fixed.reports);
+      sections = listed.length === 0 ? EMPTY : [{ id: SOURCES, title: 'Sources', rows: listed, more: 0, to: undefined, source: undefined }];
+      rows = listed;
     } else {
-      const dynamic = answers.length === 0 ? EMPTY : composeAsync(input, answers);
-      const arranged = arrange(input, fixed.sections, dynamic, pin ? previous.sections.map((section) => section.id) : undefined);
-      ({ sections, note, total } = arranged);
+      const memory = answers.filter((answer) => isLocal(answer.source) && !late.has(answer.id));
+      const rest = answers.filter((answer) => !memory.includes(answer));
+      later = rest.length > 0;
+      // What is on screen of this search already keeps its order.
+      const shown = resultsCurrent ? previous : undefined;
+      const arranged = arrange(input, fixed.sections, memory.length === 0 ? EMPTY : composeAsync(input, memory), shown?.sections.filter((section) => !section.below).map((section) => section.id),
+        rest.some((answer) => answer.state === 'pending' || answer.rows.length > 0));
+      const first = orderOf(input, arranged, shown?.rows);
+      const below = composeBelow(input, inOrder(rest, previous), LIMITS.rows - first.length, old, whole);
+      // What is still asked and has shown nothing. Not the host's own index, which is to answer before anyone could read that it is searched.
+      asked = waitingOf(answers.filter((answer) => answer.state === 'pending' && answer.rows.length === 0 && !isLocal(answer.source)));
+      sections = [...arranged.sections, ...below];
+      rows = below.length === 0 ? first : [...first, ...below.flatMap((section) => section.rows)];
+      note = arranged.note;
+      total = below.reduce((sum, section) => sum + section.rows.filter((row) => row.kind !== 'more' && row.stale !== true).length, arranged.total);
     }
 
-    const rows = orderOf(input, { sections, total }, pin ? previous.rows : undefined);
     const runs = runsOf(entries, answers, fixed.reports, overflow);
     let sentence = view === 'results' ? sentenceOf(total, failedCount(answers, fixed.reports)) : '';
     for (const answer of answers) {
@@ -474,28 +519,43 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       sources: Object.freeze(sourcesOf(entries, answers, fixed.reports)),
       runs: Object.freeze(runs),
       sentence,
+      waiting: asked,
+      later,
     }, view, '');
   };
 
   /**
-   * The rows of a retained frame that answer what is typed now too: their sources in memory give the same row for it, with the same words and the same action. The person sees them, so they can be used before the next frame. None where the row that
-   * Enter is for is not among them, or is the first one only for the earlier query, and what is in memory leads with another for this one: Enter then does nothing. A row that the person moved to since they typed is their choice, first or not.
+   * The sources below in the order of their groups: that of registration, which is the rail's. A group that comes after one that is registered behind it goes above it only where that one starts past the rows on screen, and else after it:
+   * a row that is shown never moves. A group on screen is one of `previous`, the frame drawn last.
    */
-  const stillAnswering = (): ReadonlyMap<string, Row> => {
-    if (core.view !== 'results' || picker !== undefined || opening !== undefined || resultsCurrent || results.rows.length === 0) {
-      return NO_ROWS;
+  const inOrder = (answers: readonly Answer[], previous: Frame): readonly Answer[] => {
+    const answered = answers.filter((answer) => answer.rows.length > 0 || (awaitsFirst(answer) && old.has(answer.id))).map((answer) => answer.id);
+    arrived = arrived.filter((id) => answered.includes(id));
+    const rank = (id: string): number => entries.get(id)?.index ?? 0;
+    let shown: number | undefined;
+    const startsOffScreen = (id: string): boolean => {
+      const first = previous.sections.find((section) => section.below && section.source === id)?.rows[0];
+      const at = first === undefined ? -1 : previous.rows.findIndex((row) => row.id === first.id);
+      shown ??= shownRows?.() ?? Number.POSITIVE_INFINITY;
+      return at < 0 || at >= shown;
+    };
+
+    for (const id of answered.filter((one) => !arrived.includes(one)).sort((a, b) => rank(a) - rank(b))) {
+      let at = arrived.length;
+      while (at > 0 && rank(arrived[at - 1]) > rank(id) && startsOffScreen(arrived[at - 1])) {
+        at -= 1;
+      }
+
+      arrived.splice(at, 0, id);
     }
 
-    const { input, fixed } = fixedOf();
-    const inMemory = orderOf(input, arrange(input, fixed.sections, EMPTY, undefined)).filter(canPreselect);
-    const now = new Map(inMemory.filter((row) => !guardsCommand(row)).map((row) => [row.id, row] as const));
-    const answering = results.rows.flatMap((shown) => {
-      const row = now.get(shown.id);
-      return row !== undefined && row.name === shown.name && JSON.stringify(row.action) === JSON.stringify(shown.action) ? [[row.id, row] as const] : [];
-    });
-    const first = results.rows.find(canPreselect)?.id;
-    const enter = core.active !== '' ? core.active : first === inMemory[0]?.id ? first : undefined;
-    return answering.some(([id]) => id === enter) ? new Map(answering) : NO_ROWS;
+    const at = (id: string): number => arrived.indexOf(id);
+    return [...answers].sort((a, b) => at(a.id) - at(b.id));
+  };
+
+  const release = (): void => {
+    scheduler.clearTimeout(waiting);
+    waiting = undefined;
   };
 
   const staticChanged = (): void => {
@@ -507,9 +567,15 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
   const build = (): PaletteState => {
     const searching = core.open && runner.pending() > 0;
     if (core.open && !core.composing) {
-      if (resultsDirty && !searching) {
+      const asked = waiting !== undefined && runner.answers().some((answer) => awaited.has(answer.id) && answer.state === 'pending');
+      if (resultsDirty && (resultsCurrent || !asked)) {
+        if (!resultsCurrent) {
+          late = new Set(runner.answers().filter((answer) => awaited.has(answer.id) && answer.state === 'pending').map((answer) => answer.id));
+          release();
+        }
+
         const next = composeFrame('results', results);
-        // Host subscriptions also request refreshes that change nothing. Only compare complete frames, never type-ahead snapshots.
+        // Host subscriptions also request refreshes that change nothing. Only compare frames of one search.
         if (!resultsCurrent || JSON.stringify(next) !== JSON.stringify(results)) {
           results = next;
         }
@@ -519,22 +585,17 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
         resultsCurrent = true;
       }
 
-      still = stillAnswering();
-
       if (core.view === 'sources' && detailsDirty) {
         details = composeFrame('sources', details);
         detailsDirty = false;
       }
 
-      if (core.view === 'results' && (resultsCurrent || still.size > 0) && (resultRunning !== core.running || results.notice !== core.notice
-        || (still.size > 0 && (results.focused !== (core.active !== '') || (!results.focused && results.rows.find(canPreselect)?.id !== results.active))))) {
+      if (core.view === 'results' && resultsCurrent && (resultRunning !== core.running || results.notice !== core.notice)) {
         results = present(results, 'results', resultRunning);
         resultRunning = core.running;
       } else if (core.view === 'sources' && details.notice !== core.notice) {
         details = { ...details, notice: core.notice };
       }
-    } else {
-      still = NO_ROWS;
     }
 
     const frame = !core.open ? BLANK_FRAME : core.view === 'results' ? results : details;
@@ -542,17 +603,19 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     if (frame === displayed && core.open === state.open && pickerLabels === state.picker && core.query === state.query && core.kind === state.kind
       && core.view === state.view && core.chips === state.chips && core.memo === state.memo && core.chip === state.chip
       && core.composing === state.composing && core.running === state.running && core.recents === state.recents
-      && frameCurrent === state.frameCurrent && searching === state.searching && sameKeys(still, state.still)) {
+      && frameCurrent === state.frameCurrent && searching === state.searching) {
       return state;
     }
 
-    const changed = frame.rows !== displayed.rows || frame.frameQuery !== displayed.frameQuery || core.view !== state.view || core.open !== state.open || pickerLabels !== state.picker;
+    // A gesture made on an earlier drawing still holds while every row it could be on is where it was: rows that are added after them change none.
+    const changed = frame.frameQuery !== displayed.frameQuery || core.view !== state.view || core.open !== state.open || pickerLabels !== state.picker
+      || (frame.rows !== displayed.rows && !displayed.rows.every((row, index) => sameRow(row, frame.rows[index])));
     displayed = frame;
     return Object.freeze({
       ...frame, version: PALETTE_VERSION,
       open: core.open, ...(pickerLabels === undefined ? {} : { picker: pickerLabels }),
       query: core.query, kind: core.kind, view: core.view, chips: core.chips, memo: core.memo, chip: core.chip,
-      composing: core.composing, frameRevision: state.frameRevision + Number(changed), frameCurrent, still, searching, running: core.running, recents: core.recents,
+      composing: core.composing, frameRevision: state.frameRevision + Number(changed), frameCurrent, searching, running: core.running, recents: core.recents,
     });
   };
 
@@ -592,6 +655,15 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
         listener();
       }
     }
+
+    // A kept key is for what was typed: where nothing answers it, the places offered instead are not what Enter was pressed on.
+    if (held.length > 0 && state.frameCurrent) {
+      if (state.total > 0) {
+        replay();
+      } else {
+        held = [];
+      }
+    }
   };
 
   const rebuild = (): void => {
@@ -602,15 +674,22 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     publish();
   };
 
+  const answered = (): void => {
+    resultsDirty = true;
+    detailsDirty = true;
+    if (batching === 0) {
+      rebuild();
+    }
+  };
+
   const runner: Runner = createRunner({
     scheduler,
     onError,
+    onAnswer: () => {
+      answered();
+    },
     onSettled: () => {
-      resultsDirty = true;
-      detailsDirty = true;
-      if (batching === 0) {
-        rebuild();
-      }
+      answered();
     },
   });
 
@@ -672,12 +751,27 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     resultsCurrent = false;
     resultsDirty = true;
     detailsDirty = true;
+    held = [];
+    arrived = [];
+    old = new Map();
 
-    if (core.notice !== '') {
-      core = { ...core, notice: '' };
+    if (core.notice !== '' || core.led !== '') {
+      core = { ...core, notice: '', led: '' };
     }
 
     cancelOpening();
+  };
+
+  /** The list of a search waits a moment for these sources of the host's own index. */
+  const awaitLocal = (ids: readonly string[]): void => {
+    release();
+    awaited = new Set(ids);
+    if (ids.length > 0) {
+      waiting = scheduler.setTimeout(() => {
+        waiting = undefined;
+        rebuild();
+      }, TIMING.localWait);
+    }
   };
 
   /** Start a new search without exposing any draft results. */
@@ -685,12 +779,19 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     staticChanged();
     resultsCurrent = false;
     announced = '';
+    held = [];
+    release();
+    // What the sources searched showed stays in its place, greyed, until they answer. A boundary has left nothing to keep.
+    old = new Map(results.sections.flatMap((section) => (section.below && section.source !== undefined ? [[section.source, staleSection(section)] as const] : [])));
+    whole = new Set();
+    core = { ...core, led: '' };
     cancelOpening();
 
     if (!core.composing) {
       const next = asked ?? wanted();
       overflow = next.overflow;
       runner.begin({ query: core.applied, scope: scopeOf() }, next.list, { immediate });
+      awaitLocal(next.list.filter(isLocal).map((source) => source.id));
     }
   };
 
@@ -714,7 +815,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       cancelOpening();
     }
 
-    core = { ...core, ...(next.active === undefined ? {} : { guardedFocus: false, guardedDefault: '' }), ...next, notice: '' };
+    core = { ...core, ...(next.active === undefined ? {} : { guardedFocus: false, guardedDefault: '', led: '' }), ...next, notice: '' };
   };
 
   // ---- the registry
@@ -806,6 +907,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       session += 1;
       invalidateFrame();
       runner.stop();
+      release();
       scheduler.clearTimeout(settle);
       settle = undefined;
       memo = undefined;
@@ -910,16 +1012,6 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
   const canUseRows = (revision: number | undefined): boolean => !disposed && core.open && !core.composing && opening === undefined && core.view === state.view
     && state.frameCurrent && (core.view === 'sources' ? details === displayed : resultsCurrent && results === displayed) && matchesFrame(revision);
 
-  /** The row to use now: of the current frame, or one of a retained frame that still answers. The one Enter is for where none is named. */
-  const usable = (id: string | undefined, revision: number | undefined): Row | undefined => {
-    if (canUseRows(revision)) {
-      return rowOf(id);
-    }
-
-    const wanted = id ?? state.active;
-    return !disposed && core.open && !core.composing && opening === undefined && state.still.has(wanted) && matchesFrame(revision) ? still.get(wanted) : undefined;
-  };
-
   const choose = (row: Row | undefined): void => {
     const selection = selectionOf(row);
     if (core.view === 'results') {
@@ -1011,13 +1103,12 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
 
   const move: PaletteStore['move'] = (delta, moving = {}) =>
     act(() => {
-      const current = canUseRows(moving.frameRevision);
-      const rows = current ? state.rows : state.rows.filter(({ id }) => usable(id, moving.frameRevision) !== undefined);
-      if (rows.length === 0 || delta === 0) {
+      const rows = state.rows.filter((row) => row.stale !== true);
+      if (!canUseRows(moving.frameRevision) || rows.length === 0 || delta === 0) {
         return false;
       }
 
-      const at = current ? state.activeIndex : rows.findIndex(({ id }) => id === state.active);
+      const at = rows.findIndex((row) => row.id === state.active);
       const from = at < 0 ? (delta > 0 ? -1 : 0) : at;
       const raw = from + delta;
       const index = moving.wrap === false ? Math.max(0, Math.min(rows.length - 1, raw)) : ((raw % rows.length) + rows.length) % rows.length;
@@ -1032,8 +1123,12 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
 
   const focus = (id: string, frameRevision?: number): boolean =>
     act(() => {
-      const row = usable(id, frameRevision);
-      if (row === undefined || (state.active === id && state.focused)) {
+      if (!canUseRows(frameRevision)) {
+        return false;
+      }
+
+      const row = rowOf(id);
+      if (row === undefined || row.stale === true || (state.active === id && state.focused)) {
         return false;
       }
 
@@ -1166,8 +1261,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
         return undefined;
       }
 
-      // Chosen in a retained frame, the row is what the sources in memory give for what is typed: typing on would have ended this.
-      const target = (resultsCurrent ? results.rows : fixedOf().fixed.sections.flatMap((section) => section.rows)).find((candidate) => candidate.id === row.id);
+      const target = resultsCurrent ? results.rows.find((candidate) => candidate.id === row.id) : undefined;
       const current = target?.action.type === 'resolve' && target.action.ref === ref && target.availability.state !== 'unavailable';
       // Native navigation may synchronously refresh or invalidate the results. Publish only after dispatch and dismissal.
       const result = current && dispatch !== undefined ? guarded(dispatch, undefined, 'open() of the tab model') : undefined;
@@ -1225,9 +1319,13 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
 
   const activate: PaletteStore['activate'] = (id, how, frameRevision) =>
     act((): ActivateResult => {
-      const row = usable(id, frameRevision);
+      if (!canUseRows(frameRevision)) {
+        return { status: 'refused', reason: core.open && !core.composing ? 'inert' : 'none', message: 'There is nothing to open.' };
+      }
+
+      const row = rowOf(id);
       if (row === undefined) {
-        return { status: 'refused', reason: core.open && !core.composing && !canUseRows(frameRevision) ? 'inert' : 'none', message: 'There is nothing to open.' };
+        return { status: 'refused', reason: 'none', message: 'There is nothing to open.' };
       }
 
       if (row.inert) {
@@ -1244,6 +1342,12 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
           return { status: 'changed' };
         case 'retry':
           retry(action.source);
+          return { status: 'changed' };
+        case 'expand':
+          whole = new Set([...whole, action.source]);
+          resultsDirty = true;
+          // The rows it brings come after the one before it, which is the active one from here.
+          choose(state.rows[state.rows.findIndex((each) => each.id === row.id) - 1]);
           return { status: 'changed' };
         case 'none':
           return refuse('invalid', `${row.title.text} cannot be opened.`, false);
@@ -1376,6 +1480,11 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       return { handled: true };
     }
 
+    if (input.target !== 'chip' && waiting !== undefined && !resultsCurrent && core.view === 'results' && (input.key === 'Enter' || (Object.hasOwn(MOVES, input.key) && !mod && input.altKey !== true))) {
+      held.push({ ...input, frameRevision: undefined });
+      return { handled: true };
+    }
+
     if (input.target === 'chip') {
       const index = input.index ?? core.chip;
       const last = core.chips.length - 1;
@@ -1471,6 +1580,32 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     }
   };
 
+  /**
+   * Whether an Enter that was kept may be done on the row that is active now, which nobody had seen when it was pressed. A row that opens something may be; a command only where the text begins its name, and never one on the object that is
+   * open; and nothing that does more than the plain Enter.
+   */
+  const keptEnterMay = (input: KeyInput): boolean => {
+    const row = state.rows[state.activeIndex];
+    if (row === undefined || ((input.metaKey === true || input.ctrlKey === true) && input.altKey === true)) {
+      return false;
+    }
+
+    return row.action.type !== 'run' || (!guardsCommand(row) && row.title.text.toLowerCase().startsWith(core.applied.trim().toLowerCase()));
+  };
+
+  replay = (): void => {
+    const pressed = held;
+    held = [];
+    let moved = false;
+    for (const input of pressed) {
+      moved ||= input.key !== 'Enter';
+      // After a kept arrow the row is one in a list nobody saw.
+      if (input.key !== 'Enter' || (!moved && keptEnterMay(input))) {
+        key(input);
+      }
+    }
+  };
+
   const subscribe = (listener: () => void): (() => void) => {
     listeners.add(listener);
     return () => {
@@ -1530,6 +1665,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
 
         if (invalidate) {
           invalidateFrame();
+          awaitLocal([id]);
         }
 
         resultsDirty = true;
@@ -1555,6 +1691,8 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
         if (core.open && !core.composing) {
           resultsCurrent = false;
           core = { ...core, composing: true };
+          held = [];
+          release();
           cancelOpening();
           runner.stop();
         }
@@ -1571,6 +1709,14 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     setKind,
     showSources,
     showResults,
+    setShown: (shown) => {
+      shownRows = shown;
+      return () => {
+        if (shownRows === shown) {
+          shownRows = undefined;
+        }
+      };
+    },
 
     enter,
     accept,
@@ -1603,6 +1749,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       disposed = true;
       cancelOpening();
       runner.stop();
+      release();
       scheduler.clearTimeout(settle);
       settle = undefined;
       listeners.clear();
