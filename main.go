@@ -71,6 +71,7 @@ import (
 	problemsdesktop "github.com/omniviewdev/omniview/backend/pkg/problems/desktop"
 	problemshistory "github.com/omniviewdev/omniview/backend/pkg/problems/history"
 	problemsources "github.com/omniviewdev/omniview/backend/pkg/problems/sources"
+	problemstools "github.com/omniviewdev/omniview/backend/pkg/problems/tools"
 	problemviews "github.com/omniviewdev/omniview/backend/pkg/problems/views"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/signals/contextsource"
@@ -78,6 +79,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/backend/pkg/views"
 	"github.com/omniviewdev/omniview/backend/pkg/visualassets"
 	"github.com/omniviewdev/omniview/backend/window"
 	"github.com/omniviewdev/omniview/internal/appstate"
@@ -224,6 +226,7 @@ func boundServiceTypes() []any {
 		(*checksdesktop.Service)(nil),
 		(*problemsdesktop.Service)(nil),
 		(*leftopendesktop.Service)(nil),
+		(*views.Service)(nil),
 		(*problemshistory.Service)(nil),
 		(*resource.ObservedResourceSearch)(nil),
 		(*resource.EstateInventoryBinding)(nil),
@@ -1448,6 +1451,10 @@ func main() {
 		checkHost.PacksChanged(pluginID)
 		runs.Changed()
 	})
+	viewStore := new(views.Store)
+	pluginManager.SetViewFiles(viewStore, func(revision uint64) {
+		app.Event.Emit(views.ChangedEvent, map[string]uint64{"revision": revision})
+	})
 	// The credential store opens with the key custody of this instance, and an uninstall erases the plugin's records
 	// from it as one of its last steps. A store that cannot be opened, or is locked, does not stop the host.
 	wireCredentialStore(context.Background(), pluginManager, profile.Descriptor, stateDir.RootDir(), log)
@@ -1752,7 +1759,12 @@ func main() {
 	graphTools := graphtools.New(graphtools.Config{Hub: graphHub, Reads: graphReads, Boundary: resourceBoundary})
 	// One list holds the host's own entries: the delete the hub runs and every tool of the families below. The relay serves the same families to agents; a window reads the list through
 	// the action service.
-	hostFamilies := []toolcatalog.HostTools{devTools.MCPTools(), graphTools, contexttools.New(pageView)}
+	// An agent reads the list of problems as a window does, of what it may see.
+	problemTools := problemstools.New(problemstools.Config{
+		Registry: problemList, Host: checkHost, Connections: pageHost, Types: pageHost, Reads: problemReads, Checks: checkHost.Engine().Checks,
+		Listed: func() map[string][]string { return resource.ListedConnections(resourceController) },
+	})
+	hostFamilies := []toolcatalog.HostTools{devTools.MCPTools(), graphTools, contexttools.New(pageView), problemTools}
 	hostCatalog := actions.NewHostCatalog(hostFamilies...)
 	defer hostCatalog.Close()
 	// A window reads the list again when it changes: the event carries nothing.
@@ -1962,6 +1974,7 @@ func main() {
 		application.NewService(checkService),
 		application.NewService(problemService),
 		application.NewService(leftOpenService),
+		application.NewService(views.NewService(viewStore, authenticatedWindows)),
 		application.NewService(problemshistory.New(problemList, authenticatedWindows, checkHost)),
 		application.NewService(resource.NewObservedResourceSearch(resourceController, authenticatedWindows)),
 		application.NewService(inventoryBinding),

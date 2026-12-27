@@ -50,8 +50,8 @@ const (
 )
 
 var (
-	errPlanMoved  = resourcev2.NewError("CONFLICT", "It changed while you were asked. Nothing was written. Choose it again.")
-	errPlanBehind = resourcev2.NewError("CONFLICT", "An object changed while it was planned. Choose it again.")
+	errPlanMoved  = resourcev2.NewError("CONFLICT", "It changed while you were asked. Nothing was written. Try again.")
+	errPlanBehind = resourcev2.NewError("CONFLICT", "An object changed while it was planned. Nothing was written. Try again.")
 )
 
 type plannedKey struct{}
@@ -425,7 +425,7 @@ func (h *Hub) readPlanned(
 	apply, err := run.prepare(admitted, owner, request)
 	if err != nil {
 		if code := resourcev2.ErrorCode(err); code == "NOT_FOUND" || code == "RESET_REQUIRED" {
-			err = resourcev2.NewError("CONFLICT", goneSays(run, kind, reference.Address))
+			err = goneRefusal(run, kind, reference)
 		}
 		return request, none, err
 	}
@@ -777,17 +777,23 @@ func sentLines(target *plannedTarget, ended sdkaction.EventType) []string {
 	return []string{object + ": not written."}
 }
 
-// goneSays is the sentence for an object that is not the one that was named. One that the person did not choose is the
-// plan's, and its name is the plugin's own text.
-func goneSays(run *plannedRun, kind string, address resourcev2.ResourceAddress) string {
-	chosen := slices.ContainsFunc(run.chosen, func(reference resourcev2.ResourceReference) bool {
-		return reflect.DeepEqual(reference.Address, address)
+// goneRefusal is for an object that is not the one that was named. One that the person chose ends the run for good: it is
+// not a conflict, after which the window keeps the action's form to be sent again. One that they did not is the plan's,
+// whose next one may leave it out, and its name is the plugin's own text.
+func goneRefusal(run *plannedRun, kind string, reference resourcev2.ResourceReference) error {
+	chosen := slices.ContainsFunc(run.chosen, func(one resourcev2.ResourceReference) bool {
+		return reflect.DeepEqual(one, reference)
 	})
+	address := reference.Address
 	if !chosen {
-		return "An object that the plan changes is gone, or another one is in its place."
+		return resourcev2.NewError("CONFLICT", "An object that the plan changes is gone, or another one is in its place.")
 	}
-	return plannedObject(consentText(kind, subjectLabelRunes), address.ID, plannedScope(address)) +
-		" is gone, or another one is in its place. Choose it again."
+	return &resourcev2.ResourceOperationError{
+		Code: "NOT_FOUND", Title: "Nothing was written",
+		Message: plannedObject(consentText(kind, subjectLabelRunes), address.ID, plannedScope(address)) +
+			" is gone, or another one is in its place. Choose it again.",
+		Suggestions: nil, Err: nil, Fields: nil,
+	}
 }
 
 // plannedObject names one object of a plan in a sentence of the host's.

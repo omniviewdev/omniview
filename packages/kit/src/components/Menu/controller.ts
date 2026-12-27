@@ -70,7 +70,8 @@ export type MenuController = {
   readonly panelBlur: (level: MenuLevel) => void;
   readonly keyDown: (level: MenuLevel, event: KeyboardEvent) => boolean;
   readonly pointerMove: (level: MenuLevel, row: MenuRow | undefined, x: number, y: number) => void;
-  readonly pointerLeave: (level: MenuLevel) => void;
+  /** `into` is what the pointer left for. */
+  readonly pointerLeave: (level: MenuLevel, into?: EventTarget | null) => void;
   readonly select: (level: MenuLevel, row: MenuRow, byKey: boolean) => void;
 };
 
@@ -1301,8 +1302,16 @@ export function createMenuController(rootId: string): MenuController {
     },
     keyDown,
     pointerMove,
-    pointerLeave(level: MenuLevel) {
+    pointerLeave(level: MenuLevel, into?: EventTarget | null) {
       lastAt = undefined;
+      // The highlight goes with the pointer. It stays for another of the menus, and on the row whose submenu is open: that is the way there.
+      const open = session;
+      const held = pointed;
+      if (held?.ownerDocument.activeElement === held && held !== undefined && open?.view.levels.length === level.depth + 1 && !(into instanceof Node && inMenu(open, into))) {
+        pointed = undefined;
+        panels.get(level)?.element.focus({ preventScroll: true });
+      }
+
       if (hover?.level.epoch === level.epoch) {
         clearHover();
       }

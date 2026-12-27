@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 67,
+  "revision": 69,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:aba4751d398901260c09b2fefce2f3e21a510663cf831bfb7480deb9cd539897",
+  "digest": "sha256:1ed053af904c9854d5068436415d9fa1af244c1378eb4a335e10fe49d5a5c485",
   "items": [
     {
       "key": "export:AccessChip",
@@ -5788,6 +5788,10 @@
     {
       "key": "member:DataTableColumn.cell",
       "since": 0
+    },
+    {
+      "key": "member:DataTableColumn.chosen",
+      "since": 68
     },
     {
       "key": "member:DataTableColumn.defaultHidden",
@@ -12718,8 +12722,16 @@
       "since": 7
     },
     {
+      "key": "member:PaneStackPane.mark",
+      "since": 69
+    },
+    {
       "key": "member:PaneStackPane.note",
       "since": 7
+    },
+    {
+      "key": "member:PaneStackPane.onPress",
+      "since": 69
     },
     {
       "key": "member:PaneStackPane.status",
@@ -15478,6 +15490,14 @@
       "since": 0
     },
     {
+      "key": "member:StatItem.reason",
+      "since": 69
+    },
+    {
+      "key": "member:StatItem.state",
+      "since": 69
+    },
+    {
       "key": "member:StatItem.tone",
       "since": 0
     },
@@ -15500,6 +15520,14 @@
     {
       "key": "member:StatProps.note",
       "since": 0
+    },
+    {
+      "key": "member:StatProps.reason",
+      "since": 69
+    },
+    {
+      "key": "member:StatProps.state",
+      "since": 69
     },
     {
       "key": "member:StatProps.tone",
@@ -17276,6 +17304,10 @@
     {
       "key": "member:TreeProps.holdFocus",
       "since": 0
+    },
+    {
+      "key": "member:TreeProps.inset",
+      "since": 69
     },
     {
       "key": "member:TreeProps.label",

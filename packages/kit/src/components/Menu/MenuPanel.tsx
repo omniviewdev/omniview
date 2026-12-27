@@ -366,8 +366,10 @@ export function MenuPanel({ controller, level, view, parentPlaced = true }: Pane
           controller.pointerMove(level, rowAt(level, event.target), event.clientX, event.clientY);
         }
       }}
-      onPointerLeave={() => {
-        controller.pointerLeave(level);
+      onPointerLeave={(event) => {
+        if (event.pointerType !== 'touch') {
+          controller.pointerLeave(level, event.relatedTarget);
+        }
       }}
       onMouseDown={(event) => {
         // A press on padding or a separator must not take focus out of the tree.

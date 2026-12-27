@@ -18,6 +18,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devtools"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	problemstools "github.com/omniviewdev/omniview/backend/pkg/problems/tools"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
@@ -35,7 +36,7 @@ func TestEveryListedToolIsOneThatTheModelsTake(t *testing.T) {
 	h := newHarnessWith(t, func(o *Options) {
 		dev := devtools.New(linkedPlugin{}, linkedPlugin{}, func(string, any) {})
 		t.Cleanup(dev.Close)
-		o.HostTools = []toolcatalog.HostTools{dev.MCPTools(), graphtools.New(graphtools.Config{Hub: nil, Reads: noReads{}, Boundary: nil}), contexttools.New(nil)}
+		o.HostTools = []toolcatalog.HostTools{dev.MCPTools(), graphtools.New(graphtools.Config{Hub: nil, Reads: noReads{}, Boundary: nil}), contexttools.New(nil), problemstools.New(problemstools.Config{})}
 	})
 	h.relay.mu.Lock()
 	h.relay.cfg.Global.Preset, h.relay.cfg.GraphReads = actions.PresetAll, true
@@ -68,7 +69,7 @@ func TestEveryListedToolIsOneThatTheModelsTake(t *testing.T) {
 		_, err = read.Resolve(nil)
 		require.NoError(t, err, tool.Name)
 	}
-	for _, name := range []string{"kubernetes_resource_read", "kubernetes_delete_resource", "alpha_ping", "omniview_dev_plugins", "omniview_graph_find", "omniview_context_current"} {
+	for _, name := range []string{"kubernetes_resource_read", "kubernetes_delete_resource", "alpha_ping", "omniview_dev_plugins", "omniview_graph_find", "omniview_context_current", "omniview_problems_search", "omniview_problems_get"} {
 		require.Contains(t, names, name)
 	}
 }

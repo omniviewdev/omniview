@@ -169,6 +169,23 @@ func TestACheckOfAPluginThatAsksNothingIsNoConcernOfTheConnection(t *testing.T) 
 	})
 }
 
+// The owner's check has the type read, and a check of a plugin that asks nothing judges none of what is read.
+func TestACheckOfAPluginThatAsksNothingJudgesNothingOfWhatTheOwnerReads(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig, _ := newLendingRig(t)
+		loadAcme(t, rig, acmeCheck("web", "pods", webLabel, nil))
+		ownsPods(t, rig, nil)
+
+		rig.start(t, "p1", checkRigConnection)
+		rig.list(t, "pods", resourcev2.EnumerationExhausted)
+
+		require.Zero(t, rig.findings().Len())
+		for _, row := range rig.lentCoverage().Engine.Rows {
+			require.NotEqual(t, "acme/web", row.Check)
+		}
+	})
+}
+
 func TestTheOwnersChecksRunBesideThemAndOnWhatIsNotLent(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig, _ := newLendingRig(t, "nodes")

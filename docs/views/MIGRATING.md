@@ -655,3 +655,10 @@ Why: 300 Pods were 3.6 MiB on their way to a page, and are 1.7 MiB.
 ## A page can open an address outside the app, and hear that its port forward ended
 
 Added, optional, so a page tests for both: the kit's `ExternalLink` (and `CustomPageContextV1.openExternal(address)` for a button that does more) opens a web address in the system's browser for a person's press, and `PortForwardSessionV1.ended` settles with the reason once the forward no longer runs. A `Markdown` document without `onOpenLink` draws its web links as `ExternalLink`s.
+
+## A state that holds an answer over says how much of it there was
+
+Added, optional: `DataState.heldCoverage`, beside `asOf`. A list or an object that is read again, cannot be reached, failed or is hidden says `coverage: "unknown"`, and keeps the rows it has as of `asOf`. `heldCoverage` says whether those rows were all of what the binding names when they were last confirmed: `complete` or `partial`. It is left out where that was not known, of rows that were never confirmed (the first rows of a list that is still read), and by a denial. A followed answer says it in `coverage` as before. An answer that a bound cut short (`truncated`) is held as `partial`. A followed list whose source no longer knows its coverage says `ready` and `unknown` with no `heldCoverage`: a page that is hidden then has nothing to carry over.
+
+A page that drew "there may be more" over every held answer can now keep what it drew while the answer was confirmed. It still says nothing of what a new read would find. A host that predates the member leaves it out.
+

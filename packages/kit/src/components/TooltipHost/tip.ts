@@ -10,6 +10,10 @@ export const TIP_DELAY_ATTRIBUTE = 'data-ov-tip-delay';
 export const TIP_SHORTCUT_ATTRIBUTE = 'data-ov-tip-shortcut';
 /** On an element whose text may be cut: a marker. The tip is its full text, shown only while the text is cut (see `data-ov-full`). */
 export const CLIP_ATTRIBUTE = 'data-ov-clip';
+/**
+ * On a row that a link covers: the pointer reaches the link and never the parts under it, so the row's tip also says each part of it that is cut, however short its text.
+ */
+export const COVERS_ATTRIBUTE = 'data-ov-tip-covers';
 /** The full text of a clipping element, when the element does not hold it as its own text. */
 export const FULL_ATTRIBUTE = 'data-ov-full';
 

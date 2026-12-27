@@ -1,7 +1,7 @@
 import { MenuHost } from '@omniviewdev/kit';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type * as RuntimeApi from '@omniviewdev/runtime/api';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { use, useContext, useMemo, useState, useSyncExternalStore } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,7 +18,7 @@ import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
 import type { ShellOrigin } from './resourceShells';
 import { ServesGate } from './ServesGate';
-import { connectionComing } from './sidebarMount';
+import { connectionComing, useSidebarMount } from './sidebarMount';
 import { pluginSource, unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 // The list of all tabs is a lazy chunk of the strip's: its load is not counted against a wait below.
@@ -111,6 +111,16 @@ const peerEntry: PluginEntry = { id: peer, name: 'Peer Tools', phase: 'ready', c
 const saved = (id: string, entries: TabRoute[]): PersistedTab => ({ id, route: entries.at(-1)!, pinned: false, preview: false, history: { entries, index: entries.length - 1 } });
 const navigation = (name: 'Back' | 'Forward') => within(screen.getByRole('group', { name: 'Navigation' })).getByRole('button', { name });
 const item = (name: string) => screen.getByRole('treeitem', { name });
+/** The header of a contributor's tree, which starts closed. */
+const head = (name: string) => screen.getByRole('button', { name });
+/** Opens a contributor's tree, as a person does, where it is closed. */
+async function open(name: string): Promise<void> {
+  const button = await screen.findByRole('button', { name });
+  if (button.getAttribute('aria-expanded') !== 'true') {
+    fireEvent.click(button);
+  }
+}
+
 const shells: readonly never[] = [];
 const noShells = { getSnapshot: () => shells, subscribe: () => () => undefined };
 
@@ -127,7 +137,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-type Options = { owner?: ContributionV1; documents?: readonly PersistedTab[]; active?: string | null; link?: PluginHostProps['link']; roles?: readonly Offer[]; routeLess?: boolean; noConnections?: boolean; windows?: WindowService; peerPending?: boolean; west?: 'CONNECTED' | 'DISCONNECTED' | 'PENDING' | 'FAILED'; refused?: number; held?: true; menu?: 'sidebar' | 'detail-tab'; capable?: boolean; contributor?: ExtensionSource; item?: true; mark?: ExtensionSource['mark'] };
+type Options = { owner?: ContributionV1; documents?: readonly PersistedTab[]; active?: string | null; link?: PluginHostProps['link']; roles?: readonly Offer[]; routeLess?: boolean; noConnections?: boolean; windows?: WindowService; peerPending?: boolean; west?: 'CONNECTED' | 'DISCONNECTED' | 'PENDING' | 'FAILED'; refused?: number; held?: true; menu?: 'sidebar' | 'detail-tab'; capable?: boolean; contributor?: ExtensionSource; others?: readonly ExtensionSource[]; owned?: ExtensionSource; item?: true; mark?: ExtensionSource['mark'] };
 async function workspace(options: Options = {}) {
   const authority = new ExtensionAuthority();
   const roles = options.roles ?? offers;
@@ -152,7 +162,7 @@ async function workspace(options: Options = {}) {
     readRole.mockReturnValue(Object.assign(Promise.resolve(capableModule), { cancel: async () => undefined }));
     await authority.replaceSources([capableOwner, options.contributor ?? capablePeer]);
   } else {
-    await authority.replaceSources(options.peerPending ? [ownerSource] : [ownerSource, contributor]);
+    await authority.replaceSources([options.owned ?? ownerSource, ...(options.peerPending ? [] : [contributor]), ...(options.others ?? [])]);
   }
 
   const entry: PluginEntry = { id: owner, name: 'Inventory', generation: ownerSource.generation, phase: 'ready', contribution: options.owner ?? contribution };
@@ -183,12 +193,8 @@ async function workspace(options: Options = {}) {
   const page = render(host(props.link), { wrapper: MenuHost });
   await act(async () => Promise.resolve());
   const expand = async () => {
-    const group = await screen.findByRole('treeitem', { name: 'Extensions' });
-    if (group.getAttribute('aria-expanded') !== 'true') {
-      fireEvent.click(group);
-    }
-
-    return item('Tool Manager');
+    await open(peer);
+    return screen.findByRole('treeitem', { name: 'Tool Manager' });
   };
 
   /** The connection serves something else: the catalog is read again. */
@@ -362,7 +368,7 @@ describe('the owner-hosted sidebar location', () => {
     expect(rail).toHaveAttribute('aria-current', 'true');
     expect(leaf).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('button', { name: 'Connection: West cluster' })).toBeVisible();
-    expect(tabs.getSnapshot().tabs.T.face.path.map(c => c.label)).toEqual(['Inventory', 'West cluster', 'Tool Manager']);
+    expect(tabs.getSnapshot().tabs.T.face.path.map(c => c.label)).toEqual(['Inventory', 'West cluster', peer, 'Tool Manager']);
     expect(tabs.getSnapshot()).toMatchObject({ active: 'T', order: before.order, tabs: { T: { history: { index: 2, entries: [list, detail, view()] } } } });
     fireEvent.click(navigation('Back'));
     expect(screen.getByRole('heading', { name: 'gateway-sample' })).toBeVisible();
@@ -570,12 +576,10 @@ describe('the owner-hosted sidebar location', () => {
     const narrow = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300);
     // Two tabs: a strip of one has no list.
     const marked = await workspace({ mark: { image }, documents: [saved('T', [view()]), saved('other', [list])] });
-    expect((await marked.expand()).querySelector('img')).toHaveAttribute('src', image);
+    await marked.expand();
+    // Whose the entries are is said by the head of their tree, its name and its mark: a mark is no proof of who made it.
+    expect(head(peer).querySelector('img')).toHaveAttribute('src', image);
     expect(item('Deployments').querySelector('img')).toBeNull();
-    // Whose the entry is, for one that does not see the mark and one that does: a mark is no proof of who made it.
-    expect(item('Tool Manager')).toHaveAttribute('aria-description', `From ${peer}`);
-    expect(item('Tool Manager')).toHaveAttribute('data-ov-tip', `From ${peer}`);
-    expect(item('Deployments')).not.toHaveAttribute('aria-description');
     expect(screen.getByRole('tab', { name: /^Tool Manager/ }).querySelector('img')).toHaveAttribute('src', image);
     expect(screen.getByRole('tab', { name: /^Tool Manager/ })).toHaveAttribute('aria-description', `From ${peer}`);
     // And where the tab is said at more length: its card, and its row in the list of all tabs.
@@ -588,9 +592,9 @@ describe('the owner-hosted sidebar location', () => {
     wide.mockRestore();
     narrow.mockRestore();
     marked.page.unmount();
-    const bare = await (await workspace({ documents: [saved('T', [view()])] })).expand();
-    expect(bare.querySelector('img')).toBeNull();
-    expect(bare.querySelector('[data-ov-glyph="box"]')).not.toBeNull();
+    await (await workspace({ documents: [saved('T', [view()])] })).expand();
+    expect(head(peer).querySelector('img')).toBeNull();
+    expect(head(peer).querySelector('[data-ov-glyph="box"]')).not.toBeNull();
     expect(screen.getByRole('tab', { name: /^Tool Manager/ }).querySelector('img')).toBeNull();
   });
 
@@ -601,15 +605,15 @@ describe('the owner-hosted sidebar location', () => {
       nodes: [{ id: 'reserved', label: 'Reserved', icon: 'layers' as const, children: [{ id, label: 'Owner link', icon: 'box' as const, page: 'deployments' }] }],
       useNodes: () => nodes } });
     const { page } = await workspace({ roles, owner: collision(`${group}/${peer}/row07`) });
-    fireEvent.click(await screen.findByRole('treeitem', { name: 'Extensions' }));
+    await open(peer);
     const visible = screen.getAllByRole('treeitem').map(el => el.textContent);
-    expect(visible).toEqual(['Workloads', 'Deployments', 'Extensions', ...roles.toReversed().slice(0, 8).filter(o => o.id !== 'row07')
+    expect(visible).toEqual(['Workloads', 'Deployments', ...roles.toReversed().slice(0, 8).filter(o => o.id !== 'row07')
       .map(o => o.label === 'Twin' ? `Twin (${peer}/${o.id})` : o.label)]);
     expect(item(`Twin (${peer}/row00)`)).toHaveAccessibleName(`Twin (${peer}/row00)`);
     page.unmount();
     await workspace({ roles, owner: collision(group) });
     expect(item('Deployments')).toBeVisible();
-    expect(screen.queryByRole('treeitem', { name: 'Extensions' })).toBeNull();
+    expect(screen.queryByRole('button', { name: peer })).toBeNull();
     expect(readRole).not.toHaveBeenCalled();
   });
 
@@ -692,7 +696,7 @@ describe('the owner-hosted sidebar location', () => {
     const mixed = { ...contribution, pages: { ...contribution.pages, picker: custom('Choose cluster', 'plugin') }, landing: 'picker' };
     await workspace({ routeLess: true, owner: mixed, documents: [saved('T', [{ plugin: owner, contribution: 'picker', params: {} }])] });
     expect(screen.getByText('Choose cluster standalone')).toBeVisible();
-    expect(screen.queryByRole('treeitem', { name: 'Extensions' })).toBeNull();
+    expect(screen.queryByRole('button', { name: peer })).toBeNull();
     expect(readRole).not.toHaveBeenCalled();
   });
 });
@@ -728,8 +732,12 @@ describe('a conditional leaf of the sidebar point', () => {
   const eastDetail: Route = { ...detail, params: { connection: 'east', name: 'gateway-sample' } };
   const withFacts = (useOutletContext: NonNullable<ContributionV1['sidebar']['useOutletContext']> | undefined): ContributionV1 => ({ ...contribution, sidebar: { ...contribution.sidebar, useOutletContext } });
   const inWest = ({ route }: SidebarContextV1) => ({ capabilities: route.connection === 'west' ? ['logs', 'audit'] : ['logs'] });
-  const group = async () => screen.findByRole('treeitem', { name: 'Extensions' });
+  const group = async () => {
+    await open(peer);
+    return head(peer);
+  };
   // What the owner knows of the connection, in a store the test changes and a hook reads as a plugin's own reads one: a new object on every render, which an owner is not asked to avoid and which alone must withdraw nothing. `undefined` is not known yet.
+
   const store: { capabilities: string[] | undefined; listeners: Set<() => void> } = { capabilities: ['audit'], listeners: new Set() };
   const subscribe = (notify: () => void) => {
     store.listeners.add(notify);
@@ -773,26 +781,25 @@ describe('a conditional leaf of the sidebar point', () => {
     const useOutletContext = vi.fn(inWest);
     const { page } = await workspace({ capable: true, owner: withFacts(useOutletContext), documents: [saved('T', [list, detail])] });
     const extensions = await group();
-    fireEvent.click(extensions);
     const leaf = item('Capable tool');
     expect(item('Tool Manager')).toBeVisible();
     fireEvent.click(leaf);
     expect(await screen.findByText('Capable Body {"input":{"capabilities":["logs","audit"]},"graph":{}}')).toBeVisible();
     // The visit that began released the rail's lease and took another: the group and its entries are the nodes that were drawn, not drawn again.
-    expect(item('Extensions')).toBe(extensions);
+    expect(head(peer)).toBe(extensions);
     expect(item('Capable tool')).toBe(leaf);
     // The hook is told what the sidebar's own hook is: the page the tab came from, in the connection.
     expect(useOutletContext.mock.calls.map(([context]) => [context.plugin, context.route.page, context.route.connection])).toContainEqual([owner, 'deployment', 'west']);
     page.unmount();
     await workspace({ capable: true, owner: withFacts(vi.fn(inWest)), documents: [saved('T', [eastList, eastDetail])] });
-    fireEvent.click(await group());
+    await group();
     expect(item('Tool Manager')).toBeVisible();
     expect(screen.queryByRole('treeitem', { name: 'Capable tool' })).toBeNull();
   });
 
   it('keeps its view while the list is not known or still matches, withdraws it when the list stops matching, and tests a restored locator again', async () => {
     const { page } = await workspace({ capable: true, owner: withFacts(useStored), documents: [saved('T', [list, detail])] });
-    fireEvent.click(await group());
+    await group();
     fireEvent.click(item('Capable tool'));
     await screen.findByText(/Capable Body/);
     change(undefined); // Not known yet is not false: what is known stays.
@@ -832,7 +839,7 @@ describe('a conditional leaf of the sidebar point', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
       await workspace({ capable: true, owner: withFacts(useOutletContext), documents: [saved('T', [list, detail])] });
-      fireEvent.click(await group());
+      await group();
       expect(item('Tool Manager')).toBeVisible();
       expect(screen.queryByRole('treeitem', { name: 'Capable tool' })).toBeNull();
     } finally {
@@ -849,7 +856,7 @@ describe('a conditional leaf of the sidebar point', () => {
     };
 
     await workspace({ capable: true, owner: withFacts(useSuspended), documents: [saved('T', [list, detail])] });
-    fireEvent.click(await group());
+    await group();
     expect(item('Tool Manager')).toBeVisible();
     expect(screen.queryByRole('treeitem', { name: 'Capable tool' })).toBeNull();
     fireEvent.click(item('Tool Manager'));
@@ -875,7 +882,7 @@ describe('a conditional leaf of the sidebar point', () => {
       };
 
       await workspace({ capable: true, owner: withFacts(useFlaky), documents: [saved('T', [list, detail])] });
-      fireEvent.click(await group());
+      await group();
       expect(item('Capable tool')).toBeVisible();
       failing = true;
       change(['audit']);
@@ -899,7 +906,7 @@ describe('a conditional leaf of the sidebar point', () => {
       };
 
       const { authority, entry, setOwner } = await workspace({ capable: true, owner: withFacts(useStored), documents: [saved('T', [list, detail])] });
-      fireEvent.click(await group());
+      await group();
       expect(item('Capable tool')).toBeVisible();
       await act(async () => authority.replaceSources([{ ...capableOwner, generation: 'reloaded' }, capablePeer]));
       setOwner({ ...entry, generation: 'reloaded', contribution: withFacts(useMore) });
@@ -916,7 +923,7 @@ describe('a conditional leaf of the sidebar point', () => {
       bindings: ids.map((id, i) => ({ offer: id, target, when: [{ field: 'capabilities', includes: i === 16 ? 'audit' : 'never' }] })) }) };
     const { tabs } = await workspace({ capable: true, contributor: many, owner: withFacts(useStored), documents: [saved('T', [list, view('row16')])] });
     await waitFor(() => {
-      expect(tabs.getSnapshot().tabs.T.face.title).toBe('Item 16');
+      expect(tabs.getSnapshot().tabs.T.face.title).toBe(`Item 16 · ${peer}`);
     });
   });
 
@@ -925,7 +932,7 @@ describe('a conditional leaf of the sidebar point', () => {
     const { authority } = await workspace({ capable: true, documents: [saved('T', [list, detail])],
       owner: { ...contribution, sidebar: { ...contribution.sidebar, useNodes: useTree, useOutletContext: () => live } } });
     const ended = vi.spyOn(authority, 'endPlacement');
-    fireEvent.click(await group());
+    await group();
     fireEvent.click(item('Capable tool'));
     await screen.findByText(/Capable Body/);
     ended.mockClear();
@@ -971,7 +978,7 @@ describe('a conditional leaf of the sidebar point', () => {
     const asked = async () => {
       const probe: CustomPageV1 = { ...custom('Console'), Body: Probe };
       const world = await workspace({ item: true, routeLess: true, owner: { ...contribution, pages: { ...contribution.pages, console: probe } }, documents: [saved('T', [start])] });
-      await screen.findByRole('treeitem', { name: 'Extensions' });
+      await screen.findByRole('button', { name: peer });
       return world;
     };
 
@@ -1094,7 +1101,7 @@ describe('a sidebar entry that asks what its connection serves', () => {
     const connect = await screen.findByRole('button', { name: 'Connect' });
     expect(screen.getByText('Disconnected')).toBeVisible();
     expect(seen()).toBe(false);
-    expect(tabs.getSnapshot().tabs.T?.face.title).toBe('Tool Manager');
+    expect(tabs.getSnapshot().tabs.T?.face.title).toBe(`Tool Manager · ${peer}`);
     expect(start).not.toHaveBeenCalled();
     expect(catalog.reads).toBe(0);
     expect(readRole).not.toHaveBeenCalled();
@@ -1342,12 +1349,12 @@ describe('a sidebar entry that asks what its connection serves', () => {
     const { tabs } = await serving({ west: 'PENDING' });
     expect(unavailable()).toBeNull();
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
-    expect(tabs.getSnapshot().tabs.T?.face.title).toBe('Tool Manager');
+    expect(tabs.getSnapshot().tabs.T?.face.title).toBe(`Tool Manager · ${peer}`);
   });
 
   it('lists it while the owner’s hook has not answered, and not the entry that tests a fact', async () => {
     await serving({ owner: { ...contribution, sidebar: { ...contribution.sidebar, useOutletContext: () => undefined } }, documents: [saved('T', [list, detail])] });
-    fireEvent.click(await screen.findByRole('treeitem', { name: 'Extensions' }));
+    await open(peer);
     expect(item('Tool Manager')).toBeVisible();
     expect(screen.queryByRole('treeitem', { name: 'Capable tool' })).toBeNull();
   });
@@ -1369,5 +1376,130 @@ describe('the connection of a view that the window has yet to hear of', () => {
     ['the window has no list', undefined, false],
   ])('when %s: %#', (_what, list, coming) => {
     expect(connectionComing(route, list)).toBe(coming);
+  });
+});
+
+describe('the trees of other plugins in the owner’s sidebar', () => {
+  // A plugin whose manifest declares one page at the point.
+  const alone: ExtensionSource = { id: 'alpha-tools', generation: 'alpha-generation', ordinaryReady: false,
+    manifest: JSON.stringify({ schemaVersion: 2, id: 'alpha-tools', points: [], offers: [{ ...protocol, id: 'manager', label: 'Probe', requests: [] }], bindings: [{ offer: 'manager', target }] }) };
+  const own: ExtensionSource = { ...ownerSource, manifest: JSON.stringify({ schemaVersion: 2, id: owner, points: [pointRow], offers: [{ ...protocol, id: 'own', label: 'Own view', requests: [] }], bindings: [{ offer: 'own', target }] }) };
+  const paned = { ...contribution, sidebar: { ...contribution.sidebar,
+    panes: [{ id: 'releases', title: 'Releases', icon: 'file-text' as const, nodes: [{ id: 'release', label: 'A release', icon: 'box' as const, page: 'deployments' }] }] } };
+  const before = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
+  it('gives each a tree of its own, closed, in the order of their names, between the owner’s entries and its other trees', async () => {
+    await workspace({ owner: paned, others: [alone], documents: [saved('T', [list])] });
+    const single = await screen.findByRole('button', { name: 'alpha-tools' });
+    const releases = head('Releases');
+    expect(before(item('Deployments'), single)).toBe(true);
+    expect(before(single, head(peer))).toBe(true);
+    expect(before(head(peer), releases)).toBe(true);
+    expect(head(peer)).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('treeitem', { name: 'Tool Manager' })).toBeNull();
+    // Nothing of another plugin stands in the owner's tree, and there is no group for what it does not hold itself.
+    expect(screen.queryByRole('treeitem', { name: 'Extensions' })).toBeNull();
+  });
+
+  it('keeps the owner’s own entries in its own tree', async () => {
+    await workspace({ owned: own, documents: [saved('T', [list])] });
+    await screen.findByRole('button', { name: peer });
+    fireEvent.click(item('Extensions'));
+    expect(item('Own view')).toBeVisible();
+    expect(screen.queryByRole('treeitem', { name: 'Tool Manager' })).toBeNull();
+  });
+
+  it('shows a plugin with one page as one row, which opens it and titles the tab with the page and whose it is', async () => {
+    const { tabs } = await workspace({ others: [alone], documents: [saved('T', [list])] });
+    // The module of a plugin with one view: exactly the name its manifest declares.
+    readRole.mockReturnValue(Object.assign(Promise.resolve(`System.register(['react/jsx-runtime'],function(ex){var jsx;return {setters:[function(m){jsx=m.jsx;}],execute:function(){
+      ex('manager',function Probe(){return jsx('p',{children:'Probe Body'});});
+    }};});`), { cancel: async () => undefined }));
+    const row = await screen.findByRole('button', { name: 'alpha-tools' });
+    expect(row).not.toHaveAttribute('aria-expanded');
+    fireEvent.click(row);
+    expect(await screen.findByText('Probe Body')).toBeVisible();
+    expect(tabs.getSnapshot().tabs.T?.face.title).toBe('Probe · alpha-tools');
+    expect(row).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('names no group that the person does not see where a page of one fails', async () => {
+    await workspace({ others: [alone], documents: [saved('T', [list])] });
+    // The module exports more than the manifest of this plugin declares, so it is refused.
+    fireEvent.click(await screen.findByRole('button', { name: 'alpha-tools' }));
+    expect(await screen.findByText('alpha-tools › Probe failed in inventory: Its views module is not valid.', { exact: false })).toBeVisible();
+  });
+
+  it('opens the tree whose page is on screen', async () => {
+    await workspace({ documents: [saved('T', [list, view()])] });
+    expect(await screen.findByRole('treeitem', { name: 'Tool Manager', selected: true })).toBeVisible();
+    expect(head(peer)).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('puts a plugin that comes after the sidebar was drawn at the very end, so that nothing moves', async () => {
+    const { authority } = await workspace({ peerPending: true, owner: paned, others: [alone], documents: [saved('T', [list])] });
+    const single = await screen.findByRole('button', { name: 'alpha-tools' });
+    await act(async () => authority.replaceSources([ownerSource, alone, peerSource]));
+    const late = await screen.findByRole('button', { name: peer });
+    expect(before(single, head('Releases'))).toBe(true);
+    expect(before(head('Releases'), late)).toBe(true);
+  });
+
+  it('tells apart by its ID a plugin that is called what another, the owner or one of its trees is called', async () => {
+    const named = (id: string, name: string): ExtensionSource => ({ id, name, generation: `${id}-generation`, ordinaryReady: false,
+      manifest: JSON.stringify({ schemaVersion: 2, id, points: [], offers: [{ ...protocol, id: 'manager', label: 'Probe', requests: [] }], bindings: [{ offer: 'manager', target }] }) });
+    const { tabs } = await workspace({ owner: paned, roles: [], others: [named('one', 'Twin'), named('two', 'Twin'), named('three', 'Inventory'), named('four', 'Releases'), named('five', 'Solo')],
+      documents: [saved('T', [list])] });
+    const note = async (row: string) => screen.findByRole('region', { name: row });
+    expect(await note('Twin one')).toBeVisible();
+    expect(await note('Twin two')).toBeVisible();
+    expect(await note('Inventory three')).toBeVisible();
+    expect(await note('Releases four')).toBeVisible();
+    expect(await note('Solo')).toBeVisible();
+    fireEvent.click(within(await note('Twin two')).getByRole('button', { name: 'Twin' }));
+    await waitFor(() => {
+      expect(tabs.getSnapshot().tabs.T?.face.title).toBe('Probe · Twin (two)');
+    });
+  });
+
+  it('keeps the name, the mark and the note of a tree in every frame while its plugin is updated', async () => {
+    const image = '/_/plugins/zz-tools/icon?v=1';
+    // Its name sorts first and its ID last: a tree that fell back to its ID would move.
+    const made = (id: string, name: string, generation = 'first'): ExtensionSource => ({ id, name, generation, ordinaryReady: false, ...(id === 'zz-tools' ? { mark: { image } } : {}),
+      manifest: JSON.stringify({ schemaVersion: 2, id, points: [], offers: [{ ...protocol, id: 'manager', label: 'Probe', requests: [] }], bindings: [{ offer: 'manager', target }] }) });
+    const others = [made('zz-tools', 'Aaa Tools'), made('mm', 'Twin'), made('nn', 'Twin')];
+    const { authority } = await workspace({ roles: [], others, documents: [saved('T', [list])] });
+    await screen.findByRole('region', { name: 'Twin nn' });
+    const read = () => [...document.querySelectorAll('[data-ov-part="pane"]')].map(pane => `${pane.getAttribute('aria-labelledby')?.split(' ').map(id => document.getElementById(id)?.textContent).join(' ') ?? ''} ${pane.querySelector('h2 img')?.getAttribute('src') ?? ''}`).join('|');
+    const frames = new Set([read()]);
+    const observer = new MutationObserver(() => {
+      frames.add(read());
+    });
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+    for (const id of ['zz-tools', 'mm']) {
+      act(() => {
+        authority.setUpdating(id, true);
+        authority.retireSource(id);
+        authority.setListed([owner]);
+      });
+      await act(async () => authority.replaceSources([ownerSource, peerWith([]), ...others.map(one => (one.id === id ? made(one.id, one.name!, 'second') : one))]));
+      act(() => {
+        authority.setUpdating(id, false);
+      });
+    }
+
+    observer.disconnect();
+    expect([...frames]).toEqual([expect.stringContaining(`Aaa Tools ${image}`)]);
+  });
+
+  it('remembers no stack for a sidebar that has no connection: the next plugin’s is not drawn as one', async () => {
+    const authority = new ExtensionAuthority();
+    await authority.replaceSources([ownerSource, peerSource]);
+    const entry = (id: string): PluginEntry => ({ id, name: id, generation: 'owner-generation', phase: 'ready', contribution });
+    const visit = {};
+    const { result, rerender } = renderHook(({ shown }) => useSidebarMount(authority, shown, undefined, undefined, undefined, visit), { initialProps: { shown: entry(owner) } });
+    expect(result.current.trees.stacked).toBe(true);
+    rerender({ shown: entry('other') });
+    expect(result.current.trees.stacked).toBe(false);
   });
 });

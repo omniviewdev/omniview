@@ -94,6 +94,12 @@ type Record struct {
 	Fixable bool
 	// Reason is a closed word of the host.
 	Reason string
+	// Unlisted is the connection that a record is of where its subject names none, because the host lists no such
+	// connection now: whoever may not be told of that connection is not told of the record.
+	Unlisted string
+	// Quotes are the plugins besides its own whose words the record says, each set off by a space: whoever may not be
+	// shown the words of one of them is shown none of the record's.
+	Quotes string
 
 	// The registry sets the fields below. Order sorts the list as bytes, and places a cursor in it. Words are the texts a
 	// row shows, folded; Target the target's name folded, and ClassLower the class in lower case: a search allocates
@@ -153,8 +159,11 @@ func identified(r *Record) bool {
 	s := &r.Subject
 	part := s.Part == nil || len(s.Part.Kind)+len(s.Part.Name) <= maxIDBytes
 	return r.Key != "" && len(r.Key) <= maxKeyBytes && len(s.AddressKey) <= maxKeyBytes && len(s.Page) <= maxIDBytes && part &&
-		len(s.Plugin) <= ident.MaxPluginIDBytes && len(s.Connection) <= ident.MaxConnectionIDBytes
+		len(s.Plugin) <= ident.MaxPluginIDBytes && len(s.Connection) <= ident.MaxConnectionIDBytes && len(r.Unlisted) <= ident.MaxConnectionIDBytes
 }
+
+// QuotesUnnamed is the [Record.Quotes] of a record that quotes more plugins than it can name.
+const QuotesUnnamed = "*"
 
 // bounded is r with its texts cut to their bounds, or false for one that cannot be told apart. Its labels and its
 // reference are still the source's: kept copies them.
@@ -174,6 +183,10 @@ func bounded(r Record) (Record, bool) {
 		r.Class = ""
 	}
 	r.EvidenceDigest = clip(r.EvidenceDigest, maxLabelBytes)
+	// A plugin that is cut off the list would be quoted to anyone: too many to name is a list of its own.
+	if len(r.Quotes) > maxLabelValueBytes {
+		r.Quotes = QuotesUnnamed
+	}
 	// The address key says what a reference says: one that is too large is dropped.
 	if referenceBytes(r.Subject.Reference) > maxReferenceBytes {
 		r.Subject.Reference = nil
@@ -196,7 +209,7 @@ func bounded(r Record) (Record, bool) {
 // size is the bytes of the texts of r, its labels aside.
 func (r *Record) size() int {
 	n := len(r.Key) + len(r.Title) + len(r.Label) + len(r.SourceName) + len(r.TargetName) + len(r.ConnectionName) +
-		len(r.Category) + len(r.Class) + len(r.Reason) + len(r.EvidenceDigest) + len(r.Subject.Plugin) + len(r.Subject.Connection) +
+		len(r.Category) + len(r.Class) + len(r.Reason) + len(r.Unlisted) + len(r.Quotes) + len(r.EvidenceDigest) + len(r.Subject.Plugin) + len(r.Subject.Connection) +
 		len(r.Subject.Page) + len(r.Subject.AddressKey) + referenceBytes(r.Subject.Reference) +
 		len(r.TypeNames[0]) + len(r.TypeNames[1]) + len(r.TypeNames[2])
 	if part := r.Subject.Part; part != nil {
@@ -284,7 +297,7 @@ func kept(r Record) Record {
 func same(a, b *Record) bool {
 	return a.Severity == b.Severity && a.State == b.State && a.Title == b.Title && a.Label == b.Label &&
 		a.Category == b.Category && a.Class == b.Class && a.SourceName == b.SourceName && a.TargetName == b.TargetName &&
-		a.EvidenceDigest == b.EvidenceDigest && a.ConnectionName == b.ConnectionName && a.TypeNames == b.TypeNames && a.Reason == b.Reason && a.Stale == b.Stale && a.Unknown == b.Unknown &&
+		a.EvidenceDigest == b.EvidenceDigest && a.ConnectionName == b.ConnectionName && a.TypeNames == b.TypeNames && a.Reason == b.Reason && a.Unlisted == b.Unlisted && a.Quotes == b.Quotes && a.Stale == b.Stale && a.Unknown == b.Unknown &&
 		a.Fixable == b.Fixable &&
 		a.Count == b.Count && a.FirstSeen.Equal(b.FirstSeen) && a.LastSeen.Equal(b.LastSeen) && maps.Equal(a.Labels, b.Labels) &&
 		sameSubject(&a.Subject, &b.Subject)

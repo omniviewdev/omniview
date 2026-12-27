@@ -48,6 +48,7 @@ import { createRailLayout, hostRailClient, type RailControls } from './railLayou
 import { observedResourceTransport, startEstateInventory } from './resourceSearch';
 import { useHashLink } from './route';
 import { useInstalledPlugins } from './useInstalledPlugins';
+import { windowViewFiles } from './viewFiles';
 import type { WindowService } from './windows';
 import { createScopeValues, productionReader, productionWatcher } from './scopes';
 import { loadScopesWithin, scopesStorage, type WindowScopes } from './windowScopes';
@@ -371,6 +372,10 @@ export function PluginHostScreen() {
   // What the host says of a plugin that stops (`plugin/unloaded`: its process crashed, it is reloading, uninstalled or turned off) and of one that runs again (`plugin/state_change`): the store drops what the
   // window drew from the plugin and loads it again from its files, with no reload of the window (decision A21, P1b3c-01). The inventory above only ever adds.
   useEffect(() => listenForLifecycle(store, Events), [store]);
+  // The views of the plugins are read at the start of the window, so that no page waits for one.
+  useEffect(() => {
+    windowViewFiles();
+  }, []);
   useEffect(startEstateInventory, []);
 
   // What a person turned off is told to the authority as soon as the host has said it, or after a deadline with nothing off, and each time the host's settings change, in this window or in another. Until the first call the authority places no contribution, and the window is drawn all the same.
