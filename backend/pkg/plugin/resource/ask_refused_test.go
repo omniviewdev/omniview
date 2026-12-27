@@ -232,6 +232,72 @@ func TestAUseThatComesWhileARefusalIsTakenInAsksAgain(t *testing.T) {
 	})
 }
 
+// The answer of the plugin is on its way while a person refreshes, or while another client comes in the place of the one that asked: it is asked again once that
+// answer is a refusal.
+func TestAnAskingWhileTheAnswerIsOnItsWayIsNotLost(t *testing.T) {
+	for name, ask := range map[string]func(t *testing.T, rig *ingestRig){
+		"a refresh": func(_ *testing.T, rig *ingestRig) { rig.ctrl.askRefused("p1", "conn-1", true) },
+		"a new client": func(t *testing.T, rig *ingestRig) {
+			rig.ctrl.forgetRunningClient("p1", "conn-1")
+			_, err := rig.ctrl.StartConnection(testInvocationContext(), "p1", "conn-1")
+			require.NoError(t, err)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rig := newIngestRig(t, resourcev2.QueryScope{})
+				started(rig.provider)
+				var opens atomic.Int32
+				answer := make(chan struct{})
+				rig.provider.refusing(func(request resourcev2.SourceOpenRequest) error {
+					if request.Target.Type != "pods" {
+						return nil
+					}
+					if opens.Add(1) == 1 {
+						<-answer
+					}
+					return resourcev2.NewError("FORBIDDEN", "no")
+				})
+				_, err := rig.ctrl.StartConnection(testInvocationContext(), "p1", "conn-1")
+				require.NoError(t, err)
+				time.Sleep(time.Second)
+				synctest.Wait()
+
+				ask(t, rig)
+				synctest.Wait()
+				close(answer)
+				time.Sleep(time.Second)
+				synctest.Wait()
+
+				require.EqualValues(t, 2, opens.Load())
+			})
+		})
+	}
+}
+
+// A client that takes the place of another, with no stop between, is asked for what the one before it was refused.
+func TestAReplacedClientIsAskedForWhatTheOneBeforeItRefused(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newIngestRig(t, resourcev2.QueryScope{})
+		started(rig.provider)
+		opens, _ := refusingPods(rig.provider)
+		start := func() {
+			t.Helper()
+			_, err := rig.ctrl.StartConnection(testInvocationContext(), "p1", "conn-1")
+			require.NoError(t, err)
+			time.Sleep(time.Second)
+			synctest.Wait()
+		}
+		start()
+		require.EqualValues(t, 1, opens.Load())
+
+		rig.ctrl.forgetRunningClient("p1", "conn-1")
+		start()
+
+		require.EqualValues(t, 2, opens.Load())
+	})
+}
+
 // heldLog holds whoever writes the message until it is released.
 type heldLog struct {
 	logtest.RecordingSink

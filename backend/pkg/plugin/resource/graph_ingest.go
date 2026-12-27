@@ -234,15 +234,19 @@ func (g *GraphIngest) connectionReady(pluginID, connection string) {
 		return
 	}
 	held := g.connections[key]
-	if held == nil {
+	known := held != nil
+	if !known {
 		held = g.newConnection(key)
 		g.connections[key] = held
 		g.work.Add(1)
 		go held.run()
 	}
 	g.mu.Unlock()
-	// A new client is asked for everything, also for what the one before it refused.
-	held.askRefused()
+	// A new client is asked for everything, also for what the one before it refused. A connection that is new to the ingest has refused nothing, and its sources
+	// are asking already.
+	if known {
+		held.askRefused()
+	}
 	held.wake()
 	g.stateChangedOf(key)
 }

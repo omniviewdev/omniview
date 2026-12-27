@@ -83,8 +83,10 @@ type ingestSource struct {
 	// parked says that this source ended with such a refusal, and askedAgain that another is to be begun for its type: a decision of the connection keeps it as it is
 	// until then, so that what was refused is asked again only as ask_refused.go says.
 	parked, askedAgain atomic.Bool
-	watching           sync.Mutex
-	observed           ingestObserved
+	// askedMeanwhile says that it was asked for while this source had no answer of the plugin: a refusal that then comes is asked again.
+	askedMeanwhile atomic.Bool
+	watching       sync.Mutex
+	observed       ingestObserved
 
 	// What follows belongs to the goroutine of the source.
 	baseline  bool
@@ -591,6 +593,8 @@ func (s *ingestSource) follow(interest *sourceInterest) error {
 				s.failures = 0
 				s.setRetrying(false)
 				s.listingEnded()
+				// What was asked for is answered.
+				s.askedMeanwhile.Store(false)
 			}
 		}
 		select {
@@ -1214,6 +1218,10 @@ func (s *ingestSource) finish(err error) ingestAction {
 	s.refused.Store(reason == graphhistory.ResetAccessLost)
 	// Before the source says anything of its end: whoever asks from now on finds it refused.
 	s.parked.Store(reason == graphhistory.ResetAccessLost)
+	if s.parked.Load() && s.askedMeanwhile.Load() {
+		s.askedAgain.Store(true)
+		defer s.conn.wake()
+	}
 	s.reset(reason)
 	switch {
 	case s.ctx.Err() != nil:

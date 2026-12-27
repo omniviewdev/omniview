@@ -128,6 +128,7 @@ func (s *ingestSource) listEnded(err error) bool {
 		// What the source remembers of the members is for telling a change from a repeat, which a source that lists whole each time has no use for.
 		clear(s.members)
 		s.refused.Store(false)
+		s.askedMeanwhile.Store(false)
 		s.failures = 0
 		s.setRetrying(false)
 		return true
