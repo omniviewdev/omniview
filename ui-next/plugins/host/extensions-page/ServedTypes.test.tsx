@@ -20,6 +20,7 @@ const show = (active: string): void => {
     }
   });
 };
+
 const host = vi.hoisted((): { asked: unknown[]; fails: boolean; counts: Array<{ seen: number; with: number; withheld?: boolean }>; reads: string[]; coverage: string; catalogs: Record<string, readonly string[] | 'failed' | undefined> } => ({ asked: [], fails: false, counts: [], reads: [], coverage: 'complete', catalogs: {} }));
 vi.mock('../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/derived/resourcevisuals', () => ({ LabelUse: async (asks: unknown) => {
   host.asked.push(asks);
