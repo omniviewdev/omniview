@@ -10,6 +10,9 @@ import { Create as $Create } from "@wailsio/runtime";
 import * as json$0 from "../../../../../../../encoding/json/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as healthsource$0 from "../healthsource/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as action$0 from "../../../../../plugin-sdk/pkg/action/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -861,6 +864,15 @@ export class Mark {
     "unjudged": number;
     "unconfirmed": number;
 
+    /**
+     * Snoozed and Suppressed count the findings that a person put away. SnoozedUntil is empty where the snooze ends when
+     * the finding says something else.
+     */
+    "snoozed": number;
+    "snoozedUntil": string;
+    "suppressed": number;
+    "causes": healthsource$0.Cause[];
+
     /** Creates a new Mark instance. */
     constructor($$source: Partial<Mark> = {}) {
         if (!("worst" in $$source)) {
@@ -881,6 +893,18 @@ export class Mark {
         if (!("unconfirmed" in $$source)) {
             this["unconfirmed"] = 0;
         }
+        if (!("snoozed" in $$source)) {
+            this["snoozed"] = 0;
+        }
+        if (!("snoozedUntil" in $$source)) {
+            this["snoozedUntil"] = "";
+        }
+        if (!("suppressed" in $$source)) {
+            this["suppressed"] = 0;
+        }
+        if (!("causes" in $$source)) {
+            this["causes"] = [];
+        }
 
         Object.assign(this, $$source);
     }
@@ -890,9 +914,13 @@ export class Mark {
      */
     static createFrom($$source: any = {}): Mark {
         const $$createField2_0 = $$createType2;
+        const $$createField9_0 = $$createType35;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("titles" in $$parsedSource) {
             $$parsedSource["titles"] = $$createField2_0($$parsedSource["titles"]);
+        }
+        if ("causes" in $$parsedSource) {
+            $$parsedSource["causes"] = $$createField9_0($$parsedSource["causes"]);
         }
         return new Mark($$parsedSource as Partial<Mark>);
     }
@@ -922,7 +950,7 @@ export class MarksAnswer {
      * Creates a new MarksAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): MarksAnswer {
-        const $$createField1_0 = $$createType35;
+        const $$createField1_0 = $$createType37;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("rows" in $$parsedSource) {
             $$parsedSource["rows"] = $$createField1_0($$parsedSource["rows"]);
@@ -988,7 +1016,7 @@ export class OffersAnswer {
      * Creates a new OffersAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): OffersAnswer {
-        const $$createField2_0 = $$createType37;
+        const $$createField2_0 = $$createType39;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("fixes" in $$parsedSource) {
             $$parsedSource["fixes"] = $$createField2_0($$parsedSource["fixes"]);
@@ -1028,8 +1056,8 @@ export class PreviewAnswer {
      * Creates a new PreviewAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): PreviewAnswer {
-        const $$createField0_0 = $$createType36;
-        const $$createField1_0 = $$createType39;
+        const $$createField0_0 = $$createType38;
+        const $$createField1_0 = $$createType41;
         const $$createField2_0 = $$createType2;
         const $$createField3_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
@@ -1185,8 +1213,8 @@ export class Subject {
      * Creates a new Subject instance from a string or object.
      */
     static createFrom($$source: any = {}): Subject {
-        const $$createField0_0 = $$createType40;
-        const $$createField1_0 = $$createType41;
+        const $$createField0_0 = $$createType42;
+        const $$createField1_0 = $$createType43;
         const $$createField2_0 = $$createType30;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
@@ -1275,7 +1303,7 @@ export class SuppressionsAnswer {
      * Creates a new SuppressionsAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): SuppressionsAnswer {
-        const $$createField0_0 = $$createType43;
+        const $$createField0_0 = $$createType45;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("suppressions" in $$parsedSource) {
             $$parsedSource["suppressions"] = $$createField0_0($$parsedSource["suppressions"]);
@@ -1407,13 +1435,15 @@ const $$createType30 = $Create.Nullable($$createType29);
 const $$createType31 = FixRun.createFrom;
 const $$createType32 = $Create.Array($$createType31);
 const $$createType33 = $Create.Array($$createType21);
-const $$createType34 = Mark.createFrom;
+const $$createType34 = healthsource$0.Cause.createFrom;
 const $$createType35 = $Create.Array($$createType34);
-const $$createType36 = FixOffer.createFrom;
+const $$createType36 = Mark.createFrom;
 const $$createType37 = $Create.Array($$createType36);
-const $$createType38 = action$0.Change.createFrom;
+const $$createType38 = FixOffer.createFrom;
 const $$createType39 = $Create.Array($$createType38);
-const $$createType40 = resourcev2$0.AccessRoute.createFrom;
-const $$createType41 = resourcev2$0.ResourceReference.createFrom;
-const $$createType42 = Suppression.createFrom;
-const $$createType43 = $Create.Array($$createType42);
+const $$createType40 = action$0.Change.createFrom;
+const $$createType41 = $Create.Array($$createType40);
+const $$createType42 = resourcev2$0.AccessRoute.createFrom;
+const $$createType43 = resourcev2$0.ResourceReference.createFrom;
+const $$createType44 = Suppression.createFrom;
+const $$createType45 = $Create.Array($$createType44);

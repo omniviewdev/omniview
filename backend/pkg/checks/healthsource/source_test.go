@@ -37,7 +37,8 @@ const (
 
 // host is what the checks host answers of the one connection that it has.
 type host struct {
-	engine *checks.Engine
+	undecided int
+	engine    *checks.Engine
 
 	mu       sync.Mutex
 	serving  bool
@@ -73,6 +74,12 @@ func (h *host) read() int {
 func (h *host) Findings(_, _ string, query checks.Query) checks.Snapshot {
 	query.Connection = engineID
 	return h.engine.Findings(query)
+}
+
+func (h *host) Undecided(string, string, string, string) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.undecided
 }
 
 func (h *host) TypeNamed(string, string, string) string { return "" }
@@ -767,6 +774,13 @@ func TestTheRowsOfAListSayWhatWasFoundAndKeepNotKnownFromNone(t *testing.T) {
 		assert.Equal(t, "Widget has failed", got[0].Listed[0].Title)
 		assert.Zero(t, got[1].Open)
 
+		until := time.Now().Add(time.Hour)
+		require.NoError(t, r.registry.Snooze(checksOf(plugin, connection), "f:open", until))
+		_, got = r.source.Rows(plugin, connection, "widget", rows)
+		assert.Zero(t, got[0].Open)
+		assert.Equal(t, 1, got[0].Snoozed, "a snoozed finding is not an empty place")
+		assert.True(t, got[0].SnoozedUntil.Equal(until))
+
 		_, got = r.source.Rows(plugin, "another", "widget", rows)
 		assert.Zero(t, got[0].Open, "a finding of another connection marks no row")
 
@@ -775,6 +789,10 @@ func TestTheRowsOfAListSayWhatWasFoundAndKeepNotKnownFromNone(t *testing.T) {
 		})
 		_, got = r.source.Rows(plugin, connection, "widget", rows)
 		assert.Equal(t, "not-yet", got[1].Uncovered, "checks that have not run are not an empty place")
+
+		r.host.set(func() { r.host.coverage, r.host.undecided = covered(), 1 })
+		_, got = r.source.Rows(plugin, connection, "widget", rows)
+		assert.Equal(t, 1, got[1].CouldNotJudge, "an object that one check could not judge is not an empty place")
 
 		why, _ = r.source.Rows(plugin, connection, "gadget", nil)
 		assert.Equal(t, "no-check", why)

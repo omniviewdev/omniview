@@ -1,5 +1,5 @@
 import { Icon, MissingValue, PendingValue, StatusMark, type DataTableColumn, type StatusRole } from '@omniviewdev/kit';
-import { Events } from '@wailsio/runtime';
+import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import { useSyncExternalStore, type RefObject } from 'react';
 import * as checks from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/service';
 import type { DrawnRows } from '../../page/drawnRows';
@@ -12,11 +12,16 @@ import { LANE, type MarkedList } from './useRowMarks';
 
 /** The topic the host says changes of findings on (`checks/desktop/events.go`). */
 const TOPIC = 'checks:findings';
+/** The list of problems takes up what the checks say a moment later, and alone changes on a snooze or a cause. */
+const LIST_TOPIC = 'problems:changes';
 /** The most rows of one call (`marks.go`), and the rows whose marks are kept. */
 const CALL = 100;
 const HELD = 2000;
 
-type Mark = { readonly worst: string; readonly open: number; readonly titles: readonly string[]; readonly why: string; readonly unjudged: number; readonly unconfirmed: number };
+type Mark = {
+  readonly worst: string; readonly open: number; readonly titles: readonly string[]; readonly why: string; readonly unjudged: number; readonly unconfirmed: number;
+  readonly snoozed: number; readonly snoozedUntil: string; readonly suppressed: number; readonly causes: ReadonlyArray<{ readonly name: string; readonly probable: boolean }> | null;
+};
 /** What the lane holds of a row: the last mark read of it, if any, and whether a later read failed, which makes that mark old. */
 type Shown = { readonly mark?: Mark | undefined; readonly at: number; readonly old: boolean };
 
@@ -35,13 +40,35 @@ const WHY: Readonly<Record<string, string>> = {
 type Named = { readonly key: string; readonly incarnation: string };
 const identity = ({ key, incarnation }: Named): string => `${incarnation}\n${key}`;
 
+/** A row whose findings a person put away: not clean, and nothing to look at now. */
+function PutAway({ mark, old, at }: { readonly mark: Mark; readonly old: boolean; readonly at: number }) {
+  let said = mark.snoozed === 0 ? 'Suppressed' : 'Snoozed until it changes';
+  if (mark.snoozed > 0 && mark.snoozedUntil !== '') {
+    said = `Snoozed until ${new Date(mark.snoozedUntil).toLocaleString()}`;
+  }
+
+  if (old) {
+    said += `\nNot read since ${new Date(at).toLocaleTimeString()}`;
+  }
+
+  return <span role="img" aria-label={said.replace('\n', ', ')} data-ov-tip={said} data-ov-role="stopped" className={old ? `${styles.mark} ${styles.old}` : styles.mark}><StatusMark role="stopped" /></span>;
+}
+
 /** A row with open findings: the glyph of the worst, and in its tip each finding on a line of its own. */
 function Found({ mark, old, at }: { readonly mark: Mark; readonly old: boolean; readonly at: number }) {
   const [role, word] = ROLES[mark.worst] ?? INFO;
   const count = `${word}, ${String(mark.open)} ${mark.open === 1 ? 'problem' : 'problems'}`;
   // The host names no more than a few, and none of a check that is not loaded.
   const rest = mark.open - mark.titles.length;
-  const lines = mark.titles.length === 0 ? [] : [...mark.titles, ...(rest > 0 ? [`and ${String(rest)} more`] : [])];
+  const lines: string[] = mark.titles.length === 0 ? [] : [...mark.titles, ...(rest > 0 ? [`and ${String(rest)} more`] : [])];
+  for (const cause of mark.causes ?? []) {
+    lines.push(`${cause.probable ? 'Probably because' : 'Because'} of ${cause.name}`);
+  }
+
+  if (mark.snoozed > 0) {
+    lines.push(`${String(mark.snoozed)} snoozed`);
+  }
+
   if (old) {
     lines.push(`Not read since ${new Date(at).toLocaleTimeString()}`);
   }
@@ -67,6 +94,10 @@ function Cell({ shown }: { readonly shown: Shown | undefined }) {
   const { mark, old, at } = shown;
   if (mark !== undefined && mark.open > 0) {
     return <Found mark={mark} old={old} at={at} />;
+  }
+
+  if (mark !== undefined && (mark.snoozed > 0 || mark.suppressed > 0)) {
+    return <PutAway mark={mark} old={old} at={at} />;
   }
 
   if (mark !== undefined && (mark.why === 'not-yet' || mark.why === 'waiting')) {
@@ -169,6 +200,16 @@ export function followMarks<TRow>(latest: RefObject<MarkedList<TRow>>, changed: 
       const all = stale;
       stale = false;
       const rows = ticked ? drawn.rows().flatMap((row) => named(row) ?? []).filter((one) => all || (marks.get(identity(one))?.old ?? true)) : [];
+      if (all) {
+        // What is kept of rows that are not drawn is of before the change: it is read when they are drawn.
+        const now = new Set(rows.map(identity));
+        for (const id of marks.keys()) {
+          if (!now.has(id)) {
+            marks.delete(id);
+          }
+        }
+      }
+
       for (let from = 0; from < rows.length && live; from += CALL) {
         await ask(rows.slice(from, from + CALL));
       }
@@ -185,11 +226,8 @@ export function followMarks<TRow>(latest: RefObject<MarkedList<TRow>>, changed: 
   const stopDrawn = drawn.subscribe(() => {
     void read();
   });
-  const stopEvents = Events.On(TOPIC, () => {
-    if (ticked) {
-      refresh();
-    }
-  });
+  // Also while the lane is not ticked: what was kept is then of before the change.
+  const stops = [Events.On(TOPIC, refresh), Events.On(LIST_TOPIC, refresh), onEventsReconnect(refresh)];
   // Whether there is a lane to offer.
   void ask([]);
 
@@ -217,7 +255,9 @@ export function followMarks<TRow>(latest: RefObject<MarkedList<TRow>>, changed: 
     stop() {
       live = false;
       stopDrawn();
-      stopEvents();
+      for (const stop of stops) {
+        stop();
+      }
     },
   };
 }

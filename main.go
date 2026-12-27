@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"embed"
 	"encoding/json"
@@ -1234,6 +1235,16 @@ func main() {
 	}
 	pageHealth := healthsource.New(healthsource.Config{
 		Host: checkHost, Registry: problemList, Published: checkProblems, Checks: checkHost.Engine().Checks,
+		Causes: func() func(*problems.Record) (healthsource.Cause, bool) {
+			causes := problems.CausesOf(problemList.Snapshot(), problemsdesktop.AccessOf(checkHost).Record)
+			return func(record *problems.Record) (healthsource.Cause, bool) {
+				cause, found := causes.Of(record)
+				if !found {
+					return healthsource.Cause{Name: "", Probable: false}, false
+				}
+				return healthsource.Cause{Name: cmp.Or(cause.Head.TargetName, cause.Head.Title), Probable: cause.Weak}, true
+			}
+		},
 	})
 	pageSignals := contextsource.New(contextsource.Config{
 		Hub: signals.hub, Serves: signals.checks.Serves, Now: time.Now,

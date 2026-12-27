@@ -34,11 +34,13 @@ type Host interface {
 	Coverage(pluginID, connection string) resource.CheckConnectionCoverage
 	Subject(pluginID, connection, typ, addressKey, incarnation string) (string, resource.CheckPresence)
 	Findings(pluginID, connection string, query checks.Query) checks.Snapshot
+	Undecided(pluginID, connection, typ, subject string) int
 }
 
 // Registry is the list of problems. [problems.Registry] implements it.
 type Registry interface {
 	ForSubject(plugin, connection, addressKey string) []*problems.Record
+	SnoozeOf(source problems.Source, key string) (time.Time, bool)
 	Subscribe(changed func(revision uint64)) func()
 }
 
@@ -58,6 +60,15 @@ type Config struct {
 	Published Published
 	// Checks lists the loaded checks.
 	Checks func() []checks.LoadedCheck
+	// Causes reads the causes of the list, and answers what one record has for a cause. Without it [Source.Rows] names
+	// none.
+	Causes func() func(*problems.Record) (Cause, bool)
+}
+
+// Cause is what a problem of a row is because of. A probable one is not sure.
+type Cause struct {
+	Name     string `json:"name"`
+	Probable bool   `json:"probable"`
 }
 
 // Source is the [agentcontext.Health] of the host.
@@ -80,7 +91,7 @@ func New(config Config) *Source { return &Source{config: config} }
 // incarnation, is not said, nor waited for.
 func (s *Source) Findings(plugin, connection, typ, addressKey, incarnation string, named func(owner string) bool) agentcontext.Findings {
 	coverage := s.config.Host.Coverage(plugin, connection)
-	return s.of(&coverage, plugin, connection, typ, addressKey, incarnation, named)
+	return s.of(&coverage, plugin, connection, typ, addressKey, incarnation, named, nil)
 }
 
 // Row names one object of a list by its address and, where the list knows it, its incarnation.
@@ -89,25 +100,100 @@ type Row struct {
 	Incarnation string `json:"incarnation"`
 }
 
+// RowFindings is what the checks say of one row of a list: its findings, the ones that are resolving among the open
+// ones, when a snoozed one ends and what the open ones are because of.
+type RowFindings struct {
+	agentcontext.Findings
+
+	// SnoozedUntil is zero where nothing is snoozed, or the snooze ends when the finding says something else.
+	SnoozedUntil time.Time
+	Causes       []Cause
+}
+
 // Rows is [Source.Findings] of many objects of one type, from one reading of the coverage of their connection, with why
-// the type as a whole is not checked: empty where it is.
-func (s *Source) Rows(plugin, connection, typ string, rows []Row) (string, []agentcontext.Findings) {
+// the type as a whole is not checked: empty where it is. A row that a check could not judge says so, and a finding that
+// is resolving counts until it is gone.
+func (s *Source) Rows(plugin, connection, typ string, rows []Row) (string, []RowFindings) {
 	coverage := s.config.Host.Coverage(plugin, connection)
 	why := string(coverage.Uncovered(typ))
 	if why == "" && !s.config.Host.Serves(plugin, connection) {
 		why = string(resource.CheckCoverageWaiting)
 	}
-	out := make([]agentcontext.Findings, len(rows))
+	out := make([]RowFindings, len(rows))
+	read := &rowReading{source: s, causeOf: nil, loaded: nil}
 	every := func(string) bool { return true }
 	for i, row := range rows {
-		out[i] = s.of(&coverage, plugin, connection, typ, row.Key, row.Incarnation, every)
+		one := &out[i]
+		var resolving []*problems.Record
+		one.Findings = s.of(&coverage, plugin, connection, typ, row.Key, row.Incarnation, every, func(record *problems.Record) {
+			switch record.State {
+			case problems.StateResolving:
+				resolving = append(resolving, record)
+			case problems.StateSnoozed:
+				if until, ok := s.config.Registry.SnoozeOf(record.Source, record.Key); ok {
+					one.SnoozedUntil = until
+				}
+			case problems.StateOpen:
+				read.cause(one, record)
+			case problems.StateSuppressed:
+				// Counted, and nothing more is said of it.
+			}
+		})
+		for _, record := range resolving {
+			read.resolving(one, record)
+		}
+		if one.Uncovered != "" {
+			continue
+		}
+		if subject, _ := s.config.Host.Subject(plugin, connection, typ, row.Key, row.Incarnation); subject != "" {
+			one.CouldNotJudge = max(one.CouldNotJudge, s.config.Host.Undecided(plugin, connection, typ, subject))
+		}
 	}
 	return why, out
 }
 
+// rowReading holds what one call of [Source.Rows] reads once for all its rows, when a row first needs it.
+type rowReading struct {
+	source  *Source
+	causeOf func(*problems.Record) (Cause, bool)
+	loaded  []checks.LoadedCheck
+}
+
+// cause names what an open problem of a row is because of.
+func (r *rowReading) cause(one *RowFindings, record *problems.Record) {
+	if r.source.config.Causes == nil {
+		return
+	}
+	if r.causeOf == nil {
+		r.causeOf = r.source.config.Causes()
+	}
+	if cause, ok := r.causeOf(record); ok && !slices.Contains(one.Causes, cause) {
+		one.Causes = append(one.Causes, cause)
+	}
+}
+
+// resolving counts a finding that is resolving with the open ones: it stands until it is gone.
+func (r *rowReading) resolving(one *RowFindings, record *problems.Record) {
+	one.Open++
+	if record.Severity.Rank() > one.Worst.Rank() {
+		one.Worst = record.Severity
+	}
+	if len(one.Listed) == agentcontext.MaxListedFindings {
+		return
+	}
+	if r.loaded == nil {
+		r.loaded = r.source.config.Checks()
+	}
+	id := record.Labels["check"]
+	if at := slices.IndexFunc(r.loaded, func(c checks.LoadedCheck) bool { return c.Data.ID == id }); at >= 0 {
+		title := r.loaded[at].Data.Title + " (resolving)"
+		one.Listed = append(one.Listed, agentcontext.Finding{Check: id, Title: title, Severity: record.Severity})
+	}
+}
+
 func (s *Source) of(
 	coverage *resource.CheckConnectionCoverage, plugin, connection, typ, addressKey, incarnation string,
-	named func(owner string) bool,
+	named func(owner string) bool, seen func(*problems.Record),
 ) agentcontext.Findings {
 	var out agentcontext.Findings
 	out.Uncovered = string(coverage.Uncovered(typ))
@@ -139,6 +225,9 @@ func (s *Source) of(
 		}
 		id := record.Labels["check"]
 		judged[id], listed[record.Key] = true, true
+		if seen != nil {
+			seen(record)
+		}
 		if !count(&out, record) || len(out.Listed) == agentcontext.MaxListedFindings {
 			continue
 		}

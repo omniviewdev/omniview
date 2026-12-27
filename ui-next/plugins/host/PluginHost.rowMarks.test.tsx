@@ -16,7 +16,7 @@ import { NO_ROUTE } from './route';
 
 // The lane of marks through the host: off until ticked, then one narrow column straight after the name that says the worst open finding of each row; empty only where the checks judged the row and found nothing.
 
-type Mark = { worst: string; open: number; titles: string[]; why: string; unjudged: number; unconfirmed: number };
+type Mark = { worst: string; open: number; titles: string[]; why: string; unjudged: number; unconfirmed: number; snoozed: number; snoozedUntil: string; suppressed: number; causes: Array<{ name: string; probable: boolean }> | null };
 const wire = vi.hoisted(() => ({
   calls: [] as Array<{ readonly connection: string; readonly type: string; readonly rows: ReadonlyArray<{ readonly key: string }> }>,
   /** Why the type is not checked. */
@@ -24,6 +24,7 @@ const wire = vi.hoisted(() => ({
   failing: false,
   marks: new Map<string, unknown>(),
   heard: new Set<() => void>(),
+  listed: new Set<() => void>(),
 }));
 
 vi.mock('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/service', async (original) => ({
@@ -35,22 +36,24 @@ vi.mock('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewd
       throw new Error('refused');
     }
 
-    return { why: wire.why, rows: asked.rows.map(({ key }) => wire.marks.get(key) ?? { worst: '', open: 0, titles: [], why: '', unjudged: 0, unconfirmed: 0 }) };
+    return { why: wire.why, rows: asked.rows.map(({ key }) => wire.marks.get(key) ?? { worst: '', open: 0, titles: [], why: '', unjudged: 0, unconfirmed: 0, snoozed: 0, snoozedUntil: '', suppressed: 0, causes: null }) };
   },
 }));
 
-vi.mock('@wailsio/runtime', async (original) => {
+vi.mock('@omniviewdev/runtime/runtime', async (original) => {
   const actual = await original<{ Events: Record<string, unknown> }>();
   return {
     ...actual,
     Events: { ...actual.Events, On: (name: string, handler: () => void) => {
-      if (name !== 'checks:findings') {
+      if (name !== 'checks:findings' && name !== 'problems:changes') {
         return () => undefined;
       }
 
-      wire.heard.add(handler);
-      return () => wire.heard.delete(handler);
+      const heard = name === 'checks:findings' ? wire.heard : wire.listed;
+      heard.add(handler);
+      return () => heard.delete(handler);
     } },
+    onEventsReconnect: () => () => undefined,
   };
 });
 
@@ -104,7 +107,7 @@ const graph = {
   offered: () => true,
 } as unknown as GraphSource;
 
-const mark = (patch: Partial<Mark>): Mark => ({ worst: '', open: 0, titles: [], why: '', unjudged: 0, unconfirmed: 0, ...patch });
+const mark = (patch: Partial<Mark>): Mark => ({ worst: '', open: 0, titles: [], why: '', unjudged: 0, unconfirmed: 0, snoozed: 0, snoozedUntil: '', suppressed: 0, causes: null, ...patch });
 
 beforeEach(() => {
   wire.calls.length = 0;
@@ -230,4 +233,27 @@ it('says how many more there are, and that a mark is old once a later read fails
     expect(within(laneOf('alpha')).getByRole('img')).toHaveAccessibleName(/^Warning, 14 problems: Down, Slow, and 12 more, Not read since /);
   });
   expect(within(laneOf('beta')).getByRole('img')).toHaveAccessibleName('Problems: Could not be read again.');
+});
+
+it('shows a snoozed row quietly, names the cause, and follows the list of problems', async () => {
+  wire.marks.set('alpha', mark({ snoozed: 1, snoozedUntil: '2030-01-02T03:04:00Z' }));
+  wire.marks.set('beta', mark({ worst: 'error', open: 1, titles: ['Down'], causes: [{ name: 'node-1', probable: false }] }));
+  mount(true);
+  await found();
+
+  await waitFor(() => {
+    expect(within(laneOf('alpha')).getByRole('img')).toHaveAccessibleName(/^Snoozed until /);
+  });
+  expect(within(laneOf('beta')).getByRole('img')).toHaveAccessibleName('Error, 1 problem: Down, Because of node-1');
+
+  wire.marks.delete('alpha');
+  act(() => {
+    for (const heard of wire.listed) {
+      heard();
+    }
+  });
+
+  await waitFor(() => {
+    expect(laneOf('alpha')).toBeEmptyDOMElement();
+  });
 });
