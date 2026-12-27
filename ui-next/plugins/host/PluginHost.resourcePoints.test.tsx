@@ -55,6 +55,9 @@ const host = vi.hoisted(() => ({
   gate: undefined as Promise<void> | undefined,
   /** While it is set, every ask of the host fails. */
   failing: false,
+  /** Whether the window's connection answers, and who is told when that changes. */
+  phase: 'connected',
+  phases: new Set<() => void>(),
 }));
 vi.mock('@wailsio/runtime', async (original) => {
   const actual = await original<typeof Wails>();
@@ -95,7 +98,17 @@ vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/client', async (o
   ...await original<Record<string, unknown>>(),
   Catalog: async () => ({ provider: 'acme', revision: '1', coverage: { kind: 'complete' }, types: [{ type: 'items' }] }),
 }));
-vi.mock('../../../packages/omniviewdev-runtime/src/hooks/connection/useConnectionReadiness', () => ({ useConnectionReadiness: () => ({ phase: 'connected' }) }));
+vi.mock('../../../packages/omniviewdev-runtime/src/hooks/connection/useConnectionReadiness', async () => {
+  const { useSyncExternalStore } = await import('react');
+  const subscribe = (notify: () => void) => {
+    host.phases.add(notify);
+    return () => {
+      host.phases.delete(notify);
+    };
+  };
+
+  return { useConnectionReadiness: () => ({ phase: useSyncExternalStore(subscribe, () => host.phase) }) };
+});
 vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useConnectionGeneration', () => ({ useConnectionGeneration: () => 1 }));
 vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useConnectionQueryGuard', () => ({
   useConnectionQueryGuard: () => (_key: unknown, _signal: unknown, read: () => unknown) => read(),
@@ -259,13 +272,20 @@ async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly
 
   let readiness = 'CONNECTED';
   const statuses = new Set<() => void>();
-  const disconnect = () => {
+  const connectionIs = (next: string) => {
     act(() => {
-      readiness = 'DISCONNECTED';
-      for (const notify of statuses) {
+      readiness = next;
+      host.phase = next === 'CONNECTED' ? 'connected' : 'disconnected';
+      for (const notify of [...statuses, ...host.phases]) {
         notify();
       }
     });
+  };
+  const disconnect = () => {
+    connectionIs('DISCONNECTED');
+  };
+  const reconnect = () => {
+    connectionIs('CONNECTED');
   };
 
   let notices!: NoticesStore;
@@ -342,7 +362,7 @@ async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly
     });
   }
 
-  return { authority, tabs, show, say, arrive, leave, disconnect, sayList, notices: () => notices };
+  return { authority, tabs, show, say, arrive, leave, disconnect, reconnect, sayList, notices: () => notices };
 }
 
 const tabNames = () => screen.getAllByRole('tab').filter((tab) => tab.closest('[data-page-slot]') !== null).map((tab) => tab.textContent);
@@ -373,6 +393,7 @@ beforeEach(async () => {
   provideKeymapBindings(window, (await memoryBindings()).bindings);
   host.held.clear();
   host.failing = false;
+  host.phase = 'connected';
   hold('first', 'Wheel');
   for (const row of ROWS) {
     hold(row.name);
@@ -522,9 +543,6 @@ describe('the host\'s points on the page of a resource', () => {
         authority.setSwitches({ enabled: true, disabled: new Set(['cogs/face']) });
       });
     }],
-    ['the connection ends', async ({ disconnect }) => {
-      disconnect();
-    }],
   ] satisfies Array<[string, (page: AnsweredAgain) => Promise<void>]>)('after that, takes the tab away at once when %s', async (_said, happen) => {
     const page = await answeredAgain();
     stays(page.face);
@@ -548,10 +566,43 @@ describe('the host\'s points on the page of a resource', () => {
   it.each([
     ['access to it ends', { state: { kind: 'denied', message: 'No.' } }],
     ['it is deleted', { state: { kind: 'not-found', message: 'Gone.' } }],
-    ['the read of it fails', { state: { kind: 'failed', message: 'No answer.' } }],
   ] as const)('takes the tab away at once when the page says that %s', async (_said, state) => {
     const { say } = await chosen();
     say({ ...state, recorded: false });
+    await waitFor(() => {
+      expect(screen.queryByRole('tab', { name: 'Cog face' })).toBeNull();
+    });
+  });
+
+  it('keeps the chosen tab and its view while the connection is silent, and after it, until the host says no', async () => {
+    const { face, say, disconnect, reconnect } = await chosen();
+    // What was asked of the host may be let go of meanwhile: the tab and its view are what stays.
+    const kept = () => {
+      expect(screen.getByRole('tab', { name: 'Cog face', selected: true })).toBeTruthy();
+      expect(screen.getByText(/^Face /)).toBe(face);
+    };
+
+    // The cluster stops answering: the page cannot read its object again, and then the connection is gone.
+    say({ state: { kind: 'failed', message: 'No answer.' } });
+    await act(async () => undefined);
+    stays(face);
+    disconnect();
+    await act(async () => undefined);
+    kept();
+    // It answers again, and the host has not read the object yet: it knows nothing, which is no no.
+    host.held.delete('key-first');
+    host.label = 'unknown';
+    const asked = host.asks.length;
+    reconnect();
+    say({ state: { kind: 'ready' } });
+    await waitFor(() => {
+      expect(host.asks.length).toBeGreaterThan(asked);
+    });
+    await act(async () => undefined);
+    kept();
+    hold('first');
+    host.label = 'no';
+    changed();
     await waitFor(() => {
       expect(screen.queryByRole('tab', { name: 'Cog face' })).toBeNull();
     });
