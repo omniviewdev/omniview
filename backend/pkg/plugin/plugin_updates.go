@@ -574,6 +574,27 @@ func (result *PluginUpdates) add(group *pluginUpdateGroup, plugin pluginUpdateCa
 	}
 }
 
+// offerRules are which releases a lookup may take: a stable one, one of the channel that is followed, and either of
+// these as the choice makes it (fallback: a stable release may stand in for a channel that has none).
+func offerRules(channel string, fallback bool) (func(registry.VersionInfo) bool, func(registry.VersionInfo) bool,
+	func(registry.VersionInfo) bool,
+) {
+	available := func(v registry.VersionInfo) bool {
+		return v.Compatible && v.PlatformAvailable != nil && *v.PlatformAvailable && v.ArtifactChecksum != ""
+	}
+	stable := func(v registry.VersionInfo) bool {
+		return cmp.Or(v.Channel, releasechannel.Stable) == releasechannel.Stable && stableVersion(v.Version) && available(v)
+	}
+	onChannel := func(v registry.VersionInfo) bool {
+		if channel == releasechannel.Stable {
+			return stable(v)
+		}
+		return v.Channel == channel && available(v)
+	}
+	offerable := func(v registry.VersionInfo) bool { return onChannel(v) || fallback && stable(v) }
+	return stable, onChannel, offerable
+}
+
 // findPluginUpdate asks a registry without the batch check about one plugin. It picks the release the Plugins page recommends
 // (recommendedRelease in ui-next/shell/plugins-page/core/catalog.ts) and keeps
 // it only when it is newer than the installed one. A pinned plugin never leaves
@@ -605,26 +626,9 @@ func (pm *pluginManager) findPluginUpdate(ctx context.Context, plugin pluginUpda
 	}
 
 	versions = pm.markUnfit(plugin.id, versions)
-	available := func(v registry.VersionInfo) bool {
-		return v.Compatible && v.PlatformAvailable != nil && *v.PlatformAvailable && v.ArtifactChecksum != ""
-	}
-	stable := func(v registry.VersionInfo) bool {
-		return cmp.Or(v.Channel, releasechannel.Stable) == releasechannel.Stable && stableVersion(v.Version) && available(v)
-	}
-	// What the choice below could take, by its own rules: a prerelease on the stable channel is not to be had.
-	offerable := func(v registry.VersionInfo) bool {
-		if channel == releasechannel.Stable {
-			return stable(v)
-		}
-		return (v.Channel == channel && available(v)) || (plugin.pinned == "" && !more && stable(v))
-	}
+	stable, onChannel, offerable := offerRules(channel, plugin.pinned == "" && !more)
 	blocked := pm.unfitAhead(plugin, channel, versions, offerable)
-	index := slices.IndexFunc(versions, func(v registry.VersionInfo) bool {
-		if channel == releasechannel.Stable {
-			return stable(v)
-		}
-		return v.Channel == channel && available(v)
-	})
+	index := slices.IndexFunc(versions, onChannel)
 	if index < 0 && plugin.pinned == "" && !more {
 		index = slices.IndexFunc(versions, stable)
 	}
