@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 61,
+      "revision": 62,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:bd77c76130080653c873c3d74a5ffb0d76b5bc8bfd6763ad71a83a2654843a52",
+      "digest": "sha256:f0bf43fa054f548659fe26e24ec9f571e8c912682e8cfe4d1949da676efd517a",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -1675,6 +1675,10 @@
         {
           "key": "export:useTableSignalDemand",
           "since": 27
+        },
+        {
+          "key": "export:useUnsaved",
+          "since": 62
         },
         {
           "key": "export:useVisual",
