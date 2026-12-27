@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 58,
+      "revision": 59,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:6152f6a52f5096f800f885da8fd5fcef28e9ba307d14e4204651a740d07d17ce",
+      "digest": "sha256:eba9a9caaeee39af1db324d182255350e5151ac666a30146b49fcdb73b547bf0",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -703,6 +703,14 @@
         {
           "key": "export:LentBinding",
           "since": 56
+        },
+        {
+          "key": "export:LinkedRowV2",
+          "since": 59
+        },
+        {
+          "key": "export:LinkedV2",
+          "since": 59
         },
         {
           "key": "export:ListConnectionsOptions",
@@ -1497,6 +1505,10 @@
           "since": 0
         },
         {
+          "key": "export:linkedRead",
+          "since": 59
+        },
+        {
           "key": "export:listConnections",
           "since": 0
         },
@@ -1543,6 +1555,10 @@
         {
           "key": "export:projectGraph",
           "since": 4
+        },
+        {
+          "key": "export:readField",
+          "since": 59
         },
         {
           "key": "export:recordedOfVersion",
@@ -2321,13 +2337,13 @@
     {
       "id": "host/ui-extensions@2",
       "native": "@omniviewdev/runtime/ui/extensions/v2",
-      "revision": 13,
+      "revision": 14,
       "kind": [
         "ts",
         "protocol"
       ],
       "direction": "provided",
-      "digest": "sha256:5bf6b6a4d4c44600845bd712a79fff39329f378f008ff8f592271ec77e985413",
+      "digest": "sha256:1e89c2167e9b9cc5b1e7789b6dde3f52a54db0789c95b36b24809e0356eba68e",
       "items": [
         {
           "key": "export:CellWhenV1",
@@ -2412,6 +2428,10 @@
         {
           "key": "export:OfferResult",
           "since": 0
+        },
+        {
+          "key": "export:PanelProps",
+          "since": 14
         },
         {
           "key": "export:PanelSizeV1",
