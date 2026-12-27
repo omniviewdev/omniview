@@ -76,6 +76,12 @@ export function RestartPortForwardSession(sessionID: string, created: number): $
     });
 }
 
+export function RunningPortForwardSessions(): $CancellablePromise<(networker$0.PortForwardSession | null)[]> {
+    return $Call.ByID(3592757806).then(($result: any) => {
+        return $$createType2($result);
+    });
+}
+
 export function StartResourcePortForwardingSession(pluginID: string, connectionID: string, encoded: string): $CancellablePromise<networker$0.PortForwardSession | null> {
     return $Call.ByID(780445954, pluginID, connectionID, encoded).then(($result: any) => {
         return $$createType1($result);

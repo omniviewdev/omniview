@@ -20,6 +20,7 @@ type Clock = {
   readonly role: NonNullable<Observation['status']>['role'];
   readonly word: string | undefined;
   readonly affected: number | undefined;
+  readonly moving: number | undefined;
   readonly total: number | undefined;
 };
 
@@ -81,15 +82,16 @@ function progressController() {
     const detail = node.reason ?? node.fullSublabel ?? node.sublabel;
     const word = node.status?.label;
     const affected = node.rollup?.affected;
+    const moving = node.rollup?.moving;
     const total = node.rollup?.total;
     const last = clocks.get(node.id);
     if (last?.name === name && last.detail === detail && last.state === node.state && last.stateLabel === node.stateLabel && last.activity === node.activity
-      && last.mark === node.mark && last.role === role && last.word === word && last.affected === affected && last.total === total) {
+      && last.mark === node.mark && last.role === role && last.word === word && last.affected === affected && last.moving === moving && last.total === total) {
       last.seen = generation;
       return;
     }
 
-    clocks.set(node.id, { seen: generation, until: now + WINDOW_MS, name, detail, state: node.state, stateLabel: node.stateLabel, activity: node.activity, mark: node.mark, role, word, affected, total });
+    clocks.set(node.id, { seen: generation, until: now + WINDOW_MS, name, detail, state: node.state, stateLabel: node.stateLabel, activity: node.activity, mark: node.mark, role, word, affected, moving, total });
   }
 
   function schedule(until: number) {
