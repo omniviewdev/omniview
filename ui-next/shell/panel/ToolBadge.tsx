@@ -11,13 +11,19 @@ export function tabName(label: string, badge: Badge | undefined): string {
   return badge.kind === 'count' ? `${label} ${badge.label}` : `${label}, ${badge.label}`;
 }
 
-/** What a tool tab draws for its badge: a count after the label, or a dot on its corner. The tab's name carries the words (`tabName`), so neither is read twice. */
+/** Whether the badge says with a quiet dot that not all of it is known. */
+export const isQuiet = (badge: Badge): boolean => (badge.kind === 'count' ? badge.quiet === true : badge.tone === 'quiet');
+
+/** What a tool tab draws for its badge: a count after the label, a dot on its corner, or a count with a quiet dot after it. The tab's name carries the words (`tabName`), so neither is read twice. */
 export function ToolBadgeMark({ badge }: { readonly badge: Badge }) {
   if (badge.kind === 'count') {
     return (
-      <span className={styles.count} data-shell-part="toolBadge" data-kind="count" data-tone={badge.tone} aria-hidden="true">
-        <Text>{` ${String(badge.count)}`}</Text>
-      </span>
+      <>
+        <span className={styles.count} data-shell-part="toolBadge" data-kind="count" data-tone={badge.tone} aria-hidden="true">
+          <Text>{` ${String(badge.count)}`}</Text>
+        </span>
+        {badge.quiet === true ? <span className={styles.dot} data-shell-part="toolBadge" data-kind="dot" data-tone="quiet" aria-hidden="true" /> : null}
+      </>
     );
   }
 
