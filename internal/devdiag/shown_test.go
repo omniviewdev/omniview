@@ -154,3 +154,52 @@ func TestABackslashInATokenIsPartOfIt(t *testing.T) {
 	require.Equal(t, "Bearer [REDACTED]", Redact(`Bearer abc\def`))
 	require.JSONEq(t, `{"h":"Bearer \"[REDACTED]\""}`, Redact(`{"h":"Bearer \"abc123\""}`))
 }
+
+// A quoted value of a message is written with escaped quotes in a line of JSON.
+func TestAQuotedValueOfAMessageInAJSONLineIsRedacted(t *testing.T) {
+	const secret = "Hx7fQ2pLm9TzKd"
+	for _, message := range []string{`password: "` + secret + `"`, `token: "` + secret + `"`, `api_key="two words ` + secret + `"`} {
+		line, err := json.Marshal(map[string]string{"@level": "warn", "@message": message})
+		require.NoError(t, err)
+		out := RedactLines(string(line))
+		require.NotContains(t, out, secret, "%s -> %s", line, out)
+		require.True(t, json.Valid([]byte(out)), "%s -> %s", line, out)
+	}
+	// A character of two code units, written as JSON twice.
+	require.NotContains(t, RedactLines(`{"h":"Be\\udb40\\udc41arer `+secret+`"}`), secret)
+}
+
+// A redaction stays within a string of a document: a message that ends where a value would begin takes nothing of what
+// follows it.
+func TestARedactionDoesNotCrossTheEndOfAJSONString(t *testing.T) {
+	for _, message := range []string{
+		"password:\n", "api_key:\t", "Authorization:\n", "token:", "password=", `secret: "`, "cookie:\n", "--token ",
+	} {
+		line, err := json.Marshal([]any{map[string]string{"@message": message}, "info", "next"})
+		require.NoError(t, err)
+		out := Redact(string(line))
+		require.True(t, json.Valid([]byte(out)), "%s -> %s", line, out)
+		require.Contains(t, out, `},"info","next"]`, "%s -> %s", line, out)
+	}
+	// A value that is no string is replaced by one.
+	require.JSONEq(t, `{"password":"[REDACTED]","n":1}`, Redact(`{"password":12345,"n":1}`))
+}
+
+// A line of a log that is a document is still one after its redaction.
+func FuzzRedactKeepsADocument(f *testing.F) {
+	for _, seed := range []string{
+		`{"@message":"password:\n","a":"b"}`, `{"token":12345,"x":[true,null]}`, `{"m":"Bearer \"abc\""}`, `{"m":"--token x\"","n":1}`,
+		`{"password":{"a":"b"}}`, `{"m":"-----BEGIN PRIVATE KEY-----","k":"MIIE"}`, `{"m":"https://u:p@h/?q=","n":"cookie: a=b"}`,
+		`["token=\\","\u001b[32mBearer\u001b[0m x"]`, `{"m":"password: \"a b","n":"\""}`,
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, line string) {
+		if !json.Valid([]byte(line)) || strings.ContainsRune(line, '\n') {
+			return
+		}
+		out := RedactLines(line)
+		require.True(t, json.Valid([]byte(out)), "%s -> %s", line, out)
+		require.Equal(t, out, RedactLines(out), "twice of %s", line)
+	})
+}

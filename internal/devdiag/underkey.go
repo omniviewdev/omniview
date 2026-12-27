@@ -16,13 +16,10 @@ type underKey struct {
 // redact is [Redact] for a line that follows the ones before.
 func (u *underKey) redact(line string) string {
 	carried, read, hid := u.hide(line)
-	switch {
-	case hid:
+	if hid {
 		return carried
-	case read.misread:
-		return redactMisread(carried)
 	}
-	return redactWritten(carried)
+	return redactAs(carried, read.misread)
 }
 
 // hide replaces in line what the lines before announced, and takes from it what it announces for the next one. It reports

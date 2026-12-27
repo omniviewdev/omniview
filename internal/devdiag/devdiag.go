@@ -101,15 +101,33 @@ var (
 // Redact for every record.
 func Redact(text string) string {
 	// Before the patterns' own test: what is not seen can part the very word that the test looks for.
-	if misread(text) {
+	return redactAs(text, misread(text))
+}
+
+// redactAs is [Redact] of a text of which it is known whether the patterns can read it otherwise than a person does.
+func redactAs(text string, odd bool) string {
+	if odd {
+		// Most lines that are read twice hold nothing that a pattern needs, in either reading.
+		if traitsOf(text) == 0 && traitsOf(shownText(text, false).out.String()) == 0 {
+			return text
+		}
+		if isDocument(text) {
+			return redactDocument(text)
+		}
 		return redactMisread(text)
 	}
-	return redactWritten(text)
+	has := traitsOf(text)
+	if has != 0 && isDocument(text) {
+		return redactDocument(text)
+	}
+	return applyRules(text, has)
 }
 
 // redactWritten is [Redact] of text as it is written.
-func redactWritten(text string) string {
-	has := traitsOf(text)
+func redactWritten(text string) string { return applyRules(text, traitsOf(text)) }
+
+// applyRules is redactWritten of a text with these traits.
+func applyRules(text string, has traits) string {
 	if has == 0 {
 		return text
 	}

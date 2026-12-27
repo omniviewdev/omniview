@@ -28,12 +28,12 @@ func unseen(r rune) bool {
 	return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Co, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point)
 }
 
-// escapeLetters are the letters that, after a backslash, write a control or a character in JSON or in Go's %q, and
-// shortEscapes what the ones that stand alone write.
+// escapeLetters are what, after a backslash, writes a control or a character in JSON or in Go's %q, and shortEscapes what
+// the ones that stand alone write.
 const (
 	escapeLetters = shortLetters + "uxU"
-	shortLetters  = "nrtbfva"
-	shortEscapes  = "\n\r\t\b\f\v\a"
+	shortLetters  = `nrtbfva"`
+	shortEscapes  = "\n\r\t\b\f\v\a\""
 )
 
 // misread says whether the patterns can read text otherwise than a person does.
@@ -90,11 +90,12 @@ func writtenEscape(text string) (rune, int) {
 	if n == 0 {
 		return 0, 0
 	}
-	// Two escapes of a surrogate pair are one character, as JSON writes a tag character.
-	if rest := text[i+n:]; utf16.IsSurrogate(code) && strings.HasPrefix(rest, `\`) {
-		low, m := hexEscape(rest[1:])
+	// Two escapes of a surrogate pair are one character, as JSON writes a tag character; written as JSON more than once, the
+	// second has the backslashes of the first.
+	if rest := text[i+n:]; utf16.IsSurrogate(code) && strings.HasPrefix(rest, text[:i]) {
+		low, m := hexEscape(rest[i:])
 		if pair := utf16.DecodeRune(code, low); m > 0 && pair != utf8.RuneError {
-			return pair, i + n + 1 + m
+			return pair, i + n + i + m
 		}
 	}
 	return code, i + n
@@ -176,6 +177,28 @@ func (v *view) put(c byte, from, to int) {
 	}
 }
 
+// characterAt is the character that stands at i in text and the bytes of text that it takes: a written escape is what it
+// stands for, and the sequence of a terminal that an ESC begins goes with the ESC.
+func characterAt(text string, i int) (rune, int) {
+	r, size := utf8.DecodeRuneInString(text[i:])
+	switch r {
+	case esc:
+		return r, EscapeEnd(text, i) - i
+	case '\\':
+		escaped, n := writtenEscape(text[i:])
+		if n == 0 {
+			return r, size
+		}
+		// Unless another escape follows: its backslash would be read as the end of the sequence. EscapeEnd reads only what
+		// is behind the place of the ESC that it is given.
+		if after := i + n; escaped == esc && (after == len(text) || text[after] != '\\') {
+			n = EscapeEnd(text, after-1) - i
+		}
+		return escaped, n
+	}
+	return r, size
+}
+
 // shownText is text as a person reads it: without what is not seen, with every space as a space and every written escape as
 // its character. What is not seen beside the word "bearer" parts it from what stands there, and is a space. With offsets
 // the view says where its bytes stand in text, and at ends with len(text): they are sixteen bytes for each, so only a text
@@ -187,27 +210,18 @@ func shownText(text string, offsets bool) *view {
 		v.at, v.ends = make([]int, 0, len(text)+1), make([]int, 0, len(text))
 	}
 	for i := 0; i < len(text); {
-		r, size := utf8.DecodeRuneInString(text[i:])
-		switch {
-		case r == utf8.RuneError && size == 1:
+		// Printable ASCII that no escape begins is written as it is: it is nearly all of every text.
+		if c := text[i]; c-' ' < 0x7f-' ' && c != '\\' && v.dropped < 0 {
+			v.put(c, i, i+1)
+			i++
+			continue
+		}
+		r, size := characterAt(text, i)
+		if r == utf8.RuneError && size == 1 {
 			// Bytes that are not UTF-8 are read as they are.
 			v.dropped = -1
 			v.put(text[i], i, i+1)
-		case r == esc:
-			size = EscapeEnd(text, i) - i
-			v.write(r, i, i+size, text[i:])
-		default:
-			if r == '\\' {
-				if escaped, n := writtenEscape(text[i:]); n > 0 {
-					r, size = escaped, n
-				}
-				// The sequence of a terminal that an escaped ESC begins goes with it, unless another escape follows: its
-				// backslash would be read as the end of the sequence. EscapeEnd reads only what is behind the place of the
-				// ESC that it is given.
-				if after := i + size; r == esc && (after == len(text) || text[after] != '\\') {
-					size = EscapeEnd(text, after-1) - i
-				}
-			}
+		} else {
 			v.write(r, i, i+size, text[i:])
 		}
 		i += size
@@ -241,12 +255,20 @@ func shownSpans(text string, limit int) ([]Span, int, bool) {
 	return spans, again, complete
 }
 
+// rounds is how often a redaction is read again: a text that keeps holding more was made to do so, and none of it is kept.
+const rounds = 4
+
+// readLimit is how many bytes of text are read a second time for what begins within a match. Past it the text was made to be
+// expensive, and none of it is kept.
+func readLimit(text string) int {
+	const perByte, atLeast = 16, 4096
+	return perByte*len(text) + atLeast
+}
+
 // redactMisread is [Redact] for a text that the patterns can read otherwise than a person does: what either reading finds
 // is replaced. What a replacement leaves can read as more once what is not seen is left out, so the result is read again
 // until it holds nothing more: redacting twice changes nothing.
 func redactMisread(text string) string {
-	// A text that keeps holding more was made to do so, and none of it is kept.
-	const rounds = 4
 	for range rounds {
 		next := hideFound(text)
 		if next == text {
@@ -262,9 +284,7 @@ func redactMisread(text string) string {
 
 // hideFound is one round of [redactMisread].
 func hideFound(text string) string {
-	// Past this many bytes read a second time the text was made to be expensive, and none of it is kept.
-	const perByte, atLeast = 16, 4096
-	spans, _, complete := Spans(text, perByte*len(text)+atLeast)
+	spans, _, complete := Spans(text, readLimit(text))
 	switch {
 	case !complete:
 		return redacted
