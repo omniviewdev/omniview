@@ -1296,6 +1296,10 @@ func main() {
 	runs := problemsources.NewActions(problemsources.ActionsConfig{
 		Registry: problemList, PluginName: problemPlugin, ConnectionName: connectionProblems.Name,
 		Runs: activityService.TroubledRuns, TypeNames: checkHost.TypeNames,
+		Finding: func(pluginID, connection, finding string) (*problems.Record, bool) {
+			seen, ok := problemList.Seen(problems.Source{Name: problemsource.Name, Plugin: pluginID, Connection: connection}, problemsource.FindingKey+finding)
+			return seen.Record, ok && checkHost.Serves(pluginID, connection)
+		},
 		CheckTitle: func(id string) string {
 			for _, loaded := range checkHost.Engine().Checks() {
 				if loaded.Data.ID == id {
@@ -1307,6 +1311,7 @@ func main() {
 	})
 	defer runs.Close()
 	activityService.OnTroubleChange(runs.Changed)
+	defer problemList.Subscribe(func(uint64) { runs.ListChanged() })()
 	runProblems.Store(runs)
 	runs.Changed()
 	// A row names its plugin as the manager knows it, and a plugin that is not loaded is named by its id: what was read meanwhile is worded again once it runs, and once

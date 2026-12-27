@@ -8,6 +8,9 @@ import (
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
 )
 
+// maxObjectBytes is the longest name of the object of a run.
+const maxObjectBytes = 256
+
 // GraphHistoryOwner owns the upkeep of the graph history in the activity list: the host's own, and no action.
 const GraphHistoryOwner = "native:graph-history"
 
@@ -17,6 +20,9 @@ type Troubled struct {
 	Key string
 	// Record is what describes it: the run, or of a batch its one troubled member, else the batch.
 	Record Record
+	// Object is the name of the object of a run whose record says none, where the host was told it (see
+	// [Service.NameRunObject]).
+	Object string
 	// Failed, Unknown and Stalled are how many members of a batch are each. They are zero for a run of its own.
 	Failed, Unknown, Stalled int
 }
@@ -29,9 +35,24 @@ func (s *Service) OnTroubleChange(changed func()) {
 	s.troubleChanged = changed
 }
 
+// NameRunObject says what object the run of id is on, where its record cannot: an agent's and an automation's. It is held
+// in memory only, and goes with the record.
+func (s *Service) NameRunObject(id, name string) {
+	redactText(&name, maxObjectBytes)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.state.Records[id]; !ok || name == "" {
+		return
+	}
+	if s.objects == nil {
+		s.objects = map[string]string{}
+	}
+	s.objects[id] = name
+}
+
 // TroubledRuns are the runs of actions that a person is to look at: those that failed or whose outcome is not known and
-// that nobody has dealt with, and those that are stalled ([Stalled], the one meaning of stuck). The members of a batch
-// are one. A later run that succeeded on the same object deals with a failure that had ended before it began; a run
+// that nobody has dealt with, and those that are stalled ([Stalled], the one meaning of stuck). A run that had ended
+// before they were first listed on this machine is history. The members of a batch are one. A later run that succeeded on the same object deals with a failure that had ended before it began; a run
 // whose record names no object is dealt with by a person alone.
 //
 // mended are those of held, by their keys, that are none of these because they got well: they succeeded, go on
@@ -41,7 +62,7 @@ func (s *Service) TroubledRuns(held []string) ([]Troubled, []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t := troubles{ //nolint:exhaustruct // Filled as the runs are read.
-		s: s, listed: map[string]*Troubled{}, wanted: make(map[string]bool, len(held)), seen: map[string]bool{}, unwell: map[string]bool{},
+		s: s, since: s.troubleSinceLocked(), listed: map[string]*Troubled{}, wanted: make(map[string]bool, len(held)), seen: map[string]bool{}, unwell: map[string]bool{},
 	}
 	for _, key := range held {
 		t.wanted[key] = true
@@ -65,7 +86,9 @@ func (s *Service) TroubledRuns(held []string) ([]Troubled, []string) {
 
 // troubles gathers what [Service.TroubledRuns] lists, under the lock of the service.
 type troubles struct {
-	s      *Service
+	s *Service
+	// since is what ended runs are listed since.
+	since  string
 	listed map[string]*Troubled
 	order  []*Troubled
 	// wanted are the held keys. seen are those of them that have a run that is not listed, and unwell those with such a
@@ -112,7 +135,8 @@ func (t *troubles) judge(id string, v *storedRecord) (bool, bool) {
 	// Nothing was run, so nothing failed.
 	case state != stateFailed && state != stateUnknown, state == stateFailed && v.Record.Presentation.Details == QuestionExpired:
 		return false, false
-	case t.s.dismissedLocked(v):
+	// It ended before runs were first listed here: history.
+	case !newer(v.Record.FinishedAt, t.since), t.s.dismissedLocked(v):
 		return false, false
 	}
 	repair := t.repairOf(v)
@@ -146,7 +170,7 @@ func (t *troubles) add(key, id string, member bool, state string) {
 		}
 		describes = key
 	}
-	one.Record = t.s.viewRecordLocked(t.s.state.Records[describes], invocation.Principal{}, asEvent)
+	one.Record, one.Object = t.s.viewRecordLocked(t.s.state.Records[describes], invocation.Principal{}, asEvent), t.s.objects[describes]
 }
 
 type repair uint8

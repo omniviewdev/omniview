@@ -34,11 +34,24 @@ func rigOf(t *testing.T) *runsRig {
 	t.Helper()
 	state, err := appstate.New(appstate.WithRoot(t.TempDir()))
 	require.NoError(t, err)
-	service, err := activity.NewService(state.RootDir(), nil)
+	rig := rigOver(t, state.RootDir())
+	rig.listen()
+	return rig
+}
+
+// rigOver is the activity service over root and a list, with no source yet.
+func rigOver(t *testing.T, root *appstate.ScopedRoot) *runsRig {
+	t.Helper()
+	service, err := activity.NewService(root, nil)
 	require.NoError(t, err)
-	rig := &runsRig{t: t, service: service, list: list(t)}
+	t.Cleanup(func() { assert.NoError(t, service.Shutdown()) })
+	return &runsRig{t: t, service: service, list: list(t)}
+}
+
+// listen starts the source.
+func (r *runsRig) listen() {
 	source := sources.NewActions(sources.ActionsConfig{
-		Registry: rig.list, Runs: service.TroubledRuns,
+		Registry: r.list, Runs: r.service.TroubledRuns,
 		PluginName: func(string) string { return "Fixture" },
 		ConnectionName: func(_, connection string) (string, bool) {
 			return "Shelf " + connection, connection == "c1"
@@ -47,14 +60,19 @@ func rigOf(t *testing.T) *runsRig {
 		CheckTitle: func(check string) string {
 			return map[string]string{"fixture-plugin/widget.paused": "Paused widget"}[check]
 		},
+		Finding: func(plugin, connection, finding string) (*problems.Record, bool) {
+			seen, ok := r.list.Seen(findings(plugin, connection), "f:"+finding)
+			return seen.Record, ok
+		},
 	})
-	service.OnTroubleChange(source.Changed)
-	t.Cleanup(func() {
-		source.Close()
-		assert.NoError(t, service.Shutdown())
-	})
+	r.service.OnTroubleChange(source.Changed)
+	r.t.Cleanup(r.list.Subscribe(func(uint64) { source.ListChanged() }))
+	r.t.Cleanup(source.Close)
 	settle()
-	return rig
+}
+
+func findings(plugin, connection string) problems.Source {
+	return problems.Source{Name: "checks", Plugin: plugin, Connection: connection}
 }
 
 func widget(id string) *resourcev2.ResourceNavigationIntent {
@@ -548,5 +566,100 @@ func TestASnoozedStalledRunStaysSnoozedThroughItsProgressAndNotThroughItsFailure
 		r.end(run, "failed", "It did not come up.")
 
 		assert.Equal(t, problems.StateOpen, r.only().State)
+	})
+}
+
+// What had ended before runs were first listed here is history: no row, and no badge. A stall that goes on shows, and
+// what ends later is listed, across a restart.
+func TestRunsThatEndedBeforeTheyWereFirstListedAreHistory(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		state, err := appstate.New(appstate.WithRoot(t.TempDir()))
+		require.NoError(t, err)
+		root := state.RootDir()
+		r := rigOver(t, root)
+		r.end(r.begin("Restart", "w1", nil), "failed", "no")
+		r.end(r.begin("Restart", "w2", nil), "unknown", "")
+		stalled := r.begin("Restart", "w3", nil)
+		r.report(stalled, resourcev2.ActivityBlocked, "Stalled", "")
+
+		r.listen()
+
+		assert.Equal(t, "run:"+stalled.ID, r.only().Key)
+
+		r.end(stalled, "failed", "It did not come up.")
+		later := r.begin("Restart", "w4", nil)
+		r.end(later, "failed", "no")
+		require.NoError(t, r.service.Shutdown())
+
+		again := rigOver(t, root)
+		again.listen()
+
+		keys := []string{}
+		for _, record := range again.open() {
+			keys = append(keys, record.Key)
+		}
+		assert.ElementsMatch(t, []string{"run:" + stalled.ID, "run:" + later.ID}, keys)
+	})
+}
+
+// A failed fix beside its finding is one trouble: the badge counts errors, and counts the finding.
+func TestAFailedFixDoesNotCountASecondTimeWhileItsFindingIsCounted(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := rigOf(t)
+		of := findings("fixture-plugin", "c1")
+		finding := func(level severity.Severity) {
+			r.list.Publish(of, []problems.Record{{Key: "f:finding-1", Severity: level, Title: "The widget is paused"}}, nil)
+			settle()
+		}
+		row := func() *problems.Record {
+			for _, record := range r.open() {
+				if record.Source.Name == sources.ActionsSource {
+					return record
+				}
+			}
+			t.Fatal("no row of the run")
+			return nil
+		}
+		finding(severity.Error)
+		origin := &access.Origin{
+			Kind: "fix", CheckID: "fixture-plugin/widget.paused", CheckVersion: "1", FindingID: "finding-1", FixID: "resume",
+			EvidenceHash: strings.Repeat("b", 64),
+		}
+		r.end(r.begin("Resume", "w1", origin), "failed", "Refused.")
+
+		assert.Equal(t, severity.Warning, row().Severity)
+
+		// A finding that the badge does not count leaves the run to say it.
+		finding(severity.Warning)
+		assert.Equal(t, severity.Error, row().Severity)
+		finding(severity.Error)
+		assert.Equal(t, severity.Warning, row().Severity)
+
+		r.list.Publish(of, nil, []string{"f:finding-1"})
+		settle()
+		assert.Equal(t, severity.Error, row().Severity)
+	})
+}
+
+func TestARunOfAnAgentOrAnAutomationSaysItsObjectWhereTheHostWasToldIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := rigOf(t)
+		source := sdk.Source{PluginID: "fixture-plugin", ConnectionID: "c1"}
+		named, err := r.service.BeginAgentTask(runsOwner, source, "Restart Widget w1", "11111111-1111-4111-8111-111111111111", nil)
+		require.NoError(t, err)
+		r.service.NameRunObject(named.ID, "w1")
+		unnamed, err := r.service.BeginAutomationTask(runsOwner, sdk.Spec{
+			Presentation: resourcev2.ActivityPresentation{Title: "Restart"}, Source: &source,
+		}, "22222222-2222-4222-8222-222222222222", nil)
+		require.NoError(t, err)
+		r.end(named, "unknown", "")
+		r.end(unnamed, "failed", "")
+
+		targets := map[string]string{}
+		for _, record := range r.open() {
+			targets[record.Key] = record.TargetName
+			assert.Equal(t, "Shelf c1", record.ConnectionName)
+		}
+		assert.Equal(t, map[string]string{"run:" + named.ID: "w1", "run:" + unnamed.ID: "object not known"}, targets)
 	})
 }

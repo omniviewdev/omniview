@@ -212,6 +212,7 @@ func (s *Service) dropRunsLocked(removed []string) {
 		delete(s.answered, id)
 		delete(s.repeats, id)
 		delete(s.refusals, id)
+		delete(s.objects, id)
 		s.dropPageLocked(id)
 	}
 	if len(s.runs) != before || s.newPages {

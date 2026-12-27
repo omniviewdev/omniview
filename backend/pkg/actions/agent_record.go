@@ -93,6 +93,9 @@ func (r *AgentRecorder) Begin(ctx context.Context, req access.Confirmation) (_ c
 	if lent.owner != "" {
 		r.service.LendOwnedTask(owner, started.ID, lent.owner, lent.connectionID)
 	}
+	if object, _ := ctx.Value(recordedObjectKey{}).(string); object != "" {
+		r.service.NameRunObject(started.ID, object)
+	}
 	var label string
 	if r.history != nil {
 		// BeginAgentTask validated the host-issued session as a canonical UUIDv4.
@@ -132,6 +135,14 @@ type recordedTitleKey struct{}
 // cleaned.
 func WithRecordedTitle(ctx context.Context, title string) context.Context {
 	return context.WithValue(ctx, recordedTitleKey{}, title)
+}
+
+type recordedObjectKey struct{}
+
+// WithRecordedObject names the object of the run that Begin records, which its record cannot say. The relay makes it, of
+// text it cleaned.
+func WithRecordedObject(ctx context.Context, object string) context.Context {
+	return context.WithValue(ctx, recordedObjectKey{}, object)
 }
 
 type recordedOwnerKey struct{}
@@ -329,6 +340,13 @@ func (r *AgentRun) Finish(outcome sdkaction.Outcome) error {
 // Began says that the write of the run began, and lets a person stop it: stop is called once at their yes.
 func (r *AgentRun) Began(stop func()) error {
 	return r.service.AgentWriteBegan(r.owner, r.id, func() error { stop(); return nil })
+}
+
+// NameObject names the object of the run, once that is known.
+func (r *AgentRun) NameObject(object string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.service.NameRunObject(r.id, object)
 }
 
 // Retitle says what the run does, once that is known.

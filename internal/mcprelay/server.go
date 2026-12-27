@@ -1602,7 +1602,7 @@ func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, arg
 	}
 	if confirm {
 		if err = r.observeTarget(ctx, tool, &exact); err != nil {
-			attempt.title = saidTitle(ctx, tool, &exact)
+			attempt.say(ctx, tool, &exact)
 			if attempt.run == nil {
 				ctx, _ = r.beginAgentAttempt(ctx, attempt, r.authority.confirmation(ctx, false)) // The person sees what was refused.
 			}
@@ -1610,7 +1610,7 @@ func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, arg
 		}
 	}
 	exact.tool, exact.again = tool, again
-	attempt.title = saidTitle(ctx, tool, &exact)
+	attempt.say(ctx, tool, &exact)
 	ctx, err = r.prepareAgentAttempt(ctx, attempt, tool, &exact, confirm, r.authority.approveResolvedResource)
 	if err != nil {
 		return nil, err

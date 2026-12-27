@@ -162,8 +162,12 @@ type Service struct {
 	// the system tells of those, see [Service.HoldNotices].
 	runsChanged func()
 	awaySince   time.Time
-	// troubleChanged is told of each change that [Service.TroubledRuns] may show, see [Service.OnTroubleChange].
+	// troubleChanged is told of each change that [Service.TroubledRuns] may show, see [Service.OnTroubleChange], and troubleSince
+	// is what it lists ended runs since, "" until it is asked.
 	troubleChanged func()
+	troubleSince   string
+	// objects are the names of the objects of runs that no record says the object of. They are held in memory only.
+	objects map[string]string
 	// toOpen is what a window is to open: see [Service.AskToOpen].
 	toOpen *askedToOpen
 
