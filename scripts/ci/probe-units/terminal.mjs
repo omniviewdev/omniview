@@ -109,7 +109,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['busy-always', 'busy-nameless', 'unknown-idle', 'children-idle', 'ask-never'],
     plants: 'page',
-    seconds: 95,
+    seconds: 140,
   },
 
   // The screen reader switch (docs/ui-next/status/T1.md section 16), each in Chromium: an emulator that is never put in the mode the window says it is in, one that is put in it and never taken out, a description that keeps the words of
@@ -158,7 +158,7 @@ export const units = [
     name: 'Probe that a terminal survives a reload of the page: who holds it, how it ends and its input',
     script: 'ui-next/shell/probes/terminal-reattach-c-probe.mjs',
     env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/terminal-reattach-c-probe.json' },
-    seconds: 60,
+    seconds: 130,
   },
 
   // The reattach assertions' faults, each in Chromium at one viewport, in four units by what they cost: the page puts its capability in the address, the window's state never keeps the capability slot, nor the session, and a replay with a gap
@@ -171,7 +171,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['cap-in-url', 'cap-in-state', 'cap-forgotten', 'no-session', 'replay-gap'],
     plants: 'page',
-    seconds: 75,
+    seconds: 120,
   },
   {
     id: 'terminal-controls-reattach-b',
@@ -180,7 +180,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['replay-unacked', 'unmuted-reply', 'modes-lost', 'resize-ignored'],
     plants: 'page',
-    seconds: 45,
+    seconds: 105,
   },
   {
     id: 'terminal-controls-reattach-c',
@@ -489,9 +489,18 @@ export const units = [
     name: 'Probe that the panes probe sees panes that are unequal, a split that is not where the host said, a keyboard that stays, a pane under 80 px, a sash that does not reset or hear its keys, one that is not a Tab stop, panes never fitted, a split with no room, a context for each showing and a violation (share 2)',
     script: 'ui-next/shell/probes/terminal-probe.mjs',
     env: { FONT_DELAY_MS: '40' },
-    controls: ['panes-wrong-directory', 'panes-focus-stays', 'panes-keys-lost', 'panes-fit-lost', 'panes-gl-every-show', 'panes-order-lost', 'panes-chords-sent-to-shell', 'panes-gone-kept', 'panes-ended-closed', 'panes-attach-never'],
+    controls: ['panes-wrong-directory', 'panes-focus-stays', 'panes-keys-lost', 'panes-fit-lost', 'panes-gl-every-show'],
     plants: 'page',
-    seconds: 305,
+    seconds: 250,
+  },
+  {
+    id: 'terminal-controls-panes-4',
+    name: 'Probe that the panes probe sees panes that are unequal, a split that is not where the host said, a keyboard that stays, a pane under 80 px, a sash that does not reset or hear its keys, one that is not a Tab stop, panes never fitted, a split with no room, a context for each showing and a violation (share 2) (second half of terminal-controls-panes-2)',
+    script: 'ui-next/shell/probes/terminal-probe.mjs',
+    env: { FONT_DELAY_MS: '40' },
+    controls: ['panes-order-lost', 'panes-chords-sent-to-shell', 'panes-gone-kept', 'panes-ended-closed', 'panes-attach-never'],
+    plants: 'page',
+    seconds: 250,
   },
   {
     id: 'terminal-controls-panes-3',

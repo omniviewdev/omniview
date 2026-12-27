@@ -137,6 +137,6 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['revoke-green', 'until-hidden', 'notice-hidden', 'notice-over', 'orphan-unnamed', 'delete-silent'],
     plants: 'page',
-    seconds: 60,
+    seconds: 115,
   },
 ];

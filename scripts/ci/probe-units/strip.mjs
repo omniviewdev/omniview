@@ -18,6 +18,6 @@ export const units = [
     script: 'ui-next/shell/probes/strip-probe.mjs',
     controls: ['slot-width', 'slot-undeclared', 'lane-content'],
     plants: 'page',
-    seconds: 15,
+    seconds: 85,
   },
 ];

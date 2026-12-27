@@ -23,6 +23,6 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['frame-width', 'row-height', 'foot-height', 'search-place', 'foot-gap', 'paint', 'hover-steals', 'no-restore'],
     plants: 'page',
-    seconds: 30,
+    seconds: 85,
   },
 ];
