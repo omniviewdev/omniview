@@ -402,7 +402,7 @@ function decodePrompt(value: unknown): Prompt | undefined {
     return undefined;
   }
 
-  const data = value.request as Partial<BaseConfirmation> & { readonly stage?: unknown; readonly pluginID?: unknown; readonly operations?: unknown; readonly stopping?: unknown; readonly alsoEnds?: unknown; readonly unsaved?: unknown; readonly discards?: unknown };
+  const data = value.request as Partial<BaseConfirmation> & { readonly stage?: unknown; readonly pluginID?: unknown; readonly operations?: unknown; readonly stopping?: unknown; readonly alsoEnds?: unknown; readonly unsaved?: unknown; readonly discards?: unknown; readonly planned?: unknown };
   const { stage } = data;
   if ((data.kind !== 'window' && data.kind !== 'agent')
     || typeof data.providerDeclared !== 'boolean'
@@ -457,6 +457,7 @@ function decodePrompt(value: unknown): Prompt | undefined {
   if (data.planned !== undefined) {
     return undefined;
   }
+
   if (stage === 'group' || stage === 'exact' || stage === 'settings' || stage === 'credential' || stage === 'plugin-install') {
     return { challenge, request: { ...request, stage } };
   }

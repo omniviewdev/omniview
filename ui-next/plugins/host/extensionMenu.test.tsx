@@ -19,9 +19,9 @@ import type { DetailScope } from './detailScope';
 import { contributedMenu, infoNotice, sidebarActs, withContributions, type Contributed, type MenuActs, type MenuOpening } from './extensionMenu';
 
 const evaluate = vi.hoisted(() => vi.fn());
-const { startResourceAction, callHostAction, readyIn } = vi.hoisted(() => ({ startResourceAction: vi.fn(), callHostAction: vi.fn(), readyIn: vi.fn() }));
+const { startResourceAction, callHostAction, planAction, readyIn } = vi.hoisted(() => ({ startResourceAction: vi.fn(), callHostAction: vi.fn(), planAction: vi.fn(), readyIn: vi.fn() }));
 vi.mock('./extensionFeature', () => ({ evaluateExtensionFeature: evaluate }));
-vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async original => ({ ...await original<Record<string, unknown>>(), startResourceAction, callHostAction,
+vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async original => ({ ...await original<Record<string, unknown>>(), startResourceAction, callHostAction, PlanAction: planAction,
   withHostActionConnectionReady: async (plugin: string, route: { connection: string }, run: () => Promise<unknown>) => {
     readyIn(plugin, route.connection);
     return run();
@@ -567,6 +567,57 @@ describe('a named backend action', () => {
       pluginID: 'alpha', request: { route: { connection: 'west' }, action: 'mark', input: { kind: 'map', value: {} }, expectedDescriptor: borrowed },
       chosen: { reference, fill: { node: 'id' } },
     }));
+    runner.dispose();
+    store.dispose();
+  });
+
+  it('offers an action that accepts objects only on an object of an accepted type, and has the host plan and ask: the window asks nothing and sends no yes', async () => {
+    const borrowed: ActionDescriptor = { id: 'replace', label: 'Replace', description: '', icon: '', scope: 'connection', effect: 'destructive', streaming: false, connectionOwner: 'owner',
+      confirmation: { title: 'Replace it?', label: 'Replace' }, accepts: { types: ['nodes'], selection: 'one' } };
+    const store = createActionStore(async (_plugin, route: { connection: string; owner?: string }) => (route.owner === 'owner' ? [borrowed] : []));
+    const runner = createActionRunner(store);
+    store.retain({ pluginID: 'alpha', route: { connection: 'west' }, owner: 'owner' });
+    await Promise.resolve();
+    planAction.mockReturnValue(Object.assign(Promise.resolve({ message: 'Nothing would change.' }), { cancel: vi.fn() }));
+    const standing = surface();
+    const on = async (type: string) => {
+      const reference = { address: { provider: 'p', authority: 'a', type, scope: [], id: 'ip-10-0-1-7' } };
+      const shown = await trigger(
+        [contributor('alpha', [{ id: 'replace', label: 'Replace this', action: 'replace' }], { connections: [{ plugin: 'owner', operations: ['catalog', 'get', 'update'], resource_types: ['nodes', 'pods'] }] })],
+        authority => ({ ...sidebarActs(authority, { ...standing.acts, connection: 'west' }, null, makeNotices().store, standing.acts.name, { store, runner }), linked: { plugin: 'owner', connection: 'west', reference: () => reference } }),
+      );
+      await shown.show();
+      return { ...shown, reference };
+    };
+
+    const other = await on('pods');
+    expect(screen.queryByRole('menu') === null ? [] : drawn()).toEqual(['Copy name', 'Describe']);
+    await other.user.keyboard('{Escape}');
+    cleanup();
+
+    const onNode = await on('nodes');
+    expect(drawn()).toEqual(['Copy name', 'Describe', 'Replace this']);
+    await onNode.user.click(screen.getByRole('menuitem', { name: 'Replace this' }));
+    await waitFor(() => {
+      expect(runner.getSnapshot()?.kind).toBe('result');
+    });
+    expect(planAction.mock.calls).toEqual([['alpha', { route: { connection: 'west' }, action: 'replace', input: { kind: 'null' }, expectedDescriptor: borrowed, chosen: [onNode.reference] }]]);
+    expect(startResourceAction).not.toHaveBeenCalled();
+    cleanup();
+
+    // Closing the wait withdraws the call, and with it the question the host would ask.
+    const cancel = vi.fn();
+    planAction.mockReturnValue(Object.assign(new Promise(() => undefined), { cancel }));
+    const again = await on('nodes');
+    await again.user.click(screen.getByRole('menuitem', { name: 'Replace this' }));
+    await waitFor(() => {
+      expect(runner.getSnapshot()?.kind).toBe('planning');
+    });
+    act(() => {
+      runner.getSnapshot()?.dismiss();
+    });
+    expect(cancel).toHaveBeenCalled();
+    expect(runner.getSnapshot()).toBeNull();
     runner.dispose();
     store.dispose();
   });

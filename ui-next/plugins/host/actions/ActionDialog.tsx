@@ -48,11 +48,27 @@ function Outcome({ dialog, names }: { readonly dialog: Extract<Dialog, { readonl
   );
 }
 
+/** The wait for a plugin's plan of a run on chosen objects. The host's question opens in its own window; closing this one withdraws the run. */
+function Planning({ dialog, names }: { readonly dialog: Extract<Dialog, { readonly kind: 'planning' }>; readonly names: ConnectionNames | undefined }) {
+  const messageId = useId();
+  const { about } = dialog;
+  return (
+    <ActionSheet title={actionTitle(about.items[0], about.items.length, about.subject)} items={about.items} names={names} describedBy={messageId} onClose={dialog.dismiss}
+      footer={<FormActions cancel={{ label: 'Cancel', onSelect: dialog.dismiss }} autoFocus="cancel" />}>
+      <div id={messageId}><Text>Working out what would change. Omniview asks in its own window before anything is changed.</Text></div>
+    </ActionSheet>
+  );
+}
+
 /** Every dialog of an action: its form, the host's question, and what came of it. One part, so that the outcome takes the form's place in the same commit. */
 export function ActionDialog({ dialog, pluginName, names }: ActionDialogProps) {
   if (dialog.kind === 'question') {
     // A new question starts clean: nothing typed for another one counts.
     return <QuestionDialog key={dialog.mount ?? dialog.question.id} dialog={dialog} names={names} />;
+  }
+
+  if (dialog.kind === 'planning') {
+    return <Planning key={dialog.id} dialog={dialog} names={names} />;
   }
 
   if (dialog.kind !== 'parameters') {

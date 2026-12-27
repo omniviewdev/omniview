@@ -1,8 +1,8 @@
 import { valueToJSONText, type ActivityRecord } from '@omniviewdev/runtime';
-import { addressKey, ErrorTypes, parseAppError, type AccessRoute, type AppErrorProviderAccess, type Value } from '@omniviewdev/runtime/ui/v2';
+import { addressKey, ErrorTypes, parseAppError, type AccessRoute, type AppErrorProviderAccess, type ResourceReference, type Value } from '@omniviewdev/runtime/ui/v2';
 import { declaredFacts, type DeclaredFact } from './formState';
 import {
-  AttachStreamAction, CancelStreamAction, ListenStreamAction, StreamAction,
+  AttachStreamAction, CancelStreamAction, ListenStreamAction, PlanAction, StreamAction,
   assertHostActionRequestBudget, callHostAction, previewAction, retryAction, runBulkAction, startResourceAction,
   watchHostActionReadiness, withHostActionConnectionReady,
   type ActionQuestion, type ActionSnapshot, type Approval, type ChosenObject, type DeleteBatchRequest, type DeleteBatchResult, type HostActionBudgetRequest, type HostActionRequest,
@@ -38,6 +38,8 @@ type RunOptions = BulkOptions & {
   readonly stays?: (() => boolean) | undefined;
   /** What the form starts with: what was typed in the one it is opened in place of. */
   readonly draft?: Refused['draft'] | undefined;
+  /** The object a person chose an action that accepts objects on: the host plans the run on it, asks and writes. */
+  readonly planned?: ResourceReference | undefined;
   /**
    * The same action on the newest version of the same object. With it, `current` speaks of the place alone, and a new version of the object withdraws nothing:
    * the form and the call belong to the object. `undefined` where it cannot be told just now, from which nothing is concluded.
@@ -108,6 +110,8 @@ export type ActionDialog = DialogBase & (
   /** `facts`: a result of plain values, by name. Any other shape is `text`. */
   | { readonly kind: 'result'; readonly message: string; readonly text: string | undefined; readonly facts?: ResultFacts | undefined; readonly dismiss: () => void }
   | { readonly kind: 'failure'; readonly message: string; readonly dismiss: () => void }
+  /** The host has the plugin plan a run on chosen objects. Its question opens in its own window; dismissing this withdraws the run. */
+  | { readonly kind: 'planning'; readonly dismiss: () => void }
   /** What the host asks before the run: nothing has run. */
   | {
     readonly kind: 'question'; readonly question: ActionQuestion;
@@ -1479,6 +1483,38 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
         }
 
         verify();
+        const planned = options?.planned;
+        if (planned !== undefined) {
+          const { action } = shown.ref;
+          const about = { items: [item], subject: options?.subject };
+          // The host asks in its own window about what was planned: this window sends no yes, and can only withdraw.
+          show({ id, about, kind: 'planning', dismiss: () => {
+            intent.withdraw(new RunIssue(cancelled, false));
+            show(null);
+          } });
+          setPending(new Set([actionPendingKey(item)]));
+          sent(pluginID, shown.ref.target.route, undefined, readyIn);
+          const call = PlanAction(pluginID, { route: shown.ref.target.route, action, input, expectedDescriptor: shown.descriptor, chosen: [planned] });
+          const stop = () => {
+            stopNative(call);
+          };
+
+          signal.addEventListener('abort', stop, { once: true });
+          let answer: { readonly message?: string };
+          try {
+            answer = await call;
+          } finally {
+            signal.removeEventListener('abort', stop);
+          }
+
+          check();
+          // Where nothing was written, or there is more to do, the host says it; else the run's record does.
+          show(answer.message === undefined || answer.message === '' ? null : { id, about, kind: 'result', message: answer.message, text: undefined, dismiss: () => {
+            dismiss(id);
+          } });
+          return;
+        }
+
         const catalogToken = tracked ? store.catalogToken(shown) : undefined;
         const envelope = singleEnvelope(shown, input, tracked, retryOf, revisionOf(shown), catalogToken, chosen);
         // A form whose write can be refused stays, with what was typed, until the first answer; every other run closes its form at once, and the triggering control shows the wait.

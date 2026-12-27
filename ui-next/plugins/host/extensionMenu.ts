@@ -2,6 +2,7 @@ import type { MenuItem, MenuSource } from '@omniviewdev/kit';
 import type { Away } from './serverAway';
 import { HOST_OWNER } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import { HOST_OWNER } from '@omniviewdev/runtime/internal/extensions-v2';
 
 import type { NoticesStore } from '../../shell';
 import type { ActionHost } from './actions/host';
@@ -40,7 +41,7 @@ export type MenuOpening = {
 
 export type ExtensionActionHost = Pick<ActionHost, 'store' | 'runner'>;
 /** A backend action as an item of a menu has it: what runs, and the object the host fills parameters from, where the item says so. */
-type BackendItem = { readonly item: ActionItemV1; readonly filling?: Filling };
+type BackendItem = { readonly item: ActionItemV1; readonly filling?: Filling; readonly planned?: ResourceReference };
 type BackendActions = {
   /** `lent` is the connection of the page's plugin, where the menu is on one: an action that runs on it by a grant joins too. `object` is what the menu is on. */
   readonly resolve: (binding: ExtensionBinding, lent?: LentConnection, object?: LinkedObject) => BackendItem | undefined;
@@ -497,7 +498,14 @@ export function backendActionActs(authority: ExtensionAuthority, { store, runner
       // The host fills only an action on a lent connection: its question says where each value came from.
       const item = (fill ? undefined : projectExtensionAction(store.items({ pluginID, route: { connection: '' } }), pluginID, id)) ?? (lent === undefined ? undefined
         : projectExtensionAction(store.items({ pluginID, route: { connection: lent.connection }, owner: lent.owner }), pluginID, id, lent));
-      return item && (fill ? filler?.(item, fill, lent, object) : { item });
+      const accepts = item?.descriptor.accepts;
+      if (item === undefined || accepts === undefined) {
+        return item && (fill ? filler?.(item, fill, lent, object) : { item });
+      }
+
+      // An action that accepts objects is offered on one of an accepted type of the lent connection, and nowhere else. The host plans it: nothing is filled.
+      const reference = !fill && lent && object?.plugin === lent.owner && object.connection === lent.connection ? object.reference() : undefined;
+      return reference !== undefined && accepts.types.includes(reference.address.type) ? { item, planned: reference } : undefined;
     },
     retained: store.current,
     // The authority too: an item that fills can be offered once its chunk has come.
@@ -508,7 +516,7 @@ export function backendActionActs(authority: ExtensionAuthority, { store, runner
         heard();
       };
     },
-    async run(binding, demand, { item, filling }) {
+    async run(binding, demand, { item, filling, planned }) {
       const release = () => {
         authority.endDemand(demand); 
       };
@@ -526,7 +534,7 @@ export function backendActionActs(authority: ExtensionAuthority, { store, runner
 
         handedOff = true;
         await runner.runAction(item, {
-          current: allowed, signal: demand.signal, release, ...filling,
+          current: allowed, signal: demand.signal, release, ...filling, planned,
           ...(origin === undefined ? {} : { authorize: origin.verify }),
         });
       } finally {
