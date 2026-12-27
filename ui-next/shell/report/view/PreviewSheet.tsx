@@ -9,8 +9,6 @@ import styles from './Report.module.css';
 const ROW_CHARS = 400;
 /** The height a file's rows scroll at, in px. */
 const TABLE_HEIGHT = 480;
-/** What a level of a tree of spans is indented by, in px. */
-const INDENT = 16;
 /** The columns that keep a width; the others share what is left, and the first of them opens the row. */
 const WIDTHS: Readonly<Record<string, number>> = { Time: 112, Level: 80, Severity: 80, Detail: 112 };
 
@@ -56,12 +54,17 @@ function FileRows({ file }: { readonly file: PreviewFile }) {
         cell:
           at === opener
             ? (row) => (
-                <button type="button" className={styles.open} style={{ paddingInlineStart: row.depth * INDENT }} onClick={() => {
-                    setOpen(row);
-                  }}>
-                  <Highlight text={inRow(row.cells[at] ?? '')} />
-                </button>
-              )
+              <button
+                type="button"
+                className={styles.open}
+                style={{ '--_depth': row.depth }}
+                onClick={() => {
+                  setOpen(row);
+                }}
+              >
+                <Highlight text={inRow(row.cells[at] ?? '')} />
+              </button>
+            )
             : (row) => <Highlight text={inRow(row.cells[at] ?? '')} />,
       }),
     );
@@ -73,9 +76,13 @@ function FileRows({ file }: { readonly file: PreviewFile }) {
         <DataTable label={`${file.name} contents`} rows={rows} getRowKey={rowKey} columns={drawn} maxHeight={TABLE_HEIGHT} onRowActivate={setOpen} rowsAreImmutable />
       </div>
       {open === undefined ? null : (
-        <Sheet title={file.name} size="wide" onClose={() => {
-          setOpen(undefined);
-        }}>
+        <Sheet
+          title={file.name}
+          size="wide"
+          onClose={() => {
+            setOpen(undefined);
+          }}
+        >
           {columns.map((name, at) =>
             (open.cells[at] ?? '') === '' ? null : (
               <section key={name} className={styles.previewFile} aria-label={name}>

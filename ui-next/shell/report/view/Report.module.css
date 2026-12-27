@@ -157,11 +157,14 @@
 
   /* A value in its row, and the way to the whole of it: it reads as the text of the cell. */
   .open {
+    --_depth: 0;
+
     all: unset;
     display: block;
     box-sizing: border-box;
     inline-size: 100%;
     overflow: hidden;
+    padding-inline-start: calc(var(--_depth) * var(--ov-indent-step));
     text-overflow: ellipsis;
     white-space: nowrap;
     cursor: pointer;
