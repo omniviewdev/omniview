@@ -113,6 +113,10 @@ describe('a page left at its last card', () => {
     ['has pressed', (region: Element) => {
       fireEvent.pointerDown(region);
     }],
+    ['has scrolled with no press or key, as a screen reader does', (region: Element) => {
+      region.scrollTop = 100;
+      fireEvent.scroll(region);
+    }],
     ['has turned the wheel', (region: Element) => {
       fireEvent.wheel(region);
       region.scrollTop = 100;

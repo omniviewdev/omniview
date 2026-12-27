@@ -35,18 +35,27 @@ type ScrollMemoryOptions = {
 const INPUT = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
 
 /**
- * Scrolls `region` on to `wanted` as its content grows, until it is there, the person does something, or `GROW_MS` are over. What scrolls it meanwhile is the page's own: content that was drawn anew clamps the offset on the way. `put` is told after each
- * step, and `done` when the following ends. Answers what ends it.
+ * Scrolls `region` on to `wanted` as its content grows, until it is there, the person does something, or `GROW_MS` are over. What scrolls it meanwhile is the page's own: content that was drawn anew clamps the offset on the way. An offset that goes back
+ * while the content is as high as at the last step is the person's, also where no event of theirs was heard. `put` is told after each step, and `done` when the following ends. Answers what ends it.
  */
 function followGrowth(region: HTMLElement, wanted: number, put: () => void, done: () => void): () => void {
+  let at = region.scrollTop;
+  let height = region.scrollHeight;
   const stop = () => {
     observer.disconnect();
+    region.removeEventListener('scroll', scrolled);
     clearTimeout(timer);
     for (const type of INPUT) {
       removeEventListener(type, stop, true);
     }
 
     done();
+  };
+
+  const scrolled = () => {
+    if (region.scrollHeight === height && region.scrollTop < at) {
+      stop();
+    }
   };
 
   const observer = new ResizeObserver(() => {
@@ -56,11 +65,14 @@ function followGrowth(region: HTMLElement, wanted: number, put: () => void, done
       put();
     }
 
-    if (region.scrollTop >= wanted) {
+    at = region.scrollTop;
+    height = region.scrollHeight;
+    if (at >= wanted) {
       stop();
     }
   });
   const timer = setTimeout(stop, GROW_MS);
+  region.addEventListener('scroll', scrolled, { passive: true });
   for (const type of INPUT) {
     addEventListener(type, stop, { capture: true, passive: true });
   }
