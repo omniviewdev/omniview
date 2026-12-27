@@ -1,5 +1,6 @@
 import { ErrorBody, SectionCard } from '@omniviewdev/kit';
-import { Suspense, useEffect, useState, type ReactNode } from 'react';
+import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
+import { SectionPlace } from '../../page/lateSections';
 import { PlacementBoundary } from '../../page/PlacementBoundary';
 import { afterFrames } from './afterFrames';
 
@@ -29,17 +30,20 @@ function AfterDetailPaint({ children }: { readonly children: ReactNode }) {
 export function HostSection({ id, title, identity, children }: HostSectionProps) {
   'use no memo';
 
+  const place = useRef<HTMLDivElement>(null);
   return (
-    <PlacementBoundary
-      placement={id}
-      resetKey={identity}
-      fallback={(retry) => (
-        <SectionCard title={title} data-detail-section={id}>
-          <ErrorBody title={`${title} failed to display.`} onRetry={retry} />
-        </SectionCard>
-      )}
-    >
-      <AfterDetailPaint key={identity}>{children}</AfterDetailPaint>
-    </PlacementBoundary>
+    <div ref={place} data-late="" data-awaited="">
+      <PlacementBoundary
+        placement={id}
+        resetKey={identity}
+        fallback={(retry) => (
+          <SectionCard title={title} data-detail-section={id}>
+            <ErrorBody title={`${title} failed to display.`} onRetry={retry} />
+          </SectionCard>
+        )}
+      >
+        <SectionPlace value={place}><AfterDetailPaint key={identity}>{children}</AfterDetailPaint></SectionPlace>
+      </PlacementBoundary>
+    </div>
   );
 }

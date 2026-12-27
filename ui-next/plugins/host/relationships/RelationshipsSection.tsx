@@ -1,6 +1,7 @@
 import { Badge, Button, CellView, Count, ErrorBody, GraphViewToggle, Icon, IconButton, KeyValue, Line, ListRows, menuTrigger, Popover, ResourceRef, SectionCard, Text, type GraphFlowDirection, type GraphView, type KeyValueRow, type ListRow } from '@omniviewdev/kit';
 import type { GraphShowResultV1 } from '@omniviewdev/runtime/ui/v2';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useSectionCome } from '../../../page/lateSections';
 import { NotLiveMark } from '../../../shell/core/history/NotLive';
 import { RELATIONSHIPS_LAYOUTS } from '../layout/pageLayouts';
 import { usePageLayout } from '../layout/usePageLayout';
@@ -35,6 +36,7 @@ type Props = {
 /** A section for ONE object: another object is another section (the caller keys it by the object's identity), so each reads once when it is drawn. It needs a `LinkProvider`, whose handler opens the resources its rows name. */
 export function RelationshipsSection({ port, request, refreshes, openInGraph }: Props) {
   const { state, live, refresh, relisting } = useRelationships(port, request, refreshes);
+  useSectionCome(state.kind !== 'loading');
   switch (state.kind) {
     case 'loading':
     case 'waiting':

@@ -40,6 +40,7 @@ import { StagedPageContext } from '../shell/tabs/settle';
 import { CoveredChecks } from './coveredChecks';
 import { readEvents } from './detailEvents';
 import { useKeptView } from './useKeptView';
+import { LateSections } from './lateSections';
 import { FailureTrace } from './FailureTrace';
 import { failureAction, SignInContext, useReadAfterLogin } from './signIn';
 import styles from './DetailPage.module.css';
@@ -343,7 +344,7 @@ function Overview({ content, hostSections, relationships, afterMainSections, arr
   const root = useRef<HTMLDivElement>(null);
   useKeptView(root, [...mainKeys, ...asideKeys].join('\n'));
   const column = (
-    <Stack gap={12}>
+    <LateSections><Stack gap={12}>
       <SectionGrid sections={main.map((section, index) => ({
         id: mainKeys[index] ?? section.id,
         span: WIDE.has(section.kind) ? 'full' : undefined,
@@ -351,8 +352,8 @@ function Overview({ content, hostSections, relationships, afterMainSections, arr
       }))} />
       <CoveredChecks value={covered}>{hostSections}</CoveredChecks>
       {relationships}
-      {afterMainSections}
-    </Stack>
+      <div data-late="">{afterMainSections}</div>
+    </Stack></LateSections>
   );
   if (aside.length === 0) {
     return (
