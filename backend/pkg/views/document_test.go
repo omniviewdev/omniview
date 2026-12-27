@@ -15,9 +15,9 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/view"
 )
 
-// document.json is every word of the view file format that this build reads: what the contract index takes as the items
-// of host/view-document@1. `go test ./backend/pkg/views -run Document -update` writes it from the SDK that the host is
-// built with; then run `pnpm --filter @omniviewdev/runtime run contract:update`.
+// document.json is every word of the view file format that this build reads: the items of host/view-document@1, which
+// the contract index names once a page draws a view. `go test ./backend/pkg/views -run Document -update` writes it from
+// the SDK that the host is built with.
 var update = flag.Bool( //nolint:gochecknoglobals // A flag of the test binary.
 	"update", false, "write document.json")
 
