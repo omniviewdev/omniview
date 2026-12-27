@@ -38,6 +38,8 @@ type tunnels struct {
 	answer   chan struct{}
 	closed   []string
 	closeErr map[string]error
+	// closing runs before a close is answered.
+	closing func()
 	// oneID: every forward is given the id that the first one had.
 	oneID bool
 }
@@ -91,6 +93,9 @@ func (p *tunnels) GetPortForwardSession(_ *sdktypes.PluginContext, id string) (*
 func (p *tunnels) ClosePortForwardSession(_ *sdktypes.PluginContext, id string) (*networker.PortForwardSession, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.closing != nil {
+		p.closing()
+	}
 	if err := p.closeErr[id]; err != nil {
 		return nil, err
 	}
@@ -357,24 +362,112 @@ func TestACloseThatComesAsTheNewOneIsFiledClosesBoth(t *testing.T) {
 
 func (p *tunnels) StopAll() {}
 
-func TestWhatAPluginHeldGoesWithIt(t *testing.T) {
+// A plugin's forwards end with its process, and the host is the one that still knows of them: they stay on the list, and say why they ended.
+func TestAForwardOfAPluginThatStoppedStaysAndStartsAgain(t *testing.T) {
+	for name, stop := range map[string]func(*controller) error{
+		"it was stopped": func(c *controller) error { return c.OnPluginStop("p", config.PluginMeta{}) },
+		"it was lost":    func(c *controller) error { c.OnPluginLost("p"); return c.OnPluginStop("p", config.PluginMeta{}) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				c, plugin, heard := watched(t)
+				first, second := start(t, c), start(t, c)
+				plugin.set(func() {
+					plugin.states[second] = networker.SessionStateFailed
+					plugin.stands = map[string]networker.ForwarderUpdate{second: {Reason: networker.ReasonTargetDeleted}}
+				})
+				pass()
+				require.NoError(t, stop(c))
+				require.NoError(t, stop(c))
+				pass()
+				require.Equal(t, []told{{PortForwardSessionEnded, second, "FAILED"}, {PortForwardSessionEnded, first, "FAILED"}}, heard(), "each ends once")
+				require.Zero(t, c.CountSessions("p", "c"))
+				why := func() map[string]networker.Reason {
+					sessions, err := c.ListAllPortForwardSessions()
+					require.NoError(t, err)
+					all := map[string]networker.Reason{}
+					for _, session := range sessions {
+						require.Equal(t, networker.SessionStateFailed, session.State)
+						all[session.ID] = session.Reason
+					}
+					return all
+				}
+				gone := map[string]networker.Reason{first: ReasonPluginStopped, second: networker.ReasonTargetDeleted}
+				require.Equal(t, gone, why())
+
+				_, err := c.RestartPortForwardSession(t.Context(), first, 0)
+				var app *apperror.AppError
+				require.ErrorAs(t, err, &app)
+				require.Equal(t, string(ReasonPluginStopped), app.Code, "it is not back")
+
+				back := &tunnels{states: map[string]networker.SessionState{}, started: make([]networker.PortForwardSessionOptions, 5)}
+				c.mu.Lock()
+				c.clients["p"] = back
+				c.mu.Unlock()
+				require.Equal(t, gone, why(), "the new process knows nothing of them")
+				started, err := c.RestartPortForwardSession(t.Context(), first, 0)
+				require.NoError(t, err)
+				require.Equal(t, 40000, int(back.started[5].LocalPort), "on the port it had")
+				require.Empty(t, back.closed, "it never had the old one")
+				require.False(t, c.holds(first))
+				require.Equal(t, 1, c.CountSessions("p", "c"))
+				_, err = c.ClosePortForwardSession(started.ID, 0)
+				require.NoError(t, err)
+				pass()
+			})
+		})
+	}
+}
+
+func TestAForwardOfAPluginThatIsGoneIsRemovedWithoutIt(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		c, plugin, heard := watched(t)
-		start(t, c)
-		start(t, c)
+		c, _, _ := watched(t)
+		var closed []string
+		tell := c.told
+		c.told = func(event string, session *networker.PortForwardSession) {
+			if event == PortForwardSessionClosed {
+				closed = append(closed, session.ID)
+			}
+			tell(event, session)
+		}
+		first, second := start(t, c), start(t, c)
 		require.NoError(t, c.OnPluginStop("p", config.PluginMeta{}))
-		require.Zero(t, c.CountSessions("p", "c"))
-		plugin.set(func() { plugin.states = map[string]networker.SessionState{} })
-		c.mu.Lock()
-		c.clients["p"] = plugin
-		c.mu.Unlock()
+		_, err := c.ClosePortForwardSession(first, 0)
+		require.NoError(t, err)
+		require.NoError(t, c.CloseSessionsOf("p", "c"), "its connection reaches another system")
+		require.Equal(t, []string{first, second}, closed)
+		sessions, err := c.ListAllPortForwardSessions()
+		require.NoError(t, err)
+		require.Empty(t, sessions)
+		pass()
+	})
+}
+
+func TestAStopThatThePluginDidNotLiveToAnswerIsDone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, plugin, _ := watched(t)
 		id := start(t, c)
-		pass()
-		pass()
-		pass()
-		require.Empty(t, heard(), "a forward of the process that is gone does not end again")
-		require.Equal(t, 1, c.CountSessions("p", "c"))
+		plugin.set(func() { plugin.closeErr = map[string]error{id: errors.New("the transport is closing")} })
+		plugin.closing = func() { require.NoError(t, c.OnPluginStop("p", config.PluginMeta{})) }
 		_, err := c.ClosePortForwardSession(id, 0)
+		require.NoError(t, err)
+		require.False(t, c.holds(id))
+		pass()
+	})
+}
+
+// A plugin that does not answer the list says nothing of its forwards, and they do not vanish for it.
+func TestAForwardIsListedWhereItsPluginDoesNotAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, plugin, _ := watched(t)
+		id := start(t, c)
+		plugin.set(func() { plugin.listErr = errors.New("the transport is closing") })
+		sessions, err := c.ListAllPortForwardSessions()
+		require.NoError(t, err)
+		require.Len(t, sessions, 1)
+		require.Equal(t, id, sessions[0].ID)
+		require.Equal(t, networker.SessionStateActive, sessions[0].State)
+		_, err = c.ClosePortForwardSession(id, 0)
 		require.NoError(t, err)
 		pass()
 	})

@@ -241,8 +241,8 @@ func (c *controller) OnPluginStart(pluginID string, _ config.PluginMeta, backend
 		return err
 	}
 
+	c.retire(pluginID)
 	c.mu.Lock()
-	c.letGoLocked(pluginID)
 	c.clients[pluginID] = provider
 	c.mu.Unlock()
 	return nil
@@ -256,12 +256,7 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	logger := c.logger.With(logging.Any("pluginID", pluginID))
 	logger.Debugw(ctx, "OnPluginStop")
 
-	c.mu.Lock()
-	provider, ok := c.clients[pluginID]
-	delete(c.clients, pluginID)
-	c.letGoLocked(pluginID)
-	c.mu.Unlock()
-	if ok {
+	if provider := c.retire(pluginID); provider != nil {
 		provider.StopAll()
 	}
 	return nil
@@ -380,6 +375,11 @@ func (c *controller) GetPortForwardSession(
 		telemetryutil.RecordError(span, err)
 		return nil, err
 	}
+	if kept := c.held[sessionID]; kept != nil && kept.gone {
+		session := kept.session
+		c.mu.RUnlock()
+		return &session, nil
+	}
 	provider, ok := c.clients[index.pluginID]
 	c.mu.RUnlock()
 	if !ok {
@@ -453,8 +453,10 @@ func (c *controller) ListAllPortForwardSessions() (_ []*networker.PortForwardSes
 	c.mu.RLock()
 	type pair struct{ pluginID, connectionID string }
 	seen := make(map[pair]struct{})
-	for _, idx := range c.sessionIndex {
-		seen[pair(idx)] = struct{}{}
+	for id, idx := range c.sessionIndex {
+		if kept := c.held[id]; kept == nil || !kept.gone {
+			seen[pair(idx)] = struct{}{}
+		}
 	}
 	// Snapshot clients we need
 	type providerPair struct {
@@ -475,7 +477,7 @@ func (c *controller) ListAllPortForwardSessions() (_ []*networker.PortForwardSes
 
 	span.SetAttributes(attribute.Int("provider_count", len(pairs)))
 
-	var all []*networker.PortForwardSession
+	all := c.listKept(func(_ sessionIndex, kept *held) bool { return kept.gone })
 	for _, pp := range pairs {
 		provider := pp.provider
 		sessions, err := provider.ListPortForwardSessions(
@@ -484,6 +486,8 @@ func (c *controller) ListAllPortForwardSessions() (_ []*networker.PortForwardSes
 		if err != nil {
 			c.logger.Warnw(ctx, "ListAllPortForwardSessions: error listing sessions",
 				"pluginID", pp.pluginID, "connection_id", pp.connectionID, "errorClass", telemetryutil.ErrorClass(err))
+			// It says nothing of them, so they stand as they were known.
+			all = append(all, c.listKept(func(of sessionIndex, kept *held) bool { return !kept.gone && of == sessionIndex(pp.pair) })...)
 			continue
 		}
 		all = append(all, sessions...)
@@ -578,6 +582,9 @@ func (c *controller) startForward(
 			"pluginID", pluginID,
 		)
 		err := apperror.PluginNotFound(pluginID)
+		if attempt != nil {
+			err.Code = string(ReasonPluginStopped)
+		}
 		telemetryutil.RecordError(span, err)
 		return nil, err
 	}
@@ -739,6 +746,9 @@ func (c *controller) closeForward(
 	}
 	provider, ok := c.clients[index.pluginID]
 	c.mu.RUnlock()
+	if session := c.removeGone(sessionID, kept); session != nil {
+		return session, nil
+	}
 	if !ok {
 		err := apperror.PluginNotFound(index.pluginID)
 		telemetryutil.RecordError(span, err)
@@ -755,6 +765,10 @@ func (c *controller) closeForward(
 		sessionID,
 	)
 	if err != nil {
+		// Its process ended before it could answer, and the forward with it.
+		if gone := c.removeGone(sessionID, kept); gone != nil {
+			return gone, nil
+		}
 		telemetryutil.RecordError(span, err)
 		c.logger.Errorw(ctx, "port forward close failed", "pluginID", index.pluginID,
 			"sessionID", sessionID, "errorClass", telemetryutil.ErrorClass(err))

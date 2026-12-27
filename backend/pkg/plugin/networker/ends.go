@@ -43,6 +43,8 @@ type held struct {
 	// missing: the plugin did not list it when it was last asked. Its close may be on its way, so one answer is no end.
 	missing bool
 	ended   bool
+	// gone: the process that had it is gone. It is the host's alone, until a person removes it or starts it again.
+	gone bool
 	// restart is the start again that is under way.
 	restart *restart
 }
@@ -81,7 +83,7 @@ func (c *controller) keepLocked(pluginID string, session networker.PortForwardSe
 		c.watching = map[string]bool{}
 	}
 	options.LocalPort = session.LocalPort
-	c.held[session.ID] = &held{session: session, options: options, missing: false, ended: false, restart: nil}
+	c.held[session.ID] = &held{session: session, options: options, missing: false, ended: false, gone: false, restart: nil}
 	if !c.watching[pluginID] {
 		c.watching[pluginID] = true
 		go c.watchEnds(pluginID)
@@ -161,20 +163,86 @@ func (c *controller) changedOf(asked []string, listed []*networker.PortForwardSe
 		if !kept.ended && answer.Reconnecting == kept.session.Reconnecting && answer.Reason == kept.session.Reason {
 			continue
 		}
-		kept.session.Reconnecting, kept.session.Reason = answer.Reconnecting, answer.Reason
+		kept.session = answer
 		changed = append(changed, answer)
 	}
 	return changed
 }
 
-// letGoLocked forgets the forwards of a plugin whose process is gone, and they with it. c.mu is held.
-func (c *controller) letGoLocked(pluginID string) {
+// ReasonPluginStopped is the host's own reason, beside those of the SDK: the forward ended with the process of its plugin.
+const ReasonPluginStopped networker.Reason = "PLUGIN_STOPPED"
+
+// endAllLocked ends the forwards of a plugin whose process is gone, and answers those that ran. They stay listed, by what the host keeps of them. c.mu is held.
+func (c *controller) endAllLocked(pluginID string) []networker.PortForwardSession {
+	var ended []networker.PortForwardSession
 	for id, index := range c.sessionIndex {
-		if index.pluginID == pluginID {
+		if index.pluginID != pluginID {
+			continue
+		}
+		kept := c.held[id]
+		if kept == nil {
 			delete(c.sessionIndex, id)
-			delete(c.held, id)
+			continue
+		}
+		kept.gone = true
+		if kept.ended {
+			continue
+		}
+		kept.ended = true
+		kept.session.State, kept.session.Reconnecting, kept.session.Reason = networker.SessionStateFailed, false, ReasonPluginStopped
+		ended = append(ended, kept.session)
+	}
+	return ended
+}
+
+// retire takes the provider of a plugin whose process is gone, tells of the forwards that ended with it, and answers the provider, or nil.
+func (c *controller) retire(pluginID string) Provider {
+	c.mu.Lock()
+	provider := c.clients[pluginID]
+	delete(c.clients, pluginID)
+	ended := c.endAllLocked(pluginID)
+	c.mu.Unlock()
+	for _, session := range ended {
+		c.tell(PortForwardSessionEnded, &session)
+	}
+	return provider
+}
+
+// OnPluginLost is told of a plugin whose process crashed or is not served any more, before anything stops it: that can take a while, or never come.
+func (c *controller) OnPluginLost(pluginID string) {
+	if provider := c.retire(pluginID); provider != nil {
+		// A process that still runs still listens on its ports. One that does not answer keeps nobody waiting.
+		go provider.StopAll()
+	}
+}
+
+// listKept is what the host keeps of the forwards that which picks.
+func (c *controller) listKept(which func(of sessionIndex, kept *held) bool) []*networker.PortForwardSession {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	var all []*networker.PortForwardSession
+	for id, of := range c.sessionIndex {
+		if kept := c.held[id]; kept != nil && which(of, kept) {
+			session := kept.session
+			all = append(all, &session)
 		}
 	}
+	return all
+}
+
+// removeGone takes a forward whose process is gone off the list, tells of it, and answers it; nil for any other, which its plugin has to close.
+func (c *controller) removeGone(sessionID string, meant *held) *networker.PortForwardSession {
+	c.mu.Lock()
+	if meant == nil || !meant.gone || c.held[sessionID] != meant {
+		c.mu.Unlock()
+		return nil
+	}
+	delete(c.sessionIndex, sessionID)
+	delete(c.held, sessionID)
+	session := meant.session
+	c.mu.Unlock()
+	c.tell(PortForwardSessionClosed, &session)
+	return &session
 }
 
 // withdraw ends the start again of a forward that is under way: the plugin's answer is closed when it comes. One that is filed already is the answer.

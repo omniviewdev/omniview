@@ -497,7 +497,7 @@ const PORTS_CONTROLS = {
   'calls-again': /the tool reads the host's list once when a forward brings it back on screen/,
   'pid-own': /the process the host names is the ports plugin's own/,
   'killed-row': /a forward whose plugin stopped says Ended and why/,
-  'killed-stop': /the Stop of a forward whose plugin stopped is disabled with its reason/,
+  'killed-stop': /a forward whose plugin stopped can be removed/,
   'killed-others': /a forward whose plugin stopped offers no Open in browser, and neither Start again nor Copy address can be pressed/,
   'killed-port': /the local port of a forward whose plugin stopped refuses a connection/,
   'route-quiet': /no route of the check failed/,
@@ -15001,7 +15001,7 @@ async function checkPorts(browser, engine, binary, work) {
     await waitUntil(`the host to see process ${String(pid)} end`, () => saidKilled(host, pid), 15_000);
     // The host's health check finds it (up to 30 s) and says so: the window is told that the plugin stopped, and the tool says it of the forward.
     await waitUntil('the window to be told that the plugin stopped (plugin/unloaded, crashed)', () => frames.slice(killedAt).some((frame) => frame.name === 'plugin/unloaded' && frame.data?.pluginID === PORTS_ID && frame.data?.cause === 'crashed'), 75_000);
-    await waitUntil('the row of the forward to say that its plugin stopped', async () => (await rowsNow()).every((row) => row.state === 'stopped'), 30_000);
+    await waitUntil('the row of the forward to say that its plugin stopped', async () => (await rowsNow()).every((row) => row.state === 'failed'), 30_000);
     await settle(10);
     await asserting(
       'killed-row',
@@ -15010,22 +15010,17 @@ async function checkPorts(browser, engine, binary, work) {
       async () => {
         const rows = await rowsNow();
         const said = [rows.length, rows[0]?.id, rows[0]?.state, rows[0]?.statuses, rows[0]?.reasons, rows[0]?.mappings, rows[0]?.connections, rows[0]?.resources];
-        assert.deepEqual(said, [1, id3, 'stopped', ['Ended'], ['Its plugin stopped.'], [mapping3], [PORTS_CONNECTION_NAME], [TARGET_ID]], `${engine}: a forward whose plugin stopped says Ended and why: its plugin stopped, and it is still listed (${JSON.stringify(said)})`);
+        assert.deepEqual(said, [1, id3, 'failed', ['Ended'], ['The plugin stopped.'], [mapping3], [PORTS_CONNECTION_NAME], [TARGET_ID]], `${engine}: a forward whose plugin stopped says Ended and why: the plugin stopped, and it is still listed (${JSON.stringify(said)})`);
       },
     );
-    const stopEnabled = attributeFault(rowButton(id3, 'stop'), 'aria-disabled', null);
+    const removeOff = attributeFault(rowButton(id3, 'stop'), 'aria-disabled', 'true');
     await asserting(
       'killed-stop',
-      stopEnabled.perturb,
-      stopEnabled.undo,
+      removeOff.perturb,
+      removeOff.undo,
       async () => {
         const [row] = await rowsNow();
-        const pressedAfter = calls.length;
-        await rowButton(id3, 'stop').click({ force: true });
-        await settle(10);
-        const asked = calls.slice(pressedAfter).filter((call) => call.method === 'ClosePortForwardSession').length;
-        const said = [row?.stop, asked];
-        assert.deepEqual(said, [{ disabled: true, reason: 'Its plugin stopped.' }, 0], `${engine}: the Stop of a forward whose plugin stopped is disabled with its reason, and a press asks the host nothing (${JSON.stringify(said)})`);
+        assert.deepEqual(row?.stop, { disabled: false, reason: '' }, `${engine}: a forward whose plugin stopped can be removed (${JSON.stringify(row?.stop)})`);
       },
     );
     const againEnabled = attributeFault(rowButton(id3, 'again'), 'aria-disabled', null);

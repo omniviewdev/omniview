@@ -104,6 +104,23 @@ func TestACrashTakesThePluginsSignalsProviderAway(t *testing.T) {
 	assert.Equal(t, []string{"fixture-plugin"}, controller.stopCalls)
 }
 
+type lostForwards struct {
+	*trackingController
+	lost []string
+}
+
+func (l *lostForwards) OnPluginLost(id string) { l.lost = append(l.lost, id) }
+
+func TestACrashEndsThePluginsPortForwards(t *testing.T) {
+	pm := crashingManager(t, "fixture-plugin")
+	controller := &lostForwards{trackingController: &trackingController{}}
+	pm.connlessControllers[capability.Networker] = controller
+
+	pm.reportCrash("fixture-plugin")
+
+	assert.Equal(t, []string{"fixture-plugin"}, controller.lost)
+}
+
 // signalsProcess is the backend of a plugin's process that serves signals alone. onDispense runs while the host takes its
 // provider, which is while the plugin is being started.
 type signalsProcess struct {
