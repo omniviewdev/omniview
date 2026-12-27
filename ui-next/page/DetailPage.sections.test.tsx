@@ -15,6 +15,7 @@ import { DetailPage } from './DetailPage';
 // The chunks a page loads late are loaded with the file, so that their load is not on a test's clock.
 import './RowNote';
 import { forgetRefusals } from './sectionCells';
+import { UNSHOWN_TAGS } from './sectionClip';
 import { SECTION_LIMITS } from './sectionLimits';
 
 // jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view, and it has no canvas to measure text on.
@@ -1431,5 +1432,15 @@ describe('what a page does when a section comes above what is read', () => {
     expect(screen.getByText(/covered:/).textContent).toBe('covered: alpha/one alpha/two');
     view.rerender(<DetailPage definition={definition} params={{ name: 'lathe-4' }} source={sourceOf([made('a')])} hostSections={<Probe />} />);
     expect(screen.getByText(/covered:/).textContent).toBe('covered: ');
+  });
+});
+
+describe('a list of tags the host cut', () => {
+  it('says under it how many it left out, and no tag says it', () => {
+    const items = [{ key: 'tier', value: 'web' }];
+    UNSHOWN_TAGS.set(items, 9936);
+    render(page([{ id: 'labels', kind: 'tags', title: 'Labels', items }, { id: 'more', kind: 'tags', title: 'More', items: [{ key: 'tier' }] }]));
+    expect(section('labels')).toHaveTextContent('9936 more not shown');
+    expect(section('more')).not.toHaveTextContent('not shown');
   });
 });

@@ -711,8 +711,17 @@ func (pm *pluginManager) teardownFailure(record *plugintypes.PluginRecord, err e
 	}
 	// The connection of a process that ends is gone a moment before the host has reaped it. A quit does not wait for that.
 	for deadline := time.Now().Add(endedReapBound); !backend.Exited(); time.Sleep(refusedReapPoll) {
-		if pm.quit.retiring.Load() || time.Now().After(deadline) {
+		if pm.quit.retiring.Load() {
 			return controllerFailure(err)
+		}
+		if time.Now().After(deadline) {
+			// A process can be gone and not reaped yet. One that the host's own health probe does not find healthy
+			// either has nothing left to close, and is killed next: refusing would keep a crashed plugin from being
+			// turned off or loaded again.
+			if backend.Healthy() {
+				return controllerFailure(err)
+			}
+			return nil
 		}
 	}
 	return nil
@@ -805,7 +814,7 @@ func (pm *pluginManager) createBackend(
 		}
 		if err != nil && backend != nil {
 			err = errors.Join(err, backend.Stop())
-			backend.Kill()
+			pm.killWithin(pm.ctx, id, backend.Kill)
 			return nil, err
 		}
 		if err == nil && backend == nil {
@@ -939,7 +948,7 @@ func (pm *pluginManager) createBackend(
 		overran := time.Since(started) >= pm.loaderStartTimeout()
 		// Client errors do not imply process exit. Kill waits for go-plugin's
 		// runner before deferred cleanup may remove a Windows executable.
-		pluginClient.Kill()
+		pm.killWithin(pm.ctx, id, pluginClient.Kill)
 		pm.forgetBackendProcess(id)
 		var refusedByGoPlugin handshakeError
 		isHandshake := errors.As(err, &refusedByGoPlugin)
@@ -959,7 +968,7 @@ func (pm *pluginManager) createBackend(
 	// Recorded again now that it has answered: what it runs is settled. A process that cannot be recorded is not left to run, because nothing would know it after a crash of the host.
 	if process.pid != 0 {
 		if recordErr := pm.recordBackendProcess(id, location, process.pid); recordErr != nil {
-			backend.Kill()
+			pm.killWithin(pm.ctx, id, backend.Kill)
 			pm.forgetBackendProcess(id)
 			return nil, recordErr
 		}
@@ -968,7 +977,7 @@ func (pm *pluginManager) createBackend(
 	// cannot observe process exit. Do not retain retired generations until quit.
 	client, ok := rpcClient.(*goplugin.GRPCClient)
 	if !ok {
-		backend.Kill()
+		pm.killWithin(pm.ctx, id, backend.Kill)
 		return nil, fmt.Errorf("expected gRPC plugin client, got %T", rpcClient)
 	}
 	detach := context.AfterFunc(pm.quit.processContext(), func() { _ = client.Conn.Close() })
@@ -1539,7 +1548,7 @@ func (pm *pluginManager) shutdownBackend(ctx context.Context, pluginID string, r
 					"errorClass", telemetryutil.ErrorClass(stopErr))
 			}
 		}
-		backend.Kill()
+		pm.killWithin(ctx, pluginID, backend.Kill)
 		pm.discardPluginCrashSessions(pluginID)
 	}
 	if pm.pidTracker != nil {
@@ -1547,6 +1556,27 @@ func (pm *pluginManager) shutdownBackend(ctx context.Context, pluginID string, r
 		stopErr = errors.Join(stopErr, pm.pidTracker.Save())
 	}
 	return stopErr
+}
+
+// killBound is the longest the host waits for the end of a kill, here and after a load that failed. go-plugin's Kill gives the process 2 s to leave by
+// itself, ends it, and then waits for its output to be closed, which something the plugin started can hold open for as
+// long as it lives: that must not hold the plugin's lock, and with it the next Reload, turn off or update.
+const killBound = 5 * time.Second
+
+// killWithin kills a plugin's process and waits at most killBound for that to be done. Past it, the kill goes on by
+// itself, and what follows the process's end (the removal of the private copy of its program) happens when it comes.
+// Every go-plugin Kill of a plugin's process goes through here: it has no bound of its own.
+func (pm *pluginManager) killWithin(ctx context.Context, pluginID string, kill func()) {
+	killed := make(chan struct{})
+	go func() {
+		defer close(killed)
+		kill()
+	}()
+	select {
+	case <-killed:
+	case <-time.After(killBound):
+		pm.logger.Warnw(ctx, "plugin process is killed and its output is still held open; not waiting for it", "pluginID", pluginID)
+	}
 }
 
 // controllerFor returns the controller registered for capability c, or nil.

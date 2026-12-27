@@ -80,6 +80,17 @@
     padding-inline: var(--ov-spacing-8);
   }
 
+  /* A plan's list: in line with the question above it, its values in the code face, and whole however long. */
+  .planned {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+    padding-inline: var(--ov-spacing-8);
+  }
+
+  .planned code {
+    font-family: var(--ov-font-code);
+  }
+
   .details {
     min-inline-size: 0;
     overflow-wrap: anywhere;

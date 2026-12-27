@@ -126,6 +126,13 @@ export type ExtensionEdge = {
     readonly when?: readonly Comparison[];
 };
 
+// @public
+export type ExtensionFactSet = {
+    readonly protocol: string;
+    readonly types: readonly Selector[];
+    readonly fields: Fields;
+};
+
 // Warning: (ae-forgotten-export) The symbol "Named" needs to be exported by the entry point wire.d.ts
 //
 // @public
@@ -142,6 +149,7 @@ export type ExtensionManifest = {
     readonly points: readonly ExtensionPoint[];
     readonly offers: readonly ExtensionOffer[];
     readonly bindings: readonly ExtensionEdge[];
+    readonly facts?: readonly ExtensionFactSet[];
 };
 
 // Warning: (ae-forgotten-export) The symbol "Section" needs to be exported by the entry point wire.d.ts
@@ -176,10 +184,12 @@ export type ExtensionOffer = Named & {
     readonly order?: number;
     readonly size?: 'small' | 'medium' | 'large';
     readonly opens?: string;
+    readonly facts?: ExtensionFactSet;
 }) | (Published & {
     readonly kind: 'menu';
     readonly action: Action;
     readonly order?: number;
+    readonly facts?: ExtensionFactSet;
 }));
 
 // @public
@@ -518,6 +528,9 @@ export type OutletTests = {
     readonly panelRefusal: (offer: Readonly<Record<string, unknown>>) => readonly [at: string, expected: string] | undefined;
     readonly panelBindingRefusal: (offer: Readonly<Record<string, unknown>>, target: string, when: readonly Comparison[] | undefined) => readonly [at: string, expected: string] | undefined;
     readonly typeMatches: (selector: string, type: string) => boolean;
+    readonly factSetRefusal: (set: unknown, owner?: string) => string | undefined;
+    readonly factSetFits: (asked: ExtensionFactSet, published: ExtensionFactSet) => boolean;
+    readonly offerFactsRefusal: (offer: Readonly<Record<string, unknown>>) => readonly [at: string, expected: string] | undefined;
     readonly refusalOf: (test: Readonly<Record<string, unknown>>, seen: Set<string>, target: string, bound: Placement | undefined, kind: PlacementKind) => string | undefined;
     readonly untestable: (test: object, target: string, placement: Placement) => string | undefined;
     readonly wordsOf: (test: Comparison) => string;
@@ -1143,7 +1156,7 @@ export const SETTINGS_PAGE_V1_POINT_ID = "omniview/settings/page@1";
 export function subscribeExtensionRoot(root: ExtensionRootV1, listener: () => void): () => void;
 
 // @public
-export type Unit = (member: 'points' | 'offers' | 'bindings', at: number, check: () => void) => boolean;
+export type Unit = (member: 'points' | 'offers' | 'bindings' | 'facts', at: number, check: () => void) => boolean;
 
 // @public (undocumented)
 type View = {
@@ -1155,14 +1168,14 @@ type View = {
 // Warnings were encountered during analysis:
 //
 // dist/ui-v2/resource/v2/extensionRoot.d.ts:16:5 - (ae-forgotten-export) The symbol "ResourceAddress" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/v2.d.ts:212:5 - (ae-forgotten-export) The symbol "FilledFactV1" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:24:5 - (ae-forgotten-export) The symbol "Fields" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:233:5 - (ae-forgotten-export) The symbol "FilledFactV1" needs to be exported by the entry point wire.d.ts
 // dist/ui-v2/ui/extensions/wire.d.ts:63:5 - (ae-forgotten-export) The symbol "Locator" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:93:5 - (ae-forgotten-export) The symbol "Linked" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:96:5 - (ae-forgotten-export) The symbol "Action" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:105:5 - (ae-forgotten-export) The symbol "ColumnValueV1" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:106:5 - (ae-forgotten-export) The symbol "ColumnWidthV1" needs to be exported by the entry point wire.d.ts
-// dist/ui-v2/ui/extensions/wire.d.ts:171:5 - (ae-forgotten-export) The symbol "Comparison" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:94:5 - (ae-forgotten-export) The symbol "Fields" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:99:5 - (ae-forgotten-export) The symbol "Linked" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:102:5 - (ae-forgotten-export) The symbol "Action" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:111:5 - (ae-forgotten-export) The symbol "ColumnValueV1" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:112:5 - (ae-forgotten-export) The symbol "ColumnWidthV1" needs to be exported by the entry point wire.d.ts
+// dist/ui-v2/ui/extensions/wire.d.ts:179:5 - (ae-forgotten-export) The symbol "Comparison" needs to be exported by the entry point wire.d.ts
 
 // (No @packageDocumentation comment for this package)
 

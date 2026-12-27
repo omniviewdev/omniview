@@ -325,6 +325,11 @@ export class RunResult {
      */
     "message"?: string;
 
+    /**
+     * Sent says what became of each object that a run on chosen objects sent a write for: what a person who stopped it is shown.
+     */
+    "sent"?: string[];
+
     /** Creates a new RunResult instance. */
     constructor($$source: Partial<RunResult> = {}) {
 
@@ -338,6 +343,7 @@ export class RunResult {
         const $$createField2_0 = $$createType13;
         const $$createField3_0 = $$createType15;
         const $$createField5_0 = $$createType17;
+        const $$createField7_0 = $$createType18;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("record" in $$parsedSource) {
             $$parsedSource["record"] = $$createField2_0($$parsedSource["record"]);
@@ -347,6 +353,9 @@ export class RunResult {
         }
         if ("question" in $$parsedSource) {
             $$parsedSource["question"] = $$createField5_0($$parsedSource["question"]);
+        }
+        if ("sent" in $$parsedSource) {
+            $$parsedSource["sent"] = $$createField7_0($$parsedSource["sent"]);
         }
         return new RunResult($$parsedSource as Partial<RunResult>);
     }
@@ -371,3 +380,4 @@ const $$createType14 = DeleteBatchResult.createFrom;
 const $$createType15 = $Create.Nullable($$createType14);
 const $$createType16 = Question.createFrom;
 const $$createType17 = $Create.Nullable($$createType16);
+const $$createType18 = $Create.Array($Create.Any);

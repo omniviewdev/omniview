@@ -45,6 +45,8 @@ type lentStore struct {
 	writeOnly bool
 	// beforeWrite runs on the object a write is about to be judged against.
 	beforeWrite func(*heldObject)
+	// sending is told of a write as it arrives, before anything of it is judged.
+	sending func(id string)
 }
 
 func newLentStore(ids ...string) *lentStore {
@@ -98,6 +100,9 @@ func (s *lentStore) prepare(ctx context.Context, owner string, request resourcev
 		Recheck:        func(context.Context, resourcev2.MutationRequest) error { return nil },
 		Release:        func() {},
 		Dispatch: func(_ context.Context, sent resourcev2.MutationRequest) (resourcev2.Record, error) {
+			if s.sending != nil {
+				s.sending(id)
+			}
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			s.written = append(s.written, sent)
@@ -125,13 +130,20 @@ type planner struct {
 	mu     sync.Mutex
 	asked  []resourcev2.ActionRequest
 	answer func(call int, in resourcev2.ActionRequest) (resourcev2.ActionPlan, error)
+	// slow keeps a plan from being answered, as a slow plugin does, until it returns.
+	slow func(ctx context.Context, call int) error
 }
 
-func (p *planner) PlanAction(_ context.Context, in resourcev2.ActionRequest) (resourcev2.ActionPlan, error) {
+func (p *planner) PlanAction(ctx context.Context, in resourcev2.ActionRequest) (resourcev2.ActionPlan, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	in.DelegationToken = slices.Clone(in.DelegationToken)
 	p.asked = append(p.asked, in)
+	if p.slow != nil {
+		if err := p.slow(ctx, len(p.asked)); err != nil {
+			return resourcev2.ActionPlan{}, err
+		}
+	}
 	return p.answer(len(p.asked), in)
 }
 
@@ -262,7 +274,7 @@ func TestChosenObjectsArePlannedAskedAndWrittenByTheHost(t *testing.T) {
 	require.Equal(t, borrowConsumer, asked.Borrowed.AsksID)
 	require.Equal(t, borrowOwner, asked.Borrowed.OwnerID)
 	require.Len(t, asked.Planned.Targets, 2)
-	require.Equal(t, []access.Change{{Path: "/spec/unschedulable", Op: "replace", Before: "false", After: "true"}},
+	require.Equal(t, []access.Change{{Path: "/spec/unschedulable", Name: "spec.unschedulable", Op: "replace", Before: "false", After: "true"}},
 		asked.Planned.Targets[0].Changes)
 	require.True(t, asked.Planned.Targets[0].Chosen)
 	require.Equal(t, []access.PlannedLeft{{Kind: "Node", ID: "b", Reason: "Already closed"}}, asked.Planned.Left)
@@ -561,7 +573,7 @@ func TestTheRecordOfALostWriteSaysWhatWasTried(t *testing.T) {
 	said := false
 	for _, item := range service.Snapshot().Records {
 		if item.Task != nil {
-			said = said || strings.Contains(item.Presentation.Details, "/spec/unschedulable: false -> true")
+			said = said || strings.Contains(item.Presentation.Details, "spec.unschedulable: false -> true")
 		}
 	}
 	require.True(t, said, "no record says what was tried: %+v", service.Snapshot().Records)

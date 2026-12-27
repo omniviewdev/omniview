@@ -653,7 +653,7 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
               <Plugin name={pageName} id={pageOf} />
             </>}
           </Row>}
-          {(allParameters ?? (borrowed === undefined ? undefined : []))?.length === 0 && <Row icon="sliders-horizontal" label="Parameters">None</Row>}
+          {request.stage !== 'action-plan' && (allParameters ?? (borrowed === undefined ? undefined : []))?.length === 0 && <Row icon="sliders-horizontal" label="Parameters">None</Row>}
         </dl>
       </header>
       <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || message !== '' || titled.whole.length > 0 || parameters !== undefined || context !== undefined || hasReach || request.stage === 'action-plan' ? 0 : undefined}>
@@ -672,7 +672,7 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
         </dl>}
         {parameters !== undefined && parameters.length > 0 && <Given parameters={parameters} lent={borrowed !== undefined} />}
         {context !== undefined && <Why context={context} />}
-        {request.stage === 'action-plan' && <PlannedChanges planned={request.planned} plugin={[borrowed?.asks, borrowed?.asksID].find(Boolean) ?? ''} />}
+        {request.stage === 'action-plan' && <div className={styles.planned}><PlannedChanges planned={request.planned} plugin={[borrowed?.asks, borrowed?.asksID].find(Boolean) ?? ''} /></div>}
         <Disclosure title="Details" open={open} onOpenChange={setOpen}>
           <div className={styles.details}>
             <ConsentDetails request={request} plan={false} />

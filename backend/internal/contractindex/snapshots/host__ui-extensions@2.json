@@ -1,13 +1,13 @@
 {
   "id": "host/ui-extensions@2",
   "native": "@omniviewdev/runtime/ui/extensions/v2",
-  "revision": 14,
+  "revision": 15,
   "kind": [
     "ts",
     "protocol"
   ],
   "direction": "provided",
-  "digest": "sha256:1e89c2167e9b9cc5b1e7789b6dde3f52a54db0789c95b36b24809e0356eba68e",
+  "digest": "sha256:b9dfd434f3a92ef7e5b4700d0ec90e0a60e400b6ffd27dc1cffc27553d24e63f",
   "items": [
     {
       "key": "export:CellWhenV1",
@@ -174,6 +174,10 @@
       "since": 2
     },
     {
+      "key": "export:TypeFactsV1",
+      "since": 15
+    },
+    {
       "key": "export:ViewGraphV2",
       "since": 1
     },
@@ -260,6 +264,30 @@
     {
       "key": "member:ActionOrigin.ofRun",
       "since": 1
+    },
+    {
+      "key": "member:AnyFieldTest.equals",
+      "since": 15
+    },
+    {
+      "key": "member:AnyFieldTest.field",
+      "since": 15
+    },
+    {
+      "key": "member:AnyFieldTest.includes",
+      "since": 15
+    },
+    {
+      "key": "member:AnyFieldTest.linked",
+      "since": 15
+    },
+    {
+      "key": "member:AnyFieldTest.of",
+      "since": 15
+    },
+    {
+      "key": "member:AnyFieldTest.serves",
+      "since": 15
     },
     {
       "key": "member:CELLS.host/column@1",
@@ -368,6 +396,78 @@
     {
       "key": "member:CellWhenV1.length",
       "since": 11
+    },
+    {
+      "key": "member:CheckFacts.action",
+      "since": 15
+    },
+    {
+      "key": "member:CheckFacts.connection",
+      "since": 15
+    },
+    {
+      "key": "member:CheckFacts.facts",
+      "since": 15
+    },
+    {
+      "key": "member:CheckFacts.id",
+      "since": 15
+    },
+    {
+      "key": "member:CheckFacts.name",
+      "since": 15
+    },
+    {
+      "key": "member:CheckFacts.plugin",
+      "since": 15
+    },
+    {
+      "key": "member:CheckFacts.provider",
+      "since": 15
+    },
+    {
+      "key": "member:CheckFacts.requests",
+      "since": 15
+    },
+    {
+      "key": "member:CheckFacts.resourceKey",
+      "since": 15
+    },
+    {
+      "key": "member:CheckFacts.resourceType",
+      "since": 15
+    },
+    {
+      "key": "member:CheckFacts.scope",
+      "since": 15
+    },
+    {
+      "key": "member:CheckFacts.type",
+      "since": 15
+    },
+    {
+      "key": "member:CheckFacts.version",
+      "since": 15
+    },
+    {
+      "key": "member:CheckFacts.when",
+      "since": 15
+    },
+    {
+      "key": "member:CheckFacts.when.0",
+      "since": 15
+    },
+    {
+      "key": "member:CheckFacts.when.1",
+      "since": 15
+    },
+    {
+      "key": "member:CheckFacts.when.2",
+      "since": 15
+    },
+    {
+      "key": "member:CheckFacts.when.3",
+      "since": 15
     },
     {
       "key": "member:CheckHost.action",
@@ -492,6 +592,14 @@
     {
       "key": "member:CheckOptions.targets",
       "since": 0
+    },
+    {
+      "key": "member:CheckPlugin.facts",
+      "since": 15
+    },
+    {
+      "key": "member:CheckPlugin.facts.id",
+      "since": 15
     },
     {
       "key": "member:CheckPlugin.id",
@@ -1038,12 +1146,220 @@
       "since": 0
     },
     {
+      "key": "member:FactBuilder.(1).action",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.(1).facts",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.(1).fields",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.(1).fields.connection",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.(1).fields.id",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.(1).fields.name",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.(1).fields.plugin",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.(1).fields.provider",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.(1).fields.resourceKey",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.(1).fields.resourceType",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.(1).fields.scope",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.(1).fields.type",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.(1).fields.version",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.(1).id",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.(1).kind",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.(1).label",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.(1).linked",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.(1).opens",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.(1).optional",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.(1).order",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.(1).published",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.(1).requests",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.(1).size",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.(1).when",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.(1).when.equals",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.(1).when.field",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.(1).when.includes",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.fields",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.fields.connection",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.fields.id",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.fields.name",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.fields.plugin",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.fields.provider",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.fields.resourceKey",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.fields.resourceType",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.fields.scope",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.fields.type",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.fields.version",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.id",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.kind",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.optional",
+      "since": 15
+    },
+    {
+      "key": "member:FactBuilder.published",
+      "since": 15
+    },
+    {
+      "key": "member:FactOptions.action",
+      "since": 15
+    },
+    {
+      "key": "member:FactOptions.facts",
+      "since": 15
+    },
+    {
+      "key": "member:FactOptions.label",
+      "since": 15
+    },
+    {
+      "key": "member:FactOptions.linked",
+      "since": 15
+    },
+    {
+      "key": "member:FactOptions.order",
+      "since": 15
+    },
+    {
+      "key": "member:FactOptions.requests",
+      "since": 15
+    },
+    {
+      "key": "member:FactOptions.when",
+      "since": 15
+    },
+    {
       "key": "member:FactSchema.label",
       "since": 0
     },
     {
       "key": "member:FactSchema.value",
       "since": 0
+    },
+    {
+      "key": "member:FactsDefinition.fields",
+      "since": 15
+    },
+    {
+      "key": "member:FactsDefinition.kind",
+      "since": 15
+    },
+    {
+      "key": "member:FactsDefinition.types",
+      "since": 15
     },
     {
       "key": "member:GraphActionRun.actionID",
@@ -7202,6 +7518,10 @@
       "since": 0
     },
     {
+      "key": "member:Plugin_2.facts",
+      "since": 15
+    },
+    {
       "key": "member:Plugin_2.id",
       "since": 0
     },
@@ -7480,6 +7800,86 @@
     {
       "key": "member:ResourceAddress.type",
       "since": 1
+    },
+    {
+      "key": "member:ResourcePointOf.id",
+      "since": 15
+    },
+    {
+      "key": "member:ResourcePointOf.label",
+      "since": 15
+    },
+    {
+      "key": "member:ResourcePointOf.owner",
+      "since": 15
+    },
+    {
+      "key": "member:ResourcePointOf.placement",
+      "since": 15
+    },
+    {
+      "key": "member:ResourcePointOf.protocol",
+      "since": 15
+    },
+    {
+      "key": "member:ResourcePointOf.protocol.fields",
+      "since": 15
+    },
+    {
+      "key": "member:ResourcePointOf.protocol.fields.connection",
+      "since": 15
+    },
+    {
+      "key": "member:ResourcePointOf.protocol.fields.id",
+      "since": 15
+    },
+    {
+      "key": "member:ResourcePointOf.protocol.fields.name",
+      "since": 15
+    },
+    {
+      "key": "member:ResourcePointOf.protocol.fields.plugin",
+      "since": 15
+    },
+    {
+      "key": "member:ResourcePointOf.protocol.fields.provider",
+      "since": 15
+    },
+    {
+      "key": "member:ResourcePointOf.protocol.fields.resourceKey",
+      "since": 15
+    },
+    {
+      "key": "member:ResourcePointOf.protocol.fields.resourceType",
+      "since": 15
+    },
+    {
+      "key": "member:ResourcePointOf.protocol.fields.scope",
+      "since": 15
+    },
+    {
+      "key": "member:ResourcePointOf.protocol.fields.type",
+      "since": 15
+    },
+    {
+      "key": "member:ResourcePointOf.protocol.fields.version",
+      "since": 15
+    },
+    {
+      "key": "member:ResourcePointOf.protocol.id",
+      "since": 15
+    },
+    {
+      "key": "member:ResourcePointOf.protocol.kind",
+      "since": 15
+    },
+    {
+      "key": "member:ResourcePointOf.protocol.optional",
+      "since": 15
+    },
+    {
+      "key": "member:ResourcePointOf.protocol.published",
+      "since": 15
     },
     {
       "key": "member:ResourceReference.address",
@@ -7942,6 +8342,26 @@
       "since": 2
     },
     {
+      "key": "member:TypeFactsV1.fields",
+      "since": 15
+    },
+    {
+      "key": "member:TypeFactsV1.id",
+      "since": 15
+    },
+    {
+      "key": "member:TypeFactsV1.kind",
+      "since": 15
+    },
+    {
+      "key": "member:TypeFactsV1.published",
+      "since": 15
+    },
+    {
+      "key": "member:TypeFactsV1.types",
+      "since": 15
+    },
+    {
       "key": "member:ViewGraphV2.anchor",
       "since": 1
     },
@@ -8094,6 +8514,10 @@
       "since": 0
     },
     {
+      "key": "member:definePlugin.(0).facts",
+      "since": 15
+    },
+    {
       "key": "member:definePlugin.(0).id",
       "since": 0
     },
@@ -8226,6 +8650,10 @@
       "since": 0
     },
     {
+      "key": "member:defineProtocol.().types",
+      "since": 15
+    },
+    {
       "key": "member:defineProtocol.(1).fields",
       "since": 0
     },
@@ -8240,6 +8668,10 @@
     {
       "key": "member:defineProtocol.(1).schema",
       "since": 0
+    },
+    {
+      "key": "member:defineProtocol.(1).types",
+      "since": 15
     },
     {
       "key": "member:hostPoints.connectionPanel",

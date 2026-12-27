@@ -50,9 +50,12 @@ type labelRig struct {
 	key     string
 }
 
-func newLabelRig(t *testing.T) *labelRig {
+func newLabelRig(t *testing.T, declare ...func(*checkRig)) *labelRig {
 	t.Helper()
 	rig := newCheckRig(t)
+	for _, before := range declare {
+		before(rig)
+	}
 	loadIngestCheck(t, rig.host.Engine(), "p1", "p1", "nodes")
 	rig.start(t, "p1", checkRigConnection)
 	open := rig.open(t, "nodes")
@@ -419,5 +422,69 @@ func TestNothingIsAnsweredToAConnectionOfWhatAnotherRead(t *testing.T) {
 		other := ask("conn-2")
 		assert.Nil(t, other.Resource)
 		assert.Equal(t, []LabelAnswer{LabelUnknown}, other.Labels)
+	})
+}
+
+// The facts of a resource that a window names are told from what the host holds of it: those the type declares and the
+// object has, of the kinds a condition can test, and a change of one is told.
+func TestTheHostTellsTheFactsOfAResourceThatAWindowNames(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newLabelRig(t, func(rig *checkRig) {
+			rig.provider.declare("nodes", []resourcev2.FactField{
+				{Name: "phase", Kind: resourcev2.FactKindString}, {Name: "restarts", Kind: resourcev2.FactKindNumber},
+				{Name: "zones", Kind: resourcev2.FactKindStrings}, {Name: "ready", Kind: resourcev2.FactKindBool},
+			}, nil)
+		})
+		facts := func(phase string, restarts float64) map[string]resourcev2.FactValue {
+			return map[string]resourcev2.FactValue{
+				"phase": resourcev2.StringFact(phase), "restarts": resourcev2.NumberFact(restarts),
+				"zones": resourcev2.StringsFact([]string{"a"}), "ready": resourcev2.BoolFact(true),
+			}
+		}
+		ingestSnapshot(rig.open, resourcev2.EnumerationExhausted,
+			ingestObservationFacts(rig.open, "one", "uid-1", map[string]resourcev2.Value{}, nil, facts("Running", 3)))
+		rig.judge()
+		ctx := context.WithValue(t.Context(), application.WindowKey, rig.window)
+		number := 0
+		read := func(names ...string) map[string]any {
+			t.Helper()
+			number++
+			answers, err := rig.wrapper.ShownResource(ctx, "p1", checkRigConnection, "page", []ShownAsk{{Key: rig.key, Number: number, Tests: nil, Facts: names}})
+			require.NoError(t, err)
+			require.NotNil(t, answers[0].Resource)
+			return answers[0].Resource.Facts
+		}
+
+		assert.Empty(t, read(), "nothing is told of a fact that was not named")
+		assert.Equal(t, map[string]any{"phase": "Running", "restarts": float64(3), "zones": []any{"a"}},
+			read("phase", "restarts", "zones", "ready", "ghost", "name"), "a flag, a fact that the object has none of and the host's own names are not told")
+
+		read("phase")
+		told := len(rig.window.heard(&rig.window.labels))
+		ingestChanged(rig.open, ingestObservationFacts(rig.open, "one", "uid-1", map[string]resourcev2.Value{}, nil, facts("Running", 4)))
+		rig.judge()
+		assert.Len(t, rig.window.heard(&rig.window.labels), told, "a fact that was not named changes nothing")
+		ingestChanged(rig.open, ingestObservationFacts(rig.open, "one", "uid-1", map[string]resourcev2.Value{}, nil, facts("Failed", 4)))
+		rig.judge()
+		assert.Len(t, rig.window.heard(&rig.window.labels), told+1, "a named fact that changes is told")
+		assert.Equal(t, map[string]any{"phase": "Failed"}, read("phase"))
+
+		_, err := rig.wrapper.ShownResource(ctx, "p1", checkRigConnection, "page", []ShownAsk{{Key: rig.key, Number: 99, Tests: nil, Facts: make([]string, 65)}})
+		assert.Error(t, err, "more facts than a type declares are not asked for")
+	})
+}
+
+// No fact of a sensitive type is told.
+func TestNoFactOfASensitiveTypeIsTold(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newLabelRig(t, func(rig *checkRig) {
+			rig.provider.declare("nodes", []resourcev2.FactField{{Name: "phase", Kind: resourcev2.FactKindString}}, &resourcev2.HistoryPolicy{Sensitive: true})
+		})
+		rig.node(nil)
+		ctx := context.WithValue(t.Context(), application.WindowKey, rig.window)
+		answers, err := rig.wrapper.ShownResource(ctx, "p1", checkRigConnection, "page", []ShownAsk{{Key: rig.key, Number: 1, Tests: nil, Facts: []string{"phase"}}})
+		require.NoError(t, err)
+		require.NotNil(t, answers[0].Resource)
+		assert.Empty(t, answers[0].Resource.Facts)
 	})
 }
