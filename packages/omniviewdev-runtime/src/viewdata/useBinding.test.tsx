@@ -1126,7 +1126,28 @@ describe('what a contributed view reads of the plugin whose page it is on', () =
     expect(view.result.current.data).toBeUndefined();
   });
 
-  it('reads nothing where no resource is shown, and nothing for a page that is no contributor', async () => {
+  it('reads the resources of the connection where no resource is shown, and has no object there', async () => {
+    const sidebar = viewOf({ contributor: 'peer', page: JSON.stringify({ plugin: 'plugin', connection: 'c' }) });
+    const object = renderHook(lent({ of: 'plugin', source: 'object' }), { wrapper: sidebar });
+    await advance(100);
+    expect(mocks.open).not.toHaveBeenCalled();
+    expect(object.result.current.state.phase).toBe('failed');
+
+    const resources = renderHook(lent({ of: 'plugin', source: 'resources', type: 'items' }), { wrapper: sidebar });
+    await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(1); });
+    await snapshot('one', [row('a')]);
+    expect(opens()).toEqual([expect.objectContaining({ contributor: 'peer', binding: expect.objectContaining({ source: 'resources', plugin: 'plugin', connection: 'c', type: 'items' }) as unknown })]);
+    expect(resources.result.current.data).toHaveLength(1);
+  });
+
+  it.each([undefined, null, '', 1])('refuses a handle that is %s, and does not read the resource of the page for it', async (handle) => {
+    const view = renderHook(lent({ of: 'plugin', source: 'object', handle }), { wrapper: viewOf(reader) });
+    await advance(100);
+    expect(mocks.open).not.toHaveBeenCalled();
+    expect(view.result.current.state.phase).toBe('failed');
+  });
+
+  it('reads nothing where the view is on no connection, and nothing for a page that is no contributor', async () => {
     const sidebar = renderHook(lent({ of: 'plugin', source: 'object' }), { wrapper: viewOf({ contributor: 'peer' }) });
     const ownPage = renderHook(lent({ of: 'plugin', source: 'object' }), { wrapper });
     await advance(100);
