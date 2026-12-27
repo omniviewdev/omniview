@@ -113,6 +113,7 @@ The host draws it on its page of one object, in place of the Overview it makes i
 - `conditions` cannot be left out. Where your file does not place them, they stand after your sections.
 - `identity` and `fields` are drawn only where your file places them. The fields are drawn after every other section, wherever the file names them. Where the host names no conditions of the type, the fields are drawn although your file leaves them out, so that what is wrong with an object is not lost. A covered value can be revealed only in the fields.
 - All of the view stands in the first frame that shows the object. No section and no row of facts appears or goes with what the object holds; only the rows of a table and of the conditions, and the lines of tags, follow it. A long text is one line, cut in the middle, its whole in the tip; in a narrow card the label stands above its value.
+- A file that uses a word of a later Omniview costs the section that has it, and your plugin's page says so ([the contract](../contract/views.md)).
 - A file that changes is used the next time the page of an object is opened. While your plugin is linked to its source folder, Refresh on the page takes it too.
 - A table shows its first 20 rows; the rest are shown on request.
 - While your plugin is linked to its source folder, its page on the Plugins page also names a type that no open connection has, and a path that the type's schema does not have, after you open the page of an object of the type.
