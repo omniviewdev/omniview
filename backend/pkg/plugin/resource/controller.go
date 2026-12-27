@@ -1098,6 +1098,9 @@ func (c *controller) startConnection(
 	if joins {
 		held = c.heldClient(pluginID, connectionID)
 	}
+	if agentStartOf(ctx) != nil {
+		defer c.endAgentLogin(ctx, provider, pluginID, connectionID)
+	}
 	conn, err := provider.StartConnection(ctx, connectionID)
 	if ctx.Err() == nil && saysNothingOfTheClient(held, conn, err) {
 		// Nothing is ended for an answer that may be older than the client that runs, or that never arrived: the plugin says

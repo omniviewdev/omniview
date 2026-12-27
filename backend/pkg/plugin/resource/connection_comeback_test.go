@@ -37,6 +37,7 @@ type mortal struct {
 	ends  context.CancelFunc
 	// asking is how many starts run now, and most the most that did.
 	asking, most atomic.Int32
+	stops        atomic.Int32
 }
 
 func newMortal(t *testing.T, listed ...string) *mortal {
@@ -90,6 +91,7 @@ func (m *mortal) load() {
 		return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &types.Connection{ID: id, Name: id}}, nil
 	}
 	base.StopConnectionFunc = func(_ context.Context, id string) (types.Connection, error) {
+		m.stops.Add(1)
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		delete(m.up, id)

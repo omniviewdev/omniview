@@ -275,6 +275,9 @@ func TestAnAgentOpensNoLoginAfterOneThatCameToNothing(t *testing.T) {
 					_, err := m.ctrl.StartConnection(ctx, comebackPlugin, "on")
 					cancel()
 					require.Error(t, err)
+					if test.starts == 1 {
+						require.Equal(t, unauthorizedCode, apperror.ForResource(err, "").Code, "what the agent is to tell the person")
+					}
 					if turn == 2 {
 						m.dies()
 						synctest.Wait()

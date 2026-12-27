@@ -51,6 +51,7 @@ func TestAStartOfAnAgentIsHeldToItsRight(t *testing.T) {
 			m.ctrl.AgentRightsChanged()
 			synctest.Wait()
 			require.False(m.t, m.ctrl.StartRuns(comebackPlugin, "on"), "at once")
+			require.EqualValues(m.t, 1, m.stops.Load(), "the login program of the plugin ends with it")
 		}, nil, types.ConnectionStatusDisconnected},
 		"withdrawn from one of two": {func(m *mortal, allowed *bool) {
 			m.answers(takes(5 * time.Second))
@@ -118,8 +119,10 @@ func TestAStartOfAnAgentThatNeverEndsFailsAfterAWhile(t *testing.T) {
 				if up {
 					require.Equal(t, types.ConnectionStatusConnected, m.state("on").Readiness, "a client that is up is none of it")
 					m.toldNoFailure()
+					require.Zero(t, m.stops.Load())
 					return
 				}
+				require.EqualValues(t, 1, m.stops.Load(), "the login program of the plugin ends with it")
 				require.Equal(t, types.ConnectionStatusFailed, m.state("on").Readiness)
 				require.Equal(t, "TIMEOUT", m.state("on").ReadinessError.Code)
 				m.answers(nil)

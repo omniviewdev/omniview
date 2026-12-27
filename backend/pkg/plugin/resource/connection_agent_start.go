@@ -9,6 +9,8 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -122,8 +124,26 @@ func (c *controller) runForAgent(quit, ctx context.Context, run *agentStart) {
 	generation := c.plugins[run.key.plugin]
 	c.pluginsMu.RUnlock()
 	run.status, run.err = c.startConnection(ctx, run.key.plugin, run.key.connection, nil)
-	if run.err != nil && errors.Is(context.Cause(ctx), errAgentStartLimit) {
+	switch {
+	case run.err == nil:
+	case errors.Is(context.Cause(ctx), errAgentStartLimit):
 		run.err = c.failAgentStart(run.key, generation)
+	case c.mayStart(run.key.plugin, run.key.connection) == nil && c.loginUnfinished(run.key.plugin, run.key.connection) != nil:
+		run.err = resource.NewError(unauthorizedCode, "") // An agent is to tell the person to sign in. A conflict would say that the connection moved.
+	}
+}
+
+// endAgentLogin ends what the plugin still runs of a start that was ended for the agents, such as a login program whose page is open: only a
+// stop does. It is called while the start holds its turn, so that it stops no other.
+func (c *controller) endAgentLogin(ctx context.Context, provider resource.ConnectionLifecycle, pluginID, connectionID string) {
+	cause := context.Cause(ctx)
+	if !errors.Is(cause, errAgentStartLimit) && !errors.Is(cause, errAgentRightWithdrawn) || c.connectionStarted(pluginID, connectionID) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), healthProbeTimeout)
+	defer cancel()
+	if _, err := provider.StopConnection(ctx, connectionID); err != nil {
+		telemetryutil.LogError(ctx, c.logger, logging.LevelWarn, "a start that was ended could not be stopped", err, "pluginID", pluginID, "connection_id", connectionID)
 	}
 }
 
@@ -151,8 +171,8 @@ func (c *controller) failAgentStart(key connectionCallKey, generation *pluginSta
 
 // mayStartForAgent is asked where a start of an agent has its turn, and begins its time.
 func (c *controller) mayStartForAgent(ctx context.Context, pluginID, connectionID string) error {
-	if open := c.loginUnfinished(pluginID, connectionID); open != nil && !c.connectionStarted(pluginID, connectionID) {
-		return open // An agent that asks in a loop opens no browser each time.
+	if c.loginUnfinished(pluginID, connectionID) != nil && !c.connectionStarted(pluginID, connectionID) {
+		return resource.NewError(unauthorizedCode, "") // An agent that asks in a loop opens no browser each time.
 	}
 	run := agentStartOf(ctx)
 	if run == nil {

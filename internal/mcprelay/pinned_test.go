@@ -53,6 +53,9 @@ type oneObject struct {
 	writes []resourcev2.MutationRequest
 	// before is called when a write arrives, which the object refuses when it is no longer at the revision that was named.
 	before func()
+	// asked counts the starts, and login is the code that each fails with, where it is set.
+	asked atomic.Int32
+	login atomic.Value
 }
 
 func (o *oneObject) set(uid, revision string, body map[string]resourcev2.Value) {
@@ -113,6 +116,10 @@ func (o *oneObject) LoadConnections(context.Context) ([]sdktypes.Connection, err
 }
 
 func (o *oneObject) StartConnection(ctx context.Context, id string) (sdktypes.ConnectionStatus, error) {
+	o.asked.Add(1)
+	if code, _ := o.login.Load().(string); code != "" {
+		return sdktypes.ConnectionStatus{}, resourcev2.NewError(code, "")
+	}
 	status, err := o.lazyCatalogProvider.StartConnection(ctx, id)
 	if status.Connection != nil {
 		listed, _ := o.listed.Load().(sdktypes.Connection)
@@ -539,6 +546,17 @@ func TestAYesHoldsWhileTheDefinitionItWasGivenForIsTheSame(t *testing.T) {
 		h.relay.resync()
 		require.NoError(t, h.service.SetAgentReach(h.settingsCtx, Scope{PluginID: "alpha", ConnectionID: "route-b"}, ReachNever))
 	}
+	// A login that came to nothing while the question stood: the yes to the change begins no other.
+	noLogin := func(code string) func(*testing.T, *harness, *oneObject) {
+		return func(t *testing.T, h *harness, o *oneObject) {
+			restart(t, h, o)
+			o.login.Store(code)
+			_, err := h.relay.connections.StartConnection(invocation.HostContext(t.Context()), "alpha", "route-a")
+			require.Error(t, err)
+			asked := o.asked.Load()
+			t.Cleanup(func() { require.Equal(t, asked, o.asked.Load(), "no login is begun") })
+		}
+	}
 	for _, tc := range []struct {
 		name      string
 		setup     func(*testing.T, *harness, *oneObject)
@@ -551,6 +569,16 @@ func TestAYesHoldsWhileTheDefinitionItWasGivenForIsTheSame(t *testing.T) {
 		{name: "its plugin was restarted, and has another type", meanwhile: func(t *testing.T, h *harness, o *oneObject) {
 			catalog(o, another)
 			restart(t, h, o)
+		}},
+		{name: "its plugin was restarted, and its login is refused", want: errConsentUnread, meanwhile: noLogin("UNAUTHORIZED")},
+		{name: "its plugin was restarted, and its login is not finished", want: errConsentUnread, meanwhile: noLogin("CONFLICT")},
+		{name: "its plugin was restarted, and a login is refused as it is needed", want: errConsentUnread, meanwhile: func(t *testing.T, h *harness, o *oneObject) {
+			restart(t, h, o)
+			o.login.Store("UNAUTHORIZED")
+		}},
+		{name: "its plugin was restarted, and a login is not finished as it is needed", want: errConsentUnread, meanwhile: func(t *testing.T, h *harness, o *oneObject) {
+			restart(t, h, o)
+			o.login.Store("CONFLICT")
 		}},
 		{name: "its type is defined anew", want: errConsentChanged, meanwhile: func(_ *testing.T, _ *harness, o *oneObject) {
 			catalog(o, func(source *generatedNativeSource) { source.revision, source.displayName = "two", "Other items" })
