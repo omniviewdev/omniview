@@ -21,7 +21,7 @@ type ProblemsPayload struct {
 	Total  int `json:"total"`
 	Unsure int `json:"unsure"`
 	// LeftOut is how many problems the list had no room for, Unread how many connections are not read (not connected, their checks off, or not seen since a
-	// time), and Checking says that the list may lack what the checks first find of a connection. None of them reads as healthy.
+	// time), whatever the filter narrows to, and Checking says that the list may lack what the checks first find of a connection. None of them reads as healthy.
 	LeftOut  int  `json:"leftOut,omitempty"`
 	Unread   int  `json:"unread,omitempty"`
 	Checking bool `json:"checking,omitempty"`

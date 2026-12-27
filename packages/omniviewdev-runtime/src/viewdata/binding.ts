@@ -144,7 +144,7 @@ export interface ProblemsAnswer {
   readonly unsure: number;
   /** How many problems the list had no room for. */
   readonly leftOut?: number;
-  /** How many connections are not read: not connected, their checks off, or not seen since a time. Above zero, an empty list does not mean that nothing is wrong. */
+  /** How many connections are not read: not connected, their checks off, or not seen since a time. It counts all of them, or all of the plugin's under its page, whatever the filter narrows to. Above zero, an empty list does not mean that nothing is wrong. */
   readonly unread?: number;
   /** The checks have not yet said all they first find: an empty list does not mean that nothing is wrong. */
   readonly checking?: boolean;
