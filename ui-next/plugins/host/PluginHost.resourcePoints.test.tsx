@@ -2165,6 +2165,17 @@ describe('the host\'s panels on the page of a connection', () => {
     await userEvent.click(screen.getByRole('menuitem', { name: 'Panels' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'costs where' }));
     await shownCards('costs where');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'More for costs where' })).toHaveFocus();
+    });
+  });
+
+  it('keeps its panels while the connection is silent', async () => {
+    const page = await mount('summary', [spread('costs')]);
+    await shownCards('costs where');
+    page.disconnect();
+    await act(async () => new Promise(resolve => setTimeout(resolve, 600)));
+    await shownCards('costs where');
   });
 
   it('draws no heading of a panel whose condition names another connection', async () => {
