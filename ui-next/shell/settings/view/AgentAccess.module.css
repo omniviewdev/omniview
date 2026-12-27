@@ -1,7 +1,7 @@
 @layer ov.shell {
   .list {
     /* A row of a lent connection says beside its tools why it is closed: a wider control column than a field of the settings has. */
-    --ov-settings-control-max: 36rem;
+    --_settings-control-max: 36rem;
 
     display: flex;
     flex-direction: column;
