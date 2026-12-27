@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -467,7 +468,7 @@ func lentKind(grant config.ConnectionGrant, catalog v2.Catalog, address v2.Resou
 }
 
 // lentReach is [access.Borrowed.Reach]: the types that grant lends to an action of effect on the connection whose catalog this
-// is, in the order requirement names them. A read reaches what it may get or enumerate, every other effect what it may update.
+// is, by name: the borrower's manifest does not choose which of them a question names first. A read reaches what it may get or enumerate, every other effect what it may update.
 // A type that the catalog does not list stands by its key, as does a group of which it lists none.
 func lentReach(grant config.ConnectionGrant, catalog v2.Catalog, requirement config.ConnectionRequirement, effect sdkaction.Effect) []string {
 	operations := []string{"update"}
@@ -503,6 +504,7 @@ func lentReach(grant config.ConnectionGrant, catalog v2.Catalog, requirement con
 			reach = append(reach, pattern)
 		}
 	}
+	slices.SortFunc(reach, func(a, b string) int { return cmp.Compare(strings.ToLower(a), strings.ToLower(b)) })
 	return reach
 }
 

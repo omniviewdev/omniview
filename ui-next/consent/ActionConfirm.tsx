@@ -621,7 +621,10 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
               </Row>
             )}
             {/* Which objects a borrowed action touches, and how many, nothing bounds: the object above is not its whole reach. */}
-            <Row icon="target" label={reachLabel(request.effect)}><Reach names={borrowed.reach ?? []} /></Row>
+            <Row icon="target" label={reachLabel(request.effect)}>
+              <Reach names={borrowed.reach ?? []} />
+              <span className={styles.line}><Text variant="caption" tone="muted">On this connection</Text></span>
+            </Row>
           </> : target !== '' && (
             <Row icon="box" label="Target">
               <Text variant="title"><Named text={target} /></Text>

@@ -36,9 +36,9 @@ func TestTheReachOfABorrowedActionIsWhatTheGrantLendsOnTheConnection(t *testing.
 		return lentReach(grant, catalog, borrower.Requires.Connections[0], effect)
 	}
 
-	// In the order the requirement names them. A type the catalog does not list stands by its key, and so does a group of
+	// By name, so that the borrower's manifest does not choose which are read first. A type the catalog does not list stands by its key, and so does a group of
 	// which it lists none; one that is never lent is not named; two that share a name say which they are.
-	all := []string{"Widgets (acme/widgets)", "acme/gadgets", "acme/unserved", "Releases", "gone/*", "Widgets (other/widgets)"}
+	all := []string{"acme/gadgets", "acme/unserved", "gone/*", "Releases", "Widgets (acme/widgets)", "Widgets (other/widgets)"}
 	require.Equal(t, all, reach(sdkaction.EffectWrite, "catalog", "get", "update"))
 	require.Equal(t, all, reach(sdkaction.EffectDestructive, "catalog", "update"))
 	require.Equal(t, all, reach(sdkaction.EffectRead, "catalog", "get"))
