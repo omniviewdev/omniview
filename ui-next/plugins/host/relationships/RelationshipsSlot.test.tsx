@@ -4,7 +4,6 @@ import { addressKey } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LateSections } from '../../../page/lateSections';
 import { fakeRecorded, incarnate, neighbourhood, node } from '../../../graph/testing';
 import { windowGraphOf } from '../graphHost';
 import { createRefreshes } from './refreshes';
@@ -40,24 +39,6 @@ async function paintDetail() {
 }
 
 describe('the slot a detail page is given', () => {
-  it('holds what stands under it until it has its answer', async () => {
-    const { source, double } = createSourceDouble(ANSWER);
-    hub.use = double.use as (binding: unknown) => unknown;
-    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
-    render(
-      <LateSections>
-        <RelationshipsSlot source={source} request={REQUEST} refreshes={createRefreshes()} />
-        <div data-late=""><p>under it</p></div>
-      </LateSections>,
-    );
-    expect(screen.getByText('under it').closest('[data-waiting] [data-late]')).not.toBeNull();
-    await paintDetail();
-    await waitFor(() => {
-      expect(screen.getByText('under it').closest('[data-waiting] [data-late]')).toBeNull();
-    });
-    expect(screen.getByRole('heading', { name: 'Relationships' })).toBeInTheDocument();
-  });
-
   it('is one section for one object: another record of the same name is another section, and binds once', async () => {
     const { source, double, asked } = createSourceDouble(ANSWER);
     hub.use = double.use as (binding: unknown) => unknown;

@@ -1,91 +1,66 @@
 import type { DetailPageDefinition, DetailSource, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { Profiler, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Profiler, useSyncExternalStore, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DetailPage } from '../../page/DetailPage';
-import { LATE_SECTIONS_MS } from '../../page/lateSections';
-import { useSectionCome, useSectionRelease } from '../../page/sectionCome';
+import { LATE_SECTIONS_MS, useSectionCome } from '../../page/lateSections';
 import { HostSection } from './HostSection';
 
-// The places the host keeps for its own sections of an Overview, over an invented widget page: what a contributor adds under them is on screen at once where the window knows the heights, and waits a moment where it does not. The window remembers a height by
-// the section's `kind`, which each test names anew.
+// Where an Overview puts what the host and other plugins add to it, and how long it holds it back, over an invented widget page: Findings is waited for, so that a contributor's card under it is not pushed; Relationships is not, and is the last card.
 
 const definition: DetailPageDefinition = { kind: 'Widget', tile: { icon: 'box' }, identity: { name: 'name' }, tabs: [{ id: 'overview', label: 'Overview' }] };
-const view: DetailView = {
+const facts = (id: string, title: string, value: string, placement?: 'aside') => ({ id, kind: 'kv' as const, title, placement, rows: [{ label: 'Value', cell: { kind: 'text' as const, text: value } }] });
+const view = (aside: boolean): DetailView => ({
   state: { role: 'running', label: 'Running' },
-  tabs: { overview: { kind: 'overview', sections: [{ id: 'details', kind: 'kv', title: 'Details', rows: [{ label: 'Site', cell: { kind: 'text', text: 'north' } }] }] } },
+  tabs: { overview: { kind: 'overview', sections: [facts('details', 'Details', 'north'), ...(aside ? [facts('beside', 'Beside', 'south', 'aside')] : [])] } },
+});
+const sources: Record<'alone' | 'aside', DetailSource> = {
+  alone: { state: { kind: 'ready' }, view: view(false), refreshing: false, refresh: async () => undefined },
+  aside: { state: { kind: 'ready' }, view: view(true), refreshing: false, refresh: async () => undefined },
 };
-const ready: DetailSource = { state: { kind: 'ready' }, view, refreshing: false, refresh: async () => undefined };
 
-/** A host section that answers when the test says: with a body of `height` pixels, or with nothing to draw. */
+/** A host section that answers when the test says. */
 function answer() {
-  let said: number | 'nothing' | undefined;
+  let said = false;
   const listeners = new Set<() => void>();
   return {
-    give: (next: number | 'nothing') => {
+    give: () => {
       act(() => {
-        said = next;
+        said = true;
         for (const listener of listeners) {
           listener();
         }
       });
     },
-    Section: ({ id }: { readonly id: string }) => {
+    Section: ({ name }: { readonly name: string }) => {
       const has = useSyncExternalStore((listener) => {
         listeners.add(listener);
         return () => listeners.delete(listener);
       }, () => said);
-      const expected = useSectionCome(has !== undefined, has === 'nothing', 'list');
-      const release = useSectionRelease();
-      const [more, setMore] = useState(false);
-      if (has === undefined) {
-        return null;
-      }
-
-      if (has === 'nothing') {
-        return expected ? <div data-detail-section={id}><div>{id}: none</div></div> : null;
-      }
-
-      return (
-        <div data-detail-section={id}>
-          <div data-ov-part="body" data-height={has}>
-            {id} has come{more ? ' with more' : ''}
-            <button type="button" onClick={() => {
-              release();
-              setMore(true);
-            }}>Show all</button>
-          </div>
-        </div>
-      );
+      useSectionCome(has);
+      return has ? <p>{name} has come</p> : null;
     },
   };
 }
 
-const page = (sections: readonly ReactNode[]) => (
+const host = (id: string, awaited: boolean, children: ReactNode) => <HostSection id={id} title={id} identity="one" awaited={awaited}>{children}</HostSection>;
+
+type Drawn = { readonly findings?: ReactNode; readonly relationships?: ReactNode; readonly aside?: boolean };
+const page = ({ findings, relationships, aside = false }: Drawn) => (
   <DetailPage
     definition={definition}
     params={{ name: 'lathe-4' }}
-    source={ready}
-    relationships={sections.length === 0 ? undefined : <>{sections}</>}
+    source={sources[aside ? 'aside' : 'alone']}
+    hostSections={findings && host('findings', true, findings)}
+    relationships={relationships && host('relationships', false, relationships)}
     renderStrip={(strip) => <div>{strip.header}{strip.panel(<p>from a contributor</p>)}</div>}
   />
-);
-
-/** A host section as the page draws it: with a `kind`, one that keeps its place; without, one that is waited for. */
-const host = (id: string, kind: string | undefined, children: ReactNode, object = 'one') => (
-  <HostSection key={id} id={id} title={`Title of ${id}`} identity={object} keeps={kind === undefined ? undefined : { kind, layout: 'list' }}>{children}</HostSection>
 );
 
 /** Whether the text is in a part that is not shown yet (DetailPage.module.css). */
 const waits = (text: string) => screen.getByText(text).closest('[data-waiting] [data-late]') !== null;
 
-/** The height the place of a section is kept at (`first`: the one the stylesheet has for a kind never drawn), or none. */
-const kept = (kind: string) => {
-  const place = document.querySelector<HTMLElement>(`[data-kind="${kind}"]`)!;
-  return place.hasAttribute('data-held') ? place.style.getPropertyValue('--_held') || 'first' : undefined;
-};
-
-const titled = (id: string) => screen.queryByRole('heading', { name: `Title of ${id}` });
+const follows = (first: string, then: string) => (screen.getByText(first).compareDocumentPosition(screen.getByText(then)) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 
 const pass = (ms: number) => {
   act(() => {
@@ -95,158 +70,79 @@ const pass = (ms: number) => {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  // jsdom lays nothing out: an element is as high as the test says.
-  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, 0, 0));
-  vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(function height(this: Element) {
-    return Number(this.getAttribute('data-height') ?? 0);
-  });
 });
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
-  vi.restoreAllMocks();
 });
 
 describe('a section that is waited for', () => {
   it('holds a contributor\'s card until it has come, on every visit', () => {
     for (const visit of [1, 2]) {
-      const section = answer();
-      const drawn = render(page([host('quick', undefined, <section.Section id="quick" />)]));
+      const findings = answer();
+      const drawn = render(page({ findings: <findings.Section name="findings" /> }));
       // The page's own sections are not held.
       expect(waits('north')).toBe(false);
       pass(50);
       expect([visit, waits('from a contributor')]).toEqual([visit, true]);
-      section.give(120);
+      findings.give();
       expect(waits('from a contributor')).toBe(false);
-      expect(titled('quick')).toBeNull();
       drawn.unmount();
     }
   });
 
   it('is waited for no longer than the limit', () => {
-    const section = answer();
-    render(page([host('quick', undefined, <section.Section id="quick" />)]));
+    render(page({ findings: <span /> }));
     pass(LATE_SECTIONS_MS - 1);
     expect(waits('from a contributor')).toBe(true);
     pass(1);
     expect(waits('from a contributor')).toBe(false);
   });
 
-  it('is none where the page has no section of the host', () => {
-    render(page([]));
-    expect(waits('from a contributor')).toBe(false);
-  });
-});
-
-describe('a section that keeps its place', () => {
-  it('of a kind not seen yet keeps none when it comes in time', () => {
-    const section = answer();
-    render(page([host('usual', 'new a', <section.Section id="usual" />)]));
-    pass(50);
-    expect(waits('from a contributor')).toBe(true);
-    section.give(80);
-    expect(waits('from a contributor')).toBe(false);
-    expect(kept('new a')).toBeUndefined();
-    expect(titled('usual')).toBeNull();
-  });
-
-  it('of a kind not seen yet keeps the first height under its title once the limit is over, and the section fills it', () => {
-    const section = answer();
-    render(page([host('usual', 'new b', <section.Section id="usual" />)]));
-    pass(LATE_SECTIONS_MS);
-    expect(waits('from a contributor')).toBe(false);
-    expect(kept('new b')).toBe('first');
-    expect(titled('usual')).toBeVisible();
-    section.give(340);
-    expect(screen.getByText('usual has come')).toBeInTheDocument();
-    expect(kept('new b')).toBe('first');
-    expect(titled('usual')).toBeNull();
-  });
-
-  /** A visit of an object that draws the section at `height`, and leaves. */
-  const visit = (kind: string, height: number | 'nothing', object = 'one') => {
-    const section = answer();
-    const drawn = render(page([host('seen', kind, <section.Section id="seen" />, object)]));
-    pass(50);
-    section.give(height);
-    drawn.unmount();
-  };
-
-  it('has the card at once, under a place of the height the section was drawn at', () => {
-    visit('seen a', 150);
-    const section = answer();
-    render(page([host('seen', 'seen a', <section.Section id="seen" />, 'two')]));
-    expect(waits('from a contributor')).toBe(false);
-    expect(kept('seen a')).toBe('151px');
-    expect(titled('seen')).toBeVisible();
-    pass(50);
-    section.give(400);
-    expect(kept('seen a')).toBe('151px');
-    expect(titled('seen')).toBeNull();
-  });
-
-  it('takes the height of the object before that of the kind', () => {
-    visit('seen b', 150);
-    visit('seen b', 400, 'two');
-    const drawn = render(page([host('seen', 'seen b', null)]));
-    expect(kept('seen b')).toBe('151px');
-    drawn.unmount();
-    render(page([host('seen', 'seen b', null, 'three')]));
-    expect(kept('seen b')).toBe('401px');
-  });
-
-  it('gives the section its own height once the person asks it for more', () => {
-    visit('seen c', 150);
-    const section = answer();
-    render(page([host('seen', 'seen c', <section.Section id="seen" />)]));
-    pass(50);
-    section.give(150);
-    act(() => {
-      screen.getByRole('button', { name: 'Show all' }).click();
-    });
-    expect(screen.getByText(/with more/)).toBeInTheDocument();
-    expect(kept('seen c')).toBeUndefined();
-  });
-
-  it('says there are none in the place of an object that has nothing now, and keeps the others of its kind their place', () => {
-    visit('seen d', 300);
-    const section = answer();
-    const drawn = render(page([host('seen', 'seen d', <section.Section id="seen" />, 'two')]));
-    pass(50);
-    section.give('nothing');
-    expect(screen.getByText('seen: none')).toBeInTheDocument();
-    expect(kept('seen d')).toBe('301px');
-    drawn.unmount();
-    const again = render(page([host('seen', 'seen d', null, 'two')]));
-    expect(kept('seen d')).toBeUndefined();
-    expect(titled('seen')).toBeNull();
-    expect(waits('from a contributor')).toBe(false);
-    again.unmount();
-    render(page([host('seen', 'seen d', null, 'three')]));
-    expect(kept('seen d')).toBe('301px');
-  });
-
-  it('keeps none for a kind that has only ever had nothing', () => {
-    visit('seen e', 'nothing');
-    render(page([host('seen', 'seen e', null, 'two')]));
-    expect(kept('seen e')).toBeUndefined();
+  it('is none where the page has no section that answers at once', () => {
+    const relationships = answer();
+    render(page({ relationships: <relationships.Section name="links" /> }));
     expect(waits('from a contributor')).toBe(false);
   });
 
-  it('draws the page no more often for an answer in its place', () => {
-    visit('seen f', 150);
-    const section = answer();
+  it('draws the page no more often', () => {
+    const findings = answer();
     let commits = 0;
     const count = () => {
       commits++;
     };
 
-    render(<Profiler id="page" onRender={count}>{page([host('seen', 'seen f', <section.Section id="seen" />)])}</Profiler>);
+    render(<Profiler id="page" onRender={count}>{page({ findings: <findings.Section name="findings" /> })}</Profiler>);
     pass(50);
     const before = commits;
-    section.give(150);
+    findings.give();
     // The section's own commit, and no other.
     expect(commits).toBe(before + 1);
+  });
+});
+
+describe('Relationships', () => {
+  it.each(['alone', 'aside'] as const)('is the last card of a page, the side sections %s', (layout) => {
+    const relationships = answer();
+    render(page({ relationships: <relationships.Section name="links" />, aside: layout === 'aside' }));
+    pass(50);
+    relationships.give();
+    expect(follows('from a contributor', 'links has come')).toBe(true);
+    if (layout === 'aside') {
+      expect(follows('south', 'links has come')).toBe(true);
+    }
+  });
+
+  it('is not seen before what stands above it', () => {
+    const findings = answer();
+    const relationships = answer();
+    render(page({ findings: <findings.Section name="findings" />, relationships: <relationships.Section name="links" /> }));
+    pass(50);
+    relationships.give();
+    expect(waits('links has come')).toBe(true);
+    findings.give();
+    expect(waits('links has come')).toBe(false);
+    expect(waits('from a contributor')).toBe(false);
   });
 });

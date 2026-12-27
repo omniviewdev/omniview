@@ -1,7 +1,6 @@
 import { Badge, Button, CellView, Count, ErrorBody, GraphViewToggle, Icon, IconButton, KeyValue, Line, ListRows, menuTrigger, Popover, ResourceRef, SectionCard, Text, type GraphFlowDirection, type GraphView, type KeyValueRow, type ListRow } from '@omniviewdev/kit';
 import type { GraphShowResultV1 } from '@omniviewdev/runtime/ui/v2';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { useSectionCome, useSectionRelease } from '../../../page/sectionCome';
 import { NotLiveMark } from '../../../shell/core/history/NotLive';
 import { RELATIONSHIPS_LAYOUTS } from '../layout/pageLayouts';
 import { usePageLayout } from '../layout/usePageLayout';
@@ -36,18 +35,13 @@ type Props = {
 /** A section for ONE object: another object is another section (the caller keys it by the object's identity), so each reads once when it is drawn. It needs a `LinkProvider`, whose handler opens the resources its rows name. */
 export function RelationshipsSection({ port, request, refreshes, openInGraph }: Props) {
   const { state, live, refresh, relisting } = useRelationships(port, request, refreshes);
-  const { layout } = usePageLayout(RELATIONSHIPS_LAYOUTS);
-  const expected = useSectionCome(state.kind !== 'loading', state.kind === 'outside' || (state.kind === 'ready' && !state.relationships.visible), layout);
-  // Where a place was kept for a section that has nothing, its title says that there are none, until the page is left.
-  const none = expected ? <SectionCard title={TITLE} count={0} data-empty="" /> : null;
   switch (state.kind) {
     case 'loading':
     case 'waiting':
     case 'missing':
-      return null;
     // A kind the host has no live relationships for has no section: there is nothing to draw, and a card that says so is one a person reads for nothing.
     case 'outside':
-      return none;
+      return null;
     case 'failed':
       return (
         <SectionCard title={TITLE} pad data-detail-section={SECTION_ID}>
@@ -59,7 +53,7 @@ export function RelationshipsSection({ port, request, refreshes, openInGraph }: 
         </SectionCard>
       );
     case 'ready':
-      return state.relationships.visible ? <Said port={port} refreshes={refreshes} relationships={state.relationships} graph={state.graph} live={live} relisting={relisting} openInGraph={openInGraph} /> : none;
+      return state.relationships.visible ? <Said port={port} refreshes={refreshes} relationships={state.relationships} graph={state.graph} live={live} relisting={relisting} openInGraph={openInGraph} /> : null;
   }
 }
 
@@ -182,9 +176,7 @@ function Said({ port, refreshes, relationships, live, graph, relisting, openInGr
   const { layout, choose } = usePageLayout(RELATIONSHIPS_LAYOUTS);
   const [expanded, setExpanded] = useState(false);
   const view = expanded ? 'expanded' : layout;
-  const release = useSectionRelease();
   const setView = (next: GraphView) => {
-    release();
     setExpanded(false);
     choose(next);
   };
@@ -227,7 +219,6 @@ function Said({ port, refreshes, relationships, live, graph, relisting, openInGr
               direction={direction}
               onDirectionChange={setDirection}
               onViewChange={(next) => {
-                release();
                 setExpanded(next === 'list');
               }}
               openInGraph={openInGraph}
@@ -317,7 +308,6 @@ function rowOf(row: Row, menu: string | undefined): ListRow {
 /** One relationship read one way: its words and its count over its first rows, and the button that shows the rest. */
 function GroupRows({ group, atLeast, expanded, menu }: { readonly group: Group; readonly atLeast: boolean; readonly expanded: boolean; readonly menu: string | undefined }) {
   const [all, setAll] = useState(expanded);
-  const release = useSectionRelease();
   const more = group.rows.length > FIRST;
   return (
     <section className={styles.group} aria-label={group.label} data-relationship={group.type} data-reading={group.reading}>
@@ -337,7 +327,6 @@ function GroupRows({ group, atLeast, expanded, menu }: { readonly group: Group; 
             size="row"
             aria-expanded={all}
             onClick={() => {
-              release();
               setAll(!all);
             }}
           >

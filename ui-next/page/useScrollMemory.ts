@@ -2,6 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject, type UIEv
 import { keepScroll, keptScroll, type Scroll } from './kept';
 import type { PageMemory } from './memory';
 
+/** How long a page that grows is followed to the position it was left at. */
+const GROW_MS = 10_000;
+
 /** How long after the last scroll event the position is written down: the scrolling has stopped. */
 export const SCROLL_SETTLE_MS = 150;
 
@@ -24,7 +27,48 @@ type ScrollMemoryOptions = {
   readonly settled: boolean;
   /** Structured lists have no table while they show no rows (loading, a refusal): `suspended`. Rows that stay on screen, a stale reply's last rows included, are a table like any other: `readable`. Legacy lists keep their existing restore behavior. */
   readonly availability: 'readable' | 'suspended' | undefined;
+  /** The page grows after it is settled (a card that is read last): a position it cannot reach yet is reached as its content grows, until the person does something, or for `GROW_MS`. */
+  readonly grows?: boolean | undefined;
 };
+
+/**
+ * Scrolls `region` on to `wanted` as its content grows, until it is there, the person presses, or `GROW_MS` are over. A region that is no longer where it was put is the person's. `moved` is told where it was put each time. Answers what ends it.
+ */
+function followGrowth(region: HTMLElement, wanted: number, moved: () => void): () => void {
+  let at = region.scrollTop;
+  const stop = () => {
+    observer.disconnect();
+    clearTimeout(timer);
+    region.removeEventListener('pointerdown', stop, true);
+    region.removeEventListener('keydown', stop, true);
+  };
+
+  const observer = new ResizeObserver(() => {
+    if (region.scrollTop !== at) {
+      stop();
+      return;
+    }
+
+    const top = Math.min(wanted, region.scrollHeight - region.clientHeight);
+    if (top > at) {
+      region.scrollTop = top;
+      at = region.scrollTop;
+      moved();
+    }
+
+    if (at >= wanted) {
+      stop();
+    }
+  });
+  const timer = setTimeout(stop, GROW_MS);
+  region.addEventListener('pointerdown', stop, true);
+  region.addEventListener('keydown', stop, true);
+  for (const child of region.children) {
+    observer.observe(child);
+  }
+
+  return stop;
+}
 
 const regionOf = (root: Element | null, label: string): HTMLElement | null =>
   root === null ? null : ([...root.querySelectorAll<HTMLElement>('[role="region"]')].find((element) => element.getAttribute('aria-label') === label) ?? null);
@@ -39,7 +83,7 @@ const regionOf = (root: Element | null, label: string): HTMLElement | null =>
  * READING: as the page opens, the table is put back where the host says it was left, as soon as the table can reach that place: while the list loads or its rows are still coming there is nothing to scroll, so it
  * waits, and it puts the table back as far as it goes once the list is complete. A table that is already scrolled, because the person did it, is theirs and is left alone.
  */
-export function useScrollMemory({ root, memory, opened, label, settled, availability }: ScrollMemoryOptions): ScrollMemory {
+export function useScrollMemory({ root, memory, opened, label, settled, availability, grows }: ScrollMemoryOptions): ScrollMemory {
   const [wanted] = useState(() => keptScroll(opened));
   // Where the table is to be put back: nothing once it is there, once the person scrolled it, or once the list is complete and it was put back as far as it goes.
   const pending = useRef<Scroll | undefined>(wanted);
@@ -50,6 +94,7 @@ export function useScrollMemory({ root, memory, opened, label, settled, availabi
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // The position last written: a position equal to it is not written again (the table may be drawn again, and the page writes nothing it already holds).
   const written = useRef<Scroll | undefined>(wanted);
+  const following = useRef<() => void>(undefined);
 
   // After every render until it has put the table back: the rows, and so the room to scroll, arrive with a render of the page.
   useLayoutEffect(() => {
@@ -94,13 +139,19 @@ export function useScrollMemory({ root, memory, opened, label, settled, availabi
 
       region.scrollTop = Math.min(target.top, top);
       region.scrollLeft = Math.min(target.left, left);
-      const restoredTop = region.scrollTop;
-      const restoredLeft = region.scrollLeft;
-      if (restoredTop !== 0 || restoredLeft !== 0) {
-        restored.current = { region, top: restoredTop, left: restoredLeft };
+      // The scroll the browser delivers for this is the page's own, not to be written.
+      const put = () => {
+        if (region.scrollTop !== 0 || region.scrollLeft !== 0) {
+          restored.current = { region, top: region.scrollTop, left: region.scrollLeft };
+        }
+      };
+
+      put();
+      pending.current = undefined;
+      if (grows && target.top > top) {
+        following.current = followGrowth(region, target.top, put);
       }
 
-      pending.current = undefined;
       return true;
     };
 
@@ -123,6 +174,7 @@ export function useScrollMemory({ root, memory, opened, label, settled, availabi
   useEffect(
     () => () => {
       clearTimeout(timer.current);
+      following.current?.();
     },
     [],
   );
