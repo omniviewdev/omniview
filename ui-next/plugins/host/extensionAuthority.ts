@@ -197,7 +197,11 @@ export type SourceInfo = {
 };
 
 /** An installed plugin that could publish extension points and offers and is not running (turned off, stopped, failed, incompatible): it is no source, so nothing of it is read. */
-export type NotRunning = { readonly id: string; readonly name: string; readonly version?: string; readonly sentence: string };
+export type NotRunning = { readonly id: string; readonly name: string; readonly version?: string; readonly sentence: string;
+  /** Where it stands: turned off (the default), did not start or cannot run, or on its way. */
+  readonly state?: 'off' | 'failed' | 'starting' };
+/** Where a plugin's extensions stand for a view of one of them. */
+export type Standing = 'starting' | 'off' | 'failed' | 'ready';
 
 /** What a plugin lets others add to (`points`) and what it adds to others (`offers`), from its static manifest alone: it is there without a line of the plugin running. */
 export type PluginExtensions = {
@@ -356,6 +360,7 @@ export class ExtensionAuthority {
   });
 
   /** The installed plugins that could publish extensions and are not running, as the window's inventory says: they are no source, so nothing of theirs is read. */
+  #listed: ReadonlySet<string> | undefined;
   #notRunning: readonly NotRunning[] = [];
   readonly #extensions = new Map<string, PluginExtensions | undefined>();
   #extensionsRevision = -1;
@@ -788,6 +793,28 @@ export class ExtensionAuthority {
       this.#notRead = next;
       this.#changed();
     }
+  }
+
+  /** Told by the window from its inventory: every installed plugin that is on. One of them that is not yet a source here is on its way; one that is not among them is off or not installed. */
+  setListed(ids: readonly string[]): void {
+    if (!this.#disposed && (this.#listed === undefined || ids.length !== this.#listed.size || ids.some((id) => !this.#listed!.has(id)))) {
+      this.#listed = new Set(ids);
+      this.#changed();
+    }
+  }
+
+  /** Nothing is known of a plugin until the window's list of plugins has been told here. */
+  standing(id: string): Standing | undefined {
+    if (this.#sources.has(id)) {
+      return 'ready';
+    }
+
+    const absent = this.#notRunning.find((plugin) => plugin.id === id);
+    if (absent !== undefined) {
+      return absent.state ?? 'off';
+    }
+
+    return this.#listed === undefined ? undefined : this.#listed.has(id) ? 'starting' : 'off';
   }
 
   /** Why the window has no extensions of a plugin: its manifest was refused (the host's sentence), it is installed and not running, or it runs and the host reads none (started with every extension off). Nothing for a plugin that simply has none. The Plugins page says it where the plugin's extensions would be. */
@@ -1890,7 +1917,7 @@ export class ExtensionAuthority {
 
   /** What the window tells of the plugins it lists apart (`setNotRunning`, `setNotRead`): the names through the host's text gate, and the sentence. */
   #told(plugins: readonly NotRunning[]): readonly NotRunning[] {
-    return plugins.map((plugin) => ({ id: plugin.id, name: said(plugin.name), ...(plugin.version ? { version: said(plugin.version) } : {}), sentence: plugin.sentence }));
+    return plugins.map((plugin) => ({ id: plugin.id, name: said(plugin.name), ...(plugin.version ? { version: said(plugin.version) } : {}), sentence: plugin.sentence, ...(plugin.state === undefined ? {} : { state: plugin.state }) }));
   }
 
   #entry(point: string, offer: string, peer: Offered, state: ExtensionState, sentence: string, brief?: Brief, limited?: string): CatalogueEntry {

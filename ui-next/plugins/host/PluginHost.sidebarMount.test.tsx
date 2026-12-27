@@ -1100,7 +1100,8 @@ describe('a sidebar entry that asks what its connection serves', () => {
   });
 
   /** Whether "View unavailable" can be seen: the view waits where it cannot, so that what was typed in it stays. */
-  const seen = () => [...document.querySelectorAll('strong')].some(title => title.textContent === 'View unavailable' && title.closest('[style*="display: none"]') === null);
+  const shown = (element: Element) => element.closest('[hidden], [style*="display: none"]') === null;
+  const seen = () => [...document.querySelectorAll('strong')].some(title => title.textContent === 'View unavailable' && shown(title));
 
   /** The saved view of a connection that is not connected, at its Connect. */
   const closed = async () => {
@@ -1139,12 +1140,66 @@ describe('a sidebar entry that asks what its connection serves', () => {
     expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
   });
 
-  it('offers no Connect for a view whose contributor is turned off', async () => {
-    const { authority } = await closed();
-    await act(async () => authority.replaceSources([ownerSource]));
+  // Contributor × owner × connection: what stands in the view's place. A plugin on its way is loading, never a failure; one that is off says so and offers no Connect.
+  const states = (['starting', 'off', 'ready'] as const).flatMap(contributor => (['loading', 'off', 'ready'] as const).flatMap(of => (['DISCONNECTED', 'CONNECTED'] as const).map(west => ({ contributor, of, west }))));
+  it.each(states)('a contributor $contributor, an owner $of, a connection $west', async ({ contributor, of, west }) => {
+    const { authority, setOwner, entry } = await serving({ west });
+    if (contributor !== 'ready') {
+      await act(async () => authority.replaceSources([capableOwner]));
+      act(() => {
+        if (contributor === 'starting') {
+          authority.setNotRunning([{ id: peer, name: 'Peer', sentence: 'Not running.', state: 'starting' }]);
+        } else {
+          authority.setListed([owner]);
+        }
+      });
+    }
 
-    expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
-    expect(unavailable()).not.toBeNull();
+    if (of !== 'ready') {
+      setOwner(of === 'off' ? undefined : { id: entry.id, name: entry.name, generation: entry.generation, phase: 'loading' } as PluginEntry);
+    }
+
+    const connect = () => screen.queryByRole('button', { name: 'Connect' });
+    await waitFor(() => {
+      if (of === 'off') {
+        expect(screen.getAllByText(/not installed, or is turned off/).filter(shown)).toHaveLength(1);
+        expect(connect()).toBeNull();
+      } else if (of === 'loading') {
+        expect(connect()).toBeNull();
+        expect(seen()).toBe(false);
+      } else if (contributor === 'off') {
+        expect(connect()).toBeNull();
+        expect(seen()).toBe(true);
+        expect(screen.getAllByRole('status').map(status => status.textContent).join(' ')).toContain('This plugin is not installed, or is turned off.');
+      } else if (west === 'DISCONNECTED') {
+        expect(connect()).toBeVisible();
+        expect(seen()).toBe(false);
+      } else if (contributor === 'ready') {
+        expect(screen.getByText(managerBody)).toBeVisible();
+      } else {
+        expect(busy()).not.toBeNull();
+        expect(seen()).toBe(false);
+      }
+    });
+  });
+
+  it('draws an open view again by itself once its contributor is back', async () => {
+    const { authority } = await serving();
+    expect(await screen.findByText(managerBody)).toBeVisible();
+    await act(async () => authority.replaceSources([capableOwner]));
+    act(() => {
+      authority.setNotRunning([{ id: peer, name: 'Peer', sentence: 'Not running.', state: 'starting' }]);
+    });
+    await waitFor(() => {
+      expect(busy()).not.toBeNull();
+    });
+    expect(seen()).toBe(false);
+
+    act(() => {
+      authority.setNotRunning([]);
+    });
+    await act(async () => authority.replaceSources([capableOwner, servingPeer]));
+    expect(await screen.findByText(managerBody)).toBeVisible();
   });
 
   it('says that the connection does not serve it while the owner’s hook never answers', async () => {

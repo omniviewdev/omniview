@@ -86,3 +86,7 @@ export const NOT_KNOWN_YET = 'Not known yet';
 export const waitingToHear = (connection: string): string => `Waiting to hear what ${connection} serves`;
 export const doesNotServe = (connection: string): string => `${connection} does not serve this.`;
 export const couldNotRead = (connection: string): string => `Couldn't read what ${connection} serves.`;
+
+/** Said in the place of a page or a view whose plugin the window does not have. */
+export const PLUGIN_OFF = 'This plugin is not installed, or is turned off.';
+export const PLUGIN_FAILED = 'This plugin did not start.';

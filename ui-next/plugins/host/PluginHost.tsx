@@ -139,9 +139,9 @@ import { pageTile } from './pageTile';
 import { createBurst, MAX_NEW_TABS, NEW_TAB_WINDOW_MS } from './openLimits';
 import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
 import { ContributorLinksContext, ExtensionAuthorityContext } from './extensionAuthorityContext';
-import { connectionComing, leafRoute, sidebarScope, pointOf, useSidebarMount, VIEW_NODE_PREFIX, viewFace, viewLeaf, watchViewFaces, type SidebarGroup, type SidebarMount } from './sidebarMount';
+import { connectionComing, leafRoute, sidebarScope, useSidebarMount, VIEW_NODE_PREFIX, viewFace, viewLeaf, watchViewFaces, type SidebarGroup, type SidebarMount } from './sidebarMount';
 import { ExtensionView } from './ExtensionView';
-import { couldNotRead, doesNotServe } from './extensionWords';
+import { couldNotRead, doesNotServe, PLUGIN_FAILED, PLUGIN_OFF } from './extensionWords';
 import { pluginOf } from './extensionDeclarations';
 import { ExtensionMenuNavigationContext, menuDestination, useDetailMenuNavigation, type ExtensionMenuNavigation } from './extensionMenuNavigation';
 import { createTabNavigation, useViewNavigation, type AskDiscard, type OpenView, type TabNavigation } from './useViewNavigation';
@@ -2204,24 +2204,24 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
   const row = known?.connections.find(c => c.plugin === route.plugin && c.key === route.connection);
   const closed = owner !== undefined && scope === undefined && row !== undefined && row.state !== 'connected' && row.state !== 'connecting';
   const opening = owner !== undefined && scope === undefined && connectionComing(route, known);
+  // Where the view's plugin and its owner stand in this window: on its way is loading, never a failure, and off or not installed has nothing for a Connect to draw.
+  const subscribeStanding = useCallback((notify: () => void) => authority?.subscribeCatalogue(notify) ?? (() => undefined), [authority]);
+  const standing = useSyncExternalStore(subscribeStanding, () => authority?.standing(pluginOf(route.offer)));
+  const ownerStanding = useSyncExternalStore(subscribeStanding, () => authority?.standing(route.plugin));
+  const off = standing === 'off' || standing === 'failed';
+  const coming = standing === 'starting' || ownerStanding === 'starting';
   // A restored view is neither listed nor refused while an answer is on its way, of its connection or of its owner's hook: that is loading, not unavailable. A read that failed, or that did not say whether the type is there, is not on its way.
   const unread = !binding && !closed && unshown?.startsWith('!') === true;
-  const loading = !binding && !unread && (opening || unshown?.startsWith('[') === true || (pending && unshown !== 'unserved'));
-  const why = binding !== undefined || row === undefined ? undefined : unread ? couldNotRead(row.name) : unshown === 'unserved' ? doesNotServe(row.name) : undefined;
+  const loading = !binding && !unread && !off && (opening || coming || unshown?.startsWith('[') === true || (pending && unshown !== 'unserved'));
+  const why = binding !== undefined ? undefined : off ? (standing === 'failed' ? PLUGIN_FAILED : PLUGIN_OFF) : row === undefined ? undefined : unread ? couldNotRead(row.name) : unshown === 'unserved' ? doesNotServe(row.name) : undefined;
   const label = loading && owner ? viewLeaf(authority, owner, route, published)?.node.label : undefined;
-  // Whether the owner draws an entry for the view: its contributor may be turned off, and then there is nothing that a Connect would draw.
-  const subscribeEntries = useCallback((notify: () => void) => {
-    const point = owner && pointOf(owner);
-    return (point === undefined ? undefined : authority?.subscribePoint(point, notify)) ?? (() => undefined);
-  }, [authority, owner]);
-  const entered = useSyncExternalStore(subscribeEntries, () => viewLeaf(authority, owner, route, published) !== undefined);
   return <>
     {owner && scope !== undefined && pageRoute && useFacts ? (
       <SidebarFacts plugin={owner.id} generation={owner.generation} visit={visit} route={pageRoute} useOutletContext={useFacts} open={host.sidebarOpen}
         panelHost={host.panelHosts(owner.id, route.connection === undefined ? undefined : panelConnection, owner)} graph={host.graphs.page(owner.id)} connections={host.connectionsHosts(owner.id)} selection={host.scopes?.selection} dimensions={owner.contribution.scopes} readIn={route.connection === undefined ? undefined : panelConnection} provide={provide} clear={clear} />
     ) : null}
     {/* A contributed view starts no connection: where its own is not connected the host says so in its place, as on the owner's pages, and the view draws once it is up. */}
-    <HeldPage connections={host.connections} plugin={route.plugin} connection={entered ? route.connection : undefined} unstarted={closed}>
+    <HeldPage connections={host.connections} plugin={route.plugin} connection={owner && !off ? route.connection : undefined} unstarted={closed}>
       <ViewFrame label="View content">
         <div hidden={entry?.phase !== 'ready'}>
           {loading ? <Coming label={label ?? 'view'} /> : (
@@ -2437,7 +2437,7 @@ function UnavailableOwner({ entry, plugin, pluginName, inventory, onRetry, onRet
       return <StatePage title={title} state={{ kind: 'failed', message: 'The list of installed plugins could not be read.', retry: onRetryInventory }} />;
     }
 
-    return <StatePage title={title} state={{ kind: 'failed', message: 'This plugin is not installed, or is turned off.' }} />;
+    return <StatePage title={title} state={{ kind: 'failed', message: PLUGIN_OFF }} />;
   }
 
   if (entry.phase === 'loading') {
