@@ -18,6 +18,7 @@ import { joinRowMenu } from './actions/project/rowMenu';
 import { READING_ID } from './offerButtons';
 import { needOf, resourceFacts } from './resourceFacts';
 import { bindingLabel, detailTabPoint, useDetailPoints } from './detailPlacements';
+import { useShown } from './useShown';
 import { detailIdentityOf, detailResourceParams, heldOf, namedBy, placeNow, useScopeAt, type DetailScope, type Named, type PlaceHost } from './detailScope';
 import type { ExtensionAuthority } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
@@ -203,6 +204,7 @@ function ResourceBlocks(props: ResourcePanelsProps & { readonly settled: boolean
 
 /** The host's points of an object's page: its tabs, its cards, its panels and the items of the header's menu, published to the page's strip and header. */
 export function DetailPlaces({ host, entries, at, recorded, answers, layout, relationships, names, publish }: DetailPlacesProps) {
+  const seen = useShown();
   const authority = useContext(ExtensionAuthorityContext)!;
   const { entry, route, tabId } = host;
   const identity = useMemo(() => detailIdentityOf(entry.contribution.pages, route.contribution, route.params), [entry.contribution.pages, route]);
@@ -276,9 +278,10 @@ export function DetailPlaces({ host, entries, at, recorded, answers, layout, rel
   useLayoutEffect(() => {
     // A point just placed is shown by the next render: the page is not told it is settled between the two.
     if (snapshot() === displayed) {
-      publish({ scope, point, subject: subjectText, pending, at, revision, menu, cards });
+      // No scope for a window that is hidden is no answer: the strip waits for the one of the window that is seen.
+      publish({ scope, point, subject: subjectText, pending: pending || (!seen && !scope), at, revision, menu, cards });
     }
-  }, [publish, scope, point, subjectText, pending, at, revision, menu, cards, snapshot, displayed]);
+  }, [publish, scope, point, subjectText, pending, seen, at, revision, menu, cards, snapshot, displayed]);
   if (!made) {
     return null;
   }

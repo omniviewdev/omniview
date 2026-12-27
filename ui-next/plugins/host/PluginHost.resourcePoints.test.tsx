@@ -1147,8 +1147,27 @@ describe('a row menu that the host is slow or unable to fill', () => {
     await waitFor(() => {
       expect(menuNames().at(-1)).toBe('Drain');
     });
+    // What stood at its place or after it and destroys nothing: never "Drain", which a key pressed now would choose.
     await waitFor(() => {
-      expect(document.activeElement?.getAttribute('role')).toBe('menuitem');
+      expect(document.activeElement).toBe(item('Describe bolt'));
+    });
+  });
+
+  it('gives the keyboard no destructive item where the answer does not come', async () => {
+    host.actions = ACTIONS;
+    holdAnswers();
+    await mount('list');
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    openRow('row-3');
+    act(() => {
+      item('Reading…').focus();
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(1100);
+    });
+    vi.useRealTimers();
+    await waitFor(() => {
+      expect(document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.outerHTML.slice(0, 80)).toBe('Restart');
     });
   });
 
@@ -2517,6 +2536,41 @@ function watched() {
     return [...frames];
   };
 }
+
+describe('a reload of the page’s own plugin while the window is hidden', () => {
+  it('keeps a tab at the host’s points, and gives it when the window is seen again', async () => {
+    const gears = everywhere();
+    const { authority, plugins } = await mount('detail', [gears], { overview: true });
+    await screen.findByText('Wheel');
+    await userEvent.click(await screen.findByRole('tab', { name: 'Gear face' }));
+    await waitFor(() => {
+      expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+    });
+    let hidden = true;
+    const spy = vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    const [entry] = plugins.getSnapshot();
+    await act(async () => {
+      plugins.set([{ id: 'owner', name: 'Owner', phase: 'loading' }]);
+      await authority.replaceSources([gears]);
+    });
+    await act(async () => {
+      await authority.replaceSources([gears, { ...owner, generation: 'owner-next' }]);
+      plugins.set([{ ...entry, generation: 'owner-next' }]);
+    });
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+    hidden = false;
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('tab', { name: 'Gear face', selected: true })).toBeVisible();
+    });
+    spy.mockRestore();
+  });
+});
 
 describe('a reload of the page’s own plugin', () => {
   it('keeps the chosen tab of another plugin, and shows no other tab of the strip as chosen on the way', async () => {

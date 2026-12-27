@@ -294,6 +294,8 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
  * host's own points of it: `follower` is what makes them, drawn beside the page.
  */
 export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[], about: string, graphOf: Graphs['page'], linked?: LinkedPage, places?: PagePlaces) {
+  // Said here as well as in the strip: the strip's own word can come a draw before this has its new scope.
+  const seen = useShown();
   const owner = useOwnerScope(host);
   const extendMenu = useHeaderMenu(owner.scope, ownData(host.source.view, 'headerMenuOutlet'), entries, about, undefined, linked?.menu);
   const { entry, route, tabs, tabId, source, layout, connections } = host;
@@ -323,7 +325,7 @@ export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[
   return {
     follower: panelled ? <Suspense fallback={null}><ConnectionPlaces host={{ entry, route, tabs, tabId, connections }} entries={entries} layout={layout} publish={publish} /></Suspense> : wanted ? <Suspense fallback={null}><DetailPlaces at={at} recorded={record !== undefined} relationships={places.relationships} names={places.names} answers={source.state.kind !== 'not-found' && source.state.kind !== 'denied'} host={{ entry, route, tabs, tabId, connections }} entries={entries} layout={layout} publish={publish} /></Suspense> : null,
     extendMenu: hosted?.menu ? hosted.menu(extendMenu) : extendMenu,
-    renderStrip: entry.generation === undefined ? undefined : (strip: OwnerDetailStrip) => <DetailOutlets strip={strip} generation={entry.generation} entries={entries} owner={owner} hosted={hosted} awaited={awaited} filling={places?.filling} linked={linked} graphOf={graphOf} route={route} tabs={tabs} tabId={tabId} source={source} />,
+    renderStrip: entry.generation === undefined ? undefined : (strip: OwnerDetailStrip) => <DetailOutlets strip={strip} seen={seen} generation={entry.generation} entries={entries} owner={owner} hosted={hosted} awaited={awaited} filling={places?.filling} linked={linked} graphOf={graphOf} route={route} tabs={tabs} tabId={tabId} source={source} />,
   };
 }
 
@@ -338,7 +340,7 @@ const contributing = (authority: ExtensionAuthority | undefined, binding: Extens
   authority === undefined ? content : <ViewStays authority={authority} binding={binding}>{content}</ViewStays>;
 
 /** Only the strip and its one tabpanel change. No document navigation, peer page hook or persisted peer selection. */
-function DetailOutlets({ strip, generation, entries, owner, hosted, awaited, filling, linked, graphOf, ...host }: Pick<DetailHost, 'route' | 'tabs' | 'tabId' | 'source'> & { readonly strip: OwnerDetailStrip; readonly generation: string | undefined; readonly entries: readonly PluginEntry[]; readonly owner: OwnerScope; readonly hosted: Hosted | undefined; readonly awaited: boolean; readonly filling: boolean | undefined; readonly linked: LinkedPage | undefined; readonly graphOf: Graphs['page'] }) {
+function DetailOutlets({ strip, generation, seen, entries, owner, hosted, awaited, filling, linked, graphOf, ...host }: Pick<DetailHost, 'route' | 'tabs' | 'tabId' | 'source'> & { readonly strip: OwnerDetailStrip; readonly generation: string | undefined; readonly seen: boolean; readonly entries: readonly PluginEntry[]; readonly owner: OwnerScope; readonly hosted: Hosted | undefined; readonly awaited: boolean; readonly filling: boolean | undefined; readonly linked: LinkedPage | undefined; readonly graphOf: Graphs['page'] }) {
   const { scope, pending } = owner;
   const requests = useMemo(() => detailTabPoint(scope, host.source.view), [scope, host.source.view]);
   const overview = useMemo(() => scope && strip.overview ? overviewPoints(scope, strip.overview) : undefined, [scope, strip.overview]);
@@ -404,14 +406,19 @@ function DetailOutlets({ strip, generation, entries, owner, hosted, awaited, fil
 
   // And once the page has read all it reads, the points are of what is there now and its plugin is not on its way: an offer that is not among them is not coming, whether or not anything else is offered at its point. Judged after the points were looked at
   // (`useDetailPoints`, whose effect comes first), for the draw that brings the page's scope has not looked yet.
+  // The strip stops being what a menu or a link opens a tab of while the window is hidden, and is it again when the window is seen.
+  const shown = useShown();
   const refreshing = host.source.refreshing;
+  // Followed, so that a plugin that was on its way and then fails, or comes back without the tab, is judged when that is.
+  const starting = useSyncExternalStore(subscribeStanding, () => returning !== undefined && authority?.standing(pluginOf(returning.offer)) === 'starting');
   useLayoutEffect(() => {
-    if (returning && !back && snapshot() === displayed && !pending && !awaited && kind !== 'loading' && !refreshing && authority?.standing(pluginOf(returning.offer)) !== 'starting' &&
+    // Nothing is judged in a window that is hidden, where the places are not looked at.
+    if (seen && shown && returning && !back && snapshot() === displayed && !pending && !awaited && kind !== 'loading' && !refreshing && !starting &&
         (hosted?.scope === undefined || (hosted.revision === authority?.revision() && authority?.awaits(returning.point, returning.offer, hosted.scope, hosted.pending) !== true))) {
       // oxlint-disable-next-line react/set-state-in-effect -- only here is it known that the points were looked at, and it happens once.
       setReturning(undefined);
     }
-  }, [returning, back, snapshot, displayed, pending, awaited, kind, refreshing, authority, hosted]);
+  }, [seen, shown, returning, back, snapshot, displayed, pending, awaited, kind, refreshing, starting, authority, hosted]);
 
   const restarting = useSyncExternalStore(subscribeStanding, () => choice !== undefined && authority?.restarting(pluginOf(choice.offer)) === true);
 
@@ -444,8 +451,6 @@ function DetailOutlets({ strip, generation, entries, owner, hosted, awaited, fil
   const { tabs, tabId, route, source } = host;
   const here = scope ?? hosted?.scope;
   const hostedKey = hosted?.scope?.extensionScopeKey;
-  // The strip stops being what a menu or a link opens a tab of while the window is hidden, and is it again when the window is seen.
-  const shown = useShown();
   useLayoutEffect(() => {
     // A layout reconciliation may just have queued a more current membership. Let that commit own the one-use handoff. A page that is refreshing names no scope key (`useOwnerScope`), so it is not settled either: the handoff waits for the refresh to end, which runs this effect again.
     if (snapshot() !== displayed || !shown || source.state.kind === 'loading' || source.refreshing || pending) {
