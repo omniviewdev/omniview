@@ -16,6 +16,7 @@ import { pluginOf } from './extensionDeclarations';
 import { attachDetailTarget, detailMenuTarget, subscribeDetailTarget } from './detailMenuTarget';
 import { bindingLabel, detailTabPoint, headerMenuPoint, overviewPoints, useDetailPoints, type DetailPoint } from './detailPlacements';
 import { ownData, useOwnerScope, useRecordShown, type DetailHost, type DetailScope, type OwnerScope } from './detailScope';
+import { useShown } from './useShown';
 import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
 import type { LinkedWant } from './extensionLinked';
 import { contributedMenu, lentTo, menuScreen, sidebarActs, supersedeOthers, type Contributed, type LinkedObject, type MenuActs } from './extensionMenu';
@@ -362,7 +363,8 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
   // A tab that was drawn stays in its place while its plugin is on its way, and until the page knows what is there now: the host's points are taken a draw after they are placed, so that they may be of before a new build was read, and a plugin
   // that is back after an update asks what nothing asked while it was away.
   const [stood, setStood] = useState<readonly Stood[]>([]);
-  const staying = useSyncExternalStore(subscribeStanding, () => (authority === undefined ? '' : stood.filter(one => one.scope.current() && (authority.standing(pluginOf(one.offer)) === 'starting' ||
+  // Nothing is judged in a window that is hidden, where the places are not looked at either: what stood when it was hidden stands on until it is seen.
+  const staying = useSyncExternalStore(subscribeStanding, () => (authority === undefined ? '' : stood.filter(one => document.hidden || one.scope.current() && (authority.standing(pluginOf(one.offer)) === 'starting' ||
     one.scope === hosted?.scope && (hosted.revision !== authority.revision() || authority.awaits(one.point, one.offer, one.scope, hosted.pending)))).map(one => one.tab.id).join('\n')));
   const tabsOfOthers = standingTabs(faces, stood, staying);
   if (tabsOfOthers.length !== stood.length || tabsOfOthers.some((one, at) => one.tab.id !== stood[at].tab.id || one.tab.label !== stood[at].tab.label || one.at !== stood[at].at || one.scope !== stood[at].scope)) {
@@ -408,9 +410,11 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
   const { tabs, tabId, route, source } = host;
   const here = scope ?? hosted?.scope;
   const hostedKey = hosted?.scope?.extensionScopeKey;
+  // The strip stops being what a menu or a link opens a tab of while the window is hidden, and is it again when the window is seen.
+  const shown = useShown();
   useLayoutEffect(() => {
     // A layout reconciliation may just have queued a more current membership. Let that commit own the one-use handoff. A page that is refreshing names no scope key (`useOwnerScope`), so it is not settled either: the handoff waits for the refresh to end, which runs this effect again.
-    if (snapshot() !== displayed || document.hidden || source.state.kind === 'loading' || source.refreshing || pending) {
+    if (snapshot() !== displayed || !shown || source.state.kind === 'loading' || source.refreshing || pending) {
       return;
     }
 
@@ -422,7 +426,7 @@ function DetailOutlets({ strip, entries, owner, hosted, awaited, filling, linked
     const detach = here && lanes.some(([, point]) => point) && here.current() ? attachDetailTarget({ scope: here, hosted: hostedKey, resolve }) : undefined;
     navigation?.onDetailReady(tabId, here?.current() ? here : undefined, awaited);
     return detach;
-  }, [here, hostedKey, pending, awaited, lanes, resolve, displayed, snapshot, navigation, tabs, tabId, route, source]);
+  }, [here, hostedKey, pending, awaited, lanes, resolve, displayed, snapshot, navigation, tabs, tabId, route, source, shown]);
   const peerId = selected?.id;
   useLayoutEffect(() => {
     if (choice?.focusPanel && peerId && here?.current()) {
