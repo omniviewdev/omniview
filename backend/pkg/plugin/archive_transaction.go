@@ -360,6 +360,9 @@ func (pm *pluginManager) restoreArchiveRuntime(
 			pm.records[recovery.ID] = resumed
 			pm.setExtensionLocked(resumed, nil)
 			pm.recordsMu.Unlock()
+			// The runtime was running already, so no transition names its views as still to be read.
+			pm.awaitViewFiles(recovery.ID, resumed.StateMachine)
+			pm.queuePacks(recovery.ID)
 			return nil
 		}
 		installSpanPhase(ctx, "reload_original")
