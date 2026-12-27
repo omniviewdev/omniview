@@ -50,7 +50,7 @@ export function pathArea(file) {
   if (typeof file !== 'string' || file === '' || !isPlain(file)) return 'other';
   if (file === 'README.md' || DOCS_MARKDOWN.test(file) || (STATUS_EVIDENCE.test(file) && !GO_INPUT.test(file))) return 'docs';
   if (UI_ROOTS.some((root) => file.startsWith(root)) && !GO_INPUT.test(file)) return 'ui';
-  // N34: a Go source file is the Go host's alone: the frontend builds, lints and tests from index.html, ui/, ui-next/ and the packages, and reads no Go file (the bindings it imports are
+  // N34: a Go source file is the Go host's alone: the frontend builds, lints and tests from ui-next/, consent-ui/ and the packages, and reads no Go file (the bindings it imports are
   // TypeScript and tracked: a Go change that changes them changes those files too, and `Check bindings are up to date` fails when it did not).
   if (GO_SOURCE.test(file)) return 'go';
   return 'other';

@@ -37,7 +37,7 @@ export * as ProcessInventory from './bindings/github.com/omniviewdev/omniview/in
 export type { Process as InventoryProcess } from './bindings/github.com/omniviewdev/omniview/internal/processinfo/models';
 export * as UiInspection from './bindings/github.com/omniviewdev/omniview/internal/uiinspection/service';
 // The MCP relay binding is deliberately not exported: this module is shared with plugins, and the
-// relay manages policy and can copy its bearer token. See ui/hooks/mcp/hostRelayClient.ts.
+// relay manages policy and can copy its bearer token.
 export * as UtilsClient from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/utils/client';
 export * as DiagnosticsClient from './bindings/github.com/omniviewdev/omniview/backend/diagnostics/diagnosticsclient';
 export * as TelemetryClient from './bindings/github.com/omniviewdev/omniview/internal/telemetry/telemetrybinding';

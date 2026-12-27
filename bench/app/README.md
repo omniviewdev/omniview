@@ -69,7 +69,7 @@ new host version and that old hosts cannot acquire incompatible releases.
 
 Plugin bundles use stable chunk names such as `entry2.js`. Clearing only the
 SystemJS entry leaves child modules alive; loading new code can then read old
-minified exports and fail with an undefined function. `ui/features/plugins/adapters/clearPlugin.test.ts`
+minified exports and fail with an undefined function. `ui-next/plugins/loader/importBundle.test.ts`
 executes two real SystemJS generations with changed child exports and checks that
 another plugin's registry entries survive retirement.
 

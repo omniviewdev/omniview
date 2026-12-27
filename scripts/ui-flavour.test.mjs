@@ -12,13 +12,12 @@ import { checkStylesheet, declaredLayerOrder, HOST_FONT_URL } from '../packages/
 import { oldUiModules } from '../packages/omniviewdev-runtime/scripts/ui-v2-graph.ts';
 import { consentConfig } from '../vite.consent.ts';
 
-// OMNIVIEW_UI chooses the frontend a build ships (see vite.config.ts). The default is `next` (ui-next/); only a build
-// that asks for `current` gets the old shell, whose output must hold nothing from ui-next/.
+// What the production build of the window holds (see vite.config.ts): ui-next/ with the isolated consent page, and nothing of the previous UI libraries.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-// A string only ui-next's own scripts hold. Both shells' pages are titled "Omniview".
+// A string only ui-next's own scripts hold.
 const marker = 'Omniview ui-next';
 const title = '<title>Omniview</title>';
-// The default output is the one `pnpm build` wrote unless OMNIVIEW_DEFAULT_DIST names another; the others are built here.
+// The shipped output is the one `pnpm build` wrote unless OMNIVIEW_DEFAULT_DIST names another; the others are built here.
 const shipped = path.resolve(root, process.env.OMNIVIEW_DEFAULT_DIST || 'dist');
 
 async function list(directory) {
@@ -29,16 +28,8 @@ async function list(directory) {
     .sort();
 }
 
-function build(ui, outputDirectory, ...args) {
-  return spawnSync(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), 'build', ...args], {
-    cwd: root,
-    encoding: 'utf8',
-    env: { ...process.env, OMNIVIEW_UI: ui, OMNIVIEW_BUILD_OUTPUT_DIRECTORY: outputDirectory },
-  });
-}
-
 // Each graph gets a fresh Vite process and output. Only identical React compiler
-// inputs share work, and only within this invocation of the flavour tests.
+// inputs share work, and only within this invocation of these tests.
 let compilerCache;
 after(async () => {
   if (compilerCache) await rm(compilerCache, { recursive: true, force: true });
@@ -119,31 +110,13 @@ function initialEditorFiles({ chunks, initialAssets }) {
   return [...editor];
 }
 
-test('the default build is ui-next', async () => {
+test('the shipped build is ui-next', async () => {
   const files = await list(shipped).catch(() => []);
-  assert.ok(files.includes('index.html'), `no default frontend build at ${shipped}; run pnpm build first`);
+  assert.ok(files.includes('index.html'), `no frontend build at ${shipped}; run pnpm build first`);
   assert.ok((await readFile(path.join(shipped, 'index.html'), 'utf8')).includes(title), `${shipped}/index.html is not titled Omniview`);
   assert.ok(await scriptsHoldMarker(shipped, files), `${shipped} is not ui-next: no script holds ${marker}`);
   assert.deepEqual(files.filter(file => !file.startsWith('assets/')), ['consent.html', 'index.html']);
   await assertConsentAssets(shipped, files);
-});
-
-test('OMNIVIEW_UI=current still builds the old UI, and its output holds nothing from ui-next', async () => {
-  const output = await mkdtemp(path.join(os.tmpdir(), 'omniview-ui-current-'));
-  try {
-    const built = build('current', output);
-    assert.equal(built.status, 0, built.stdout + built.stderr);
-    const files = await list(output);
-    await assertConsentAssets(output, files);
-    assert.deepEqual(files.filter(file => file.toLowerCase().includes('ui-next')), []);
-    for (const file of files.filter(name => /\.(?:html|js|css)$/.test(name))) {
-      const content = await readFile(path.join(output, file), 'utf8');
-      assert.ok(!content.includes(marker), `${file} contains ${marker}`);
-      assert.ok(!content.includes('@layer ov.tokens'), `${file} contains the kit stylesheet`);
-    }
-  } finally {
-    await rm(output, { recursive: true, force: true });
-  }
 });
 
 // Inspect one production build on disk and in Rollup. The negative controls below
@@ -160,7 +133,7 @@ describe('UI Next production bundle', () => {
     if (output) await rm(output, { recursive: true, force: true });
   });
 
-  test('OMNIVIEW_UI=next builds ui-next alone as the entry and replaces the output', async () => {
+  test('the build has ui-next alone as the entry and replaces the output', async () => {
     // Only the shell and the isolated native consent document may sit beside assets/.
     assert.deepEqual(files.filter(file => !file.startsWith('assets/')), ['consent.html', 'index.html']);
     await assertConsentAssets(output, files);
@@ -282,8 +255,8 @@ test('a fixture build preserves unowned external output and never publishes cons
 });
 
 test('the consent graph rejects a main-shell source module', async () => {
-  const config = consentConfig(root, 'current', shipped, react());
-  const hostModule = path.join(root, 'ui', 'consent-guard-host-fixture.ts');
+  const config = consentConfig(root, shipped, react());
+  const hostModule = path.join(root, 'ui-next', 'consent-guard-host-fixture.ts');
   const plantHostModule = {
     name: 'consent-host-module-control',
     buildStart() {
@@ -299,8 +272,8 @@ test('the consent graph rejects a main-shell source module', async () => {
 });
 
 test('the consent graph rejects a live worker instead of dropping its script', async () => {
-  const config = consentConfig(root, 'current', shipped, react());
-  const source = normalizePath(path.join(root, 'ui', 'consent'));
+  const config = consentConfig(root, shipped, react());
+  const source = normalizePath(path.join(root, 'ui-next', 'consent'));
   const workerName = 'consent-guard-live.worker.ts';
   const workerId = `${source}/${workerName}`;
   const plantWorker = {
@@ -355,12 +328,16 @@ test('the guard goes red when the runtime is shared as its whole barrel', async 
   assert.ok(old.some(chunk => chunk.bytes > 1_000_000), `their chunk is over 1 MB (${JSON.stringify(old.map(chunk => [chunk.file, chunk.bytes]))})`);
 });
 
-test('an unknown OMNIVIEW_UI fails the build instead of picking a frontend', async () => {
-  const output = await mkdtemp(path.join(os.tmpdir(), 'omniview-ui-unknown-'));
+test('a build that asks for the removed window fails and says why', async () => {
+  const output = await mkdtemp(path.join(os.tmpdir(), 'omniview-ui-removed-'));
   try {
-    const built = build('bogus', output);
+    const built = spawnSync(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), 'build'], {
+      cwd: root,
+      encoding: 'utf8',
+      env: { ...process.env, OMNIVIEW_UI: 'current', OMNIVIEW_BUILD_OUTPUT_DIRECTORY: output },
+    });
     assert.notEqual(built.status, 0);
-    assert.match(built.stdout + built.stderr, /OMNIVIEW_UI must be "current" or "next", got "bogus"/);
+    assert.match(built.stdout + built.stderr, /OMNIVIEW_UI="current": the old window is removed/);
     assert.deepEqual(await list(output), []);
   } finally {
     await rm(output, { recursive: true, force: true });

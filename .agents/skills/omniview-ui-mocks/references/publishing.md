@@ -63,7 +63,7 @@ Animation: ![](…/flow-menu-animation-and-typeahead.gif)
 Interactive prototype source: link to `prototype/index.html` on the asset branch (pinned).
 
 ## Implementation notes
-Real file paths and components from grounding (e.g. `ui/layouts/core/main/Sidebar/index.tsx`, `ui/features/command-search/`), existing rules to reuse, plugin route/icon sources.
+Real file paths and components from grounding (e.g. `ui-next/shell/Sidebar.tsx`, `ui-next/shell/palette/`), existing rules to reuse, plugin route/icon sources.
 
 ## Acceptance criteria
 - [ ] One observable, testable behavior per box.

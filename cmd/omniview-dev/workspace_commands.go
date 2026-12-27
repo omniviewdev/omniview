@@ -206,7 +206,7 @@ func newWorkspaceCommand(verb string, execute func(*cobra.Command, workspaceComm
 		cmd.Short = "Generate bindings through the stopped managed workspace task producer"
 	case "reconcile-output":
 		cmd.Short = "Preserve one changed producer output externally and restore its committed baseline"
-		flags.StringVar(&c.producer, "producer", "", "bindings, distribution, shims, yaml-worker, or whole-boundary preservation: modules, vite-loader-cache, vite-cache, typescript-cache")
+		flags.StringVar(&c.producer, "producer", "", "bindings, distribution, shims, or whole-boundary preservation: modules, vite-loader-cache, vite-cache, typescript-cache")
 		flags.StringVar(&c.consumer, "consumer", "", "absolute selected producer consumer directory")
 		flags.StringVar(&c.preserveAt, "preserve-at", "", "unused absolute path inside an existing private canonical same-filesystem parent outside the collection and profile")
 	case workspaceResetModules:

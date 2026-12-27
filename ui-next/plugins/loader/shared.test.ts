@@ -9,7 +9,46 @@ import { systemJs } from './systemjs';
 // The shared list is the ABI a plugin's bundle is built against. Here: the loaders serve exactly the names the list states, and what a plugin imports
 // through SystemJS is the instance this module graph holds: the host's own React and kit, never a copy.
 
+// Plugin JavaScript runs in the host's realm and can call whatever a shared module exports, or a member of what it exports. The MCP settings binding
+// puts the bearer credential on the clipboard; pending approvals and their answers stay in native consent; inventory attachment, the apply client and
+// action orchestration are calls of the host's own.
+const HOST_ONLY_NAMES: readonly string[] = [
+  'boundTo',
+  'McpRelayClient',
+  'ResolveConfirmation',
+  'ListPendingConfirmations',
+  'PendingConfirmation',
+  'ConfirmationResolved',
+  'CopyClientSetup',
+  'EstateInventoryBinding',
+  'AttachEstateInventory',
+  'GetHostActions',
+  'ListPinned',
+  'actionDescriptorDigestOf',
+  'applyResource',
+  'assertHostActionRequestBudget',
+  'callHostAction',
+  'confirmExtensionCommand',
+  'previewAction',
+  'retryAction',
+  'runBulkAction',
+  'runDeleteBatch',
+  'watchHostActionReadiness',
+  'withdrawDeleteBatch',
+  'withHostActionConnectionReady',
+];
+
+const reachableNames = (module: Record<string, unknown>): string[] => Object.entries(module)
+  .flatMap(([name, value]) => (value !== null && (typeof value === 'object' || typeof value === 'function') ? [name, ...Object.keys(value)] : [name]));
+
 describe('the shared list', () => {
+  it('serves no private host service through the runtime entry a plugin imports', () => {
+    const names = reachableNames(runtime);
+
+    expect(names).toContain('runAction');
+    expect(names.filter((name) => HOST_ONLY_NAMES.includes(name))).toEqual([]);
+  });
+
   it('has a loader for exactly the names it states, so a build and the host cannot disagree', () => {
     expect(Object.keys(SHARED_V1).sort()).toEqual([...SHARED_SPECIFIERS_V1].sort());
   });

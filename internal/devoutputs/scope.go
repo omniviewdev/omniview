@@ -30,12 +30,13 @@ const (
 	Distribution Producer = "distribution"
 	Bindings     Producer = "bindings"
 	Shims        Producer = "shims"
-	YAMLWorker   Producer = "yaml-worker"
 	modules      Producer = "modules"
-	viteCache    Producer = "vite-cache"
-	loaderCache  Producer = "vite-loader-cache"
-	typeCache    Producer = "typescript-cache"
-	loaderFiles  Producer = "vite-loader-files"
+	// retiredYAMLWorker is read from journals only, to be dropped there.
+	retiredYAMLWorker Producer = "yaml-worker"
+	viteCache         Producer = "vite-cache"
+	loaderCache       Producer = "vite-loader-cache"
+	typeCache         Producer = "typescript-cache"
+	loaderFiles       Producer = "vite-loader-files"
 )
 
 const modulesDirectory = "node_modules"
@@ -194,12 +195,6 @@ func (s scope) spec(consumer string, kind Producer) (specification, error) {
 			return spec, errors.New("shim producer must target selected host package")
 		}
 		target = filepath.Join(consumer, "shims")
-	case YAMLWorker:
-		if consumer != s.repos["omniview"] {
-			return spec, errors.New("worker producer must target selected host")
-		}
-		target = filepath.Join(consumer, "ui/providers/monaco/yaml.worker.bundle.js")
-		mode = fileKindName
 	case modules:
 		target = filepath.Join(consumer, modulesDirectory)
 	case loaderCache:
@@ -558,6 +553,13 @@ func decodeJournal(s scope, raw []byte, inspection bool) (journal, error) {
 		packedEntry = j.Entries[aggregateKey(j.Root)]
 	}
 	for key, entry := range j.Entries {
+		// The host no longer has a YAML worker producer: its output went with the
+		// old window. A journal that owned it is read without that record, or every
+		// command on an existing workspace would refuse the whole journal.
+		if entry.Spec.Kind == retiredYAMLWorker {
+			delete(j.Entries, key)
+			continue
+		}
 		// Only the packed aggregate's Expected paths were validated by the
 		// decoder. Validate every other field, including recovery snapshots.
 		record := entry

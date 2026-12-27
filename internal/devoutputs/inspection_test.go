@@ -109,7 +109,7 @@ func TestInspectionReportsAllDriftAndLaunchRechecksAfterInspection(t *testing.T)
 }
 
 func TestReconcilePreservesForeignBindingsAndRestoresCommittedBaseline(t *testing.T) {
-	for _, kind := range []Producer{Bindings, YAMLWorker, Distribution} {
+	for _, kind := range []Producer{Bindings, Distribution} {
 		t.Run(string(kind), func(t *testing.T) {
 			w, repo := outputFixture(t)
 			ctx := context.Background()
@@ -117,11 +117,7 @@ func TestReconcilePreservesForeignBindingsAndRestoresCommittedBaseline(t *testin
 			if err != nil {
 				t.Fatal(err)
 			}
-			if kind == YAMLWorker {
-				writeOutput(t, filepath.Join(stage.Directory, "yaml.worker.bundle.js"), "managed")
-			} else {
-				writeOutput(t, filepath.Join(stage.Directory, "generated.ts"), "managed")
-			}
+			writeOutput(t, filepath.Join(stage.Directory, "generated.ts"), "managed")
 			if err = Publish(ctx, stage); err != nil {
 				t.Fatal(err)
 			}
@@ -132,22 +128,14 @@ func TestReconcilePreservesForeignBindingsAndRestoresCommittedBaseline(t *testin
 					t.Fatal(err)
 				}
 			}
-			changed := spec.Target
-			if kind != YAMLWorker {
-				changed = filepath.Join(changed, "foreign.txt")
-			}
-			writeOutput(t, changed, "private bytes")
+			writeOutput(t, filepath.Join(spec.Target, "foreign.txt"), "private bytes")
 			preservationRoot := privateOutputFixtureDirectory(t)
 			destination := filepath.Join(preservationRoot, "preserved")
 			report, err := Reconcile(ctx, w, repo, string(kind), destination)
 			if err != nil || !report.RestoredBaseline {
 				t.Fatalf("%+v %v", report, err)
 			}
-			saved := destination
-			if kind != YAMLWorker {
-				saved = filepath.Join(saved, "foreign.txt")
-			}
-			raw, err := os.ReadFile(saved)
+			raw, err := os.ReadFile(filepath.Join(destination, "foreign.txt"))
 			if err != nil || string(raw) != "private bytes" {
 				t.Fatal("foreign bytes not preserved", err)
 			}
@@ -169,28 +157,29 @@ func TestReconcileUnownedPostinstallOutputPreservesBytesWithoutAdmission(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	spec, err := s.spec(repo, YAMLWorker)
+	spec, err := s.spec(repo, Distribution)
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeOutput(t, spec.Target, "unowned postinstall bytes")
+	unowned := filepath.Join(spec.Target, "unowned.js")
+	writeOutput(t, unowned, "unowned postinstall bytes")
 	neighbor := filepath.Join(filepath.Dir(spec.Target), "foreign-neighbor")
 	writeOutput(t, neighbor, "untouched")
-	if _, err = Prepare(ctx, w, repo, YAMLWorker); err == nil {
+	if _, err = Prepare(ctx, w, repo, Distribution); err == nil {
 		t.Fatal("unowned output was admitted")
 	}
 	destination := filepath.Join(privateOutputFixtureDirectory(t), "preserved")
-	report, err := Reconcile(ctx, w, repo, string(YAMLWorker), destination)
+	report, err := Reconcile(ctx, w, repo, string(Distribution), destination)
 	if err != nil || !report.RestoredBaseline {
 		t.Fatalf("%+v %v", report, err)
 	}
-	for path, want := range map[string]string{destination: "unowned postinstall bytes", neighbor: "untouched"} {
+	for path, want := range map[string]string{filepath.Join(destination, "unowned.js"): "unowned postinstall bytes", neighbor: "untouched"} {
 		raw, err := os.ReadFile(path)
 		if err != nil || string(raw) != want {
 			t.Fatalf("%s: %q %v", path, raw, err)
 		}
 	}
-	next, err := Prepare(ctx, w, repo, YAMLWorker)
+	next, err := Prepare(ctx, w, repo, Distribution)
 	if err != nil {
 		t.Fatal("reconciled baseline not admitted", err)
 	}

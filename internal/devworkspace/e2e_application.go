@@ -361,7 +361,7 @@ func (g *BuildGraph) applicationFixtureJavaScript(ctx context.Context, node Buil
 		return err
 	}
 	environment := []string{cacheEnvironment, "OMNIVIEW_BUILD_OUTPUT_DIRECTORY=" + dist.Directory}
-	var shims, worker *devoutputs.Stage
+	var shims *devoutputs.Stage
 	if node.ID == "vite-plugin" {
 		shims, err = prepare(devoutputs.Shims)
 		if err != nil {
@@ -371,16 +371,8 @@ func (g *BuildGraph) applicationFixtureJavaScript(ctx context.Context, node Buil
 	}
 	script := "build"
 	if node.ID == "host-frontend" {
-		worker, err = prepare(devoutputs.YAMLWorker)
-		if err != nil {
-			return err
-		}
-		environment = append(environment, "OMNIVIEW_YAML_WORKER_OUTPUT_FILE="+filepath.Join(worker.Directory, "yaml.worker.bundle.js"), "PRODUCTION=false")
-		// Canonical linking deliberately ignores install scripts. Run the real
-		// worker producer once, then Task build:server's DEV frontend recipe.
-		if _, err = g.runProducer(ctx, node.Directory, environment, "pnpm", "run", "bundle:yaml-worker"); err != nil {
-			return err
-		}
+		// Task build:server's DEV frontend recipe.
+		environment = append(environment, "PRODUCTION=false")
 		script = "build:dev"
 	}
 	if _, err = g.runProducer(ctx, node.Directory, environment, "pnpm", "run", script); err != nil {
@@ -391,11 +383,6 @@ func (g *BuildGraph) applicationFixtureJavaScript(ctx context.Context, node Buil
 	}
 	if shims != nil {
 		if err = requireProducerFiles(shims.Directory); err != nil {
-			return err
-		}
-	}
-	if worker != nil {
-		if err = requireProducerFile(filepath.Join(worker.Directory, "yaml.worker.bundle.js")); err != nil {
 			return err
 		}
 	}

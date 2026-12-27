@@ -2,8 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within, type BoundFun
 import { useLayoutEffect } from 'react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { ActionConfirm as CurrentActionConfirm } from '../ui/consent/ActionConfirm';
-import { ActionConfirm as NextActionConfirm } from '../ui-next/consent/ActionConfirm';
+import { ActionConfirm } from '../ui-next/consent/ActionConfirm';
 import { ConsentPage, type ActionConfirmProps } from './ConsentPage';
 import batchOf20 from '../backend/pkg/actions/testdata/bulk/consent-20.json?raw';
 import batchOf21 from '../backend/pkg/actions/testdata/bulk/consent-21.json?raw';
@@ -73,8 +72,7 @@ const resizeURL = '/__omniview_consent/resize';
 const paintedURL = '/__omniview_consent/painted';
 // The page tells the host it drew the prompt, and how tall it is; those calls are not part of the decision exchange.
 const exchange = (fetch: Mock<typeof globalThis.fetch>) => fetch.mock.calls.filter(([url]) => url !== renderedURL && url !== resizeURL && url !== paintedURL);
-const findLegacyDialog = async () => screen.findByRole('dialog', { name: 'Allow action request?' });
-// The next consent page is the window itself. Its technical rows sit in a disclosure that starts collapsed.
+// The consent page is the window itself. Its technical rows sit in a disclosure that starts collapsed.
 const findPrompt = async () => screen.findByRole('alertdialog');
 // The lane takes the focus in a passive effect, which React runs after the commit that shows the prompt: the prompt can be found before the focus is there.
 const focused = async (control: HTMLElement) => waitFor(() => {
@@ -112,228 +110,203 @@ function expectDecision(fetch: Mock<typeof globalThis.fetch>, approved: boolean)
   }]);
 }
 
-type Flavour = {
-  readonly flavour: string;
-  readonly Confirm: typeof CurrentActionConfirm;
-  readonly denyLabel: string;
-  readonly allowLabel: string;
-  readonly find: () => Promise<HTMLElement>;
-  readonly open: () => Promise<HTMLElement>;
-  readonly escape: (prompt: HTMLElement) => Promise<void>;
-};
-
 /** Each parameter the window lists, as its name and its value. */
 function parameterLines(region: HTMLElement) {
   const values = within(region).getAllByRole('definition');
   return within(region).getAllByRole('term').map((term, at) => [term.textContent, values[at].textContent]);
 }
 
-for (const { flavour, Confirm, denyLabel, allowLabel, find, open, escape } of [
-  {
-    flavour: 'current', Confirm: CurrentActionConfirm, denyLabel: 'Deny', allowLabel: 'Allow', find: findLegacyDialog, open: findLegacyDialog,
-    escape: async prompt => {
-      fireEvent(prompt, new Event('cancel', { cancelable: true })); 
-    },
-  },
-  {
-    flavour: 'next', Confirm: NextActionConfirm, denyLabel: 'Cancel', allowLabel: 'Restart Pods', find: findPrompt, open: findDialog,
-    escape: async () => {
-      await person().keyboard('{Escape}');
-    },
-  },
-] satisfies readonly Flavour[]) {
-  describe(`${flavour} consent`, () => {
-    it('says in the details every parameter the action runs with, whole, where a default is among them', async () => {
-      const banner = `${'x'.repeat(400)}end`;
-      const parameters = [{ name: 'note', value: 'hello' }, { name: 'banner', value: banner, default: true as const, label: 'Banner text' }];
-      privateChannel(Response.json({ request: { ...request, parameters }, challenge }));
-      render(<ConsentPage Confirm={Confirm} />);
-      const prompt = within(await open());
-      const runsWith = within(prompt.getByRole('region', { name: 'Parameters the action runs with' }));
-      expect(runsWith.getAllByRole('term').map(term => term.textContent)).toEqual(['note', 'banner (default)']);
-      expect(runsWith.getAllByRole('definition').map(value => value.textContent)).toEqual(['hello', banner]);
-      // What was sent stays as it was.
-      expect(prompt.getByLabelText('Parameters', { selector: 'pre' }).textContent).not.toContain(banner);
-    });
-
-    it('puts the host-bound action, actor and target before potentially provider-supplied prose', async () => {
-      const fetch = privateChannel(Response.json({ request, challenge }));
-      render(<ConsentPage Confirm={Confirm} />);
-      const prompt = within(await open());
-      const prose = prompt.getByRole('region', { name: 'Request details (may include provider text)' });
-      const boundTarget = prompt.getByLabelText('Target');
-      const rawParameters = prompt.getByLabelText('Parameters');
-      const stage = prompt.getByText('Exact action');
-      const actionID = prompt.getByText('Action ID').nextElementSibling;
-      const requestID = prompt.getByText(request.id);
-      const actor = prompt.getByText('Actor').nextElementSibling;
-      expect(actor).toHaveTextContent('External agent');
-      const session = prompt.getByText(request.sessionID);
-      const effect = prompt.getByText('Effect').nextElementSibling;
-      const incarnation = prompt.getByText('Incarnation').nextElementSibling;
-      expect(actionID).toHaveTextContent('remove');
-      expect(effect).toHaveTextContent('Provider-declared hint (unverified): destructive');
-      expect(incarnation).toHaveTextContent('object-incarnation');
-      for (const fact of [stage, actionID, requestID, actor, session, effect, incarnation, boundTarget, rawParameters]) {
-        expect(fact).toBeVisible();
-        expect(fact!.compareDocumentPosition(prose) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
-      }
-
-      expect(within(prose).getByText(request.title)).toBeVisible();
-      expect(within(prose).getByText(request.message)).toBeVisible();
-      expect(boundTarget.textContent).toBe(JSON.stringify(request.target, null, 2));
-      expect(rawParameters.textContent).toBe(parameters);
-      expect(prompt.queryByRole('img')).toBeNull();
-      expect(exchange(fetch)).toHaveLength(1);
-    });
-
-    it('says that the person stopped the same change of an agent, and that it may still run', async () => {
-      for (const [ago, words] of [[20_000, 'just now'], [61_000, '1 min ago'], [9 * 60_000 + 30_000, '9 min ago']] as const) {
-        privateChannel(Response.json({ challenge, request: { ...request, stoppedAt: new Date(Date.now() - ago).toISOString() } }));
-        render(<ConsentPage Confirm={Confirm} />);
-        expect(factOf(within(await find()), 'Stopped')).toHaveTextContent(`You stopped this ${words} · May still run`);
-        await leave();
-      }
-
-      // Only the question of an agent's change has it, and it is a time.
-      for (const wrong of [{ stoppedAt: 'yesterday' }, { stoppedAt: 5 }, { stoppedAt: new Date().toISOString(), kind: 'window' }, { stoppedAt: new Date().toISOString(), stage: 'group' }]) {
-        privateChannel(Response.json({ challenge, request: { ...request, ...wrong } }));
-        render(<ConsentPage Confirm={Confirm} />);
-        await screen.findByText('No action request is available. Close this window.');
-        await leave();
-      }
-    });
-
-    it('says of which object an agent speaks, or that nobody looked', async () => {
-      const cases = [
-        [{ incarnation: 'one', createdAt: new Date(Date.now() - 3 * 86_400_000 - 5000).toISOString() }, 'Created 3 days ago'],
-        [{ incarnation: 'one', createdAt: new Date(Date.now() - 5 * 60_000 - 5000).toISOString() }, 'Created 5 min ago'],
-        [{ incarnation: '' }, 'Not checked which one'],
-      ] as const;
-      for (const [which, words] of cases) {
-        privateChannel(Response.json({ challenge, request: { ...request, ...which } }));
-        render(<ConsentPage Confirm={Confirm} />);
-        expect((await find()).textContent).toContain(words);
-        await leave();
-      }
-
-      for (const other of [{ incarnation: 'one' }, { incarnation: '', target: { ...request.target, Action: 'create' } }, { incarnation: '', kind: 'window' }]) {
-        privateChannel(Response.json({ challenge, request: { ...request, ...other } }));
-        render(<ConsentPage Confirm={Confirm} />);
-        expect((await find()).textContent).not.toMatch(/Created \d|Not checked which one/u);
-        await leave();
-      }
-    });
-
-    it('says how long ago an agent asked, where that is more than two minutes', async () => {
-      const at = (ago: number) => ({ requestedAt: new Date(Date.now() - ago).toISOString() });
-      privateChannel(Response.json({ challenge, request: { ...request, ...at(14 * 60_000 + 5000) } }));
-      render(<ConsentPage Confirm={Confirm} />);
-      expect(factOf(within(await find()), 'Asked')).toHaveTextContent('14 min ago');
-      await leave();
-      for (const soon of [at(60_000), { ...at(14 * 60_000), kind: 'window' }]) {
-        privateChannel(Response.json({ challenge, request: { ...request, ...soon } }));
-        render(<ConsentPage Confirm={Confirm} />);
-        expect(within(await find()).queryAllByText('Asked')).toHaveLength(0);
-        await leave();
-      }
-    });
-
-    it('exposes hidden characters in identifiers, prose and raw parameters without rounding', async () => {
-      const hidden = '\u202Edorp\u202C\u200B\u{E0100}⟦U+202E⟧';
-      const visible = '⟦U+202E⟧dorp⟦U+202C⟧⟦U+200B⟧⟦U+E0100⟧⟦U+27E6⟧U+202E⟧';
-      privateChannel(Response.json({
-        challenge,
-        request: {
-          ...request,
-          title: `Label ${hidden}\u0007`,
-          target: { ...request.target, Action: `remove${hidden}`, Object: hidden },
-          argumentsJSON: `{"n":9007199254740993,"d":0.123456789012345678900,"z":-0,"text":"${hidden}","escape":"\\u202E"}`,
-        },
-      }));
-      render(<ConsentPage Confirm={Confirm} />);
-      const prompt = within(await open());
-      expect(prompt.getByText('Action ID').nextElementSibling).toHaveTextContent(`remove${visible}`);
-      expect(prompt.getByLabelText('Target').textContent).toContain(`"Object": "${visible}"`);
-      expect(prompt.getAllByText(`Label ${visible}⟦U+0007⟧`).length).toBeGreaterThan(0);
-      expect(prompt.getByLabelText('Parameters').textContent).toBe(
-        `{"n":9007199254740993,"d":0.123456789012345678900,"z":-0,"text":"${visible}","escape":"\\u202E"}`,
-      );
-    });
-
-    it('focuses denial for an agent request even for a read, so Enter cannot approve', async () => {
-      fakeClock();
-      const fetch = privateChannel(Response.json({ request: { ...request, effect: 'read' }, challenge }));
-      render(<ConsentPage Confirm={Confirm} />);
-      const dialog = await find();
-      await focused(within(dialog).getByRole('button', { name: denyLabel }));
-      await armed();
-      await person().keyboard('{Enter}');
-      await screen.findByText('Decision sent.');
-      expectDecision(fetch, false);
-    });
-
-    it('warns about copying the bearer credential before the request details', async () => {
-      const credentialCopy = {
-        ...request,
-        stage: 'credential',
-        kind: 'window',
-        providerDeclared: false,
-        title: 'Copy MCP relay credential',
-        message: 'The clipboard will contain a credential.',
-        effect: 'write',
-        argumentsJSON: '{"format":"MCP client configuration (JSON)"}',
-        target: { Provider: '', Connection: '', ResourceType: '', Object: '', Action: 'relay.settings.copy-credential', Scope: null },
-        pluginName: '',
-        connectionName: '',
-        incarnation: '',
-      } satisfies ActionConfirmProps['request'];
-      privateChannel(Response.json({ request: credentialCopy, challenge }));
-      render(<ConsentPage Confirm={Confirm} />);
-      // Both pages start on denial.
-      await focused(within(await find()).getByRole('button', { name: denyLabel }));
-      const prompt = within(await open());
-      const stage = prompt.getByText('Approval stage').nextElementSibling;
-      expect(stage).toHaveTextContent('Copy bearer credential to clipboard');
-      expect(stage).toHaveTextContent('Anyone with it can use the relay as its policy allows');
-      expect(stage!.compareDocumentPosition(prompt.getByLabelText('Parameters')) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
-      expect(prompt.queryByText('Host settings change')).toBeNull();
-    });
-
-    it('denies on Escape, not just via the deny control', async () => {
-      fakeClock();
-      const fetch = privateChannel(Response.json({ request, challenge }));
-      render(<ConsentPage Confirm={Confirm} />);
-      const dialog = await open();
-      await armed();
-      await escape(dialog);
-      await screen.findByText('Decision sent.');
-      expectDecision(fetch, false);
-    });
-
-    it('requires the explicit approval control and submits at most one answer', async () => {
-      fakeClock();
-      const fetch = privateChannel(Response.json({
-        request: { ...request, kind: 'window', sessionID: 'human-window', label: 'Restart Pods', effect: 'write' },
-        challenge,
-      }));
-      render(<ConsentPage Confirm={Confirm} />);
-      const prompt = within(await open());
-      await armed();
-      expect(prompt.getByText('You (IDE window, including its plugins)')).toBeVisible();
-      expect(prompt.getByText('human-window')).toBeVisible();
-      const allow = prompt.getByRole('button', { name: allowLabel });
-      const deny = prompt.getByRole('button', { name: denyLabel });
-      act(() => {
-        fireEvent.click(allow);
-        fireEvent.click(deny);
-      });
-      await screen.findByText('Decision sent.');
-      expectDecision(fetch, true);
-      expect(screen.queryByRole(flavour === 'next' ? 'alertdialog' : 'dialog')).toBeNull();
-    });
+describe('consent', () => {
+  it('says in the details every parameter the action runs with, whole, where a default is among them', async () => {
+    const banner = `${'x'.repeat(400)}end`;
+    const parameters = [{ name: 'note', value: 'hello' }, { name: 'banner', value: banner, default: true as const, label: 'Banner text' }];
+    privateChannel(Response.json({ request: { ...request, parameters }, challenge }));
+    render(<ConsentPage Confirm={ActionConfirm} />);
+    const prompt = within(await findDialog());
+    const runsWith = within(prompt.getByRole('region', { name: 'Parameters the action runs with' }));
+    expect(runsWith.getAllByRole('term').map(term => term.textContent)).toEqual(['note', 'banner (default)']);
+    expect(runsWith.getAllByRole('definition').map(value => value.textContent)).toEqual(['hello', banner]);
+    // What was sent stays as it was.
+    expect(prompt.getByLabelText('Parameters', { selector: 'pre' }).textContent).not.toContain(banner);
   });
-}
+
+  it('puts the host-bound action, actor and target before potentially provider-supplied prose', async () => {
+    const fetch = privateChannel(Response.json({ request, challenge }));
+    render(<ConsentPage Confirm={ActionConfirm} />);
+    const prompt = within(await findDialog());
+    const prose = prompt.getByRole('region', { name: 'Request details (may include provider text)' });
+    const boundTarget = prompt.getByLabelText('Target');
+    const rawParameters = prompt.getByLabelText('Parameters');
+    const stage = prompt.getByText('Exact action');
+    const actionID = prompt.getByText('Action ID').nextElementSibling;
+    const requestID = prompt.getByText(request.id);
+    const actor = prompt.getByText('Actor').nextElementSibling;
+    expect(actor).toHaveTextContent('External agent');
+    const session = prompt.getByText(request.sessionID);
+    const effect = prompt.getByText('Effect').nextElementSibling;
+    const incarnation = prompt.getByText('Incarnation').nextElementSibling;
+    expect(actionID).toHaveTextContent('remove');
+    expect(effect).toHaveTextContent('Provider-declared hint (unverified): destructive');
+    expect(incarnation).toHaveTextContent('object-incarnation');
+    for (const fact of [stage, actionID, requestID, actor, session, effect, incarnation, boundTarget, rawParameters]) {
+      expect(fact).toBeVisible();
+      expect(fact!.compareDocumentPosition(prose) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    }
+
+    expect(within(prose).getByText(request.title)).toBeVisible();
+    expect(within(prose).getByText(request.message)).toBeVisible();
+    expect(boundTarget.textContent).toBe(JSON.stringify(request.target, null, 2));
+    expect(rawParameters.textContent).toBe(parameters);
+    expect(prompt.queryByRole('img')).toBeNull();
+    expect(exchange(fetch)).toHaveLength(1);
+  });
+
+  it('says that the person stopped the same change of an agent, and that it may still run', async () => {
+    for (const [ago, words] of [[20_000, 'just now'], [61_000, '1 min ago'], [9 * 60_000 + 30_000, '9 min ago']] as const) {
+      privateChannel(Response.json({ challenge, request: { ...request, stoppedAt: new Date(Date.now() - ago).toISOString() } }));
+      render(<ConsentPage Confirm={ActionConfirm} />);
+      expect(factOf(within(await findPrompt()), 'Stopped')).toHaveTextContent(`You stopped this ${words} · May still run`);
+      await leave();
+    }
+
+    // Only the question of an agent's change has it, and it is a time.
+    for (const wrong of [{ stoppedAt: 'yesterday' }, { stoppedAt: 5 }, { stoppedAt: new Date().toISOString(), kind: 'window' }, { stoppedAt: new Date().toISOString(), stage: 'group' }]) {
+      privateChannel(Response.json({ challenge, request: { ...request, ...wrong } }));
+      render(<ConsentPage Confirm={ActionConfirm} />);
+      await screen.findByText('No action request is available. Close this window.');
+      await leave();
+    }
+  });
+
+  it('says of which object an agent speaks, or that nobody looked', async () => {
+    const cases = [
+      [{ incarnation: 'one', createdAt: new Date(Date.now() - 3 * 86_400_000 - 5000).toISOString() }, 'Created 3 days ago'],
+      [{ incarnation: 'one', createdAt: new Date(Date.now() - 5 * 60_000 - 5000).toISOString() }, 'Created 5 min ago'],
+      [{ incarnation: '' }, 'Not checked which one'],
+    ] as const;
+    for (const [which, words] of cases) {
+      privateChannel(Response.json({ challenge, request: { ...request, ...which } }));
+      render(<ConsentPage Confirm={ActionConfirm} />);
+      expect((await findPrompt()).textContent).toContain(words);
+      await leave();
+    }
+
+    for (const other of [{ incarnation: 'one' }, { incarnation: '', target: { ...request.target, Action: 'create' } }, { incarnation: '', kind: 'window' }]) {
+      privateChannel(Response.json({ challenge, request: { ...request, ...other } }));
+      render(<ConsentPage Confirm={ActionConfirm} />);
+      expect((await findPrompt()).textContent).not.toMatch(/Created \d|Not checked which one/u);
+      await leave();
+    }
+  });
+
+  it('says how long ago an agent asked, where that is more than two minutes', async () => {
+    const at = (ago: number) => ({ requestedAt: new Date(Date.now() - ago).toISOString() });
+    privateChannel(Response.json({ challenge, request: { ...request, ...at(14 * 60_000 + 5000) } }));
+    render(<ConsentPage Confirm={ActionConfirm} />);
+    expect(factOf(within(await findPrompt()), 'Asked')).toHaveTextContent('14 min ago');
+    await leave();
+    for (const soon of [at(60_000), { ...at(14 * 60_000), kind: 'window' }]) {
+      privateChannel(Response.json({ challenge, request: { ...request, ...soon } }));
+      render(<ConsentPage Confirm={ActionConfirm} />);
+      expect(within(await findPrompt()).queryAllByText('Asked')).toHaveLength(0);
+      await leave();
+    }
+  });
+
+  it('exposes hidden characters in identifiers, prose and raw parameters without rounding', async () => {
+    const hidden = '\u202Edorp\u202C\u200B\u{E0100}⟦U+202E⟧';
+    const visible = '⟦U+202E⟧dorp⟦U+202C⟧⟦U+200B⟧⟦U+E0100⟧⟦U+27E6⟧U+202E⟧';
+    privateChannel(Response.json({
+      challenge,
+      request: {
+        ...request,
+        title: `Label ${hidden}\u0007`,
+        target: { ...request.target, Action: `remove${hidden}`, Object: hidden },
+        argumentsJSON: `{"n":9007199254740993,"d":0.123456789012345678900,"z":-0,"text":"${hidden}","escape":"\\u202E"}`,
+      },
+    }));
+    render(<ConsentPage Confirm={ActionConfirm} />);
+    const prompt = within(await findDialog());
+    expect(prompt.getByText('Action ID').nextElementSibling).toHaveTextContent(`remove${visible}`);
+    expect(prompt.getByLabelText('Target').textContent).toContain(`"Object": "${visible}"`);
+    expect(prompt.getAllByText(`Label ${visible}⟦U+0007⟧`).length).toBeGreaterThan(0);
+    expect(prompt.getByLabelText('Parameters').textContent).toBe(
+      `{"n":9007199254740993,"d":0.123456789012345678900,"z":-0,"text":"${visible}","escape":"\\u202E"}`,
+    );
+  });
+
+  it('focuses denial for an agent request even for a read, so Enter cannot approve', async () => {
+    fakeClock();
+    const fetch = privateChannel(Response.json({ request: { ...request, effect: 'read' }, challenge }));
+    render(<ConsentPage Confirm={ActionConfirm} />);
+    const dialog = await findPrompt();
+    await focused(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await armed();
+    await person().keyboard('{Enter}');
+    await screen.findByText('Decision sent.');
+    expectDecision(fetch, false);
+  });
+
+  it('warns about copying the bearer credential before the request details', async () => {
+    const credentialCopy = {
+      ...request,
+      stage: 'credential',
+      kind: 'window',
+      providerDeclared: false,
+      title: 'Copy MCP relay credential',
+      message: 'The clipboard will contain a credential.',
+      effect: 'write',
+      argumentsJSON: '{"format":"MCP client configuration (JSON)"}',
+      target: { Provider: '', Connection: '', ResourceType: '', Object: '', Action: 'relay.settings.copy-credential', Scope: null },
+      pluginName: '',
+      connectionName: '',
+      incarnation: '',
+    } satisfies ActionConfirmProps['request'];
+    privateChannel(Response.json({ request: credentialCopy, challenge }));
+    render(<ConsentPage Confirm={ActionConfirm} />);
+    // The page starts on denial.
+    await focused(within(await findPrompt()).getByRole('button', { name: 'Cancel' }));
+    const prompt = within(await findDialog());
+    const stage = prompt.getByText('Approval stage').nextElementSibling;
+    expect(stage).toHaveTextContent('Copy bearer credential to clipboard');
+    expect(stage).toHaveTextContent('Anyone with it can use the relay as its policy allows');
+    expect(stage!.compareDocumentPosition(prompt.getByLabelText('Parameters')) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(prompt.queryByText('Host settings change')).toBeNull();
+  });
+
+  it('denies on Escape, not just via the deny control', async () => {
+    fakeClock();
+    const fetch = privateChannel(Response.json({ request, challenge }));
+    render(<ConsentPage Confirm={ActionConfirm} />);
+    const dialog = await findDialog();
+    await armed();
+    await person().keyboard('{Escape}');
+    await screen.findByText('Decision sent.');
+    expectDecision(fetch, false);
+  });
+
+  it('requires the explicit approval control and submits at most one answer', async () => {
+    fakeClock();
+    const fetch = privateChannel(Response.json({
+      request: { ...request, kind: 'window', sessionID: 'human-window', label: 'Restart Pods', effect: 'write' },
+      challenge,
+    }));
+    render(<ConsentPage Confirm={ActionConfirm} />);
+    const prompt = within(await findDialog());
+    await armed();
+    expect(prompt.getByText('You (IDE window, including its plugins)')).toBeVisible();
+    expect(prompt.getByText('human-window')).toBeVisible();
+    const allow = prompt.getByRole('button', { name: 'Restart Pods' });
+    const deny = prompt.getByRole('button', { name: 'Cancel' });
+    act(() => {
+      fireEvent.click(allow);
+      fireEvent.click(deny);
+    });
+    await screen.findByText('Decision sent.');
+    expectDecision(fetch, true);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+});
 
 it.each([
   { stage: 'group', label: 'Connection and resolution', description: 'Does not approve an exact action', proseHeading: 'Request details (may include provider text)' },
@@ -341,7 +314,7 @@ it.each([
   { stage: 'settings', label: 'Host settings change', description: '', proseHeading: 'Host details' },
 ])('distinguishes $stage effect classification from prose provenance', async ({ stage, label, description, proseHeading }) => {
   privateChannel(Response.json({ request: { ...request, stage, providerDeclared: false }, challenge }));
-  render(<ConsentPage Confirm={NextActionConfirm} />);
+  render(<ConsentPage Confirm={ActionConfirm} />);
   const prompt = within(await findDialog());
   const stageRow = prompt.getByText('Approval stage').nextElementSibling;
   expect(stageRow?.textContent).toBe(`${label}${description}`);
@@ -353,10 +326,7 @@ it.each([
 });
 
 // The host's question before it installs a package file a person picked: its words, the package as the subject, and the verb of the button.
-it.each([
-  ['the current page', CurrentActionConfirm, 'dialog'],
-  ['the new page', NextActionConfirm, 'alertdialog'],
-] as const)('draws a package installation on %s', async (_name, Confirm, role) => {
+it('draws a package installation', async () => {
   const installation = {
     ...request,
     stage: 'plugin-install',
@@ -374,14 +344,12 @@ it.each([
     incarnation: '',
   } satisfies ActionConfirmProps['request'];
   privateChannel(Response.json({ request: installation, challenge }));
-  render(<ConsentPage Confirm={Confirm} />);
-  const dialog = await screen.findByRole(role);
-  // The current shell's page words its button itself; the new one takes the verb the host names.
-  expect(within(dialog).getByRole('button', { name: role === 'dialog' ? 'Allow' : 'Downgrade' })).toBeVisible();
+  render(<ConsentPage Confirm={ActionConfirm} />);
+  const dialog = await findPrompt();
+  // The page takes the verb the host names.
+  expect(within(dialog).getByRole('button', { name: 'Downgrade' })).toBeVisible();
   expect(dialog).toHaveTextContent('Version 2.0.0 is installed and this file is older.');
-  if (role === 'alertdialog') {
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Details' }));
-  }
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Details' }));
 
   const stage = within(dialog).getByText('Approval stage').nextElementSibling;
   expect(stage).toHaveTextContent('Plugin installation from a file');
@@ -394,7 +362,7 @@ it.each([
   { missing: 'effect provenance', fields: { providerDeclared: undefined } },
 ])('offers no approval without $missing', async ({ fields }) => {
   const fetch = privateChannel(Response.json({ request: { ...request, ...fields }, challenge }));
-  render(<ConsentPage Confirm={NextActionConfirm} />);
+  render(<ConsentPage Confirm={ActionConfirm} />);
   expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
   expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
   expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
@@ -443,7 +411,7 @@ it('shows all 50 pinned batch targets and exact common input in one native appro
   fakeClock();
   const argumentsJSON = batchArguments(batchTargets);
   const fetch = privateChannel(Response.json({ request: { ...nativeBatch, argumentsJSON }, challenge }));
-  render(<ConsentPage Confirm={NextActionConfirm} />);
+  render(<ConsentPage Confirm={ActionConfirm} />);
 
   const dialog = within(await findDialog());
   expect(dialog.getByText('Exact action batch')).toBeVisible();
@@ -480,7 +448,7 @@ it.each([
   { problem: 'false host effect provenance', overrides: { providerDeclared: false, argumentsJSON: batchArguments([batchTarget(1)]) } },
 ])('fails closed on a batch with $problem', async ({ overrides }) => {
   const fetch = privateChannel(Response.json({ request: { ...nativeBatch, ...overrides }, challenge }));
-  render(<ConsentPage Confirm={NextActionConfirm} />);
+  render(<ConsentPage Confirm={ActionConfirm} />);
   expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
   expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
   expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
@@ -497,16 +465,13 @@ function deleteArguments(targets: readonly unknown[]) {
   return JSON.stringify({ route: { connection: 'connection-42' }, input: { kind: 'null' }, targets });
 }
 
-// The host says which word a deletion takes; both shells' pages hold the yes back until it is typed.
-it.each([
-  ['the current page takes the word the host asks for', CurrentActionConfirm, findLegacyDialog],
-  ['the next page takes the count of many', NextActionConfirm, findPrompt],
-] as const)('%s', async (_, Confirm, find) => {
+// The host says which word a deletion takes; the page holds the yes back until it is typed.
+it('takes the count of many', async () => {
   fakeClock();
   const target = { ...nativeDelete.target, ResourceType: 'objects/v1' };
   const fetch = privateChannel(Response.json({ challenge, request: { ...nativeDelete, effect: 'destructive', target, typedName: '21', argumentsJSON: deleteArguments([deleteTarget(1), deleteTarget(2)]) } }));
-  render(<ConsentPage Confirm={Confirm} />);
-  const dialog = within(await find());
+  render(<ConsentPage Confirm={ActionConfirm} />);
+  const dialog = within(await findPrompt());
   const user = person();
   await armed();
   const allow = dialog.getByRole('button', { name: 'Allow' });
@@ -518,18 +483,15 @@ it.each([
   expectDecision(fetch, true);
 });
 
-// What the host sends for a plugin's destructive batch, written by the test of the host that asks it: from twenty-one on both pages take the count.
-describe.each([
-  ['current', CurrentActionConfirm, findLegacyDialog],
-  ['next', NextActionConfirm, findPrompt],
-] as const)('a destructive batch of a plugin as the host asks it, on the %s page', (_, Confirm, find) => {
+// What the host sends for a plugin's destructive batch, written by the test of the host that asks it: from twenty-one on the page takes the count.
+describe('a destructive batch of a plugin as the host asks it', () => {
   it.each([[20, batchOf20, undefined], [21, batchOf21, '21']] as const)('of %i targets', async (count, sent, word) => {
     fakeClock();
     const fetch = privateChannel(Response.json({ challenge, request: JSON.parse(sent) as unknown }));
-    render(<ConsentPage Confirm={Confirm} />);
-    const dialog = within(await find()), user = person();
+    render(<ConsentPage Confirm={ActionConfirm} />);
+    const dialog = within(await findPrompt()), user = person();
     await armed();
-    const allow = dialog.getByRole('button', { name: Confirm === CurrentActionConfirm ? 'Allow' : 'Continue' });
+    const allow = dialog.getByRole('button', { name: 'Continue' });
     if (word === undefined) {
       expect(dialog.queryByRole('textbox')).toBeNull();
     } else {
@@ -544,15 +506,12 @@ describe.each([
   });
 });
 
-// The old shell deletes one object by the lane that asks an exact question: a container takes its name there too.
-it.each([
-  ['current', CurrentActionConfirm, findLegacyDialog],
-  ['next', NextActionConfirm, findPrompt],
-] as const)('takes the name for an exact deletion on the %s page', async (_, Confirm, find) => {
+// A container that is deleted by the exact question takes its name there too.
+it('takes the name for an exact deletion', async () => {
   fakeClock();
   const fetch = privateChannel(Response.json({ challenge, request: { ...request, kind: 'window', providerDeclared: false, effect: 'destructive', typedName: 'production' } }));
-  render(<ConsentPage Confirm={Confirm} />);
-  const dialog = within(await find());
+  render(<ConsentPage Confirm={ActionConfirm} />);
+  const dialog = within(await findPrompt());
   const user = person();
   await armed();
   await user.type(dialog.getByRole('textbox', { name: 'Type production to confirm' }), 'production');
@@ -589,7 +548,7 @@ it('shows readable exact identities for deletions with the same ID in different 
       argumentsJSON: deleteArguments(affected),
     },
   }));
-  render(<ConsentPage Confirm={NextActionConfirm} />);
+  render(<ConsentPage Confirm={ActionConfirm} />);
 
   const dialog = within(await findDialog());
   const entries = dialog.getByRole('list', { name: 'Affected targets' }).children;
@@ -653,7 +612,7 @@ it('shows native deletion warnings and exact dependents without implying missing
     deleteTarget(2),
   ];
   privateChannel(Response.json({ challenge, request: { ...nativeDelete, argumentsJSON: deleteArguments(affected) } }));
-  render(<ConsentPage Confirm={NextActionConfirm} />);
+  render(<ConsentPage Confirm={ActionConfirm} />);
 
   const dialog = within(await findDialog());
   expect(dialog.getByText('Resource deletion')).toBeVisible();
@@ -685,7 +644,7 @@ it('supports a single deletion when its exact pins match the native summary', as
     challenge,
     request: { ...singleNativeDelete, argumentsJSON: deleteArguments([deleteTarget(1)]) },
   }));
-  render(<ConsentPage Confirm={NextActionConfirm} />);
+  render(<ConsentPage Confirm={ActionConfirm} />);
 
   const dialog = within(await findDialog());
   const target = dialog.getByRole('listitem');
@@ -707,7 +666,7 @@ it('matches the singleton deletion scope by dimension, not by order', async () =
       argumentsJSON: deleteArguments([{ ...target, reference: { ...target.reference, address: { ...target.reference.address, scope } } }]),
     },
   }));
-  render(<ConsentPage Confirm={NextActionConfirm} />);
+  render(<ConsentPage Confirm={ActionConfirm} />);
 
   const entry = within(await findDialog()).getByRole('listitem');
   expect(entry).toHaveTextContent('location');
@@ -727,7 +686,7 @@ it('matches a nil Go routing scope to the SDK’s empty canonical address scope'
       argumentsJSON: deleteArguments([{ ...target, reference: { ...target.reference, address: { ...target.reference.address, scope: [] } } }]),
     },
   }));
-  render(<ConsentPage Confirm={NextActionConfirm} />);
+  render(<ConsentPage Confirm={ActionConfirm} />);
 
   const entry = within(await findDialog()).getByRole('listitem');
   const scope = within(entry).getByText('Scope').nextElementSibling;
@@ -749,7 +708,7 @@ it.each([
       argumentsJSON: deleteArguments([deleteTarget(1)]),
     },
   }));
-  render(<ConsentPage Confirm={NextActionConfirm} />);
+  render(<ConsentPage Confirm={ActionConfirm} />);
   expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
   expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
   expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
@@ -765,7 +724,7 @@ it.each(['@' + 'host/delete', 'delete', 'omniview/resource.apply.v1', 'omniview/
       argumentsJSON: deleteArguments([deleteTarget(1)]),
     },
   }));
-  render(<ConsentPage Confirm={NextActionConfirm} />);
+  render(<ConsentPage Confirm={ActionConfirm} />);
   expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
   expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
   expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
@@ -776,7 +735,7 @@ it('preserves legacy exact deletion requests with an explicitly unpinned incarna
     challenge,
     request: { ...request, target: { ...request.target, Action: 'delete' }, incarnation: '' },
   }));
-  render(<ConsentPage Confirm={NextActionConfirm} />);
+  render(<ConsentPage Confirm={ActionConfirm} />);
 
   const dialog = within(await findDialog());
   expect(dialog.getByText('Exact action')).toBeVisible();
@@ -802,7 +761,7 @@ it.each([
     argumentsJSON,
   };
   const fetch = privateChannel(Response.json({ challenge, request }));
-  render(<ConsentPage Confirm={NextActionConfirm} />);
+  render(<ConsentPage Confirm={ActionConfirm} />);
   expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
   expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
   expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
@@ -825,7 +784,7 @@ const nativeCommand = {
 
 it('shows the native command identity and exact parameters without disclosing opaque target keys', async () => {
   privateChannel(Response.json({ request: nativeCommand, challenge }));
-  render(<ConsentPage Confirm={NextActionConfirm} />);
+  render(<ConsentPage Confirm={ActionConfirm} />);
 
   const prompt = await findDialog();
   const dialog = within(prompt);
@@ -851,7 +810,7 @@ it('can approve an exact command from a context without a connection or display 
       argumentsJSON: nativeCommand.argumentsJSON.replace(',"connection":"connection-42","label":"Visible target"', ''),
     },
   }));
-  render(<ConsentPage Confirm={NextActionConfirm} />);
+  render(<ConsentPage Confirm={ActionConfirm} />);
 
   const dialog = within(await findDialog());
   expect(dialog.queryByText('Context label')).toBeNull();
@@ -867,7 +826,7 @@ it.each([
   { problem: 'false host effect provenance', overrides: { providerDeclared: false } },
 ])('fails closed on a command with $problem', async ({ overrides }) => {
   const fetch = privateChannel(Response.json({ request: { ...nativeCommand, ...overrides }, challenge }));
-  render(<ConsentPage Confirm={NextActionConfirm} />);
+  render(<ConsentPage Confirm={ActionConfirm} />);
   expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
   expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
   expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
@@ -876,7 +835,7 @@ it.each([
 it('fails closed without offering a retry when the child rejects the decision', async () => {
   fakeClock();
   const fetch = privateChannel(Response.json({ request, challenge })).mockResolvedValue(new Response(null, { status: 403 }));
-  render(<ConsentPage Confirm={NextActionConfirm} />);
+  render(<ConsentPage Confirm={ActionConfirm} />);
   const dialog = await findPrompt();
   expect(within(dialog).queryByRole('button', { name: 'Close' })).toBeNull();
   await armed();
@@ -899,7 +858,7 @@ describe('next consent window', () => {
 
   async function show(overrides: Partial<ActionConfirmProps['request']> = {}) {
     const fetch = privateChannel(Response.json({ request: { ...userRequest, ...overrides }, challenge }));
-    render(<ConsentPage Confirm={NextActionConfirm} />);
+    render(<ConsentPage Confirm={ActionConfirm} />);
     return { fetch, prompt: within(await findPrompt()) };
   }
 
@@ -1024,18 +983,6 @@ describe('next consent window', () => {
     expect(prompt.queryByRole('region', { name: 'Parameters given' })).toBeNull();
   });
 
-  it('says in the current window, which draws Details alone, what object a run was filled from and which parameters it took', async () => {
-    const borrowed = { asks: 'Acme', asksID: 'acme', owner: 'Widgets', ownerID: 'widgets', object: { kind: 'Node\u202E', id: 'ip-10-0-1-7', scope: ['zone=west', 'rack=r1'] },
-      given: [{ name: 'node', value: 'uid-1', filled: true as const }, { name: 'note', value: 'drain' }, { name: 'zone', value: 'west', filled: true as const }] };
-    privateChannel(Response.json({ request: { ...userRequest, subject: { name: 'Production', kind: 'Connection', meta: 'cluster-1' }, borrowed }, challenge }));
-    render(<ConsentPage Confirm={CurrentActionConfirm} />);
-    const dialog = within(await findLegacyDialog());
-    const row = (term: string) => dialog.getByText(term, { selector: 'dt' }).nextElementSibling;
-    expect(row('Object')).toHaveTextContent('Node⟦U+202E⟧ ip-10-0-1-7, zone=west, rack=r1');
-    expect(row('Taken by Omniview from the object')).toHaveTextContent('node, zone');
-    expect(row('Taken by Omniview from the object')).not.toHaveTextContent('note');
-  });
-
   it('names both plugins and the lent connection of a question, and lists what the action was given', async () => {
     const borrowed = { asks: 'Acme\u202E', asksID: 'acme', owner: 'Widgets (acme)', ownerID: 'widgets',
       given: [{ name: 'node', value: 'ip-10-0-1-7\nforce: true' }, { name: 'labels', value: `["${'a'.repeat(400)}"]` }] };
@@ -1059,7 +1006,7 @@ describe('next consent window', () => {
 
     // A long name is cut, so that two of them never push what the action was given out of the window; an empty one leaves the id.
     privateChannel(Response.json({ request: { ...userRequest, effect: 'read', subject, borrowed: { asks: 'a'.repeat(128), asksID: 'acme', owner: '', ownerID: 'widgets' } }, challenge }));
-    render(<ConsentPage Confirm={NextActionConfirm} />);
+    render(<ConsentPage Confirm={ActionConfirm} />);
     const read = await findPrompt();
     expect(factOf(within(read), 'Plugin')).toHaveTextContent(`${'a'.repeat(128)} acme`);
     expect(factOf(within(read), 'Owned by')).toHaveTextContent(/^widgets$/);
@@ -1093,18 +1040,10 @@ describe('next consent window', () => {
     expect(factOf(prompt, effect === 'read' ? 'Objects read' : 'Objects changed')).toHaveTextContent('Unknown: Omniview checks neither which nor how many');
   });
 
-  it('lists what a borrowed action may reach in the current window too', async () => {
-    const borrowed = { asks: 'Acme', asksID: 'acme', owner: 'Widgets', ownerID: 'widgets', reach: ['Nodes', 'NodeClaims'] };
-    privateChannel(Response.json({ request: { ...userRequest, subject: { name: 'Production', kind: 'Connection', meta: 'cluster-1' }, borrowed }, challenge }));
-    render(<ConsentPage Confirm={CurrentActionConfirm} />);
-    const dialog = within(await findLegacyDialog());
-    expect(within(dialog.getByRole('list', { name: 'May change on this connection, all' })).getAllByRole('listitem').map(item => item.textContent)).toEqual(['Nodes', 'NodeClaims']);
-  });
-
   it.each([{ reach: 'Nodes' }, { reach: [''] }, { reach: [1] }])('draws no question whose types are not names: %o', async wrong => {
     const borrowed = { asks: 'Acme', asksID: 'acme', owner: 'Widgets', ownerID: 'widgets', ...wrong };
     privateChannel(Response.json({ request: { ...userRequest, subject: { name: 'Production', kind: 'Connection', meta: 'cluster-1' }, borrowed }, challenge }));
-    render(<ConsentPage Confirm={NextActionConfirm} />);
+    render(<ConsentPage Confirm={ActionConfirm} />);
     expect(await screen.findByText('No action request is available. Close this window.')).toBeVisible();
   });
 
@@ -1127,7 +1066,7 @@ describe('next consent window', () => {
     await leave();
 
     privateChannel(Response.json({ request: { ...userRequest, effect: 'destructive' }, challenge }));
-    render(<ConsentPage Confirm={NextActionConfirm} />);
+    render(<ConsentPage Confirm={ActionConfirm} />);
     const destructive = within(await findPrompt());
     expect(destructive.getByRole('button', { name: 'Restart Pods' })).toHaveAttribute('data-ov-tone', 'danger');
     expect(destructive.getByRole('button', { name: 'Cancel' })).toHaveAttribute('data-ov-tone', 'neutral');
@@ -1348,7 +1287,7 @@ describe('next consent window', () => {
     await leave();
 
     const fetch = privateChannel(Response.json({ request: { ...userRequest, titleParts: [{ text: 'x', value: 'yes' }] }, challenge }));
-    render(<ConsentPage Confirm={NextActionConfirm} />);
+    render(<ConsentPage Confirm={ActionConfirm} />);
     expect(await screen.findByRole('alert')).toBeVisible();
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
   });
@@ -1621,7 +1560,7 @@ describe('a question with none of the new members', () => {
     // The command arms after a moment: on the real clock a slow machine draws it armed.
     fakeClock();
     privateChannel(Response.json({ request: person, challenge }));
-    render(<ConsentPage Confirm={NextActionConfirm} />);
+    render(<ConsentPage Confirm={ActionConfirm} />);
     expect(outline(await findPrompt())).toMatchInlineSnapshot(`
       "div aria-describedby="id-1 id-2" aria-labelledby="id-3" class="_root" role="alertdialog"
         header aria-label="Question" class="_header" data-ov-scroll-region="" role="group"
@@ -1689,7 +1628,7 @@ describe('a question with none of the new members', () => {
     // The command arms after a moment: on the real clock a slow machine draws it armed.
     fakeClock();
     privateChannel(Response.json({ request, challenge }));
-    render(<ConsentPage Confirm={NextActionConfirm} />);
+    render(<ConsentPage Confirm={ActionConfirm} />);
     expect(outline(await findDialog())).toMatchInlineSnapshot(`
       "div aria-describedby="id-1 id-2" aria-labelledby="id-3" class="_root" role="alertdialog"
         header aria-label="Question" class="_header" data-ov-scroll-region="" role="group"
@@ -1842,105 +1781,6 @@ describe('a question with none of the new members', () => {
         div class="TooltipHost-module_root" id="id-10" popover="manual" role="tooltip""
     `);
   });
-
-  it('draws the dialog of an agent in the current window as it was', async () => {
-    privateChannel(Response.json({ request, challenge }));
-    render(<ConsentPage Confirm={CurrentActionConfirm} />);
-    expect(outline(await findLegacyDialog())).toMatchInlineSnapshot(`
-      "dialog aria-describedby="id-1" aria-labelledby="id-2" class="_dialog" open=""
-        h1 class="_title" id="id-2"
-          "Allow action request?"
-        section aria-label="Request details" class="_details" tabindex="0"
-          p id="id-1"
-            "Approval applies only to this request. Canceling or closing the window denies it."
-          dl
-            dt
-              "Approval stage"
-            dd
-              strong
-                "Exact action"
-            dt
-              "Action ID"
-            dd
-              bdi
-                "remove"
-            dt
-              "Request ID"
-            dd
-              bdi
-                "host-request-id"
-            dt
-              "Actor"
-            dd
-              "External agent"
-            dt
-              "Session"
-            dd
-              bdi
-                "host-agent-session"
-            dt
-              "Effect"
-            dd
-              "Provider-declared hint (unverified): "
-              bdi
-                "destructive"
-            dt
-              "Access credential"
-            dd
-              bdi
-                "host-credential"
-            dt
-              "Tool ID"
-            dd
-              bdi
-                "remove_object"
-            dt
-              "Incarnation"
-            dd
-              bdi
-                "object-incarnation"
-            dt
-              "Connection ID"
-            dd
-              bdi
-                "connection-42"
-          h2
-            "Target"
-          pre aria-label="Target" data-ov-selectable="" dir="ltr"
-            "{\\n  \\"Provider\\": \\"sample-plugin\\",\\n  \\"Connection\\": \\"connection-42\\",\\n  \\"ResourceType\\": \\"objects/v1\\",\\n  \\"Object\\": \\"<img src=x onerror=globalThis.injected=true>\\",\\n  \\"Action\\": \\"remove\\",\\n  \\"Scope\\": {\\n    \\"scope\\": \\"test-scope\\"\\n  }\\n}"
-          h2
-            "Parameters"
-          pre aria-label="Parameters" data-ov-selectable="" dir="ltr"
-            "{\\n  \\"integer\\": 9007199254740993,\\n  \\"decimal\\": 0.123456789012345678900,\\n  \\"negativeZero\\": -0,\\n  \\"text\\": \\"<img src=x onerror=globalThis.injected=true>\\"\\n}"
-          p
-            "⟦U+…⟧ shows a character by its code point."
-          section aria-label="Request details (may include provider text)"
-            h2
-              "Request details (may include provider text)"
-            p
-              bdi
-                "Detail <img src=x onerror=globalThis.injected=true>"
-            p
-              bdi
-                "This is only a preliminary request to start the connection."
-            dl
-              dt
-                "Provider name"
-              dd
-                bdi
-                  "Sample plugin"
-              dt
-                "Connection name"
-              dd
-                bdi
-                  "Sample connection"
-        footer class="_actions"
-          button class="_Root_kqq5i_1" data-ov-color="neutral" data-ov-size="md" data-ov-variant="outline" tabindex="0" type="button"
-            "Deny"
-          button class="_Root_kqq5i_1" data-ov-color="danger" data-ov-size="md" data-ov-variant="solid" tabindex="0" type="button"
-            "Allow""
-    `);
-  });
 });
 
 // A fix as the host asks for it, as Go encodes access.Confirmation: the members that name the subject, the origin and the context. The host's own questions have them; the relay's and the settings' do not.
@@ -1984,7 +1824,7 @@ const named = { ...removal, typedName: 'grafana' };
 
 async function showWire(wire: Record<string, unknown>) {
   const fetch = privateChannel(Response.json({ request: wire, challenge }));
-  render(<ConsentPage Confirm={NextActionConfirm} />);
+  render(<ConsentPage Confirm={ActionConfirm} />);
   return { fetch, prompt: within(await findPrompt()) };
 }
 
@@ -2098,15 +1938,6 @@ describe('the next window for a question that names its subject', () => {
     expect(details.getByText('Rolls back run', { selector: 'dt' }).nextElementSibling).toHaveTextContent('run-9');
     expect(details.queryByText('Check version')).toBeNull();
     expect(details.queryByText('Offer')).toBeNull();
-  });
-
-  it('gives the current window the same rows, and no why block', async () => {
-    privateChannel(Response.json({ request: fixRun, challenge }));
-    render(<ConsentPage Confirm={CurrentActionConfirm} />);
-    const dialog = within(await findLegacyDialog());
-    expect(dialog.getByText('Origin', { selector: 'dt' }).nextElementSibling).toHaveTextContent('Fix');
-    expect(dialog.getByText('Subject', { selector: 'dt' }).nextElementSibling).toHaveTextContent('grafana');
-    expect(dialog.queryByText('Why')).toBeNull();
   });
 });
 
@@ -2549,7 +2380,7 @@ describe('the next window for a fix that says why', () => {
       return { height: bottom - top, width: 460, x: 0, y: top, top, left: 0, right: 460, bottom, toJSON: () => ({}) };
     });
     const fetch = privateChannel(Response.json({ request: fixRun, challenge }));
-    render(<ConsentPage Confirm={NextActionConfirm} />);
+    render(<ConsentPage Confirm={ActionConfirm} />);
     await waitFor(() => {
       // 300 - 140 + (152 - 0): the page, less the scroller's slack, plus what it holds.
       expect(windowCalls(fetch)).toEqual([sizeCall(renderedURL, 312)]);
@@ -2587,7 +2418,7 @@ describe('the next window for a fix run’s notes and warnings', () => {
     ['a warning that is not text', { warnings: [1] }],
   ])('refuses a question with %s', async (_name, context) => {
     privateChannel(Response.json({ challenge, request: { ...fixRun, context: { ...fixRun.context, ...context } } }));
-    render(<ConsentPage Confirm={NextActionConfirm} />);
+    render(<ConsentPage Confirm={ActionConfirm} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
   });
 });
@@ -2776,7 +2607,7 @@ it.each([
   { problem: 'an unchecked list that no preview made', overrides: { context: { ...fixRun.context, previewedAt: undefined, changes: undefined, omittedChanges: undefined, unchecked: true } } },
 ])('offers no approval for a question with $problem', async ({ overrides }) => {
   const fetch = privateChannel(Response.json({ request: { ...fixRun, ...overrides }, challenge }));
-  render(<ConsentPage Confirm={NextActionConfirm} />);
+  render(<ConsentPage Confirm={ActionConfirm} />);
   expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
   expect(screen.queryByRole('button', { name: 'Scale up' })).toBeNull();
   expect(screen.queryByRole('textbox')).toBeNull();
@@ -2787,7 +2618,7 @@ it('reads an instant with any number of digits of fraction, and an offset', asyn
   for (const [at, clock] of [['2026-12-15T13:00:05Z', '13:00:05'], ['2026-12-15T13:00:05.1Z', '13:00:05'], ['2026-12-15T15:00:05.999999999+02:00', '13:00:05']]) {
     vi.stubEnv('TZ', 'UTC');
     privateChannel(Response.json({ request: { ...fixRun, context: { ...fixRun.context, previewedAt: at } }, challenge }));
-    render(<ConsentPage Confirm={NextActionConfirm} />);
+    render(<ConsentPage Confirm={ActionConfirm} />);
     expect(within(await findPrompt()).getByText(clock)).toBeVisible();
     await leave();
   }
@@ -2890,7 +2721,7 @@ describe('the next window for what depends on the target of a destructive reques
     { member: 'more types left out than the total leaves room for', counts: { total: { n: 3 }, byType: [{ type: 'Pod', n: 3 }], omittedTypes: 1 } },
   ])('refuses a question that carries $member', async ({ counts }) => {
     const fetch = privateChannel(Response.json({ request: { ...removal, dependentCounts: counts }, challenge }));
-    render(<ConsentPage Confirm={NextActionConfirm} />);
+    render(<ConsentPage Confirm={ActionConfirm} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
     expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
@@ -2902,7 +2733,7 @@ describe('the next window for what depends on the target of a destructive reques
     { question: 'a batch', wire: { ...nativeBatch, argumentsJSON: batchArguments([batchTarget(1)]) } },
   ])('refuses the count on $question question, which the host never counts', async ({ wire }) => {
     const fetch = privateChannel(Response.json({ request: { ...wire, dependentCounts: counted }, challenge }));
-    render(<ConsentPage Confirm={NextActionConfirm} />);
+    render(<ConsentPage Confirm={ActionConfirm} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
   });
@@ -2971,7 +2802,7 @@ describe('the next window for what depends on the target of a destructive reques
 
     it('refuses evidence whose count is malformed', async () => {
       const fetch = privateChannel(Response.json({ request: single({ total: { n: 1 }, reason: 'notCounted' }), challenge }));
-      render(<ConsentPage Confirm={NextActionConfirm} />);
+      render(<ConsentPage Confirm={ActionConfirm} />);
       expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
       expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
     });
@@ -2994,7 +2825,7 @@ describe('the next window for what depends on the target of a destructive reques
 
     it('refuses a count on the target of a batch that is not destructive', async () => {
       const fetch = privateChannel(Response.json({ request: destructiveBatch([{ ...batchTarget(1), dependentCounts: counted }], 'write'), challenge }));
-      render(<ConsentPage Confirm={NextActionConfirm} />);
+      render(<ConsentPage Confirm={ActionConfirm} />);
       expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
       expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
     });
@@ -3013,7 +2844,7 @@ const urls = (fetch: Mock<typeof globalThis.fetch>) => fetch.mock.calls.map(([ur
 it('tells the host once that the prompt is drawn, and not before there is a prompt', async () => {
   fakeClock();
   const fetch = privateChannel(Response.json({ request, challenge }));
-  render(<ConsentPage Confirm={NextActionConfirm} />);
+  render(<ConsentPage Confirm={ActionConfirm} />);
   expect(urls(fetch)).toEqual([requestURL]);
   await findPrompt();
   await vi.waitFor(() => {
@@ -3034,7 +2865,7 @@ it('still offers the decision when the host rejects the rendered signal', async 
       : new Response(null, { status: url === renderedURL || url === resizeURL ? 410 : 204 })
   ));
   vi.stubGlobal('fetch', fetch);
-  render(<ConsentPage Confirm={NextActionConfirm} />);
+  render(<ConsentPage Confirm={ActionConfirm} />);
   await person().click(within(await findPrompt()).getByRole('button', { name: 'Details' }));
   await armed();
   await person().keyboard('{Escape}');
@@ -3063,7 +2894,7 @@ it('says it is painted after the host took the rendered signal and two frames we
       next(0);
     }
   });
-  render(<ConsentPage Confirm={NextActionConfirm} />);
+  render(<ConsentPage Confirm={ActionConfirm} />);
   await findPrompt();
   await frame();
   await frame();
@@ -3079,33 +2910,6 @@ it('says it is painted after the host took the rendered signal and two frames we
   });
 });
 
-// The host takes no answer as its window appears: the page of the current app holds its no back for the moment too, as the next one does.
-it('greys Deny for a moment when the host took no answer yet, and sends the press after it', async () => {
-  fakeClock();
-  let early = 1;
-  const fetch = vi.fn<typeof globalThis.fetch>(async url => (
-    url === requestURL ? Response.json({ request, challenge }) : new Response(null, { status: url === answerURL && early-- > 0 ? 425 : 204 })
-  ));
-  vi.stubGlobal('fetch', fetch);
-  const answers = () => fetch.mock.calls.filter(([url]) => url === answerURL);
-  render(<ConsentPage Confirm={CurrentActionConfirm} />);
-  await findLegacyDialog();
-  const deny = screen.getByRole('button', { name: 'Deny' });
-
-  await person().click(deny);
-  await waitFor(() => {
-    expect(deny).toBeDisabled();
-  });
-  await person().click(deny);
-  expect(answers()).toHaveLength(1);
-
-  await armed();
-  expect(deny).not.toBeDisabled();
-  await person().click(deny);
-  await screen.findByText('Decision sent.');
-  expect(answers()).toHaveLength(2);
-});
-
 describe('window height', () => {
   const reporter: { say?: ActionConfirmProps['onContentHeight'] } = {};
   // A page that reports 333 as soon as it is drawn, and whatever else the test says later.
@@ -3119,7 +2923,7 @@ describe('window height', () => {
     }}>Cancel</button>;
   }
 
-  async function drawn(Confirm: typeof Reports | typeof NextActionConfirm | typeof CurrentActionConfirm = Reports, wire: ActionConfirmProps['request'] = request) {
+  async function drawn(Confirm: typeof Reports | typeof ActionConfirm = Reports, wire: ActionConfirmProps['request'] = request) {
     const fetch = privateChannel(Response.json({ request: wire, challenge }));
     render(<ConsentPage Confirm={Confirm} />);
     await waitFor(() => {
@@ -3197,11 +3001,8 @@ describe('window height', () => {
   });
 
   it('has no height to give for a page that never reports one', async () => {
-    for (const Confirm of [CurrentActionConfirm, NextActionConfirm]) {
-      const fetch = await drawn(Confirm);
-      expect(windowCalls(fetch)).toEqual([sizeCall(renderedURL)]);
-      await leave();
-    }
+    const fetch = await drawn(ActionConfirm);
+    expect(windowCalls(fetch)).toEqual([sizeCall(renderedURL)]);
   });
 
   it('still takes the decision when the host refuses a resize', async () => {
@@ -3247,7 +3048,7 @@ describe('window height', () => {
         return this.localName === 'header' ? 260 : 0;
       });
       // The page less the scroller's slack, and the 260 px of a header that has none of them.
-      expect(windowCalls(await drawn(NextActionConfirm))).toEqual([sizeCall(renderedURL, 460)]);
+      expect(windowCalls(await drawn(ActionConfirm))).toEqual([sizeCall(renderedURL, 460)]);
     });
 
     it.each([
@@ -3260,7 +3061,7 @@ describe('window height', () => {
       vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(function scrollHeight(this: Element) {
         return this.localName === 'header' ? this.querySelectorAll('dt').length * line : 0;
       });
-      const fetch = await drawn(NextActionConfirm, { ...request, ...more, requestedAt: new Date(Date.now() - 115_000).toISOString() });
+      const fetch = await drawn(ActionConfirm, { ...request, ...more, requestedAt: new Date(Date.now() - 115_000).toISOString() });
       const opened = (JSON.parse(windowCalls(fetch)[0][1]?.body as string) as { readonly height: number }).height;
       expect(screen.queryByText('2 min ago')).toBeNull();
       act(() => {
@@ -3274,7 +3075,7 @@ describe('window height', () => {
 
     it('reports the height its content needs, and a new one each time the details open or close', async () => {
       layout({ collapsed: 40, open: 400.4 });
-      const fetch = await drawn(NextActionConfirm);
+      const fetch = await drawn(ActionConfirm);
       // 300 - 140 + 40: the page, less the scroller's slack.
       expect(windowCalls(fetch)).toEqual([sizeCall(renderedURL, 200)]);
 

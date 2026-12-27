@@ -41,18 +41,18 @@ Use a read-only scout (via **omniview-repo-map**) to collect component names, si
 
 | Concern | Source |
 | --- | --- |
-| Shell grid: header 38px, footer 24px, any side columns | `ui/layouts/core/main/WorkspaceShell.module.css`, `WorkspaceShell.tsx` |
-| Header areas (tabs, search, context, items) | `ui/layouts/core/main/Header/areas/` |
-| Which plugins the shell offers to open | `grep -rn 'routes.length !== 0' ui` (the plugin rail, later the new-tab launcher) |
-| Command palette structure | `ui/features/command-search/` |
-| Plugin registration/routes (`PluginWindow.withRoutes()`) | `ui/features/plugins/README.md` and the plugin's own UI source |
+| Window frame: top row, rail, sidebar, status bar | `ui-next/shell/{Shell,TopRow,Rail,Sidebar,StatusBar}.tsx` and their `.module.css` |
+| Bar items (what stands in the top row and the status bar) | `ui-next/shell/chrome/` |
+| Which plugins the rail offers | `ui-next/plugins/host/rail.ts` |
+| Command palette structure | `ui-next/shell/palette/` |
+| Plugin pages | the contract `packages/omniviewdev-runtime/pages-v1/index.d.ts` and the plugin's own UI source |
 | Plugin name/icon | each plugin's `plugin.yaml` (`icon: SiKubernetes`) |
 
 Anything not in source (for example a tab-strip height) is measured from the capture, not guessed.
 
 ## Check existing rules before inventing lists
 
-Reuse the app's filters. Example: the shell offers only plugins whose registration has routes (`registrations.get(id)?.routes.length !== 0`; find it with the grep above); Flux extends Kubernetes without routes, so a launcher mock listing Flux was wrong. Likewise use each plugin's real home route (e.g. Kubernetes `/` → clusters, Proxmox `/` → connections) rather than an invented landing page.
+Reuse the app's filters. Example: the rail offers every plugin that contributes and no other (`ui-next/plugins/host/rail.ts`), so a mock that lists a plugin without a contribution is wrong. Likewise use each plugin's real first page rather than an invented landing page.
 
 ## Real icons
 

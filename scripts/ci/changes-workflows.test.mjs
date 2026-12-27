@@ -482,7 +482,7 @@ test('N34: PR Checks runs the IDE checks and keeps the release checks in the nig
     'ui-packages': ['task packages'],
     'ui-build': ['scripts/react-compiler.test.mjs', 'pnpm build', 'scripts/ui-flavour.test.mjs', 'node --test scripts/ci/*.test.mjs', 'task check:ui-typecheck', 'task check:ui-lint', '@omniviewdev/kit run generate:check', '@omniviewdev/kit run test', '@omniviewdev/kit run api:check', '@omniviewdev/runtime run api:check', '@omniviewdev/runtime run check:pages-v1'],
     // UI component tests
-    'ui-test': ['ui/utils/ageClock.test.tsx', 'pnpm test --reporter', 'scripts/vitest-failures.mjs "Component tests='],
+    'ui-test': ['pnpm test --reporter', 'scripts/vitest-failures.mjs "Component tests='],
   };
   for (const [id, commands] of Object.entries(mustRun)) for (const command of commands) assert.ok(commandsOf(id).includes(command), `${id} lost: ${command}`);
   // What left the pull request is in the nightly workflow, whole.

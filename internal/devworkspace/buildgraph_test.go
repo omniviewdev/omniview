@@ -133,7 +133,6 @@ func graphFixture(t *testing.T, options ...graphFixtureOptions) *BuildGraph {
 	if !nativeOnly {
 		writeGraphFixture(t, filepath.Join(root, "host/packages/omniviewdev-vite-plugin/shims/runtime.mjs"), "export const original = true;\n")
 	}
-	writeGraphFixture(t, filepath.Join(root, "host/ui/providers/monaco/yaml.worker.bundle.js"), "self.original = true;\n")
 	if !planningOnly {
 		for _, rel := range repositories {
 			dir := filepath.Join(root, rel)
@@ -208,8 +207,6 @@ func graphFixture(t *testing.T, options ...graphFixtureOptions) *BuildGraph {
 				writeGraphFixture(t, filepath.Join(value, name), "actual fixture compiler output\n")
 			case "OMNIVIEW_SHIMS_OUTPUT_DIRECTORY":
 				writeGraphFixture(t, filepath.Join(value, "runtime.mjs"), "export const fixture = true;\n")
-			case "OMNIVIEW_YAML_WORKER_OUTPUT_FILE":
-				writeGraphFixture(t, value, "self.fixture = true;\n")
 			}
 		}
 		return nil, nil

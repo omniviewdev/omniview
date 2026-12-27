@@ -21,8 +21,7 @@
     "bench/**/.dist*/**",
     "bench/**/.cache/**",
     "packages/omniviewdev-providers/internal/**",
-    "packages/omniviewdev-runtime/src/bindings/**",
-    "ui/providers/monaco/yaml.worker.bundle.js"
+    "packages/omniviewdev-runtime/src/bindings/**"
   ],
   "overrides": [
     {
@@ -45,7 +44,6 @@
     },
     {
       "files": [
-        "ui/**/*.{ts,tsx}",
         "ui-next/**/*.{ts,tsx}",
         "consent-ui/**/*.{ts,tsx}",
         "packages/kit/{src,tokens,scripts}/**/*.{ts,tsx}",
@@ -332,20 +330,6 @@
     },
     {
       "files": [
-        "ui/vite-env.d.ts"
-      ],
-      "rules": {
-        "typescript/consistent-type-definitions": [
-          "error",
-          "interface"
-        ]
-      },
-      "plugins": [
-        "typescript"
-      ]
-    },
-    {
-      "files": [
         "**/*.test-d.ts"
       ],
       "rules": {
@@ -358,7 +342,6 @@
     },
     {
       "files": [
-        "ui/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
         "ui-next/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
         "consent-ui/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
         "bench/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",

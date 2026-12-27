@@ -1,8 +1,7 @@
-// R, the reference: the table the product ships today, mounted the way the host mounts it (ui/components/tables/Resources/
-// ResourceTableContainer.tsx): the library's `DataTable` of @omniviewdev/base-ui 0.17.3 with its virtual body, fixed 30 px rows, the adaptive
+// R, the reference: the old window's table, mounted as that window mounted it: the library's `DataTable` of @omniviewdev/base-ui 0.17.3 with its virtual body, fixed 30 px rows, the adaptive
 // sorted row model through `meta.dataTableImmutableRows`, cells that opt in to data-only updates (`meta.dataTableCellDependencies`), the
 // selection column pinned to the start, sorting by Name. Same rows and plain text cells as the candidates; rows are one line (30 px) because
-// that is what ships, so the identity's namespace is a column of its own.
+// that is what it shipped, so the identity's namespace is a column of its own.
 import '@omniviewdev/base-ui/styles.css';
 import { Checkbox, DataTable, useDataTable, type DataTableColumnDef, type DataTableFeatureFlags } from '@omniviewdev/base-ui';
 import { compactAge } from '@omniviewdev/kit';

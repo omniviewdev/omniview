@@ -106,11 +106,11 @@ func TestPublicationInspectionRevalidatesBeforeMutation(t *testing.T) {
 
 func TestPublicationPreflightRejectsOccupiedBackupBeforeAnyRename(t *testing.T) {
 	w, repo := outputFixture(t)
-	stage, err := Prepare(context.Background(), w, repo, YAMLWorker)
+	stage, err := Prepare(context.Background(), w, repo, Bindings)
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeOutput(t, filepath.Join(stage.Directory, "yaml.worker.bundle.js"), "generated worker")
+	writeOutput(t, filepath.Join(stage.Directory, "generated.ts"), "generated bindings")
 	err = locked(context.Background(), stage.s, func(j *journal) error {
 		entry := j.Entries[stage.key]
 		entry.Pending.After, err = snapshotPath(stageSpec(entry), nil)
@@ -125,17 +125,18 @@ func TestPublicationPreflightRejectsOccupiedBackupBeforeAnyRename(t *testing.T) 
 			return err
 		}
 		entry.Pending.Phase = "captured"
-		original, err := os.ReadFile(entry.Spec.Target)
-		if err != nil {
-			return err
+		reviewed := filepath.Join(entry.Spec.Target, "model.ts")
+		original, readErr := os.ReadFile(reviewed)
+		if readErr != nil {
+			return readErr
 		}
-		writeOutput(t, entry.Pending.Backup, string(original))
+		writeOutput(t, entry.Pending.Backup, "occupied")
 		if err = validatePending(context.Background(), entry); err == nil {
 			t.Fatal("preflight authorized an occupied backup that execution cannot use")
 		}
-		current, err := os.ReadFile(entry.Spec.Target)
-		if err != nil || string(current) != string(original) {
-			t.Fatalf("preflight changed original output: %s %v", current, err)
+		current, readErr := os.ReadFile(reviewed)
+		if readErr != nil || string(current) != string(original) {
+			t.Fatalf("preflight changed original output: %s %v", current, readErr)
 		}
 		return nil
 	})
@@ -174,7 +175,7 @@ func TestPublicationStatePreservesLegacyEncoding(t *testing.T) {
 }
 
 func TestPublicationDecisionsFollowFilesystemEvidenceAcrossUnsavedRenames(t *testing.T) {
-	for _, kind := range []Producer{Distribution, YAMLWorker} {
+	for _, kind := range []Producer{Distribution, Bindings} {
 		t.Run(string(kind), func(t *testing.T) {
 			w, repo := outputFixture(t)
 			stage, err := Prepare(context.Background(), w, repo, kind)
@@ -182,9 +183,6 @@ func TestPublicationDecisionsFollowFilesystemEvidenceAcrossUnsavedRenames(t *tes
 				t.Fatal(err)
 			}
 			leaf := "index.js"
-			if kind == YAMLWorker {
-				leaf = "yaml.worker.bundle.js"
-			}
 			writeOutput(t, filepath.Join(stage.Directory, leaf), "generated output")
 			err = locked(context.Background(), stage.s, func(j *journal) error {
 				entry := j.Entries[stage.key]
@@ -218,24 +216,16 @@ func TestPublicationDecisionsFollowFilesystemEvidenceAcrossUnsavedRenames(t *tes
 					return err
 				}
 				assertAction(publishCapturedStage)
-				source := p.Directory
-				if entry.Spec.Mode == "file" {
-					source = filepath.Join(source, filepath.Base(entry.Spec.Target))
-				}
-				if err = os.Rename(source, entry.Spec.Target); err != nil {
+				if err = os.Rename(p.Directory, entry.Spec.Target); err != nil {
 					return err
 				}
 				assertAction(recordPublication)
 				if err = completePublication(context.Background(), stage.s, j, stage.key); err != nil {
 					return err
 				}
-				target := entry.Spec.Target
-				if entry.Spec.Mode != "file" {
-					target = filepath.Join(target, leaf)
-				}
-				raw, err := os.ReadFile(target)
-				if err != nil || string(raw) != "generated output" {
-					t.Fatalf("recovery lost captured output: %s %v", raw, err)
+				raw, readErr := os.ReadFile(filepath.Join(entry.Spec.Target, leaf))
+				if readErr != nil || string(raw) != "generated output" {
+					t.Fatalf("recovery lost captured output: %s %v", raw, readErr)
 				}
 				if _, err = os.Lstat(p.Backup); !os.IsNotExist(err) {
 					t.Fatalf("recovery retained backup: %v", err)
@@ -258,25 +248,21 @@ func TestPublishPreflightsEveryCapturedDestination(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	worker, err := Prepare(context.Background(), w, repo, YAMLWorker)
+	bindings, err := Prepare(context.Background(), w, repo, Bindings)
 	if err != nil {
 		t.Fatal(err)
 	}
 	writeOutput(t, filepath.Join(dist.Directory, "index.js"), "generated distribution")
-	writeOutput(t, filepath.Join(worker.Directory, "yaml.worker.bundle.js"), "generated worker")
-	err = locked(context.Background(), worker.s, func(j *journal) error {
-		entry := j.Entries[worker.key]
-		original, err := os.ReadFile(entry.Spec.Target)
-		if err != nil {
-			return err
-		}
-		writeOutput(t, entry.Pending.Backup, string(original))
+	writeOutput(t, filepath.Join(bindings.Directory, "generated.ts"), "generated bindings")
+	err = locked(context.Background(), bindings.s, func(j *journal) error {
+		entry := j.Entries[bindings.key]
+		writeOutput(t, entry.Pending.Backup, "occupied")
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = Publish(context.Background(), dist, worker); err == nil {
+	if err = Publish(context.Background(), dist, bindings); err == nil {
 		t.Fatal("publication ignored occupied backup in later destination")
 	}
 	if _, err = os.Lstat(filepath.Join(repo, "dist/index.js")); !os.IsNotExist(err) {
@@ -421,5 +407,46 @@ func TestRemovalLeavesRehashEditsAfterWholeTreeAdmission(t *testing.T) {
 	}
 	if data, err := os.ReadFile(path); err != nil || string(data) != "human bytes" {
 		t.Fatal("leaf removal changed later user bytes", err)
+	}
+}
+
+// A workspace that built the host before the YAML worker went holds a record of
+// it. The record is dropped on reading; every other one stays in force.
+func TestJournalDropsTheRetiredWorkerRecord(t *testing.T) {
+	ctx := context.Background()
+	w, repo := outputFixture(t)
+	stage, err := Prepare(ctx, w, repo, Distribution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeOutput(t, filepath.Join(stage.Directory, "index.js"), "generated distribution")
+	if err = Publish(ctx, stage); err != nil {
+		t.Fatal(err)
+	}
+	s := stage.s
+	target := filepath.Join(repo, "ui", "providers", "monaco", "yaml.worker.bundle.js")
+	err = locked(ctx, s, func(j *journal) error {
+		retired := specification{Kind: retiredYAMLWorker, Consumer: repo, Target: target, Repository: repo, Relative: "ui/providers/monaco/yaml.worker.bundle.js", Mode: "file"}
+		entry := *j.Entries[stage.key]
+		entry.Spec = retired
+		j.Entries[keyOf(retired)] = &entry
+		return save(s, j)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, err := readJournal(s)
+	if err != nil {
+		t.Fatal("journal with the retired record was refused", err)
+	}
+	if len(j.Entries) != 1 || j.Entries[stage.key] == nil {
+		t.Fatalf("entries after reading: %v", j.Entries)
+	}
+	next, err := Prepare(ctx, w, repo, Distribution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = next.Abort(ctx); err != nil {
+		t.Fatal(err)
 	}
 }

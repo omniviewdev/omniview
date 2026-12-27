@@ -5,7 +5,7 @@ import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const eslint = fileURLToPath(new URL('bin/eslint.js', import.meta.resolve('eslint/package.json')));
-const targets = ['ui', 'ui-next', 'consent-ui', 'bench', 'packages'];
+const targets = ['ui-next', 'consent-ui', 'bench', 'packages'];
 
 // ESLint fingerprints rule options, not changes to local rule implementations.
 const hash = createHash('sha256').update(process.version);
