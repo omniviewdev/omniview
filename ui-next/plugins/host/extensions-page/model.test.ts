@@ -335,3 +335,19 @@ describe('the types of a plugin in development', () => {
     expect(whyOf([[gear], [cog]])).toMatchObject({ first: 'In none of 1 open connection: cog', second: 'Shows when type is so' });
   });
 });
+
+describe('a panel of a connection that no page can hold', () => {
+  const of = (ofPlugins: readonly string[] | undefined, without: readonly string[]) => {
+    const made = catalogue({ points: [{ ...tabs, point: 'host/connection-panel', entries: [{ ...entry('host/connection-panel', 'peer/x', 'active', '', 'X'), ...(ofPlugins ? { ofPlugins } : {}) }] }] });
+    const view = buildExtensionsView(input({ catalogue: made, noOverview: named => named.length > 0 && named.every(id => without.includes(id)) }), NO_FILTER);
+    return view.rows.flatMap(row => (row.kind === 'entry' ? [[row.state, row.why.first]] : []));
+  };
+
+  it('is not called active, and says why', () => {
+    expect(of(['far'], ['far'])).toEqual([['waiting', 'No overview page']]);
+  });
+
+  it('is active where a plugin it names has an overview page', () => {
+    expect(of(['far', 'near'], ['far'])[0][0]).toBe('active');
+  });
+});
