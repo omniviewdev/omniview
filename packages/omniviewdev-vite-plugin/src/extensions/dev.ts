@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { OutputBundle, RollupError, RollupWatcher } from 'rollup';
 import type { Plugin, ViteDevServer } from 'vite';
+import { inNodeModules, slashed } from '../paths';
 import { inside } from './data';
 
 /** The name of the plugin that tells the Omniview preset it runs inside the dev server's own page build. */
@@ -57,7 +58,7 @@ const sha = (...parts: Array<string | Uint8Array>): string => {
 
 /** One bounded line for a person: the first line of a message, without the plugin that raised it and the project's own directory. */
 function oneLine(message: string, root: string): string {
-  const first = (message.replace(ANSI, '').split('\n')[0] ?? '').replace(/^\[[^\]]+\]\s*/, '').split(`${root}${path.sep}`).join('');
+  const first = (message.replace(ANSI, '').split('\n')[0] ?? '').replace(/^\[[^\]]+\]\s*/, '').split(`${root}${path.sep}`).join('').split(`${slashed(root)}/`).join('');
   return first.length > ERROR_LIMIT ? `${first.slice(0, ERROR_LIMIT)}…` : first;
 }
 
@@ -182,7 +183,7 @@ class PageBuild {
    * reads thousands of them, which a developer does not save (the watcher says when an install changes one).
    */
   private remember(files: readonly string[]): void {
-    const seen = new Map(files.filter(file => !file.split(path.sep).includes('node_modules')).map(file => [file, stampOf(file)] as const));
+    const seen = new Map(files.filter(file => !inNodeModules(file)).map(file => [file, stampOf(file)] as const));
     this.depends = new Map([...seen].map(([file, saw]) => [file, saw?.stamp]));
     this.touched = [...seen.values()].some(saw => writtenSince(saw, this.began));
     this.suspectedSince = undefined;
@@ -395,7 +396,7 @@ class ExtensionCompile {
       return true;
     }
 
-    return this.last?.failure !== undefined && inside(this.root, file) && !file.split(path.sep).includes('node_modules') && (SOURCE.test(file) || path.basename(file) === 'plugin.yaml');
+    return this.last?.failure !== undefined && inside(this.root, file) && !inNodeModules(file) && (SOURCE.test(file) || path.basename(file) === 'plugin.yaml');
   }
 
   private async run(): Promise<Compiled> {
