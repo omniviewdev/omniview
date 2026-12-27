@@ -350,19 +350,27 @@ var partly = []resource.CheckCoverageReason{ //nolint:gochecknoglobals // Read a
 }
 
 // knows says what the publication of a connection knows of a cause that it does not hold, as [problems.Registry.Answered]
-// takes it, or nil where the checks of the connection are not there to be read: nothing of it was listed, what was listed
-// anew is not judged again, or no check has begun. waiting are the types of the findings that are held back.
+// takes it, or nil where the checks of the connection are not there to be read: nothing of it was listed, or no check has
+// begun. A type that is listed anew says so itself until it is judged again. waiting are the types of the findings that
+// are held back, and before the checks that were loaded before the coverage was read.
 //
 // A cause is gone where its check is loaded, for a plugin that stops or crashes takes its checks first, its type was read
 // in full, and the check is off or has ended its first pass over the type. A connection that checks are turned off for has
 // no findings.
-func (s *Source) knows(of connection, coverage resource.CheckConnectionCoverage, waiting []string) func(typ, check string) bool {
-	if coverage.Unread != "" || coverage.Engine.Stale || len(coverage.Reads) != 0 && len(coverage.Engine.Rows) == 0 {
+func (s *Source) knows(of connection, before []checks.LoadedCheck, coverage resource.CheckConnectionCoverage, waiting []string) func(typ, check string) bool {
+	if coverage.Unread != "" || len(coverage.Reads) != 0 && len(coverage.Engine.Rows) == 0 {
 		return nil
+	}
+	// One that loaded or left while the connection was read may be among neither what is on nor what was found.
+	was := make(map[string]bool, len(before))
+	for _, one := range before {
+		was[one.Data.ID] = true
 	}
 	loaded, own := map[string]bool{}, false
 	for _, one := range s.config.Checks() {
-		loaded[one.Data.ID], own = true, own || one.Owner == of.plugin
+		if was[one.Data.ID] {
+			loaded[one.Data.ID], own = true, own || one.Owner == of.plugin
+		}
 	}
 	types, judged := judgedOf(&coverage, waiting)
 	return func(typ, check string) bool {
@@ -411,12 +419,13 @@ func (s *Source) connectionRows(of connection, before, next map[string]held, che
 	if s.config.Damaged(of.plugin, of.id) {
 		unsure("settings", "Not checked: the check settings of the connection cannot be read.", "settings-unreadable")
 	}
+	loaded := s.config.Checks()
 	coverage := s.config.Host.Coverage(of.plugin, of.id)
 	if coverage.Off {
 		if s.config.Damaged(of.plugin, of.id) {
 			return false, nil
 		}
-		return false, s.knows(of, coverage, nil)
+		return false, s.knows(of, loaded, coverage, nil)
 	}
 	var query checks.Query
 	live := s.config.Host.Findings(of.plugin, of.id, query)
@@ -447,7 +456,7 @@ func (s *Source) connectionRows(of connection, before, next map[string]held, che
 	if s.config.Damaged(of.plugin, of.id) || !s.config.Host.Connected(of.plugin, of.id) {
 		return true, nil
 	}
-	return true, s.knows(of, coverage, waiting)
+	return true, s.knows(of, loaded, coverage, waiting)
 }
 
 // gaps says what of a checked connection was not checked, and why.

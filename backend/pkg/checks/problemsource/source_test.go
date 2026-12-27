@@ -43,6 +43,8 @@ type host struct {
 	resolved int
 	// during runs while a connection is rebuilt.
 	during func()
+	// loading has the next read of the loaded checks find none: they are being loaded.
+	loading bool
 }
 
 func (h *host) set(change func()) {
@@ -174,7 +176,16 @@ func newRig(t *testing.T) *rig {
 	r.registry = &counted{Registry: problems.New(nil), mu: sync.Mutex{}, published: 0, proofs: 0, knows: nil}
 	t.Cleanup(r.registry.Close)
 	r.source = problemsource.New(problemsource.Config{
-		Host: r.host, Registry: r.registry, Checks: r.engine.Checks,
+		Host: r.host, Registry: r.registry,
+		Checks: func() []checks.LoadedCheck {
+			r.host.mu.Lock()
+			defer r.host.mu.Unlock()
+			if r.host.loading {
+				r.host.loading = false
+				return nil
+			}
+			return r.engine.Checks()
+		},
 		Damaged: func(string, string) bool {
 			r.host.mu.Lock()
 			defer r.host.mu.Unlock()
@@ -475,8 +486,16 @@ func TestWhatIsNotListedIsKnownGoneOnlyWhereItWasRead(t *testing.T) {
 		}), "turned off")
 		assert.True(t, gone(checkID, func(c *resource.CheckConnectionCoverage) { *c = resource.CheckConnectionCoverage{Off: true} }), "off for the connection")
 		assert.False(t, gone(checkID, func(c *resource.CheckConnectionCoverage) { c.Unread = resource.CheckCoverageWaiting }))
-		assert.False(t, gone(checkID, func(c *resource.CheckConnectionCoverage) { c.Engine.Stale = true }), "relisted and not judged again")
+		// The engine stays stale for as long as a refused type waits for a pass that it never gets.
+		assert.True(t, gone(checkID, func(c *resource.CheckConnectionCoverage) {
+			refused("gadget", resource.CheckCoverageDenied)(c)
+			c.Engine.Stale = true
+		}), "another type was taken away and never judged again")
 		assert.False(t, gone(checkID, func(*resource.CheckConnectionCoverage) { r.host.gone = true }), "a connection that stopped")
+		assert.False(t, gone(checkID, func(*resource.CheckConnectionCoverage) {
+			r.host.during = func() { r.host.loading, r.host.during = true, nil }
+		}), "a check that loaded while the connection was read")
+		r.host.set(func() { r.host.during, r.host.loading = nil, false })
 		assert.False(t, gone(checkID, func(*resource.CheckConnectionCoverage) {
 			r.host.during = func() { r.host.gone = true }
 		}), "one that stopped while it was read")
