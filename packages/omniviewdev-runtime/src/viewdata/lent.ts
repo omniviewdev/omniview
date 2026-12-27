@@ -34,7 +34,7 @@ export function lentSelection(asked: object, reader: LentReader): LentSelection 
 
   const page = reader.page === undefined ? undefined : JSON.parse(reader.page) as LentPage;
   if (page === undefined) {
-    return refusal('No resource is shown here, so there is nothing of another plugin to read.');
+    return refusal('This view is on no connection, so there is nothing of another plugin to read.');
   }
 
   // Said without a word about the other plugin: whether it exists or shares anything is not told.
@@ -48,10 +48,15 @@ export function lentSelection(asked: object, reader: LentReader): LentSelection 
     return read({ source, plugin: of, connection: page.connection, type, ...(scope === undefined ? {} : { scope }), ...(updates === undefined ? {} : { updates }) } satisfies ResourcesBinding);
   }
 
-  const { handle } = written as { readonly handle?: unknown };
-  return read(handle === undefined
-    ? { source, plugin: of, subject: { route: { connection: page.connection }, reference: page.reference } } satisfies ObjectBinding
-    : { source, plugin: of, handle: handle as string } satisfies HandleBinding);
+  // A handle that is written and names nothing is the author's mistake: it is not read as the page's own resource.
+  if (Object.hasOwn(written, 'handle')) {
+    const { handle } = written;
+    return typeof handle === 'string' && handle !== '' ? read({ source, plugin: of, handle } satisfies HandleBinding) : refusal('The handle of a lent object is the text that a row of linked carries.');
+  }
+
+  return page.reference === undefined
+    ? refusal('No resource is shown here: name one by the handle of a row, or read resources.')
+    : read({ source, plugin: of, subject: { route: { connection: page.connection }, reference: page.reference } } satisfies ObjectBinding);
 }
 
 lentLoaded.select = lentSelection;

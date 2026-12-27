@@ -32,6 +32,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/hostgraph"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/links"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -435,6 +436,9 @@ func (w *proofWorld) hubRead(connection string, depth int) graphquery.Neighbourh
 	admission := NewGraphHistoryAdmission(
 		func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil }, windows.WindowRealm, invocation.NewBoundary(allowAll), w.rig.settings, w.rig.ingest, logging.NewNop(),
 	)
+	index := links.New(links.DefaultLimits())
+	w.t.Cleanup(index.Close)
+	w.rig.ingest.SetLinks(index)
 	hub := NewGraphHub(w.rig.sink, admission, policy, nil)
 	address := resourcev2.ResourceAddress{Provider: w.data.cloud, Authority: "authority-of-" + connection, Type: w.data.clusterType, Scope: w.data.clusterScope, ID: w.data.clusterID}
 	target := graphquery.Target{PluginID: w.data.cloud, Route: resourcev2.AccessRoute{Connection: connection}, Reference: &resourcev2.ResourceReference{Address: address, Incarnation: nil}}
