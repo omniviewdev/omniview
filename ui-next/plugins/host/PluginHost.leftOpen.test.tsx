@@ -34,7 +34,9 @@ it.each([
   await screen.findByText('No activity');
   if (native) {
     // The list is asked for by an effect of the drawn tool, which can run after its words are on screen.
-    await waitFor(() => expect(list).toHaveBeenCalled());
+    await waitFor(() => {
+      expect(list).toHaveBeenCalled();
+    });
   } else {
     expect(list).not.toHaveBeenCalled();
   }
