@@ -7,7 +7,7 @@ import { FIRST_READ_MS } from '../../page/columnLayout/store';
 import { OFFERED_COLUMN, type LinkedColumns } from '../../page/linkedColumns';
 import { cleanText } from '../../shell/core/fields/text';
 import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
-import { LinkedReads, linkedRows, signal, subjectOf, OldValue, useLinked, type LinkedRows, type LinkedSubject } from './rowReads';
+import { LinkedReads, linkedRows, signal, subjectOf, OldValue, useLinked, LinkedName, type LinkedRows, type LinkedSubject } from './rowReads';
 import { contributorMark, contributorName } from './notices';
 import type { ContributedList } from './useContributedColumns';
 
@@ -98,6 +98,10 @@ function LinkedNames({ rows, subject, type, header }: { readonly rows: LinkedRow
     return <OldValue text="—" said={`No ${header}`} readAt={answer.readAt} />;
   }
 
+  if (answer.first === 'withheld') {
+    return <Missing header={header} state="refused" why="Not shared." />;
+  }
+
   if (answer.n === 0 || answer.first === undefined) {
     if (answer.indexing) {
       return <Missing header={header} state="unknown" why="Still listing." />;
@@ -107,9 +111,9 @@ function LinkedNames({ rows, subject, type, header }: { readonly rows: LinkedRow
   }
 
   const more = answer.n - 1;
-  const text = `${cleanText(answer.first, 256)}${more > 0 ? ` +${String(more)}` : ''}${answer.atLeast || answer.indexing ? '+' : ''}`;
+  const others = `${more > 0 ? ` +${String(more)}` : ''}${answer.atLeast || answer.indexing ? '+' : ''}`;
   // What was read before changes overtook the next read is shown as old, as a label is.
-  return answer.stale ? <OldValue text={text} readAt={answer.readAt} /> : <MiddleEllipsis data-ov-tip={text}>{text}</MiddleEllipsis>;
+  return answer.stale ? <OldValue text={`${answer.first.name}${others}`} readAt={answer.readAt} /> : <LinkedName first={answer.first} after={others} />;
 }
 
 type Store<TRow> = {

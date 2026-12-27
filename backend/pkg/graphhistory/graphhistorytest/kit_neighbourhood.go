@@ -225,6 +225,61 @@ func sentenceNeighbourhoodBounds(t T, harness Harness) {
 	}
 }
 
+// cutMembers are the resources of a kind of a case, each tied to the root.
+func cutMembers(root graphhistory.Ref, kind CutKind) []graphhistory.Upsert {
+	sense := graphhistory.SenseForward
+	if kind.Down {
+		sense = graphhistory.SenseInverse
+	}
+	members := make([]graphhistory.Upsert, kind.Have)
+	for i := range members {
+		edges := []graphhistory.Edge{edgeTo(root, relUses, sense)}
+		for extra := 1; extra < kind.Edges; extra++ {
+			edges = append(edges, edgeTo(root, numbered("also", extra), sense))
+		}
+		members[i] = linked("", numbered("m", i), "1", edges...)
+	}
+	return members
+}
+
+func sentenceNeighbourhoodSharesItsCut(t T, harness Harness) {
+	for _, c := range CutCases() {
+		k := start(t, harness)
+		roots := k.pop(typeWidgets)
+		root, allow := ref(roots, nameW0), []graphhistory.Population{roots}
+		k.list(roots, upsert("", nameW0, "1"))
+		want, total := make(map[string]int), 1
+		for _, kind := range c.Kinds {
+			population := k.pop(kind.Type)
+			allow = append(allow, population)
+			k.list(population, cutMembers(root, kind)...)
+			want[kind.Type], total = kind.Kept, total+kind.Have
+		}
+		k.flush()
+		result, err := k.b.Neighbourhood(k.ctx, graphhistory.NeighbourhoodQuery{Root: root, At: "", Up: 1, Down: 1, Relationships: nil, Links: false, Weak: false, Beyond: false, Attributes: nil, MaxNodes: c.MaxNodes, Allow: allow})
+		k.must("Neighbourhood", err)
+		got := make(map[string]int)
+		for i := range result.Nodes {
+			got[result.Nodes[i].Ref.Type]++
+		}
+		for _, kind := range c.Kinds {
+			if got[kind.Type] != want[kind.Type] {
+				t.Errorf("%s: the answer holds %d of %d %s, and not %d", c.Name, got[kind.Type], kind.Have, kind.Type, want[kind.Type])
+			}
+		}
+		tied := make(map[graphhistory.Ref]bool)
+		for i := range result.Links {
+			tied[result.Links[i].Source], tied[result.Links[i].Target] = true, true
+		}
+		if len(tied) != len(result.Nodes) {
+			t.Errorf("%s: %d of %d resources of the answer have a link", c.Name, len(tied), len(result.Nodes))
+		}
+		if hasCause(result.Truncation, graphhistory.CauseNodes) != (total > c.MaxNodes) {
+			t.Errorf("%s: the answer says %v", c.Name, result.Truncation)
+		}
+	}
+}
+
 func sentenceNeighbourhoodStates(t T, harness Harness) {
 	k := start(t, harness)
 	widgets, gadgets := k.pop(typeWidgets), k.pop("gadgets")

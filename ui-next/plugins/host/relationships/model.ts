@@ -1,5 +1,5 @@
 import { dateFromInstant, parseInstant, type Cell, type LinkedResource } from '@omniviewdev/kit';
-import type { GraphCoverage, GraphEdge, GraphNeighbourhood, GraphNode, GraphSkipReason } from '@omniviewdev/runtime/models';
+import type { GraphCounts, GraphCoverage, GraphEdge, GraphNeighbourhood, GraphNode, GraphSkipReason } from '@omniviewdev/runtime/models';
 import { stubNamesOf } from '@omniviewdev/runtime/api';
 import { resourceVisualKey, typeVisualKey, unobservedSet } from '@omniviewdev/runtime/ui/v2';
 import { rankOf, relationshipName, type IndexState, type NotReadReason, type Reading, type RowLinkStrength, type RowState } from './words';
@@ -120,12 +120,17 @@ export type NotRead = { readonly key: string; readonly name: string; readonly re
 
 export type Skipped = { readonly reason: GraphSkipReason; readonly connections: number };
 
+/** How many resources of a kind of the page's own connection are listed for a relationship that a resource declares: what the host's own count of the kind compares with. */
+export type ShownKind = { readonly type: string; readonly count: number };
+
 export type Relationships = {
   readonly groups: readonly Group[];
   /** How many resources are related to this one, each once whatever the number of relationships. */
   readonly count: number;
   /** The bounds that cut the read, but the depth it was asked for: every count is at least what it says. Empty when no bound cut it. */
   readonly cut: readonly string[];
+  /** What is listed of each kind that the host counts (see `leftOutOf`). A link that a key makes is in no count, so a resource that only such a link ties here is left out. */
+  readonly shown: readonly ShownKind[];
   /** Every relationship listed was read live, from the connection as it is now. */
   readonly live: boolean;
   /** The kinds that were not read, refused ones first. */
@@ -478,6 +483,7 @@ export function relationshipsOf(answer: GraphNeighbourhood, names: KindNames, ot
   const { marks: indexing, relistable, attention } = indexingOf(coverage);
   const everyLive = collected.size > 0 && [...collected.values()].every(({ far }) => [...far.values()].every((held) => !held.recorded));
   const related = new Set<string>();
+  const listed = new Map<string, Set<string>>();
   const groups = [...collected.entries()]
     .map(([id, { type, reading, far }]): Group => {
       const rows = arrange(far, owners, order).map(({ index, depth }): Row => {
@@ -486,6 +492,11 @@ export function relationshipsOf(answer: GraphNeighbourhood, names: KindNames, ot
         const { address, incarnation } = node.resource.reference;
         const detail = [placeOf(node), ...[...held.labels].sort(collator.compare)].filter((part) => part !== '').join(' · ');
         related.add(node.resource.addressKey);
+        if (held.declared && node.resource.pluginID === home && node.resource.route.connection === homeConnection) {
+          const ofKind = listed.get(address.type) ?? new Set();
+          listed.set(address.type, ofKind.add(node.resource.addressKey));
+        }
+
         const unchecked = node.unresolved && !held.recorded;
         const removed = node.state === 'removed' && !unchecked;
         const links = [...held.links.values()]
@@ -538,6 +549,7 @@ export function relationshipsOf(answer: GraphNeighbourhood, names: KindNames, ot
     groups,
     count: related.size,
     cut,
+    shown: [...listed].map(([type, { size }]): ShownKind => ({ type, count: size })),
     live: everyLive,
     notRead,
     notReadAtLeast: coverage.unobservedTotal > coverage.unobserved.length,
@@ -552,4 +564,31 @@ export function relationshipsOf(answer: GraphNeighbourhood, names: KindNames, ot
     exact: cut.length === 0 && notRead.length === 0 && skipped.length === 0 && !partial && !attention && stubs.length === 0,
     visible: groups.length > 0 || stubs.length > 0 || notRead.length > 0 || cut.length > 0 || skipped.length > 0 || partial || gone !== undefined || attention || unmatched > 0,
   };
+}
+
+/** A kind that a cut answer does not list whole: how many there are by the host's count, and how many are listed. */
+export type LeftOut = { readonly type: string; readonly name: string; readonly total: number; readonly atLeast: boolean; readonly shown: number };
+
+/**
+ * What a cut answer leaves out, by the host's count of the first step: each kind of which it counts more than are listed, the largest gap first. Undefined when that is not known: the host counted nothing, or no kind explains
+ * the cut (links that keys make are in no count).
+ */
+export function leftOutOf(shown: readonly ShownKind[], counts: GraphCounts | undefined, names: KindNames): readonly LeftOut[] | undefined {
+  if (counts?.total === undefined) {
+    return undefined;
+  }
+
+  // The count is divided by relationship, direction and type, and each resource is in one part: the parts of a type add up to its resources.
+  const totals = new Map<string, { total: number; atLeast: boolean }>();
+  for (const { type, count } of counts.byRelationship) {
+    const held = totals.get(type);
+    totals.set(type, { total: (held?.total ?? 0) + count.n, atLeast: held?.atLeast === true || count.atLeast });
+  }
+
+  const listed = new Map(shown.map(({ type, count }) => [type, count]));
+  const out = [...totals]
+    .map(([type, { total, atLeast }]): LeftOut => ({ type, name: names.get(type) ?? type, total, atLeast, shown: listed.get(type) ?? 0 }))
+    .filter((kind) => kind.total > kind.shown)
+    .sort((a, b) => b.total - b.shown - (a.total - a.shown) || collator.compare(a.name, b.name));
+  return out.length === 0 ? undefined : out;
 }
