@@ -16,7 +16,7 @@ import { ContributorLinksContext, ExtensionAuthorityContext, type ContributorLin
 import { ExtensionMenuNavigationContext } from './extensionMenuNavigation';
 import { recordKey } from './extensionDiagnostics';
 import { linkedOfferOf, pluginOf } from './extensionDeclarations';
-import { LentReaderContext, type LentPage } from '../../../packages/omniviewdev-runtime/src/viewdata/lent';
+import { LentReaderContext } from '../../../packages/omniviewdev-runtime/src/viewdata/lentReader';
 import { linkedFor, linkedTargetOf, type LinkedAnswer } from './extensionLinked';
 import { loadExtensionBody, EXTENSION_DEADLINE_MS, type ExtensionBody } from './extensionRoleLoader';
 
@@ -27,7 +27,7 @@ type Props = {
   /** What the Body reads the graph through (`ViewProps`), made by the page for the view's contributor and held for as long as both are what they are. */
   readonly reads?: ViewGraphV2 | undefined;
   /** The resource that the page shows, where the view stands on the page of one: what its `useBinding` reads with `of`. */
-  readonly page?: LentPage | undefined;
+  readonly page?: string | undefined;
   /** Why the view is not here, where the host knows: said in place of the general advice. */
   readonly why?: string | undefined;
   /** What Retry does where the reason is one that the host can try again. */

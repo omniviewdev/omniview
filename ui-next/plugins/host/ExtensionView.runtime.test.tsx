@@ -6,7 +6,7 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { type ReactElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActivityActionsContext, NotificationCountContext } from '../../../packages/omniviewdev-runtime/src/activity/context';
-import type { LentPage } from '../../../packages/omniviewdev-runtime/src/viewdata/lent';
+import type { LentPage } from '../../../packages/omniviewdev-runtime/src/viewdata/lentReader';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import type { CommandHost } from './extensionCommand';
@@ -121,7 +121,7 @@ async function host(contributor: ExtensionSource = peerSource(), page?: LentPage
   const placement = authority.setPlacement({}, { owner: OWNER, point, placement: 'sidebar', ready: true, visible: true, subject: 'private-subject', connection: 'private-connection', visit: {}, context: {} })!;
   const frame = (around: (children: ReactElement) => ReactElement = children => children) => around(
     <ExtensionAuthorityContext.Provider value={authority}>
-      <ExtensionView surface="sidebar" placement={placement} binding={authority.point(point).find(row => row.declaration.id === 'panel')} page={page} />
+      <ExtensionView surface="sidebar" placement={placement} binding={authority.point(point).find(row => row.declaration.id === 'panel')} page={page && JSON.stringify(page)} />
     </ExtensionAuthorityContext.Provider>);
   return { authority, frame };
 }

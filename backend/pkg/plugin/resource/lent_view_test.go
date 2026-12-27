@@ -283,6 +283,7 @@ func TestAContributorHoldsABoundedNumberOfLentViewsInAWindow(t *testing.T) {
 	var limit *apperror.AppError
 	require.ErrorAs(t, err, &limit)
 	require.Equal(t, "RESOURCE_LIMIT", limit.Code)
+	require.Contains(t, limit.Error(), "This plugin has 16 reads open here, the most it may.")
 
 	_, err = arm.Open(rig.ctx, resourcesBindingOf(rig.target), viewdata.Reader{})
 	require.NoError(t, err, "the owner's own panels do not count")

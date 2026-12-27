@@ -32,7 +32,8 @@ import { VIEW_LINGER_MS } from './limits';
 import { registryFor } from './registry';
 import type { DataState } from './state';
 import { LiveSignalsScope } from '../signals/live';
-import { LentReaderContext, type LentReader } from './lent';
+import './lent';
+import { LentReaderContext, type LentReader } from './lentReader';
 import { useBinding, type BindingResult } from './useBinding';
 
 const route = { connection: 'c' };
@@ -1056,7 +1057,7 @@ describe('a retry of a failed read', () => {
 
 describe('what a contributed view reads of the plugin whose page it is on', () => {
   const page = { plugin: 'plugin', connection: 'c', reference: object.subject.reference };
-  const reader = { contributor: 'peer', page };
+  const reader = { contributor: 'peer', page: JSON.stringify(page) };
   const opens = () => mocks.open.mock.calls.map(([request]) => ({ ...(request as { binding: string; contributor?: string }), binding: JSON.parse((request as { binding: string }).binding) as Record<string, unknown> }));
   /** A view of the contributor `by` on the page, as the host renders one. */
   const viewOf = (by: LentReader | undefined) => ({ children }: { children: React.ReactNode }) => wrapper({ children: React.createElement(LentReaderContext.Provider, { value: by }, children) });
@@ -1064,6 +1065,13 @@ describe('what a contributed view reads of the plugin whose page it is on', () =
   const refusal = (code: string) => ({ type: 'resource', title: 'Not shared', status: code === 'OWNER_UNAVAILABLE' ? 503 : 403, detail: 'The words of a plugin.', code });
 
   /** `ready` for a view of the contributor. */
+  it('names the limit on open reads where the host refuses one over it', async () => {
+    mocks.open.mockRejectedValue({ ...refusal('RESOURCE_LIMIT'), status: 429, detail: 'This plugin has 16 reads open here, the most it may.' });
+    const view = renderHook(lent({ of: 'plugin', source: 'object' }), { wrapper: viewOf(reader) });
+
+    await waitFor(() => { expect(view.result.current.state.error?.message).toBe('This plugin has 16 reads open here, the most it may.'); }, { timeout: 4000 });
+  });
+
   async function readyAs<T>(render: () => T, records: HostRecord[] = [row('a')]) {
     const view = renderHook(render, { wrapper: viewOf(reader) });
     await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(1); });

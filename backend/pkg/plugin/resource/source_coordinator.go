@@ -1199,7 +1199,7 @@ func (c *controller) openAdmitted(ctx context.Context, pluginID string, request 
 	err = sc.takeViewLocked(ctx, interest)
 	if err == nil && request.lent != nil && sc.lentFullLocked(owner, request.lent.contributor.Plugin()) {
 		sc.delivery.ReleaseView(owner)
-		err = lentLimit()
+		err = errLentLimit
 	}
 	if err != nil {
 		sc.mu.Unlock()

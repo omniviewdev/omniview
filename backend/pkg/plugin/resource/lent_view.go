@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"sync/atomic"
 	"time"
@@ -113,6 +114,10 @@ func lentError(err error) error {
 	if err == nil {
 		return nil
 	}
+	// The limit is the host's own sentence, and the one that the contributor's author needs.
+	if errors.Is(err, errLentLimit) {
+		return apperror.ForResource(err, "")
+	}
 	var refusal *apperror.AppError
 	if errors.As(err, &refusal) && (refusal.Code == codeGrantDenied || refusal.Code == codeOwnerUnavailable) {
 		return lentRefusal(refusal.Code)
@@ -137,7 +142,7 @@ func (c *controller) lentReadOf(ctx context.Context, binding viewdata.Binding, c
 	full := c.sources.lentFullLocked(window.Owner(), contributor)
 	c.sources.mu.Unlock()
 	if full {
-		return nil, lentLimit()
+		return nil, errLentLimit
 	}
 	lent := new(lentRead)
 	lent.policy, lent.contributor = policy, invocation.ForPluginUI(contributor, window).Principal()
@@ -325,9 +330,8 @@ func (sc *sourceCoordinator) lentViews(wanted func(*lentRead) bool) []*lentRead 
 	return lent
 }
 
-func lentLimit() error {
-	return apperror.Busy(resourcev2.NewError(scopeCodeResourceLimit, "Source view limit reached."))
-}
+// errLentLimit refuses a lent view over `maxLentViews`.
+var errLentLimit = apperror.Busy(apperror.New(apperror.TypeResourceLimit, http.StatusTooManyRequests, "Resource limit", fmt.Sprintf("This plugin has %d reads open here, the most it may.", maxLentViews)))
 
 // lentFullLocked says that the contributor holds as many lent views in the window as it may. The coordinator's lock is held.
 func (sc *sourceCoordinator) lentFullLocked(owner, contributor string) bool {

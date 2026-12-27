@@ -13,7 +13,7 @@ import { noteAdmittedAuthority } from '../resource/v2/admittedAuthority';
 import { membershipFailureFromStatus, openSourceDenial, retiredSourceSnapshots, sourceSyncFailure, unknownSourceCount, type SourceMembershipFailure } from './failure';
 import { freshAnswers } from './freshness';
 import { hiddenPausePassed } from './limits';
-import { failedState, loadingState, ownState, withdraws, notLentState, type DataState } from './state';
+import { failedState, loadingState, ownState, withdraws, refusedState, type DataState } from './state';
 import { backoff, mayPass, retryWait } from './retry';
 import { openingTraces, rejection, sourceSpan, tracedState, type SyncMode, type SyncReason, type SyncSpan } from './trace';
 
@@ -833,10 +833,8 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
       if (event.reset?.reason === 'revoked') {
         // The host closed the view, and nothing it told is kept. A refresh opens the binding again, which asks the host again whether it is lent.
         void stopView();
-        staging = undefined;
-        failed = true;
-        revoked = event.state ?? notLentState;
-        update({ status: { ...snapshot.status, state: 'failed', mode: snapshot.status?.mode ?? opened.mode, count: unknownSourceCount, error: { code: 'GRANT_DENIED', title: 'Not shared', message: event.reset.message } } }, 'reset');
+        revoked = event.state;
+        fail(event.reset.message ?? 'Not shared', undefined, 'GRANT_DENIED');
         return;
       }
       if (event.reset?.reason === 'reopen') {
@@ -1038,7 +1036,7 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
             void stopView();
             if (delay === undefined && pending) pending.reason = 'exhausted';
             const denial = openSourceDenial(error);
-            if (denial?.notLent) revoked = notLentState;
+            if (denial?.notLent) revoked = refusedState(parseAppError(error), denial);
             fail('Could not reopen this source view.', error, denial?.cause.code);
             throw error;
           }

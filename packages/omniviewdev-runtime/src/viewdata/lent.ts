@@ -1,36 +1,21 @@
-import { createContext } from 'react';
-import type { ResourceReference } from '../resource/v2/reference';
 import type { Binding, HandleBinding, LentBinding, ObjectBinding, ResourcesBinding } from './binding';
-import { failedState, notLentState, type DataState } from './state';
+import { lentLoaded, type LentPage, type LentReader } from './lentReader';
+import { failedState, ownState, type DataState } from './state';
 
 // A contributor's read of the plugin whose page it is on. The host says who reads and which page it is on (`LentReaderContext`, around a contributed view), and no entry that a plugin imports exports this module: what the plugin's code writes names a plugin, a type and a handle, and never a connection
 // or an address.
 
-/** The resource that the page of a contributed view shows, with the plugin and the connection that hold it. */
-export interface LentPage {
-  readonly plugin: string;
-  readonly connection: string;
-  readonly reference: ResourceReference;
-}
-
-/** Who reads: the contributor, and the page it is on where its view is on one of a resource. */
-export interface LentReader {
-  readonly contributor: string;
-  readonly page?: LentPage | undefined;
-}
-
-/** Provided by the host around a contributed view, and by nothing else: with none, a binding that names `of` is not read. */
-export const LentReaderContext = createContext<LentReader | undefined>(undefined);
-
 /** What a lent binding comes to: the binding of the owner's data that the host is asked for, or why nothing is asked. */
 export type LentSelection =
-  | { readonly binding: Binding; readonly refused?: undefined }
-  | { readonly refused: DataState; readonly binding?: undefined };
+  | { readonly binding: Binding; readonly contributor: string; readonly connection: string; readonly refused?: undefined }
+  | { readonly refused: DataState; readonly binding?: undefined; readonly contributor?: undefined; readonly connection?: undefined };
 
 const members: Readonly<Record<LentBinding['source'], Readonly<Record<string, true>>>> = {
   object: { of: true, source: true, handle: true },
   resources: { of: true, source: true, type: true, scope: true, updates: true },
 };
+
+const notLentState: DataState = Object.freeze(ownState('denied', undefined, Object.freeze({ code: 'GRANT_DENIED', class: 'denied', message: 'This is not shared with this plugin.', reason: 'not_lent' })));
 
 const refusal = (message: string): LentSelection => ({ refused: Object.freeze(failedState('UNSUPPORTED', undefined, message)) });
 
@@ -47,7 +32,7 @@ export function lentSelection(asked: object, reader: LentReader): LentSelection 
     return refusal(`A lent ${source} binding has no member ${JSON.stringify(other)}.`);
   }
 
-  const { page } = reader;
+  const page = reader.page === undefined ? undefined : JSON.parse(reader.page) as LentPage;
   if (page === undefined) {
     return refusal('No resource is shown here, so there is nothing of another plugin to read.');
   }
@@ -57,13 +42,16 @@ export function lentSelection(asked: object, reader: LentReader): LentSelection 
     return { refused: notLentState };
   }
 
+  const read = (binding: Binding): LentSelection => ({ binding, contributor: reader.contributor, connection: page.connection });
   if (source === 'resources') {
     const { type, scope, updates } = written as Extract<LentBinding, { source: 'resources' }>;
-    return { binding: { source, plugin: of, connection: page.connection, type, ...(scope === undefined ? {} : { scope }), ...(updates === undefined ? {} : { updates }) } satisfies ResourcesBinding };
+    return read({ source, plugin: of, connection: page.connection, type, ...(scope === undefined ? {} : { scope }), ...(updates === undefined ? {} : { updates }) } satisfies ResourcesBinding);
   }
 
   const { handle } = written as { readonly handle?: unknown };
-  return handle === undefined
-    ? { binding: { source, plugin: of, subject: { route: { connection: page.connection }, reference: page.reference } } satisfies ObjectBinding }
-    : { binding: { source, plugin: of, handle: handle as string } satisfies HandleBinding };
+  return read(handle === undefined
+    ? { source, plugin: of, subject: { route: { connection: page.connection }, reference: page.reference } } satisfies ObjectBinding
+    : { source, plugin: of, handle: handle as string } satisfies HandleBinding);
 }
+
+lentLoaded.select = lentSelection;

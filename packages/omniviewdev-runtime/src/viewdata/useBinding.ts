@@ -18,7 +18,7 @@ import { hiddenPausePassed } from './limits';
 import { bindingOpenOf, dataOf, isComplete, UNREADABLE } from './open';
 import { acquireView, holdBinding, refreshView, registryFor, releaseView, useViewObserver, type ViewAttempt, type ViewEntry, type ViewSpec } from './registry';
 import { handleRefused, useOpenedHandle } from './handleBinding';
-import { LentReaderContext, lentSelection } from './lent';
+import { LentReaderContext, lentLoaded } from './lentReader';
 import { failedState, idleState, loadingState, ownState, refusedState, type DataState } from './state';
 import { openView, recordsOf, type SourceViewSnapshot, type ViewOpen } from './store';
 import { openingTraces, tracedState } from './trace';
@@ -124,18 +124,18 @@ export function useBinding<B extends Binding | LentBinding | PluginGraphBinding 
   // for it.
   // A binding that names `of` is of another plugin's data: a contributor's reader says what it comes to, and no other reader has one.
   const ofAnother = typeof asked === 'object' && asked !== null && 'of' in asked;
-  const lending = ofAnother && lent !== undefined ? lentSelection(asked as object, lent) : undefined;
-  const unserved = unreadable || ofAnother && lent === undefined || asked !== undefined && !isGraph && !served.includes(asked?.source as string);
+  const lending = ofAnother && lent ? lentLoaded.select?.(asked as object, lent) : undefined;
+  const unserved = unreadable || ofAnother && !lending || asked !== undefined && !isGraph && !served.includes(asked?.source as string);
   const sessionBinding = unserved || isGraph ? undefined : (asked as Binding | undefined);
   const written = lending ? lending.binding : sessionBinding && { ...sessionBinding, plugin: owner ?? sessionBinding.plugin };
-  const contributor = lending ? lent!.contributor : undefined;
+  const contributor = lending?.contributor;
   // An object binding by handle is that of the subject the host says the handle names, once it has said.
   // Only the handle is replaced: what else the binding says (`require`, `representation`) goes to the host with the subject. A handle that is no text names nothing, and the binding is refused as incomplete.
   const { handle: given, ...rest } = (written?.source === 'object' && !('subject' in written) ? written : {}) as Partial<HandleBinding>;
   const handle = typeof given === 'string' ? given || undefined : undefined;
   // A lent row's handle is opened as the contributor that was given it, for a row of the plugin that lends it, in the connection of the page alone.
   const opened = useOpenedHandle(queryClient, contributor ?? written?.plugin, handle, written?.plugin);
-  const elsewhere = contributor !== undefined && opened?.subject !== undefined && opened.subject.route.connection !== lent!.page!.connection;
+  const elsewhere = lending && opened?.subject && opened.subject.route.connection !== lending.connection;
   const candidate = handle === undefined ? written : elsewhere ? undefined : opened?.subject && { ...(rest as Omit<HandleBinding, 'handle'>), subject: opened.subject };
   const refused = unserved || candidate !== undefined && !isComplete(candidate) || isGraph && owner === undefined;
   const named = refused ? undefined : candidate;
@@ -229,11 +229,8 @@ export function useBinding<B extends Binding | LentBinding | PluginGraphBinding 
   const kept = Array.isArray(shown?.data) ? shown.data.length > 0 : shown?.data !== undefined;
   useOldAnswer(kept && shown?.state.phase === 'unavailable' && shown.state.asOf !== undefined ? Date.parse(shown.state.asOf) : undefined);
   // A list's data is a list whatever is wrong with its binding.
-  if (refused) return { data: asked?.source === 'resources' ? emptyRecords : undefined, state: unsupported, generation: 0, refresh: async () => undefined } as BindingResult<BindingData<B>>;
-  if (lending?.refused || elsewhere) {
-    const state = lending?.refused ?? ownState('not-found', loadingState);
-    return { data: asked?.source === 'resources' ? emptyRecords : undefined, state, generation: 0, refresh: async () => undefined } as BindingResult<BindingData<B>>;
-  }
+  const stopped = lending?.refused ?? (elsewhere ? ownState('not-found', loadingState) : refused ? unsupported : undefined);
+  if (stopped) return { data: asked?.source === 'resources' ? emptyRecords : undefined, state: stopped, generation: 0, refresh: async () => undefined } as BindingResult<BindingData<B>>;
   if (isGraph) return graph as BindingResult<BindingData<B>>;
   return {
     data: shown?.data ?? (source === 'resources' ? emptyRecords : undefined),
