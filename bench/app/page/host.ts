@@ -17,7 +17,7 @@
  *
  * Nothing is persisted and there is one window, `main`.
  */
-import { handleAll } from '../harness/backend';
+import { handleAll } from './backend';
 
 export interface HostFixture {
   /** Stored keys of a plugin's data store. */

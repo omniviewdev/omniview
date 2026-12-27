@@ -1,5 +1,5 @@
 /** Backend answers every screen needs: settings, plugin metadata, connections, the activity service and host services. */
-import { handleAll } from '../harness/backend';
+import { handleAll } from './backend';
 import { installActivityFixture, type ActivityFixture } from './activity';
 import { installHostFixtures, type HostFixture } from './host';
 

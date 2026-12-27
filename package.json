@@ -21,9 +21,7 @@
     "preview": "vite preview",
     "test": "node node_modules/vitest/vitest.mjs run --configLoader runner",
     "gen:binding-names": "node ui-next/telemetry/tools/genBindingNames.ts packages/omniviewdev-runtime/src --out ui-next/telemetry/bindingNames.gen.ts",
-    "bench": "node node_modules/vitest/vitest.mjs bench --configLoader runner --config vitest.bench.config.ts",
-    "bench:render": "node node_modules/vitest/vitest.mjs bench --configLoader runner --config vitest.render.config.ts --run",
-    "bench:app": "node bench/app/run.mjs"
+    "bench": "node node_modules/vitest/vitest.mjs bench --configLoader runner --config vitest.bench.config.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "6.3.1",

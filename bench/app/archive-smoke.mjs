@@ -22,7 +22,8 @@ const metadata = parse(await readFile(path.join(directory, 'plugin.yaml'), 'utf8
 assert.equal(metadata.id, 'kubernetes');
 assert.equal(typeof metadata.version, 'string');
 const ui = archiveUI(directory, process.env.GITHUB_REF);
-console.log(`Kubernetes ${metadata.version}: testing the ${ui} production shell`);
+assert.equal(ui, 'next', 'A package built for the old UI is tried on v0.36.0, the last host with the old shell');
+console.log(`Kubernetes ${metadata.version}: testing the production shell`);
 
 // Rollup externalizes shared imports, so tsc cannot verify the host ABI.
 // Read every setter, including lazy routes, without executing plugin bodies.
@@ -60,8 +61,6 @@ try {
   process.env.OMNIVIEW_UI = ui;
   process.env.OV_K8S_PLUGIN_DIST = assets;
   process.env.OV_K8S_PLUGIN_METADATA = path.join(directory, 'plugin.yaml');
-  process.env.OV_PLUGIN_ARCHIVE_SMOKE = '1';
-  process.env.OV_BENCH_PORT = '0';
   const configFile = path.join(import.meta.dirname, 'vite.config.ts');
   const outDir = path.join(scratch, 'dist');
   await build({ configFile, build: { outDir }, logLevel: 'warn' });
@@ -73,24 +72,17 @@ try {
   page.on('console', message => { if (message.type() === 'error') errors.push(`${message.text()} (${message.location().url})`); });
   await page.addInitScript(() => { window.__OV_BENCH__ = { plugins: ['kubernetes'], emptyConnections: true }; });
   await page.goto(server.resolvedUrls.local[0]);
-  if (ui === 'next') {
-    const home = page.getByRole('main', { name: 'Omniview workspace', exact: true });
-    await home.getByRole('heading', { name: 'Home', exact: true }).waitFor();
-    await home.getByRole('button', { name: 'Kubernetes', exact: true }).click();
-    const landing = page.getByRole('tabpanel', { name: 'Kubernetes', exact: true });
-    await landing.getByText('No connections found', { exact: true }).waitFor();
-  } else {
-    await page.evaluate(() => window.__ovBench.startup());
-    await page.getByText('No clusters connected', { exact: true }).waitFor();
-  }
-  const missing = await page.evaluate(async ({ records, ui, plugin }) => {
+  const home = page.getByRole('main', { name: 'Omniview workspace', exact: true });
+  await home.getByRole('heading', { name: 'Home', exact: true }).waitFor();
+  await home.getByRole('button', { name: 'Kubernetes', exact: true }).click();
+  const landing = page.getByRole('tabpanel', { name: 'Kubernetes', exact: true });
+  await landing.getByText('No connections found', { exact: true }).waitFor();
+  const missing = await page.evaluate(async ({ records, plugin }) => {
     const failures = [];
     for (const record of records) {
       let module;
       try {
-        module = ui === 'next'
-          ? await window.__ovBench.importShared(plugin, record.dependency)
-          : await System.import(`shared://${record.dependency}`);
+        module = await window.__ovBench.importShared(plugin, record.dependency);
       } catch (error) {
         failures.push(`${record.file}: ${record.dependency}: ${error.message}`);
         continue;
@@ -100,32 +92,20 @@ try {
       }
     }
     return failures;
-  }, { records: imports, ui, plugin: metadata.id });
+  }, { records: imports, plugin: metadata.id });
   assert.deepEqual(missing, [], 'Production plugin imports unavailable host exports');
-  if (ui === 'next') {
-    await page.getByRole('treeitem', { name: 'All connections, 0', exact: true }).click();
-    const connections = page.getByRole('tabpanel', { name: 'Connections', exact: true });
-    await connections.getByText('No Connections', { exact: true }).waitFor();
-    const search = connections.getByRole('searchbox', { name: 'Search connections', exact: true });
-    await search.fill('region:west');
-    const remove = connections.getByRole('button', { name: 'Remove Region: west', exact: true });
-    await remove.waitFor();
-    if (values.screenshot) await page.screenshot({ path: values.screenshot });
-    await remove.click();
-    assert.equal(await search.inputValue(), '');
-  } else {
-    await page.evaluate(() => { window.location.hash = '#/_plugin/kubernetes/'; });
-    const search = page.getByRole('combobox', { name: 'Search clusters', exact: true });
-    await search.waitFor();
-    await page.getByText('No Clusters Found', { exact: true }).waitFor();
-    await search.fill('reg');
-    await page.getByRole('option', { name: /^region:/ }).waitFor();
-    await search.press('Enter');
-    assert.equal(await search.inputValue(), 'region:');
-    if (values.screenshot) await page.screenshot({ path: values.screenshot });
-  }
+  await page.getByRole('treeitem', { name: 'All connections, 0', exact: true }).click();
+  const connections = page.getByRole('tabpanel', { name: 'Connections', exact: true });
+  await connections.getByText('No Connections', { exact: true }).waitFor();
+  const search = connections.getByRole('searchbox', { name: 'Search connections', exact: true });
+  await search.fill('region:west');
+  const remove = connections.getByRole('button', { name: 'Remove Region: west', exact: true });
+  await remove.waitFor();
+  if (values.screenshot) await page.screenshot({ path: values.screenshot });
+  await remove.click();
+  assert.equal(await search.inputValue(), '');
   assert.deepEqual(errors, [], 'Production plugin emitted browser errors');
-  console.log(`PASS Kubernetes ${metadata.version} (${ui}): production home, empty route, search, ${registrations} module registrations, all shared import exports`);
+  console.log(`PASS Kubernetes ${metadata.version}: production home, empty route, search, ${registrations} module registrations, all shared import exports`);
 } finally {
   try { await browser?.close(); }
   finally {

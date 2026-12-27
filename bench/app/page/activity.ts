@@ -22,7 +22,7 @@
  * history pruning, and no cancellation callbacks. Plugin-sourced provenance is rejected
  * for frontend producers, as the host does.
  */
-import { emit, handleAll } from '../harness/backend';
+import { emit, handleAll } from './backend';
 
 type Json = Record<string, any>;
 
