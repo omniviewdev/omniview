@@ -48,6 +48,12 @@ const Raw = lazy(async () => import('./Raw').then(({ Raw: tab }) => ({ default: 
 const trees = async () => import('./trees');
 const ObjectSections = lazy(async () => trees().then(({ ObjectSections: sections }) => ({ default: sections })));
 
+/** Says that what stands before it in its boundary is drawn. */
+function Drawn({ onDrawn }: { readonly onDrawn: () => void }): null {
+  useLayoutEffect(onDrawn, [onDrawn]);
+  return null;
+}
+
 const SENSITIVE = 'This type is marked sensitive, so its values are not shown.';
 const NOT_BY_ID = 'This plugin cannot read one object of this type by its ID, so its values are not shown.';
 const PARTIAL = 'Only part of this object was read, so its values are not shown.';
@@ -111,6 +117,11 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
   const overview = useMemo(() => (screen?.paths === undefined ? undefined : cover(screen.body, screen.paths, COVERED)), [screen]);
   const unscreened = screen !== undefined && screen.paths === undefined ? UNSCREENED : undefined;
   const unjudged = whole !== undefined && places === undefined;
+  // Whether the sections of the object's values are drawn: their code comes after the page's own on the first object of a window.
+  const [sectioned, setSectioned] = useState(false);
+  const drewSections = useCallback(() => {
+    setSectioned(true);
+  }, []);
   // While the host cannot say, the schema is read so that it can, whichever tab is shown.
   const { unread } = useVouchedSchema(plugin, connection, unjudged ? type.type : undefined);
   const unsaid = unjudged ? (unread ? UNKNOWN : UNJUDGED) : undefined;
@@ -246,7 +257,7 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
   );
   const relationshipsSource = graph?.relationships;
   const linked = linkedPageOf(plugin, connection, reference, relationshipsSource, names, tabId);
-  const outlets = useOwnerOutlets({ ...host, source, layout }, entries, name, graphs.page, linked, { record: recordOf, relationships: relationshipsSource, names, filling: unjudged && !unread || held !== undefined && screen === undefined });
+  const outlets = useOwnerOutlets({ ...host, source, layout }, entries, name, graphs.page, linked, { record: recordOf, relationships: relationshipsSource, names, filling: unjudged && !unread || held !== undefined && (screen === undefined || screen.paths !== undefined && !sectioned) });
 
   // A neighbourhood is read from the collections the object stands among, so only an object whose values the page shows has one.
   const show = useGraphShow(graph, plugin, connection);
@@ -306,6 +317,7 @@ function ObjectPage({ entry, route, connection, connectionName, type, target, ob
             {screen?.paths === undefined ? null : (
               <Suspense fallback={null}>
                 <ObjectSections body={screen.body} covered={screen.paths} declared={screen.declared} incarnation={incarnation} presentation={type.presentation} said={identified} />
+                <Drawn onDrawn={drewSections} />
               </Suspense>
             )}
           </>
