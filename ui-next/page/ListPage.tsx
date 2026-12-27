@@ -7,7 +7,7 @@ import type { ListFilterCatalog, ListFilterDefinition, ListFilterSource, ListPag
 import { useColumnLayout, useColumnLayoutUnreadable, type ColumnLayoutBinding } from './columnLayout';
 import { chooserColumns, ColumnsSeat, ColumnsSeatContext, columnsReason, OfferedButtonsContext, type ColumnsSeatState } from './ColumnsSeat';
 import { beforeCommands, useFieldColumns } from './fieldColumns';
-import type { LinkedColumns } from './linkedColumns';
+import { laned, type LinkedColumns } from './linkedColumns';
 import { FilterDock } from './FilterDock';
 import { allowedKeyMode, FilterListToolbar, type ListFilterHintFault } from './FilterListToolbar';
 import { keepFilter, keepSearch, keptFilter, keptSearch } from './kept';
@@ -1059,7 +1059,7 @@ function ListCollection<TRow>({
         rows,
         getRowKey,
         columns,
-        layout,
+        layout: laned(layout, columns[0]?.id),
         onLayoutChange,
         onDrawnRows,
         lines: definition.lines,

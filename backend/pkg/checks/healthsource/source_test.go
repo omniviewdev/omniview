@@ -753,3 +753,30 @@ func TestTheFindingsOfAnotherObjectUnderTheNameAreNotSaid(t *testing.T) {
 		}
 	})
 }
+
+func TestTheRowsOfAListSayWhatWasFoundAndKeepNotKnownFromNone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.registry.Publish(checksOf(plugin, connection), []problems.Record{record(t, "f:open", plugin+"/failed", object, severity.Error)}, nil)
+		rows := []healthsource.Row{{Key: addressKey(t, object), Incarnation: ""}, {Key: addressKey(t, "other"), Incarnation: ""}}
+
+		why, got := r.source.Rows(plugin, connection, "widget", rows)
+		require.Empty(t, why)
+		require.Len(t, got, 2)
+		assert.Equal(t, severity.Error, got[0].Worst)
+		assert.Equal(t, "Widget has failed", got[0].Listed[0].Title)
+		assert.Zero(t, got[1].Open)
+
+		_, got = r.source.Rows(plugin, "another", "widget", rows)
+		assert.Zero(t, got[0].Open, "a finding of another connection marks no row")
+
+		r.host.set(func() {
+			r.host.coverage = covered(func(rows []checks.CoverageRow) { rows[0].First, rows[1].First = true, true })
+		})
+		_, got = r.source.Rows(plugin, connection, "widget", rows)
+		assert.Equal(t, "not-yet", got[1].Uncovered, "checks that have not run are not an empty place")
+
+		why, _ = r.source.Rows(plugin, connection, "gadget", nil)
+		assert.Equal(t, "no-check", why)
+	})
+}

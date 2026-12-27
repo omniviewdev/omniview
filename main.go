@@ -1315,7 +1315,7 @@ func main() {
 	}
 	checkService, checkServiceErr := checksdesktop.New(checksdesktop.Config{
 		Engine: checkHost.Engine(), Host: checkHost, Windows: authenticatedWindows, Events: checkEvents,
-		Settings: checkStore, Packs: checkPackReports{manager: &pluginManager}, Fixes: checkFixes,
+		Settings: checkStore, Packs: checkPackReports{manager: &pluginManager}, Fixes: checkFixes, Health: pageHealth,
 	})
 	if checkServiceErr != nil {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", checkServiceErr)

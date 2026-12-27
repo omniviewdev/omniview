@@ -21,3 +21,20 @@ export const LINKED_COLUMN = 'linked:';
  * (`plugins/host/contributedColumns.tsx`).
  */
 export const OFFERED_COLUMN = 'offer:';
+
+/**
+ * The lane of marks: what the checks found on each row (`plugins/host/rowMarks.tsx`). It is one narrow column that a person ticks, and it stands straight after the name wherever their layout says it does.
+ */
+export const MARKS_COLUMN = 'mark:problems';
+export const MARKS_WIDTH = 28;
+
+/** `layout` with the lane straight after `name`, the list's first column. */
+export function laned(layout: DataTableLayout | undefined, name: string | undefined): DataTableLayout | undefined {
+  if (layout?.order?.includes(MARKS_COLUMN) !== true) {
+    return layout;
+  }
+
+  const order = layout.order.filter(id => id !== MARKS_COLUMN);
+  order.splice(name === undefined ? 0 : order.indexOf(name) + 1, 0, MARKS_COLUMN);
+  return { ...layout, order };
+}

@@ -113,6 +113,7 @@ export const BINDING_NAMES: Readonly<Record<number, string>> = {
   876997916: '_report_binding.Submit',
   901398083: '_resource_graphhistoryadminservice.RecordLoss',
   903698361: 'WindowClient.Close',
+  908518538: '_desktop_service.Marks',
   912673400: '_desktop_service.ListDatasources',
   914742443: 'WindowClient.List',
   916049391: '_omniview_updateservice.SwitchChannel',

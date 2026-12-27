@@ -80,6 +80,35 @@ func New(config Config) *Source { return &Source{config: config} }
 // incarnation, is not said, nor waited for.
 func (s *Source) Findings(plugin, connection, typ, addressKey, incarnation string, named func(owner string) bool) agentcontext.Findings {
 	coverage := s.config.Host.Coverage(plugin, connection)
+	return s.of(&coverage, plugin, connection, typ, addressKey, incarnation, named)
+}
+
+// Row names one object of a list by its address and, where the list knows it, its incarnation.
+type Row struct {
+	Key         string `json:"key"`
+	Incarnation string `json:"incarnation"`
+}
+
+// Rows is [Source.Findings] of many objects of one type, from one reading of the coverage of their connection, with why
+// the type as a whole is not checked: empty where it is.
+func (s *Source) Rows(plugin, connection, typ string, rows []Row) (string, []agentcontext.Findings) {
+	coverage := s.config.Host.Coverage(plugin, connection)
+	why := string(coverage.Uncovered(typ))
+	if why == "" && !s.config.Host.Serves(plugin, connection) {
+		why = string(resource.CheckCoverageWaiting)
+	}
+	out := make([]agentcontext.Findings, len(rows))
+	every := func(string) bool { return true }
+	for i, row := range rows {
+		out[i] = s.of(&coverage, plugin, connection, typ, row.Key, row.Incarnation, every)
+	}
+	return why, out
+}
+
+func (s *Source) of(
+	coverage *resource.CheckConnectionCoverage, plugin, connection, typ, addressKey, incarnation string,
+	named func(owner string) bool,
+) agentcontext.Findings {
 	var out agentcontext.Findings
 	out.Uncovered = string(coverage.Uncovered(typ))
 	subject, presence := s.config.Host.Subject(plugin, connection, typ, addressKey, incarnation)
@@ -124,7 +153,7 @@ func (s *Source) Findings(plugin, connection, typ, addressKey, incarnation strin
 	}
 	if out.Uncovered == "" {
 		behind := presence == resource.CheckObjectUnseen || unlisted(live, listed, incarnation)
-		verdict(&out, &coverage, typ, func(check string) bool { return judged[check] }, behind)
+		verdict(&out, coverage, typ, func(check string) bool { return judged[check] }, behind)
 	}
 	return out
 }
