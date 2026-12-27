@@ -20,7 +20,7 @@ type Connection = {
 };
 
 const RESERVED = new Set(('break case catch class const continue debugger default delete do else enum export extends false finally for function if import in instanceof new null return super switch this throw true try typeof var void while with yield let static ' +
-  'implements interface package private protected public await any boolean declare number string symbol type from of as never object unknown undefined').split(' '));
+  'implements interface package private protected public await any boolean declare number string symbol type from of as never object unknown undefined eval arguments').split(' '));
 
 // A letter, a digit, `_` or `$`, and no digit first: what a dot can follow. A reserved word is a property as it is, and a constant with `_` after it.
 const word = (text: string): string => {
@@ -74,27 +74,39 @@ function asked(requires: unknown): Asked[] {
   return [...found.values()];
 }
 
-/**
- * The name of each exact type of one plugin: the last part of the type, and where two have one last part, their group after it. A type with no group keeps the plain name, so that asking for a grouped one later does not rename it.
- */
-function names(types: readonly Asked[]): Map<Asked, string> {
-  const count = new Map<string, number>();
-  for (const one of types) {
-    const last = word(parts(one.type).at(-1) ?? one.type);
-    count.set(last, (count.get(last) ?? 0) + 1);
+/** The types whose name another has too. */
+function clashing(out: ReadonlyMap<Asked, string>): Array<readonly [Asked, Asked, string]> {
+  const first = new Map<string, Asked>();
+  const found: Array<readonly [Asked, Asked, string]> = [];
+  for (const [one, name] of out) {
+    const other = first.get(name);
+    if (other === undefined) {
+      first.set(name, one);
+    } else {
+      found.push([other, one, name]);
+    }
   }
 
-  const out = new Map<Asked, string>(), taken = new Map<string, Asked>();
-  for (const one of types) {
-    const last = word(parts(one.type).at(-1) ?? one.type);
-    const name = count.get(last) === 1 ? last : word([parts(one.type).at(-1) ?? one.type, ...group(one.type)].join('_'));
-    const other = taken.get(name);
-    if (other !== undefined) {
-      fail(`requires of plugin.yaml: "${other.type}" and "${one.type}" of ${one.owner} would both be named ${name}`);
-    }
+  return found;
+}
 
-    taken.set(name, one);
-    out.set(one, name);
+/**
+ * The name of each exact type of one plugin: the last part of the type; where two have one last part, their group after it (a type with no group keeps the plain name, so that asking for a grouped one later does not rename it); and where two still have one
+ * name, every part of each.
+ */
+function names(types: readonly Asked[]): Map<Asked, string> {
+  const last = (one: Asked): string => parts(one.type).at(-1) ?? one.type;
+  const plain = new Map(types.map(one => [one, word(last(one))]));
+  const shared = new Set(clashing(plain).map(([, , name]) => name));
+  const out = new Map(types.map(one => [one, shared.has(plain.get(one)!) ? word([last(one), ...group(one.type)].join('_')) : plain.get(one)!]));
+  for (const [first, second] of clashing(out)) {
+    out.set(first, word(parts(first.type).join('_')));
+    out.set(second, word(parts(second.type).join('_')));
+  }
+
+  const [still] = clashing(out);
+  if (still) {
+    fail(`requires of plugin.yaml: "${still[0].type}" and "${still[1].type}" of ${still[0].owner} would both be named ${still[2]}`);
   }
 
   return out;

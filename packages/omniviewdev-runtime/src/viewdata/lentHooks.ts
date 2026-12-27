@@ -28,7 +28,7 @@ export type ObjectsOptions = BindingProjection & { readonly scope?: QueryScope; 
 
 const refusal = (message: string): BindingResult<undefined> => ({ data: undefined, state: Object.freeze(failedState('UNSUPPORTED', undefined, message)), generation: 0, refresh: async () => undefined });
 
-const elsewhere = Object.freeze(refusal('The hooks of a page read in a view that another plugin\'s page draws, and this is none.'));
+const elsewhere = refusal('The hooks of a page read in a view that another plugin\'s page draws, and this is none.');
 const group = Object.freeze({ ...refusal('A group of types is not read: name one type of it.'), data: Object.freeze([]) as readonly HostRecord[] });
 const elsewhereList = Object.freeze({ ...elsewhere, data: group.data });
 const unopened = Object.freeze(refusal('This record says nothing of where it is: open a row of linked, or one that useObjects listed.'));
@@ -41,7 +41,8 @@ function useLent(read: LentBinding | HandleBinding | undefined, projection: Bind
   // A double is there for a whole test tree or not at all, so the hooks of one draw keep their order.
   const useAnswer = React.useContext(ReadsDoubleContext) ?? useHost;
   const answered = useAnswer(stopped ? undefined : read, projection);
-  return stopped ?? answered;
+  // A result of its own for each call: the constant is every view's, and a plugin's copy of the runtime wraps what it is handed.
+  return stopped ? { ...stopped } : answered;
 }
 
 const pageOf = (page: string | undefined): LentPage | undefined => (page === undefined ? undefined : JSON.parse(page) as LentPage);
@@ -55,18 +56,19 @@ export function usePageObject(projection?: BindingProjection): BindingResult<Hos
 }
 
 /** The whole object of one row, of `linked` or of a list. With no row nothing is read, and the state is `idle`. */
-export function useObject(row: ObjectRow | undefined, projection?: BindingProjection): BindingResult<HostRecord | undefined> {
+export function useObject(row: ObjectRow | null | undefined, projection?: BindingProjection): BindingResult<HostRecord | undefined> {
   const reader = React.useContext(LentReaderContext);
   const page = pageOf(reader?.page);
-  const handle = row === undefined ? undefined : 'handle' in row ? row.handle : row.target?.linked;
+  // Each member of the row is read once: what decides whose row it is is what is read.
+  const linked = row && 'handle' in row ? { plugin: row.plugin, handle: row.handle } : undefined;
+  const handle = linked ? linked.handle : row ? (row as HostRecord).target?.linked : undefined;
   // A linked row may be of the view's own plugin: that one is read as its own, by its handle. A listed row is always of the page's.
-  const own = row !== undefined && 'handle' in row && reader !== undefined && row.plugin === reader.contributor;
   const read: LentBinding | HandleBinding | undefined = handle === undefined
     ? undefined
-    : own
-      ? { source: 'object', plugin: row.plugin, handle }
-      : { of: row !== undefined && 'handle' in row ? row.plugin : page?.plugin ?? '-', source: 'object', handle };
-  const stopped = row !== undefined && handle === undefined ? unopened : row !== undefined && !reader ? elsewhere : undefined;
+    : linked && linked.plugin === reader?.contributor
+      ? { source: 'object', plugin: reader.contributor, handle }
+      : { of: linked ? linked.plugin : page?.plugin ?? '-', source: 'object', handle };
+  const stopped = row && handle === undefined ? unopened : row && !reader ? elsewhere : undefined;
   return useLent(read, projection, stopped) as BindingResult<HostRecord | undefined>;
 }
 

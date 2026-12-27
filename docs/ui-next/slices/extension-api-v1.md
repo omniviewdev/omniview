@@ -391,6 +391,17 @@ A view or feature that imports `@omniviewdev/runtime/ui/v2` is not linked to the
 
 In a contributed view, three hooks read objects of the page's plugin, though your plugin serves none of them and has no connection. A tab is on the page of a resource and reads all three; a view of the sidebar is on a connection and has no resource of its own, so `usePageObject` is refused there (`UNSUPPORTED`):
 
+```yaml
+# plugin.yaml: what you ask of the page's plugin. An operation of one grant never reaches a type of another.
+requires:
+  connections:
+    - plugin: acme
+      optional: true
+      grants:
+        - { operations: [catalog, get, enumerate], resource_types: ['acme:/cogs'] }
+        - { operations: [catalog, get], resource_types: ['acme:/pegs'] }
+```
+
 ```ts
 import { useObject, useObjects, usePageObject } from '@omniviewdev/runtime/ui/v2';
 import { acme } from './requires.gen.js';
@@ -425,16 +436,20 @@ const cogs = useObjects(acme.cogs, { fields: ['/metadata/name'], updates: 'none'
 
 ### Testing a view
 
-`createViewDouble` of `@omniviewdev/runtime/ui/testing` draws a view with what you say it reads, as strictly as the host answers: a record holds only the `fields` that were asked for, and a read you did not describe throws with the type or the row in it.
+`createViewDouble` of `@omniviewdev/runtime/ui/testing` draws a view with what you say it reads, and is as strict as the host with what a view is told: a record holds only the `fields` that were asked for, no display name or facts, and `null` where a value is covered; a list of another plugin's type is refused; and a read you did not describe throws with the type or the row in it.
 
 ```tsx
+import { render } from '@testing-library/react';
+import { createViewDouble } from '@omniviewdev/runtime/ui/testing';
+
 const view = createViewDouble({ object: node, objects: [[acme.cogs, [cog]]], rows: [[cogRow, cog]], linked: [cogRow] });
-const screen = render(view.draw(<Node input={{}} linked={view.linked} />));
-view.answer({ object: { state: 'stale', data: node } });   // the mounted tree draws again
+// The double gives the view its `graph`, `linked` and `refreshes`.
+const screen = render(view.draw(Node, { input: {} }));
+view.answer({ object: { state: 'stale', data: node, asOf: '2026-12-27T06:00:00Z' } });   // the mounted tree draws again
 view.reads;                                                // ['object', 'objects acme:/cogs', 'row "…" (acme:/cogs)']
 ```
 
-An object is written as its owner writes it (`{ metadata: { name: 'a' } }`) or as a record; a state is `'loading'`, `'denied'`, `'not-found'`, `'unavailable'`, `'failed'`, or `{ state, data }`.
+An object is written as its owner writes it (`{ metadata: { name: 'a' } }`) or as a record. A read is in a state: `'loading'`, `'denied'`, `'not-found'`, `'unavailable'`, `'failed'`, or `{ state, data, reason, asOf, coverage, truncated, covered }` (`{ state: 'denied', reason: 'not_lent' }` is "not shared"; with no reason it is "no access"). The plugin of the page is the owner of the first type in `objects`, or `page`.
 
 ## Build, install and develop
 

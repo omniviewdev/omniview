@@ -52,7 +52,15 @@ export function lentSelection(asked: object, reader: LentReader): LentSelection 
   // A handle that is written and names nothing is the author's mistake: it is not read as the page's own resource.
   if (Object.hasOwn(written, 'handle')) {
     const { handle } = written;
-    return typeof handle === 'string' && handle !== '' ? read({ source, plugin: of, handle } satisfies HandleBinding) : refusal('The handle of a lent object is the text that a row of linked carries.');
+    if (typeof handle !== 'string' || handle === '') {
+      return refusal('The handle of a lent object is the text that a row of linked carries.');
+    }
+
+    // The handle of a row that the view was lent in a list is the window's own: no handle of the host's, and the window knows where the row is. What it may read of it the host judges as for the page's resource.
+    const row = reader.rows?.get(handle);
+    return row !== undefined && row.plugin === of && row.connection === page.connection
+      ? read({ source, plugin: of, subject: { route: { connection: page.connection }, reference: row.reference } } satisfies ObjectBinding)
+      : read({ source, plugin: of, handle } satisfies HandleBinding);
   }
 
   return page.reference === undefined

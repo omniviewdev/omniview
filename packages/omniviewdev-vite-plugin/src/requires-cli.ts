@@ -3,4 +3,10 @@
 import path from 'node:path';
 import { writeRequiresFile } from './extensions/requires';
 
-writeRequiresFile(path.resolve(process.argv[2] ?? '.'));
+try {
+  writeRequiresFile(path.resolve(process.argv[2] ?? '.'));
+} catch (error) {
+  // One line: what is wrong is in the file it names, and no stack of this command says more.
+  process.stderr.write(`omniview-requires: ${(error instanceof Error ? error.message : String(error)).split('\n')[0]}\n`);
+  process.exitCode = 1;
+}

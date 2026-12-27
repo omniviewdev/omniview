@@ -33,7 +33,7 @@ import { registryFor } from './registry';
 import type { DataState } from './state';
 import { LiveSignalsScope } from '../signals/live';
 import './lent';
-import { LentReaderContext, type LentReader } from './lentReader';
+import { LentReaderContext, type LentReader, type LentRow } from './lentReader';
 import { useBinding, type BindingResult, useRead } from './useBinding';
 import { useObject, useObjects, usePageObject } from './lentHooks';
 import type { LinkedRowV2 } from '../ui/extensions/v2';
@@ -1242,6 +1242,23 @@ describe('what a contributed view reads of the plugin whose page it is on', () =
     renderHook(() => useObject({ plugin: 'peer', handle: 'row-own' } as LinkedRowV2), { wrapper: viewOf(reader) });
 
     await waitFor(() => { expect(mocks.openHandle.mock.calls).toEqual(expect.arrayContaining([['peer', 'row-1'], ['peer', 'lent:b'], ['peer', 'row-own']])); });
+  });
+
+  it('opens a row that it listed, or the page’s own record, by where the row is: no handle of the host’s names one, and the host is asked for none', async () => {
+    // As the host answers a handle it did not seal.
+    mocks.openHandle.mockRejectedValue({ type: 'resource', title: 'Not found', status: 404, detail: 'No such handle.', code: 'NOT_FOUND' });
+    const rows = { ...reader, rows: new Map<string, LentRow>() };
+    const listedRow = { ...row('a'), record: { reference: { address: { ...page.reference.address, id: 'a' } } } } as unknown as HostRecord;
+    const view = renderHook(() => {
+      const listed = listing(nodes);
+      return { listed, whole: useObject(listed.data[0]) };
+    }, { wrapper: viewOf(rows) });
+    await waitFor(() => { expect(mocks.sync).toHaveBeenCalledTimes(1); });
+    await snapshot('one', [listedRow]);
+    await waitFor(() => { expect(mocks.open).toHaveBeenCalledTimes(2); });
+    expect(view.result.current.listed.data[0]?.target).toEqual({ linked: expect.stringContaining('lent:') as unknown });
+    expect(opens()[1]).toEqual({ binding: { source: 'object', plugin: 'plugin', subject: { route: { connection: 'c' }, reference: listedRow.record.reference }, binding: 'omniview.binding/v1' }, contributor: 'peer' });
+    expect(mocks.openHandle).not.toHaveBeenCalled();
   });
 
   it('reads nothing with no row, on a page that has an object', async () => {

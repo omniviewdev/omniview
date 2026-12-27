@@ -137,8 +137,9 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
     // The binding is rebuilt from what the caller wrote, once, with the contributor's plugin last, so that what it reads is the contributor's own plugin's. One that names `of` the runtime refuses, with the words that say what to write.
     useBinding: <B extends Runtime.Binding | Runtime.PluginGraphBinding | undefined>(binding: B, projection?: Runtime.BindingProjection) => {
       // What the caller wrote is read once, and everything below is decided on what was read: a member that answers another value the next time is not asked twice.
-      const taken: { plugin?: string } | undefined = binding && { ...(binding as { plugin?: string }) };
-      ready('useBinding');
+      const taken: { of?: unknown; plugin?: string } | undefined = binding && { ...(binding as { of?: unknown; plugin?: string }) };
+      // One that names `of` needs no backend of the contributor's to be refused, with the words that say what to write.
+      ready('useBinding', typeof taken?.of === 'string');
       if (taken) {
         taken.plugin = contributor;
       }
@@ -161,7 +162,7 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
     },
     useObject: (row, projection) => {
       // A linked row may be of the contributor's own plugin, and then it is its backend that is asked.
-      const lent = !(typeof row === 'object' && 'plugin' in row && row.plugin === contributor);
+      const lent = !(row && 'plugin' in row && row.plugin === contributor);
       ready('useObject', lent);
       return fence(runtime.useObject(row, projection), 'useObject', 0, lent);
     },

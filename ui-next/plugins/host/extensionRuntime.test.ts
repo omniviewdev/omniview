@@ -1,7 +1,10 @@
 import * as real from '@omniviewdev/runtime/ui/v2';
 import { renderHook } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createElement } from 'react';
 import { describe, expect, it, vi, type Mock } from 'vitest';
 import { endingSignal, useOwnerPluginId } from '../../../packages/omniviewdev-runtime/src/hooks/boundPlugin';
+import { LentReaderContext } from '../../../packages/omniviewdev-runtime/src/viewdata/lentReader';
 import { boundCalls } from '../boundCalls';
 import { contributorRuntime, type RuntimeCalls } from './extensionRuntime';
 
@@ -108,6 +111,23 @@ describe('the curated entry as a contributor sees it', () => {
 
     expect(() => seen.useObject({ plugin: CONTRIBUTOR, handle: 'row' })).toThrow('It has no backend, so it has no data to read.');
     expect(() => seen.useBinding({ source: 'object' })).toThrow('It has no backend, so it has no data to read.');
+  });
+
+  it('hands on the hooks’ own refusals, and the old read of another plugin’s, as the runtime says them', () => {
+    const calls: RuntimeCalls = { calls: 0, failed: 0 };
+    const seen = contributorRuntime(CONTRIBUTOR, real, { signal: new AbortController().signal, backend: false, calls }) as unknown as typeof real;
+    const listing = seen.useObjects as unknown as (type: unknown) => real.BindingResult<unknown>;
+    const reader = { contributor: CONTRIBUTOR, page: JSON.stringify({ plugin: OWNER, connection: 'c' }) };
+    const { result } = renderHook(
+      () => [listing({ owner: OWNER, type: 'things/*' }), seen.useObject({ record: {} } as unknown as real.ObjectRow), seen.useObject(null), seen.useBinding({ of: OWNER, source: 'object' } as never)],
+      { wrapper: ({ children }) => createElement(QueryClientProvider, { client: new QueryClient() }, createElement(LentReaderContext.Provider, { value: reader }, children)) },
+    );
+
+    expect(result.current.map(read => [read.state.phase, read.state.error?.code])).toEqual([['failed', 'UNSUPPORTED'], ['failed', 'UNSUPPORTED'], ['idle', undefined], ['failed', 'UNSUPPORTED']]);
+    expect(result.current[3].state.error?.message).toContain('usePageObject, useObject or useObjects');
+    for (const read of result.current) {
+      expect(read.refresh).toBeTypeOf('function');
+    }
   });
 
   it('refuses read actions before a contributor can open a binding, even through a getter or JSON override', () => {

@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
+import { spawnSync } from 'node:child_process';
 import { omniviewBundleV1 } from '../src/index';
 import { holdRequiresFile, requiresFile, writeRequiresFile } from '../src/extensions/requires';
 import { PEER, SDK, compile as compileWith, modulesOf, packOwnerContract, peerProject, read, write } from './fixtures/extension-pair';
@@ -51,7 +52,10 @@ test('two with one last part are told apart by their group, a type with no group
   assert.match(written, /export const github_actions = \{\n {2}a_b: \{ owner: 'github-actions', provider: 'gha', type: 'a-b' \},\n {2}class: \{[^}]*\},\n {2}SecurityGroup: \{[^}]*\},\n\} as const;/);
   assert.match(written, /\{ readonly owner: 'kubernetes'; readonly provider: 'kubernetes'; readonly type: `k8s:kustomize\.toolkit\.fluxcd\.io\/\$\{string\}` \}/);
   assert.match(written, /\{ readonly owner: 'github-actions'; readonly provider: 'gha'; readonly type: `\$\{string\}` \}/);
-  assert.throws(() => requiresFile({ connections: [{ plugin: 'acme', operations: ['get'], resource_types: ['a.b/pods', 'a-b/pods'] }] }), /"a-b\/pods" and "a\.b\/pods" of acme would both be named pods_a_b/);
+  assert.throws(() => requiresFile({ connections: [{ plugin: 'acme', operations: ['get'], resource_types: ['a.b/pods', 'a-b/pods'] }] }), /"a-b\/pods" and "a\.b\/pods" of acme would both be named a_b_pods/);
+  // Where group and last part are one for two, every part tells them apart, as of AWS's `elb::v1::…` and `elbv2::v1::…`.
+  assert.match(requiresFile({ connections: [{ plugin: 'aws', operations: ['get'], resource_types: ['elb::v1::LoadBalancer', 'elbv2::v1::LoadBalancer'] }] }), /elb_v1_LoadBalancer: [^\n]*\n {2}elbv2_v1_LoadBalancer: /);
+  assert.match(requiresFile({ connections: [{ plugin: 'eval', operations: ['get'], resource_types: ['arguments'] }] }), /export const eval_ = \{\n {2}arguments: /);
   assert.throws(() => requiresFile({ connections: [{ plugin: 'a-b', operations: ['get'], resource_types: ['x'] }, { plugin: 'a.b', operations: ['get'], resource_types: ['x'] }] }), /the plugins "a-b" and "a\.b" would both be named a_b/);
 });
 
@@ -109,4 +113,18 @@ test('a project with no file is left alone by a build, and a dev server writes o
   // What is no longer asked goes, and the file stays a module.
   holdRequiresFile(root, undefined, true);
   assert.match(read(generated), /get: never;\n {4}enumerate: never;\n {2}\}\n\}\nexport \{\};\n$/);
+});
+
+test('the build names the command where the file it imports is missing, and the command says what is wrong in one line', async () => {
+  const root = peerProject(base), src = path.join(root, 'src');
+  rmSync(path.join(src, 'features.ts'));
+  write(path.join(src, 'views.tsx'), 'export function tab() { return null; }');
+  write(path.join(root, '../plugin.yaml'), yaml);
+  write(path.join(src, 'extension.ts'), `import {definePlugin, defineOffer, hostPoints} from '${SDK}';import {acme} from './requires.gen.js';
+    export default definePlugin({id:'${PEER}', offers:{ tab: defineOffer(hostPoints.resourceTab,{label:'Tab', when:{type:acme.cogs}}) }});`);
+  await assert.rejects(compile(root), /expected a readable local module for '\.\/requires\.gen\.js': write it with `omniview-requires`/);
+  write(path.join(root, '../plugin.yaml'), 'requires: [\n');
+  const { status, stderr } = spawnSync(process.execPath, ['--import', 'tsx', path.join(import.meta.dirname, '../src/requires-cli.ts'), root], { encoding: 'utf8' });
+  assert.equal(status, 1);
+  assert.match(stderr, /^omniview-requires: [^\n]+\n$/);
 });
