@@ -453,10 +453,13 @@ func TestOlderDetailsOfATypeAConnectionDoesNotObserveAreForTheHostWindowAndNotFo
 	rig.recordFull(t)
 	rig.ingest.connectionReady("p1", reachRestricted)
 	rig.stopped(t, reachRestricted)
-	// The plugin declared the pods sensitive after the host recorded their details, for the connection that cannot read them.
-	for hours, mode := range []GraphHistoryDetails{GraphHistoryDetailsRecorded, GraphHistoryDetailsSensitive} {
-		details.observe("p1", reachRestricted, []detailsSeen{{typ: "pods", name: "pods", environment: "env-1", mode: mode}}, rig.clock.Now().Add(time.Duration(hours+1)*time.Hour))
-	}
+	// A new release of the plugin declares the pods sensitive after the host recorded their details. The connection that cannot read them decides again from it.
+	rig.provider.declare("pods", ingestPodFacts(), &resourcev2.HistoryPolicy{Sensitive: true, WithholdLabelValues: nil})
+	rig.provider.set("r2", map[string][]resourcev2.RelationshipDescriptor{
+		"pods": {ingestDeclared(resourcev2.RelRunsOn, "nodes", resourcev2.EdgeOutgoing, ingestFieldPath("spec.nodeName"))},
+	})
+	rig.ingest.connection("p1", reachRestricted).wake()
+	require.Eventually(t, func() bool { return details.olderOf("p1", reachRestricted, "pods") != nil }, 10*time.Second, time.Millisecond, "the person is asked about the older details")
 	ctx := context.Background()
 
 	// What a plugin's page is told of its connection holds nothing of the older details of a type the connection does not observe.
