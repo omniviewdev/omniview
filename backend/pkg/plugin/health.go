@@ -598,9 +598,14 @@ func (hc *HealthChecker) refusedForGood(pluginID string, err error) bool {
 	if !refused {
 		return false
 	}
-	hc.logger.Errorw(hc.pm.ctx, "crash recovery stopped: the plugin speaks a protocol this host does not run",
-		"pluginID", pluginID, "pluginProtocol", facts.PluginProtocol)
-	hc.pm.emitter.Emit(EventCrashRecoveryFailed, PluginErrorPayload{PluginID: pluginID, Error: facts.String()})
+	sentence := facts.String()
+	var typed *plugintypes.IncompatibleError
+	if errors.As(err, &typed) {
+		sentence = typed.Error()
+	}
+	hc.logger.Errorw(hc.pm.ctx, "crash recovery stopped: the plugin is not compatible with this host",
+		"pluginID", pluginID, "pluginProtocol", facts.PluginProtocol, "byContract", facts.Contract)
+	hc.pm.emitter.Emit(EventCrashRecoveryFailed, PluginErrorPayload{PluginID: pluginID, Error: sentence})
 	return true
 }
 
