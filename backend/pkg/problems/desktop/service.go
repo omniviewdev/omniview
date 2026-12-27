@@ -123,6 +123,8 @@ type Service struct {
 	// publishing is held while what the windows say is put together and published, so that it reaches the list in the
 	// order it was taken. It guards windows and said.
 	publishing sync.Mutex
+	// open are the lists that windows have open.
+	open lists
 	// windows hold what each open window said last, by source and key.
 	windows map[*invocation.Scope]map[string]map[string]saying
 	said    uint64
@@ -616,7 +618,8 @@ func counts(of []query.Count) []Count {
 // Search answers one page of the problems that the query asks for.
 func (s *Service) Search(ctx context.Context, encoded string) (*SearchAnswer, error) {
 	var in searchRequest
-	if _, err := s.admit(ctx, encoded, maxRequestBytes, &in); err != nil {
+	scope, err := s.admit(ctx, encoded, maxRequestBytes, &in)
+	if err != nil {
 		return nil, err
 	}
 	asked, err := query.Parse(in.Query, time.Now(), time.Local)
@@ -628,6 +631,9 @@ func (s *Service) Search(ctx context.Context, encoded string) (*SearchAnswer, er
 	asked.Fold, asked.Group, asked.AsOf = in.Fold && (in.Group == "" || problems.IsGroup(in.Group)), in.Group, in.AsOf
 	// What is under a cause is asked for only by who draws causes.
 	asked.Causes = in.Causes || problems.IsGroup(in.Group)
+	if asked.Causes {
+		asked.Shown = s.open.of(scope, &in)
+	}
 	if err = in.narrow(&asked); err != nil {
 		return nil, errInvalid()
 	}

@@ -242,6 +242,8 @@ type arranging struct {
 	// of is the arrangement of the whole list, for that of what a search asks for, and has no things for that of the
 	// whole list itself.
 	of Arrangement
+	// kept says of a record that came after asOf that the list on screen has had it as a row, or is nil.
+	kept func(*Record) bool
 }
 
 // eligible says that a node can be under a cause or be one: the caller sees it and nobody put it away.
@@ -258,8 +260,10 @@ func (a *arranging) eligible(node int) bool {
 // old says that a node was in the list at the revision asked for.
 func (a *arranging) old(node int) bool { return a.g.nodes[node].born <= a.asOf }
 
-// pinned says that a node stays where it was at the revision asked for.
-func (a *arranging) pinned(node int) bool { return !a.past && a.asOf > 0 && a.old(node) }
+// pinned says that a node stays where it was: at the revision asked for, or where the list on screen has had it since.
+func (a *arranging) pinned(node int) bool {
+	return !a.past && a.asOf > 0 && (a.old(node) || a.kept != nil && a.kept(a.g.nodes[node]))
+}
 
 // there says that a record could be grouped at the revision asked for: it was in the list, and nobody had put it away.
 func (a *arranging) there(r *Record) bool { return r.born <= a.asOf && r.freed <= a.asOf }
@@ -588,22 +592,23 @@ func (a *arranging) tops() {
 // link and the cause it leads to were both there by then. Zero is the list now. Every record that access has is a row
 // or under one, and under one only.
 func Arrange(s Snapshot, access func(*Record) bool, asOf uint64) Arrangement {
-	return arrange(s, access, asOf, Arrangement{}) //nolint:exhaustruct // There is no list that it is out of.
+	return arrange(s, access, asOf, Arrangement{}, nil) //nolint:exhaustruct // There is no list that it is out of.
 }
 
 // Search is the arrangement of what a search asks for, out of this one of the whole list of the snapshot. Which things
 // are causes is decided there: one is a row where asked has it, with those of its problems that asked has, or none.
-func (a Arrangement) Search(s Snapshot, asked func(*Record) bool, asOf uint64) Arrangement {
-	return arrange(s, asked, asOf, a)
+// kept, which may be nil, says of a record that came after asOf that the list on screen has had it as a row: it stays one.
+func (a Arrangement) Search(s Snapshot, asked func(*Record) bool, asOf uint64, kept func(*Record) bool) Arrangement {
+	return arrange(s, asked, asOf, a, kept)
 }
 
-func arrange(s Snapshot, access func(*Record) bool, asOf uint64, of Arrangement) Arrangement {
+func arrange(s Snapshot, access func(*Record) bool, asOf uint64, of Arrangement, kept func(*Record) bool) Arrangement {
 	g := s.resolved()
 	if len(g.edges) == 0 {
 		return Arrangement{Groups: nil, under: nil, heads: nil, things: nil, stands: nil, access: access}
 	}
 	a := newArranging(g, access)
-	a.of = of
+	a.of, a.kept = of, kept
 	// Which things are causes, and the records that stand for them, are of the list now.
 	a.things()
 	if asOf > 0 {

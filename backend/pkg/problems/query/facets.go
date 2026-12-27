@@ -187,11 +187,15 @@ func (s *search) arrange() {
 	s.join()
 	asked := func(r *problems.Record) bool { return s.access.Record(r) && s.matches(r) }
 	if !s.q.everything() {
-		s.now = s.whole.Search(s.snapshot, asked, 0)
+		s.now = s.whole.Search(s.snapshot, asked, 0, nil)
 	}
 	s.view = s.now
 	if s.asOf < s.snapshot.Revision {
-		s.view = s.whole.Search(s.snapshot, asked, s.asOf)
+		var kept func(*problems.Record) bool
+		if s.q.Shown != nil {
+			kept = s.q.Shown.has
+		}
+		s.view = s.whole.Search(s.snapshot, asked, s.asOf, kept)
 	}
 	if problems.IsGroup(s.q.Group) {
 		// A cause is opened for what its row counts.
@@ -280,7 +284,7 @@ func (s *search) isNote(r *problems.Record) bool { return s.joined[r] == nil && 
 // rowsOfList arranges the list of the problems, or of the notes, and counts its rows: the evaluated ones and the others.
 func (s *search) rowsOfList(notes bool) (int, int) {
 	asked := func(r *problems.Record) bool { return s.access.Record(r) && !isPutAway(r) && s.isNote(r) == notes }
-	arranged := s.whole.Search(s.snapshot, asked, 0)
+	arranged := s.whole.Search(s.snapshot, asked, 0, nil)
 	var evaluated, unsure int
 	count := func(in bool) {
 		if in {
@@ -354,6 +358,9 @@ func (s *search) read(record *problems.Record) {
 	// Under a cause, or a row of its own where the causes are.
 	if s.view.Under(record) != nil || s.view.Heading(record) != nil {
 		return
+	}
+	if s.q.Shown != nil && record.ListedAfter(s.asOf) {
+		s.q.Shown.add(record)
 	}
 	s.flush(record.Order)
 	row := Fold{Count: 1, State: record.State} //nolint:exhaustruct // Set below for a cause.

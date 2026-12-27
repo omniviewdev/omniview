@@ -107,3 +107,44 @@ func TestAWindowSeesACauseAndWhatIsUnderIt(t *testing.T) {
 		assert.Empty(t, gone.CausesNotRead)
 	})
 }
+
+// A row that came while the list was open was on screen too: a cause that is linked later moves it no more than one of
+// the first answer. What was under the cause when it was first listed goes under it.
+func TestARowThatCameLaterStaysWhenItsCauseArrives(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		head := failed("head", "node-7")
+		r.registry.Publish(demo(), []problems.Record{head}, nil)
+		first, err := r.service.Search(t.Context(), `{"fold":true,"causes":true}`)
+		require.NoError(t, err)
+		asOf := `{"fold":true,"causes":true,"asOf":` + strconv.FormatUint(first.Revision, 10) + `}`
+		drawn := func() []string {
+			answer, listErr := r.service.Search(t.Context(), asOf)
+			require.NoError(t, listErr)
+			var out []string
+			for _, row := range answer.Rows {
+				out = append(out, row.TargetName+" "+strconv.Itoa(row.Under))
+			}
+			return out
+		}
+
+		records := []problems.Record{head, failed("a", "web-a"), failed("b", "web-b")}
+		r.registry.Publish(demo(), records, nil)
+		require.Equal(t, []string{"node-7 0", "web-a 0", "web-b 0"}, drawn())
+
+		to := func(key string) problems.Ref { return problems.Ref{Source: demo(), Key: key} }
+		under := func(keys ...string) []problems.Link {
+			var out []problems.Link
+			for _, key := range keys {
+				out = append(out, problems.Link{To: to(key), From: to("f:head"), Kind: problems.LinkCauses})
+			}
+			return out
+		}
+		r.registry.Link(demo(), under("f:a", "f:b"), nil)
+		assert.Equal(t, []string{"node-7 2", "web-a 0", "web-b 0"}, drawn())
+
+		r.registry.Publish(demo(), append(records, failed("c", "web-c")), nil)
+		r.registry.Link(demo(), under("f:a", "f:b", "f:c"), nil)
+		assert.Equal(t, []string{"node-7 3", "web-a 0", "web-b 0"}, drawn())
+	})
+}
