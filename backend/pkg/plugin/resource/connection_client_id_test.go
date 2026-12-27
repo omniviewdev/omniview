@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -21,6 +23,8 @@ type clientNaming struct {
 	running types.ConnectionStatus
 	// unread fails the read of the state.
 	unread error
+	// read, when set, answers a read of the state instead.
+	read func(context.Context) (types.ConnectionStatus, error)
 	// limited says whether the last read of the state had a time limit of its own.
 	limited bool
 }
@@ -28,6 +32,9 @@ type clientNaming struct {
 func (p *clientNaming) GetConnectionStatus(ctx context.Context, _ string) (types.ConnectionStatus, error) {
 	until, bounded := ctx.Deadline()
 	p.limited = bounded && time.Until(until) <= healthProbeTimeout
+	if p.read != nil {
+		return p.read(ctx)
+	}
 	return p.running, p.unread
 }
 
@@ -58,11 +65,11 @@ func refusedTo(id string) types.ConnectionStatus {
 	return types.ConnectionStatus{Connection: &types.Connection{ID: "a"}, Status: types.ConnectionStatusUnauthorized, ClientID: id}
 }
 
-// toldOff counts the statuses other than CONNECTED that the windows were told.
+// toldOff counts the statuses other than CONNECTED that the windows were told, without the word that a start begins.
 func toldOff(emitter *recordingEmitter) int {
 	off := 0
 	for _, event := range emitter.EventsWithKey(EventConnectionStatus) {
-		if payload, ok := event.Data[0].(ConnectionStatusPayload); ok && payload.Status != "CONNECTED" {
+		if payload, ok := event.Data[0].(ConnectionStatusPayload); ok && payload.Status != "CONNECTED" && (payload.Status != "PENDING" || payload.Name != "") {
 			off++
 		}
 	}
@@ -156,10 +163,89 @@ func TestALostAnswerOfTheStartThatMadeTheClientIsAskedFor(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, types.ConnectionStatusConnected, status.Status)
 	require.True(t, ctrl.connectionStarted("p1", "a"))
-	require.Len(t, emitter.EventsWithKey(EventConnectionStatus), 1)
+	require.Len(t, emitter.EventsWithKey(EventConnectionStatus), 2, "that it begins, and that it is connected")
 
 	plugin.failure = nil
 	_, err = ctrl.StartConnection(testInvocationContext(), "p1", "a")
 	require.NoError(t, err)
 	require.Equal(t, 1, changes, "the client that the lost answer was of is held")
+}
+
+// While nobody knows what became of a start whose answer says nothing, the connection is being started, for whoever asks. Then it is what the plugin
+// says, and what the plugin never comes to say is a failure.
+//
+//nolint:gocognit // One table over what the plugin says after the answer.
+func TestAStartWithoutAnAnswerIsPendingUntilThePluginSaysWhatRuns(t *testing.T) {
+	lost := errors.New("the transport lost the answer")
+	overtaken := resource.NewError("CANCELLED", "Connection is stopping.")
+	pending := types.ConnectionStatus{Connection: &types.Connection{ID: "a"}, Status: types.ConnectionStatusPending}
+	stopped := types.ConnectionStatus{Connection: &types.Connection{ID: "a"}, Status: types.ConnectionStatusDisconnected}
+	for name, c := range map[string]struct {
+		failure error
+		// says is what the reads of the state answer, the last one from then on. None: a read hangs.
+		says []types.ConnectionStatus
+		// up says that a client runs before, and that the late answer of another is what the start gets.
+		up bool
+		// silent says that every read after the first hangs.
+		silent bool
+		told   []string
+	}{
+		"overtaken, and the newer one comes up":     {failure: overtaken, says: []types.ConnectionStatus{pending, pending, answeredBy("2")}, told: []string{"PENDING", "CONNECTED"}},
+		"overtaken, and the newer one never ends":   {failure: overtaken, says: []types.ConnectionStatus{pending}, told: []string{"PENDING", "FAILED"}},
+		"overtaken, and nothing runs":               {failure: overtaken, says: []types.ConnectionStatus{stopped}, told: []string{"PENDING", "FAILED"}},
+		"a lost answer, and it comes up":            {failure: lost, says: []types.ConnectionStatus{pending, answeredBy("1")}, told: []string{"PENDING", "CONNECTED"}},
+		"a lost answer, and the plugin is silent":   {failure: lost, told: []string{"PENDING", "FAILED"}},
+		"a late answer, and the newer one comes up": {up: true, says: []types.ConnectionStatus{pending, answeredBy("2")}, told: []string{"CONNECTED"}},
+		"a late answer, and then no word":           {up: true, silent: true, says: []types.ConnectionStatus{pending}, told: []string{"FAILED"}},
+		"a late answer, and it never ends":          {up: true, says: []types.ConnectionStatus{pending}, told: []string{"FAILED"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctrl, emitter, plugin := newClientNaming(t)
+				ctrl.connsMu.Lock()
+				ctrl.connections["p1"] = []types.Connection{{ID: "a"}}
+				ctrl.connsMu.Unlock()
+				wrapper := &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewScope(invocation.KindWindow)}
+				if c.up {
+					_, err := ctrl.StartConnection(testInvocationContext(), "p1", "a")
+					require.NoError(t, err)
+				}
+				before := len(emitter.EventsWithKey(EventConnectionStatus))
+				plugin.answer, plugin.failure = answeredBy("0"), c.failure
+				asked := 0
+				plugin.read = func(ctx context.Context) (types.ConnectionStatus, error) {
+					if !c.up {
+						status, err := wrapper.CheckConnection(context.Background(), "p1", "a")
+						require.NoError(t, err)
+						require.Equal(t, types.ConnectionStatusPending, status.Status)
+						state := listedState(t, ctrl, "a") // It does not wait for the plugin.
+						require.Equal(t, types.ConnectionStatusPending, state.Readiness)
+						require.Nil(t, state.ReadinessError)
+					}
+					if len(c.says) == 0 {
+						<-ctx.Done()
+						return types.ConnectionStatus{}, ctx.Err()
+					}
+					if asked++; asked > 1 && c.silent {
+						<-ctx.Done()
+						return types.ConnectionStatus{}, ctx.Err()
+					}
+					return c.says[min(asked, len(c.says))-1], nil
+				}
+				begun := time.Now()
+				_, _ = ctrl.StartConnection(testInvocationContext(), "p1", "a")
+				require.LessOrEqual(t, time.Since(begun), healthProbeTimeout)
+
+				var told []string
+				for _, event := range emitter.EventsWithKey(EventConnectionStatus)[before:] {
+					payload, isStatus := event.Data[0].(ConnectionStatusPayload)
+					require.True(t, isStatus)
+					told = append(told, payload.Status)
+				}
+				require.Equal(t, c.told, told)
+				require.False(t, ctrl.FirstStartRuns("p1", "a"))
+				require.Equal(t, c.told[len(c.told)-1] == "CONNECTED", ctrl.connectionStarted("p1", "a"))
+			})
+		})
+	}
 }
