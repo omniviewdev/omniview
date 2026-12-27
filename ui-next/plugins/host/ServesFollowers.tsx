@@ -125,6 +125,8 @@ function FollowResource({ authority, resource, lines, wanted, facts, retries }: 
       });
       return askShown(plugin, connection, key, turn, tests, names.slice(0, 64)).then(({ labels: answers, resource: reading }) => {
         if (live && turn === asked) {
+          // The read a person asked for is over with the answer of the newest ask, its own or one that overtook it.
+          setReadingAgain(authority, resource, false);
           const before = readingHeld(authority, resource);
           const another = !!before && !!reading && before.reference.incarnation !== reading.reference.incarnation;
           needs.forEach((need, at) => {
@@ -161,6 +163,8 @@ function FollowResource({ authority, resource, lines, wanted, facts, retries }: 
           } else if (wanted && !answered(authority, resource)) {
             setFailed(authority, resource);
           }
+
+          setReadingAgain(authority, resource, false);
         } else {
           await ask(true);
         }
@@ -170,11 +174,7 @@ function FollowResource({ authority, resource, lines, wanted, facts, retries }: 
     again.current = () => {
       if (failuresOf(authority, resource) > 0) {
         setReadingAgain(authority, resource, true);
-        void ask().finally(() => {
-          if (live) {
-            setReadingAgain(authority, resource, false);
-          }
-        });
+        void ask();
       }
     };
 

@@ -2594,6 +2594,17 @@ describe('facts of a type at the host\'s points', () => {
 
     fireEvent.click(retry());
     await idle();
+    // A read that a newer one has overtaken is over too: its answer is ignored, and may never come.
+    host.gate = new Promise<void>(() => undefined);
+    fireEvent.click(retry());
+    await waitFor(() => {
+      expect(retry().getAttribute('aria-busy')).toBe('true');
+    });
+    host.gate = undefined;
+    act(() => {
+      changed();
+    });
+    await idle();
     // A read that answers that it holds nothing new is over too, and so is a Retry that had nothing to ask.
     host.failing = false;
     const held = host.held.get('key-first');
