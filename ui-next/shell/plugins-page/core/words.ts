@@ -23,11 +23,35 @@ export const typesWords = (types: readonly string[]): string => types.map(typeWo
 /** One operation that a manifest asks on a type pattern. */
 export type TypePair = { readonly operation: string; readonly type: string; /** Of a group: the owner offers some of it. */ readonly partly?: boolean | undefined };
 
+/** A word of a type, cut in its middle to what a row holds: the group it begins with and the kind it ends with both stay. */
+const cut = (word: string): string => (word.length <= 80 ? word : `${word.slice(0, 39)}…${word.slice(-40)}`);
+
+/** The group of a type pattern, which tells apart two types of one word. */
+function groupOf(pattern: string): string {
+  const type = pattern.slice(pattern.indexOf(':') + 1);
+  const group = type.slice(0, Math.max(type.lastIndexOf('/'), 0));
+  return group === '' ? 'core' : group;
+}
+
+/** Each type once, by its own name and not by its word, which two types may share: those say their group. */
+function wordsOfTypes(pairs: readonly TypePair[]): readonly string[] {
+  const types = [...new Map(pairs.map((pair) => [`${String(pair.partly === true)} ${pair.type}`, pair])).values()].map(({ type, partly }) => {
+    const word = typesWords([type]);
+    return { type, word: partly === true ? word.replace(/^all of /, 'part of ') : word };
+  });
+  const uses = new Map<string, number>();
+  for (const { word } of types) {
+    uses.set(word, (uses.get(word) ?? 0) + 1);
+  }
+
+  return types.map(({ type, word }) => cut((uses.get(word) ?? 0) > 1 ? `${word} (${groupOf(type)})` : word));
+}
+
 /** How many types that are read one sentence names; the rest are counted. A type that is changed is always named. */
 const NAMED = 12;
 
 function listed(pairs: readonly TypePair[], named = NAMED): string {
-  const unique = [...new Set(pairs.map(({ type, partly }) => (partly === true ? typesWords([type]).replace(/^all of /, 'part of ') : typesWords([type]))))];
+  const unique = wordsOfTypes(pairs);
   const more = unique.length - named;
   return more > 0 ? `${unique.slice(0, named).join(', ')} and ${String(more)} more` : unique.join(', ');
 }

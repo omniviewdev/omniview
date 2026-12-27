@@ -578,6 +578,29 @@ describe('what a plugin reads of another and shares', () => {
     expect(part('card')).toHaveTextContent('T13, T14, all of the core group.');
   });
 
+  it('names a change that stands after a thousand reads, and counts the reads truly', async () => {
+    const reads = pairs(['catalog', 'get', 'enumerate'], ...Array.from({ length: 340 }, (_, index) => `acme/a${String(index)}`));
+    await open([borrower(given(...reads, ...pairs(['get', 'update'], 'acme:/secrets'))), owner]);
+
+    expect(part('card')).toHaveTextContent('and 329 more. Change Secrets.');
+  });
+
+  it('tells apart two types of one word by their group, and keeps the group of a long one', async () => {
+    const long = `acme:${'a'.repeat(100)}/*`;
+    await open([borrower(given(...pairs(['update'], 'acme:/nodes', 'acme:other.example/nodes', long, `acme:${'a'.repeat(99)}b/*`))), owner]);
+
+    expect(part('card')).toHaveTextContent('Change Nodes (core), Nodes (other.example), all of aaaa');
+    expect(part('card')).toHaveTextContent('aaab.');
+  });
+
+  it('puts an owner that gives before owners that are not there, whatever is asked of them', async () => {
+    const absent = Array.from({ length: 12 }, (_, index) => `dummy${String(index)}`);
+    await open([borrower({ connectionAccess: [...absent.map((plugin) => ({ plugin, pairs: pairs(['get'], 'acme/x') })), { plugin: 'gadgets', pairs: pairs(['update'], 'acme/widgets') }],
+      refusedRequirements: absent.map((plugin) => ({ plugin, code: 'OWNER_UNAVAILABLE' })) }), owner]);
+
+    expect(part('card')).toHaveTextContent('ReadsThrough Gadgets: Change Widgets.');
+  });
+
   it('names a thirteenth owner that gives something, before those that give nothing', async () => {
     const nothing = Array.from({ length: 12 }, (_, index) => ({ plugin: `dummy${String(index)}`, pairs: [] }));
     await open([borrower({ connectionAccess: [...nothing, { plugin: 'gadgets', pairs: pairs(['update'], 'acme/widgets') }] }), owner]);

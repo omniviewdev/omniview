@@ -39,17 +39,19 @@ function wordsOf(list: unknown, max: number, count: number): readonly string[] {
   return words;
 }
 
-/** The pairs as the host sends them, each type cut to what a row holds. */
+/** The pairs as the host sends them, every one and whole: a sentence cuts the word it makes of a type, never the type or the list. */
 function pairsOf(pairs: ReadonlyArray<{ readonly operation: string; readonly type: string; readonly partly?: boolean | undefined }> | null | undefined): readonly TypePair[] {
-  return (pairs ?? []).slice(0, BOUNDS.asked).map(({ operation, type, partly }) => ({ operation, type: bounded(type, BOUNDS.type), partly }));
+  return (pairs ?? []).map(({ operation, type, partly }) => ({ operation, type, partly }));
 }
 
 /** What an entry reads through other plugins, each named as the inventory names it: what the host says is given, never worked out from the manifest. */
 function readsOf(entry: InventoryEntry, nameOf: (id: string) => string): string {
   // Every owner is said, those that give something first: none goes unnamed for standing late in a manifest.
-  return [...entry.connectionAccess ?? []].sort((a, b) => Number((b.pairs?.length ?? 0) > 0) - Number((a.pairs?.length ?? 0) > 0)).map(({ plugin, pairs }) => {
+  const refusal = (id: string) => entry.refusedRequirements?.find((one) => one.plugin === id);
+  const gives = ({ plugin, pairs }: { readonly plugin: string; readonly pairs: readonly unknown[] | null }): number => Number((pairs?.length ?? 0) > 0 && (refusal(plugin)?.code ?? 'NOT_OFFERED') === 'NOT_OFFERED');
+  return [...entry.connectionAccess ?? []].sort((a, b) => gives(b) - gives(a)).map(({ plugin, pairs }) => {
     const owner = bounded(plugin, BOUNDS.required);
-    const refused = entry.refusedRequirements?.find((one) => one.plugin === plugin);
+    const refused = refusal(plugin);
     return owner === '' ? '' : readsSentence(nameOf(plugin), pairsOf(pairs), refused === undefined ? undefined : { code: refused.code, missing: pairsOf(refused.missing) });
   }).filter((sentence) => sentence !== '').join(' ');
 }
