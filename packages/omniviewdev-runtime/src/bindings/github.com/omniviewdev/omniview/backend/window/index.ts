@@ -7,6 +7,7 @@ export {
 };
 
 export {
+    DraftsAgreedEvent,
     DragBegin,
     DragBeginEvent,
     DragEndEvent,

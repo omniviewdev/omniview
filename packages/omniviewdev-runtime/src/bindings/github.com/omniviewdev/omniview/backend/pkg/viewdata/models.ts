@@ -20,6 +20,9 @@ import * as resourcecatalog$0 from "../resourcecatalog/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as resourcev2$0 from "../../../../plugin-sdk/pkg/resource/v2/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as severity$0 from "../../../../plugin-sdk/pkg/severity/models.js";
 
 /**
  * Batch carries each view's events in order. A page receives only an empty notice. Its private pull reply also carries the next cursor per view.
@@ -164,6 +167,11 @@ export enum DataOwner {
      * OwnerGraph is the graph hub.
      */
     OwnerGraph = "graph",
+
+    /**
+     * OwnerProblems is the list of problems.
+     */
+    OwnerProblems = "problems",
 };
 
 /**
@@ -243,7 +251,7 @@ export class DataState {
 
 /**
  * Event is what a window is told of one view. The resource fields are the events of a view of a source session; an arm that is not a source session fills the payload that is its own
- * (Graph, Read, Schema, Counts), and every arm may carry its DataState. An event holds one view's, in the order of its Sequence; the window tells the views apart by ViewID.
+ * (Graph, Read, Schema, Counts, Problems), and every arm may carry its DataState. An event holds one view's, in the order of its Sequence; the window tells the views apart by ViewID.
  */
 export class Event {
     "viewId": string;
@@ -274,12 +282,17 @@ export class Event {
     "viewSyncFailed"?: boolean;
 
     /**
-     * Graph, Read, Schema and Counts are the payloads of the graph, read, schema and counts arms.
+     * Graph, Read, Schema, Counts and Problems are the payloads of the graph, read, schema, counts and problems arms.
      */
     "graph"?: GraphPayload | null;
     "read"?: ReadPayload | null;
     "schema"?: SchemaPayload | null;
     "counts"?: CountsPayload | null;
+
+    /**
+     * Problems is the answer of a problems binding.
+     */
+    "problems"?: ProblemsPayload | null;
 
     /**
      * State is the one state of the binding that the event is of (DataState).
@@ -320,6 +333,7 @@ export class Event {
         const $$createField15_0 = $$createType24;
         const $$createField16_0 = $$createType26;
         const $$createField17_0 = $$createType28;
+        const $$createField18_0 = $$createType30;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("records" in $$parsedSource) {
             $$parsedSource["records"] = $$createField4_0($$parsedSource["records"]);
@@ -354,8 +368,11 @@ export class Event {
         if ("counts" in $$parsedSource) {
             $$parsedSource["counts"] = $$createField16_0($$parsedSource["counts"]);
         }
+        if ("problems" in $$parsedSource) {
+            $$parsedSource["problems"] = $$createField17_0($$parsedSource["problems"]);
+        }
         if ("state" in $$parsedSource) {
-            $$parsedSource["state"] = $$createField17_0($$parsedSource["state"]);
+            $$parsedSource["state"] = $$createField18_0($$parsedSource["state"]);
         }
         return new Event($$parsedSource as Partial<Event>);
     }
@@ -503,9 +520,9 @@ export class HostSourceStatus {
      * Creates a new HostSourceStatus instance from a string or object.
      */
     static createFrom($$source: any = {}): HostSourceStatus {
-        const $$createField3_0 = $$createType30;
-        const $$createField4_0 = $$createType31;
-        const $$createField5_0 = $$createType33;
+        const $$createField3_0 = $$createType32;
+        const $$createField4_0 = $$createType33;
+        const $$createField5_0 = $$createType35;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("coverage" in $$parsedSource) {
             $$parsedSource["coverage"] = $$createField3_0($$parsedSource["coverage"]);
@@ -667,7 +684,7 @@ export class Opened {
      * Creates a new Opened instance from a string or object.
      */
     static createFrom($$source: any = {}): Opened {
-        const $$createField3_0 = $$createType34;
+        const $$createField3_0 = $$createType36;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField3_0($$parsedSource["target"]);
@@ -771,8 +788,8 @@ export class PlainRecord {
      * Creates a new PlainRecord instance from a string or object.
      */
     static createFrom($$source: any = {}): PlainRecord {
-        const $$createField0_0 = $$createType35;
-        const $$createField3_0 = $$createType36;
+        const $$createField0_0 = $$createType37;
+        const $$createField3_0 = $$createType38;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField0_0($$parsedSource["reference"]);
@@ -781,6 +798,168 @@ export class PlainRecord {
             $$parsedSource["representation"] = $$createField3_0($$parsedSource["representation"]);
         }
         return new PlainRecord($$parsedSource as Partial<PlainRecord>);
+    }
+}
+
+/**
+ * ProblemRow is one problem. Every text of it is drawn as text. It holds no evidence.
+ */
+export class ProblemRow {
+    "id": string;
+    "source": string;
+    "severity": severity$0.Severity;
+    "category"?: string;
+    "class"?: string;
+    "label"?: string;
+    "title": string;
+    "sourceName"?: string;
+
+    /**
+     * TargetName and ConnectionName are what a person reads of what the row is about.
+     */
+    "targetName"?: string;
+    "connectionName"?: string;
+    "subject": ProblemSubject;
+
+    /**
+     * State is open, suppressed, snoozed or resolving. Stale says that it is not confirmed, and Unknown that it could not be evaluated.
+     */
+    "state": string;
+    "stale"?: boolean;
+    "unknown"?: boolean;
+    "firstSeen": string;
+    "lastSeen": string;
+    "count": number;
+
+    /** Creates a new ProblemRow instance. */
+    constructor($$source: Partial<ProblemRow> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("source" in $$source)) {
+            this["source"] = "";
+        }
+        if (!("severity" in $$source)) {
+            this["severity"] = severity$0.Severity.$zero;
+        }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+        if (!("subject" in $$source)) {
+            this["subject"] = (new ProblemSubject());
+        }
+        if (!("state" in $$source)) {
+            this["state"] = "";
+        }
+        if (!("firstSeen" in $$source)) {
+            this["firstSeen"] = "0001-01-01T00:00:00.000Z";
+        }
+        if (!("lastSeen" in $$source)) {
+            this["lastSeen"] = "0001-01-01T00:00:00.000Z";
+        }
+        if (!("count" in $$source)) {
+            this["count"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ProblemRow instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ProblemRow {
+        const $$createField10_0 = $$createType39;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("subject" in $$parsedSource) {
+            $$parsedSource["subject"] = $$createField10_0($$parsedSource["subject"]);
+        }
+        return new ProblemRow($$parsedSource as Partial<ProblemRow>);
+    }
+}
+
+/**
+ * ProblemSubject is what a problem is about: a plugin, a connection, a page of the host or a resource.
+ */
+export class ProblemSubject {
+    "kind"?: string;
+    "plugin"?: string;
+    "connection"?: string;
+    "page"?: string;
+    "reference"?: resourcev2$0.ResourceReference | null;
+    "addressKey"?: string;
+    "part"?: resourcev2$0.Part | null;
+
+    /** Creates a new ProblemSubject instance. */
+    constructor($$source: Partial<ProblemSubject> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ProblemSubject instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ProblemSubject {
+        const $$createField4_0 = $$createType40;
+        const $$createField6_0 = $$createType42;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("reference" in $$parsedSource) {
+            $$parsedSource["reference"] = $$createField4_0($$parsedSource["reference"]);
+        }
+        if ("part" in $$parsedSource) {
+            $$parsedSource["part"] = $$createField6_0($$parsedSource["part"]);
+        }
+        return new ProblemSubject($$parsedSource as Partial<ProblemSubject>);
+    }
+}
+
+/**
+ * ProblemsPayload is what the problems arm tells a window.
+ */
+export class ProblemsPayload {
+    /**
+     * Rows are the problems that the search answers first, in the order of the list: those that are confirmed, then those that are not.
+     */
+    "rows": ProblemRow[];
+
+    /**
+     * Total is how many confirmed problems the search matches, and Unsure how many that are not confirmed, listed or not.
+     */
+    "total": number;
+    "unsure": number;
+
+    /**
+     * LeftOut is how many problems the list had no room for, Unread how many connections are not read (not connected, their checks off, or not seen since a
+     * time), whatever the filter narrows to, and Checking says that the list may lack what the checks first find of a connection. None of them reads as healthy.
+     */
+    "leftOut"?: number;
+    "unread"?: number;
+    "checking"?: boolean;
+
+    /** Creates a new ProblemsPayload instance. */
+    constructor($$source: Partial<ProblemsPayload> = {}) {
+        if (!("rows" in $$source)) {
+            this["rows"] = [];
+        }
+        if (!("total" in $$source)) {
+            this["total"] = 0;
+        }
+        if (!("unsure" in $$source)) {
+            this["unsure"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ProblemsPayload instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ProblemsPayload {
+        const $$createField0_0 = $$createType44;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("rows" in $$parsedSource) {
+            $$parsedSource["rows"] = $$createField0_0($$parsedSource["rows"]);
+        }
+        return new ProblemsPayload($$parsedSource as Partial<ProblemsPayload>);
     }
 }
 
@@ -860,9 +1039,9 @@ export class ReadRecord {
      * Creates a new ReadRecord instance from a string or object.
      */
     static createFrom($$source: any = {}): ReadRecord {
-        const $$createField2_0 = $$createType37;
-        const $$createField3_0 = $$createType39;
-        const $$createField5_0 = $$createType40;
+        const $$createField2_0 = $$createType45;
+        const $$createField3_0 = $$createType47;
+        const $$createField5_0 = $$createType48;
         const $$createField7_0 = $$createType18;
         const $$createField9_0 = $$createType16;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
@@ -1013,10 +1192,10 @@ export class SchemaPayload {
      * Creates a new SchemaPayload instance from a string or object.
      */
     static createFrom($$source: any = {}): SchemaPayload {
-        const $$createField8_0 = $$createType42;
-        const $$createField9_0 = $$createType44;
-        const $$createField10_0 = $$createType45;
-        const $$createField11_0 = $$createType47;
+        const $$createField8_0 = $$createType50;
+        const $$createField9_0 = $$createType52;
+        const $$createField10_0 = $$createType53;
+        const $$createField11_0 = $$createType55;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("document" in $$parsedSource) {
             $$parsedSource["document"] = $$createField8_0($$parsedSource["document"]);
@@ -1273,9 +1452,9 @@ export class ViewRecord {
      * Creates a new ViewRecord instance from a string or object.
      */
     static createFrom($$source: any = {}): ViewRecord {
-        const $$createField2_0 = $$createType37;
-        const $$createField3_0 = $$createType39;
-        const $$createField5_0 = $$createType40;
+        const $$createField2_0 = $$createType45;
+        const $$createField3_0 = $$createType47;
+        const $$createField5_0 = $$createType48;
         const $$createField7_0 = $$createType18;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("record" in $$parsedSource) {
@@ -1322,24 +1501,32 @@ const $$createType23 = SchemaPayload.createFrom;
 const $$createType24 = $Create.Nullable($$createType23);
 const $$createType25 = CountsPayload.createFrom;
 const $$createType26 = $Create.Nullable($$createType25);
-const $$createType27 = DataState.createFrom;
+const $$createType27 = ProblemsPayload.createFrom;
 const $$createType28 = $Create.Nullable($$createType27);
-const $$createType29 = resourcev2$0.SourceCoverage.createFrom;
+const $$createType29 = DataState.createFrom;
 const $$createType30 = $Create.Nullable($$createType29);
-const $$createType31 = resourcev2$0.Count.createFrom;
-const $$createType32 = resourcev2$0.ResourceOperationError.createFrom;
-const $$createType33 = $Create.Nullable($$createType32);
-const $$createType34 = resourcev2$0.ReadTarget.createFrom;
-const $$createType35 = resourcev2$0.ResourceReference.createFrom;
-const $$createType36 = resourcev2$0.Representation.createFrom;
-const $$createType37 = PlainRecord.createFrom;
-const $$createType38 = derived$0.Visuals.createFrom;
-const $$createType39 = $Create.Nullable($$createType38);
-const $$createType40 = $Create.Map($Create.Any, $Create.Any);
-const $$createType41 = SchemaDocument.createFrom;
+const $$createType31 = resourcev2$0.SourceCoverage.createFrom;
+const $$createType32 = $Create.Nullable($$createType31);
+const $$createType33 = resourcev2$0.Count.createFrom;
+const $$createType34 = resourcev2$0.ResourceOperationError.createFrom;
+const $$createType35 = $Create.Nullable($$createType34);
+const $$createType36 = resourcev2$0.ReadTarget.createFrom;
+const $$createType37 = resourcev2$0.ResourceReference.createFrom;
+const $$createType38 = resourcev2$0.Representation.createFrom;
+const $$createType39 = ProblemSubject.createFrom;
+const $$createType40 = $Create.Nullable($$createType37);
+const $$createType41 = resourcev2$0.Part.createFrom;
 const $$createType42 = $Create.Nullable($$createType41);
-const $$createType43 = resourcecatalog$0.FieldInfo.createFrom;
-const $$createType44 = $Create.Nullable($$createType43);
-const $$createType45 = $Create.Array($$createType43);
-const $$createType46 = resourcecatalog$0.TypeOverlay.createFrom;
+const $$createType43 = ProblemRow.createFrom;
+const $$createType44 = $Create.Array($$createType43);
+const $$createType45 = PlainRecord.createFrom;
+const $$createType46 = derived$0.Visuals.createFrom;
 const $$createType47 = $Create.Nullable($$createType46);
+const $$createType48 = $Create.Map($Create.Any, $Create.Any);
+const $$createType49 = SchemaDocument.createFrom;
+const $$createType50 = $Create.Nullable($$createType49);
+const $$createType51 = resourcecatalog$0.FieldInfo.createFrom;
+const $$createType52 = $Create.Nullable($$createType51);
+const $$createType53 = $Create.Array($$createType51);
+const $$createType54 = resourcecatalog$0.TypeOverlay.createFrom;
+const $$createType55 = $Create.Nullable($$createType54);

@@ -9,9 +9,11 @@ import userEvent from '@testing-library/user-event';
 import postcss from 'postcss';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { heldDrafts } from '../core/drafts';
 import type { KeepAlive, TabRoute, TabsStore } from '../core/tabs';
 import { boot, cloudPage } from '../core/tabs/testing';
 import { Shell } from '../Shell';
+import { useHeldDraft } from '../useHeldDraft';
 import { useDrawnPage, usePageLocation, type DrawnPage } from './drawn';
 import { PAGE_HOLD_MS, useReportSettled } from './settle';
 
@@ -134,6 +136,25 @@ describe('a tab that leaves with a page that throws as it goes', () => {
     });
     expect(screen.getByRole('textbox', { name: 'alpha' })).toBe(typed);
     expect(typed).toHaveValue('a draft');
+  });
+});
+
+describe('what is typed in a form of a page', () => {
+  function Form() {
+    useReportSettled(true);
+    useHeldDraft('New bucket', 'cloud');
+    return null;
+  }
+
+  it('is known to sit in the tab of its page, so that a page that says it is unsaved is not told twice', () => {
+    const h = boot({ home: false });
+    const [tab] = h.openAll(['alpha']);
+    const shown = render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={() => <Form />} empty={<p>Nothing open</p>} />);
+
+    expect(heldDrafts().map(({ title }) => title)).toEqual(['New bucket']);
+    expect(heldDrafts([{ id: tab, title: 'alpha', plugin: 'cloud' }])).toEqual([]);
+    shown.unmount();
+    expect(heldDrafts()).toEqual([]);
   });
 });
 

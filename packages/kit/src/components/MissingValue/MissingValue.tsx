@@ -8,7 +8,8 @@ import styles from './MissingValue.module.css';
  */
 export type MissingValueState = 'none' | 'unknown' | 'refused' | 'forbidden';
 
-const NAMES: Readonly<Record<MissingValueState, string>> = { none: 'Not applicable', unknown: 'Not known', refused: 'Not shared', forbidden: 'No access' };
+/** Kit-internal (not exported from the package): a cell says the same words in its tip. */
+export const NAMES: Readonly<Record<MissingValueState, string>> = { none: 'Not applicable', unknown: 'Not known', refused: 'Not shared', forbidden: 'No access' };
 const GLYPHS = { unknown: 'circle-help', refused: 'lock', forbidden: 'ban' } as const;
 
 export type MissingValueProps = {

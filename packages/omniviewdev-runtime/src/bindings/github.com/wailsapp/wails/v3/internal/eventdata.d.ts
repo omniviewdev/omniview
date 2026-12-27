@@ -131,6 +131,7 @@ declare module "@wailsio/runtime" {
             "webview/notice": telemetry$0.WebviewNotice;
             "windows/changed": window$0.WindowsChangedEvent;
             "windows/closed": window$0.WindowClosedEvent;
+            "windows/drafts/agreed": window$0.DraftsAgreedEvent;
             "windows/drag/begin": window$0.DragBeginEvent;
             "windows/drag/drop": window$0.DragPointerEvent;
             "windows/drag/end": window$0.DragEndEvent;

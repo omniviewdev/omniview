@@ -70,9 +70,13 @@ export type OwnerDetailStrip = Pick<TabsProps, 'id' | 'label' | 'tabs' | 'select
   readonly panel: (afterMainSections?: ReactNode) => ReactNode;
   /** How many times the person has pressed Refresh on this page: what the page draws beside the source is read again with each. */
   readonly refreshes: number;
+  /** The page has one tab and takes no other: no strip is drawn. */
+  readonly bare: boolean;
 };
 
 export type DetailPageProps = {
+  /** Host-only: no other plugin's tab can stand on this page (an overview is of no object), so with one tab of its own it draws no strip. */
+  readonly lone?: boolean | undefined;
   readonly definition: DetailPageDefinition;
   /** The route's parameters: the object's identity. The page reads the name from them, as the definition says. */
   readonly params: RouteParams;
@@ -533,7 +537,7 @@ function useKeptObject(params: DetailPageProps['params'], source: DetailSource):
   return state.kind === 'loading' && same.failed !== undefined ? { ...source, state: same.failed, view: same.view, refreshing: true } : source;
 }
 
-export function DetailPage({ definition, params, source: given, memory, renderStrip, extendMenu, guardedCommands, menuRevision, onMenuNotice, notFoundAction, relationships, hostSections, operationFallback, layout, gap }: DetailPageProps) {
+export function DetailPage({ definition, params, source: given, memory, renderStrip, extendMenu, guardedCommands, menuRevision, onMenuNotice, notFoundAction, relationships, hostSections, operationFallback, layout, gap, lone }: DetailPageProps) {
   const source = useKeptObject(params, given);
   const [chosen, setChosen] = useState(() => keptDetailTab(memory?.read()));
   const id = useId();
@@ -592,6 +596,8 @@ export function DetailPage({ definition, params, source: given, memory, renderSt
     },
   };
 
+  // One tab is nothing to choose between: no strip is drawn for it, where no other can come. What says so is known before the first frame.
+  const bare = lone === true && model.tabs.length === 1;
   const header = (
     <div className={styles.top} data-detail-part="header">
       <PageHeader
@@ -619,11 +625,11 @@ export function DetailPage({ definition, params, source: given, memory, renderSt
     <GapContext value={gap}>
       <div ref={root} className={styles.page} onScrollCapture={scroll.onScrollCapture} onPointerDownCapture={scroll.flush} onKeyDownCapture={scroll.flush}>
         {renderStrip ? renderStrip({
-          ...strip, header, fill, refreshes, region: regionLabel, overview: model.body.kind === 'tab' && model.body.content?.kind === 'overview' ? model.body.content : undefined,
+          ...strip, bare, header, fill, refreshes, region: regionLabel, overview: model.body.kind === 'tab' && model.body.content?.kind === 'overview' ? model.body.content : undefined,
           panel: afterMainSections => <Body body={model.body} reading={source.refreshing} hostSections={hostSections} relationships={relationships} afterMainSections={afterMainSections} arranged={arrangement.sections} notFoundAction={notFoundAction} />,
         }) : (
-          <ViewFrame label={regionLabel} header={header} fill={fill} resetKey={model.selected} tabs={<Tabs {...strip} />}>
-            <TabPanel id={id} selected={model.selected}><Body body={model.body} reading={source.refreshing} hostSections={hostSections} relationships={relationships} arranged={arrangement.sections} notFoundAction={notFoundAction} /></TabPanel>
+          <ViewFrame label={regionLabel} header={header} fill={fill} resetKey={model.selected} tabs={bare ? undefined : <Tabs {...strip} />}>
+            <TabPanel id={id} selected={model.selected} alone={bare}><Body body={model.body} reading={source.refreshing} hostSections={hostSections} relationships={relationships} arranged={arrangement.sections} notFoundAction={notFoundAction} /></TabPanel>
           </ViewFrame>
         )}
         <span className={styles.live} role="status">

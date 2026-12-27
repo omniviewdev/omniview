@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 66,
+  "revision": 67,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:a40e928f9a91e3af12a10e94d0922b1877b538dd058f9a8d1113304f4cd4462f",
+  "digest": "sha256:aba4751d398901260c09b2fefce2f3e21a510663cf831bfb7480deb9cd539897",
   "items": [
     {
       "key": "export:AccessChip",
@@ -3564,6 +3564,10 @@
     {
       "key": "export:bucketMinutesFor",
       "since": 0
+    },
+    {
+      "key": "export:cellTip",
+      "since": 67
     },
     {
       "key": "export:changeDensityOf",
@@ -11798,6 +11802,10 @@
       "since": 0
     },
     {
+      "key": "member:NoneCell.state",
+      "since": 67
+    },
+    {
       "key": "member:NoticeDetails.defaultOpen",
       "since": 0
     },
@@ -15768,6 +15776,10 @@
     {
       "key": "member:TRUNCATION_CAUSES.length",
       "since": 0
+    },
+    {
+      "key": "member:TabPanelProps.alone",
+      "since": 67
     },
     {
       "key": "member:TabPanelProps.children",

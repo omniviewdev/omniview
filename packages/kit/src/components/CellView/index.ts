@@ -1,4 +1,4 @@
-export { CellView } from './CellView';
+export { CellView, cellTip } from './CellView';
 export type { CellViewProps } from './CellView';
 export type {
   AgeCell,

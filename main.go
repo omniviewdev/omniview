@@ -71,6 +71,7 @@ import (
 	problemsdesktop "github.com/omniviewdev/omniview/backend/pkg/problems/desktop"
 	problemshistory "github.com/omniviewdev/omniview/backend/pkg/problems/history"
 	problemsources "github.com/omniviewdev/omniview/backend/pkg/problems/sources"
+	problemviews "github.com/omniviewdev/omniview/backend/pkg/problems/views"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/signals/contextsource"
 	signalsdesktop "github.com/omniviewdev/omniview/backend/pkg/signals/desktop"
@@ -1253,6 +1254,7 @@ func main() {
 		return id
 	}
 	var alertProblems atomic.Pointer[problemsources.Alerts]
+	var runProblems atomic.Pointer[problemsources.Actions]
 	connectionProblems := problemsources.NewConnections(problemsources.ConnectionsConfig{
 		Registry: problemList, PluginName: problemPlugin,
 		TurnedOff: func(id string) (bool, bool) {
@@ -1267,6 +1269,9 @@ func main() {
 		Read: func() {
 			if alerts := alertProblems.Load(); alerts != nil {
 				alerts.Changed()
+			}
+			if runs := runProblems.Load(); runs != nil {
+				runs.Changed()
 			}
 		},
 	})
@@ -1288,24 +1293,46 @@ func main() {
 	activityService.OnAlertsChange(alerts.Changed)
 	alertProblems.Store(alerts)
 	alerts.Changed()
+	// The runs of actions that failed or are stalled. A row of a fix names its finding.
+	runs := problemsources.NewActions(problemsources.ActionsConfig{
+		Registry: problemList, PluginName: problemPlugin, ConnectionName: connectionProblems.Name,
+		Runs: activityService.TroubledRuns, TypeNames: checkHost.TypeNames,
+		CheckTitle: func(id string) string {
+			for _, loaded := range checkHost.Engine().Checks() {
+				if loaded.Data.ID == id {
+					return loaded.Data.Title
+				}
+			}
+			return ""
+		},
+	})
+	defer runs.Close()
+	activityService.OnTroubleChange(runs.Changed)
+	runProblems.Store(runs)
+	runs.Changed()
 	// A row names its plugin as the manager knows it, and a plugin that is not loaded is named by its id: what was read meanwhile is worded again once it runs, and once
 	// its load has failed, which sends no state change.
 	for _, event := range []string{plugin.EventStateChange, plugin.EventUnloaded} {
-		app.Event.On(event, func(*application.CustomEvent) { alerts.Changed() })
+		app.Event.On(event, func(*application.CustomEvent) {
+			alerts.Changed()
+			runs.Changed()
+		})
+	}
+	// The connections that the checks read, and whether the list may lack what they first find of one: the window service and the views say it.
+	problemReads := func() ([]problemsdesktop.Read, bool) {
+		// Asked first: what waits for a rebuild of the list is not in it yet.
+		checking := checkProblems.Behind("", "")
+		reads := checkHost.Reads()
+		read := make([]problemsdesktop.Read, len(reads))
+		for i, one := range reads {
+			read[i] = problemsdesktop.Read{Plugin: one.PluginID, Connection: one.Connection, Answered: one.Answered, Off: one.Off}
+			checking = checking || !one.Answered
+		}
+		return read, checking
 	}
 	problemService, problemServiceErr := problemsdesktop.New(problemsdesktop.Config{
 		Registry: problemList, Windows: authenticatedWindows, Host: checkHost,
-		Checks: func() ([]problemsdesktop.Read, bool) {
-			// Asked first: what waits for a rebuild of the list is not in it yet.
-			checking := checkProblems.Behind("", "")
-			reads := checkHost.Reads()
-			read := make([]problemsdesktop.Read, len(reads))
-			for i, one := range reads {
-				read[i] = problemsdesktop.Read{Plugin: one.PluginID, Connection: one.Connection, Answered: one.Answered, Off: one.Off}
-				checking = checking || !one.Answered
-			}
-			return read, checking
-		},
+		Checks: problemReads,
 		// The list's rebuild follows every change of what the checks of a connection hold, one that adds no row among them.
 		FollowChecks: checkProblems.Follow,
 		Behind:       checkProblems.Behind,
@@ -1400,7 +1427,11 @@ func main() {
 	// After a crash loop the person may have asked for one launch with no plugins (plans/05 section 2.5).
 	plugin.SetSafeStart(pluginManager, crashsend.ConsumeSafeStart(stateDir.RootDir().ResolvePath("telemetry")))
 	pluginManager.SetVisualPacks(visualEngine)
-	pluginManager.SetCheckPacks(checkHost.Engine(), checkHost.PacksChanged)
+	// A run of a fix names its check by the title that its pack gives it.
+	pluginManager.SetCheckPacks(checkHost.Engine(), func(pluginID string) {
+		checkHost.PacksChanged(pluginID)
+		runs.Changed()
+	})
 	// The credential store opens with the key custody of this instance, and an uninstall erases the plugin's records
 	// from it as one of its last steps. A store that cannot be opened, or is locked, does not stop the host.
 	wireCredentialStore(context.Background(), pluginManager, profile.Descriptor, stateDir.RootDir(), log)
@@ -1791,7 +1822,11 @@ func main() {
 	resourceViews := resourceController.ViewArm()
 	readViews := resourceController.ReadArm(graphHub)
 	graphViews := resourceController.GraphViewArm(graphQuery)
-	viewData := viewdata.NewService(authenticatedWindows, resourceViews, resourceViews, resourceController.SchemaArm(), resourceController.CountsArm(), readViews, graphViews)
+	problemViews := resourceController.ProblemsArm(problemviews.New(problemviews.Config{
+		Registry: problemList, Host: checkHost, Checks: problemReads, FollowChecks: checkProblems.Follow, Boundary: resourceBoundary,
+		Listed: func() map[string][]string { return resource.ListedConnections(resourceController) },
+	}))
+	viewData := viewdata.NewService(authenticatedWindows, resourceViews, resourceViews, resourceController.SchemaArm(), resourceController.CountsArm(), readViews, graphViews, problemViews)
 
 	// What a person gave a connection was given for the system it reached then.
 	resourceController.OnConnectionMoved(func(pluginID, connectionID string) error {
@@ -2170,7 +2205,7 @@ func main() {
 	draftsOf := func(tabs []window.UnsavedTab) []actions.Draft {
 		drafts := make([]actions.Draft, len(tabs))
 		for i, tab := range tabs {
-			drafts[i] = actions.Draft{Key: tab.ID, Title: tab.Title, Plugin: tab.Plugin}
+			drafts[i] = actions.Draft{Key: tab.ID, Title: tab.Title, Plugin: tab.Plugin, Owner: tab.Owner}
 		}
 		return drafts
 	}
@@ -2178,6 +2213,14 @@ func main() {
 		return endings.ConfirmDiscard(app.Context(), name, func() []actions.Draft { return draftsOf(held()) })
 	})
 	endings.Unsaved = func() []actions.Draft { return draftsOf(unsaved()) }
+	// A window that loses what a person agreed to lose does not tell them of it again.
+	endings.Agreed = func(drafts []actions.Draft) {
+		ids := make([]string, len(drafts))
+		for i, draft := range drafts {
+			ids[i] = draft.Key
+		}
+		window.DraftsAgreed(windowService, ids)
+	}
 	// An automatic update waits for the drafts of its plugin's pages.
 	window.WatchUnsaved(windowService, endings.UnsavedChanged)
 	endings.Warn = func(message string) {

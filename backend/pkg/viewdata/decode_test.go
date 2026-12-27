@@ -300,7 +300,6 @@ func refusals() []refusalCase {
 		{"no source", `{` + head + `}`, invalid, `Binding field "source" is required.`},
 		{"a source that is not defined", `{` + head + `,"source":"SENTINEL"}`, invalid, `Binding field "source" is not a source that this version defines.`},
 		{"a source that is not a string", `{` + head + `,"source":["SENTINEL"]}`, invalid, `Binding field "source" must be a string.`},
-		{"the problems source", `{` + head + `,"source":"problems"}`, unsupported, `Binding field "source" names a source that this version reserves and does not read.`},
 		{"the telemetry source", `{` + head + `,"source":"telemetry"}`, unsupported, `Binding field "source" names a source that this version reserves and does not read.`},
 		// A member that the arm does not define: one that no arm defines, and one that another arm does.
 		{"an unknown member", schema + `,"colour":"SENTINEL"}`, invalid, `Binding field "colour" is not defined for source "schema".`},

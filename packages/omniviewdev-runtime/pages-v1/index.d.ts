@@ -651,7 +651,7 @@ export type OverviewPageDefinition = {
    * ("Loading", "Couldn't load north").
    */
   readonly title: string;
-  /** The tile of the page, before the heading: it is the tab's glyph as well. */
+  /** The tile of the page, before the heading: it is the tab's glyph too where no sidebar entry opens the page. */
   readonly tile: DetailPageDefinition['tile'];
   /** The page's tabs, in order, at least one: the first opens first. The strip is drawn from this before any data is read, so nothing moves when the data arrives. */
   readonly tabs: readonly DetailTab[];

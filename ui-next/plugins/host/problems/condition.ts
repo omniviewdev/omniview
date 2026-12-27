@@ -1,6 +1,6 @@
 import type { Row } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import { HOST_SOURCE } from '../../../shell/panel/activity';
-import type { Condition, FindingRef, Fixes, Severity } from '../../../shell/panel/problems/types';
+import type { Condition, Fixes, Severity } from '../../../shell/panel/problems/types';
 import type { Subject } from '../../../shell/panel/subject';
 import { FINDING_KEY } from '../checks/words';
 import type { HostProblems } from './store';
@@ -24,9 +24,18 @@ export function subjectOf({ subject }: Row): Subject | undefined {
   }
 }
 
-/** The finding a row of the checks is of. The other rows of the checks say what was not checked. */
-function findingOf({ source, key, subject: { plugin = '', connection = '' } }: Row): FindingRef | undefined {
-  return source === 'checks' && key.startsWith(FINDING_KEY) ? { plugin, connection, id: key.slice(FINDING_KEY.length) } : undefined;
+/**
+ * The finding a row of the checks is of (the other rows of the checks say what was not checked), or the one that a row of a run names: the run of a fix of it, or of the rollback of one. A run whose connection is
+ * not listed has a subject of no connection, and names none that can be read.
+ */
+function findingOf({ source, key, labels, subject: { plugin = '', connection = '' } }: Row): Pick<Condition, 'finding' | 'linked'> {
+  if (source === 'checks' && key.startsWith(FINDING_KEY)) {
+    return { finding: { plugin, connection, id: key.slice(FINDING_KEY.length) } };
+  }
+
+  const named = source === 'actions' ? labels?.finding : undefined;
+
+  return named === undefined || connection === '' ? {} : { finding: { plugin, connection, id: named }, linked: true };
 }
 
 const STATES: Readonly<Record<string, Condition['state']>> = { resolving: 'resolving', suppressed: 'suppressed', snoozed: 'snoozed' };
@@ -98,7 +107,7 @@ export function conditionOfRow(row: Row, sourceName: string, fixes: Fixes | unde
     };
   }
 
-  const finding = findingOf(row);
+  const of = findingOf(row);
   return {
     ...shared,
     key: row.id,
@@ -108,7 +117,7 @@ export function conditionOfRow(row: Row, sourceName: string, fixes: Fixes | unde
     subject: subjectOf(row),
     ...(fixes === undefined ? {} : { fixes }),
     ...(head === undefined ? {} : { group: head }),
-    ...(finding === undefined ? {} : { finding }),
-    ...(row.fixable === true && finding !== undefined ? { fixable: true } : {}),
+    ...of,
+    ...(row.fixable === true && of.finding !== undefined ? { fixable: true } : {}),
   };
 }
