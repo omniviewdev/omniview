@@ -85,10 +85,10 @@ export function pluginWebAddress(text: unknown): string {
 export function installedOf(entry: InventoryEntry, nameOf: (id: string) => string = (id) => bounded(id, BOUNDS.name)): Installed {
   const { metadata } = entry;
   const reads = readsOf(entry, nameOf);
-  // Every lent type is counted and compared: only the names that are shown are cut.
+  // Every lent type is counted and compared whole: two that begin alike are two types. Only the words that are shown are cut.
   const lends = entry.lends ?? [];
-  const lent = wordsOf(lends.map(({ type }) => type), BOUNDS.type, lends.length);
-  const changeable = wordsOf(lends.filter(({ changes }) => changes === true).map(({ type }) => type), BOUNDS.type, lends.length);
+  const lent = lends.map(({ type }) => type);
+  const changeable = lends.filter(({ changes }) => changes === true).map(({ type }) => type);
   const shares = lent.length === 0 ? '' : sharesSentence(lent, changeable);
   const sharesTypes = lent.length === 0 ? undefined : sharesNames(lent, changeable);
   const name = bounded(metadata.name, BOUNDS.name);

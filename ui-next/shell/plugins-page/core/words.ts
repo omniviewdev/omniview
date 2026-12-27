@@ -48,7 +48,14 @@ function alike(pairs: readonly TypePair[]): ReadonlySet<string> {
 function wordsOfTypes(pairs: readonly TypePair[], told: ReadonlySet<string>): readonly string[] {
   return [...new Map(pairs.map((pair) => [`${String(pair.partly === true)} ${pair.type}`, pair])).values()].map(({ type, partly }) => {
     const word = partly === true ? typesWords([type]).replace(/^all of /, 'part of ') : typesWords([type]);
-    return cut(told.has(type) ? `${word} (${groupOf(type)})` : word);
+    if (!told.has(type)) {
+      return cut(word);
+    }
+
+    // Where the group does not tell them apart either, only the whole pattern does.
+    const group = groupOf(type);
+    const twin = [...told].some((other) => other !== type && typesWords([other]) === typesWords([type]) && groupOf(other) === group);
+    return cut(`${word} (${twin ? type : group})`);
   });
 }
 

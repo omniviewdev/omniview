@@ -551,6 +551,18 @@ describe('what a plugin reads of another and shares', () => {
     expect(part('card')).toHaveTextContent('SharesItems (a.example), Items (b.example), for reading; Items (a.example) can be changed too');
   });
 
+  it('keeps apart two lent types that differ only past the length a row holds', async () => {
+    const long = `k8s:${'cluster.'.repeat(10)}io/`;
+    await open([inventoryEntry('alpha', { lends: [{ type: `${long}notes` }, { type: `${long}items`, changes: true }] })]);
+    expect(part('card')).toHaveTextContent('for reading; Items can be changed too');
+    expect(part('card')).toHaveTextContent('SharesNotes, Items,');
+  });
+
+  it('says the whole pattern where two lent types have one word and one group', async () => {
+    await open([inventoryEntry('alpha', { lends: [{ type: 'kind-a:core/notes' }, { type: 'kind-b:core/notes', changes: true }] })]);
+    expect(part('card')).toHaveTextContent('SharesNotes (kind-a:core/notes), Notes (kind-b:core/notes), for reading; Notes (kind-b:core/notes) can be changed too');
+  });
+
   it('says what a plugin reads through another, by that plugin\'s name', async () => {
     await open([borrower(), owner]);
 
