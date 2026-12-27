@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -506,6 +507,48 @@ func TestConnectionWriterRecordsTheKeysOfWhatAConnectionReachesAsKeysItHolds(t *
 	holders := r.read(t, graphhistory.FindQuery{Key: cluster})
 	require.Len(t, holders, 1)
 	assert.Equal(t, "acme/east", holders[0].Ref.Name, "a key of a connection finds the connection, and what else holds it")
+}
+
+// The host answers with the keys that it listed last, and says when they are others, whatever the history was given of them: a listing past the updates of an interval waits, and the answer does not.
+func TestTheHostSaysWhenTheConnectionsItListsHoldOtherKeys(t *testing.T) {
+	r := newConnectionRig(t)
+	list := func(name, cluster string) {
+		r.source.set(hostgraph.PluginConnections{Plugin: "acme", Connections: []hostgraph.Connection{
+			{ID: "east", Name: name, Keys: []graphhistory.Key{{Kind: "acme.cluster", Value: cluster}}}, {ID: "west", Name: "West"},
+		}})
+		r.host.WakeTopic("acme")
+		r.settle()
+	}
+	keyed := func(cluster string) []hostgraph.Node {
+		return []hostgraph.Node{{Type: hostgraph.ConnectionType, Scope: scope("acme", "east"), Name: "acme/east", Keys: []graphhistory.Key{{Kind: "acme.cluster", Value: cluster}}}}
+	}
+	r.source.set(pluginOf("acme", "west"))
+	r.start(t)
+	r.settle()
+	assert.Zero(t, r.gate.keysChanged.Load(), "no connection carries a key")
+
+	list("East", "cluster-1")
+	assert.Equal(t, keyed("cluster-1"), r.host.Keyed())
+	assert.EqualValues(t, 1, r.gate.keysChanged.Load())
+	list("East", "cluster-1")
+	list("The east", "cluster-1")
+	assert.EqualValues(t, 1, r.gate.keysChanged.Load(), "another name is no other key")
+	for i := range hostgraph.ChangesPerInterval {
+		list("East "+strconv.Itoa(i), "cluster-1")
+	}
+	parts := len(r.sink.of("part"))
+	list("East", "cluster-2")
+	assert.Len(t, r.sink.of("part"), parts, "the listing waits for the interval")
+	assert.Equal(t, keyed("cluster-2"), r.host.Keyed())
+	assert.EqualValues(t, 2, r.gate.keysChanged.Load())
+	list("East", "cluster-1")
+	assert.EqualValues(t, 3, r.gate.keysChanged.Load(), "and what is taken back is said too")
+
+	r.source.set(pluginOf("acme", "west"))
+	r.host.WakeTopic("acme")
+	r.settle()
+	assert.Empty(t, r.host.Keyed(), "a connection that ended is not joined")
+	assert.EqualValues(t, 4, r.gate.keysChanged.Load())
 }
 
 func TestConnectionWriterCountsTheKeysTheSourceWithheldAndRecordsNoValueOfThem(t *testing.T) {
