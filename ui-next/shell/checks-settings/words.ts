@@ -43,6 +43,7 @@ export const readsWords = ({ type, needs, clock, by }: Check): string => [type, 
 /** Why a type is not shared with the plugin of a check. */
 const UNLENT = {
   'not-lent': 'the type is not shared',
+  'not-followed': 'nothing else reads what it needs',
   'not-asked': 'the plugin does not ask to read the type',
 };
 

@@ -70,6 +70,9 @@ type Config struct {
 type Service struct{ config Config }
 
 // New returns the service over the ports of config.
+// maxNotRun is the most checks and types that a window is told did not run.
+const maxNotRun = 1024
+
 func New(config Config) (*Service, error) {
 	if config.Engine == nil || config.Host == nil || config.Settings == nil || config.Packs == nil || config.Windows == nil ||
 		config.Events == nil || config.Fixes == nil {
@@ -375,9 +378,9 @@ func coverageAnswer(coverage resource.CheckConnectionCoverage) *CoverageAnswer {
 		Rows:        make([]CoverageRow, len(engine.Rows)),
 		Quarantines: make([]Quarantine, len(engine.Quarantines)),
 		Sources:     make([]SourceCoverage, len(coverage.Sources)),
-		NotRun:      make([]NotRun, len(coverage.NotRun)),
+		NotRun:      make([]NotRun, min(len(coverage.NotRun), maxNotRun)),
 	}
-	for i, one := range coverage.NotRun {
+	for i, one := range coverage.NotRun[:len(answer.NotRun)] {
 		answer.NotRun[i] = NotRun{Type: one.Type, Check: one.Check, Plugin: one.Plugin, Reason: string(one.Reason)}
 	}
 	for i := range coverage.Sources {

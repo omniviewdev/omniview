@@ -172,8 +172,7 @@ func TestTheOwnersChecksRunBesideThemAndOnWhatIsNotLent(t *testing.T) {
 		require.Empty(t, coverage.Types, "the type is read for the owner's check")
 		require.Len(t, coverage.NotRun, 1)
 		require.Empty(t, coverage.Uncovered("pods"), "the owner's check covers the type")
-		require.Equal(t, 1, coverage.Unjudged("pods", func(check string) bool { return check == "p1/phase" }),
-			"the check that did not run is one that could not judge, not one that passed")
+		require.Zero(t, coverage.Unjudged("pods", func(check string) bool { return check == "p1/phase" }))
 		for _, row := range coverage.Engine.Rows {
 			require.NotEqual(t, "acme/phase", row.Check, "a check that may not read a type has no row of it")
 		}
@@ -234,7 +233,7 @@ func TestTakingTheGrantAwayEndsTheFindingsAndCallsNothingHealthy(t *testing.T) {
 
 		require.Zero(t, rig.findings().Len(), "what was found is not kept")
 		coverage := rig.lentCoverage()
-		require.Equal(t, 1, coverage.Unjudged("pods", func(check string) bool { return check == "p1/quiet" }), "what did not run is no pass")
+		require.Equal(t, 1, coverage.Checks("pods"), "the lent check counts no more")
 		require.Len(t, coverage.NotRun, 1)
 	})
 }
@@ -448,7 +447,7 @@ func TestALentCheckAloneOpensNoSource(t *testing.T) {
 		require.Zero(t, rig.findings().Len())
 		coverage := rig.lentCoverage()
 		require.Contains(t, coverage.NotRun, CheckNotRun{Check: "acme/web", Plugin: "acme", Type: "pods", Reason: "not-followed"})
-		require.Equal(t, CheckCoverageNotLent, coverage.Uncovered("pods"), "what did not run is no pass")
+		require.Equal(t, CheckCoverageNotFollowed, coverage.Uncovered("pods"), "what did not run is no pass")
 		require.False(t, coverage.Pending("pods", func(string) bool { return false }), "it is not on its way either")
 	})
 }
@@ -502,4 +501,39 @@ func TestALentLabelThatAPageWouldCoverReadsAsWithheld(t *testing.T) {
 
 	require.Equal(t, map[string]string{"app": "web", "endpoint": resourcecatalog.Withheld}, read)
 	require.Contains(t, labels["endpoint"], "hunter2", "the session's labels are not written")
+}
+
+// The verdict of the owner's checks is not lowered by a check of another plugin that does not run.
+func TestALentBodyCheckBesideTheOwnersFactsCheckLeavesTheVerdict(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig, _ := newLendingRig(t, "pods")
+		ownsPods(t, rig, nil)
+		loadAcme(t, rig, acmeCheck("body", "pods", `self.body.spec.mode == "broken"`, map[string]string{"mode": "self.body.spec.mode"}))
+		rig.start(t, "p1", checkRigConnection)
+		rig.list(t, "pods", resourcev2.EnumerationExhausted)
+
+		coverage := rig.lentCoverage()
+		none := func(string) bool { return false }
+		require.Empty(t, coverage.Uncovered("pods"))
+		require.Equal(t, 1, coverage.Checks("pods"))
+		require.Zero(t, coverage.Unjudged("pods", none))
+		require.False(t, coverage.Pending("pods", none))
+	})
+}
+
+func TestAStarCheckThatAsksOnlyNodesLeavesAPodChecked(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig, _ := newLendingRig(t, "nodes")
+		ownsPods(t, rig, nil)
+		loadAcme(t, rig, acmeCheck("any", "*", webLabel, nil))
+		rig.start(t, "p1", checkRigConnection)
+		rig.list(t, "pods", resourcev2.EnumerationExhausted)
+
+		coverage := rig.lentCoverage()
+		none := func(string) bool { return false }
+		require.Empty(t, coverage.Uncovered("pods"))
+		require.Equal(t, 1, coverage.Checks("pods"))
+		require.Zero(t, coverage.Unjudged("pods", none))
+		require.False(t, coverage.Pending("pods", none))
+	})
 }

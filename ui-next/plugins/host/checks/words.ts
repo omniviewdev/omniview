@@ -54,6 +54,7 @@ const NOT_CHECKED_TYPE = {
   'withheld-labels': 'Not checked: its type withholds label values, so its content is not read.',
   'turned-off': 'Not checked: every check of this type is turned off.',
   'not-lent': 'Not checked: its type is not shared with the plugin of the check.',
+  'not-followed': 'Not checked: nothing else reads what the check needs.',
 };
 
 /** What the page of an object says where an empty answer would not mean that nothing is wrong with it. */

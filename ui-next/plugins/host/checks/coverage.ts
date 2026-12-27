@@ -29,9 +29,8 @@ export function uncovered({ off, unread = '', types, turnedOff }: CoverageAnswer
  *
  * The host counts by type and check and names no object here: one that a check missed, or cannot decide of, among others it judged is not known.
  */
-export function unjudged({ rows, notRun }: CoverageAnswer, type: string, found: ReadonlySet<string>): number {
-  // A check of another plugin that the type is not lent to judged none of it.
-  const unlent = notRun.filter((one) => one.type === type && !found.has(one.check)).length;
-  return unlent + rows.filter((row) => row.type === type && !found.has(row.check) && (row.quarantined || row.refused.length > 0
+export function unjudged({ rows }: CoverageAnswer, type: string, found: ReadonlySet<string>): number {
+  // A check that does not run on the type has no row of it, and lowers no verdict of the others.
+  return rows.filter((row) => row.type === type && !found.has(row.check) && (row.quarantined || row.refused.length > 0
     || (row.cleared === 0 && (row.fired ?? 0) === 0 && (row.skipped > 0 || Object.values(row.unknown).some((count) => (count ?? 0) > 0))))).length;
 }

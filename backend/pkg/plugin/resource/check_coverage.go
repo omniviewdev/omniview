@@ -44,6 +44,9 @@ const (
 	CheckCoverageNoCheck CheckCoverageReason = "no-check"
 	// CheckCoverageNotLent says that a check of another plugin targets the type and it is not lent to it.
 	CheckCoverageNotLent CheckCoverageReason = "not-lent"
+	// CheckCoverageNotFollowed says that only a check of another plugin targets the type, and nothing else reads what
+	// it needs.
+	CheckCoverageNotFollowed CheckCoverageReason = "not-followed"
 )
 
 // CheckTypeCoverage is a type that checks read and that is not fully read.
@@ -72,6 +75,8 @@ type CheckTypeDimensions struct {
 // subject is gone: nothing was seen of it. A covered type does not say that each check has judged it: Skipped names the
 // checks that never do, and the engine's row of a check says what it has judged.
 type CheckConnectionCoverage struct {
+	// runs says whether a check runs on a type: nil where every check does.
+	runs func(check, typ string) bool
 	// Off says no check runs on the connection.
 	Off bool
 	// Unread says why which types the checks want is not known, or none of them is read: empty once the catalog is read.
@@ -359,6 +364,7 @@ func (h *CheckHost) Coverage(pluginID, connection string) CheckConnectionCoverag
 	h.mu.Lock()
 	if c := h.liveLocked(key); c != nil {
 		coverage.NotRun = c.notRunLocked(targets)
+		coverage.runs = c.runsLocked(held.observed)
 	}
 	h.mu.Unlock()
 	if held.catalog != nil {
@@ -601,7 +607,7 @@ func (c *CheckConnectionCoverage) Uncovered(typ string) CheckCoverageReason {
 			notRun++
 		}
 	}
-	if notRun != 0 && notRun == c.Checks(typ) {
+	if notRun != 0 && c.Checks(typ) == 0 {
 		return CheckCoverageNotLent
 	}
 	// The page of such a type says nothing of checks, and so claims nothing. An answer in words has to say it.
@@ -616,29 +622,30 @@ func (c *CheckConnectionCoverage) Uncovered(typ string) CheckCoverageReason {
 // The engine counts by type and check and names no object here: one that a check missed, or cannot decide of, among
 // others that it judged is not known.
 func (c *CheckConnectionCoverage) Unjudged(typ string, judged func(check string) bool) int {
-	// A check of another plugin that the type is not lent to judged none of it.
 	count := 0
-	for _, one := range c.NotRun {
-		if one.Type == typ && !judged(one.Check) {
-			count++
-		}
-	}
 	for i := range c.Engine.Rows {
 		row := &c.Engine.Rows[i]
 		missed := row.Quarantined || len(row.Refused) > 0 ||
 			row.Cleared == 0 && row.Fired == 0 && (row.Skipped > 0 || len(row.Unknown) > 0)
-		if row.Type == typ && missed && !judged(row.Check) {
+		if row.Type == typ && missed && !judged(row.Check) && c.Counts(row.Check, typ) {
 			count++
 		}
 	}
 	return count
 }
 
+// Counts is the one rule of what a check of another plugin than the connection's adds to the verdict of a type: it
+// counts only where it runs, so that one that did not ask for the type, is refused it or is not followed on it lowers
+// no verdict of the owner's checks.
+func (c *CheckConnectionCoverage) Counts(check, typ string) bool {
+	return c.runs == nil || c.runs(check, typ)
+}
+
 // Checks counts the checks that are on for a type.
 func (c *CheckConnectionCoverage) Checks(typ string) int {
 	count := 0
 	for _, target := range c.Reads {
-		if checkPatternMatches(target.Type, typ) {
+		if checkPatternMatches(target.Type, typ) && c.Counts(target.Check.ID, typ) {
 			count++
 		}
 	}
@@ -650,8 +657,7 @@ func (c *CheckConnectionCoverage) Checks(typ string) int {
 func (c *CheckConnectionCoverage) Pending(typ string, judged func(check string) bool) bool {
 	return slices.ContainsFunc(c.Reads, func(target checks.Target) bool {
 		id := target.Check.ID
-		if !checkPatternMatches(target.Type, typ) || judged(id) ||
-			slices.ContainsFunc(c.NotRun, func(one CheckNotRun) bool { return one.Type == typ && one.Check == id }) {
+		if !checkPatternMatches(target.Type, typ) || judged(id) || !c.Counts(id, typ) {
 			return false
 		}
 		i := slices.IndexFunc(c.Engine.Rows, func(row checks.CoverageRow) bool { return row.Type == typ && row.Check == id })
