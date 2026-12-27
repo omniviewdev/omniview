@@ -74,12 +74,14 @@ export function pairsWords(pairs: readonly TypePair[], told = alike(pairs)): str
 const READING = [['catalog', 'describe'], ['get', 'open'], ['enumerate', 'list']] as const;
 
 /**
- * What the owner doesn't offer of what is asked, so that nothing that is said to be given is said to be missing too: of a group that is offered in part, not all of it; of a type that is read, only the ways of reading it that are
- * missing; and every other pair as it is asked.
+ * What the owner doesn't offer of what is asked, so that nothing that is said to be given is said to be missing too: of a group that is offered in part, not all of it, which is said of the changing where only that is in part; of a
+ * type that is read, only the ways of reading it that are missing; and every other pair as it is asked.
  */
 function unofferedSentence(owner: string, given: readonly TypePair[], missing: readonly TypePair[], told: ReadonlySet<string>): string {
   const read = new Set(given.filter((pair) => !changes(pair)).map(({ type }) => type));
   const inPart = missing.filter(({ partly }) => partly === true).map(({ operation, type }) => ({ operation, type }));
+  const readInPart = inPart.filter((pair) => !changes(pair));
+  const changedInPart = inPart.filter((pair) => changes(pair) && !readInPart.some(({ type }) => type === pair.type));
   const whole = missing.filter(({ partly }) => partly !== true);
   const ways = whole.filter((pair) => !changes(pair) && read.has(pair.type));
   const byWays = new Map<string, TypePair[]>();
@@ -93,9 +95,12 @@ function unofferedSentence(owner: string, given: readonly TypePair[], missing: r
   const none = whole.filter((pair) => !ways.includes(pair));
   // The pairs as they are asked make sentences of their own; what is only a part of a type is one more.
   const pairs = none.length === 0 ? '' : pairsWords(none, told);
+  // The types of a clause that says itself how much of them is meant go without their own "all of".
+  const bare = (of: readonly TypePair[], named?: number): string => listed(of, told, named).replace(/(^|, )all of /g, '$1');
   const rest = [
-    inPart.length === 0 ? '' : `all of ${listed(inPart, told, Infinity).replace(/(^|, )all of /g, '$1')}`,
-    ...[...byWays].map(([words, of]) => `to ${words} ${listed(of, told)}`),
+    readInPart.length === 0 ? '' : `all of ${bare(readInPart, Infinity)}`,
+    changedInPart.length === 0 ? '' : `to change all of ${bare(changedInPart, Infinity)}`,
+    ...[...byWays].map(([words, of]) => `to ${words} ${bare(of)}`),
   ].filter((part) => part !== '').join(', or ');
   return [
     pairs === '' ? '' : `${owner} doesn't offer: ${pairs}`,

@@ -586,6 +586,19 @@ describe('what a plugin reads of another and shares', () => {
     expect(part('card')).toHaveTextContent('Gadgets doesn\'t offer to describe or open Nodes, or to list Claims.');
   });
 
+  it('says of a group that is read whole and changed in part that not all of it can be changed', async () => {
+    const changed = [{ operation: 'update', type: 'acme.example/*', partly: true }];
+    await open([borrower({ ...given(...pairs(['get'], 'acme.example/*'), ...changed), refusedRequirements: [{ plugin: 'gadgets', code: 'NOT_OFFERED', missing: changed }] }), owner]);
+
+    expect(part('card')).toHaveTextContent('Read all of acme.example. Change part of acme.example. Gadgets doesn\'t offer to change all of acme.example.');
+  });
+
+  it('says of a group that is read and not listed that none of it is listed', async () => {
+    await open([borrower({ ...given(...pairs(['get'], 'acme.example/*')), refusedRequirements: [{ plugin: 'gadgets', code: 'NOT_OFFERED', missing: pairs(['enumerate'], 'acme.example/*') }] }), owner]);
+
+    expect(part('card')).toHaveTextContent('Gadgets doesn\'t offer to list acme.example.');
+  });
+
   it('says of a required group offered in part that not all of it is offered', async () => {
     const part_ = [{ operation: 'get', type: 'acme.example/*', partly: true }];
     await open([borrower({ ...given(), refusedRequirements: [{ plugin: 'gadgets', code: 'GRANT_DENIED', missing: part_ }] }), owner]);
