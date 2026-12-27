@@ -6,6 +6,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -28,6 +29,7 @@ const (
 	skippedSingle    = "The action does not run on several objects."
 	skippedNoFix     = "It offers no such fix now."
 	skippedNotFiring = "The check does not fire on it now."
+	skippedGone      = "The object is gone."
 	skippedUnproven  = "Nothing can be said of it now."
 	skippedNotLent   = "The type is not lent for changes."
 	skippedNotOpened = "The action is not open to the other plugin."
@@ -159,6 +161,18 @@ func (c *Coordinator) members(ctx context.Context, runs []*held, busy []actions.
 	return members, skipped, nil
 }
 
+// settled is why a finding needs no write any more, empty where it may.
+func settled(state checks.JudgeState) string {
+	switch state { //nolint:exhaustive // The others are judged by what the check offers.
+	case checks.JudgeClear:
+		return skippedNotFiring
+	case checks.JudgeGone:
+		return skippedGone
+	default:
+		return ""
+	}
+}
+
 // member is the run of one finding, or why it has none.
 func (c *Coordinator) member(ctx context.Context, one *held) (actions.FixMember, string) {
 	var none actions.FixMember
@@ -166,6 +180,9 @@ func (c *Coordinator) member(ctx context.Context, one *held) (actions.FixMember,
 	judged, listed, err := c.look(ctx, f)
 	if err != nil {
 		return none, apperror.ForResource(err, "").Detail
+	}
+	if why := settled(judged.State); why != "" {
+		return none, why
 	}
 	at := slices.IndexFunc(judged.Declared, func(declared check.Fix) bool { return declared.ID == run.fixID })
 	if at < 0 {

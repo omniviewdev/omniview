@@ -450,9 +450,12 @@ func TestTheFenceRefusesWhatChangedWhileThePersonWasAsked(t *testing.T) {
 
 			err = r.runs[0].Fence(t.Context())
 
-			if change == nil {
+			switch {
+			case change == nil:
 				require.NoError(t, err)
-			} else {
+			case r.judged.State == checks.JudgeClear:
+				require.ErrorContains(t, err, "The check does not fire on it now.")
+			default:
 				require.ErrorContains(t, err, "changed while you were asked")
 			}
 			assert.Equal(t, listings, r.listings, "the fence calls no plugin")

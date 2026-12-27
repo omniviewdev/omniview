@@ -259,9 +259,9 @@ func (s *Service) ApplyFixAll(ctx context.Context, request string) (*ApplyAllAns
 	defer done()
 	several, err := s.config.Fixes.ApplyFixes(press, chosen[:min(len(chosen), actions.MaxFixes)], in.Fix)
 	if err != nil {
-		// A press that its person stopped before anything was asked is over: there is no failure to tell of.
-		if several.Record == "" && actions.PressStopped(press) {
-			return &ApplyAllAnswer{Record: "", Message: ""}, nil
+		// A press that its person stopped before anything was written is over: there is no failure to tell of.
+		if actions.PressStopped(press) {
+			return &ApplyAllAnswer{Record: several.Record, Message: ""}, nil
 		}
 		refused := fixError(err)
 		refused.Instance = several.Record
@@ -446,6 +446,11 @@ func fixError(err error) *apperror.AppError {
 		return refusal("CONFLICT", blockedSentence(blockers))
 	}
 	code := resourcev2.ErrorCode(err)
+	// A no to a question of several is the broker's own error, whose code the SDK's list does not know.
+	var classified *resourcev2.ResourceOperationError
+	if errors.As(err, &classified) && classified.Code == apperror.CodeDeclined {
+		code = apperror.CodeDeclined
+	}
 	var app *apperror.AppError
 	if errors.As(err, &app) {
 		code = app.Code

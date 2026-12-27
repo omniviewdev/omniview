@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/desktop"
@@ -409,4 +410,24 @@ func TestAFixOfEveryFindingOfACheckTakesTheFiringOnes(t *testing.T) {
 // press follows nothing: no window of a test is told how far a press is.
 func press(ctx context.Context, _, _ string) (context.Context, func(), error) {
 	return ctx, func() {}, nil
+}
+
+// A no to the question of several is a no: the sheet says nothing of it, as of a no to one fix.
+func TestANoToAFixOfSeveralIsNotToldAsAFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, nil)
+		r.fixes.applied = fix.Applied{Record: "batch-1"}
+		r.fixes.err = resourcev2.NewError(apperror.CodeDeclined, "The request was not approved.")
+		r.connect(t, "one", 2)
+		listed := r.list(t, nil)
+
+		_, err := r.service.ApplyFixAll(context.Background(),
+			`{"plugin":"`+plugin+`","connection":"one","id":"`+listed.Findings[0].ID+`","fix":"restart","token":"press-1"}`)
+
+		var refused *apperror.AppError
+		require.ErrorAs(t, err, &refused)
+		assert.Equal(t, apperror.CodeDeclined, refused.Code)
+		assert.Equal(t, activity.QuestionDeclined, refused.Detail)
+		assert.Equal(t, "batch-1", refused.Instance)
+	})
 }

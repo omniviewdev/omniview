@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChangeOp } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/plugin-sdk/pkg/action/models';
 import type { FixRun } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
+import { offerReasonWords } from './words';
 import { createHostProblems } from '../problems/store';
 import { fakeProblemsService } from '../problems/testing';
 import { FindingDetail } from './FindingDetail';
@@ -194,6 +195,40 @@ describe('a fix of every finding of the check', () => {
     await user.click(inSheet('Stop')!);
     const [pressed] = named('applyFixAll') as ReadonlyArray<{ token: string }>;
     expect(named('stopFixAll')).toEqual([{ plugin: WHERE.plugin, token: pressed.token }]);
+    act(() => {
+      done();
+    });
+    await waitFor(() => {
+      expect(inSheet('Stop')).toBeNull();
+    });
+  });
+
+  it('keeps its progress and Stop while the finding reads as running, not firing or cleared', async () => {
+    const findings = fakeFindingService(fixed());
+    findings.offers({ state: 'fires', fixes: [offerOf({ several: 3, firing: 3 })] });
+    const done = findings.holdsAll();
+    const { user } = mount(findings);
+    findingsCalls = findings.calls;
+    await section();
+    await user.click(inSheet('Fix all 3')!);
+
+    findings.offers({ state: 'fires', fixes: [offerOf({ offer: '', reason: 'running' })] });
+    findings.says();
+    await screen.findByText(offerReasonWords('running', undefined));
+    act(() => {
+      findings.writes(1, 3);
+    });
+    expect(inSheet('Fixing 1 of 3')).toBeInTheDocument();
+    findings.offers({ state: 'clear', fixes: [] });
+    findings.says();
+    await screen.findByText('The check does not fire on the object now.');
+    act(() => {
+      findings.writes(2, 3);
+    });
+
+    expect(inSheet('Fixing 2 of 3')).toBeInTheDocument();
+    await user.click(inSheet('Stop')!);
+    expect(named('stopFixAll')).toHaveLength(1);
     act(() => {
       done();
     });

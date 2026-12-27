@@ -98,15 +98,13 @@ function Offer({ offer, snapshot, view }: { readonly offer: FixOffer; readonly s
           </Button>
         </div>
       )}
-      {several < 2 || (offer.reason ?? '') !== '' ? null : (
+      {several < 2 || (offer.reason ?? '') !== '' || running === all ? null : (
         <div>
           <Button size="compact" {...out(running, all)} onClick={() => {
             void view.applyAll(offer.id);
           }}>
-            {running === all && snapshot.writing !== undefined ? `Fixing ${String(snapshot.writing.at)} of ${String(snapshot.writing.of)}`
-              : firing > several ? `Fix ${String(several)} of ${String(firing)}` : `Fix all ${String(several)}`}
+            {firing > several ? `Fix ${String(several)} of ${String(firing)}` : `Fix all ${String(several)}`}
           </Button>
-          {running === all ? <Button size="compact" onClick={view.stopAll}>Stop</Button> : null}
         </div>
       )}
       {said?.at === key || said?.at === all ? <Answer said={said} /> : null}
@@ -118,7 +116,7 @@ function Offer({ offer, snapshot, view }: { readonly offer: FixOffer; readonly s
  * `live` says that the finding is read and not resolved: only then is anything offered. `undoable` says that the finding is read and its object is there: only then is a run undone, a finding that cleared among them.
  */
 export function FixSection({ snapshot, view, live, undoable }: { readonly snapshot: FindingSnapshot; readonly view: FindingView; readonly live: boolean; readonly undoable: boolean }) {
-  const { fixes, running, said } = snapshot;
+  const { fixes, running, said, writing } = snapshot;
   if (fixes === undefined) {
     return null;
   }
@@ -131,7 +129,9 @@ export function FixSection({ snapshot, view, live, undoable }: { readonly snapsh
   const offered = live ? offers?.fixes ?? [] : [];
   // An answer to an apply whose offer is listed no more has no button to stand beside.
   const unplaced = said !== undefined && /^(apply|all):/.test(said.at) && !offered.some((offer) => said.at === `apply:${offer.id}` || said.at === `all:${offer.id}`) ? said : undefined;
-  if (unread === undefined && judged === undefined && unplaced === undefined && offered.length === 0 && runs.length === 0) {
+  // A run of several stands apart from the offers: its own writes take them away, and it can still be stopped.
+  const fixingSeveral = running?.startsWith('all:') === true;
+  if (!fixingSeveral && unread === undefined && judged === undefined && unplaced === undefined && offered.length === 0 && runs.length === 0) {
     return null;
   }
 
@@ -141,6 +141,12 @@ export function FixSection({ snapshot, view, live, undoable }: { readonly snapsh
       {unread === undefined ? null : <Notice tone="error" live="status" actions={retry ? <Button size="compact" onClick={view.retry}>Retry</Button> : undefined}>{unread}</Notice>}
       {unplaced === undefined ? null : <Answer said={unplaced} {...(!live && unplaced.notRun ? { words: 'The fix did not run.' } : {})} />}
       {judged === undefined ? null : <p>{judged}</p>}
+      {!fixingSeveral ? null : (
+        <div>
+          <Button size="compact" busy>{writing === undefined ? 'Fix all' : `Fixing ${String(writing.at)} of ${String(writing.of)}`}</Button>
+          <Button size="compact" onClick={view.stopAll}>Stop</Button>
+        </div>
+      )}
       {offered.length === 0 ? null : (
         <ul className={styles.list}>
           {offered.map((offer) => <Offer key={offer.id} offer={offer} snapshot={snapshot} view={view} />)}

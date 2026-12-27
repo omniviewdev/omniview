@@ -117,7 +117,8 @@ func TestAFindingOfSeveralWhoseFixCannotRunIsLeftOutAndSaysWhy(t *testing.T) {
 	}{
 		"not of several objects": {func(b *bulk) { b.listed[0].Bulk = false }, "The action does not run on several objects."},
 		"destructive":            {func(b *bulk) { b.listed[0].Effect = sdkaction.EffectDestructive }, "The action does not run on several objects."},
-		"cleared":                {func(b *bulk) { b.judged.State = checks.JudgeClear }, "The check does not fire on it now."},
+		"cleared":                {func(b *bulk) { b.judged.State, b.judged.Declared = checks.JudgeClear, nil }, "The check does not fire on it now."},
+		"deleted":                {func(b *bulk) { b.judged.State, b.judged.Declared = checks.JudgeGone, nil }, "The object is gone."},
 		"not lent":               {func(b *bulk) { suggested(b.rig, false) }, "The type is not lent for changes."},
 		"not named for others": {func(b *bulk) {
 			suggested(b.rig, true)
@@ -169,7 +170,7 @@ func TestAFindingOfSeveralIsJudgedAgainJustBeforeItsWrite(t *testing.T) {
 	_, err := c.ApplyFixes(window(t), chosen("finding-1", "finding-2"), "resume")
 
 	require.NoError(t, err)
-	require.ErrorContains(t, refused, "It changed while you were asked.")
+	require.ErrorContains(t, refused, "The check does not fire on it now.")
 }
 
 func TestOfTwoFindingsOfOneObjectTheFirstIsFixed(t *testing.T) {
