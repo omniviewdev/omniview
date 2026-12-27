@@ -1140,7 +1140,7 @@ describe('what a contributed view reads of the plugin whose page it is on', () =
     expect(resources.result.current.data).toHaveLength(1);
   });
 
-  it.each([undefined, null, '', 1])('refuses a handle that is %s, and does not read the resource of the page for it', async (handle) => {
+  it.each([undefined, null, '', 1, () => 'row-1'])('refuses a handle that is %s, and does not read the resource of the page for it', async (handle) => {
     const view = renderHook(lent({ of: 'plugin', source: 'object', handle }), { wrapper: viewOf(reader) });
     await advance(100);
     expect(mocks.open).not.toHaveBeenCalled();
