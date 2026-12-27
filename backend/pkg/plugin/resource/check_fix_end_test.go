@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/checks/fix"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // repairWindow is a window over the fix service, the checks, the hub and its consent as main composes them.
@@ -160,7 +162,7 @@ func TestAWindowIsToldWhatStoppedAFix(t *testing.T) {
 		},
 		"a dry run with a blocker": {
 			func(r repairWindow) { r.Block("locked") }, "CONFLICT",
-			"The preview found blockers, so nothing was asked. Preview the fix to read them.",
+			"Nothing was asked. The preview found: locked",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -254,5 +256,55 @@ func requireUnwritten(t *testing.T, changed, before, after string) {
 			return nil
 		}))
 		assert.True(t, written, "the file holds the path that was changed")
+	})
+}
+
+// A rollback has no preview beside it that could show why it was stopped, so the refusal says what blocked it.
+func TestARollbackThatABlockerStopsNamesIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRepairWindow(t, ordinaryChange())
+		applied, err := r.apply(r.offer(t))
+		require.NoError(t, err)
+		r.Repair()
+		r.Block("The cluster's access rules forbid this change.")
+
+		target, _, _ := strings.Cut(r.of, `,"id":`)
+		_, err = r.service.Rollback(r.Window, "{"+target+`,"run":"`+applied.Record+`"}`)
+
+		var refused *apperror.AppError
+		require.ErrorAs(t, err, &refused)
+		assert.Equal(t, "CONFLICT", refused.Code)
+		assert.Equal(t, "Nothing was asked. The preview found: The cluster's access rules forbid this change.", refused.Detail)
+		assert.Equal(t, int64(1), r.Writes())
+	})
+}
+
+// A write that the revision refused shows that the object has moved past an earlier write with no answer, which can no
+// longer be made.
+func TestAWriteTheRevisionRefusedEndsTheNoteOfAnUnansweredOne(t *testing.T) {
+	const arrives = "An earlier write for this finding got no answer and may still arrive."
+	synctest.Test(t, func(t *testing.T) {
+		r := newRepairWindow(t, ordinaryChange())
+		r.Fail(resourcev2.NewError("UNAVAILABLE", "The connection was reset."), resourcev2.NewError("CONFLICT", "The object has been modified."))
+		apply := func() {
+			_, _ = r.apply(r.offer(t))
+			time.Sleep(10 * time.Minute)
+			synctest.Wait()
+		}
+
+		apply()
+		apply()
+		r.Refused = true
+		apply()
+
+		require.Len(t, r.Asked, 3)
+		said := func(asked int) (texts []string) {
+			for _, note := range r.Asked[asked].Context.Notes {
+				texts = append(texts, note.Text)
+			}
+			return texts
+		}
+		assert.Contains(t, said(1), arrives)
+		assert.NotContains(t, said(2), arrives)
 	})
 }

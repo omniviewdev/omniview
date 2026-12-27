@@ -567,6 +567,7 @@ func nativeActionFailureEvent(err error, requestID string, writes bool) ActionEv
 	event := failedActionEvent(err, requestID)
 	event.refused = refusedRun(MarkRefused(err))
 	event.wroteNothing = resourcev2.IsWriteRefused(err)
+	event.RevisionRefused = writes && resourcev2.ErrorCode(err) == applyConflictCode
 	return event
 }
 
