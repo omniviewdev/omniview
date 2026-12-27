@@ -1,13 +1,13 @@
 {
   "id": "host/ui-extensions@2",
   "native": "@omniviewdev/runtime/ui/extensions/v2",
-  "revision": 12,
+  "revision": 13,
   "kind": [
     "ts",
     "protocol"
   ],
   "direction": "provided",
-  "digest": "sha256:00e3a27f29419569d019796d210841b997c8d8a168098efcdb8171706fce03cf",
+  "digest": "sha256:5bf6b6a4d4c44600845bd712a79fff39329f378f008ff8f592271ec77e985413",
   "items": [
     {
       "key": "export:CellWhenV1",
@@ -95,7 +95,7 @@
     },
     {
       "key": "export:PanelSizeV1",
-      "since": 12
+      "since": 13
     },
     {
       "key": "export:PointContext",
@@ -2987,55 +2987,55 @@
     },
     {
       "key": "member:HOST_POINTS.connectionPanel",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.connectionPanel.id",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.connectionPanel.label",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.connectionPanel.owner",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.connectionPanel.placement",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.connectionPanel.protocol",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.connectionPanel.protocol.fields",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.connectionPanel.protocol.fields.connection",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.connectionPanel.protocol.fields.plugin",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.connectionPanel.protocol.id",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.connectionPanel.protocol.kind",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.connectionPanel.protocol.optional",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.connectionPanel.protocol.published",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.listColumn",
@@ -3167,87 +3167,87 @@
     },
     {
       "key": "member:HOST_POINTS.resourcePanel",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.resourcePanel.id",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.resourcePanel.label",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.resourcePanel.owner",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.resourcePanel.placement",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.resourcePanel.protocol",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.resourcePanel.protocol.fields",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.resourcePanel.protocol.fields.connection",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.resourcePanel.protocol.fields.id",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.resourcePanel.protocol.fields.name",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.resourcePanel.protocol.fields.plugin",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.resourcePanel.protocol.fields.provider",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.resourcePanel.protocol.fields.resourceKey",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.resourcePanel.protocol.fields.resourceType",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.resourcePanel.protocol.fields.scope",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.resourcePanel.protocol.fields.type",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.resourcePanel.protocol.fields.version",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.resourcePanel.protocol.id",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.resourcePanel.protocol.kind",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.resourcePanel.protocol.optional",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.resourcePanel.protocol.published",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HOST_POINTS.resourceSection",
@@ -3603,7 +3603,7 @@
     },
     {
       "key": "member:HostBuilder.(1).opens",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HostBuilder.(1).optional",
@@ -3623,7 +3623,7 @@
     },
     {
       "key": "member:HostBuilder.(1).size",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HostBuilder.(1).when",
@@ -3755,7 +3755,7 @@
     },
     {
       "key": "member:HostOffer.requests",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:HostOffer.targets",
@@ -5247,107 +5247,107 @@
     },
     {
       "key": "member:PANELS.host/connection-panel@1",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PANELS.host/connection-panel@1.label",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PANELS.host/connection-panel@1.sizes",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PANELS.host/resource-panel@1",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PANELS.host/resource-panel@1.label",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PANELS.host/resource-panel@1.sizes",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.connection-panel",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.connection-panel.actions",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.connection-panel.caps",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.connection-panel.caps.contributor",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.connection-panel.caps.edgeWindow",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.connection-panel.caps.surface",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.connection-panel.facts",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.connection-panel.facts.connection",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.connection-panel.facts.plugin",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.connection-panel.hideable",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.connection-panel.hostPoint",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.connection-panel.hostPoint.id",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.connection-panel.hostPoint.protocol",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.connection-panel.kind",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.connection-panel.linked",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.connection-panel.load",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.connection-panel.optional",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.connection-panel.orderable",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.connection-panel.placement",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.connection-panel.scoped",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.context-menu",
@@ -5691,115 +5691,115 @@
     },
     {
       "key": "member:PLACEMENTS.resource-panel",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.resource-panel.actions",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.resource-panel.caps",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.resource-panel.caps.contributor",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.resource-panel.caps.edgeWindow",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.resource-panel.caps.surface",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.resource-panel.facts",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.resource-panel.facts.connection",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.resource-panel.facts.id",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.resource-panel.facts.name",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.resource-panel.facts.plugin",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.resource-panel.facts.provider",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.resource-panel.facts.resourceKey",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.resource-panel.facts.resourceType",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.resource-panel.facts.scope",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.resource-panel.facts.type",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.resource-panel.facts.version",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.resource-panel.hideable",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.resource-panel.hostPoint",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.resource-panel.hostPoint.id",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.resource-panel.hostPoint.protocol",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.resource-panel.kind",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.resource-panel.linked",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.resource-panel.load",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.resource-panel.optional",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.resource-panel.orderable",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.resource-panel.placement",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.resource-panel.scoped",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PLACEMENTS.resource-section",
@@ -6523,35 +6523,35 @@
     },
     {
       "key": "member:PUBLISHED_PROTOCOLS.host/connection-panel@1",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PUBLISHED_PROTOCOLS.host/connection-panel@1.fields",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PUBLISHED_PROTOCOLS.host/connection-panel@1.fields.connection",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PUBLISHED_PROTOCOLS.host/connection-panel@1.fields.plugin",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PUBLISHED_PROTOCOLS.host/connection-panel@1.id",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PUBLISHED_PROTOCOLS.host/connection-panel@1.kind",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PUBLISHED_PROTOCOLS.host/connection-panel@1.optional",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PUBLISHED_PROTOCOLS.host/connection-panel@1.published",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PUBLISHED_PROTOCOLS.host/resource-item@1",
@@ -6619,67 +6619,67 @@
     },
     {
       "key": "member:PUBLISHED_PROTOCOLS.host/resource-panel@1",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PUBLISHED_PROTOCOLS.host/resource-panel@1.fields",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PUBLISHED_PROTOCOLS.host/resource-panel@1.fields.connection",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PUBLISHED_PROTOCOLS.host/resource-panel@1.fields.id",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PUBLISHED_PROTOCOLS.host/resource-panel@1.fields.name",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PUBLISHED_PROTOCOLS.host/resource-panel@1.fields.plugin",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PUBLISHED_PROTOCOLS.host/resource-panel@1.fields.provider",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PUBLISHED_PROTOCOLS.host/resource-panel@1.fields.resourceKey",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PUBLISHED_PROTOCOLS.host/resource-panel@1.fields.resourceType",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PUBLISHED_PROTOCOLS.host/resource-panel@1.fields.scope",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PUBLISHED_PROTOCOLS.host/resource-panel@1.fields.type",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PUBLISHED_PROTOCOLS.host/resource-panel@1.fields.version",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PUBLISHED_PROTOCOLS.host/resource-panel@1.id",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PUBLISHED_PROTOCOLS.host/resource-panel@1.kind",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PUBLISHED_PROTOCOLS.host/resource-panel@1.optional",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PUBLISHED_PROTOCOLS.host/resource-panel@1.published",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PUBLISHED_PROTOCOLS.host/resource-section@1",
@@ -6891,15 +6891,15 @@
     },
     {
       "key": "member:PanelOptions.linked",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PanelOptions.opens",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PanelOptions.size",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:Placements.cell",
@@ -7007,7 +7007,7 @@
     },
     {
       "key": "member:PluginOffers.opens",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:PluginOffers.optional",
@@ -8159,55 +8159,55 @@
     },
     {
       "key": "member:hostPoints.connectionPanel",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.connectionPanel.id",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.connectionPanel.label",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.connectionPanel.owner",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.connectionPanel.placement",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.connectionPanel.protocol",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.connectionPanel.protocol.fields",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.connectionPanel.protocol.fields.connection",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.connectionPanel.protocol.fields.plugin",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.connectionPanel.protocol.id",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.connectionPanel.protocol.kind",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.connectionPanel.protocol.optional",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.connectionPanel.protocol.published",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.listColumn",
@@ -8339,87 +8339,87 @@
     },
     {
       "key": "member:hostPoints.resourcePanel",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.resourcePanel.id",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.resourcePanel.label",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.resourcePanel.owner",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.resourcePanel.placement",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.resourcePanel.protocol",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.resourcePanel.protocol.fields",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.resourcePanel.protocol.fields.connection",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.resourcePanel.protocol.fields.id",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.resourcePanel.protocol.fields.name",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.resourcePanel.protocol.fields.plugin",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.resourcePanel.protocol.fields.provider",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.resourcePanel.protocol.fields.resourceKey",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.resourcePanel.protocol.fields.resourceType",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.resourcePanel.protocol.fields.scope",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.resourcePanel.protocol.fields.type",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.resourcePanel.protocol.fields.version",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.resourcePanel.protocol.id",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.resourcePanel.protocol.kind",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.resourcePanel.protocol.optional",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.resourcePanel.protocol.published",
-      "since": 12
+      "since": 13
     },
     {
       "key": "member:hostPoints.resourceSection",
@@ -8788,6 +8788,10 @@
     {
       "key": "member:tabOutlet.published",
       "since": 5
+    },
+    {
+      "key": "negotiated:additions",
+      "since": 12
     }
   ]
 }

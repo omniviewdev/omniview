@@ -2,7 +2,7 @@ import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint }
 import { describe, expect, it } from 'vitest';
 import { ExtensionAuthority, type Brief, type CatalogueEntry, type DeclaredExtensionPoint, type ExtensionCatalogue, type ExtensionSource, type ExtensionState, type ExtensionSwitches } from '../extensionAuthority';
 import type { ExtensionRecord } from '../extensionDiagnostics';
-import { ALL_OFF_REASON, buildExtensionsView, NO_FILTER, type EntryRow, type ExtensionsInput, type ExtensionsRow, type PluginRow, type PointRow } from './model';
+import { ALL_OFF_REASON, buildExtensionsView, NO_FILTER, selectorKey, type EntryRow, type ExtensionsInput, type ExtensionsRow, type PluginRow, type PointRow } from './model';
 
 const entry = (point: string, offer: string, state: ExtensionState = 'active', sentence = '', label = offer.split('/')[1] ?? offer, when?: string, brief?: Brief): CatalogueEntry => ({ point, offer, label, state, sentence, ...(when === undefined ? {} : { when }), ...(brief === undefined ? {} : { brief }) });
 const catalogue = (patch: Partial<ExtensionCatalogue>): ExtensionCatalogue => ({ points: [], waiting: [], refusedSources: new Map(), newer: new Map(), notRunning: [], ...patch });
@@ -317,5 +317,21 @@ describe('the rows of the real authority', () => {
     expect(view.rows[7]).toMatchObject({ what: 'Status bar item · host/status-item@1', summary: 'Empty' });
     expect(view.rows[6]).toMatchObject({ what: 'Resource tab · host/resource-tab@1', summary: 'Empty' });
     a.dispose();
+  });
+});
+
+describe('the types of a plugin in development', () => {
+  const cog = { provider: 'acme', type: 'cog' };
+  const gear = { provider: 'acme', type: 'gear' };
+  const said = new Map([[selectorKey(cog), { none: true, words: 'In none of 1 open connection: cog' }], [selectorKey(gear), { none: false, words: 'In 1 of 1 open connection: gear' }]]);
+  const whyOf = (selectors: CatalogueEntry['selectors']) => {
+    const made = catalogue({ points: [{ ...tabs, entries: [{ ...entry('owner/tabs', 'peer/x', 'active', '', 'X', 'type is so'), selectors }] }] });
+    return entryOf(buildExtensionsView(input({ catalogue: made, served: said, source: () => ({ name: 'Peer', generation: 'g', dev: true }) }), NO_FILTER).rows, 'peer/x').why;
+  };
+
+  it('says that a type is served nowhere only where that keeps the extension from showing', () => {
+    // One test holds for either of its types; two tests must both hold.
+    expect(whyOf([[cog, gear]])).toMatchObject({ first: 'Shows when type is so', full: expect.stringContaining('In none of 1 open connection: cog') as string });
+    expect(whyOf([[gear], [cog]])).toMatchObject({ first: 'In none of 1 open connection: cog', second: 'Shows when type is so' });
   });
 });

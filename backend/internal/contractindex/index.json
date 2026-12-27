@@ -2321,13 +2321,13 @@
     {
       "id": "host/ui-extensions@2",
       "native": "@omniviewdev/runtime/ui/extensions/v2",
-      "revision": 12,
+      "revision": 13,
       "kind": [
         "ts",
         "protocol"
       ],
       "direction": "provided",
-      "digest": "sha256:00e3a27f29419569d019796d210841b997c8d8a168098efcdb8171706fce03cf",
+      "digest": "sha256:5bf6b6a4d4c44600845bd712a79fff39329f378f008ff8f592271ec77e985413",
       "items": [
         {
           "key": "export:CellWhenV1",
@@ -2415,7 +2415,7 @@
         },
         {
           "key": "export:PanelSizeV1",
-          "since": 12
+          "since": 13
         },
         {
           "key": "export:PointContext",
@@ -2548,6 +2548,10 @@
         {
           "key": "export:types",
           "since": 2
+        },
+        {
+          "key": "negotiated:additions",
+          "since": 12
         }
       ]
     },
@@ -6760,12 +6764,12 @@
     {
       "id": "host/extension-manifest@2",
       "native": "extensions.v2.json",
-      "revision": 5,
+      "revision": 6,
       "kind": [
         "schema"
       ],
       "direction": "produced",
-      "digest": "sha256:f62708be7af25929b30f2631394c2ef3eee082046f40b27cf5c8a68a9f2dcf3c",
+      "digest": "sha256:8c9446a482c0d1b3d8b2f34494103031674af385eeec0350a057e26db2bbc975",
       "items": [
         {
           "key": "key:bindings",
@@ -6925,7 +6929,7 @@
         },
         {
           "key": "key:offers[].opens",
-          "since": 5
+          "since": 6
         },
         {
           "key": "key:offers[].optional",
@@ -6957,7 +6961,7 @@
         },
         {
           "key": "key:offers[].size",
-          "since": 5
+          "since": 6
         },
         {
           "key": "key:offers[].value",
@@ -7046,6 +7050,10 @@
         {
           "key": "key:schemaVersion",
           "since": 0
+        },
+        {
+          "key": "negotiated:additions",
+          "since": 5
         }
       ]
     },

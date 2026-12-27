@@ -1,12 +1,12 @@
 {
   "id": "host/extension-manifest@2",
   "native": "extensions.v2.json",
-  "revision": 5,
+  "revision": 6,
   "kind": [
     "schema"
   ],
   "direction": "produced",
-  "digest": "sha256:f62708be7af25929b30f2631394c2ef3eee082046f40b27cf5c8a68a9f2dcf3c",
+  "digest": "sha256:8c9446a482c0d1b3d8b2f34494103031674af385eeec0350a057e26db2bbc975",
   "items": [
     {
       "key": "key:bindings",
@@ -166,7 +166,7 @@
     },
     {
       "key": "key:offers[].opens",
-      "since": 5
+      "since": 6
     },
     {
       "key": "key:offers[].optional",
@@ -198,7 +198,7 @@
     },
     {
       "key": "key:offers[].size",
-      "since": 5
+      "since": 6
     },
     {
       "key": "key:offers[].value",
@@ -287,6 +287,10 @@
     {
       "key": "key:schemaVersion",
       "since": 0
+    },
+    {
+      "key": "negotiated:additions",
+      "since": 5
     }
   ]
 }
