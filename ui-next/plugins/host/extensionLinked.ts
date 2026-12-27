@@ -21,6 +21,8 @@ export type LinkedWant = { readonly contributor: string; readonly load: string; 
 /** What one offer bound to a point of the page reads: what it declares, and what its binding's condition asks. */
 export type LinkedUse = {
   readonly contributor: string; readonly load: string; readonly linked: OfferLinkedV2 | undefined;
+  /** The offer is not open: nothing is read of its `linked`, only what its conditions test, as it would be read open. */
+  readonly closed?: boolean | undefined;
   readonly when: ReadonlyArray<{ readonly linked?: string | undefined; readonly of?: string | undefined; readonly field?: string | undefined; readonly equals?: unknown }> | undefined;
 };
 
@@ -37,10 +39,10 @@ function askOf(kinds: readonly string[], relationships: readonly string[] | unde
 /** One read for each contributor that reads links, with an ask for each selection. A condition names no relationship, and takes the probable links when its offer does. */
 export function wantsOf(uses: readonly LinkedUse[]): LinkedWant[] {
   const wants = new Map<string, { load: string; asks: Map<string, PluginGraphClient.LinkedAsk> }>();
-  for (const { contributor, load, linked, when } of uses) {
+  for (const { contributor, load, linked, closed, when } of uses) {
     const weak = linked?.includeWeak === true;
     const asks = [
-      ...(linked ? [askOf(linked.kinds, linked.relationships, weak, linked.of)] : []),
+      ...(linked && !closed ? [askOf(linked.kinds, linked.relationships, weak, linked.of)] : []),
       ...(when?.flatMap(test => (test.linked === undefined ? [] : [askOf([test.linked], undefined, weak, test.of)])) ?? []),
     ];
     if (!asks.length) {

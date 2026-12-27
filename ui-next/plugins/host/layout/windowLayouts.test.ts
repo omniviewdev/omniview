@@ -80,7 +80,7 @@ describe('two windows over one settings service', () => {
     const { host, one } = await twoWindows(FIRST);
     one.layouts.of('acme').writer(WIDGETS)({ order: ['status', 'name'], hidden: ['name'] });
     one.layouts.of('acme').writer('page:other')({ order: ['x'] });
-    one.layouts.detailsOf('acme').writer(WIDGETS)({ tabs: [{ id: 'events' }, { id: 'logs', hidden: true }], sections: [] });
+    one.layouts.detailsOf('acme').writer(WIDGETS)({ tabs: [{ id: 'events' }, { id: 'logs', hidden: true }], sections: [], panels: [] });
     one.layouts.chrome.writer()({ statusBar: [{ id: 'clock', hidden: true }], topBar: [] });
     await settle(SAVE_DELAY_MS);
     expect(host.commits).toEqual([{

@@ -354,14 +354,17 @@ type Offer = RequestTargets & { readonly label: string; readonly protocol: Proto
 type Offers = Readonly<Record<string, Offer>>;
 type Plugin = { readonly id: string; readonly points?: readonly PointRef[]; readonly offers?: Offers };
 type ViewKeys<R extends Offers> = { [K in keyof R]: R[K]['protocol']['kind'] extends 'view' ? K : never }[keyof R];
-// What a panel's heading opens is a view at a point of a plugin, which needs no resource.
-type OwnViewKeys<R extends Offers> = { [K in keyof R]: R[K]['protocol'] extends PublishedProtocol ? never : R[K]['protocol']['kind'] extends 'view' ? K : never }[keyof R];
+// What a panel's heading opens is a view at a point of a plugin, which needs no resource; on the page of a resource it may be a tab the plugin adds to it.
+type TabFor<Opener, Opened> = Opener extends { readonly id: 'host/resource-panel@1' } ? Opened extends { readonly id: 'host/resource-tab@1' } ? true : false : false;
+type OwnViewKeys<R extends Offers, Opener> = {
+  [K in keyof R]: TabFor<Opener, R[K]['protocol']> extends true ? K : R[K]['protocol'] extends PublishedProtocol ? never : R[K]['protocol']['kind'] extends 'view' ? K : never
+}[keyof R];
 // openView is local to this descriptor. The build checks the destination point and owner against the actual bindings.
 type PluginOffers<R extends Offers> = ClosedMap<R> & {
   readonly [K in keyof R]: Declaration<R[K], 'protocol' | keyof Options<R[K]['protocol']>>
     & Options<R[K]['protocol']> & CheckOptions<R[K]['protocol'], R[K]>
     & (R[K] extends { readonly action: { readonly kind: 'openView' } } ? { readonly action: { readonly offer: ViewKeys<R> } } : unknown)
-    & (R[K] extends { readonly opens: string } ? { readonly opens: OwnViewKeys<R> } : unknown)
+    & (R[K] extends { readonly opens: string } ? { readonly opens: OwnViewKeys<R, R[K]['protocol']> } : unknown)
 };
 type PluginPoints<Id extends string, T extends readonly PointRef[]> = { readonly [I in keyof T]: CheckedPoint<T[I]> & { readonly owner: Id } };
 type CheckPlugin<D extends Plugin> = { readonly id: Literal<D['id']> }
@@ -439,3 +442,5 @@ export type ViewGraphV2 = { readonly graph: GraphHostV1; readonly anchor?: Graph
 /** Props of a synchronous mounted Body. An offer that declares no `linked` has no linked member. */
 export type ViewProps<O extends Offer> = O extends { readonly protocol: { readonly kind: 'view' } }
   ? { readonly input: OfferInput<O> } & ViewGraphV2 & LinkedMember<O> : never;
+/** Props of a panel's Body: a view's, and how often the person pressed the page's Refresh, for what is read once. */
+export type PanelProps<O extends Offer> = ViewProps<O> & { readonly refreshes: number };
