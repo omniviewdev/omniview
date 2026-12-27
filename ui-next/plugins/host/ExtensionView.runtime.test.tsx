@@ -441,7 +441,9 @@ describe('what a contributed view reads of the plugin whose page it is on', () =
     const { frame } = await host(peerSource(), { plugin: OWNER, connection: 'tarn', reference });
     render(<QueryClientProvider client={new QueryClient()}>{frame()}</QueryClientProvider>);
 
-    await waitFor(() => { expect(wire.calls.some(call => call.method === 'Open')).toBe(true); });
+    await waitFor(() => {
+      expect(wire.calls.some(call => call.method === 'Open')).toBe(true);
+    });
     const [request] = wire.calls.find(call => call.method === 'Open')!.args as [{ binding: string; contributor?: string }];
     expect(request.contributor).toBe(PEER);
     expect(JSON.parse(request.binding)).toMatchObject({ source: 'object', plugin: OWNER, subject: { route: { connection: 'tarn' }, reference } });
