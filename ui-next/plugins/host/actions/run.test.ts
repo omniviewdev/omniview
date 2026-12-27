@@ -2350,6 +2350,29 @@ describe('a Cancel of a run on chosen objects', () => {
     runner.dispose();
   });
 
+  it('closes the form with the sentence that names a chosen object which is gone', async () => {
+    const limit = item({ ...replace.descriptor, paramsSchema: { type: 'object', properties: { mode: { type: 'string' } } } });
+    const call = Promise.withResolvers<Answer>();
+    native.PlanAction.mockReturnValue(Object.assign(call.promise, { cancel: vi.fn() }));
+    const { runner } = setup(true);
+    const run = runner.runAction(limit, { planned: [reference], current: () => true }).catch((error: unknown) => error);
+    await vi.waitFor(() => {
+      expect(runner.getSnapshot()).toMatchObject({ kind: 'parameters' });
+    });
+    const form = runner.getSnapshot();
+    if (form?.kind === 'parameters') {
+      form.submit({ kind: 'map', value: { mode: { kind: 'string', value: 'lots' } } });
+    }
+
+    await vi.waitFor(() => {
+      expect(native.PlanAction).toHaveBeenCalledOnce();
+    });
+    call.reject(new Error(JSON.stringify({ type: ErrorTypes.RESOURCE_NOT_FOUND, status: 404, code: 'NOT_FOUND', title: 'Nothing was written', detail: 'Item a is gone, or another one is in its place. Choose it again.', recovery: 'none', notDispatched: true })));
+    await run;
+    expect(runner.getSnapshot()).toMatchObject({ kind: 'failure', message: 'Nothing was written: Item a is gone, or another one is in its place. Choose it again.' });
+    runner.dispose();
+  });
+
   it('takes a second press for the first', async () => {
     const { runner, run, call, dismiss } = await pressed();
     dismiss();
