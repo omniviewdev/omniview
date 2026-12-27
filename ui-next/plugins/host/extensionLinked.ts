@@ -40,7 +40,8 @@ export function wantsOf(uses: readonly LinkedUse[]): LinkedWant[] {
   for (const { contributor, load, linked, when } of uses) {
     const weak = linked?.includeWeak === true;
     const asks = [
-      ...(linked ? [askOf(linked.kinds, linked.relationships, weak, linked.of)] : []),
+      // No kind is nothing to read of the offer itself: what a closed panel has, whose conditions are read as it would read them open.
+      ...(linked?.kinds.length ? [askOf(linked.kinds, linked.relationships, weak, linked.of)] : []),
       ...(when?.flatMap(test => (test.linked === undefined ? [] : [askOf([test.linked], undefined, weak, test.of)])) ?? []),
     ];
     if (!asks.length) {

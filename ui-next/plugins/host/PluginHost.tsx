@@ -2616,24 +2616,40 @@ function useSidebarMenuNavigation(
   const { connections: hostConnections, tabs } = host;
   const detailNavigation = useDetailMenuNavigation(tabs, authority, openView, host.notices.store);
   return useMemo<ExtensionMenuNavigation>(() => {
-    function destination(menu: ExtensionBinding, connection: string | undefined) {
+    /** The sidebar that is mounted for `connection`, where the window has it. */
+    function mounted(connection: string | undefined) {
       if (!authority || !sidebarPlacement || mountedScopeKey === undefined || (connection ?? null) !== mountedScopeKey ||
-          shown?.phase !== 'ready' || !sidebarLocation || !authority.point(menu.point).includes(menu) ||
-          plugins.getSnapshot().find(entry => entry.id === shown.id) !== shown ||
+          shown?.phase !== 'ready' || !sidebarLocation || plugins.getSnapshot().find(entry => entry.id === shown.id) !== shown ||
           sidebarScope(shown, sidebarLocation, hostConnections?.store.getSnapshot()) !== mountedScopeKey) {
         return undefined;
       }
 
-      // An item of a bar and an item of the host's menu of a resource are the host's, and open a view of the plugin whose sidebar is mounted: the shown plugin's.
-      const eligible = authority.eligible(sidebarPlacement);
-      const binding = menuDestination(menu, eligible, 'sidebar', menu.declaration.kind === 'item' || menu.placement === 'resource-item' ? shown.id : undefined);
+      return { authority, shown, connection: mountedScopeKey, eligible: authority.eligible(sidebarPlacement) };
+    }
+
+    function leafOf({ authority, shown, connection, eligible }: NonNullable<ReturnType<typeof mounted>>, binding: ExtensionBinding | undefined) {
       const leaf = group?.leaves.find(candidate => candidate.binding === binding);
       if (!binding || !leaf) {
         return undefined;
       }
 
-      const target = leafRoute(shown, leaf, mountedScopeKey);
+      const target = leafRoute(shown, leaf, connection);
       return viewLeaf(authority, shown, target, sidebarNodes.get(shown.id), eligible)?.binding === binding ? { binding, target } : undefined;
+    }
+
+    function destination(menu: ExtensionBinding, connection: string | undefined) {
+      const at = mounted(connection);
+      if (!at || !at.authority.point(menu.point).includes(menu)) {
+        return undefined;
+      }
+
+      // An item of a bar and an item of the host's menu of a resource are the host's, and open a view of the plugin whose sidebar is mounted: the shown plugin's.
+      return leafOf(at, menuDestination(menu, at.eligible, 'sidebar', menu.declaration.kind === 'item' || menu.placement === 'resource-item' ? at.shown.id : undefined));
+    }
+
+    function ownView(offer: string, connection: string | undefined) {
+      const at = mounted(connection);
+      return at && leafOf(at, at.eligible.find(binding => binding.offer === offer));
     }
 
     return {
@@ -2647,6 +2663,16 @@ function useSidebarMenuNavigation(
         }
 
         openView(found.target, 'here', 'sidebar', () => current() && destination(menu, connection)?.binding === found.binding, origin);
+        return true;
+      },
+      canOpenOwnView: (offer, connection) => ownView(offer, connection) !== undefined,
+      openOwnView(offer, connection, current) {
+        const found = current() ? ownView(offer, connection) : undefined;
+        if (!found) {
+          return false;
+        }
+
+        openView(found.target, 'here', 'sidebar', () => current() && ownView(offer, connection)?.binding === found.binding, origin);
         return true;
       },
       tells: host.runs.tells,

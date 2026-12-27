@@ -376,7 +376,8 @@ beforeEach(async () => {
   host.actions = [];
   host.gate = undefined;
   // As the binding answers: a promise that can be cancelled.
-  readAsset.mockReset().mockImplementation((id: string, _generation, role) => assetRead(role === 'features' ? cardCode.get(id) ?? features : id === 'spanners' ? toolViews : views));
+  panelCode.clear();
+  readAsset.mockReset().mockImplementation((id: string, _generation, role) => assetRead(role === 'features' ? cardCode.get(id) ?? features : panelCode.get(id) ?? (id === 'spanners' ? toolViews : views)));
   vi.spyOn(PluginManager, 'ReadExtensionAsset').mockImplementation(readAsset);
 });
 afterEach(() => {
@@ -1515,6 +1516,166 @@ describe('a backend action added as a row button', () => {
     await waitFor(() => {
       expect(button.getAttribute('data-ov-destructive')).toBe('');
     });
+  });
+});
+
+// Panels of others on the page of a resource, at the host's point `resource-panel`: closed headings after the cards, which a person opens.
+
+/** What a panel's view does, by the offer's id. */
+const PANELS: Readonly<Record<string, string>> = {
+  shows: 'function(p){return jsx(\'p\',{children:\'Panel of \'+p.input.name});}',
+  more: 'function(p){return jsx(\'p\',{children:\'More of \'+p.input.name});}',
+  broken: 'function(){throw new Error(\'Not today\');}',
+  stalls: 'function(){throw new Promise(function(){});}',
+  blank: 'function(){return null;}',
+  fourth: 'function(){return null;}',
+};
+const panelCode = new Map<string, string>();
+
+/** A plugin of panels, each named `<Plugin> <offer>`, on the pages of items. */
+function paneled(id: string, offers: ReadonlyArray<keyof typeof PANELS & string> = ['shows'], when: ExtensionEdge['when'] = [{ type: ITEMS }]): ExtensionSource {
+  panelCode.set(id, `System.register(['react/jsx-runtime'],function(ex){var jsx;return {setters:[function(m){jsx=m.jsx;}],execute:function(){${offers.map((offer) => `ex('${offer}',${PANELS[offer]!});`).join('')}}};});`);
+  return contributor(id,
+    offers.map((offer) => ({ id: offer, label: `${id} ${offer}`, kind: 'view', protocol: 'host/resource-panel@1', requests: ['name'], size: 'small' })),
+    offers.map((offer) => ({ target: 'host/resource-panel', offer, when })));
+}
+
+const viewsRead = () => readAsset.mock.calls.filter((call) => call[2] === 'views').length;
+const open = async (title: string, by: string) => userEvent.click(screen.getByRole('button', { name: `Expand ${title}, from ${by}` }));
+const bodyOf = (title: string) => cardOf(title).querySelector<HTMLElement>('[data-ov-part="body"]');
+const stored = () => {
+  const backend = fakeBackend();
+  const layouts = createColumnLayouts({ backend, lifecycle: { onHide: () => () => undefined }, report: vi.fn() });
+  layouts.activate();
+  backend.answer();
+  return layouts;
+};
+
+describe('the host\'s panels on the page of a resource', () => {
+  it('draws closed headings after the cards, with no code of the plugin and nothing read, and opens a panel with the host\'s reading', async () => {
+    await mount('detail', [paneled('pools'), carded('gears')], { overview: true });
+    await shownCards('gears card', 'pools shows');
+    expect(viewsRead()).toBe(0);
+    expect(bodyOf('pools shows')).toBeNull();
+    await open('pools shows', 'pools');
+    await waitFor(() => {
+      expect(bodyOf('pools shows')).toHaveTextContent('Panel of Wheel');
+    });
+    expect(bodyOf('pools shows')).toHaveAttribute('data-ov-rows');
+    expect(bodyOf('pools shows')!.style.getPropertyValue('--_rows')).toBe('5');
+  });
+
+  it('keeps several open panels of several plugins beside a tab of another, none ending another', async () => {
+    await mount('detail', [paneled('pools', ['shows', 'more']), paneled('costs'), cogs], { overview: true });
+    await shownCards('costs shows', 'pools more', 'pools shows');
+    await open('costs shows', 'costs');
+    await open('pools more', 'pools');
+    await open('pools shows', 'pools');
+    await waitFor(() => {
+      expect([bodyOf('costs shows'), bodyOf('pools more'), bodyOf('pools shows')].map((body) => body?.textContent)).toEqual(['Panel of Wheel', 'More of Wheel', 'Panel of Wheel']);
+    });
+    // An item of the header's menu that opens a view replaces the tab on screen, and the panels are there when the person comes back.
+    await openHeader();
+    await userEvent.click(item('Show cog face'));
+    await screen.findByText(/^Face /);
+    await userEvent.click(screen.getByRole('tab', { name: 'Overview' }));
+    await waitFor(() => {
+      expect([bodyOf('costs shows'), bodyOf('pools more'), bodyOf('pools shows')].map((body) => body?.textContent)).toEqual(['Panel of Wheel', 'More of Wheel', 'Panel of Wheel']);
+    });
+  });
+
+  it('keeps a panel open for the type: on the next object, and after a restart', async () => {
+    const layouts = stored();
+    const page = await mount('detail', [paneled('pools')], { overview: true, layouts });
+    await shownCards('pools shows');
+    await open('pools shows', 'pools');
+    hold('next', 'Axle');
+    page.show(recordOf('next'));
+    await waitFor(() => {
+      expect(bodyOf('pools shows')).toHaveTextContent('Panel of Axle');
+    });
+    expect(bodyOf('pools shows')).not.toHaveTextContent('Wheel');
+    cleanup();
+    await mount('detail', [paneled('pools')], { overview: true, layouts });
+    await waitFor(() => {
+      expect(bodyOf('pools shows')).toHaveTextContent('Panel of Wheel');
+    });
+  });
+
+  it('holds the rows of a panel that throws, hangs or draws nothing, says so in its frame alone, and offers Retry', async () => {
+    await mount('detail', [paneled('a', ['broken']), paneled('b', ['stalls']), paneled('c', ['blank'])], { overview: true });
+    await shownCards('a broken', 'b stalls', 'c blank');
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await open('a broken', 'a');
+    await open('b stalls', 'b');
+    await open('c blank', 'c');
+    await waitFor(() => {
+      expect(bodyOf('a broken')).toHaveTextContent('a did not load');
+    });
+    expect(bodyOf('b stalls')).not.toHaveTextContent('did not load');
+    await act(async () => vi.advanceTimersByTimeAsync(5_000));
+    await waitFor(() => {
+      expect(bodyOf('b stalls')).toHaveTextContent('b did not load');
+    });
+    expect(within(bodyOf('b stalls')!).getByRole('button', { name: 'Retry' })).toBeVisible();
+    // What draws nothing is said to be not known by a mark that the stylesheet shows after 5 s, and hides once the view draws.
+    expect(bodyOf('c blank')!.querySelector('[data-ov-rows] *, *')).not.toBeNull();
+    expect(within(bodyOf('c blank')!).getByLabelText(/not known/i)).toBeInTheDocument();
+    for (const title of ['a broken', 'b stalls', 'c blank']) {
+      expect(bodyOf(title)!.style.getPropertyValue('--_rows')).toBe('5');
+    }
+  });
+
+  it('hides a panel from its heading for the type, and brings it back from the page\'s own menu', async () => {
+    const layouts = stored();
+    await mount('detail', [paneled('pools', ['shows', 'more'])], { overview: true, layouts });
+    await shownCards('pools more', 'pools shows');
+    await userEvent.click(screen.getByRole('button', { name: 'More for pools more' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Hide' }));
+    await shownCards('pools shows');
+    await openHeader();
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Panels' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'pools more' }));
+    // It was here before in this visit: it comes back at the end.
+    await shownCards('pools shows', 'pools more');
+  });
+
+  it('draws three panels of one plugin and no more', async () => {
+    await mount('detail', [paneled('pools', ['blank', 'broken', 'fourth', 'more'])], { overview: true });
+    await shownCards('pools blank', 'pools broken', 'pools fourth');
+  });
+
+  it('keeps the heading of a plugin that is turned off while its panel is open, and nothing of it runs', async () => {
+    const { authority } = await mount('detail', [paneled('pools')], { overview: true });
+    await shownCards('pools shows');
+    await open('pools shows', 'pools');
+    await waitFor(() => {
+      expect(bodyOf('pools shows')).toHaveTextContent('Panel of Wheel');
+    });
+    act(() => {
+      authority.setSwitches({ enabled: true, disabled: new Set(['pools/shows']) });
+    });
+    await waitFor(() => {
+      expect(bodyOf('pools shows')).not.toHaveTextContent('Panel of');
+    });
+    expect(headings()).toEqual(['Owner facts', 'pools shows']);
+    expect(bodyOf('pools shows')!.style.getPropertyValue('--_rows')).toBe('5');
+  });
+
+  it('keeps an open panel while its condition is not known or says no, until the page is left', async () => {
+    host.label = 'yes';
+    const { authority } = await mount('detail', [paneled('pools', ['shows'], [{ type: ITEMS }, { label: 'app' }])], { overview: true });
+    await shownCards('pools shows');
+    await open('pools shows', 'pools');
+    for (const answer of ['unknown', 'no']) {
+      host.label = answer;
+      changed();
+      await act(async () => undefined);
+      expect(headings()).toEqual(['Owner facts', 'pools shows']);
+      expect(bodyOf('pools shows')!.style.getPropertyValue('--_rows')).toBe('5');
+    }
+
+    expect(authority.catalogue().waiting).toEqual([]);
   });
 });
 

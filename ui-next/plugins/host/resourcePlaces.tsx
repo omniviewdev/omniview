@@ -10,7 +10,7 @@ import { useMaybeNotices } from '../../shell/notices/context';
 import { useActionHost } from './actions/context';
 import type { ConnectionNames } from './connectionName';
 import { DetailFocus } from './DetailFocus';
-import { UnlinkedPage, useHeaderMenu, type Hosted } from './DetailOutlets';
+import { UnlinkedPage, useHeaderMenu, useResourceOffers, type Hosted } from './DetailOutlets';
 import { DetailFact } from './DetailScalar';
 import { joinRowMenu } from './actions/project/rowMenu';
 import { READING_ID } from './offerButtons';
@@ -27,6 +27,10 @@ import { targetOf } from './pageMenus';
 import type { PluginEntry } from './pluginStore';
 import type { RelationshipsSource } from './relationships/port';
 import { answered, failuresOf } from './servedNeeds';
+import type { Graphs } from './graphHost';
+import { reloadable } from './reloadable';
+import { useDetailLayout } from '../../page/columnLayout';
+import type { PanelVisit, ResourcePanelsProps } from './ResourcePanels';
 
 // The host's own points of a resource: a tab and menu items that a plugin puts on any resource, on the pages and rows of other plugins. A page states which resource it shows with its record, and nothing else
 // is taken from it: what a contributor is told (`resourceFacts`) is the host's own reading of the object at that key, in the page's connection (`askShown`). Loaded only where something is offered at these points.
@@ -167,7 +171,20 @@ function ResourceCards({ scope, context, entries, strip }: CardsProps) {
   </DetailFocus>;
 }
 
-/** The host's points of an object's page: its tabs, its cards and the items of the header's menu, published to the page's strip and header. */
+const ResourcePanels = reloadable(async () => (await import('./ResourcePanels')).default, null);
+
+/** The panels of the page, whose code is loaded once one is offered. Once there they stay, so that the heading of a plugin that is turned off stands until the page is left. */
+function PanelsSeat(props: ResourcePanelsProps) {
+  const offered = useResourceOffers('host/resource-panel');
+  const [seen, setSeen] = useState(offered);
+  if (offered && !seen) {
+    setSeen(true);
+  }
+
+  return seen ? <ResourcePanels {...props} /> : null;
+}
+
+/** The host's points of an object's page: its tabs, its cards, its panels and the items of the header's menu, published to the page's strip and header. */
 export function DetailPlaces({ host, entries, at, recorded, answers, layout, relationships, names, publish }: DetailPlacesProps) {
   const authority = useContext(ExtensionAuthorityContext)!;
   const { entry, route, tabId } = host;
@@ -211,30 +228,39 @@ export function DetailPlaces({ host, entries, at, recorded, answers, layout, rel
   const requests = useMemo(() => detailTabPoint(scope, made?.tab), [scope, made]);
   const { displayed, snapshot } = useDetailPoints(scope, requests);
   const header = useHeaderMenu(scope, made?.menu, entries, made?.about ?? '', undefined, made?.object);
-  const cards = useMemo(() => made && ((strip: CardsProps['strip']) => <ResourceCards scope={made.scope} context={made.facts} entries={entries} strip={strip} />), [made, entries]);
+  const subjectText = useMemo(() => made && JSON.stringify(made.subject), [made]);
+  const object = made?.scope.extensionScopeKey;
+  // Another object, another memory: nothing of the last one is drawn for the next.
+  const visit = useMemo((): PanelVisit => ({ kept: [], open: [] }), [object]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cards = useMemo(() => made && subjectText !== undefined ? (strip: CardsProps['strip'], graphOf: Graphs['page']) => <>
+    <ResourceCards scope={made.scope} context={made.facts} entries={entries} strip={strip} />
+    {/* Of one object: nothing of the last one is drawn for the next. */}
+    <PanelsSeat key={made.scope.extensionScopeKey} visit={visit} scope={made.scope} context={made.facts} subject={subjectText} layout={layout} entries={entries} strip={strip} graphOf={graphOf} />
+  </> : undefined, [made, subjectText, layout, entries, visit]);
+  const panels = usePanelsMenu(authority, layout);
   const latest = useRef(header);
   useLayoutEffect(() => {
     latest.current = header;
   });
   const present = header?.present;
-  const menu = useMemo(() => present === undefined ? undefined : (owner: PageHeaderProps['extendMenu']): PageHeaderProps['extendMenu'] => ({
-    present: present || owner?.present === true,
+  const menu = useMemo(() => present === undefined && !panels ? undefined : (owner: PageHeaderProps['extendMenu']): PageHeaderProps['extendMenu'] => ({
+    present: present === true || panels !== undefined || owner?.present === true,
     'data-extension-slot': [owner?.['data-extension-slot'], 'host/resource-item'].filter(Boolean).join(' '),
     items: (own) => {
       const theirs = owner?.items(own) ?? [];
-      return joined(theirs, latest.current?.items([...own, ...itemsOf(theirs)]) ?? [], appended([]));
+      const contributed = joined(theirs, latest.current?.items([...own, ...itemsOf(theirs)]) ?? [], appended([]));
+      return panels ? joined(contributed, panels(), appended([SEPARATOR])) : contributed;
     },
-  }), [present]);
-  const subject = useMemo(() => made && JSON.stringify(made.subject), [made]);
+  }), [present, panels]);
   // Awaited while the page has no record yet or its connection is looked up, and until the host has said what it holds of the record's object and each test asked with it has an answer.
   const pending = at === undefined || (need === undefined ? named !== undefined && looking : reading === undefined || (reading !== null && !matches) || !tested);
   const point = displayed[0];
   useLayoutEffect(() => {
     // A point just placed is shown by the next render: the page is not told it is settled between the two.
     if (snapshot() === displayed) {
-      publish({ scope, point, subject, pending, at, menu, cards });
+      publish({ scope, point, subject: subjectText, pending, at, menu, cards });
     }
-  }, [publish, scope, point, subject, pending, at, menu, cards, snapshot, displayed]);
+  }, [publish, scope, point, subjectText, pending, at, menu, cards, snapshot, displayed]);
   if (!made) {
     return null;
   }
@@ -242,6 +268,33 @@ export function DetailPlaces({ host, entries, at, recorded, answers, layout, rel
   return relationships && names
     ? <LinkedFollower authority={authority} visit={made.scope.visit} page={{ subject: made.subject, menu: made.object, relationships, names }} />
     : <UnlinkedPage authority={authority} visit={made.scope.visit} />;
+}
+
+/**
+ * The way back of a panel the person hid for this type of resource: `Panels` in the page's own menu, which is there while one is hidden. What it offers is made when the menu is opened, so a plugin that is gone is not named.
+ */
+function usePanelsMenu(authority: ExtensionAuthority, layout: DetailLayoutBinding | undefined): (() => readonly MenuItem[]) | undefined {
+  const { arrangement, onArrangementChange } = useDetailLayout(layout);
+  const hidden = arrangement.panels.filter(item => item.hidden);
+  const some = useSyncExternalStore(
+    useMemo(() => (notify: () => void) => authority.subscribePoint('host/resource-panel', notify), [authority]),
+    () => hidden.some(item => authority.point('host/resource-panel').some(binding => binding.offer === item.id)),
+  );
+  const latest = useRef({ arrangement, onArrangementChange });
+  useLayoutEffect(() => {
+    latest.current = { arrangement, onArrangementChange };
+  });
+  return useMemo(() => (some ? (): readonly MenuItem[] => {
+    const { arrangement: now, onArrangementChange: write } = latest.current;
+    const bindings = authority.point('host/resource-panel');
+    const items = now.panels.filter(item => item.hidden).flatMap((item): MenuItem[] => {
+      const binding = bindings.find(candidate => candidate.offer === item.id);
+      return binding && write ? [{ kind: 'action', id: `extension:host:panel:${item.id}`, label: bindingLabel(binding, bindings), onSelect: () => {
+        write({ tabs: now.tabs, sections: now.sections, panels: now.panels.map(other => (other.id === item.id ? { id: other.id, ...(other.open ? { open: true } : {}) } : other)) });
+      } }] : [];
+    });
+    return items.length === 0 ? [] : [{ kind: 'submenu', id: 'extension:host:panels', label: 'Panels', items }];
+  } : undefined), [authority, some]);
 }
 
 /** What a list's row menu takes in of the host's points: `menu` is the row's menu so far, which their items go after. */

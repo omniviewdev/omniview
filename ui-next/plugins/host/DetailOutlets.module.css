@@ -5,4 +5,36 @@
     min-inline-size: 0;
     overflow-wrap: anywhere;
   }
+
+  /* A panel's view fills the rows its section keeps. */
+  .panel {
+    min-block-size: 100%;
+  }
+
+  /* What a panel says of itself where its view does not: on the inset of the section's body. */
+  .panelLine {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* A view that draws nothing is said to be not known after 5 s, and no longer once it draws something. */
+  .unsaid {
+    visibility: hidden;
+    animation: unsaid 0s linear 5s forwards;
+  }
+
+  .unsaid:not(:only-child) {
+    display: none;
+  }
+
+  @keyframes unsaid {
+    to {
+      visibility: visible;
+    }
+  }
 }

@@ -3,8 +3,8 @@ import { cleanText } from '../../shell/core/fields/text';
 import { fitsUtf8, isPlainObject } from '../../shell/core/tabs/json';
 
 // What the host keeps of the arrangements a person chose: ONE document for the whole window, the host's settings category `layout` (`internal/settings/layout.go` guards its envelope; this file is the only code that reads or writes what is
-// in it). Shape: `{ version: 1, revision, lists: { [<owner>/<scope>]: { columns: [{ id, hidden?, width? }] } }, details: { [<owner>/<scope>]: { tabs: [{ id, hidden? }], sections: [{ id, hidden? }] } }, chrome: { statusBar: [{ id, hidden? }], topBar: [{ id, hidden? }] }, sidebars: { [<plugin>]: { trees: [{ id, hidden? }] } }, pages: { [<owner>/<page>]: { layout } } }`.
-// The owner is the plugin whose type or page the scope names, or `host:tables` for the host's own tables. The position of an item in its group is its place in the order, `hidden: true` is an item the person took off, `width` is the width the person
+// in it). Shape: `{ version: 1, revision, lists: { [<owner>/<scope>]: { columns: [{ id, hidden?, width? }] } }, details: { [<owner>/<scope>]: { tabs: [{ id, hidden? }], sections: [{ id, hidden? }], panels: [{ id, hidden?, open? }] } }, chrome: { statusBar: [{ id, hidden? }], topBar: [{ id, hidden? }] }, sidebars: { [<plugin>]: { trees: [{ id, hidden? }] } }, pages: { [<owner>/<page>]: { layout } } }`.
+// The owner is the plugin whose type or page the scope names, or `host:tables` for the host's own tables. The position of an item in its group is its place in the order, `hidden: true` is an item the person took off, `open: true` a panel the person has open, `width` is the width the person
 // gave a column in px (padding included, the unit of `DataTableColumn.width`). An item that is in a group is an item the person HAS SEEN: one the owner offers and the group does not name is new to them, and the owner's default says where it goes.
 // The shape is the one the composable views' `list` and `detail` documents will carry, so a move to them is a change of storage.
 //
@@ -32,13 +32,15 @@ const MAX_WIDTH = 8192;
 export type StoredItem = {
   readonly id: string;
   readonly hidden?: true | undefined;
+  /** A panel that stands open. */
+  readonly open?: true | undefined;
 };
 
 /** `name`: what a column that another owner declares was called, so that it can still be said once it is not declared. */
 export type StoredColumn = StoredItem & { readonly width?: number | undefined; readonly name?: string | undefined };
 
 /** An item as a person arranged it: an id, and whether it is hidden. */
-export type ArrangedItem = { readonly id: string; readonly hidden?: boolean | undefined };
+export type ArrangedItem = { readonly id: string; readonly hidden?: boolean | undefined; readonly open?: boolean | undefined };
 
 /** The groups of items one entry keeps, by the group's name: `columns` of a list; `tabs` and `sections` of a detail page; `statusBar` and `topBar` of the chrome; `trees` of a sidebar. A group with no item is not there. */
 export type StoredEntry = Readonly<Record<string, readonly StoredColumn[] | undefined>>;
@@ -66,7 +68,7 @@ type Section = 'lists' | 'details' | 'sidebars' | 'pages' | 'chrome';
 
 const GROUPS: Readonly<Record<Section, readonly string[]>> = {
   lists: ['columns', 'rowButtons'],
-  details: ['tabs', 'sections'],
+  details: ['tabs', 'sections', 'panels'],
   sidebars: ['trees'],
   pages: ['layout'],
   chrome: ['statusBar', 'topBar'],
@@ -117,7 +119,7 @@ function readItems(entries: readonly unknown[], sized: boolean): { readonly item
     seen.add(entry.id);
     const width = sized ? widthOf(entry.width) : undefined;
     const name = sized && typeof entry.name === 'string' && entry.name.length <= MAX_ID ? cleanText(entry.name, MAX_ID) : undefined;
-    items.push({ id: entry.id, ...(entry.hidden === true ? { hidden: true as const } : {}), ...(width === undefined ? {} : { width }), ...(name ? { name } : {}) });
+    items.push({ id: entry.id, ...(entry.hidden === true ? { hidden: true as const } : {}), ...(entry.open === true ? { open: true as const } : {}), ...(width === undefined ? {} : { width }), ...(name ? { name } : {}) });
   }
 
   return { items, dropped };
@@ -313,13 +315,13 @@ export function listOf(layout: DataTableLayout): StoredList | undefined {
 export function itemsOf(items: readonly ArrangedItem[]): readonly StoredItem[] {
   const seen = new Set<string>();
   const kept: StoredItem[] = [];
-  for (const { id, hidden } of items) {
+  for (const { id, hidden, open } of items) {
     if (typeof id !== 'string' || id === '' || id.length > MAX_ID || seen.has(id)) {
       continue;
     }
 
     seen.add(id);
-    kept.push(hidden === true ? { id, hidden: true } : { id });
+    kept.push({ id, ...(hidden === true ? { hidden: true as const } : {}), ...(open === true ? { open: true as const } : {}) });
   }
 
   return kept;
@@ -352,7 +354,7 @@ function sameItems(a: readonly StoredColumn[] | undefined, b: readonly StoredCol
 
   return left.every((item, index) => {
     const other = right[index];
-    return other?.id === item.id && (item.hidden === true) === (other.hidden === true) && item.width === other.width && item.name === other.name;
+    return other?.id === item.id && (item.hidden === true) === (other.hidden === true) && (item.open === true) === (other.open === true) && item.width === other.width && item.name === other.name;
   });
 }
 

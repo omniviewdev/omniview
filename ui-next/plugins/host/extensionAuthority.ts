@@ -253,6 +253,9 @@ const nameOf = (source: Source): string => said(source.row.name ?? source.row.id
  * Whether the choice of an offer displaces the one that is open: a Body, and a menu item that shows information or opens a view, does; a card, an item of a bar and a command or a backend action, which run beside whatever is open, do not. Each kind is named, so that a kind added to the
  * catalogue is a decision here and never a foreground choice by default.
  */
+/** A panel: a view in a frame of its own, many of which live at once. It is no choice of the foreground or of the view on screen, and ends none. */
+const panelPlaced = (placement: Placement): boolean => placement === 'resource-panel' || placement === 'connection-panel';
+
 function isForeground(offer: ExtensionOffer): boolean {
   switch (offer.kind) {
     case 'section':
@@ -959,7 +962,7 @@ export class ExtensionAuthority {
     const version = lease.version;
     const current = () => this.#leases.get(token) === lease && lease.version === version && this.#cache.get(token.point) === snapshot;
     const shown = this.#select(lease, snapshot, menuScreen, current);
-    if (shown && lease.outlet.placement === 'resource-section') {
+    if (shown && (lease.outlet.placement === 'resource-section' || panelPlaced(lease.outlet.placement))) {
       lease.kept = shown.map(row => row.binding.offer);
     }
 
@@ -1024,11 +1027,12 @@ export class ExtensionAuthority {
       return undefined;
     }
 
+    const panel = panelPlaced(lease.outlet.placement);
     const update = updatedView && this.#updatedViews.get(updatedView);
     if (updatedView) {
       this.#updatedViews.delete(updatedView);
-      if (update?.visit !== this.#viewVisit || updatedView.placement !== token || updatedView.binding !== binding ||
-          this.#selectedView !== undefined || (!update.committed && this.#foreground !== undefined)) {
+      if (!update || updatedView.placement !== token || updatedView.binding !== binding ||
+          (!panel && (update.visit !== this.#viewVisit || this.#selectedView !== undefined || (!update.committed && this.#foreground !== undefined)))) {
         return undefined;
       }
     }
@@ -1040,12 +1044,13 @@ export class ExtensionAuthority {
     }
 
     // A committed Body, command or backend action does not displace another foreground choice.
-    const foreground = isForeground(binding.declaration) && !update?.committed;
+    const foreground = !panel && isForeground(binding.declaration) && !update?.committed;
     if (foreground && this.#foreground) {
       this.#retire(this.#foreground, abort);
     }
 
-    if (binding.declaration.kind === 'view' && this.#selectedView) {
+    const selected = !panel && binding.declaration.kind === 'view';
+    if (selected && this.#selectedView) {
       this.#retire(this.#selectedView, abort);
     }
 
@@ -1055,9 +1060,14 @@ export class ExtensionAuthority {
       this.#foreground = demand;
     }
 
-    if (binding.declaration.kind === 'view') {
+    if (selected) {
       this.#viewVisit++;
       this.#selectedView = demand;
+    }
+
+    // What an open panel reads links of is asked for from now: a closed one reads nothing (`linkedWants`).
+    if (panel && linkedOfferOf(binding.declaration)) {
+      this.#slotsChanged();
     }
 
     for (const controller of abort) {
@@ -1129,7 +1139,10 @@ export class ExtensionAuthority {
           continue;
         }
 
-        uses.push({ contributor: pluginOf(row.binding.offer), load: row.binding.contributorGeneration, linked: linkedOfferOf(declaration), when: row.rule.when });
+        // A closed panel is told nothing, so nothing is read for it; what its conditions test is read, as its heading stands on the answer.
+        const closed = panelPlaced(lease.outlet.placement) && !lease.demands.has(row.binding);
+        const linked = linkedOfferOf(declaration);
+        uses.push({ contributor: pluginOf(row.binding.offer), load: row.binding.contributorGeneration, linked: closed && linked ? { ...linked, kinds: [] } : linked, when: row.rule.when });
       }
     }
 
@@ -1424,7 +1437,7 @@ export class ExtensionAuthority {
 
     // Only setPlacement published new owner data. A getter/proxy changing at display, role failure, or a withdrawn binding is not a retry.
     const changed = published && input !== undefined && token.binding.declaration.kind !== 'menu';
-    if (changed && demand === this.#selectedView) {
+    if (changed && (demand === this.#selectedView || panelPlaced(demand.lease.outlet.placement))) {
       this.#updatedViews.set(token, { visit: this.#viewVisit, committed: demand !== this.#foreground });
     }
 
@@ -1982,7 +1995,7 @@ export class ExtensionAuthority {
       const edges = this.#edges.get(point) ?? new Map<string, Offered>();
       const considered = new Map<Source, LimitOffered[]>();
       // The cards of a resource and the columns of a list are many plugins' at one place, so the limit of the whole place is said of them too.
-      const placed: LimitOffered[] | undefined = declaration.placement === 'resource-section' || declaration.placement === 'list-column' ? [] : undefined;
+      const placed: LimitOffered[] | undefined = declaration.placement === 'resource-section' || declaration.placement === 'resource-panel' || declaration.placement === 'list-column' ? [] : undefined;
       const entries: CatalogueEntry[] = [];
       // The host's order and no one person's: the catalogue is made for no one place.
       for (const name of this.#inHostOrder(edges)) {
@@ -2006,7 +2019,7 @@ export class ExtensionAuthority {
           state = 'waiting';
           sentence = `${who} is waiting for ${owner} to finish loading its pages.`;
           brief = { problem: 'It is waiting for the owner to finish loading its pages.' };
-        } else if (declaration.placement === 'resource-panel' || declaration.placement === 'connection-panel') {
+        } else if (declaration.placement === 'connection-panel') {
           state = 'waiting';
           sentence = `${who} is waiting: Omniview does not draw panels yet.`;
           brief = { problem: 'Omniview does not draw panels yet.' };
@@ -2052,7 +2065,7 @@ export class ExtensionAuthority {
             state = 'failed';
             sentence = failure.sentence;
             brief = { problem: `It failed: ${failure.message}` };
-          } else if (declaration.placement === 'resource-section' && here.when?.length && (edges.size > surface || [...edges.values()].filter(other => other.source === peer.source).length > limit)) {
+          } else if ((declaration.placement === 'resource-section' || declaration.placement === 'resource-panel') && here.when?.length && (edges.size > surface || [...edges.values()].filter(other => other.source === peer.source).length > limit)) {
             // It can come to apply once the page is full, and a card on screen keeps its place.
             limited = `the page has room when it comes to apply: a page shows at most ${String(surface)} cards, ${String(limit)} of one plugin, and keeps those on screen`;
           } else if (crowd) {
@@ -2104,6 +2117,10 @@ export class ExtensionAuthority {
     }
 
     demand.lease.demands.delete(demand.row.binding);
+    if (panelPlaced(demand.lease.outlet.placement) && linkedOfferOf(demand.row.binding.declaration)) {
+      this.#slotsChanged();
+    }
+
     if (this.#foreground === demand) {
       this.#foreground = undefined;
     }

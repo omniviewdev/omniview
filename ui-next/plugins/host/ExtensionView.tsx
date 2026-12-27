@@ -1,4 +1,4 @@
-import { Button, LinkProvider, Notice, PENDING_DELAY_MS, SLOW_PENDING_MS, usePendingVisible, type LinkHandler } from '@omniviewdev/kit';
+import { Button, LinkProvider, LoadingRegion, MissingValue, Notice, PENDING_DELAY_MS, SLOW_PENDING_MS, usePendingVisible, type LinkHandler } from '@omniviewdev/kit';
 import { PluginContext, type NotificationOptions } from '@omniviewdev/runtime';
 import type { PlacementOf } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { OfferLinkedV2, ViewGraphV2 } from '@omniviewdev/runtime/ui/extensions/v2';
@@ -19,6 +19,7 @@ import { linkedOfferOf, pluginOf } from './extensionDeclarations';
 import { LentReaderContext } from '../../../packages/omniviewdev-runtime/src/viewdata/lentReader';
 import { linkedFor, linkedTargetOf, type LinkedAnswer } from './extensionLinked';
 import { loadExtensionBody, EXTENSION_DEADLINE_MS, type ExtensionBody } from './extensionRoleLoader';
+import styles from './DetailOutlets.module.css';
 
 type Props = {
   /** The foreground outlet owns both handles. Never derive either from a tab title, route or contributor prop. */
@@ -34,7 +35,10 @@ type Props = {
   readonly onReread?: (() => void) | undefined;
   /** The view is away because its connection does not serve what it asks: no one withdrew it, so it starts again when the connection does. */
   readonly unserved?: boolean | undefined;
-} & ({ readonly surface: 'sidebar'; readonly onBack?: (() => void) | undefined } | { readonly surface?: 'detail-tab' | 'resource-tab' | undefined; readonly onBack?: never });
+} & ({ readonly surface: 'sidebar'; readonly onBack?: (() => void) | undefined; readonly by?: never; readonly refreshes?: never }
+  | { readonly surface?: 'detail-tab' | 'resource-tab' | undefined; readonly onBack?: never; readonly by?: never; readonly refreshes?: never }
+  /** A panel on a page: `by` is its plugin's name, which what it says of itself names, and `refreshes` the page's count of the person's Refresh, which its view is given. */
+  | { readonly surface: 'resource-panel'; readonly onBack?: never; readonly by: string; readonly refreshes: number });
 type Visit = {
   readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly started: number; committed: boolean;
   /** When the Body arrived: its render is timed from here to its first commit, which is the commit of the wait that stands for it when it suspends, so a wait for its data is never render time. Unset once timed. */
@@ -75,7 +79,7 @@ function linksOf(authority: ExtensionAuthority, demand: ExtensionDemand, offer: 
 
 /** What the page's resource is linked to, as far as this offer reads it: rows by their handles, and no address, lease or owner context. */
 function LinkedBody({ authority, demand, offer, reads, Body }: {
-  readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly offer: OfferLinkedV2; readonly reads: ViewGraphV2 | undefined; readonly Body: ExtensionBody;
+  readonly authority: ExtensionAuthority; readonly demand: ExtensionDemand; readonly offer: OfferLinkedV2; readonly reads: (ViewGraphV2 & { readonly refreshes?: number }) | undefined; readonly Body: ExtensionBody;
 }) {
   const subscribe = useCallback((notify: () => void) => authority.subscribeLinked(notify), [authority]);
   const answer = useSyncExternalStore(subscribe, () => authority.linkedOf(demand));
@@ -136,7 +140,7 @@ function LiveBody({ authority, demand, onCommit, body }: { readonly authority: E
   );
 }
 
-function Loading({ visit, onTimeout, onShown }: { readonly visit: Visit; readonly onTimeout?: (token: ExtensionDemand) => void; readonly onShown?: (token: ExtensionDemand) => void }) {
+function Loading({ visit, panel, onTimeout, onShown }: { readonly visit: Visit; readonly panel: boolean; readonly onTimeout?: (token: ExtensionDemand) => void; readonly onShown?: (token: ExtensionDemand) => void }) {
   const { demand } = visit;
   // The native role read and the first suspended render share one deadline. A later suspension is a new local wait.
   const [elapsed] = useState(() => (visit.committed ? 0 : performance.now() - visit.started));
@@ -158,6 +162,11 @@ function Loading({ visit, onTimeout, onShown }: { readonly visit: Visit; readonl
       clearTimeout(expire);
     };
   }, [demand, elapsed, onTimeout]);
+  // A panel holds its height and says what a region that waits says: still bars after a moment, and no words in the page.
+  if (panel) {
+    return <LoadingRegion label={demand.binding.declaration.label} lines={3} />;
+  }
+
   // Keep the live announcement outside the busy group: assistive technology may defer messages inside a busy subtree.
   return <><div role="group" aria-label="View content" aria-busy="true" /><span role="status">{slow ? 'Still loading view…' : announced ? 'Loading view…' : ''}</span></>;
 }
@@ -165,13 +174,23 @@ function Loading({ visit, onTimeout, onShown }: { readonly visit: Visit; readonl
 const subscribeNone = () => () => undefined;
 
 /** What the region says when it has no live view. When the contributor's view failed, the sentence that attributes the failure to it takes the place of the general advice. */
-function Unavailable({ authority, binding, surface, why, onBack, onRetry, retryReason }: {
+function Unavailable({ authority, binding, surface, why, by, onBack, onRetry, retryReason }: {
   readonly authority: ExtensionAuthority | null; readonly binding: ExtensionBinding | undefined; readonly surface: PlacementOf<'view'> | undefined;
-  readonly why: string | undefined; readonly onBack: (() => void) | undefined; readonly onRetry: () => void; readonly retryReason: string | undefined;
+  readonly why: string | undefined; readonly by: string | undefined; readonly onBack: (() => void) | undefined; readonly onRetry: () => void; readonly retryReason: string | undefined;
 }) {
   const diagnostics = authority?.diagnostics;
   const key = binding && recordKey(binding);
   const failure = useSyncExternalStore(diagnostics?.subscribe ?? subscribeNone, () => diagnostics && key ? diagnostics.getSnapshot().records.get(key)?.failure?.sentence : undefined);
+  // A panel says who did not load and no more: what went wrong is on the Extensions page.
+  if (surface === 'resource-panel') {
+    return (
+      <div className={styles.panelLine} role="status">
+        {by} did not load
+        <Button size="compact" onClick={onRetry} disabledReason={retryReason}>Retry</Button>
+      </div>
+    );
+  }
+
   return (
     <Notice title="View unavailable" live="status" actions={<>
       {onBack && <Button size="compact" onClick={onBack}>Back</Button>}
@@ -239,11 +258,13 @@ export class ExtensionView extends Component<Props, State> {
 
     const { mount } = this.state;
     const live = mount && this.current(mount.visit.demand) ? mount.visit : null;
-    const { onBack, binding, placement, surface, reads, why, onReread, page } = this.props;
+    const { onBack, binding, placement, surface, reads, why, onReread, page, by, refreshes } = this.props;
+    const panel = surface === 'resource-panel';
+    const given = panel ? { ...reads, refreshes } : reads;
     const Body = mount?.Body;
     const linked = live ? linkedOfferOf(live.demand.binding.declaration) : undefined;
     const unavailable = (
-      <Unavailable authority={this.context} binding={binding} surface={surface} why={why} onBack={onBack} onRetry={onReread ?? this.retry}
+      <Unavailable authority={this.context} binding={binding} surface={surface} why={why} by={by} onBack={onBack} onRetry={onReread ?? this.retry}
         retryReason={onReread === undefined && (!binding || !placement) ? 'This view is not currently available.' : undefined} />
     );
     return (
@@ -255,14 +276,16 @@ export class ExtensionView extends Component<Props, State> {
               this.recoverFocus ||= this.region.current?.contains(document.activeElement) === true;
               return unavailable;
             }}>
-              <Suspense key={live.demand.generation} fallback={<Loading visit={live} onTimeout={this.expire} onShown={this.rendered} />}>
+              <Suspense key={live.demand.generation} fallback={<Loading visit={live} panel={panel} onTimeout={this.expire} onShown={this.rendered} />}>
                 <LiveBody authority={live.authority} demand={live.demand} onCommit={this.committed} body={linked
-                  ? <LinkedBody authority={live.authority} demand={live.demand} offer={linked} reads={reads} Body={Body} />
-                  : <Body input={live.demand.input} {...reads} />} />
+                  ? <LinkedBody authority={live.authority} demand={live.demand} offer={linked} reads={given} Body={Body} />
+                  : <Body input={live.demand.input} {...given} />} />
               </Suspense>
+              {/* After the view: what is drawn before it hides this (`.unsaid`). */}
+              {panel && <div className={`${styles.panelLine} ${styles.unsaid}`}><MissingValue state="unknown" reason="The panel drew nothing." /></div>}
             </PlacementBoundary>
           </LentReaderContext.Provider>
-        ) : live ? <Loading key={live.demand.generation} visit={live} /> : unavailable}
+        ) : live ? <Loading key={live.demand.generation} visit={live} panel={panel} /> : unavailable}
       </section>
     );
   }
