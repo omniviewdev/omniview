@@ -955,6 +955,33 @@ describe('source views', () => {
       asked.view.close();
     });
 
+    it('waits for no answer where the window connects its events again while the host still takes the request', async () => {
+      const view = await openSourceView('plugin', request);
+      event('one', '1', 'snapshotEnd', { status: refused });
+      mocks.refresh.mockImplementationOnce(async () => {
+        reconnect();
+        return 1;
+      });
+      await view.refresh();
+      view.close();
+    });
+
+    it('waits for no answer once its panel is shown again after the host closed its view', async () => {
+      useTimers();
+      const view = await openSourceView('plugin', request);
+      event('one', '1', 'snapshotEnd', { status: refused });
+      mocks.refresh.mockResolvedValueOnce(1);
+      let over = false;
+      void view.refresh().then(() => { over = true; });
+      await view.visible(false);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(over).toBe(false);
+      await view.visible(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(over).toBe(true);
+      view.close();
+    });
+
     it('waits for nothing where the host marks no answer', async () => {
       const view = await openSourceView('plugin', request);
       event('one', '1', 'snapshotEnd', { status: refused });

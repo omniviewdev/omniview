@@ -557,8 +557,8 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
   let timer: ReturnType<typeof setTimeout> | undefined;
   let attempts: number[] = [];
   const listeners = new Set<() => void>();
-  /** How often the window's events were connected again: what a view waited to be told before may be lost. */
-  let reconnects = 0;
+  /** How often the view was found gone, or may have been (its events connected again): what it was waited to be told before is not coming. */
+  let lost = 0;
   /** What waits for the view to be told something, or to close. */
   const waiting = new Set<() => void>();
   const wake = () => {
@@ -1047,6 +1047,9 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
 
   function reopen(reason: 'missing' | 'reconnect' | 'refresh' = 'missing') {
     if (closed) return Promise.resolve();
+    // Also where no new view is opened for it (a view that stands failed or refused).
+    lost++;
+    wake();
     if (recovery && reason !== 'reconnect') return recovery;
     if (reason !== 'refresh' && (failed || snapshot.status?.state === 'failed' || snapshot.state.phase === 'denied' || snapshot.state.phase === 'failed')) return Promise.resolve();
     reconnectVersion++;
@@ -1092,23 +1095,17 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
 
   /**
    * Waits for the verdict of the read that answers a refresh: a status that carries its mark. The host tells the verdict of the read before once more first, and its word that it reads may never arrive, so nothing else is taken for the
-   * answer. A view that closes or fails, one that is opened again (the read that was asked for went with it) and one whose window connected its events again is waited for no longer.
+   * answer. A view that closes or fails, and one found gone since `before` was read of `lost` (the read that was asked for may have gone with it), is waited for no longer.
    */
-  async function answered(mark: number) {
-    const version = reconnectVersion;
-    const connected = reconnects;
-    while (!closed && !failed && version === reconnectVersion && connected === reconnects && snapshot.status?.state !== 'closed' && (snapshot.status?.answers ?? 0) < mark) {
+  async function answered(mark: number, before: number) {
+    while (!closed && !failed && lost === before && snapshot.status?.state !== 'closed' && (snapshot.status?.answers ?? 0) < mark) {
       await new Promise<void>((resolve) => { waiting.add(resolve); });
     }
   }
 
   listen(opened);
   visibility.attach(opened.viewId);
-  const stopReconnect = onEventsReconnect(() => {
-    reconnects++;
-    wake();
-    void reopen('reconnect').catch(() => {});
-  });
+  const stopReconnect = onEventsReconnect(() => { void reopen('reconnect').catch(() => {}); });
   const client: SourceViewClient = {
     get mode() { return opened.mode; },
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
@@ -1126,8 +1123,10 @@ async function startView({ request: asked, pluginID, resourceType, connection, r
     async refresh() {
       // A view that stands refused or failed shows nothing new while the host reads again, so only the answer says that the read is over.
       const refused = withdraws(snapshot.state);
+      // Read before the request: the view can be lost while the host takes it.
+      const before = lost;
       const mark = await readAgain();
-      if (refused && mark) await answered(mark);
+      if (refused && mark) await answered(mark, before);
     },
     visible: visibility.visible,
     close() {
