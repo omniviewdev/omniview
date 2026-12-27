@@ -25,7 +25,8 @@ export function ApplyFix(request: string): $CancellablePromise<$models.ApplyAnsw
 
 /**
  * ApplyFixAll applies a fix of every finding of the check of one finding, on its connection, after a person is asked
- * once. One question takes at most as many as it can list.
+ * once. One question takes at most as many as it can list. The press is named by a token, under which its window is told
+ * how far it is and stops it.
  */
 export function ApplyFixAll(request: string): $CancellablePromise<$models.ApplyAllAnswer | null> {
     return $Call.ByID(3352910694, request).then(($result: any) => {

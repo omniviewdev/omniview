@@ -369,6 +369,7 @@ export function createFindingView(host: HostProblems, finding: FindingRef, opene
         deaf();
         publish({ writing: undefined });
       }
+
       // Where nothing was asked about, the host says why.
       const words = answer?.message ?? '';
       publish({ preview: undefined, said: words === '' ? undefined : { at: `all:${fix}`, tone: 'warning', words, notRun: true } });
