@@ -62,23 +62,14 @@ function sources(root: string): string[] {
   return existsSync(dir) ? readdirSync(dir).filter(name => name.endsWith(suffix)).sort().map(name => path.join(dir, name)) : [];
 }
 
-/** `views` is written into, so it is a folder of the plugin's own and no link to another. */
-function holdFolder(plugin: string): boolean {
-  const found = at(path.join(plugin, 'views'));
-  if (found && !found.isDirectory()) {
-    refuse('views: expected a folder, not a link or a file');
-  }
-
-  return found !== undefined;
-}
-
 /** A file is an orphan where its first line names a source of this project that is gone: after a rename, say. */
 function holdOrphans(root: string, plugin: string): void {
-  if (!holdFolder(plugin)) {
+  const dir = path.join(plugin, 'views');
+  // A link is not looked through: nothing is written there for a project with no view of its own.
+  if (!at(dir)?.isDirectory()) {
     return;
   }
 
-  const dir = path.join(plugin, 'views');
   for (const name of readdirSync(dir)) {
     const file = path.join(dir, name);
     if (!/\.ya?ml$/u.test(name) || !at(file)?.isFile()) {
@@ -98,12 +89,16 @@ function holdOrphans(root: string, plugin: string): void {
 }
 
 /** The reader speaks of the extension descriptor: what it says of a value that is not data, in a view's words. */
-const notData = /named SDK builders|literal initializer|own data properties|literal declarations|literal scalars|own literal member|not literal/u;
+const notData = /named SDK builders|literal initializer|own data properties|literal declarations|literal scalars|not literal/u;
 
 function said(error: unknown): string {
   const message = error instanceof Error ? error.message.replace(/^Omniview extensions v2: /u, '') : String(error);
   if (notData.test(message)) {
     return 'only text, numbers, lists and constants are read here';
+  }
+
+  if (message === 'expected an own literal member') {
+    return 'the constant has no such member';
   }
 
   return message === 'default: missing named JavaScript export' ? 'write export default defineView({ … })' : message;
@@ -167,6 +162,12 @@ export function writeViews(projectRoot: string, check: boolean, watch: Watch): v
   const files = sources(root);
   if (!files.length) {
     return;
+  }
+
+  // `views` is written into, so it is a folder of the plugin's own and no link to another.
+  const folderFound = at(path.join(plugin, 'views'));
+  if (folderFound && !folderFound.isDirectory()) {
+    refuse('views: expected a folder, not a link or a file');
   }
 
   const manifest = path.join(plugin, 'plugin.yaml');

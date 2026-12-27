@@ -10,6 +10,10 @@ import { writeViews } from '../src/extensions/viewfiles';
 import { omniviewBundleV1 } from '../src/index';
 import { compile, packOwnerContract, peerProject, write } from './fixtures/extension-pair';
 
+// A build of a check writes nothing: each test that means a check says so, whatever shell runs them.
+delete process.env.CI;
+delete process.env.OMNIVIEW_VIEWS;
+
 const base = mkdtempSync(path.join(tmpdir(), 'omniview view files '));
 before(() => packOwnerContract(base, '1.4.0', 'original'));
 after(() => rmSync(base, { recursive: true, force: true }));
@@ -138,6 +142,9 @@ test('a view that plugin.yaml does not list, and one that is not data, are refus
   assert.throws(() => run(computed.root), /ui\/src\/views\/pools\.view\.ts:7: only text, numbers, lists and constants are read here/);
   assert.equal(existsSync(computed.yaml), false);
 
+  write(computed.source, view('Spec').replace("type: TYPE,", "type: ({ pools: TYPE }).poool,"));
+  assert.throws(() => run(computed.root), /pools\.view\.ts:5: the constant has no such member/);
+
   write(computed.source, "export const spec = 'Spec';\n");
   assert.throws(() => run(computed.root), /pools\.view\.ts: write export default defineView/);
 });
@@ -204,15 +211,7 @@ test('a build writes the views of its project, and defineView is nothing that th
   write(path.join(root, '../plugin.yaml'), `${readFileSync(path.join(root, '../plugin.yaml'), 'utf8')}\nviews:\n  files: [views/pools.yaml]\n`);
   write(path.join(root, 'src/views/shared.ts'), `export const TYPE = 'example:apps.example.com/pools';\n`);
   write(path.join(root, 'src/views/pools.view.ts'), view('Spec'));
-  const { CI } = process.env;
-  delete process.env.CI;
-  try {
-    await compile(root, () => omniviewBundleV1());
-  } finally {
-    if (CI !== undefined) {
-      process.env.CI = CI;
-    }
-  }
+  await compile(root, () => omniviewBundleV1());
 
   assert.equal(existsSync(path.join(root, '../views/pools.yaml')), true);
   assert.equal(readFileSync(path.join(root, 'package-output/ui-facts.json'), 'utf8').includes('defineView'), false);
