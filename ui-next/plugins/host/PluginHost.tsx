@@ -84,7 +84,7 @@ import { followPresses, type PressedRuns } from '../../shell/activity/pressed';
 import { mutedOf } from '../../shell/activity/unseen';
 import { followRunNames, OPERATIONS_PAGE } from '../../shell/activity/page/route';
 import { isInSight } from '../../shell/activity/useSeen';
-import { createOperations, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, OPERATIONS_WORDS, type Operations } from '../../shell/panel/operations';
+import { createOperations, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, OPERATIONS_WORDS, type DrawFinding, type Operations } from '../../shell/panel/operations';
 import { PROBLEMS_TOOL, PROBLEMS_TOOL_ID } from '../../shell/panel/problems/tool';
 import type { ProblemsApi } from './problems/api';
 import { createHostProblems, type HostProblems } from './problems/store';
@@ -431,7 +431,7 @@ type Host = {
   readonly operations: Operations;
   readonly runs: RunTeller;
   /** What the host's page of the operations is given: one object for the window. */
-  readonly operationsPage: { readonly model: Operations; readonly open: OpenSubject; readonly leftOpen?: LeftOpen | undefined };
+  readonly operationsPage: { readonly model: Operations; readonly open: OpenSubject; readonly finding: DrawFinding; readonly leftOpen?: LeftOpen | undefined };
   /** What the status bar reads of them, and what its rows open. */
   readonly activity: ActivityBinding;
   readonly toolBadges: ToolBadges;
@@ -988,10 +988,20 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     runs,
     activity: { operations, open: subjectOpener(opening(), 'activity'), clearFailed },
     // The host answers its own windows alone: a page in a browser is refused, so it keeps no list and asks for none.
-    operationsPage: { model: operations, open: subjectOpener(opening(), 'operations'), leftOpen: leftOpenApi === undefined || !isNativeWindow() ? undefined : createLeftOpen({ api: leftOpenApi, actions, fail: (entry, error) => {
-      console.error(`[left-open] ${entry.id} was not dismissed`, error);
-      notices.store.notify({ severity: 'error', title: `Couldn't dismiss ${entry.object.name}`, initiator: 'user' });
-    } }) },
+    operationsPage: {
+      model: operations,
+      open: subjectOpener(opening(), 'operations'),
+      // The sheet of the finding that a fix run was for, fetched when one is first opened.
+      finding: (finding, close) => (
+        <Suspense fallback={null}>
+          <FindingSheet host={problems} finding={finding} open={openers.operations} close={close} />
+        </Suspense>
+      ),
+      leftOpen: leftOpenApi === undefined || !isNativeWindow() ? undefined : createLeftOpen({ api: leftOpenApi, actions, fail: (entry, error) => {
+        console.error(`[left-open] ${entry.id} was not dismissed`, error);
+        notices.store.notify({ severity: 'error', title: `Couldn't dismiss ${entry.object.name}`, initiator: 'user' });
+      } }),
+    },
     toolBadges: badgesOf(problems, operations),
     railBadges: railBadgesOf({ connections }),
     feed,
@@ -2101,7 +2111,7 @@ type HostPageProps = {
   readonly actions: WindowActionHost;
   readonly activity: ActivityFeed;
   /** The window's operations, for the host's page of them. */
-  readonly operations: { readonly model: Operations; readonly open: OpenSubject; readonly leftOpen?: LeftOpen | undefined };
+  readonly operations: { readonly model: Operations; readonly open: OpenSubject; readonly finding: DrawFinding; readonly leftOpen?: LeftOpen | undefined };
   /** Whoever holds `key` is about to open `route` (`createWarmup`): the pointer resting on a link of a page says so, and what the link opens is read ahead. */
   readonly intent: Warmup['intent'];
   /** What the host's own Findings section of a detail page reads the list of problems with, and how what it lists is opened. */
@@ -2498,6 +2508,9 @@ const PageSharing = lazy(async () => import('./context/PageSharing'));
 /** The body of the Problems tool and the list it draws: fetched when the tool is first drawn. */
 const ProblemsTool = lazy(async () => import('./problems/ProblemsTool'));
 const NothingChosen = lazy(async () => import('./NothingChosen'));
+
+/** The sheet of one finding, as the Operations tool and its page open it. */
+const FindingSheet = lazy(async () => ({ default: (await import('./checks/FindingDetail')).FindingDetail }));
 
 /** The same for the Operations tool. */
 const OperationsTool = lazy(async () => ({ default: (await import('../../shell/panel/operations/OperationsBody')).OperationsBody }));
@@ -3363,7 +3376,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         return toolId === OPERATIONS_TOOL_ID ? (
           <PlacementBoundary placement="operations tool" fallback={(retry) => <ErrorBody title={`Couldn't show ${OPERATIONS_WORDS.name}`} onRetry={retry} />}>
             <Suspense fallback={null}>
-              <OperationsTool operations={host.operations} open={host.openers.operations} leftOpen={host.operationsPage.leftOpen} />
+              <OperationsTool operations={host.operations} open={host.openers.operations} finding={host.operationsPage.finding} leftOpen={host.operationsPage.leftOpen} />
             </Suspense>
           </PlacementBoundary>
         ) : undefined;

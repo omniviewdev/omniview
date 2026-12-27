@@ -76,6 +76,8 @@ func (h *host) Coverage(string, string) resource.CheckConnectionCoverage {
 	return h.coverage
 }
 
+func (h *host) TypeNamed(string, string, string) string { return "" }
+
 func (h *host) TypeNames(_, _, typ string) [3]string {
 	h.mu.Lock()
 	defer h.mu.Unlock()

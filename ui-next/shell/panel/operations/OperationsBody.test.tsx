@@ -63,7 +63,7 @@ function mount(records: readonly ActivityRecordLike[] = [], options: { readonly 
         commits.phases.push(phase);
       }}
     >
-      <OperationsBody operations={operations} open={opener} />
+      <OperationsBody finding={() => null} operations={operations} open={opener} />
     </Profiler>
   );
   const wrap = (opener: OpenSubject) => (options.strict === true ? <StrictMode>{tree(opener)}</StrictMode> : tree(opener));
@@ -1073,5 +1073,39 @@ describe('work of the window itself', () => {
     } finally {
       own.finish('failed');
     }
+  });
+});
+
+describe('an operation that a fix of a finding made', () => {
+  const origin = { kind: 'fix' as const, checkID: 'fixture/check', checkVersion: '1', findingID: 'f-1', fixID: 'scale' };
+  const of = (id: string, kind: 'fix' | 'rollback') => ({ ...task(id, { source: { pluginID: 'alpha', connectionID: 'c-1' } }), origin: { ...origin, kind } });
+  const feed = (records: readonly ActivityRecordLike[]) => {
+    const control = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined });
+    const operations = createOperations({ feed: control.feed, resolve: names().resolve });
+    operations.attach();
+    control.push(records);
+    return operations;
+  };
+
+  it('is marked in the list, and opens the finding from its run by the plugin, connection and id that the host recorded', async () => {
+    const finding = vi.fn((_of: { id: string }, close: () => void) => <button type="button" onClick={close}>Close the sheet</button>);
+    const open = vi.fn<OpenSubject>();
+    render(<OperationsBody operations={feed([of('a', 'fix'), of('b', 'rollback'), task('c')])} open={open} finding={finding} />);
+    const user = userEvent.setup();
+
+    const listed = screen.getByRole('button', { name: /Task a.*Fix/ });
+    expect(screen.getByRole('button', { name: /Task b.*Rollback/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /finding/ })).toBeNull();
+    await user.click(listed);
+    const opener = screen.getByRole('button', { name: 'Fix for a finding: Task a' });
+    await user.click(opener);
+
+    expect(finding).toHaveBeenCalledWith({ plugin: 'alpha', connection: 'c-1', id: 'f-1' }, expect.any(Function));
+    expect(open).not.toHaveBeenCalled();
+    expect(opener).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Close the sheet' }));
+    expect(screen.queryByRole('button', { name: 'Close the sheet' })).toBeNull();
+    // The run stays shown behind the sheet.
+    expect(opener).toBeInTheDocument();
   });
 });

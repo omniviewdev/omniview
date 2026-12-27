@@ -237,6 +237,11 @@ export class ConnectionPolicyView {
     "pluginOff": boolean;
 
     /**
+     * OwnerOff says that the plugin that lends the connection is off for agents, which closes the loan.
+     */
+    "ownerOff": boolean;
+
+    /**
      * TakenFromEarlier says that this start took over a change that a person made in v0.36.0, which turned the server off or
      * restricted something.
      */
@@ -338,6 +343,9 @@ export class ConnectionPolicyView {
         if (!("pluginOff" in $$source)) {
             this["pluginOff"] = false;
         }
+        if (!("ownerOff" in $$source)) {
+            this["ownerOff"] = false;
+        }
         if (!("takenFromEarlier" in $$source)) {
             this["takenFromEarlier"] = false;
         }
@@ -367,10 +375,10 @@ export class ConnectionPolicyView {
         const $$createField12_0 = $$createType4;
         const $$createField13_0 = $$createType0;
         const $$createField15_0 = $$createType0;
-        const $$createField26_0 = $$createType0;
         const $$createField27_0 = $$createType0;
         const $$createField28_0 = $$createType0;
         const $$createField29_0 = $$createType0;
+        const $$createField30_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("tools" in $$parsedSource) {
             $$parsedSource["tools"] = $$createField12_0($$parsedSource["tools"]);
@@ -382,16 +390,16 @@ export class ConnectionPolicyView {
             $$parsedSource["blockAlsoBlocks"] = $$createField15_0($$parsedSource["blockAlsoBlocks"]);
         }
         if ("inheritedBlockedBy" in $$parsedSource) {
-            $$parsedSource["inheritedBlockedBy"] = $$createField26_0($$parsedSource["inheritedBlockedBy"]);
+            $$parsedSource["inheritedBlockedBy"] = $$createField27_0($$parsedSource["inheritedBlockedBy"]);
         }
         if ("inheritedUnmatched" in $$parsedSource) {
-            $$parsedSource["inheritedUnmatched"] = $$createField27_0($$parsedSource["inheritedUnmatched"]);
+            $$parsedSource["inheritedUnmatched"] = $$createField28_0($$parsedSource["inheritedUnmatched"]);
         }
         if ("blockSavedFor" in $$parsedSource) {
-            $$parsedSource["blockSavedFor"] = $$createField28_0($$parsedSource["blockSavedFor"]);
+            $$parsedSource["blockSavedFor"] = $$createField29_0($$parsedSource["blockSavedFor"]);
         }
         if ("noneSavedFor" in $$parsedSource) {
-            $$parsedSource["noneSavedFor"] = $$createField29_0($$parsedSource["noneSavedFor"]);
+            $$parsedSource["noneSavedFor"] = $$createField30_0($$parsedSource["noneSavedFor"]);
         }
         return new ConnectionPolicyView($$parsedSource as Partial<ConnectionPolicyView>);
     }

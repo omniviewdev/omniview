@@ -17,6 +17,7 @@ function host(rows: readonly AgentAccessRow[]) {
     list: vi.fn(async () => held),
     setReach: vi.fn<AgentAccessClient['setReach']>(async () => undefined),
     remove: vi.fn<AgentAccessClient['remove']>(async () => undefined),
+    setPluginEnabled: vi.fn<AgentAccessClient['setPluginEnabled']>(async () => undefined),
     onChanged: (listener: () => void) => {
       listeners.add(listener);
       return () => {
@@ -49,7 +50,9 @@ async function page(rows: readonly AgentAccessRow[]) {
 
 const rowOf = (name: string) => screen.getByRole('listitem', { name });
 const rulesOn = (name: string) => [...rowOf(name).querySelectorAll('[data-rule]')].map((rule) => rule.textContent);
-const chosen = (name: string) => within(rowOf(name)).getByRole('radio', { checked: true }).textContent;
+const chosen = (name: string) => within(rowOf(name)).getByRole('radio', { checked: true }).getAttribute('aria-label');
+// The words that are on the page, not the reason a control holds for its pointer's tip.
+const SHOWN = { ignore: '[hidden], script, style' };
 const press = async (name: string, choice: string) => {
   await act(async () => {
     fireEvent.click(within(rowOf(name)).getByRole('radio', { name: choice }));
@@ -75,7 +78,7 @@ describe('Agent access', () => {
 
     expect(['East', 'West', 'North', 'East (lent by Acme)'].map(chosen)).toEqual(['Read', 'Never', 'Change', 'Never']);
     expect(screen.getAllByRole('heading').map((heading) => heading.textContent)).toEqual(['Acme', 'Gadgets']);
-    expect(screen.getAllByText('Off for agents')).toHaveLength(1);
+    expect(screen.getAllByText('Off for agents', SHOWN)).toHaveLength(1);
   });
 
   it('shows that a tool may change something where the connection reads, and what may be done with each', async () => {
@@ -240,6 +243,53 @@ describe('Agent access', () => {
       expect(screen.queryByRole('button', { name: 'Remove the rule of Acme · old' })).toBeNull();
     });
     expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('switches a plugin off for agents and on again, and says that it is off', async () => {
+    const made = await page([agentRow()]);
+    const toggle = screen.getByRole('switch', { name: 'Acme for agents' });
+    expect(toggle).toBeChecked();
+
+    await act(async () => {
+      fireEvent.click(toggle);
+    });
+
+    expect(made.client.setPluginEnabled).toHaveBeenCalledWith('acme', false);
+    await made.change([agentRow({ pluginOff: true, effectiveAccess: false, reach: 'never' })]);
+    expect(screen.getByRole('switch', { name: 'Acme for agents' })).not.toBeChecked();
+    // A choice would not show while the plugin is off, so none is offered.
+    for (const choice of screen.getAllByRole('radio', { name: 'Change' })) {
+      expect(choice).toHaveAttribute('aria-disabled', 'true');
+    }
+
+    expect(screen.queryByRole('button', { name: /^Keep/u })).toBeNull();
+
+    // On the group's own line, so that no row moves.
+    expect(screen.getByText('Off for agents', SHOWN).closest('[data-ov-part="aside"]')).toContainElement(screen.getByRole('switch', { name: 'Acme for agents' }));
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('switch', { name: 'Acme for agents' }));
+    });
+    expect(made.client.setPluginEnabled).toHaveBeenLastCalledWith('acme', true);
+  });
+
+  it('says why a plugin could not be switched', async () => {
+    const made = await page([agentRow()]);
+    made.client.setPluginEnabled.mockRejectedValue(new Error('the question could not be shown'));
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('switch', { name: 'Acme for agents' }));
+    });
+
+    expect(screen.getByRole('alert').textContent).toBe('Couldn’t change access: the question could not be shown.');
+  });
+
+  it('says on a lent connection that the plugin that lends it is off for agents', async () => {
+    await page([agentRow({ ownerID: 'widgets', ownerName: 'Widgets', ownerOff: true, effectiveAccess: false, reach: 'never' })]);
+
+    // The reason and Keep are one piece: they wrap together, and only where there is no room.
+    const reason = within(rowOf('East (lent by Widgets)')).getByText('Widgets is off for agents');
+    expect(reason.closest('[data-held]')).toContainElement(screen.getByRole('button', { name: 'Keep' }));
   });
 
   it('names the rule of a plugin that is gone for the tools that run on no connection', async () => {

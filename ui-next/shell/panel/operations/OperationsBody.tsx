@@ -24,8 +24,9 @@ import { ToolColumn } from '../ToolColumn';
 import { stampOf } from './stamp';
 import styles from './Operations.module.css';
 import { OPERATIONS_EMPTY, OPERATIONS_ICON, OPERATIONS_UNAVAILABLE, OPERATIONS_WORDS } from './tool';
-import type { Operation, Operations, OperationsSnapshot } from './types';
-import { ANSWER, OPEN_ICON, OPENING_RETRY, onlyWatches, stopHeld, stopLabel } from './words';
+import type { DrawFinding, Operation, Operations, OperationsSnapshot } from './types';
+import type { FindingRef } from '../problems/types';
+import { ANSWER, OPEN_ICON, OPENING_RETRY, ORIGIN_CHIPS, onlyWatches, stopHeld, stopLabel } from './words';
 
 // The Operations tool: every run of every plugin in one list, by what a person has to do about it (needs an answer, running, ended today, earlier), and the one that is chosen beside it. It draws what the models say
 // (`./model.ts`, `../../activity/rows.ts`) and decides nothing. The columns a person chose are the host's own (`HOST_SCOPES.operations`), so the ids of the columns are never changed.
@@ -69,6 +70,7 @@ function NameCell({ row }: { readonly row: Operation }) {
       <span className={styles.clip} data-ov-clip="">{nameOf(row)}</span>
       {row.told === undefined || !signs ? null : <SourceName source={row.source} />}
       {times < 2 ? null : <Chip size="small" tone="muted" data-times="">{`×${times.toLocaleString('en-US')}`}</Chip>}
+      {row.origin === undefined ? null : <Chip size="small" tone="muted">{ORIGIN_CHIPS[row.origin.kind]}</Chip>}
       {by === undefined ? null : <Chip size="small" tone="muted">{by}</Chip>}
       {row.attempt === undefined || row.attempt.number < 2 ? null : <Chip size="small" tone="muted">{`Attempt ${String(row.attempt.number)}`}</Chip>}
     </button>
@@ -168,7 +170,7 @@ const run = (cell: (row: Operation) => ReactElement) => (row: Row): ReactElement
 /** One list for the life of the module: the table's cells and its fit are made from it once. Every column but the name has its width, and the name takes the rest: nothing a run says moves a column. */
 const COLUMNS: ReadonlyArray<DataTableColumn<Row>> = [
   {
-    id: 'operation', header: 'Activity', fit: 'id', lead: 12, text: (row) => (isSection(row) ? row.title : row.told !== undefined ? `${nameOf(row)} ${row.source.name}` : `${nameOf(row)}${row.actorLabel === 'You' || row.actorLabel === undefined ? '' : ` ${row.actorLabel}`}`),
+    id: 'operation', header: 'Activity', fit: 'id', lead: 12, text: (row) => (isSection(row) ? row.title : row.told !== undefined ? `${nameOf(row)} ${row.source.name}` : [nameOf(row), row.origin === undefined ? '' : ORIGIN_CHIPS[row.origin.kind], row.actorLabel === 'You' ? '' : (row.actorLabel ?? '')].filter(Boolean).join(' ')),
     cell: (row) => (isSection(row) ? <span className={styles.section}><strong>{row.title}</strong>{row.count === 0 ? null : <span>{row.count.toLocaleString('en-US')}</span>}</span> : <NameCell row={row} />),
   },
   { id: 'state', header: 'State', fit: 'fixed', width: 152, cell: run((row) => <StateCell row={row} />) },
@@ -288,9 +290,12 @@ export type OperationsBodyProps = {
   readonly operations: Operations;
   /** Opens where a row goes, in the way the click or key that chose it says (a background tab, a new tab): the host's. */
   readonly open: OpenSubject;
+  /** Draws the sheet of the finding that a run's fix was for: mounting is opening, and `close` takes it away. */
+  readonly finding: DrawFinding;
 };
 
-export function OperationsBody({ operations, open, leftOpen }: OperationsBodyProps): ReactElement {
+export function OperationsBody({ operations, open, finding, leftOpen }: OperationsBodyProps): ReactElement {
+  const [opened, setOpened] = useState<FindingRef | null>(null);
   const leftRows = useSyncExternalStore(leftOpen?.subscribe ?? never, leftOpen?.getSnapshot ?? noneLeft);
   const dropped = useSyncExternalStore(leftOpen?.subscribe ?? never, leftOpen?.getDropped ?? noneDropped);
   const unsaved = useSyncExternalStore(leftOpen?.subscribe ?? never, leftOpen?.getUnsaved ?? saved);
@@ -361,7 +366,7 @@ export function OperationsBody({ operations, open, leftOpen }: OperationsBodyPro
   const told = useRun(operations, shown);
   const detail = useMemo(() => told ?? (shown === undefined ? undefined : runOfBatch(shown, snapshot.rows)), [told, shown, snapshot.rows]);
 
-  const commands = useRunCommands(operations, open, setStopping);
+  const commands = useRunCommands(operations, open, setStopping, setOpened);
   const drawn = shown === undefined || isNarrow ? room : BESIDE;
   const isDrawn = (column: string) => drawn.some(({ id }) => id === column) && columns.layout?.hidden?.includes(column) !== true;
   const answerIn = isDrawn('progress') ? 'progress' : isDrawn('actions') ? 'actions' : 'state';
@@ -447,7 +452,7 @@ export function OperationsBody({ operations, open, leftOpen }: OperationsBodyPro
   // With nothing left open there is no filter for it, and the list of runs is back.
   const isLeft = wantsLeft && hasLeft;
   const waiting = fresh > 0 ? `${fresh.toLocaleString('en-US')} new` : moved && focus.byKeys ? 'Update list' : undefined;
-  return frame(
+  const list = frame(
     // The list and the run share their keys: Escape in the run closes it.
     <div ref={setView} className={styles.view} onKeyDown={onKeyDown} {...focus.view}>
       <div className={styles.filters}>
@@ -523,5 +528,14 @@ export function OperationsBody({ operations, open, leftOpen }: OperationsBodyPro
         setStopping(undefined);
       }} />}
     </div>,
+  );
+  // Outside the list, so that no key of the sheet is one of the list's.
+  return (
+    <>
+      {list}
+      {opened === null ? null : finding(opened, () => {
+        setOpened(null);
+      })}
+    </>
   );
 }

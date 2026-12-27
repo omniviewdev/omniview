@@ -397,6 +397,7 @@ type Row struct {
 	Stale          bool              `json:"stale,omitempty"`
 	Unknown        bool              `json:"unknown,omitempty"`
 	Flapping       bool              `json:"flapping,omitempty"`
+	Fixable        bool              `json:"fixable,omitempty"`
 	Reason         string            `json:"reason,omitempty"`
 	// Members is how many problems a row of a folded search stands for, where that is more than one. Group is what its
 	// members are asked for by, and TypeName what one of them is.
@@ -489,7 +490,7 @@ func rowOf(r *problems.Record) Row {
 		Severity: string(r.Severity), Category: r.Category, Class: r.Class, Label: r.Label, Title: r.Title,
 		SourceName: r.SourceName, TargetName: r.TargetName, ConnectionName: r.ConnectionName, Labels: r.Labels,
 		FirstSeen: r.FirstSeen, LastSeen: r.LastSeen, Count: r.Count, State: string(r.State), Stale: r.Stale,
-		Unknown: r.Unknown, Flapping: r.Flapping, Reason: r.Reason,
+		Unknown: r.Unknown, Flapping: r.Flapping, Fixable: r.Fixable, Reason: r.Reason,
 	}
 }
 

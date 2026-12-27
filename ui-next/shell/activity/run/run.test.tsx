@@ -34,7 +34,7 @@ function mount(first: ActivityRecordLike, readRun: (id: string) => Promise<RunAn
   operations.attach();
   control.push([first]);
   const open = vi.fn<OpenSubject>();
-  render(<OperationsBody operations={operations} open={open} />);
+  render(<OperationsBody finding={() => null} operations={operations} open={open} />);
   return { open, user: userEvent.setup(), push: (record: ActivityRecordLike) => {
     act(() => {
       control.push([record]);

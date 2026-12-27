@@ -167,6 +167,8 @@ func (h *host) Coverage(string, string) resource.CheckConnectionCoverage {
 
 func (h *host) TypeNames(string, string, string) [3]string { return [3]string{} }
 
+func (h *host) TypeNamed(string, string, string) string { return "" }
+
 // rig is the linker between a store of findings, a graph and the list.
 type rig struct {
 	t      *testing.T

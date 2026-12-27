@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -1049,4 +1050,45 @@ func TestOnlyAFirstInstallationForgetsWhatWasSavedForItsID(t *testing.T) {
 	require.NoError(t, pm.forgetBeforeFirstInstall(t.Context(), "gadgets"))
 
 	require.Equal(t, firstInstalls{"gadgets"}, told)
+}
+
+// forgetNothing is a FirstInstallObserver whose saved state cannot be forgotten.
+type forgetNothing struct{ firstInstalls }
+
+func (f *forgetNothing) OnPluginFirstInstall(ctx context.Context, id string) error {
+	return errors.Join(f.firstInstalls.OnPluginFirstInstall(ctx, id), errors.New("the disk refused"))
+}
+
+type noDevServer struct{ managedDevServers }
+
+// An installation from an archive and one of a source directory both have what was saved for the ID forgotten first, and
+// install nothing where that fails.
+func TestEveryFirstInstallationForgetsBeforeItInstalls(t *testing.T) {
+	manifest := "id: widgets\nversion: 1.0.0\ncapabilities: [ui]\n"
+	for name, install := range map[string]func(*testing.T, *pluginManager) error{
+		"an archive": func(t *testing.T, pm *pluginManager) error {
+			archive := writeTestTarball(t, []tarEntry{{name: "plugin.yaml", mode: 0o644, body: manifest}, {name: "assets/entry.js", mode: 0o644, body: "x"}})
+			_, err := pm.installPluginArchive(t.Context(), archive, "widgets", "1.0.0", "", archiveVerification{}, nil)
+			return err
+		},
+		"a source directory": func(t *testing.T, pm *pluginManager) error {
+			dir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "plugin.yaml"), []byte(manifest), 0o600))
+			pm.devServerMgr = noDevServer{}
+			_, err := pm.InstallDevPluginFromPath(dir)
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pm := newTestManager(t)
+			observer := &forgetNothing{}
+			pm.AddUninstallObserver(observer)
+
+			err := install(t, pm)
+
+			require.ErrorContains(t, err, "the disk refused")
+			require.Equal(t, firstInstalls{"widgets"}, observer.firstInstalls)
+			require.False(t, pm.Installed("widgets"))
+		})
+	}
 }

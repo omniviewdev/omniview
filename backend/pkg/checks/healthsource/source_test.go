@@ -75,6 +75,8 @@ func (h *host) Findings(_, _ string, query checks.Query) checks.Snapshot {
 	return h.engine.Findings(query)
 }
 
+func (h *host) TypeNamed(string, string, string) string { return "" }
+
 func (h *host) TypeNames(string, string, string) [3]string { return [3]string{"Widget"} }
 
 // Subject is the object of the address as the checks have seen it: held, unless a test says otherwise.

@@ -284,9 +284,16 @@ func (c *Config) putRows(rows map[Scope]ConnectionPolicy) {
 // revision of the policy for the calls that run: only those whose own answer it changes end (Authority.narrow), before
 // anything is saved. A settings question is withdrawn only when rows were written, which its answer would otherwise save over.
 // A save that fails leaves the rows in force in memory, which only restricts, and the relay owes the save until one succeeds.
+// A plugin that lists nothing keeps the ids it listed last: while it restarts, its connections are not new ones that inherit
+// the rows of each other. An id that was never listed inherits them as before.
 func (r *Relay) takeView(ids idView) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	for pluginID, last := range r.cfg.ids {
+		if len(ids[pluginID]) == 0 && len(last) > 0 {
+			ids[pluginID] = last
+		}
+	}
 	next := r.cfg
 	next.ids = ids
 	rows := next.closedRows()
@@ -384,7 +391,8 @@ func (a *Authority) narrowedLocked(c *authorityCall, before *Config) bool {
 	if (c.tool.BuiltIn || c.tool.Host || len(c.tool.nativeOperations) > 0) && before.narrowsAny(&a.cfg) {
 		return true
 	}
-	if c.connection == "" || c.confirm {
+	// What began, or has a person's yes, goes on also where it now asks, as under a rule that they save (carryLocked).
+	if c.connection == "" || c.confirm || c.begun || c.approved {
 		return false
 	}
 	// A grouped tool asks before some of its operations only: the one that this call resolved decides.
